@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "dish__head",
         "dish__pedestal"

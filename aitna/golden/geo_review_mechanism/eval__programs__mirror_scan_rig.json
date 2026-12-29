@@ -1,0 +1,60 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.029999993072705476,
+      "parts": [
+        "pods__0__dish",
+        "pods__0__fork"
+      ],
+      "rest": 0.01999999974737875,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012193262560594689,
+      "parts": [
+        "pods__0__dish",
+        "pods__0__post"
+      ],
+      "rest": 0.00997858859071768,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0300000192661475,
+      "parts": [
+        "pods__1__dish",
+        "pods__1__fork"
+      ],
+      "rest": 0.01999999974737875,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012193262560594652,
+      "parts": [
+        "pods__1__dish",
+        "pods__1__post"
+      ],
+      "rest": 0.00997858859071768,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "chassis",
+    "pods__0__dish",
+    "pods__0__fork",
+    "pods__0__post",
+    "pods__1__dish",
+    "pods__1__fork",
+    "pods__1__post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/mirror_scan_rig.aitna",
+  "shape": "mirror_scan_rig",
+  "tier": "mechanism"
+}

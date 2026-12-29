@@ -1,34 +1,138 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
+      "depth": 0.03874083190612932,
+      "parts": [
+        "legs_a__0__limb",
+        "legs_b__0__limb"
+      ],
+      "rest": 0.01999999974737875,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03874083332645061,
       "parts": [
         "legs_a__0__limb",
         "legs_b__3__limb"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
+      "depth": 0.038740829053748385,
       "parts": [
         "legs_a__1__limb",
+        "legs_b__0__limb"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03874083190612932,
+      "parts": [
+        "legs_a__1__limb",
+        "legs_b__1__limb"
+      ],
+      "rest": 0.01999999974737875,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03874083332645061,
+      "parts": [
+        "legs_a__2__limb",
+        "legs_b__1__limb"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03874083190612932,
+      "parts": [
+        "legs_a__2__limb",
+        "legs_b__2__limb"
+      ],
+      "rest": 0.01999999974737875,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.038740829053748385,
+      "parts": [
+        "legs_a__3__limb",
+        "legs_b__2__limb"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03874083190612932,
+      "parts": [
+        "legs_a__3__limb",
+        "legs_b__3__limb"
+      ],
+      "rest": 0.01999999974737875,
+      "suppressed": false
+    },
+    {
+      "code": "W-CUT-WIDE",
+      "parts": [
+        "legs_a__0__limb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CUT-WIDE",
+      "parts": [
+        "legs_a__1__limb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CUT-WIDE",
+      "parts": [
+        "legs_a__2__limb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CUT-WIDE",
+      "parts": [
+        "legs_a__3__limb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CUT-WIDE",
+      "parts": [
         "legs_b__0__limb"
       ],
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CUT-WIDE",
       "parts": [
-        "legs_a__2__limb",
         "legs_b__1__limb"
       ],
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CUT-WIDE",
       "parts": [
-        "legs_a__3__limb",
         "legs_b__2__limb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CUT-WIDE",
+      "parts": [
+        "legs_b__3__limb"
       ],
       "suppressed": false
     }

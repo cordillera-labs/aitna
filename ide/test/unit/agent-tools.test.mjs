@@ -27,6 +27,8 @@ function fakeHost(overrides = {}) {
     poseState: async () => ({ channels: [], joints: [] }),
     setPose: async () => ({ ok: true }),
     screenshot: async () => ({ mediaType: "image/png", base64: "AAAA" }),
+    setParams: async () => ({ ok: true, params: [] }),
+    sampleSheet: async () => ({ ok: true, rows: [], image: { mediaType: "image/png", base64: "AAAA" } }),
     ...overrides,
   };
 }
@@ -129,13 +131,13 @@ test("realize returns boxes, never geometry, and rounds to authoring precision",
       ok: true,
       parts: [{ name: "body", min: [0, 0, 0.123456789], max: [1, 1, 1] }],
       bounds: [0, 0, 0, 1, 1, 1],
-      advisories: [{ code: "B-FLOAT", parts: ["body"], msg: "part floats" }],
+      advisories: [{ code: "W-FLOAT", parts: ["body"], msg: "part floats" }],
     }),
   });
   const result = await dispatchTool(host, "realize", {});
   assert.equal(result.parts, 1);
   assert.deepEqual(result.part_list[0].min, [0, 0, 0.1235]);
-  assert.equal(result.advisories[0].code, "B-FLOAT");
+  assert.equal(result.advisories[0].code, "W-FLOAT");
   assert.equal(JSON.stringify(result).includes("position"), false);
 });
 
@@ -168,6 +170,31 @@ test("the outline compacts to kind / name / line and drops the rest", () => {
 test("the screenshot result carries a base64 image block", async () => {
   const result = await dispatchTool(fakeHost(), "screenshot", {});
   assert.deepEqual(result.image, { mediaType: "image/png", base64: "AAAA" });
+});
+
+test("set_params passes the values on and reports a refusal as a result", async () => {
+  const seen = [];
+  const host = fakeHost({ setParams: async (values) => { seen.push(values);
+    return values.ribs === 99 ? { ok: false, error: "ribs = 99 is outside its domain: 2..24" }
+      : { ok: true, params: [{ name: "ribs", value: 5, default: 12, locked: false }] }; } });
+  const set = await dispatchTool(host, "set_params", { values: { ribs: 5 } });
+  assert.deepEqual(seen, [{ ribs: 5 }]);
+  assert.equal(set.params[0].value, 5);
+  const refused = await dispatchTool(host, "set_params", { values: { ribs: 99 } });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /outside its domain/);
+});
+
+test("sample_sheet returns one image and one bounded row for each cell", async () => {
+  const image = { mediaType: "image/png", base64: "AAAA" };
+  const host = fakeHost({ sampleSheet: async () =>
+    ({ ok: true, rows: ["1 built | ribs=5", "2 failed | " + "x".repeat(900)], image }) });
+  const result = await dispatchTool(host, "sample_sheet", { count: 2 });
+  assert.deepEqual(result.image, image);
+  assert.equal(result.rows.length, 2);
+  assert.ok(result.rows[1].length < 700);
+  assert.equal((await dispatchTool(fakeHost({ sampleSheet: async () => ({ ok: false, error: "no" }) }),
+    "sample_sheet", {})).error, "no");
 });
 
 test("argument summaries stay to one short line for the collapsed transcript row", () => {

@@ -19,6 +19,7 @@ import math
 from .. import fmath
 from . import geo as G
 from . import curve as _curve
+from . import loft as _loft
 from .. import vocab
 
 TAU = 2 * math.pi
@@ -118,7 +119,7 @@ class Chart:
         self.seat = seat
         # `seat_reason` — WHY `seat` is None, when the decline is nameable at
         # mint time (a `revolve` that fails the axial-plane gate). Empty when
-        # the host kind never attempts a seat descriptor at all — the B-SEAT-
+        # the host kind never attempts a seat descriptor at all — the W-SEAT-
         # APPROX lint (evaluator.py `_seat_inset`) falls back to a generic
         # reason there (DECISIONS.md, "§F.1 closed").
         self.seat_reason = seat_reason
@@ -281,7 +282,7 @@ def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv, report=None):
     loop — so tier 1 keeps its bytes and the corner rule is single-sourced.
 
     `report` — an optional list. When a DECLINE drops the inset to 0 (tier 2's
-    window/gate, or W2), this appends one sentence naming why (B-SEAT-APPROX,
+    window/gate, or W2), this appends one sentence naming why (I-SEAT-APPROX,
     DECISIONS.md "§F.1 closed"). A legitimate zero inset (a `plane` host, or a
     rectangle that sits flush) never appends — `report` names only a DECLINE,
     never a computed value. Passing `report` never changes the returned float."""
@@ -330,7 +331,7 @@ def _revolve_ctx(seat, v, W, report=None):
     seat, so the window it cuts cannot lose a corner's hit.
 
     `report` — see `seat_inset`: an optional list a decline appends its reason
-    to (B-SEAT-APPROX)."""
+    to (I-SEAT-APPROX)."""
     pieces, sigma, v0, v1 = seat[1], seat[2], seat[3], seat[4]
     lens = [_curve.piece_length(p) for p in pieces]
     L = sum(lens)
@@ -1014,7 +1015,10 @@ def _cap_chart(ev, base, which):
     """The local (un-transformed) Chart of base's start|end cap, or None if base has
     no such cap. Dispatch over the profile-along-an-axis family."""
     if isinstance(base, G.Loft):
-        return _loft_end_cap(ev, base, which)
+        return _loft_end_cap(ev, base.a, base.b, which)
+    if isinstance(base, G.LoftN):
+        ends = base.sections[:2] if which == "start" else base.sections[-2:]
+        return _loft_end_cap(ev, *ends, which)
     if isinstance(base, G.Sweep):
         return _sweep_end_cap(ev, base, which)
     if isinstance(base, G.Revolve):
@@ -1044,12 +1048,12 @@ def _prim_end_cap(prim, which):
                            (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
 
 
-def _loft_end_cap(ev, loft, which):
-    """A loft's two caps ARE its two profiles: start = a (first), end = b (second),
-    oriented OUTWARD (away from the other profile). A charted profile gives the exact
+def _loft_end_cap(ev, a, b, which):
+    """A loft's two caps ARE its end profiles: start = a (first), end = b (last), each
+    beside its neighbour section, oriented OUTWARD (away from the other profile). A charted profile gives the exact
     plane; a hollow (annulus) profile falls back to its centroid + the profile-to-
     profile axis as the normal (a straight loft's caps are perpendicular to that)."""
-    prof, other = (loft.a, loft.b) if which == "start" else (loft.b, loft.a)
+    prof, other = (a, b) if which == "start" else (b, a)
     other_c = ev._geo_centroid(other)
     pch = surface_chart(ev, prof)
     if pch.charted:
@@ -1437,7 +1441,7 @@ _REVOLVE_SEAT_DECLINE = ("the profile is off the +x axial half-plane, or "
 def _revolve_seat(ev, prof, sigma):
     """The tier-2 host descriptor of a `revolve` profile (opsem §5.4): a pair
     `(seat, reason)` — `seat` is None and `reason` names the decline
-    (B-SEAT-APPROX, DECISIONS.md "§F.1 closed") when this profile does not
+    (I-SEAT-APPROX, DECISIONS.md "§F.1 closed") when this profile does not
     mint one.
 
     THE AXIAL-PLANE GATE. `Φ(x, y, z) = (hypot(x, y), z)` maps any profile to a
@@ -1476,7 +1480,7 @@ def _profile_width(prof):
 
 
 def _sweep_ribbon(ev, sweep, facing="outward"):
-    pts = sweep.rail.pts if sweep.rail else []
+    pts = getattr(sweep.rail, "pts", None) or []
     if len(pts) < 2:
         return _uncharted("sweep ribbon has a degenerate rail")
     # a CLOSED section (circle/rect) sweeps to a TUBE — chart v around the section loop
@@ -1543,7 +1547,7 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
     inward-facing side of a SOLID torus, sub-range `v` around 0 (`@ (0..1, 0.9..1.0)` or a
     row `at:(_, 0)`); the outward side is around v=0.5. (`facing:` picks a distinct WALL of a
     HOLLOW section; this v-seam is how you reach a region of one skin.)"""
-    rail = list(sweep.rail.pts) if sweep.rail else []
+    rail = list(getattr(sweep.rail, "pts", None) or [])
     if len(rail) < 2:
         return None
     prof_base, prof_mat = _peel_xf(sweep.profile)
@@ -1627,8 +1631,12 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
         o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
         rx, ry = (x - cx) * facing_flip, (y - cy) * facing_flip   # inner wall faces the hole
         nrm = _norm(_add(_mul(eu, rx), _mul(ev_, ry)))
-        t_v = _norm(_add(_mul(eu, dx), _mul(ev_, dy)))  # around the tube
-        return (o, nrm, t, t_v)
+        around = _add(_mul(eu, dx), _mul(ev_, dy))      # around the tube
+        # The normal is that of the tube, and `t` and `around` are chords of its samples.
+        # They lean by up to half a step, and a frame that leans shears the part on it.
+        t_u = _norm(_sub(t, _mul(nrm, _dot(t, nrm))))
+        t_v = _norm(_cross(nrm, t_u))
+        return (o, nrm, t_u, t_v if _dot(t_v, around) > 0.0 else _mul(t_v, -1.0))
     du = DOMAIN_PERIODIC if _closed_loop(rail) else DOMAIN_BOUNDED
     return Chart(smp, E_u, E_v, metric=False,
                  domain_u=du, domain_v=DOMAIN_PERIODIC,
@@ -1655,12 +1663,22 @@ def _tubular_on_sweep(ev, host, facing="outward"):
 
 def _section_frames(pts):
     """Parallel-transport section frames (origin, chord +X, up +Y) — a pure-Python
-    twin of realize._section_frames so a ribbon chart sits on the realized mesh."""
+    twin of realize._section_frames so a ribbon chart sits on the realized mesh.
+
+    On a CLOSED rail (the last point repeats the first) the tangents wrap, and the
+    twist that a loop out of one plane collects is spread along the rail by arc
+    length, as the realizer does. The last frame is then the first frame."""
+    closed = _closed_loop(pts)
+    if closed:
+        pts = pts[:-1]
+
     def tangents(ps):
         out = []
         n = len(ps)
         for i in range(n):
-            if i == 0:
+            if closed:
+                d = _sub(ps[(i + 1) % n], ps[(i - 1) % n])
+            elif i == 0:
                 d = _sub(ps[1], ps[0])
             elif i == n - 1:
                 d = _sub(ps[-1], ps[-2])
@@ -1682,7 +1700,23 @@ def _section_frames(pts):
             u = _rotate(u, _norm(axis), ang)
             v = _rotate(v, _norm(axis), ang)
         out.append((pts[i], u, v))
-    return out
+    if not closed:
+        return out
+    n = len(pts)
+    u_end = out[-1][1]
+    axis = _cross(tg[-1], t0)
+    if _len(axis) > 1e-9:
+        u_end = _rotate(u_end, _norm(axis), fmath.atan2(_len(axis), _dot(tg[-1], t0)))
+    drift = fmath.atan2(_dot(_cross(u_end, out[0][1]), t0), _dot(u_end, out[0][1]))
+    if abs(drift) >= 1e-9:
+        seg = [math.dist(pts[(i + 1) % n], pts[i]) for i in range(n)]
+        total = sum(seg) or 1.0
+        acc = 0.0
+        for i, (P, ui, vi) in enumerate(out):
+            roll = drift * (acc / total)
+            out[i] = (P, _rotate(ui, tg[i], roll), _rotate(vi, tg[i], roll))
+            acc += seg[i]
+    return out + [out[0]]
 
 
 def _rotate(vec, axis, ang):
@@ -1767,25 +1801,46 @@ def _meridian_pts(ev, prof):
     return []
 
 
+def _loft_rim(ev, geo):
+    """The samples of one `loft(a, b)` profile, with its rounded corners."""
+    got = _loft.rounded(geo)
+    if got is None:
+        return ev._geo_path_pts(geo)
+    return [got[1].xform_point(p) for p in _curve.sample_pieces(got[0])]
+
+
 def _loft_ribbon(ev, loft):
-    a = ev._geo_path_pts(loft.a)
-    b = ev._geo_path_pts(loft.b)
+    a, b = _loft_rim(ev, loft.a), _loft_rim(ev, loft.b)
     if not a or not b:
         return _uncharted("loft ribbon needs two open profiles")
 
-    def samp(pts, u):
-        # the ribbon's INTERIOR evaluation stays on the sampled profiles: it has
-        # to land on the realized mesh, which the realizer still builds from
-        # those same samples. Only the EXTENT `la` moves to the exact curve
-        # (`exact_or_sampled_length`, and the note there on D5).
-        s = ev._path_sample_at(pts, u)
-        return s[0] if s else pts[0]
+    # The two sections are read through the ONE correspondence the realizer reads
+    # (`loft.py`), on the canonical samples: a point of the chart lies on the segment
+    # between two paired samples of each section, so it lies on the realized quad.
+    try:
+        closed = _loft.topology(a, b) == "closed"
+    except ValueError as exc:
+        return _uncharted(str(exc).removeprefix("E-CAP: "))
+    if closed:
+        pairs = _loft.ring_pairs(a, b)
+        if pairs is None:
+            return _uncharted(
+                "the wall of this loft does not pair its two closed profiles point by "
+                "point (they differ in outline, start or direction), so a (u, v) names "
+                "no one place on it — give both profiles the same outline, start and "
+                "direction")
+    else:
+        pairs = _loft.sheet_pairs(ev._geo_path_pieces(loft.a) or (_loft.lines(a), G.Mat4()),
+                                  ev._geo_path_pieces(loft.b) or (_loft.lines(b), G.Mat4()))
+    walk = _loft.Walk(pairs)
 
     def smp(u, v):
-        pa = samp(a, u)
-        pb = samp(b, u)
+        pa, pb = walk.at(u)
         o = _lerp_dir(pa, pb, v)
-        t_u = _norm(_sub(samp(a, min(1.0, u + 1e-3)), samp(a, max(0.0, u - 1e-3))))
+        # the tangent along the profile AT `v`, not the first profile's tangent
+        a1, b1 = walk.at(min(1.0, u + 1e-3))
+        a0, b0 = walk.at(max(0.0, u - 1e-3))
+        t_u = _norm(_sub(_lerp_dir(a1, b1, v), _lerp_dir(a0, b0, v)))
         t_v = _norm(_sub(pb, pa))
         n = _norm(_cross(t_u, t_v))
         return (o, n, t_u, t_v)
@@ -1797,9 +1852,61 @@ def _loft_ribbon(ev, loft):
                  metric_reason="a loft is generally warped — use `spread`")
 
 
+def is_solid_loft(geo):
+    """A loft of three or more FILLED sections: a solid, so `@ center` is its centroid."""
+    base = _peel_xf(geo)[0]
+    return isinstance(base, G.LoftN) and _loft.capped(base.sections)
+
+
+def _loft_through(ev, loft):
+    """The wall of `loft([a, b, c, …])`, read on the exact surface (`loft.Through`). Its
+    front is profile × ruling; the front of a solid is its outside."""
+    walk = _loft.Through(loft.curves, loft.ruled)
+    flip = _loft.capped(loft.sections) and _loft.skin(loft.curves, loft.ruled, True)[3]
+
+    def smp(u, v):
+        o, a, b = walk.at(u, v)
+        t_u, t_v = _norm(a), _norm(b)
+        n = _norm(_cross(t_u, t_v))
+        if flip:                                   # one tangent turns with the normal
+            t_u, n = _mul(t_u, -1.0), _mul(n, -1.0)
+        return (o, n, t_u, t_v)
+    # E_u is the first profile's EXACT arc length (spec §3.7.1)
+    la = exact_or_sampled_length(ev, loft.sections[0],
+                                 _loft.section_samples(loft.curves)[0])
+    return Chart(smp, la, 1.0, metric=False,
+                 domain_u=DOMAIN_PERIODIC if walk.closed else DOMAIN_BOUNDED,
+                 metric_reason="a loft is generally warped — use `spread`")
+
+
 # --------------------------------------------------------------------------- #
 #  Dispatch                                                                   #
 # --------------------------------------------------------------------------- #
+def _rounded_chart(ch, pieces):
+    """The chart of a rounded region, from the chart `ch` of the sharp one: the same axes,
+    and the box of the rounded outline `pieces`. The chart of a region is affine."""
+    if not ch.charted:
+        return ch
+
+    def corner(c):
+        o, a, b = (c.sample(u, v)[0] for u, v in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)))
+        return o, _sub(a, o), _sub(b, o)
+    o, du, dv = corner(ch)
+    n = _cross(du, dv)
+    box = []
+    for w in (_cross(dv, n), _cross(n, du)):           # the dual axes: u and v of a point
+        w = _mul(w, 1.0 / _dot(n, n))
+        ends = [_curve.piece_linear_range(pc, w, -_dot(o, w)) for pc in pieces]
+        box += [min(e[0] for e in ends), max(e[1] for e in ends)]
+    if any(abs(x - y) > 1e-12 for x, y in zip(box, (0.0, 1.0, 0.0, 1.0))):
+        ch = _subrange(ch, G.SubSurf(None, *box))
+        o, du, dv = corner(ch)
+    ring = _curve.sample_pieces(pieces)
+    ch._contains = lambda u, v: _loft.in_region(
+        ring, _add(o, _add(_mul(du, u), _mul(dv, v))))
+    return ch
+
+
 def surface_chart(ev, geo, facing="outward"):
     """Resolve a surface value to its Chart (opsem §3.8).  `ev` is the evaluator
     (for its analytic geometry measurers). `facing` is the inner/outer side asked for
@@ -1813,7 +1920,12 @@ def surface_chart(ev, geo, facing="outward"):
     if isinstance(geo, G.SideRef):
         parent = surface_chart(ev, geo.base, facing)
         return _side(parent, geo.side)
+    if _loft.is_rounded(geo):
+        return _rounded_chart(surface_chart(ev, geo.child, facing), _loft.rounded(geo)[0])
     if isinstance(geo, (G.Xf, G.Bevel)):
+        if _loft.rounded(geo) is not None:
+            ch = surface_chart(ev, geo.child, facing)
+            return ch.transformed(geo.mat) if ch.charted else ch
         # peel transforms AND a cosmetic bevel/round off a surface VALUE (`quad |> bevel`,
         # `face |> move`), same as the solid-host resolvers do — else a beveled surface
         # silently drops its mounted parts (the bevel is an edge treatment, not a new chart).
@@ -1849,6 +1961,8 @@ def surface_chart(ev, geo, facing="outward"):
         return _revolve_shell(ev, geo, facing)
     if isinstance(geo, G.Loft):
         return _loft_ribbon(ev, geo)
+    if isinstance(geo, G.LoftN):
+        return _loft_through(ev, geo)
     if isinstance(geo, G.Faces):
         # `faces from <halfspace>` — the single PLANAR cut face charts analytically
         # (plane clipped to the host bbox). A general cutter has no single planar face.

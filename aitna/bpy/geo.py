@@ -11,7 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields as _dc_fields, replace as _dc_replace
 from typing import List, Optional, Tuple
 import math
+import zlib
 from .. import fmath
+from .. import vocab as _vocab
 from .. import exactnum as _N
 
 Vec = Tuple[float, float, float]
@@ -23,7 +25,7 @@ Vec = Tuple[float, float, float]
 class Mat4:
     """A row-major 4x4 affine matrix.
 
-    **The exact form (`B-ZFIGHT` Part 2, changes 3 and 4).** With the IR 6.0
+    **The exact form (`W-ZFIGHT` Part 2, changes 3 and 4).** With the IR 6.0
     switch ON, a matrix built from exact parameters carries them: `x` holds
     the 16 entries as exact values (`aitna/exactnum.py`), and `ops` holds the
     CHAIN of factors that built it, in order (`("translate", v)`,
@@ -51,7 +53,7 @@ class Mat4:
         elif x is None:
             # a matrix given entry by entry is INEXACT: its entries are
             # lowered. The exact matrices are the constructors below, a closed
-            # list (the first scope of `B-ZFIGHT` Part 2): translate, scale,
+            # list (the first scope of `W-ZFIGHT` Part 2): translate, scale,
             # rot, axis_angle, reflect, and the products and inverses of them.
             if any(type(e) is _N.Exact for e in m):
                 m = [float(e) for e in m]
@@ -263,6 +265,18 @@ class Mat4:
                 r[i * 4 + j] = sum(a[i * 4 + k] * b[k * 4 + j] for k in range(4))
         return Mat4(r)
 
+    def linear(self) -> "Mat4":
+        """This matrix without its translation: what acts on a DIRECTION. Exact on an
+        exact matrix, and the chain stays: linear(A @ B) = linear(A) @ linear(B), so it
+        drops each `translate` factor and the last column of each `mat` factor."""
+        if self.x is not None:
+            o = _N.ZERO
+            keep = lambda e: tuple(o if i in (3, 7, 11) else c for i, c in enumerate(e))
+            ops = tuple(("mat", keep(f[1])) if f[0] == "mat" else f
+                        for f in self.ops if f[0] != "translate")
+            return Mat4._exact(keep(self.x), ops)
+        return Mat4([0.0 if i in (3, 7, 11) else c for i, c in enumerate(self.m)])
+
     def ortho_inverse(self) -> "Mat4":
         """Inverse of an ORTHOGONAL-linear rigid/reflection transform (R⁻¹ = Rᵀ):
         M = [[R,t],[0,1]] → M⁻¹ = [[Rᵀ,-Rᵀ·t],[0,1]]. Exact for every stamp map
@@ -345,7 +359,7 @@ _XI = tuple(_N.Exact.rat(1) if i in (0, 5, 10, 15) else _N.Exact.rat(0)
 class Prim:
     kind: str                       # box/cyl/cone/sphere/prism/disc/quad/annulus/sector/plane
     params: dict = field(default_factory=dict)
-    # the EXACT value of each param that is exact (`B-ZFIGHT` Part 2):
+    # the EXACT value of each param that is exact (`W-ZFIGHT` Part 2):
     # `params` holds its f64 lowering, which every consumer reads; the 6.0 wire
     # writes this value in its place. None when no param is exact.
     x: Optional[dict] = field(default=None, compare=False, repr=False,
@@ -372,8 +386,11 @@ class Bevel:
     #                                  selector → bevel ONLY its edges (resolved against
     #                                  this solid's bmesh by exact position match).
     segments: int = 1                # cut count across the edge: 1 = a single flat 45°
-    #                                  chamfer (sharp, the `bevel` default); higher =
-    #                                  more facets → a rounded edge (the `round` default).
+    #                                  chamfer (the `bevel` default); higher = the facets
+    #                                  of a `round`, or the flat cuts of a `bevel`.
+    faces: object = field(default=None, metadata={"wire": "nondefault"})   # None | "flat"
+    #                                  a `bevel` with more than one cut: each cut is a flat
+    #                                  face with sharp edges, never a sample of an arc.
     #                                  Author-set via `segments:`/`cuts:`.
 
 
@@ -567,6 +584,17 @@ class Loft:                          # bridge two profiles into a skinned solid/
 
 
 @dataclass
+class LoftN:                         # `loft([a, b, c, …])`: ONE surface through three or
+    # more sections (IR 7.0). `curves` holds the exact pieces of each section in the
+    # frame of this node, matched: every list has the same length, and piece `j` of one
+    # section goes with piece `j` of the next one, each by its own parameter. An `Arc`
+    # here can have a `u` and a `v` that are neither unit nor perpendicular (an ellipse).
+    sections: list = field(default_factory=list)
+    curves: list = field(default_factory=list)
+    ruled: bool = False              # straight between two sections, else `catmull`
+
+
+@dataclass
 class Bridge:                        # zero-DOF auto-face loft between two built SOLIDS
     a: "GeoNode" = None             # (ROADMAP E2): picks each solid's nearest usable
     b: "GeoNode" = None             # flat face and skins a wall between them — no args
@@ -593,6 +621,10 @@ class Edges:                         # a solid's edges as PATH geometry (a Group
     index: object = None             # vec: direction/normal filter (by=direction|normal)
     #                                  other: the 2nd Edges for by=shared (∂A ∩ ∂B)
     #                                  index: None → all paths; int → the k-th (for `map`)
+    span: object = field(default=None, metadata={"wire": "nondefault"})
+    #                                  `edge @ lo..hi`: the part of each path between two
+    #                                  fractions of its length, from the end that is first
+    #                                  in x, then in y, then in z
 
 
 @dataclass
@@ -866,12 +898,26 @@ def prov_id(span) -> int:
     """A deterministic NONZERO 31-bit id for a source span (0 is reserved for
     'unstamped'). Pure function of position, so the same operand hashes the same
     across evaluations — which is what lets the forward selector and the realize
-    pass agree without sharing objects."""
+    pass agree without sharing objects. A fifth element names the call of the `fn`
+    whose body holds the span (`evaluator._CALL_SITE`)."""
     if not span:
         return 0
-    l, c, el, ec = span
-    h = (int(l) * 1_000_003 + int(c) * 1009 + int(el) * 101 + int(ec)) & 0x7FFFFFFF
+    l, c, el, ec, *call = span
+    h = int(l) * 1_000_003 + int(c) * 1009 + int(el) * 101 + int(ec)
+    for site in call:                     # a node of a `fn` body: which call made it
+        h = h * 31 + int(site)
+    h &= 0x7FFFFFFF
     return h or 1
+
+
+MADE_BY = _vocab.MADE_BY
+
+
+def made_id(owner, by) -> int:
+    """The id of a face that the op `by` (a word of `MADE_BY`) made on an edge of the
+    faces with id `owner`. It names both, so a boolean carries the answer to "whose face"
+    and "made by what" in the one FACE attribute."""
+    return (zlib.crc32(f"{owner}:{by}".encode()) & 0x7FFFFFFF) or 1
 
 
 def walk(g):
@@ -896,17 +942,45 @@ def walk(g):
 
 def prov_table(g) -> dict:
     """{prov_id: span} over every tagged node under `g` — the reverse index the
-    synthesizer uses to turn a stamped face id back into a source span."""
+    synthesizer uses to turn a stamped face id back into a source span. A face that a
+    `bevel` or a `round` made reads as the operand that owns it."""
     out = {}
     for n in walk(g):
         sp = getattr(n, "_prov", None)
         if sp is not None:
-            out.setdefault(prov_id(sp), sp)
+            for i in owned_ids(prov_id(sp)):
+                out.setdefault(i, sp)
     return out
 
 
 def prov_ids(g) -> set:
     """The set of prov ids contributed by the subtree `g` — the forward match set
-    for `faces from <that subtree>`."""
-    return {prov_id(sp) for n in walk(g)
-            if (sp := getattr(n, "_prov", None)) is not None}
+    for `faces from <that subtree>`. The faces that a `bevel` or a `round` made on an
+    operand belong to that operand."""
+    return {i for o in _ordered_ids(g) for i in owned_ids(o)}
+
+
+def owned_ids(owner) -> tuple:
+    """The ids of the faces that belong to `owner`: its own, and those made on them."""
+    return (owner, *(made_id(owner, by) for by in MADE_BY))
+
+
+def made_ids(g, by) -> set:
+    """The match set for `faces from <that subtree>(made: by)`."""
+    return {made_id(o, by) for o in _ordered_ids(g)}
+
+
+def _ordered_ids(g) -> list:
+    """The id of each tagged node of `g` in PREORDER, so the ids of operand `a` of `a ∪ b`
+    come before those of `b`, and the items of a `weld` keep their order."""
+    return [prov_id(sp) for n in walk(g) if (sp := getattr(n, "_prov", None)) is not None]
+
+
+def owner_table(g) -> dict:
+    """id of a face of `g` → (its place in the source, the id that owns it). The FIRST
+    operand owns a face that an op makes between two faces (AF-136)."""
+    out = {}
+    for k, o in enumerate(_ordered_ids(g)):
+        for i in owned_ids(o):
+            out.setdefault(i, (k, o))
+    return out

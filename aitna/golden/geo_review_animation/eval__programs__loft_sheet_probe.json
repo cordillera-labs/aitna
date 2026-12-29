@@ -1,0 +1,75 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "bent",
+        "m_bent"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "fan",
+        "m_fan"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "m_sheet",
+        "sheet"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "m_split",
+        "split"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "bent",
+          "m_bent",
+          0.02976732992826171
+        ],
+        [
+          "fan",
+          "m_fan",
+          0.019999950998402707
+        ]
+      ],
+      "parts": [
+        "bent",
+        "fan",
+        "m_bent",
+        "m_fan"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "bent",
+    "fan",
+    "m_bent",
+    "m_fan",
+    "m_sheet",
+    "m_split",
+    "sheet",
+    "split"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/loft_sheet_probe.aitna",
+  "shape": "loft_sheet_probe",
+  "tier": "animation"
+}

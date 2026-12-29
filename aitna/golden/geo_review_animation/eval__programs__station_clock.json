@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "clock_head__dial",
         "clock_head__drum"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "clock_head__dial",
         "clock_head__rim"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "clock_head__dial",
         "pillar_post"
@@ -25,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "clock_head__drum",
         "clock_head__rim"
@@ -33,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "clock_head__drum",
         "pillar_post"
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "clock_head__rim",
         "pillar_post"
@@ -49,7 +49,17 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-CLASH",
+      "depth": 0.019458247638504057,
+      "parts": [
+        "clock_head__hand",
+        "pillar_post"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "pillar_post",
@@ -76,7 +86,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "clock_head__hand",
         "clock_head__hub"

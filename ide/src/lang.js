@@ -34,11 +34,11 @@ const CONSTS = new Set([
   "true", "false", "π", "τ", "φ", "ℯ", "ϖ",
 ]);
 const MATH = new Set([
-  "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "deg",
+  "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "deg", "turns",
   "min", "max", "hash", "rand", "lerp", "clamp",
 ]);
 
-const OPCHARS = "∪∩∖•∂∅√@=<>*/+-|.,:";
+const OPCHARS = "∪∩∖•∂∅√°◌@=<>*/+-|.,:";
 
 export const aitnaLanguage = StreamLanguage.define({
   name: "aitna",

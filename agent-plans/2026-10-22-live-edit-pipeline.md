@@ -19,6 +19,8 @@ stale mark, and the progressive render. On `kalliope` the P1 p95 fell from
 message, so a new edit cancels a full bake between two materials. For
 `solar_concentrator`, an edit during the full bake now draws its first frame
 5.0 to 5.5 s later (before: 19.6 to 25.4 s); the measurement is §2.3.
+**The first frame before the motion (goal of 2026-12-28) is BUILT** on
+`perf/first-frame-before-tracks`: the measurement is §2.3.1.
 
 ---
 
@@ -272,6 +274,77 @@ The browser test `an edit cancels a full bake between two materials`
 `tex_patterns_probe` the full bake takes 8.0 s, and the new first frame comes
 7.0 s before the old full bake would have ended.
 
+### 2.3.1 The first frame before the motion (2026-12-28, a 4-core container, evidence only)
+
+**The change.** The IDE draws the first frame from the meshes at the rest pose
+(`BuildSession::realize_rest`), and it asks for the motion after that. The motion is
+the table that poses the coupled joints and the clip of the GLB. Both read one set of
+joint rests (`anim::Motion`), which one compile makes for all keys where the clock
+moves joints alone, also inside an instance (`compile::joint_rests`). Where that does
+not hold, `motion_step` runs one compile for each worker message, and a newer edit
+stops the rest. No clock of the corpus needs it.
+
+**Measurement.** Headless Chromium with SwiftShader, each program in a fresh page. A
+cell holds the range of two or three runs, or one run. "Motion" is the first frame that
+the table poses; before the change, it was the first frame. The param change is one
+slider to another value of its domain. Seconds. An example with no coupled joint has no
+motion of its own.
+
+| Example | First frame before | First frame | Motion | Param change: first frame before | First frame | Motion |
+|---|---|---|---|---|---|---|
+| `portal_harbor_crane` | 6.98-8.80 | 1.14-1.35 | 1.44-1.64 | 7.87-8.09 | 0.57-0.66 | 0.91-0.98 |
+| `sensor_tower` | 8.83 | 2.39-2.99 | 2.61-3.27 | no param | | |
+| `solar_concentrator` | 2.72-2.77 | 0.55-0.64 | 0.83-0.89 | 2.23 | 0.25-0.34 | 0.42-0.54 |
+| `hexapod` | 0.39-0.44 | 0.16-0.18 | 0.18-0.31 | no param | | |
+| `gear_spinner_beacon` | 0.31 | 0.35-0.37 | | 0.20 | 0.17-0.28 | |
+| `gyro_gimbal` | 0.19 | 0.21-0.22 | | no param | | |
+| `spectrum_ring` | 0.17 | 0.15-0.22 | | no param | | |
+| `iris_hatch` | 0.14-0.16 | 0.17-0.22 | | 0.13 | 0.09-0.19 | |
+| `chalice` | 0.14 | 0.12-0.15 | | no param | | |
+| `hazard_bollard` | 0.07 | 0.07-0.13 | | 0.06 | 0.05-0.08 | |
+| `faceted_gem` | 0.05 | 0.04-0.07 | | no param | | |
+
+The light examples take the same time as before, inside the noise of this machine.
+
+**`sensor_tower` is over 2 s, and its meshes take the time:** in the run of 2.99 s, 2.5 s
+is the realize of 35 parts. `mast::mast` takes a third of it, and two equal cameras cost the
+same boolean twice. Step 3 (a mesh cache by the hash of the part) removes the second
+camera and most of a param change. A cold first mesh needs a faster boolean or
+step 4 (workers).
+
+**One compile is cheaper too.** The instructions of a parse and a compile (callgrind):
+`portal_harbor_crane` 1297 M before and 601 M now, `solar_concentrator` 329 M and 215 M.
+About a third of the rest is the round trip of a part through JSON (`serde`): the IR
+holds each part as a JSON value, and the seat pass reads it back.
+
+### 2.3.2 The mesh cache (2026-12-28, a 4-core container, evidence only)
+
+The session build of the first frame (`realize_rest`) in Node, on the wasm of the
+IDE. A cell holds two runs, in milliseconds. "Before" is the branch without the cache.
+
+| Edit | Before | With the cache | Parts from the cache |
+|---|---|---|---|
+| `sensor_tower`, first build | 1829, 1769 | 1785, 1858 | 0 of 35 |
+| `sensor_tower`, `alert` | 1508, 1488 | 193, 212 | 35 of 35 |
+| `night_runner`, `paint_hue` | 1418, 1575 | 575, 605 | 63 of 63 |
+| `night_runner`, a new `wheelbase` | 1370-1629 | 1361-1665 | 5 of 63 |
+| `night_runner`, back to a `wheelbase` of 2 builds ago | 1370, 1372 | 588, 489 | 63 of 63 |
+| `portal_harbor_crane`, `tower_height` | 335, 308 | 215, 202 | 109 of 116 |
+| `portal_harbor_crane`, `portal_height` | 332, 254 | 348, 323 | 56 of 116 |
+
+The cache does not make a first build faster, nor an edit that moves or reshapes most
+parts. **The memory of the wasm instance:** `sensor_tower` 31 MB before and 39 MB with the
+cache; `night_runner` 88 MB before and 181 MB after a series of `wheelbase` values, where
+it holds three builds. The store itself holds 9.8 MB for `sensor_tower`, and 42.9, 85.8
+and 118.4 MB for one, two and three builds of `night_runner`. Three full builds are about
+129 MB, so the cap of 128 MB drops the oldest entries there.
+
+The proof: 805 slider series (a, b, a, b) over 338 programs of the corpus and of the IDE
+examples, where each build equals a build with an empty cache. The test drives 840 series
+over 373 programs. The other 35 programs make no mesh: 24 parser cases, 3 library modules
+and 8 flat corpus copies that find no library. The IDE examples hold their libraries, so
+they cover 5 of the 8.
+
 ### 2.4 Bundle size and the wasm profile (2026-10-24, `kalliope`, evidence only)
 
 The IDE wasm bundle was 1.31 MB after brotli, against the soft budget of
@@ -492,7 +565,8 @@ Each step is measured against §1 before the next one starts.
    is a function of its input, and its output can be cached by a content hash
    of that input:
    - a part's mesh, keyed by the hash of its IR subtree and the realize
-     settings;
+     settings (BUILT 2026-12-28 for the build session, with the whole input as the
+     key; DECISIONS, "The mesh cache keys a part by its whole payload");
    - a material's bake, keyed by its texture tree, its charts and the bake
      size;
    - a review pair's verdict, keyed by the two parts' hashes.

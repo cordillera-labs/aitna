@@ -65,6 +65,123 @@ pub enum ParseError {
     /// (`parser_postfreeze.pipe_after_clause_msg`, the same text); `key` is the
     /// clause label. See `pipe_after_clause` for the detection.
     PipeAfterClause { span: Span, key: String },
+    /// A postfix angle unit (`°`, `◌`) that the grammar did not take: spaced
+    /// from its operand, on an operand it does not take, or with no operand.
+    /// Parity twin of the reference's `unit_glue_msg` / `unit_operand_msg` /
+    /// `unit_no_operand_msg` (`parser_postfreeze.py`, the same texts). See
+    /// `stray_unit` for the detection.
+    StrayUnit { span: Span, op: &'static str, why: UnitFault },
+    /// An expression over one of the two depth limits ([`MAX_BRACKETS`],
+    /// [`MAX_OPERATORS`]). `span` is the first token over the limit and `depth`
+    /// is the greatest depth of the program. Parity twin of the reference's
+    /// `too_deep_msg`.
+    TooDeep { span: Span, kind: &'static str, depth: usize, limit: usize },
+}
+
+/// The most brackets that can be open at one token. The reference holds the same
+/// value (`parser_postfreeze.MAX_BRACKETS`). The deepest corpus program has 12.
+///
+/// Every pass over a tree recurses once per level. Without a limit a deep source
+/// ended the process with a stack overflow, and an abort in the browser ends the
+/// wasm instance.
+pub const MAX_BRACKETS: usize = 64;
+/// The most operators on one path down an expression, as [`check_depth`] counts
+/// them (`parser_postfreeze.MAX_OPERATORS`). The deepest corpus program has 24.
+pub const MAX_OPERATORS: usize = 500;
+
+/// Refuse a program with too many open brackets, or with an expression that is
+/// too many operators deep, before the parser recurses into it.
+///
+/// The operator depth is an upper bound of the depth of the tree: the operators and
+/// clause words between two separators (`,` or a statement end), plus the deepest
+/// operand among them, plus the same count for each bracket pair around it. A
+/// bracket pair is one level, and so is each further pair on one operand (`f(a)(b)`).
+fn check_depth(toks: &[Tok], spans: &[(u32, u32)]) -> Result<(), ParseError> {
+    // per open bracket: operators, pairs on this operand, deepest operand, deepest part
+    let mut levels = vec![[0usize; 4]];
+    // the operators of the levels around the innermost one
+    let mut outside = 0;
+    // (the greatest depth, the index of the first token over the limit)
+    let mut brackets = (0, None);
+    let mut operators = (0, None);
+    for (i, t) in toks.iter().enumerate() {
+        let n = levels.len() - 1;
+        let top = &mut levels[n];
+        match t {
+            Tok::Newline | Tok::Op { op: Op::Comma, .. } => {
+                *top = [0, 0, 0, top[3].max(top[0] + top[2])];
+                continue;
+            }
+            Tok::Op { op: Op::RParen | Op::RBrack | Op::RBrace, .. } => {
+                if n > 0 {
+                    let part = top[3].max(top[0] + top[2]);
+                    levels.pop();
+                    let top = &mut levels[n - 1];
+                    outside -= top[0] + top[1];
+                    top[2] = top[2].max(top[1] + part);
+                }
+            }
+            Tok::Op { op: Op::LParen | Op::LBrack | Op::LBrace, .. } => {
+                top[1] += 1;
+                outside += top[0] + top[1];
+                levels.push([0; 4]);
+            }
+            Tok::Op { op: Op::Colon | Op::Eq, .. } => {}
+            // a field access stays on its operand
+            Tok::Op { op: Op::Dot, .. } => top[0] += 1,
+            Tok::Op { .. }
+            | Tok::Name(
+                "union" | "difference" | "intersect" | "boundary" | "of" | "on" | "along" | "from"
+                | "with",
+            ) => {
+                top[0] += 1;
+                top[1] = 0;
+            }
+            _ => {}
+        }
+        let top = levels[levels.len() - 1];
+        for (seen, depth, limit) in [
+            (&mut brackets, levels.len() - 1, MAX_BRACKETS),
+            (&mut operators, outside + top[0] + top[1].max(top[2]), MAX_OPERATORS),
+        ] {
+            seen.0 = depth.max(seen.0);
+            if depth > limit && seen.1.is_none() {
+                seen.1 = Some(i);
+            }
+        }
+    }
+    for (kind, (depth, at), limit) in
+        [("brackets", brackets, MAX_BRACKETS), ("operators", operators, MAX_OPERATORS)]
+    {
+        if let Some(i) = at {
+            let (start, end) = spans[i];
+            return Err(ParseError::TooDeep { span: Span { start, end }, kind, depth, limit });
+        }
+    }
+    Ok(())
+}
+
+/// Why the grammar refused a postfix angle unit.
+#[derive(Clone, Debug)]
+pub enum UnitFault {
+    /// Whitespace before the operator. Holds the operand as the message shows it.
+    Spaced(String),
+    /// The operand is a name.
+    OnName(String),
+    /// The operand is another form (a call, a vector, a second unit).
+    OnOperand,
+    /// Nothing before the operator.
+    NoOperand,
+}
+
+/// The function a postfix angle unit denotes (`vocab.UNIT_OPS`): `45°` is
+/// `deg(45)`, `(1/7)◌` is `turns(1/7)`. `None` for any other operator.
+pub(crate) fn unit_fn(op: &str) -> Option<&'static str> {
+    match op {
+        "°" => Some("deg"),
+        "◌" => Some("turns"),
+        _ => None,
+    }
 }
 
 impl ParseError {
@@ -80,6 +197,9 @@ impl ParseError {
                 Span { start: at, end: at }
             }
         };
+        if let Some((op, why)) = stray_unit(&e, toks) {
+            return ParseError::StrayUnit { span, op, why };
+        }
         if let Some((bspan, token)) = applied_value_bracket_token(&e, toks, spans) {
             return ParseError::AppliedValue { span: bspan, token };
         }
@@ -105,6 +225,8 @@ impl ParseError {
             ParseError::WithBlock { span } => *span,
             ParseError::AppliedValue { span, .. } => *span,
             ParseError::PipeAfterClause { span, .. } => *span,
+            ParseError::StrayUnit { span, .. } => *span,
+            ParseError::TooDeep { span, .. } => *span,
         }
     }
 
@@ -121,7 +243,7 @@ impl ParseError {
     /// and a line index for a full editor diagnostic).
     pub fn message(&self) -> String {
         match self {
-            ParseError::Lex(e) => format!("unexpected {:?}", e.ch),
+            ParseError::Lex(e) => e.message(),
             ParseError::Parse { expected, .. } => format!("expected {expected}"),
             ParseError::WithBlock { .. } => String::from(
                 "`with { … }` is no longer a body block — use `of { … }`. \
@@ -135,6 +257,30 @@ impl ParseError {
             ParseError::AppliedValue { token, .. } => format!(
                 "unexpected {token}: a value can't take an argument list — \
                  arguments belong in the head's own parentheses, `head(a, b)`."
+            ),
+            ParseError::StrayUnit { op, why, .. } => {
+                let func = unit_fn(op).unwrap_or_default();
+                let on = |what: &str, x: &str| {
+                    format!(
+                        "`{op}` takes a number or a parenthesized expression, not {what} — \
+                         write `{func}({x})` or `({x}){op}`."
+                    )
+                };
+                match why {
+                    UnitFault::Spaced(shown) => format!(
+                        "`{op}` must be glued to its operand — write `{shown}{op}`, with no space."
+                    ),
+                    UnitFault::OnName(n) => on(&format!("the name `{n}`"), n),
+                    UnitFault::OnOperand => on("this operand", "x"),
+                    UnitFault::NoOperand => format!(
+                        "`{op}` has no operand — a unit operator follows its number or its \
+                         parenthesized expression, `0.25{op}` or `(1/7){op}`."
+                    ),
+                }
+            }
+            ParseError::TooDeep { kind, depth, limit, .. } => format!(
+                "this expression is too deep: {depth} levels of {kind}, and the limit is \
+                 {limit}. Give an inner part of it a name with `let`."
             ),
             ParseError::PipeAfterClause { key, .. } => {
                 let eg = if key == "ease" {
@@ -161,8 +307,69 @@ impl std::fmt::Display for ParseError {
             ParseError::WithBlock { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::AppliedValue { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::PipeAfterClause { .. } => write!(f, "parse error: {}", self.message()),
+            ParseError::StrayUnit { .. } => write!(f, "parse error: {}", self.message()),
+            ParseError::TooDeep { .. } => write!(f, "parse error: {}", self.message()),
         }
     }
+}
+
+/// A postfix angle unit where the furthest parse failure lands. The grammar takes
+/// a GLUED unit after a `NUM` and after a grouping `(expr)`, so a unit token at the
+/// failure position is one it could not take. The tokens before it say why.
+fn stray_unit(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> Option<(&'static str, UnitFault)> {
+    let Some(Tok::Op { op: op @ (Op::Degree | Op::Turn), glued }) = toks.get(e.location) else {
+        return None;
+    };
+    let before = &toks[..e.location];
+    let why = match before.last() {
+        Some(Tok::Num(n)) if !glued => UnitFault::Spaced((*n).to_string()),
+        Some(Tok::Op { op: Op::RParen, .. }) if !glued && ends_in_grouping(before) => {
+            UnitFault::Spaced("(…)".to_string())
+        }
+        Some(Tok::Name(n))
+            if *n != "empty" && !matches!(before, [.., Tok::Op { op: Op::Dot, .. }, _]) =>
+        {
+            UnitFault::OnName((*n).to_string())
+        }
+        Some(
+            Tok::Num(_) | Tok::Str(_) | Tok::Name(_) | Tok::Sort(_)
+            | Tok::Op {
+                op: Op::RParen | Op::RBrack | Op::RBrace | Op::Empty | Op::Degree | Op::Turn,
+                ..
+            },
+        ) => UnitFault::OnOperand,
+        _ => UnitFault::NoOperand,
+    };
+    Some((op.as_str(), why))
+}
+
+/// Do these tokens end in a grouping `(expr)`, as opposed to a call's argument
+/// list or a vector? A `(` GLUED to an operand opens an argument list.
+fn ends_in_grouping(toks: &[Tok]) -> bool {
+    let mut depth = 0usize;
+    let mut vector = false;
+    for (i, t) in toks.iter().enumerate().rev() {
+        let Tok::Op { op, glued } = t else { continue };
+        match op {
+            Op::RParen | Op::RBrack | Op::RBrace => depth += 1,
+            Op::LParen | Op::LBrack | Op::LBrace => {
+                depth -= 1;
+                if depth == 0 {
+                    let after_operand = matches!(
+                        toks[..i].last(),
+                        Some(
+                            Tok::Name(_)
+                                | Tok::Op { op: Op::RParen | Op::RBrack | Op::RBrace, .. }
+                        )
+                    );
+                    return !(vector || (*glued && after_operand));
+                }
+            }
+            Op::Comma if depth == 1 => vector = true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// A `|>` where the furthest parse failure lands, right after an `animate`
@@ -617,6 +824,16 @@ fn apply_post(spans: &[(u32, u32)], head: Expr, op: PostOp, hi: usize) -> Expr {
     .spanned(sp)
 }
 
+/// Wrap an operand in its postfix angle unit, if it has one. The node is a
+/// `Unary` whose op is the glyph, and its span covers `[lo, hi)`: the operand, a
+/// grouping's parentheses, and the glyph.
+fn apply_unit(spans: &[(u32, u32)], x: Expr, unit: Option<String>, lo: usize, hi: usize) -> Expr {
+    match unit {
+        Some(op) => ExprKind::Unary(op, Box::new(x)).spanned(span_of(spans, lo, hi)),
+        None => x,
+    }
+}
+
 /// Left-fold a `..` chain into nested first-class `Range` nodes: `a..b..c` →
 /// `Range(Range(a,b), c)` (mirrors the reference `parse_range`; the checker
 /// rejects a chained range via E-RANGE-CHAIN by inspecting the LEFT endpoint).
@@ -841,7 +1058,9 @@ peg::parser! {
 
         // ---- atoms ----
         rule atom() -> Expr =
-            lo:position!() n:num_t() hi:position!() { ExprKind::Num(n.to_string()).spanned(span_of(spans, lo, hi)) }
+            lo:position!() n:num_t() hi:position!() u:unit_op()? end:position!() {
+                apply_unit(spans, ExprKind::Num(n.to_string()).spanned(span_of(spans, lo, hi)), u, lo, end)
+            }
             / lo:position!() s:str_t() hi:position!() { ExprKind::Str(s.to_string()).spanned(span_of(spans, lo, hi)) }
             / lo:position!() s:sort_t() hi:position!() { ExprKind::Sort(s.to_string()).spanned(span_of(spans, lo, hi)) }
             / lo:position!() op(Op::Empty) hi:position!() { ExprKind::Empty(None).spanned(span_of(spans, lo, hi)) }
@@ -859,13 +1078,23 @@ peg::parser! {
 
         // paren: grouping (1 item) or a vector tuple (2+); no trailing comma
         rule paren() -> Expr =
-            lo:position!() op(Op::LParen) first:expr() rest:(op(Op::Comma) e:expr() { e })* op(Op::RParen) hi:position!() {
+            lo:position!() op(Op::LParen) first:expr() rest:(op(Op::Comma) e:expr() { e })* op(Op::RParen)
+            u:group_unit(rest.is_empty()) hi:position!() {
                 if rest.is_empty() {
-                    first
+                    apply_unit(spans, first, u, lo, hi)
                 } else {
                     let mut v = vec![first]; v.extend(rest); ExprKind::Vec(v).spanned(span_of(spans, lo, hi))
                 }
             }
+        // The postfix angle unit (§3.6): GLUED, on a NUM or on a grouping only. It is
+        // part of the atom, so it binds tighter than every other operator.
+        rule unit_op() -> String =
+            gop(Op::Degree) { "°".into() } / gop(Op::Turn) { "◌".into() }
+        rule group_unit(grouping: bool) -> Option<String> =
+            u:(when(grouping) o:unit_op() { o })? { u }
+        // Zero-width gate: a refusal stays at the position of the unit token.
+        rule when(ok: bool) =
+            {? if ok { Ok(()) } else { Err("an operator or delimiter") } }
         rule list() -> Expr =
             lo:position!() op(Op::LBrack) items:list_items() op(Op::RBrack) hi:position!() { ExprKind::List(items).spanned(span_of(spans, lo, hi)) }
         rule list_items() -> Vec<Expr> =
@@ -1341,10 +1570,14 @@ fn locate_applied_bracket(src: &str, from: u32) -> (Span, String) {
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
     let _t = crate::timings::span(crate::timings::Stage::Parse);
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
+    check_depth(&toks, &spans)?;
     let stmts = aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     if let Some(from) = find_applied_value(&stmts) {
         let (span, token) = locate_applied_bracket(src, from);
         return Err(ParseError::AppliedValue { span, token });
+    }
+    if src.contains("hull") || src.contains("fill") {
+        crate::level::mark(&stmts);
     }
     Ok(stmts)
 }
@@ -1352,6 +1585,7 @@ pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
 /// Parse a single post-freeze expression.
 pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
+    check_depth(&toks, &spans)?;
     let expr = aitna::single_expr(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     let mut hits = Vec::new();
     walk_expr_for_applied_value(&expr, &mut hits);
@@ -1373,6 +1607,45 @@ mod tests {
         }
     }
 
+    /// The two depth limits, at the limit and one over it. The same cases are in
+    /// `run_tests.py` (`DEPTH_CASES`), with the same messages.
+    #[test]
+    fn an_expression_over_a_depth_limit_is_refused() {
+        let over = |src: &str| match parse_expr(src) {
+            Ok(_) => String::new(),
+            Err(e) => e.message(),
+        };
+        let nest = |open: &str, n: usize| format!("{}1{}", open.repeat(n), ")".repeat(n));
+        let brackets = |d: usize| {
+            format!(
+                "this expression is too deep: {d} levels of brackets, and the limit is 64. \
+                 Give an inner part of it a name with `let`."
+            )
+        };
+        let operators = brackets(501).replace("brackets", "operators").replace("64", "500");
+        assert_eq!(over(&nest("(", 64)), "");
+        assert_eq!(over(&nest("(", 65)), brackets(65));
+        assert_eq!(over(&nest("(", 50000)), brackets(50000));
+        assert_eq!(over(&nest("abs(", 64)), "");
+        // a call is one level below its operator
+        for (op, max) in [("+1", 500), (".b", 500), (" |> f(1)", 499), (" union f(1)", 499)] {
+            assert_eq!(over(&format!("a{}", op.repeat(max))), "", "{op}");
+            assert_eq!(over(&format!("a{}", op.repeat(max + 1))), operators, "{op}");
+        }
+        for op in ["-", "√", "∂", "boundary "] {
+            assert_eq!(over(&format!("{}a", op.repeat(501))), operators, "{op}");
+        }
+        // a chain AFTER the brackets is above them in the tree
+        let chain = |n: usize| format!("{}{}", nest("(", 60), "+1".repeat(n));
+        assert_eq!(over(&chain(440)), "");
+        assert_eq!(over(&chain(441)), operators);
+        // a second argument list is above the first
+        assert_eq!(over(&format!("a{}", "(1)".repeat(500))), "");
+        assert_eq!(over(&format!("a{}", "(1)".repeat(501))), operators);
+        // the items of a list are beside each other, not below
+        assert_eq!(over(&format!("[{}a]", "a+a+a, ".repeat(2000))), "");
+    }
+
     // ---- real-span coverage (Stage 2) ----
 
     /// The substring the span points at, for assertions against source text.
@@ -1383,6 +1656,48 @@ mod tests {
     /// Parse a single expression and return it (panicking on failure).
     fn one_expr(src: &str) -> Expr {
         parse_expr(src).expect("parses as an expression")
+    }
+
+    // ---- the postfix angle units (§3.6) ----
+
+    #[test]
+    fn an_angle_unit_binds_tighter_than_every_operator() {
+        let src = "-0.25◌";
+        let e = one_expr(src);
+        let ExprKind::Unary(op, x) = &e.kind else { panic!("{e:?}") };
+        assert_eq!(op, "neg");
+        assert!(matches!(&x.kind, ExprKind::Unary(u, n) if u == "◌" && matches!(n.kind, ExprKind::Num(_))));
+        assert_eq!(slice(src, x.span), "0.25◌");
+        let src = "2*(1/7)◌";
+        let e = one_expr(src);
+        let ExprKind::Bin(op, _, r) = &e.kind else { panic!("{e:?}") };
+        assert_eq!(op, "*");
+        assert!(matches!(&r.kind, ExprKind::Unary(u, _) if u == "◌"));
+        assert_eq!(slice(src, r.span), "(1/7)◌", "the span covers the parentheses");
+    }
+
+    #[test]
+    fn a_refused_angle_unit_names_the_spelling_to_write() {
+        // (source, a fragment of the message). The reference raises the same texts
+        // (`parser_postfreeze.unit_glue_msg` and its siblings), at the same column.
+        for (expr, col, want) in [
+            ("0.25 ◌", 5, "write `0.25◌`, with no space"),
+            ("(1/7) ◌", 6, "write `(…)◌`, with no space"),
+            ("frac◌", 4, "write `turns(frac)` or `(frac)◌`"),
+            ("frac °", 5, "write `deg(frac)` or `(frac)°`"),
+            ("cos(1)°", 6, "not this operand"),
+            ("(1, 2)◌", 6, "not this operand"),
+            ("45°°", 4, "not this operand"),
+            ("◌0.25", 0, "has no operand"),
+            ("45°(3)", 4, "a value can't take an argument list"),
+            ("1 + \u{301}2", 4, "a combining mark with no base character"),
+            ("0.25◌\u{301}", 7, "after '◌': no token takes a combining mark here"),
+        ] {
+            let src = format!("d = {expr}");
+            let e = parse(&src).expect_err(expr);
+            assert!(e.message().contains(want), "{expr}: {}", e.message());
+            assert_eq!(e.span().start, 4 + col, "{expr}");
+        }
     }
 
     // ---- located parse-error diagnostics (message + span for IDE use) ----

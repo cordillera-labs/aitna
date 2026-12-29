@@ -9,6 +9,7 @@ the let-graph is acyclic, so a cycle here is a bug, not user error).
 """
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
+import copy
 import math
 from fractions import Fraction
 from .. import fmath
@@ -29,6 +30,8 @@ from . import geo as G
 from . import curve as _curve
 from .. import units as _units
 from . import chart as _chart
+from . import hull as _hull
+from . import loft as _loft
 from . import arrange as _arrange
 from .. import exactnum as XN
 
@@ -80,7 +83,7 @@ class ChartedMark:
 
 class XFrame(tuple):
     """A Frame VALUE `("frame", origin, normal, up, right)` whose components are
-    the f64 LOWERING of an EXACT frame (ruling Q15, `B-ZFIGHT` Part 2). `x`
+    the f64 LOWERING of an EXACT frame (ruling Q15, `W-ZFIGHT` Part 2). `x`
     holds the exact `(origin, normal, up, right)`. Every consumer reads the
     tuple's floats; only the consumers of the first scope read `x` (`_v3x`,
     `.origin`, `rotate(a, F)`). A transform of the frame builds a plain tuple,
@@ -101,7 +104,7 @@ def frame_x(v):
 
 class XTup(tuple):
     """An anchor VALUE `("axis", pivot, dir)` or `("segment", a, b)` whose two
-    vectors are EXACT (`B-ZFIGHT` Part 2, exact joint pivots). The tuple holds
+    vectors are EXACT (`W-ZFIGHT` Part 2, exact joint pivots). The tuple holds
     the f64 values every consumer reads, computed as before; `x` holds the
     exact pair. Only the joint layer (`_eval_direct_joints`) and the anchor
     node (`ir.compile_ir`) read `x`. A transform builds a plain tuple, so the
@@ -138,32 +141,30 @@ def plain_anchor(v, expr=None):
 
 
 def exact_anchor_expr(expr) -> bool:
-    """Does an ANCHOR statement's expression carry an exact `axis` record?
+    """Does an ANCHOR statement's expression, behind its names (`Env.follow`),
+    carry an exact `axis` record?
     Only the constructor `axis(...)` does (the Rust `compile_anchor` reads the
     constructor; a `fn` result is not one)."""
     return isinstance(expr, A.Call) and expr.head == "axis"
 
 
-def resolve_to_expr(e, dm):
-    """A joint target through its `let` / anchor name bindings
-    (`compile::resolve_to_expr`)."""
-    seen = set()
-    while isinstance(e, A.Name) and e.id not in seen:
-        seen.add(e.id)
-        nxt = dm.get(e.id)
-        if nxt is None:
-            break
-        e = nxt
-    return e
+# The runtime half of the `axis(…)` argument rule; `checker.py` holds the static
+# half. The Rust twin is `eval::AXIS_ARG_MSG`.
+AXIS_ARG_MSG = ("axis(…) needs a straight line — a `segment(a, b)` or a "
+                "direction `(x, y, z)`")
 
 
-def exact_target_expr(e, dm) -> bool:
-    """Does a joint target's EXPRESSION admit an exact `axis` / `segment`
-    value? The Rust joint layer reads them off the constructors only
-    (`compile::eval_joint_target_both`): `segment(...)`, `axis(...)` and a
-    frame selector (`f.normal`, `.axis`, `.up`, `.right`). An exact FRAME value
-    is exact from any expression."""
-    r = resolve_to_expr(e, dm)
+# The twin of `compile::JOINT_TARGET_MSG`.
+JOINT_TARGET_MSG = ("the `to:` target gives no line — it needs an axis, a Frame or "
+                    "a Path")
+
+
+def exact_target_expr(r) -> bool:
+    """Does a joint target's EXPRESSION, behind its names (`Env.follow`), admit
+    an exact `axis` / `segment` value? The Rust joint layer reads them off the
+    constructors only (`compile::eval_target_expr`): `segment(...)`, `axis(...)` and
+    a frame selector (`f.normal`, `.axis`, `.up`, `.right`). An exact FRAME value is
+    exact from any expression."""
     if isinstance(r, A.Call):
         return r.head in ("segment", "axis")
     return isinstance(r, A.FieldAcc) and r.name in ("normal", "axis", "up", "right")
@@ -217,6 +218,7 @@ VALUE_DEFS = (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
 TAU = _vocab.TAU
 CONSTS = {**_vocab.CONSTS, **_vocab.BOOLS}   # math constants + true/false
 MATH1, MATH2 = _vocab.MATH1, _vocab.MATH2
+_POSES = ("move", "rotx", "roty", "rotz", "rotate", "scale", "align")
 PRIM_PARAMS = _vocab.PRIM_PARAMS     # prim arg NAMES — the SAME table the checker validates
 
 
@@ -279,10 +281,77 @@ def _require_finite_uv(u: float, v: float) -> None:
         raise EvalError(ERR_CHART_COORD_NONFINITE)
 
 
+# The CALL SITE under which a `fn` body runs: `()` outside each call, else a
+# one-element tuple with a number for the chain of calls. `Env.eval` appends it to
+# the provenance span. Without it, `let a = tube(1)` and `let b = tube(2)` carry
+# one identity, the span inside the body of `tube`, and `finish (faces from a)`
+# paints both. A name of the enclosing scope is evaluated outside the chain
+# (`Env._resolve_def`), so its identity does not depend on who reads it first.
+_CALL_SITE = [()]
+
+
 class FnVal:
     def __init__(self, stmt: A.FnStmt, env: "Env"):
         self.stmt = stmt
         self.env = env  # closure environment (defining scope)
+
+
+class BlockScope(dict):
+    """The locals of one block. `lets` holds the expression of each `let`, for a
+    site that reads the SYNTAX of an argument (`Scope.follow`)."""
+
+    def __init__(self):
+        super().__init__()
+        self.lets: Dict[str, A.Node] = {}
+        # `let` name -> the `mid`s that its unit minted (`Env._unit_mids`)
+        self.unit_mids: Dict[str, frozenset] = {}
+
+
+class Scope:
+    """The scope that an expression is written in: an `Env` and the first `depth`
+    of its local scopes.
+
+    `follow` is the ONE way from a name to the expression that it stands for. A
+    site that reads the syntax of an argument (`halfspace(plane(…))`, `strut(…)`,
+    `panel … on planar(…)`) calls it first, because a name does not change a
+    result (the naming law, `aitna/test_naming_law.py`). The Rust twin is
+    `eval.rs::Env::follow`."""
+    __slots__ = ("env", "depth")
+
+    def __init__(self, env: "Env", depth: int):
+        self.env, self.depth = env, depth
+
+    def follow(self, e):
+        """`(node, scope)`: the expression behind `e`, through each `let` (and each
+        `anchor`, `surface` and `part`) name, and the scope to evaluate its pieces
+        in. A parameter or a binder has no expression, so the walk stops there."""
+        at, hops = self, 0
+        while isinstance(e, A.Name) and hops < 64:
+            env, depth, nxt = at.env, at.depth, None
+            i = next((i for i in reversed(range(depth)) if e.id in env.locals[i]), None)
+            if i is not None:
+                nxt, depth = getattr(env.locals[i], "lets", {}).get(e.id), i + 1
+            else:
+                while e.id not in env.params and e.id not in env.defs and env.outer is not None:
+                    env = env.outer             # as `Env.lookup` falls through
+                if e.id not in env.params and e.id in env.defs:
+                    nxt, depth = getattr(env.defs[e.id], "expr", None), 0
+                    env._note_dep(e.id)
+            if nxt is None:
+                break
+            e, at, hops = nxt, Scope(env, depth), hops + 1
+        return e, at
+
+    def eval(self, e):
+        """The value of `e` in this scope."""
+        full = self.env.locals
+        if self.depth == len(full):
+            return self.env.eval(e)
+        self.env.locals = full[:self.depth]
+        try:
+            return self.env.eval(e)
+        finally:
+            self.env.locals = full
 
 
 class Env:
@@ -335,6 +404,9 @@ class Env:
         # written while a resolution is in flight, so it costs nothing on a
         # shape with no derived bindings.
         self.deps: Dict[str, set] = {}
+        # Material identity through a `let`: see `_unit_mids`.
+        self.unit_mids: Dict[str, frozenset] = {}
+        self._shared_mids: set = set()
         self._dep_stack: List[set] = []
         # part -> seat host (`relation_resolution.seat_host_map`), computed on
         # first use and only while an instance-record collector is open — the
@@ -381,15 +453,21 @@ class Env:
     def pop(self):
         self.locals.pop()
 
+    def follow(self, e):
+        """`Scope.follow` from the scope that is evaluating now."""
+        return Scope(self, len(self.locals)).follow(e)
+
     def lookup(self, name: str):
         for sc in reversed(self.locals):
             if name in sc:
-                return sc[name]
+                own = getattr(sc, "unit_mids", {}).get(name)
+                return _own_materials(sc[name], own) if own else sc[name]
         if name in self.params:
             return self.params[name]
         if name in self.cache:
             self._note_dep(name)
-            return self.cache[name]
+            own = self.unit_mids.get(name)
+            return _own_materials(self.cache[name], own) if own else self.cache[name]
         if name in self.defs:
             val = self._resolve_def(name)
             self._note_dep(name)
@@ -418,6 +496,31 @@ class Env:
                 f"sibling sub-shape or a file-level fn/let, evaluate with the program: "
                 f"eval_shape(sd, params, program=<file nodes>).")
         raise EvalError(f"unbound name '{name}'")
+
+    def _unit_mids(self, val, start: int) -> frozenset:
+        """The `mid`s that belong to the UNIT `val`, the value of a `let` whose
+        evaluation began at `_MID_LOG[start]`. Empty when `val` is not a unit.
+
+        To name an expression does not change the result (the naming law). A unit
+        that is written out at each use has materials of its own at each use, so
+        each read of the name gives them new `mid`s (`_own_materials`). The Rust
+        core evaluates the expression again at each use.
+
+        A material that the unit receives from this scope (`m(paint: steel)`) is
+        not the unit's own: every use shares it. Its definition can evaluate for
+        the first time inside this `let`, so `_shared_mids` holds the mints of
+        every definition that is not a unit."""
+        if not (isinstance(val, G.Group) and val.rig is not None and val.rig.finishes):
+            return frozenset()
+        shared, todo, seen = set(), [self], set()
+        while todo:
+            env = todo.pop()
+            if env is None or id(env) in seen:
+                continue
+            seen.add(id(env))
+            shared |= env._shared_mids
+            todo += [env.outer, *env.modules.values()]
+        return frozenset(_MID_LOG[start:]) - shared
 
     def _note_dep(self, name: str):
         """Record `name` (and everything ITS evaluation touched) in every
@@ -451,6 +554,11 @@ class Env:
         st = self.defs[name]
         self._resolving.add(name)
         self._dep_stack.append(set())
+        call_site, _CALL_SITE[0] = _CALL_SITE[0], ()      # see `_CALL_SITE`
+        # The definition sees its own scope alone. A caller's binder or block `let`
+        # can have the name of something that the definition reads.
+        callers, self.locals = self.locals, []
+        minted = len(_MID_LOG)
         try:
             if isinstance(st, A.ParamStmt):
                 val = self.params.get(name)
@@ -462,6 +570,9 @@ class Env:
                 if isinstance(val, FnVal):
                     _refuse_callable_head("let", name)
                 self.cache[name] = val
+                own = self._unit_mids(val, minted)
+                if own:
+                    self.unit_mids[name] = own
             elif isinstance(st, A.FnStmt):
                 self.cache[name] = FnVal(st, self)
             elif isinstance(st, A.PartStmt):
@@ -475,8 +586,12 @@ class Env:
             else:
                 raise EvalError(f"cannot resolve '{name}' ({type(st).__name__})")
         finally:
+            _CALL_SITE[0] = call_site
+            self.locals = callers
             self.deps[name] = self._dep_stack.pop()
             self._resolving.discard(name)
+            if name not in self.unit_mids:
+                self._shared_mids.update(_MID_LOG[minted:])
         return self.cache[name]
 
     # ------------------------------------------------------------------ #
@@ -488,7 +603,7 @@ class Env:
         # produced it, INNERMOST-wins (a `let`/pipe/paren pass-through leaves the leaf's
         # own tag intact because it's already set). Rides into faces at realize time.
         if type(v) in _GEO_SET and getattr(v, "_prov", None) is None and node is not None:
-            v._prov = (node.line, node.col, node.end_line, node.end_col)
+            v._prov = (node.line, node.col, node.end_line, node.end_col) + _CALL_SITE[0]
         return v
 
     def _eval_dispatch(self, node: A.Node) -> Any:
@@ -498,7 +613,7 @@ class Env:
         return m(node)
 
     def _ev_Num(self, n: A.Num):
-        # the exact design value of the literal's TEXT (`B-ZFIGHT` Part 2);
+        # the exact design value of the literal's TEXT (`W-ZFIGHT` Part 2);
         # a synthesized node has no text, and its f64 is its value
         if n.text is not None:
             return XN.lit(n.text, n.ratio)
@@ -581,6 +696,10 @@ class Env:
             return base[("x", "y", "z").index(n.name)]
         raise EvalError(f"cannot evaluate member access '.{n.name}'")
 
+    def _ev_EmptyLit(self, n: A.EmptyLit):
+        """`∅` is the empty group: the identity of ∪, and a part with no geometry."""
+        return G.Group([])
+
     def _ev_VecLit(self, n: A.VecLit):
         return tuple(self.eval(it) for it in n.items)
 
@@ -595,11 +714,15 @@ class Env:
             return -v
         if n.op == "√":
             return XN.sqrt(self.eval(n.operand))
+        if n.op in _vocab.UNIT_OPS:        # `45°` = deg(45), `(1/7)◌` = turns(1/7)
+            return XN.MATH1[_vocab.UNIT_OPS[n.op]](self.eval(n.operand))
         if n.op == "∂":
             # boundary: the rim of a FACE selector → real edge geometry (a Group of
             # Paths). `∂ (planar on s normal:n)` / `∂ (faces s)[k]` → the face's edge
             # loop. Anything else (a closed solid, already-edge value) passes through —
             # the checker forbids `∂` of a closed shell (no single boundary).
+            if isinstance(n.operand, A.VecLit):
+                self._check_signature("boundary", len(n.operand.items))
             v = self.eval(n.operand)
             if isinstance(v, (G.SurfaceSel, G.Faces)):
                 return G.Edges(child=v, by="boundary")
@@ -709,15 +832,18 @@ class Env:
         return (self.eval(n.lo), self.eval(n.hi))
 
     def _ev_Block(self, n: A.Block):
-        scope: Dict[str, Any] = {}
+        scope = BlockScope()
         self.push(scope)
         try:
             for st in n.stmts:
                 if isinstance(st, A.LetStmt):
+                    minted = len(_MID_LOG)
                     val = self.eval(st.expr)
                     if isinstance(val, FnVal):
                         _refuse_callable_head("let", st.name)
                     scope[st.name] = val
+                    scope.unit_mids[st.name] = self._unit_mids(val, minted)
+                    scope.lets[st.name] = st.expr
                 elif isinstance(st, A.FnStmt):
                     _refuse_callable_head("fn", st.name)
                     scope[st.name] = FnVal(st, self)
@@ -727,7 +853,7 @@ class Env:
 
     def _ev_Pipe(self, n: A.Pipe):
         subj = self.eval(n.left)
-        return self.apply_transform(subj, n.right)
+        return self.apply_transform(subj, n.right, n.left)
 
     def _ev_At(self, n: A.At):
         # derived anchors: `solid @ center`/`@ axis` measure the geometry → a Frame
@@ -741,7 +867,8 @@ class Env:
             # a Surface's `center` is its chart (0.5,0.5) seat — the SAME Frame as
             # `surf @ (0.5,0.5)` (real face normal + in-plane tangents), not the
             # flattened centroid frame (which would force up = +Z and lose the seat).
-            if n.coord.id in ("center", "centre") and self._is_surface_value(base):
+            if (n.coord.id in ("center", "centre") and self._is_surface_value(base)
+                    and not _chart.is_solid_loft(base)):
                 ch = _chart.surface_chart(self, base)
                 if not ch.charted:
                     # `@ center` on an UN-chartable surface (a loft/bevel face with no
@@ -782,7 +909,15 @@ class Env:
                 return sa
         # `path @ t` / `tube @ t` — a scalar fraction along a spine → an oriented
         # Frame (point + tangent). `@ 0.5` is the midpoint.
-        if not isinstance(n.coord, A.Range):
+        node = self.follow(n.coord)[0]           # a range can have a name
+        part = None
+        if isinstance(base, G.Edges) and not isinstance(node, A.VecLit):
+            part = self.eval(n.coord)
+        if isinstance(base, G.Edges) and not (isinstance(part, tuple) and len(part) == 2):
+            raise EvalError("`edge @ t` as a POINT is not built: only the mesh knows where the "
+                            "edge is. A range is a selector, `edge @ 0.3..0.7`; for a point use "
+                            "a face, `top @ (u, v)`")
+        if part is None and not isinstance(node, A.Range):
             pts = self._geo_path_pts(base)
             if pts:
                 tv = self.eval(n.coord)
@@ -791,8 +926,13 @@ class Env:
                     if s:
                         return self._make_frame(s[0], s[1])
             return base
-        # `@ lo..hi` (sub-range / sub-path) — pass the base through.
-        return base
+        if part is None or base.span is not None:
+            raise EvalError("`@ lo..hi` takes a part of an EDGE of a solid, one time "
+                            "(`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)")
+        lo, hi = map(float, part)
+        if not 0.0 <= lo < hi <= 1.0:
+            raise EvalError(f"`@ {lo:g}..{hi:g}` of an edge: the range goes up, inside 0..1")
+        return replace(base, span=(lo, hi))
 
     def _relieved(self, o, n):
         """Land a face-chart frame origin on the RELIEVED surface (§3.9): inside
@@ -834,7 +974,7 @@ class Env:
 
     # --- surface placement domain (§3.8) -------------------------------------
     def _is_surface_value(self, v) -> bool:
-        if isinstance(v, (G.SurfaceSel, G.SubSurf, G.SideRef, G.Sweep, G.Loft)):
+        if isinstance(v, (G.SurfaceSel, G.SubSurf, G.SideRef, G.Sweep, G.Loft, G.LoftN)):
             return True
         # a `faces from <halfspace>` cut face is a chartable Surface (§10), so a
         # sub-patch `S @ (a..b,c..d)` / a seat `S @ (u,v)` composes on it too.
@@ -844,20 +984,35 @@ class Env:
             return v.kind in _vocab.SURFACE_PRIM_KINDS
         if isinstance(v, G.Revolve):
             return True
-        if isinstance(v, G.Xf):
+        if isinstance(v, G.Xf) or _loft.is_rounded(v):
             return self._is_surface_value(v.child)
         return False
+
+    def _coord_pair(self, coord):
+        """The two components of an `@` coordinate, or None if it is not a pair: a
+        literal `(u, v)`, or an expression whose value is two numbers. A `lo..hi`
+        also has the value of a pair, so a Range is told by its syntax."""
+        node, scope = self.follow(coord)
+        if isinstance(node, A.VecLit):
+            return [scope.eval(it) for it in node.items] if len(node.items) == 2 else None
+        if isinstance(node, A.Range) or isinstance(node, A.Call) \
+                and node.head in ("linear", "grid", "ring", "radial"):
+            return None
+        v = self.eval(coord)
+        if isinstance(v, tuple) and len(v) == 2 \
+                and all(isinstance(c, XN.NUM_TYPES) for c in v):
+            return list(v)
+        return None
 
     def _surface_at(self, surf, coord):
         """`surf @ (u,v)` → Frame; `surf @ (a..b,c..d)` → SubSurf.  None if `coord`
         is not a 2-tuple (let the caller fall through)."""
-        items = coord.items if isinstance(coord, A.VecLit) else None
-        if not items or len(items) != 2:
+        vals = self._coord_pair(coord)
+        if vals is None:
             return None
         # a band is a Range whether spelled `a..b` or bound to a name (§3.6): a range
         # VALUE evaluates to a 2-tuple, a point to a scalar — decide by the value, not
         # by a literal `..` node, so `@ (du, dv)` sub-rects work like the literal form.
-        vals = [self.eval(it) for it in items]
         ranges = [isinstance(v, tuple) and len(v) == 2 for v in vals]
         if all(ranges):
             (u0, u1), (v0, v1) = vals
@@ -914,11 +1069,15 @@ class Env:
         fn = self._maybe_fn(h)
         if fn is not None:
             return self.call_fn(fn, n)
+        self._check_signature(h, len(n.pos), n)
         # math
         if h in MATH1:
             return XN.MATH1[h](self.eval(n.pos[0]))
         if h in MATH2:
-            return XN.MATH2[h](self.eval(n.pos[0]), self.eval(n.pos[1]))
+            out = self.eval(n.pos[0])
+            for p in n.pos[1:]:                      # `min` and `max` fold over all
+                out = XN.MATH2[h](out, self.eval(p))
+            return out
         if h in _vocab.MATHV:                        # hash / rand (deterministic, variadic)
             return XN.MATHV[h](*[self.eval(p) for p in n.pos])
         if h == "sqrt":
@@ -929,9 +1088,7 @@ class Env:
         if h == "steps":
             return _easing.steps(int(self.eval(n.pos[0])))
         if h == "stops":
-            v0 = self.eval(n.pos[0]) if n.pos else None
-            vals = v0 if isinstance(v0, list) else [self.eval(p) for p in n.pos]
-            return _easing.stops(vals)
+            return _easing.stops(self._lone_list(n))
         if h == "reverse":
             return _easing.reverse(self.eval(n.pos[0]))
         if h in ("remap", "clamp", "smoothstep"):
@@ -952,6 +1109,9 @@ class Env:
         meth = getattr(self, "_call_" + h, None)
         if meth is not None:
             return meth(n)
+        # `round(x, r)` is `x |> round(r)`
+        if n.pos and hasattr(self, "_xf_" + h):
+            return self.apply_transform(self.eval(n.pos[0]), replace(n, pos=n.pos[1:]))
         raise EvalError(f"unsupported head '{h}'")
 
     def _maybe_fn(self, name: str):
@@ -983,6 +1143,10 @@ class Env:
     def call_fn(self, fn: FnVal, n: A.Call) -> Any:
         scope: Dict[str, Any] = {}
         params = fn.stmt.params
+        msg = _vocab.fn_args_error(fn.stmt.name, [p for p, _ann in params], len(n.pos), n.named,
+                                   words=list(n.clause_expr) + list(n.blocks))
+        if msg is not None:
+            raise EvalError(f"E-ARG: {msg}")
         for i, (pname, _ann) in enumerate(params):
             # arguments evaluate in the CALLER's scope (self) …
             if pname in n.named:
@@ -998,9 +1162,12 @@ class Env:
         # For a same-scope fn this `env` is `self`, so behaviour is unchanged.
         env = fn.env
         env.push(scope)
+        outer = _CALL_SITE[0]
+        _CALL_SITE[0] = (G.prov_id((n.line, n.col, n.end_line, n.end_col) + outer),)
         try:
             return env.eval(fn.stmt.body)
         finally:
+            _CALL_SITE[0] = outer
             env.pop()
 
     # -- scalars/vectors -------------------------------------------------
@@ -1037,7 +1204,7 @@ class Env:
 
     def _v3x(self, val) -> G.Vec:
         """`_v3`, with each EXACT component kept exact: the vector coercion of
-        the sites whose values stay exact in the first scope of `B-ZFIGHT`
+        the sites whose values stay exact in the first scope of `W-ZFIGHT`
         Part 2 (a transform's parameters, a prim's size, a layout's offset).
         Every other site reads `_v3`, which is an explicit lowering point."""
         if isinstance(val, tuple):
@@ -1056,7 +1223,7 @@ class Env:
     def _prim(kind: str, params: dict) -> "G.Prim":
         """A `G.Prim` whose `params` hold the f64 LOWERING of each value. Each
         param whose value is exact (an Exact, or a tuple or list of them) also
-        rides in `Prim.x` (`B-ZFIGHT` Part 2): the 6.0 wire writes it exact. An int param (a count) is exact as it is."""
+        rides in `Prim.x` (`W-ZFIGHT` Part 2): the 6.0 wire writes it exact. An int param (a count) is exact as it is."""
         low, ex = {}, {}
         for k, v in params.items():
             low[k] = XN.lower(v)
@@ -1103,21 +1270,34 @@ class Env:
         a = self._pargs(n, "box")
         return self._prim("box", {"min": self._v3x(a["min"]), "max": self._v3x(a["max"])})
 
+    def _plane_arg(self, e, head, heads):
+        """`(point or None, normal)` of the plane argument of `halfspace` or
+        `section`: a `plane(normal:, at:)` call (a `heads` call), or a value that
+        has a point and a normal (a Frame or an axis). Any other value is refused:
+        a default plane would cut at the wrong place with no diagnostic. The Rust
+        twin is `eval.rs::plane_arg`."""
+        node, scope = self.follow(e)
+        if isinstance(node, A.Call) and node.head in heads:
+            point, normal = None, (0.0, 0.0, 1.0)
+            if "normal" in node.named:
+                normal = self._v3(scope.eval(node.named["normal"]))
+            if "at" in node.named:
+                point = self._v3(scope.eval(node.named["at"]))
+            return point, normal
+        pv = self.eval(e)
+        if isinstance(pv, tuple) and len(pv) >= 3 and pv[0] in ("frame", "axis"):
+            return self._v3(pv[1]), self._v3(pv[2])
+        raise EvalError(f"{head}(…) needs a plane — a `plane(normal:, at:)`, a "
+                        f"Frame or an axis")
+
     def _call_halfspace(self, n: A.Call):
         # halfspace plane — the Solid filling the side the plane's normal points
         # INTO (p with (p-at)·normal >= 0), realized as a large bounded box (the
         # backend has no true infinite solids; ±50 units dwarfs any asset).
         point, normal = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
-        pl = n.pos[0] if n.pos else None
-        if isinstance(pl, A.Call) and pl.head == "plane":
-            if "normal" in pl.named:
-                normal = self._v3(self.eval(pl.named["normal"]))
-            if "at" in pl.named:
-                point = self._v3(self.eval(pl.named["at"]))
-        elif pl is not None:
-            pv = self.eval(pl)               # a Frame anchor → origin + normal
-            if isinstance(pv, tuple) and len(pv) >= 3 and pv[0] in ("frame", "axis"):
-                point, normal = self._v3(pv[1]), self._v3(pv[2])
+        if n.pos:
+            at, normal = self._plane_arg(n.pos[0], "halfspace", ("plane",))
+            point = at if at is not None else point
         # the DIRECT named form `halfspace normal:(…) at:(…)` — what cold authors
         # write unprompted; before this it silently fell back to the default plane
         # (r25 sheared_monolith built a visibly UNsheared block from valid source)
@@ -1142,7 +1322,7 @@ class Env:
         return G.Xf(G.Mat4.translate(point) @ rot, slab)
 
     def _call_square(self, n: A.Call):
-        s = self._sx(self.eval(n.pos[0]))
+        s = self._sx(self._parg(n, 0, "size"))
         if "on" in n.clause_expr:
             s = float(s)
             return self._charted_mark(n, "quad", {"w": s, "h": s})
@@ -1153,11 +1333,11 @@ class Env:
         return self._prim("cyl", {"r": self._sx(a["radius"]), "h": self._sx(a["height"])})
 
     def _call_cone(self, n: A.Call):
-        # `cone r_base height [r_top]` — r_top is optional & TRAILING (default 0 =
+        # `cone(radius_base, height, radius_top?)`: the last one is optional & TRAILING (default 0 =
         # pointed), so adding a tip radius just appends an arg, never shifts height.
         a = self._pargs(n, "cone")
-        r1 = self._sx(a["r_top"]) if a["r_top"] is not None else self._sx(0)
-        return self._prim("cone", {"r0": self._sx(a["r_base"]), "r1": r1,
+        r1 = self._sx(a["radius_top"]) if a["radius_top"] is not None else self._sx(0)
+        return self._prim("cone", {"r0": self._sx(a["radius_base"]), "r1": r1,
                                    "h": self._sx(a["height"])})
 
     def _call_double_sided(self, n: A.Call):
@@ -1280,8 +1460,8 @@ class Env:
 
     def _call_quad(self, n: A.Call):
         a = self._pargs(n, "quad")
-        w = self._sx(a["w"])
-        h = self._sx(a["h"]) if a["h"] is not None else w
+        w = self._sx(a["width"])
+        h = self._sx(a["height"]) if a["height"] is not None else w
         if "on" in n.clause_expr:
             return self._charted_mark(n, "quad", {"w": float(w), "h": float(h)})
         return self._prim("quad", {"w": w, "h": h})
@@ -1305,10 +1485,9 @@ class Env:
         `center` — else None (a range coord is a sub-patch, not an anchor)."""
         if isinstance(coord, A.Name) and coord.id in ("center", "centre"):
             return (0.5, 0.5)
-        items = coord.items if isinstance(coord, A.VecLit) else None
-        if items and len(items) == 2 \
-                and not any(isinstance(i, A.Range) for i in items):
-            u, v = float(self.eval(items[0])), float(self.eval(items[1]))
+        vals = self._coord_pair(coord)
+        if vals and all(isinstance(c, XN.NUM_TYPES) for c in vals):
+            u, v = float(vals[0]), float(vals[1])
             _require_finite_uv(u, v)
             return (u, v)
         return None
@@ -1321,6 +1500,7 @@ class Env:
         uv = self._mark_anchor(coord)
         if uv is not None:
             return [uv]
+        coord, _ = self.follow(coord)
         if isinstance(coord, A.Call) and coord.head in ("linear", "grid", "ring", "radial"):
             raise EvalError(
                 "the profile-first `<profile> on <face> @ (<layout>)` form is retired — "
@@ -1370,13 +1550,13 @@ class Env:
     def _call_rect(self, n: A.Call):
         # `rect w h` — a closed rectangular OUTLINE (a Path); `quad` is the filled sibling.
         a = self._pargs(n, "rect")
-        w = float(a["w"]) / 2.0
-        h = (float(a["h"]) if a["h"] is not None else float(a["w"])) / 2.0
+        w = float(a["width"]) / 2.0
+        h = (float(a["height"]) if a["height"] is not None else float(a["width"])) / 2.0
         ring = [(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)]
         return G.Path(ring, pieces=_line_pieces(ring))
 
     def _call_plane(self, n: A.Call):
-        s = self._sx(self.eval(n.pos[0])) if n.pos else self._sx(1)
+        s = self._sx(self._parg(n, 0, "size")) if n.pos or "size" in n.named else self._sx(1)
         return self._prim("quad", {"w": s, "h": s})
 
     # --- surface selectors (faces of a solid) as MOUNTABLE values (§3.8) -------
@@ -1489,13 +1669,27 @@ class Env:
             if xmd is not None:
                 return XTup.of(("axis", mid, d), xmd)
             return ("axis", mid, d)
-        v = self._v3(s) if isinstance(s, tuple) else (0.0, 0.0, 1.0)
-        if isinstance(s, tuple) and len(s) == 3 and not isinstance(s[0], str):
+        if isinstance(s, tuple) and s and not isinstance(s[0], str):
+            v = self._v3(s)
             xv = XN._ex3(s)
             if xv is not None:
                 z = XN.ZERO
                 return XTup.of(("axis", (0.0, 0.0, 0.0), v), ((z, z, z), xv))
-        return ("axis", (0.0, 0.0, 0.0), v)
+            return ("axis", (0.0, 0.0, 0.0), v)
+        # a Path VALUE that is one straight piece (a transformed segment)
+        pts = None
+        if not isinstance(s, (tuple, int, float, str)):
+            try:
+                pts = self._geo_path_pts(s)
+            except EvalError:
+                pass
+        if pts and len(pts) == 2:
+            a, b = pts
+            return ("axis", tuple((a[k] + b[k]) / 2 for k in range(3)),
+                    tuple(b[k] - a[k] for k in range(3)))
+        # No line can be read here. A default direction would turn the joint
+        # about the wrong line with no diagnostic.
+        raise EvalError(AXIS_ARG_MSG)
 
     # A FRAME value is ("frame", origin, normal, up, right): a point of attachment
     # plus an orthonormal basis.  `normal` is the default joint axis (so a joint
@@ -1655,7 +1849,7 @@ class Env:
         """§D.1's `inset` for one seat: 0 unless the port names a FLAT face AND
         the host is a tier-1 analytic primitive (`chart.Chart.seat`). Every
         other host falls back to origin-at-frame (§E) — no longer silently:
-        `report`, when a list, receives the one sentence naming WHY (B-SEAT-
+        `report`, when a list, receives the one sentence naming WHY (W-SEAT-
         APPROX, DECISIONS.md "§F.1 closed").
 
         No record when `face` or `ch` is None — a bare frame attach (no
@@ -1878,6 +2072,7 @@ class Env:
                     f"aligns) — {per}")
 
         parts, joints, owner, ap, anc = [], [], {}, {}, {}
+        fins = list(group.rig.finishes)       # posed per copy, in their own order
         for i in range(n):
             # TRUE inverse: a stamp rebased through a pipeline pose (_apply_mat)
             # can be non-orthogonal under non-uniform scale.
@@ -1894,6 +2089,9 @@ class Env:
             sub = G.Rig(buckets[i]["parts"], buckets[i]["joints"], buckets[i]["owner"],
                         attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"])
             posed = self._pose_rig(sub, Ti)
+            fins = [_pose_finish_region(f, Ti)
+                    if f.target[0] == "region" and f.target[1] and cidx(f.target[1]) == i
+                    else f for f in fins]
             parts += posed.parts
             joints += posed.joints
             owner.update(posed.part_owner)
@@ -1901,7 +2099,7 @@ class Env:
             anc.update(posed.anchors)
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner,
-                                 finishes=list(group.rig.finishes), attach_parent=ap,
+                                 finishes=fins, attach_parent=ap,
                                  anchors=anc),
                        stamps=stamps)
 
@@ -1972,9 +2170,11 @@ class Env:
             return self._prim_aabb(geo)
         if isinstance(geo, G.Xf):
             return self._aabb_xform(geo.mat, self._geo_aabb(geo.child))
+        if _loft.is_rounded(geo):
+            return _loft.region_bounds(geo)
         if isinstance(geo, G.Bevel):
             return self._geo_aabb(geo.child)
-        if isinstance(geo, (G.Group, G.Weld)):
+        if isinstance(geo, (G.Group, G.Weld, G.Hull)):   # a hull has the bounds of its points
             bb = None
             for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it))
             return bb
@@ -1992,6 +2192,9 @@ class Env:
             # (Without this the loft was unmeasurable → no chart, and `@ center`/
             # `at:(u,v)` on a loft face E-CAP'd; the centroid frame then origin'd.)
             return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+        if isinstance(geo, G.LoftN):
+            # NOT the union of the sections: a smooth surface can bulge past them
+            return _loft.bounds(geo.curves, geo.ruled)
         if isinstance(geo, G.Extrude):
             pb = self._geo_aabb(geo.profile)
             if pb is None: return None
@@ -2008,7 +2211,9 @@ class Env:
             return ((-r, -r, z0), (r, r, z1))
         if isinstance(geo, G.Sweep):
             # the swept solid roughly fills the rail's bounds (centroid use only).
-            return self._pts_aabb(geo.rail.pts) if geo.rail and geo.rail.pts else None
+            # An edge set as the rail has no points before it is built.
+            pts = getattr(geo.rail, "pts", None)
+            return self._pts_aabb(pts) if pts else None
         if isinstance(geo, G.Path):
             return self._pts_aabb(geo.pts) if geo.pts else None
         if isinstance(geo, G.FrameSet):
@@ -2082,8 +2287,15 @@ class Env:
                 return None
             return self._pts_aabb(pts)
         if isinstance(geo, G.Bevel):
-            return self._geo_aabb_x(geo.child)
-        if isinstance(geo, (G.Group, G.Weld)):
+            bb = self._geo_aabb_x(geo.child)
+            if bb is not None and _loft.is_rounded(geo):
+                # exact when each side of the box keeps a part of a straight edge
+                a, b = _loft.region_bounds(geo), self._geo_aabb(geo.child)
+                size = max(b[1][k] - b[0][k] for k in range(3))
+                if any(abs(p[k] - q[k]) > 1e-12 * size for p, q in zip(a, b) for k in range(3)):
+                    return None
+            return bb
+        if isinstance(geo, (G.Group, G.Weld, G.Hull)):
             bbs = [self._geo_aabb_x(it) for it in geo.items]
             if not bbs or any(b is None for b in bbs):
                 return None
@@ -2183,10 +2395,12 @@ class Env:
             # `disc`/`quad` surface never reaches this branch.)
             return self._prim_rim(geo)
         if isinstance(geo, G.Sweep):
-            return geo.rail.pts if geo.rail else None
+            return getattr(geo.rail, "pts", None)
         if isinstance(geo, G.Xf):
             pts = self._geo_path_pts(geo.child)
             return [geo.mat.xform_point(p) for p in pts] if pts else None
+        if _loft.is_rounded(geo):
+            return _curve.sample_pieces(_loft.rounded(geo)[0])
         if isinstance(geo, G.Bevel):
             return self._geo_path_pts(geo.child)
         return None
@@ -2226,31 +2440,8 @@ class Env:
         return None
 
     def _prim_rim_pieces(self, p):
-        """The EXACT rim of a planar Prim — the pieces `_prim_rim` samples, in the
-        prim's LOCAL frame. `None` where `_prim_rim` is `None`.
-
-        Same rim convention: a disc/ngon starts at angle 0, a sector at `a0` and
-        closes through the centre."""
-        k, q = p.kind, p.params
-        if k == "disc":
-            return [G.Arc((0.0, 0.0, 0.0), q["r"], 0.0, 2 * math.pi)]
-        if k == "quad":
-            w, h = q["w"] / 2.0, q["h"] / 2.0
-            return _line_pieces([(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0),
-                                 (-w, h, 0.0), (-w, -h, 0.0)])
-        if k == "ngon":
-            # a regular polygon is EXACTLY its own edges — the vertices sit on the
-            # circumcircle, so the rim is a line piece per side, not an arc.
-            r, seg = q["r"], max(3, int(q["sides"]))
-            return _line_pieces([(r * fmath.cos(2 * math.pi * i / seg),
-                                  r * fmath.sin(2 * math.pi * i / seg), 0.0)
-                                 for i in range(seg + 1)])
-        if k == "sector":
-            r, a0, a1 = q["r"], q["a0"], q["a1"]
-            o = (0.0, 0.0, 0.0)
-            rim = lambda a: (r * fmath.cos(a), r * fmath.sin(a), 0.0)   # noqa: E731
-            return [G.Arc(o, r, a0, a1), G.Line(rim(a1), o), G.Line(o, rim(a0))]
-        return None
+        """`loft.rim_pieces`: the exact rim of a planar Prim, in its local frame."""
+        return _loft.rim_pieces(p)
 
     def _geo_path_pieces(self, geo):
         """The EXACT curve of a path-like value: `(pieces, mat)`, where `pieces`
@@ -2277,6 +2468,8 @@ class Env:
         if isinstance(geo, G.Xf):
             got = self._geo_path_pieces(geo.child)
             return (got[0], geo.mat @ got[1]) if got else None
+        if _loft.is_rounded(geo):
+            return _loft.rounded(geo)
         if isinstance(geo, G.Bevel):
             return self._geo_path_pieces(geo.child)
         return None
@@ -2356,7 +2549,7 @@ class Env:
         # positional OR colon-named form (`arc c radius:0.09 a0:0 a1:4`) via _parg —
         # without this, named args left n.pos short and indexing it IndexError'd
         # (a degenerate path the downstream sweep then choked on).
-        c = self._v3(self.eval(n.pos[0]))
+        c = self._v3(self._parg(n, 0, "center"))
         r = float(self._parg(n, 1, "radius"))
         a0 = float(self._parg(n, 2, "a0"))
         a1 = float(self._parg(n, 3, "a1"))
@@ -2406,7 +2599,7 @@ class Env:
         return _pathmath.catmull_rom(P, spp)
 
     def _call_sweep(self, n: A.Call):
-        prof = self.eval(n.pos[0])
+        prof = self._parg(n, 0, "profile")
         rail = self.eval(n.clause_expr["along"])
         if isinstance(rail, G.Edges):
             # edges as a rail: a multi-path edge value sweeps EACH assembled path (M2 —
@@ -2452,21 +2645,29 @@ class Env:
         if not (isinstance(a, G.FrameSet) and isinstance(b, G.FrameSet)):
             raise EvalError("connect spans two FrameSets")
         shape, thick = "box", 0.08
-        w = n.clause_expr.get("with")
-        if isinstance(w, A.Call) and w.head == "strut" and w.pos:
-            spec = w.pos[0]
-            if isinstance(spec, A.Call):
-                shape = spec.head if spec.head in ("box", "cyl") else "box"
-                if spec.pos:
-                    thick = float(self.eval(spec.pos[-1]))
-        # a frame position is INEXACT in the first scope of `B-ZFIGHT` Part 2
+        w, scope = self.follow(n.clause_expr.get("with"))
+        if w is not None:
+            if isinstance(w, A.Name):
+                w = A.Call(w.line, w.col, head=w.id)
+            if not (isinstance(w, A.Call) and w.head == "strut"):
+                raise EvalError(f"E-ARG: {_vocab.WITH_STRUT}")
+            self._check_signature("strut", len(w.pos), w)
+            msg = _vocab.strut_error(w.pos[0])
+            if msg is not None:
+                raise EvalError(f"E-ARG: {msg}")
+            shape = w.pos[0].id
+            size = w.pos[1] if len(w.pos) > 1 else w.named.get("thickness")
+            if size is not None:
+                thick = float(scope.eval(size))
+        # a frame position is INEXACT in the first scope of `W-ZFIGHT` Part 2
         # (TECH_DEBT, "frame values are inexact"): an explicit lowering point
         items = [self._strut(XN.lower(fa.pos), XN.lower(fb.pos), thick, shape)
                  for fa, fb in zip(a.frames, b.frames)]
         return G.Group(items)
 
     # =================== transforms (also via pipe) ===================
-    def apply_transform(self, subj, call) -> Any:
+    def apply_transform(self, subj, call, written=None) -> Any:
+        """`written` is the expression of the subject, when there is one."""
         if isinstance(call, A.Name):
             call = A.Call(call.line, call.col, head=call.id)
         if not isinstance(call, A.Call):
@@ -2478,33 +2679,36 @@ class Env:
             # built-in and hide it. A `fn` or `shape` of that name never got this
             # far: `Env.__init__` refused it.
             self._maybe_fn(h)
+        self._check_signature(h, len(call.pos) + 1, call)
         meth = getattr(self, "_xf_" + h, None)
         if meth is not None:
-            # arity from the SAME single source the checker uses (vocab.TRANSFORM_SIG),
-            # so a wrong-arity transform fails LOUDLY here rather than silently reading
-            # the wrong args (the `rotate (pi/2) 0 0 1` no-op class).
-            ar = _vocab.transform_arities(h)
-            if ar is not None and len(call.pos) not in ar:
-                raise EvalError(f"E-ARG: `{h}` takes {sorted(ar)} positional arg(s), "
-                                f"got {len(call.pos)}")
+            if h in _POSES:
+                self._check_transform_subject(h, subj)
             return meth(subj, call)
-        # a user fn used in a pipe: subj becomes first positional arg
-        fn = self._maybe_fn(h)
-        if fn is not None:
-            newpos = [_Lit(subj)] + list(call.pos)
-            return self.call_fn(fn, A.Call(call.line, call.col, head=h,
-                                           pos=newpos, named=call.named))
-        # the texture heads read their subject first (`t |> smoothstep(lo, hi)`,
-        # plan step 2): the pipe is the call with the subject inserted
-        if h in ("mix", "smoothstep", "clamp", "remap"):
-            return self.eval(A.Call(call.line, call.col, head=h,
-                                    pos=[_Lit(subj)] + list(call.pos), named=call.named))
-        # build ops that read as transforms
-        bld = getattr(self, "_call_" + h, None)
-        if bld is not None and h in ("extrude", "revolve", "thicken", "shell", "offset",
-                                     "sweep", "loft", "fill", "weld", "smoothmin"):
-            return self._build_piped(subj, call)
-        raise EvalError(f"unsupported transform '{h}'")
+        # `x |> f(a)` is `f(x, a)`. The callee of an `@apply` is its first positional.
+        k = 1 if h == "@apply" else 0
+        lit = _Lit(subj)
+        lit.in_plane = getattr(written, "in_plane", False)          # the mark of `level.py`
+        return self.call(replace(call, pos=call.pos[:k] + [lit] + call.pos[k:]))
+
+    def _check_signature(self, h: str, n: int, call=None):
+        """The build half of the gate: E-ARG for what the signature of `h` does not list."""
+        if h in _vocab.SIGNATURES:
+            c = call if call is not None else A.Call(0, 0, head=h)
+            msg = _vocab.signature_error(h, n, c.named, c.clause_expr, c.blocks) \
+                or _vocab.word_error(h, [(k, v.id if isinstance(v, A.Name) else None)
+                                         for k, v in c.named.items()])
+            if msg is not None:
+                raise EvalError(f"E-ARG: {msg}")
+
+    def _check_transform_subject(self, h: str, subj):
+        """A value whose sort the checker does not know (a closure binder) can still be a
+        point or a number, and a transform of it has no meaning (AF-221)."""
+        for v in subj if isinstance(subj, list) else (subj,):
+            if isinstance(v, XN.NUM_TYPES):
+                raise EvalError(f"E-SORT: {_vocab.transform_subject_error(h, 'a number')}")
+            if isinstance(v, tuple) and v and all(isinstance(c, XN.NUM_TYPES) for c in v):
+                raise EvalError(f"E-SORT: {_vocab.transform_subject_error(h, 'a Vec')}")
 
     def _apply_mat(self, subj, mat: G.Mat4, place: bool = False):
         """Pose `subj` by `mat`. `place` marks every `Xf` this call makes as a
@@ -2512,7 +2716,10 @@ class Env:
         A modelling pipe leaves it False. A rigged Group is always an instance,
         so its pose is always a placement."""
         if isinstance(subj, G.FrameSet):
-            return G.FrameSet([G.Frame(mat.xform_point(f.pos), mat @ f.rot)
+            # `Frame.mat()` puts `pos` in front of `rot`, so `rot` takes the LINEAR part
+            # only. With the whole of `mat` the translation counts twice (AF-61).
+            lin = mat.linear()
+            return G.FrameSet([G.Frame(mat.xform_point(f.pos), lin @ f.rot)
                                for f in subj.frames])
         # A RIGGED group poses in place: the matrix is pushed through both the
         # geometry items AND the rig payload (part geo, joint pivots/axes), and it
@@ -2628,7 +2835,7 @@ class Env:
                     baked = [G.Line(a, b) for a, b in zip(w, w[1:])]
                 nj["path_pieces"] = baked
             if jx:
-                # the exact record rides the same laws (`B-ZFIGHT` Part 2)
+                # the exact record rides the same laws (`W-ZFIGHT` Part 2)
                 if "pivot" in jx:
                     px = _xpose_point(mat, jx["pivot"])
                     if px is not None:
@@ -2662,7 +2869,8 @@ class Env:
         parts = [(name, self._apply_mat(geo, mat, True)) for name, geo in rig.parts]
         anchors = {k: self._pose_anchor_value(v, mat) for k, v in rig.anchors.items()}
         return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner),
-                     finishes=list(rig.finishes), attach_parent=dict(rig.attach_parent),
+                     finishes=[_pose_finish_region(f, mat) for f in rig.finishes],
+                     attach_parent=dict(rig.attach_parent),
                      anchors=anchors)
 
     def _pose_anchor_value(self, v, mat: G.Mat4):
@@ -2689,12 +2897,20 @@ class Env:
     # (like @center — no realize) and emit box parts, so they reuse the base geometry.
     def _selector_normal(self, call):
         host = call.clause_expr.get("on")
-        if isinstance(host, A.Call):
-            if "normal" in host.named:
-                return self._v3(self.eval(host.named["normal"]))
-            if "axis" in host.named:
-                return self._v3(self.eval(host.named["axis"]))
-        return (0.0, 0.0, 1.0)
+        if host is None:
+            return (0.0, 0.0, 1.0)
+        node, scope = self.follow(host)
+        if isinstance(node, A.Call) and _vocab.surface_selector(node.head) is not None:
+            for key in ("normal", "axis"):
+                if key in node.named:
+                    return self._v3(scope.eval(node.named[key]))
+            return (0.0, 0.0, 1.0)
+        face = self.eval(host)
+        if isinstance(face, G.SurfaceSel):
+            return self._v3(face.params.get("normal",
+                                            face.params.get("axis", (0.0, 0.0, 1.0))))
+        raise EvalError(f"{call.head}: `on` needs a face selector, e.g. "
+                        f"`planar(normal: (0, 0, 1)) on s`")
 
     def _face_rect(self, subj, normal):
         """(axis, sign, plane-coord, (u,v) in-plane axes, lo, hi) of subj's bounding
@@ -2804,6 +3020,7 @@ class Env:
         if dist == "grid":
             rows = max(int(round(self.named(call, "rows", 3))), 1)
             cols = max(int(round(self.named(call, "cols", 3))), 1)
+            self._check_copies("panel", rows, cols)
             cw = (hi[u] - lo[u] - gap * (cols + 1)) / cols
             ch = (hi[v] - lo[v] - gap * (rows + 1)) / rows
             if cw <= 1e-6 or ch <= 1e-6:
@@ -2820,6 +3037,7 @@ class Env:
         # organic Voronoi cells: seed distribution (relaxed for voronoi, poisson for
         # poisson) → cells → inset by gap → extrude into raised panels.
         count = max(1, int(round(self.named(call, "count", 16))))
+        self._check_copies("panel", count)
         seed = float(self.named(call, "seed", 0))
         seed_dist = "poisson" if dist == "poisson" else "voronoi"
         seeds = self._scatter_coords(count, 1.0, seed, seed_dist)
@@ -2839,13 +3057,14 @@ class Env:
         seeds). `gap:` is the kerf — fragments shrink inward by gap/2 so the
         cracks read. All heavy bmesh work is deferred to the realizer."""
         dist = self._enum_word(call, "dist", "grid")
+        count, nx, ny, nz = (max(1, int(round(self.named(call, k, d))))
+                             for k, d in (("count", 12), ("nx", 2), ("ny", 1), ("nz", 1)))
+        self._check_copies("fracture", count)
+        self._check_copies("fracture", nx, ny, nz)
         return G.Fracture(
             child=subj,
             dist=dist,
-            count=max(1, int(round(self.named(call, "count", 12)))),
-            nx=max(1, int(round(self.named(call, "nx", 2)))),
-            ny=max(1, int(round(self.named(call, "ny", 1)))),
-            nz=max(1, int(round(self.named(call, "nz", 1)))),
+            count=count, nx=nx, ny=ny, nz=nz,
             gap=float(self.named(call, "gap", 0.0)),
             seed=float(self.named(call, "seed", 0)),
         )
@@ -2934,7 +3153,7 @@ class Env:
 
     def _xf_rotate(self, subj, call):
         # `rotate angle (x,y,z)` — an angle and an axis VECTOR (grouped, like move/
-        # scale). The arity is enforced by apply_transform (vocab.TRANSFORM_SIG), so
+        # scale). The arity is enforced by apply_transform (vocab.SIGNATURES), so
         # pos[1] is always the axis vector — no flat-scalar ambiguity to mis-read.
         # `rotate(angle, <frame>)` rotates about the frame's AXIS LINE — the line
         # (F.origin, F.normal), the same (pivot, axis) reading a joint gives a
@@ -2971,83 +3190,80 @@ class Env:
         s = self._v3x(v) if isinstance(v, tuple) else self._sx(v)
         return self._apply_mat(subj, G.Mat4.scale(s))
 
+    def _edge_set(self, g):
+        """The members of a selector of `bevel` and `round`: edges of a solid, or a `group`
+        of them. None for another value. Ranges of one edge that overlap or touch are one
+        range, because a cut does not stop where the next one starts."""
+        out, todo = [], [g]
+        while todo:
+            g = todo.pop(0)
+            if isinstance(g, G.Group):
+                todo[:0] = g.items
+                continue
+            if not isinstance(g, G.Edges):
+                return None
+            lo, hi = g.span or (0.0, 1.0)
+            rest = []
+            for e in out:
+                a, b = e.span or (0.0, 1.0)
+                if a <= hi + 1e-9 and lo <= b + 1e-9 \
+                        and replace(e, span=None) == replace(g, span=None):
+                    lo, hi = min(lo, a), max(hi, b)
+                else:
+                    rest.append(e)
+            whole = g.span is None or (lo <= 0.0 and hi >= 1.0)
+            out = [*rest, replace(g, span=None if whole else [lo, hi])]
+        return out
+
     def _xf_bevel(self, subj, call):
         # GLOBAL `bevel r` (all edges) OR SELECTIVE `bevel <edge-selector> radius:r`
         # (only the selector's edges). Dispatch on pos[0]: an `Edges` value → selective
         # (width from radius:/fillet:); a scalar → global width.
-        sel, w = None, 0.02
-        if call.pos:
-            p0 = self.eval(call.pos[0])
-            if isinstance(p0, G.Edges):
-                sel = p0
-                w = float(self.named(call, "radius",
-                                     self.named(call, "fillet", 0.02)))
-            else:
-                w = float(p0)
-        else:
-            w = float(self.named(call, "radius", 0.02))
-        # Cut count across the edge. `bevel` is a chamfer → 1 flat cut by default;
-        # `round` is a fillet → multi-segment by default. `segments:` (alias `cuts:`)
-        # overrides either, e.g. `bevel 0.02 segments:3` for a rounded chamfer.
-        default_seg = 1 if call.head == "bevel" else 4
-        segs = int(round(float(self.named(call, "segments",
-                                          self.named(call, "cuts", default_seg)))))
-        return G.Bevel(w, subj, sel=sel, segments=max(1, segs))
+        p0 = self.eval(call.pos[0]) if call.pos else None
+        edges = self._edge_set(p0)
+        sel = None if not edges else edges[0] if len(edges) == 1 else G.Group(edges)
+        size = self.named(call, "radius", self.named(call, "fillet"))
+        if p0 is not None and sel is None:
+            if not hasattr(p0, "__float__"):
+                raise EvalError(f"`{call.head}` cuts the edges of a solid: its selector is an "
+                                f"edge `(∂ a) ∩ (∂ b)`, `edges(s, …)`, `∂ face`, or a `group` "
+                                f"of them")
+            if size is not None:
+                raise EvalError(f"E-ARG: {_vocab.two_sizes(call.head)}")
+            size = p0
+        w = 0.02 if size is None else float(size)
+        # A `bevel` is one flat cut, or `segments:` (alias `cuts:`) flat cuts. A `round` is
+        # an arc, and it takes no count.
+        segs = 4 if call.head == "round" else max(1, int(round(float(
+            self.named(call, "segments", self.named(call, "cuts", 1))))))
+        base = subj
+        while isinstance(base, G.Xf):
+            base = base.child
+        # `closed path |> fill` is the Path itself
+        flat = G.Fill(subj) if isinstance(base, G.Path) else subj
+        if _loft.is_region(flat):
+            if call.head == "bevel" and sel is None:
+                return subj                  # no edge to cut (W-BEVEL-FLAT)
+            if call.head == "round":
+                if sel is not None or w < 0.0:
+                    raise EvalError(_loft.NO_ROUND)
+                try:
+                    return _loft.round_region(flat, w)
+                except ValueError as exc:
+                    raise EvalError(str(exc))
+        return G.Bevel(w, subj, sel=sel, segments=segs,
+                       faces="flat" if call.head == "bevel" and segs > 1 else None)
     _xf_round = _xf_bevel
-
-    def _xf_shell(self, subj, call):
-        t = float(self.eval(call.pos[0])) if call.pos else 0.04
-        return G.Shell(subj, t)
-
-    def _xf_offset(self, subj, call):
-        d = float(self.eval(call.pos[0])) if call.pos else 0.0
-        return G.Offset(subj, d)
-
-    def _xf_move_named(self, subj, call):  # placeholder
-        return subj
-
-    # build ops in pipe position
-    def _build_piped(self, subj, call):
-        h = call.head
-        if h == "extrude":
-            height = self._sx(self.eval(call.pos[0]))
-            return self._extrude(subj, height)
-        if h == "revolve":
-            angle = self._sx(self.eval(call.pos[0])) if call.pos else self._tau()
-            return self._revolve_or_fold(subj, angle)
-        if h == "thicken":
-            t = self._sx(self.eval(call.pos[0])) if call.pos else 0.04
-            return self._extrude(subj, t)
-        if h == "shell":
-            t = float(self.eval(call.pos[0])) if call.pos else 0.04
-            return G.Shell(subj, t)
-        if h == "offset":
-            d = float(self.eval(call.pos[0])) if call.pos else 0.0
-            return G.Offset(subj, d)
-        if h == "fill":
-            return subj
-        if h == "weld":
-            return self._call_weld_value(subj, call)
-        if h == "smoothmin":
-            k = float(self.named(call, "k", 0.05) or 0.05)
-            return G.Smin(subj, self.eval(call.pos[0]), k)
-        if h == "loft":                       # subj is the first profile, arg the second
-            return G.Loft(subj, self.eval(call.pos[0]))
-        if h == "bridge":                     # subj is the first solid, arg the second
-            return G.Bridge(subj, self.eval(call.pos[0]))
-        if h == "sweep":
-            return subj  # best-effort
-        return subj
 
     # =================== build ops (call form) ===================
     def _call_extrude(self, n: A.Call):
         prof = self.eval(n.pos[0])
-        h = self._sx(self.eval(n.pos[1]))
+        h = self._sx(self._parg(n, 1, "height"))
         return self._extrude(prof, h)
 
     def _call_revolve(self, n: A.Call):
         prof = self.eval(n.pos[0])
-        angle = self._sx(self.eval(n.pos[1])) if len(n.pos) > 1 else self._tau()
+        angle = self._sx(self._parg(n, 1, "angle", self._tau()))
         return self._revolve_or_fold(prof, angle)
 
     @staticmethod
@@ -3154,45 +3370,106 @@ class Env:
 
     def _call_thicken(self, n: A.Call):
         prof = self.eval(n.pos[0])
-        t = self._sx(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.04
+        t = self._sx(self._parg(n, 1, "thickness", 0.04))
         return self._extrude(prof, t)
 
     def _call_shell(self, n: A.Call):
-        t = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.04
+        t = float(self._parg(n, 1, "thickness", 0.04))
         return G.Shell(self.eval(n.pos[0]), t)
 
     def _call_offset(self, n: A.Call):
-        d = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.0
+        d = float(self._parg(n, 1, "distance", 0.0))
         return G.Offset(self.eval(n.pos[0]), d)
 
     def _call_hull(self, n: A.Call):
-        v = self.eval(n.pos[0])
-        if isinstance(v, G.Group):
-            items = list(v.items)
-        elif isinstance(v, list):
-            items = v
-        else:
-            items = [v]
-        return G.Hull(items)
+        return self._hull([self.eval(p) for p in n.pos], n.pos[0], n.named)
+
+    def _hull(self, v, operand, named):
+        """`hull(a, b, …)`: the convex hull of the values `v` and of what is in them
+        (§3.6). `operand` is the first expression: the text decides the sort (`level.py`)."""
+        for msg in _vocab.hull_arg_errors(named):
+            raise EvalError(f"E-ARG: {msg}")
+        items, loose = [], []
+        try:
+            _hull.items(v, items, loose)
+        except ValueError as exc:
+            raise EvalError(str(exc))
+        if loose:
+            items.append(G.Path(loose))
+        geo = G.Hull(items)
+        pts = _hull.flat_points(geo)
+        if pts is not None:
+            dim = _hull.span(pts)[0]
+            if dim < 2:
+                raise EvalError(_hull.NO_AREA)
+            if (dim == 2) != getattr(operand, "in_plane", False):
+                raise EvalError(_hull.FLAT_SOLID if dim == 2 else _hull.NOT_FLAT)
+        elif getattr(operand, "in_plane", False):
+            raise EvalError(_hull.NOT_SEEN)
+        return geo
+
+    def _check_loft_args(self, n: A.Call, npos: int, nlist=None):
+        # the runtime twin of the checker's E-ARG: a third profile is never dropped
+        for msg in _vocab.loft_arg_errors(npos, nlist, n.named):
+            raise EvalError(f"E-ARG: {msg}")
+
+    def _loft_through(self, n: A.Call, secs: list):
+        """`loft([a, b, c, …])`. A list of two IS `loft(a, b)`."""
+        self._check_loft_args(n, 1, len(secs))
+        if len(secs) == 2:
+            return G.Loft(secs[0], secs[1])
+        # a `segment` is a bare tuple; the wire carries every section as a geo node
+        secs = [G.Path([s[1], s[2]], pieces=[G.Line(s[1], s[2])])
+                if isinstance(s, tuple) and len(s) == 3 and s[0] == "segment" else s
+                for s in secs]
+        try:
+            curves = _loft.matched([_loft.section(s) for s in secs])
+        except ValueError as exc:
+            raise EvalError(str(exc))
+        ruled = "ruled" in n.named and n.named["ruled"].id == "true"
+        return G.LoftN(secs, curves, ruled)
 
     def _call_loft(self, n: A.Call):
+        if len(n.pos) == 1 and isinstance(n.pos[0], A.ListLit):
+            return self._loft_through(n, self.eval(n.pos[0]))
+        if len(n.pos) == 1 and isinstance(getattr(n.pos[0], "value", None), list):
+            return self._loft_through(n, n.pos[0].value)      # `[a, b, c] |> loft()`
+        self._check_loft_args(n, len(n.pos))
         return G.Loft(self.eval(n.pos[0]), self.eval(n.pos[1]))
 
     def _call_bridge(self, n: A.Call):
         return G.Bridge(self.eval(n.pos[0]), self.eval(n.pos[1]))
 
     def _call_fill(self, n: A.Call):
-        return G.Fill(self.eval(n.pos[0]))
+        return self._fill(self.eval(n.pos[0]))
+
+    def _fill(self, v):
+        """The region in a closed path that lies in one plane."""
+        if isinstance(v, tuple) and v and v[0] == "segment":
+            raise EvalError(f"E-CAP: {_vocab.FILL_OPEN}")
+        base = v
+        while isinstance(base, G.Xf):
+            base = base.child
+        pts = _hull.flat_points(v) if isinstance(base, G.Path) else None
+        if pts:
+            dim, size, _n = _hull.span(pts)
+            if math.dist(pts[0], pts[-1]) > 1e-9 * size:
+                raise EvalError(f"E-CAP: {_vocab.FILL_OPEN}")
+            if dim == 3:
+                raise EvalError(f"E-CAP: {_vocab.FILL_BENT}")
+        return G.Fill(v)
 
     def _call_skin(self, n: A.Call):
-        # `skin [p0, p1, …]` (a list) or `skin p0 p1 …` (variadic) → the profiles to
-        # skin a surface through, in order.
-        if len(n.pos) == 1:
-            v = self.eval(n.pos[0])
-            profs = list(v) if isinstance(v, (list, tuple)) else [v]
-        else:
-            profs = [self.eval(p) for p in n.pos]
-        return G.Skin(profs)
+        raise EvalError(f"E-NAME: {_vocab.SKIN_RETIRED}")
+
+    def _lone_list(self, n: A.Call):
+        """The values of a call that takes ONE list or its values one by one."""
+        vals = [self.eval(p) for p in n.pos]
+        if len(vals) == 1:
+            return list(vals[0]) if isinstance(vals[0], (list, tuple)) else vals
+        if any(isinstance(v, list) for v in vals):
+            raise EvalError(f"E-ARG: {_vocab.lone_list_error(n.head)}")
+        return vals
 
     def _call_faces(self, n: A.Call):
         # `faces s` (or `faces from X`) → the solid's faces as mountable Surfaces, in a
@@ -3200,6 +3477,9 @@ class Env:
         # PRINCIPLED selector — stable regardless of realizer polygon order).
         frm = n.clause_expr.get("from")
         src = frm if frm is not None else (n.pos[0] if n.pos else None)
+        if "made" in n.named or isinstance(frm, A.Call) and "made" in frm.named:
+            raise EvalError("`faces(…, made: …)` names faces for a `finish`; it has no "
+                            "chart, so nothing can mount on it")
         nrm = None
         if "normal" in n.named:
             nrm = self._v3(self.eval(n.named["normal"]))
@@ -3225,13 +3505,12 @@ class Env:
                     "an inline halfspace can't be tracked to its cut face")
         if not isinstance(frm, A.Name):
             return None
-        st = self.defs.get(frm.id)
-        expr = getattr(st, "expr", None)
+        expr, scope = self.follow(frm)
         if not (isinstance(expr, A.Call) and expr.head == "halfspace"
                 and "normal" in expr.named):
             return None
-        N = self._v3(self.eval(expr.named["normal"]))
-        P = self._v3(self.eval(expr.named["at"])) if "at" in expr.named else (0.0, 0.0, 0.0)
+        N = self._v3(scope.eval(expr.named["normal"]))
+        P = self._v3(scope.eval(expr.named["at"])) if "at" in expr.named else (0.0, 0.0, 0.0)
         host, sense = self._find_cut_host(frm.id)
         if host is None:
             return (f"`faces from {frm.id}` found no `solid ∩ {frm.id}` / `solid ∖ "
@@ -3248,15 +3527,22 @@ class Env:
     def _find_cut_host(self, cname):
         """The host solid a halfspace `cname` cuts, and the sense: scan the shape body
         for `A ∩ cname` / `cname ∩ A` (host = the other operand) or `A ∖ cname`
-        (cutter on the right). Returns (host_expr, '∩'|'∖') or (None, None)."""
+        (cutter on the right). Two names of one cutter are the same cutter.
+        Returns (host_expr, '∩'|'∖') or (None, None)."""
+        dm = refgraph.defmap(self.sd) if self.sd else {}
+        cutter = refgraph.last_name(cname, dm)
+
+        def is_cutter(e):
+            return isinstance(e, A.Name) and refgraph.last_name(e.id, dm) == cutter
+
         def scan(e):
             if isinstance(e, A.Bin) and e.op in ("∩", "∖"):
                 r = e.right
                 if e.op == "∩":
                     for host, other in ((e.left, e.right), (e.right, e.left)):
-                        if isinstance(other, A.Name) and other.id == cname:
+                        if is_cutter(other):
                             return host, "∩"
-                elif isinstance(r, A.Name) and r.id == cname:   # host ∖ cutter only
+                elif is_cutter(r):              # host ∖ cutter only
                     return e.left, "∖"
             for a in ("left", "right", "operand", "base", "child", "of", "on"):
                 c = getattr(e, a, None)
@@ -3300,17 +3586,9 @@ class Env:
 
     def _call_section(self, n: A.Call):
         solid = self.eval(n.pos[0])
-        plane = n.pos[1] if len(n.pos) > 1 else None
         point, normal = None, (0.0, 0.0, 1.0)   # point None ⇒ cut through the centre
-        if isinstance(plane, A.Call) and plane.head in ("plane", "halfspace"):
-            if "normal" in plane.named:
-                normal = self._v3(self.eval(plane.named["normal"]))
-            if "at" in plane.named:
-                point = self._v3(self.eval(plane.named["at"]))
-        elif plane is not None:
-            pv = self.eval(plane)            # a Frame anchor → pivot + normal
-            if isinstance(pv, tuple) and len(pv) >= 3 and pv[0] in ("frame", "axis"):
-                point, normal = self._v3(pv[1]), self._v3(pv[2])
+        if len(n.pos) > 1:
+            point, normal = self._plane_arg(n.pos[1], "section", ("plane", "halfspace"))
         return G.Section(solid, point, normal)
 
     # =================== combinators ===================
@@ -3511,7 +3789,8 @@ class Env:
                 f"the closure placement, or drop the `Frame` binder")
         return self._stamp_frames(
             fs, body_at, frame_placed, by_port=by_port, seat_ctx=seat_ctx,
-            provider=self._record_provider(site, closure, len(fs.frames), frame_placed))
+            provider=self._record_provider(site, closure, len(fs.frames), frame_placed),
+            head=getattr(site, "head", "place"))
 
     def _stamp_cycle(self, fs: G.FrameSet, elems: list, by_port=None,
                      seat_ctx=None, site: A.Call = None) -> G.Group:
@@ -3524,10 +3803,12 @@ class Env:
             return self.eval(elems[idx % len(elems)])
         return self._stamp_frames(
             fs, body_at, frame_placed=False, by_port=by_port, seat_ctx=seat_ctx,
-            provider=self._record_provider(site, None, len(fs.frames), False))
+            provider=self._record_provider(site, None, len(fs.frames), False),
+            head=getattr(site, "head", "place"))
 
     def _stamp_frames(self, fs: G.FrameSet, body_at, frame_placed: bool,
-                      by_port=None, seat_ctx=None, provider=None) -> G.Group:
+                      by_port=None, seat_ctx=None, provider=None,
+                      head="place") -> G.Group:
         """Shared stamping core: evaluate `body_at(idx, frame)` per frame, pose it
         (unless the body frame-placed itself), and accumulate rig across copies. Both
         the closure stamper (`_stamp`) and the `of [list]` cycler (`_stamp_cycle`)
@@ -3538,6 +3819,7 @@ class Env:
         rig_anchors: dict = {}
         stamp_mats: list = []            # per-copy placement maps (idx-ordered)
         rigged = False
+        total = 0
         for idx, f in enumerate(fs.frames):
             rec = None
             if provider is not None:
@@ -3549,6 +3831,8 @@ class Env:
                     val = body_at(idx, f)
             else:
                 val = body_at(idx, f)
+            total += self._copies(val)
+            self._check_nested_copies(head, total)
             m = G.Mat4() if frame_placed else f.mat()   # frame-placed → no re-pose
             if by_port is not None:
                 # seat the copy by its port: f.mat() · frame_inv(port), the
@@ -3659,6 +3943,18 @@ class Env:
         sparams = [s for s in sub.body if isinstance(s, A.ParamStmt)]
         pnames = ({s.name for s in self.sd.body if isinstance(s, A.ParamStmt)}
                   if self.sd else set())
+        # an argument can go through a `let` of the block it is in (AF-50)
+        dm = refgraph.defmap(self.sd) if self.sd else {}
+        for sc in self.locals:
+            dm.update(getattr(sc, "lets", {}))
+        dofs = [s.dof_name for s in sub.body
+                if isinstance(s, A.JointStmt) and s.dof_name and s.dof_domain is not None]
+        words = [*site.clause_expr, *site.blocks] if isinstance(site, A.Call) else ()
+        msg = _vocab.fn_args_error(sub.name, [s.name for s in sparams], len(pos), named, "shape",
+                                   words, dofs)
+        if msg is not None:
+            raise EvalError(f"E-ARG: {msg}")
+        fns = refgraph.fnmap(self.sd) if self.sd else {}    # or the body of a `fn`
         params: Dict[str, float] = {}
         parent_refs: Dict[str, set] = {}
         arg_recs: List[dict] = []
@@ -3669,7 +3965,7 @@ class Env:
             if ae is None:
                 ae = pst.default
             params[pst.name] = self.eval(ae) if ae is not None else 0.0
-            refs = (refgraph.ref_closure(self.sd, ae)
+            refs = (refgraph.ref_closure(self.sd, ae, dm, fns)
                     if (ae is not None and self.sd is not None) else set())
             parent_refs[pst.name] = refs & pnames
             if _irec.active() is not None:
@@ -3748,7 +4044,7 @@ class Env:
                 nj["dof"] = pfx + j["dof"]
             joints.append(nj)
         owner = {pfx + p: pfx + o for p, o in grp.rig.part_owner.items()}
-        fins = [_ns_finish(f, ns) for f in grp.rig.finishes]
+        fins = [_ns_finish(f, ns, str(idx)) for f in grp.rig.finishes]
         aparent = {ns(p): ns(h) for p, h in grp.rig.attach_parent.items()}
         anchors = {ns(k): v for k, v in grp.rig.anchors.items()}
         return G.Group(items=[g for _, g in parts],
@@ -3760,13 +4056,34 @@ class Env:
             return n.blocks["of"]
         raise EvalError(f"'{n.head}' needs an `of {{...}}` block")
 
+    @staticmethod
+    def _check_copies(head, *counts):
+        """Refuse an array over `vocab.MAX_COPIES` before its frames exist."""
+        over = _vocab.copies_over(head, counts)
+        if over:
+            raise EvalError(f"E-ARG: {over}")
+
+    @staticmethod
+    def _copies(g) -> int:
+        """The copies that a stamped value holds: the items of its groups."""
+        if isinstance(g, G.Group):
+            return sum(map(Env._copies, g.items))
+        if isinstance(g, G.Xf):
+            return Env._copies(g.child)
+        return 1
+
+    @staticmethod
+    def _check_nested_copies(head, total):
+        if total > _vocab.MAX_COPIES:
+            raise EvalError(f"E-ARG: {_vocab.nested_copies_over(head)}")
+
     def _count(self, n: A.Call) -> int:
         """count from a `count N` label or the first positional arg."""
-        if "count" in n.named:
-            return int(round(self.eval(n.named["count"])))
-        if n.pos:
-            return int(round(self.eval(n.pos[0])))
-        raise EvalError(f"'{n.head}' needs a count")
+        if "count" not in n.named and not n.pos:
+            raise EvalError(f"'{n.head}' needs a count")
+        count = int(round(self.eval(n.named["count"] if "count" in n.named else n.pos[0])))
+        self._check_copies(n.head, count)
+        return count
 
     # Combinator core args are positional OR colon-named (`ring 6 2` ≡
     # `ring count:6 radius:2`); options like `at`/`face_out` stay colon-only.
@@ -3789,9 +4106,11 @@ class Env:
                 raise EvalError("`map` takes a count, not a FrameSet — to place "
                                 "copies on a ring use `place (ring …) of {…}`")
             count = int(round(c0))
+            self._check_copies(h, count)
             return G.FrameSet([G.Frame((0, 0, 0), G.Mat4()) for _ in range(count)])
         if h in ("ring", "radial"):
             count = int(round(self._parg(n, 0, "count")))
+            self._check_copies(h, count)
             # an omitted radius or start is the exact 0
             radius = self._sx(self._parg(n, 1, "radius", 0))
             at = self._bare_at3(self.named(n, "at", (0, 0, 0)), exact=True)
@@ -3799,11 +4118,13 @@ class Env:
             return self._frames_ring(count, radius, at, start=start)
         if h == "linear":
             count = int(round(self._parg(n, 0, "count")))
+            self._check_copies(h, count)
             offset = self._v3x(self._parg(n, 1, "offset", (0, 0, 0)))
             return self._recentre(self._frames_linear(count, offset), n)
         if h == "grid":
             rows = int(round(self._parg(n, 0, "rows", 1)))
             cols = int(round(self._parg(n, 1, "cols", 1)))
+            self._check_copies(h, rows, cols)
             gap = self._parg(n, 2, "gap", 1)
             # FORWARD-COMPAT: a bare `grid` is a 2-D rows×cols lattice — there is
             # no third axis for gap's z component to price. The checker refuses a
@@ -4009,6 +4330,7 @@ class Env:
         if not ch.charted:
             raise EvalError(f"E-CAP: cannot scatter on this surface — {ch.reason}")
         count = int(round(self.named(n, "count", 12)))
+        self._check_copies("scatter", count)
         density = max(0.0, min(1.0, float(self.named(n, "density", 1.0))))
         seed = float(self.named(n, "seed", 0))
         yaw = self._enum_word(n, "yaw", "quarter")
@@ -4034,6 +4356,7 @@ class Env:
         else:
             slo, shi = 1.0, 1.0
         items = []
+        total = 0
         for i, (u, v) in enumerate(self._scatter_coords(count, density, seed, dist)):
             o, nrm, tu, tv = ch.sample(u, v)
             o = self._relieved(o, nrm)
@@ -4056,6 +4379,8 @@ class Env:
                 mat = mat @ G.Mat4.scale((s, s, s))
             pick = elems[int(_vocab._hash01(i, seed + 9) * len(elems)) % len(elems)]
             val = self.eval(pick)
+            total += self._copies(val)
+            self._check_nested_copies("scatter", total)
             if by_port is not None:
                 src, face = self._stamp_port_frame(val, by_port, i)
                 mat = mat @ self._frame_inv(src)
@@ -4088,7 +4413,7 @@ class Env:
         of a periodic axis (not the full span) keeps posts at both ends — its
         endpoints are distinct points.
 
-        A chart coordinate is INEXACT in the first scope of `B-ZFIGHT` Part 2
+        A chart coordinate is INEXACT in the first scope of `W-ZFIGHT` Part 2
         (a chart samples a realized surface), so the spec is lowered here: an
         explicit lowering point, the same one the Rust port computes in f64."""
         spec, anchor = XN.lower(spec), XN.lower(anchor)
@@ -4211,6 +4536,7 @@ class Env:
         # grid
         rows = int(round(self._parg(n, 0, "rows", 1)))
         cols = int(round(self._parg(n, 1, "cols", 1)))
+        self._check_copies(h, rows, cols)
         spec = None
         if "gap" in n.named:
             spec = self.eval(n.named["gap"])
@@ -4355,11 +4681,14 @@ class Env:
         host_ast = n.clause_expr["on"]
         host = self.eval(host_ast)
         # classify by evaluating the body at index 0 (index bound so `of { i -> … }` works)
-        probe = body_at(0)
+        with _irec.suspended():          # the probe is no copy, so it leaves no record
+            probe = body_at(0)
         if isinstance(probe, ChartedMark):
             raise EvalError(
                 "a mark inside a `<layout> on S of {…}` distribution must NOT carry "
                 "its own `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)")
+        if _loft.is_rounded(probe):
+            raise EvalError(_loft.ROUND_MARK)
         if self._as_mark_profile(probe) is None:
             return None                       # a Solid/part → rigid seat stamping
         ch = _chart.surface_chart(self, host, self._enum_word(n, "facing", "outward"))
@@ -4432,7 +4761,8 @@ class Env:
         if isinstance(arg, G.Edges):
             # same lazy-realize pattern: count the assembled paths (connectivity lives in
             # the realizer, the one source of truth), hand the closure one per path.
-            return [G.Edges(arg.child, by=arg.by, vec=arg.vec, other=arg.other, index=k)
+            return [G.Edges(arg.child, by=arg.by, vec=arg.vec, other=arg.other, index=k,
+                            span=arg.span)
                     for k in range(self._edges_count(arg))]
         return None
 
@@ -4524,11 +4854,12 @@ class Env:
         gap = float(self.named(n, "gap", 0.0) or 0.0)
         closure = self._closure_arg(n)
         items = []
-        rig_parts, rig_joints, rig_owner = [], [], {}
+        rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
         stamp_mats: list = []
         rigged = False
+        total = 0
         acc_z = 0.0          # the running top of the laid-down chain (segment bases)
         prev_leaf = None     # the previous copy's leaf joint (namespaced) to ride
         prov = self._record_provider(n, closure, count, False)
@@ -4553,6 +4884,8 @@ class Env:
             finally:
                 self.pop()
             recs.append(rec)
+            total += self._copies(val)
+            self._check_nested_copies("chain", total)
             bb = self._geo_aabb(val)
             zmin, zmax = (bb[0][2], bb[1][2]) if bb is not None else (0.0, 0.0)
             mat = G.Mat4.translate((0.0, 0.0, acc_z - zmin))   # seat base at acc_z
@@ -4571,6 +4904,7 @@ class Env:
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
+                rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
             else:
@@ -4578,7 +4912,7 @@ class Env:
             acc_z += (zmax - zmin) + gap
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
-                           rig=G.Rig(rig_parts, rig_joints, rig_owner,
+                           rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
                                      attach_parent=rig_attach, anchors=rig_anchors),
                            stamps=stamp_mats)
         return G.Group(items)
@@ -4678,8 +5012,8 @@ class Env:
         # §3.2.1 pseudovector hinge law fires (the old diagonal-scale spelling
         # produced a det +1 rotation for those and was refused in the interim).
         reflect = None
-        if "axis" in n.named:
-            a = n.named["axis"]
+        a = n.named.get("axis", n.pos[0] if n.pos else None)
+        if a is not None:
             if isinstance(a, A.Name) and a.id in ("x", "y", "z"):
                 reflect = G.Mat4.scale(
                     {"x": (-1, 1, 1), "y": (1, -1, 1), "z": (1, 1, -1)}[a.id])
@@ -4687,7 +5021,7 @@ class Env:
             v = self._v3x(self.eval(n.named["normal"]))
             live = [abs(c) > 1e-6 for c in v]
             if sum(live) and XN.all_exact(v):
-                # the exact reflection (`B-ZFIGHT` Part 2): H = I − 2nnᵀ/(n·n)
+                # the exact reflection (`W-ZFIGHT` Part 2): H = I − 2nnᵀ/(n·n)
                 # is rational on a rational normal, with no square root
                 reflect = (G.Mat4.scale(tuple(-1 if hit else 1 for hit in live))
                            if sum(live) == 1 else G.Mat4.reflect(v))
@@ -4748,10 +5082,6 @@ class Env:
             items += self._flatten(self.eval(p))
         fillet = float(self.named(n, "fillet", 0.0) or 0.0)
         return G.Weld(items, fillet)
-
-    def _call_weld_value(self, subj, call):
-        fillet = float(self.named(call, "fillet", 0.0) or 0.0)
-        return G.Weld(self._flatten(subj), fillet)
     _call_fuse = _call_weld   # `union` is NOT a weld alias — it's the infix ∪
 
     def _call_smoothmin(self, n: A.Call):
@@ -4766,6 +5096,12 @@ class Env:
         opname = {"∪": "union", "∩": "intersect", "∖": "diff",
                   "union": "union", "intersect": "intersect",
                   "difference": "diff"}.get(op, op)
+        # the laws of ∅: the identity of ∪, and `x ∩ ∅ = ∅`
+        none = [isinstance(g, G.Group) and g.rig is None and not g.items for g in (a, b)]
+        if any(none):
+            if opname == "union":
+                return b if none[0] else a
+            return a if opname == "diff" or none[0] else b
         # broadcast over a group
         if isinstance(a, G.Group):
             return G.Group([self._boolean(op, it, b) for it in a.items])
@@ -4812,7 +5148,7 @@ EVAL_SKIPS: List[Tuple[str, str, str]] = []
 # (a side channel so the 3-tuple return + its 9 call sites stay untouched). build()
 # reads it immediately after its eval_assembly call (see render.build).
 EVAL_FINISHES: List["G.Finish"] = []
-# B-SEAT-APPROX rows (`{"part", "reason"}`) harvested the SAME way, at the SAME
+# I-SEAT-APPROX rows (`{"part", "reason"}`) harvested the SAME way, at the SAME
 # site, as EVAL_FINISHES — never stamped from a nested re-evaluation (RESEARCH:
 # EVAL_FINISHES nested-clobber applies here identically).
 EVAL_SEAT_DECLINES: List[dict] = []
@@ -4842,12 +5178,16 @@ EVAL_SEAT_DECLINES: List[dict] = []
 # only thing the token means — unchanged.
 _MID_MINT: Dict[Tuple[int, int, int, int], int] = {}
 _MID_DEPTH = [0]
+# Every minted token, in order. The slice that one evaluation adds names the
+# materials that it constructed (`Env._unit_mids`).
+_MID_LOG: List[str] = []
 
 
 def reset_material_ids() -> None:
     """Drop the mint table. The top-level compile entry calls this, so the same
     program compiled twice mints the same tokens."""
     _MID_MINT.clear()
+    _MID_LOG.clear()
 
 
 def mint_material_id(span) -> str:
@@ -4855,7 +5195,30 @@ def mint_material_id(span) -> str:
     key = tuple(int(x) for x in span) if span else (0, 0, 0, 0)
     k = _MID_MINT.get(key, 0)
     _MID_MINT[key] = k + 1
-    return "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
+    mid = "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
+    _MID_LOG.append(mid)
+    return mid
+
+
+def _own_materials(unit: G.Group, own: frozenset) -> G.Group:
+    """`unit` for one more use of its name: each material in `own` gets a new
+    `mid`, and two finishes that share a material still share it. The geometry is
+    the same object. `Env._unit_mids` states the law."""
+    new: Dict[str, G.MaterialDef] = {}
+
+    def fresh(m):
+        if not isinstance(m, G.MaterialDef) or m.mid not in own:
+            return m
+        if m.mid not in new:
+            span = m.mid.partition("#")[0].split(":")
+            new[m.mid] = replace(m, mid=mint_material_id(span))
+        return new[m.mid]
+
+    out = copy.copy(unit)
+    out.rig = replace(unit.rig, finishes=[
+        replace(f, material=fresh(f.material), cycle=[fresh(c) for c in f.cycle])
+        for f in unit.rig.finishes])
+    return out
 
 
 def _resolve_part_relations(sd: A.ShapeDef):
@@ -4908,7 +5271,7 @@ class _AssemblyGraph:
     # it as the host fallback for `parent_part` / the `instance-parent` edge /
     # per-copy root `attach_parent`, and NOTHING geometric reads it.
     site_host: Dict[str, str] = field(default_factory=dict)
-    # B-SEAT-APPROX (DECISIONS.md "§F.1 closed"): one {"part", "reason"} row per
+    # I-SEAT-APPROX (DECISIONS.md "§F.1 closed"): one {"part", "reason"} row per
     # `attach`/seating-joint whose seat depth the law DECLINED to compute — the
     # part still seats (origin-at-frame, §E), but the lint names why the inset
     # is 0 rather than a computed depth. Filled at the SAME sites that build
@@ -4916,6 +5279,8 @@ class _AssemblyGraph:
     # never touched by a nested re-evaluation (RESEARCH.md, the EVAL_FINISHES
     # nested-clobber landmine — this list rides the SAME graph object).
     seat_declines: List[dict] = field(default_factory=list)
+    # member -> the joint inside an instance that carries its mount (`_port_carriers`)
+    port_carriers: Dict[str, str] = field(default_factory=dict)
 
 
 def _export_graph_name(name: Optional[str]) -> Optional[str]:
@@ -5737,7 +6102,7 @@ def _mark_poly_2d(m, cx, cy, frame=None):
 
 def _joint_target_x(raw, posed, mat, tup_ok=True):
     """The EXACT `(pivot, axis)` a joint reads off its target value `raw`
-    (`B-ZFIGHT` Part 2): an exact frame gives (origin, normal), an exact axis
+    (`W-ZFIGHT` Part 2): an exact frame gives (origin, normal), an exact axis
     (pivot, dir), an exact segment (midpoint, chord). `posed` says the target
     rides the subject's seat `mat` (`_pose_anchor`), with the laws of
     `_apply_mat`: a point is a point, an axis direction a vector, a frame
@@ -5916,8 +6281,13 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         if not isinstance(st, A.PartStmt):
             continue
         try:
-            with _irec.part_scope(st.name, host=env._part_seat_host(st.name)):
-                val = env.eval(st.expr)
+            # A part has ONE value. A statement above can read this part, and
+            # `_resolve_def` then holds the value already.
+            if st.name in env.cache:
+                val = env.cache[st.name]
+            else:
+                with _irec.part_scope(st.name, host=env._part_seat_host(st.name)):
+                    val = env.eval(st.expr)
         except Exception as e:
             if strict:
                 raise
@@ -6139,8 +6509,92 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
     return graph
 
 
+def _port_part(env: Env, instance_expr, port: Optional[str]) -> Optional[str]:
+    """The id, inside the instance, of the part that carries its anchor `port`.
+
+    The anchor's own expression names the part (`anchor pad = planar(…) on arm`).
+    An anchor that forwards a port of a NESTED instance (`anchor pad = tip.pad`) is
+    followed into that instance. None when the anchor names no single part (a
+    hand-built `frame(…)` of literals): such a port belongs to the instance as a
+    whole. Ids inside a nested instance join with `__`, the spelling the
+    projection gives them."""
+    seen = set()
+    while isinstance(instance_expr, (A.Pipe, A.Name)):
+        if isinstance(instance_expr, A.Pipe):
+            instance_expr = instance_expr.left
+            continue
+        if instance_expr.id in seen:
+            return None
+        seen.add(instance_expr.id)
+        bound = next((st.expr for st in (env.sd.body if env.sd else ())
+                      if isinstance(st, (A.PartStmt, A.LetStmt))
+                      and st.name == instance_expr.id), None)
+        if bound is None:
+            break                   # a bare shape name IS the instance
+        instance_expr = bound
+    resolved = env._resolved_subshape_call(instance_expr)
+    if resolved is None or port is None:
+        return None
+    sub, prog, base_dir, _ = resolved[0]
+    anchor = next((st for st in sub.body
+                   if isinstance(st, A.AnchorStmt) and st.name == port), None)
+    if anchor is None:
+        return None
+    seats = relation_resolution._attach_host_ports(sub, anchor.expr)
+    if len(seats) != 1:
+        return None
+    part, inner_port = next(iter(seats))
+    stmt = next(st for st in sub.body
+                if isinstance(st, A.PartStmt) and st.name == part)
+    inner = _port_part(Env(sub, {}, base_dir=base_dir,
+                           outer=_file_scope(prog, base_dir)),
+                       stmt.expr, inner_port)
+    return f"{part}__{inner}" if inner else part
+
+
+def _port_carriers(sd: A.ShapeDef, env: Env, graph: _AssemblyGraph) -> Dict[str, str]:
+    """member -> the joint INSIDE an instance that carries the place the member is
+    mounted on, for each member that has one (opsem section 5, "A port carries").
+
+    `attach_parent` names the host part, and for `attach tool to:arm.pad` the host
+    is the instance `arm`. The port decides which of its parts carries the tool: a
+    part that a joint of `arm` moves carries it along. The walk goes from host to
+    host and stops at the nearest joint; a chain whose nearest joint is one of this
+    shape's OWN joints is left out, because `_resolve_joint_membership` already
+    resolves those."""
+    owners = {n: {p: o for p, o in v.rig.part_owner.items()}
+              for n, v in graph.raw_parts
+              if isinstance(v, G.Group) and v.rig is not None and v.rig.part_owner}
+    if not owners:
+        return {}
+    exprs = relation_resolution.seat_expressions(sd)
+    values = {st.name: st.expr for st in sd.body if isinstance(st, A.PartStmt)}
+    direct = {j.get("part") for j in graph.direct_joints}
+    memo: Dict[str, Optional[str]] = {}
+
+    def carrier(member, walking=()):
+        if member in memo or member in walking:
+            return memo.get(member)
+        host = graph.attach_parent.get(member) or graph.site_host.get(member)
+        found = None
+        if host is not None:
+            if host in owners:
+                ports = {port for h, port in relation_resolution._attach_host_ports(
+                    sd, exprs.get(member)) if h == host}
+                if len(ports) == 1:
+                    part = _port_part(env, values.get(host), next(iter(ports)))
+                    joint = owners[host].get(part) if part else None
+                    found = f"{host}::{joint}" if joint else None
+            if found is None and host not in direct:
+                found = carrier(host, (*walking, member))
+        memo[member] = found
+        return found
+
+    return {m: j for m in [n for n, _ in graph.raw_parts] if (j := carrier(m))}
+
+
 def _resolve_joint_membership(sd: A.ShapeDef, joints: List[dict],
-                              graph: _AssemblyGraph) -> _AssemblyGraph:
+                              graph: _AssemblyGraph, env: Env) -> _AssemblyGraph:
     """Resolve articulated parentage + part ownership onto an existing graph."""
     dm = refgraph.defmap(sd)
     closures = {j["name"]: _membership_closure(sd, dm, graph.attach_parent, j.get("part"))
@@ -6196,10 +6650,28 @@ def _resolve_joint_membership(sd: A.ShapeDef, joints: List[dict],
         pt = k.get("part")
         if pt and pt not in declared and pt not in part_owner:
             part_owner[pt] = k["name"]
+    graph.direct_joints = joints
+    # A member mounted on a port that a joint INSIDE an instance moves rides that
+    # joint. The member's own joints keep it, and the root of them rides instead.
+    graph.port_carriers = _port_carriers(sd, env, graph)
+    for member, inner in graph.port_carriers.items():
+        own = [j for j in joints if j.get("part") == member]
+        if not own:
+            part_owner[member] = inner
+        for j in own:
+            if j["name"] not in onp and jby.get(j.get("parent"), {}).get("part") != member:
+                j["parent"] = joint_parent[j["name"]] = inner
+    if graph.port_carriers:
+        # `part_owner`'s order reaches the wire (one `part-owner` edge per row):
+        # the declared parts, the anonymous joint subjects, then the anonymous
+        # attach subjects by name
+        order = [st.name for st in sd.body if isinstance(st, A.PartStmt)]
+        order += [j["part"] for j in joints if j.get("part")]
+        order += sorted(graph.port_carriers)
+        part_owner = {p: part_owner[p] for p in order if p in part_owner}
     graph.joint_closure = closures
     graph.joint_parent = joint_parent
     graph.part_owner = part_owner
-    graph.direct_joints = joints
     for j in joints:
         graph.assembly_edges.append(_AssemblyEdge(
             kind="joint-parent",
@@ -6236,7 +6708,12 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
             # site host changes no joint parentage and no geometry.
             seat_host = graph.attach_parent.get(st_name)
             host_part = seat_host or graph.site_host.get(st_name)
-            host_owner = graph.part_owner.get(seat_host or "")
+            # The joint that moves the instance as a whole: a joint on the instance
+            # itself, or the joint that moves its mount. The root joints of its own
+            # rig ride that joint, as its unowned meshes do (`own` below). An
+            # anonymous subject has no `part`, so its host can be the only answer.
+            host_owner = (graph.part_owner.get(st_name)
+                          or graph.part_owner.get(seat_host or ""))
             instances.append(_AssemblyInstance(
                 name=st_name,
                 rig=val.rig,
@@ -6318,13 +6795,9 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                     part=p,
                     host_part=st_name,
                 ))
-            # the instance's own WORLD attach seat (already baked into its
-            # GEOMETRY above via `_apply_mat`) must also move any analytic
-            # plane a propagated finish already froze (`_seat_finish_region`),
-            # or the plane goes stale against the now-seated mesh.
-            inst_mat = graph.world_attach_mats.get(st_name)
+            # `_pose_rig` posed the regions with the parts, the attach seat included
             for f in val.rig.finishes:
-                finishes.append(_seat_finish_region(_ns_finish(f, ns), inst_mat))
+                finishes.append(_ns_finish(f, ns, st_name))
             # carry the sub-shape's OWN attach seats into the assembly, namespaced
             # under this instancing part (graph-local `::` names; projection flattens
             # them to export names alongside the parts they parent). Gives instanced
@@ -6435,7 +6908,7 @@ def _assembly_graph_with_instances_inner(sd: A.ShapeDef, params: Dict[str, float
               outer=_file_scope(program, base_dir))
     graph = _eval_assembly_graph(sd, env, strict=strict)
     djoints = _eval_direct_joints(sd, env, graph)
-    graph = _resolve_joint_membership(sd, djoints, graph)
+    graph = _resolve_joint_membership(sd, djoints, graph, env)
     graph = _finalize_assembly_graph(graph)
     # UNIFY materials into the IR (DECISIONS 8c88f54): seed the top shape's OWN
     # direct/composition-site finishes into the shared pre-projection graph, so the
@@ -6480,7 +6953,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
     than rebuilding parallel pre-joint state.
     """
     _, dead_joint_names, _ = _resolve_part_relations(sd)
-    dm = refgraph.defmap(sd)
+    dm, fns = refgraph.defmap(sd), refgraph.fnmap(sd)
     subj_names = relation_resolution.attach_subject_names(sd)
     pnames = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
     all_parts = ({s.name for s in sd.body if isinstance(s, A.PartStmt)}
@@ -6514,7 +6987,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             return env._apply_mat(val, part_mat)
 
         pivot, axis = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
-        # the EXACT pivot, axis and rest (`B-ZFIGHT` Part 2, ruling Q16):
+        # the EXACT pivot, axis and rest (`W-ZFIGHT` Part 2, ruling Q16):
         # computed beside the f64 ones, and the row's f64 values become their
         # lowering at the end. None = INEXACT. The Rust twin is
         # `compile::eval_direct_joints`.
@@ -6544,7 +7017,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                     if av[0] in ("axis", "frame", "segment"):
                         pivx, axx = _joint_target_x(
                             raw, av is not raw, part_mat,
-                            exact_target_expr(st.to, dm))
+                            exact_target_expr(env.follow(st.to)[0]))
                     if av[0] == "axis":
                         pivot, axis = av[1], av[2]
                     elif av[0] == "frame":
@@ -6563,7 +7036,9 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                         pts = env._geo_path_pts(av)
                     except EvalError:
                         pass
-                    if pts and len(pts) >= 2:
+                    if not pts:
+                        raise EvalError(JOINT_TARGET_MSG)
+                    if len(pts) >= 2:
                         # The CHORD of a generic geo rail: first point to last,
                         # read from the exact curve's endpoints where the value
                         # carries pieces (spec §3.7.1). Which cases DEGENERATE is
@@ -6578,8 +7053,11 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                                  (a[2] + b[2]) / 2)
                         axis = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
                         pivx = axx = None        # a rail's chord is INEXACT
-            except EvalError:
-                pass
+            except EvalError as e:
+                # LOUD: the joint keeps the default pivot and axis, and a default
+                # that no diagnostic names turns the part about the wrong line
+                print(f"  ! joint '{st.name}': {e}")
+                EVAL_SKIPS.append((sd.name, f"joint {st.name}", str(e)))
         if st.reversed:
             # D8: the rotation SIGN is a free authoring param — default is RH
             # about the port's outward normal; `reversed` picks the other
@@ -6622,8 +7100,14 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             try:
                 rail = _pose_anchor(env.eval(st.to))
                 pts = env._geo_path_pts(rail)
-            except EvalError:
+                if not pts:
+                    raise EvalError(JOINT_TARGET_MSG)
+            except EvalError as e:
+                # LOUD, as for a hinge and a slide: with no path the part stays at the
+                # default pivot, and the joint moves nothing
                 rail, pts = None, None
+                print(f"  ! joint '{st.name}': {e}")
+                EVAL_SKIPS.append((sd.name, f"joint {st.name}", str(e)))
             if pts:
                 path = [tuple(float(c) for c in p) for p in pts]
                 # THE WIRE CARRIES PIECES (DECISIONS.md 2026-08-02, plan D4): the
@@ -6644,7 +7128,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                     pivot, axis = s[0], s[1]
                     pivx = axx = None            # a path sample is INEXACT
         if st.dof_expr is not None:
-            drivers = refgraph.ref_closure(sd, st.dof_expr) & pnames
+            drivers = refgraph.ref_closure(sd, st.dof_expr, dm, fns) & pnames
         dof_kind, dom = st.dof_kind or None, st.dof_domain
         if isinstance(st.dof_expr, A.Name):
             p = next((m for m in sd.body if isinstance(m, A.ParamStmt)
@@ -6739,19 +7223,22 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
 
 # named args whose VALUE is an enum word / policy, never a part reference — `_first_name`
 # must skip them or it grabs e.g. `facing:outward`'s `outward` as the finished part.
-_ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern"}
+_ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern", "made"}
 
 
-def _first_name(node):
-    """The first identifier referenced anywhere in an AST node (the part a selector
-    or surface binding ultimately reads faces of)."""
-    found = None
+def _first_ref(node):
+    """`(name, member)`: the first identifier referenced anywhere in an AST node (the part a
+    selector or surface binding ultimately reads faces of), and `body` when the node reads
+    `bank.body`."""
+    found = member = None
     def walk(n):
-        nonlocal found
+        nonlocal found, member
         if found is not None:
             return
         if isinstance(n, A.Name):
             found = n.id; return
+        if isinstance(n, A.FieldAcc) and isinstance(n.base, A.Name):
+            found, member = n.base.id, n.name; return
         for f in getattr(n, "__dataclass_fields__", {}):
             v = getattr(n, f)
             if isinstance(v, A.Node):
@@ -6767,7 +7254,57 @@ def _first_name(node):
                     if isinstance(x, A.Node):
                         walk(x)
     walk(node)
-    return found
+    return found, member
+
+
+def _first_name(node):
+    return _first_ref(node)[0]
+
+
+def _provenance(env, operand, filters):
+    """The selector for the faces that `operand` contributed. The key `made` is on the
+    wire only when the source has the filter."""
+    geo = None
+    if env is not None and operand is not None:
+        try:
+            geo = env.eval(operand)
+        except EvalError:
+            geo = None
+    sel = {"kind": "provenance", "geo": geo}
+    narrow = filters.get("normal", filters.get("axis"))
+    if narrow is not None:                    # realizer intersects with the normal family
+        sel["normal"] = _sel_vec(env, narrow)
+    if isinstance(filters.get("made"), A.Name):
+        sel["made"] = filters["made"].id
+    return sel
+
+
+def _finish_owner(node, parts, bindings):
+    """The part that a finish region belongs to: the first name in `node`, or the
+    part that the expression behind that name reads."""
+    first = name = _first_name(node)
+    for _ in range(16):
+        if name is None or name in parts or name not in bindings:
+            break
+        name = _first_name(bindings[name])
+    return name if name in parts else first
+
+
+# A member of a value that is not a part of it.
+_NOT_A_SUBPART = {"front", "back", "origin", "pos", "normal", "axis", "up", "right", "x", "y", "z"}
+
+
+def _finish_subpart(node, parts, bindings):
+    """`body` for a selector on `bank.body`: the member of the array or the instance that
+    [`_finish_owner`] names (AF-108)."""
+    for _ in range(16):
+        name, member = _first_ref(node)
+        if name in parts:
+            return member if member not in _NOT_A_SUBPART else None
+        if name not in bindings:
+            return None
+        node = bindings[name]
+    return None
 
 
 def _sel_vec(env, node, default=(0.0, 0.0, 1.0)):
@@ -6850,79 +7387,55 @@ def _planar_plane(env, host_ast, N):
     return (o, n)
 
 
-def _seat_plane(point, normal, seat_mats, owner):
-    """Compose an `attach` SEAT (if `owner` is an attached part) into a finish plane
-    (point + outward normal). A `planar on P`/`cap on P` face is charted in P's OWN
-    frame, but if P is attached its realized faces are SEATED on the host — so the
-    un-seated plane misses the plane-membership match. Applying P's world attach mat
-    lands the plane on the seated faces, the same `world_attach_mats` the joint path
-    composes. A non-attached owner has no entry → pass through unchanged."""
-    mat = seat_mats.get(owner) if seat_mats else None
-    if mat is None:
-        return point, normal
-    return mat.xform_point(point), mat.xform_dir(normal, law="covector")
-
-
-def _seat_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
-    """Compose an INSTANCE's world attach seat into a finish region ALREADY baked
-    to an analytic plane (`planarplane`/`capplanes`) — the harvest-time twin of
-    `_seat_plane`. A sub-shape's own `eval_materials` charts a `planar on P`/
-    `cap on P` face and freezes its (point, outward-normal) in the sub-shape's
-    OWN pre-seat frame — it has no notion that the whole instance will later be
-    attached at the composition site (`attach gauge to:boiler_wall … by:back`).
-    The harvest bakes that seat into the instance's GEOMETRY (`_apply_mat`
-    above); the frozen plane must move with it, or its face-membership match
-    goes stale and the finish paints nothing (B-FINISH-EMPTY). A `side`/
-    `lateral`/`tubular`/`normal`/`provenance`/`whole` region resolves against
-    the REALIZED (already-seated) mesh at APPLY time, so it needs no
-    compensation here — only the two analytic-plane kinds do."""
-    if mat is None or mat.m == G.Mat4().m:
-        return f
+def _pose_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
+    """A finish region after its part moved by `mat`: a pipe, a stamper copy, an instance
+    pose or an `attach` seat (AF-234). A region that a sub-shape froze is in the frame of the
+    sub-shape, and the geometry moves, so each vector of the region moves by its own law
+    (opsem §3.2.1): a plane is a point and a covector, the axis of a wall is a vector, a rail
+    is points, and the footprint of a decal is a frame with extents. A `whole` region and the
+    geometry of a `provenance` region name faces and no place, so they stay.
+    Rust twin: `compile.rs::pose_finish_region`."""
     t = f.target
-    if t[0] != "region" or not isinstance(t[2], dict):
+    if mat is None or mat.m == G.Mat4().m or t[0] != "region" or not isinstance(t[2], dict):
         return f
-    kind = t[2].get("kind")
+    sel = dict(t[2])
+    plane = lambda p: {"point": mat.xform_point(p["point"]),      # noqa: E731
+                       "normal": mat.xform_dir(p["normal"], law="covector")}
+    kind = sel.get("kind")
     if kind == "planarplane":
-        nt = dict(t[2])
-        nt["point"] = mat.xform_point(t[2]["point"])
-        nt["normal"] = mat.xform_dir(t[2]["normal"], law="covector")
-        return G.Finish((t[0], t[1], nt), f.material, f.uv, f.specificity, f.cycle)
-    if kind == "capplanes":
-        nt = dict(t[2])
-        nt["planes"] = [
-            {"point": mat.xform_point(p["point"]),
-             "normal": mat.xform_dir(p["normal"], law="covector")}
-            for p in (t[2].get("planes") or [])
-        ]
-        return G.Finish((t[0], t[1], nt), f.material, f.uv, f.specificity, f.cycle)
-    return f
+        sel.update(plane(sel))
+    elif kind == "capplanes":
+        sel["planes"] = [plane(p) for p in (sel.get("planes") or [])]
+    elif kind == "lateral":
+        sel["axis"] = mat.xform_dir(sel["axis"])
+    elif kind == "tubular":
+        sel["caps"] = [(mat.xform_point(p), mat.xform_dir(n, law="covector"))
+                       for p, n in (sel.get("caps") or [])]
+        if sel.get("rail"):
+            sel["rail"] = [mat.xform_point(p) for p in sel["rail"]]
+    elif sel.get("normal") is not None:           # a family, or a narrowed provenance
+        sel["normal"] = mat.xform_dir(sel["normal"], law="covector")
+    if sel.get("decal"):
+        axis = sel["decal"].get("axis")
+        sel["decal"] = {"marks": [_pose_footprint(m, mat) for m in sel["decal"]["marks"]],
+                        "axis": mat.xform_dir(axis) if axis is not None else None}
+    return G.Finish((t[0], t[1], sel), f.material, f.uv, f.specificity, f.cycle)
 
 
-def _mark_expr(node):
-    """The charted-mark Call under a surface-binding expr — a single `disc r on
-    <face> [@ …]` OR a distributed `<layout> on <face> of { disc/quad }` (or
-    `of [profiles]`) (§4) — or None. Sees through the outer anchor `@`. Both
-    spellings carry the host face on `clause_expr["on"]`, so the decal host lookup
-    is uniform. (Evaluator twin of the checker's `_charted_binding`.)"""
-    base = node.base if isinstance(node, A.At) else node
-    if not (isinstance(base, A.Call) and "on" in base.clause_expr):
-        return None
-    if _vocab.prim_kind(base.head) in ("disc", "quad"):
-        return base                          # single mark
-    if base.head in ("grid", "linear", "ring", "radial"):
-        blk = base.blocks.get("of")
-        if isinstance(blk, A.Closure) and isinstance(blk.body, A.Call) \
-                and _vocab.prim_kind(blk.body.head) in ("disc", "quad"):
-            return base                      # distributed mark (`of { profile }`)
-        ofx = base.clause_expr.get("of")
-        if isinstance(ofx, A.ListLit) and ofx.items \
-                and isinstance(ofx.items[0], A.Call) \
-                and _vocab.prim_kind(ofx.items[0].head) in ("disc", "quad"):
-            return base                      # distributed mark cycle (`of [profiles]`)
-    return None
+def _pose_footprint(m: dict, mat: "G.Mat4") -> dict:
+    """The footprint of a decal under `mat`: a unit frame, and extents that take the scale."""
+    def unit(v):
+        k = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        return ((v[0] / k, v[1] / k, v[2] / k), k) if abs(k - 1.0) > 1e-12 and k > 0.0 \
+            else (v, 1.0)
+    tu, su = unit(mat.xform_dir(m["tu"]))
+    tv, sv = unit(mat.xform_dir(m["tv"]))
+    n, _ = unit(mat.xform_dir(m["n"], law="covector"))
+    return {**m, "o": mat.xform_point(m["o"]), "n": n, "tu": tu, "tv": tv,
+            "hw": m["hw"] * su, "hh": m["hh"] * sv, "ztol": m["ztol"] * max(su, sv)}
 
 
-def _mark_relief_region(name: str, reliefs) -> Optional[tuple]:
+def _mark_relief_region(name: str, reliefs, bindings) -> Optional[tuple]:
     """`finish <mark>` targets the mark's RELIEF faces: the emboss/engrave
     solid's boolean provenance (prov ids are a pure function of source span, so
     a stub node with the relief statement's span matches the realized faces
@@ -6930,7 +7443,8 @@ def _mark_relief_region(name: str, reliefs) -> Optional[tuple]:
     already errors that statically)."""
     stubs = []
     for s in (reliefs or ()):
-        if isinstance(s.target, A.Name) and s.target.id == name:
+        if isinstance(s.target, A.Name) \
+                and refgraph.last_name(s.target.id, bindings) == name:
             span = (s.line, s.col, s.end_line, s.end_col)
             # the span rides `spans`, a SERIALIZED field, so a wire consumer
             # resolves the same faces the reference does (DECISIONS 2026-08-15)
@@ -6943,7 +7457,7 @@ def _mark_relief_region(name: str, reliefs) -> Optional[tuple]:
     return ("region", None, {"kind": "provenance", "geo": geo})
 
 
-def _mark_decal_region(node, mexpr, parts, surfaces, env, seat_mats, reliefs):
+def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
     """An UN-raised charted mark finished with a material = a flush painted DECAL
     (§3.9, design A): the mark's ANALYTIC footprint alpha-masked onto the host
     face, no geometry. The region descriptor is the HOST face's own selector
@@ -6953,13 +7467,12 @@ def _mark_decal_region(node, mexpr, parts, surfaces, env, seat_mats, reliefs):
     over the host's base material. The footprint is computed EXACTLY as the
     relief pass computes it (`_relief_footprint`), so a decal lands on the same
     area an `emboss` of the same mark would. A non-metric / uncharted host has
-    no analytic footprint → paints nothing (a build-time B-FINISH-EMPTY, mirroring
-    relief's B-DROP), never the whole part."""
+    no analytic footprint → paints nothing (a build-time W-FINISH-EMPTY, mirroring
+    relief's E-DROP), never the whole part."""
     empty = ("region", None, {"kind": "provenance", "geo": None})
     if env is None:
         return empty
-    host_tgt = _finish_target(mexpr.clause_expr["on"], parts, surfaces, env,
-                              seat_mats, reliefs)
+    host_tgt = _finish_target(mexpr.clause_expr["on"], parts, bindings, env, reliefs)
     if host_tgt[0] != "region" or not isinstance(host_tgt[2], dict):
         return empty                              # host isn't a charted face region
     try:
@@ -6988,14 +7501,50 @@ def _mark_decal_region(node, mexpr, parts, surfaces, env, seat_mats, reliefs):
     return ("region", host_tgt[1], sel)
 
 
-def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
-                   reliefs=None) -> tuple:
+def finish_bindings(sd: A.ShapeDef) -> dict:
+    """name -> expression, for each `surface` and `let` that a `finish` target can
+    name. A handle keeps its full expression, so `finish <name>` gives the same
+    faces as the inline selector."""
+    return {s.name: s.expr for s in sd.body
+            if isinstance(s, (A.SurfaceStmt, A.LetStmt))}
+
+
+def _finish_host(node, bindings):
+    """The expression that a finish selector reads its faces of: the `on` of the selector, also
+    through the name of a `surface` and through a mark."""
+    for _ in range(16):
+        if isinstance(node, A.Name) and node.id in bindings:
+            node = bindings[node.id]
+        elif isinstance(node, A.Call) and node.clause_expr.get("on") is not None:
+            node = node.clause_expr["on"]
+        elif isinstance(node, A.At) and isinstance(node.base, A.Call):
+            node = node.base              # `disc(r) on S @ (u, v)`
+        else:
+            break
+    return node
+
+
+def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
+    """`finish (<selector> on bank.body)` as one region finish for each copy, with the owner
+    `bank::0__body`, … (AF-108). `names` are the parts of the assembly. A member that names no
+    part (a port of the instance) keeps the region on the whole of `bank`."""
+    head, own = f.target[1] + "::", []
+    for n in names:
+        # the graph has the export names, `bank__0__body`
+        rest = n[len(head):] if n.replace("::", "__").startswith(f.target[1] + "__") else ""
+        if rest == sub or rest.endswith("__" + sub):
+            own.append(head + rest)
+    return [G.Finish((f.target[0], o, f.target[2]), f.material, f.uv, f.specificity, f.cycle)
+            for o in own] or [f]
+
+
+def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
     resolves real faces, not whole-part fallbacks:
       all                       → ("all", None)               shape-wide base coat
       <part name>               → ("part", name)
-      <surface binding>         → resolved as its own `planar on …` selector
+      <surface or let name>     → the target that its expression gives
       part.front / part.back    → ("side", part, "front"|"back")
       planar/faces … normal:N   → ("region", part, {kind:normal, normal:N, family})
       cylindrical/conical/
@@ -7004,34 +7553,53 @@ def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
       faces from <operand>      → ("region", None,  {kind:provenance, geo:<Geo>})
     (the selector set is vocab.SURFACE_SELECTORS — one source shared with mounting.)
       anything else             → ("region", part, {kind:whole})   whole-part fallback"""
+    if isinstance(node, A.Pipe) and isinstance(node.right, A.Call):   # `s |> faces(…)`
+        node = replace(node.right, pos=[node.left] + node.right.pos)
     if isinstance(node, A.Name):
         if node.id == "all":
             return ("all", None)
-        if node.id in surfaces:               # a `surface X = <selector>` handle
-            mexpr = _mark_expr(surfaces[node.id])
+        name = refgraph.last_name(node.id, bindings)
+        if name in bindings and not isinstance(bindings[name], A.Name):
+            mexpr = refgraph.mark_call(bindings[name], bindings)
             if mexpr is not None:
                 # a RAISED mark paints its relief faces (boolean provenance); an
                 # UN-raised mark paints a flush DECAL (its analytic footprint, §3.9).
-                got = _mark_relief_region(node.id, reliefs)
+                got = _mark_relief_region(name, reliefs, bindings)
                 return got if got is not None else _mark_decal_region(
-                    node, mexpr, parts, surfaces, env, seat_mats, reliefs)
-            return _finish_target(surfaces[node.id], parts, surfaces, env,
-                                  seat_mats, reliefs)
-        return ("part", node.id)
+                    node, mexpr, parts, bindings, env, reliefs)
+            tgt = _finish_target(bindings[name], parts, bindings, env, reliefs)
+            if tgt[:2] != ("region", None) or tgt[2].get("kind") != "whole":
+                return tgt
+            # the name of a solid that reads no part: the build reports it as
+            # "not a part", and a whole region with no owner would paint every part
+        return ("part", name)
     if isinstance(node, A.FieldAcc) and isinstance(node.base, A.Name):
+        base = refgraph.last_name(node.base.id, bindings)
         if node.name in ("front", "back"):
-            return ("side", node.base.id, node.name)
+            return ("side", base, node.name)
         # `bank.cap` — a named SUB-PART of an instanced array (resolved by name against
         # the namespaced copies `bank__<i>__cap`).
-        return ("subpart", node.base.id, node.name)
+        return ("subpart", base, node.name)
+    mexpr = refgraph.mark_call(node, bindings)
+    if mexpr is not None:                     # an inline mark: no `emboss` can name it
+        return _mark_decal_region(node, mexpr, parts, bindings, env, reliefs)
     if isinstance(node, A.Call):
         h = node.head
+        if env is not None and h not in bindings and h not in parts:
+            env._check_signature(h, len(node.pos), node)
         on = node.clause_expr.get("on")
-        owner = _first_name(on) if on is not None else None
-        if h == "faces" and "normal" in node.named and "from" not in node.clause_expr:
-            sel = {"kind": "normal", "normal": _sel_vec(env, node.named["normal"]),
+        owner = _finish_owner(on, parts, bindings) if on is not None else None
+        if h == "faces" and "made" in node.named and "from" not in node.clause_expr:
+            # `faces from s(made: …)` on the part that holds `s`. The operand of a
+            # boolean is no part, and any part can hold its faces.
+            sel = _provenance(env, node.pos[0] if node.pos else None, node.named)
+            who = _finish_owner(node, parts, bindings)
+            return ("region", who if who in parts else None, sel)
+        way = node.named.get("normal", node.named.get("axis"))
+        if h == "faces" and way is not None and "from" not in node.clause_expr:
+            sel = {"kind": "normal", "normal": _sel_vec(env, way),
                    "family": True}
-            return ("region", owner if owner else _first_name(node), sel)
+            return ("region", owner if owner else _finish_owner(node, parts, bindings), sel)
         # END cap(s) of a profile-along-an-axis solid, resolved through the SAME chart
         # mounting uses → the cap PLANE (point + outward normal) comes from construction,
         # not a user normal, so finish and mount hit the identical face even on a rotated
@@ -7041,7 +7609,7 @@ def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
         # not this selector, so fall through.
         chost = on if on is not None else (node.pos[0] if h == "caps" and node.pos else None)
         if h in ("cap", "caps") and chost is not None:
-            cowner = _first_name(chost)
+            cowner = _finish_owner(chost, parts, bindings)
             ends = (["start", "end"] if h == "caps"
                     else [env._cap_end(node) if env is not None else "end"])
             planes = []
@@ -7049,11 +7617,10 @@ def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
                 for e in ends:
                     pl = _cap_plane(env, chost, e)
                     if pl is not None:
-                        pt, nrm = _seat_plane(pl[0], pl[1], seat_mats, cowner)
-                        planes.append({"point": pt, "normal": nrm})
+                        planes.append({"point": pl[0], "normal": pl[1]})
             # ALWAYS a capplanes region (never a whole-part fallback): a cap that can't
             # resolve (a cap-less host) yields zero planes → paints NOTHING and trips
-            # B-FINISH-EMPTY, rather than silently recolouring the entire part.
+            # W-FINISH-EMPTY, rather than silently recolouring the entire part.
             return ("region", cowner, {"kind": "capplanes", "planes": planes})
         # surface selectors, single-sourced with the MOUNT path (vocab.SURFACE_SELECTORS)
         # so a selector usable as a mount host is also a material target, and vice versa.
@@ -7062,7 +7629,7 @@ def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
             region = spec["region"]
             if region == "normal":
                 if "normal" not in node.named:    # planar needs a normal → else whole
-                    return ("region", owner if owner else _first_name(node), {"kind": "whole"})
+                    return ("region", owner if owner else _finish_owner(node, parts, bindings), {"kind": "whole"})
                 N = _sel_vec(env, node.named["normal"])
                 # Frame-correct, consistent-by-construction with MOUNT: chart the face in
                 # the host's frame (the SAME chart `_planar_on_solid` mounts on) and paint
@@ -7071,13 +7638,12 @@ def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
                 # scaled (its world normal ≠ the authored local `normal:`), and (b) keeps a
                 # parallel face elsewhere on the solid from being recoloured (which a bare
                 # world-normal family match would grab). A cap-less/off-axis plane that
-                # matches no real face paints nothing → B-FINISH-EMPTY, never whole-part.
+                # matches no real face paints nothing → W-FINISH-EMPTY, never whole-part.
                 if on is not None and env is not None:
                     pl = _planar_plane(env, on, N)
                     if pl is not None:
-                        pt, nrm = _seat_plane(pl[0], pl[1], seat_mats, owner)
                         return ("region", owner,
-                                {"kind": "planarplane", "point": pt, "normal": nrm})
+                                {"kind": "planarplane", "point": pl[0], "normal": pl[1]})
                 # No `on` host to chart (a bare `planar normal:N`) → fall back to the
                 # world-normal match; there is no host frame to reconcile.
                 sel = {"kind": "normal", "normal": N, "family": False}
@@ -7096,7 +7662,7 @@ def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
                 facing = _fc.id if isinstance(_fc, A.Name) else "outward"
                 sel = {"kind": "tubular", "caps": _tube_caps(env, on),
                        "facing": facing, "rail": _tube_rail(env, on)}
-            return ("region", owner if owner else _first_name(node), sel)
+            return ("region", owner if owner else _finish_owner(node, parts, bindings), sel)
         if h == "faces" and "from" in node.clause_expr:
             from_expr = node.clause_expr["from"]
             # `faces from X normal:N` NARROWS the provenance set to X's faces that
@@ -7104,25 +7670,15 @@ def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
             # the seam floor) without the base's sides. The grammar binds `normal:`
             # (or `axis:`) to the operand call X, not to `faces`, so peel it off
             # here: the bare operand is the provenance geo, the arg is the narrow.
-            narrow = None
+            filters = {}
             if isinstance(from_expr, A.Call) and \
-                    ("normal" in from_expr.named or "axis" in from_expr.named):
-                key = "normal" if "normal" in from_expr.named else "axis"
-                narrow = _sel_vec(env, from_expr.named[key])
+                    not {"normal", "axis", "made"}.isdisjoint(from_expr.named):
+                filters = from_expr.named
                 from_expr = A.Name(from_expr.line, from_expr.col, id=from_expr.head)
-            geo = None
-            if env is not None:
-                try:
-                    geo = env.eval(from_expr)
-                except EvalError:
-                    geo = None
             # provenance owner is unknown (the faces may live in whichever part
             # absorbed the operand) → None means "search every part".
-            sel = {"kind": "provenance", "geo": geo}
-            if narrow is not None:                    # realizer intersects with the normal family
-                sel["normal"] = narrow
-            return ("region", owner, sel)
-    return ("region", _first_name(node), {"kind": "whole"})
+            return ("region", owner, _provenance(env, from_expr, filters))
+    return ("region", _finish_owner(node, parts, bindings), {"kind": "whole"})
 
 
 def _propagated_finishes(sub_finishes, sub) -> List["G.Finish"]:
@@ -7138,12 +7694,15 @@ def _propagated_finishes(sub_finishes, sub) -> List["G.Finish"]:
                 out.append(G.Finish(("part", pn), f.material, f.uv,
                                     f.specificity - 100, f.cycle))
         else:
-            out.append(G.Finish(f.target, f.material, f.uv,
-                                f.specificity - 100, f.cycle))
+            t = f.target
+            if t[0] == "region" and t[1]:
+                # a member of an array of the sub-shape has its export name here, as its part
+                t = (t[0], t[1].replace("::", "__"), t[2])
+            out.append(G.Finish(t, f.material, f.uv, f.specificity - 100, f.cycle))
     return out
 
 
-def _ns_finish(f: "G.Finish", ns) -> "G.Finish":
+def _ns_finish(f: "G.Finish", ns, copy=None) -> "G.Finish":
     """Prefix a finish's target owner name(s) with `ns(name)` (the copy/part prefix),
     so a propagated finish tracks its namespaced parts (`cap` → `bank__0__cap`)."""
     t = f.target
@@ -7154,7 +7713,10 @@ def _ns_finish(f: "G.Finish", ns) -> "G.Finish":
     elif t[0] == "subpart":
         nt = ("subpart", ns(t[1]), t[2])
     elif t[0] == "region":
-        nt = ("region", ns(t[1]) if t[1] else t[1], t[2])
+        # the normal of a narrowed `faces from X` is that of ONE copy or instance (`copy`),
+        # so the search for the faces stays in it
+        narrowed = isinstance(t[2], dict) and t[2].get("normal") is not None
+        nt = ("region", ns(t[1]) if t[1] else (copy if narrowed else None), t[2])
     else:
         nt = t
     return G.Finish(nt, f.material, f.uv, f.specificity, f.cycle)
@@ -7171,10 +7733,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
               outer=_file_scope(program, base_dir))
     SPEC = {"all": -1, "part": 0, "subpart": 1, "side": 2, "region": 3}
     parts = {s.name for s in sd.body if isinstance(s, A.PartStmt)}
-    # surface handles keep their full selector AST so `finish <handle>` resolves to
-    # the same face predicate as the inline selector would.
-    surfaces = {s.name: s.expr
-                for s in sd.body if isinstance(s, A.SurfaceStmt)}
+    bindings = finish_bindings(sd)
     # A `planar on P`/`cap on P` finish charts P's face in P's OWN frame; if P is
     # SEATED (by an `attach` OR by a joint `by:` mount), its realized faces have
     # moved onto the host, so the un-seated plane misses the plane-membership
@@ -7188,13 +7747,20 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     # re-run purely to recover `world_attach_mats`), so every skip would land on
     # the wire twice. Snapshot the sink and truncate the re-run's additions.
     seat_mats: Dict[str, G.Mat4] = {}
-    if any(isinstance(s, A.AttachStmt)
-           or (isinstance(s, A.JointStmt) and s.by is not None)
-           for s in sd.body):
+    names: List[str] = []
+    # `… on bank.body` takes one finish for each copy, so it needs the parts of the assembly
+    subs = {id(s): _finish_subpart(_finish_host(s.target, bindings), parts, bindings)
+            for s in sd.body if isinstance(s, A.FinishStmt)}
+    if any(subs.values()) or any(
+            isinstance(s, A.AttachStmt)
+            or (isinstance(s, A.JointStmt) and s.by is not None)
+            for s in sd.body):
         _skip_mark = len(EVAL_SKIPS)
         try:
-            seat_mats = _full_assembly_graph(sd, params, program, base_dir,
-                                             seed_own_finishes=False).world_attach_mats
+            graph = _full_assembly_graph(sd, params, program, base_dir,
+                                         seed_own_finishes=False)
+            seat_mats = graph.world_attach_mats
+            names = [n for n, _ in graph.assembly_parts]
         except EvalError:
             seat_mats = {}
         del EVAL_SKIPS[_skip_mark:]
@@ -7215,10 +7781,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     for st in sd.body:
         # `emboss <mark> depth:… with:<m>` sugar — finish the relief's own faces
         if isinstance(st, A.ReliefStmt) and st.material is not None:
-            try:
-                mat = _as_material(st.material)
-            except EvalError:
-                mat = None
+            mat = _as_material(st.material)
             if mat is not None:
                 span = (st.line, st.col, st.end_line, st.end_col)
                 # `spans` is the serialized half of the identity — see
@@ -7231,23 +7794,23 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             continue
         if not isinstance(st, A.FinishStmt):
             continue
-        try:
-            if isinstance(st.material, A.ListLit):     # per-element cycle over an array
-                cycle = [_as_material(it) for it in st.material.items]
-                cycle = [m for m in cycle if m is not None]
-                if not cycle:
-                    continue
-                mat = cycle[0]
-            else:
-                cycle = []
-                mat = _as_material(st.material)
-                if mat is None:
-                    continue
-        except EvalError:
+        # an error of a material refuses the build, as in `finish.rs`: a dropped finish is silent
+        cycle = []
+        if isinstance(st.material, A.ListLit):         # per-element cycle over an array
+            cycle = [_as_material(it) for it in st.material.items]
+            cycle = [m for m in cycle if m is not None]
+        mat = cycle[0] if cycle else _as_material(st.material)
+        if mat is None:
             continue
-        tgt = _finish_target(st.target, parts, surfaces, env, seat_mats, reliefs)
-        out.append(G.Finish(target=tgt, material=mat, uv=st.uv,
-                            specificity=SPEC.get(tgt[0], 0), cycle=cycle))
+        with _irec.suspended():
+            tgt = _finish_target(st.target, parts, bindings, env, reliefs)
+        # The region is in the part's OWN frame; an attached part moved onto its host.
+        f = _pose_finish_region(
+            G.Finish(target=tgt, material=mat, uv=st.uv,
+                     specificity=SPEC.get(tgt[0], 0), cycle=cycle),
+            seat_mats.get(tgt[1]))
+        sub = subs[id(st)] if tgt[0] == "region" and tgt[1] else None
+        out += _region_per_copy(f, sub, names) if sub else [f]
     return out
 
 
@@ -7287,7 +7850,7 @@ def eval_anchors(sd: A.ShapeDef, params: Dict[str, float],
             # surface cannot collide. Posed per copy like every handle
             # (`_pose_anchor_value` wraps a surface value in an Xf).
             try:
-                out[st.name] = plain_anchor(env.eval(st.expr), st.expr)
+                out[st.name] = plain_anchor(env.eval(st.expr), env.follow(st.expr)[0])
             except EvalError:
                 if isinstance(st, A.AnchorStmt):
                     raise
@@ -7344,12 +7907,12 @@ def material_drivers(sd: A.ShapeDef, program=None, base_dir=None) -> set:
     `with:` material expr (transitively through file/shape lets) drives that material.
     The render path re-evaluates the material manifest per frame at the swept value
     and keyframes the Principled inputs (§ materials — material-channel animation)."""
-    dm = refgraph.defmap(sd)
+    dm, fns = refgraph.defmap(sd), refgraph.fnmap(sd)
     params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
     out: set = set()
     for st in sd.body:
         if isinstance(st, A.FinishStmt) and st.material is not None:
-            out |= (refgraph.ref_closure(sd, st.material, dm) & params)
+            out |= (refgraph.ref_closure(sd, st.material, dm, fns) & params)
     return out
 
 
@@ -7427,7 +7990,7 @@ def _direct_rig(sd: A.ShapeDef, params: Dict[str, float],
               outer=_file_scope(program, base_dir))
     graph = _eval_assembly_graph(sd, env, strict=False)
     joints = _eval_direct_joints(sd, env, graph)
-    graph = _resolve_joint_membership(sd, joints, graph)
+    graph = _resolve_joint_membership(sd, joints, graph, env)
     return joints, graph.part_owner
 
 
@@ -7520,10 +8083,7 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
                 entry["period"] = 1.0 / r if r else None
             # shaping curve: evaluate the Ease expr to a callable applied per-frame
             if st.ease is not None:
-                try:
-                    entry["ease"] = env.eval_ease(st.ease)
-                except EvalError:
-                    pass
+                entry["ease"] = env.eval_ease(st.ease)
             out.append(entry)
     return out
 
@@ -7549,7 +8109,16 @@ def shape_params(sd: A.ShapeDef, program=None, base_dir=None) -> Dict[str, dict]
             if dom is None and isinstance(st.domain, A.ChoiceSet):
                 dom = [env.eval(x) for x in st.domain.items]
             default = env.eval(st.default) if st.default is not None else None
-            out[st.name] = {"kind": st.kind, "domain": dom, "default": default}
+            meta = {"kind": st.kind, "domain": dom, "default": default}
+            # Keep choice-set identity even when it contains exactly two items:
+            # a bare [a,b] is otherwise indistinguishable from a range in IR.
+            # Symbol names are author-facing option labels, never new values.
+            if isinstance(st.domain, A.ChoiceSet):
+                meta["choice_labels"] = [
+                    x.id if isinstance(x, A.Name) else None
+                    for x in st.domain.items
+                ]
+            out[st.name] = meta
     return out
 
 
@@ -7565,6 +8134,8 @@ def _ease_label(node) -> Optional[str]:
         return f"{base}.{node.name}" if base else node.name
     if isinstance(node, A.Call):
         return node.head
+    if isinstance(node, A.Pipe):
+        return _ease_label(node.right)
     return None
 
 

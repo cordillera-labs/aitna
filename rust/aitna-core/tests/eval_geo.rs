@@ -1077,7 +1077,7 @@ fn revolve_probe_provenance_matches_postfreeze_golden_byte_exact() {
 }
 
 /// P2S5b LOFT ribbon: `loft_probe` — a skinned band between two OPEN profiles →
-/// `_loft_ribbon` (`_path_sample_at`→`sample_polyline`: `math.dist`=`vector_norm`
+/// `_loft_ribbon` (`loft.rs::Walk`: `math.dist`=`vector_norm`
 /// seglens + `neumaier_sum` total; lerp `pa→pb`; central finite-diff `t_u`; naive
 /// `_norm`/`_cross`). `ribbon @ (0.5,0)` → v=0 lands on profile a midpoint
 /// (0,0,0); `ribbon @ (0.5,1)` → v=1 on profile b midpoint (0.2,0,0.8). Covers the
@@ -1095,6 +1095,104 @@ fn loft_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "eval__programs__loft_probe.aitna",
         "loft_probe",
         "aitna/eval/programs/loft_probe.aitna",
+    );
+}
+/// The loft of two OPEN paths and its section correspondence (`loft.rs` ==
+/// `loft.py`, op-sem §3.4): the split points of unmatched sections and the chart
+/// walk ride the `m_*` poses, byte-exact.
+#[test]
+fn loft_sheet_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loft_sheet_probe.aitna", "loft_sheet_probe");
+}
+#[test]
+fn loft_sheet_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loft_sheet_probe.aitna",
+        "loft_sheet_probe",
+        "aitna/eval/programs/loft_sheet_probe.aitna",
+    );
+}
+
+/// `loft([a, b, c, …])` (op-sem §3.4): the matched curves of open, closed, unmatched
+/// and scaled sections, and the chart of a sheet, a solid and a cap, byte-exact.
+#[test]
+fn loft_through_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loft_through_probe.aitna", "loft_through_probe");
+}
+#[test]
+fn loft_through_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loft_through_probe.aitna",
+        "loft_through_probe",
+        "aitna/eval/programs/loft_through_probe.aitna",
+    );
+}
+
+/// The sections of a loft (op-sem §3.4): rounded and concave outlines, other vertex
+/// counts, other starts and directions, byte-exact.
+#[test]
+fn loft_sections_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loft_sections_probe.aitna", "loft_sections_probe");
+}
+#[test]
+fn loft_sections_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loft_sections_probe.aitna",
+        "loft_sections_probe",
+        "aitna/eval/programs/loft_sections_probe.aitna",
+    );
+}
+
+/// `hull` (op-sem §3.6): its operands in the order of the text, with the loose points as
+/// one `Path` at the end, byte-exact.
+#[test]
+fn hull_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__hull_probe.aitna", "hull_probe");
+}
+#[test]
+fn hull_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__hull_probe.aitna",
+        "hull_probe",
+        "aitna/eval/programs/hull_probe.aitna",
+    );
+}
+
+/// `round(r)` of a flat region: the seats on its chart, its cap and its center, byte-exact.
+#[test]
+fn region_round_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__region_round_probe.aitna", "region_round_probe");
+}
+#[test]
+fn region_round_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__region_round_probe.aitna",
+        "region_round_probe",
+        "aitna/eval/programs/region_round_probe.aitna",
+    );
+}
+
+/// The keys `Bevel.faces` and `Edges.span`, byte-exact.
+#[test]
+fn bevel_cuts_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__bevel_cuts_probe.aitna",
+        "bevel_cuts_probe",
+        "aitna/eval/programs/bevel_cuts_probe.aitna",
+    );
+}
+
+/// `faces(s, made: bevel)`: the key `made` of a provenance target, byte-exact.
+#[test]
+fn made_faces_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__made_faces_probe.aitna", "made_faces_probe");
+}
+#[test]
+fn made_faces_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__made_faces_probe.aitna",
+        "made_faces_probe",
+        "aitna/eval/programs/made_faces_probe.aitna",
     );
 }
 

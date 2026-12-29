@@ -1,28 +1,28 @@
 {
   "advisories": [
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "spine__0__bar"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "spine__1__bar"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "spine__2__bar"
       ],
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "spine__0__bar",
         "spine__1__bar"
@@ -30,7 +30,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "spine__1__bar",
         "spine__2__bar"

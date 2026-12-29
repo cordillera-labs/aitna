@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 6,
+  "aitna_ir": 7,
   "aitna_ir_minor": 0,
   "anchors": [
     {
@@ -171,7 +171,7 @@
     },
     {
       "id": "drawer",
-      "parent_joint": null,
+      "parent_joint": "pull",
       "parent_part": "chest",
       "source_ref": null
     }

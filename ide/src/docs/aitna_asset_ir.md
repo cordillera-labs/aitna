@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 6, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 7, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -107,7 +107,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   decision at review time.
 
   Version history: **2.0** `finishes` carries every finish painting the
-  assembly. **2.1** geo `Bevel` nodes carry a `segments` field. **2.2**
+  assembly. **2.1** geo `Bevel` nodes carry a `segments` field. A `Bevel` with
+  `segments` above 1 and no `sel` on a flat region is `round(r)` of that region: a reader
+  takes the exact outline of `aitna_operational_semantics.md` §3.4, and it does not read
+  the cut count. **2.2**
   `AnchorNode` gains the region payload (`kind="region"` + the `region_*`
   fields below). **3.0** `JointNode.path` — a sampled polyline — is REMOVED and
   `JointNode.path_pieces` — the travel rail's exact curve — takes its place
@@ -130,7 +133,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `smoothstep`, `clamp`, `remap`). MAJOR because a 4.0 reader refuses a `TexOp`
   whose `op` it does not know, so it cannot accept any minor that holds one (the
   rule in item 2 below). No field changes: a 4.0 wire is a 5.0 wire under a new
-  header. **6.0** the exact value layer (`B-ZFIGHT` Part 2; normative text in
+  header. **6.0** the exact value layer (`W-ZFIGHT` Part 2; normative text in
   `aitna_operational_semantics.md` §7.1): an exact value is a tagged
   expression over a closed node set (`rat`, `turns`, `pi`, `sqrt`, `cospi`,
   `sinpi`, `add`, `mul`, `neg`, `inv`). A `Mat4` writes its CHAIN of factors
@@ -139,13 +142,60 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `param_values` writes a rational string; a joint and an `axis` / `frame`
   anchor carry an exact record `x` BESIDE their lowered fields (ruling Q16).
   MAJOR because `Xf` changes meaning: a 5.x reader would read no matrix. A 5.x
-  wire is valid 6.0 content, so `migrate_wire` changes only its header.
+  wire is valid 6.0 content, so `migrate_wire` changes only its header. **7.0**
+  the geo node `LoftN` (`loft([a, b, c, …])`, see "A loft through three or more
+  sections" below). MAJOR because a 6.x reader cannot draw the node. No field
+  changes: a 6.0 wire is a 7.0 wire under a new header. 7.0 also has the
+  optional key `made` in a provenance target (see "A made face" below), and
+  the optional keys `Bevel.faces` and `Edges.span` (see "Flat cuts" below). They
+  join 7.0 because no release holds 7.0 yet: incompatible changes gather in
+  one major before it ships. The major closes with the CLI release 0.2.0, so a
+  later key of this kind needs 8.0.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
   `{"$": "Mat4", "m": [16 floats]}` and an exact one as its chain
   `{"$": "Mat4", "x": [factor, ...]}` (6.0; a reader multiplies the factors
   exactly and lowers each entry once).
+- **A convex hull.** `hull([a, b, …])` is `{"$": "Hull", "items": [<geo>, ...]}`. The items
+  keep the order of the text, and a `Group` gives its items. The loose points of the call are
+  ONE `Path` at the end of `items`; it has no pieces, because it is no curve. The result is a
+  solid, or a flat region when all points lie in one plane (operational semantics §3.6). The
+  Python codec of wire 7.0 writes this node already, so it is no wire change. The Rust reader
+  refused it before 2026-12-28.
+
+ **A made face** (wire 7.0). The target of `finish (faces from X(made: bevel))` is
+  `{"kind": "provenance", "geo": <X>, "made": "bevel"}`. `made` is `"bevel"` or
+  `"round"`: the target is only the faces that this op made on the edges of X
+  (op-sem §10). The key is absent when the source has no `made:`. A reader refuses
+  another word, because a reader that dropped it would paint all of X.
+- **Flat cuts** (wire 7.0). `Bevel.faces: "flat"` says that each of the `segments` cuts
+  is a flat face with sharp edges (`bevel(r, segments: n)`, `n` above 1). Without
+  it, `segments` above 1 is a `round`: samples of an arc. `Edges.span: [lo, hi]` is
+  `edge @ lo..hi`, a part of each selected path by its length, from the end that is
+  first in x, then in y, then in z (op-sem §5). `Bevel.sel` is an `Edges` node, or a
+  `Group` of them: one cut of all of them. Each key is absent when the source
+  does not use it, and a reader refuses another word for `faces`.
+- **A loft through three or more sections** (wire 7.0). `loft([a, b, c, …])` is
+
+  ```json
+  {"$": "LoftN", "sections": [<geo>, ...], "curves": [[<piece>, ...], ...], "ruled": false}
+  ```
+
+  - `curves` holds the exact pieces of each section (`Line`, `Arc`, `QuadBez`,
+    `Cubic`) in the frame of this node. Every list has the SAME length, and piece
+    `j` of one section goes with piece `j` of the next one, each by its own
+    parameter. This is the matched form, after the split at arc-length fractions,
+    so a reader needs no arc length. With the formula of
+    `aitna_operational_semantics.md` §3.4 it is the whole surface.
+  - An `Arc` in `curves` can be an ellipse: `p(θ) = center + radius·(cos θ·u +
+    sin θ·v)` holds, but `u` and `v` need not be unit or perpendicular.
+  - `sections` holds the authored profiles. A reader needs them for two facts: the
+    loft is a capped solid when no section is a `Path` (under its `Xf`s), and the
+    end caps are the first and the last one.
+  - `ruled` is true for straight walls between two sections.
+
+  Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.
   Sets (e.g. rig driver sets) encode as *sorted* arrays and stay lists on
@@ -351,8 +401,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      transform does not (R18).
 
   **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate`) upgrades
-  a 3.x or a 4.x wire to the current wire on an explicit call. A 4.x wire
-  takes the new header and nothing else, because 5.0 only added operations.
+  a 3.x to 6.x wire to the current wire on an explicit call. A 4.x, 5.x or 6.x
+  wire takes the new header and nothing else: 5.0 only added operations, a 5.x
+  wire is valid 6.0 content, and 7.0 only added the node `LoftN`.
   For a 3.x wire it writes the current header,
   renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
   `decode`: the decode its channel implies for an image leaf (`base_colour`
@@ -369,7 +420,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   fresh compile of the same asset after two removals: every `place` mark,
   and every `null` of an unstated channel (the 4.0 material is completed).
   It also holds two frozen 4.0 fixtures in `aitna/golden/ir_wire_4x_fixtures/`;
-  each migrated 4.0 fixture must EQUAL the fresh 5.0 compile.
+  each migrated 4.0 fixture must EQUAL the fresh 5.0 compile. The 6.0 fixtures in
+  `aitna/golden/ir_wire_6x_fixtures/` must EQUAL the fresh compile.
 - **Seat hosts.** A seat places one part on a host part. `PartNode.attach_parent`
   names the host of the seat that survives relation resolution. The recorder does
   not depend on the statement that produced the seat. Three producers exist:
@@ -385,8 +437,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   copy's root part (a part with no internal seat) carries it as `attach_parent`.
   When the evidence names zero or several parts, the compiler records nothing.
   A surviving `attach` or seating joint on the same part wins over the site host.
-  The site host is a record only: it does not change joint parentage, part
-  ownership, or geometry.
+  The site host does not change geometry. It changes joint parentage and part
+  ownership in one case: the evidence is a port that a joint inside an instance
+  moves (operational semantics section 5, "A port carries").
 - **Floats** are written at full precision (round-trip fidelity beats
   prettiness). Consumers must not compare floats textually.
 
@@ -462,6 +515,15 @@ datum lives, and the field-by-field table are in
   fan-out (what `build_manifest` pioneered); pose sampling stays a pure
   function of these (the pose-function extraction is the next Phase-1/2
   slice). Baked clips remain an export-time product (GLB `--clip`).
+  An export with no `--clip` list has the clip `loop`. When a channel is `once`, all `once`
+  channels go into a second clip, `once`, which ends with the longest of them. glTF 2.0 does not
+  define loops, so that animation has `extras: {"aitna_playback": "once"}`: the player starts it
+  together with `loop`, does not repeat it, and holds its last pose. A `--clip` whose channels are
+  all `once` has the same mark. A `--clip` that mixes the two kinds gets a note and no mark.
+  For a target that reads material channels, the same rule makes the clips `material` and
+  `material_once`. A material property that both kinds drive is in both clips. The two exporters
+  (`aitna export glb` and `aitna/bpy/export.py`) write the same mark; `export.py` has no
+  material clips.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,
   not nested documents; parts/joints arrive pre-harvested and namespaced. If a
   future editor needs the unexpanded tree it reads the AST, not this IR.

@@ -32,11 +32,12 @@
 //! goes through `libm` (ruling Q-e), and the one lossy step here — the f64 →
 //! f32 position cast glTF requires — is IEEE round-to-nearest on every target.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use aitna_core::anim::{
-    bake_clip, bake_material_clip, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
+    bake_clips_shared, bake_material_clips, bake_named_clips, GltfClip, KeyRate, MaterialClip,
+    MAX_KEYS, PREVIEW_KEYS,
 };
 use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
@@ -45,6 +46,7 @@ use aitna_core::realize::Mesh;
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod mesh_cache;
 mod session;
 pub use session::BuildSession;
 
@@ -56,6 +58,9 @@ struct PartOut {
     /// The joint that moves this part, or `None` for a static part.
     owner: Option<String>,
     mesh: Option<Mesh>,
+    /// The shading normal at each corner of each triangle of `mesh`
+    /// (`aitna_core::shade::corner_normals`).
+    normals: Vec<[[f64; 3]; 3]>,
     /// The resolved material slots + the slot each triangle carries. `None` when
     /// the finish pass declined to answer for this part, which makes the writer
     /// fall back to the one neutral material.
@@ -109,6 +114,17 @@ impl RealizeOut {
     /// bake), which the IDE shows and never exports.
     pub fn is_final(&self) -> bool {
         self.final_quality
+    }
+}
+
+impl RealizeOut {
+    /// Add one key to the review of a preview. The review of a full-quality GLB is
+    /// a contract, so no caller adds a key to it.
+    fn note(&mut self, key: &str, value: serde_json::Value) {
+        if let Ok(mut review) = serde_json::from_str::<serde_json::Value>(&self.review) {
+            review[key] = value;
+            self.review = review.to_string();
+        }
     }
 }
 
@@ -325,6 +341,7 @@ fn build_three_scene(
                                 tv,
                                 color: d.color,
                                 pattern: None,
+                                image: None,
                             }
                         })
                         .collect()
@@ -511,6 +528,7 @@ pub fn realize_glb(
     params_json: &str,
     clips_json: Option<String>,
     profile: Option<String>,
+    keys_json: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         let params = match parse_params(params_json) {
@@ -525,8 +543,14 @@ pub fn realize_glb(
             Ok(p) => p,
             Err(e) => return e,
         };
+        let keys = match parse_keys(keys_json.as_deref()) {
+            Ok(k) => k,
+            Err(e) => return fail(e),
+        };
         let resolver = aitna_core::modules::Resolver::default();
-        realize_envelope(src, path, &params, &clips, None, &resolver, prof, None)
+        realize_envelope(
+            src, path, &params, &clips, None, &resolver, prof, None, keys,
+        )
     })
 }
 
@@ -545,6 +569,7 @@ pub fn realize_glb_with_overlays(
     overlays_json: &str,
     clips_json: Option<String>,
     profile: Option<String>,
+    keys_json: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         let params = match parse_params(params_json) {
@@ -558,6 +583,10 @@ pub fn realize_glb_with_overlays(
         let prof = match parse_profile(profile.as_deref()) {
             Ok(p) => p,
             Err(e) => return e,
+        };
+        let keys = match parse_keys(keys_json.as_deref()) {
+            Ok(k) => k,
+            Err(e) => return fail(e),
         };
         let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
             HashMap::new()
@@ -586,6 +615,7 @@ pub fn realize_glb_with_overlays(
             &resolver,
             prof,
             None,
+            keys,
         )
     })
 }
@@ -601,6 +631,7 @@ pub fn realize_glb_native(
     clips_json: Option<String>,
     profile: Option<String>,
     texture_size: Option<u32>,
+    keys_json: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         if texture_size.is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048)) {
@@ -618,9 +649,18 @@ pub fn realize_glb_native(
             Ok(p) => p,
             Err(e) => return e,
         };
-        let base = Path::new(path)
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty());
+        let keys = match parse_keys(keys_json.as_deref()) {
+            Ok(k) => k,
+            Err(e) => return fail(e),
+        };
+        // a bare file name has the EMPTY parent, which is the working directory
+        let base = Path::new(path).parent().map(|p| {
+            if p.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                p
+            }
+        });
         let resolver = aitna_core::modules::Resolver::default();
         realize_envelope(
             src,
@@ -631,6 +671,7 @@ pub fn realize_glb_native(
             &resolver,
             prof,
             texture_size,
+            keys,
         )
     })
 }
@@ -697,6 +738,34 @@ fn parse_clips(clips_json: Option<&str>) -> Result<Vec<(String, Vec<String>)>, R
 }
 
 /// The whole-asset failure envelope: no GLB, the reason in the review.
+/// The key option of an export: `{"per_second": N}`, `{"count": N}`, or nothing for
+/// the default rate. One of the two, because each states the whole count.
+pub(crate) fn parse_keys(keys_json: Option<&str>) -> Result<KeyRate, String> {
+    let Some(text) = keys_json.filter(|t| !t.trim().is_empty()) else {
+        return Ok(KeyRate::default());
+    };
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("keys: {e}"))?;
+    // the clip of a live view, for a caller that compares with a build session
+    if v == serde_json::json!({ "preview": true }) {
+        return Ok(KeyRate::Preview);
+    }
+    match (v.get("per_second"), v.get("count")) {
+        (Some(r), None) => match r.as_f64() {
+            Some(r) if r > 0.0 && r <= 240.0 => Ok(KeyRate::PerSecond(r)),
+            _ => Err(format!(
+                "keys per second: {r} is not a number over 0, up to 240"
+            )),
+        },
+        (None, Some(n)) => match n.as_u64() {
+            Some(n) if (2..=MAX_KEYS as u64).contains(&n) => Ok(KeyRate::Count(n as usize)),
+            _ => Err(format!(
+                "keys: {n} is not a whole number from 2 to {MAX_KEYS}"
+            )),
+        },
+        _ => Err("keys: give one of `per_second` and `count`".into()),
+    }
+}
+
 fn fail(msg: String) -> RealizeOut {
     RealizeOut {
         glb: Vec::new(),
@@ -724,6 +793,7 @@ fn realize_envelope(
     resolver: &aitna_core::modules::Resolver,
     prof: &'static Profile,
     texture_size: Option<u32>,
+    keys: KeyRate,
 ) -> RealizeOut {
     let prog = match aitna_core::parse(src) {
         Ok(p) => p,
@@ -737,18 +807,18 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    let real = realize_parts(&ir, body, src, base_dir);
+    let real = realize_parts(&ir, body, src, base_dir, aitna_core::realize::realize_part);
     let anim = bake_animation(
-        name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs,
+        name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs, keys,
     );
-    let mat_clip = material_clip(
-        prof, name, body, src, path, params, &prog, base_dir, resolver, &ir,
+    let mat_clips = material_clips(
+        prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,
     );
     assemble(
         &ir.shape,
         &real,
         &anim,
-        mat_clip.as_ref(),
+        &mat_clips,
         base_dir,
         prof,
         texture_size,
@@ -834,6 +904,13 @@ struct Realized {
     review_parts: Vec<serde_json::Value>,
 }
 
+/// How a build gets the mesh of one part: [`aitna_core::realize::realize_part`], or
+/// the same function through the cache of the session ([`mesh_cache`]).
+type RealizePart = fn(
+    &serde_json::Value,
+    &[aitna_core::geo::Curve],
+) -> Result<Option<aitna_core::realize::Mesh>, String>;
+
 /// Realize every part of `ir` and apply its finishes. `body` and `src` are
 /// the entry shape's, for the source spans of a dropped finish.
 fn realize_parts(
@@ -841,6 +918,7 @@ fn realize_parts(
     body: &[aitna_core::ast::Stmt],
     src: &str,
     base_dir: Option<&Path>,
+    realize_part: RealizePart,
 ) -> Realized {
     // The rig's REST pose is no longer baked into the vertices: it rides the
     // glTF node tree instead (see [`build_glb`]), which is what lets an
@@ -870,7 +948,7 @@ fn realize_parts(
                 aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
                     p.id.clone()
                 });
-            aitna_core::realize::realize_value(&p.geo)
+            realize_part(&p.geo, &p.curves)
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
         match realized {
@@ -878,18 +956,28 @@ fn realize_parts(
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
+                normals: aitna_core::shade::corner_normals(&mesh),
                 mesh: Some(mesh),
                 mats: None,
                 error: None,
             }),
-            // no mesh of its own (a bare Path/Edges value) — dropped, like the
-            // reference drops it; the review does not name it either.
-            Ok(None) => {}
+            // ∅ is the author's choice: a part that a parameter turns off
+            Ok(None) if denotes_nothing(&p.geo) => {}
+            Ok(None) => parts.push(PartOut {
+                name,
+                part_id: p.id.clone(),
+                owner: p.owner.clone(),
+                mesh: None,
+                normals: Vec::new(),
+                mats: None,
+                error: Some(no_mesh_reason(&p.geo).into()),
+            }),
             Err(msg) => parts.push(PartOut {
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 mesh: None,
+                normals: Vec::new(),
                 mats: None,
                 error: Some(msg),
             }),
@@ -934,14 +1022,39 @@ fn realize_parts(
             }
         }
     }
-    let review_parts: Vec<serde_json::Value> = parts
+    let lost = |name: &str, line: Option<usize>, why: &str| {
+        let mut row = serde_json::json!({ "name": name, "error": why });
+        if let Some(line) = line {
+            row["line"] = line.into();
+        }
+        row
+    };
+    let mut review_parts: Vec<serde_json::Value> = parts
         .iter()
         .map(|p| match (&p.mesh, &p.error) {
             (Some(m), _) => serde_json::json!({ "name": p.name, "tris": m.tris.len() }),
-            (None, Some(e)) => serde_json::json!({ "name": p.name, "error": e }),
+            (None, Some(e)) => {
+                let declared = p.part_id.split("::").next().unwrap_or(&p.part_id);
+                lost(&p.name, aitna_core::ide::part_line(declared, src), e)
+            }
             (None, None) => unreachable!("a PartOut carries a mesh or an error"),
         })
         .collect();
+    // What the COMPILE dropped never became a part of the IR, so only `ir.skips` knows
+    // it. An instance repeats the rows of its shape, and one row is enough.
+    let mut seen = std::collections::HashSet::new();
+    for skip in ir.skips.iter().filter(|s| seen.insert(s.as_str())) {
+        match Skip::of(skip, &ir.shape) {
+            Skip::Part { name, why } => {
+                let declared = name.rsplit(':').next().unwrap_or(&name);
+                let line = aitna_core::ide::part_line(declared, src);
+                review_parts.push(lost(&name, line, why));
+            }
+            Skip::Note { code, message } => finish_notes.push(serde_json::json!({
+                "code": code, "channel": "", "message": message,
+            })),
+        }
+    }
     Realized {
         joints,
         parts,
@@ -950,8 +1063,73 @@ fn realize_parts(
     }
 }
 
+/// One row of `AssetIR::skips`, `"{shape}:{what}: {ExcType}: {message}"`.
+enum Skip<'a> {
+    /// A part that is not in the IR, so it is not in the file.
+    Part { name: String, why: &'a str },
+    /// The parts are all there, and one of them is not where the source puts it.
+    Note { code: &'a str, message: String },
+}
+
+impl<'a> Skip<'a> {
+    fn of(row: &'a str, entry: &str) -> Skip<'a> {
+        let (head, msg) = row.split_once(": ").unwrap_or((row, ""));
+        let (shape, what) = head.split_once(':').unwrap_or(("", head));
+        let why = msg.strip_prefix("EvalError: ").unwrap_or(msg);
+        if let Some((code, text)) = msg.split_once(": ").filter(|(c, _)| c.starts_with("W-")) {
+            return Skip::Note {
+                code,
+                message: format!("`{what}`: {text}"),
+            };
+        }
+        if what.starts_with("attach") || what.starts_with("joint ") {
+            return Skip::Note {
+                code: "W-SEAT-DROPPED",
+                message: format!("`{what}` was not applied, so its part is not seated: {why}"),
+            };
+        }
+        let name = if shape == entry {
+            what.to_string()
+        } else {
+            format!("{shape}:{what}")
+        };
+        Skip::Part { name, why }
+    }
+}
+
+/// Does `geo` denote ∅ because the AUTHOR wrote ∅ (`if on { … } else { ∅ }`)? A boolean
+/// that leaves nothing of two real operands does not: that part is lost.
+fn denotes_nothing(geo: &serde_json::Value) -> bool {
+    let sub = |k: &str| denotes_nothing(&geo[k]);
+    match geo["$"].as_str() {
+        Some("Group" | "Weld" | "Hull") => geo["items"]
+            .as_array()
+            .is_some_and(|v| v.iter().all(denotes_nothing)),
+        Some("Xf" | "Bevel" | "Shell" | "Offset") => sub("child"),
+        Some("Op") => match geo["op"].as_str() {
+            Some("union") => sub("a") && sub("b"),
+            Some("intersect") => sub("a") || sub("b"),
+            _ => sub("a"),
+        },
+        _ => false,
+    }
+}
+
+/// Why a part that realizes with no error has no mesh.
+fn no_mesh_reason(geo: &serde_json::Value) -> &'static str {
+    match geo["$"].as_str() {
+        Some("Xf") => no_mesh_reason(&geo["child"]),
+        Some("Path" | "Edges") => {
+            "the part is a curve, and a file of meshes cannot hold it: sweep a profile \
+             along it, or keep it in a `let`"
+        }
+        _ => "the geometry is empty: no material is left after its booleans",
+    }
+}
+
 /// The node animation of one IR: the baked clips, the `--clip` notes, and the
 /// reason when the bake failed.
+#[derive(Default)]
 struct Animation {
     clips: Vec<GltfClip>,
     clip_notes: Vec<String>,
@@ -971,69 +1149,77 @@ fn bake_animation(
     resolver: &aitna_core::modules::Resolver,
     ir: &aitna_core::ir::AssetIR,
     clip_specs: &[(String, Vec<String>)],
+    keys: KeyRate,
 ) -> Animation {
-    // A failure here must not cost the caller its geometry: the GLB still
-    // ships, and the reason lands in the review beside the parts.
-    //
+    let a = aitna_core::anim::PhaseArgs {
+        params,
+        shape: name,
+        body,
+        src,
+        source: Some(path),
+        program: prog,
+        base_dir,
+        resolver,
+    };
     // With no `--clip` spec the writer bakes the ONE whole-asset loop, named
     // `loop`. With one or more, it bakes one named clip each — the NLA mode of
     // the Blender export path, which is what a game engine selects by state.
-    let mut anim_error: Option<String> = None;
-    let mut clip_notes: Vec<String> = Vec::new();
-    let clips = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if clip_specs.is_empty() {
-            bake_clip(
-                name,
-                body,
-                src,
-                Some(path),
-                params,
-                prog,
-                base_dir,
-                resolver,
-                ir,
-                DEFAULT_KEYS,
-            )
-            .map(|c| (vec![c], Vec::new()))
-        } else {
-            bake_named_clips(
-                name,
-                body,
-                src,
-                Some(path),
-                params,
-                prog,
-                base_dir,
-                resolver,
-                ir,
-                DEFAULT_KEYS,
-                clip_specs,
-            )
+    if clip_specs.is_empty() {
+        return bake_animation_shared(&a, ir, keys, &mut Default::default());
+    }
+    animation_of(&mut || {
+        bake_named_clips(
+            name,
+            body,
+            src,
+            Some(path),
+            params,
+            prog,
+            base_dir,
+            resolver,
+            ir,
+            keys,
+            clip_specs,
+        )
+    })
+}
+
+/// Run one bake. A failure must not cost the caller its geometry: the GLB still
+/// ships, and the reason lands in the review beside the parts.
+fn animation_of(
+    bake: &mut dyn FnMut() -> Result<(Vec<GltfClip>, Vec<String>), String>,
+) -> Animation {
+    let anim_error = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(bake)) {
+        Ok(Ok((clips, clip_notes))) => {
+            return Animation {
+                clips,
+                clip_notes,
+                anim_error: None,
+            }
         }
-    })) {
-        Ok(Ok((cs, notes))) => {
-            clip_notes = notes;
-            cs
-        }
-        Ok(Err(msg)) => {
-            anim_error = Some(msg);
-            Vec::new()
-        }
-        Err(panic) => {
-            anim_error = Some(format!("panic: {}", panic_message(&panic)));
-            Vec::new()
-        }
+        Ok(Err(msg)) => msg,
+        Err(panic) => format!("panic: {}", panic_message(&panic)),
     };
     Animation {
-        clips,
-        clip_notes,
-        anim_error,
+        anim_error: Some(anim_error),
+        ..Animation::default()
     }
+}
+
+/// The clips of [`bake_animation`] with no `--clip` list, over the joint rests that
+/// `memo` holds.
+fn bake_animation_shared(
+    a: &aitna_core::anim::PhaseArgs<'_>,
+    ir: &aitna_core::ir::AssetIR,
+    keys: KeyRate,
+    memo: &mut aitna_core::anim::PhaseMemo,
+) -> Animation {
+    animation_of(&mut || Ok((bake_clips_shared(a, ir, keys, memo)?, Vec::new())))
 }
 
 /// The APPEARANCE clip of `ir` for the profile `prof`.
 #[allow(clippy::too_many_arguments)]
-fn material_clip(
+fn material_clips(
     prof: &Profile,
     name: &str,
     body: &[aitna_core::ast::Stmt],
@@ -1044,15 +1230,16 @@ fn material_clip(
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
     ir: &aitna_core::ir::AssetIR,
-) -> Option<MaterialClip> {
+    keys: KeyRate,
+) -> Vec<MaterialClip> {
     // Sampled only for a target that reads a pointer channel. `generic` asks
     // for none of this and pays nothing, which is what keeps its output
     // byte-identical to the output before profiles existed.
     if !prof.takes_pointer() {
-        return None;
+        return Vec::new();
     }
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        bake_material_clip(
+        bake_material_clips(
             name,
             body,
             src,
@@ -1062,12 +1249,12 @@ fn material_clip(
             base_dir,
             resolver,
             ir,
-            DEFAULT_KEYS,
+            keys,
         )
     }))
     .ok()
     .and_then(Result::ok)
-    .flatten()
+    .unwrap_or_default()
 }
 
 /// Write the GLB and the review of a realized asset. `shape` is the IR's
@@ -1077,7 +1264,7 @@ fn assemble(
     shape: &str,
     real: &Realized,
     anim: &Animation,
-    mat_clip: Option<&MaterialClip>,
+    mat_clips: &[MaterialClip],
     base_dir: Option<&Path>,
     prof: &'static Profile,
     texture_size: Option<u32>,
@@ -1101,7 +1288,7 @@ fn assemble(
         clips,
         base_dir,
         prof,
-        mat_clip,
+        mat_clips,
         texture_size,
         warm,
     );
@@ -1139,12 +1326,20 @@ fn assemble(
     // channels it replays and the loop it replays them over. A consumer plays
     // the `material` animation ALONGSIDE the node clip — the two loops are
     // independent, so their durations differ and both are stated.
-    if let Some(mc) = mat_clip.filter(|_| report.pointer_channels > 0) {
-        review["target"]["material_clip"] = serde_json::json!({
-            "channels": mc.channels,
-            "duration": mc.duration,
-            "keys": mc.times.len(),
-        });
+    // `material_once` is the clip of the `once` channels.
+    if report.pointer_channels > 0 {
+        for mc in mat_clips {
+            let key = if mc.once {
+                "material_once_clip"
+            } else {
+                "material_clip"
+            };
+            review["target"][key] = serde_json::json!({
+                "channels": mc.channels,
+                "duration": mc.duration,
+                "keys": mc.times.len(),
+            });
+        }
     }
     // A `--clip` note — an unknown channel, an empty clip, a channel in no clip
     // — reaches the consumer as an advisory. `export.py` prints the same text.
@@ -1164,7 +1359,7 @@ fn assemble(
             // animation by name, so the names and what each one drives are the
             // facts it needs. `animation` above stays the first clip's, so a
             // reader of the single-loop envelope sees no change.
-            if named_clips {
+            if named_clips || animated.len() > 1 {
                 review["animation"]["clips"] = serde_json::json!(animated
                     .iter()
                     .map(|c| serde_json::json!({
@@ -1177,10 +1372,27 @@ fn assemble(
                     .collect::<Vec<_>>());
             }
         }
+        let once = animated.iter().filter(|c| c.once).map(|c| c.name.as_str());
+        for name in once.chain(report.material_once.then_some(MATERIAL_ONCE)) {
+            notes.push(serde_json::json!({
+                "code": "I-ANIM-ONCE",
+                "channel": name,
+                "message": format!(
+                    "the clip `{}` plays one time and holds its last pose. glTF has no field \
+                     for this, so the file states it in the `extras` of the animation \
+                     (`aitna_playback: once`), and the player must not repeat the clip",
+                    name
+                ),
+            }));
+        }
         // Advisories a consumer should see: a declared channel that never moves,
         // and the two channel kinds glTF core cannot carry at all. They are
         // ASSET-level, so the first clip carries them for the whole bake.
         notes.extend(c.advisories.iter().map(
+            |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
+        ));
+        let limited = clips.iter().filter_map(|c| c.limited.as_ref());
+        notes.extend(limited.map(
             |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
         ));
         // A material channel the POINTER lowering carried is exported, so the
@@ -1269,7 +1481,31 @@ fn assemble(
             "message": why,
         }));
     }
+    let mut image_notes = report.image_notes.clone();
+    image_notes.sort();
+    image_notes.dedup();
+    for (channel, why) in image_notes {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-IMAGE",
+            "channel": channel,
+            "message": why,
+        }));
+    }
+    // An export must not ship these by accident: `aitna export glb` refuses, and the
+    // IDE asks first (DECISIONS, "An export stops at an image that does not load").
+    if !report.failed_images.is_empty() {
+        let rows = report.failed_images.iter().map(|(why, uses)| {
+            let uses = uses
+                .iter()
+                .map(|(p, c)| serde_json::json!({"part": p, "channel": c}));
+            serde_json::json!({"message": why, "used_by": uses.collect::<Vec<_>>()})
+        });
+        review["failed_images"] = rows.collect();
+    }
     notes.extend(finish_notes.iter().cloned());
+    for n in &mut notes {
+        n["stage"] = "build".into();
+    }
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
     }
@@ -1778,6 +2014,7 @@ fn tree_channel(
     match texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg)) {
         Ok(built) => {
             for n in built.notes {
+                sets.failed_images.push((label.to_string(), n.clone()));
                 sets.tree_notes.push((label.to_string(), n));
             }
             let mut record = v.clone();
@@ -1879,9 +2116,10 @@ fn normal_from_height_image(img: &image::RgbImage, unit_m: f64) -> aitna_core::t
             // two texels apart: 2/w UV units across, 2/h down
             let dh_du = (r - l) * w as f64 / 2.0;
             let dh_dv = (t - b) * h as f64 / 2.0;
+            // glTF's green axis points UP the image, and `y` counts down
             rgb.extend_from_slice(&texbake::normal_rgb(
                 texbake::slope_of(dh_du, unit_m),
-                texbake::slope_of(dh_dv, unit_m),
+                texbake::slope_of(-dh_dv, unit_m),
             ));
         }
     }
@@ -1909,6 +2147,12 @@ struct MetricSets {
     /// `(slot.channel, why)` for every composed texture, or image in one, the
     /// bake could not build as authored (`W-TEX-TREE`).
     tree_notes: Vec<(String, String)>,
+    /// `(slot.channel, reason)` for each image leaf of a channel or a decal that
+    /// does not load (`W-TEX-IMAGE`).
+    image_notes: Vec<(String, String)>,
+    /// `(slot.channel, reason)` for each image that does not load: those of
+    /// `image_notes`, and those inside a composed texture.
+    failed_images: Vec<(String, String)>,
 }
 
 /// One extra UV set of a GLB: a metric tile length, or a 1-D strip.
@@ -2080,8 +2324,10 @@ fn strip_groups(
 const SOLID_CHANNELS: [&str; 5] = ["base_colour", "roughness", "metallic", "normal", "emission"];
 
 /// The trees of a slot's textured channels, when the slot is SOLID (see
-/// [`SolidBake`]); `None` otherwise. A tree whose build fails is left out: the
-/// channel then takes the tile path, which reports it (`W-TEX-TREE`).
+/// [`SolidBake`]); `None` otherwise. A tree whose build fails, or that has an image
+/// that does not load, is left out: the channel then takes the tile path, which
+/// reports it (`W-TEX-TREE`, `W-TEX-IMAGE`). The marker of a broken image is a
+/// pattern, so it must not make the slot SOLID (AF-222).
 fn solid_trees(
     slot: &aitna_core::finish::Slot,
     base_dir: Option<&Path>,
@@ -2095,8 +2341,9 @@ fn solid_trees(
         let Some((_, v)) = slot.tex.iter().find(|(k, _)| k == key) else {
             continue;
         };
-        if let Ok(b) = texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg)) {
-            out.push((key, b.node));
+        match texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg)) {
+            Ok(b) if b.notes.is_empty() => out.push((key, b.node)),
+            _ => {}
         }
     }
     let solid = out.iter().any(|(_, n)| n.has_pattern_leaf());
@@ -2537,6 +2784,56 @@ impl SolidPlan {
     }
 }
 
+/// Why the GLB writer cannot use the `image:` of the texture leaf `def`, or
+/// `None` when it can (or when the leaf has no image). The reason names the
+/// path. The writer decodes the whole file: a file with a good signature and a
+/// broken body gives a GLB that no viewer can show.
+fn image_problem(def: &serde_json::Value, base_dir: Option<&Path>) -> Option<String> {
+    use aitna_core::texbake;
+    let spec = def
+        .get("image")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let why = match texbake::embedded_image(spec, base_dir) {
+        Some((bytes, _)) => match image::load_from_memory(&bytes) {
+            Ok(_) => return None,
+            Err(e) => format!("the image data is damaged ({e})"),
+        },
+        None if spec.starts_with("data:") => "the data is not a PNG or a JPEG image".into(),
+        None if aitna_core::finish::image_loads(spec, base_dir) => {
+            "the file is not a PNG or a JPEG image".into()
+        }
+        None if cfg!(target_arch = "wasm32") => {
+            "the browser cannot read a file path; use a `data:` URI".into()
+        }
+        None => String::from("the file does not exist"),
+    };
+    Some(texbake::image_failure(spec, &why))
+}
+
+/// The picture of the `image:` decal `d`, or `None` when it has none or it does not load.
+fn decal_image(
+    d: &aitna_core::finish::Decal,
+    base_dir: Option<&Path>,
+) -> Option<aitna_core::texbake::DecalImage> {
+    use aitna_core::texbake;
+    let tex = d.tex.as_ref()?;
+    let word = |k: &str| tex.get(k).and_then(serde_json::Value::as_str);
+    let (bytes, _) = texbake::embedded_image(word("image").filter(|s| !s.is_empty())?, base_dir)?;
+    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    Some(texbake::DecalImage {
+        w: img.width(),
+        h: img.height(),
+        rgba: img.into_raw(),
+        decode: match word("decode") {
+            Some("linear") => texbake::Decode::Linear,
+            _ => texbake::Decode::Srgb,
+        },
+        nearest: word("filter") == Some("nearest"),
+        flip: !d.on_wall(),
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
@@ -2562,11 +2859,36 @@ fn gltf_material(
         Some(t.clone())
     };
     let has_tex = |key: &str| slot.tex.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+    // A plain image that does not load is a warning, never silence. (A composed
+    // texture reports its own leaves, in `tree_channel`.)
+    let mut broken: Vec<&str> = Vec::new();
+    for (key, def) in &slot.tex {
+        if let Some(why) = image_problem(def, base_dir) {
+            broken.push(key);
+            let shows = match key.as_str() {
+                "normal" => "the channel is not written",
+                _ => "the channel shows the missing-texture marker",
+            };
+            let at = format!("{}.{key}", slot.name);
+            sets.image_notes
+                .push((at.clone(), format!("{why}; {shows}")));
+            sets.failed_images.push((at, why));
+        }
+    }
+    for d in slot.decal.iter().filter_map(|d| d.tex.as_ref()) {
+        if let Some(why) = image_problem(d, base_dir) {
+            let at = format!("{}.decal", slot.name);
+            let shows = "the decal shows the missing-texture marker";
+            sets.image_notes
+                .push((at.clone(), format!("{why}; {shows}")));
+            sets.failed_images.push((at, why));
+        }
+    }
     // A `uv:chart` TILE repeats, so each procedural leaf takes a period of the
     // whole unit cell (`TexSpec::for_chart`) and the repeat shows no seam.
     let chart = slot.uv_mode == "chart" && slot.decal.is_empty() && solid.is_none();
     // The raster for one channel: the author's own image when it loads and glTF
-    // can read it, else the baked pattern.
+    // can read it, else the missing-texture marker or the baked pattern.
     let raster = |key: &str,
                   color: bool,
                   bank: &mut TexBank,
@@ -2580,7 +2902,7 @@ fn gltf_material(
         }
         let spec_img = def.get("image").and_then(serde_json::Value::as_str);
         if let Some(s) = spec_img.filter(|s| !s.is_empty()) {
-            if aitna_core::finish::image_loads(s, base_dir) {
+            if !broken.contains(&key) {
                 let (bytes, mime) = texbake::embedded_image(s, base_dir)?;
                 let tile = texbake::image_tile_m(def);
                 let nearest =
@@ -2680,11 +3002,17 @@ fn gltf_material(
                     .and_then(|t| texbake::region_spec_from_def(t, false))
             })
             .collect();
+        let pictures: Vec<Option<texbake::DecalImage>> = slot
+            .decal
+            .iter()
+            .map(|d| decal_image(d, base_dir))
+            .collect();
         let layers: Vec<texbake::DecalLayer> = slot
             .decal
             .iter()
             .zip(specs.iter())
-            .map(|(d, spec)| {
+            .zip(&pictures)
+            .map(|((d, spec), picture)| {
                 let (o, tu, tv) = d.frame();
                 texbake::DecalLayer {
                     is_disc: d.kind == "disc",
@@ -2695,6 +3023,7 @@ fn gltf_material(
                     tv,
                     color: d.color,
                     pattern: spec.as_ref(),
+                    image: picture.as_ref(),
                 }
             })
             .collect();
@@ -2703,6 +3032,10 @@ fn gltf_material(
                 .iter()
                 .flatten()
                 .map(texbake::auto_resolution)
+                .chain(pictures.iter().flatten().map(|p| {
+                    let side = p.w.max(p.h).min(texbake::AUTO_MAX_PX);
+                    side.next_power_of_two().max(texbake::PX)
+                }))
                 .max()
                 .unwrap_or(texbake::PX)
         });
@@ -2901,8 +3234,10 @@ fn gltf_material(
     if let Some(t) = base_tree {
         tree_records.push(("base_color", t.record));
     }
-    let alpha = scalar("alpha", 1.0);
-    let transmission = scalar("transmission", 0.0);
+    // `alpha:` is the coverage, and the fourth number of the factor holds it.
+    let alpha = scalar("alpha", 1.0).clamp(0.0, 1.0);
+    base_color[3] = serde_json::json!(alpha);
+    let transmission = scalar("transmission", 0.0).clamp(0.0, 1.0);
 
     let mut mat = serde_json::json!({
         "name": slot.name,
@@ -2979,8 +3314,20 @@ fn gltf_material(
             extras.insert("normal".into(), normal_def.clone());
         }
     }
-    if alpha < 1.0 || transmission > 0.0 {
+    if alpha < 1.0 {
         mat["alphaMode"] = serde_json::json!("BLEND");
+    }
+    // Light through the body of the surface, which is not its coverage. Every target
+    // gets the extension: a consumer that does not read it shows the surface without
+    // the light, as it did before.
+    if transmission > 0.0 {
+        mat["extensions"]["KHR_materials_transmission"] =
+            serde_json::json!({ "transmissionFactor": transmission });
+        let ior = scalar("ior", 1.45);
+        // the glTF default is 1.5, and the bend of the light shows only here
+        if (ior - 1.5).abs() > 1e-9 {
+            mat["extensions"]["KHR_materials_ior"] = serde_json::json!({ "ior": ior });
+        }
     }
     // A TEXTURED emission never reaches `pbr.emission_color` — the reference
     // leaves the emission sockets at their factory default for anything but a
@@ -3074,9 +3421,8 @@ fn gltf_material(
             None => {}
         }
         if let Some(x) = strength.filter(|x| (x - 1.0).abs() > 1e-9) {
-            mat["extensions"] = serde_json::json!({
-                "KHR_materials_emissive_strength": { "emissiveStrength": x },
-            });
+            mat["extensions"]["KHR_materials_emissive_strength"] =
+                serde_json::json!({ "emissiveStrength": x });
         }
     }
     // The semantic record of a composed channel is its tree (plan §8.1).
@@ -3108,6 +3454,122 @@ fn yup_quat(q: [f64; 4]) -> [f64; 4] {
 /// glTF orders a quaternion `(x, y, z, w)`; the core orders it `(w, x, y, z)`.
 fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
     [q[1], q[2], q[3], q[0]]
+}
+
+/// Append one float vertex attribute: its bytes, its view and its accessor.
+fn push_vertex_attr<const N: usize>(
+    bin: &mut Vec<u8>,
+    views: &mut Vec<serde_json::Value>,
+    accessors: &mut Vec<serde_json::Value>,
+    vals: &[[f32; N]],
+    ty: &str,
+) -> usize {
+    let off = bin.len();
+    for c in vals.iter().flatten() {
+        bin.extend_from_slice(&c.to_le_bytes());
+    }
+    let view = views.len();
+    views.push(serde_json::json!({
+        "buffer": 0, "byteOffset": off, "byteLength": bin.len() - off, "target": 34962,
+    }));
+    accessors.push(serde_json::json!({
+        "bufferView": view, "componentType": 5126, "type": ty, "count": vals.len(),
+    }));
+    accessors.len() - 1
+}
+
+/// One corner of an un-indexed triangle list, for [`tangents`]. `uv` is the
+/// coordinate the normal map reads, in glTF's convention (V down the image), or
+/// `None` for a corner whose material reads no normal map.
+struct TanVert {
+    p: [f32; 3],
+    n: [f32; 3],
+    uv: Option<[f32; 2]>,
+}
+
+/// The glTF `TANGENT` of each corner, by the MikkTSpace rule: the tangent of a
+/// triangle is `∂p/∂u`; each corner projects it on the plane of its normal; the
+/// corners that agree in position, normal, UV and handedness take the mean,
+/// weighted by the corner angle. `w` gives the bitangent `w·(n × t)`, which
+/// points UP the image, the green axis of a glTF normal map.
+///
+/// One difference from the reference code: it splits a vertex whose triangles
+/// meet at that vertex but share no edge, and this function does not.
+fn tangents(vs: &[TanVert]) -> Vec<[f32; 4]> {
+    use std::collections::hash_map::Entry;
+    let v3 = |a: [f32; 3]| a.map(f64::from);
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let unit = |a: [f64; 3]| {
+        let l = dot(a, a).sqrt();
+        (l > 1e-30).then(|| a.map(|x| x / l))
+    };
+    // the part of `a` in the plane normal to `n`, at unit length
+    let flat = |a: [f64; 3], n: [f64; 3]| {
+        let d = dot(a, n);
+        unit([a[0] - d * n[0], a[1] - d * n[1], a[2] - d * n[2]])
+    };
+    type Key = ([u32; 3], [u32; 3], [u32; 2], bool);
+    let mut sum: HashMap<Key, [f64; 3]> = HashMap::new();
+    let mut key_of: Vec<Option<Key>> = vec![None; vs.len()];
+    for (t, c) in vs.as_chunks::<3>().0.iter().enumerate() {
+        let (Some(u0), Some(u1), Some(u2)) = (c[0].uv, c[1].uv, c[2].uv) else {
+            continue;
+        };
+        let p = [v3(c[0].p), v3(c[1].p), v3(c[2].p)];
+        let (e1, e2) = (sub(p[1], p[0]), sub(p[2], p[0]));
+        let d = |a: f32, b: f32| f64::from(a) - f64::from(b);
+        // V points down the image, so the up direction is its negative
+        let (du1, dv1) = (d(u1[0], u0[0]), -d(u1[1], u0[1]));
+        let (du2, dv2) = (d(u2[0], u0[0]), -d(u2[1], u0[1]));
+        let det = du1 * dv2 - du2 * dv1;
+        let s = if det < 0.0 { -1.0 } else { 1.0 };
+        let dir = [0, 1, 2].map(|k| s * (e1[k] * dv2 - e2[k] * dv1));
+        for k in 0..3 {
+            let n = v3(c[k].n);
+            let uv = c[k].uv.expect("checked above");
+            let key: Key = (
+                c[k].p.map(f32::to_bits),
+                c[k].n.map(f32::to_bits),
+                uv.map(f32::to_bits),
+                det < 0.0,
+            );
+            key_of[3 * t + k] = Some(key);
+            let (Some(tan), Some(a), Some(b)) = (
+                flat(dir, n),
+                flat(sub(p[(k + 1) % 3], p[k]), n),
+                flat(sub(p[(k + 2) % 3], p[k]), n),
+            ) else {
+                continue;
+            };
+            let w = dot(a, b).clamp(-1.0, 1.0).acos();
+            let add = tan.map(|x| x * w);
+            match sum.entry(key) {
+                Entry::Occupied(mut e) => {
+                    let e = e.get_mut();
+                    *e = [e[0] + add[0], e[1] + add[1], e[2] + add[2]];
+                }
+                Entry::Vacant(e) => {
+                    e.insert(add);
+                }
+            }
+        }
+    }
+    vs.iter()
+        .zip(&key_of)
+        .map(|(v, key)| {
+            let n = v3(v.n);
+            let t = key
+                .and_then(|k| sum.get(&k))
+                .and_then(|t| flat(*t, n))
+                // no gradient at this corner: any unit vector in the plane
+                .or_else(|| flat([1.0, 0.0, 0.0], n))
+                .or_else(|| flat([0.0, 1.0, 0.0], n))
+                .unwrap_or([1.0, 0.0, 0.0]);
+            let w = if key.is_some_and(|k| k.3) { -1.0 } else { 1.0 };
+            [t[0] as f32, t[1] as f32, t[2] as f32, w]
+        })
+        .collect()
 }
 
 /// Emit a valid glTF 2.0 binary: the JOINT TREE as nodes carrying their rest
@@ -3162,8 +3624,7 @@ fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
 /// on three different planes, so one UV per VERTEX cannot hold the answer. A
 /// part that carries a texture therefore writes its positions per corner —
 /// `3 · tris` of them — and its indices run `0, 1, 2, …`. A part with no texture
-/// keeps the shared indexed layout unchanged, which is every part in the corpus
-/// that does not name a `texture(…)`.
+/// keeps an indexed layout, with one vertex for each position and shading normal.
 ///
 /// `warm` is the work of a STAGED full bake ([`BakeWarm`]). The writer reads
 /// the SOLID bakes and the memoised rasters from it instead of making them. A
@@ -3175,7 +3636,7 @@ fn build_glb(
     clips: &[GltfClip],
     base_dir: Option<&Path>,
     prof: &Profile,
-    mat_clip: Option<&MaterialClip>,
+    mat_clips: &[MaterialClip],
     texture_size: Option<u32>,
     warm: Option<BakeWarm>,
 ) -> (Vec<u8>, ExportReport) {
@@ -3200,8 +3661,11 @@ fn build_glb(
     })];
     let mut mat_index: HashMap<String, usize> = HashMap::new();
     let mut emissive_strength_used = false;
+    let mut glass_extensions: Vec<String> = Vec::new();
     let mut triplanar_slots: Vec<String> = Vec::new();
     let mut metric_sets = MetricSets::default();
+    // the parts that show each material
+    let mut users: HashMap<String, Vec<String>> = HashMap::new();
     // What the pointer pass needs about each emitted material: which slot it
     // came from (by identity token) and whether it carries a flow raster whose
     // UV offset a channel can drive. Index 0 is the neutral default, which no
@@ -3289,6 +3753,10 @@ fn build_glb(
                     if !owned[si] {
                         return 0;
                     }
+                    users
+                        .entry(slot.name.clone())
+                        .or_default()
+                        .push(p.part_id.clone());
                     *mat_index.entry(slot.name.clone()).or_insert_with(|| {
                         // A slot with a texture channel bakes its rasters
                         // here; an untextured slot is document assembly.
@@ -3312,7 +3780,13 @@ fn build_glb(
                             solid.get(&slot.name),
                             uv_unit.get(&slot.name).copied().unwrap_or(1.0),
                         );
-                        emissive_strength_used |= mat.get("extensions").is_some();
+                        let uses = |ext: &str| !mat["extensions"][ext].is_null();
+                        emissive_strength_used |= uses("KHR_materials_emissive_strength");
+                        for ext in ["KHR_materials_transmission", "KHR_materials_ior"] {
+                            if uses(ext) {
+                                glass_extensions.push(ext.to_string());
+                            }
+                        }
                         mat_mid.push(MatRec {
                             mid: slot.mid.clone(),
                             name: slot.name.clone(),
@@ -3339,7 +3813,7 @@ fn build_glb(
 
         // positions, Z-up → glTF Y-up. A textured part writes one position per
         // triangle CORNER, in slot order, so its per-corner UV has somewhere to
-        // live; every other part keeps the shared indexed vertex array.
+        // live; every other part writes an indexed vertex array.
         let mut min = [f32::INFINITY; 3];
         let mut max = [f32::NEG_INFINITY; 3];
         while !bin.len().is_multiple_of(4) {
@@ -3355,19 +3829,48 @@ fn build_glb(
             }
         };
         let corner_order: Vec<usize> = by_slot.iter().flatten().copied().collect();
-        let pos_count = if textured {
-            for t in corner_order.iter().map(|&i| mesh.tris[i]) {
-                for v in t {
+        // The shading normals, one per written vertex. An indexed part writes a
+        // vertex once for each DIFFERENT normal at it, so an edge splits where
+        // the surface is sharp and nowhere else. The split exists in this file
+        // only: every measure of the mesh reads `mesh`. Two facets of one curved
+        // piece compute the same normal with a different rounding, so normals
+        // that differ by less than `SAME_NORMAL` are one, and the first is kept.
+        const SAME_NORMAL: f32 = 1e-4;
+        let corner_normal = |t: usize, k: usize| -> [f32; 3] {
+            // `+ 0.0` folds a negative zero, so the bytes do not depend on it
+            yup(p.normals[t][k]).map(|c| c as f32 + 0.0)
+        };
+        let mut normals: Vec<[f32; 3]> = Vec::with_capacity(corner_order.len() * 3);
+        // the written vertex of each corner of each triangle (indexed layout)
+        let mut vert_of: Vec<[u32; 3]> = Vec::new();
+        if textured {
+            for &t in &corner_order {
+                for (k, v) in mesh.tris[t].into_iter().enumerate() {
                     push_pos(&mut bin, mesh.pos[v as usize]);
+                    normals.push(corner_normal(t, k));
                 }
             }
-            corner_order.len() * 3
         } else {
-            for v in &mesh.pos {
-                push_pos(&mut bin, *v);
+            // per mesh vertex: the written vertices at it
+            let mut seen: Vec<Vec<u32>> = vec![Vec::new(); mesh.pos.len()];
+            for (t, tri) in mesh.tris.iter().enumerate() {
+                vert_of.push([0, 1, 2].map(|k| {
+                    let (v, n) = (tri[k] as usize, corner_normal(t, k));
+                    let same = |&&w: &&u32| {
+                        let m = normals[w as usize];
+                        (0..3).all(|i| (m[i] - n[i]).abs() < SAME_NORMAL)
+                    };
+                    let old = seen[v].iter().find(same).copied();
+                    old.unwrap_or_else(|| {
+                        push_pos(&mut bin, mesh.pos[v]);
+                        normals.push(n);
+                        seen[v].push(normals.len() as u32 - 1);
+                        normals.len() as u32 - 1
+                    })
+                }));
             }
-            mesh.pos.len()
-        };
+        }
+        let pos_count = normals.len();
         let pos_len = bin.len() - pos_off;
         // both element sizes are 4-byte, so the views stay aligned by
         // construction.
@@ -3381,6 +3884,13 @@ fn build_glb(
             "bufferView": pos_view, "componentType": 5126, "type": "VEC3",
             "count": pos_count, "min": min, "max": max,
         }));
+        let nrm_acc = push_vertex_attr(
+            &mut bin,
+            &mut buffer_views,
+            &mut accessors,
+            &normals,
+            "VEC3",
+        );
         // TEXCOORD_0: the chart bake where a slot asked for `uv:chart` and the
         // bake succeeded, the box unwrap everywhere else.
         // The TEXTURE-SPACE positions every position-reading UV source below
@@ -3394,6 +3904,8 @@ fn build_glb(
             Some((p, t)) => (p, t),
             None => (&mesh.pos, &mesh.tris),
         };
+        // the byte offset in `bin` of each UV set, for the tangents below
+        let mut uv_offs: Vec<usize> = Vec::new();
         let uv_acc = if textured {
             use aitna_core::texbake;
             let boxuv = texbake::box_uv(tex_pos, tex_tris);
@@ -3427,6 +3939,7 @@ fn build_glb(
                                     tv,
                                     color: d.color,
                                     pattern: None,
+                                    image: None,
                                 }
                             })
                             .collect()
@@ -3479,6 +3992,7 @@ fn build_glb(
                     }
                 }
             }
+            uv_offs.push(uv_off);
             let uv_view = buffer_views.len();
             buffer_views.push(serde_json::json!({
                 "buffer": 0, "byteOffset": uv_off, "byteLength": bin.len() - uv_off,
@@ -3555,6 +4069,7 @@ fn build_glb(
                         }
                     }
                 }
+                uv_offs.push(off);
                 let view = buffer_views.len();
                 buffer_views.push(serde_json::json!({
                     "buffer": 0, "byteOffset": off, "byteLength": bin.len() - off,
@@ -3568,6 +4083,32 @@ fn build_glb(
             }
         }
 
+        // TANGENT, for the primitives whose material reads a normal map. The
+        // vertices of the other slots get a legal value that nothing reads.
+        let normal_set = |si: usize| -> Option<usize> {
+            let t = materials[mat_of[si]].get("normalTexture")?;
+            Some(t.get("texCoord").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
+        };
+        let tan_acc = (textured
+            && (0..by_slot.len()).any(|si| owned[si] && normal_set(si).is_some()))
+        .then(|| {
+            let f = |o: usize| f32::from_le_bytes([bin[o], bin[o + 1], bin[o + 2], bin[o + 3]]);
+            let mut set_of: Vec<Option<usize>> = Vec::with_capacity(pos_count);
+            for (si, tris) in by_slot.iter().enumerate() {
+                let set = if owned[si] { normal_set(si) } else { None };
+                set_of.resize(set_of.len() + 3 * tris.len(), set);
+            }
+            let verts: Vec<TanVert> = (0..pos_count)
+                .map(|i| TanVert {
+                    p: [0, 1, 2].map(|k| f(pos_off + 12 * i + 4 * k)),
+                    n: normals[i],
+                    uv: set_of[i].map(|s| [0, 1].map(|k| f(uv_offs[s] + 8 * i + 4 * k))),
+                })
+                .collect();
+            let t = tangents(&verts);
+            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
+        });
+
         let mut primitives = Vec::with_capacity(by_slot.len());
         let mut corner_base = 0u32;
         for (si, tris) in by_slot.iter().enumerate() {
@@ -3577,7 +4118,7 @@ fn build_glb(
                 corner_base += 3 * tris.len() as u32;
                 r
             } else {
-                tris.iter().flat_map(|&i| mesh.tris[i]).collect()
+                tris.iter().flat_map(|&i| vert_of[i]).collect()
             };
             if idx.is_empty() {
                 continue; // an empty primitive is invalid glTF
@@ -3596,7 +4137,10 @@ fn build_glb(
                 "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
                 "count": idx.len(),
             }));
-            let mut attrs = serde_json::json!({ "POSITION": pos_acc });
+            let mut attrs = serde_json::json!({ "POSITION": pos_acc, "NORMAL": nrm_acc });
+            if let Some(a) = tan_acc.filter(|_| normal_set(si).is_some()) {
+                attrs["TANGENT"] = serde_json::json!(a);
+            }
             if let Some(a) = uv_acc {
                 attrs["TEXCOORD_0"] = serde_json::json!(a);
             }
@@ -3688,18 +4232,28 @@ fn build_glb(
     }
     // The POINTER lowering, for a target that reads it. It runs after the
     // materials exist, because a channel addresses a material by INDEX.
-    let mut report = match mat_clip {
-        Some(mc) if prof.takes_pointer() => {
-            write_material_animation(&mut doc, &mut bin, prof, mc, &mat_mid)
+    let mut report = ExportReport::default();
+    if prof.takes_pointer() {
+        for mc in mat_clips {
+            write_material_animation(&mut doc, &mut bin, prof, mc, &mat_mid, &mut report);
         }
-        _ => ExportReport::default(),
-    };
+    }
+    report.materials_animated.sort();
+    report.materials_animated.dedup();
     report.profile = prof.name;
     report.triplanar_slots = triplanar_slots;
     report.mixed_space_slots = metric_sets.mixed_space_slots;
     report.decode_slots = metric_sets.decode_slots;
     report.tex_units_slots = metric_sets.tex_units_slots;
     report.tree_notes = metric_sets.tree_notes;
+    report.image_notes = metric_sets.image_notes;
+    for (at, why) in metric_sets.failed_images {
+        let (slot, channel) = at.rsplit_once('.').unwrap_or((&at, ""));
+        let uses = report.failed_images.entry(why).or_default();
+        for part in users.get(slot).into_iter().flatten() {
+            uses.insert((part.clone(), channel.to_string()));
+        }
+    }
     let mut atlases: Vec<serde_json::Value> = solid
         .iter()
         .filter_map(|(name, b)| {
@@ -3743,6 +4297,8 @@ fn build_glb(
             .extensions
             .push("KHR_materials_emissive_strength".into());
     }
+    // USED, not required, for the same reason.
+    report.extensions.append(&mut glass_extensions);
     // `extensionsUsed` lists what the document actually contains, in a fixed
     // order, and nothing else — an extension declared and never used sends a
     // consumer looking for a feature the file does not have.
@@ -3945,11 +4501,15 @@ fn write_animation(
         if channels.is_empty() {
             continue;
         }
-        animations.push(serde_json::json!({
+        let mut anim = serde_json::json!({
             "name": clip.name,
             "samplers": samplers,
             "channels": channels,
-        }));
+        });
+        if clip.once {
+            mark_once(&mut anim);
+        }
+        animations.push(anim);
     }
 
     if animations.is_empty() {
@@ -3987,6 +4547,8 @@ struct ExportReport {
     extensions: Vec<String>,
     pointer_channels: usize,
     materials_animated: Vec<String>,
+    /// The file holds the clip [`MATERIAL_ONCE`].
+    material_once: bool,
     /// The writer had to declare `KHR_materials_emissive_strength` for a
     /// pointer channel to address it, on a material whose static strength did
     /// not need it.
@@ -4007,6 +4569,12 @@ struct ExportReport {
     /// `(slot.channel, why)` for every composed texture the bake could not
     /// build as authored (`W-TEX-TREE`).
     tree_notes: Vec<(String, String)>,
+    /// `(slot.channel, reason)` for each image leaf of a channel or a decal that
+    /// does not load (`W-TEX-IMAGE`).
+    image_notes: Vec<(String, String)>,
+    /// Why each image that does not load failed, with each part and channel that
+    /// uses it (the `failed_images` of the review).
+    failed_images: BTreeMap<String, BTreeSet<(String, String)>>,
     /// One record per SOLID atlas: the material, the size, the charts and the
     /// folds the unwrap opened a chart for (`SolidBake`).
     atlases: Vec<serde_json::Value>,
@@ -4056,8 +4624,8 @@ struct ExportReport {
 /// argument is in [`write_material_animation`]).
 ///
 /// The fold assumes the band advances less than half the texture between two
-/// keys. `DEFAULT_KEYS` = 24 keys over one cycle advance it by 1/24, so a
-/// channel would need more than 12 cycles per loop to alias — the same
+/// keys. 24 keys over one cycle advance it by 1/24, so with that count a channel
+/// would need more than 12 cycles per loop to alias — the same
 /// Nyquist limit the key count already imposes on every other sampled curve.
 fn unwrapped_offsets(flow: &[f64]) -> Vec<f64> {
     let mut out = Vec::with_capacity(flow.len());
@@ -4076,16 +4644,26 @@ fn unwrapped_offsets(flow: &[f64]) -> Vec<f64> {
     out
 }
 
+/// State in the file that a player must not repeat `anim`. glTF 2.0 stores
+/// keyframes and says nothing about loops (§3.11).
+fn mark_once(anim: &mut serde_json::Value) {
+    anim["extras"] = serde_json::json!({ "aitna_playback": "once" });
+}
+
+/// The animation of the material channels that play one time. Those that repeat
+/// are in the animation `material`.
+const MATERIAL_ONCE: &str = "material_once";
+
 fn write_material_animation(
     doc: &mut serde_json::Value,
     bin: &mut Vec<u8>,
     prof: &Profile,
     mc: &MaterialClip,
     mats: &[MatRec],
-) -> ExportReport {
-    let mut report = ExportReport::default();
+    report: &mut ExportReport,
+) {
     if mc.times.len() < 2 {
-        return report;
+        return;
     }
     let mut buf = AnimBuf::new(doc);
     let mut samplers: Vec<serde_json::Value> = Vec::new();
@@ -4199,7 +4777,7 @@ fn write_material_animation(
 
     if channels.is_empty() {
         bin.truncate(mark); // `buf` is dropped unflushed, so no view names them
-        return report;
+        return;
     }
     // A pointer channel addresses a property the document must CONTAIN. A
     // material whose static strength is 1.0 carries no emissive-strength
@@ -4207,30 +4785,35 @@ fn write_material_animation(
     // drives it.
     for i in needs_strength {
         if doc["materials"][i]["extensions"]["KHR_materials_emissive_strength"].is_null() {
-            doc["materials"][i]["extensions"] = serde_json::json!({
-                "KHR_materials_emissive_strength": { "emissiveStrength": 1.0 },
-            });
+            doc["materials"][i]["extensions"]["KHR_materials_emissive_strength"] =
+                serde_json::json!({ "emissiveStrength": 1.0 });
             report.emissive_strength = true;
         }
     }
     buf.flush(doc);
-    let anim = serde_json::json!({
-        "name": "material",
+    let mut anim = serde_json::json!({
+        "name": if mc.once { MATERIAL_ONCE } else { "material" },
         "samplers": samplers,
         "channels": channels,
     });
+    if mc.once {
+        mark_once(&mut anim);
+        report.material_once = true;
+    }
     match doc["animations"].as_array_mut() {
         Some(a) => a.push(anim),
         None => doc["animations"] = serde_json::json!([anim]),
     }
-    report.pointer_channels = channels.len();
-    report.extensions.push("KHR_animation_pointer".into());
+    report.pointer_channels += channels.len();
+    let mut declare = |e: &str| {
+        if !report.extensions.iter().any(|x| x == e) {
+            report.extensions.push(e.into());
+        }
+    };
+    declare("KHR_animation_pointer");
     if uses_transform {
-        report.extensions.push("KHR_texture_transform".into());
+        declare("KHR_texture_transform");
     }
-    report.materials_animated.sort();
-    report.materials_animated.dedup();
-    report
 }
 
 #[cfg(test)]
@@ -4289,7 +4872,7 @@ mini = shape {
 }
 ";
         BAKE_MISSES.with(|c| c.set(0));
-        let out = realize_glb(src, "mini.aitna", "", None, None);
+        let out = realize_glb(src, "mini.aitna", "", None, None, None);
         let review: serde_json::Value = serde_json::from_str(&out.review()).unwrap();
         assert!(review.get("error").is_none(), "{review}");
         let glb = out.glb();
@@ -4312,7 +4895,7 @@ mini = shape {
     fn solid_cost(src: &str) -> (serde_json::Value, usize, usize) {
         BAKE_MISSES.with(|c| c.set(0));
         SOLID_BAKES.with(|c| c.set(0));
-        let out = realize_glb(src, "mini.aitna", "", None, None);
+        let out = realize_glb(src, "mini.aitna", "", None, None, None);
         let review: serde_json::Value = serde_json::from_str(&out.review()).unwrap();
         assert!(review.get("error").is_none(), "{review}");
         let glb = out.glb();
@@ -4387,6 +4970,51 @@ mini = shape {{
         );
         let (_, bakes, _) = solid_cost(&src);
         assert_eq!(bakes, 2);
+    }
+
+    /// glTF's green axis points UP the image. A height that rises toward the top
+    /// leans the normal DOWN, so green is below its middle; one that rises to the
+    /// right leans it left, so red is.
+    #[test]
+    fn the_green_channel_points_up_the_image() {
+        let ramp = |up: bool| {
+            image::RgbImage::from_fn(64, 64, |x, y| {
+                let h = if up { 63 - y } else { x } as u8 * 4;
+                image::Rgb([h, h, h])
+            })
+        };
+        let mid = 3 * (32 * 64 + 32);
+        let px = |up| normal_from_height_image(&ramp(up), 0.01).rgb[mid..mid + 3].to_vec();
+        let (up, right) = (px(true), px(false));
+        assert!(up[0].abs_diff(128) <= 1 && up[1] < 120, "{up:?}");
+        assert!(right[1].abs_diff(128) <= 1 && right[0] < 120, "{right:?}");
+    }
+
+    /// `tangents` on a square: `t` is the direction of U in space, and `w·(n × t)`
+    /// is the direction that goes UP the image, also under a mirrored U.
+    #[test]
+    fn the_tangent_frame_follows_the_image() {
+        for (mirror, w) in [(false, 1.0), (true, -1.0)] {
+            // the square [0, 1]² in the plane z = 0, seen from +Z, image upright
+            let v = |x: f32, y: f32| TanVert {
+                p: [x, y, 0.0],
+                n: [0.0, 0.0, 1.0],
+                uv: Some([if mirror { 1.0 - x } else { x }, 1.0 - y]),
+            };
+            let c = [
+                v(0.0, 0.0),
+                v(1.0, 0.0),
+                v(1.0, 1.0),
+                v(0.0, 0.0),
+                v(1.0, 1.0),
+                v(0.0, 1.0),
+            ];
+            for t in tangents(&c) {
+                assert_eq!(t, [w, 0.0, 0.0, w]);
+                // the bitangent w·(n × t) = w·(−t.y, t.x, 0) is +Y, up the image
+                assert_eq!(t[3] * t[0], 1.0);
+            }
+        }
     }
 
     #[test]
@@ -4482,11 +5110,9 @@ mod direct_three_tests {
 
     #[test]
     fn direct_three_snapshot_preserves_z_up_geometry_and_part_identity() {
-        let mesh = Mesh {
-            pos: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
-            tris: vec![[0, 1, 2]],
-            ..Mesh::default()
-        };
+        let mut mesh = Mesh::new();
+        mesh.pos = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+        mesh.tris = vec![[0, 1, 2]];
         let real = Realized {
             joints: Vec::new(),
             parts: vec![PartOut {
@@ -4494,6 +5120,7 @@ mod direct_three_tests {
                 part_id: "mini::slab".into(),
                 owner: None,
                 mesh: Some(mesh),
+                normals: vec![[[0.0, -1.0, 0.0]; 3]],
                 mats: None,
                 error: None,
             }],
@@ -4516,11 +5143,9 @@ mod direct_three_tests {
 
     #[test]
     fn direct_three_refuses_invalid_triangle_indices() {
-        let mesh = Mesh {
-            pos: vec![[0.0, 0.0, 0.0]],
-            tris: vec![[0, 1, 2]],
-            ..Mesh::default()
-        };
+        let mut mesh = Mesh::new();
+        mesh.pos = vec![[0.0, 0.0, 0.0]];
+        mesh.tris = vec![[0, 1, 2]];
         let real = Realized {
             joints: Vec::new(),
             parts: vec![PartOut {
@@ -4528,6 +5153,7 @@ mod direct_three_tests {
                 part_id: "bad".into(),
                 owner: None,
                 mesh: Some(mesh),
+                normals: vec![[[0.0, -1.0, 0.0]; 3]],
                 mats: None,
                 error: None,
             }],

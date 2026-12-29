@@ -1,0 +1,100 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.047049760387783655,
+      "parts": [
+        "lower_pod__head",
+        "lower_pod__mount"
+      ],
+      "rest": 0.017191291182341903,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0631000923311629,
+      "parts": [
+        "lower_pod__head",
+        "lower_pod__pan_base"
+      ],
+      "rest": 0.027470349892000697,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.06028211005462949,
+      "parts": [
+        "lower_pod__head",
+        "mast"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0012872203797090135,
+      "parts": [
+        "lower_pod__pan_base",
+        "mast"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.06028205308445981,
+      "parts": [
+        "mast",
+        "upper_pod__head"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0012871540680654068,
+      "parts": [
+        "mast",
+        "upper_pod__pan_base"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.04705000039446879,
+      "parts": [
+        "upper_pod__head",
+        "upper_pod__mount"
+      ],
+      "rest": 0.01719117182963314,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.06309988200866866,
+      "parts": [
+        "upper_pod__head",
+        "upper_pod__pan_base"
+      ],
+      "rest": 0.027470349892000697,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "lower_pod__head",
+    "lower_pod__mount",
+    "lower_pod__pan_base",
+    "mast",
+    "upper_pod__head",
+    "upper_pod__mount",
+    "upper_pod__pan_base"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/sensor_mast_array.aitna",
+  "shape": "sensor_mast_array",
+  "tier": "mechanism"
+}

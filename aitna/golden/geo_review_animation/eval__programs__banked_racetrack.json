@@ -1,82 +1,42 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
-      "parts": [
-        "lights__10__end_cap",
-        "lights__10__lens"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "lights__11__end_cap",
-        "lights__11__lens"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "lights__7__end_cap",
-        "lights__7__lens"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "lights__8__end_cap",
-        "lights__8__lens"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "lights__9__end_cap",
-        "lights__9__lens"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "lights__1__lens"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "lights__2__lens"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "lights__3__lens"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "lights__4__lens"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "lights__5__lens"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "kerb_body_solid",
         "kerb_stripes"
@@ -84,7 +44,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "kerb_body_solid",
         "track_surface"
@@ -92,7 +52,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__0__end_cap",
         "lights__0__post"
@@ -100,7 +60,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__0__end_cap",
         "lights__1__end_cap"
@@ -108,7 +68,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__0__end_cap",
         "lights__1__post"
@@ -116,7 +76,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__0__post",
         "lights__1__end_cap"
@@ -124,7 +84,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__0__post",
         "lights__1__post"
@@ -132,7 +92,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__10__end_cap",
         "lights__10__post"
@@ -140,7 +100,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__11__end_cap",
         "lights__11__post"
@@ -148,7 +108,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__1__end_cap",
         "lights__1__post"
@@ -156,7 +116,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__2__end_cap",
         "lights__2__post"
@@ -164,7 +124,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__3__end_cap",
         "lights__3__post"
@@ -172,7 +132,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__4__end_cap",
         "lights__4__post"
@@ -180,7 +140,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__5__end_cap",
         "lights__5__post"
@@ -188,7 +148,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__6__end_cap",
         "lights__6__post"
@@ -196,7 +156,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__7__end_cap",
         "lights__7__post"
@@ -204,7 +164,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__8__end_cap",
         "lights__8__post"
@@ -212,7 +172,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lights__9__end_cap",
         "lights__9__post"
@@ -220,7 +180,113 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "I-SEAM",
+      "parts": [
+        "kerb_body_solid",
+        "kerb_stripes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "kerb_stripes",
+        "track_surface"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.018750071773789043,
+      "parts": [
+        "lights__0__end_cap",
+        "lights__0__lens"
+      ],
+      "rest": 0.00750005256482606,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.018750071773789043,
+      "parts": [
+        "lights__0__lens",
+        "lights__1__end_cap"
+      ],
+      "rest": 0.00750005256482606,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.007764458560223219,
+      "parts": [
+        "lights__0__lens",
+        "lights__1__lens"
+      ],
+      "rest": 0.0047500132975889205,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.018750071779852318,
+      "parts": [
+        "lights__10__end_cap",
+        "lights__10__lens"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.018750071779852318,
+      "parts": [
+        "lights__11__end_cap",
+        "lights__11__lens"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.018750071773792374,
+      "parts": [
+        "lights__6__end_cap",
+        "lights__6__lens"
+      ],
+      "rest": 0.007500052564834387,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.018750071775304862,
+      "parts": [
+        "lights__7__end_cap",
+        "lights__7__lens"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.018750071773789043,
+      "parts": [
+        "lights__8__end_cap",
+        "lights__8__lens"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.018750071773789043,
+      "parts": [
+        "lights__9__end_cap",
+        "lights__9__lens"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "track_surface",
@@ -235,23 +301,7 @@
       "suppressed": false
     },
     {
-      "code": "B-SEAM",
-      "parts": [
-        "kerb_body_solid",
-        "kerb_stripes"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "kerb_stripes",
-        "track_surface"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "lights__0__end_cap",
         "lights__1__end_cap"
@@ -259,7 +309,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "lights__0__lens",
         "lights__1__lens"
@@ -267,7 +317,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "lights__0__post",
         "lights__1__post"

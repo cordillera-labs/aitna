@@ -1,0 +1,61 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.14000022700836384,
+      "parts": [
+        "gondola",
+        "pylon_left"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.1400001072670356,
+      "parts": [
+        "gondola",
+        "pylon_right"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.025000000909624592,
+      "parts": [
+        "gondola",
+        "sheave_left"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02500000088475754,
+      "parts": [
+        "gondola",
+        "sheave_right"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "cable",
+    "footing_left",
+    "footing_right",
+    "gondola",
+    "pylon_left",
+    "pylon_right",
+    "sheave_left",
+    "sheave_right"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gondola_line.aitna",
+  "shape": "gondola_line",
+  "tier": "mechanism"
+}

@@ -6,6 +6,7 @@
 //! can canonicalize both to the same S-expression.
 
 use crate::token::Span;
+use std::cell::Cell;
 
 /// An expression node: a `kind` plus its source `span`.
 ///
@@ -17,18 +18,25 @@ use crate::token::Span;
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
+    /// This expression is the first operand of a `hull`, and the text shows that all
+    /// operands lie in one plane `z = c` ([`crate::level`]). It is no part of the AST JSON.
+    pub in_plane: Cell<bool>,
+    /// The text shows that this operand of a `fill` is an open path ([`crate::level`]).
+    pub open_path: Cell<bool>,
 }
 
 impl ExprKind {
     /// Wrap this kind with an explicit span.
     pub fn spanned(self, span: Span) -> Expr {
-        Expr { kind: self, span }
+        Expr { kind: self, span, in_plane: Cell::new(false), open_path: Cell::new(false) }
     }
     /// Wrap this kind with a dummy (default) span.
     pub fn bare(self) -> Expr {
         Expr {
             kind: self,
             span: Span::default(),
+            in_plane: Cell::new(false),
+            open_path: Cell::new(false),
         }
     }
 }
@@ -65,7 +73,8 @@ pub enum ExprKind {
     Empty(Option<String>),
     /// A value reference.
     Name(String),
-    /// Prefix operator: `-`, `√`, `∂`, or the `boundary` word.
+    /// Prefix operator (`-`, `√`, `∂`, or the `boundary` word), or a postfix
+    /// angle unit (`°`, `◌`).
     Unary(String, Box<Expr>),
     /// Infix binary: arithmetic, comparison, or set ops (`∪`/`∩`/`∖` and
     /// the `union`/`intersect`/`difference` words). NOTE: `..` is NOT a `Bin` —

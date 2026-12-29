@@ -32,7 +32,7 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     const textured = await page.evaluate(async () => ({
       session: await window.__ideTest.sessionBytesTest(["mesh", "preview", "full", "staged"]),
-      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true }),
+      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }),
     }));
     assert.equal(textured.session.ok, true, textured.session.reason);
     assert.equal(textured.clean.ok, true, textured.clean.reason);
@@ -47,11 +47,11 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
       "the full stage of the session differs from the clean GLB");
     assert.notDeepEqual(mesh.bytes, full.bytes);
 
-    // An asset with no raster is complete at the mesh stage.
-    await openExample(page, "hexapod.aitna", "hexapod");
+    // An asset with no raster and no clock is complete at the mesh stage.
+    await openExample(page, "chalice.aitna", "chalice");
     const plain = await page.evaluate(async () => ({
       session: await window.__ideTest.sessionBytesTest(["mesh"]),
-      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true }),
+      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }),
     }));
     assert.equal(plain.session.ok, true, plain.session.reason);
     assert.equal(plain.session.stages[0].final, true);
@@ -236,13 +236,194 @@ test("the tracks and the exported clip use the slider values", { timeout: 240_00
     assert.ok(Math.abs(last(after) - 4 * Math.PI) < 1e-6,
       `the tracks read the slider, got ${last(after)}`);
     const bySlider = await page.evaluate(
-      () => window.__ideTest.exportGlbBytesTest({ bytes: true }));
+      () => window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }));
     assert.equal(bySlider.ok, true, bySlider.reason);
 
     await openDesign(page, "gain_two.aitna", gainDesign(2));
     const bySource = await page.evaluate(
-      () => window.__ideTest.exportGlbBytesTest({ bytes: true }));
+      () => window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }));
     assert.equal(bySource.ok, true, bySource.reason);
     assert.deepEqual(bySlider.bytes, bySource.bytes,
       "the clip of the export differs from the clip of the same design with k = 2 in the source");
+  });
+
+// The first frame does not wait for the motion (the table that poses the coupled
+// joints). In `slowMotion` the clock moves a mesh too, so its table takes a compile
+// for each value and stays away long enough to look at the page without it.
+const slowMotion = (headSize = 1, gain = 1) => `rig = shape {
+  param swivel: ratio in 0..1 = 0.25
+  param head_size: distance in 0.5..2 = ${headSize}
+  part base = grid(rows: 30, cols: 30, gap: 0.05) of { i: index -> cube((0.03, 0.03, 0.03)) |> scale(1 + swivel) }
+  part head = box((-0.1, -0.1, 0.2), (0.1, 0.1, 0.2 + head_size * 0.25))
+  part free = box((0.5, 0.5, 0), (0.6, 0.6, 0.1))
+  joint turn = hinge head to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> az = swivel * tau * ${gain}
+  joint lid = hinge free to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> t: angle in 0..1 rest: 0
+  animate swivel pingpong period: 3
+}
+`;
+
+// Watch each frame from the moment a design opens until its motion runs.
+const watchOpen = (page, name, source) => page.evaluate(async ({ name, source }) => {
+  const t = window.__ideTest;
+  await t.importDesign(name, source);
+  const seen = { pendingFrames: 0, poses: [], phases: [], badge: "", parts: 0 };
+  t.openFile(name);
+  let settled = 0;
+  const deadline = performance.now() + 60_000;
+  while (settled < 4 && performance.now() < deadline) {
+    await new Promise((r) => requestAnimationFrame(r));
+    const st = t.getState();
+    if (st.path !== name || !st.asset || !t.getMeshParts().length) continue;
+    const { pending, badge } = t.motionState();
+    if (pending) {
+      seen.pendingFrames++;
+      seen.badge = badge;
+      seen.parts = t.getMeshParts().length;
+      // Selection and a joint slider work now.
+      if (seen.pendingFrames === 2) {
+        seen.selected = t.selectPart("head") && t.getState().selectedTarget?.id;
+        t.setDof("lid", 0.5);
+      }
+      if (seen.pendingFrames === 4) seen.lid = window.__ide.dofs.lid;
+    } else if (window.__ide.dofs.turn !== undefined) settled++;
+    seen.poses.push(window.__ide.dofs.turn ?? null);
+  }
+  const recs = t.pipelineTimings().filter((r) => r.path === name);
+  return { ...seen, rec: recs[recs.length - 1], rest: t.getState().asset.joints[0].rest };
+}, { name, source });
+
+test("the first frame does not wait for the motion, and the motion starts at the rest pose",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    const r = await watchOpen(page, "slow_motion.aitna", slowMotion());
+    assert.ok(r.pendingFrames >= 4, `the model showed without its motion for ${r.pendingFrames} frames`);
+    assert.ok(r.parts >= 3, "the model is on screen while the motion is made");
+    assert.match(r.badge, /motion/);
+    assert.equal(r.selected, "head", "selection waits for the motion");
+    assert.equal(r.lid, 0.5, "a joint slider waits for the motion");
+    // no table: `partWorlds` puts the joint at its rest
+    const first = r.poses.findIndex((v) => v !== null);
+    assert.ok(first >= 4, `the coupled joint moved in frame ${first}`);
+    assert.ok(Math.abs(r.rest - Math.PI / 2) < 1e-9);
+    // One frame is at most 0.1 s of a clock that covers one turn in 1.5 s.
+    assert.ok(Math.abs(r.poses[first] - r.rest) <= 0.42,
+      `the motion starts at ${r.poses[first]}, the model stood at ${r.rest}`);
+    assert.ok(r.rec.motion_ms > r.rec.first_frame_ms + 50,
+      `first frame ${r.rec.first_frame_ms} ms, motion ${r.rec.motion_ms} ms`);
+    assert.equal(await page.evaluate(() => window.__ideTest.motionState().badge), "");
+    t.diagnostic(`first frame ${r.rec.first_frame_ms.toFixed(0)} ms, motion ${r.rec.motion_ms.toFixed(0)} ms`);
+  });
+
+test("a newer edit stops the motion of an older build", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await watchOpen(page, "slow_motion.aitna", slowMotion());
+  const r = await page.evaluate(async (sources) => {
+    const t = window.__ideTest;
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+    const from = performance.now();
+    t.setSource(sources[0]);
+    for (let i = 0; i < 3000 && !t.motionState().pending; i++) await sleep(5);
+    // A checker error ends the older build. Its motion does not come back, and
+    // nothing says that it will.
+    t.setSource(sources[1]);
+    for (let i = 0; i < 3000 && !t.renderState().failed; i++) await sleep(5);
+    const broken = { ...t.motionState(), tracks: !!t.tracksTest() };
+    t.setSource(sources[2]);
+    for (let i = 0; i < 6000; i++) {
+      await sleep(10);
+      if (!t.isBuilding() && !t.motionState().pending && t.tracksTest() && !t.renderState().failed) break;
+    }
+    await sleep(100);
+    const recs = t.pipelineTimings().filter((x) => x.start >= from && !x.background);
+    return { broken, recs, phase: t.motionState() };
+  }, [slowMotion(1.4, 2), `${slowMotion(1.4, 2)}\nshape {`, slowMotion(1.5, 2)]);
+  assert.deepEqual(r.broken, { pending: false, badge: "", tracks: false });
+  assert.equal(r.recs[0].motion_ms, undefined, "the older build finished its motion");
+  const last = r.recs[r.recs.length - 1];
+  assert.ok(last.motion_ms > 0, "the newer build has a motion");
+  assert.equal(last.core.tracks.joint_rests.alone > 24, true, "one compile for each value");
+});
+
+test("the motion goes on through an edit that keeps the rig", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await watchOpen(page, "slow_motion.aitna", slowMotion());
+  const r = await page.evaluate(async () => {
+    const t = window.__ideTest;
+    let done = false;
+    let still = 0;
+    let pending = 0;
+    t.setParamTest("head_size", 1.7).then(() => { done = true; });
+    while (!done) {
+      await new Promise((res) => requestAnimationFrame(res));
+      if (t.motionState().pending) pending++;
+      if (window.__ide.dofs.turn === undefined) still++;
+    }
+    return { still, pending };
+  });
+  assert.ok(r.pending > 0, "the edit makes a new table");
+  assert.equal(r.still, 0, "the rig stood still during the edit");
+});
+
+// AF-112: a table with even samples only draws a line through a jump, so the belt slides
+// back across one sample.
+test("a joint that jumps does not slide back in the live view", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openDesign(page, "belt.aitna", `belt = shape {
+  param a: angle in 0..tau = 0
+  part cleat = cube(0.1)
+  let rail: Path = segment((0, 0, 0), (0, 1, 0))
+  joint s = slide cleat to:rail -> x = mod(a / tau + 0.3, 1)
+  animate a loop period: 4
+}
+`);
+  await page.waitForFunction(() => window.__ideTest.tracksTest()?.channels.a.values.length > 24, null,
+    { timeout: 60_000 });
+  const { values, joints } = await page.evaluate(() => window.__ideTest.tracksTest().channels.a);
+  const i = joints.s.findIndex((x, k) => joints.s[k + 1] < x);
+  assert.ok(joints.s[i] > 0.9999 && joints.s[i + 1] < 1e-4, `${joints.s[i]} -> ${joints.s[i + 1]}`);
+  assert.ok(values[i + 1] - values[i] < 1e-5, "the two samples stand together");
+});
+
+test("an export asks before it leaves out an image that does not load", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openDesign(page, "logo.aitna", `logo = shape {
+  part plate = cube(0.1)
+  finish plate with:texture(image: "no_such_logo.png")
+}
+`);
+  let files = 0;
+  page.on("download", () => { files++; });
+  const ask = async () => {
+    await page.evaluate(() => document.getElementById("export-glb-btn").click());
+    await page.waitForSelector("#image-export-modal-bg:not([hidden])", { timeout: 60_000 });
+    return page.evaluate(() => document.querySelector("#image-export-modal-bg").textContent);
+  };
+  const text = await ask();
+  assert.match(text, /no_such_logo\.png/);
+  assert.match(text, /base_colour of part plate/);
+  await page.click(".image-export-cancel");
+  await page.waitForTimeout(300);
+  assert.equal(files, 0, "Cancel writes no file");
+  await ask();
+  await Promise.all([page.waitForEvent("download"), page.click(".image-export-anyway")]);
+  assert.match(await page.evaluate(() => document.getElementById("pill-build").textContent), /WITHOUT 1 image/);
+});
+
+// AF-160: the markers of the last build stay until the next one. A shorter source must
+// not make them throw, because the checker error of that source would then not show.
+test("a checker error shows when old build markers lie past the end of the source",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    // The core review marks a part that hangs in the air.
+    await openDesign(page, "slow_motion.aitna", slowMotion().replace("  animate ",
+      "  part loose = cube(0.1) |> move((0, 0, 3))\n  animate "));
+    await page.waitForFunction(() => document.querySelectorAll(".cm-lint-marker").length > 0,
+      null, { timeout: 60_000 });
+    await page.evaluate(() => window.__ideTest.setSource("rig = shape {"));
+    await page.waitForFunction(() => window.__ideTest.renderState().failed, null,
+      { timeout: 20_000 });
+    const r = await page.evaluate(() => ({ pill: window.__ideTest.getState().pillCheck,
+      markers: document.querySelectorAll(".cm-lint-marker-error").length }));
+    assert.match(r.pill, /1 error/);
+    assert.equal(r.markers, 1, "the error has its marker in the gutter");
   });

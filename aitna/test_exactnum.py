@@ -1,4 +1,4 @@
-"""The exact value layer (`B-ZFIGHT` Part 2) — Python side of its parity fixture.
+"""The exact value layer (`W-ZFIGHT` Part 2) — Python side of its parity fixture.
 
 `aitna/exactnum.py` and `rust/aitna-core/src/exactnum.rs` must give
 IDENTICAL answers on `grammar_freeze/exact_lowering_cases.json`: the canonical
@@ -137,8 +137,8 @@ def _switch():
         fails += 0 if ok else 1
 
     on_vals, on_asset, on_wire = _compile()
-    check(IR.IR_MAJOR == 6 and on_wire["aitna_ir"] == 6 and on_wire["aitna_ir_minor"] == 0,
-          "the producers emit 6.0")
+    check(IR.IR_MAJOR == 7 and on_wire["aitna_ir"] == 7 and on_wire["aitna_ir_minor"] == 0,
+          "the producers emit 7.0")
     check(type(on_vals["n"]) is N.Exact and on_vals["n"] == 3,
           "floor(0.3 / 0.1) is 3, the exact design value (the f64 quotient is 2.9999999999999996)")
     check(on_vals["same"] == 1,
@@ -163,14 +163,14 @@ def _switch():
     bparts = {p.id: p for p in back.parts}
     check(bparts["a"].geo.child.mat.m == rot.m,
           "a 6.0 reader lowers a chain to the same f64 as the producer")
-    # the 6.0 reader refuses a 5.x header; `migrate_wire` upgrades it
+    # the 7.0 reader refuses a 5.x header; `migrate_wire` upgrades it
     old = dict(on_wire, aitna_ir=5)
     try:
         IR.asset_from_json(old)
-        check(False, "the 6.0 reader refuses a 5.x wire")
+        check(False, "the 7.0 reader refuses a 5.x wire")
     except ValueError:
-        check(True, "the 6.0 reader refuses a 5.x wire")
-    check(IR.migrate_wire(old)["aitna_ir"] == 6, "migrate_wire upgrades a 5.x wire to 6.0")
+        check(True, "the 7.0 reader refuses a 5.x wire")
+    check(IR.migrate_wire(old)["aitna_ir"] == 7, "migrate_wire upgrades a 5.x wire to 7.0")
     # a parameter value crosses the API as a rational string (ruling Q9)
     s_vals, _s, s_wire = _compile({"w": "1/2"})
     check(s_vals["n"] == 5 and s_wire["param_values"] == {"w": "1/2"},
@@ -290,6 +290,57 @@ def _joints():
     return fails
 
 
+# The postfix angle units and `turns`: the f64-free `turns` factor of each exact
+# angle, and the f64 matrix of each inexact one. The Rust twin is
+# `exactnum_parity.rs::TURN_SRC`, and both pin the same matrices.
+TURN_SRC = """turn_probe = shape {
+  param q: angle in 0°..90° = 30°
+  let s = (1/7)◌
+  where s*7 == tau
+  where q == deg(30)
+  where q*3 == 0.25◌
+  part a = cube(1) |> rotz((1/7)◌)
+  part b = cube(1) |> rotz(-0.25◌)
+  part c = cube(1) |> rotz(45°)
+  part d = cube(1) |> rotz(turns(1/7))
+  part e = cube(1) |> rotz(s + s + s + s + s + s + s)
+  part f = cube(1) |> rotz((sin(0.3))◌)
+  part g = cube(1) |> rotz((sin(0.3))°)
+}
+"""
+
+TURN_MAT = {
+    'a': '{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1/7"]]]]}',
+    'b': '{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "-1/4"]]]]}',
+    'c': '{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1/8"]]]]}',
+    'd': '{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1/7"]]]]}',
+    'e': '{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1"]]]]}',
+    'f': '{"$": "Mat4", "m": [-0.28212838274277957, -0.9593766599469385, 0.0, 0.0, 0.9593766599469385, -0.28212838274277957, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]}',
+    'g': '{"$": "Mat4", "m": [0.9999866985759094, -0.005157777743696401, 0.0, 0.0, 0.005157777743696401, 0.9999866985759094, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]}',
+}
+
+
+def _turns():
+    from .parser_postfreeze import parse
+    from .checker import check_text
+    from . import ir as IR
+    fails = 0
+
+    def check(ok, msg):
+        nonlocal fails
+        print(f"  {'ok  ' if ok else 'FAIL'}  {msg}")
+        fails += 0 if ok else 1
+
+    nodes = parse(TURN_SRC)
+    wire = IR.asset_to_json(IR.compile_ir(nodes[0], {}, program=nodes))
+    for p in wire["parts"]:
+        got = json.dumps(p["geo"]["mat"], sort_keys=True)
+        check(got == TURN_MAT[p["id"]], f"part {p['id']} carries {TURN_MAT[p['id']][:60]}")
+    check([d.code for d in check_text(TURN_SRC).diagnostics if d.code == "W-WHERE-REST"] == [],
+          "the `where` fold reads a unit exactly: seven (1/7)◌ == tau, 3 * 30° == 0.25◌")
+    return fails
+
+
 def main() -> int:
     print("== exact value layer: the parity fixture ==")
     fails = _fixture()
@@ -297,6 +348,8 @@ def main() -> int:
     fails += _switch()
     print("== exact joint pivots, axes and rests ==")
     fails += _joints()
+    print("== the angle units ==")
+    fails += _turns()
     print(f"\n{'ALL PASS' if not fails else f'{fails} FAILURE(S)'}")
     return 1 if fails else 0
 

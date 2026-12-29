@@ -111,7 +111,7 @@ fn sem_codes(name: &str, src: &str) -> Vec<String> {
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
     let mut codes: Vec<String> = sem::check(&prog)
         .into_iter()
-        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE"))
+        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE" | "E-UNBUILT"))
         .map(|d| d.code.to_string())
         .collect();
     codes.sort();
@@ -384,10 +384,10 @@ fn corpus_is_port_spelling_clean() {
 /// The `check_animate` ERROR/WARNING channel codes (E-DELIM / W-ANIM-DEAD /
 /// E-ANIM / W-DETACH) plus the timebase-sub-check hard error E-CONSTR
 /// (`period:`/`rate:` ≤ 0) are CORPUS-ABSENT: no committed asset trips them.
-/// The INFO code I-RIG is present on EXACTLY ONE asset — `iris_hatch`, whose
-/// `aperture` param hand-drives a `rotz` on a `ring`-replicated blade fan. The
+/// The INFO code I-RIG is corpus-absent too since 2026-12-28, when `iris_hatch` got a
+/// joint per blade; the unit tests of `sem.rs` hold the code. The
 /// INFO code I-ANIM-OVER (an `over lo..hi` that merely repeats the channel's
-/// declared domain) is present on EXACTLY SEVEN assets. Neither info row is in
+/// declared domain) is present on EXACTLY SIX assets. Neither info row is in
 /// `SEM_CODES`, so the E-tier multiset-parity guard cannot catch a spurious
 /// fire. Both footprints are now ALSO frozen per-asset in `I_EXPECT`; this guard
 /// is kept because it additionally pins the five HARD codes and names the reason
@@ -404,10 +404,8 @@ fn corpus_is_animate_channel_clean() {
         "eval__programs__boom_crane.aitna",
         "eval__programs__gondola_line.aitna",
         "eval__programs__instrument_console.aitna",
-        "eval__programs__iris_hatch.aitna",
         "eval__programs__radar_sentry.aitna",
         "eval__programs__strider_body.aitna",
-        "eval__programs__work_lamp.aitna",
     ];
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
@@ -422,9 +420,7 @@ fn corpus_is_animate_channel_clean() {
             .filter(|d| HARD_ANIM_CODES.contains(&d.code))
             .map(|d| d.code)
             .collect();
-        // I-RIG is expected ONLY on iris_hatch; anywhere else is a leak.
-        let stray_irig = diags.iter().any(|d| d.code == "I-RIG")
-            && name != "eval__programs__iris_hatch.aitna";
+        let stray_irig = diags.iter().any(|d| d.code == "I-RIG");
         if diags.iter().any(|d| d.code == "I-ANIM-OVER") {
             over_seen.push(name.clone());
         }
@@ -435,8 +431,7 @@ fn corpus_is_animate_channel_clean() {
     assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !dirty.is_empty() {
         panic!(
-            "{} corpus asset(s) emit a stray check_animate channel code \
-             (only iris_hatch I-RIG is expected):\n{}",
+            "{} corpus asset(s) emit a stray check_animate channel code:\n{}",
             dirty.len(),
             dirty.join("\n")
         );
@@ -446,11 +441,11 @@ fn corpus_is_animate_channel_clean() {
     over_expected.sort();
     assert_eq!(
         over_seen, over_expected,
-        "I-ANIM-OVER corpus footprint drifted from the reference's 7 assets"
+        "I-ANIM-OVER corpus footprint drifted from the reference's 6 assets"
     );
     eprintln!(
         "check_animate-channel clean over {checked} corpus assets \
-         (iris_hatch I-RIG + {} I-ANIM-OVER expected)",
+         ({} I-ANIM-OVER expected)",
         OVER_EXPECTED.len()
     );
 }
@@ -848,6 +843,7 @@ fn boundary_positives() {
                     | "E-CAP"
                     | "E-ARG"
                     | "E-DECODE"
+                    | "E-UNBUILT"
                     | "E-TEX-CHANNEL"
                     | "E-TEX-METRIC"
                     | "W-ANIM-MATERIAL"
@@ -864,6 +860,8 @@ fn boundary_positives() {
                     | "W-FRAMESET-PART"
                     | "W-PATH-PART"
                     | "W-DOF-UNITS"
+                    | "W-BEVEL-FLAT"
+                    | "W-SEAT-TURN"
                     | "W-REVOLVE-FLAT"
                     | "I-ANIM-LCM"
                     | "W-ANIM-MULTI"
@@ -938,7 +936,7 @@ fn boundary_positives() {
 fn module_positives() {
     // The rows `sem::check` implements — mirror `gen_sem.MODULE_CODES`.
     const MODULE_CODES: &[&str] =
-        &["E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE"];
+        &["E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE", "E-UNBUILT"];
     let dir = manifest_dir().join("tests/sem_modules");
     let manifest = fs::read_to_string(dir.join("MANIFEST"))
         .expect("sem_modules/MANIFEST missing — run grammar_freeze/gen_sem.py");
@@ -1416,7 +1414,7 @@ fn advisory_i_couple_fires_on_parallel_uncoupled_joints() {
 fn advisory_i_travel_fires_on_curved_slide_anchor() {
     let src = "travel_rig = shape {\n  \
         part car = box((-1,-1,-1), (1,1,1))\n  \
-        joint sl = slide car to: (arc((0,0,0), (1,1,0), (2,0,0))) -> d: distance in 0..1\n}";
+        joint sl = slide car to: (arc((0,0,0), 1, 0, pi)) -> d: distance in 0..1\n}";
     assert_eq!(count_code(src, "I-TRAVEL"), 1);
     // a straight segment rail is what a slide wants → no steer.
     let straight = "travel_rig2 = shape {\n  \

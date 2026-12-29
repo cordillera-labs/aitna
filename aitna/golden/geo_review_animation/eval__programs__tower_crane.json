@@ -1,38 +1,14 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
-      "parts": [
-        "cab_shell",
-        "trolley"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "pendants",
-        "trolley"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "trolley",
-        "yellow_super"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "beacon_housing"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "beacon_housing",
         "beacon_lens"
@@ -40,7 +16,77 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-CLASH",
+      "depth": 0.2349380802315857,
+      "parts": [
+        "cab_glass",
+        "hook"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.23448132646285533,
+      "parts": [
+        "cab_glass",
+        "hook_cables"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.3754008316922588,
+      "parts": [
+        "cab_shell",
+        "hook_cables"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0799999233209457,
+      "parts": [
+        "cab_shell",
+        "trolley"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.24582649281381264,
+      "parts": [
+        "cab_shell",
+        "yellow_super"
+      ],
+      "rest": 0.1049999884267684,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.10239791692478223,
+      "parts": [
+        "pendants",
+        "trolley"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.11000060929326341,
+      "parts": [
+        "trolley",
+        "yellow_super"
+      ],
+      "rest": 0.05000001108273741,
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "beacon_housing",
@@ -55,63 +101,63 @@
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "cab_glass"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "cab_shell"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "counterweight"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "dark_super"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "hook"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "hook_cables"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "pendants"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "trolley"
       ],
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "dark_super",
         "yellow_super"

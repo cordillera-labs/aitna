@@ -1,17 +1,13 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "W-CLASH",
+      "depth": 0.018628632844987655,
       "parts": [
-        "root"
+        "seg0",
+        "seg1"
       ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAT",
-      "parts": [
-        "seg3"
-      ],
+      "rest": 0.009362269798066434,
       "suppressed": false
     }
   ],

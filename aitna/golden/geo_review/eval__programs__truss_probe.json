@@ -1,15 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "a_default",
-        "d_bare"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "f_down",
         "g_up"

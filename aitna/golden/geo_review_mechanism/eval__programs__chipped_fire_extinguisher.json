@@ -1,0 +1,42 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.006000035576300914,
+      "parts": [
+        "fixed_grip",
+        "lever"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0009253621235829952,
+      "parts": [
+        "head",
+        "lever"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "bracket",
+    "fixed_grip",
+    "gauge",
+    "head",
+    "hose",
+    "lever",
+    "neck",
+    "nozzle",
+    "tank"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/chipped_fire_extinguisher.aitna",
+  "shape": "chipped_fire_extinguisher",
+  "tier": "mechanism"
+}

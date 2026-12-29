@@ -21,8 +21,10 @@
     "aitna/eval/programs/coolant_loop.aitna",
     "aitna/eval/programs/cooling_towers.aitna",
     "aitna/eval/programs/crane_cab_pillar.aitna",
+    "aitna/eval/programs/desk_drawer_front.aitna",
     "aitna/eval/programs/desk_fan.aitna",
     "aitna/eval/programs/drawer_cabinet.aitna",
+    "aitna/eval/programs/escape_pod_hatch.aitna",
     "aitna/eval/programs/frigate.aitna",
     "aitna/eval/programs/gantry_arm.aitna",
     "aitna/eval/programs/gantry_dolly.aitna",
@@ -38,6 +40,7 @@
     "aitna/eval/programs/harbor_searchlight.aitna",
     "aitna/eval/programs/hexapod.aitna",
     "aitna/eval/programs/hologram_conduit_cube.aitna",
+    "aitna/eval/programs/hull_probe.aitna",
     "aitna/eval/programs/hydraulic_ram.aitna",
     "aitna/eval/programs/idle_beacon.aitna",
     "aitna/eval/programs/indicator_console.aitna",
@@ -93,15 +96,17 @@
     "aitna/eval/programs/worn_tool_chest.aitna",
     "aitna/gallery/gyro_gimbal.aitna",
     "aitna/gallery/neon_lattice_spire.aitna",
+    "aitna/gallery/planetary_gearbox.aitna",
+    "aitna/gallery/portal_harbor_crane.aitna",
     "aitna/gallery/riven_monolith.aitna",
-    "aitna/gallery/spectrum_ring.aitna"
+    "aitna/gallery/spectrum_ring.aitna",
+    "aitna/gallery/stewart_platform.aitna"
   ],
   "n_phases": 17,
   "no_shape": [
     "aitna/eval/programs/lib/fasteners.aitna",
     "aitna/eval/programs/lib/idles.aitna",
-    "aitna/eval/programs/lib/materials.aitna",
-    "aitna/eval/programs/lib/sensor.aitna"
+    "aitna/eval/programs/lib/materials.aitna"
   ],
   "ref_fail": {}
 }

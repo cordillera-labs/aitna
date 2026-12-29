@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.03728155473188516,
+      "parts": [
+        "legs__0__hip",
+        "legs__0__shin"
+      ],
+      "rest": 0.013715907803945951,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.037281543997951735,
+      "parts": [
+        "legs__1__hip",
+        "legs__1__shin"
+      ],
+      "rest": 0.013715907803945951,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "legs__0__hip",
+    "legs__0__shin",
+    "legs__1__hip",
+    "legs__1__shin",
+    "torso"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/kneeling_walker.aitna",
+  "shape": "kneeling_walker",
+  "tier": "mechanism"
+}

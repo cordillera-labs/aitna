@@ -850,6 +850,71 @@ pub struct DecalLayer<'a> {
     pub tv: [f64; 3],
     pub color: [f64; 3],
     pub pattern: Option<&'a TexSpec>,
+    /// The picture of an `image:` decal. It replaces `color` and `pattern`.
+    pub image: Option<&'a DecalImage>,
+}
+
+/// The picture of an `image:` decal: it fills the footprint ONCE, and its alpha cuts the
+/// mask (`render.py::_decal_image_nodes`).
+pub struct DecalImage {
+    pub w: u32,
+    pub h: u32,
+    /// `w · h · 4` bytes, RGBA, the top row first.
+    pub rgba: Vec<u8>,
+    pub decode: Decode,
+    pub nearest: bool,
+    /// Does the picture run against the `u` of the footprint? It does on a flat face
+    /// ([`crate::finish::Decal::on_wall`]).
+    pub flip: bool,
+}
+
+impl DecalImage {
+    /// The colour and the alpha at the footprint point `(x, y)`, each in `-1..=1` with `y`
+    /// up. Outside the picture the alpha is 0. The filter blends colour times alpha, so a
+    /// transparent texel gives no fringe of its own colour.
+    fn at(&self, x: f64, y: f64) -> ([f64; 3], f64) {
+        let x = if self.flip { -x } else { x };
+        let (u, v) = (
+            (0.5 + 0.5 * x) * self.w as f64,
+            (0.5 - 0.5 * y) * self.h as f64,
+        );
+        let texel = |i: f64, j: f64| -> [f64; 4] {
+            if i < 0.0 || j < 0.0 || i >= self.w as f64 || j >= self.h as f64 {
+                return [0.0; 4];
+            }
+            let o = (j as usize * self.w as usize + i as usize) * 4;
+            let a = self.rgba[o + 3] as f64 / 255.0;
+            let c = |k: usize| self.decode.value(self.rgba[o + k]) * a;
+            [c(0), c(1), c(2), a]
+        };
+        let p = if self.nearest {
+            texel(u.floor(), v.floor())
+        } else {
+            // Texel `i` has its centre at `i + 0.5`. The border takes the edge texel.
+            let near = |t: f64, n: u32| t.clamp(0.5, n as f64 - 0.5) - 0.5;
+            let (fu, fv) = (near(u, self.w), near(v, self.h));
+            let (i, j) = (fu.floor(), fv.floor());
+            let (tx, ty) = (fu - i, fv - j);
+            let mut p = [0.0; 4];
+            for (di, dj, k) in [
+                (0.0, 0.0, (1.0 - tx) * (1.0 - ty)),
+                (1.0, 0.0, tx * (1.0 - ty)),
+                (0.0, 1.0, (1.0 - tx) * ty),
+                (1.0, 1.0, tx * ty),
+            ] {
+                if k > 0.0 {
+                    let t = texel(i + di, j + dj);
+                    (0..4).for_each(|c| p[c] += t[c] * k);
+                }
+            }
+            p
+        };
+        let out = x.abs() > 1.0 || y.abs() > 1.0 || p[3] <= 0.0;
+        if out {
+            return ([0.0; 3], 0.0);
+        }
+        ([p[0] / p[3], p[1] / p[3], p[2] / p[3]], p[3])
+    }
 }
 
 /// The sentinel `finish::Decal::footprint_uv` writes for a corner banished
@@ -992,10 +1057,12 @@ pub fn bake_decal_stack(layers: &[DecalLayer], host: [f64; 3], margin: f64, px: 
                         // coordinates the reference's `uv_mode="decal"` reads,
                         // in model units, so its scale means repeats per metre
                         // there.
-                        let lc = match layer.pattern {
-                            Some(spec) => sample(spec, lu, lv),
-                            None => layer.color,
+                        let (lc, alpha) = match (layer.image, layer.pattern) {
+                            (Some(im), _) => im.at(lu / layer.hw, lv / layer.hh),
+                            (None, Some(spec)) => (sample(spec, lu, lv), 1.0),
+                            (None, None) => (layer.color, 1.0),
                         };
+                        let mask = mask * alpha;
                         for k in 0..3 {
                             c[k] += (lc[k] - c[k]) * mask;
                         }
@@ -1040,6 +1107,17 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// What an exporter says about an image that it cannot use. A path is there in full, and
+/// inline data by its first characters.
+pub fn image_failure(spec: &str, why: &str) -> String {
+    let label: String = if spec.starts_with("data:") && spec.chars().count() > 60 {
+        spec.chars().take(60).chain(['…']).collect()
+    } else {
+        spec.to_string()
+    };
+    format!("the image `{label}` did not load: {why}")
 }
 
 /// An `image:` texture's own bytes, ready to ride in the GLB buffer, with the
@@ -1279,6 +1357,18 @@ pub enum Decode {
     Linear,
 }
 
+impl Decode {
+    /// The value that a byte of the file denotes.
+    fn value(self, byte: u8) -> f64 {
+        let c = byte as f64 / 255.0;
+        match self {
+            Decode::Linear => c,
+            Decode::Srgb if c <= 0.04045 => c / 12.92,
+            Decode::Srgb => libm::pow((c + 0.055) / 1.055, 2.4),
+        }
+    }
+}
+
 /// How an image leaf reconstructs a value between texels (plan §2.6, R6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
@@ -1315,12 +1405,7 @@ impl ImageGrid {
     pub fn from_decoded(d: png::Decoded, decode: Decode) -> ImageGrid {
         let mut lut = [0.0f64; 256];
         for (i, v) in lut.iter_mut().enumerate() {
-            let c = i as f64 / 255.0;
-            *v = match decode {
-                Decode::Linear => c,
-                Decode::Srgb if c <= 0.04045 => c / 12.92,
-                Decode::Srgb => libm::pow((c + 0.055) / 1.055, 2.4),
-            };
+            *v = decode.value(i as u8);
         }
         ImageGrid {
             w: d.w,
@@ -1643,9 +1728,7 @@ impl TreeBuilder<'_> {
                 Err("a JPEG image inside a composed texture is not supported yet; use a PNG".into())
             }
             Err(e) => {
-                let label: String = image.chars().take(60).collect();
-                self.notes
-                    .push(format!("the image `{label}` did not load: {e}"));
+                self.notes.push(image_failure(image, e));
                 region_spec_from_def(t, false)
                     .map(TexNode::Leaf)
                     .ok_or_else(|| "a texture leaf has no pattern".to_string())
@@ -1869,7 +1952,8 @@ pub fn normal_rgb(slope_u: f64, slope_v: f64) -> [u8; 3] {
 /// Convert an authored procedural height field to a glTF tangent-space normal
 /// texture. The height is the [`luminance`] of the pattern, and the gradient is
 /// a central difference per UV unit of `unit_m` metres, so the result does not
-/// depend on `px`.
+/// depend on `px`. Row 0 is `v = 0`, so `v` runs DOWN the image, and glTF's green
+/// axis points up it: the slope along the bitangent is `-dh/dv`.
 pub fn bake_normal(spec: &TexSpec, px: u32, unit_m: f64) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     let eps = 0.5 / px as f64;
@@ -1882,7 +1966,7 @@ pub fn bake_normal(spec: &TexSpec, px: u32, unit_m: f64) -> Image {
             let dh_dv = (height(u, v + eps) - height(u, v - eps)) / (2.0 * eps);
             rgb.extend_from_slice(&normal_rgb(
                 slope_of(dh_du, unit_m),
-                slope_of(dh_dv, unit_m),
+                slope_of(-dh_dv, unit_m),
             ));
         }
     }
@@ -2653,6 +2737,27 @@ mod tests {
         (frame.max_v - v) / (frame.max_v - frame.min_v)
     }
 
+    /// The alpha of a decal picture cuts the mask, and a transparent texel gives no fringe
+    /// of its own colour. Outside the footprint the host shows.
+    #[test]
+    fn the_alpha_of_a_decal_picture_cuts_it() {
+        let rgba = [0, 255, 0, 0, 255, 0, 0, 255].to_vec();
+        let mut im = DecalImage {
+            w: 2,
+            h: 1,
+            rgba,
+            decode: Decode::Srgb,
+            nearest: false,
+            flip: false,
+        };
+        assert_eq!(im.at(-0.9, 0.0), ([0.0; 3], 0.0));
+        assert_eq!(im.at(0.9, 0.0), ([1.0, 0.0, 0.0], 1.0));
+        assert_eq!(im.at(0.0, 0.0), ([1.0, 0.0, 0.0], 0.5));
+        assert_eq!(im.at(1.1, 0.0).1, 0.0);
+        im.flip = true;
+        assert_eq!(im.at(-0.9, 0.0).1, 1.0);
+    }
+
     /// `gallery/decal_placard`'s ring: a big HAZARD disc, then a smaller STEEL
     /// disc painted back over its centre, both marks at the SAME anchor (the
     /// author places `ring_o` and `ring_i` at the same `@ (22%, 42%)`, so both
@@ -2684,6 +2789,7 @@ mod tests {
             tv,
             color: hazard,
             pattern: None,
+            image: None,
         };
         let inner = DecalLayer {
             is_disc: true,
@@ -2694,6 +2800,7 @@ mod tests {
             tv,
             color: steel,
             pattern: None,
+            image: None,
         };
         let margin = 1.25;
         let layers = [outer, inner];
@@ -2758,6 +2865,7 @@ mod tests {
             tv,
             color: red,
             pattern: None,
+            image: None,
         };
         let far = DecalLayer {
             is_disc: true,
@@ -2768,6 +2876,7 @@ mod tests {
             tv,
             color: dark,
             pattern: None,
+            image: None,
         };
         let margin = 1.25;
         let layers = [near, far];

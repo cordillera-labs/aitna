@@ -35,7 +35,7 @@ from aitna.bpy import chart as C
 # non-solid (a bare Path/Surface) simply won't share the hit face — forward-test drops
 # it — so the set is permissive; it only prunes obvious non-geometry lets.
 _SOLID_GEO = {"Prim", "Xf", "Bevel", "Op", "Weld", "Smin", "Extrude", "Revolve",
-              "Sweep", "Shell", "Offset", "Hull", "Loft", "Bridge", "Fracture", "Group"}
+              "Sweep", "Shell", "Offset", "Hull", "Loft", "LoftN", "Bridge", "Fracture", "Group"}
 
 
 def _parse_target(sel_text):
@@ -253,7 +253,7 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
         snapped = _snap_normal(normal if normal is not None else hit_n)
 
         parts_set = {s.name for s in sd.body if isinstance(s, A.PartStmt)}
-        surfaces = {s.name: s.expr for s in sd.body if isinstance(s, A.SurfaceStmt)}
+        bindings = E.finish_bindings(sd)
         seen = set()
         cands = []
 
@@ -263,14 +263,14 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
             seen.add(text)
             try:
                 tgt = _parse_target(text)
-                desc = E._finish_target(tgt, parts_set, surfaces, env)
+                desc = E._finish_target(tgt, parts_set, bindings, env)
             except Exception:
                 return
             try:
                 if desc[0] == "region" and isinstance(desc[2], dict):
                     idxs = RD._select_polys(obj, desc[2], base_dir)
                 elif desc[0] == "side":            # `<part>.front` / `.back`
-                    idxs = RD._polys_side(obj, desc[2])
+                    idxs = RD._polys_side(obj, desc[2], geo)
                 else:
                     return
             except Exception:
@@ -278,7 +278,7 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
             if poly_i not in idxs:                 # generate-and-TEST: must cover the hit
                 return
             # CARDINALITY: `planar` names exactly ONE FLAT face. Reject an emission that
-            # resolves to >1 disjoint face (ambiguous — the same rule the B-FINISH-AMBIGUOUS
+            # resolves to >1 disjoint face (ambiguous — the same rule the W-FINISH-AMBIGUOUS
             # build lint enforces) OR to a curved wall's tessellation facet-cone (a strip of
             # a cylinder — one component, but not one face). A genuine flat face has tightly
             # clustered facet normals; `cylindrical`/provenance is the tool for a wall.

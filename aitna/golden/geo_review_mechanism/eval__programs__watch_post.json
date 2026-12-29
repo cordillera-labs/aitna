@@ -1,0 +1,26 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.01319861439396406,
+      "parts": [
+        "head__housing",
+        "post"
+      ],
+      "rest": 0.004552006694963583,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "head__housing",
+    "head__scope",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/watch_post.aitna",
+  "shape": "watch_post",
+  "tier": "mechanism"
+}

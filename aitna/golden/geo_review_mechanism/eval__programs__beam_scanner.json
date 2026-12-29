@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.048824938732991804,
+      "parts": [
+        "post_right",
+        "scanner__carriage"
+      ],
+      "rest": 0.03999996165975953,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "beam",
+    "post_left",
+    "post_right",
+    "scanner__carriage",
+    "scanner__lens",
+    "scanner__neck",
+    "scanner__sensor_head"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/beam_scanner.aitna",
+  "shape": "beam_scanner",
+  "tier": "mechanism"
+}

@@ -1,5 +1,5 @@
 //! The exact comparison of two values: EQUAL, APART or UNDECIDED — Part 1 of
-//! `B-ZFIGHT` (`agent-plans/2026-10-19-zfight-visibility-precision.md` §C.2).
+//! `W-ZFIGHT` (`agent-plans/2026-10-19-zfight-visibility-precision.md` §C.2).
 //!
 //! This is the Rust twin of `aitna/exact.py`. Read that module's docstring
 //! first: it is the normative description of BOTH kernels (the node set, the

@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_default",
         "b_cyl"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_default",
         "c_unknown"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_default",
         "d_bare"
@@ -25,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_default",
         "e_short"
@@ -33,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_default",
         "h_ulp"
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "b_cyl",
         "c_unknown"
@@ -49,7 +49,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "b_cyl",
         "d_bare"
@@ -57,7 +57,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "b_cyl",
         "e_short"
@@ -65,7 +65,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "b_cyl",
         "h_ulp"
@@ -73,7 +73,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "c_unknown",
         "d_bare"
@@ -81,7 +81,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "c_unknown",
         "e_short"
@@ -89,7 +89,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "c_unknown",
         "h_ulp"
@@ -97,7 +97,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "d_bare",
         "e_short"
@@ -105,7 +105,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "d_bare",
         "h_ulp"
@@ -113,7 +113,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "e_short",
         "h_ulp"
@@ -121,7 +121,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "f_down",
         "g_up"
@@ -129,7 +129,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "f_down",
         "h_ulp"
@@ -137,7 +137,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "g_up",
         "h_ulp"
@@ -145,17 +145,22 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "a_default",
           "h_ulp",
-          0.03999990117825834
+          0.0499999764491983
         ],
         [
           "d_bare",
           "h_ulp",
           0.03999990117825834
+        ],
+        [
+          "a_default",
+          "e_short",
+          0.03540112889277103
         ],
         [
           "b_cyl",
@@ -164,13 +169,18 @@
         ],
         [
           "a_default",
-          "e_short",
-          0.026700867372716274
+          "b_cyl",
+          0.028786797585589552
         ],
         [
           "d_bare",
           "e_short",
           0.026700867372716274
+        ],
+        [
+          "a_default",
+          "c_unknown",
+          0.025000000892146074
         ],
         [
           "c_unknown",
@@ -188,19 +198,9 @@
           0.019758510523085495
         ],
         [
-          "a_default",
-          "b_cyl",
-          0.018786796132066155
-        ],
-        [
           "b_cyl",
           "d_bare",
           0.018786796132066155
-        ],
-        [
-          "a_default",
-          "c_unknown",
-          0.014999998901276169
         ],
         [
           "c_unknown",
@@ -223,6 +223,11 @@
           0.014609312293770795
         ],
         [
+          "a_default",
+          "d_bare",
+          0.010000001984356376
+        ],
+        [
           "b_cyl",
           "c_unknown",
           0.0049893162609645205
@@ -241,15 +246,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "a_default",
-        "d_bare"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "f_down",
         "g_up"

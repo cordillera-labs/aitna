@@ -1,6 +1,6 @@
 [package]
 name = "aitna-core"
-version = "0.1.0"
+version = "0.2.0"
 description = "Rust reference core for the Aitna language: lexer + frozen-grammar PEG parser."
 edition.workspace = true
 license.workspace = true
@@ -35,14 +35,14 @@ libm = { version = "0.2.16", default-features = false }
 # Apache-2.0 — compatible with this workspace's `MIT OR Apache-2.0`.
 # The `parallel` feature (rayon) stays OFF: single-threaded is the ratified
 # build shape, because a shared-memory wasm bundle needs COOP+COEP hosting.
-manifold-rust = { version = "0.9.2", default-features = false }
+manifold-rust = { version = "0.10.0", default-features = false }
 # num-bigint / num-rational / num-integer / num-traits are the exact integers
 # and rationals of the exact value layer (`src/exact_field.rs`, the number
 # field; `src/exact_real.rs`, the constructive reals). `exact2d::Int` covers
-# only the cross products of `B-ZFIGHT`'s plane keys: it has no general
+# only the cross products of `W-ZFIGHT`'s plane keys: it has no general
 # division, no square root and no fast multiply, and the field's rationals and
 # the engine's 128-bit-plus fixed point need all three. Neither constructive
-# crate the B-ZFIGHT plan named was adopted (plan §J.5: `hyperreal` 0.13.0 does
+# crate the W-ZFIGHT plan named was adopted (plan §J.5: `hyperreal` 0.13.0 does
 # not terminate on nested trigonometry, `realistic` 0.8.2 has no `atan2`), so
 # the engine is a port of the Python twin on these integers. Pure Rust, no
 # default features beyond `std`, so they build for wasm32-unknown-unknown.

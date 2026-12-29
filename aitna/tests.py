@@ -31,7 +31,7 @@ Three layers:
   2. eval/parser/sup — aitna.bpy.test_eval     (AST→Geo IR, parse edges, ignores)
   3. library compat  — aitna.library_compat    (real library files + curated importers)
   3b. transcendental — aitna.test_fmath        (fmath == libm 0.2.16, bit for bit)
-  3c. B-ZFIGHT kernel — aitna.test_coplanar    (exact coplanarity + coincident
+  3c. W-ZFIGHT kernel — aitna.test_coplanar    (exact coplanarity + coincident
                                                 region == the Rust port, case
                                                 for case)
   3d. exact values   — aitna.test_exact       (EQUAL/APART/UNDECIDED == the
@@ -39,10 +39,17 @@ Three layers:
   3e. exact layer    — aitna.test_exactnum    (the value layer's numbers and
                                                 their lowering == the Rust
                                                 port; the IR 6.0 wire)
-  4. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
+  3f. mechanisms     — aitna.test_mechanisms  (assets/lib at many sizes: the
+                                                checker, the evaluator, the ports)
+  3g. naming law     — aitna.test_naming_law  (a corpus rewrite: an expression
+                                                and its name give one result;
+                                                the Rust half is a cargo test)
+  4. geometry review — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
   5. render parity   — aitna.bpy.test_render_parity (RUNS IN BLENDER: the reference
                                                 against the Rust GLB, ΔE00 per pixel;
                                                 needs `cargo build --release -p aitna-cli`)
+  6. mechanisms      — aitna.bpy.test_mechanisms (RUNS IN BLENDER: the same sizes,
+                                                reviewed and probed for penetration)
 Exit code is nonzero if any layer fails.
 """
 import importlib
@@ -77,12 +84,15 @@ SUITES = (
     ("aitna.test_ir_wire_postfreeze",
      "IR wire contract, post-freeze (golden)", []),
     ("aitna.test_import_guard", "import choke-point guard", []),
+    ("aitna.test_signatures", "arguments of the built-in heads", None),
     ("aitna.bpy.test_arrange", "region arrangement (§3.9)", None),
     ("aitna.test_fmath", "fmath (byte-exact transcendentals)", []),
     ("aitna.test_rigmath", "rigmath (pure pose core)", None),
-    ("aitna.test_coplanar", "B-ZFIGHT exact kernel (differential)", []),
+    ("aitna.test_coplanar", "W-ZFIGHT exact kernel (differential)", []),
     ("aitna.test_exact", "exact comparison API (parity fixture)", []),
     ("aitna.test_exactnum", "exact value layer + IR 6.0 wire (parity fixture)", None),
+    ("aitna.test_mechanisms", "mechanism library", None),
+    ("aitna.test_naming_law", "naming law (metamorphic)", []),
     ("aitna.library_compat", "library compatibility",
      lambda argv: ["--with-blender"] if "--lib-geo" in argv else []),
 )
@@ -176,10 +186,12 @@ def main(argv):
     not_run = []
     if "--no-geo" not in argv:
         for label, marker, script in (
-                ("geometry (Blender)", "geometry (B-*) tests:", "test_geo.py"),
+                ("geometry (Blender)", "geometry review tests:", "test_geo.py"),
                 ("rig parity (Blender)", "rig parity tests:", "test_rig_parity.py"),
                 ("render parity (Blender)", "render parity tests:",
-                 "test_render_parity.py")):
+                 "test_render_parity.py"),
+                ("mechanism library (Blender)", "mechanism tests:",
+                 "test_mechanisms.py")):
             r = subprocess.run([BLENDER, "-b", "-P",
                                 os.path.join(HERE, "bpy", script)], cwd=SKILL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -210,8 +222,10 @@ def main(argv):
                         print(l)
                 results.append((label, r.returncode))
     else:
-        skipped = ["geometry (Blender)", "rig parity (Blender)", "render parity (Blender)"]
-        print("Blender suites (geometry, rig parity, render parity): SKIPPED (--no-geo)")
+        skipped = ["geometry (Blender)", "rig parity (Blender)", "render parity (Blender)",
+                   "mechanism library (Blender)"]
+        print("Blender suites (geometry, rig parity, render parity, mechanism "
+              "library): SKIPPED (--no-geo)")
 
     print("=" * 60)
     bad = [n for n, rc in results if rc != 0]

@@ -1,37 +1,21 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
-      "parts": [
-        "dock_pylon__boom",
-        "tram"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "spoke_x",
-        "tram"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "spoke_x"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "spoke_y"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "band_a",
         "mast_pylon__boom"
@@ -39,7 +23,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "band_a",
         "mast_pylon__collar"
@@ -47,7 +31,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "band_a",
         "spine"
@@ -55,7 +39,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "band_b",
         "spine"
@@ -63,7 +47,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "collars",
         "spine"
@@ -71,7 +55,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "dock_pylon_2__boom",
         "habitat"
@@ -79,7 +63,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "dock_pylon_2__tip_plate",
         "habitat"
@@ -87,7 +71,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "habitat",
         "spoke_x"
@@ -95,7 +79,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "habitat",
         "spoke_y"
@@ -103,7 +87,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "spine",
         "spoke_x"
@@ -111,7 +95,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "spine",
         "spoke_y"
@@ -119,7 +103,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "spoke_x",
         "spoke_y"
@@ -127,7 +111,17 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-CLASH",
+      "depth": 0.08590073435745339,
+      "parts": [
+        "dock_pylon__boom",
+        "tram"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "spine",
@@ -200,7 +194,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "wings__0__sail",
         "wings__1__sail"

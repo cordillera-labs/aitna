@@ -367,6 +367,92 @@ pub fn sweep_value(meta: &ChannelMeta, phase: f64, ease: Option<&dyn Fn(f64) -> 
     lo + (hi - lo) * u
 }
 
+/// Does the channel start again at the end of each cycle ([`sweep_value`])? Its
+/// value at the end is then the one at progress 1, and the next cycle begins at 0.
+pub fn restarts(meta: &ChannelMeta) -> bool {
+    match meta.mode.as_deref().unwrap_or_default() {
+        "" => meta.kind.as_deref() == Some("angle"),
+        mode => mode != "once" && mode != "pingpong",
+    }
+}
+
+/// The value of a channel that [`restarts`] at the END of a cycle: the limit of
+/// [`sweep_value`] from the left.
+pub fn sweep_end(meta: &ChannelMeta, ease: Option<&dyn Fn(f64) -> f64>) -> f64 {
+    let once = ChannelMeta { mode: Some("once".into()), ..meta.clone() };
+    sweep_value(&once, 1.0, ease)
+}
+
+/// The least sample count from `n` up that shares no factor with any of `cycles`.
+///
+/// A channel that runs `c` cycles in a shared loop, read at `n` even samples,
+/// shows `n / gcd(n, c)` phases. At this count each channel shows all of them.
+/// The Python twin is `aitna/rigmath.py::fair_count`.
+pub fn fair_count(n: usize, cycles: impl Iterator<Item = i64> + Clone) -> usize {
+    fn gcd(a: i64, b: i64) -> i64 {
+        if b == 0 { a } else { gcd(b, a % b) }
+    }
+    (n.max(1)..)
+        .find(|&k| cycles.clone().all(|c| gcd(k as i64, c.max(1)) == 1))
+        .expect("one more than a multiple of every cycle count is such a count")
+}
+
+/// How many keys a baked clip gets: the `--keys-per-second` and `--keys` of the
+/// exporters. The Python twin is `aitna/rigmath.py::clip_keys`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KeyRate {
+    /// Keys for each second of the clip, and [`MIN_KEYS`] at least.
+    PerSecond(f64),
+    /// This count for each clip, whatever its length.
+    Count(usize),
+    /// [`MIN_KEYS`] even keys and nothing for a jump: the clip of a live view, which
+    /// plays its own tables. The search for the jumps would hold the motion back.
+    Preview,
+}
+
+impl Default for KeyRate {
+    fn default() -> Self {
+        KeyRate::PerSecond(24.0)
+    }
+}
+
+/// The least count of a clip that a RATE sizes. One short cycle needs it to look
+/// round.
+pub const MIN_KEYS: usize = 24;
+
+/// The most keys of one clip: 100 s at the default rate. Each key of a coupled
+/// channel evaluates the program, and each key costs up to 28 bytes for a joint.
+pub const MAX_KEYS: usize = 2400;
+
+/// The keys of a clip of `duration` seconds, without the one that closes the loop.
+///
+/// `grid` is a count whose multiples put a key on each extreme of each channel
+/// ([`key_grid`]). A rate takes the next multiple when that costs a quarter more
+/// at most. An exact [`KeyRate::Count`] stays as it is.
+pub fn clip_keys(rate: KeyRate, duration: f64, grid: usize) -> usize {
+    let per_second = match rate {
+        KeyRate::Count(n) => return n.clamp(1, MAX_KEYS),
+        KeyRate::Preview => return MIN_KEYS,
+        KeyRate::PerSecond(r) => r,
+    };
+    let n = ((duration * per_second - 1e-9).ceil().max(0.0) as usize).clamp(MIN_KEYS, MAX_KEYS);
+    let on_grid = n.div_ceil(grid.max(1)) * grid.max(1);
+    if on_grid <= (n + n / 4).min(MAX_KEYS) { on_grid } else { n }
+}
+
+/// The least count that puts a key on each extreme of each channel. `cycles` holds
+/// the cycles of a channel in the shared loop, and whether it is a `pingpong`,
+/// which turns in the middle of a cycle.
+pub fn key_grid(cycles: impl Iterator<Item = (i64, bool)>) -> usize {
+    fn gcd(a: usize, b: usize) -> usize {
+        if b == 0 { a } else { gcd(b, a % b) }
+    }
+    cycles.fold(1, |g, (c, pingpong)| {
+        let k = c.max(1) as usize * if pingpong { 2 } else { 1 };
+        (g / gcd(g, k)).saturating_mul(k)
+    })
+}
+
 /// Seconds per cycle for a channel that declares neither `period:` nor
 /// `rate:` — the ONE authority for a periodless clip's real-time length.
 /// [`clip_duration`] is its only reader, and every export path calls that.
@@ -425,6 +511,29 @@ pub fn loop_timebase(periods: &[f64]) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fair_count_shares_no_factor_with_a_cycle_count() {
+        let at = |n, c: &[i64]| fair_count(n, c.iter().copied());
+        assert_eq!((at(12, &[]), at(12, &[1, 5]), at(12, &[2])), (12, 12, 13));
+        assert_eq!((at(12, &[9, 4, 12, 6]), at(12, &[13, 2]), at(8, &[3])), (13, 15, 8));
+    }
+
+    /// The Python twin is `aitna/test_rigmath.py`, "clip keys".
+    #[test]
+    fn the_keys_of_a_clip_follow_its_length() {
+        let default = |t, grid| clip_keys(KeyRate::default(), t, grid);
+        // at least 24, then 24 for each second
+        assert_eq!((default(0.5, 1), default(1.6, 1), default(24.0, 1)), (24, 39, 576));
+        // the next multiple of the grid, when it is near
+        assert_eq!((default(1.6, 2), default(1.6, 10), default(1.6, 100)), (40, 40, 39));
+        // the limit, and the exact count
+        assert_eq!((default(1e4, 1), default(1e4, 7)), (MAX_KEYS, MAX_KEYS));
+        assert_eq!(clip_keys(KeyRate::PerSecond(60.0), 2.0, 2), 120);
+        assert_eq!((clip_keys(KeyRate::Count(7), 60.0, 2), clip_keys(KeyRate::Count(0), 1.0, 1)), (7, 1));
+        assert_eq!(key_grid([(1, true), (3, false), (2, true)].into_iter()), 12);
+        assert_eq!(key_grid([].into_iter()), 1);
+    }
 
     fn jt(kind: JointKind, pivot: Vec3, axis: Vec3) -> Joint {
         Joint {

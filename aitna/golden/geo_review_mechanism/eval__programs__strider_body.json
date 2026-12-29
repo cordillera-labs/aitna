@@ -1,0 +1,58 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.016779923635488875,
+      "parts": [
+        "hull_body",
+        "legs__0__0__shin"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.016779910627183613,
+      "parts": [
+        "hull_body",
+        "legs__0__1__shin"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01677993902869486,
+      "parts": [
+        "hull_body",
+        "legs__1__0__shin"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.016779910627157148,
+      "parts": [
+        "hull_body",
+        "legs__1__1__shin"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "hull_body",
+    "legs__0__0__shin",
+    "legs__0__1__shin",
+    "legs__1__0__shin",
+    "legs__1__1__shin"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/strider_body.aitna",
+  "shape": "strider_body",
+  "tier": "mechanism"
+}

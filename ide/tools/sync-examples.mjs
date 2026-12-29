@@ -12,6 +12,8 @@
  * Copies, like `grammar_freeze/gen_conformance.py` copies the Rust corpus — not
  * symlinks and not an import across the repo root, because the IDE build must
  * stay self-contained. A re-run is a no-op when nothing changed.
+ * An example that imports library files is copied with those files folded in
+ * (`inline-imports.mjs`), because the browser workspace cannot hold a path.
  *
  * The set is PROVISIONAL: plan Q4 (`agent-plans/2026-08-08-static-serverless-ide.md`)
  * is unruled.
@@ -19,6 +21,7 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inlineImports } from "./inline-imports.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
@@ -26,14 +29,20 @@ const OUT = join(HERE, "..", "src", "examples");
 
 /** `[source path under the repo root, the name the IDE shows, one-line caption]` */
 const EXAMPLES = [
+  ["aitna/gallery/night_runner.aitna", "night_runner.aitna",
+    "NIGHT RUNNER: a procedural cyberpunk hypercar: three bodies, four liveries, and wheels, wings, lamps and neon in families."],
   ["aitna/gallery/faceted_gem.aitna", "faceted_gem.aitna",
     "Eleven lines: one solid, two chained bevels on a planar face set."],
   ["aitna/gallery/gyro_gimbal.aitna", "gyro_gimbal.aitna",
     "Three rings swept along exact circles, each with a flow charge racing it."],
+  ["aitna/gallery/planetary_gearbox.aitna", "planetary_gearbox.aitna",
+    "One page: choose a planet count and a tooth count, and involute gears, bearings and bolts follow."],
+  ["aitna/gallery/stewart_platform.aitna", "stewart_platform.aitna",
+    "A motion platform: six sliders give the pose of the plate, and each of the six legs solves its own two bends and its own stroke."],
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",
-    "One drive clock, a coupled hip/knee chain, a per-copy phase offset — it walks."],
+    "A six-legged walker: one clock, six legs from one expression, and the leg solves its joints and its rams from the path of the foot."],
   ["aitna/eval/programs/solar_concentrator.aitna", "solar_concentrator.aitna",
-    "One sun-angle drive optically aims a nested, indexed field of live heliostat rigs."],
+    "A solar plant: one sun-angle drive aims a nested, indexed field of faceted heliostats at a glowing receiver."],
   ["aitna/gallery/spectrum_ring.aitna", "spectrum_ring.aitna",
     "Animated per-copy scale sends a wave around eighteen bars."],
   ["aitna/eval/programs/gear_spinner_beacon.aitna", "gear_spinner_beacon.aitna",
@@ -43,7 +52,11 @@ const EXAMPLES = [
   ["aitna/eval/programs/chalice.aitna", "chalice.aitna",
     "A closed XZ polyline revolved into a thin-walled bowl."],
   ["aitna/eval/programs/iris_hatch.aitna", "iris_hatch.aitna",
-    "One aperture param opens six blades; animate … pingpong loops it."],
+    "A powered iris in the floor: one param turns the blades, the slotted ring, the ram and the beacons, over a lit shaft."],
+  ["aitna/gallery/portal_harbor_crane.aitna", "portal_harbor_crane.aitna",
+    "A dockside crane at work: one clock drives travel, slew, level luffing, hoist and grab, on rams from the mechanism library."],
+  ["aitna/eval/programs/sensor_tower.aitna", "sensor_tower.aitna",
+    "A coastal watchtower: a turning radar, and two pan/tilt heads that wake on one alert param."],
 ];
 
 const check = process.argv.includes("--check");
@@ -51,7 +64,7 @@ mkdirSync(OUT, { recursive: true });
 
 const want = new Map();
 for (const [src, name, caption] of EXAMPLES) {
-  want.set(name, { text: readFileSync(join(ROOT, src), "utf8"), caption, src });
+  want.set(name, { text: inlineImports(join(ROOT, src)), caption, src });
 }
 
 let drift = 0;

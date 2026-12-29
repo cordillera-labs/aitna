@@ -77,6 +77,13 @@ PROBES = {
     'range_domain':   's = shape {\n  param r: ratio in 0..1 = 0.5\n  part b = cube(r)\n}\n',
     'sqrt_sugar':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(sqrt(r))\n}\n',
     'sqrt_glyph':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(√r)\n}\n',
+    # postfix angle units (§3.6): Unary("°") / Unary("◌") on a NUM, a ratio NUM and
+    # a grouping; tighter than prefix `-` and `√`, `*` and `..`. `deg(…)` and
+    # `turns(…)` stay Calls.
+    'angle_units':    's = shape {\n  param q: angle in 0°..90° = 45°\n  let a = -0.25◌\n'
+                      '  let b = (1/7)◌\n  let c = 2*(1 - 3)° + √4◌\n  let d = (25%◌)\n'
+                      '  let e = deg(45) + turns(1/7)\n  let f = (0.5, 1)\n'
+                      '  part b2 = cube(1) |> rotz(q)\n}\n',
     # unary/op-spelling guard: `-` must parse as Unary("neg"), and BOTH the `∂`
     # glyph and the `boundary` keyword as Unary("∂"), in all three parsers.
     'neg_op':         's = shape {\n  param lean: angle in -0.5..0.5 = -0.2\n  part b = cube(1)\n}\n',
@@ -113,6 +120,11 @@ PROBES = {
     # and three words, so the RD reference raised E-PARSE on a line-initial `∖`
     # while grammar_peg.py and rust/aitna-core/src/lexer.rs already accepted it —
     # a same-source RD-vs-{PEG,RUST} parse divergence this probe pins shut.
+    # A clause operand carries no clauses and no `@` of its own (GRAMMAR_SPEC, `operand`). The
+    # RD reference gave the `of { … }` to the path, so the copies had no body (AF-210).
+    'clause_after_clause': 's = shape {\n  part a = linear(count: 2) along rail of { cube(1) }\n}\n',
+    'clause_after_from': 's = shape {\n  part a = faces from cutter on plate\n}\n',
+    'at_after_clause': 's = shape {\n  part a = sweep(p) along rail @ 0.5\n}\n',
     'lead_continuation_setops': 's = shape {\n  let a: Solid = cube(1)\n'
                                  '    ∪ sphere(0.4)\n'
                                  '  let b: Solid = a\n'
@@ -647,7 +659,7 @@ def classify(path, a, b):
     if _sig(path, a, b) == 'num/ratio':
         return 'num/ratio'
     # 5. unary op spelling (neg vs -).
-    if 'unary' in kinds and {a, b} <= {'neg', '-', '∂', 'boundary', '√', 'sqrt'}:
+    if 'unary' in kinds and {a, b} <= {'neg', '-', '∂', 'boundary', '√', 'sqrt', '°', '◌'}:
         return 'unary/op-spelling'
     # 6. sort-annotations the frozen grammar drops (RD-only): let / fn param / fn ret.
     sig = _sig(path, a, b)

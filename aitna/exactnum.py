@@ -1,10 +1,10 @@
-"""The number of the exact value layer (`B-ZFIGHT` Part 2, change 1).
+"""The number of the exact value layer (`W-ZFIGHT` Part 2, change 1).
 
 `agent-plans/2026-10-19-zfight-visibility-precision.md` Part 2 makes each
 numeric value its EXACT design value (DECISIONS, "The value layer is EXACT; a
 float is a lowering"). This module is the Python kernel's number type; the
 Rust twin is `rust/aitna-core/src/exactnum.rs`. IR 6.0 released it
-(`B-ZFIGHT` Part 2): every numeric literal mints an `Exact`.
+(`W-ZFIGHT` Part 2): every numeric literal mints an `Exact`.
 
 **The first scope is the algebraic tier** (plan §C.2), with `pi` as one formal
 symbol. An `Exact` is a polynomial in `pi`
@@ -714,6 +714,13 @@ def deg(x):
     return math.radians(x)
 
 
+def turns(q):
+    """`turns(q)`: q turns in radians, 2 pi q."""
+    if type(q) is Exact:
+        return q * PI * 2
+    return q * math.tau
+
+
 def floor(x):
     """`floor`: an exact integer. On an INEXACT operand it decides on the f64,
     and the integer it returns is exact (plan Part 2, change 1)."""
@@ -897,6 +904,7 @@ def rand(lo, hi, *seed):
 # argument (an explicit lowering point) and returns an INEXACT f64. `min`,
 # `max` and `mod` read an Exact through its comparisons and its arithmetic.
 MATH1 = {"cos": cos, "sin": sin, "tan": tan, "sqrt": sqrt, "deg": deg,
+         "turns": turns,
          "floor": floor, "ceil": ceil, "abs": abs,
          "asin": lambda x: fmath.asin(float(x)),
          "acos": lambda x: fmath.acos(float(x)),

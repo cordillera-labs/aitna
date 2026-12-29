@@ -13,7 +13,7 @@ mod realize;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use realize::realize_glb_native;
-pub use realize::{realize_glb, realize_glb_with_overlays, BuildSession, RealizeOut, ThreeSceneOut};
+pub use realize::{realize_glb, realize_glb_with_overlays, BuildSession, RealizeOut};
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -69,7 +69,7 @@ impl LineIndex {
 
 /// One diagnostic object in the check envelope, shaped exactly like
 /// `aitna/service.py`'s `/api/check` handler emits — `{code, msg, line, col,
-/// severity}` — so `ide/src/main.js` consumes a wasm result identically to the
+/// severity, stage}` — so `ide/src/main.js` consumes a wasm result identically to the
 /// Python service response.
 fn diag_json(code: &str, msg: &str, span: Span, li: &LineIndex) -> serde_json::Value {
     let (line, col) = li.line_col(span.start);
@@ -79,6 +79,7 @@ fn diag_json(code: &str, msg: &str, span: Span, li: &LineIndex) -> serde_json::V
         "line": line,
         "col": col,
         "severity": aitna_core::sem::severity(code),
+        "stage": "check",
     })
 }
 
@@ -632,13 +633,92 @@ pub fn channel_tracks(
                     &resolver,
                     n,
                 ) {
-                    Ok(t) => {
-                        serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?
-                    }
+                    Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
                     Err(msg) => serde_json::json!({ "error": msg }),
                 },
             },
         })
+    })
+}
+
+/// The key count of a clip of `duration` seconds, as an export with `keys_json`
+/// writes it: the number an editor shows beside its export button. `duration` and
+/// `grid` are the `clip` field of [`channel_tracks`]. An invalid `keys_json` throws
+/// the refusal of the export.
+#[wasm_bindgen]
+pub fn clip_keys(duration: f64, grid: usize, keys_json: Option<String>) -> Result<usize, JsError> {
+    let rate = realize::parse_keys(keys_json.as_deref()).map_err(|e| JsError::new(&e))?;
+    Ok(aitna_core::anim::ClipSpan { duration, grid }.keys(rate))
+}
+
+/// Run the build-time GEOMETRY REVIEW (`aitna_core::review`) over a buffer's
+/// entry-point shape at one tier: the `aitna review --json` envelope, field for
+/// field (`Review::envelope`). `not_run` names each rule that the tier asks for
+/// and that this core did not complete, so a caller never reads "not measured"
+/// as "clean".
+///
+/// Arguments read like [`ir_wire`]'s; `tier` is `off`, `standard`, `animation`
+/// or `mechanism`. The review realizes every part again, and the call blocks its
+/// thread until it ends: the IDE gives it a worker of its own. A refusal answers
+/// `{ "error": "…" }`, not an exception.
+#[wasm_bindgen]
+pub fn review_module(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    overlays_json: &str,
+    tier: &str,
+) -> Result<String, JsError> {
+    with_timings(|| {
+        let refuse = |msg: String| Ok(serde_json::json!({ "error": msg }));
+        let Some(tier) = aitna_core::review::Tier::parse(tier) else {
+            return refuse(format!("unknown review tier {tier:?}"));
+        };
+        let params = match aitna_core::compile::params_from_json(params_json) {
+            Ok(p) => p,
+            Err(e) => return refuse(format!("params: {e}")),
+        };
+        let (resolver, base_dir) = workspace(path, overlays_json)?;
+        let prog = match aitna_core::parse(src) {
+            Ok(p) => p,
+            Err(e) => return refuse(format!("parse: {}", e.message())),
+        };
+        let (shape, body) = match aitna_core::ide::pick_shape(&prog, path, None) {
+            Ok(s) => s,
+            Err(msg) => return refuse(msg),
+        };
+        // The seat-decline collector is open around the compile: that is the
+        // only moment when the evidence of `I-SEAT-APPROX` exists.
+        let (compiled, declines) = aitna_core::seat_declines::collect(|| {
+            aitna_core::compile::compile_static_with_params(
+                shape,
+                body,
+                src,
+                Some(path),
+                &params,
+                &prog,
+                Some(base_dir.as_path()),
+                &resolver,
+            )
+        });
+        let ir = match compiled {
+            Ok(ir) => ir,
+            Err(msg) => return refuse(msg),
+        };
+        let motion = aitna_core::review::Motion {
+            shape,
+            body,
+            src,
+            source: Some(path),
+            params: &params,
+            program: &prog,
+            base_dir: Some(base_dir.as_path()),
+            resolver: &resolver,
+        };
+        let out = aitna_core::review::review(
+            &ir, body, tier, &declines, Some(&motion), Default::default(),
+        );
+        Ok(out.envelope(path, shape, tier))
     })
 }
 

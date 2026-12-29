@@ -1,6 +1,6 @@
 // Web Worker: the whole Aitna core, off the main thread.
 //
-// The IDE runs TWO instances of this file (see `main.js`):
+// The IDE runs THREE instances of this file (see `main.js`):
 //
 //   * the COMPILE worker — `check` (and `ir`, `tracks` when the bundle has no
 //     build session). Every keystroke lands here, so it must never wait
@@ -10,6 +10,11 @@
 //     can run for seconds on a heavy sweep or boolean asset, and a wasm module
 //     is single-threaded, so a build sharing the compile worker would stall
 //     diagnostics for its whole run.
+//
+//   * the REVIEW worker — the geometry review (`review`). It starts after the
+//     final frame of a build, realizes every part again and can run for
+//     seconds, so it must delay neither the diagnostics nor the next build.
+//     Its worker spawns with the first review.
 //
 // One module worker per (re)spawn, `type: "module"` so it can `import` the
 // wasm-bindgen ES-module bundle (rust/aitna-wasm/build-wasm.sh → ide/src/wasm/).
@@ -22,20 +27,31 @@
 //   op "check"    { source, path, overlays, styles }
 //   op "ir"       { source, path, params, overlays }
 //   op "tracks"   { source, path, params, overlays, samples }
+//   op "review"   { source, path, params, overlays, tier } — the
+//                 `aitna review --json` envelope: `advisories`, and `not_run`,
+//                 the rules this core did not complete
 //   op "probe"    { source, line, col }
 //   op "rewrite"  { source, rewriteOp, body }
 //   op "edit"     { source, editOp, body, path, overlays }
 //   op "synthesize" { source, path, part, point, normal, shape, params, overlays }
 //   op "outline"  { source }
 //   op "instance_records" { source, path, params, overlays }
+//   op "clip_keys" { duration, grid, keys } — the key count of an export
 //   op "version"  {}
 //
 //   The BUILD SESSION ops (the build worker; see `sessionOp` below):
 //   op "supersede"       { gen }   — a newer build started; drop older ones
 //   op "session_open"    { gen, source, path, params, overlays } — compile
 //                        once, answer the `ir` envelope
+//   op "session_motion_step" { gen } — make some of the joint rests that the
+//                        tracks and the clip read, at most one compile;
+//                        answers `{ more }`
+//   op "session_jump_step" { gen } — search the tracks for the jumps of the
+//                        joints, at most one compile; `value.more` as above.
+//                        `session_tracks` then has two samples at each jump
 //   op "session_tracks"  { gen, samples } — the `tracks` envelope
-//   op "session_realize" { gen, stage: "mesh" | "preview" | "full", target, size }
+//   op "session_realize" { gen, stage: "rest" | "mesh" | "preview" | "full",
+//                        target, size }
 //   op "session_bake_begin"  { gen, target } — plan the STAGED full bake;
 //                        answers `{ steps }`
 //   op "session_bake_step"   { gen, index } — bake the rasters of material `index`
@@ -83,7 +99,7 @@ function ensureInit() {
   return initPromise;
 }
 
-function realize(mod, { source, path, params, overlays, target }) {
+function realize(mod, { source, path, params, overlays, target, keys }) {
   const out = mod.realize_glb_with_overlays(
     source,
     path,
@@ -91,6 +107,7 @@ function realize(mod, { source, path, params, overlays, target }) {
     JSON.stringify(overlays || {}),
     undefined,             // clips_json — the IDE builds the whole-asset loop
     target || "generic",
+    keys ? JSON.stringify(keys) : undefined,
   );
   return realizeReply(out);
 }
@@ -112,7 +129,7 @@ function realizeReply(out) {
     return { ok: false, error: review.error || "the realizer produced no mesh" };
   }
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
-    code: "B-SKIP", msg: p.error, parts: [p.name],
+    code: "E-DROP", stage: "build", msg: p.error, parts: [p.name], line: p.line || 0,
   }));
   // The realizer's OWN advisories — the `W-ANIM-*` set (`aitna-wasm/src/realize.rs`)
   // that says which declared channels the exported clip does not carry. This
@@ -124,6 +141,7 @@ function realizeReply(out) {
   for (const a of review.advisories || []) {
     advisories.push({
       code: a.code,
+      stage: a.stage,
       msg: a.message || a.msg || "",
       parts: Array.isArray(a.parts) ? a.parts : [],
       channel: a.channel || "",
@@ -144,10 +162,14 @@ function realizeReply(out) {
     // channels has NO node clip, so this field is absent — that absence is the
     // fact the staged preview reports.
     review: {
-      parts: review.parts.length,
+      parts: review.parts.filter((p) => !p.error).length,      // the parts in the file
       advisories,
       target: review.target || null,
       animation: review.animation || null,
+      // What a first frame leaves out (`BuildSession::realize_rest`).
+      omits: review.omits || [],
+      // Each image that does not load, with the parts and channels that use it.
+      failedImages: review.failed_images || [],
     },
     transfer: [glb.buffer],
   };
@@ -252,6 +274,10 @@ function mergeTimings(finish, steps) {
     unstaged_ms: sum("unstaged_ms"),
     stages: [...stages.values()],
     spans: [...steps, finish].flatMap((r) => r.spans || []),
+    joint_rests: {
+      shared: [...steps, finish].reduce((a, r) => a + (r.joint_rests?.shared || 0), 0),
+      alone: [...steps, finish].reduce((a, r) => a + (r.joint_rests?.alone || 0), 0),
+    },
   };
 }
 
@@ -275,8 +301,21 @@ function sessionOp(mod, msg) {
     return { ok: true, value: {} };
   }
   if (!s) return STALE;
-  if (op === "session_tracks") return { json: s.channel_tracks(msg.samples || 0) };
   if (op === "session_three") return threeReply(s.realize_three());
+  // The motion (the tracks and the clip) is STAGED as the full bake below is: one
+  // message for each compile, so a newer edit waits for at most one.
+  if (op === "session_motion_step") {
+    const t = s.motion_step();
+    if (t) (session.motionTimings ||= []).push(JSON.parse(t));
+    return { ok: true, value: { more: !!t } };
+  }
+  if (op === "session_jump_step") return { ok: true, value: { more: !!s.jump_step?.() } };
+  if (op === "session_tracks") {
+    const value = JSON.parse(s.channel_tracks(msg.samples || 0));
+    if (value.error) return { ok: false, error: value.error };
+    if (value.timings) value.timings = mergeTimings(value.timings, session.motionTimings || []);
+    return { ok: true, value };
+  }
   // The STAGED full bake (live-edit plan, step 2 follow-up): `begin` plans it
   // and returns the stage count, each `step` bakes ONE material, and `finish`
   // writes the GLB, whose bytes equal those of `session_realize` "full". Each
@@ -300,7 +339,8 @@ function sessionOp(mod, msg) {
   }
   if (op === "session_realize") {
     const target = msg.target || "generic";
-    const out = msg.stage === "mesh" ? s.realize_mesh(target)
+    const out = msg.stage === "rest" ? s.realize_rest(target)
+      : msg.stage === "mesh" ? s.realize_mesh(target)
       : msg.stage === "preview" ? s.realize_preview(target, msg.size)
       : s.realize_full(target);
     return realizeReply(out);
@@ -308,7 +348,7 @@ function sessionOp(mod, msg) {
   return { ok: false, error: `unknown op ${op}` };
 }
 
-const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_tracks",
+const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_jump_step", "session_tracks",
   "session_realize", "session_three", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 self.onmessage = async (ev) => {
@@ -341,6 +381,9 @@ self.onmessage = async (ev) => {
       json = mod.channel_tracks(msg.source, msg.path, JSON.stringify(msg.params || {}),
         JSON.stringify(msg.overlays || {}),
         msg.samples || 0);
+    } else if (op === "review") {
+      json = mod.review_module(msg.source, msg.path, JSON.stringify(msg.params || {}),
+        JSON.stringify(msg.overlays || {}), msg.tier || "standard");
     } else if (op === "outline") {
       // Parse-only, so it takes the source alone: the reference handler
       // (`service.py::_outline`) ignores the `path` the IDE used to send.
@@ -363,10 +406,14 @@ self.onmessage = async (ev) => {
       json = mod.synthesize(msg.source, msg.path, msg.part, JSON.stringify(msg.point),
         JSON.stringify(msg.normal || null), msg.shape || "", JSON.stringify(msg.params || {}),
         JSON.stringify(msg.overlays || {}));
+    } else if (op === "clip_keys") {
+      const count = mod.clip_keys(msg.duration, msg.grid, JSON.stringify(msg.keys));
+      self.postMessage({ id, ok: true, value: { count } });
+      return;
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
         realize_arity: mod.realize_glb_with_overlays.length,
-        session: typeof mod.BuildSession === "function",
+        session: typeof mod.BuildSession?.prototype?.realize_rest === "function",
         three: typeof mod.BuildSession?.prototype?.realize_three === "function" } });
       return;
     } else {

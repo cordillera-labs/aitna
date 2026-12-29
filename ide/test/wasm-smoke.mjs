@@ -112,9 +112,9 @@ function readGlb(bytes) {
 // glue function's own `length` is the cheapest check that the bundle on disk is
 // the one this source tree describes, so it runs FIRST — every later check in
 // this file is meaningless against a stale binary.
-check("bundle version is 0.1.0", version() === "0.1.0", version());
-check("realize_glb_with_overlays takes 6 arguments (src, path, params, overlays, clips, profile)",
-  realize_glb_with_overlays.length === 6, `arity ${realize_glb_with_overlays.length}`);
+check("bundle version is 0.2.0", version() === "0.2.0", version());
+check("realize_glb_with_overlays takes 7 arguments (src, path, params, overlays, clips, profile, keys)",
+  realize_glb_with_overlays.length === 7, `arity ${realize_glb_with_overlays.length}`);
 check("the compile-loop exports are present",
   typeof check_module === "function" && typeof ir_wire === "function"
   && typeof channel_tracks === "function" && typeof probe === "function" && typeof rewrite === "function"
@@ -357,13 +357,13 @@ for (const asset of ASSETS) {
 // IDE reads `advisories` from this review (core-worker.js).
 {
   const src = readFileSync(
-    join(ROOT, "aitna", "eval", "programs", "hazard_bollard.aitna"), "utf8");
-  const out = realize_glb(src, "hazard_bollard.aitna", "");
+    join(ROOT, "aitna", "eval", "programs", "halo_ring.aitna"), "utf8");
+  const out = realize_glb(src, "halo_ring.aitna", "");
   const review = JSON.parse(out.review());
   const dropped = (review.advisories || []).filter((a) => a.code === "W-FINISH-DROPPED");
-  check("hazard_bollard: GLB ships, the cycle finish is reported as W-FINISH-DROPPED",
+  check("halo_ring: GLB ships, the `tubular` finish is reported as W-FINISH-DROPPED",
     out.glb().length > 0 && dropped.length === 1 &&
-      dropped[0].parts[0] === "bands" && dropped[0].spans.length === 1,
+      dropped[0].parts[0] === "torus_body" && dropped[0].spans.length === 2,
     JSON.stringify(dropped));
   out.free();
 }

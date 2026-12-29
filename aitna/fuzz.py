@@ -45,9 +45,12 @@ also run in the test suite (test_eval).
 """
 from __future__ import annotations
 import random
+import os
 import re
 from math import cos as _cos, sin as _sin
-from .checker import check_text, DISTRIBUTIVE_UNARY, _GEOM_PRIM_HEADS
+from .checker import check_text, DISTRIBUTIVE_UNARY
+from . import fuzz_sorts as _sorts
+from . import vocab as _vocab
 
 
 def _postfreeze(src: str) -> str:
@@ -250,7 +253,20 @@ def _edges_expr(r):
     ])
     if r.random() < 0.5:
         return f"sweep (disc {_f(r, 0.02, 0.06)}) along ({ev})"
-    return f"({solid}) |> {r.choice(['bevel', 'round'])} ({ev}) radius:{_f(r, 0.02, 0.07)}"
+    op, w = r.choice(['bevel', 'round']), _f(r, 0.02, 0.07)
+    # Its own stream, so the programs of the other generators keep their seeds.
+    q = random.Random(f"{solid}{ev}{op}{w}")
+    if q.random() < 0.4:
+        # a part of ONE edge, `edge @ lo..hi`: only an open edge has a start
+        solid = f"cube ({_f(q, 0.3, 0.9)}, {_f(q, 0.3, 0.9)}, {_f(q, 0.3, 0.9)})"
+        n1, n2 = q.choice([("(0,0,1)", "(0,-1,0)"), ("(1,0,0)", "(0,1,0)"), ("(0,0,-1)", "(-1,0,0)")])
+        lo = q.choice([0.0, _f(q, 0.05, 0.4)])
+        hi = q.choice([1.0, _f(q, 0.6, 0.95)])
+        ev = (f"((∂ (planar on ({solid}) normal:{n1})) ∩ (∂ (planar on ({solid}) normal:{n2})))"
+              f" @ {lo}..{hi}")
+    # a `bevel` takes a count of flat faces, and a `round` is an arc that takes none
+    n = f" segments:{q.randint(2, 5)}" if op == "bevel" and q.random() < 0.5 else ""
+    return f"({solid}) |> {op} ({ev}) radius:{w}{n}"
 
 
 def _detail(r):
@@ -539,11 +555,11 @@ def _surface(r, depth):
         return f"section ({_solid_prim(r)}) (plane normal:{_vec(r, -1, 1)})"
     if k < 0.80:                                  # fill a closed path → the region it bounds
         return f"fill ({_closed_path(r)})"
-    if k < 0.90:                                  # skin THROUGH a stack of profiles
-        n = r.randint(2, 4)
+    if k < 0.90:                                  # a loft THROUGH a stack of profiles
+        n = r.randint(3, 4)
         rungs = ", ".join(f"circle {_f(r, 0.15, 0.5)} |> move (0,0,{round(0.4 * i, 2)})"
                           for i in range(n))
-        return f"skin [{rungs}]"
+        return f"loft [{rungs}]"
     return _planar_surface(r)
 
 
@@ -685,7 +701,7 @@ def generate_structured(seed: int):
         lets.append(f"  let rb{u}: FrameSet = ring count:{nr} radius:{rr} "
                     f"|> move (0,0,{_f(r, 0.5, 1.2)})")
         parts.append(f"  part truss{u} = connect ra{u} rb{u} with strut "
-                     f"box (-0.03,-0.03,0) (0.03,0.03,1)")
+                     f"{r.choice(('box', 'cyl'))} 0.06")
 
     if r.random() < 0.3:                              # a FRAME-CONSUMING stamp closure
         # `place/ring … of { f: Frame -> <geo built FROM f.origin> }` — the copy consumes
@@ -947,8 +963,8 @@ def gen_degenerate_instancing(seed: int):
     SAME place — a `mirror` across a plane through a symmetric body, a `linear`/`grid`
     at zero spacing, a `radial` at zero radius around a rotation-symmetric body.
     Random spacings/offsets/radii never land exactly zero (measure-zero), so these
-    coincident-copy cases — doubled co-facing faces → within-part B-ZFIGHT — are
-    otherwise unfuzzed. Every case MUST raise B-ZFIGHT (verified real guard: the
+    coincident-copy cases — doubled co-facing faces → within-part W-ZFIGHT — are
+    otherwise unfuzzed. Every case MUST raise W-ZFIGHT (verified real guard: the
     within-part pass off → none fire). Returns (name, src)."""
     r = random.Random((seed * 0x27D4EB2F) & 0xFFFFFFFF)
     name = f"degen{seed}"
@@ -1016,10 +1032,15 @@ def gen_uv_chart(seed: int):
 
 
 def generate(seed: int):
-    """A random program: a shape with a few parts of mixed sort. ~45% of seeds route to
+    """A random program. An ODD seed goes to `fuzz_sorts`, which is directed by sorts and
+    writes the current spelling. An even seed stays here.
+
+    A shape with a few parts of mixed sort. ~45% of the even seeds route to
     the STRUCTURED generator (appearance/rig/animation/mounting), ~5% to the file-scope
     `fn` template; the rest stay on the flat op-ladder that stresses the realizer.
     Returns (name, src)."""
+    if seed % 2:
+        return _sorts.generate(seed)
     r = random.Random(seed)
     k = r.random()
     if k < 0.45:
@@ -1039,8 +1060,8 @@ def valid_program(seed: int, tries: int = 12):
     """Generate from `seed`, mutating the sub-seed until the checker says VALID (no
     E-*). Returns (name, src) or None if no valid program found in `tries`."""
     for t in range(tries):
-        name, src = generate(seed * 1000 + t)
-        res = check_text(src, name)
+        name, src = generate(seed * 1001 + 2 * t)      # the parity of `seed` selects the generator
+        res = check_text(src, name, base_dir=_sorts.library_dir())
         if not any(d.severity == "error" for d in res.diagnostics):
             return name, src
     return None
@@ -1073,7 +1094,7 @@ def _bad_prim_sort(r):
         lambda: (f"box {_f(r, 0.1, 0.5)} {_f(r, 0.1, 0.5)}", "scalar box corners (the `box w d h` mistake)"),
         lambda: (f"sphere {_vec(r, 0.1, 0.5)}", "vector sphere radius"),
         lambda: (f"cyl {_vec(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}", "vector cyl radius"),
-        lambda: (f"cone {_vec(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}", "vector cone r_base"),
+        lambda: (f"cone {_vec(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}", "vector cone radius_base"),
         lambda: (f"prism {_vec(r, 3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}", "vector prism sides"),
         lambda: (f"cube (0,0,0) (1,1,1)", "cube given two corners (box's signature) — arity"),
     ])()
@@ -1144,50 +1165,65 @@ def soundness(n: int = 400):
     return n, holes
 
 
-# The ops the generator must exercise — so a checker-accepted construct can never be
-# absent from the fuzz (the gap that hid the `shell` realizer hole). The pipe-unary
-# family is anchored to the CHECKER's own DISTRIBUTIVE_UNARY, so adding a unary there
-# without teaching the fuzzer fails the coverage audit loudly. The rest are the build/
-# combinator heads the generator emits.
-COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
-    "move", "rotx", "roty", "rotz", "scale",
-    "∪", "∩", "∖", "sweep", "weld", "smoothmin", "loft", "bridge", "hull", "section",
-    "ring", "radial", "linear", "grid", "mirror",
-    # appearance / rig / animation / mounting surface (structured generator)
-    "material", "texture", "finish", "anchor", "joint", "hinge", "slide", "travel",
-    "attach", "animate", "chain", "on", "elbow",
-    # geometry / layout / detail ops promoted after they were confirmed to build
-    "fill", "faces", "skin", "place", "connect", "map", "panel", "inset", "scatter",
-    "fracture", "edges", "∂",
-    # `@ (` is the surface-mounting keystone: `surf @ (u,v)` seat / `@ (a..b,c..d)`
-    # sub-patch. The paren discriminates it from the `@ center`/`@ axis` derived anchors
-    # (no paren) so this token fires ONLY when `_surf_mount` actually emits a mount.
-    "@ (",
-    # the rest of the mount-keyword surface (`_mount_layout` / `_surf_mount`): a named SIDE
-    # (`.back` flips n̂), the block re-anchor `at:`, and a ring's `start:` phase. radial/ring
-    # ON a surface reuse the already-listed `radial`/`ring` heads (build-fuzzed + geo-tested).
-    ".back", "at:", "start:",
-    # inner/outer wall selection on a HOLLOW host (`facing:inward|outward` — on a selector or,
-    # for a `revolve` shell, the combinator) and the `align` seat (orient +Z→n̂ + translate onto
-    # a frame, no parenting). Hollow hosts themselves reuse the listed `shell`/`revolve` heads.
-    "facing:", "align",
-    # file-scope `fn` defs — the r24 drift class (checker resolved them for 23 rounds
-    # while the evaluator skipped parts / froze joints that used them)
-    "fn",
-})
-# The GEOMETRY-PRIM anchor is DERIVED from the checker's own head vocabulary, so a
-# head added to the language (documented + checker-accepted) that the generator never
-# emits fails --coverage loudly instead of hiding for 23 rounds (the `halfspace` hole:
-# COVERAGE_OPS was hand-curated and inherited the very omission it existed to catch).
-# Anything deliberately un-emitted must be excused HERE, with a reason.
+# The words that a VALID generated program must use, so that a word which the checker
+# accepts can never be absent from the fuzz (the gap that hid the `shell` realizer hole).
+# The list is DERIVED from `vocab.py`: a new head, function, constant, unit, joint kind,
+# animation mode or named argument that no generator writes makes the coverage audit red.
+# The hand-written list before this one said 76 of 76 while 45 words had no program.
 COVERAGE_EXCLUDED = {
-    "superfrustum",   # 8-param SDF prim: needs its own arg generator; tracked separately
-    "square",         # pure sugar for `quad s s` (same checker+eval path as quad)
-    "cube",           # sugar over `box` corners (same Prim node; box is emitted)
-    "plane",          # not free-standing geometry: only an argument to section/halfspace
-                      # (both emitters include it, so it still appears in programs)
+    "superfrustum": "no kernel builds it (E-UNBUILT)",
+    "skin": "retired, and both checkers refuse it",
+    # No generator writes these yet. `gen_signatures.py` makes a legal call of each one.
+    **{word: "only the signature cases have it" for word in (
+        "bezier", "boundary", "bounds", "field", "frame", "fuse", "mesh", "path", "point",
+        "reverse", "steps", "stops", "then", "cuts:", "made:", "up:", "alpha:", "colours:",
+        "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:",
+        "image:", "ior:", "name:", "pitch:", "range:", "transmission:")},
 }
-COVERAGE_OPS |= set(_GEOM_PRIM_HEADS) - COVERAGE_EXCLUDED
+
+
+def _vocabulary() -> set[str]:
+    # the options of a head are legal by name only; an operand has a position too
+    named = {f"{p}:" for sig in _vocab.SIGNATURES.values() for p in sig.options}
+    words = (set(_vocab.OPERATOR_HEADS) | set(_vocab.PATH_HEADS) | set(_vocab.SIGNATURES)
+             | set(_vocab.SCALAR_FNS) | set(_vocab.CONSTS) | set(_vocab.UNIT_OPS)
+             | set(_vocab.JOINT_KINDS) | set(_vocab.JOINT_KIND_SUGAR) | set(_vocab.ANIM_MODES)
+             | set(DISTRIBUTIVE_UNARY) | named)
+    return words - set(COVERAGE_EXCLUDED)
+
+
+# Syntax has no table in `vocab.py`, so these forms are listed by hand: `(name, pattern)`.
+_COVERAGE_FORMS = {
+    "∪": "∪", "∩": "∩", "∖": "∖", "∂": "∂", "∅": "∅",
+    "S @ (u, v)": r"@ \([\d.]+, [\d.]+\)",
+    "S @ (a..b, c..d)": r"@ \([\d.]+\.\.[\d.]+, ",
+    "path @ t": r"\) @ [\d.]+\)",
+    "path @ a..b": r"\) @ [\d.]+\.\.[\d.]+\)",
+    "edge @ a..b": r"(∂|edges).*\) @ [\d.]+\.\.[\d.]+",
+    "@ center": "@ center", "@ axis": "@ axis",
+    ".back": r"\.back\b", "facing:": "facing:", "about:": "about:",
+    "loft([…])": r"loft\(\[", "ruled:": "ruled:", "hull([…])": r"hull\(\[",
+    "flat: true": "flat: true", "fillet:": "fillet:", "segments:": "segments:",
+    "selective bevel": r"bevel\(\(?(edges|\(*∂)", "selective round": r"round\(\(?(edges|\(*∂)",
+    "faces from": "faces from", "of [cycle]": r"of \[", "binder: index": "index ->",
+    "binder: Frame": "Frame ->", "pattern": r"pattern\(", "texture": r"texture\(",
+    "material": r"material\(", "count in <…>": "count in <", "where": r"\n  where ",
+    "import": r"^import ", "port of an instance": r"by: ?foot", "attach": r"\n  attach ",
+    "finish": r"\n  finish ", "anchor": r"\n  anchor ", "joint": r"\n  joint ",
+    "animate": r"\n  animate ", "emboss": r"\n  emboss ", "engrave": r"\n  engrave ",
+    "fn": r"(^|\n)\s*fn ", "with strut": r"with strut\(",
+}
+COVERAGE_OPS = _vocabulary() | set(_COVERAGE_FORMS)
+
+
+def _coverage_pattern(op: str) -> str:
+    if op in _COVERAGE_FORMS:
+        return _COVERAGE_FORMS[op]
+    # a word is bounded on each side; a unit follows its number, and `count:` ends itself
+    return (r"(?<!\w)" if op[0].isalnum() else "") + re.escape(op) \
+        + (r"(?!\w)" if op[-1].isalnum() else "")
+
+
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
@@ -1264,10 +1300,19 @@ def coverage(n: int = 400):
         for op in COVERAGE_OPS:
             if op in seen:
                 continue
-            pat = re.escape(op) if not op.isalpha() else rf"\b{op}\b"
-            if re.search(pat, src):
+            if re.search(_coverage_pattern(op), src):
                 seen.add(op)
     return seen, COVERAGE_OPS - seen
+
+
+def unused_words() -> list[str]:
+    """The words of `vocab.py` that no committed `.aitna` file uses. A word in this list has
+    no real model that shows if it makes sense."""
+    import glob
+    root = os.path.dirname(os.path.abspath(__file__))
+    text = "\n".join(re.sub(r"#.*", "", open(f, encoding="utf-8").read())
+                     for f in glob.glob(os.path.join(root, "**", "*.aitna"), recursive=True))
+    return sorted(w for w in _vocabulary() if not re.search(_coverage_pattern(w), text))
 
 
 # --------------------------------------------------------------------------- #
@@ -1489,6 +1534,8 @@ def main(argv=None):
             print(f"  MISSING (checker-known but never generated): {sorted(missing)}")
             return 1
         print("  all covered — no checker↔generator drift")
+        words = unused_words()
+        print(f"  words that no committed asset uses ({len(words)}): {', '.join(words)}")
         return 0
     if args and args[0] == "--soundness":
         n = int(args[1]) if len(args) > 1 else 400

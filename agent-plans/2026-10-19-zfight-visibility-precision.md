@@ -1,32 +1,30 @@
-# `B-ZFIGHT` answers "will this render with z-fight artifacts" — an exact gap, a consumer's visibility model
+# `W-ZFIGHT` answers "will this render with z-fight artifacts" — an exact gap, a consumer's visibility model
 
-**Status: DIRECTION RATIFIED by Alex 2026-10-19** (DECISIONS, "`B-ZFIGHT`
+**Status: DIRECTION RATIFIED by Alex 2026-10-19** (DECISIONS, "`W-ZFIGHT`
 answers with an exact gap from the denotation and a visibility model from a
 render target"). **Part 2's approach is RATIFIED as a direction** (DECISIONS, "The value
 layer is EXACT; a float is a lowering", 2026-10-20). **No other Part is
 ratified. Part 0.1 SHIPPED** (#13, with the
-follow-up #14). **Part 1 is IMPLEMENTED, not ratified** (2026-10-20, branch
-`worktree-agent-acdd5805cb7f00110`): the number type in both kernels, its
-constants and its parity fixture, as a standalone module that nothing calls
-yet (§E Part 1, §J.5). **Part 2 is RELEASED as IR 6.0** (approved by
-Alex 2026-10-22; built on `zfight/part2-exact-values`, PR #28, the release on
-`zfight/ir6-release`; §E Part 2, §J.6, §J.8): SHIPPED on merge. The
+follow-up #14). **Part 1 SHIPPED** (PR #19, merged 2026-10-21): the number type
+in both kernels, its constants and its parity fixture (§E Part 1, §J.5).
+**Part 2 SHIPPED as IR 6.0** (approved by Alex 2026-10-22; PR #36, merged
+2026-10-22, which carries the commits of #28; §E Part 2, §J.6, §J.8). The
 development switch is deleted. **Part 3 is SURVEYED and DESIGNED, and its rulings Q17 to Q25 are RATIFIED**
-(Alex, 2026-10-22; branch `zfight/part3-survey`; §E Part 3, §K, DECISIONS).
+(Alex, 2026-10-22; PR #33; §E Part 3, §K, DECISIONS); it is not built.
 **Part 0.2 is BLOCKED** until the within-part rule is designed
 to meet the goal of a useful authoring lint (Alex, 2026-10-19; §D.2); its direction is ruled (Q11). Revised
 after design review round 1 (PR #11; §H) and round 2 (PR #15; §I), and with
 the measurements of §J. Do not implement a Part without checking this line
 and DECISIONS. This plan carries rider 7 of
 [2026-08-01-resolution-invariant-denotation.md](2026-08-01-resolution-invariant-denotation.md)
-("symbolic planes for `B-ZFIGHT` coplanarity") from a recorded destination to a
+("symbolic planes for `W-ZFIGHT` coplanarity") from a recorded destination to a
 design. It also adds one input to the review that
 [2026-08-06-target-consumer-profiles.md](2026-08-06-target-consumer-profiles.md)
 may supply (§C.5).
 
 **How this file retires.** Each Part retires into DECISIONS (ratified) or
 DEFERRED (parked). When Parts 1, 2, 3 and 5 ship, rider 7 is deleted from its
-plan, the interim float rule in DECISIONS ("B-ZFIGHT coplanarity is an exact
+plan, the interim float rule in DECISIONS ("W-ZFIGHT coplanarity is an exact
 predicate") is marked SUPERSEDED by Part 5's ruling, and this file moves to
 `completed/`. Part 4 can ship before or after them. Part 6 is parked (§E).
 
@@ -79,7 +77,7 @@ values in float32 gives equal values: `f32(0.04 + 0.01) == f32(0.1/2)`. The
 decal's key is the float32 SUM. `realize.py::_bake` and `_xform_mesh` convert
 the composed f64 `G.Mat4` to a float32 `mathutils.Matrix` (`_m4`) and apply it
 to float32 vertices (`bm.transform`, `mesh.transform`). The Rust port composes
-and applies in f64, where `0.04 + 0.01 == 0.05`, and fires `B-ZFIGHT` on the
+and applies in f64, where `0.04 + 0.01 == 0.05`, and fires `W-ZFIGHT` on the
 same source. **The two kernels disagree, and the reference is the one that is
 wrong:** Blender renders this pair with z-fight.
 
@@ -248,7 +246,7 @@ test zero by ASSUMING Schanuel's conjecture; a library chosen here must not.
 
 **Scope and cost.** Reals are computed per GENERATED plane, not per triangle.
 A canonical element of `K` hashes, so exactly parallel planes in `K` group by
-hash, as the exact integer key does today (DECISIONS, "B-ZFIGHT coplanarity
+hash, as the exact integer key does today (DECISIONS, "W-ZFIGHT coplanarity
 is an exact predicate": the exact key made the neighbor-bucket probe
 unnecessary). A float prefilter is needed only for NEARLY parallel pairs and
 for constructive values. Its buckets must be wider than `2p` in offset and
@@ -305,7 +303,7 @@ the exact layer), the review solves `g_exp⁻ = Δ(z*)` for the view distance
 
 ### C.4 The advisory
 
-`B-ZFIGHT` fires when `z*` is less than the render target's maximum view
+`W-ZFIGHT` fires when `z*` is less than the render target's maximum view
 distance for the asset. It has three messages. All state exact numbers, so the
 author can judge their own case:
 
@@ -336,7 +334,7 @@ no model is conservative at every distance.
 implicit in the authoring constructs, and the compiler resolves it: a mount
 seats by the seating-depth law, `emboss` and `engrave` move a relief by an
 authored depth, and a flush decal is painted into the host's material with no
-geometry. `B-ZFIGHT` reports coplanarity that no construct explains. A
+geometry. `W-ZFIGHT` reports coplanarity that no construct explains. A
 construct whose realization still leaves coplanar co-facing faces is a
 compiler defect, and the construct's own advisory reports it.
 
@@ -437,14 +435,14 @@ the bevel strips and corners are new.)
    stored as `f32(M · p)`, once (RESEARCH, "One float32 rounding per vertex
    needs f64 from the PRIMITIVE"). The decal passes. 18 pins retired. Four
    were added, each graded against the exact design values: `draped_cable` ×2
-   (`mixed-precision`, a Rust-side defect), `block_and_tackle` `B-CARRY`
+   (`mixed-precision`, a Rust-side defect), `block_and_tackle` `I-CARRY`
    (`f64-exactness`, a strict test at an exact tie), and `align_probe`
-   `B-OVERLAP` (a reference defect in the contact band, FIXED by #14, whose
+   `W-OVERLAP` (a reference defect in the contact band, FIXED by #14, whose
    pin is deleted). Still two roundings: `create_uvsphere`, and the sweep,
    loft, skin, fill and revolve builders.
 2. **Part 0.2 — positive area for the within-part half. BLOCKED (Alex,
    2026-10-19)** until the within-part rule is designed to meet the goal of a
-   useful authoring lint (DECISIONS, the `B-ZFIGHT` direction entry). The
+   useful authoring lint (DECISIONS, the `W-ZFIGHT` direction entry). The
    candidate rule: two co-facing faces in ONE part on the same exact plane are
    doubled when their in-plane overlap has positive area. It was MEASURED on
    the corpus (§J.1): it catches the radial fixtures and finds real overlaps
@@ -730,7 +728,7 @@ the bevel strips and corners are new.)
   (§C.6): Rust's `MeshGL.face_id` groups by the kernel's coplanarity, and
   Blender stamps one id per node. Part 3 designs per-face ids in the builders
   and the verdict for a merged kernel face.
-  **Direction RULED 2026-10-20 (Alex)** (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): in Rust, carry a plane id per
+  **Direction RULED 2026-10-20 (Alex)** (DECISIONS, "Rulings on the exact value layer and the `W-ZFIGHT` inputs"): in Rust, carry a plane id per
   triangle through the kernel IF the kernel keeps a reference from each output
   triangle to its input triangle; in Blender, test each output face against the
   candidate planes within the stated realizer error; where neither works, the
@@ -766,7 +764,7 @@ the bevel strips and corners are new.)
 - **Part 5 — the advisory.** The three messages of §C.4, the regold of
   `aitna/golden/geo_review/`, the retirement of the float rule, and the record
   of the residual region divergence (§C.2).
-- **Part 6 — LoD. PARKED** (DEFERRED, "`B-ZFIGHT` per LoD level"). LoD does not
+- **Part 6 — LoD. PARKED** (DEFERRED, "`W-ZFIGHT` per LoD level"). LoD does not
   change a consumer's depth buffer; it changes the MESH, and decimation can
   create or remove coincidences. The review would run per exported level, each
   with its view-distance band. Trigger: Aitna exports LoD levels.
@@ -774,39 +772,39 @@ the bevel strips and corners are new.)
 ## F. Open questions (LIVE)
 
 - ~~**Q1.**~~ CLOSED 2026-10-19: Part 0.1 (#13) turned failure 1 green.
-- ~~**Q2.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): `p = 2⁻⁶⁴` absolute; the
+- ~~**Q2.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `W-ZFIGHT` inputs"): `p = 2⁻⁶⁴` absolute; the
   degree ceiling is 512, provisional; the depth cap is a normative node count
   that Part 1 sets; with no render target, the review reports a pair that
   fires on at least one built-in target and names it. The measurements that
   can revise the ceiling are in DEFERRED.
-- ~~**Q3.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): the render target is a setting
+- ~~**Q3.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `W-ZFIGHT` inputs"): the render target is a setting
   of the IDE and the CLI, never source; an export records its settings as
   metadata (§C.5). The built-in targets are NAMED consumers (Unreal, Unity,
   Blender's EEVEE and Cycles, Maya, the web), each mapped to a visibility
   model by Part 4. The default maximum view distance is the distance where the
   asset's extent covers less than one pixel.
-- ~~**Q4.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): NO declaration. Intentional
+- ~~**Q4.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `W-ZFIGHT` inputs"): NO declaration. Intentional
   coplanarity is implicit in the authoring constructs (mount, relief, decal),
-  and the compiler resolves each to a correct output. `B-ZFIGHT` reports
+  and the compiler resolves each to a correct output. `W-ZFIGHT` reports
   coplanarity that no construct explains. A construct whose realization still
   leaves coplanar faces is a compiler defect that its own advisory reports.
-- ~~**Q5.**~~ PARKED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): coaxial curved walls are in
+- ~~**Q5.**~~ PARKED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `W-ZFIGHT` inputs"): coaxial curved walls are in
   DEFERRED, with a corpus count as the trigger.
 - ~~**Q6.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact
-  value layer and the `B-ZFIGHT` inputs"): `turns(q)` and the `◌` suffix are
+  value layer and the `W-ZFIGHT` inputs"): `turns(q)` and the `◌` suffix are
   both ratified, in the shape of §G. Their exactness needs Part 2; the
   `cospi`/`sinpi` gain does not.
-- ~~**Q7.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): the regold commit lists each
+- ~~**Q7.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `W-ZFIGHT` inputs"): the regold commit lists each
   tie that changes an output; no advisory (§J.4).
-- ~~**Q12.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): a computation over realized mesh
+- ~~**Q12.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `W-ZFIGHT` inputs"): a computation over realized mesh
   data is a lowering; it decides exactly on its floats. A decision with a
   documented intent inside it (the relief's equal-area tie rule) uses a float
   filter in front of an exact predicate.
-- ~~**Q8.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): no free constant. A pair with
+- ~~**Q8.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `W-ZFIGHT` inputs"): no free constant. A pair with
   an overlap diameter `L` at angle `θ` is a candidate only if
   `L · sin θ ≤ Δ_T(z_max)`; with no target, the bound comes from the built-in
   targets. The prefilter uses the part extent as `L`.
-- ~~**Q9.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): `param_values` cross the API
+- ~~**Q9.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `W-ZFIGHT` inputs"): `param_values` cross the API
   as rational strings, in Part 2; a frame read from a realized mesh is
   INEXACT, and a frame the IR names exactly (an `@` anchor on a prim face)
   stays exact; a discrete operation that cannot decide a constructive value
@@ -818,7 +816,7 @@ the bevel strips and corners are new.)
   philosophy that the denotation is renderer-agnostic" (DECISIONS). The first
   scope is the algebraic tier.
 - **Q11.** The within-part rule (Part 0.2 STAYS BLOCKED until designed).
-  DIRECTION RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): first, overlaps between the
+  DIRECTION RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `W-ZFIGHT` inputs"): first, overlaps between the
   instances of ONE instancing operator (`radial`, `linear`, `grid`, scatter),
   decided from the exact instance transforms; later, pairs from distinct
   generating planes, after Part 3. Boolean residue shares its operand's plane,
@@ -868,13 +866,13 @@ the bevel strips and corners are new.)
   **Recommendation (built): (b).** The lowering is unique (correctly rounded),
   so every consumer reads the same f64 with no exact reader, and the record
   serves the consumers that need the exact value (the review, a later
-  `B-ZFIGHT` Part). The cost is the bytes of the record. The same rule holds
+  `W-ZFIGHT` Part). The cost is the bytes of the record. The same rule holds
   for an `axis` or `frame` anchor node.
 
 The questions below were opened by the Part 3 survey and design (§K,
 2026-10-22). None is ruled.
 
-- **Q17.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The verdict for a merged kernel face.** A kernel coplanar face can
+- **Q17.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `W-ZFIGHT` Part 3"). **The verdict for a merged kernel face.** A kernel coplanar face can
   hold triangles of two DIFFERENT exact planes (the kernel groups within its
   own tolerance). (a) Give each exact plane its own `face_id` and let the
   kernel keep the two faces apart: the kernel output changes at those faces
@@ -885,7 +883,7 @@ The questions below were opened by the Part 3 survey and design (§K,
   a layer on `face_id` does not change the kernel output (RESEARCH, "The
   kernel's `face_id` can carry a second triangle layer"), and the resolution
   routine is the same one the Blender reference uses (D8).
-- **Q18.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **Facet planes.** The side facets of `cyl`, `cone`, `sphere` and
+- **Q18.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `W-ZFIGHT` Part 3"). **Facet planes.** The side facets of `cyl`, `cone`, `sphere` and
   `revolve` depend on the segment count, not on the denotation of a curved
   surface. (a) INEXACT. (b) EXACT with a `facet` flag: the plane is exact in
   `K` for the normative segment count, and the message says that the two
@@ -894,7 +892,7 @@ The questions below were opened by the Part 3 survey and design (§K,
   consumer (§J.7 row 1), and so do a 32-gon and its quarter turn (§J.7.1 row
   11; §J.7.3 item 1 reaches the same conclusion). Different tessellations of
   one curved surface stay with the parked Q5.
-- **Q19.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The exact vertex lowering.** A leaf vertex whose local position and
+- **Q19.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `W-ZFIGHT` Part 3"). **The exact vertex lowering.** A leaf vertex whose local position and
   matrix are exact is lowered ONCE from its exact image
   (`Mat4::xform_point_x`, then the correctly rounded lowering), so equal
   exact coordinates give equal floats and the rounding keeps their order.
@@ -905,14 +903,14 @@ The questions below were opened by the Part 3 survey and design (§K,
   only. In (b), a value is rational or it is not, so two vertices with one
   exact value take one path. Measure the cost of `K` arithmetic per vertex
   (§J.4: 36 µs per sparse multiply in Python) before (a).
-- **Q20.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The in-plane region residue.** Two faces on one exact plane can
+- **Q20.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `W-ZFIGHT` Part 3"). **The in-plane region residue.** Two faces on one exact plane can
   touch along a line in the denotation (§J.7 row 10) while their realized
   triangles overlap by a sliver. **Recommendation:** decide the region
   EXACTLY when both faces are exact leaf polygons (D6); otherwise read the
   realized triangles in the exact plane's frame, and do not fire on an
   overlap whose width is below the stated realizer error of Q24. Report such
   an overlap in the review's details as mesh-level, with its width.
-- **Q21.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The Blender reference: test only, or stamp and verify.** The ruling
+- **Q21.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `W-ZFIGHT` Part 3"). **The Blender reference: test only, or stamp and verify.** The ruling
   says the reference tests each output face against the candidate planes.
   (a) Test each final face against every plane of the leaves behind its
   `aitna_prov` id. (b) Test each LEAF face against its leaf's planes, where the
@@ -921,19 +919,19 @@ The questions below were opened by the Part 3 survey and design (§K,
   final face against its stamped plane. **Recommendation: (b).** It is the
   ruled test, applied where the test is tight. The candidate set of (a) is
   every copy of a `mirror` or `radial` leaf, which makes ambiguity common.
-- **Q22.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The `align_z` snap band.** `eval.rs::align_z` and
+- **Q22.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `W-ZFIGHT` Part 3"). **The `align_z` snap band.** `eval.rs::align_z` and
   `aitna/bpy/evaluator.py::_align_z` return the identity when the unit span direction
   has `z > 0.99999`. Inside that band the realized strut axis is `+Z`, not the
   span, so the strut does not reach its end frames. An exact cap plane from
   the span would then disagree with the mesh. **Recommendation:** make the
   branch exact (`d` parallel to `+Z` or `−Z`), in both kernels, as a defect
   fix with its own regold, before Part 3 builds the strut planes.
-- **Q23.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The `extrude` and `shell` second sheet.** Today both caps of an
+- **Q23.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `W-ZFIGHT` Part 3"). **The `extrude` and `shell` second sheet.** Today both caps of an
   extrude, and both skins of a shell, carry the profile's provenance id.
   **Recommendation:** the plane layer gives the second sheet its own plane
   record (the profile plane moved by `h` along the unit normal, exact when
   `|N|²` is rational), and the provenance layer stays as it is.
-- **Q24.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The stated realizer error.** §C.6 and Q20 widen a mesh-level
+- **Q24.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `W-ZFIGHT` Part 3"). **The stated realizer error.** §C.6 and Q20 widen a mesh-level
   comparison by a realizer error, and each kernel must state its value.
   **Recommendation:** Rust: the kernel's export tolerance
   (`max(tolerance, f32::EPSILON · bbox scale)`, `manifold_meshgl.rs`
@@ -941,7 +939,7 @@ The questions below were opened by the Part 3 survey and design (§K,
   of `realize.py::_clean_coincident` (`1e-6`, or `_COARSE_WELD = 5e-5` when it
   is gated) plus one f32 step. Each value is a constant beside the code that
   causes it, and the review reads it from there.
-- **Q25.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The landing order with Part 0.2** (§J.7.2 item (d), §K.7). Carrying
+- **Q25.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `W-ZFIGHT` Part 3"). **The landing order with Part 0.2** (§J.7.2 item (d), §K.7). Carrying
   the plane value through a union cures the mixed precision of §J.7.1 rows 13
   to 15, 22 and 23, and turns row 12 (`block_and_tackle`, a sealed cavity) into
   a Rust false positive. **Recommendation:** slice 3.3 (the kernel carry) lands
@@ -950,7 +948,21 @@ The questions below were opened by the Part 3 survey and design (§K,
 
 ## G. Angle-unit suffixes (a language-surface question, 2026-10-19)
 
-**Status: RATIFIED by Alex 2026-10-20 (Q6): `turns(q)` and the `◌` suffix, in the shape below** (the postfix operators, gluedness, the divisor rule, the one-code-point rule). The spec and conformance changes listed below are still to do. This
+**Status: RATIFIED by Alex 2026-10-20 (Q6): `turns(q)` and the `◌` suffix, in the shape below** (the postfix operators, gluedness, the divisor rule, the one-code-point rule).
+**BUILT 2026-12-27** in the spec, the three parsers, both checkers and both
+evaluators. The wire does not change: a unit gives the exact turn that IR 6.0
+already carries. As built:
+
+- **The divisor error is `E-UNIT-DIV`, a checker code** (GRAMMAR_SPEC §9.1;
+  DECISIONS Q6). It covers a unit at any depth of the divisor.
+- **The result sort is `Scalar`, as for `deg`.** The checker has no sort that
+  marks an angle result; the numeric-sorts plan owns that design.
+- **`cospi`/`sinpi` have no production caller yet.** The exact layer gives the
+  exact quarter turn, and it lowers each entry once. `fmath` holds the two
+  functions, and the golden pins them, for the realizer that needs them.
+- **Still to do:** the blind-author `aitna-eval` round of §G.2.
+
+This
 section is a side question. The exact layer does not need it.
 
 **Why it is here.** With Part 2, the exact layer reads the value chain, so it
@@ -1166,7 +1178,7 @@ The requests: 90°, 30°, 3/8 turn, one 7-fold step, 270°, half a 12-fold step,
 
 Round 2 found 8 of the 13 round-1 findings CLOSED and 5 PARTLY closed, and the
 revision added 1 blocker and 4 major errors. The direction was ratified the
-same day (DECISIONS, the `B-ZFIGHT` direction entry).
+same day (DECISIONS, the `W-ZFIGHT` direction entry).
 
 | # | Finding (short) | Change |
 |---|---|---|
@@ -1635,7 +1647,7 @@ denotation: the 6.0 wire's `rat` records give the exact coordinates (a rational
 overlap follow. The truth of the strut caps follows from one argument: every
 member of one span has the same unit normal, the same midpoint and the same
 length, so the end-cap plane `n · p = n · bot` does not depend on the thickness.
-The columns are the `B-ZFIGHT` verdict of the Blender reference (`ref`), the Rust
+The columns are the `W-ZFIGHT` verdict of the Blender reference (`ref`), the Rust
 review with the switch OFF (`off`) and ON (`on`). `ok` is the true verdict,
 `FN` a false negative, `FP` a false positive.
 
@@ -1726,12 +1738,12 @@ rows 5 to 9 as "gone": the defect is still there, and the probes now hold it.
 reads the PAIR only: row 10 reports the bottom plane z = 0.06, where the
 `base_slab` is a third part under both. J.7.2 files it as an input to Part 0.2.
 
-#### J.7.1 The 14 other `B-ZFIGHT` pins (2026-10-22)
+#### J.7.1 The 14 other `W-ZFIGHT` pins (2026-10-22)
 
 These pins stay with the switch ON: `align_probe`, `block_and_tackle`,
 `booster_tile`, `draped_cable` (2), `iris_hatch`, `sphere_grid_probe` (5),
-`strider_mech` (2) and `tower_crane`. The other known pins are not `B-ZFIGHT`
-(`conveyor_curved` `B-EMPTY` ×8, `gantry_arm` and `tower_crane` `B-FLOAT`) and
+`strider_mech` (2) and `tower_crane`. The other known pins are not `W-ZFIGHT`
+(`conveyor_curved` `W-EMPTY` ×8, `gantry_arm` and `tower_crane` `W-FLOAT`) and
 are out of scope. The method is the one of J.7: the exact coordinates come from
 the 6.0 wire's `rat` records, and the mesh facts come from `aitna.coplanar` on the
 vertex streams of each side (`ref` is the Blender reference). The truth is the
@@ -1876,7 +1888,7 @@ animation pass 291, known 38, fail 0.
 
 **Status: SURVEYED and DESIGNED; Q17 to Q25 RATIFIED by Alex 2026-10-22
 (DECISIONS).** Branch `zfight/part3-survey`,
-from `zfight/part2-exact-values`. Alex made Part 3 the next `B-ZFIGHT` work on
+from `zfight/part2-exact-values`. Alex made Part 3 the next `W-ZFIGHT` work on
 2026-10-22, because Part 3 is where the precision defects of §J.7 get fixed.
 §J.7 came from the branch `zfight/review-divergences` (PR #32), merged here.
 §K.6 decides all 24 rows of §J.7 and §J.7.1, and §K.8 takes up each scope

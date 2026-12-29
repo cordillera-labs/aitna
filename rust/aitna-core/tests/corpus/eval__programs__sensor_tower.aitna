@@ -1,44 +1,398 @@
-# sensor_tower.aitna
-# Tall watchtower with two imported sensor heads mounted at different heights.
-# The single `alert` param drives both sensors' pan angle together.
+# sensor_tower: a coastal surveillance tower.
+#
+# The tower IMPORTS one rigged pan/tilt sensor head (`lib/sensor`) and mounts it
+# twice, at two heights. One `alert` param pans both heads. They sweep the same
+# sector as a mirrored pair, and each head looks further down at the ends of its
+# sweep, where the ground is nearer. A radar turns above them on its own clock.
+#
+# Three habits of this file are worth a copy:
+#   * A KIT OF UNITS. Each `shape` below owns its geometry and measures its own
+#     ports. `sensor_tower` at the end of the file only mates port to port, so a
+#     unit can change its height and the units above it follow.
+#   * ONE REGION, ONE EXTRUDE. The gallery frame, the deck and the crown are 2-D
+#     regions (beams, rings and holes) that one `extrude` raises. No two solids
+#     share a slab, so no boolean meets a coplanar seam.
+#   * ONE BODY, MANY FINISHES. Steel that is welded in reality is one `part`, and
+#     `faces from <operand>` paints each named operand of it.
+#
+# Frame of each unit: metres, the unit stands on z = 0, +Y is the front, and the
+# ladder climbs the +X side.
 import "lib/sensor" as sensor_lib
 
+# ── Paint shop ──────────────────────────────────────────────────────────────
+let concrete: Material = material(
+  base_colour: mix((0.3, 0.292, 0.275), (0.235, 0.23, 0.22), mask: smoothstep(pattern(noise, pitch: 0.4), 0.35, 0.65)),
+  roughness: 0.92)
+
+let tower_white: Material = material(
+  base_colour: (0.7, 0.7, 0.67),
+  metallic: 0.05,
+  roughness: texture(pattern: noise, pitch: 0.12, range: (0.36, 0.56)))
+
+let charcoal: Material = material(base_colour: (0.045, 0.05, 0.058), metallic: 0.3, roughness: 0.48)
+
+let safety_orange: Material = material(base_colour: (0.86, 0.2, 0.025), metallic: 0, roughness: 0.42)
+
+let galvanized: Material = material(
+  base_colour: (0.44, 0.47, 0.49),
+  metallic: 0.9,
+  roughness: texture(pattern: voronoi, pitch: 0.03, range: (0.3, 0.52)))
+
+let radome: Material = material(base_colour: (0.8, 0.81, 0.79), metallic: 0, roughness: 0.32)
+
+let cabinet_grey: Material = material(base_colour: (0.27, 0.32, 0.34), metallic: 0.15, roughness: 0.46)
+
+let red_glass: Material = material(base_colour: (0.9, 0.03, 0.02), roughness: 0.2)
+
+let status_lamp: Material = material(base_colour: (0.05, 0.9, 0.55), emission: (0.05, 1, 0.55), emission_strength: 5)
+
+let work_light: Material = material(base_colour: (1, 0.86, 0.62), emission: (1, 0.76, 0.42), emission_strength: 9)
+
+# ── Shared shapes ───────────────────────────────────────────────────────────
+# An octagon turned by `oct` shows a flat to each axis and a corner between.
+let oct: angle = tau / 16
+
+fn octagon(r: distance): Surface = ngon(8, r) |> rotz(oct)
+
+# A round bar between two points of the XZ plane.
+fn bar(r: distance, x0: distance, z0: distance, x1: distance, z1: distance): Solid =
+  cyl(r, sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0))) |> roty(atan2(x1 - x0, z1 - z0)) |> move(((x0 + x1) / 2, 0, (z0 + z1) / 2))
+
+fn hex_bolt(r: distance): Solid = (disc(1.35 * r) |> extrude(0.3 * r)) ∪ (ngon(6, r) |> extrude(1.1 * r))
+
+# Eight copies of a web, one on each corner of the octagon. The web is a polygon
+# of (radius, height) points.
+fn eight(web: Solid): Solid = weld(place(ring(count: 8, radius: 0, start: oct)) of { web })
+
+fn stand_up(web: Surface, t: distance): Solid = web |> extrude(t) |> move((0, 0, -t / 2)) |> rotx(pi / 2, about: origin)
+
+# ── Mast: an octagonal monopole, its gallery frame and its ladder ───────────
+mast_section = shape {
+  param seat_h: distance in 3.6..4.6 = 4.13     # the gallery seat above the footing
+  let frame_t: distance = 0.12
+  let frame_z: distance = seat_h - frame_t
+  let plate_t: distance = 0.05
+  let base_r: distance = 0.48
+  let top_r: distance = 0.35
+  let lean: ratio = (base_r - top_r) / (frame_z - plate_t)
+  let taper: angle = atan2(lean * cos(oct), 1)
+  let gland_x: distance = -0.6
+  let ladder_x: distance = 0.8
+
+  fn shaft_r(z: distance): distance = base_r - lean * (z - plate_t)
+  fn wall(z: distance): distance = shaft_r(z) * cos(oct)     # the axis to a flat
+  fn slice(z0: distance, z1: distance, proud: distance): Solid =
+    loft(octagon(shaft_r(z0) + proud) |> move((0, 0, z0)), octagon(shaft_r(z1) + proud) |> move((0, 0, z1)))
+
+  # ── The welded body ───────────────────────────────────────────────────────
+  let shaft: Solid = slice(plate_t - 0.01, frame_z + 0.02, 0)
+  let band: Solid = slice(2.4, 2.9, 0.006)       # a marking sleeve, 6 mm proud
+  let base_plate: Solid = disc(0.76) |> extrude(plate_t)
+  let gussets: Solid = eight(stand_up(polygon([(0.4, 0.04), (0.72, 0.04), (0.72, 0.09), (0.47, 0.46), (0.4, 0.46)]), 0.022))
+  # Two flanges make the splice. A slot lets the cable run through both.
+  fn beside_door(run: Shape): Shape = run |> rotz(2 * oct)    # the flat between the door and the ladder
+  let flange: Solid = disc(0.53) ∖ beside_door(quad(0.2, 0.22) |> move((0.52, 0, 0))) |> extrude(0.045)
+  let splice: Solid = (flange |> move((0, 0, 2.03))) ∪ (flange |> move((0, 0, 2.085)))
+  let knee_braces: Solid = eight(bar(0.03, 0.3, seat_h - 0.98, 1.24, frame_z + 0.03))
+
+  # The gallery frame is ONE region: hub, beams, rim, and the lower head's arm.
+  let head_y: distance = 1.86
+  let frame_hub: Surface = disc(0.56)
+  let frame_rim: Surface = octagon(1.36) ∖ octagon(1.27)
+  let frame_beams: Surface = weld(place(ring(count: 8, radius: 0, start: oct)) of { quad(1.06, 0.07) |> move((0.8, 0, 0)) })
+  let head_arm: Surface = (quad(0.16, 0.65) |> move((0, 1.535, 0))) ∪ (disc(0.23) |> move((0, head_y, 0)))
+  let gallery_frame: Solid = frame_hub ∪ frame_rim ∪ frame_beams ∪ head_arm |> extrude(frame_t) |> move((0, 0, frame_z))
+
+  # The door lies on the +Y flat and follows its taper.
+  let door_z: distance = 0.87
+  fn on_front(slab: Solid, proud: distance, x: distance): Solid = slab |> rotx(taper) |> move((x, wall(door_z) + proud, door_z))
+  let door_frame: Solid = on_front(cube((0.31, 0.06, 1.12)) |> bevel(0.012), -0.012, 0)
+  let door: Solid = on_front(cube((0.25, 0.06, 1.04)) |> bevel(0.008), 0, 0)
+  let door_bar: Solid = on_front(cube((0.018, 0.05, 0.2)) |> bevel(0.005), 0.04, -0.085)
+
+  # Ladder brackets end on the plane x = ladder_x. The gland faces the cabinet.
+  let bracket_pair: Solid = weld(mirror(axis: y) of { box((0.3, 0.18, -0.02), (ladder_x, 0.22, 0.02)) })
+  let brackets: Solid = weld(linear(count: 3, offset: (0, 0, 1.25)) of { bracket_pair |> move((0, 0, 0.62)) })
+  let cable_gland: Solid = box((gland_x, -0.15, 1.55), (-0.34, 0.15, 1.75)) |> bevel(0.012)
+
+  part mast = shaft ∪ band ∪ base_plate ∪ gussets ∪ splice ∪ door_frame ∪ door ∪ door_bar ∪ brackets ∪ cable_gland ∪ knee_braces ∪ gallery_frame
+  part anchor_bolts = place(ring(count: 16, radius: 0.66, at: (0, 0, plate_t), start: tau / 32)) of { hex_bolt(0.028) }
+  part splice_bolts = place(ring(count: 16, radius: 0.49, at: (0, 0, 2.13), start: tau / 32)) of { hex_bolt(0.016) }
+
+  # ── The cable run ─────────────────────────────────────────────────────────
+  # It is drawn upright on the plane x = 0. `taper` then lays it on the wall
+  # between the door and the ladder.
+  let run_z: distance = 0.4
+  let run_h: distance = frame_z - run_z - 0.11
+  let cables: Solid = weld(linear(count: 3, offset: (0, 0.055, 0), at: (0.026, -0.055, run_h / 2)) of { cyl(0.018, run_h) })
+  let clamps: Solid = weld(linear(count: 6, offset: (0, 0, 0.64), at: (0.022, 0, 0.12)) of { cube((0.046, 0.18, 0.035)) })
+  part cable_run = beside_door(cables ∪ clamps |> roty(-taper) |> move((wall(run_z) - 0.001, 0, run_z)))
+
+  # ── Ladder, with a safety cage ────────────────────────────────────────────
+  let stringer: Solid = box((ladder_x, 0.18, 0), (ladder_x + 0.05, 0.205, seat_h + 1.02))
+  let rungs: Solid = weld(linear(count: 18, offset: (0, 0, 0.28), at: (ladder_x + 0.025, 0, 0.28)) of { cyl(0.013, 0.4) |> rotx(pi / 2) })
+  part ladder = stringer ∪ (stringer |> move((0, -0.385, 0))) ∪ rungs
+  # The hoops end on the outer faces of the stringers, at y = 0.205.
+  let cage_r: distance = 0.33
+  let cage_x: distance = ladder_x + 0.025 + sqrt(cage_r * cage_r - 0.209 * 0.209)
+  let hoop_end: angle = pi - asin(0.209 / cage_r)
+  let hoops: Solid = weld(linear(count: 5, offset: (0, 0, 0.42), at: (0, 0, 2)) of {
+    sweep(quad(0.008, 0.045)) along (arc((cage_x, 0, 0), cage_r, -hoop_end, hoop_end)) })
+  part cage = hoops ∪ weld(place(ring(count: 5, radius: cage_r, at: (cage_x, 0, 2.84))) of { cyl(0.01, 1.76) })
+
+  # ── Work lights below the frame ───────────────────────────────────────────
+  let flood_ring: FrameSet = ring(count: 4, radius: 0.94, at: (0, 0, frame_z - 0.08), start: oct)
+  part floodlights = place(flood_ring) of { cone(radius_base: 0.085, radius_top: 0.05, height: 0.08) |> move((0, 0, 0.04)) }
+  part flood_lenses = place(flood_ring) of { disc(0.07) |> extrude(-0.008) }
+
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
+  # The cabinet stands where its conduits reach the gland, with its back to it.
+  anchor cabinet_seat = frame(origin: (gland_x - 0.48, 0, 0), normal: (0, 0, 1), up: (-1, 0, 0))
+  anchor gallery_seat = frame(origin: (0, 0, seat_h), normal: (0, 0, 1), up: (0, 1, 0))
+  anchor head_seat = frame(origin: (0, head_y, seat_h), normal: (0, 0, 1), up: (0, 1, 0))
+
+  finish mast with:tower_white
+  finish (faces from band) with:safety_orange
+  finish (faces from base_plate) with:charcoal
+  finish (faces from gussets) with:charcoal
+  finish (faces from splice) with:charcoal
+  finish (faces from gallery_frame) with:charcoal
+  finish (faces from knee_braces) with:charcoal
+  finish (faces from door) with:safety_orange
+  finish (faces from door_bar) with:galvanized
+  finish (faces from brackets) with:galvanized
+  finish (faces from cable_gland) with:charcoal
+  finish anchor_bolts with:galvanized
+  finish splice_bolts with:galvanized
+  finish cable_run with:galvanized
+  finish (faces from clamps) with:charcoal
+  finish ladder with:galvanized
+  finish cage with:safety_orange
+  finish floodlights with:charcoal
+  finish flood_lenses with:work_light
+}
+
+# ── Gallery: a perforated deck, its railing and its instruments ─────────────
+gallery = shape {
+  let deck_t: distance = 0.04
+  let rail_r: distance = 1.34
+
+  # Each row of holes is an arc that stops short of the ladder hatch, so no hole
+  # is half cut.
+  fn hole_row(holes: count, row_r: distance): Surface = {
+    let hatch_gap: angle = asin(0.44 / row_r)
+    result weld(map(count: holes) of { i: index ->
+      ngon(6, 0.036) |> move((row_r, 0, 0)) |> rotz(hatch_gap + i * (tau - 2 * hatch_gap) / (holes - 1), about: origin) })
+  }
+  let deck_holes: Surface = weld(group([hole_row(20, 0.72), hole_row(26, 0.87), hole_row(32, 1.02), hole_row(37, 1.17)]))
+  let hatch: Surface = quad(0.44, 0.58) |> move((0.96, 0, 0))
+  # The top section bolts to the mast through the middle of the deck.
+  let deck_sheet: Surface = octagon(1.45) ∖ deck_holes ∖ hatch ∖ disc(0.41)
+  let toe_board: Solid = octagon(1.44) ∖ octagon(1.415) |> extrude(0.17) |> move((0, 0, 0.01))
+  part deck = (deck_sheet |> extrude(deck_t)) ∪ toe_board
+
+  # A post stops inside the top rail, just below its axis.
+  let post: Solid = box((-0.02, -0.02, 0), (0.02, 0.02, 0.994)) ∪ box((-0.045, -0.045, 0), (0.045, 0.045, 0.014))
+  let posts: Solid = weld(place(ring(count: 8, radius: rail_r, at: (0, 0, deck_t), start: oct)) of { post })
+  fn hand_rail(r: distance, z: distance): Solid = sweep(disc(r)) along ((∂ octagon(rail_r)) |> move((0, 0, deck_t + z)))
+  part railing = posts ∪ hand_rail(0.024, 1) ∪ hand_rail(0.014, 0.68) ∪ hand_rail(0.014, 0.36)
+
+  # A cup anemometer and a whip antenna stand at the two back corners.
+  let corner_x: distance = -1.13
+  let corner_y: distance = 0.468
+  let cup_z: distance = deck_t + 1.9
+  let pole_foot: Solid = disc(0.055) |> extrude(0.02)
+  part weather_mast = pole_foot ∪ (disc(0.016) |> extrude(1.9)) ∪ (cyl(0.03, 0.1) |> move((0, 0, 1.85))) |> move((corner_x, -corner_y, deck_t))
+  let cup: Solid = sphere(0.045) ∩ halfspace(normal: (0, 1, 0), at: (0, 0, 0))
+  let cup_arm: Solid = (cup |> move((0.15, 0, 0))) ∪ (cyl(0.006, 0.1) |> roty(pi / 2) |> move((0.065, 0, 0)))
+  part wind_cups = weld(place(ring(count: 3, radius: 0, at: (0, 0, 0.03))) of { cup_arm }) ∪ (disc(0.022) |> extrude(0.06)) |> move((corner_x, -corner_y, cup_z))
+  joint wind = spin wind_cups to:(axis(segment((corner_x, -corner_y, cup_z), (corner_x, -corner_y, cup_z + 0.1))))
+  animate wind loop period: 2
+  part whip = pole_foot ∪ (disc(0.02) |> extrude(0.3)) ∪ (cone(radius_base: 0.012, radius_top: 0.004, height: 2.8) |> move((0, 0, 1.69))) |> move((corner_x, corner_y, deck_t))
+
+  anchor underside = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
+
+  finish deck with:galvanized
+  finish (faces from toe_board) with:safety_orange
+  finish railing with:safety_orange
+  finish weather_mast with:galvanized
+  finish wind_cups with:charcoal
+  finish whip with:charcoal
+}
+
+# ── Top section: a round tube, the antennas and the crown ───────────────────
+top_section = shape {
+  param crown_h: distance in 2.6..3.4 = 3        # the crown seat above the mast
+  let crown_t: distance = 0.06
+  let crown_z: distance = crown_h - crown_t
+  let head_y: distance = 0.62        # the upper head stands forward of the radar
+  let panel_r: distance = 0.42       # the plane of the antenna backs
+  let panel_z: distance = 1.96
+  let panel_turn: angle = pi / 6
+  let drum_z: distance = 0.97
+  let drum_turn: angle = pi / 3
+
+  let tube: Solid = loft(disc(0.225) |> move((0, 0, 0.03)), disc(0.185) |> move((0, 0, crown_z + 0.01)))
+  let tube_foot: Solid = disc(0.4) |> extrude(0.05)
+  let tube_gussets: Solid = eight(stand_up(polygon([(0.17, 0.04), (0.37, 0.04), (0.37, 0.075), (0.225, 0.3), (0.17, 0.3)]), 0.018))
+  # The crown is one region too: a hub and the arm of the upper head.
+  let crown: Solid = disc(0.44) ∪ (quad(0.3, 0.6) |> move((0, 0.36, 0))) ∪ (disc(0.23) |> move((0, head_y, 0))) |> extrude(crown_t) |> move((0, 0, crown_z))
+  # Two spider arms per sector antenna end on the plane of its back.
+  let spider: Solid = weld(linear(count: 2, offset: (0, 0, 0.62)) of {
+    weld(place(ring(count: 3, radius: 0, at: (0, 0, panel_z - 0.31), start: panel_turn)) of { box((0.15, -0.03, -0.03), (panel_r, 0.03, 0.03)) }) })
+  let drum_arms: Solid = weld(place(ring(count: 2, radius: 0, at: (0, 0, drum_z), start: drum_turn)) of { box((0.15, -0.045, -0.045), (0.36, 0.045, 0.045)) })
+  part tower_tube = tube ∪ tube_foot ∪ tube_gussets ∪ spider ∪ drum_arms ∪ crown
+  part tube_bolts = place(ring(count: 8, radius: 0.335, at: (0, 0, 0.05))) of { hex_bolt(0.018) }
+
+  # Sector antennas: three tall panels, 120 degrees apart.
+  let panel_body: Solid = box((0, -0.14, -0.6), (0.11, 0.14, 0.6)) |> bevel(0.025)
+  let panel_ports: Solid = weld(linear(count: 3, offset: (0, 0.08, 0), at: (0.055, -0.08, -0.62)) of { cyl(0.016, 0.06) })
+  part sector_antennas = place(ring(count: 3, radius: panel_r, at: (0, 0, panel_z), start: panel_turn)) of { panel_body ∪ panel_ports }
+
+  # Microwave drums: a feed cone, a shroud and a domed radome.
+  let drum_cone: Solid = cone(radius_base: 0.1, radius_top: 0.235, height: 0.1) |> move((0, 0, 0.05))
+  let drum_shell: Solid = disc(0.25) |> extrude(0.17) |> bevel(0.01) |> move((0, 0, 0.09))
+  let drum_dome: Solid = (sphere(0.62) |> move((0, 0, -0.318))) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0.25))
+  let drum: Solid = drum_cone ∪ drum_shell ∪ drum_dome |> roty(pi / 2)
+  part drums = place(ring(count: 2, radius: 0.36, at: (0, 0, drum_z), start: drum_turn)) of { drum }
+
+  # Two obstruction lights stand on the crown. The dome is one lathed profile.
+  let red_dome: Surface = polyline([(0, 0, 0), (0.04, 0, 0), (0.04, 0, 0.05), (0.037, 0, 0.065), (0.028, 0, 0.078), (0.015, 0, 0.087), (0, 0, 0.09), (0, 0, 0)]) |> revolve(tau)
+  part lamp_stands = place(ring(count: 2, radius: 0.36, at: (0, 0, crown_h))) of { disc(0.05) |> extrude(0.05) |> bevel(0.006) }
+  part warning_lamps = place(ring(count: 2, radius: 0.36, at: (0, 0, crown_h + 0.05))) of { red_dome }
+
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
+  anchor radar_seat = frame(origin: (0, 0, crown_h), normal: (0, 0, 1), up: (0, 1, 0))
+  anchor head_seat = frame(origin: (0, head_y, crown_h), normal: (0, 0, 1), up: (0, 1, 0))
+
+  finish tower_tube with:tower_white
+  finish (faces from tube_foot) with:charcoal
+  finish (faces from tube_gussets) with:charcoal
+  finish (faces from spider) with:galvanized
+  finish (faces from drum_arms) with:galvanized
+  finish (faces from crown) with:charcoal
+  finish tube_bolts with:galvanized
+  finish sector_antennas with:radome
+  finish drums with:radome
+  finish (faces from drum_cone) with:charcoal
+  finish (faces from drum_shell) with:cabinet_grey
+  finish lamp_stands with:charcoal
+  finish warning_lamps with:red_glass
+}
+
+# ── A slotted-array surface radar on its own pylon ──────────────────────────
+surface_radar = shape {
+  param turn: angle in 0..tau = 0
+  let pylon_h: distance = 0.66
+  let gear_h: distance = 0.2
+  let bearing_z: distance = pylon_h + gear_h
+  let span: distance = 1.9
+
+  let shaft: Solid = disc(0.09) |> extrude(pylon_h + 0.02)
+  let shaft_foot: Solid = disc(0.17) |> extrude(0.03) |> bevel(0.006)
+  let ribs: Solid = weld(place(ring(count: 6, radius: 0)) of {
+    polygon([(0.05, 0.02), (0.155, 0.02), (0.05, 0.24)]) |> extrude(0.014) |> move((0, 0, -0.007)) |> rotx(pi / 2, about: origin) })
+  let gearbox: Solid = cube((0.3, 0.38, gear_h)) |> bevel(0.025) |> move((0, 0.03, pylon_h + gear_h / 2))
+  part pylon = shaft ∪ shaft_foot ∪ ribs ∪ gearbox
+
+  let hub: Solid = cone(radius_base: 0.1, radius_top: 0.065, height: 0.09) |> move((0, 0, bearing_z + 0.045))
+  let array_body: Solid = cube((span, 0.15, 0.15)) |> bevel(0.03) |> move((0, 0, bearing_z + 0.155))
+  let end_caps: Solid = weld(mirror(axis: x) of { cube((0.05, 0.162, 0.162)) |> bevel(0.03) |> move((span / 2 - 0.02, 0, bearing_z + 0.155)) })
+  let aperture: Solid = box((-span / 2 + 0.08, 0.05, bearing_z + 0.115), (span / 2 - 0.08, 0.085, bearing_z + 0.195))
+  part rotor = hub ∪ array_body ∪ end_caps ∪ aperture
+
+  anchor foot = planar(normal: (0, 0, -1)) on shaft_foot
+  joint sweep = spin rotor to:(axis(segment((0, 0, 0), (0, 0, bearing_z)))) -> azimuth = turn
+
+  finish pylon with:charcoal
+  finish (faces from gearbox) with:tower_white
+  finish rotor with:radome
+  finish (faces from hub) with:charcoal
+  finish (faces from end_caps) with:safety_orange
+  finish (faces from aperture) with:charcoal
+}
+
+# ── The equipment cabinet that stands on the footing ────────────────────────
+equipment_cabinet = shape {
+  let w: distance = 0.72
+  let d: distance = 0.44
+  let h: distance = 1.2
+  let front: distance = d / 2
+
+  # Both doors come from one: `pair` mirrors a detail about the centre line.
+  fn pair(half: Solid): Solid = weld(mirror(axis: x) of { half })
+
+  let plinth: Solid = box((-w / 2 + 0.03, -d / 2 + 0.03, 0), (w / 2 - 0.03, d / 2 - 0.03, 0.09))
+  let case: Solid = box((-w / 2, -d / 2, 0.08), (w / 2, d / 2, h)) |> bevel(0.012)
+  let roof: Solid = box((-w / 2 - 0.03, -d / 2 - 0.03, h - 0.01), (w / 2 + 0.03, d / 2 + 0.05, h + 0.035)) |> bevel(0.01)
+  let doors: Solid = pair(box((0.008, front - 0.01, 0.14), (w / 2 - 0.03, front + 0.014, h - 0.06)) |> bevel(0.006))
+  let louvres: Solid = pair(weld(linear(count: 6, offset: (0, 0, 0.034)) of {
+    box((0.07, front + 0.004, 0.22), (w / 2 - 0.09, front + 0.024, 0.236)) }))
+  let handles: Solid = pair(box((0.03, front + 0.004, 0.62), (0.05, front + 0.04, 0.78)) |> bevel(0.005))
+  part cabinet = plinth ∪ case ∪ roof ∪ doors ∪ louvres ∪ handles
+
+  let lamp: Solid = disc(0.011) |> extrude(0.008) |> rotx(-pi / 2) |> move((0.19, front + 0.014, 1.04))
+  part power_light = lamp
+  part link_light = lamp |> move((0.05, 0, 0))
+
+  # Two conduits rise from the roof and turn to the back, to the mast's gland.
+  let roof_z: distance = h + 0.035
+  let conduit_run: Path = catmull([(0, 0, roof_z), (0, 0, roof_z + 0.2), (0, -0.04, 1.58), (0, -0.15, 1.65), (0, -0.33, 1.65), (0, -0.48, 1.65)])
+  part conduits = linear(count: 2, offset: (0.12, 0, 0), at: (-0.06, 0, 0)) of { sweep(disc(0.024)) along conduit_run }
+
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
+  finish cabinet with:cabinet_grey
+  finish (faces from plinth) with:charcoal
+  finish (faces from louvres) with:charcoal
+  finish (faces from handles) with:safety_orange
+  finish conduits with:galvanized
+  finish power_light with:status_lamp
+  finish link_light with:status_lamp
+}
+
+# ── The tower: ports mate to ports ──────────────────────────────────────────
 sensor_tower = shape {
-  # Single driver: sweeps both sensor heads together when animated
-  param alert: angle in -0.6..0.6 = 0
-  # Tower shaft: tall octagonal prism
-  let shaft_solid: Solid = prism(8, 0.28, 4.2)
-  # Foundation plinth
-  let plinth_solid: Solid = cube((0.9, 0.9, 0.18)) |> bevel(0.04)
-  # Mid-level platform ring (at height ~1.8)
-  let mid_platform: Solid = annulus(0.28, 0.55) |> extrude(0.06) |> move((0, 0, 1.8))
-  # Top platform ring (at height ~3.6)
-  let top_platform: Solid = annulus(0.28, 0.5) |> extrude(0.06) |> move((0, 0, 3.6))
-  # Bracing struts: four thin boxes around shaft at mid height
-  let strut_frames: FrameSet = ring(count: 4, radius: 0.38, at: (0, 0, 0.9))
-  let strut_element: Solid = box((-0.03, -0.03, 0), (0.03, 0.03, 0.9))
-  let bracing_struts: Solid = weld(place(strut_frames) of { strut_element })
-  # Sensor mount bracket at mid level (height ~1.86 = platform top + small riser)
-  let mid_mount_offset = (0, 0, 1.92)
-  # Sensor mount bracket at top level
-  let top_mount_offset = (0, 0, 3.72)
-  # Two sensor heads: both panned by `alert`, tilt held at a slight upward angle
-  let mid_sensor_head: Solid = sensor_lib.sensor_head(pan_angle: alert, tilt_angle: deg(-15)) |> move(mid_mount_offset)
-  let top_sensor_head: Solid = sensor_lib.sensor_head(pan_angle: alert, tilt_angle: deg(-10)) |> move(top_mount_offset)
-  # Antenna rod at the very top
-  let antenna_rod: Solid = cyl(radius: 0.018, height: 0.55) |> move((0, 0, 4.26))
-  let antenna_tip: Solid = sphere(0.032) |> move((0, 0, 4.81))
-  # All parts
-  part foundation = plinth_solid
-  part shaft = shaft_solid |> move((0, 0, 0.18))
-  part mid_ring = mid_platform
-  part top_ring = top_platform
-  part struts = bracing_struts
-  part sensor_low = mid_sensor_head
-  part sensor_high = top_sensor_head
-  part antenna = antenna_rod ∪ antenna_tip
-  # Mounting anchor for external callers to attach onto the tower
-  anchor top_point = point((0, 0, 4.85))
-  # Animate both sensors sweeping back and forth on the alert channel
-  animate alert pingpong period: 4 ease: sine.inOut
+  param alert: angle in -0.6..0.6 = 0.25
+  param radar_turn: angle in 0..tau = 0.5
+  param beacon: ratio in 0..1 = 0.6
+
+  part footing = octagon(1.66) |> extrude(0.35) |> bevel(0.025)
+  part apron = octagon(1.95) ∖ octagon(1.66) |> extrude(0.17) |> bevel(0.02)
+  surface footing_top = planar(normal: (0, 0, 1)) on footing
+  attach apron to:(planar(normal: (0, 0, -1)) on footing @ center) by:(frame(origin: (0, 0, 0), normal: (0, 0, 1), up: (0, 1, 0)))
+  finish footing with:concrete
+  finish apron with:concrete
+
+  part mast = mast_section()
+  part cabinet = equipment_cabinet()
+  part deck = gallery()
+  part top = top_section()
+  part radar = surface_radar(turn: radar_turn)
+  attach mast to:(footing_top @ center) by:foot
+  attach cabinet to:mast.cabinet_seat by:foot
+  attach deck to:mast.gallery_seat by:underside
+  attach top to:mast.gallery_seat by:foot
+  attach radar to:top.radar_seat by:foot
+
+  # Both heads look out over +Y. `alert` turns them as a mirrored pair, and the
+  # tilt follows the square of the pan: down at the ends of the sweep.
+  let sweep: ratio = alert / 0.6
+  part sensor_low = sensor_lib.sensor_head(pan_angle: 1.5 * alert, tilt_angle: deg(-6) - 0.2 * sweep * sweep)
+  part sensor_high = sensor_lib.sensor_head(pan_angle: -1.5 * alert, tilt_angle: deg(-3) - 0.12 * sweep * sweep)
+  attach sensor_low to:mast.head_seat by:foot
+  attach sensor_high to:top.head_seat by:foot
+
+  # `beacon` pulses the lamps. The tower paints them here, over the finish that
+  # each unit gives them, because an animated finish must name its param directly.
+  let warning_red: Material = material(base_colour: (0.9, 0.03, 0.02), emission: (1, 0.03, 0.015), emission_strength: 1 + 14 * beacon, roughness: 0.2)
+  let link_blue: Material = material(base_colour: (0.1, 0.7, 1), emission: (0.1, 0.7, 1), emission_strength: 1 + 7 * beacon)
+  finish top.warning_lamps with:warning_red
+  finish cabinet.link_light with:link_blue
+
+  anchor top_point = point((0, 0, 8.576))      # the top of the radar array
+
+  # 4 s and 2 s divide 8 s, so the idle seams every 8 s.
+  animate alert pingpong period: 8 ease: sine.inOut
+  animate radar_turn loop period: 4
+  animate beacon pingpong period: 2 ease: sine.inOut
 }

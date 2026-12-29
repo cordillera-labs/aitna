@@ -1,0 +1,26 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.012000002031214508,
+      "parts": [
+        "claw_l",
+        "claw_r"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "claw_l",
+    "claw_r"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gripper.aitna",
+  "shape": "gripper",
+  "tier": "mechanism"
+}

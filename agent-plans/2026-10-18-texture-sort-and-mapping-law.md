@@ -1,9 +1,9 @@
 # `Texture` as a sort — the field algebra and the mapping law
 
 **Date:** 2026-10-18
-**Status:** Step 0 and step 1 BUILT, IR 4.0 RELEASED on PR #10 (2026-10-19,
-§12.2); step 2 BUILT, IR 5.0, on branch `worktree-agent-a20ead0651b3841ff`
-(2026-10-20, §12.3). The sort is RATIFIED (R2, §0), with the
+**Status:** Steps 0, 1 and 2 are MERGED: steps 0 and 1 with the IR 4.0 release
+in PR #10 (2026-10-20, §12.2), and step 2 with IR 5.0 in PR #20 (2026-10-21,
+§12.3). The sort is RATIFIED (R2, §0), with the
 rulings listed in §0. Revised 2026-10-18 after the PR #9 design review (§14).
 Step 0 is DONE in code (2026-10-19, §12). The step 1 survey is DONE (§12.1).
 R18 and the step 1 spellings are RATIFIED (2026-10-19, §0).
@@ -11,7 +11,9 @@ R18 and the step 1 spellings are RATIFIED (2026-10-19, §0).
 The plan `2026-10-21-composed-surface-appearance.md` proposes solid textures
 with a stock frame, geometry fields, a pattern library, material `mix` and
 `layer`, and an amendment to R2 (a channel is a function of the surface
-sample). It is unratified; until it is ruled, §2.4 and §6 below stand.
+sample). Alex RATIFIED it the same day (its rulings S1–S11, DECISIONS "Composed
+surface appearance: a channel reads the surface sample"). Where that plan and
+§2.4 or §6 below differ, that plan wins.
 
 ---
 
@@ -1388,7 +1390,7 @@ the new cases): Python gate all suites PASS (run_tests 785, test_eval 1044);
 `texture_equiv` 251 → 277; `anim_equiv` 698, unchanged; `diag_surface` 317
 assets, 0 divergent; `same_source_equiv --strict` clean; `cargo test -p
 aitna-core` 1035 + new; `test_geo.py` all pass except the known
-degenerate-instancing fixture of the `B-ZFIGHT` plan.
+degenerate-instancing fixture of the `W-ZFIGHT` plan.
 
 **Found during the build (filed):** a procedural pattern under `uv:box` is a
 3-D field in Blender and a per-face 2-D field in the GLB, so a `wave` on a face

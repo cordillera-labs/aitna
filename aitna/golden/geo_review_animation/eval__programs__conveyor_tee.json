@@ -1,573 +1,21 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "left_cleats__0__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "left_cleats__1__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "left_cleats__3__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "left_cleats__4__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "left_cleats__6__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "left_cleats__7__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "out_cleats__4__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "out_cleats__5__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "out_cleats__6__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "out_cleats__7__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "right_cleats__0__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "right_cleats__1__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "right_cleats__2__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "right_cleats__4__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "right_cleats__5__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base_slab",
-        "right_cleats__7__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "left_cleats__1__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "left_cleats__3__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "left_cleats__5__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "left_cleats__7__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "out_cleats__0__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "out_cleats__3__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "out_cleats__4__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "out_cleats__5__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "out_cleats__6__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "out_cleats__7__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "right_cleats__1__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "right_cleats__3__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "right_cleats__5__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "junction_cap",
-        "right_cleats__7__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__1__cleat",
-        "left_rail_b"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__1__cleat",
-        "out_rail_a"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__2__cleat",
-        "out_cleats__0__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__3__cleat",
-        "out_cleats__1__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__3__cleat",
-        "out_rail_b"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__3__cleat",
-        "right_rail_a"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__5__cleat",
-        "out_cleats__3__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__5__cleat",
-        "out_rail_b"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__6__cleat",
-        "out_cleats__1__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__6__cleat",
-        "out_cleats__4__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__7__cleat",
-        "out_cleats__5__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_cleats__7__cleat",
-        "out_rail_a"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_rail_a",
-        "out_cleats__3__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_rail_b",
-        "out_cleats__3__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "left_rail_b",
-        "out_cleats__6__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__0__cleat",
-        "right_cleats__2__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__0__cleat",
-        "right_cleats__6__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__1__cleat",
-        "out_rail_a"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__1__cleat",
-        "right_cleats__3__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__1__cleat",
-        "right_cleats__7__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__2__cleat",
-        "right_cleats__4__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__2__cleat",
-        "right_rail_a"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__3__cleat",
-        "out_rail_b"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__3__cleat",
-        "right_cleats__1__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__3__cleat",
-        "right_cleats__5__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__4__cleat",
-        "right_cleats__2__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__4__cleat",
-        "right_cleats__6__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__5__cleat",
-        "out_rail_a"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__5__cleat",
-        "out_rail_b"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__5__cleat",
-        "right_cleats__3__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__5__cleat",
-        "right_rail_b"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__6__cleat",
-        "right_cleats__0__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__7__cleat",
-        "out_rail_a"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__7__cleat",
-        "right_cleats__1__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_cleats__7__cleat",
-        "right_cleats__5__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_rail_a",
-        "right_cleats__3__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_rail_a",
-        "right_cleats__5__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_rail_b",
-        "right_cleats__1__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "out_rail_b",
-        "right_cleats__7__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "left_cleats__5__cleat"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "right_cleats__3__cleat"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base_slab",
         "junction_cap"
@@ -575,7 +23,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base_slab",
         "left_rail_a"
@@ -583,7 +31,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base_slab",
         "left_rail_b"
@@ -591,7 +39,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base_slab",
         "out_rail_a"
@@ -599,7 +47,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base_slab",
         "out_rail_b"
@@ -607,7 +55,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base_slab",
         "right_rail_a"
@@ -615,7 +63,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base_slab",
         "right_rail_b"
@@ -623,7 +71,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "junction_cap",
         "left_rail_b"
@@ -631,7 +79,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "junction_cap",
         "out_rail_a"
@@ -639,7 +87,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "junction_cap",
         "out_rail_b"
@@ -647,7 +95,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "junction_cap",
         "right_rail_a"
@@ -655,7 +103,707 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-CLASH",
+      "depth": 0.017500000103830265,
+      "parts": [
+        "base_slab",
+        "left_cleats__0__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.027499997808917497,
+      "parts": [
+        "base_slab",
+        "left_cleats__1__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02749999780886905,
+      "parts": [
+        "base_slab",
+        "left_cleats__3__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01750000010402059,
+      "parts": [
+        "base_slab",
+        "left_cleats__4__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01750000010402376,
+      "parts": [
+        "base_slab",
+        "left_cleats__6__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02749999780886905,
+      "parts": [
+        "base_slab",
+        "left_cleats__7__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02999999780213352,
+      "parts": [
+        "base_slab",
+        "out_cleats__4__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.029999997802229044,
+      "parts": [
+        "base_slab",
+        "out_cleats__5__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.019999999747435736,
+      "parts": [
+        "base_slab",
+        "out_cleats__6__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.029999997802179084,
+      "parts": [
+        "base_slab",
+        "out_cleats__7__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01750000010382392,
+      "parts": [
+        "base_slab",
+        "right_cleats__0__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.027499997808917497,
+      "parts": [
+        "base_slab",
+        "right_cleats__1__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01750000010382392,
+      "parts": [
+        "base_slab",
+        "right_cleats__2__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.017500000103934942,
+      "parts": [
+        "base_slab",
+        "right_cleats__4__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02749999780886905,
+      "parts": [
+        "base_slab",
+        "right_cleats__5__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02749999780889731,
+      "parts": [
+        "base_slab",
+        "right_cleats__7__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500005099046911,
+      "parts": [
+        "junction_cap",
+        "left_cleats__1__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01250000509901004,
+      "parts": [
+        "junction_cap",
+        "left_cleats__3__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500005099046911,
+      "parts": [
+        "junction_cap",
+        "left_cleats__5__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500005098999492,
+      "parts": [
+        "junction_cap",
+        "left_cleats__7__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.020000003385378957,
+      "parts": [
+        "junction_cap",
+        "out_cleats__0__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.019999999747398266,
+      "parts": [
+        "junction_cap",
+        "out_cleats__3__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.019999996109408585,
+      "parts": [
+        "junction_cap",
+        "out_cleats__4__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.019999999747384995,
+      "parts": [
+        "junction_cap",
+        "out_cleats__5__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01999999974739549,
+      "parts": [
+        "junction_cap",
+        "out_cleats__6__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01999999974741839,
+      "parts": [
+        "junction_cap",
+        "out_cleats__7__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.007989899359145687,
+      "parts": [
+        "junction_cap",
+        "right_cleats__1__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.007989899359145687,
+      "parts": [
+        "junction_cap",
+        "right_cleats__3__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.007989899359145687,
+      "parts": [
+        "junction_cap",
+        "right_cleats__5__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.007989899359145687,
+      "parts": [
+        "junction_cap",
+        "right_cleats__7__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500002770695455,
+      "parts": [
+        "left_cleats__1__cleat",
+        "left_rail_b"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500002770728762,
+      "parts": [
+        "left_cleats__1__cleat",
+        "out_rail_a"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01749999844070047,
+      "parts": [
+        "left_cleats__2__cleat",
+        "out_cleats__0__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.016250005003432755,
+      "parts": [
+        "left_cleats__3__cleat",
+        "out_cleats__1__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500002770755407,
+      "parts": [
+        "left_cleats__3__cleat",
+        "out_rail_b"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500002770686573,
+      "parts": [
+        "left_cleats__3__cleat",
+        "right_rail_a"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01625001574937564,
+      "parts": [
+        "left_cleats__5__cleat",
+        "out_cleats__3__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500003019873853,
+      "parts": [
+        "left_cleats__5__cleat",
+        "out_rail_b"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.007630097476050724,
+      "parts": [
+        "left_cleats__6__cleat",
+        "out_cleats__1__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01749999844070027,
+      "parts": [
+        "left_cleats__6__cleat",
+        "out_cleats__4__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.016250005003351622,
+      "parts": [
+        "left_cleats__7__cleat",
+        "out_cleats__5__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500003021363771,
+      "parts": [
+        "left_cleats__7__cleat",
+        "out_rail_a"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.011949129244296064,
+      "parts": [
+        "left_rail_a",
+        "out_cleats__3__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.017500000103786252,
+      "parts": [
+        "left_rail_b",
+        "out_cleats__3__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014166662452080439,
+      "parts": [
+        "left_rail_b",
+        "out_cleats__6__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014166658856935176,
+      "parts": [
+        "out_cleats__0__cleat",
+        "right_cleats__2__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014166658856935176,
+      "parts": [
+        "out_cleats__0__cleat",
+        "right_cleats__6__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.008531079618244126,
+      "parts": [
+        "out_cleats__1__cleat",
+        "out_rail_a"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.015392145111139175,
+      "parts": [
+        "out_cleats__1__cleat",
+        "right_cleats__3__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014696709375413777,
+      "parts": [
+        "out_cleats__1__cleat",
+        "right_cleats__7__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.013750004725397669,
+      "parts": [
+        "out_cleats__2__cleat",
+        "right_cleats__4__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014166660397681292,
+      "parts": [
+        "out_cleats__2__cleat",
+        "right_rail_a"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01749999303581604,
+      "parts": [
+        "out_cleats__3__cleat",
+        "out_rail_b"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014696704053368105,
+      "parts": [
+        "out_cleats__3__cleat",
+        "right_cleats__1__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.015392137075138005,
+      "parts": [
+        "out_cleats__3__cleat",
+        "right_cleats__5__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014166658856935176,
+      "parts": [
+        "out_cleats__4__cleat",
+        "right_cleats__2__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014166658856935176,
+      "parts": [
+        "out_cleats__4__cleat",
+        "right_cleats__6__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.017499988046470672,
+      "parts": [
+        "out_cleats__5__cleat",
+        "out_rail_a"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.008531078552200448,
+      "parts": [
+        "out_cleats__5__cleat",
+        "out_rail_b"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014696707395117938,
+      "parts": [
+        "out_cleats__5__cleat",
+        "right_cleats__3__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.011949121941576353,
+      "parts": [
+        "out_cleats__5__cleat",
+        "right_rail_b"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.013750005254351631,
+      "parts": [
+        "out_cleats__6__cleat",
+        "right_cleats__0__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.017499993451510265,
+      "parts": [
+        "out_cleats__7__cleat",
+        "out_rail_a"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.00853107855543114,
+      "parts": [
+        "out_cleats__7__cleat",
+        "out_rail_b"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.015392144874789047,
+      "parts": [
+        "out_cleats__7__cleat",
+        "right_cleats__1__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014696704053368105,
+      "parts": [
+        "out_cleats__7__cleat",
+        "right_cleats__5__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500005098998937,
+      "parts": [
+        "out_rail_a",
+        "right_cleats__3__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500005098992276,
+      "parts": [
+        "out_rail_a",
+        "right_cleats__5__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500005098992276,
+      "parts": [
+        "out_rail_b",
+        "right_cleats__1__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.012500005098998937,
+      "parts": [
+        "out_rail_b",
+        "right_cleats__7__cleat"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "left_rail_b",
@@ -676,7 +824,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "junction_cap",
         "left_rail_b"
@@ -684,7 +832,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "junction_cap",
         "right_rail_a"
@@ -692,7 +840,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "left_cleats__2__cleat",
         "left_rail_b"
@@ -700,7 +848,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "left_cleats__2__cleat",
         "right_rail_a"
@@ -708,7 +856,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "left_rail_b",
         "right_cleats__6__cleat"
@@ -716,7 +864,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "right_cleats__6__cleat",
         "right_rail_a"

@@ -69,6 +69,18 @@ def collect():
         _ACTIVE.pop()
 
 
+@contextlib.contextmanager
+def suspended():
+    """Evaluate an expression that builds NO part. A `finish (faces from w)`
+    evaluates `w` to name its faces. A distribution inside `w` then runs a second
+    time, outside each part, and its copies are not copies of the model."""
+    _ACTIVE.append(None)
+    try:
+        yield
+    finally:
+        _ACTIVE.pop()
+
+
 def join_path(segments) -> str:
     """The segment list as the part-name prefix the evaluator gives this copy.
 

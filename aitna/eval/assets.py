@@ -724,7 +724,7 @@ ASSETS = [
 
     # ---- r33: FINISH ON A SEATED PART'S OWN FACE. Validates the engine fix — a face-
     #      region finish (`planar on P`/`cap on P`) on a part that is `attach`ed now lands
-    #      on the SEATED faces (was B-FINISH-EMPTY: the plane was charted in the part's
+    #      on the SEATED faces (was W-FINISH-EMPTY: the plane was charted in the part's
     #      pre-attach frame). Each brief's natural authoring seats a part on a host AND
     #      gives that seated part a DISTINCT finish on its OWN top face. No construct
     #      named. Graded by build + look: the seated part's top face is painted. ----
@@ -1252,4 +1252,81 @@ ASSETS = [
      "shelf. The top is darkened by grime in soft, uneven areas: where it is "
      "grimy the wood is darker and rougher, but its grain colour still shows "
      "through rather than being painted over."),
+    # ---- r53: features that no committed model uses (section, fill, faces as
+    # geometry, conical, spherical, smoothmin, bridge, once, connect, hash/rand,
+    # loft([...]) in place of skin, double_sided); constructs unnamed ----
+    ("cross_section_exhibit", "static",
+     'A museum exhibit on a wooden plinth. On the left stands a turned brass bottle, a solid of revolution with a hollow inside. On the right, upright in a slot, stands a steel plate 8 mm thick whose outline is exactly the shape you would see where a vertical cut through the middle of that same bottle passes through the metal. If the bottle changes, the plate changes with it.'),
+    ("pebble_tray", "static",
+     'A serving tray with a freeform, pebble-like outline: one smooth closed curve through seven points. The flat wooden base has exactly that outline, and a round brass bead runs along the same curve as a rim.'),
+    ("clad_reactor_pod", "static",
+     'A reactor pod for a science-fiction game: an upright body with seven flat sides that tapers toward the top. Every flat side carries its own armour plate, a slightly smaller copy of that side raised 30 mm off it, so that a dark groove shows between the plates.'),
+    ("channel_buoy", "static",
+     'A navigation buoy: a cone-shaped steel body on a round float. Two rings of small round lamps sit on the slope of the cone, eight lamps in each ring, and each lamp points straight out from the slope and not horizontally. A lantern sits on the tip.'),
+    ("deep_sea_observatory", "static",
+     'A deep-sea observation habitat: a large sphere on a short ring base. Ten round portholes with thick flanges sit on the sphere in two rows at different heights, each one flat against the sphere and pointing straight out from its center, with bolts on every flange.'),
+    ("ergonomic_saw_grip", "static",
+     'The handle of a hand saw as one organic piece: a palm swell, a neck and a forward horn flow into one another with soft, swollen transitions and no visible seam or edge between them. A steel blade mount is fixed at the front.'),
+    ("offset_vent_joiner", "static",
+     'An air duct assembly: a wide, low rectangular box and a smaller, square box that stands higher and further along. A closed duct with straight walls joins the end face of the first box to the facing end of the second one, and its shape adapts to whatever the two boxes are.'),
+    ("escape_pod_hatch", "dynamic",
+     'A round escape hatch in a wall panel. When the model plays, the hatch unlocks and swings open a single time, then it stays open. It does not close or repeat. A warning lamp beside it turns all the time.'),
+    ("lattice_launch_tower", "static",
+     'The base of a launch tower: a ring of eight feet on the ground, and above it a smaller ring of eight joints. Each foot is joined to the joint above it by one square strut, so the struts lean inward. A round platform lies on the upper ring.'),
+    ("stepping_stone_path", "static",
+     'A garden path of fourteen flat stepping stones in a gentle line. No two stones are the same: size, rotation and sideways offset vary from stone to stone in an irregular way, but the result is the same every time the model is built.'),
+    ("river_kayak", "static",
+     'A one-person river kayak. The hull is one smooth, closed body that passes through at least five different cross-sections from a narrow bow through a wide middle to a narrow stern. It has an oval cockpit opening with a rim, and a seat.'),
+    ("festival_banner", "static",
+     'A festival banner that hangs from a horizontal pole between two uprights: one thin sheet of cloth, 3 mm thick, that is deep red on the side facing the street and cream on the other side, with a dark hem at the bottom.'),
+    # r53, second pass: the feature IS named, to separate "nobody finds it" from
+    # "it does not work".
+    ("armoured_cargo_crate", "static",
+     'A military cargo crate: a plain box body, and on each of its side walls one raised armour sheet, 20 mm thick, that covers the whole wall. The lid on top is painted yellow. Build each armour sheet from the wall of the box itself with `faces(...)`, so that it follows when the box changes size.'),
+    ("kidney_side_table", "static",
+     'A side table with a kidney-shaped top on three legs. The outline of the top is one closed curve. Use `fill(...)` to make the solid table top from that curve, and run a thin metal edge band along the same curve.'),
+    ("workshop_fuel_locker", "static",
+     'A workshop corner with a steel locker and an oil drum beside it. The locker door is a framed, recessed panel: use `inset(...)` for it. The drum has a blue wall and two yellow flat ends: use `caps(...)` to paint the ends.'),
+    ("asteroid_cluster", "static",
+     'A cluster of twenty faceted asteroids for a space game. Size, position and turn differ for each asteroid, and every build gives the same cluster. Use `hash(...)` for the variation.'),
+    # ---- r51: the faces that a bevel or a round makes (AF-136): their
+    # default owner, and a finish on them alone ----
+    ("worn_ammo_box", "static",
+     "A steel ammunition box with a lid and a carry handle, painted olive drab. "
+     "The box and the lid have softly rounded edges. The paint is worn off along "
+     "every rounded edge, so bare bright steel shows there and nowhere else."),
+    ("gilded_keepsake_box", "static",
+     "A small black lacquered keepsake box on four short feet. Every edge of the "
+     "box body is cut at 45 degrees, and only those narrow cut strips are gilded; "
+     "the flat faces stay black."),
+    ("granite_brass_pedestal", "static",
+     "A display pedestal that is one solid piece: a square granite base with a "
+     "round brass column that grows out of its top. All the edges of the piece "
+     "are chamfered. The chamfers of the granite are polished to a pale grey, and "
+     "the column is brass all over, its own chamfered rim included."),
+    ("anodized_valve_block", "static",
+     "A black anodized aluminium valve block, a rectangular block with one large "
+     "bore straight through it from top to bottom. After the anodizing, a "
+     "machinist chamfered every edge, but only the chamfers around the top face "
+     "were left as bare bright metal; the wall of the bore is bare metal too."),
+    # ---- r54: a cut of n flat faces, and a cut along a part of an edge
+    # (constructs unnamed: no segment count, no edge range) ----
+    ("glass_paperweight", "static",
+     "A heavy rectangular clear-glass paperweight on a thin dark felt pad. The "
+     "edges of the glass are cut like a gem: across each edge there are exactly "
+     "three narrow flat facets with crisp lines between them, not a smooth curve."),
+    ("porch_post", "static",
+     "A square wooden porch post, 2.4 m tall, with a flat square cap on it. The "
+     "four long corners of the post are cut off at 45 degrees along the middle "
+     "part only: the bottom 40 cm and the top 40 cm of the post keep their full "
+     "square corners, as a carpenter's stopped chamfer does."),
+    ("desk_drawer_front", "animated",
+     "A small desk with one drawer that slides out. The drawer has no handle: "
+     "the middle third of the top front edge of its wooden front is rounded over "
+     "generously so that fingers can pull it, and the rest of that edge is "
+     "sharp."),
+    ("timber_trestle", "static",
+     "A trestle: one heavy horizontal beam on two pairs of splayed legs. The two "
+     "lower long edges of the beam have a chamfer that stops short of each end "
+     "of the beam; its two upper long edges are rounded along their whole length."),
 ]

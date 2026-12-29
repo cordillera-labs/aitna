@@ -1,0 +1,27 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.025302344212975465,
+      "parts": [
+        "arms__0__arm_assembly",
+        "arms__1__arm_assembly"
+      ],
+      "rest": 0.00732278903030424,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "arms__0__arm_assembly",
+    "arms__1__arm_assembly",
+    "base",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hangar_lamp.aitna",
+  "shape": "hangar_lamp",
+  "tier": "mechanism"
+}

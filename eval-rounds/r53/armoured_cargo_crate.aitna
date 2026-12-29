@@ -1,0 +1,46 @@
+# Military cargo crate: a plain box body, one armour sheet on each side wall,
+# and a yellow lid. Units are metres. The crate stands on the ground (z = 0).
+armoured_cargo_crate = shape {
+  param crate_length: distance in 0.6..2.0 = 1.2
+  param crate_width: distance in 0.4..1.4 = 0.8
+  param wall_height: distance in 0.3..1.2 = 0.6
+
+  let armour_thickness: distance = 0.02
+  let lid_thickness: distance = 0.07
+
+  part body = box((-crate_length/2, -crate_width/2, 0),
+                  (crate_length/2, crate_width/2, wall_height))
+
+  # Each sheet is the wall face of the body, thickened outward.
+  # The sheet follows the body when a size changes.
+  part armour_right = map(faces(body, normal:(1, 0, 0))) of { wall: Surface ->
+    wall |> thicken(armour_thickness)
+  }
+  part armour_left = map(faces(body, normal:(-1, 0, 0))) of { wall: Surface ->
+    wall |> thicken(armour_thickness)
+  }
+  part armour_back = map(faces(body, normal:(0, 1, 0))) of { wall: Surface ->
+    wall |> thicken(armour_thickness)
+  }
+  part armour_front = map(faces(body, normal:(0, -1, 0))) of { wall: Surface ->
+    wall |> thicken(armour_thickness)
+  }
+
+  # The lid covers the body and the top edges of the armour sheets.
+  # Its local origin is on its underside, so the seat is flush.
+  part lid = box((-crate_length/2 - armour_thickness, -crate_width/2 - armour_thickness, 0),
+                 (crate_length/2 + armour_thickness, crate_width/2 + armour_thickness, lid_thickness))
+  attach lid to:(planar(normal:(0, 0, 1)) on body) at:(0.5, 0.5)
+
+  # Colours are scene-linear.
+  let olive_paint: Material = material(base_colour:(0.07, 0.09, 0.035), metallic:0.2, roughness:0.7)
+  let armour_steel: Material = material(base_colour:(0.11, 0.12, 0.09), metallic:0.7, roughness:0.5)
+  let yellow_paint: Material = material(base_colour:(0.8, 0.52, 0.01), roughness:0.5)
+
+  finish body with:olive_paint
+  finish armour_right with:armour_steel
+  finish armour_left with:armour_steel
+  finish armour_back with:armour_steel
+  finish armour_front with:armour_steel
+  finish lid with:yellow_paint
+}

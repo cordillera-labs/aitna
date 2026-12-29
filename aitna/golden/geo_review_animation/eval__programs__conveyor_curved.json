@@ -1,111 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_0",
-        "exit_lip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_0",
-        "tile_base"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_1",
-        "tile_base"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_2",
-        "entry_lip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_2",
-        "exit_lip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_3",
-        "tile_base"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_4",
-        "entry_lip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_4",
-        "exit_lip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_5",
-        "tile_base"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_6",
-        "entry_lip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_6",
-        "exit_lip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_6",
-        "tile_base"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "cleat_7",
-        "tile_base"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "entry_lip",
         "tile_base"
@@ -113,11 +9,151 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "exit_lip",
         "tile_base"
       ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.010692745295941445,
+      "parts": [
+        "cleat_0",
+        "exit_lip"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.013064488850458134,
+      "parts": [
+        "cleat_0",
+        "tile_base"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02098155003109692,
+      "parts": [
+        "cleat_1",
+        "tile_base"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.009753173381492253,
+      "parts": [
+        "cleat_2",
+        "entry_lip"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.010692745295941445,
+      "parts": [
+        "cleat_2",
+        "exit_lip"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.013064488850458134,
+      "parts": [
+        "cleat_2",
+        "tile_base"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02098155003109692,
+      "parts": [
+        "cleat_3",
+        "tile_base"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.009753173381492253,
+      "parts": [
+        "cleat_4",
+        "entry_lip"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.010692745295941445,
+      "parts": [
+        "cleat_4",
+        "exit_lip"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02098155003109692,
+      "parts": [
+        "cleat_5",
+        "tile_base"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.009753173381492253,
+      "parts": [
+        "cleat_6",
+        "entry_lip"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.010692745295941445,
+      "parts": [
+        "cleat_6",
+        "exit_lip"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.013064488850458134,
+      "parts": [
+        "cleat_6",
+        "tile_base"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02098155003109692,
+      "parts": [
+        "cleat_7",
+        "tile_base"
+      ],
+      "rest": 0.0009210705922054343,
       "suppressed": false
     }
   ],
@@ -137,7 +173,7 @@
     "exit_lip",
     "tile_base"
   ],
-  "pieces": 2,
+  "pieces": 3,
   "rel": "aitna/eval/programs/conveyor_curved.aitna",
   "shape": "conveyor_curved",
   "tier": "animation"

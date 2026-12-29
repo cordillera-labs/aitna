@@ -72,7 +72,7 @@ pub enum Stage {
     /// prefix `atlas:` for the per-texel atlas bake.
     Bake,
     /// Sample the animation: [`crate::anim`]'s `bake_clip`,
-    /// `bake_named_clips`, `bake_material_clip` and `channel_tracks`. Each of
+    /// `bake_named_clips`, `bake_material_clips` and `channel_tracks`. Each of
     /// them compiles the shape again per key, so their compile time counts as
     /// [`Stage::Evaluate`].
     Animate,
@@ -80,7 +80,7 @@ pub enum Stage {
     /// channels and the JSON chunk. In `aitna-wasm`'s `build_glb`, with the
     /// bakes inside it taken out.
     GlbWrite,
-    /// The build-time geometry review, the `B-*` advisories:
+    /// The build-time geometry review:
     /// [`crate::review::review`]. The part realize inside it counts as
     /// [`Stage::Realize`].
     Review,
@@ -160,6 +160,28 @@ pub struct Timings {
     pub calls: [u32; 10],
     /// The labelled spans, in the order in which they closed.
     pub labelled: Vec<Labelled>,
+    /// How the joint rests at the values of a channel were made ([`JointRests`]).
+    pub joint_rests: JointRests,
+    /// How the build session made its part meshes ([`MeshCache`]).
+    pub mesh_cache: MeshCache,
+}
+
+/// The parts that a build session took from its mesh cache, and the parts that it
+/// realized. Both are 0 where no cache is in use (the CLI, the one-call entries).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MeshCache {
+    pub hits: u32,
+    pub misses: u32,
+}
+
+/// The two paths of [`crate::compile::joint_rests`]. `alone` is the number to
+/// watch: each one is a whole compile.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JointRests {
+    /// The values that came from a compile that another value needed.
+    pub shared: u32,
+    /// The values that cost a compile.
+    pub alone: u32,
 }
 
 impl Timings {
@@ -184,7 +206,9 @@ impl Timings {
     /// ```json
     /// { "aitna_timings": 1, "total_ms": 12.3, "unstaged_ms": 0.4,
     ///   "stages": [ { "stage": "parse", "ms": 0.2, "calls": 1 }, … ],
-    ///   "spans": [ { "stage": "realize", "label": "body", "ms": 3.1, "self_ms": 3.1 }, … ] }
+    ///   "spans": [ { "stage": "realize", "label": "body", "ms": 3.1, "self_ms": 3.1 }, … ],
+    ///   "joint_rests": { "shared": 47, "alone": 1 },
+    ///   "mesh_cache": { "hits": 34, "misses": 1 } }
     /// ```
     ///
     /// `stages` lists EVERY stage in pipeline order; `calls: 0` says that the
@@ -206,6 +230,8 @@ impl Timings {
                 "ms": r(l.ms),
                 "self_ms": r(l.self_ms),
             })).collect::<Vec<_>>(),
+            "joint_rests": { "shared": self.joint_rests.shared, "alone": self.joint_rests.alone },
+            "mesh_cache": { "hits": self.mesh_cache.hits, "misses": self.mesh_cache.misses },
         })
     }
 }
@@ -294,6 +320,27 @@ fn collect_inner<R>(
 /// True when a recorder is open on this thread.
 pub fn active() -> bool {
     REC.with(|r| r.borrow().is_some())
+}
+
+/// Count one compile of [`crate::compile::joint_rests`] that served `values`
+/// values.
+pub(crate) fn note_joint_rests(values: usize) {
+    REC.with(|r| {
+        if let Some(rec) = r.borrow_mut().as_mut() {
+            rec.out.joint_rests.alone += 1;
+            rec.out.joint_rests.shared += values as u32 - 1;
+        }
+    });
+}
+
+/// Count one part that a build session took from its mesh cache, or realized.
+pub fn note_mesh_cache(hit: bool) {
+    REC.with(|r| {
+        if let Some(rec) = r.borrow_mut().as_mut() {
+            let c = &mut rec.out.mesh_cache;
+            *(if hit { &mut c.hits } else { &mut c.misses }) += 1;
+        }
+    });
 }
 
 /// The guard of one span. The span closes when the guard drops.

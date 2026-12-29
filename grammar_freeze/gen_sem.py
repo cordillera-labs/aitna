@@ -73,7 +73,8 @@ CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
 MODULES_DIR = os.path.join("rust", "aitna-core", "tests", "sem_modules")
 # The rows `sem::check` implements, so the module manifest compares like for like
 # (the reference emits nothing else for these entries, but filter to be safe).
-MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE")
+MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE",
+                "E-UNBUILT")
 
 # The sort/facet-inference codes this parity suite pins per corpus asset:
 # E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
@@ -84,7 +85,7 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 # an unported/over-emitted row is not invisible to this multiset gate). Planar-
 # weld coplanarity stays deferred (symbolic coordinate eval). E-NAME is guarded
 # corpus-clean separately.
-SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE")
+SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE", "E-UNBUILT")
 
 # The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
 # idiomatic assets carry nudges (e.g. a `fn hull` captures the `hull` head) —
@@ -104,9 +105,16 @@ BOUNDARY = [
     ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
     ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),
     # E-SORT (dimension-by-sort + arg-sort)
-    ("extrude_solid", "d = extrude(cube(1))\n", "E-SORT"),
+    ("extrude_solid", "d = extrude(cube(1), 0.2)\n", "E-SORT"),
+    # a transform without its argument (AF-59)
+    ("scale_missing_factor", "d = cube(1) |> scale()\n", "E-ARG"),
+    ("scale_three_scalars", "d = cube(1) |> scale(1, 2, 3)\n", "E-ARG"),
+    ("extrude_missing_height", "d = disc(1) |> extrude()\n", "E-ARG"),
+    ("extrude_call_missing_height", "d = extrude(disc(1))\n", "E-ARG"),
     ("prim_arg_vec_radius", "d = cyl((1,2,3), 2)\n", "E-SORT"),
     ("arith_solid_plus", "d = cube(1) + cube(2)\n", "E-SORT"),
+    ("angle_unit_solid", "d = (cube(1))°\n", "E-SORT"),
+    ("turns_solid", "d = turns(cube(1))\n", "E-SORT"),
     # step 0 refused every operator on a Texture; step 2 (ruling R5) defines
     # `*`, `+`, `-`, and `/` and a unary `-` stay E-SORT
     ("arith_texture_divide", "d = texture(pattern: noise, scale: 8) / 2\n", "E-SORT"),
@@ -334,7 +342,7 @@ BOUNDARY = [
     # cap`; with no host it is refused, as both evaluators refuse it.
     ("cap_call_without_host_beside_let_cap",
      "d = shape {\n  let cap = sphere(1)\n  part a = cap(normal: (0, 0, 1))\n}\n",
-     "E-SORT"),
+     "E-ARG"),
     # A local `shape` named after a head is E-SHADOW-HEAD (RATIFIED by Alex,
     # 2026-10-21). The refusal is the ONLY code: the checker still types the call
     # as the instance, so `k:` adds no E-ARG.
@@ -408,8 +416,8 @@ BOUNDARY = [
      "s = shape {\n  part b = cyl(1, 2)\n"
      "  anchor rail = segment((0,0,0), (0,0,1))\n  attach b to:rail\n}\n", "E-DOF"),
     # E-CAP (capability-facet: right sort, wrong facet)
-    ("extrude_nonplanar_surface", "d = extrude(cylindrical on cyl(1,2))\n", "E-CAP"),
-    ("fill_open_path", "d = fill(arc(1, 0, 1))\n", "E-CAP"),
+    ("extrude_nonplanar_surface", "d = extrude(cylindrical on cyl(1,2), 0.2)\n", "E-CAP"),
+    ("fill_open_path", "d = fill(arc((0, 0, 0), 1, 0, 1))\n", "E-CAP"),
     ("bevel_smoothed_solid", "d = bevel(sphere(1), 0.1)\n", "E-CAP"),
     ("faces_smoothed_solid", "d = faces(sphere(1))\n", "E-CAP"),
     ("round_curved_surface", "d = round(cylindrical on cyl(1,2))\n", "E-CAP"),
@@ -418,7 +426,18 @@ BOUNDARY = [
     # is ill-posed → E-CAP (`_inf_Call` loft, checker.py 5279). A distinct
     # capability site from the surface-op E-CAPs above; surfaced by the fuzz_sem
     # CSG lever (was unported to sem.rs — loft had no topological gate).
-    ("loft_topology_mismatch", "d = loft(arc(1, 0, 1), disc(1))\n", "E-CAP"),
+    ("loft_topology_mismatch", "d = loft(arc((0, 0, 0), 1, 0, 1), disc(1))\n", "E-CAP"),
+    # `loft` takes two profiles by position, or ONE list of them, and `ruled:`. A third profile used
+    # to be dropped with no message, a list passed the check and failed in the
+    # realizer, and an unknown named argument did nothing → E-ARG.
+    ("loft_three_profiles", "d = loft(disc(1), disc(2), disc(3))\n", "E-ARG"),
+    ("loft_short_list", "d = loft([disc(1)])\n", "E-ARG"),
+    ("loft_computed_list", "d = loft(map(count:3) of { i -> disc(1) })\n", "E-ARG"),
+    ("loft_list_topology", "d = loft([disc(1), circle(1), arc((0, 0, 0), 1, 0, 1)])\n", "E-CAP"),
+    ("loft_list_solid", "d = loft([disc(1), disc(1), cube(1)])\n", "E-SORT"),
+    ("loft_unknown_named", "d = loft(disc(1), disc(2), smooth:true)\n", "E-ARG"),
+    ("loft_ruled_word", "d = loft([disc(1), disc(2), disc(1)], ruled:3)\n", "E-ARG"),
+    ("loft_solid_profile", "d = loft(cube(1), disc(1))\n", "E-SORT"),
     # E-BIND (`faces from X` provenance must NAME the operand)
     # `faces from <INLINE constructor>` — an inline `cube(1)` is a distinct object
     # from the one a boolean consumed, so it can't be tracked to its cut → E-BIND
@@ -549,7 +568,7 @@ BOUNDARY = [
     # a charted mark whose `on` host is a non-Surface (a Path) → E-SORT
     # (`_inf_charted_embed`, checker.py 500).
     ("mark_on_nonsurface_host",
-     "s = shape {\n  surface m = (disc(0.2) on arc(1, 0, 1)) @ (0.5, 0.5)\n}\n",
+     "s = shape {\n  surface m = (disc(0.2) on arc((0, 0, 0), 1, 0, 1)) @ (0.5, 0.5)\n}\n",
      "E-SORT"),
     # a charted-mark profile that is not disc/quad (v1) → E-CAP
     # (`_inf_charted_embed`, checker.py 487); an annulus mark is a planned extension.
@@ -594,6 +613,14 @@ BOUNDARY = [
     ("pattern_scale_and_pitch", "d = pattern(noise, scale:2, pitch:0.5)\n", "E-ARG"),
     ("pattern_pitch_nonpositive", "d = pattern(noise, pitch:0)\n", "E-ARG"),
     ("prim_arity_short", "d = cyl(1)\n", "E-ARG"),
+    ("strut_profile", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with strut(sphere(0.05))\n}\n", "E-ARG"),
+    ("strut_of_a_call", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with strut(cyl(0.02, 0.06))\n}\n", "E-ARG"),
+    ("strut_of_a_named_call", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  let v = cyl(0.02, 0.06)\n  part p = connect(a, a) with strut(v)\n}\n", "E-ARG"),
+    ("connect_with_no_strut", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with cyl(0.05, 1)\n}\n", "E-ARG"),
     ("prim_unknown_named", "d = cyl(radius:1, height:2, bogus:3)\n", "E-ARG"),
     ("combinator_bad_key", "d = ring(count:6, wibble:2)\n", "E-ARG"),
     ("radial_gap_hint", "d = radial(count:6, gap:2)\n", "E-ARG"),
@@ -812,6 +839,142 @@ BOUNDARY = [
     # unit tests instead).
     ("revolve_flat_disc", "d = disc(1) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
     ("revolve_flat_sector", "d = sector(1, 0, pi / 2) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
+    # `bevel` of a flat region has no effect (AF-95)
+    ("bevel_flat_region", "d = quad(1) |> bevel(0.1) |> extrude(0.1)\n", "W-BEVEL-FLAT"),
+    # `hull(a, b)` is `hull([a, b])` (AF-94)
+    ("fill_closed_catmull",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(catmull([a, (0, 1, 0), (-1, 0, 0), a])) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("fill_rim_of_a_disc",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(∂ (disc(1))) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("fill_ends_from_a_param",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(polyline([a, (0, 1, 0), (1, w, 0)])) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("fill_open_polyline",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(polyline([a, (0, 1, 0), (-1, 0, 0)])) |> extrude(0.1)\n}\n", "E-CAP"),
+    ("fill_segment_in_a_pipe",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = segment(a, (0, 0, 0)) |> fill |> extrude(0.1)\n}\n", "E-CAP"),
+    ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "CLEAN"),
+    ("hull_no_args", "d = hull()\n", "E-ARG"),
+    # `hull` (op-sem §3.6): the text decides between a flat region and a solid, and a
+    # value without points is refused. `extrude` reads the sort.
+    ("hull_flat_moved_in_the_plane",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), disc(1) |> move((w, 0, 0))]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_one_level_above_zero",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1) |> move((0, 0, 0.5)), disc(1) |> move((w, 0, 1 - 0.5))]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_level_below_zero",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1) |> move((0, 0, -0.5)), (1, w, -0.5)]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_turned_and_scaled",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(w), quad(1) |> rotz(0.3) |> scale(w)]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_2d_points",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([(0, 0), (1, 0), (0, w)]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_closed_path",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(circle(1)) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_weld",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(weld([disc(1), disc(1) |> move((1, 0, 0))])) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_radial",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(radial(6, w) of { disc(0.1) }) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_map",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(map(4) of { i: index -> disc(0.1) |> move((i, 0, 0)) }) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_linear",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(linear(4, (w, 0, 0)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_an_arc",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), arc((0, 0, 0), 2, 0, 1)]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_hull",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(hull([disc(1), disc(1) |> move((1, 0, 0))])) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_name",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(ends) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_stated_flat",
+     "fn slot(a: Surface): Surface = hull(a, a |> move((1, 0, 0)), flat: true)\n"
+     "s = shape {\n  param w: distance in 0..2 = 1\n"
+     "  part a = slot(disc(0.2) |> rotx(1)) |> extrude(0.1)\n"
+     "  part b = disc(1) |> move((0, 0, w)) |> hull((3, 0, w), flat: true) |> extrude(0.1)\n}\n",
+     "CLEAN"),
+    ("hull_stated_solid", "d = hull(disc(1), flat: false) |> extrude(0.1)\n", "E-SORT"),
+    ("hull_flat_is_a_word", "d = hull(disc(1), flat: 1)\n", "E-ARG"),
+    ("hull_no_other_argument", "d = hull(disc(1), ruled: true)\n", "E-ARG"),
+    ("hull_solid_a_param_is_the_height",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), disc(1) |> move((0, 0, w))]) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_solid_two_levels",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), disc(1) |> move((0, 0, 1))]) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_solid_a_tilt",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), disc(1) |> rotx(0.4)]) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_solid_a_solid_in_the_list",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), cube(1)]) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_solid_a_point_off_the_plane",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([(0, 0, 0), (1, 0, 0), (0, 1, w)]) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_solid_a_column",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
+    # a reserved head with no realizer says so
+    ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
+    # a bare vector is a position or a direction, so a transform of it has no one meaning
+    ("a_transform_of_a_point",
+     "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"
+     "  part a = cube(0.1) |> move(v)\n}\n", "E-SORT"),
+    ("a_scale_of_a_number", "s = shape {\n  let v = 3 |> scale(2)\n  part a = cube(v)\n}\n", "E-SORT"),
+    # a plain copy has no part name beside the parts of a shape (AF-231)
+    ("a_cycle_of_a_shape_and_a_solid",
+     "u = shape {\n  part b = cube(0.1)\n}\ns = shape {\n  let k = u() |> move((0, 0, 1))\n"
+     "  part a = ring(count: 4, radius: 1) of [k, cube(0.1)]\n}\n", "E-SORT"),
+    ("a_cycle_of_two_shapes",
+     "u = shape {\n  part b = cube(0.1)\n}\nv = shape {\n  part c = sphere(0.1)\n}\n"
+     "s = shape {\n  part a = ring(count: 4, radius: 1) of [u, v() |> rotz(1)]\n}\n", "CLEAN"),
+    ("square_and_plane_name_their_size",
+     "s = shape {\n  part a = square(size: 2) |> extrude(0.1)\n"
+     "  part b = plane(size: 2) |> move((0, 0, 1)) |> extrude(0.1)\n}\n", "CLEAN"),
+    # a retired head names its replacement
+    ("skin_is_retired",
+     "s = shape {\n  part a = skin([circle(1), circle(0.5) |> move((0, 0, 1))])\n}\n", "E-NAME"),
+    ("hull_of_a_number",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([cube(1), 3])\n}\n", "E-SORT"),
+    ("hull_of_a_frame",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(frame(origin: (0, 0, 1), normal: (0, 0, 1)))\n}\n", "E-SORT"),
+    ("hull_of_a_frame_set",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(ring(5, 1))\n}\n", "E-SORT"),
+    ("hull_of_a_halfspace",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(halfspace(normal: (0, 0, 1)))\n}\n", "E-CAP"),
+    ("hull_of_two_halfspaces",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(halfspace(normal: (0, 0, 1)) ∩ halfspace(normal: (1, 0, 0)))\n}\n", "E-CAP"),
+    ("hull_of_a_face_of_a_solid",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(planar(normal: (0, 0, 1)) on cube(1))\n}\n", "E-CAP"),
+    # the default `up` of a pivot turns the part (AF-138)
+    ("seat_turn", "d = shape {\n  part a = cube(1)\n  joint j = hinge a to:pivot((0, 0, 0.2)) "
+     "-> q: angle in 0..1 rest: 0\n}\n", "W-SEAT-TURN"),
+    # a surplus or a missing operand (AF-96)
+    ("disc_two_args", "d = disc(1, 2)\n", "E-ARG"),
+    ("segment_three_points", "d = segment((0,0,0), (0,0,1), (1,1,1))\n", "E-ARG"),
+    ("group_two_args", "d = group(cube(1), cube(2))\n", "E-ARG"),
+    ("extrude_two_heights", "d = quad(1) |> extrude(1, 2)\n", "E-ARG"),
+    ("bridge_one_arg", "d = bridge(cube(1))\n", "E-ARG"),
+    ("boundary_two_args", "d = boundary(quad(1), quad(2))\n", "E-ARG"),
     # W-CONST (a param pinned to a single value isn't a search variable — steer
     # to `let`). Both domain shapes: a one-element choice set, and a continuous
     # range whose bounds resolve equal. Param-statement only (a joint DOF domain

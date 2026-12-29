@@ -35,6 +35,7 @@ same AST-level transform ("first act of the Rust port", memory aitna-rust-core-p
 from __future__ import annotations
 from collections import namedtuple
 from aitna import ast as A
+from aitna import vocab
 
 # precedence, loose -> tight (mirrors GRAMMAR_SPEC §4; r7 moved |> below ∪ —
 # the loosest binary above `..`, so every infix chain binds before the pipe)
@@ -192,7 +193,7 @@ def _prec(n: A.Node) -> int:
     if isinstance(n, A.At):
         return P_AT
     if isinstance(n, A.Unary):
-        return P_UNARY
+        return P_ATOM if n.op in vocab.UNIT_OPS else P_UNARY
     if isinstance(n, A.Call):
         # a clause-bearing call is clause-free-operand-illegal when nested — force
         # parens by giving it the loosest precedence (§3.6 operand rule).
@@ -221,7 +222,7 @@ def _ends_open_at(n: A.Node) -> bool:
     if isinstance(n, A.Bin):
         return _ends_open_at(n.right)
     if isinstance(n, A.Unary):
-        return _ends_open_at(n.operand)
+        return n.op not in vocab.UNIT_OPS and _ends_open_at(n.operand)
     if isinstance(n, A.Pipe):
         return _ends_open_at(n.right)
     return False   # Call / Subscript / FieldAcc / Vec / List / Closure / atoms self-close
@@ -272,6 +273,11 @@ def _emit(n: A.Node) -> str:
     if isinstance(n, A.At):
         return f'{emit(n.base, P_AT)} @ {_emit_coord(n.coord)}'
     if isinstance(n, A.Unary):
+        if n.op in vocab.UNIT_OPS:
+            # a postfix unit glues to a NUM or to a parenthesized expression
+            x = _emit(n.operand)
+            bare = isinstance(n.operand, A.Num) and n.operand.val >= 0
+            return f'{x}{n.op}' if bare else f'({x}){n.op}'
         if n.op == '√':
             # √ is a whitespace-insensitive prefix op glued to its operand.
             return f'√{emit(n.operand, P_UNARY)}'

@@ -1,0 +1,67 @@
+# One-piece hand-saw handle with a steel blade mount.
+# +X is forward (toward the blade), +Z is up, Y is the handle thickness.
+ergonomic_saw_grip = shape {
+  param palm_r: distance in 0.026..0.034 = 0.030
+  param blend: distance in 0.006..0.018 = 0.012
+
+  # A tapered limb between two stations of the side outline (the XZ plane).
+  fn limb(x0: Distance, z0: Distance, r0: Distance, x1: Distance, z1: Distance, r1: Distance): Solid = {
+    let dx = x1 - x0
+    let dz = z1 - z0
+    result cone(r0, sqrt(dx*dx + dz*dz), r1) |> roty(atan2(dx, dz)) |> move(((x0 + x1)/2, 0, (z0 + z1)/2))
+  }
+
+  # A round station that closes the ends of the limbs.
+  fn knuckle(x: Distance, z: Distance, r: Distance): Solid = sphere(r) |> move((x, 0, z))
+
+  # Palm swell: butt, then the full belly under the palm.
+  let butt: Solid = knuckle(-0.050, -0.056, 0.017)
+  let lower_grip: Solid = limb(-0.050, -0.056, 0.017, -0.042, -0.012, 0.024)
+  let belly: Solid = knuckle(-0.042, -0.012, palm_r)
+
+  # Neck: rises from the palm and narrows at the web of the thumb.
+  let neck_rear: Solid = limb(-0.042, -0.012, 0.024, -0.012, 0.028, 0.015)
+  let waist: Solid = knuckle(-0.012, 0.028, 0.015)
+  let neck_front: Solid = limb(-0.012, 0.028, 0.015, 0.030, 0.036, 0.020)
+
+  # Front shoulder and the cheek that holds the blade mount.
+  let shoulder: Solid = knuckle(0.030, 0.036, 0.020)
+  let cheek: Solid = limb(0.030, 0.036, 0.020, 0.038, 0.004, 0.018)
+  let chin: Solid = knuckle(0.038, 0.004, 0.018)
+
+  # Forward horn: sweeps forward and up to a soft tip.
+  let horn_root: Solid = limb(0.030, 0.036, 0.018, 0.058, 0.050, 0.012)
+  let horn_bend: Solid = knuckle(0.058, 0.050, 0.012)
+  let horn_end: Solid = limb(0.058, 0.050, 0.012, 0.070, 0.072, 0.008)
+  let horn_tip: Solid = knuckle(0.070, 0.072, 0.009)
+
+  # Blend every mass into one body with no seam.
+  let palm_low: Solid = smoothmin(butt, lower_grip, k: blend)
+  let palm: Solid = smoothmin(palm_low, belly, k: blend)
+  let neck_a: Solid = smoothmin(palm, neck_rear, k: blend)
+  let neck_b: Solid = smoothmin(neck_a, waist, k: blend)
+  let neck: Solid = smoothmin(neck_b, neck_front, k: blend)
+  let front_a: Solid = smoothmin(neck, shoulder, k: blend)
+  let front_b: Solid = smoothmin(front_a, cheek, k: blend)
+  let front: Solid = smoothmin(front_b, chin, k: blend)
+  let horn_a: Solid = smoothmin(front, horn_root, k: blend)
+  let horn_b: Solid = smoothmin(horn_a, horn_bend, k: blend)
+  let horn_c: Solid = smoothmin(horn_b, horn_end, k: blend)
+  let body: Solid = smoothmin(horn_c, horn_tip, k: blend)
+
+  # Steel mount: a tang plate let into the front, split by the blade slot.
+  let tang: Solid = box((0.038, -0.006, -0.018), (0.076, 0.006, 0.022))
+  let blade_slot: Solid = box((0.060, -0.0007, -0.020), (0.080, 0.0007, 0.024))
+  let rivet: Solid = cyl(0.0035, 0.016) |> rotx(pi/2)
+  let rivet_low: Solid = rivet |> move((0.067, 0, -0.008))
+  let rivet_high: Solid = rivet |> move((0.067, 0, 0.012))
+
+  part grip = body ∖ tang
+  part blade_mount = ((tang |> bevel(0.0012)) ∖ blade_slot) ∪ rivet_low ∪ rivet_high
+
+  let beech: Material = material(base_colour:(0.30, 0.13, 0.05), roughness:0.45)
+  let steel: Material = material(base_colour:(0.55, 0.58, 0.62), metallic:1.0, roughness:0.28)
+
+  finish grip with:beech
+  finish blade_mount with:steel
+}

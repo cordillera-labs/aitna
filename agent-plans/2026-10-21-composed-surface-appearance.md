@@ -3,7 +3,8 @@
 **Date:** 2026-10-21
 **Status:** RATIFIED 2026-10-21: Alex ruled S1–S11 (§13) as proposed
 (DECISIONS, "Composed surface appearance: a channel reads the surface
-sample"). Steps 1–5 (§14) are in progress. Earlier status: MEASURED and
+sample"). Steps 1–5 (§14) are MERGED (2026-10-23): PR #27, with the follow-ups
+#29 (§14.2) and #30. Step 6 is next. Earlier status: MEASURED and
 DESIGNED. The evidence is
 `tools/render_parity_REPORT.md`. Alex set the scope on 2026-10-21: plan the
 whole feature, with `Frame` support for solid patterns from the start, a
@@ -471,7 +472,7 @@ A leaf's view, its frame, the new kernels, geometry leaves, the block's
 nodes and material `mix`/`layer` are all new information for a realizer. An
 old realizer that reads a solid leaf as a 2-D one draws the wrong field
 silently. Under R16, the change rides an IR major. IR 6.0 is reserved for
-`B-ZFIGHT` Part 2, so it joins that release or takes the next major (S9).
+`W-ZFIGHT` Part 2, so it joins that release or takes the next major (S9).
 
 ## 13. Rulings needed
 
@@ -485,7 +486,7 @@ silently. Under R16, the change rides an IR major. IR 6.0 is reserved for
 | **S6** | A standard library under a language-owned import root, versioned with the language, with sample goldens (§6.3). | YES; parameter names after a blind-author eval round. |
 | **S7** | Geometry fields G0–G2 now, computed over the part at rest pose from the denotation; G3 waits for an asset (§7). | YES. |
 | **S8** | Material `mix` and `layer` ship now; every channel mixes linearly (§9). | YES. The bollard meets milestone L's criteria. |
-| **S9** | The wire change: join IR 6.0 with `B-ZFIGHT` Part 2, or take the next major (§12). | Join 6.0 if Part 2 is not yet released when this is ready. |
+| **S9** | The wire change: join IR 6.0 with `W-ZFIGHT` Part 2, or take the next major (§12). | Join 6.0 if Part 2 is not yet released when this is ready. |
 | **S10** | The GLB bakes per part on a unique unwrap; Blender bakes the same raster; procedural zoom later (§10). | YES. |
 | **S11** | The pointful block over the sample (§8): its spelling. | A separate ruling, as the texture-sort plan step 3 already says; this plan needs only that it can read every view. |
 

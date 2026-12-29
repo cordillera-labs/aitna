@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "vent_body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/offset_vent_joiner.aitna",
+  "shape": "offset_vent_joiner",
+  "tier": "animation"
+}

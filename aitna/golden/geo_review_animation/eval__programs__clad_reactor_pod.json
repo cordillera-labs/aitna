@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "armour",
+        "body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "armour",
+          0.0020000744298827536
+        ]
+      ],
+      "parts": [
+        "armour",
+        "body"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "armour",
+    "body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/clad_reactor_pod.aitna",
+  "shape": "clad_reactor_pod",
+  "tier": "animation"
+}

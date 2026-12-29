@@ -20,6 +20,15 @@ use serde_json::Value;
 
 /// Default cut count for a `Bevel` whose wire omits `segments` (pre-2.1 IR):
 /// a single flat chamfer, matching the `bevel` op default.
+/// What the cuts of a `Bevel` are, when they are not samples of an arc. A reader refuses
+/// another word.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CutFaces {
+    /// Each cut is a flat face with sharp edges.
+    Flat,
+}
+
 fn bevel_segments_default() -> i64 {
     1
 }
@@ -152,6 +161,95 @@ pub(crate) fn line_pieces(pts: &[[f64; 3]]) -> Vec<Piece> {
         .collect()
 }
 
+/// The exact curve behind the sampled points of one `Path` of a part. The wire
+/// leaves `Path.pieces` out, so the compiler keeps the pair beside the part's
+/// `geo` (`PartNode::curves`), and the realizer finds the pieces by the points.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Curve {
+    pub pts: Vec<[f64; 3]>,
+    pub pieces: Vec<Piece>,
+}
+
+impl Geo {
+    /// The nodes that this node's GEOMETRY reads, in field order.
+    pub fn children_mut(&mut self) -> Vec<&mut Geo> {
+        match self {
+            Geo::Xf { child, .. }
+            | Geo::Offset { child, .. }
+            | Geo::Fracture { child, .. }
+            | Geo::Shell { child, .. }
+            | Geo::Fill { child }
+            | Geo::Section { solid: child, .. }
+            | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
+            Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
+                items.iter_mut().collect()
+            }
+            Geo::LoftN { sections, .. } => sections.iter_mut().collect(),
+            Geo::Smin { a, b, .. }
+            | Geo::Op { a, b, .. }
+            | Geo::Loft { a, b }
+            | Geo::Bridge { a, b } => a.as_deref_mut().into_iter().chain(b.as_deref_mut()).collect(),
+            Geo::Bevel { child, sel, .. } => {
+                child.as_deref_mut().into_iter().chain(sel.as_deref_mut()).collect()
+            }
+            Geo::Edges { child, other, .. } => {
+                child.as_deref_mut().into_iter().chain(other.as_deref_mut()).collect()
+            }
+            Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
+                profile.as_deref_mut().into_iter().collect()
+            }
+            Geo::Sweep { profile, rail } => {
+                profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The copies that a stamped value holds: the items of its groups
+    /// (`evaluator.py::_copies`).
+    pub fn copies(&self) -> usize {
+        match self {
+            Geo::Group { items, .. } => items.iter().map(Geo::copies).sum(),
+            Geo::Xf { child: Some(c), .. } => c.copies(),
+            _ => 1,
+        }
+    }
+
+    /// The CURVED paths of this value, for `PartNode::curves`. A path whose
+    /// pieces are all lines is the polyline its points state, so it is left out.
+    pub fn curves(&mut self) -> Vec<Curve> {
+        let mut out: Vec<Curve> = Vec::new();
+        let mut stack = vec![self];
+        while let Some(g) = stack.pop() {
+            if let Geo::Path { pts, pieces, .. } = g {
+                if pieces.iter().all(|p| matches!(p, Piece::Line { .. })) {
+                    continue;
+                }
+                let sampled = crate::curve::sample_pieces(pieces);
+                let same = serde_json::from_value::<Vec<[f64; 3]>>(pts.clone())
+                    .is_ok_and(|p| p == sampled);
+                if same && !out.iter().any(|c| c.pts == sampled) {
+                    out.push(Curve { pts: sampled, pieces: pieces.clone() });
+                }
+                continue;
+            }
+            stack.extend(g.children_mut());
+        }
+        out
+    }
+}
+
+/// [`Geo::copies`] of a wire `geo` payload.
+pub fn wire_copies(v: &Value) -> usize {
+    match v.get("$").and_then(Value::as_str) {
+        Some("Group") => {
+            v.get("items").and_then(Value::as_array).map_or(0, |a| a.iter().map(wire_copies).sum())
+        }
+        Some("Xf") => v.get("child").map_or(1, wire_copies),
+        _ => 1,
+    }
+}
+
 /// `skip_serializing_if` for a `bool` that is never written when false.
 fn is_false(b: &bool) -> bool {
     !*b
@@ -159,6 +257,12 @@ fn is_false(b: &bool) -> bool {
 
 /// A node in the symbolic geometry tree. The `$` tag is the reference geo type
 /// name (`Prim`, `Xf`, …), so the JSON matches `geo_to_json` exactly.
+/// The EXACT ends of a `segment(a, b)` value, `None` when an end is INEXACT. A
+/// segment keeps them through a name, a `fn` and an argument, so
+/// `axis(line(0.1))` is as exact as `axis(segment(…))`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SegEnds(pub Option<[[crate::exactnum::Exact; 3]; 2]>);
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "$")]
 // `MaterialDef` holds eleven nullable channels as `Value`; a `Box` per field would
@@ -167,7 +271,7 @@ fn is_false(b: &bool) -> bool {
 #[allow(clippy::large_enum_variant)]
 pub enum Geo {
     /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially). `x` is
-    /// its exact form (`B-ZFIGHT` Part 2): `m` is then
+    /// its exact form (`W-ZFIGHT` Part 2): `m` is then
     /// its lowering, and the 6.0 wire writes the chain in its place
     /// ([`crate::wire6`]).
     Mat4 {
@@ -230,6 +334,15 @@ pub enum Geo {
         fillet: f64,
     },
 
+    /// `hull([a, b, …])` (`geo.py::Hull`): the convex hull of the points of all items.
+    /// The loose points of the call are ONE `Path` at the end of `items`. The result is a
+    /// solid, or a flat region when all points lie in one plane; the evaluator refuses a
+    /// flat set that the checker typed as a solid (op-sem §3.6).
+    Hull {
+        #[serde(default)]
+        items: Vec<Geo>,
+    },
+
     /// `smoothmin a b k:` / `a |> smoothmin b k:` (`geo.py:286`) — the binary
     /// smooth-minimum of two fields, an ORGANIC blend rather than a boolean. `k` is
     /// a smoothness AMOUNT, not a geometric radius, and defaults to 0.05 — the
@@ -264,6 +377,10 @@ pub enum Geo {
         sel: Option<Box<Geo>>,
         #[serde(default = "bevel_segments_default")]
         segments: i64,
+        /// A `bevel` with more than one cut: each cut is a flat face with sharp edges,
+        /// and not a sample of an arc. Absent for a `round` and for one cut (IR 7.0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        faces: Option<CutFaces>,
     },
 
     /// A boolean (`union` / `diff` / `intersect`).
@@ -293,6 +410,10 @@ pub enum Geo {
         pts: Value,
         #[serde(skip)]
         pieces: Vec<Piece>,
+        /// Set when the value is a `segment(a, b)`, the reference's tagged
+        /// `("segment", a, b)` tuple. Value-layer only, as `pieces` is.
+        #[serde(skip)]
+        seg: Option<std::rc::Rc<SegEnds>>,
     },
 
     /// A profile swept along a rail path.
@@ -327,6 +448,18 @@ pub enum Geo {
         b: Option<Box<Geo>>,
     },
 
+    /// `loft([a, b, c, …])` (`geo.py::LoftN`, IR 7.0): ONE surface through three
+    /// or more sections. `curves` holds the exact pieces of each section in the
+    /// frame of this node, matched: every list has the same length, and piece `j`
+    /// of one section goes with piece `j` of the next one, each by its own
+    /// parameter. An `Arc` here can have a `u` and a `v` that are neither unit nor
+    /// perpendicular (an ellipse).
+    LoftN {
+        sections: Vec<Geo>,
+        curves: Vec<Vec<Piece>>,
+        ruled: bool,
+    },
+
     /// A zero-DOF auto-face loft between two built SOLIDS (`geo.py:339` — `a`/`b`):
     /// each solid's nearest usable flat face is picked and a wall skinned between
     /// them, with no author-supplied profiles. Symbolic here — the face pick and the
@@ -356,6 +489,11 @@ pub enum Geo {
         other: Option<Box<Geo>>,
         #[serde(default)]
         index: Option<i64>,
+        /// `edge @ lo..hi`: the part of each path between two fractions of its length,
+        /// from the end that is first in x, then in y, then in z. Absent when the source
+        /// has no range (IR 7.0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        span: Option<[f64; 2]>,
     },
 
     /// Destructively split ONE solid into a Group of fragment solids — the 3-D
@@ -520,6 +658,22 @@ pub enum Geo {
         #[serde(default)]
         base: Option<Box<Geo>>,
         side: String,
+    },
+
+    /// `fill(path)` — the flat region that a closed path bounds (`geo.py::Fill`).
+    Fill {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+    },
+
+    /// `section(solid, plane)` — the flat region where a plane cuts a solid
+    /// (`geo.py::Section`). `point: null` is the centre of the solid's bounds.
+    Section {
+        #[serde(default)]
+        solid: Option<Box<Geo>>,
+        #[serde(default)]
+        point: Option<[f64; 3]>,
+        normal: [f64; 3],
     },
 
     /// `faces X` / `faces from X` — a solid's faces as mountable Surfaces, in a

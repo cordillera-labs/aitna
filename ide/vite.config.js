@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import { getBuildId, getWasmVersion } from "./tools/build-info.mjs";
+import { optionalServiceProbePlugin } from "./tools/optional-service-probe.mjs";
 
 // Dev: `pnpm dev` proxies /api to the aitna service (python -m aitna.service).
 // Prod: `pnpm build` → dist/, served BY the service via --ui ide/dist (same
@@ -36,7 +37,7 @@ export default defineConfig({
   define: {
     __AITNA_BUILD_ID__: JSON.stringify(BUILD_ID),
   },
-  plugins: [versionJsonPlugin()],
+  plugins: [versionJsonPlugin(), optionalServiceProbePlugin()],
   server: {
     port: 5199,
     strictPort: true,

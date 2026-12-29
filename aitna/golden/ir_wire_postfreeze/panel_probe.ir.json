@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 6,
+  "aitna_ir": 7,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
@@ -1863,7 +1863,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 98,
+        "end_col": 100,
         "end_line": 32,
         "kind": "part",
         "line": 32,

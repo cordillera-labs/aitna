@@ -255,6 +255,44 @@ def clip_duration(loop_secs: Optional[float]) -> float:
     return float(loop_secs) if loop_secs else DEFAULT_PERIOD
 
 
+def fair_count(n: int, cycles) -> int:
+    """The least sample count from `n` up that shares no factor with any of
+    `cycles`. A channel that runs `c` cycles in a shared loop, read at `n` even
+    samples, shows `n / gcd(n, c)` phases; at this count each channel shows all
+    of them. The Rust twin is `rigmath::fair_count`."""
+    n = max(1, n)
+    while any(math.gcd(n, max(1, c)) != 1 for c in cycles):
+        n += 1
+    return n
+
+
+#: The least count of a clip that a rate sizes, the most keys of one clip, and the
+#: keys for each second when the caller states nothing. The Rust twins are
+#: `rigmath::MIN_KEYS`, `MAX_KEYS` and `KeyRate::default`.
+MIN_KEYS, MAX_KEYS, KEYS_PER_SECOND = 24, 2400, 24.0
+
+
+def clip_keys(duration: float, grid: int = 1, per_second: float = KEYS_PER_SECOND,
+              count: Optional[int] = None) -> int:
+    """The keys of a clip of `duration` seconds, without the one that closes the
+    loop. `count` is exact, for each clip. A rate gives at least `MIN_KEYS`, and
+    takes the next multiple of `grid` (`key_grid`) when that costs a quarter more
+    at most, so that a key falls on each extreme. The Rust twin is
+    `rigmath::clip_keys`."""
+    if count is not None:
+        return min(max(count, 1), MAX_KEYS)
+    n = min(max(math.ceil(duration * per_second - 1e-9), MIN_KEYS), MAX_KEYS)
+    on_grid = -(-n // max(1, grid)) * max(1, grid)
+    return on_grid if on_grid <= min(n + n // 4, MAX_KEYS) else n
+
+
+def key_grid(cycles) -> int:
+    """The least count that puts a key on each extreme of each channel. `cycles`
+    holds `(cycles in the shared loop, is it a pingpong)`: a `pingpong` turns in the
+    middle of a cycle. The Rust twin is `rigmath::key_grid`."""
+    return math.lcm(1, *(max(1, c) * (2 if pingpong else 1) for c, pingpong in cycles))
+
+
 def sweep_value(meta, phase: float, ease=None) -> float:
     """The driver's value at total phase `phase` (cycles, may exceed 1) — the
     continuous form of render.sweep_values (which samples this at frame ticks).

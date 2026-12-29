@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CARRY",
+      "code": "I-CARRY",
       "joint": "ram_slide",
       "parts": [
         "connecting_rod"
@@ -9,15 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
-      "parts": [
-        "crosshead",
-        "ram"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "columns",
         "crosshead"
@@ -25,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "columns",
         "lower_tie"
@@ -33,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "connecting_rod",
         "crosshead"
@@ -41,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "connecting_rod",
         "flywheel"
@@ -49,7 +41,17 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-CLASH",
+      "depth": 0.09000003221133768,
+      "parts": [
+        "crosshead",
+        "ram"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "columns",
@@ -77,7 +79,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "columns",
         "crosshead"
@@ -85,7 +87,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "columns",
         "lower_tie"

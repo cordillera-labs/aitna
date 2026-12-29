@@ -181,9 +181,75 @@ fn closed_and_oriented(m: &Mesh) -> Result<(), String> {
 /// Broadphase is a uniform grid over triangle AABBs, so the cost is linear in
 /// the triangle count for the meshes this corpus builds.
 fn self_intersects(m: &Mesh) -> bool {
+    let mut hit = false;
+    each_crossing(m, &mut |_, _| {
+        hit = true;
+        true
+    });
+    hit
+}
+
+/// What the proper crossings of one mesh amount to.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Crossing {
+    /// The number of triangle pairs that cross.
+    pub pairs: usize,
+    /// The deepest crossing. The depth of one crossing is the least move that
+    /// undoes it: the distance from the nearer end of the edge to the plane of the
+    /// triangle, or from the hit point to the nearest side of the triangle.
+    pub depth: f64,
+    /// An UPPER BOUND on the volume that the surface encloses twice. A pair with
+    /// depth `d` adds `d` times the area of its smaller triangle.
+    pub volume_bound: f64,
+}
+
+/// The [`Crossing`] of `m`, or `None` when no two of its triangles cross.
+pub(crate) fn crossing(m: &Mesh) -> Option<Crossing> {
+    let mut c = Crossing::default();
+    each_crossing(m, &mut |depth, area| {
+        c.pairs += 1;
+        c.depth = c.depth.max(depth);
+        c.volume_bound += depth * area;
+        false
+    });
+    (c.pairs > 0).then_some(c)
+}
+
+thread_local! {
+    /// The deepest [`Crossing`] that the gate let through since the last
+    /// [`take_admitted_crossing`].
+    static ADMITTED: std::cell::Cell<Option<Crossing>> = const { std::cell::Cell::new(None) };
+    /// Is a review in progress? Only the review reads [`ADMITTED`], and the test that
+    /// fills it was up to a third of a realize, so a build does not run it.
+    static MEASURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` and measure the crossings of each operand of the kernel's own making.
+pub(crate) fn measuring<R>(f: impl FnOnce() -> R) -> R {
+    struct Off;
+    impl Drop for Off {
+        fn drop(&mut self) {
+            MEASURE.with(|m| m.set(false));
+        }
+    }
+    let _off = Off;
+    MEASURE.with(|m| m.set(true));
+    f()
+}
+
+/// Take, and clear, the deepest crossing that a boolean of this thread accepted
+/// in an operand of the kernel's own making. A caller that wants the answer for
+/// one part takes it before and after it realizes the part.
+pub(crate) fn take_admitted_crossing() -> Option<Crossing> {
+    ADMITTED.with(std::cell::Cell::take)
+}
+
+/// Call `visit` with the depth of each proper crossing of two non-adjacent
+/// triangles, and the area of the smaller triangle, until `visit` returns true.
+fn each_crossing(m: &Mesh, visit: &mut dyn FnMut(f64, f64) -> bool) {
     let n = m.tris.len();
     if n < 4 {
-        return false;
+        return;
     }
     let tri = |i: usize| {
         let t = m.tris[i];
@@ -192,6 +258,14 @@ fn self_intersects(m: &Mesh) -> bool {
             m.pos[t[1] as usize],
             m.pos[t[2] as usize],
         ]
+    };
+    let area = |p: [Vec3; 3]| {
+        let c = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
+        0.5 * dot3(c, c).sqrt()
+    };
+    let crosses = |(i, j): (usize, usize), visit: &mut dyn FnMut(f64, f64) -> bool| {
+        let (p, q) = (tri(i), tri(j));
+        tris_cross(p, q).is_some_and(|d| visit(d, area(p).min(area(q))))
     };
     // grid cell = the mean triangle AABB diagonal, so each triangle lands in a
     // handful of cells.
@@ -238,8 +312,11 @@ fn self_intersects(m: &Mesh) -> bool {
             for j in 0..n {
                 if j != i && !share_vertex(m.tris[i], m.tris[j]) {
                     let pair = if i < j { (i, j) } else { (j, i) };
-                    if tested.insert(pair) && tris_cross(tri(pair.0), tri(pair.1)) {
-                        return true;
+                    if !tested.insert(pair) {
+                        continue;
+                    }
+                    if crosses(pair, &mut *visit) {
+                        return;
                     }
                 }
             }
@@ -264,13 +341,15 @@ fn self_intersects(m: &Mesh) -> bool {
                     continue;
                 }
                 let pair = if i < j { (i, j) } else { (j, i) };
-                if tested.insert(pair) && tris_cross(tri(pair.0), tri(pair.1)) {
-                    return true;
+                if !tested.insert(pair) {
+                    continue;
+                }
+                if crosses(pair, &mut *visit) {
+                    return;
                 }
             }
         }
     }
-    false
 }
 
 fn share_vertex(a: [u32; 3], b: [u32; 3]) -> bool {
@@ -284,16 +363,21 @@ fn share_vertex(a: [u32; 3], b: [u32; 3]) -> bool {
 /// volume somewhere and are not crossings. Only a STRICT sign change of the
 /// two endpoints against the other triangle's plane, with a strictly interior
 /// hit, counts.
-fn tris_cross(p: [Vec3; 3], q: [Vec3; 3]) -> bool {
-    edge_through(p, q) || edge_through(q, p)
+/// The answer is the depth of the deeper crossing ([`Crossing::depth`]).
+fn tris_cross(p: [Vec3; 3], q: [Vec3; 3]) -> Option<f64> {
+    match (edge_through(p, q), edge_through(q, p)) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    }
 }
 
-fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> bool {
+fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> Option<f64> {
     let n = cross3(sub3(t[1], t[0]), sub3(t[2], t[0]));
     let area2 = dot3(n, n);
     if area2 == 0.0 {
-        return false;
+        return None;
     }
+    let mut deepest: Option<f64> = None;
     for (a, b) in [(e[0], e[1]), (e[1], e[2]), (e[2], e[0])] {
         let da = dot3(n, sub3(a, t[0]));
         let db = dot3(n, sub3(b, t[0]));
@@ -310,10 +394,21 @@ fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> bool {
             .iter()
             .all(|&(u, v)| dot3(n, cross3(sub3(v, u), sub3(x, u))) > 0.0);
         if inside {
-            return true;
+            // The least move that undoes the crossing: pull the nearer end back to
+            // the plane, or move the edge across the nearest side of the triangle.
+            let to_side = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
+                .iter()
+                .map(|&(u, v)| {
+                    let (side, r) = (sub3(v, u), sub3(x, u));
+                    let c = cross3(side, r);
+                    (dot3(c, c) / dot3(side, side)).sqrt()
+                })
+                .fold(f64::INFINITY, f64::min);
+            let d = (da.abs().min(db.abs()) / area2.sqrt()).min(to_side);
+            deepest = Some(deepest.map_or(d, |x| x.max(d)));
         }
     }
-    false
+    deepest
 }
 
 fn sub3(a: Vec3, b: Vec3) -> Vec3 {
@@ -353,6 +448,16 @@ pub(crate) fn operand_passes_gate(m: &Mesh) -> bool {
 /// The full input gate, on the WELDED mesh: closed, consistently wound,
 /// non-degenerate in volume, and free of self-crossings.
 fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
+    check_closed(m, which)?;
+    if self_intersects(m) {
+        return Err(format!("boolean operand {which} self-intersects"));
+    }
+    Ok(())
+}
+
+/// The part of [`check_operand`] that each operand must pass: closed,
+/// consistently wound, and not zero-thickness.
+fn check_closed(m: &Mesh, which: &str) -> Result<(), String> {
     if m.tris.is_empty() {
         return Err(format!("boolean operand {which} has no triangles"));
     }
@@ -361,9 +466,6 @@ fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
     })?;
     if m.signed_volume() == 0.0 {
         return Err(format!("boolean operand {which} is zero-thickness"));
-    }
-    if self_intersects(m) {
-        return Err(format!("boolean operand {which} self-intersects"));
     }
     Ok(())
 }
@@ -402,7 +504,21 @@ fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
 /// mesh for no gain.
 fn to_kernel(m: &Mesh, which: &str) -> Result<Operand, String> {
     let w = gated(m);
-    check_operand(&w, which)?;
+    // The kernel's own output is exempt from the crossing test, and from that test
+    // alone (DECISIONS, "The kernel's own output skips the crossing test").
+    if m.is_kernel_output() {
+        check_closed(&w, which)?;
+        let measured = MEASURE.with(std::cell::Cell::get).then(|| crossing(&w));
+        if let Some(c) = measured.flatten() {
+            ADMITTED.with(|x| {
+                if x.get().is_none_or(|old| old.depth < c.depth) {
+                    x.set(Some(c));
+                }
+            });
+        }
+    } else {
+        check_operand(&w, which)?;
+    }
     let mesh = MeshGL {
         num_prop: 3,
         vert_properties: w
@@ -450,9 +566,7 @@ struct Operand {
 }
 
 /// The `face_id` to import each of `w`'s triangles with: the provenance id of
-/// the KERNEL's own coplanar face that triangle belongs to. `None` when the
-/// port cannot pair every triangle with a kernel triangle, and the operand then
-/// goes to the kernel untagged.
+/// the KERNEL's own coplanar face that triangle belongs to.
 ///
 /// **Why the id must be constant across a face.** `face_id` is not an inert
 /// tag. `TriRef::same_face` compares it, and `edge_op::collapse_edge` refuses to
@@ -475,12 +589,20 @@ struct Operand {
 ///
 /// This is also the reference's own granularity: `aitna_prov` is a per-FACE
 /// Blender attribute, so a per-face id is parity, not a compromise.
+///
+/// **A triangle without a partner keeps its own id.** On import the kernel
+/// removes degenerate triangles, so an operand that is itself a boolean result
+/// often has a few slivers with no kernel triangle. Such a sliver takes its own
+/// provenance id, and every paired triangle takes the id of its face. The rule
+/// was once all or nothing: ONE dropped sliver discarded the provenance of the
+/// whole operand, and each `finish (faces from …)` on it then painted nothing.
+/// `None` remains for a kernel mesh that carries no face ids at all.
 fn per_face_ids(man: &Manifold, w: &Mesh) -> Option<Vec<u32>> {
     let g = man.get_mesh_gl(-1);
     let np = g.num_prop as usize;
     let num_tri = g.tri_verts.len() / 3;
-    if g.face_id.len() != num_tri || num_tri != w.tris.len() {
-        return None; // the kernel dropped or merged a triangle — no pairing
+    if g.face_id.len() != num_tri {
+        return None;
     }
     let mut by_key: HashMap<[[u32; 3]; 3], usize> = HashMap::new();
     for (i, t) in w.tris.iter().enumerate() {
@@ -489,9 +611,8 @@ fn per_face_ids(man: &Manifold, w: &Mesh) -> Option<Vec<u32>> {
             pos_key(w.pos[t[1] as usize]),
             pos_key(w.pos[t[2] as usize]),
         ]);
-        if by_key.insert(k, i).is_some() {
-            return None; // two identical triangles — the pairing is ambiguous
-        }
+        // of two identical triangles the FIRST one pairs, by index
+        by_key.entry(k).or_insert(i);
     }
     let vert = |v: u32| -> [u32; 3] {
         let o = v as usize * np;
@@ -501,21 +622,15 @@ fn per_face_ids(man: &Manifold, w: &Mesh) -> Option<Vec<u32>> {
             f32_key(g.vert_properties[o + 2]),
         ]
     };
-    // the port's triangle behind each kernel triangle, and each kernel face's id
-    let mut of_tri: Vec<usize> = Vec::with_capacity(num_tri);
+    let mut out: Vec<u32> = (0..w.tris.len()).map(|i| w.prov_of(i)).collect();
     let mut face_prov: HashMap<u32, u32> = HashMap::new();
     for (j, t) in g.tri_verts.as_chunks::<3>().0.iter().enumerate() {
         let k = tri_key([vert(t[0]), vert(t[1]), vert(t[2])]);
-        let i = *by_key.get(&k)?;
-        of_tri.push(i);
+        let Some(&i) = by_key.get(&k) else { continue };
         // FIRST triangle wins, by kernel triangle index: one coplanar face is
         // normally one node's work, and where two nodes DO contribute coplanar
         // triangles to one face the choice must still be deterministic.
-        face_prov.entry(g.face_id[j]).or_insert(w.prov_of(i));
-    }
-    let mut out = vec![crate::realize::PROV_UNSET; num_tri];
-    for (j, &i) in of_tri.iter().enumerate() {
-        out[i] = face_prov[&g.face_id[j]];
+        out[i] = *face_prov.entry(g.face_id[j]).or_insert(w.prov_of(i));
     }
     Some(out)
 }
@@ -747,6 +862,7 @@ fn pair_ids(a: &Mesh, b: &Mesh) -> Option<(Mesh, Mesh, PairBack)> {
         let mut out = Mesh {
             pos: m.pos.clone(),
             tris: m.tris.clone(),
+            kernel_mark: m.kernel_mark, // the same positions and triangles
             ..Mesh::default()
         };
         if ids.iter().any(|&i| i != crate::realize::PROV_UNSET) {
@@ -828,6 +944,13 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     // here: the repair runs, and every signed island the repair flipped is
     // flipped back, so a cavity stays a cavity.
     recalc_preserve_cavities(&mut out);
+    // An operand can now carry a crossing of the kernel's own making, so the
+    // result proves its topology here, and not at the next boolean, which a last
+    // step does not have.
+    closed_and_oriented(&out)
+        .map_err(|why| format!("the kernel returned an open surface ({why})"))?;
+    out.mark_kernel_output();
+    out.field = both_fields(a, b);
     Ok(Some(out))
 }
 
@@ -974,6 +1097,38 @@ fn drop_noise_vertices(
         .collect()
 }
 
+/// Triangulate the region that `polys` bounds, holes and all, with the kernel's
+/// own triangulator: the code the kernel caps an extrusion with. The indices
+/// count the points of all contours in order.
+///
+/// The epsilon is negative on purpose. The triangulator reads a negative value
+/// as "derive the tolerance from the extent of the contours", and the kernel's
+/// own extrusion passes `-1.0`.
+///
+/// The fill is CHECKED, because a folded fill is a wrong surface that no volume
+/// gate reports: the signed area of a folded pair cancels. `manifold-rust` 0.9.2
+/// returned such a fill for a disc with three holes (RESEARCH, "`manifold-rust`
+/// before 0.10.0 folds a face that has two or more holes"). A fill without a
+/// fold has one winding, so its signed area equals its absolute area.
+fn fill_contours(
+    polys: &[Vec<manifold_rust::linalg::Vec2>],
+) -> Result<Vec<manifold_rust::linalg::IVec3>, String> {
+    let polys = polys.to_vec();
+    let tris = manifold_rust::polygon::triangulate(&polys, -1.0, false);
+    let flat: Vec<_> = polys.iter().flatten().collect();
+    let (mut signed, mut absolute) = (0.0f64, 0.0f64);
+    for t in &tris {
+        let (a, b, c) = (flat[t.x as usize], flat[t.y as usize], flat[t.z as usize]);
+        let area2 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        signed += area2;
+        absolute += area2.abs();
+    }
+    if absolute > signed.abs() * (1.0 + 1e-6) {
+        return Err("the fill of a planar region folds over itself".into());
+    }
+    Ok(tris)
+}
+
 fn planar_boolean_in(
     a: &Mesh,
     b: &Mesh,
@@ -1013,7 +1168,7 @@ fn planar_boolean_in(
     }
     // Ear-clip the region, holes and all, with the kernel's own triangulator —
     // the same code the kernel uses to cap an extrusion.
-    let tris = manifold_rust::polygon::triangulate(&polys, 0.0, false);
+    let tris = fill_contours(&polys)?;
     let mut flat: Vec<Vec3> = Vec::new();
     for c in &polys {
         for q in c {
@@ -1078,7 +1233,17 @@ fn planar_boolean_in(
             .collect();
         out.set_tex_maps(&maps);
     }
+    out.field = both_fields(a, b);
     Ok(Some(out))
+}
+
+/// The normal field of a boolean: the fields of both operands. A piece of a cut
+/// face lies in the facet it came from, and `shade::corner_normals` finds it
+/// there, so the kernel needs no new face id.
+fn both_fields(a: &Mesh, b: &Mesh) -> crate::shade::NormalField {
+    let mut f = a.field.clone();
+    f.extend(&b.field);
+    f
 }
 
 /// Is `p` inside the 2-D triangle `v`? Orientation-agnostic: the three edge
@@ -1136,7 +1301,7 @@ pub(crate) fn union_regions_xy(contour_sets: &[Vec<Vec<[f64; 2]>>], z0: f64) -> 
     if polys.is_empty() {
         return None;
     }
-    let tris = manifold_rust::polygon::triangulate(&polys, 0.0, false);
+    let tris = fill_contours(&polys).ok()?;
     if tris.is_empty() {
         return None;
     }
@@ -1489,6 +1654,200 @@ mod tests {
         }
         assert!(closed_and_oriented(&soup).is_err(), "a soup has only boundary");
         assert!(closed_and_oriented(&gated(&soup)).is_ok(), "the weld closes it");
+    }
+
+    /// REGRESSION (2026-12-28). Provenance must survive a chain of unions. The
+    /// kernel drops degenerate slivers when it imports an operand, and one
+    /// dropped sliver once discarded the provenance of the WHOLE operand: 8 of
+    /// the `finish (faces from …)` statements on the mast of `sensor_tower`
+    /// painted nothing.
+    #[test]
+    fn a_dropped_sliver_does_not_discard_the_provenance_of_its_operand() {
+        use crate::realize::bm_cone;
+        let id = |k: u32| crate::select::PROV_BAND + 1 + k;
+        let mut chains = 0;
+        for k in 0..60u32 {
+            // a round flange on a tapered octagonal shaft, at 60 heights
+            let mut flange = bm_cone(0.609, 0.609, 0.037, 48);
+            for p in flange.pos.iter_mut() {
+                p[2] += 0.05 * k as f64 - 1.5;
+            }
+            flange.stamp(id(0));
+            let mut shaft = bm_cone(0.5, 0.35, 4.0, 8);
+            shaft.stamp(id(1));
+            let mut next = bm_box([5.0, 5.0, 5.0], [6.0, 6.0, 6.0]);
+            next.stamp(id(2));
+            let welded = boolean(&flange, &shaft, "union").unwrap().unwrap();
+            // the gate can refuse this operand (TECH_DEBT); that is not the subject
+            let Ok(Some(m)) = boolean(&welded, &next, "union") else { continue };
+            chains += 1;
+            for q in 0..3 {
+                assert!(
+                    (0..m.tris.len()).any(|i| m.prov_of(i) == id(q)),
+                    "height {k}: no triangle names operand {q}"
+                );
+            }
+        }
+        assert!(chains > 30, "only {chains} chains reached the second union");
+    }
+
+    /// A rod of radius `r` and length 1.5 through the shaft of
+    /// [`a_long_weld_chain_builds_in_each_order`], in the general pose number `k`.
+    fn tilted_rod(k: usize) -> Mesh {
+        use crate::realize::bm_cone;
+        let u = |j: usize| (((k * 7 + j) as f64) * 0.618_033_988_75).fract();
+        let r = 0.03 + 0.05 * u(1);
+        let mut m = bm_cone(r, r, 1.5, 48);
+        let (t, y, z) = (0.4 + 1.1 * u(2), 6.0 * u(3) - 3.0, 2.0 * u(4) - 1.0);
+        for p in m.pos.iter_mut() {
+            let q = [libm::cos(t) * p[0] + libm::sin(t) * p[2], p[1], libm::cos(t) * p[2] - libm::sin(t) * p[0]];
+            *p = [
+                libm::cos(y) * q[0] - libm::sin(y) * q[1],
+                libm::sin(y) * q[0] + libm::cos(y) * q[1],
+                q[2] + z,
+            ];
+        }
+        m
+    }
+
+    /// REGRESSION (2026-12-28). The kernel's own output can cross itself by about
+    /// 1e-9. The strict test then refused it as the next operand, and one weld
+    /// chain in four did not build. Each chain must build, must be closed, and
+    /// must have one volume for two orders of the union.
+    #[test]
+    fn a_long_weld_chain_builds_in_each_order() {
+        use crate::realize::bm_cone;
+        let mut crossed = 0;
+        for chain in 0..5 {
+            let rods: Vec<Mesh> = (0..6).map(|i| tilted_rod(chain * 6 + i)).collect();
+            let mut volumes = Vec::new();
+            for order in [[0, 1, 2, 3, 4, 5], [4, 2, 0, 5, 1, 3]] {
+                let mut acc = bm_cone(0.5, 0.35, 4.0, 8);
+                for i in order {
+                    acc = boolean(&acc, &rods[i], "union")
+                        .unwrap_or_else(|e| panic!("chain {chain}, rod {i}: {e}"))
+                        .unwrap();
+                    assert!(closed_and_oriented(&acc).is_ok(), "chain {chain}, rod {i}");
+                    crossed += usize::from(self_intersects(&acc));
+                }
+                volumes.push(acc.signed_volume());
+            }
+            assert!((volumes[0] - volumes[1]).abs() < 1e-5, "chain {chain}: {volumes:?}");
+        }
+        assert!(crossed > 0, "the fixture no longer holds the defect");
+    }
+
+    /// A build does not measure the crossings that the gate accepts, and a review
+    /// does. The measurement changes no bit of the mesh.
+    #[test]
+    fn only_a_review_measures_the_accepted_crossings() {
+        use crate::realize::bm_cone;
+        let build = || {
+            take_admitted_crossing();
+            let mut out = Vec::new();
+            for chain in 0..5 {
+                let mut acc = bm_cone(0.5, 0.35, 4.0, 8);
+                for i in 0..6 {
+                    acc = boolean(&acc, &tilted_rod(chain * 6 + i), "union").unwrap().unwrap();
+                }
+                out.push(acc.fingerprint());
+            }
+            (out, take_admitted_crossing())
+        };
+        let (plain, none) = build();
+        let (measured, some) = measuring(build);
+        assert_eq!(plain, measured);
+        assert!(none.is_none());
+        assert!(some.is_some(), "the fixture no longer holds the defect");
+        assert!(build().1.is_none(), "the measurement ends with the review");
+    }
+
+    /// The exemption belongs to the kernel's output alone. An edit after the
+    /// boolean ends it, and a pose keeps it.
+    #[test]
+    fn an_edit_ends_the_exemption_of_a_kernel_output() {
+        let a = bm_box([0.0; 3], [1.0; 3]);
+        let b = bm_box([0.5; 3], [2.0; 3]);
+        let mut m = boolean(&a, &b, "union").unwrap().unwrap();
+        assert!(m.is_kernel_output());
+        m.transform(&Mat4::IDENT);
+        assert!(m.is_kernel_output(), "a pose keeps it");
+        let mut moved = m.clone();
+        moved.pos[0][0] += 0.25;
+        assert!(!moved.is_kernel_output(), "a moved vertex ends it");
+        // a concatenation that really crosses is still refused
+        let mut joined = m.clone();
+        joined.extend(&bm_box([0.25; 3], [1.5; 3]));
+        assert!(!joined.is_kernel_output());
+        assert!(boolean(&joined, &bm_box([-5.0; 3], [5.0; 3]), "intersect")
+            .unwrap_err()
+            .contains("self-intersects"));
+    }
+
+    /// The sum of the absolute areas of the triangles that lie in the plane
+    /// `z = z0`, and the absolute value of the sum of their signed areas. The
+    /// two agree when the face has no fold.
+    fn face_areas(m: &Mesh, z0: f64) -> (f64, f64) {
+        let (mut absolute, mut signed) = (0.0f64, 0.0f64);
+        for t in &m.tris {
+            let v = t.map(|i| m.pos[i as usize]);
+            if v.iter().all(|p| (p[2] - z0).abs() < 1e-6) {
+                let a = 0.5 * cross3(sub3(v[1], v[0]), sub3(v[2], v[0]))[2];
+                absolute += a.abs();
+                signed += a;
+            }
+        }
+        (absolute, signed.abs())
+    }
+
+    /// REGRESSION (2026-12-28). A drilled plate must keep its holes open on both
+    /// faces. `manifold-rust` 0.9.2 joined the holes of a face to its outline in
+    /// contour order and not from right to left, so one face of this plate had
+    /// 3.03 times its own area and covered the holes. The volume was correct.
+    #[test]
+    fn a_drilled_plate_has_no_folded_face() {
+        use crate::realize::bm_cone;
+        // one boolean cuts all 36 holes, so the kernel fills a face with 36 holes
+        let mut drills = Mesh::new();
+        for i in 0..36 {
+            let mut drill = bm_cone(0.08, 0.08, 1.0, 12);
+            for p in drill.pos.iter_mut() {
+                p[0] += 0.3 * (i % 6) as f64 - 0.75;
+                p[1] += 0.3 * (i / 6) as f64 - 0.75;
+            }
+            drills.extend(&drill);
+        }
+        let plate = bm_box([-1.0, -1.0, -0.05], [1.0, 1.0, 0.05]);
+        let plate = boolean(&plate, &drills, "diff").unwrap().unwrap();
+        let hole = 6.0 * 0.08 * 0.08 * libm::sin(std::f64::consts::TAU / 12.0);
+        for z0 in [-0.05, 0.05] {
+            let (absolute, signed) = face_areas(&plate, z0);
+            assert!((signed - (4.0 - 36.0 * hole)).abs() < 1e-5, "z = {z0}: area {signed}");
+            assert!((absolute - signed).abs() < 1e-5, "z = {z0}: {absolute} against {signed}");
+        }
+    }
+
+    /// The same defect on the 2-D route: a flat region with a ring of holes.
+    #[test]
+    fn a_perforated_region_has_no_folded_fill() {
+        use crate::realize::bm_disc;
+        for holes in [2, 3, 5, 12, 24, 40] {
+            let mut sheet = bm_disc(1.0, 48);
+            for i in 0..holes {
+                let a = std::f64::consts::TAU * i as f64 / holes as f64;
+                let mut punch = bm_disc(0.04, 6);
+                for p in punch.pos.iter_mut() {
+                    p[0] += 0.7 * libm::cos(a);
+                    p[1] += 0.7 * libm::sin(a);
+                }
+                sheet = planar_boolean(&sheet, &punch, "diff").unwrap().unwrap().unwrap();
+            }
+            let tau = std::f64::consts::TAU;
+            let want = 24.0 * libm::sin(tau / 48.0) - 3.0 * 0.0016 * libm::sin(tau / 6.0) * holes as f64;
+            let (absolute, signed) = face_areas(&sheet, 0.0);
+            assert!((signed - want).abs() < 1e-5, "{holes} holes: area {signed}, want {want}");
+            assert!((absolute - signed).abs() < 1e-5, "{holes} holes: {absolute} against {signed}");
+        }
     }
 
     #[test]

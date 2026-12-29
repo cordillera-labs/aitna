@@ -127,7 +127,7 @@ fn aabb_xform(mat: &Mat4, bb: Option<Aabb>) -> Option<Aabb> {
 }
 
 /// A `Geo::Mat4` node → a `Mat4` (identity if malformed).
-fn as_mat4(node: &Geo) -> Mat4 {
+pub(crate) fn as_mat4(node: &Geo) -> Mat4 {
     if let Geo::Mat4 { m, .. } = node {
         if m.len() == 16 {
             let mut arr = [0.0f64; 16];
@@ -195,6 +195,7 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             let child_bb = child.as_ref().and_then(|c| geo_aabb(c));
             aabb_xform(&as_mat4(mat), child_bb)
         }
+        Geo::Bevel { .. } if crate::loft::is_rounded(geo) => crate::loft::region_bounds(geo),
         Geo::Bevel { child, .. } => child.as_ref().and_then(|c| geo_aabb(c)),
         // A `Group`/`Weld` is bounded by its bundle — ONE union arm in the
         // reference (`evaluator.py:1358`: `isinstance(geo, (G.Group, G.Weld))`).
@@ -202,7 +203,8 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
         // stamp, a `mirror` body, an `|> panel` result): without it a `planar on
         // <that part>` finish/mount finds no measurable extent and silently
         // degrades to the world-normal family match.
-        Geo::Group { items, .. } | Geo::Weld { items, .. } => {
+        // the bounds of a convex hull are the bounds of its points
+        Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
             let mut bb = None;
             for it in items {
                 bb = aabb_union(bb, geo_aabb(it));
@@ -244,6 +246,8 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             let bb = b.as_ref().and_then(|g| geo_aabb(g));
             aabb_union(ba, bb)
         }
+        // NOT the union of the sections: a smooth surface can bulge past them.
+        Geo::LoftN { curves, ruled, .. } => Some(crate::loft::bounds(curves, *ruled)),
         // A solid of revolution about Z (the SCREW axis, `evaluator.py:1688`): the
         // radial extent `r` is the largest |x| or |y| of the profile box, and the Z
         // range is the profile's Z range. The reference reads neither `angle` nor
@@ -416,8 +420,21 @@ pub fn geo_aabb_x(geo: &Geo) -> Option<XAabb> {
             }
             xpts(&pts)
         }
-        Geo::Bevel { child, .. } => geo_aabb_x(child.as_ref()?),
-        Geo::Group { items, .. } | Geo::Weld { items, .. } => {
+        Geo::Bevel { child, .. } => {
+            let child = child.as_deref()?;
+            let bb = geo_aabb_x(child)?;
+            if crate::loft::is_rounded(geo) {
+                // exact when each side of the box keeps a part of a straight edge
+                let (a, b) = (crate::loft::region_bounds(geo)?, geo_aabb(child)?);
+                let size = (0..3).fold(0.0f64, |m, k| m.max(b.1[k] - b.0[k]));
+                let off = |p: Vec3, q: Vec3| (0..3).any(|k| (p[k] - q[k]).abs() > 1e-12 * size);
+                if off(a.0, b.0) || off(a.1, b.1) {
+                    return None;
+                }
+            }
+            Some(bb)
+        }
+        Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
             let mut out = geo_aabb_x(items.first()?)?;
             for it in &items[1..] {
                 out = xunion(&out, &geo_aabb_x(it)?)?;

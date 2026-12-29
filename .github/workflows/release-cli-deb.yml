@@ -25,7 +25,7 @@ jobs:
   build-deb:
     name: Build, test and package native CLI
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
     # Preserve the release ABI baseline independently of the runner host.
     container:
       image: ubuntu:22.04
@@ -48,18 +48,31 @@ jobs:
             ca-certificates curl git sudo build-essential pkg-config libssl-dev \
             python3 python3-pip docker.io
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # A fixed commit: these actions run in the build of a published package.
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
         # Shared older x64 runners need the non-SSE4.1 rustup bootstrap.
         env:
           RUSTUP_VERSION: '1.29.1'
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
+      # The byte-exact IR differential needs Python 3.12 or later: `math.hypot`
+      # and `math.dist` of 3.10 (the Python of Ubuntu 22.04) and 3.11 round the
+      # last bit differently (RESEARCH.md, issue #2).
+      # The build of `uv` needs only glibc 2.17. `actions/setup-python` can take a
+      # cached build of the host, and that one does not start in this container.
+      - name: Install Python 3.12
+        env:
+          UV_PYTHON_INSTALL_DIR: /opt/uv-python
+        run: |
+          python3 -m pip install uv==0.11.32
+          uv python install 3.12
+          dirname "$(uv python find --managed-python 3.12)" >> "$GITHUB_PATH"
       # Fast tests include executable GLB export, checking, and wasm tests.
-      # The 418-PASS strict IR baseline currently fails by the same 19 shapes
-      # on BOTH debug and release Ubuntu runners (issue #2). Rather than
-      # silently repinning it, run the full differential on both main and head
-      # in the SAME runner and fail on any new/changed discrepancy.
+      # The full IR differential runs on both main and head in the SAME runner
+      # and fails on any new or changed discrepancy.
       - name: Test language, WASM and GLB CLI (debug)
         working-directory: rust
         run: |
@@ -67,6 +80,7 @@ jobs:
             --skip ir_wire_differential_holds_its_baseline \
             --skip geo_review_differential_holds_its_baseline \
             --skip geo_review_animation_differential_holds_its_baseline \
+            --skip geo_review_mechanism_differential_holds_its_baseline \
             --skip mesh_differential_holds_its_baseline
       - name: Compare strict IR reference parity against main on the same runner
         shell: bash
@@ -121,8 +135,14 @@ jobs:
       - name: Install the Debian package into a clean Debian 12 container
         if: ${{ env.PACKAGE == 'true' }}
         run: |
-          docker run --rm --mount "type=bind,src=$PWD,dst=/repo,readonly" debian:bookworm-slim \
+          # This job runs in a container, and the Docker daemon runs on the host. The
+          # host does not know the paths of the container, so a bind mount fails: the
+          # files go through a pipe.
+          tar -c dist aitna/eval/programs/beacon_plinth.aitna \
+            | docker run --rm --interactive debian:bookworm-slim \
             sh -euc '
+              mkdir /repo
+              tar -x -C /repo
               dpkg --install /repo/dist/aitna_*_amd64.deb
               aitna --help
               aitna export glb /repo/aitna/eval/programs/beacon_plinth.aitna -o /tmp/aitna-container.glb
@@ -142,9 +162,11 @@ jobs:
     name: Publish GitHub Release
     needs: build-deb
     if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
+    # `gh` of Ubuntu 22.04 (2.4.0) has no `--latest`. This job builds nothing, so the
+    # image does not change the package.
     container:
-      image: ubuntu:22.04
+      image: ubuntu:24.04
     defaults:
       run:
         shell: bash
@@ -161,6 +183,10 @@ jobs:
         with:
           name: aitna-debian-package
           path: dist
+      # The notes of the exact commit that this run publishes.
+      - uses: actions/checkout@v4
+        with:
+          path: source
       - name: Publish or refresh this commit's immutable version
         id: release
         env:
@@ -175,17 +201,28 @@ jobs:
             gh release upload "$AITNA_TAG" dist/*.deb dist/*.sha256 --clobber
             gh release edit "$AITNA_TAG" --latest
           else
+            # A new commit needs a new version number: a second commit with the
+            # number of a published release stops here.
+            number="${AITNA_VERSION%%+*}"
+            used="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name' \
+              | grep -F "cli-v$number+" || true)"
+            test -z "$used" || {
+              echo "Version $number is published as $used. Increase the version in rust/aitna-cli/Cargo.toml." >&2
+              exit 1
+            }
+            notes="source/packaging/release-notes/$number.md"
+            test -s "$notes" || { echo "Write the release notes in packaging/release-notes/$number.md" >&2; exit 1; }
             gh release create "$AITNA_TAG" dist/*.deb dist/*.sha256 \
               --target "$GITHUB_SHA" \
-              --title "Aitna CLI $AITNA_VERSION" \
-              --notes "Native Linux amd64 CLI from releases/latest at $GITHUB_SHA. Install the .deb with apt; run aitna export glb SOURCE.aitna -o OUTPUT.glb. The browser WASM build is independent." \
+              --title "Aitna CLI $number" \
+              --notes-file "$notes" \
               --latest
           fi
 
   install-from-release:
     name: Install published .deb and render GLB
     needs: publish
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
     container:
       image: ubuntu:24.04
     defaults:

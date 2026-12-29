@@ -589,11 +589,90 @@ pub fn rewrite_scalar_literal(source: &str, reference: &serde_json::Value, delta
     Ok((splice_numbers(source, vec![(slot, value)])?, value))
 }
 
+/// Commit a collection of previewed parameter values to a named shape's
+/// declared defaults, without touching its domains or other declarations.
+///
+/// All edits are found by the parser's byte spans and applied in descending
+/// order, as one transaction. A missing default is inserted after the param
+/// declaration; an existing default expression is replaced in its entirety.
+/// The caller checker-gates the resulting source BEFORE installing it.
+///
+/// This intentionally replaces even an expression-valued authored default:
+/// LOCK IN means the current numeric preview becomes the new source default.
+pub fn rewrite_param_defaults(
+    source: &str,
+    shape: &str,
+    values: &serde_json::Value,
+) -> Result<String, String> {
+    let choices = values.as_object()
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| "LOCK IN requires at least one parameter value".to_string())?;
+    let prog = parse_current(source)?;
+    let mut matching = prog.iter().filter_map(|stmt| match &stmt.kind {
+        StmtKind::Shape { name, body } if name == shape => Some(body),
+        _ => None,
+    });
+    let body = matching.next()
+        .ok_or_else(|| format!("shape {shape:?} not found in this source file"))?;
+    if matching.next().is_some() {
+        return Err(format!("multiple shape declarations named {shape:?}"));
+    }
+    let mut edits: Vec<(usize, usize, String)> = Vec::with_capacity(choices.len());
+    for (name, raw) in choices {
+        let value = raw.as_f64().filter(|v| v.is_finite())
+            .ok_or_else(|| format!("LOCK IN: {name} must be a finite numeric value"))?;
+        let mut declarations = body.iter().filter_map(|stmt| match &stmt.kind {
+            StmtKind::Param { name: declared, default, .. } if declared == name =>
+                Some((stmt, default)),
+            _ => None,
+        });
+        let (stmt, default) = declarations.next()
+            .ok_or_else(|| format!("LOCK IN: param {name:?} not declared in {shape:?}"))?;
+        if declarations.next().is_some() {
+            return Err(format!("LOCK IN: duplicate parameter declaration {name:?}"));
+        }
+        let (start, end, replacement) = if let Some(expr) = default {
+            (expr.span.start as usize, expr.span.end as usize, value.to_string())
+        } else {
+            (stmt.span.end as usize, stmt.span.end as usize, format!(" = {value}"))
+        };
+        if end > source.len() || start > end
+            || !source.is_char_boundary(start) || !source.is_char_boundary(end)
+            || (default.is_some() && start == end)
+        {
+            return Err(format!("LOCK IN: invalid parsed default span for {name:?}"));
+        }
+        edits.push((start, end, replacement));
+    }
+    edits.sort_by_key(|(start, _, _)| *start);
+    for pair in edits.windows(2) {
+        if pair[0].1 > pair[1].0 || pair[0].0 == pair[1].0 {
+            return Err("LOCK IN: overlapping parameter source spans".to_string());
+        }
+    }
+    let mut output = source.to_string();
+    for (start, end, value) in edits.into_iter().rev() {
+        output.replace_range(start..end, &value);
+    }
+    // Do not hand the IDE malformed text, even if a token/span assumption
+    // changes after a future grammar migration.
+    parse_current(&output)?;
+    Ok(output)
+}
+
 /// A JSON-facing subset of the service rewrite contract.  The remaining route
 /// heads are added beside their differential cases; unknown operations refuse.
 pub fn rewrite_request(source: &str, op: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {
     let reference = body.get("source_ref").unwrap_or(&serde_json::Value::Null);
     let (edited, key, value) = match op {
+        "rewrite_param_defaults" => {
+            let shape = body.get("shape").and_then(serde_json::Value::as_str)
+                .ok_or_else(|| "LOCK IN requires a shape name".to_string())?;
+            let values = body.get("values").ok_or_else(||
+                "LOCK IN requires parameter values".to_string())?;
+            let edited = rewrite_param_defaults(source, shape, values)?;
+            (edited, "committed", values.clone())
+        }
         "rewrite_move" => {
             let (source, values) = rewrite_move_literal(source, reference, body.get("axis").and_then(serde_json::Value::as_str).unwrap_or(""), component(body, "delta", 0.0))?;
             (source, "move", vec_json(&values))

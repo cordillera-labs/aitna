@@ -14,7 +14,7 @@ use std::rc::Rc;
 pub type Vec3 = [f64; 3];
 
 /// One factor of an exact matrix's CHAIN (`geo.py::Mat4.ops`): the
-/// operation and its exact parameters (`B-ZFIGHT` Part 2, change 3). An
+/// operation and its exact parameters (`W-ZFIGHT` Part 2, change 3). An
 /// angle is in exact TURNS.
 #[derive(Clone, Debug)]
 pub enum Factor {
@@ -42,7 +42,7 @@ impl PartialEq for XMat {
 
 /// A 4×4 row-major affine matrix (`m[i*4 + j]` is row `i`, column `j`).
 ///
-/// **The exact form (`B-ZFIGHT` Part 2, changes 3 and 4)**, the twin of
+/// **The exact form (`W-ZFIGHT` Part 2, changes 3 and 4)**, the twin of
 /// `geo.py::Mat4`: a matrix built from exact
 /// parameters carries them in `x` (its exact entries and its chain), and `m`
 /// is their LOWERING, each entry rounded once. A product of two exact
@@ -392,6 +392,35 @@ impl Mat4 {
             + m[2] * (m[4] * m[9] - m[5] * m[8])
     }
 
+    /// This matrix without its translation: what acts on a DIRECTION
+    /// (`geo.py::Mat4.linear`). Exact on an exact matrix, and the chain stays:
+    /// `linear(A·B) = linear(A)·linear(B)`, so it drops each `Translate` factor and the
+    /// last column of each `Mat` factor.
+    pub fn linear(&self) -> Mat4 {
+        if let Some(x) = &self.x {
+            let keep = |e: &[Exact]| -> Vec<Exact> {
+                let cell = |(i, c): (usize, &Exact)| match i {
+                    3 | 7 | 11 => Exact::zero(),
+                    _ => c.clone(),
+                };
+                e.iter().enumerate().map(cell).collect()
+            };
+            let ops = x
+                .ops
+                .iter()
+                .filter_map(|f| match f {
+                    Factor::Translate(_) => None,
+                    Factor::Mat(e) => Some(Factor::Mat(keep(e))),
+                    f => Some(f.clone()),
+                })
+                .collect();
+            return Mat4::exact(keep(&x.e), ops);
+        }
+        let mut m = self.m;
+        (m[3], m[7], m[11]) = (0.0, 0.0, 0.0);
+        Mat4::of(m)
+    }
+
     /// Inverse of an orthogonal-linear rigid/reflection transform (`R⁻¹ = Rᵀ`).
     /// Not valid under non-uniform scale. Exact on an exact matrix.
     pub fn ortho_inverse(&self) -> Mat4 {
@@ -510,8 +539,11 @@ impl Mat4 {
         let m = &self.m;
         let [x, y, z] = v;
         if law == DirLaw::Covector {
+            // the f64 determinant of the f64 entries, as `geo.py::xform_dir` divides: the
+            // lowering of the exact one can differ in the last bit
             let det = {
-                let d = self.linear_det();
+                let d = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8])
+                    + m[2] * (m[4] * m[9] - m[5] * m[8]);
                 if d == 0.0 {
                     1.0
                 } else {

@@ -27,10 +27,11 @@ const check = (name, cond, detail = "") => {
   else { fails++; console.log(`  FAIL  ${name}  ${detail}`); }
 };
 
-// [repo-relative path, the plan's §6.2 bare-`src` character count]
+// [repo-relative path, the plan's §6.2 bare-`src` character count]. `hexapod` was
+// here until it became a showcase: its source is over the cap, like the harbor
+// crane of the gallery, and the refusal below covers that case.
 const ASSETS = [
   ["aitna/gallery/faceted_gem.aitna", 579],
-  ["aitna/eval/programs/hexapod.aitna", 1315],
   ["aitna/eval/programs/gear_spinner_beacon.aitna", 4108],
   ["aitna/eval/programs/harbor_crane.aitna", 5872],   // corpus maximum
 ];

@@ -1,0 +1,49 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.023219257251165144,
+      "parts": [
+        "arm__0__link",
+        "arm__1__link"
+      ],
+      "rest": 0.013510406194938722,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.044333057648756176,
+      "parts": [
+        "arm__0__link",
+        "root"
+      ],
+      "rest": 0.03999999949476184,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02274525200514629,
+      "parts": [
+        "arm__3__link",
+        "arm__4__link"
+      ],
+      "rest": 0.016069292583076766,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "arm__0__link",
+    "arm__1__link",
+    "arm__2__link",
+    "arm__3__link",
+    "arm__4__link",
+    "root"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/chain_tentacle.aitna",
+  "shape": "tentacle",
+  "tier": "mechanism"
+}

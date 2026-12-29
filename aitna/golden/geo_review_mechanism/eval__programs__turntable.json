@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "bolt",
+    "platter"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/turntable.aitna",
+  "shape": "turntable",
+  "tier": "mechanism"
+}
