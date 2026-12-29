@@ -4,7 +4,8 @@ river_kayak = shape {
   param cockpit_half_length: distance in 0.36..0.46 = 0.42
   param cockpit_half_width: distance in 0.18..0.22 = 0.21
 
-  let cockpit_x: distance = -0.15
+  # not -0.15: there the cut runs along mesh lines of the body (RESEARCH.md)
+  let cockpit_x: distance = -0.147
   let floor_z: distance = 0.07
   let wall_thickness: distance = 0.025
   let coaming_base_z: distance = 0.27

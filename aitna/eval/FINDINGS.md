@@ -2728,3 +2728,7 @@ The two invalid tops are in `eval-rounds/r53/`. So are `cross_section_exhibit`,
 `armoured_cargo_crate` and `workshop_fuel_locker`: they are valid, but the Rust kernel does not
 build `section`, mapped `faces` and `inset`. They move to the corpus when it does.
 `ergonomic_saw_grip` is there too: it is valid, and it does not look like a handle.
+
+One committed source is not as its author wrote it: `river_kayak` has the cockpit at -0.147 and
+not at -0.15. At -0.15 the cut leaves Blender vertices that the weld of `mesh_equiv` merges, and the
+gate reads an open mesh (RESEARCH, "A cutter whose mesh lines run along those of the skin").

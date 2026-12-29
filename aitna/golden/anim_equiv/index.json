@@ -23,6 +23,7 @@
     "aitna/eval/programs/crane_cab_pillar.aitna",
     "aitna/eval/programs/desk_fan.aitna",
     "aitna/eval/programs/drawer_cabinet.aitna",
+    "aitna/eval/programs/escape_pod_hatch.aitna",
     "aitna/eval/programs/frigate.aitna",
     "aitna/eval/programs/gantry_arm.aitna",
     "aitna/eval/programs/gantry_dolly.aitna",

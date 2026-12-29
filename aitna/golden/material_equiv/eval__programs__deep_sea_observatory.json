@@ -1,0 +1,848 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/deep_sea_observatory.aitna",
+  "eval_skips": [],
+  "parts": {
+    "lower_portholes__0__bolts": {
+      "slots": [
+        {
+          "area": 0.134726908,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.017",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.660000026,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.134726908
+    },
+    "lower_portholes__0__flange": {
+      "slots": [
+        {
+          "area": 0.927732994,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.015",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.360000014,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.927732994
+    },
+    "lower_portholes__0__pane": {
+      "slots": [
+        {
+          "area": 0.460118611,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.016",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.25,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.699999988,
+              0.800000012
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.800000012
+          }
+        }
+      ],
+      "total_area": 0.460118611
+    },
+    "lower_portholes__1__bolts": {
+      "slots": [
+        {
+          "area": 0.134726928,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.020",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.660000026,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.134726928
+    },
+    "lower_portholes__1__flange": {
+      "slots": [
+        {
+          "area": 0.927733024,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.018",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.360000014,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.927733024
+    },
+    "lower_portholes__1__pane": {
+      "slots": [
+        {
+          "area": 0.460118697,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.019",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.25,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.699999988,
+              0.800000012
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.800000012
+          }
+        }
+      ],
+      "total_area": 0.460118697
+    },
+    "lower_portholes__2__bolts": {
+      "slots": [
+        {
+          "area": 0.134726901,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.023",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.660000026,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.134726901
+    },
+    "lower_portholes__2__flange": {
+      "slots": [
+        {
+          "area": 0.927733095,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.021",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.360000014,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.927733095
+    },
+    "lower_portholes__2__pane": {
+      "slots": [
+        {
+          "area": 0.460118707,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.022",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.25,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.699999988,
+              0.800000012
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.800000012
+          }
+        }
+      ],
+      "total_area": 0.460118707
+    },
+    "lower_portholes__3__bolts": {
+      "slots": [
+        {
+          "area": 0.134726928,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.026",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.660000026,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.134726928
+    },
+    "lower_portholes__3__flange": {
+      "slots": [
+        {
+          "area": 0.92773301,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.024",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.360000014,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.92773301
+    },
+    "lower_portholes__3__pane": {
+      "slots": [
+        {
+          "area": 0.460118655,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.025",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.25,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.699999988,
+              0.800000012
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.800000012
+          }
+        }
+      ],
+      "total_area": 0.460118655
+    },
+    "lower_portholes__4__bolts": {
+      "slots": [
+        {
+          "area": 0.134726908,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.029",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.660000026,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.134726908
+    },
+    "lower_portholes__4__flange": {
+      "slots": [
+        {
+          "area": 0.92773305,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.027",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.360000014,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.92773305
+    },
+    "lower_portholes__4__pane": {
+      "slots": [
+        {
+          "area": 0.460118607,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.028",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.25,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.699999988,
+              0.800000012
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.800000012
+          }
+        }
+      ],
+      "total_area": 0.460118607
+    },
+    "pressure_hull": {
+      "slots": [
+        {
+          "area": 49.8627523,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.031",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.419999987,
+              0.0399999991,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.349999994,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 49.8627523
+    },
+    "ring_base": {
+      "slots": [
+        {
+          "area": 19.7617743,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.030",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0900000036,
+              0.109999999,
+              0.129999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.550000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 19.7617743
+    },
+    "upper_portholes__0__bolts": {
+      "slots": [
+        {
+          "area": 0.134726889,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.660000026,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.134726889
+    },
+    "upper_portholes__0__flange": {
+      "slots": [
+        {
+          "area": 0.927733132,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.360000014,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.927733132
+    },
+    "upper_portholes__0__pane": {
+      "slots": [
+        {
+          "area": 0.460118524,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.25,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.699999988,
+              0.800000012
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.800000012
+          }
+        }
+      ],
+      "total_area": 0.460118524
+    },
+    "upper_portholes__1__bolts": {
+      "slots": [
+        {
+          "area": 0.134726877,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.660000026,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.134726877
+    },
+    "upper_portholes__1__flange": {
+      "slots": [
+        {
+          "area": 0.927733013,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.360000014,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.927733013
+    },
+    "upper_portholes__1__pane": {
+      "slots": [
+        {
+          "area": 0.460118569,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.25,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.699999988,
+              0.800000012
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.800000012
+          }
+        }
+      ],
+      "total_area": 0.460118569
+    },
+    "upper_portholes__2__bolts": {
+      "slots": [
+        {
+          "area": 0.134726934,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.008",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.660000026,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.134726934
+    },
+    "upper_portholes__2__flange": {
+      "slots": [
+        {
+          "area": 0.927732974,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.006",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.360000014,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.927732974
+    },
+    "upper_portholes__2__pane": {
+      "slots": [
+        {
+          "area": 0.460118505,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.25,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.699999988,
+              0.800000012
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.800000012
+          }
+        }
+      ],
+      "total_area": 0.460118505
+    },
+    "upper_portholes__3__bolts": {
+      "slots": [
+        {
+          "area": 0.134726934,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.011",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.660000026,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.134726934
+    },
+    "upper_portholes__3__flange": {
+      "slots": [
+        {
+          "area": 0.927732982,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.009",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.360000014,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.927732982
+    },
+    "upper_portholes__3__pane": {
+      "slots": [
+        {
+          "area": 0.4601185,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.010",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.25,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.699999988,
+              0.800000012
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.800000012
+          }
+        }
+      ],
+      "total_area": 0.4601185
+    },
+    "upper_portholes__4__bolts": {
+      "slots": [
+        {
+          "area": 0.134726877,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.014",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.660000026,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.134726877
+    },
+    "upper_portholes__4__flange": {
+      "slots": [
+        {
+          "area": 0.927732916,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.012",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.360000014,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.927732916
+    },
+    "upper_portholes__4__pane": {
+      "slots": [
+        {
+          "area": 0.460118568,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.013",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.25,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.699999988,
+              0.800000012
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.800000012
+          }
+        }
+      ],
+      "total_area": 0.460118568
+    }
+  },
+  "shape": "deep_sea_observatory"
+}
