@@ -4721,7 +4721,7 @@ of solid slots that `texture_equiv` leaves out, so that a loss of coverage is vi
 
 # The first environment: `speedway` (2026-12-29)
 
-AF-210 to AF-222 come from `aitna/gallery/speedway.aitna`, a whole racetrack in one file. The
+AF-210 to AF-224 come from `aitna/gallery/speedway.aitna`, a whole racetrack in one file. The
 times are of one 4-core cloud machine, with a release build of the Rust CLI. The branch
 changes no kernel.
 
@@ -4794,9 +4794,9 @@ each copy.
 
 ## AF-213 — a procedural pattern on a long surface is one atlas, so it has no grain
 
-**Kind:** missing capability, silent · Rust exporter
+**Kind:** missing capability, silent · Rust exporter · **the most important finding of this asset**
 
-**STATUS — OPEN, untriaged. CORRECTED 2026-12-29:** the first text said that an image does not
+**STATUS — OPEN, for a ruling. CORRECTED 2026-12-29:** the first text said that an image does not
 repeat either. That was wrong: the probe read only `TEXCOORD_0`, and its image had not loaded.
 
 ```
@@ -4807,7 +4807,7 @@ road = shape {
 ```
 
 The GLB holds one atlas of 1024 texels for the 1000 m, so a texel is about 1 m and the noise
-of 10 cm is gone. `uv:chart` does not change this on a loft. What does repeat, measured:
+of 10 cm is gone. No message says so. `uv:chart` does not change this on a loft.
 
 | the finish | on a loft | on a flat face with `uv:chart` |
 |---|---|---|
@@ -4815,26 +4815,94 @@ of 10 cm is gone. `uv:chart` does not change this on a loft. What does repeat, m
 | `texture(pattern:, pitch:)` | one atlas | repeats in metres |
 | a composed tree with a `pitch:` leaf, such as `0.6 * img` | loses its pitch (`W-TEX-UNITS`) | loses its pitch (`W-TEX-UNITS`) |
 
-So a road takes images, and each tone of the asphalt needs an image of its own.
+So a real asphalt in this asset needs a picture for each tone, in the source as text, although
+Aitna has the noise, the cells and the algebra to make it.
 
-**Proposed fix.** Export a pattern or a composed tree as a tile in metres when all of its
-leaves have a common period. Until then, warn when the texel of an atlas is larger than the
-`pitch:` of a leaf.
+**Six of the seven patterns repeat today.** Measured on a flat face with `uv:chart` and
+`pitch: 0.1`. "Seam" is the mean step of grey from the last column of the tile to the first,
+beside the largest step inside the tile:
 
-## AF-222 — two ways for an image to go wrong with no message
+| pattern | tile | seam / inside | repeats |
+|---|---|---|---|
+| checker | 0.200 m | 107 / 107 | yes |
+| grid | 0.100 m | 0.0 / 98.6 | yes |
+| dots | 0.800 m | 0.2 / 5.2 | yes |
+| voronoi | 0.800 m | 1.1 / 1.4 | yes |
+| noise | 0.800 m | 0.8 / 1.0 | yes, its lattice wraps after 8 cells |
+| wave | 0.099 m | 1.0 / 2.0 | yes |
+| gradient | the whole face | 230 / 23 | no, it is a ramp |
+
+**Proposed fix, in two steps.**
+
+1. **Let a sheet use the tile.** `solid_trees` sends each pattern leaf to the atlas, except with
+   `uv:chart`, and a loft has no chart there. Give `uv:chart` on a loft, a sweep and a revolve the
+   box projection in metres that an image already gets. The bake (`bake_tile`), the repeating
+   sampler and the UV set in metres exist.
+2. **Keep the pitch of a composed tree.** When the tiles of all leaves have a common multiple,
+   bake that tile one time. With pitches in whole ratios it exists: 8p for noise, dots and
+   voronoi, 2p for checker, p for grid. A `wave` has a tile of π²/10 · p, so it needs its pitch
+   rounded to whole bands, as `for_chart` does now. Limit the ratio, and keep `W-TEX-UNITS` for a
+   tree with no common tile.
+
+**One point needs a ruling.** Under `uv:box` a pattern is a solid field (ruling S1), and a 2-D tile
+is another field. On a banked road the two differ. So the tile must stay behind a word of the
+author (`uv:chart`), and the default stays solid. Then the exporter should warn when the texel of
+an atlas is larger than the `pitch:` of a leaf.
+
+**Size of the work.** Step 1 is small: the choice of the path for a slot, the UV writer, and the
+same choice in the Blender reference. Step 2 is of medium size: the common tile, a periodic
+evaluation of each leaf in `bake_node_tile`, its Python twin, and the op-sem. Both need cases in
+`texture_equiv`, and new goldens for the assets that change. Step 1 needs no wire change.
+
+## AF-222 — an image that the exporter cannot decode becomes the marker, with no message
+
+**Kind:** silent wrong output · Rust exporter · compare AF-142
+
+**STATUS — OPEN, untriaged.** This PNG has 2 × 2 texels and a palette of two colours:
+
+```
+im = shape {
+  part tile = quad(4, 4)
+  finish tile with:texture(image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACAQMAAABIeJ9nAAAABlBMVEV7s4aPPo1jcmezAAAADElEQVR4nGNoYGIAAAGIAIOJdezpAAAAAElFTkSuQmCC", pitch: 1)
+}
+```
+
+`check` reports no error. `export` returns 0, prints no warning, and writes a baked picture of the
+magenta "missing texture" marker. Measured:
+
+| the file | result |
+|---|---|
+| PNG with 8 bits (RGB, RGBA, grey, palette), PNG grey with 16 bits, JPEG | correct |
+| PNG with 1 bit, PNG palette with 1 or 4 bits | the marker, **no message** |
+| GIF | the marker, with `W-TEX-IMAGE` |
+
+The GIF fails in `embedded_image`, which reads the magic number, and the warning is there. The
+PNG passes that test and fails later, where nothing reports it.
+
+**Proposed fix.** Decode the packed PNG forms: paint programs write them to save space. An image
+that does not decode is an ERROR of the export that names the file, or the first characters of a
+data URI, and the reason. A return code of 0 hides a wrong model.
+
+## AF-223 — the alpha of a base colour image does not cut holes
 
 **Kind:** silent wrong output · Rust exporter
 
-**STATUS — OPEN, untriaged.** Compare AF-142.
+**STATUS — OPEN, untriaged.** An RGBA image as `base_colour:` keeps its alpha in the file, but the
+material has no `alphaMode`. So the holes of a wire mesh or of a leaf are filled. A flush decal
+does cut its image. The fence of the speedway is geometry for this reason.
 
-- A PNG with a 16-colour palette (4 bits for each texel) does not load. The GLB gets an atlas of
-  the "missing texture" marker, and neither `check` nor `export` reports it. The same picture as
-  an RGB PNG loads.
-- An RGBA image as `base_colour:` keeps its alpha in the file, but the material has no
-  `alphaMode`. So the holes of a wire mesh are filled. A flush decal does cut its image.
+**Proposed fix.** Write `alphaMode: MASK` when the image of `base_colour:` has transparent texels.
 
-**Proposed fix.** Report an image that does not load, with its reason. Write `alphaMode: MASK`
-when the image of `base_colour:` has transparent texels.
+## AF-224 — each distinct `pitch:` adds a UV set to the meshes of the asset
+
+**Kind:** size of the export · Rust exporter
+
+**STATUS — OPEN, untriaged.** Each tile length gets a UV set for the whole asset, and a mesh also
+carries the sets with lower numbers. With eight pitches, a draft of the track was 42 MB and a
+vertex had up to nine UV sets. With two pitches it was 32 MB.
+
+**Proposed fix.** Write only the sets that the material of the primitive reads. Or write one set
+in metres and let `KHR_texture_transform` hold the scale.
 
 ## AF-214 — a `fn` inside a block switches the memo off for all calls below it
 
