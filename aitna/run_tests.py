@@ -2006,6 +2006,12 @@ thing = shape {
 }
 """)
 
+NEG["E-UNBUILT mesh, which no kernel builds (AF-246)"] = ("E-UNBUILT", """
+thing = shape {
+  part body = mesh(sphere(1))
+}
+""")
+
 NEG["E-SHADOW-HEAD the word of an operator as a fn"] = ("E-SHADOW-HEAD", """
 fn union(a: Solid): Solid = a
 
@@ -2060,6 +2066,22 @@ thing = shape {
   animate k loop
   let h: distance = k * 0.4
   part p = cyl(0.1, h)
+}
+""")
+
+NEG["E-ANIM a named size is geometry too (AF-247)"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop
+  part p = cube(size: k)
+}
+""")
+
+NEG["E-ANIM the size of a piped operator (AF-247)"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.01..0.1 = 0.05
+  animate k loop
+  part p = cube(1) |> offset(k)
 }
 """)
 

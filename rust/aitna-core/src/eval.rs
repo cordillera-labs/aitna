@@ -6311,7 +6311,7 @@ fn const_val(name: &str) -> Option<f64> {
     Some(match name {
         "pi" | "π" => PI,
         "tau" | "τ" => 2.0 * PI,
-        "phi" | "φ" => 1.618_033_988_749_895,
+        "phi" | "φ" => std::f64::consts::GOLDEN_RATIO,
         "euler" | "ℯ" => std::f64::consts::E,
         "plastic" => 1.324_717_957_244_746,
         "supergolden" => 1.465_571_231_876_768,
