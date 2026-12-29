@@ -942,18 +942,20 @@ def _tri_crosses(p, q):
     return edge_through(p, q) or edge_through(q, p)
 
 
-def _walls_self_cross(bm):
+def _walls_self_cross(bm, seams=False):
     """Does this swept WALL fold through itself? The BVH self-overlap is the BROADPHASE
     only — a pair it reports is then decided by the exact `_tri_crosses` predicate, so a
     tube that merely touches itself is not a crossing. Each quad splits exactly as the
-    Rust port splits it (`_face_triangles`), so both sides decide the same triangles."""
+    Rust port splits it (`_face_triangles`), so both sides decide the same triangles.
+    `seams` takes the vertices at one position as ONE vertex, so that the two sides of a
+    seam are neighbours (AF-280; `csg.rs::self_crosses_at_seams`)."""
     bm.faces.ensure_lookup_table()
     if len(bm.faces) < 4:
         return False
     from mathutils.bvhtree import BVHTree
     tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
     fan = [_face_triangles(f) for f in bm.faces]
-    fv = [set(f.verts) for f in bm.faces]
+    fv = [{tuple(v.co) if seams else v for v in f.verts} for f in bm.faces]
     for i, j in tree.overlap(tree):
         if i >= j or (fv[i] & fv[j]):
             continue
@@ -4733,7 +4735,7 @@ def loft_cross_advisories(parts):
     for name, geo in parts:
         for g in _loft_nodes(geo):
             bm = _bm_loft_mesh(_loft.skin(g.curves, g.ruled, False))
-            hit = _walls_self_cross(bm)
+            hit = _walls_self_cross(bm, seams=True)
             bm.free()
             if hit:
                 out.append({

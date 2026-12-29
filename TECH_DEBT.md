@@ -2977,3 +2977,14 @@ Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
 **Exit:** compare the corners through the indices in `wasm-smoke.mjs`, rule whether a mobile
 tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
 does not hold a contract.
+
+## The contact tolerance grows with the scene, and `I-LOOSE` stops at 600 pieces (2026-12-29)
+
+`contact_eps` is 0.003 of the diagonal of the scene. On an asset of 1 m that is 3 mm. On the
+speedway, with its hills, it is 9.3 m. So `W-FLOAT` there reports only a part that is more than 9.3 m
+from all others, and a part 5 m in the air gives nothing. **Exit:** a tolerance from the size of
+the two parts. It can move verdicts of the corpus, so it needs a ruling.
+
+`I-LOOSE` does not run on a model of more than 600 separate pieces, and leaves a `not_run` row. The
+graph for it exists now. With it, `portal_harbor_crane` gets one row (`boom_head` and `falls_d`),
+and its golden of the `animation` tier moves. **Exit:** approve that move, and remove the limit.

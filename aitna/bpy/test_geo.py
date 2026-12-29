@@ -1584,6 +1584,39 @@ def test_lean():
               **{"present" if fires else "absent": ("W-LEAN",)})
 
 
+MANY_PIECES = """
+t = shape {
+  part ground = cube((14, 1, 0.1))
+  part rail = cube((14, 0.1, 0.1)) |> move((0, 0, 2))
+  part studs = map(count: 700) of { i: index -> cube(0.01) |> move((i * 0.019 - 6.6, 0, 2.055)) }
+  part lone = cube(0.1) |> move((0, 0, 4))
+}
+"""
+LOFT_RING = """
+a = shape {
+  fn r(o: distance, z: distance): Path = catmull([(o, 0, z), (0, o, z), (-o, 0, z), (0, -o, z), (o, 0, z)])
+  part cable = loft([r(5, 1.02), r(4.98, 1), r(5.02, 1), r(5, 1.02)], ruled: true)
+}
+"""
+
+
+def test_many_pieces():
+    """Above the limit on separate pieces the contact is measured by part. The Rust twins
+    are in `review.rs`."""
+    Rnd.clear_scene()
+    nodes = parse(MANY_PIECES)
+    Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+    objs, _ = Rnd.build(nodes, {})
+    Rnd.NOT_RUN.clear()
+    got = [a["parts"] for a in Rnd.relation_advisories(Rnd.main_shape(nodes), objs, True)]
+    left = [(n["code"], n["reason"]) for n in Rnd.NOT_RUN]
+    Rnd.NOT_RUN.clear()
+    ok = got == [["lone"]] and left == [("I-LOOSE", "budget")]
+    (PASS if ok else FAIL).append(f"many pieces: only the lone part floats: {got} {left}")
+    check("loft: a ring that closes on its first section does not cross", LOFT_RING,
+          "standard", absent=("W-LOFT-CROSS",))
+
+
 def test_overlap_not_asked():
     """The `standard` tier names the pairs that meet, and does not measure them."""
     for name, src, want in (("a buried block", OV_BURIED, [["floor", "block"]]),
@@ -6983,6 +7016,7 @@ def main():
     test_overlap_semantics()
     test_motion_clash()
     test_lean()
+    test_many_pieces()
     test_overlap_not_asked()
     test_clash_baseline()
     test_detach()
