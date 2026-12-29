@@ -446,7 +446,7 @@
     "rear_wing__foils": {
       "slots": [
         {
-          "area": 1.03327371,
+          "area": 1.03564881,
           "area_fraction": 1.0,
           "name": "aitna_finish.024",
           "pbr": {
@@ -466,7 +466,7 @@
           }
         }
       ],
-      "total_area": 1.03327371
+      "total_area": 1.03564881
     },
     "rear_wing__supports": {
       "slots": [

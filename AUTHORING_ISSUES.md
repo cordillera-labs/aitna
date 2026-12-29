@@ -5191,6 +5191,29 @@ of solid slots that `texture_equiv` leaves out, so that a loss of coverage is vi
 
 ---
 
+## AF-192 — the IDE viewport ignores `ease:`, so its motion differs from the export
+
+**Kind:** IDE defect · found while the embeddable viewer was built (2026-12-29) · browser
+
+**STATUS — OPEN, untriaged.** `tick` in `ide/src/main.js` calls `sweepValue(st.meta, st.phase)`
+and passes no `ease`, although `pose.mjs::sweepValue` accepts a function for it. The clip of the
+GLB has the curve (`anim.rs`), so the same model moves in two ways.
+
+Repro: open `iris_hatch` (`animate aperture pingpong period: 4 ease: sine.inOut`) in the IDE.
+The blades move at a constant speed and turn round abruptly. In the exported GLB, and in
+`<aitna-view>`, they start and stop softly. `sensor_tower` and `solar_concentrator` also have an
+`ease:`.
+
+The IR cannot supply the curve today. Its channel record holds the NAME of the head only: for
+`ease: clamp(remap(sine.inOut, -0.1, 1.1), 0, 1)` the wire says `"ease": "clamp"`.
+
+**Proposed fix.** `channel_tracks` samples the domain of the driver evenly. Let it also return the
+evaluated curve of each channel at even phases, and let the IDE interpolate that list as the
+`ease` of `sweepValue`. This changes the tracks envelope and adds to the wasm. `phaseOfValue`
+then needs the inverse of the curve, so that a channel still starts at its rest pose.
+
+---
+
 ## AF-242 — a patch of a face passes the checker, and the Rust realizer refuses to thicken it
 
 **Kind:** Rust realizer, checker is silent · found in the minimal examples of the README (2026-12-29)
@@ -5363,6 +5386,36 @@ So the kernels also differ from each other, by 2.3 % after 12 blends. The cause 
 and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `smoothmin` of a
 `smoothmin` keeps the field, and the chain meshes one time at its end. The draft plan
 `2026-12-29-field-sort.md` (not ratified, and not on `main` yet) names the same hidden step.
+
+---
+
+## AF-193 — a moved `segment` in a `loft` has another wire form in Rust
+
+**Kind:** wire parity · found with the wing of `night_runner` (2026-12-29) · both kernels
+
+**STATUS — OPEN, untriaged.** The geometry is the same, and only the form in the IR differs. For
+a transformed `segment` as a section of `loft([…])`, Python writes the moved `Path`, and Rust
+writes an `Xf` round the segment. `ir_equiv` reports it as a structural FAIL.
+
+```
+m = shape {
+  part a = loft([segment((0, 0, 0), (0, 0, 1)), segment((0, 0, 0), (0, 0, 1)) |> move((1, 0, 0)),
+    segment((0, 0, 0), (0, 0, 1)) |> move((2, 1, 0))])
+}
+```
+
+`$.parts[0].geo.sections[1].$` is `Path` in Python and `Xf` in Rust.
+
+**What the asset does instead.** `polyline([a, b])` in place of `segment(a, b)`. Both kernels
+then write the same bytes, and the GLB does not change.
+
+**Proposed fix.** Rust folds the transform into a `segment`, as it does for a `polyline`.
+
+---
+
+
+
+---
 
 ## AF-252 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
 
@@ -5555,3 +5608,107 @@ circle into the angle, so its curve is a piece of an ellipse. The spec says "an 
 **Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
 the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
 the arc at 90° only.
+
+---
+
+## AF-241 — an unknown name gives no hint in Rust, and no checker names the library
+
+**Kind:** weak error message · found while the user proposed the library hint (2026-12-29)
+
+**STATUS — steps 1, 2 and 4 are BUILT in both checkers (2026-12-29). Step 3, the standard library, is
+OPEN: it waits for the import root.** The rule is `vocab.name_hint`, and its Rust twin is
+`signatures.rs::name_hint`. `tests/name_hints.json` holds both to one text. The text below is the state
+before the fix.
+
+- **The old table of Python was wrong.** For `subtract` it named `difference`, and `difference(a, b)` is
+  an `E-NAME` too. (Since the ruling of 2026-12-29 the call form is legal, and the infix word is not, so
+  `union`, `difference` and `intersect` need no hint.) A boolean now shows its call form and its sign, with the
+  operands of the author: "write `difference(body, hole)` or `body ∖ hole`". Each replacement is tested: the checker accepts it.
+- **A wrong hint is worse than none.** Two names that are equally near give no hint. Nor does a word
+  whose first letter differs (`ground`, `round`), a short word with a wrong letter (`tube`, `cube`), a
+  name that differs in a digit, a name that another shape declares, or an import that did not load.
+- **One doubtful hint is left:** `liner` gives `linear`. It lacks one letter, as `spere` lacks one of
+  `sphere`, and no general rule parts the two.
+
+```
+part p = smothmin(cube(1), cube(2), k: 0.1)   # Rust: E-NAME unknown operator or function 'smothmin'
+part p = clevis_hinge(1)                      # the file imports the module of that name as `hw`; same message
+part p = helix(radius: 0.1)                   # a future library function; same message
+```
+
+Python has `_did_you_mean` in `checker.py`: a table of aliases, then the nearest built-in head within two edits.
+Rust has no such function, and the CLI and the IDE run Rust. So the readers who need the hint do
+not get it.
+
+**Proposed fix.** One rule in both checkers, tried in this order. The message names the first match.
+
+1. The alias table (`subtract` → `difference`).
+2. A member of a module that the file imports: "`clevis_hinge` is in `hw`; write `hw.clevis_hinge`".
+3. An export of the standard library: "`helix` is in the standard library", with the complete
+   `import` line and the call.
+4. The nearest name within two edits, over the built-in heads, the names in scope and the exports
+   of 2 and 3.
+
+**The names of the library** come from an index: module, export, sort, and other words for the same
+thing (`coil`, `spring`, `screw` → `helix`). A build step makes the index from the library source,
+and a test fails when the index is stale. The checker thus reads one table and no library file.
+The index can also feed the completion list of the IDE and a table in the cheatsheet.
+
+**It needs** the import root that DECISIONS ratified (S6: a standard library under a root that the
+language owns). Today `import` takes a path beside the asset, so no message can give a line that
+works from any file. Steps 1, 2 and 4 need no library and can land first.
+
+---
+
+## AF-254 — `W-CLASH` reports a pin in its eye when a size moves both
+
+**Kind:** a false warning, mechanism tier · found with `octopod_strider` (2026-12-29) · measured in Rust only
+
+**STATUS — OPEN.** The asset has a true hole in the eye now, so it is silent.
+
+```aitna
+# A pin in a solid eye, as a ram has. `size` moves the pin and the eye by the same amount.
+ram = shape {
+  param size: distance in 1..2 = 1
+  param swing: angle in 0..1 = 0.2
+  part link = group([cube((0.1, 0.1, 0.1)), cyl(0.05, 0.4) |> move((size, 0, 0))])
+  part rod = cyl(0.09, 0.1)
+  joint turn = hinge link to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = swing
+  joint push = slide rod on turn to:(segment((0, 0, 0), (1, 0, 0))) -> s = size
+}
+```
+
+It gives `W-CLASH` for `link` and `rod`, 0.05 deep, at `size≈1.62`. But the pin has the same depth in
+the eye at each `size` and each `swing`. A build with `size = 1.62` as the default gives nothing.
+
+**Why.** Each pose of the sweep has its own model, with the parts at its `size`. For a pair that only a
+size moves, the baseline is the new parts at the joint values of the REVIEW (`review/clash.rs`, "A size
+moves the meshes too"). The pin is then at 1.62 and the rod still at 1, so the baseline has no overlap.
+The rule is correct for a stroke that stretches a hose, and it cannot tell the two cases apart.
+
+**Proposal.** Take the smaller of two results: the depth over that baseline, and the depth over the rest
+depth of the model of the review. An overlap that is as deep at rest is not made by the motion.
+
+**Work-around.** Drill the eye: `annulus(r_hole, r_eye) |> extrude(l)`.
+
+---
+
+## AF-255 — the mechanism golden of one asset takes 47 min to bake, and the bake stops it at 15 min
+
+**Kind:** a tool limit, reference only · found with `octopod_strider` (2026-12-29)
+
+**STATUS — OPEN.** The golden is baked, with a longer limit for that one run.
+
+`geo_review_equiv.py --tier mechanism --bake-goldens` stops an asset that gives no record for 900 s
+(`_ASSET_STALL`), and then writes a golden with an error in it. `octopod_strider` took 2814 s on 4 loaded
+cores. Rust takes 23 s for the same review. A full bake of the corpus thus gives a wrong golden for this
+asset, and prints one line about it.
+
+**Why.** `stature` changes the shape of most of the 162 parts, so the sweep of `W-CLASH` builds them again
+for each size. In a sample of 40 s from the later part of the run, `realize` below `_clash_solids` took
+92 %. To key the built parts by their geometry alone, and not by name and geometry, did not help: 2722 s.
+
+**Proposal.** Give a limit for each tier, or let the worker report each model of the sweep as progress. A
+stopped asset must not write a golden.
+
+**Work-around.** Set `_ASSET_STALL` to 9000 for that run.
