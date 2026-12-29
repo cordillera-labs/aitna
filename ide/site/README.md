@@ -1,0 +1,37 @@
+# The showcase site and `<aitna-view>`
+
+`src/view/` holds the embeddable viewer. This folder holds the static site that uses it.
+
+## Build
+
+```bash
+rust/aitna-wasm/build-wasm.sh            # needs wasm-opt 116 or later for the small file
+(cd ide && npm ci && cd site && npm ci)
+CHROMIUM_PATH=/path/to/chromium node ide/site/build.mjs     # writes ide/dist-site/
+(cd ide/site && npm run preview)         # http://127.0.0.1:5198/
+```
+
+`models.json` is the only list of the models. Add an entry there, and the index, the page
+`/<name>/`, the poster and the link preview follow. The address of a page is stable.
+
+Every link of the output is relative, so the output works on each static host and below each
+path. Only the link previews need a full address: `site` in `models.json`, or `--url`.
+`.github/workflows/deploy-site.yml` deploys to GitHub Pages, on a manual trigger. First set
+Settings, Pages, Source to "GitHub Actions".
+
+## The element
+
+```html
+<script type="module" src="https://HOST/aitna/aitna-view.js"></script>
+<aitna-view src="gearbox.glbz" view="-2,-7,7"><img src="gearbox.webp" alt="A gearbox"></aitna-view>
+```
+
+The header comment of `src/view/aitna-view.js` lists the levels and the attributes. The host of
+the files must allow requests from the page that embeds them (CORS).
+
+## Limits
+
+- The motion is the clip of the GLB, so a clock that changes a material stands still: the glow
+  of `solar_concentrator`, `blink` of the crane and `beacon` of the sensor tower.
+- A parameter that a clock drives has no slider. `sensor_tower` has no other parameters.
+- The viewer does not check a `where` rule. No model of the list has one.

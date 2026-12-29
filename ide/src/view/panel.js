@@ -1,0 +1,119 @@
+/**
+ * The parameter panel of `<aitna-view level="sliders">`. The compiler's declared
+ * domains decide every control (`variants.js`), so a control cannot leave the limits
+ * of the source.
+ */
+import { canRandomizeVariant, describeVariant, sampleVariant } from "../variants.js";
+
+const SEGMENTS = 5;                        // a longer choice becomes a menu
+
+/** The text of a value: an angle in degrees, a number with the digits that `span`, the width of its range, needs. */
+export function valueText(kind, value, span = 1) {
+  if (kind === "angle") return `${Math.round(value * 180 / Math.PI)}°`;
+  if (Number.isInteger(value)) return String(value);
+  return value.toFixed(Math.min(6, Math.max(0, 2 - Math.floor(Math.log10(span)))));
+}
+
+/**
+ * The parameters to show, in the order of the source. A parameter that a clock moves
+ * has no control: the clock sets it. The IR sorts the names, so the order comes from
+ * the text; a name that the text does not show goes last.
+ */
+export function panelParams(asset, source = "") {
+  const clocks = new Set((asset.channels || []).map((c) => c.name));
+  const at = (name) => {
+    const i = source.lastIndexOf(`param ${name}:`);
+    return i < 0 ? Infinity : i;
+  };
+  return Object.entries(asset.params || {})
+    .filter(([name]) => !clocks.has(name))
+    .sort(([a], [b]) => (at(a) === at(b) ? 0 : at(a) - at(b)));
+}
+
+function element(tag, props = {}, ...children) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children);
+  return el;
+}
+
+let ids = 0;
+
+/** Build the controls. `onChange(values)` gets the values that differ from the source. */
+export function createPanel(container, params, { onChange, random = Math.random }) {
+  const values = {};
+  const rows = new Map();
+  const set = (name, value) => {
+    const { defaultValue } = rows.get(name).variant;
+    if (value === defaultValue) delete values[name]; else values[name] = value;
+    rows.get(name).show(value);
+    reset.disabled = !Object.keys(values).length;
+  };
+  const change = (name, value) => { set(name, value); onChange({ ...values }); };
+
+  const list = element("div", { className: "params" });
+  for (const [name, meta] of params) {
+    const variant = describeVariant(name, meta);
+    if (variant.error || !["choice", "range", "integer-range"].includes(variant.type)) continue;
+    const id = `p${++ids}`;
+    const row = variant.type === "choice" ? choiceRow(variant, id, change) : rangeRow(variant, id, change);
+    rows.set(name, { variant, show: row.show });
+    list.append(row.el);
+    row.show(variant.value);
+  }
+
+  const dice = element("button", { type: "button", textContent: "Random" });
+  dice.onclick = () => {
+    for (const [name, { variant }] of rows) {
+      if (canRandomizeVariant(variant)) set(name, sampleVariant(variant, random));
+    }
+    onChange({ ...values });
+  };
+  const reset = element("button", { type: "button", textContent: "Reset", disabled: true });
+  reset.onclick = () => {
+    for (const [name, { variant }] of rows) set(name, variant.defaultValue);
+    onChange({});
+  };
+  const status = element("p", { className: "status", role: "status" });
+  container.replaceChildren(list, element("div", { className: "actions" }, dice, reset), status);
+  dice.disabled = !rows.size;
+  return { count: rows.size, say(text, bad = false) { status.textContent = text; status.classList.toggle("bad", bad); } };
+}
+
+function rangeRow({ name, title, kind, type, min, max }, id, change) {
+  const whole = type === "integer-range";
+  const input = element("input", { type: "range", id, min, max, step: whole ? 1 : (max - min) / 200 || 0.001 });
+  const value = element("output", { htmlFor: id });
+  input.oninput = () => change(name, Number(input.value));
+  return {
+    el: element("div", { className: "row" }, element("label", { htmlFor: id, textContent: title }), value, input),
+    show(v) {
+      if (Number(input.value) !== v) input.value = v;
+      value.textContent = valueText(kind, v, max - min);
+      input.setAttribute("aria-valuetext", value.textContent);
+      input.style.setProperty("--fill", `${100 * (v - min) / (max - min || 1)}%`);
+    },
+  };
+}
+
+function choiceRow({ name, title, kind, options }, id, change) {
+  const text = (o) => (o.label === String(o.value) ? valueText(kind, o.value) : o.label);
+  if (options.length > SEGMENTS) {
+    const select = element("select", { id }, ...options.map((o, i) => element("option", { value: i, textContent: text(o) })));
+    select.onchange = () => change(name, options[select.value].value);
+    return {
+      el: element("div", { className: "row" }, element("label", { htmlFor: id, textContent: title }), select),
+      show(v) { select.selectedIndex = options.findIndex((o) => o.value === v); },
+    };
+  }
+  const radios = options.map((o) => {
+    const input = element("input", { type: "radio", name: id });
+    input.onchange = () => change(name, o.value);
+    return input;
+  });
+  return {
+    el: element("fieldset", { className: "row" }, element("legend", { textContent: title }),
+      element("div", { className: "choice" }, ...options.map((o, i) =>
+        element("label", {}, radios[i], element("span", { textContent: text(o) }))))),
+    show(v) { options.forEach((o, i) => { radios[i].checked = o.value === v; }); },
+  };
+}

@@ -1,0 +1,64 @@
+{
+  "site": "https://cordillera-labs.github.io/aitna/",
+  "repository": "https://github.com/cordillera-labs/aitna",
+  "models": [
+    {
+      "name": "planetary_gearbox",
+      "source": "aitna/gallery/planetary_gearbox.aitna",
+      "title": "Planetary gearbox",
+      "text": "Choose the number of planets and the number of teeth. Every gear, bearing and bolt follows.",
+      "alt": "A planetary gearbox: a steel sun gear drives bronze planet gears round the inside of a toothed ring.",
+      "view": [-2.2, -7.4, 7.2]
+    },
+    {
+      "name": "hexapod",
+      "source": "aitna/eval/programs/hexapod.aitna",
+      "title": "Hexapod",
+      "text": "A six-legged walker on a moving track. One clock moves every leg, and each leg solves its own joints from the path of its foot.",
+      "alt": "An orange robot with six legs walks on a moving track.",
+      "view": [-6.0, 8.6, 3.5]
+    },
+    {
+      "name": "iris_hatch",
+      "source": "aitna/eval/programs/iris_hatch.aitna",
+      "title": "Iris hatch",
+      "text": "A powered iris in a floor, over a lit shaft. One value turns the blades, the slotted ring, the ram and the beacons.",
+      "alt": "A round hatch in a floor, with curved steel blades that open over a lit shaft.",
+      "view": [-2.0, -6.2, 7.3],
+      "start": 1.4
+    },
+    {
+      "name": "solar_concentrator",
+      "source": "aitna/eval/programs/solar_concentrator.aitna",
+      "title": "Solar concentrator",
+      "text": "A field of mirrors follows the sun from morning to evening. Each mirror aims itself at the receiver on the tower.",
+      "alt": "Rings of mirrors on the ground round a tower with a bright receiver, beside storage tanks.",
+      "view": [6.0, -7.5, 4.6],
+      "start": 5
+    },
+    {
+      "name": "portal_harbor_crane",
+      "source": "aitna/gallery/portal_harbor_crane.aitna",
+      "title": "Portal harbor crane",
+      "text": "A dockside crane moves ore from a barge to a hopper. The load stays level while the boom goes in and out.",
+      "alt": "A yellow harbor crane on rails between a barge and a hopper.",
+      "view": [8.0, -5.5, 3.6]
+    },
+    {
+      "name": "sensor_tower",
+      "source": "aitna/eval/programs/sensor_tower.aitna",
+      "title": "Sensor tower",
+      "text": "A coastal watchtower with a turning radar. The two camera heads are one rigged file, mounted twice.",
+      "alt": "A tall steel tower with a radar on top, two camera heads, a gallery and a ladder.",
+      "view": [6.5, 8.0, 2.4]
+    },
+    {
+      "name": "night_runner",
+      "source": "aitna/gallery/night_runner.aitna",
+      "title": "Night Runner",
+      "text": "One file, 22 parameters and a different hypercar for each set of values: body, wheels, wing, lamps, paint and light lines.",
+      "alt": "A low hypercar with a dark glass canopy and thin light lines.",
+      "view": [-7.4, -9.3, 2.2]
+    }
+  ]
+}
