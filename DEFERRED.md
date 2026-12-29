@@ -1240,3 +1240,11 @@ Each member of a shape is a part with a name (`p::0__bar`), and a plain copy has
 joint would name it.
 
 **Trigger:** an asset that cannot put the plain geometry in a shape of its own.
+
+## A mark projected from a direction (2026-12-29)
+
+A mark on a curved face is a sticker (Alex, 2026-12-29). A projection keeps a stripe or a livery straight
+from ONE view, and it smears where the body turns away. It needs a word of its own. `star on door along
+(0, -1, 0)` is only a draft, and `along` has a meaning already for a sweep and a layout.
+
+**Trigger:** an asset that needs a straight stripe over a body with two curvatures.
