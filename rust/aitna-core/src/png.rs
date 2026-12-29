@@ -951,7 +951,7 @@ mod tests {
         let d = decode_rgb8(include_bytes!("../tests/png_fixtures/interlaced.png")).unwrap();
         assert_eq!((d.w, d.h), (13, 9));
         assert_eq!(d.rgb, expect_rgb(13, 9));
-        let bit = |x, y| pix(x, y, 0) % 5 & 1;
+        let bit = |x, y| (pix(x, y, 0) % 5) & 1;
         let one = decode_rgb8(include_bytes!("../tests/png_fixtures/palette1.png")).unwrap();
         let grey = decode_rgb8(include_bytes!("../tests/png_fixtures/gray1.png")).unwrap();
         for (i, (p, g)) in one.rgb.chunks(3).zip(grey.rgb.chunks(3)).enumerate() {
