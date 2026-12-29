@@ -59,6 +59,17 @@ measurements. The tile stays behind `uv:chart`, and the default does not change.
 2. In 0.3, with the symmetry work: a composed texture keeps its pitch and bakes one tile
    when its leaves have a common tile.
 
+## 2026-12-29 — IDEA for the Variants drawer: the number of designs in a file
+
+Alex proposed this: each model is a generator, so the drawer can say how many designs it holds.
+Count exactly: multiply the sizes of the domains of the choice, `bool`, `count` and `index` params
+of the main shape. Do not turn a continuous param into a number: name how many sliders there are.
+`night_runner.aitna` gives 3·5·4·4·4·4·3·3·4 = 138,240 designs, and 13 sliders on each one.
+
+Three limits. A `where` clause removes combinations, so count what it admits, or say "up to". Two
+settings can give one form (a spoke count on a wheel with no spokes), so the number counts
+settings. A param of a joint, for example `pace`, is a pose and not a design: leave it out.
+
 ## 2026-12-29 — QUEUED for after release 0.2.0: organic form, in four steps
 
 The user ruled the order. The heads are `smoothmin(a, b, k:)`, `weld(…, fillet:)` and
