@@ -455,7 +455,7 @@ fn car_cockpit(): Group = group([
 # ---- metal: the grille, the exhaust, the braces of the spoiler, the roll cage ----
 fn car_grille_bar(z: Scalar): Surface = loft(car_mouth_row(z + 0.007, -0.050), car_mouth_row(z - 0.007, -0.050))
 fn car_grille_post(p: Scalar): Surface = loft(polyline([car_nose(p - 0.008, 0.525, -0.055), car_nose(p - 0.008, 0.19, -0.055)]), polyline([car_nose(p + 0.008, 0.525, -0.055), car_nose(p + 0.008, 0.19, -0.055)]))
-fn car_tube(a: Point, b: Point): Solid = sweep(ngon(6, 0.021)) along (segment(a, b))
+fn car_tube(a: Point, b: Point): Solid = sweep(ngon(6, 0.021)) along (polyline([a, b]))
 fn car_brace(y: Scalar): Solid = hull([(-2.12, y, 0.985), (-2.32, y, 0.985), (-2.375, y, 1.09), (-2.12, y + 0.010, 0.985), (-2.32, y + 0.010, 0.985), (-2.375, y + 0.010, 1.09)])
 fn car_metal(): Group = group([
   car_grille_bar(0.238), car_grille_bar(0.286), car_grille_bar(0.334), car_grille_bar(0.382), car_grille_bar(0.430), car_grille_bar(0.478), car_grille_post(-0.24), car_grille_post(-0.12), car_grille_post(0), car_grille_post(0.12), car_grille_post(0.24),
@@ -1040,7 +1040,7 @@ fn stand_flag_poles(rows: count, ground: distance, flare: ratio): Group = {
 fn stand_flags(rows: count, ground: distance, flare: ratio): Group = {
   let deep: distance = stand_deep(rows)
   let ahead: distance = stand_roof_front(rows) + 0.6
-  fn edge(px: distance, py: distance, drop: distance): Path = segment((px, py, drop), (px, py, 1.5 + drop))
+  fn edge(px: distance, py: distance, drop: distance): Path = polyline([(px, py, drop), (px, py, 1.5 + drop)])
   result group([loft([edge(0.05, 0, 0), edge(0.7, 0.16, -0.03), edge(1.35, -0.1, -0.1), edge(2.0, 0.12, -0.14), edge(2.6, 0, -0.2)]) |> thicken(0.02) |> move((0, ahead - deep, stand_roof_z(rows, ahead) + 3.6))])
 }
 
@@ -1678,7 +1678,7 @@ fn pits_rod(path: Path, r: distance): Solid = sweep(quad(2 * r, 2 * r)) along pa
 fn pits_run(shape_at: Surface, long: distance): Solid = shape_at |> extrude(long) |> rotate(tau / 3, (1, 1, 1))
 
 # ── Digits: one flat mitred stroke, or a stroke and a bar. 1 high, 0.6 wide, looks to -y ──
-fn pits_ink(path: Path): Surface = sweep(segment((0, -0.0775, 0), (0, 0.0775, 0))) along path
+fn pits_ink(path: Path): Surface = sweep(polyline([(0, -0.0775, 0), (0, 0.0775, 0)])) along path
 fn pits_dash(x: distance, z: distance, long: distance, high: distance): Surface = quad(long, high) |> rotx(pi / 2) |> move((x, 0, z))
 fn pits_digit(n: index): Group = group([
   map(count: pits_is(n, 0)) of { k: index -> pits_ink(polyline([(0.225, 0, 0), (0.225, 0, 0.3), (0.1, 0, 0.42), (-0.1, 0, 0.42), (-0.225, 0, 0.3), (-0.225, 0, -0.3), (-0.1, 0, -0.42), (0.1, 0, -0.42), (0.225, 0, -0.3), (0.225, 0, 0)])) },
@@ -2286,7 +2286,7 @@ speedway = shape {
   part finish_line = map(count: 2 * check_rows) of { i: index ->
     let near: distance = road_low + check * mod(i, check_rows)
     let back: distance = finish_half * (floor(i / check_rows) - 1)
-    fn edge(out: distance): Path = segment((back, -turn_r - out, ride(0, out)), (back + finish_half, -turn_r - out, ride(0, out)))
+    fn edge(out: distance): Path = polyline([(back, -turn_r - out, ride(0, out)), (back + finish_half, -turn_r - out, ride(0, out))])
     result loft(edge(near + check), edge(near))
   }
   finish apron with:[tone_9, tone_7]
@@ -2329,7 +2329,7 @@ speedway = shape {
   }
   part cross_joints = map(count: floor(lap / 26)) of { i: index ->
     let s: distance = zone(mod(i, 4), floor(i / 4) / floor(lap / 104) + 0.01 * hash(i, 31))
-    result loft(segment(above(s, w - 1.6, 0.009), above(s + 0.03, w - 1.6, 0.009)), segment(above(s, 0.2, 0.009), above(s + 0.03, 0.2, 0.009)))
+    result loft(polyline([above(s, w - 1.6, 0.009), above(s + 0.03, w - 1.6, 0.009)]), polyline([above(s, 0.2, 0.009), above(s + 0.03, 0.2, 0.009)]))
   }
   fn seam(out: distance): Surface = loft(rail(out + 0.035, out + 0.035, 0.009, 0), rail(out - 0.035, out - 0.035, 0.009, 0))
   part seams = group([seam(w * 14%), seam(w * 41%), seam(w * 73%), seam(-4.1)])
@@ -2530,7 +2530,7 @@ speedway = shape {
   # corners are red and white blocks along the same line.
   fn cp(u: scalar, v: scalar): Vec3 = (straight * u, turn_r * v, field_level + 0.22)
   let course: Path = catmull([cp(0.56, -0.52), cp(0.70, -0.20), cp(0.66, 0.16), cp(0.50, 0.24), cp(0.34, 0.08), cp(0.16, 0.18), cp(-0.04, 0.12), cp(-0.22, -0.02), cp(-0.44, 0.02), cp(-0.60, 0.26), cp(-0.74, 0.12), cp(-0.72, -0.22), cp(-0.56, -0.46), cp(-0.42, -0.30), cp(-0.26, -0.20), cp(0, -0.17), cp(0.26, -0.18), cp(0.40, -0.34), cp(0.56, -0.52)])
-  fn course_strip(near: distance, far: distance, z: distance): Surface = sweep(segment((far, z, 0), (near, z, 0))) along course |> thicken(0.06)
+  fn course_strip(near: distance, far: distance, z: distance): Surface = sweep(polyline([(far, z, 0), (near, z, 0)])) along course |> thicken(0.06)
   part course_road = course_strip(-5, 5, 0)
   part course_groove = course_strip(-1.9, 1.5, 0.012)
   part course_edges = group([course_strip(-4.75, -4.6, 0.012), course_strip(4.6, 4.75, 0.012)])

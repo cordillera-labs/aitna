@@ -136,15 +136,5 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
 
 ## A whole environment
 
-- **speedway** — an oval racetrack in one file, at real scale, with its stand, pits, race cars and
-  about 5,400 people. It shows Aitna as a language for a place and not only for an object.
-  - **Two coordinates place everything:** `s`, the distance along the lap, and `out`, the distance
-    up the banking. `lap` turns a short oval into a superspeedway, and each object follows.
-  - **The road is strips between rails, edge to edge.** Ten tones of asphalt make the racing
-    groove, and the strips join to one closed sheet. Seams, patches and tyre marks lie on it.
-  - **Each module is a set of `fn`s,** one for each material: the car, the building, the crowd and
-    the pits. The shape `speedway` at the end places them.
-  - **The big screen shows the map of its own track,** and a dot runs with the pace car.
-  - `night: 1` puts the lamps on. A GLB has no lights, so a game adds its own at the masts.
-  - Export the lap with `--clip lap=pace --keys-per-second 10`. With fewer keys the pace car
-    leaves the road between two keys.
+`speedway`, a racetrack in one file, is in [`aitna/environments`](../environments/README.md). It is too
+large for the comparison gates that read this folder.

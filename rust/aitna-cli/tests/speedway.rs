@@ -1,9 +1,13 @@
-//! `aitna/gallery/speedway.aitna`: each wheel stands on the road.
+//! `aitna/environments/speedway.aitna`: each wheel stands on the road.
 //!
 //! The pace car once leaned away from the banking, and eight cars stood on the ideal oval and not on
 //! the curve of the road. No review rule reported either. So this test exports the asset and
 //! measures the four wheels of each car against the road mesh below them, at the start line
 //! and in the turn. It holds no golden: the road in the same file is the reference.
+//!
+//! A second test compares the two kernels. It takes about five minutes, so it runs on demand:
+//! `cargo test -p aitna-cli --release --test speedway -- --ignored`. Run it after a change of the
+//! asset, because no corpus gate reads `aitna/environments`.
 //!
 //! RUN IT IN RELEASE: `cargo test -p aitna-cli --release --test speedway`. A debug build needs
 //! minutes for each export, so the test is ignored there.
@@ -91,7 +95,7 @@ impl Glb {
 }
 
 fn export(pace: f64) -> Glb {
-    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../aitna/gallery/speedway.aitna");
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../aitna/environments/speedway.aitna");
     let out = std::env::temp_dir().join(format!("aitna_speedway_{}_{pace}.glb", std::process::id()));
     // a small stand, no people and four stalls: the road and the cars do not depend on them
     let params = format!(r#"{{"stand_sections":1,"stand_rows":6,"seats_taken":0,"pit_stalls":4,"pace":{pace}}}"#);
@@ -186,4 +190,37 @@ fn each_wheel_stands_on_the_road() {
             }
         }
     }
+}
+
+/// The Python reference and Rust write the same wire for a small racetrack: the shortest lap, one
+/// section of the stand with six rows, and four stalls. Every part of the asset is in it.
+#[test]
+#[ignore = "five minutes: the Python reference compiles the whole asset"]
+fn both_kernels_write_the_same_wire() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let mut text = std::fs::read_to_string(format!("{root}/aitna/environments/speedway.aitna")).unwrap();
+    // `aitna compile` takes no parameters, so the small values become the defaults of a copy
+    for (name, value) in [("lap", "800"), ("stand_sections", "1"), ("stand_rows", "6"), ("pit_stalls", "4")] {
+        let at = text.find(&format!("\n  param {name}: ")).unwrap_or_else(|| panic!("no param {name}"));
+        let from = at + text[at..].find(" = ").unwrap() + 3;
+        let to = from + text[from..].find(char::is_whitespace).unwrap();
+        text.replace_range(from..to, value);
+    }
+    let dir = std::env::temp_dir().join(format!("aitna_speedway_wire_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("small.aitna"), text).unwrap();
+    let compare = r#"
+import sys
+from grammar_freeze import ir_equiv as q
+root, binary = sys.argv[1:]
+ref = q.python_wires("small.aitna", root)
+port = q.rust_wires(binary, root)[0]["small.aitna"]
+assert set(ref) == set(port) == {"pace_car", "speedway"}, (list(ref), list(port))
+for name, wire in ref.items():
+    assert isinstance(wire, str), wire
+    assert wire == port[name].get("wire"), f"{name}: the wires differ"
+"#;
+    let run = Command::new("python3").args(["-c", compare]).arg(&dir).arg(env!("CARGO_BIN_EXE_aitna")).current_dir(root).env("PYTHONPATH", root).output().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 }

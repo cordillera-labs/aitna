@@ -5557,7 +5557,7 @@ the arc at 90° only.
 
 # The first environment: `speedway` (2026-12-29)
 
-AF-260 to AF-279 come from `aitna/gallery/speedway.aitna`, a whole racetrack in one file. The
+AF-260 to AF-282 come from `aitna/environments/speedway.aitna`, a whole racetrack in one file. The
 times are of one 4-core cloud machine, with a release build of the Rust CLI. The branch
 changes no kernel.
 
@@ -5596,7 +5596,9 @@ t = shape {
 
 **Kind:** wrong motion in the export, silent · Rust `export glb`
 
-**STATUS — OPEN, untriaged.** `anim::DEFAULT_KEYS` is 24 for each cycle, and the keys join
+**STATUS — FIXED for the car (2026-12-29).** An export takes 24 keys for each second of a clip now,
+so the lap of 36 s has 864 keys. With 10 keys for each second the car was at most 8 mm from the road.
+A clip that is long and fast enough can still leave its path, and nothing says so. The report: `anim::DEFAULT_KEYS` is 24 for each cycle, and the keys join
 with straight lines. The pace car travels 1600 m in one cycle, so its keys are 68 m apart.
 Between two keys in a turn the car is up to 4.0 m from its line, and up to 1.6 m above or below
 the road. No message says so. The IDE places the car on the exact path; there only the lean
@@ -5816,7 +5818,7 @@ copy. The copies of AF-113 then also have one source.
 
 **Kind:** silent wrong output · Rust
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** The export builds the region. The report was:
 
 ```
 r = shape {
@@ -5894,7 +5896,8 @@ plane also needs to follow the zoom, so that a person can go down to a seat.
 
 **Kind:** the checker is too weak · Rust · found by the four modules of the speedway
 
-**STATUS — OPEN, untriaged.** Each program below has no diagnostic at all.
+**STATUS — OPEN in part, untriaged.** The first two lines are fixed: the first is `E-ARG` in the
+checker, and the second builds. The last two still pass `check` and fail in the export. The table is the first report: no program had a diagnostic.
 
 | the line | the export says |
 |---|---|
@@ -5981,7 +5984,7 @@ same curve.
 
 **Kind:** checker gap · both checkers accept, Rust refuses at build
 
-**STATUS — OPEN, untriaged.** This program has no diagnostic, and `aitna export glb` stops:
+**STATUS — FIXED (2026-12-29).** The Rust evaluator reads a component of a vector. The report was: This program has no diagnostic, and `aitna export glb` stops:
 
 ```aitna
 a = shape {
@@ -5995,3 +5998,21 @@ product for the frame of a car on the banking. The escape: give `frame` the dire
 normal, and turn the car into that frame.
 
 **Proposed fix.** Evaluate `.x`, `.y` and `.z` of a vector, or refuse them in the checker.
+
+## AF-282 — a `segment` as a section or a profile has another form on the wire in each kernel
+
+**Kind:** wire parity · equal numbers, different encoding
+
+**STATUS — OPEN, untriaged.** One line shows it:
+
+```aitna
+a = shape { part p = loft(segment((0, 0, 0), (1, 0, 0)), segment((0, 1, 0), (1, 1, 0))) }
+```
+
+The Python wire holds `["segment", [0, 0, 0], [1, 0, 0]]` for a section. The Rust wire holds
+`{"$": "Path", "pts": [[0, 0, 0], [1, 0, 0]]}`. `sweep(segment(…))` and `extrude(segment(…), 1)` differ in the
+same way. The points are equal, and the Rust export builds the surface. No program of the corpus
+uses `segment` there, so the IR gate is green. A small form of the speedway found it: 9 of its
+parts differed, and only in this. The speedway uses `polyline` of two points now, which is a `Path` in both kernels.
+
+**Proposed fix.** Choose one form, and add the line above to the corpus.

@@ -2921,3 +2921,19 @@ The asset bevels the plate first and cuts the window after it.
 **Exit:** find whether the n-gon of the EXACT solver or its triangulation (`loop_triangles`)
 is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
 that step is not the only cause. Compare the area in the mesh gate.
+
+## No corpus gate reads the speedway (2026-12-29)
+
+`aitna/environments/speedway.aitna` is outside each corpus glob. At the default size its wire is
+800 MB: Rust needs 16 s and 3.9 GB for it, and the Python reference needs 486 s. Tests such as
+`fn_memo_corpus` compile each gallery file three times in a debug build, so the asset would stop CI.
+
+So nothing compares its Blender mesh, materials, clips and review tiers with the port. Its own test
+measures the wheels on the road, and a second test, by hand, compares the wires of a small form.
+
+**Exit:** a group that repeats becomes one definition on the wire (AF-113, AF-262). Then the wire is
+small, the asset moves to `aitna/gallery`, and it gets goldens as each other asset has.
+
+Half of the time of the Python reference is one scan: `_local_shape` in `aitna/bpy/evaluator.py`
+looks through all statements of the file for each call. A table of the names took the small form
+from 261 s to 174 s, measured with a patch in a test script while other work ran.
