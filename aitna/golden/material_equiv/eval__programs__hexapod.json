@@ -526,7 +526,7 @@
     "legs__0__bracket": {
       "slots": [
         {
-          "area": 0.318396865,
+          "area": 0.318396782,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -546,7 +546,7 @@
           }
         }
       ],
-      "total_area": 0.318396865
+      "total_area": 0.318396782
     },
     "legs__0__casting": {
       "slots": [
@@ -771,7 +771,7 @@
     "legs__0__femur_hose": {
       "slots": [
         {
-          "area": 0.0385307711,
+          "area": 0.0385307724,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -791,7 +791,7 @@
           }
         }
       ],
-      "total_area": 0.0385307711
+      "total_area": 0.0385307724
     },
     "legs__0__fold_foot__bracket": {
       "slots": [
@@ -1146,7 +1146,7 @@
     "legs__1__bracket": {
       "slots": [
         {
-          "area": 0.318396806,
+          "area": 0.318396722,
           "area_fraction": 1.0,
           "name": "aitna_finish.004",
           "pbr": {
@@ -1166,7 +1166,7 @@
           }
         }
       ],
-      "total_area": 0.318396806
+      "total_area": 0.318396722
     },
     "legs__1__casting": {
       "slots": [
@@ -1391,7 +1391,7 @@
     "legs__1__femur_hose": {
       "slots": [
         {
-          "area": 0.038530806,
+          "area": 0.0385308032,
           "area_fraction": 1.0,
           "name": "aitna_finish.007",
           "pbr": {
@@ -1411,7 +1411,7 @@
           }
         }
       ],
-      "total_area": 0.038530806
+      "total_area": 0.0385308032
     },
     "legs__1__fold_foot__bracket": {
       "slots": [
@@ -1766,7 +1766,7 @@
     "legs__2__bracket": {
       "slots": [
         {
-          "area": 0.318396865,
+          "area": 0.318396781,
           "area_fraction": 1.0,
           "name": "aitna_finish.008",
           "pbr": {
@@ -1786,7 +1786,7 @@
           }
         }
       ],
-      "total_area": 0.318396865
+      "total_area": 0.318396781
     },
     "legs__2__casting": {
       "slots": [
@@ -2011,7 +2011,7 @@
     "legs__2__femur_hose": {
       "slots": [
         {
-          "area": 0.0385307928,
+          "area": 0.0385307972,
           "area_fraction": 1.0,
           "name": "aitna_finish.011",
           "pbr": {
@@ -2031,7 +2031,7 @@
           }
         }
       ],
-      "total_area": 0.0385307928
+      "total_area": 0.0385307972
     },
     "legs__2__fold_foot__bracket": {
       "slots": [
@@ -2386,7 +2386,7 @@
     "legs__3__bracket": {
       "slots": [
         {
-          "area": 0.318396865,
+          "area": 0.318396782,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -2406,7 +2406,7 @@
           }
         }
       ],
-      "total_area": 0.318396865
+      "total_area": 0.318396782
     },
     "legs__3__casting": {
       "slots": [
@@ -2631,7 +2631,7 @@
     "legs__3__femur_hose": {
       "slots": [
         {
-          "area": 0.0385308057,
+          "area": 0.0385308115,
           "area_fraction": 1.0,
           "name": "aitna_finish.015",
           "pbr": {
@@ -2651,7 +2651,7 @@
           }
         }
       ],
-      "total_area": 0.0385308057
+      "total_area": 0.0385308115
     },
     "legs__3__fold_foot__bracket": {
       "slots": [
@@ -3006,7 +3006,7 @@
     "legs__4__bracket": {
       "slots": [
         {
-          "area": 0.318396806,
+          "area": 0.318396722,
           "area_fraction": 1.0,
           "name": "aitna_finish.016",
           "pbr": {
@@ -3026,7 +3026,7 @@
           }
         }
       ],
-      "total_area": 0.318396806
+      "total_area": 0.318396722
     },
     "legs__4__casting": {
       "slots": [
@@ -3251,7 +3251,7 @@
     "legs__4__femur_hose": {
       "slots": [
         {
-          "area": 0.0385307773,
+          "area": 0.0385307761,
           "area_fraction": 1.0,
           "name": "aitna_finish.019",
           "pbr": {
@@ -3271,7 +3271,7 @@
           }
         }
       ],
-      "total_area": 0.0385307773
+      "total_area": 0.0385307761
     },
     "legs__4__fold_foot__bracket": {
       "slots": [
@@ -3626,7 +3626,7 @@
     "legs__5__bracket": {
       "slots": [
         {
-          "area": 0.318396865,
+          "area": 0.318396781,
           "area_fraction": 1.0,
           "name": "aitna_finish.020",
           "pbr": {
@@ -3646,7 +3646,7 @@
           }
         }
       ],
-      "total_area": 0.318396865
+      "total_area": 0.318396781
     },
     "legs__5__casting": {
       "slots": [
@@ -3871,7 +3871,7 @@
     "legs__5__femur_hose": {
       "slots": [
         {
-          "area": 0.0385307676,
+          "area": 0.0385307807,
           "area_fraction": 1.0,
           "name": "aitna_finish.023",
           "pbr": {
@@ -3891,7 +3891,7 @@
           }
         }
       ],
-      "total_area": 0.0385307676
+      "total_area": 0.0385307807
     },
     "legs__5__fold_foot__bracket": {
       "slots": [

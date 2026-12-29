@@ -10,7 +10,7 @@
     {
       "code": "W-FLOAT",
       "parts": [
-        "fan"
+        "fin"
       ],
       "suppressed": false
     },

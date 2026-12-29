@@ -6,8 +6,8 @@
     "base": {
       "slots": [
         {
-          "area": 0.0612119836,
-          "area_fraction": 0.727940671,
+          "area": 0.0612119821,
+          "area_fraction": 0.727941652,
           "name": "LampEnamel",
           "pbr": {
             "alpha": 1.0,
@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 0.0205217887,
-          "area_fraction": 0.244047714,
+          "area": 0.0205217912,
+          "area_fraction": 0.244048079,
           "name": "LampRubber",
           "pbr": {
             "alpha": 1.0,
@@ -46,8 +46,8 @@
           }
         },
         {
-          "area": 0.00235547565,
-          "area_fraction": 0.0280116151,
+          "area": 0.00235535923,
+          "area_fraction": 0.0280102691,
           "name": "LampBrass",
           "pbr": {
             "alpha": 1.0,
@@ -66,7 +66,7 @@
           }
         }
       ],
-      "total_area": 0.0840892479
+      "total_area": 0.0840891325
     },
     "bulb": {
       "slots": [
@@ -211,7 +211,7 @@
     "shade": {
       "slots": [
         {
-          "area": 0.0884600202,
+          "area": 0.0884600199,
           "area_fraction": 1.0,
           "name": "LampEnamel",
           "pbr": {
@@ -231,7 +231,7 @@
           }
         }
       ],
-      "total_area": 0.0884600202
+      "total_area": 0.0884600199
     },
     "turret": {
       "slots": [

@@ -2,12 +2,22 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.04990100429551297,
+      "depth": 0.00896077,
+      "parts": [
+        "camera_body",
+        "tilt_knuckle"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.05,
       "parts": [
         "camera_body",
         "yaw_base"
       ],
-      "rest": 0.0399999994947591,
+      "rest": 0.04,
       "suppressed": false
     },
     {

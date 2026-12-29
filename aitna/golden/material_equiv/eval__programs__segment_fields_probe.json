@@ -56,7 +56,7 @@
     "fin": {
       "slots": [
         {
-          "area": 0.472866276,
+          "area": 0.479256512,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.472866276
+      "total_area": 0.479256512
     },
     "nose": {
       "slots": [
@@ -126,7 +126,7 @@
     "rod": {
       "slots": [
         {
-          "area": 0.353781465,
+          "area": 0.353781455,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -146,7 +146,7 @@
           }
         }
       ],
-      "total_area": 0.353781465
+      "total_area": 0.353781455
     },
     "sheet": {
       "slots": [
