@@ -134,16 +134,32 @@ nr_wing = shape {
   param wing_style: index in <0, 1, 2, 3> = 2
   param half_span: distance in 0.5..1.0 = 0.8
   param glow_power: ratio in 0..1 = 0.7
-  # an aerofoil in XZ at span station y: chord, height, sweep, attack
-  fn foil(chord: Scalar, y: Scalar, x: Scalar, z: Scalar, attack: Scalar) = polygon([
-    (-0.50 * chord, 0), (-0.485 * chord, 0.018 * chord), (-0.43 * chord, 0.038 * chord), (-0.33 * chord, 0.058 * chord), (-0.18 * chord, 0.072 * chord), (0.02 * chord, 0.070 * chord), (0.24 * chord, 0.048 * chord), (0.50 * chord, 0.012 * chord),
-    (0.50 * chord, 0), (0.20 * chord, -0.016 * chord), (-0.10 * chord, -0.028 * chord), (-0.32 * chord, -0.028 * chord), (-0.45 * chord, -0.016 * chord)]) |> rotx(pi / 2) |> roty(-attack) |> move((x, y, z))
+  # An aerofoil at span station y: chord, height, sweep, attack. `foil` is ONE spline from the
+  # lower corner of the trailing edge round the nose to the upper corner, so the skin has no
+  # edge. `thick` 0 presses it on its chord. `tail_edge` joins the two corners.
+  fn on_wing(section: Path, y: Scalar, x: Scalar, z: Scalar, attack: Scalar): Path = section |> rotx(pi / 2) |> roty(-attack) |> move((x, y, z))
+  fn foil(chord: Scalar, thick: Scalar): Path = {
+    let tall: Scalar = chord * thick
+    result catmull([(0.50 * chord, 0, 0),
+      (0.20 * chord, -0.016 * tall, 0), (-0.10 * chord, -0.028 * tall, 0), (-0.32 * chord, -0.028 * tall, 0), (-0.45 * chord, -0.016 * tall, 0), (-0.50 * chord, 0, 0), (-0.485 * chord, 0.018 * tall, 0), (-0.43 * chord, 0.038 * tall, 0),
+      (-0.33 * chord, 0.058 * tall, 0), (-0.18 * chord, 0.072 * tall, 0), (0.02 * chord, 0.070 * tall, 0), (0.24 * chord, 0.048 * tall, 0), (0.50 * chord, 0.012 * chord, 0)])
+  }
+  fn tail_edge(chord: Scalar): Path = polyline([(0.50 * chord, 0.012 * chord, 0), (0.50 * chord, 0, 0)])
   # one smooth plane from tip to tip: q = -1 .. 1, swept back and drooped by q * q
-  fn blade_cut(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar, q: Scalar) =
-    foil(chord * (1 - 0.26 * q * q), span * q, sweep * q * q, height - droop * q * q, attack)
-  fn blade(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar) = loft([
-    blade_cut(chord, span, height, sweep, droop, attack, -1), blade_cut(chord, span, height, sweep, droop, attack, -0.5), blade_cut(chord, span, height, sweep, droop, attack, 0),
-    blade_cut(chord, span, height, sweep, droop, attack, 0.5), blade_cut(chord, span, height, sweep, droop, attack, 1)])
+  fn blade_cut(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar, q: Scalar, thick: Scalar): Path =
+    on_wing(foil(chord * (1 - 0.26 * q * q), thick), span * q, sweep * q * q, height - droop * q * q, attack)
+  fn tail_cut(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar, q: Scalar): Path =
+    on_wing(tail_edge(chord * (1 - 0.26 * q * q)), span * q, sweep * q * q, height - droop * q * q, attack)
+  # the skin, the trailing edge and a flat cap on each tip: a loft through paths is open at its ends
+  fn blade(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar) = group([
+    loft([
+      blade_cut(chord, span, height, sweep, droop, attack, -1, 1), blade_cut(chord, span, height, sweep, droop, attack, -0.5, 1), blade_cut(chord, span, height, sweep, droop, attack, 0, 1),
+      blade_cut(chord, span, height, sweep, droop, attack, 0.5, 1), blade_cut(chord, span, height, sweep, droop, attack, 1, 1)]),
+    loft([
+      tail_cut(chord, span, height, sweep, droop, attack, -1), tail_cut(chord, span, height, sweep, droop, attack, -0.5), tail_cut(chord, span, height, sweep, droop, attack, 0),
+      tail_cut(chord, span, height, sweep, droop, attack, 0.5), tail_cut(chord, span, height, sweep, droop, attack, 1)]),
+    loft(blade_cut(chord, span, height, sweep, droop, attack, -1, 0), blade_cut(chord, span, height, sweep, droop, attack, -1, 1)),
+    loft(blade_cut(chord, span, height, sweep, droop, attack, 1, 1), blade_cut(chord, span, height, sweep, droop, attack, 1, 0))])
   # the light strip on the trailing edge of a blade
   fn edge_pt(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar, q: Scalar): Point = {
     let c: Scalar = 0.50 * chord * (1 - 0.26 * q * q) + 0.002
