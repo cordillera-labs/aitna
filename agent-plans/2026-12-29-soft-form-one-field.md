@@ -84,6 +84,27 @@ part of the "before" error is the gate, which the new definition does not have (
    solid each time (compositional, but slower, and not a formula for a shader).
    A chain with one `k` looks tighter than before, because the old chain added a bulge at each
    step. The saw grip of r53 shows it.
+
+   **A continuous rule exists (rule C, not built).** Let `G(u) = ½(1 − Σ u_i²)` for weights with
+   the sum 1; a blend is then `min over w of Σ w_i·d_i − k·G(w)`. For the tree
+   `smoothmin(smoothmin(a, b, k: k₁), c, k: k₂)` let `v = w_a + w_b` and `m = min(k₁, k₂)`:
+
+   ```text
+   B = min over w of  Σ w_i·d_i − m·G(w_a, w_b, w_c)
+                      − (k₁ − m)·v·G(w_a/v, w_b/v) − (k₂ − m)·G(v, w_c)
+   ```
+
+   The reach that both calls share blends all the pieces as one. Only the rest of the larger
+   reach belongs to its own call. For `k₁ = k₂` it is rule A. Each term is convex in `w`, so
+   the minimum has one value, the form is continuous in `k`, and the slope stays 1 at most.
+   A check of 4,000 random cases confirmed five properties to 1e-15: it equals rule A at
+   equal `k`, `B ≤ min`, it keeps the order `≤`, the slope is 1 at most, and a common shift
+   of the distances shifts `B`. For more levels, take one term for each step between two
+   sorted `k`. That form is not checked. **The cost:** with two different `k` there is no closed formula. The kernel needs a
+   root search at each point, and a shader needs one too. A tree with one `k` keeps the fast path.
+
+   The code is ready for each answer: `Soft::smooth` and `soft.py::smooth` are the only
+   places that decide what a nested call means.
 3. **The gate.** The old `smoothmin` multiplied its bulge by `clamp((k − min)/k, 0, 1)`, from
    a Blender node graph. It took one fifth of the bulge away at the place where two
    pieces are equally far. It has no reason in the definition, so it is gone, and each
@@ -93,7 +114,21 @@ part of the "before" error is the gate, which the new definition does not have (
    spec, but no kernel built it (both build it now, as the same solid). Each solid has a distance now, so the gate is gone.
    `weld(…, fillet:)` still has the same gate. Must it go too?
 
+5. **A soft join swells a straight limb.** Where two pieces have the same surface, each blend
+   lifts it by `k/4`: 20 mm for `k` = 80 mm. The experiment on posed forms measured 23.5 mm with
+   its own blend, and the bands across the knuckles in round r55 look like the same effect. A
+   reach that follows the angle, `k·(1 − |Σ w_i n_i|²)`, took it to 0.2 mm there. Our `blend` gets the
+   unit normals `n_i` with the distances, so it has a place for that. The price: the slope was then
+   measured at up to 1.3, so the bound that lets the extraction skip empty space must grow
+   with it, and the laws on order need a new check. Not built.
+
 `S-SMOOTH` is retired, as the TODO orders.
+
+**Checked against the laws of `feat/field-sort-foundation`** (`generative_field_laws.py`, 36 laws,
+Rust kernel, 6 seeds; the law READS needs a command that this branch does not have). The
+symmetry of three blended solids holds now, and it failed before. FORMULA fails, because that
+law states the gate. `k: 0` is not the union (it means 0.05 in both kernels), and CUT fails on
+textures; both failed before too.
 
 ## 5. Not done
 
