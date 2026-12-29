@@ -7202,3 +7202,18 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
+
+### SPARSE_SIGNS_NEED_A_MARGIN: a block of samples may be skipped only one cell further out than its corners
+
+`sdf.rs::extract_at` and `aitna/bpy/soft.py::extract` skip a block of lattice points if `|f|` at its centre is
+greater than the half diagonal of the block, because `|∇f| ≤ 1`. That proves the sign of each point, but it is not
+enough. A skipped point holds `±∞`, and the cut of an edge is a division by the difference of its two values. So the
+bound is the half diagonal PLUS one step: then no neighbour of a skipped point has the other sign.
+
+The bound holds only while each operator keeps `|∇f| ≤ 1`. A blend does, because its gradient is a mean. A height
+that is subtracted from a distance (the plan of the posed form, §3) does not, and it must bring its own bound.
+
+### FIELD_AND_MESH_ARE_NOT_BUILT: `field(s)` and `mesh(f)` check, and no kernel builds them
+
+The spec (op-sem §5) and the cheatsheet name `field(…)` as the way to give a solid the `Field` facet. The checkers
+accept it, and both evaluators answer `unsupported head 'field'`. So no error message may name it as a way out.

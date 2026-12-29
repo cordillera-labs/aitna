@@ -354,7 +354,7 @@ _AXIS_ARG_REFUSED = {SOLID, SURFACE, GROUP, FRAMESET} | NUMERIC
 SOLID_AT_COORDS = {"center", "centre", "centroid", "axis"}
 # opt-in style profiles (bundles of rules)
 STYLE_PROFILES = {
-    "art": {"bevel", "smooth"},
+    "art": {"bevel"},
     "house": {"namedargs", "consts", "annotate", "naming", "magic", "sqrt"},
 }
 
@@ -1537,10 +1537,6 @@ class Checker:
                 self.err("S-SQRT",
                          "use the √ shorthand for square root: `√x` or `√(…)` "
                          "(must sit directly against a number or `(`).", n)
-            if n.head == "smoothmin":
-                self.err("S-SMOOTH",
-                         "smoothmin (field blend) conflicts with the flat-shaded low-poly look — "
-                         "prefer a hard boolean or a low-DOF primitive (DESIGN.md).", n)
             if n.head == "@apply":
                 # a member/computed callee — `radar.scanner(…)` / `fns[0](…)` —
                 # folds the callee into pos[0]; it is NOT a nameable argument, so
@@ -7397,11 +7393,9 @@ class Checker:
         # (union/intersect/difference are INFIX boolean operators — `a union b` —
         #  parsed to ∪/∩/∖ and handled by the Bin boolean rule, not prefix heads.)
         if h == "smoothmin":
-            a, b = parg(0), parg(1)
+            parg(0), parg(1)                  # each solid has a distance, so no gate
             self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin
                                               # has no geometric radius, so no I-FILLET)
-            if a.sort == SOLID and not a.has(FIELD):
-                self.err("E-CAP", "smoothmin needs Field operands (§5)", e)
             return T(SOLID, FIELD)            # smooth-min drops Faces/Edges
         if h == "fuse":
             for p in e.pos: self.infer(p)
