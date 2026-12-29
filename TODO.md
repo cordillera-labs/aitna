@@ -10,7 +10,25 @@ backlog, oldest entries last.
 
 ---
 
-## 2026-12-29 — the direct viewport (PR #52, branch `feat/direct-threejs-target`)
+## STATE OF PLAY — 2026-12-29 (read this first)
+
+Release 0.2.0 is out. On main since then: #102, #107 to #116 and #52.
+
+**In work, in the order of the landings:**
+
+1. #117 (the sort of a texture from a `fn`), #121 (`W-LEAN`), then `fix/evaluation-depth` (AF-110, 115,
+   117, 118, 129, 193, 282) and `fix/checker-holes`.
+2. #120 and its stack: a part in its own frame, shared meshes, the merge of vertices, shared groups.
+3. #122: a texture of an export follows its finest pattern. Then #123, a composed `normal:`.
+4. #118: `uv:chart` on a loft, a sweep and a revolve. `feat/rust-motion-clash`: rule C of the blends.
+
+**The user looks first:** #119 (the slots of the symmetry), #124 (the metals of the standard library),
+the frame law of a rail, a body that bends (posed form), moving sizes, and the field sort.
+
+**Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
+stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
+
+## 2026-12-29 — the direct viewport (MERGED as #52)
 
 BUILT, and the default of the IDE by a ruling of the user: `agent-plans/2026-11-10-direct-threejs-target.md`, §9.
 Patterns run in the fragment shader, and only a changed part is sent. Open: the frame time on a phone and
@@ -138,25 +156,7 @@ measurements. The tile stays behind `uv:chart`, and the default does not change.
 2. In 0.3, with the symmetry work: a composed texture keeps its pitch and bakes one tile
    when its leaves have a common tile.
 
-## 2026-12-29 — QUEUED for after 0.2.0: the call form of a boolean
-
-`union(a, b)`, `difference(a, b)` and `intersect(a, b)` (DECISIONS, "A boolean has a call
-form"). Both parsers, the grammar spec and the cheatsheet, on the branch of the name hints.
-The infix words and the prefix word `boundary` retire in the same change.
-
-## 2026-12-29 — IN WORK: the direct Three.js viewport (PR #52)
-
-Approved by the user on 2026-12-29. The branch `feat/direct-threejs-target` comes up to main. The user
-ruled later that day that it becomes the default, and that an export gets larger textures for fine
-patterns (DECISIONS, "The direct viewport is the default, and an export is as sharp"). Measured with the CLI on 0.2.0: the texture bake takes 3.2 of
-4.7 s for `night_runner`, 3.8 of 5.3 s for `sensor_tower` and 0.9 of 1.4 s for the gearbox, and
-`glb_write` takes less than 3 %. So the gain comes from patterns that the fragment shader computes,
-and from a scene that replaces only the changed parts. The user also asked for sharp vector paint:
-a mark takes any flat shape (ruled for 0.3), and in this viewport it can stay a shape and not a
-raster. The term tree of the patterns is shared with the field sort
-([agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md)).
-
-## 2026-12-29 — QUEUED for after 0.2.0: an unknown name points to the library (AF-241)
+## 2026-12-29 — an unknown name points to the library (AF-241; the hints and the import root are MERGED as #110 and #113)
 
 Alex asked that a name which the standard library has gives a hint with its `import` line. First
 the hints that need no library, in Rust too: today only Python has them. Then the import root (S6 in
@@ -235,11 +235,9 @@ limits and its open points are in the last section of
 for the spelling, the ruling, both kernels, then the carved leg as the test. It does not wait for
 the other steps here.
 
-### Queued beside it: the review must see a vehicle that leans the wrong way (AF-240)
+### BUILT: the review sees a load that leans the wrong way (AF-240, #121)
 
-The user asked for this on 2026-12-29, when a car of the racetrack stood crooked on its road and
-no rule fired. First the two review rules (the depth at rest of a jointed part, and `not_run` for
-`W-OVERLAP`), then the design of a `travel` on a surface, which carries the normal of the road.
+`W-LEAN` (DECISIONS). Open: the design of a `travel` on a surface, which carries the normal of the road.
 
 ### Step 1 — one field for one blend, and two checker defects
 
@@ -697,7 +695,7 @@ not re-survey the rest of the work.
 
 ---
 
-## STATE OF PLAY — 2026-08-18 (night; read this first)
+## STATE OF PLAY — 2026-08-18 (night; SUPERSEDED by the section of 2026-12-29)
 
 ### THE ANIMATION RUNG IS GATED — the first `animation` baseline is written
 
