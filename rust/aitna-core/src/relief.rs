@@ -1179,10 +1179,11 @@ pub(crate) fn region_loops(contours: &[Vec<P2>], holds: impl Fn(&[bool]) -> bool
         .map(|r| Fp2d { loops: vec![r], any: true, dz: 0.0, spans: vec![] })
         .collect();
     let mut edges: Vec<(P2, P2, Vec<usize>)> = Vec::new();
-    let mut at: HashMap<((u64, u64), (u64, u64)), usize> = HashMap::new();
+    let mut at: HashMap<[u64; 4], usize> = HashMap::new();
     for (a, b, ix) in split_segments(&fps, tol, &[]) {
         let (a, b) = if a.0 < b.0 { (a, b) } else { (b, a) };
-        let k = *at.entry((key(a), key(b))).or_insert_with(|| {
+        let ((ax, ay), (bx, by)) = (key(a), key(b));
+        let k = *at.entry([ax, ay, bx, by]).or_insert_with(|| {
             edges.push((a, b, vec![]));
             edges.len() - 1
         });

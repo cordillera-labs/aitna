@@ -2920,6 +2920,11 @@ there. A host with a texture on `metallic:`, `roughness:`, `normal:` or `emissio
 texture, and the decal then shows it too. The reference mixes two complete materials. No asset of the
 corpus has a decal on a patterned host.
 
+A soft edge differs too, and that has no exit in glTF. On a texel that a decal covers in part, the GLB mixes the
+metal, the roughness and the colour one by one, and the reference mixes the two lit results. The picture of
+`warning_placard` is a small file with a soft edge: ΔE00 is 1.08 in the mean and 7.0 at p95 in its close view, all on that
+edge, so it is not in the render gate.
+
 **Exit:** give `Stack::bake` the host as a function of the point: the plane of the development gives
 the point in space, and the solid sampler of the host reads it there. `alpha:` and `transmission:` of
 a decal need the same step, because the slot has one value for each.
