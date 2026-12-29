@@ -1,9 +1,7 @@
 # The inside of a material: density, inside and surface, breakable exports
 
-**Status:** the three features are APPROVED (Alex, 2026-12-29: "1 density per material, inside and
-surface materials, and breakable exports are all approved, subject to syntax"). **The spelling is
-NOT ratified.** Alex prefers `inside:` and `break`. A blind eval with Haiku and Sonnet authors tests
-it. Do not implement from this file before that.
+**Status:** RATIFIED (Alex, 2026-12-29: "yes, approve the wording and both defaults, start building").
+The ruling is in `DECISIONS.md`, "A finish fills a solid and covers a face". Not built.
 
 Today a solid has one material, and a solid texture (wood) makes its cut faces correct.
 
@@ -19,7 +17,7 @@ Today a solid has one material, and a solid texture (wood) makes its cut faces c
 - **A breakable export** holds the whole model and its pieces. Each piece has its two materials,
   its mass and a collision shape (`2026-12-28-engine-ready-export.md`).
 
-## 2. The rule of the target (idea of Alex, 2026-12-29; UNRATIFIED)
+## 2. The rule of the target (idea of Alex, 2026-12-29)
 
 Alex: "definitionally finishing a face is not volumetric. So that could be another way of
 interpreting surface versus volumetric textures."
@@ -111,3 +109,17 @@ these words.
 **Questions of the authors that the cheatsheet must answer:** if `count: 25` gives exactly 25 pieces; which
 `gap:` a break has by default (proposal: 0, because the pieces must fit in the whole part); if the paint stays on
 the old faces of the pieces (yes); if a break works on a hollow part.
+
+## 6. Order of the build
+
+1. **`density:` and the mass.** The key, its unit and its range check in both checkers. Volume, centre of
+   mass and inertia of each part from the closed mesh, with a test against closed forms (box, cylinder,
+   sphere). `aitna review` or `outline` shows the mass. The GLB carries it.
+2. **`inside:`**, as the clause and as the key. It lowers to the two finishes of the ruling, in the front
+   end, so the realizers need no new case. `inside:` under an `inside:` is `E-ARG`.
+3. **`break`.** The statement, the pieces with their finishes, the mass of each piece, and `breakable` in the
+   table of near names. The sum of the masses of the pieces is the mass of the part: a test holds that law.
+4. **The export of the pieces**, with collision shapes (convex hulls), together with
+   `2026-12-28-engine-ready-export.md`. Where the pieces go in a GLB (a second scene, hidden nodes, a second
+   file) needs a test in Godot and Unity first, and a ruling.
+5. **The standard library:** metals and woods with real densities, finished materials with an `inside:`.
