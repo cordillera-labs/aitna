@@ -6194,3 +6194,21 @@ what the language does now, so no model changes. No new syntax. A projection in 
 its own later; that is not ruled.
 
 The other way was the grid of the surface. On a ball it gives a badge from 46 % to 139 % of its size.
+
+## Motion follows the exact curve, and only an export setting approximates (RATIFIED by Alex 2026-12-29)
+
+Alex: "animations and a live view should both follow the exact curve. Like the language is exact
+curve denotations and exact geometry denotations. [...] the only time there should be any kind of
+snapping there is an intentional export proceeding parameter. [...] that's an authoring decision. Not
+even authoring, that's an export decision, right? About what you were actually using the model for."
+
+- **One law for a point on a path.** The pose of a part that travels along a path is a function of the
+  exact curve, in the still export, the clip and the live view. Before, the pose law (`rigmath.py`,
+  `rigmath.rs`, `pose.mjs`) read a flattened polyline, and the two answers differed by up to 0.099 rad
+  (AF-305). The `travel` vectors of `rigmath_golden.json` and section 5 of the operational semantics
+  change with this ruling.
+- **An approximation is a lowering, and a setting of the export names it.** A file format with keys or
+  triangles cannot hold a curve, so an export samples it. The number of samples is a choice of the
+  person who exports, for the use of the file: a model far from the camera can take a coarse path.
+- **No other stage approximates.** A checker, an evaluator or a view that flattens a curve and does not
+  say so has a defect.
