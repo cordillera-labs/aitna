@@ -10,6 +10,12 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-29 — the direct viewport (PR #52, branch `feat/direct-threejs-target`)
+
+BUILT, and the default of the IDE by a ruling of the user: `agent-plans/2026-11-10-direct-threejs-target.md`, §9.
+Patterns run in the fragment shader, and only a changed part is sent. Open: the frame time on a phone and
+on a real graphics card is not measured.
+
 ## 2026-12-29 — `speedway`, a whole racetrack (branch `feat/racetrack-showcase`)
 
 `aitna/environments/speedway.aitna` is the first environment, in its second form: textured road, wire

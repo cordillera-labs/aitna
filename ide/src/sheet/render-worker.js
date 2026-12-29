@@ -12,7 +12,8 @@
  * the sheet is complete and draws the older cells again when the framing moves.
  *
  * In:   { op: "init", width, height, direction: [x, y, z] }
- *       { op: "add", index, buf }      GLB bytes of one cell
+ *       { op: "add", index, buf }      GLB bytes of one cell, or
+ *       { op: "add", index, three }    its direct snapshot (`three-target.js`)
  *       { op: "finish" }               no more cells will come
  * Out:  { op: "image", index, bitmap }
  *       { op: "error", index, error }  this cell's GLB did not load
@@ -22,6 +23,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { release, studio } from "../studio.js";
+import { DirectScene } from "../three-target.js";
 
 const FOV = 28;             // a long lens: variants compare better with less perspective
 const MARGIN = 1.1;
@@ -192,15 +194,39 @@ function step() {
   }
 }
 
-async function add({ index, buf }) {
+// The model of a GLB. The file is Y-up; one rotation on the root gives Aitna's Z-up frame
+// and leaves the node hierarchy, so the model stands in its rest pose.
+async function fromGlb(buf) {
+  const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
+  const root = new THREE.Group();
+  root.rotation.x = Math.PI / 2;
+  root.add(gltf.scene);
+  return root;
+}
+
+// The model of a snapshot. It is Z-up, and each part names its place in the rest pose.
+async function fromSnapshot(three) {
+  const { root } = await new DirectScene().build(three);
+  const { renderer, camera, scene } = stage;
+  let refused = "";
+  renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+    refused = gl.getShaderInfoLog(fragment) || "the driver refused a pattern";
+  };
+  await renderer.compileAsync(root, camera, scene);
+  root.traverse((o) => {
+    for (const m of [o.material].flat()) {
+      if (m) renderer.properties.get(m).currentProgram?.getUniforms();
+    }
+  });
+  renderer.debug.onShaderError = null;
+  if (refused) { release(root); throw new Error(refused); }
+  return root;
+}
+
+async function add({ index, buf, three }) {
   parsing++;
   try {
-    const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
-    // The file is Y-up; one rotation on the root gives Aitna's Z-up frame and
-    // leaves the node hierarchy, so the model stands in its rest pose.
-    const root = new THREE.Group();
-    root.rotation.x = Math.PI / 2;
-    root.add(gltf.scene);
+    const root = await (three ? fromSnapshot(three) : fromGlb(buf));
     root.updateMatrixWorld(true);
     root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
     const box = new THREE.Box3().setFromObject(root);
