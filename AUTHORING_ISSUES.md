@@ -6438,3 +6438,15 @@ the evaluators build a solid for both. `extrude(s(1), 0.2)` is clean too.
 or no sort. A sort that the checker does not know must not become an error.
 
 **Work-around.** State the result: `fn s(r: Scalar): Surface = disc(r)`.
+
+## AF-258 — `aitna review` accepts a flag that it does not know, and `--params` is one
+
+**STATUS — OPEN, untriaged.** `aitna review --json --params '{"open_top": 0.25}' chest.aitna`
+exits with 0 and prints the review of the DEFAULT params. `--bogus 3` and `--prams=1` do the same.
+`aitna export glb` reads `--params`, so an author expects it here. I compared four settings of the
+chest and got four equal reviews. Only the equal text showed that no setting was read.
+
+**Repro.** Run `aitna review --json --bogus 3 FILE.aitna; echo $?`. It prints 0 and no message.
+
+**Proposed fix.** `review` refuses an unknown flag with exit code 2, and reads `--params` as
+`export glb` does. The other subcommands need the same check.
