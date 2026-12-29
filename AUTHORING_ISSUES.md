@@ -5190,6 +5190,51 @@ of solid slots that `texture_equiv` leaves out, so that a loss of coverage is vi
 
 ---
 
+## AF-242 — a patch of a face passes the checker, and the Rust realizer refuses to thicken it
+
+**Kind:** Rust realizer, checker is silent · found in the minimal examples of the README (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The screen of a console is a patch of the console top with a
+thickness, so I wrote it like that:
+
+```
+s = shape {
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  part pad = (top @ (0.2..0.8, 0.2..0.8)) |> thicken(0.02)
+}
+```
+
+Both checkers accept the file with no diagnostic. The export fails:
+`part failed: pad: "unsupported: Geo::SubSurf"`. The message names a type of the kernel, not
+the text of the author. `attach` of a cube to one point of the patch gives the same form, but
+the author must compute the size of the cube.
+
+**Proposed fix:** realize a patch of a planar face as a sheet. Until then, a checker error that
+names `surf @ (a..b, c..d)` and gives the `attach` form.
+
+---
+
+## AF-243 — the cheatsheet calls the `at:` of a `ring` an axis, and it is a point
+
+**Kind:** docs, wrong · found in the minimal examples of the README (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The `radial` row of the combinator table says: "for a ring in any
+other plane use `place(ring(count:6, radius:2, at:(0,0,1)))`, whose `at:` IS the axis". The `grid`
+row below it calls the same `at:` a POINT. The kernel agrees with the `grid` row.
+`place(ring(count: 4, radius: 1, at: (0, -1, 0))) of { cube(0.1) }` makes a level ring about the
+point `(0, -1, 0)`, not a vertical ring about the Y axis. I followed the `radial` row for the
+cabins of a Ferris wheel, and the cabins lay flat beside the wheel. `AF-10` caused the wrong
+row.
+
+A vertical ring of parts that must stay upright has no short form. `radial … |> rotx(pi / 2)`
+turns the parts too, so I computed the places with `cos` and `sin` of the index.
+
+**Proposed fix:** correct the `radial` row. Then consider an `axis:` for `ring`, whose frames
+turn the layout and not the parts.
+
+---
+
 ## AF-171 — `.front` and `.back` swap when a `double_sided` sheet turns
 
 **Kind:** silent wrong output, both kernels · found in eval round r53, `festival_banner` (2026-12-28)
