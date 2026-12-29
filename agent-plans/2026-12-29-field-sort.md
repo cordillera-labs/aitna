@@ -314,7 +314,15 @@ arguments in any order.
 | twist by N turns, as in CAD | the same |
 | G-b, a closed rail that does not close | the sweep spreads the defect already; `φ` adds to that |
 
-A coil spring is not in the list. Its RAIL is a helix, and it still needs a `helix` path.
+**A helix is the sweep of a point.** Alex agreed on 2026-12-29 (DECISIONS). With a point `p` as the
+profile, `X(s) = r(s) + F(s)·R(φ(s))·k(s)·p` is a curve, so the sort rule is `sweep(Point) along Path`
+→ `Path`. The point `(R, 0)` on a straight rail with `φ(s) = n · tau · s` gives the helix. A spring is
+then `sweep(disc(r)) along helix`. A scale that falls gives a conical spring, and several points on
+a bent rail give the strands of a rope. For a point, `k` may be zero or negative, because the fold
+test applies to a profile with area. Today `aitna check` accepts `sweep(point(…))` and the export fails.
+
+A disc that stands off the axis, with a twist, is not a spring. Its sections stay normal to the
+axis, so a flat coil loses almost all its thickness. The review must report that.
 
 **A closed rail with a twist** closes when `φ(1) − φ(0)` is a symmetry of the scaled profile: a whole turn
 for any profile, and a multiple of `tau / n` for one with `n`-fold symmetry. So a square section

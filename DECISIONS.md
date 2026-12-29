@@ -5485,3 +5485,12 @@ group of shapes, and not only a polygon. The question comes from Part F of the
 [symmetry plan](agent-plans/2026-07-26-path-layout-and-frieze.md), which owns the design and the
 error for a mark that does not fit its host. Target: 0.3. Today such a mark gives `E-SORT` or
 `E-CAP`. The marquetry of the furniture showcase needs this.
+
+## The sweep of a point is a path, and `helix` is a library function (RATIFIED by Alex, 2026-12-29)
+
+`sweep` of a point along a rail denotes a path, by the same law of scale and twist as any other
+profile. The language gets no `helix` or `screw` operator. A `helix` is common enough to have a
+name, so a library module defines it in Aitna from that sweep, and an author imports it, as for
+`pinwheel` and `flower`. The law and its limits are in
+[the field plan](agent-plans/2026-12-29-field-sort.md), "The scale of a sweep is a field on its
+path". It is built with the scale and the twist, after 0.2.0; the spelling waits for the blind eval.
