@@ -883,3 +883,110 @@ fn a_decal_shows_its_picture() {
         ([0, 0, 200], [200, 0, 0])
     );
 }
+
+/// The default raster grows for a fine pattern, up to a limit, and a raster that is too
+/// coarse is a warning. `--texel-size` states the detail as a length.
+#[test]
+fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-{}-texel", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("plate.aitna");
+    std::fs::write(
+        &source,
+        "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.002) + pattern(wave, pitch: 0.0027))
+         let steel: Material = material(metallic: 1, roughness: 0.2 + 0.2 * grain)
+         plate = shape {
+           part body = cube((0.4, 0.3, 0.01))
+           finish body with: steel
+         }",
+    )
+    .unwrap();
+    let export = |args: &[&str]| {
+        let proc = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb"])
+            .arg(&source)
+            .arg("-o")
+            .arg(dir.join("plate.glb"))
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&proc.stderr).into_owned();
+        (
+            proc.status.success(),
+            serde_json::from_slice(&proc.stdout).unwrap_or_default(),
+            err,
+        )
+    };
+    let atlas = |r: &serde_json::Value| r["texture_bake"]["atlases"][0].clone();
+
+    let held = |r: &serde_json::Value| atlas(r)["density_held"].as_f64().unwrap();
+    let text = std::fs::read_to_string(&source).unwrap();
+    let (ok, plain, err) = export(&[]);
+    assert!(ok, "{err}");
+    assert_eq!(
+        (atlas(&plain)["size"].as_u64(), held(&plain)),
+        (Some(4096), 0.25)
+    );
+    assert!(!err.contains("W-TEX-DENSITY"), "{err}");
+    // a coarse design keeps the raster of 1024 or less
+    std::fs::write(
+        &source,
+        text.replace("0.002)", "0.02)").replace("0.0027)", "0.03)"),
+    )
+    .unwrap();
+    let (ok, coarse, err) = export(&[]);
+    assert!(
+        ok && atlas(&coarse)["size"].as_u64() <= Some(1024) && held(&coarse) >= 0.25,
+        "{err}"
+    );
+    // no raster shows this grain, so the size stays and the export says it
+    std::fs::write(&source, text.replace("0.002)", "0.00003)")).unwrap();
+    let (ok, lost, err) = export(&[]);
+    assert!(
+        ok && atlas(&lost)["size"] == 1024 && err.contains("W-TEX-DENSITY"),
+        "{err}"
+    );
+    std::fs::write(&source, &text).unwrap();
+    // AF-294: a coarse raster of a fixed size is not silent, and the advice removes the
+    // warning (below)
+    let (ok, _, err) = export(&["--texture-size", "1024"]);
+    assert!(ok, "{err}");
+    assert!(
+        err.contains("W-TEX-DENSITY") && err.contains("--texel-size"),
+        "{err}"
+    );
+
+    let (ok, fine, err) = export(&["--texel-size", "0.5mm"]);
+    assert!(ok, "{err}");
+    assert_eq!(atlas(&fine)["density_held"], 1.0);
+    assert!(atlas(&fine)["rows"].as_u64() < atlas(&fine)["size"].as_u64());
+    assert!(
+        !err.contains("limit") && !err.contains("W-TEX-DENSITY"),
+        "{err}"
+    );
+
+    // A long bar with a finer grain asks for more than the largest raster has.
+    std::fs::write(
+        &source,
+        text.replace("0.3, 0.01", "0.02, 0.01")
+            .replace("0.002)", "0.0003)"),
+    )
+    .unwrap();
+    let (ok, capped, err) = export(&["--texel-size", "0.02mm"]);
+    assert!(ok, "{err}");
+    assert!(atlas(&capped)["density_held"].as_f64().unwrap() < 0.9);
+    assert!(
+        err.contains("the raster is at its limit of 4096 px"),
+        "{err}"
+    );
+
+    for bad in [
+        &["--texel-size", "0.5"][..],
+        &["--texel-size", "1mm", "--texture-size", "512"],
+    ] {
+        let (ok, _, err) = export(bad);
+        assert!(!ok && err.contains("--texel-size"), "{err}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

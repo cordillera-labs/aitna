@@ -2109,13 +2109,14 @@ fn check_errors(src: &str, path: &str) -> Vec<serde_json::Value> {
 
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
         return ExitCode::from(2);
     }
     let mut source: Option<&str> = None;
     let mut output: Option<String> = None;
     let mut target: Option<String> = None;
     let mut texture_size: Option<u32> = None;
+    let mut texel: Option<f64> = None;
     let mut clips = Vec::<serde_json::Value>::new();
     let mut keys: Option<serde_json::Value> = None;
     let mut params = String::new();
@@ -2127,7 +2128,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
     while i < args.len() {
         let a = args[i].as_str();
         if matches!(a, "-h" | "--help") {
-            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
+            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
                  The export stops when an image that the model uses does not load, when a\n\
                  part cannot be written, and when the source has an error.\n  \
                  --force          export without the images: the missing-texture marker shows\n                   \
@@ -2138,7 +2139,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         if matches!(
             a,
-            "-o" | "--output" | "--target" | "--clip" | "--params" | "--texture-size"
+            "-o" | "--output" | "--target" | "--clip" | "--params" | "--texture-size" | "--texel-size"
                 | "--keys-per-second" | "--keys"
         ) {
             let Some(value) = args.get(i + 1) else {
@@ -2161,14 +2162,27 @@ fn cmd_export(args: &[String]) -> ExitCode {
                     }
                     keys = Some(serde_json::json!({ name: n }));
                 }
+                "--texel-size" => {
+                    let metres = value
+                        .strip_suffix("mm")
+                        .map(|v| (v, 1e-3))
+                        .or_else(|| value.strip_suffix('m').map(|v| (v, 1.0)))
+                        .and_then(|(v, unit)| v.trim().parse::<f64>().ok().map(|v| v * unit))
+                        .filter(|v| (1e-6..=1.0).contains(v));
+                    let Some(metres) = metres else {
+                        eprintln!("aitna export glb: --texel-size needs a length with its unit, for example 0.2mm, not {value:?}");
+                        return ExitCode::from(2);
+                    };
+                    texel = Some(metres);
+                }
                 "--texture-size" => {
                     texture_size = if value == "auto" {
                         None
                     } else {
                         match value.parse::<u32>() {
-                            Ok(n @ (256 | 512 | 1024 | 2048)) => Some(n),
+                            Ok(n @ (256 | 512 | 1024 | 2048 | 4096)) => Some(n),
                             _ => {
-                                eprintln!("aitna export glb: --texture-size must be auto, 256, 512, 1024, or 2048");
+                                eprintln!("aitna export glb: --texture-size must be auto, 256, 512, 1024, 2048, or 4096");
                                 return ExitCode::from(2);
                             }
                         }
@@ -2214,6 +2228,14 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         i += 1;
     }
+    if texel.is_some() && texture_size.is_some() {
+        eprintln!("aitna export glb: give one of --texture-size and --texel-size");
+        return ExitCode::from(2);
+    }
+    let texture_size = match texel {
+        Some(d) => aitna_core::texbake::TexRes::Texel(d),
+        None => texture_size.into(),
+    };
     let Some(source) = source else {
         eprintln!("aitna export glb: source .aitna file required");
         return ExitCode::from(2);
@@ -2426,6 +2448,23 @@ fn cmd_export(args: &[String]) -> ExitCode {
             format!(" [{}]", at.join(", "))
         };
         eprintln!("aitna export glb: warning {}: {}{at}", text("code"), text("message"));
+    }
+    // The author asked for a texel length. Say so when the largest raster holds a longer one.
+    if let aitna_core::texbake::TexRes::Texel(asked) = texture_size {
+        for row in report["texture_bake"]["atlases"].as_array().into_iter().flatten() {
+            let held = row["density_held"].as_f64().unwrap_or(1.0);
+            if held < 0.99 {
+                eprintln!(
+                    "aitna export glb: warning: material `{}` holds texels of {:.2} mm, not {:.2} mm: \
+                     the raster is at its limit of {} px. Give the large part its own material, or \
+                     ask for a longer texel",
+                    text(row, "material"),
+                    1e3 * asked / held,
+                    1e3 * asked,
+                    aitna_core::texbake::TEXEL_MAX_PX,
+                );
+            }
+        }
     }
     if !failed.is_empty() {
         let bar = "!".repeat(72);
