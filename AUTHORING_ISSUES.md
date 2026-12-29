@@ -3322,6 +3322,13 @@ gives PAINT 0.1555 and STEEL 0.0179. No GLB of the corpus changed. What stays: t
 slabs lie in the same planes, and no rule says which operand owns a face that both have. Blender
 gives all of it to `steel`, and Rust gives the two short sides, 0.0019 m², to the outer slab.
 
+**One case stays OPEN, for a ruling.** Two operands with EQUAL text, which only the part moves apart:
+`let a = cyl(0.1, 0.4)`, `let b = cyl(0.1, 0.4)`, and `part p = plate ∪ (a |> move(…)) ∪ (b |> move(…))`.
+`faces from a` paints both bosses in Rust (0.5649 m²) and one in Blender (0.2809 m²). The wire gives
+the target as a copy of its geometry, and the two copies are equal, so no reader of the IR can tell
+them apart. It needs a new key on the wire that says WHICH occurrence. With the `move` in each `let`,
+the two operands differ, and Rust is right (`operand_faces.rs`).
+
 
 ```
 fn slab_of(thick: Scalar, chamfer: Scalar): Solid = quad(0.4, 0.2) |> extrude(thick) |> move((0, 0, -thick / 2)) |> bevel(chamfer)

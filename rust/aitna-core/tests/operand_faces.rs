@@ -9,18 +9,22 @@ use aitna_core::realize::realize_value;
 
 /// The area of the faces that `finish (faces from thin)` paints on `part`.
 fn area(part: &str) -> f64 {
-    let src = format!(
+    painted(&format!(
         "fn slab(thick: Scalar, chamfer: Scalar): Solid = quad(0.4, 0.2) |> extrude(thick) \
          |> move((0, 0, -thick / 2)) |> bevel(chamfer)\nt = shape {{\n  \
          let thin: Solid = slab(0.012, 0.002)\n  part p = {part}\n  \
          finish (faces from thin) with: material(base_colour: (1, 0, 0))\n}}\n"
-    );
-    let prog = aitna_core::parse(&src).expect("the source parses");
+    ))
+}
+
+/// The area of the red faces of the one part of the shape in `src`.
+fn painted(src: &str) -> f64 {
+    let prog = aitna_core::parse(src).expect("the source parses");
     let body = prog.iter().find_map(|s| match &s.kind {
         StmtKind::Shape { body, .. } => Some(body),
         _ => None,
     });
-    let ir = compile_static("t", body.unwrap(), &src, None, &BTreeMap::new(), &prog).expect("it compiles");
+    let ir = compile_static("t", body.unwrap(), src, None, &BTreeMap::new(), &prog).expect("it compiles");
     let geo = serde_json::to_value(&ir.parts[0].geo).unwrap();
     let mesh = realize_value(&ir.parts[0].geo).unwrap().expect("a solid");
     let done = apply_finishes(&[PartIn { name: "p", geo: &geo, mesh: &mesh }], &ir.finishes, None);
@@ -46,4 +50,41 @@ fn each_copy_of_the_operand_answers() {
     let one = area("thin");
     let two = area("thin ∪ (thin |> move((1, 0, 0))) ∪ (slab(0.016, 0.0055) |> move((2, 0, 0)))");
     assert!((two - 2.0 * one).abs() < 1e-4, "{one} {two}");
+}
+
+/// Two equal bosses at two places in one solid.
+const BOSSES: &str = "  let a: Solid = cyl(0.1, 0.4) |> move((-0.3, 0, 0.3))
+  let b: Solid = cyl(0.1, 0.4) |> move((0.3, 0, 0.3))
+";
+
+/// A finish on one boss does not paint its twin: all its faces, its top, or its chamfers.
+#[test]
+fn a_finish_on_one_boss_leaves_its_twin() {
+    for (part, sel, want) in [
+        // the wall and the top above the plate, `2πrh + πr²` with `h` = 0.4
+        ("cube((1, 0.5, 0.2)) ∪ a ∪ b", "faces from a", 0.2827),
+        ("cube((1, 0.5, 0.2)) ∪ a ∪ b", "faces from a(normal: (0, 0, 1))", 0.0314),
+        ("(cube((1, 0.5, 0.2)) ∪ a ∪ b) |> bevel(0.01)", "faces from a(made: bevel)", 0.0084),
+    ] {
+        let got = painted(&format!(
+            "t = shape {{\n{BOSSES}  part p = {part}\n  \
+             finish ({sel}) with: material(base_colour: (1, 0, 0))\n}}\n"
+        ));
+        assert!((got - want).abs() < 5e-4, "{sel}: {got}, want {want}");
+    }
+}
+
+/// A click on one boss offers the name of that boss, and not the name of its twin.
+#[test]
+fn a_click_on_one_boss_names_that_boss() {
+    let src = format!("t = shape {{\n{BOSSES}  part p = cube((1, 0.5, 0.2)) ∪ a ∪ b\n}}\n");
+    for (x, own, twin) in [(-0.3, "faces from a", "faces from b"), (0.3, "faces from b", "faces from a")] {
+        let (got, _) = aitna_core::synthesize::synthesize_source(
+            &src, "t.aitna", "p", [x, 0.0, 0.5], None, None, &BTreeMap::new(), None, &Default::default(),
+        )
+        .expect("it answers");
+        let texts: Vec<&str> = got.iter().filter_map(|c| c.text.as_deref()).collect();
+        assert!(texts.contains(&own), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.contains(twin)), "{texts:?}");
+    }
 }
