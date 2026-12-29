@@ -5551,7 +5551,9 @@ can hold a length that no matrix scales (`round`, `shell`).
   true rows. A turned boolean has no such positions and keeps its f64 ones.
 - **What moved.** No surface moves by more than 1e-6, except where `round` depended on the
   place (`scan_pylon_cluster`, 0.0011). Some parts have another triangle list. No golden
-  and no baseline changed.
+  changed. One baseline did: the generated program 340 holds a cone of height 0. In place,
+  the rounding of the move gave that cone a volume, and the boolean accepted it. The
+  boolean now refuses it at each place, as it did at the origin.
 
 ## The mesh cache keys a shape by its whole payload (2026-12-29)
 
