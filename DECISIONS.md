@@ -5504,3 +5504,20 @@ that reaches the bar. An image is allowed where it does not. The file format of 
 it is whatever the game engines read well. A large image need not be in the binary.
 
 What this record does not settle is in TODO.md, "Finished materials in the standard library".
+
+## Instancing and lossy compression are export options, and the target decides (RATIFIED by Alex, 2026-12-29)
+
+An export can write equal copies once (`EXT_mesh_gpu_instancing`) and can compress the geometry
+with loss. Both are off by default. A named export target
+([the target plan](agent-plans/2026-08-06-target-consumer-profiles.md)) knows what its engine
+reads, so a target for an engine that does not read one of them has it off.
+
+Three rules follow from "no silent wrong model":
+
+- An option that the named target does not support is an error, and the message names both.
+- An instanced file lists the extension as REQUIRED. If the file lists it as used, a reader that
+  does not know it draws one copy of a crowd and reports nothing.
+- Lossy compression takes a bound on the error in metres. The defaults of the usual tools moved
+  points of the racetrack by 12 to 94 mm.
+
+The merge of equal vertices is not an option: it is exact, and each export has it.
