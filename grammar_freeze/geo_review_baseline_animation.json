@@ -19,7 +19,8 @@
     "I-HIDDEN",
     "W-OVERLAP",
     "W-CLASH",
-    "W-DETACH"
+    "W-DETACH",
+    "W-LEAN"
   ],
   "counts": {
     "component_diff": 0,

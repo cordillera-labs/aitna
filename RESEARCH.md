@@ -7277,6 +7277,34 @@ rounding, and their ratio has any size and any direction. `bevel(sphere(1) ∩ b
 whose sine is below `STRAIGHT` (1e-3) takes the straight inset. `bevel_cuts.rs` holds the law: a cut at the
 edges of a convex solid stays inside the solid.
 
+## The depth at rest does not find a vehicle that leans the wrong way, and the angle that fits does (2026-12-29)
+
+The pace car of the speedway had the wrong sign on its lean joint, and no rule fired (AF-240).
+`W-CLASH` subtracts the depth at rest, and `W-OVERLAP` asks unrelated parts only. The first idea was
+a rule for the depth at rest of a jointed part against a part that is not in its joint chain.
+
+**Measured at the `animation` tier over 354 programs:** 69 of them hold such a jointed pair, 271
+pairs in total. Nearly all are joins that the author made: a pin in a bore, a wheel on its axle, a
+carriage round its tube. Neither the depth, the joint kind nor the place in the joint tree separates them from the car.
+
+**What separates them is the correction.** Turn the load of the rail about its direction of motion,
+and note the angles at which it fits. A join fits at no angle. A part that strikes something with one
+side is free over a wide range. A load that must stand flat fits in ONE narrow interval. `W-LEAN`
+asks for that interval, and its middle is the angle to write in the message: -10° on the straight and
+-44° in the turn, two times the bank of 5° and of 22°.
+
+Three traps, each measured on the speedway:
+
+- **One wheel is not a car.** A single part comes free at any turn that lifts it. The rule turns the
+  whole load of the joint.
+- **One strip is not a road.** The road has a part for each lane. Against one lane the car rolls away
+  on the other side, so all the parts together must close the interval.
+- **A cleat that crosses the end of a side rail has a narrow interval too** (`conveyor_tee`). There
+  the motion makes the depth, and `W-CLASH` has the pair, so the rule leaves it.
+
+`thicken(-0.2)` in the small form of AF-240 grows UP from the road and buries the car at each lean.
+The fixtures use `thicken(0.2)`.
+
 ## A GLB has more vertices than the mesh, and a check that pairs them gives NaN (2026-12-29)
 
 `build_glb` writes a vertex once for each different shading normal at it. A sharp cube has 24 vertices in the

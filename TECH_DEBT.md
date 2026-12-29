@@ -2845,7 +2845,8 @@ carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases
 
 `clash_advisories` and `detach_advisories` run the exact measure in pure Python.
 `tower_crane` takes about 60 s at `mechanism`. `millipede_drone` takes about 100 s,
-because `W-DETACH` builds the model 9 times and its legs are an SDF. The bake is
+because `W-DETACH` builds the model 9 times and its legs are an SDF. `W-LEAN` adds 22 s to
+`gondola_line` and less than 5 s to each of the 44 other rail files that were timed. The bake is
 offline. An IDE session with a Python service pays this cost at the two motion
 tiers, and the static page does not. **Exit:** let the service call the Rust review.
 
