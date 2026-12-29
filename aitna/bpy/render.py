@@ -36,6 +36,7 @@ from aitna.checker import scan_suppressions          # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
 from aitna.bpy import shade as SH                    # noqa: E402
+from aitna.bpy import contact as CT                  # noqa: E402
 from aitna.bpy import geo as G                       # noqa: E402
 from aitna.bpy import bake as BK                     # noqa: E402
 from aitna import ir as IR                           # noqa: E402
@@ -2618,80 +2619,21 @@ def _mesh_islands(o):
     return out
 
 
-def _contact_analysis(objs, cap=600):
+def _contact_analysis(objs):
     """Islands across all realized parts + which PARTS touch. Measured on the realized
     MESH (not the IR), so `weld`/boolean/combinator effects are already baked in and
     counted correctly by construction. Returns a dict:
-      pieces     — count of geometrically contiguous chunks (islands merged by contact),
-                   or None (unknown) above `cap` islands (bounds the O(N^2) pass,
-                   which then reads whole parts);
+      pieces     — count of geometrically contiguous chunks (islands merged by contact);
       islands    — raw loose-part count;
       part_touch — {part -> set of OTHER parts whose islands it touches}.
-    Contact is vertex-to-FACE nearest (a part resting on another's face interior) OR
-    triangle overlap, so a flush seat with no shared verts still registers."""
-    islands = []                       # (verts, tris, bmin, bmax, bvh, owner)
-    for o in objs:
-        for isl in _mesh_islands(o):
-            islands.append((*isl, o.name))
-    N = len(islands)
-    part_touch = {}
-    if N <= 1:
-        return {"pieces": N, "islands": N, "part_touch": part_touch}
-    if N > cap:
-        # Two parts touch exactly when an island of one touches an island of the other,
-        # so whole parts give the same graph with far fewer pairs. Only the piece count
-        # needs the islands.
-        islands = []
-        for o in objs:
-            verts, tris, tree = R.tri_soup(o)
-            if tree is not None:
-                islands.append(([Vector(v) for v in verts], tris,
-                                *_soup_box((verts,)), tree, o.name))
-    allmin = Vector((min(i[2].x for i in islands), min(i[2].y for i in islands), min(i[2].z for i in islands)))
-    allmax = Vector((max(i[3].x for i in islands), max(i[3].y for i in islands), max(i[3].z for i in islands)))
-    eps = max(1e-4, 0.003 * (allmax - allmin).length)
-    par = list(range(len(islands)))
-
-    def find(a):
-        while par[a] != a:
-            par[a] = par[par[a]]
-            a = par[a]
-        return a
-
-    def aabb_touch(i, j):
-        a, b = islands[i], islands[j]
-        return all(a[2][d] - eps <= b[3][d] and b[2][d] - eps <= a[3][d] for d in range(3))
-
-    def surfaces_touch(i, j):
-        a, b = islands[i], islands[j]
-        if a[4] and b[4] and a[4].overlap(b[4]):     # interpenetration / coincident faces
-            return True
-        for src, tree in ((a, b[4]), (b, a[4])):     # a vertex resting on the other's FACE
-            if tree is None:
-                continue
-            for v in src[0]:
-                hit = tree.find_nearest(v, eps)
-                if hit and hit[0] is not None:
-                    return True
-        return False
-
-    for i in range(len(islands)):
-        for j in range(i + 1, len(islands)):
-            if not aabb_touch(i, j) or not surfaces_touch(i, j):
-                continue
-            par[find(i)] = find(j)
-            oi, oj = islands[i][5], islands[j][5]
-            if oi != oj:                             # cross-part contact → part graph edge
-                part_touch.setdefault(oi, set()).add(oj)
-                part_touch.setdefault(oj, set()).add(oi)
-    pieces = len({find(i) for i in range(N)}) if N <= cap else None
-    return {"pieces": pieces, "islands": N, "part_touch": part_touch}
+    `aitna/bpy/contact.py` says when two islands touch."""
+    return CT.measure(objs)
 
 
-def connected_pieces(objs, cap=600):
+def connected_pieces(objs):
     """(pieces, islands) — the contiguity stat for the render summary line. Thin wrapper
     over `_contact_analysis`; see it for method."""
-    a = _contact_analysis(objs, cap)
+    a = _contact_analysis(objs)
     return a["pieces"], a["islands"]
 
 
@@ -2804,6 +2746,46 @@ def seat_approx_advisories():
             for d in E.EVAL_SEAT_DECLINES]
 
 
+# What `W-FLOAT` adds for a sheet: a flat shape over a face is a decal and not a part.
+_SHEET_HINT = (". A flat shape that lies on a face is a decal: `surface mark = disc(0.1) on "
+               "<face> @ center`, then `finish mark with: <material>`")
+
+
+def _is_sheet(o):
+    """Has the mesh an edge with one face?"""
+    count = {}
+    for p in o.data.polygons:
+        for e in p.edge_keys:
+            count[e] = count.get(e, 0) + 1
+    return any(n == 1 for n in count.values())
+
+
+# Above this number of rows, `I-LOOSE` gives one row for each part that many others touch.
+_LOOSE_ROWS = 100
+
+
+def _loose_by_host(rows):
+    """The rows of a landscape: every tree, wall and car touches the grass. Take the part
+    with the most pairs, give one row for it and the parts that touch it, and go on with
+    the pairs that are left. Equal counts go by name (`review.rs::loose_by_host`)."""
+    if len(rows) <= _LOOSE_ROWS:
+        return rows
+    left, out = {tuple(sorted(a["parts"])) for a in rows}, []
+    while left:
+        count = {}
+        for pair in left:
+            for p in pair:
+                count[p] = count.get(p, 0) + 1
+        host = min(count, key=lambda p: (-count[p], p))
+        on = sorted(q for pair in left if host in pair for q in pair if q != host)
+        left = {pair for pair in left if host not in pair}
+        named = ", ".join(f"'{p}'" for p in on[:6]) + (", …" if len(on) > 6 else "")
+        out.append({"code": "I-LOOSE", "parts": [host, *on], "msg":
+                    f"'{host}' touches {len(on)} part(s) that share no attach/joint with it "
+                    f"({named}). `attach` those that should ride on it"})
+    return out
+
+
 def relation_advisories(sd, objs, intensive=False, analysis=None):
     """Where the LOGICAL graph (attach + joint) and the GEOMETRIC graph (parts that
     touch) disagree — the "are your parts staffed sensibly?" signal.
@@ -2829,18 +2811,20 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
     if pts:
         lo, hi = (Vector([f(v[k] for v in pts) for k in range(3)]) for f in (min, max))
         ground = lo.z + max(1e-4, 0.003 * (hi - lo).length)
-    for o in objs:
-        p = o.name
-        if p in artic or p in related or part_touch.get(p):
-            continue
-        if ground is not None and any(v.z <= ground for v in world[p]):
-            continue
-        out.append({"code": "W-FLOAT", "parts": [p], "msg":
-                    f"part '{p}' touches no other part and has no attach/joint — it "
-                    f"floats free; `attach` it to a host (or leave it if it is "
-                    f"deliberately a separate piece)"})
-    if intensive and analysis["pieces"] is not None:    # TECH_DEBT: the limit on pieces
-        seen = set()
+    free = [o.name for o in objs
+            if not (o.name in artic or o.name in related or part_touch.get(o.name)
+                    or ground is not None and any(v.z <= ground for v in world[o.name]))]
+    if free:
+        _p, joints, owner = E.eval_assembly(sd, {}, PROGRAM, BASE_DIR)
+        play = CT.held(joints, owner, objs, free)
+        by = {o.name: o for o in objs}
+        out += [{"code": "W-FLOAT", "parts": [p], "msg":
+                 f"part '{p}' touches no other part and has no attach/joint — it "
+                 f"floats free; `attach` it to a host (or leave it if it is "
+                 f"deliberately a separate piece)"
+                 + (_SHEET_HINT if _is_sheet(by[p]) else "")} for p in free if p not in play]
+    if intensive:
+        seen, loose = set(), []
         for p, others in part_touch.items():
             for q in others:
                 key = frozenset((p, q))
@@ -2849,10 +2833,11 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
                 seen.add(key)
                 if comp.get(p) is not None and comp.get(p) == comp.get(q):
                     continue                         # same attach-component → related
-                out.append({"code": "I-LOOSE", "parts": [p, q], "msg":
+                loose.append({"code": "I-LOOSE", "parts": [p, q], "msg":
                             f"'{p}' and '{q}' touch but share no attach/joint — they "
                             f"read as one piece yet aren't bound; `attach` one to the "
                             f"other if it should ride it"})
+        out += _loose_by_host(loose)
     return out
 
 

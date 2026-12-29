@@ -206,23 +206,7 @@
       "code": "I-LOOSE",
       "parts": [
         "dial_center",
-        "panel_body"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "dial_center",
         "ticks_horizon"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "dial_left",
-        "panel_body"
       ],
       "suppressed": false
     },
@@ -239,14 +223,6 @@
       "parts": [
         "dial_left",
         "ticks_alt_minor"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "dial_right",
-        "panel_body"
       ],
       "suppressed": false
     },
@@ -269,14 +245,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "glass_alt",
-        "panel_body"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "glass_center",
         "horizon_bar"
       ],
@@ -285,56 +253,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "glass_center",
-        "panel_body"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "glass_right",
         "needle_speed"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "glass_right",
-        "panel_body"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "horizon_bar",
-        "panel_body"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "needle_alt",
-        "panel_body"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "needle_alt",
-        "ticks_alt_major"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "needle_speed",
-        "panel_body"
       ],
       "suppressed": false
     },
@@ -350,47 +270,7 @@
       "code": "I-LOOSE",
       "parts": [
         "panel_body",
-        "ticks_airspeed"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "panel_body",
         "ticks_alt_major"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "panel_body",
-        "ticks_alt_minor"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "panel_body",
-        "ticks_horizon"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "switch_panel",
-        "switches"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "ticks_alt_major",
-        "ticks_alt_minor"
       ],
       "suppressed": false
     },
@@ -418,192 +298,199 @@
       "suppressed": false
     },
     {
+      "code": "W-FLOAT",
+      "parts": [
+        "switches"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "W-OVERLAP",
       "pairs": [
         [
           "panel_body",
           "indicators",
-          0.02999999974329628
+          0.03
         ],
         [
           "panel_body",
           "ticks_alt_minor",
-          0.02949999984687889
+          0.0295
         ],
         [
           "panel_body",
           "ticks_airspeed",
-          0.02949999984630308
+          0.0295
         ],
         [
           "panel_body",
           "ticks_horizon",
-          0.028000000583436196
+          0.028
         ],
         [
           "panel_body",
           "bezel_center",
-          0.025000000886692658
+          0.025
         ],
         [
           "panel_body",
           "bezel_left",
-          0.025000000886533896
+          0.025
         ],
         [
           "panel_body",
           "bezel_right",
-          0.025000000886533896
+          0.025
         ],
         [
           "bezel_left",
           "bezel_center",
-          0.025000000884774193
+          0.025
         ],
         [
           "bezel_center",
           "bezel_right",
-          0.02500000088475754
+          0.025
         ],
         [
           "panel_body",
           "switches",
-          0.023000000257113205
+          0.023
         ],
         [
           "panel_body",
           "ticks_alt_major",
-          0.022999997725804598
+          0.023
         ],
         [
           "panel_body",
           "switch_panel",
-          0.0219999997565618
+          0.022
         ],
         [
           "panel_body",
           "bezel_ticks_center",
-          0.020999998186416836
+          0.021
         ],
         [
           "panel_body",
           "needle_speed",
-          0.019999999748020792
+          0.02
         ],
         [
           "panel_body",
           "horizon_bar",
-          0.019999999747674368
+          0.02
         ],
         [
           "panel_body",
           "needle_alt",
-          0.01999999974761695
+          0.02
         ],
         [
           "panel_body",
           "dial_left",
-          0.014999999874157245
+          0.015
         ],
         [
           "panel_body",
           "dial_right",
-          0.014999999874157245
+          0.015
         ],
         [
           "panel_body",
           "dial_center",
-          0.014999999872617735
+          0.015
         ],
         [
           "panel_body",
           "glass_center",
-          0.011999998394503126
+          0.012
         ],
         [
           "panel_body",
           "glass_alt",
-          0.01199999839397577
+          0.012
         ],
         [
           "panel_body",
           "glass_right",
-          0.01199999839397577
+          0.012
         ],
         [
           "bezel_left",
           "bezel_ticks_center",
-          0.010999999877635622
+          0.011
         ],
         [
           "bezel_center",
           "bezel_ticks_center",
-          0.010999999877635622
+          0.011
         ],
         [
           "bezel_ticks_center",
           "bezel_right",
-          0.010999999877635622
+          0.011
         ],
         [
           "panel_body",
           "bolt_tl",
-          0.009999998059140676
+          0.01
         ],
         [
           "panel_body",
           "bolt_br",
-          0.009999998059140676
+          0.01
         ],
         [
           "panel_body",
           "bolt_tr",
-          0.009999998057541955
+          0.01
         ],
         [
           "panel_body",
           "bolt_bl",
-          0.009999998057541955
+          0.01
         ],
         [
           "horizon_bar",
           "glass_center",
-          0.006000001017460155
+          0.006
         ],
         [
           "dial_center",
           "ticks_horizon",
-          0.005857595826153052
+          0.0058576
         ],
         [
           "dial_right",
           "ticks_airspeed",
-          0.00504363512963271
+          0.00504364
         ],
         [
           "dial_left",
           "ticks_alt_minor",
-          0.00499999993755523
+          0.005
         ],
         [
           "dial_left",
           "ticks_alt_major",
-          0.004999999937481765
+          0.005
         ],
         [
           "ticks_alt_minor",
           "ticks_alt_major",
-          0.004989340417685645
+          0.00498934
         ],
         [
           "needle_alt",
           "glass_alt",
-          0.0040000007054934025
+          0.004
         ],
         [
           "needle_speed",
           "glass_right",
-          0.004000000678893375
+          0.004
         ]
       ],
       "parts": [
@@ -714,7 +601,7 @@
     "ticks_alt_minor",
     "ticks_horizon"
   ],
-  "pieces": 7,
+  "pieces": 20,
   "rel": "aitna/eval/programs/gauges.aitna",
   "shape": "gauges",
   "tier": "animation"

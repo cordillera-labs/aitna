@@ -107,48 +107,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "legs__0__body__collar",
-        "legs__0__rod__scale_marks"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__0__body__collar",
-        "legs__0__rod__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__0__body__motor",
-        "legs__0__body__screws"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__0__body__screws",
-        "legs__0__body__tube"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "legs__0__body__strip",
         "legs__0__body__tube"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__0__body__tube",
-        "legs__0__rod__shaft"
       ],
       "suppressed": false
     },
@@ -219,40 +179,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "legs__1__body__collar",
-        "legs__1__rod__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__1__body__motor",
-        "legs__1__body__screws"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__1__body__screws",
-        "legs__1__body__tube"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "legs__1__body__strip",
         "legs__1__body__tube"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__1__body__tube",
-        "legs__1__rod__shaft"
       ],
       "suppressed": false
     },
@@ -323,38 +251,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "legs__2__body__collar",
-        "legs__2__rod__scale_marks"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__2__body__collar",
-        "legs__2__rod__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__2__body__motor",
-        "legs__2__body__screws"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__2__body__screws",
-        "legs__2__body__tube"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "legs__2__body__strip",
         "legs__2__body__tube"
       ],
@@ -363,24 +259,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "legs__2__body__tube",
-        "legs__2__rod__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "legs__2__rod__scale_marks",
         "legs__2__rod__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__2__rod__shaft",
-        "top__sockets"
       ],
       "suppressed": false
     },
@@ -435,56 +315,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "legs__3__body__collar",
-        "legs__3__rod__scale_marks"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__3__body__collar",
-        "legs__3__rod__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__3__body__motor",
-        "legs__3__body__screws"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__3__body__screws",
-        "legs__3__body__tube"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "legs__3__body__strip",
         "legs__3__body__tube"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__3__body__tube",
-        "legs__3__rod__scale_marks"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__3__body__tube",
-        "legs__3__rod__shaft"
       ],
       "suppressed": false
     },
@@ -555,40 +387,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "legs__4__body__collar",
-        "legs__4__rod__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__4__body__motor",
-        "legs__4__body__screws"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__4__body__screws",
-        "legs__4__body__tube"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "legs__4__body__strip",
         "legs__4__body__tube"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__4__body__tube",
-        "legs__4__rod__shaft"
       ],
       "suppressed": false
     },
@@ -659,30 +459,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "legs__5__body__collar",
-        "legs__5__rod__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__5__body__motor",
-        "legs__5__body__screws"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__5__body__screws",
-        "legs__5__body__tube"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "legs__5__body__strip",
         "legs__5__body__tube"
       ],
@@ -691,24 +467,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "legs__5__body__tube",
-        "legs__5__rod__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "legs__5__rod__scale_marks",
         "legs__5__rod__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "legs__5__rod__shaft",
-        "top__sockets"
       ],
       "suppressed": false
     },
@@ -812,7 +572,7 @@
     "top__sockets",
     "top__table"
   ],
-  "pieces": 1,
+  "pieces": 16,
   "rel": "aitna/gallery/stewart_platform.aitna",
   "shape": "stewart_platform",
   "tier": "animation"

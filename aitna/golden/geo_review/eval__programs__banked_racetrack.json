@@ -28,7 +28,7 @@
   "eval_skips": [
     ".linear: W-LAYOUT: 1/12 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the face) \u2014 to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop the keyword for a bare fill; tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
   ],
-  "islands": 62,
+  "islands": 86,
   "ok": true,
   "parts": [
     "kerb_body_solid",
@@ -71,7 +71,7 @@
     "lights__9__post",
     "track_surface"
   ],
-  "pieces": 12,
+  "pieces": 21,
   "rel": "aitna/eval/programs/banked_racetrack.aitna",
   "shape": "banked_racetrack",
   "tier": "standard"

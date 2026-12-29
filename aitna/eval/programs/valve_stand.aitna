@@ -11,7 +11,7 @@ hand_wheel = shape {
   let spoke_half_w: distance = 0.01
   let spoke_half_t: distance = 0.008
   let spoke: Solid = box((0, -spoke_half_w, -spoke_half_t),
-                          (wheel_r * 0.9, spoke_half_w, spoke_half_t))
+                          (wheel_r, spoke_half_w, spoke_half_t))   # to the middle of the rim
 
   part rim    = sweep(disc(rim_r)) along (circle(wheel_r))
   part hub    = cyl(rim_r * 1.8, rim_r * 3.2)

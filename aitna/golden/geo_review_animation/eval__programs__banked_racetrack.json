@@ -182,14 +182,6 @@
     {
       "code": "I-SEAM",
       "parts": [
-        "kerb_body_solid",
-        "kerb_stripes"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-SEAM",
-      "parts": [
         "kerb_stripes",
         "track_surface"
       ],
@@ -197,37 +189,37 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071773789043,
+      "depth": 0.0187501,
       "parts": [
         "lights__0__end_cap",
         "lights__0__lens"
       ],
-      "rest": 0.00750005256482606,
+      "rest": 0.00750005,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071773789043,
+      "depth": 0.0187501,
       "parts": [
         "lights__0__lens",
         "lights__1__end_cap"
       ],
-      "rest": 0.00750005256482606,
+      "rest": 0.00750005,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.007764458560223219,
+      "depth": 0.00776446,
       "parts": [
         "lights__0__lens",
         "lights__1__lens"
       ],
-      "rest": 0.0047500132975889205,
+      "rest": 0.00475001,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071779852318,
+      "depth": 0.0187501,
       "parts": [
         "lights__10__end_cap",
         "lights__10__lens"
@@ -237,7 +229,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071779852318,
+      "depth": 0.0187501,
       "parts": [
         "lights__11__end_cap",
         "lights__11__lens"
@@ -247,17 +239,17 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071773792374,
+      "depth": 0.0187501,
       "parts": [
         "lights__6__end_cap",
         "lights__6__lens"
       ],
-      "rest": 0.007500052564834387,
+      "rest": 0.00750005,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071775304862,
+      "depth": 0.0187501,
       "parts": [
         "lights__7__end_cap",
         "lights__7__lens"
@@ -267,7 +259,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071773789043,
+      "depth": 0.0187501,
       "parts": [
         "lights__8__end_cap",
         "lights__8__lens"
@@ -277,7 +269,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071773789043,
+      "depth": 0.0187501,
       "parts": [
         "lights__9__end_cap",
         "lights__9__lens"
@@ -291,7 +283,7 @@
         [
           "track_surface",
           "kerb_body_solid",
-          0.045000000770580494
+          0.045
         ]
       ],
       "parts": [
@@ -328,7 +320,7 @@
   "eval_skips": [
     ".linear: W-LAYOUT: 1/12 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the face) \u2014 to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop the keyword for a bare fill; tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
   ],
-  "islands": 62,
+  "islands": 86,
   "ok": true,
   "parts": [
     "kerb_body_solid",
@@ -371,7 +363,7 @@
     "lights__9__post",
     "track_surface"
   ],
-  "pieces": 12,
+  "pieces": 21,
   "rel": "aitna/eval/programs/banked_racetrack.aitna",
   "shape": "banked_racetrack",
   "tier": "animation"

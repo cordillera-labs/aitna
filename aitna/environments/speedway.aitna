@@ -918,7 +918,7 @@ fn stand_suite_wood(rows: count, ground: distance, flare: ratio): Group = {
   result group([
     map(count: 3) of { i: index -> group([
       box((-0.75, -0.4, 0.98), (0.75, 0.4, 1.04)) |> move((stand_x((i - 1) * 0.62, deep + 3, flare), -deep - 2.9, suite)),
-      prism(6, 0.05, 1.0) |> move((stand_x((i - 1) * 0.62, deep + 3, flare), -deep - 2.9, suite + 0.5))]) }])
+      prism(6, 0.05, 1.02) |> move((stand_x((i - 1) * 0.62, deep + 3, flare), -deep - 2.9, suite + 0.49))]) }])
 }
 fn stand_suite_walls(rows: count, ground: distance, flare: ratio): Group = {
   let deep: distance = stand_deep(rows)
@@ -1024,7 +1024,7 @@ fn stand_warm_faces(rows: count, ground: distance, flare: ratio): Group = {
 fn stand_flood_faces(rows: count, ground: distance, flare: ratio): Group = {
   let ahead: distance = stand_roof_front(rows)
   let deep: distance = stand_deep(rows)
-  result map(count: 5) of { i: index -> box((-0.42, -0.02, -0.26), (0.42, 0.02, 0.26)) |> rotx(-40°) |> move((stand_x((i + 0.5) / 2.5 - 1, deep - ahead, flare), ahead - deep + 0.62, stand_roof_z(rows, ahead) - 0.62)) }
+  result map(count: 5) of { i: index -> box((-0.42, -0.03, -0.26), (0.42, 0.02, 0.26)) |> rotx(-40°) |> move((stand_x((i + 0.5) / 2.5 - 1, deep - ahead, flare), ahead - deep + 0.62, stand_roof_z(rows, ahead) - 0.62)) }
 }
 fn stand_flood_boxes(rows: count, ground: distance, flare: ratio): Group = {
   let ahead: distance = stand_roof_front(rows)
@@ -2138,7 +2138,7 @@ fn pits_screen_steel(): Group = group([
   # the frame of the screen, and the catwalk under it
   box((-19.3, -0.12, 25.5), (19.3, 1.0, 25.85)), box((-19.3, -0.12, 8.15), (19.3, 1.0, 8.5)), box((-19.3, -0.12, 8.5), (-19, 1.0, 25.5)), box((19, -0.12, 8.5), (19.3, 1.0, 25.5)),
   box((-19.3, -1.5, 7.0), (19.3, 1.2, 7.12)), box((-19.3, -1.5, 8.02), (19.3, -1.45, 8.07)), box((-19.3, -1.5, 7.55), (19.3, -1.46, 7.59)), map(count: 20) of { k: index -> pits_b(-19.25 + 2.026 * k, -1.475, 7.1, 0.05, 0.05, 0.95) }])
-fn pits_glow(x0: distance, x1: distance, z0: distance, z1: distance): Solid = box((x0, -0.09, z0), (x1, -0.04, z1))
+fn pits_glow(x0: distance, x1: distance, z0: distance, z1: distance): Solid = box((x0, -0.09, z0), (x1, 0, z1))
 fn pits_screen_row(r: index): distance = 22.35 - 1.13 * r
 fn pits_screen_white(rows: count): Group = group([
   map(count: rows) of { r: index -> pits_number(pits_car_no(r), 0.78) |> move((7.0, -0.07, pits_screen_row(r))) },
@@ -2442,7 +2442,7 @@ speedway = shape {
   let mast_foot: Group = group([prism(12, 0.85, 1.6) |> move((0, 0, 0.1)), prism(12, 1.3, 0.5) |> move((0, 0, -0.1))])
   # a lamp is a round housing that looks down at the road, with its bright face set in a rim
   fn lamp_shell(p: scalar, r: index): Solid = loft([ngon(10, 0.13) |> move((0, 0, -0.34)), ngon(10, 0.34), ngon(10, 0.36) |> move((0, 0, 0.05))], ruled: true) |> rotx(-62° - 6° * r) |> move((p * 0.93, 0.38, mast_h - 3.3 + 1.5 * r))
-  fn lamp_face(p: scalar, r: index): Solid = prism(10, 0.31, 0.02) |> move((0, 0, 0.065)) |> rotx(-62° - 6° * r) |> move((p * 0.93, 0.38, mast_h - 3.3 + 1.5 * r))
+  fn lamp_face(p: scalar, r: index): Solid = prism(10, 0.31, 0.025) |> move((0, 0, 0.0625)) |> rotx(-62° - 6° * r) |> move((p * 0.93, 0.38, mast_h - 3.3 + 1.5 * r))
   let shells: Group = map(count: 27) of { i: index -> lamp_shell(mod(i, 9) - 4, floor(i / 9)) }
   let faces: Group = map(count: 27) of { i: index -> lamp_face(mod(i, 9) - 4, floor(i / 9)) }
   part masts = map(count: mast_count) of { i: index -> mast_pole |> align(mast_at(i)) }
@@ -2564,9 +2564,9 @@ speedway = shape {
     let s: distance = lap / 4 + lap / 2 * floor(i / 6) + (mod(i, 6) - 2.5) * half_turn * 0.36
     result station(s, w + 9.5, ride(s, w) * 0.5 + 2.6)
   }
-  fn chevron(q: distance, wide: distance): Solid = hull([(q, 0.06, 0.9), (q + wide, 0.06, 0.9), (q + 1.5, 0.06, 2.9), (q + 1.5 + wide, 0.06, 2.9), (q, 0.02, 0.9), (q + wide, 0.02, 0.9), (q + 1.5, 0.02, 2.9), (q + 1.5 + wide, 0.02, 2.9)])
+  fn chevron(q: distance, wide: distance): Solid = hull([(q, 0.06, 0.9), (q + wide, 0.06, 0.9), (q + 1.5, 0.06, 2.9), (q + 1.5 + wide, 0.06, 2.9), (q, 0, 0.9), (q + wide, 0, 0.9), (q + 1.5, 0, 2.9), (q + 1.5 + wide, 0, 2.9)])
   part board_faces = map(count: boards) of { i: index -> box((-8, -0.25, 0), (8, 0, 5.4)) |> align(board_at(i)) }
-  part board_marks = map(count: boards) of { i: index -> group([chevron(-6.6, 1.1), chevron(-4.6, 1.1), chevron(-2.6, 1.1), box((0.6, 0.02, 3.5), (6.8, 0.06, 4.4)), box((0.6, 0.02, 2.3), (5.2, 0.06, 2.9)), box((0.6, 0.02, 1.0), (6.0, 0.06, 1.6)), box((-8, 0.01, 0), (8, 0.05, 0.35)), box((-8, 0.01, 5.05), (8, 0.05, 5.4))]) |> align(board_at(i)) }
+  part board_marks = map(count: boards) of { i: index -> group([chevron(-6.6, 1.1), chevron(-4.6, 1.1), chevron(-2.6, 1.1), box((0.6, 0, 3.5), (6.8, 0.06, 4.4)), box((0.6, 0, 2.3), (5.2, 0.06, 2.9)), box((0.6, 0, 1.0), (6.0, 0.06, 1.6)), box((-8, 0, 0), (8, 0.05, 0.35)), box((-8, 0, 5.05), (8, 0.05, 5.4))]) |> align(board_at(i)) }
   part board_legs = map(count: boards) of { i: index -> group([box((-6.2, -0.75, -9), (-5.8, -0.25, 5.2)), box((5.8, -0.75, -9), (6.2, -0.25, 5.2)), box((-0.2, -0.75, -9), (0.2, -0.25, 5.2)), box((-8, 0.0, -0.75), (8, 0.8, -0.68)), box((-6, 0.7, -0.68), (-5.6, 0.9, -0.45)), box((-0.2, 0.7, -0.68), (0.2, 0.9, -0.45)), box((5.6, 0.7, -0.68), (6, 0.9, -0.45))]) |> align(board_at(i)) }
   finish board_faces with:[house, paint_white, paint_black, house_accent]
   finish board_marks with:[paint_white, house, house_accent, paint_white]
@@ -2958,7 +2958,7 @@ speedway = shape {
   let map_at: Vec3 = pit_o + (-8, 80 - 0.16, 18.5)
   fn on_screen(flat: Surface): Surface = flat |> scale((map_scale, map_scale, map_scale * 0.001)) |> rotx(pi / 2) |> move(map_at)
   part map_land = on_screen(loft(rail(0, -30, 0, 0), rail(-turn_r * 78%, -30, 0, 0)))
-  part map_middle = hull([disc(turn_r * 23%) |> move((-straight / 2, 0, 0)), disc(turn_r * 23%) |> move((straight / 2, 0, 0))]) |> scale((map_scale, map_scale, 1)) |> rotx(pi / 2) |> move(map_at + (0, 0.004, 0))
+  part map_middle = hull([prism(48, turn_r * 23%, 0.156) |> move((-straight / 2, 0, -0.078)), prism(48, turn_r * 23%, 0.156) |> move((straight / 2, 0, -0.078))]) |> scale((map_scale, map_scale, 1)) |> rotx(pi / 2) |> move(map_at + (0, 0.004, 0))
   part map_road = on_screen(strip(-2, w + 5))
   part map_line = box((-0.09, -0.02, -(turn_r + w + 9) * map_scale), (0.09, 0, -(turn_r - 6) * map_scale)) |> move(map_at + (0, -0.02, 0))
   part map_dot = prism(12, 0.34, 0.05) |> rotx(pi / 2)

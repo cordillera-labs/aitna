@@ -8,6 +8,13 @@
       "suppressed": false
     },
     {
+      "code": "W-FLOAT",
+      "parts": [
+        "switches"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "W-ZFIGHT",
       "parts": [
         "bezel_center",
@@ -86,7 +93,7 @@
     "ticks_alt_minor",
     "ticks_horizon"
   ],
-  "pieces": 7,
+  "pieces": 20,
   "rel": "aitna/eval/programs/gauges.aitna",
   "shape": "gauges",
   "tier": "standard"

@@ -1602,17 +1602,80 @@ a = shape {
 
 
 def test_many_pieces():
-    """Above the limit on separate pieces the contact is measured by part. The Rust twins
-    are in `review.rs`."""
+    """The contact analysis has no limit on the number of pieces. The Rust twins are in
+    `review.rs`."""
     Rnd.clear_scene()
     nodes = parse(MANY_PIECES)
     Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
     objs, _ = Rnd.build(nodes, {})
-    got = [a["parts"] for a in Rnd.relation_advisories(Rnd.main_shape(nodes), objs, True)]
-    ok = got == [["lone"]]
+    got = [(a["code"], sorted(a["parts"]))
+           for a in Rnd.relation_advisories(Rnd.main_shape(nodes), objs, True)]
+    ok = got == [("W-FLOAT", ["lone"]), ("I-LOOSE", ["rail", "studs"])]
     (PASS if ok else FAIL).append(f"many pieces: only the lone part floats: {got}")
     check("loft: a ring that closes on its first section does not cross", LOFT_RING,
           "standard", absent=("W-LOFT-CROSS",))
+
+
+def _relations(src):
+    """`(code, parts)` of the relation rules at the `animation` tier."""
+    Rnd.clear_scene()
+    nodes = parse(src)
+    Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+    objs, _ = Rnd.build(nodes, {})
+    return [(a["code"], a["parts"])
+            for a in Rnd.relation_advisories(Rnd.main_shape(nodes), objs, True)]
+
+
+CONTACT = """
+t = shape {{
+  part ground = cube((9, 9, 0.1)) |> move((0, 0, -4)) |> scale({k})
+  part a = {a} |> scale({k})
+  part x = {x} |> scale({k})
+}}
+"""
+HELD = """
+wheel = shape {{
+  part hub = cyl(0.1, 0.1) ∖ cyl(0.055, 1)
+  part rim = cyl(0.35, 0.1) ∖ cyl(0.3, 1)
+}}
+t = shape {{
+  part base = cube((1, 1, 0.1)) |> move((0, 0, -2))
+  part post = cyl(0.05, 2) |> move((0, 0, -1))
+  part w = wheel() |> move((0, 0, -0.3))
+{joint}}}
+"""
+
+
+def test_contact():
+    """Contact is touch or overlap at each size of the model, and a gap is a gap. The Rust
+    twins are in `review.rs`."""
+    block, bar = "cube((1, 1, 0.2)) |> move((0, 0, -0.1))", "cyl(0.02, 1) |> roty(pi / 2)"
+    for name, a, x, floats in (
+            ("a box on a block", block, "cube(0.1) |> move((0, 0, 0.05))", False),
+            ("a box 1 mm over it", block, "cube(0.1) |> move((0, 0, 0.051))", True),
+            ("a sphere on it", block, "sphere(0.2) |> rotx(0.3) |> move((0, 0, 0.2))", False),
+            ("a sphere 3 mm over it", block,
+             "sphere(0.2) |> rotx(0.3) |> move((0, 0, 0.203))", True),
+            ("two bars that cross", bar,
+             "cyl(0.02, 1) |> rotx(pi / 2) |> move((0, 0, 0.04))", False),
+            ("two bars 2 mm apart", bar,
+             "cyl(0.02, 1) |> rotx(pi / 2) |> move((0, 0, 0.042))", True),
+            ("a sheet 0.5 mm over it", block, "disc(0.1) |> move((0, 0, 0.0005))", True)):
+        for k in (1.0, 0.01, 100.0):
+            got = _relations(CONTACT.format(a=a, x=x, k=k))
+            (PASS if (("W-FLOAT", ["x"]) in got) == floats else FAIL).append(
+                f"contact: {name} at {k}: {got}")
+    hinge = ("  joint turn = hinge w to:(axis(segment((0, 0, -1), (0, 0, 0)))) "
+             "-> a: angle in 0..1\n")
+    for name, joint, want in (("holds the hub, and not the rim", hinge, ["w__rim"]),
+                              ("is absent", "", ["w__hub", "w__rim"])):
+        got = [p[0] for c, p in _relations(HELD.format(joint=joint)) if c == "W-FLOAT"]
+        (PASS if got == want else FAIL).append(f"contact: a hinge with play {name}: {got}")
+    pairs = [{"code": "I-LOOSE", "parts": ["grass", f"s{i}"], "msg": ""}
+             for i in range(Rnd._LOOSE_ROWS + 1)]
+    one = Rnd._loose_by_host(pairs)
+    ok = len(one) == 1 and one[0]["parts"][0] == "grass" and Rnd._loose_by_host(pairs[1:]) == pairs[1:]
+    (PASS if ok else FAIL).append("contact: the loose parts of a landscape are one row")
 
 
 def test_overlap_not_asked():
@@ -7035,6 +7098,7 @@ def main():
     test_motion_clash()
     test_lean()
     test_many_pieces()
+    test_contact()
     test_overlap_not_asked()
     test_clash_baseline()
     test_detach()

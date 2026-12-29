@@ -33,8 +33,8 @@
     "kerb_stripes": {
       "slots": [
         {
-          "area": 0.777391146,
-          "area_fraction": 0.500009611,
+          "area": 4.66737218,
+          "area_fraction": 0.5,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -53,8 +53,8 @@
           }
         },
         {
-          "area": 0.777361261,
-          "area_fraction": 0.499990389,
+          "area": 4.66737218,
+          "area_fraction": 0.5,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -73,7 +73,7 @@
           }
         }
       ],
-      "total_area": 1.55475241
+      "total_area": 9.33474437
     },
     "lights__0__end_cap": {
       "slots": [

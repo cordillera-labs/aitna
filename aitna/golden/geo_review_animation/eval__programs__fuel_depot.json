@@ -4,14 +4,6 @@
       "code": "I-LOOSE",
       "parts": [
         "cradles",
-        "nozzle"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "cradles",
         "skid"
       ],
       "suppressed": false
@@ -109,47 +101,47 @@
         [
           "tank_right",
           "straps",
-          0.07982873352531406
+          0.0798287
         ],
         [
           "tank_left",
           "straps",
-          0.07982873352528624
+          0.0798287
         ],
         [
           "cradles",
           "straps",
-          0.07610525066346785
+          0.0761053
         ],
         [
           "cradles",
           "tank_right",
-          0.05881006920597185
+          0.0588101
         ],
         [
           "cradles",
           "tank_left",
-          0.05881006920596996
+          0.0588101
         ],
         [
           "riser",
           "pipe_elbow",
-          0.054882189426414915
+          0.0548822
         ],
         [
           "pipe_elbow",
           "nozzle",
-          0.017462537468715227
+          0.0174625
         ],
         [
           "skid",
           "pipe_elbow",
-          0.015000000356823
+          0.015
         ],
         [
           "skid",
           "nozzle",
-          0.004999995208380325
+          0.005
         ]
       ],
       "parts": [

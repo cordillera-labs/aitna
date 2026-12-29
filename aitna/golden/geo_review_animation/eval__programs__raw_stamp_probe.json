@@ -67,23 +67,7 @@
       "code": "I-LOOSE",
       "parts": [
         "a_place",
-        "bind_index"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "a_place",
         "plate"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "a_radial",
-        "b_linear_on"
       ],
       "suppressed": false
     },
@@ -187,87 +171,87 @@
         [
           "a_linear",
           "b_linear_on",
-          0.02575136657767744
+          0.0257514
         ],
         [
           "a_linear",
           "plate",
-          0.02500000088496142
+          0.025
         ],
         [
           "e_cycle",
           "plate",
-          0.025000000884934065
+          0.025
         ],
         [
           "a_radial",
           "plate",
-          0.025000000884920742
+          0.025
         ],
         [
           "bind_index",
           "plate",
-          0.02500000088490709
+          0.025
         ],
         [
           "a_place",
           "plate",
-          0.025000000884885215
+          0.025
         ],
         [
           "a_ring",
           "plate",
-          0.02500000088486745
+          0.025
         ],
         [
           "e_cycle",
           "b_ring_on",
-          0.024878457086319285
+          0.0248785
         ],
         [
           "a_radial",
           "e_cycle",
-          0.02055802526169241
+          0.020558
         ],
         [
           "a_linear",
           "e_cycle",
-          0.01995714901977397
+          0.0199571
         ],
         [
           "a_linear",
           "a_radial",
-          0.015965727683449244
+          0.0159657
         ],
         [
           "a_ring",
           "b_linear_on",
-          0.01584701152869603
+          0.015847
         ],
         [
           "e_cycle",
           "b_linear_on",
-          0.01584700385966274
+          0.015847
         ],
         [
           "a_ring",
           "b_grid_on",
-          0.015000000356230909
+          0.015
         ],
         [
           "a_grid",
           "a_place",
-          0.011162871490969265
+          0.0111629
         ],
         [
           "a_grid",
           "plate",
-          0.010000000601507164
+          0.01
         ],
         [
           "a_radial",
           "a_place",
-          0.007975094799500827
+          0.00797509
         ]
       ],
       "parts": [

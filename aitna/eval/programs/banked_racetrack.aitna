@@ -81,15 +81,18 @@ banked_racetrack = shape {
   let kerb_cross: Surface = quad(kerb_width, kerb_height)
   part kerb_body_solid = sweep(kerb_cross) along inner_rail
   # Alternating red/white stripes lying FLAT on the kerb's top face.
-  # The kerb top is a horizontal ribbon at z=kerb_height: sweep an open chord
+  # The rail runs through the middle of the kerb, so its top is at z=kerb_height/2, and
+  # the top is a horizontal ribbon there: sweep an open chord
   # segment (in the radial direction) along the inner rail, raised to the top.
   # Its normal is +Z, so stripe slabs mounted on it lie flat and face up.
-  let stripe_top_rail: Path = arc((0, 0, kerb_height), inner_r, arc_start, arc_end)
+  let stripe_top_rail: Path = arc((0, 0, kerb_height * 0.5), inner_r, arc_start, arc_end)
   let stripe_ribbon: Surface = sweep(segment((-kerb_width * 0.5, 0, 0), (kerb_width * 0.5, 0, 0))) along stripe_top_rail
-  let stripe_count: count = 24
+  let stripe_count: count = 48
+  # each stripe is as long as its step, so red and white alternate with no space between them
+  let stripe_step: distance = inner_r * (arc_end - arc_start) / stripe_count
   # Thin slab the full kerb width, a hair proud of the top so it reads as a stripe.
-  let stripe_slab_proto: Solid = quad(kerb_width, 0.1) |> thicken(0.006)
-  part kerb_stripes = linear(count: stripe_count, gap: (0.16, 0)) on stripe_ribbon of { stripe_slab_proto }
+  let stripe_slab_proto: Solid = quad(stripe_step, kerb_width) |> thicken(0.006)
+  part kerb_stripes = linear(count: stripe_count) on stripe_ribbon of { stripe_slab_proto }
   # ── Outer marker lights ─────────────────────────────────────────────────────
   # A neat row of marker_light sub-shapes ON the raised outer edge of the track.
   # The outer edge arc sits at radius (arc_centreline_r + half_width), z=bank_height

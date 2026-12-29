@@ -151,14 +151,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "display_bezel",
-        "display_screen"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "instrument_drum",
         "warning_base"
       ],
@@ -173,17 +165,16 @@
       "suppressed": false
     },
     {
-      "code": "I-LOOSE",
+      "code": "W-FLOAT",
       "parts": [
-        "warning_base",
-        "warning_dome"
+        "anim_indicator"
       ],
       "suppressed": false
     },
     {
       "code": "W-FLOAT",
       "parts": [
-        "anim_indicator"
+        "display_screen"
       ],
       "suppressed": false
     },
@@ -200,82 +191,82 @@
         [
           "console_riser",
           "dial_ring",
-          0.1700000144822337
+          0.17
         ],
         [
           "console_riser",
           "anim_indicator",
-          0.1359999767971983
+          0.136
         ],
         [
           "console_riser",
           "instrument_drum",
-          0.13499999054499415
+          0.135
         ],
         [
           "instrument_drum",
           "warning_dome",
-          0.05157452871078233
+          0.0515745
         ],
         [
           "console_body",
           "warning_dome",
-          0.04500001610576753
+          0.045
         ],
         [
           "console_riser",
           "warning_dome",
-          0.045000016105757656
+          0.045
         ],
         [
           "console_riser",
           "display_bezel",
-          0.0300000007126542
+          0.03
         ],
         [
           "console_riser",
           "display_screen",
-          0.024999991571813495
+          0.025
         ],
         [
           "instrument_drum",
           "warning_base",
-          0.024999976437547256
+          0.025
         ],
         [
           "display_bezel",
           "display_screen",
-          0.015000000356260486
+          0.015
         ],
         [
           "console_riser",
           "warning_base",
-          0.01499998583810601
+          0.015
         ],
         [
           "console_body",
           "warning_base",
-          0.014999985808995935
+          0.015
         ],
         [
           "instrument_drum",
           "dial_ring",
-          0.014967883556005807
+          0.0149679
         ],
         [
           "console_body",
           "button_bank",
-          0.012499988225274233
+          0.0125
         ],
         [
           "console_body",
           "instrument_drum",
-          0.00999999042178164
+          0.00999999
         ],
         [
           "warning_dome",
           "warning_base",
-          0.002141952567724701
+          0.00214195
         ]
       ],
       "parts": [
@@ -312,7 +303,7 @@
     "warning_base",
     "warning_dome"
   ],
-  "pieces": 3,
+  "pieces": 10,
   "rel": "aitna/eval/programs/console.aitna",
   "shape": "console",
   "tier": "animation"

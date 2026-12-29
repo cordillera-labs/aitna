@@ -11,14 +11,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "emissive_ring",
-        "inspection_pad"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "floor_plate",
         "inspection_pad"
       ],

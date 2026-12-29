@@ -4,23 +4,7 @@
       "code": "I-LOOSE",
       "parts": [
         "body_shell",
-        "coaming_lip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "body_shell",
         "coaming_wall"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "body_shell",
-        "seat_back"
       ],
       "suppressed": false
     },
@@ -62,22 +46,22 @@
         [
           "body_shell",
           "coaming_wall",
-          0.02500003580932735
+          0.025
         ],
         [
           "seat_pan",
           "seat_back",
-          0.018470063761532027
+          0.0184701
         ],
         [
           "coaming_wall",
           "coaming_lip",
-          0.01399162381114956
+          0.0139916
         ],
         [
           "body_shell",
           "seat_pan",
-          0.004000000678875567
+          0.004
         ]
       ],
       "parts": [

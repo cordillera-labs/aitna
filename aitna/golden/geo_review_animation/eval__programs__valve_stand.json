@@ -54,22 +54,28 @@
         [
           "wheel__hub",
           "wheel__spokes",
-          0.01157520533834527
+          0.0115752
+        ],
+        [
+          "wheel__rim",
+          "wheel__spokes",
+          0.011531
         ],
         [
           "stem",
           "wheel__spokes",
-          0.008000001354142923
+          0.008
         ],
         [
           "stem",
           "wheel__hub",
-          0.006685640321370203
+          0.00668564
         ]
       ],
       "parts": [
         "stem",
         "wheel__hub",
+        "wheel__rim",
         "wheel__spokes"
       ],
       "suppressed": false

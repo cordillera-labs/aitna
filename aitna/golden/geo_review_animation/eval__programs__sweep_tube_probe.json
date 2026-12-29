@@ -15,22 +15,6 @@
       "suppressed": false
     },
     {
-      "code": "I-LOOSE",
-      "parts": [
-        "band__0__stud",
-        "v0"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "band__4__stud",
-        "vhalf"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "W-FLOAT",
       "parts": [
         "wall_dot"
@@ -43,12 +27,12 @@
         [
           "band__4__stud",
           "vhalf",
-          0.004356384277346936
+          0.00435638
         ],
         [
           "band__0__stud",
           "v0",
-          0.004356326446884636
+          0.00435633
         ]
       ],
       "parts": [
@@ -76,7 +60,7 @@
     "vhalf",
     "wall_dot"
   ],
-  "pieces": 9,
+  "pieces": 11,
   "rel": "aitna/eval/programs/sweep_tube_probe.aitna",
   "shape": "sweep_tube_probe",
   "tier": "animation"

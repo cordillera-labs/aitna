@@ -12,14 +12,6 @@
       "code": "I-LOOSE",
       "parts": [
         "bore_pins",
-        "outer_studs"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "bore_pins",
         "wall"
       ],
       "suppressed": false
@@ -78,37 +70,37 @@
         [
           "wall",
           "inner_studs",
-          0.01999592047495186
+          0.0199959
         ],
         [
           "inner_studs",
           "bore_pins",
-          0.016376987078815148
+          0.016377
         ],
         [
           "wall",
           "bore_pins",
-          0.012806353396393284
+          0.0128064
         ],
         [
           "outer_studs",
           "default_studs",
-          0.008899962545287325
+          0.00889996
         ],
         [
           "wall",
           "default_studs",
-          0.003171312503359514
+          0.00317131
         ],
         [
           "wall",
           "outer_studs",
-          0.0015612289332762423
+          0.00156123
         ],
         [
           "inner_studs",
           "default_studs",
-          0.0003141992929060735
+          0.000314199
         ]
       ],
       "parts": [

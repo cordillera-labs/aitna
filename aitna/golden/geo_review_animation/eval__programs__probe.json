@@ -75,24 +75,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "cone_vents",
-        "sensor_pod"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "dish",
         "sensor_pod"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "dish",
-        "sensor_studs"
       ],
       "suppressed": false
     },
@@ -109,14 +93,6 @@
       "parts": [
         "nose_cone",
         "sensor_pod"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "nose_cone",
-        "sensor_studs"
       ],
       "suppressed": false
     },
@@ -150,62 +126,62 @@
         [
           "bus",
           "strut_pos",
-          0.15000000298025365
+          0.15
         ],
         [
           "bus",
           "strut_neg",
-          0.15000000298025365
+          0.15
         ],
         [
           "sensor_pod",
           "nose_cone",
-          0.09452974258158879
+          0.0945297
         ],
         [
           "sensor_pod",
           "dish",
-          0.08760215570426665
+          0.0876022
         ],
         [
           "bus",
           "sensor_pod",
-          0.06999999376279939
+          0.07
         ],
         [
           "pod_eye",
           "nose_cone",
-          0.04788602470602767
+          0.047886
         ],
         [
           "bus",
           "mast_rings",
-          0.03587758613182618
+          0.0358776
         ],
         [
           "bus",
           "sensor_studs",
-          0.030665785443465578
+          0.0306658
         ],
         [
           "bus",
           "antenna_mast",
-          0.025000005541408674
+          0.025
         ],
         [
           "panel_pos",
           "strut_pos",
-          0.0199999997473843
+          0.02
         ],
         [
           "panel_neg",
           "strut_neg",
-          0.019999999747381873
+          0.02
         ],
         [
           "thruster_bell",
           "bell_instruments",
-          0.0081194053641196
+          0.00811941
         ]
       ],
       "parts": [

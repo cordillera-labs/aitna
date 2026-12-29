@@ -6271,10 +6271,10 @@ for 77 parts: trees, a wall, a car park. Nobody attaches a tree to a sheet of gr
 earlier version also had 19 `W-ZFIGHT`. They were real, and the asset has none now, but an
 author must find them between the others.
 
-**The false rows are gone (2026-12-29).** Above 600 separate pieces the review measured no contact, and
-it reported each unrelated part above the ground. It measures whole parts there now, in both kernels,
-and the speedway gets no `W-FLOAT`. What stays open is the opposite: the tolerance is 9.3 m on this
-scene (TECH_DEBT, "The contact tolerance grows with the scene").
+**Half of it is done (2026-12-29).** The contact of two parts is touch or overlap now, with no limit on
+the number of pieces, and `I-LOOSE` gives one row for each host above 100 rows. What stays open is the
+ground: a part less than 9.3 m over the lowest point counts as standing (TECH_DEBT, "Two rules still
+have a tolerance that grows with the scene").
 
 **Proposed fix.** A part that says that it is the ground (a word on the part, for a ruling).
 Things that stand on it or over it do not float.
@@ -6451,3 +6451,18 @@ The name of the edge comes first when a selector gives one. A later step is a li
 limit from a piece that continues a longer edge.
 
 **Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+## AF-295 — two programs of the corpus have a part that floats by a small gap
+
+**Kind:** a defect of two models · found with the contact rule (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The review now reads contact as touch or overlap, so it gives a new and true
+`W-FLOAT` for each:
+
+| program | part | nearest part | gap |
+|---|---|---|---|
+| `aitna/eval/programs/console.aitna` | `display_screen` | `display_bezel` | 5 mm |
+| `aitna/eval/programs/gauges.aitna` | `switches` | `switch_panel` | 1 mm |
+
+**Proposed fix.** Move each part to its host, and bake its goldens again. The two rows can also stay as
+true examples of the warning.

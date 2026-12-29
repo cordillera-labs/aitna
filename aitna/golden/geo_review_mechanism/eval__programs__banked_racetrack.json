@@ -2,37 +2,37 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.018750071773789043,
+      "depth": 0.0187501,
       "parts": [
         "lights__0__end_cap",
         "lights__0__lens"
       ],
-      "rest": 0.00750005256482606,
+      "rest": 0.00750005,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071773789043,
+      "depth": 0.0187501,
       "parts": [
         "lights__0__lens",
         "lights__1__end_cap"
       ],
-      "rest": 0.00750005256482606,
+      "rest": 0.00750005,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.007777810146986036,
+      "depth": 0.00777781,
       "parts": [
         "lights__0__lens",
         "lights__1__lens"
       ],
-      "rest": 0.0047500132975889205,
+      "rest": 0.00475001,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071779852318,
+      "depth": 0.0187501,
       "parts": [
         "lights__10__end_cap",
         "lights__10__lens"
@@ -42,7 +42,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.018750071779852318,
+      "depth": 0.0187501,
       "parts": [
         "lights__11__end_cap",
         "lights__11__lens"
@@ -52,27 +52,27 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.019607305712275404,
+      "depth": 0.0196073,
       "parts": [
         "lights__5__end_cap",
         "lights__5__lens"
       ],
-      "rest": 0.018750071775304862,
+      "rest": 0.0187501,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.01957643021875166,
+      "depth": 0.0195764,
       "parts": [
         "lights__6__end_cap",
         "lights__6__lens"
       ],
-      "rest": 0.007500052564834387,
+      "rest": 0.00750005,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.01961946459033246,
+      "depth": 0.0196195,
       "parts": [
         "lights__7__end_cap",
         "lights__7__lens"
@@ -82,7 +82,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.01883912103836334,
+      "depth": 0.0188391,
       "parts": [
         "lights__8__end_cap",
         "lights__8__lens"
@@ -92,7 +92,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.01955962206520221,
+      "depth": 0.0195596,
       "parts": [
         "lights__9__end_cap",
         "lights__9__lens"
@@ -104,7 +104,7 @@
   "eval_skips": [
     ".linear: W-LAYOUT: 1/12 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the face) \u2014 to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop the keyword for a bare fill; tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
   ],
-  "islands": 62,
+  "islands": 86,
   "ok": true,
   "parts": [
     "kerb_body_solid",
@@ -147,7 +147,7 @@
     "lights__9__post",
     "track_surface"
   ],
-  "pieces": 12,
+  "pieces": 21,
   "rel": "aitna/eval/programs/banked_racetrack.aitna",
   "shape": "banked_racetrack",
   "tier": "mechanism"

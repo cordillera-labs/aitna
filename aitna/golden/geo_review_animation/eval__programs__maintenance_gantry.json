@@ -11,22 +11,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "upper__arm__boom",
-        "upper__arm__service__frame"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "upper__arm__boom",
-        "upper__slewing_head"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "upper__arm__service__floor",
         "upper__arm__service__frame"
       ],
@@ -57,7 +41,7 @@
     "upper__slewing_head",
     "upper__tie_rod"
   ],
-  "pieces": 1,
+  "pieces": 7,
   "rel": "aitna/eval/programs/maintenance_gantry.aitna",
   "shape": "maintenance_gantry",
   "tier": "animation"
