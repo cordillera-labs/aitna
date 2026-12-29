@@ -24,8 +24,9 @@ pattern, an edge that a `smoothstep` makes, or whether anybody sees the detail a
    worst channel. Nothing is baked. The pixel has 16 points with 16 places on each axis: a grid of 3 × 3 gave a hard
    edge a loss of 30 for a texel of half a pixel.
 2. **A bump counts by its light**, not by its height. The normals of the field and of the raster each send back the light
-   of three lamps at 45°, and the pixel takes the mean of that light. A grey surface with no
-   slope sends back 0.5. A polished metal shows a slope more than this grey surface does.
+   of three lamps at 45°, and the pixel takes the mean of that light. A surface with no slope sends back 0.5. A dull
+   surface follows Lambert, and a metal the GGX lobe of its roughness, which changes about eight times as much with a slope.
+   With Lambert alone, the base plate of `stewart_platform` had a loss of 0.7 and was visibly soft.
 3. **The sizes.** A raster that loses more than the limit can take 2, 4 … times the side, up to 4096 × 2048.
    `Atlas::grown` shrinks every texel by the same factor. The first form gave the room to the axis with the largest
    need. A `scale:` noise repeats over the 6 mm of a plate too, so the four thin sides of `tread_plate` took

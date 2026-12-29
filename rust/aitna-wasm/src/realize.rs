@@ -2189,6 +2189,8 @@ struct SolidAcc {
     ord: u32,
     /// Sums of the placed and the texture-space triangle areas.
     area: (f64, f64),
+    /// The roughness and the metallic value, where the slot has no texture for them.
+    gloss: [f64; 2],
 }
 
 /// The SOLID bakes of an asset, in two steps (the staged full bake).
@@ -2398,14 +2400,26 @@ fn solid_plan(
             if !accs.contains_key(&slot.name) {
                 match solid_trees(slot, base_dir) {
                     Some(trees) => {
+                        let word = |k: &str, none: f64| {
+                            slot.pbr
+                                .get(k)
+                                .and_then(serde_json::Value::as_f64)
+                                .unwrap_or(none)
+                        };
+                        let gloss = [word("roughness", 0.5), word("metallic", 0.0)];
                         accs.insert(
                             slot.name.clone(),
                             SolidAcc {
                                 trees,
                                 tris: Vec::new(),
                                 index: HashMap::new(),
-                                key: format!("{:?}|{}|{texture_size:?}|", slot.tex, slot.uv_mode)
-                                    .into_bytes(),
+                                // the gloss decides the automatic size
+                                key: format!(
+                                    "{:?}|{}|{texture_size:?}|{gloss:?}|",
+                                    slot.tex, slot.uv_mode
+                                )
+                                .into_bytes(),
+                                gloss,
                                 last_part: usize::MAX,
                                 ord: 0,
                                 area: (0.0, 0.0),
@@ -2529,9 +2543,19 @@ impl SolidPlan {
                 }));
             }
             if let Some(n) = ask.tree(acc, "normal") {
-                g(rb::Field::Height(&|t, p, uv| {
+                let height = |t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
                     texbake::luminance(solid_at(boxes, n, t, p, uv))
-                }));
+                };
+                let gloss = |t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
+                    [0, 1].map(|i| {
+                        let mut it = acc.trees.iter();
+                        let tree = it.find(|(k, _)| *k == ["roughness", "metallic"][i]);
+                        tree.map_or(acc.gloss[i], |(_, n)| {
+                            texbake::luminance(solid_at(boxes, n, t, p, uv))
+                        })
+                    })
+                };
+                g(rb::Field::Height(&height, &gloss));
             }
         };
         for (name, acc) in self.pending.iter().filter(paid) {

@@ -88,8 +88,9 @@ pub enum Field<'a> {
     Colour(At<'a, [f64; 3]>),
     /// Up to three scalars, such as roughness and metallic.
     Data(At<'a, [f64; 3]>),
-    /// The height of a bump; the raster holds normals.
-    Height(At<'a, f64>),
+    /// The height of a bump; the raster holds normals. Then the roughness and the
+    /// metallic value of the surface, which say how much of a slope the eye sees.
+    Height(At<'a, f64>, At<'a, [f64; 2]>),
 }
 
 /// The lights of [`Field::Height`]: three directions, 45° from the normal.
@@ -98,12 +99,26 @@ const LIGHTS: [[f64; 3]; 3] = {
     [[S, 0.0, S], [0.0, S, S], [-0.5, -0.5, S]]
 };
 
-/// The linear light that a grey surface with the normal `n` sends back from each light.
-/// A flat surface gives 0.5.
-fn shade(n: [f64; 3]) -> [f64; 3] {
+/// The linear light that a surface with the normal `n` sends to a viewer above it from each
+/// light. A flat surface gives 0.5, whatever its material, so only the change counts.
+///
+/// A dull surface follows Lambert. A metal shows the reflection of the light: the GGX lobe `D` at
+/// the half vector, as glTF defines it. At 45° a slope changes that light about eight times as
+/// much. With Lambert alone, the base plate of `stewart_platform` had a loss of 0.7 and looked
+/// as soft as a paint with a loss of 15.
+fn shade(n: [f64; 3], [roughness, metallic]: [f64; 2]) -> [f64; 3] {
+    let a2 = roughness.clamp(0.05, 1.0).powi(4);
+    let lobe = |c: f64| {
+        let d = c.max(0.0) * c.max(0.0) * (a2 - 1.0) + 1.0;
+        1.0 / (d * d)
+    };
     LIGHTS.map(|l| {
-        let d = n[0] * l[0] + n[1] * l[1] + n[2] * l[2];
-        (d * std::f64::consts::FRAC_1_SQRT_2).max(0.0)
+        let dot = |v: [f64; 3]| n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
+        let dull = (dot(l) * std::f64::consts::FRAC_1_SQRT_2).max(0.0);
+        let h = [l[0], l[1], l[2] + 1.0];
+        let len = (h[0] * h[0] + h[1] * h[1] + h[2] * h[2]).sqrt();
+        let gloss = 0.5 * lobe(dot(h) / len) / lobe(h[2] / len);
+        dull + metallic.clamp(0.0, 1.0) * (gloss.min(1.0) - dull)
     })
 }
 
@@ -166,7 +181,7 @@ impl<'a> Face<'a> {
     /// The value of the texel of size `t` with its centre at `q`, as the bake makes it.
     fn texel(&self, f: Field, q: [f64; 2], t: [f64; 2]) -> [f64; 3] {
         match f {
-            Field::Height(h) => self.normal(h, q, t),
+            Field::Height(h, _) => self.normal(h, q, t),
             Field::Colour(f) | Field::Data(f) => {
                 let mut m = [0.0; 3];
                 for (dx, dy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
@@ -269,8 +284,12 @@ pub fn loss(tris: &[Tri], texel: &[[f64; 2]], pixel: f64, f: Field) -> f64 {
             })
         };
         // a normal becomes light before the pixel takes the mean
+        let gloss = match f {
+            Field::Height(_, gloss) => face.read(gloss, p),
+            _ => [0.0; 2],
+        };
         let light = |v: [f64; 3]| match f {
-            Field::Height(_) => shade(v),
+            Field::Height(..) => shade(v, gloss),
             _ => v,
         };
         let (mut truth, mut shown) = ([0.0; 3], [0.0; 3]);
@@ -281,7 +300,7 @@ pub fn loss(tris: &[Tri], texel: &[[f64; 2]], pixel: f64, f: Field) -> f64 {
             ];
             let q = [0, 1].map(|a| p[a] + (off[a] - 0.5) * pixel);
             let s = match f {
-                Field::Height(h) => face.normal(h, q, step),
+                Field::Height(h, _) => face.normal(h, q, step),
                 Field::Colour(f) | Field::Data(f) => face.read(f, q),
             };
             let g = [(q[0] - origin[0]) / t[0], (q[1] - origin[1]) / t[1]];
@@ -341,7 +360,7 @@ pub fn file_bytes(tris: &[Tri], texel: &[[f64; 2]], f: Field) -> u64 {
                 rgb.extend_from_slice(&match f {
                     Field::Colour(_) => c.map(texbake::srgb),
                     Field::Data(_) => c.map(texbake::linear8),
-                    Field::Height(_) => c.map(|v| texbake::linear8(0.5 * v + 0.5)),
+                    Field::Height(..) => c.map(|v| texbake::linear8(0.5 * v + 0.5)),
                 });
             }
         }
@@ -513,7 +532,9 @@ mod tests {
                 lo + amp * (2.0 * x - 1.0).abs()
             }
         };
-        let l = |h: At<f64>| of(&t, 0.0004, 0.0001, Field::Height(h));
+        let dull = |_: &Tri, _: [f64; 3], _: [f64; 2]| [0.4, 0.0];
+        let metal = |_: &Tri, _: [f64; 3], _: [f64; 2]| [0.4, 1.0];
+        let l = |h: At<f64>| of(&t, 0.0004, 0.0001, Field::Height(h, &dull));
         let (steep, shallow, raised) = (
             wave(0.0, 1.0, 1000.0),
             wave(0.0, 0.01, 1000.0),
@@ -522,6 +543,9 @@ mod tests {
         assert!(l(&steep) > 20.0, "{}", l(&steep));
         assert!(l(&shallow) < 5.0, "{}", l(&shallow));
         assert!((l(&shallow) - l(&raised)).abs() < 1e-6);
+        // a metal shows the same small slope more than a paint
+        let shiny = of(&t, 0.0004, 0.0001, Field::Height(&shallow, &metal));
+        assert!(shiny > 4.0 * l(&shallow), "{shiny} {}", l(&shallow));
     }
 
     #[test]
