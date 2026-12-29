@@ -760,13 +760,27 @@ pub const PX: u32 = 256;
 /// surfaces, but allocate pixels for repeated high-frequency motifs.
 pub const AUTO_MAX_PX: u32 = 1024;
 
+/// The share of the asked density that an automatic raster must hold: 12 of the 48
+/// texels for one repeat of a `wave` or a `noise`. A raster of [`AUTO_MAX_PX`] that
+/// holds less gives way to a larger one, of at most [`FINE_MAX_PX`].
+pub const AUTO_HOLD: f64 = 0.25;
+
+/// The largest side of an automatic raster of a fine pattern.
+pub const FINE_MAX_PX: u32 = 4096;
+
+/// The most rows of an automatic raster of a fine pattern. A bake of 4096 × 4096 took
+/// 593 MB of wasm memory and 25 s (measured 2026-12-29), and a phone ends a page before
+/// that. The browser stops at half the rows.
+pub const FINE_MAX_ROWS: u32 = if cfg!(target_arch = "wasm32") { 2048 } else { FINE_MAX_PX };
+
 /// The largest raster side of a bake by texel length ([`TexRes::Texel`]).
 pub const TEXEL_MAX_PX: u32 = 4096;
 
 /// How an export chooses the size of its procedural rasters.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum TexRes {
-    /// From the frequency of each pattern, up to [`AUTO_MAX_PX`].
+    /// From the frequency of each pattern: up to [`AUTO_MAX_PX`], and up to
+    /// [`FINE_MAX_PX`] for a pattern that the smaller raster cannot hold.
     #[default]
     Auto,
     /// One fixed raster side.
@@ -798,9 +812,8 @@ impl From<Option<u32>> for TexRes {
 /// texels that its thin features survive bilinear filtering; noise and waves
 /// need more than checkerboards. No image-backed texture is downscaled here.
 ///
-/// Callers may override this with a validated fixed size. The 1024 auto cap is
-/// deliberate: a single asset can contain dozens of materials, and rasterizer
-/// supersampling multiplies CPU work by four. 2048 remains available explicitly.
+/// Callers may override this with a validated fixed size. A raster of 1024 is
+/// enough while it holds [`AUTO_HOLD`] of the need; a finer pattern gets a larger one.
 pub fn auto_resolution(spec: &TexSpec) -> u32 {
     let per_repeat = match spec.kind {
         Kind::Noise | Kind::Wave => 48.0,
@@ -808,6 +821,10 @@ pub fn auto_resolution(spec: &TexSpec) -> u32 {
         Kind::Checker | Kind::Gradient | Kind::MissingTexture => 28.0,
     };
     let need = (spec.scale * per_repeat).ceil().max(PX as f64);
+    let fine = need * AUTO_HOLD;
+    if fine > f64::from(AUTO_MAX_PX) {
+        return (fine.min(f64::from(FINE_MAX_ROWS)) as u32).next_power_of_two();
+    }
     (need.min(AUTO_MAX_PX as f64) as u32)
         .next_power_of_two()
         .clamp(PX, AUTO_MAX_PX)
@@ -2461,8 +2478,12 @@ mod tests {
         assert_eq!(auto_resolution(&s), 256);
         s.scale = 12.0;
         assert_eq!(auto_resolution(&s), 1024);
-        s.scale = 1000.0;
+        s.scale = 85.0; // 1024 still holds 12 texels of each repeat
         assert_eq!(auto_resolution(&s), 1024);
+        s.scale = 100.0;
+        assert_eq!(auto_resolution(&s), 2048);
+        s.scale = 1000.0;
+        assert_eq!(auto_resolution(&s), FINE_MAX_ROWS);
         s.kind = Kind::Checker;
         s.scale = 5.0;
         assert_eq!(auto_resolution(&s), 256);

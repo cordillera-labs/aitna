@@ -884,8 +884,8 @@ fn a_decal_shows_its_picture() {
     );
 }
 
-/// `--texel-size` states the detail as a length. The raster is finer than the default
-/// one, the default stays as it is, and the limit of the raster is a warning.
+/// The default raster grows for a fine pattern, up to a limit, and a raster that is too
+/// coarse is a warning. `--texel-size` states the detail as a length.
 #[test]
 fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     let dir = std::env::temp_dir().join(format!("aitna-cli-{}-texel", std::process::id()));
@@ -916,11 +916,25 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     };
     let atlas = |r: &serde_json::Value| r["texture_bake"]["atlases"][0].clone();
 
+    let held = |r: &serde_json::Value| atlas(r)["density_held"].as_f64().unwrap();
+    let text = std::fs::read_to_string(&source).unwrap();
     let (ok, plain, err) = export(&[]);
     assert!(ok, "{err}");
-    assert_eq!(atlas(&plain)["size"], 1024);
-    assert!(atlas(&plain)["density_held"].as_f64().unwrap() < 0.5);
-    // AF-294: the coarse raster is not silent, and the advice removes the warning (below)
+    assert_eq!((atlas(&plain)["size"].as_u64(), held(&plain)), (Some(4096), 0.25));
+    assert!(!err.contains("W-TEX-DENSITY"), "{err}");
+    // a coarse design keeps the raster of 1024 or less
+    std::fs::write(&source, text.replace("0.002)", "0.02)").replace("0.0027)", "0.03)")).unwrap();
+    let (ok, coarse, err) = export(&[]);
+    assert!(ok && atlas(&coarse)["size"].as_u64() <= Some(1024) && held(&coarse) >= 0.25, "{err}");
+    // no raster shows this grain, so the size stays and the export says it
+    std::fs::write(&source, text.replace("0.002)", "0.00003)")).unwrap();
+    let (ok, lost, err) = export(&[]);
+    assert!(ok && atlas(&lost)["size"] == 1024 && err.contains("W-TEX-DENSITY"), "{err}");
+    std::fs::write(&source, &text).unwrap();
+    // AF-294: a coarse raster of a fixed size is not silent, and the advice removes the
+    // warning (below)
+    let (ok, _, err) = export(&["--texture-size", "1024"]);
+    assert!(ok, "{err}");
     assert!(err.contains("W-TEX-DENSITY") && err.contains("--texel-size"), "{err}");
 
     let (ok, fine, err) = export(&["--texel-size", "0.5mm"]);
@@ -930,7 +944,6 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     assert!(!err.contains("limit") && !err.contains("W-TEX-DENSITY"), "{err}");
 
     // A long bar with a finer grain asks for more than the largest raster has.
-    let text = std::fs::read_to_string(&source).unwrap();
     std::fs::write(&source, text.replace("0.3, 0.01", "0.02, 0.01").replace("0.002)", "0.0003)")).unwrap();
     let (ok, capped, err) = export(&["--texel-size", "0.02mm"]);
     assert!(ok, "{err}");

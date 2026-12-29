@@ -190,15 +190,15 @@ struct Chart {
 }
 
 /// One shelf placement of every chart at the scale `lam`, or `None` when the
-/// charts do not fit in `n × n` texels. Returns the texel origin of each chart.
-fn pack(charts: &[Chart], lam: f64, n: u32) -> Option<Vec<(u32, u32)>> {
+/// charts do not fit in `n` columns and `rows` rows. Returns the texel origin of each chart.
+fn pack(charts: &[Chart], lam: f64, n: u32, rows: u32) -> Option<Vec<(u32, u32)>> {
     let m = 2 * MARGIN;
     let dims: Vec<(u32, u32)> = charts
         .iter()
         .map(|c| {
             let w = ((c.hi[0] - c.lo[0]) * (c.k[0] * lam)).ceil().max(1.0);
             let h = ((c.hi[1] - c.lo[1]) * (c.k[1] * lam)).ceil().max(1.0);
-            if w > f64::from(n) || h > f64::from(n) {
+            if w > f64::from(n) || h > f64::from(rows) {
                 (n + 1, n + 1)
             } else {
                 (w as u32 + m, h as u32 + m)
@@ -223,7 +223,7 @@ fn pack(charts: &[Chart], lam: f64, n: u32) -> Option<Vec<(u32, u32)>> {
         x += w;
         shelf = shelf.max(h);
     }
-    (y + shelf <= n).then_some(at)
+    (y + shelf <= rows).then_some(at)
 }
 
 impl Atlas {
@@ -233,7 +233,7 @@ impl Atlas {
     /// [`MIN_PX`] and `max_px`.
     pub fn layout(tris: &[Tri], density: &[f64], fixed: Option<u32>, max_px: u32) -> Atlas {
         let square: Vec<[f64; 2]> = density.iter().map(|&d| [d, d]).collect();
-        Atlas::build(tris, &square, fixed, max_px, false)
+        Atlas::build(tris, &square, fixed, max_px, u32::MAX, false)
     }
 
     /// Lay out `tris` for a texel LENGTH. `density[p]` is the density part `p`
@@ -243,11 +243,16 @@ impl Atlas {
     /// only, and the raster holds it without the cost of a fine square.
     ///
     /// The size is the smallest power of two that holds every chart at its
-    /// density, up to `max_px`; at the cap, [`Atlas::scale`] says how much
+    /// density, up to `max_px` columns and `max_rows` rows; at the cap, [`Atlas::scale`] says how much
     /// coarser the texels are. The raster drops its empty rows, and a bake takes
     /// 4 sub-samples along `u`, the axis of the fine grain, and 2 along `v`.
-    pub fn layout_texel(tris: &[Tri], density: &[[f64; 2]], max_px: u32) -> Atlas {
-        Atlas::build(tris, density, None, max_px, true)
+    pub fn layout_texel(
+        tris: &[Tri],
+        density: &[[f64; 2]],
+        max_px: u32,
+        max_rows: u32,
+    ) -> Atlas {
+        Atlas::build(tris, density, None, max_px, max_rows, true)
     }
 
     fn build(
@@ -255,6 +260,7 @@ impl Atlas {
         density: &[[f64; 2]],
         fixed: Option<u32>,
         max_px: u32,
+        max_rows: u32,
         by_texel: bool,
     ) -> Atlas {
         // 1–3. groups and charts, in a fixed order.
@@ -367,31 +373,31 @@ impl Atlas {
         });
         if by_texel {
             n = MIN_PX;
-            while n < max_px && pack(&charts, 1.0, n).is_none() {
+            while n < max_px && pack(&charts, 1.0, n, n.min(max_rows)).is_none() {
                 n *= 2;
             }
         }
         let mut hi = 1.0f64;
         let mut tries = 0;
-        while !by_texel && pack(&charts, hi, n).is_some() && tries < 64 {
+        while !by_texel && pack(&charts, hi, n, n.min(max_rows)).is_some() && tries < 64 {
             hi *= 2.0;
             tries += 1;
         }
         let mut lo = 0.0f64;
         for _ in 0..48 {
             let mid = 0.5 * (lo + hi);
-            if pack(&charts, mid, n).is_some() {
+            if pack(&charts, mid, n, n.min(max_rows)).is_some() {
                 lo = mid;
             } else {
                 hi = mid;
             }
         }
-        let lam = if by_texel && pack(&charts, 1.0, n).is_some() {
+        let lam = if by_texel && pack(&charts, 1.0, n, n.min(max_rows)).is_some() {
             1.0
         } else {
             lo
         };
-        let at = pack(&charts, lam, n).unwrap_or_else(|| vec![(0, 0); charts.len()]);
+        let at = pack(&charts, lam, n, n.min(max_rows)).unwrap_or_else(|| vec![(0, 0); charts.len()]);
 
         // 5. the corner coordinates and the coverage.
         let mut corner_px: Vec<[[f64; 2]; 3]> = vec![[[0.0; 2]; 3]; tris.len()];
@@ -805,6 +811,24 @@ pub fn density_texel(node: &texbake::TexNode, span: [f64; 3], texel: f64) -> [f6
     [along.min(cap), across.min(cap)]
 }
 
+/// The texels per metre that hold a tree along the texture-space `X` axis and along
+/// the two others: the share `hold` of [`density`], and for a `wave` along `X` only.
+pub fn density_axes(node: &texbake::TexNode, span: [f64; 3], hold: f64) -> [f64; 2] {
+    let longest = span.iter().copied().fold(0.0f64, f64::max).max(1e-6);
+    let floor = f64::from(MIN_PX) / longest;
+    let mut out = [floor, floor];
+    walk(node, &mut |n| {
+        if matches!(n, texbake::TexNode::Leaf(_) | texbake::TexNode::Image(..)) {
+            let d = density(n, span) * hold;
+            out[0] = out[0].max(d);
+            if !matches!(n, texbake::TexNode::Leaf(s) if s.kind == texbake::Kind::Wave) {
+                out[1] = out[1].max(d);
+            }
+        }
+    });
+    out
+}
+
 /// The texels that hold one band of a `wave` in a layout by texel length.
 const WAVE_TEXELS: f64 = 12.0;
 
@@ -905,7 +929,7 @@ mod tests {
         // A plate of 0.4 m by 0.3 m, with a brush line each 1 mm along X.
         let tris = quad(0, [0.0; 3], [0.4, 0.0, 0.0], [0.0, 0.3, 0.0]);
         let line = |x: f64| 0.5 + 0.5 * (std::f64::consts::TAU * x / 0.001).sin();
-        let at = Atlas::layout_texel(&tris, &[[10_000.0, 200.0]], 4096);
+        let at = Atlas::layout_texel(&tris, &[[10_000.0, 200.0]], 4096, 4096);
         assert!(at.scale >= 1.0, "the raster holds the density: {}", at.scale);
         assert!(at.rows < at.size, "{} rows of {}", at.rows, at.size);
         let lin = at.bake_linear(&tris, |_, p, _| [line(p[0]), p[1], 0.0]);
@@ -923,8 +947,11 @@ mod tests {
             assert!((got[0] - line(x)).abs() < 0.12, "x {x}: {} for {}", got[0], line(x));
             assert!((got[1] - 0.3 * t).abs() < 0.01, "y {}: {}", 0.3 * t, got[1]);
         }
+        // The limit of the rows holds too, and it costs density.
+        let low = Atlas::layout_texel(&tris, &[[10_000.0, 5_000.0]], 4096, 1024);
+        assert!(low.rows <= 1024 && low.scale < 1.0, "{} rows, {}", low.rows, low.scale);
         // At the limit the layout says how much longer the texel is.
-        assert!(Atlas::layout_texel(&tris, &[[10_000.0, 200.0]], 1024).scale < 0.5);
+        assert!(Atlas::layout_texel(&tris, &[[10_000.0, 200.0]], 1024, 1024).scale < 0.5);
     }
 
     #[test]

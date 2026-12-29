@@ -2981,7 +2981,7 @@ does not hold a contract.
 
 `aitna export glb --texel-size LENGTH` lays out the raster by a texel length
 (`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
-default layout only, so `grammar_freeze/texture_equiv.py` grades the default layout only.
+layout of at most 1024 px only, and not the larger raster of a fine pattern (`AUTO_HOLD`), so `grammar_freeze/texture_equiv.py` grades the default layout only.
 Blender renders the pattern itself and needs no raster, so its picture does not change.
 
 **Exit:** port `layout_texel` and `density_texel` to `bake.py`, and give `texture_equiv.py` a

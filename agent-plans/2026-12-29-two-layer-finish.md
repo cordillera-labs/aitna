@@ -1,7 +1,10 @@
 # A finish in two layers, and a composed `normal:`
 
-Status: **UNRATIFIED.** A measured prototype exists on the local branch `proto/two-layer`. The user
-rules on the sections "The strip of a common period" and "A composed `normal:`".
+Status, by part. The user accepted version B of the brushed steel as the first material of the library
+and a composed `normal:` on 2026-12-29 ("Version B looks good enough to be the first material. Combined
+textures are acceptable"). A measured prototype of both is on the branch `proto/two-layer`. The size of
+the default raster, below, is BUILT and NOT recorded as a decision: the session that built it has the
+user's words only through another session.
 
 ## The measurements (2026-12-29, 4 cores, release build)
 
@@ -88,12 +91,32 @@ suites too, so compare them with each other only as an order of size.
   curved part needs a coordinate that is continuous over the part (a chart) or a blend of three
   projections, which core glTF cannot say. The unique raster has neither problem and costs the most.
 
+## The size of the default raster (BUILT, waits for the word of the user in DECISIONS)
+
+- **The rule.** A raster of at most 1024 px stays when it holds 12 texels for one repeat of the finest
+  pattern (`texbake::AUTO_HOLD`, a quarter of what `atlas::density` asks). Otherwise the exporter takes
+  the smallest raster that holds 12, with fine texels along `X` only for a `wave`.
+- **Why 12.** Measured on the 344 models that export:
+
+  | Texels for a repeat | Models that change | Their files | Their GPU memory |
+  |---|---|---|---|
+  | 48, the full density | 31 | 89 to 275 MB | 552 to 5165 MB |
+  | 24 | 29 | 86 to 213 MB | 502 to 3058 MB |
+  | 12, with the last rule below | 17 | 59 to 92 MB | 348 to 1204 MB |
+
+  The other 327 are equal byte for byte.
+- **The limit** is 4096 × 4096, and 4096 × 2048 in the browser, where the full square took 593 MB of wasm
+  memory and 25 s.
+- **A pattern that the limit cannot show keeps the raster of 1024** and gives the warning of AF-294. Noise
+  that no texel resolves does not compress: `tread_plate` would grow from 2 to 30 MB and still not show it.
+- **The heaviest change** is `scuffed_deck_plate`, from 1.3 to 12.9 MB, which holds 14 % at the limit.
+
 ## A composed `normal:`
 
 `E-TEX-CHANNEL` refuses a composed texture on `normal:`. With that refusal off for `normal:`, the Rust
 exporter bakes the tree with no other change.
 
-1. **Permit a composed height (PROPOSED).** `normal: 0.12 * streaks`. The law of the height stays: 1.0
+1. **Permit a composed height (ACCEPTED by the user, 2026-12-29).** `normal: 0.12 * streaks`. The law of the height stays: 1.0
    is 2 mm of relief. Work: the two checkers, the rows of the spec and the cheatsheet, the Blender node
    builder (`aitna/bpy/render.py` refuses the tree today), and the parity gates.
 2. **Keep the refusal.** `normal: texture(pattern: wave, pitch: 0.0006, range: (0, 0.02))`. The bump is
