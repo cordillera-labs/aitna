@@ -1996,8 +1996,8 @@ instance now takes its pose from `Env::apply_transform`, the reader that every
 other subject uses. A path port is now in the port record, and `travel` accepts a
 `segment` (a direct `travel … to:<segment>` had no path either).
 Still open, in Rust: a path port that a second instance forwards (`anchor s =
-g.stroke`, read as `m.s`), and `path(axis(…))`, a head that the Rust evaluator
-does not have. Still open, in BOTH kernels, for a ruling: only a `segment` port
+g.stroke`, read as `m.s`).
+The Rust evaluator has the head `path(axis(…))` since 2026-12-29. Still open, in BOTH kernels, for a ruling: only a `segment` port
 rides the pose of its instance. An `arc`, `polyline` or `catmull` port stays where
 the sub-shape wrote it (`_pose_anchor_value`), so `guide() |> move(…)` leaves its
 rail behind. Rust now agrees with the reference on this. No corpus asset uses either spelling, so `ir_equiv`
@@ -3314,7 +3314,21 @@ Blender does not. For a `quad` part both report it.
 **Kind:** wrong material, silent · found while the hexapod got its worn edges
 (2026-12-28) · Rust; the Blender reference is right
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** The two slabs hold the same `quad(0.4, 0.2)`, and the identity of
+a face in Rust was the structure of its node. So `faces from steel` also took the flat faces of the
+outer slab. A node that occurs more than one time in a part now has an identity that names its parent
+too (`select.rs::part_ids`; RESEARCH, "Equal nodes of two operands shared one face identity"). Rust
+gives PAINT 0.1555 and STEEL 0.0179. No GLB of the corpus changed. What stays: the rims of the two
+slabs lie in the same planes, and no rule says which operand owns a face that both have. Blender
+gives all of it to `steel`, and Rust gives the two short sides, 0.0019 m², to the outer slab.
+
+**One case stays OPEN, for a ruling.** Two operands with EQUAL text, which only the part moves apart:
+`let a = cyl(0.1, 0.4)`, `let b = cyl(0.1, 0.4)`, and `part p = plate ∪ (a |> move(…)) ∪ (b |> move(…))`.
+`faces from a` paints both bosses in Rust (0.5649 m²) and one in Blender (0.2809 m²). The wire gives
+the target as a copy of its geometry, and the two copies are equal, so no reader of the IR can tell
+them apart. It needs a new key on the wire that says WHICH occurrence. With the `move` in each `let`,
+the two operands differ, and Rust is right (`operand_faces.rs`).
+
 
 ```
 fn slab_of(thick: Scalar, chamfer: Scalar): Solid = quad(0.4, 0.2) |> extrude(thick) |> move((0, 0, -thick / 2)) |> bevel(chamfer)
@@ -3448,7 +3462,9 @@ a parameter and one of its calls keeps the argument.
 
 **Kind:** a tool that does not see the slow assets · found with AF-111 (2026-12-28) · IDE
 
-**STATUS — OPEN, untriaged.** `ide/tools/pipeline-timings.mjs browser` reports `hexapod`,
+**STATUS — FIXED (2026-12-29).** The report opens a program that imports by a path as one file
+(`inline-imports.mjs`, `workspaceFiles`). Only `spaceship_patrol` is still skipped, by name: its library
+file imports another file. Before, `ide/tools/pipeline-timings.mjs browser` reported `hexapod`,
 `sensor_tower` and `portal_harbor_crane` as `skipped` ("imports a file that the flat browser
 workspace cannot hold"). These are the three heaviest assets that the IDE ships, and it opens
 them as folded sources.
@@ -3478,7 +3494,8 @@ variety from a second harmonic.
 **Kind:** wrong material, silent, and on another part · found by `material_equiv` on the
 hexapod (2026-12-28) · Blender backend; Rust is right
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29),** with both parts of the proposed fix. The node has an identity, and a
+part that does not hold the operand has none of its faces.
 
 ```
 d = shape {
@@ -3508,8 +3525,11 @@ that consumes the operand.
 **Kind:** red test on `main`, and a depth limit with no message · found while the gates of the
 hexapod ran (2026-12-28) · Rust
 
-**STATUS — half fixed.** #81 gives each test thread 16 MiB (`rust/.cargo/config.toml`), so the
-test passes now. The depth limit is open. `cargo test -p aitna-core --test fn_memo_corpus` aborted
+**STATUS — DONE (2026-12-29).** #81 gives each test thread 16 MiB (`rust/.cargo/config.toml`).
+An evaluation inside more than 256 definitions is now `E-CONSTR` in both kernels, and Rust refuses
+before the end of its stack, in the browser too (RESEARCH, "The stack of the evaluator"). A `fn`
+that calls itself each time, and a chain of 1500 `let`s, ended a release build. The checker refuses
+that `fn`. `cargo test -p aitna-core --test fn_memo_corpus` aborted
 with a stack overflow on `main` at `9063ab67`, without the new hexapod. A test thread has 2 MB. With
 `RUST_MIN_STACK=4194304` the test passes. The least stack for `aitna compile` in a debug
 build, by `ulimit -s`:
@@ -3525,8 +3545,6 @@ uses less, and the browser IDE opens all three.
 
 **What the hexapod does.** It binds each joint angle of a leg to a `let` (`femur_now`), so
 the rams do not evaluate the kinematics again below the scope of the library unit.
-
-**Proposed fix.** Make the evaluator answer a depth limit with an error in place of an abort.
 
 ---
 
@@ -5017,7 +5035,7 @@ hatch had 94 of these reports.
 
 **Kind:** gap in a tool · found with AF-123 (2026-12-28) · IDE tools
 
-**STATUS — OPEN, untriaged.** The crane, the hatch and the sensor tower are the heaviest
+**STATUS — FIXED (2026-12-29), with AF-115.** The crane, the hatch and the sensor tower are the heaviest
 programs, and the browser report leaves all of them out ("skipped"). `inline-imports.mjs`
 makes one file of a program and its imports, and the report could open that file.
 
@@ -5393,7 +5411,7 @@ and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `s
 
 **Kind:** wire parity · found with the wing of `night_runner` (2026-12-29) · both kernels
 
-**STATUS — OPEN, untriaged.** The geometry is the same, and only the form in the IR differs. For
+**STATUS — FIXED (2026-12-29).** Rust moves the two ends, and `segment_fields_probe` holds the forms. Before: The geometry is the same, and only the form in the IR differs. For
 a transformed `segment` as a section of `loft([…])`, Python writes the moved `Path`, and Rust
 writes an `Xf` round the segment. `ir_equiv` reports it as a structural FAIL.
 
@@ -6217,7 +6235,8 @@ normal, and turn the car into that frame.
 **Kind:** wire parity · equal numbers, different encoding · the same family as AF-193, a moved
 `segment` in a `loft`
 
-**STATUS — OPEN, untriaged.** One line shows it:
+**STATUS — FIXED (2026-12-29).** A `segment` as a section or a profile is a `Path` in both kernels. Before, one
+line showed it:
 
 ```aitna
 a = shape { part p = loft(segment((0, 0, 0), (1, 0, 0)), segment((0, 1, 0), (1, 1, 0))) }
@@ -6229,7 +6248,7 @@ same way. The points are equal, and the Rust export builds the surface. No progr
 uses `segment` there, so the IR gate is green. A small form of the speedway found it: 9 of its
 parts differed, and only in this. The speedway uses `polyline` of two points now, which is a `Path` in both kernels.
 
-**Proposed fix.** Choose one form, and add the line above to the corpus.
+`segment_fields_probe` holds the forms in the corpus.
 ---
 
 ## AF-257 — a `bevel` of a whole part gets narrower and says nothing

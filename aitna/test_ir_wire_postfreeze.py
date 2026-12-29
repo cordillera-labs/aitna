@@ -271,6 +271,11 @@ ASSETS = [
         "aitna/eval/programs/hull_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__hull_probe.aitna",
     ),
+    # a `segment` as a section, a profile and a rail: a `Path` in both kernels
+    (
+        "aitna/eval/programs/segment_fields_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__segment_fields_probe.aitna",
+    ),
     # `round(r)` of a flat region: one exact outline for every reader
     (
         "aitna/eval/programs/region_round_probe.aitna",
