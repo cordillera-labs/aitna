@@ -911,11 +911,15 @@ class Env:
                 return sa
         # `path @ t` / `tube @ t` — a scalar fraction along a spine → an oriented
         # Frame (point + tangent). `@ 0.5` is the midpoint.
-        if isinstance(base, G.Edges) and not isinstance(n.coord, A.Range):
+        node = self.follow(n.coord)[0]           # a range can have a name
+        part = None
+        if isinstance(base, G.Edges) and not isinstance(node, A.VecLit):
+            part = self.eval(n.coord)
+        if isinstance(base, G.Edges) and not (isinstance(part, tuple) and len(part) == 2):
             raise EvalError("`edge @ t` as a POINT is not built: only the mesh knows where the "
                             "edge is. A range is a selector, `edge @ 0.3..0.7`; for a point use "
                             "a face, `top @ (u, v)`")
-        if not isinstance(n.coord, A.Range):
+        if part is None and not isinstance(node, A.Range):
             pts = self._geo_path_pts(base)
             if pts:
                 tv = self.eval(n.coord)
@@ -924,10 +928,10 @@ class Env:
                     if s:
                         return self._make_frame(s[0], s[1])
             return base
-        lo, hi = (float(x) for x in self.eval(n.coord))
-        if not isinstance(base, G.Edges) or base.span is not None:
+        if part is None or base.span is not None:
             raise EvalError("`@ lo..hi` takes a part of an EDGE of a solid, one time "
                             "(`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)")
+        lo, hi = map(float, part)
         if not 0.0 <= lo < hi <= 1.0:
             raise EvalError(f"`@ {lo:g}..{hi:g}` of an edge: the range goes up, inside 0..1")
         return replace(base, span=(lo, hi))

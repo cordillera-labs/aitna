@@ -6376,7 +6376,8 @@ def test_bevel_cuts():
         objs, _ = Rnd.build(_parse_src(
             "t = shape {\n  let post: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))\n"
             "  surface top = planar(normal: (0, 0, 1)) on post\n"
-            f"  surface front = planar(normal: (0, -1, 0)) on post\n  part p = {part}\n}}"), {})
+            f"  surface front = planar(normal: (0, -1, 0)) on post\n  let span = 0.1..0.7\n"
+            f"  part p = {part}\n}}"), {})
         return objs[0].data
     brow = "((∂ top) ∩ (∂ front))"
     for cut, vol, area in (
@@ -6400,6 +6401,7 @@ def test_bevel_cuts():
             ("bevel(group([brow @ 0.1..0.5, brow @ 0.5..0.7]), radius: 0.05)", 0.00125 * (0.54 + 2 * 0.05 / 3)),  # ranges that touch are one
             ("bevel(group([brow @ 0.1..0.5, brow @ 0.6..0.7]), radius: 0.05)", 0.0449551 ** 2 / 2 * (0.45 + 4 * 0.0449551 / 3)),  # half of the 0.09 between them is the room
             ("bevel(group([brow @ 0.1..0.3, group([sill])]), radius: 0.05)", 0.00125 * (0.18 + 2 * 0.05 / 3 + 0.9)),  # a range and a whole edge
+            ("bevel(brow @ span, radius: 0.05)", 0.00125 * (0.54 + 2 * 0.05 / 3)),  # a named range
             ("bevel(group([brow @ 0.1..0.3, brow]), radius: 0.05)", 0.00125 * 0.9),  # the whole edge has the range
     ):
         me = make("post |> " + cut.replace("brow", brow).replace("sill", sill))

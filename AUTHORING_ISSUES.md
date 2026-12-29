@@ -3928,37 +3928,6 @@ has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust wri
 
 ---
 
-## AF-201 — Python: a part that is read above its statement is evaluated twice
-
-**Kind:** Python evaluator, material slots only · (2026-12-28)
-
-**STATUS — OPEN.** Found with AF-200. Write `part q = p` ABOVE `part p = m()`. Python evaluates
-`p` for `q`, and `_eval_assembly_graph` evaluates it again for its own statement. So `p::a`
-and `q::a` get two `mid`s, and one when `p` is above. Rust shares in both orders. The colours
-are the same.
-
-**Proposed fix.** `_eval_assembly_graph` uses the cached value of a part. It changes
-`evaluator.py`, so each golden index needs `--seed-cache`.
-
----
-
-## AF-202 — a port two instances deep has two names on the wire
-
-**Kind:** kernel divergence · (2026-12-28)
-
-**STATUS — OPEN.** Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
-has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust writes
-`p::inner__foot`. No corpus asset has the form.
-
----
-
-**Proposed fix.** Follow the name of a part in `instance_of` and in `combinator_of`. Two
-points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
-Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
-it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
-
----
-
 ## AF-210 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
 
 **Kind:** wrong geometry, small and silent · the value layer, both kernels · found with AF-137
