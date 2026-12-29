@@ -1409,7 +1409,8 @@ impl<'a> Env<'a> {
 
     /// The memo's facts and key of a call, `None` when the memo does not hold it.
     fn memo_key(&mut self, decl: &FnDecl, args: &[Val]) -> Option<(Rc<fn_memo::FnFacts>, fn_memo::Key)> {
-        if self.memo.mode == fn_memo::Mode::Off || self.local_fns > 0 {
+        // a kept result makes no notes
+        if self.memo.mode == fn_memo::Mode::Off || self.local_fns > 0 || crate::branch::recording() {
             return None;
         }
         let facts = self.memo_facts(decl)?;
@@ -3744,6 +3745,7 @@ impl<'a> Env<'a> {
             };
             use std::cmp::Ordering::*;
             let c = x.cmp_num(y);
+            crate::branch::note(|| c.map_or(2.0, |c| c as i8 as f64));
             let t = match op {
                 "<" => c == Some(Less),
                 ">" => c == Some(Greater),
@@ -4875,7 +4877,10 @@ impl<'a> Env<'a> {
                     None => Num::from(match head {
                         "sin" => libm::sin(x.f()),
                         "cos" => libm::cos(x.f()),
-                        _ => libm::tan(x.f()),
+                        _ => {
+                            crate::branch::note(|| (x.f() / std::f64::consts::PI).round());
+                            libm::tan(x.f())
+                        }
                     }),
                 }))
             }
@@ -4884,8 +4889,12 @@ impl<'a> Env<'a> {
             // the explicit escape hatch for integer-ish work, since `Index` is a
             // KIND rather than an integer type (DECISIONS.md 2026-08-13). They
             // decide on the exact value and return an exact integer.
-            "floor" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.floor())),
-            "ceil" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.ceil())),
+            "floor" | "ceil" => {
+                let x = self.parg(pos, named, 0, "x")?.as_num()?;
+                let r = if head == "floor" { x.floor() } else { x.ceil() };
+                crate::branch::note(|| r.f());
+                Ok(Val::Num(r))
+            }
             "sqrt" => Ok(Val::Num(sqrt_num(&self.parg(pos, named, 0, "x")?.as_num()?)?)),
             "asin" => Ok(Val::Num(Num::from(libm::asin(self.parg(pos, named, 0, "x")?.as_f64()?)))),
             "acos" => Ok(Val::Num(Num::from(libm::acos(self.parg(pos, named, 0, "x")?.as_f64()?)))),
@@ -4900,6 +4909,8 @@ impl<'a> Env<'a> {
             "atan2" => {
                 let y = self.parg(pos, named, 0, "y")?.as_f64()?;
                 let x = self.parg(pos, named, 1, "x")?.as_f64()?;
+                // the cut is the half-line `x < 0`, `y = 0`
+                crate::branch::note(|| if x < 0.0 { 1.0 + (y < 0.0) as u8 as f64 } else { 0.0 });
                 Ok(Val::Num(Num::from(libm::atan2(y, x))))
             }
             // `min`/`max` are PYTHON's builtins: ordered comparisons that keep the
@@ -4947,7 +4958,9 @@ impl<'a> Env<'a> {
                 // exact operands: `a - b floor(a / b)` (`exactnum.py::__mod__`)
                 if let (Some(x), Some(y)) = (an.ex(), bn.ex()) {
                     if let Ok(r) = x.rem(y) {
-                        return Ok(Val::Num(Num::exact(r)));
+                        let r = Num::exact(r);
+                        crate::branch::note(|| ((an.f() - r.f()) / bn.f()).round());
+                        return Ok(Val::Num(r));
                     }
                 }
                 let (a, b) = (an.f(), bn.f());
@@ -4959,6 +4972,7 @@ impl<'a> Env<'a> {
                 } else {
                     m = 0.0f64.copysign(b);
                 }
+                crate::branch::note(|| ((a - m) / b).round());
                 Ok(Val::Num(Num::from(m)))
             }
             // `frame origin: normal: up:` (`_call_frame`, evaluator.py:1498) and its

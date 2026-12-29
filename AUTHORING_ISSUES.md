@@ -1952,7 +1952,9 @@ its payload stays with the instance as a whole. No diagnostic says so.
 **Kind:** silent loss of a driver, the same root as AF-24 · found while
 `cleat_belt` was written (2026-12-28)
 
-**STATUS — OPEN, untriaged.** AF-50 is the same loss for a `let` in a block.
+**STATUS — FIXED (2026-12-28), both kernels.** The driver closure of a joint, of an
+instance argument and of a material reads the body of each `fn` that the shape declares.
+AF-50 is the same loss for a `let` in a block.
 
 ```
 belt = shape {
@@ -2375,7 +2377,7 @@ must say which.
 ## AF-50 — a driver that goes through a `let` in a block is lost
 
 **STATUS — FIXED (2026-12-28), both kernels.** The driver closure reads the `let`s of
-each block around the argument. AF-36 (a `fn` body) stays open.
+each block around the argument. AF-36 is the same loss for a `fn` body, fixed too.
 
 ```
 leg = shape {
@@ -2807,7 +2809,10 @@ mechanism library, and AF-33, tell the author to write the form that fails.
 
 **Kind:** false positive · found with AF-62 (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN, untriaged.** The other side of AF-36.
+**STATUS — FIXED (2026-12-28), both kernels.** Each pose reads its own model: a param that
+feeds the geometry and a joint builds the meshes again (`DECISIONS`, "A pose of the clash
+sweep has its own meshes"). AF-36 is fixed with it, so a pose law can read a size in a `fn`
+or outside it. The comment "WHY THE POSES ARE `fn`s OF THE CYCLE" in the crane is history.
 
 ```
 d = shape {
@@ -2895,13 +2900,15 @@ of their own.
 
 **Kind:** quality limit with no message · found with AF-62 (2026-12-28) · Rust
 
-**STATUS — OPEN, untriaged.** `anim.rs` bakes `DEFAULT_KEYS` = 24 keys per loop, and the
+**STATUS — FIXED (2026-12-28).** An export takes 24 keys for each second of the clip, and 24
+at least. `--keys-per-second N` and `--keys N` change it, and so does the control beside the
+export button of the IDE (`DECISIONS`, "The keys of an exported clip follow its length").
+
+`anim.rs` baked `DEFAULT_KEYS` = 24 keys per loop, and the
 IDE asks for 24 samples (`main.js`, `op: "tracks"`). A loop of 24 s gets one key per second,
 with a straight line between two keys, and `aitna export glb` has no option for it. An
 action of 1 s in a long work cycle can fall between two keys. The crane starts and stops
 each phase on a 24th of the cycle.
-
-**Proposed fix.** A `--keys N` option, and a default that follows from the duration.
 
 ---
 
@@ -2963,8 +2970,11 @@ spokes.
 **Kind:** a small error in the reference mesh · found with AF-70 (2026-12-28) · Blender
 backend
 
-**STATUS — OPEN, needs a ruling.** The trigger is a float32 normal at z ≠ 0, and `SOLIDIFY`
-extrudes along it. A solidify in the frame of the profile fixes it and can move goldens.
+**STATUS — FIXED (2026-12-28).** The trigger is the distance from the origin, z included.
+`SOLIDIFY` computes a direction of its own for each vertex, and its error grows with that
+distance over the size of a face. The normals of the mesh have no such error. The backend
+now places the new skin itself (`realize.py::_solidify_mod`). No mesh or material golden
+moves. The depths in nine records of the geometry review move by 2.5e-6 at most.
 
 ```
 t = shape {
@@ -3370,7 +3380,11 @@ arrive; share one set of compiles between the tracks and the clip.
 **Kind:** wrong motion in the export, silent · found on the track of the hexapod
 (2026-12-28) · Rust `export glb`; the Blender export is not measured
 
-**STATUS — OPEN, untriaged.**
+**STATUS — DONE for the Rust export (2026-12-28).** The closing key has the value at the end
+of the domain, and a jump inside a clip has two keys (DECISIONS, "A jump in an exported clip
+is two keys"). The Blender export writes no closing key, so it does not run back there. Its
+jumps inside a clip, and those of the live view, are open (TECH_DEBT, "Two places do not have
+the keys at a jump").
 
 ```
 d = shape {
@@ -3538,8 +3552,6 @@ random sample picks that site, so the Python gate fails on some runs. Replay:
 `mid` of each material included. Each read of the name now gives the unit's own materials a
 new `mid` (`evaluator.py::Env._unit_mids`). A material that the unit receives from the scope
 around it stays shared. Three pairs hold it (`HOLDS`, "AF-150").
-
----
 
 ---
 

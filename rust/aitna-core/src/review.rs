@@ -2831,12 +2831,13 @@ pub fn review(
             out.not_run.extend(clash::open_domains(ir));
         }
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
-            Ok(poses) => {
+            Ok(plan) => {
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
-                let (hits, refused) = clash::sweep(ir, &locals, &poses, tier, ceiling);
-                advisories.extend(hits.iter().map(|c| clash::advisory(c, tier)));
-                out.clashes = hits;
-                out.not_run.extend(clash::refusal(refused, ceiling));
+                let swept = clash::sweep(ir, &locals, &plan, tier, ceiling);
+                advisories.extend(swept.hits.iter().map(|c| clash::advisory(c, tier)));
+                out.clashes = swept.hits;
+                out.not_run.extend(clash::refusal(swept.refused, ceiling));
+                out.not_run.extend(clash::unbuilt(&swept.failed));
             }
             // The reference returns an empty list here, which reads as clean.
             Err(why) => out.not_run.push(NotRun {

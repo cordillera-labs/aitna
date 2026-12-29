@@ -3426,7 +3426,7 @@ accumulates, so the emitted offsets run `0 … −1` monotonically. Under the RE
 sampler the flow raster takes, `o` and `o ± 1` sample identically, so the
 unwrapped representative is the same picture and a continuous curve. The fold
 aliases only if the band advances more than half the texture between two keys,
-which needs more than 12 cycles per loop at `DEFAULT_KEYS = 24` — the Nyquist
+which needs more than 12 cycles per loop at 24 keys — the Nyquist
 limit every other sampled curve already has.
 
 The same asset shows the second half of the rule: the flow raster ships on the
@@ -7022,6 +7022,14 @@ pass, run that test on a module you just built.
 Python needs about 6 frames per level, so `parser_postfreeze.parse` raises the recursion
 limit of the process to 10000 for the passes that follow it.
 
+## The glTF exporter of Blender multiplies by `fps_base` (2026-12-28)
+
+Blender plays a scene at `fps / fps_base` frames per second. Its glTF exporter reads the time
+of a key as `frame / (fps * fps_base)` (`io_scene_gltf2`, Blender 5.2). The two agree only at
+`fps_base = 1`. `export.py` set the base for Blender's own law, so a clip whose rate is not a
+whole number had the wrong length: 30 keys over 8 s became 7.03 s. `_set_rate` sets it for the
+exporter, because that scene is only exported.
+
 ## A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (2026-12-28)
 
 The lamp pocket of `night_runner` cuts a thick smooth loft with another thick loft that
@@ -7060,3 +7068,36 @@ the wasm of A. Cargo compares the dates of the sources with the date of the last
 and the sources of B were older than the build of A. `clippy` passed for the same reason:
 it did not read B. The sign was a byte-equal bundle size. Give each worktree a target
 directory of its own.
+
+## `SOLIDIFY` leans when the mesh is far from the origin (2026-12-28)
+
+The modifier moves each vertex along a direction that it computes itself, not along
+`vertex.normal`. The error of that direction grows with the distance from the origin over the
+size of a face. A flat ring of 0.0049 to 0.0054 with the thickness 1, in a bare Blender 5.2:
+
+| z of the ring | error of a radius, of the wall |
+|---|---|
+| 0 | 4e-7 |
+| 0.03 | 0.5 % |
+| 0.3 | 9 % |
+| 3 | 23 % |
+
+`_solidify_mod` keeps the topology of the modifier and places the new skin itself: `p + n·t`
+for a flat profile, else the displacement that the vertex gets around the origin. Two traps:
+
+- **The thickness must be float32, as the coordinates are.** A slab from -0.08 with the
+  height 0.08 ended at 1.8e-9 with an f64 thickness. A pocket that ends at 0 was then a
+  closed void in it, not an opening (`vent_tile`).
+- **`_planar_boolean` needs nothing.** It cuts its slab at the middle plane, where the errors
+  of the two sides cancel. Measured at z = 3: 4e-7 of the wall.
+
+## A kept result hides which branch an evaluation took (2026-12-28)
+
+`branch.rs` finds a jump of a DOF from the branch that each `mod` or `floor` took. A memo
+that answers a call makes no notes, so the same expression at two keys had two different
+records. `Env::memo_key` therefore gives no key while `branch::recording()` is true. A new
+cache on the path of a DOF expression must do the same.
+
+The first value of `joint_rests_begin` goes through the whole compile, with the notes of the
+geometry in it. `PhaseMemo::step` passes that value a second time, so that its record comes
+from a lane like the others.
