@@ -296,9 +296,21 @@ option that stays correct under `mirror` and non-uniform `scale`.
   · a group on the RIGHT (`x ∖ G`) is a FOLD, not a map ⇒ E-SORT (aggregate: `x ∖ weld(G)`)
   · a heterogeneous (non-Uniform) group ⇒ E-SORT
 
-Γ ⊢ a : Solid{…,Field}   Γ ⊢ b : Solid{…,Field}
-────────────────────────────────────────────────  smoothmin(a,b,k:_)  (Field-gated)
+Γ ⊢ a : Solid{…}   Γ ⊢ b : Solid{…}
+────────────────────────────────────────────────  smoothmin(a,b,k:_)  (any solid has a distance)
 Γ ⊢ smoothmin(a,b) : Solid{Field}                  (DROP Faces, Edges; k = smoothness)
+
+  Let d_i be the signed distance to piece i, negative inside. The solid is { x : B(x) ≤ 0 }:
+    B = min over w of  Σ w_i·d_i − (k/2)·(1 − Σ w_i²),   w_i ≥ 0, Σ w_i = 1
+  Two pieces give min(d₁, d₂) − h²k/4, with h = max(k − |d₁ − d₂|, 0)/k.
+  · nested calls with the SAME k are ONE blend of all their pieces, so the order has no effect
+  · with another k the pieces blend by the reach that both calls share, and the rest of the greater
+    k belongs to its own call. Let G(u) = ½(1 − Σ u_i²), v = w_a + w_b and m = min(k₁, k₂). Then
+    smoothmin(smoothmin(a, b, k: k₁), c, k: k₂) has
+      B = min over w of  Σ w_i·d_i − m·G(w_a, w_b, w_c) − (k₁−m)·v·G(w_a/v, w_b/v) − (k₂−m)·G(v, w_c)
+    A deeper tree has one such step between each two of its sorted k. So the solid is continuous
+    in each k
+  · each other operand gives the distance to its solid; a union of pieces gives the least d_i
 
 bevel : Solid{…,Edges} → Solid{Faces}              (CONSUMES Edges; error if no Edges)
         | Surface{Planar,Φ} → Surface{Planar,Φ}    (no effect: a region has no edge of a
@@ -2864,7 +2876,6 @@ N-MATERIAL-COUNT  a `finish` material list longer than its array — trailing en
 N-FINISH-OVERRIDE two `finish` statements on the identical target — the later silently wins
 N-SINGLETON-ARRAY a replication combinator with a literal `count:1` — an array of one
 S-BEVEL      a hard-cornered solid with no chamfer — `|> bevel` (opt-in style)
-S-SMOOTH     a smooth/field blend vs the flat-shaded look (opt-in style)
 S-NAMEDARGS  a call with ≥3 positional args — name them (opt-in style)
 S-CONSTS     a literal ≈ π/τ/ℯ/φ — use the named constant (opt-in style)
 S-ANNOTATE   a non-obvious `let` with no sort annotation (opt-in style)
@@ -2872,7 +2883,7 @@ S-NAMING     a 1–2-char param/let/part name (opt-in style)
 S-MAGIC      a literal repeated 3+ times — extract a name (opt-in style)
 S-SQRT       `sqrt(x)` — use the `√x` shorthand (opt-in style)
 ```
-Style rules are opt-in individually or via a **profile**: `art` (bevel, smooth),
+Style rules are opt-in individually or via a **profile**: `art` (bevel),
 `house` (namedargs, consts, annotate, naming, magic), or `all`. Named math
 constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ` (bare `e` is deliberately a FREE
 author name), `phi`/`φ`, `plastic`, `supergolden`, `varpi`/`ϖ` (provisional —

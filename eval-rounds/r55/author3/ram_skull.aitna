@@ -1,0 +1,70 @@
+# Bleached desert ram skull, without the lower jaw, resting on a table.
+# Z is up, the table top is z = 0, and the snout points along +Y.
+
+let bone: Material = material(base_colour: (0.78, 0.73, 0.6), roughness: 0.75)
+let keratin: Material = material(base_colour: (0.23, 0.16, 0.09), roughness: 0.5)
+let wood: Material = material(base_colour: (0.12, 0.06, 0.03), roughness: 0.6)
+
+ram_skull = shape {
+  let blend: distance = 0.022
+  let snout_tilt: angle = deg(15)
+
+  # Bone masses, all joined in one smooth blend.
+  let braincase: Solid = sphere(0.07) |> scale((1.05, 1.1, 0.95)) |> move((0, 0, 0.085))
+  let snout: Solid = superfrustum(0.11, 0.085, 0.23, taper: 0.42, roundness: 0.45)
+    |> rotx(-pi/2 - snout_tilt)
+    |> move((0, 0.1375, 0.047))
+  let forehead: Solid = sphere(0.04) |> scale((1.15, 1.5, 0.75)) |> move((0, 0.05, 0.11))
+
+  let orbit_right: Solid = sphere(0.042) |> move((0.052, 0.062, 0.092))
+  let orbit_left: Solid = sphere(0.042) |> move((-0.052, 0.062, 0.092))
+  let brow_right: Solid = sphere(0.03) |> scale((1.25, 1.35, 0.5)) |> move((0.064, 0.064, 0.134))
+  let brow_left: Solid = sphere(0.03) |> scale((1.25, 1.35, 0.5)) |> move((-0.064, 0.064, 0.134))
+  let cheek_right: Solid = sphere(0.025) |> scale((0.9, 2.0, 0.9)) |> move((0.035, 0.085, 0.058))
+  let cheek_left: Solid = sphere(0.025) |> scale((0.9, 2.0, 0.9)) |> move((-0.035, 0.085, 0.058))
+  let boss_right: Solid = sphere(0.04) |> move((0.036, 0.002, 0.132))
+  let boss_left: Solid = sphere(0.04) |> move((-0.036, 0.002, 0.132))
+
+  let core: Solid = smoothmin(smoothmin(braincase, snout, k: blend), forehead, k: blend)
+  let with_orbits: Solid = smoothmin(smoothmin(core, orbit_right, k: blend), orbit_left, k: blend)
+  let with_brows: Solid = smoothmin(smoothmin(with_orbits, brow_right, k: blend), brow_left, k: blend)
+  let with_cheeks: Solid = smoothmin(smoothmin(with_brows, cheek_right, k: blend), cheek_left, k: blend)
+  let mass: Solid = smoothmin(smoothmin(with_cheeks, boss_right, k: blend), boss_left, k: blend)
+
+  # Openings: two deep eye sockets and the nose.
+  let socket_right: Solid = sphere(0.029) |> move((0.085, 0.072, 0.092))
+  let socket_left: Solid = sphere(0.029) |> move((-0.085, 0.072, 0.092))
+  let nose_opening: Solid = sphere(0.016)
+    |> scale((0.95, 2.1, 1.1))
+    |> rotx(-snout_tilt)
+    |> move((0, 0.212, 0.053))
+
+  part cranium = mass ∖ socket_right ∖ socket_left ∖ nose_opening
+
+  # One horn: round sections that shrink from root to tip. It goes back, down and forward.
+  let horn: Solid = loft([
+    disc(0.036) |> align(frame(origin: (0.036, 0.005, 0.135), normal: (0.035, -0.035, 0.045))),
+    disc(0.033) |> align(frame(origin: (0.068, -0.030, 0.180), normal: (0.070, -0.095, 0.040))),
+    disc(0.029) |> align(frame(origin: (0.102, -0.090, 0.175), normal: (0.060, -0.095, -0.055))),
+    disc(0.024) |> align(frame(origin: (0.127, -0.125, 0.123), normal: (0.040, -0.025, -0.115))),
+    disc(0.019) |> align(frame(origin: (0.141, -0.115, 0.058), normal: (0.025, 0.063, -0.109))),
+    disc(0.015) |> align(frame(origin: (0.152, -0.062, 0.017), normal: (0.025, 0.110, -0.030))),
+    disc(0.010) |> align(frame(origin: (0.166, -0.003, 0.028), normal: (0.040, 0.102, 0.054))),
+    disc(0.004) |> align(frame(origin: (0.192, 0.042, 0.068), normal: (0.025, 0.045, 0.040)))
+  ])
+  part horns = mirror(axis: x) of { horn }
+
+  # The table.
+  part table_top = box((-0.32, -0.28, -0.03), (0.32, 0.34, 0))
+  part table_legs = mirror(axis: x) of {
+    group([
+      box((0.26, -0.25, -0.4), (0.29, -0.22, -0.03)),
+      box((0.26, 0.28, -0.4), (0.29, 0.31, -0.03))
+    ])
+  }
+
+  finish cranium with: bone
+  finish horns with: keratin
+  finish table_top with: wood
+  finish table_legs with: wood
+}

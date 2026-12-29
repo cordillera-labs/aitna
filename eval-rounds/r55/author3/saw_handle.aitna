@@ -1,0 +1,49 @@
+# Wooden handle of a hand saw, about 13 cm tall (units: metres).
+# Side view in the XZ plane: +X points to the blade, Y is the board thickness.
+# Two smooth lofts make the closed loop:
+#   frame = top horn -> top bar -> front cheek -> bottom bar -> bottom horn
+#   grip  = the palm grip, which leans forward and closes the loop at the rear
+
+saw_handle = shape {
+  # One cross-section of the wood: a rounded rectangle at (x, 0, z).
+  # `heading` turns its normal from +Z to the direction of the centre line.
+  # `depth` is the width in the side view; `thickness` is the width along Y.
+  fn station(x: distance, z: distance, heading: angle, depth: distance, thickness: distance): Surface =
+    quad(depth, thickness) |> round(0.46 * min(depth, thickness)) |> roty(heading) |> move((x, 0, z))
+
+  let frame_wood: Solid = loft([
+    station(-0.056, 0.127, 119°, 0.004, 0.006),
+    station(-0.038, 0.117, 110°, 0.013, 0.015),
+    station(-0.018, 0.113,  94°, 0.020, 0.022),
+    station( 0.004, 0.114,  91°, 0.017, 0.021),
+    station( 0.024, 0.112, 112°, 0.021, 0.023),
+    station( 0.038, 0.100, 149°, 0.029, 0.026),
+    station( 0.043, 0.080, 173°, 0.034, 0.027),
+    station( 0.043, 0.056, 181°, 0.036, 0.027),
+    station( 0.042, 0.034, 194°, 0.034, 0.027),
+    station( 0.033, 0.017, 231°, 0.028, 0.026),
+    station( 0.015, 0.012, 264°, 0.021, 0.024),
+    station(-0.006, 0.013, 274°, 0.019, 0.023),
+    station(-0.026, 0.015, 269°, 0.022, 0.024),
+    station(-0.046, 0.012, 257°, 0.018, 0.021),
+    station(-0.060, 0.007, 247°, 0.012, 0.014),
+    station(-0.070, 0.003, 243°, 0.004, 0.006)
+  ])
+
+  # The two ends of the grip stay inside the top bar and the bottom bar.
+  let grip_wood: Solid = loft([
+    station(-0.018, 0.112, 180°, 0.016, 0.019),
+    station(-0.020, 0.095, 190°, 0.022, 0.025),
+    station(-0.024, 0.077, 192°, 0.027, 0.030),
+    station(-0.029, 0.058, 195°, 0.030, 0.032),
+    station(-0.034, 0.040, 191°, 0.027, 0.029),
+    station(-0.036, 0.024, 182°, 0.022, 0.024),
+    station(-0.035, 0.013, 174°, 0.015, 0.018)
+  ])
+
+  # A rolling-ball fillet blends the two joints, so no seam shows.
+  part handle = weld([field(frame_wood), field(grip_wood)], fillet: 0.007)
+
+  let beech: Material = material(base_colour: (0.36, 0.17, 0.06), roughness: 0.42)
+  finish handle with: beech
+}
