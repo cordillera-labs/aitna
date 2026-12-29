@@ -65,6 +65,7 @@ use aitna_core::ir::AssetIR;
 use aitna_core::profile::Profile;
 use wasm_bindgen::prelude::*;
 
+use super::three::{build_three_scene, Rasters};
 use super::{
     assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clips, mesh_cache,
     parse_profile, realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut,
@@ -644,6 +645,52 @@ impl BuildSession {
                 self.write(prof, None, warm)
             }
         })
+    }
+
+    /// The direct Three.js snapshot of this session ([`super::three`]), for the
+    /// live viewport. `stage` is `"rest"` (no raster), `"preview"` (each raster at
+    /// `size`) or `"full"`. `known_json` is the list of the resource keys that the
+    /// caller shows now: the snapshot sends the bytes of the others only. With
+    /// `shaders` false each pattern bakes, for a driver that refuses a shader. The
+    /// `omits` list of the review holds `"textures"` when a slot waits for its
+    /// raster, and the caller then asks for the next stage.
+    pub fn realize_three(
+        &mut self,
+        stage: &str,
+        size: u32,
+        known_json: &str,
+        shaders: bool,
+    ) -> Result<super::ThreeSceneOut, JsError> {
+        let rasters = match stage {
+            "rest" => Rasters::None,
+            "preview" => Rasters::Preview(size.clamp(16, 2048)),
+            "full" => Rasters::Full,
+            _ => return Err(JsError::new(&format!("three: unknown stage `{stage}`"))),
+        };
+        let known: Vec<String> = serde_json::from_str(known_json)
+            .map_err(|e| JsError::new(&format!("three: known keys: {e}")))?;
+        let known = known.into_iter().collect();
+        let (out, t) = aitna_core::timings::collect(crate::clock, || {
+            if let Err(out) = self.prepare_parts(None) {
+                return Err(out.refusal());
+            }
+            let (Some(Ok(ir)), Some(real), Ok((_, base_dir))) =
+                (&self.ir, &self.realized, &self.workspace)
+            else {
+                unreachable!("prepared")
+            };
+            build_three_scene(
+                &ir.shape,
+                real,
+                Some(base_dir.as_path()),
+                rasters,
+                &known,
+                shaders,
+            )
+        });
+        let mut out = out.map_err(|e| JsError::new(&e))?;
+        out.timings = t.to_json().to_string();
+        Ok(out)
     }
 
     /// The FIRST FRAME: the GLB at the rest pose, with no texture channel and no

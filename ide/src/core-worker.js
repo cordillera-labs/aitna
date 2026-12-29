@@ -112,22 +112,8 @@ function realize(mod, { source, path, params, overlays, target, keys }) {
   return realizeReply(out);
 }
 
-// The reply for one `RealizeOut` (the one-call realize or a session stage).
-// `final` is `false` for a PREVIEW of the build session (the untextured mesh
-// or the small preview bake): the IDE shows it and never exports it.
-function realizeReply(out) {
-  const review = JSON.parse(out.review());
-  const glb = out.glb();
-  // An older bundle has no `timings` accessor; the record is then absent.
-  let timings = null;
-  if (typeof out.timings === "function") {
-    try { timings = JSON.parse(out.timings()); } catch { timings = null; }
-  }
-  const final = typeof out.is_final === "function" ? out.is_final() : true;
-  out.free();
-  if (review.error || !glb.length) {
-    return { ok: false, error: review.error || "the realizer produced no mesh" };
-  }
+// The advisories of a review: the error of each part, and the notes of the realizer.
+function advisoriesOf(review) {
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
     code: "E-DROP", stage: "build", msg: p.error, parts: [p.name], line: p.line || 0,
   }));
@@ -147,6 +133,26 @@ function realizeReply(out) {
       channel: a.channel || "",
     });
   }
+  return advisories;
+}
+
+// The reply for one `RealizeOut` (the one-call realize or a session stage).
+// `final` is `false` for a PREVIEW of the build session (the untextured mesh
+// or the small preview bake): the IDE shows it and never exports it.
+function realizeReply(out) {
+  const review = JSON.parse(out.review());
+  const glb = out.glb();
+  // An older bundle has no `timings` accessor; the record is then absent.
+  let timings = null;
+  if (typeof out.timings === "function") {
+    try { timings = JSON.parse(out.timings()); } catch { timings = null; }
+  }
+  const final = typeof out.is_final === "function" ? out.is_final() : true;
+  out.free();
+  if (review.error || !glb.length) {
+    return { ok: false, error: review.error || "the realizer produced no mesh" };
+  }
+  const advisories = advisoriesOf(review);
   return {
     ok: true,
     buf: glb.buffer,
@@ -172,6 +178,29 @@ function realizeReply(out) {
       failedImages: review.failed_images || [],
     },
     transfer: [glb.buffer],
+  };
+}
+
+
+// The reply for one snapshot of the direct viewport (`ThreeSceneOut`): a manifest,
+// and one buffer with the bytes that the main thread does not have. `three-target.js`
+// reads both.
+function threeReply(out) {
+  const { review, ...manifest } = JSON.parse(out.manifest());
+  const data = out.data();
+  const timings = JSON.parse(out.timings());
+  out.free();
+  return {
+    ok: true,
+    three: { manifest, data },
+    timings,
+    final: !review.omits.length,
+    review: {
+      parts: review.parts.filter((p) => !p.error).length,
+      advisories: advisoriesOf(review),
+      omits: review.omits,
+    },
+    transfer: [data.buffer],
   };
 }
 
@@ -255,6 +284,10 @@ function sessionOp(mod, msg) {
     return { ok: true, value: {} };
   }
   if (!s) return STALE;
+  if (op === "session_three") {
+    return threeReply(s.realize_three(msg.stage, msg.size || 0, JSON.stringify(msg.known || []),
+      msg.shaders !== false));
+  }
   // The motion (the tracks and the clip) is STAGED as the full bake below is: one
   // message for each compile, so a newer edit waits for at most one.
   if (op === "session_motion_step") {
@@ -302,7 +335,7 @@ function sessionOp(mod, msg) {
 }
 
 const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_jump_step", "session_tracks",
-  "session_realize", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
+  "session_realize", "session_three", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 self.onmessage = async (ev) => {
   const msg = ev.data || {};
@@ -366,7 +399,8 @@ self.onmessage = async (ev) => {
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
         realize_arity: mod.realize_glb_with_overlays.length,
-        session: typeof mod.BuildSession?.prototype?.realize_rest === "function" } });
+        session: typeof mod.BuildSession?.prototype?.realize_rest === "function",
+        three: typeof mod.BuildSession?.prototype?.realize_three === "function" } });
       return;
     } else {
       self.postMessage({ id, ok: false, error: `unknown op ${op}` });
