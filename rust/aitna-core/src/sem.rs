@@ -2543,7 +2543,7 @@ impl Sem {
             }
         }
         const HOLLOW_EPS: f64 = 1e-6;
-        let mut hits: Vec<String> = Vec::new();
+        let mut hits: Vec<(Span, String)> = Vec::new();
         for st in body {
             let Some(ex) = stmt_expr(st) else { continue };
             let mut nodes: Vec<&Expr> = Vec::new();
@@ -2590,11 +2590,12 @@ impl Sem {
                         continue;
                     }
                 }
-                hits.push(lh.to_string());
+                hits.push((n.span, lh.to_string()));
             }
         }
-        for lh in hits {
-            self.err(
+        for (span, lh) in hits {
+            self.err_at(
+                span,
                 "I-HOLLOW",
                 format!(
                     "`outer ∖ inner` of two {lh}s hand-rolls a hollow — prefer `<outer> \
@@ -18601,6 +18602,15 @@ mod tests {
                    let inner = box((-0.46, -0.36, -0.26), (0.46, 0.36, 0.26))\n  \
                    part case = outer ∖ inner\n}\n";
         assert!(codes(src).contains(&"I-HOLLOW"));
+    }
+
+    /// Two hollows are two rows, each at its own cut. One row without a place was the
+    /// answer before, because the text of the two is the same.
+    #[test]
+    fn each_hollow_has_its_own_row() {
+        let cut = "box((-0.5, -0.4, -0.3), (0.5, 0.4, 0.3)) ∖ box((-0.46, -0.36, -0.26), (0.46, 0.36, 0.26))";
+        let src = format!("s = shape {{\n  part a = {cut}\n  part b = {cut}\n}}\n");
+        assert_eq!(codes(&src).iter().filter(|c| **c == "I-HOLLOW").count(), 2);
     }
 
     /// A through-cut: the inner box reaches past the outer on the y axis (a
