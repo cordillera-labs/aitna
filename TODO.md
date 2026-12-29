@@ -209,17 +209,6 @@ design. (3) Give a library material detail at each scale, from the shape of a st
 (4) Filter the pattern itself to the size of the texel, and do not only add samples.
 (5) Report the texel size of each part in the export, and warn when a pattern is finer than it.
 
-## 2026-12-29 — IDEA for the Variants drawer: the number of designs in a file
-
-Alex proposed this: each model is a generator, so the drawer can say how many designs it holds.
-Count exactly: multiply the sizes of the domains of the choice, `bool`, `count` and `index` params
-of the main shape. Do not turn a continuous param into a number: name how many sliders there are.
-`night_runner.aitna` gives 3·5·4·4·4·4·3·3·4 = 138,240 designs, and 13 sliders on each one.
-
-Three limits. A `where` clause removes combinations, so count what it admits, or say "up to". Two
-settings can give one form (a spoke count on a wheel with no spokes), so the number counts
-settings. A param of a joint, for example `pace`, is a pose and not a design: leave it out.
-
 ## 2026-12-29 — QUEUED for after release 0.2.0: organic form, in four steps
 
 The user ruled the order. The heads are `smoothmin(a, b, k:)`, `weld(…, fillet:)` and
