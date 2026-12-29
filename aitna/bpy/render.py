@@ -3008,6 +3008,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
+    if tier == 1:
+        _unasked_overlap(sd, objs)
     if tier >= 2:
         keep(R.hidden_advisories(objs))
         # `W-OVERLAP` asks UNRELATED pairs only, off the ONE relation map
@@ -3478,6 +3480,36 @@ def overlap_pairs(objs, artic=(), comp=None):
             if depth > eps:
                 out.append((a.name, b.name, depth))
     return out
+
+
+def _unasked_overlap(sd, objs):
+    """The `NOT_RUN` row of `W-OVERLAP` at the `standard` tier, which does not run the
+    rule: the unrelated pairs whose surfaces cross. A pair that crosses nothing is no
+    subject. The Rust port is `review.rs::unasked_overlap`."""
+    _rel, artic, comp = _logical_relations(sd)
+    meshes = [o for o in objs if getattr(o, "data", None) is not None
+              and hasattr(o.data, "vertices") and len(o.data.vertices)
+              and o.name not in artic]
+    soups = [R.tri_soup(o) for o in meshes]
+    boxes = [_soup_box(s) for s in soups]
+    pairs = []
+    for i, a in enumerate(meshes):
+        for k in range(i + 1, len(meshes)):
+            b = meshes[k]
+            if comp.get(a.name) is not None and comp.get(a.name) == comp.get(b.name):
+                continue
+            eps = max(1e-6, 5e-4 * min(_local_diag(a), _local_diag(b)))
+            if (soups[i][2] is not None and soups[k][2] is not None
+                    and _boxes_allow(boxes[i], boxes[k], eps)
+                    and _contact_bands(soups[i], soups[k], boxes[k])[0]):
+                pairs.append([a.name, b.name])
+    if pairs:
+        named = ", ".join(f"'{a}'+'{b}'" for a, b in pairs[:4])
+        NOT_RUN.append({
+            "code": "W-OVERLAP", "reason": "tier", "pairs": pairs,
+            "msg": f"{len(pairs)} pair(s) of parts meet ({named}"
+                   f"{', …' if len(pairs) > 4 else ''}), and this tier does not measure "
+                   f"how deep. The `animation` tier does"})
 
 
 def _moved_soup(soup, rel):

@@ -216,7 +216,8 @@ pub struct Review {
     /// on. The depth is evidence, like the depth of [`Review::overlap_pairs`].
     pub clashes: Vec<Clash>,
     /// The rules that the tier asks for and the review did not complete, one row
-    /// each. EMPTY means that every such rule ran: only then is a short
+    /// each, and `W-OVERLAP` at `standard` when two parts meet ([`coverage`]). EMPTY
+    /// means that every such rule ran: only then is a short
     /// advisory list a clean bill. See [`NotRun`].
     pub not_run: Vec<NotRun>,
     /// The island count the contact analysis measured.
@@ -2447,6 +2448,50 @@ fn overlap_pairs(
     out
 }
 
+/// The `not_run` row of `W-OVERLAP` at the `standard` tier, which does not run the
+/// rule: the unrelated pairs whose surfaces cross. A pair that crosses nothing is no
+/// subject. The reference is `render.py::_unasked_overlap`.
+fn unasked_overlap(
+    parts: &[(String, Mesh)],
+    diags: &[f64],
+    artic: &HashSet<String>,
+    comp: &HashMap<String, usize>,
+) -> Option<NotRun> {
+    let live: Vec<usize> = (0..parts.len())
+        .filter(|&i| !parts[i].1.pos.is_empty() && !artic.contains(&parts[i].0))
+        .collect();
+    let solids: Vec<Island> = live.iter().map(|&i| solid_of(&parts[i].1)).collect();
+    let mut pairs: Vec<[String; 2]> = Vec::new();
+    for (x, &i) in live.iter().enumerate() {
+        for (y, &k) in live.iter().enumerate().skip(x + 1) {
+            let (a, b) = (&parts[i].0, &parts[k].0);
+            if comp.get(a).is_some_and(|c| comp.get(b) == Some(c)) {
+                continue;
+            }
+            let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * diags[i].min(diags[k]));
+            let (s, t) = (&solids[x], &solids[y]);
+            let meet = clash::boxes_allow(s.lo, s.hi, t.lo, t.hi, eps)
+                && matches!((&s.bvh, &t.bvh), (Some(p), Some(q)) if !p.overlap_bands(s, q, t).0.is_empty());
+            if meet {
+                pairs.push([a.clone(), b.clone()]);
+            }
+        }
+    }
+    let named: Vec<String> = pairs.iter().take(4).map(|[a, b]| format!("'{a}'+'{b}'")).collect();
+    (!pairs.is_empty()).then(|| NotRun {
+        code: "W-OVERLAP".into(),
+        reason: Reason::Tier,
+        msg: format!(
+            "{} pair(s) of parts meet ({}{}), and this tier does not measure how deep. The \
+             `animation` tier does",
+            pairs.len(),
+            named.join(", "),
+            if pairs.len() > 4 { ", …" } else { "" }
+        ),
+        pairs,
+    })
+}
+
 /// `W-OVERLAP` — ONE advisory naming every interpenetrating pair, deepest first.
 /// The reference emits a single row whose part list is the union of the pairs and
 /// whose message names the four deepest, because a hair's overshoot on a recess
@@ -2954,6 +2999,9 @@ pub fn review(
         out.not_run.extend(not_run);
     } else {
         out.not_run = coverage::no_source(ir, tier);
+    }
+    if tier == Tier::Standard {
+        out.not_run.extend(unasked_overlap(&parts, &diags, &artic, &comp));
     }
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));

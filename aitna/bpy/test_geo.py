@@ -1569,6 +1569,18 @@ def test_lean():
               **{"present" if fires else "absent": ("W-LEAN",)})
 
 
+def test_overlap_not_asked():
+    """The `standard` tier names the pairs that meet, and does not measure them."""
+    for name, src, want in (("a buried block", OV_BURIED, [["floor", "block"]]),
+                            ("a flush block", OV_FLUSH, [])):
+        Rnd.NOT_RUN.clear()
+        codes_for(src, "standard")
+        got = [n["pairs"] for n in Rnd.NOT_RUN if n["reason"] == "tier"]
+        (PASS.append if got == ([want] if want else []) else FAIL.append)(
+            f"overlap at standard: {name}: {got}")
+    Rnd.NOT_RUN.clear()
+
+
 # The Rust twins of the next fixtures are in `rust/aitna-core/src/review/clash.rs`
 # and `detach.rs`.
 CLASH_SEATED = """
@@ -6956,6 +6968,7 @@ def main():
     test_overlap_semantics()
     test_motion_clash()
     test_lean()
+    test_overlap_not_asked()
     test_clash_baseline()
     test_detach()
     test_mechanism_tier()
