@@ -7202,3 +7202,24 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
+
+## The stack of the evaluator (2026-12-29)
+
+`Env::eval` recurses through each `let`, `fn` and expression, and a stack overflow ends the
+process. Two things stop it (AF-118):
+
+- `eval::nested` counts the definitions, as the reference does (`vocab.MAX_NESTED`, 256). The
+  deepest corpus program (`iris_hatch`) has 40 open calls of `eval` in all.
+- `eval::stack_level` refuses when the stack is near its end. The count alone is not enough: one
+  definition can hold 64 brackets, and one call of `eval` takes up to 13 KB in a release build.
+  A new walk that goes through the bodies of the `fn`s must call it too. The facts of the `fn`
+  memo did not, and a chain of 5000 `fn`s ended the browser there.
+
+**A wasm module has TWO stacks.** The module owns one (`-zstack-size`, 16 MiB), and its addresses
+show how much is left. The engine owns the other, about 1 MB in a worker, and nothing shows it.
+A chain of small calls ends the second one first, so `stack_level` also counts the open calls in
+wasm: 600 at most. Measure this limit in a real browser. Node held 1000 calls, and Chromium
+stopped at 750. A `RangeError` there leaves the module in a state that no later call can trust,
+so the IDE then starts a new worker (`core-worker.js`, `dead`).
+
+The CLI runs its command on a thread with 256 MiB, because a main thread has 8.

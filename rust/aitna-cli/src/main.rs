@@ -103,7 +103,28 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
+/// The stack of the thread that runs a command. The compiler descends once for each nested
+/// definition and expression, and the main thread has 8 MiB. The system gives the pages
+/// when they are used.
+const STACK: usize = 256 << 20;
+
 fn main() -> ExitCode {
+    let work = || {
+        aitna_core::eval::set_stack_budget(STACK - (STACK >> 2));
+        run()
+    };
+    let thread = std::thread::Builder::new().stack_size(STACK).spawn(work);
+    match thread.map(|t| t.join()) {
+        Ok(Ok(code)) => code,
+        Ok(Err(_)) => ExitCode::from(101), // it panicked, and the message is on stderr
+        Err(e) => {
+            eprintln!("aitna: no thread for the command: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> ExitCode {
     // A debug switch of the evaluator (`aitna_core::fn_memo`): the output is the
     // same in each mode, and `verify` panics where a kept result is wrong.
     match std::env::var("AITNA_FN_MEMO").as_deref() {

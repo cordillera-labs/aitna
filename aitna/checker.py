@@ -359,6 +359,43 @@ STYLE_PROFILES = {
 }
 
 
+def _needs(e, out: set):
+    """Add to `out` each head that the value of `e` calls every time. A closure and what an
+    `of` stamps can run zero times, so they are not read."""
+    if isinstance(e, A.Closure):
+        return
+    if isinstance(e, A.Call):
+        out.add(e.head)
+        for x in [*e.pos, *e.named.values(), *(v for k, v in e.clause_expr.items() if k != "of")]:
+            _needs(x, out)
+        return
+    if isinstance(e, A.Pipe) and isinstance(e.right, A.Name):
+        out.add(e.right.id)
+    if isinstance(e, A.FnStmt):
+        return
+    for x in vars(e).values():
+        for y in x if isinstance(x, (list, tuple)) else (x,):
+            if isinstance(y, A.Node):
+                _needs(y, out)
+
+
+def _block_names(e) -> set:
+    """Each name that a block inside `e` binds."""
+    out = set()
+    todo = [e]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, (list, tuple)):
+            todo += x
+        elif isinstance(x, dict):
+            todo += x.values()
+        elif isinstance(x, A.Node):
+            if isinstance(x, (A.LetStmt, A.FnStmt)):
+                out.add(x.name)
+            todo += vars(x).values()
+    return out
+
+
 class Checker:
     def __init__(self, name: str, library: bool = False, improvements: bool = True,
                  styles=None, suppress=None, base_dir=None, notices: bool = True,
@@ -744,6 +781,7 @@ class Checker:
             elif isinstance(st, A.ExprStmt):
                 self.check_bare(st)
                 self.infer(st.expr)
+        self.check_endless(stmts)
         # record this file's own export surface (top-level let/fn/shape types) so
         # an importer can type its qualified member accesses.
         for st in stmts:
@@ -5007,6 +5045,49 @@ class Checker:
                          st)
 
     # ---- value-binding cycle detection ----
+    def check_endless(self, stmts: List[A.Node]):
+        """E-CONSTR for a `fn` or a shape that needs its own value each time (AF-118). The
+        language has no conditional, but a stamp can make zero copies, so a use under a
+        closure or an `of` can end. Those are not read here (`vocab.MAX_NESTED` stops
+        them when they do not)."""
+        def report(kind, nodes, uses):
+            # `nodes`: name -> statement; `uses`: name -> the names that it needs
+            reach = {}
+            for n in nodes:
+                seen, todo = set(), list(uses[n])
+                while todo:
+                    m = todo.pop()
+                    if m in nodes and m not in seen:
+                        seen.add(m)
+                        todo += uses[m]
+                reach[n] = seen
+            told = set()
+            for n, st in nodes.items():
+                if n in reach[n] and n not in told:
+                    told |= {m for m in reach[n] if n in reach[m]}     # one for each ring
+                    self.err("E-CONSTR", vocab.endless_msg(kind, n), st)
+
+        def fns(body):
+            nodes = {st.name: st for st in body if isinstance(st, A.FnStmt)}
+            uses = {}
+            for n, st in nodes.items():
+                uses[n] = set()
+                _needs(st.body, uses[n])
+                # a parameter or a block local with the name hides the `fn`
+                uses[n] -= {p for p, _ in st.params} | _block_names(st.body)
+            report("fn", nodes, uses)
+
+        fns(stmts)
+        shapes = {st.name: st for st in stmts if isinstance(st, A.ShapeDef)}
+        uses = {}
+        for n, sd in shapes.items():
+            fns(sd.body)
+            uses[n] = set()
+            for st in sd.body:
+                if isinstance(st, A.PartStmt):
+                    _needs(st.expr, uses[n])
+        report("shape", shapes, uses)
+
     def check_binding_cycles(self, sd: A.ShapeDef):
         # All value-producing bindings share one namespace in the evaluator's defmap
         # (§11/§12): let / part / surface. A reference resolves to the binding of that

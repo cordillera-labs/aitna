@@ -3955,6 +3955,7 @@ function spawnClient(c) {
     c.pending.delete(msg.id);
     clearTimeout(pending.timer);
     pending.resolve(msg);
+    if (msg.dead) respawnClient(c);
   };
   w.onerror = (e) => {
     console.warn(`aitna ${c.name} worker crashed — respawning:`, e.message || e);
@@ -6514,6 +6515,8 @@ window.__ideTest = {
   },
   // The tracks table of the last build (`/api/tracks`).
   tracksTest: () => tracks,
+  // The parts that the last compile dropped, as the editor marks them.
+  dropsTest: () => dropDiags.map((d) => d.message || d.msg || ""),
   motionState: () => ({ pending: motion.pending,
     badge: document.getElementById("motion-state")?.textContent || "" }),
   // Scrub a channel deterministically for animation regressions. Production

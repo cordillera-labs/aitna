@@ -381,8 +381,12 @@ self.onmessage = async (ev) => {
     }
     self.postMessage({ id, ok: true, value });
   } catch (e) {
-    const error = (e && e.message) || String(e);
+    const text = (e && e.message) || String(e);
+    // A trap stops the module in the middle of a call: its stack pointer and its borrows
+    // stay as they were, so each later call can fail. The IDE starts a new worker.
+    const dead = e instanceof RangeError || e instanceof WebAssembly.RuntimeError;
+    const error = dead ? `the compiler stopped and starts again (${text})` : text;
     console.warn(`aitna core worker: ${op} failed:`, error);
-    self.postMessage({ id, ok: false, error });
+    self.postMessage({ id, ok: false, error, dead });
   }
 };

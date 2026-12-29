@@ -651,6 +651,21 @@ COPY_COUNTS = {
 }
 
 
+# The most definitions that one evaluation is inside at one time: a `let`, a `param`, a
+# `part`, the body of a `fn` and an instance each count as one. `vocab.rs` (`MAX_NESTED`)
+# holds the same value. The deepest corpus program has fewer than 20. Without a limit a
+# `fn` that calls itself ended the process with a stack overflow.
+MAX_NESTED = 256
+TOO_NESTED = (f"E-CONSTR: the evaluation is inside more than {MAX_NESTED} definitions — a `fn` or "
+              "a shape uses itself with no end, or a chain of `let`s is too long")
+
+
+def endless_msg(kind, name):
+    """The E-CONSTR message for a `fn` or a shape whose value needs itself each time."""
+    return (f"`{kind} {name}` needs its own value each time, directly or through another {kind}, "
+            f"so it has no end — a copy that stops is under a count: `map(count: min(n, 1)) of {{ … }}`")
+
+
 def copies_over(head, counts):
     """The E-ARG message for a `head` that makes the product of `counts` copies, or None
     when that is within `MAX_COPIES` (`vocab.rs::copies_over` is the Rust twin)."""

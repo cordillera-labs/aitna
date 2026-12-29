@@ -3508,8 +3508,11 @@ that consumes the operand.
 **Kind:** red test on `main`, and a depth limit with no message · found while the gates of the
 hexapod ran (2026-12-28) · Rust
 
-**STATUS — half fixed.** #81 gives each test thread 16 MiB (`rust/.cargo/config.toml`), so the
-test passes now. The depth limit is open. `cargo test -p aitna-core --test fn_memo_corpus` aborted
+**STATUS — DONE (2026-12-29).** #81 gives each test thread 16 MiB (`rust/.cargo/config.toml`).
+An evaluation inside more than 256 definitions is now `E-CONSTR` in both kernels, and Rust refuses
+before the end of its stack, in the browser too (RESEARCH, "The stack of the evaluator"). A `fn`
+that calls itself each time, and a chain of 1500 `let`s, ended a release build. The checker refuses
+that `fn`. `cargo test -p aitna-core --test fn_memo_corpus` aborted
 with a stack overflow on `main` at `9063ab67`, without the new hexapod. A test thread has 2 MB. With
 `RUST_MIN_STACK=4194304` the test passes. The least stack for `aitna compile` in a debug
 build, by `ulimit -s`:
@@ -3525,8 +3528,6 @@ uses less, and the browser IDE opens all three.
 
 **What the hexapod does.** It binds each joint angle of a leg to a `let` (`femur_now`), so
 the rams do not evaluate the kinematics again below the scope of the library unit.
-
-**Proposed fix.** Make the evaluator answer a depth limit with an error in place of an abort.
 
 ---
 
