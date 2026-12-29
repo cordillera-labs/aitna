@@ -5659,6 +5659,50 @@ def test_loft_sections():
        and L.rounded(_loft_value("quad(1)")) is None)
 
 
+def test_hull():
+    """`hull` (op-sem §3.6): its operands on the wire, its bounds, and the errors that only
+    the build can see. The twin is `tests/hull_op.rs`; `test_geo.py` measures the meshes."""
+    from . import geo as G
+    from . import hull as H
+    from . import loft as L
+
+    env = E.Env(_shape("t = shape {}"), {})
+    h = _loft_value("hull([(1, 2), cube(1), [point(0, 0, 3)], group([(4, 5, 6), disc(1)]), "
+                    "segment((0, 0, 0), (0, 0, 7))])")
+    ok("hull: the operands in the order of the text, and the loose points as one path",
+       [type(i).__name__ for i in h.items] == ["Prim", "Prim", "Path", "Path"]
+       and h.items[-1].pts == [(1.0, 2.0, 0.0), (0.0, 0.0, 3.0), (4.0, 5.0, 6.0)], repr(h.items))
+    ok("hull: its box is the box of its points",
+       env._geo_aabb(h) == ((-1, -1, -0.5), (4, 5, 7)), repr(env._geo_aabb(h)))
+    for e, dim in (("hull([disc(1), disc(1) |> move((1, 0, 0))])", 2),
+                   ("[disc(1), disc(1) |> move((1, 0, 0))] |> hull()", 2),
+                   ("hull(quad(1) |> round(0.2)) |> rotx(1)", 2), ("hull(annulus(0.2, 1))", 2),
+                   ("hull(disc(1) |> rotx(1), (3, 0, 0), flat: true)", 2),
+                   ("hull([disc(1) ∖ disc(0.5), (0, 0, 0.001)])", 3)):
+        v = _loft_value(e)
+        ok(f"hull: {e} spans {dim}", H.span(H.flat_points(v))[0] == dim and L.is_region(v) == (dim == 2))
+    for e, text in (("hull([disc(1), disc(1) |> move((1, 0, w))])", H.FLAT_SOLID),
+                    ("hull([disc(1) |> rotx(1), circle(2) |> rotx(1)])", H.FLAT_SOLID),
+                    ("hull([(0, 0, 0), (1, 1, 1), (2, 2, 2)])", H.NO_AREA),
+                    ("hull((1, 2, 3))", H.NO_AREA), ("hull([])", H.NO_AREA),
+                    ("hull(disc(1), flat: false)", H.FLAT_SOLID),
+                    ("hull(disc(1), (0, 0, 1), flat: true)", H.NOT_FLAT),
+                    ("disc(1) |> hull((0, 0, 1), flat: true)", H.NOT_FLAT),
+                    ("hull(disc(1), cube(1), flat: true)", H.NOT_SEEN),
+                    ("hull(disc(1), flat: 1)",
+                     "E-ARG: `flat:` of a `hull` is the word `true` or `false`"),
+                    ("hull([cube(1), 3])", H.OPERAND), ("hull(ring(5, 1))", H.OPERAND),
+                    ("hull(planar(normal: (0, 0, 1)) on cube(1))", H.OPERAND),
+                    ("hull([disc(1), quad(1)]) |> round(0.1)", L.NO_ROUND)):
+        src = "t = shape {\n  param w: distance in 0..1 = 0\n  part p = " + e + "\n}"
+        try:
+            sd = _shape(src)
+            E.Env(sd, {}).eval(sd.body[-1].expr)
+            ok(f"hull: {e} is refused", False)
+        except E.EvalError as exc:
+            ok(f"hull: {e} is refused", str(exc) == text, str(exc))
+
+
 def test_region_round():
     """`round(r)` of a flat region: the readers in the evaluator (op-sem §3.4, "Rounded
     corners"). `test_geo.py` measures the meshes."""
@@ -5732,11 +5776,15 @@ def test_region_round():
             ok(f"operands: {e} is refused", False)
         except E.EvalError as exc:
             ok(f"operands: {e} is refused", "E-ARG" in str(exc) and form in str(exc), str(exc))
+    want = IR.geo_to_json(_loft_value("hull([cube(1), sphere(0.4), disc(1)])"))
+    for e in ("hull(cube(1), sphere(0.4), disc(1))", "hull([cube(1), sphere(0.4)], disc(1))",
+              "cube(1) |> hull(sphere(0.4), disc(1))", "[cube(1), sphere(0.4)] |> hull(disc(1))"):
+        ok(f"hull: {e} is the list form", IR.geo_to_json(_loft_value(e)) == want)
     try:
-        _loft_value("hull(cube(1), sphere(0.4))")
-        ok("hull: a second operand is refused", False)
+        _loft_value("hull()")
+        ok("hull: no operand is refused", False)
     except E.EvalError as exc:
-        ok("hull: a second operand is refused", "E-ARG" in str(exc) and "hull([a, b])" in str(exc))
+        ok("hull: no operand is refused", "E-ARG" in str(exc) and "hull([a, b])" in str(exc))
 
     # a region less holes: each contour is rounded, after the transforms above it
     for nm, src, want in (
@@ -7349,6 +7397,56 @@ def test_ring_ops():
     ok("ring ops: the size bound names the operator", raised.startswith("*:"), raised)
 
 
+def test_copy_limit():
+    # A computed count over the limit drops the part with the count in the message, and
+    # no frame exists before the refusal (AF-145). `tests/copy_limit.rs` holds the same
+    # table for the Rust kernel.
+    def result(layout):
+        src = f"""unit = shape {{ part u = cube(0.1)
+  part w = cube(0.1) |> move((1, 0, 0)) }}
+t = shape {{
+  let n = 100000
+  part base = cube(1)
+  part a = {layout}
+}}"""
+        prog = parse(src)
+        sd = next(x for x in prog if getattr(x, "name", "") == "t")
+        before = len(E.EVAL_SKIPS)
+        parts = dict(E.eval_shape(sd, {}, program=prog))
+        skips = [m for _, name, m in E.EVAL_SKIPS[before:] if name == "a"]
+        del E.EVAL_SKIPS[before:]
+        return ("a" in parts), skips
+
+    over = "`{}` makes {} copies, and the limit is 10000 for one array"
+    nested = ("`{}` makes more than 10000 copies with the arrays inside it, and the limit "
+              "is 10000 for one array")
+    for layout, msg in [
+        ("grid(rows: n, cols: n, gap: 1) of { cube(0.1) }", over.format("grid", 10 ** 10)),
+        ("grid(rows: n * n, cols: n * n) of { cube(0.1) }",
+         over.format("grid", "more than 10^15")),
+        ("linear(count: n, offset: (1, 0, 0)) of { unit() }", over.format("linear", n := 100000)),
+        ("ring(count: n, radius: 1) of { cube(0.1) }", over.format("ring", n)),
+        ("map(count: n) of { cube(0.1) }", over.format("map", n)),
+        ("chain(count: n) of { unit() }", over.format("chain", n)),
+        ("grid(rows: n, cols: 1) on (planar(normal: (0, 0, 1)) on base) of { cube(0.1) }",
+         over.format("grid", n)),
+        ("linear(count: n) on (planar(normal: (0, 0, 1)) on base) of { cube(0.1) }",
+         over.format("linear", n)),
+        ("cube(1) |> panel(rows: n, cols: 1, gap: 0.000001)", over.format("panel", n)),
+        ("cube(1) |> fracture(nx: n)", over.format("fracture", n)),
+        ("linear(count: 101, offset: (0, 1, 0)) of { "
+         "(linear(count: 100, offset: (1, 0, 0)) of { cube(0.1) }) |> move((0, 0, 1)) }",
+         nested.format("linear")),
+        ("linear(count: 5001, offset: (1, 0, 0)) of { unit() }", nested.format("linear")),
+    ]:
+        made, skips = result(layout)
+        ok(f"copy limit: {layout[:40]}", not made and skips == [f"EvalError: E-ARG: {msg}"],
+           f"{made} {skips}")
+    made, skips = result("linear(count: 100, offset: (0, 1, 0)) of { "
+                         "linear(count: 100, offset: (1, 0, 0)) of { cube(0.1) } }")
+    ok("copy limit: 10000 nested copies are legal", made and not skips, f"{skips}")
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -7504,6 +7602,7 @@ CASES = (
     test_loft_correspondence,
     test_loft_through,
     test_loft_sections,
+    test_hull,
     test_region_round,
     test_path_pieces,
     test_exact_curve,
@@ -7530,6 +7629,7 @@ CASES = (
     test_mirror_at,
     test_mirror_oblique_rig,
     test_chart_coord_nonfinite,
+    test_copy_limit,
     test_rotation_pivot_about,
     test_pattern_head,
     test_texture_decode,

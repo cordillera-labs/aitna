@@ -21,13 +21,13 @@ export const EXAMPLE_CAPTIONS = {
   "faceted_gem.aitna": "Eleven lines: one solid, two chained bevels on a planar face set.",
   "gyro_gimbal.aitna": "Three rings swept along exact circles, each with a flow charge racing it.",
   "planetary_gearbox.aitna": "One page: choose a planet count and a tooth count, and involute gears, bearings and bolts follow.",
-  "hexapod.aitna": "One drive clock, a coupled hip/knee chain, a per-copy phase offset — it walks.",
+  "hexapod.aitna": "A six-legged walker: one clock, six legs from one expression, and the leg solves its joints and its rams from the path of the foot.",
   "solar_concentrator.aitna": "A solar plant: one sun-angle drive aims a nested, indexed field of faceted heliostats at a glowing receiver.",
   "spectrum_ring.aitna": "Animated per-copy scale sends a wave around eighteen bars.",
   "gear_spinner_beacon.aitna": "Two joints, three kinds of motion, periods chosen to seam at 4.8 s.",
   "hazard_bollard.aitna": "The materials slot: a surface on a body, a seam-correct uv chart, a channel-valued roughness.",
   "chalice.aitna": "A closed XZ polyline revolved into a thin-walled bowl.",
-  "iris_hatch.aitna": "One aperture param opens six blades; animate … pingpong loops it.",
+  "iris_hatch.aitna": "A powered iris in the floor: one param turns the blades, the slotted ring, the ram and the beacons, over a lit shaft.",
   "portal_harbor_crane.aitna": "A dockside crane at work: one clock drives travel, slew, level luffing, hoist and grab, on rams from the mechanism library.",
   "sensor_tower.aitna": "A coastal watchtower: a turning radar, and two pan/tilt heads that wake on one alert param."
 };

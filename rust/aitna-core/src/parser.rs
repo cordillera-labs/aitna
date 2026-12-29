@@ -71,6 +71,94 @@ pub enum ParseError {
     /// `unit_no_operand_msg` (`parser_postfreeze.py`, the same texts). See
     /// `stray_unit` for the detection.
     StrayUnit { span: Span, op: &'static str, why: UnitFault },
+    /// An expression over one of the two depth limits ([`MAX_BRACKETS`],
+    /// [`MAX_OPERATORS`]). `span` is the first token over the limit and `depth`
+    /// is the greatest depth of the program. Parity twin of the reference's
+    /// `too_deep_msg`.
+    TooDeep { span: Span, kind: &'static str, depth: usize, limit: usize },
+}
+
+/// The most brackets that can be open at one token. The reference holds the same
+/// value (`parser_postfreeze.MAX_BRACKETS`). The deepest corpus program has 12.
+///
+/// Every pass over a tree recurses once per level. Without a limit a deep source
+/// ended the process with a stack overflow, and an abort in the browser ends the
+/// wasm instance.
+pub const MAX_BRACKETS: usize = 64;
+/// The most operators on one path down an expression, as [`check_depth`] counts
+/// them (`parser_postfreeze.MAX_OPERATORS`). The deepest corpus program has 24.
+pub const MAX_OPERATORS: usize = 500;
+
+/// Refuse a program with too many open brackets, or with an expression that is
+/// too many operators deep, before the parser recurses into it.
+///
+/// The operator depth is an upper bound of the depth of the tree: the operators and
+/// clause words between two separators (`,` or a statement end), plus the deepest
+/// operand among them, plus the same count for each bracket pair around it. A
+/// bracket pair is one level, and so is each further pair on one operand (`f(a)(b)`).
+fn check_depth(toks: &[Tok], spans: &[(u32, u32)]) -> Result<(), ParseError> {
+    // per open bracket: operators, pairs on this operand, deepest operand, deepest part
+    let mut levels = vec![[0usize; 4]];
+    // the operators of the levels around the innermost one
+    let mut outside = 0;
+    // (the greatest depth, the index of the first token over the limit)
+    let mut brackets = (0, None);
+    let mut operators = (0, None);
+    for (i, t) in toks.iter().enumerate() {
+        let n = levels.len() - 1;
+        let top = &mut levels[n];
+        match t {
+            Tok::Newline | Tok::Op { op: Op::Comma, .. } => {
+                *top = [0, 0, 0, top[3].max(top[0] + top[2])];
+                continue;
+            }
+            Tok::Op { op: Op::RParen | Op::RBrack | Op::RBrace, .. } => {
+                if n > 0 {
+                    let part = top[3].max(top[0] + top[2]);
+                    levels.pop();
+                    let top = &mut levels[n - 1];
+                    outside -= top[0] + top[1];
+                    top[2] = top[2].max(top[1] + part);
+                }
+            }
+            Tok::Op { op: Op::LParen | Op::LBrack | Op::LBrace, .. } => {
+                top[1] += 1;
+                outside += top[0] + top[1];
+                levels.push([0; 4]);
+            }
+            Tok::Op { op: Op::Colon | Op::Eq, .. } => {}
+            // a field access stays on its operand
+            Tok::Op { op: Op::Dot, .. } => top[0] += 1,
+            Tok::Op { .. }
+            | Tok::Name(
+                "union" | "difference" | "intersect" | "boundary" | "of" | "on" | "along" | "from"
+                | "with",
+            ) => {
+                top[0] += 1;
+                top[1] = 0;
+            }
+            _ => {}
+        }
+        let top = levels[levels.len() - 1];
+        for (seen, depth, limit) in [
+            (&mut brackets, levels.len() - 1, MAX_BRACKETS),
+            (&mut operators, outside + top[0] + top[1].max(top[2]), MAX_OPERATORS),
+        ] {
+            seen.0 = depth.max(seen.0);
+            if depth > limit && seen.1.is_none() {
+                seen.1 = Some(i);
+            }
+        }
+    }
+    for (kind, (depth, at), limit) in
+        [("brackets", brackets, MAX_BRACKETS), ("operators", operators, MAX_OPERATORS)]
+    {
+        if let Some(i) = at {
+            let (start, end) = spans[i];
+            return Err(ParseError::TooDeep { span: Span { start, end }, kind, depth, limit });
+        }
+    }
+    Ok(())
 }
 
 /// Why the grammar refused a postfix angle unit.
@@ -138,6 +226,7 @@ impl ParseError {
             ParseError::AppliedValue { span, .. } => *span,
             ParseError::PipeAfterClause { span, .. } => *span,
             ParseError::StrayUnit { span, .. } => *span,
+            ParseError::TooDeep { span, .. } => *span,
         }
     }
 
@@ -189,6 +278,10 @@ impl ParseError {
                     ),
                 }
             }
+            ParseError::TooDeep { kind, depth, limit, .. } => format!(
+                "this expression is too deep: {depth} levels of {kind}, and the limit is \
+                 {limit}. Give an inner part of it a name with `let`."
+            ),
             ParseError::PipeAfterClause { key, .. } => {
                 let eg = if key == "ease" {
                     " — e.g. `ease: (back.out |> clamp(0, 1))` or `ease: clamp(back.out, 0, 1)`"
@@ -215,6 +308,7 @@ impl std::fmt::Display for ParseError {
             ParseError::AppliedValue { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::PipeAfterClause { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::StrayUnit { .. } => write!(f, "parse error: {}", self.message()),
+            ParseError::TooDeep { .. } => write!(f, "parse error: {}", self.message()),
         }
     }
 }
@@ -1476,10 +1570,14 @@ fn locate_applied_bracket(src: &str, from: u32) -> (Span, String) {
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
     let _t = crate::timings::span(crate::timings::Stage::Parse);
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
+    check_depth(&toks, &spans)?;
     let stmts = aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     if let Some(from) = find_applied_value(&stmts) {
         let (span, token) = locate_applied_bracket(src, from);
         return Err(ParseError::AppliedValue { span, token });
+    }
+    if src.contains("hull") {
+        crate::level::mark(&stmts);
     }
     Ok(stmts)
 }
@@ -1487,6 +1585,7 @@ pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
 /// Parse a single post-freeze expression.
 pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
+    check_depth(&toks, &spans)?;
     let expr = aitna::single_expr(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     let mut hits = Vec::new();
     walk_expr_for_applied_value(&expr, &mut hits);
@@ -1506,6 +1605,45 @@ mod tests {
             StmtKind::Shape { body, .. } => body,
             _ => panic!("not a shape"),
         }
+    }
+
+    /// The two depth limits, at the limit and one over it. The same cases are in
+    /// `run_tests.py` (`DEPTH_CASES`), with the same messages.
+    #[test]
+    fn an_expression_over_a_depth_limit_is_refused() {
+        let over = |src: &str| match parse_expr(src) {
+            Ok(_) => String::new(),
+            Err(e) => e.message(),
+        };
+        let nest = |open: &str, n: usize| format!("{}1{}", open.repeat(n), ")".repeat(n));
+        let brackets = |d: usize| {
+            format!(
+                "this expression is too deep: {d} levels of brackets, and the limit is 64. \
+                 Give an inner part of it a name with `let`."
+            )
+        };
+        let operators = brackets(501).replace("brackets", "operators").replace("64", "500");
+        assert_eq!(over(&nest("(", 64)), "");
+        assert_eq!(over(&nest("(", 65)), brackets(65));
+        assert_eq!(over(&nest("(", 50000)), brackets(50000));
+        assert_eq!(over(&nest("abs(", 64)), "");
+        // a call is one level below its operator
+        for (op, max) in [("+1", 500), (".b", 500), (" |> f(1)", 499), (" union f(1)", 499)] {
+            assert_eq!(over(&format!("a{}", op.repeat(max))), "", "{op}");
+            assert_eq!(over(&format!("a{}", op.repeat(max + 1))), operators, "{op}");
+        }
+        for op in ["-", "√", "∂", "boundary "] {
+            assert_eq!(over(&format!("{}a", op.repeat(501))), operators, "{op}");
+        }
+        // a chain AFTER the brackets is above them in the tree
+        let chain = |n: usize| format!("{}{}", nest("(", 60), "+1".repeat(n));
+        assert_eq!(over(&chain(440)), "");
+        assert_eq!(over(&chain(441)), operators);
+        // a second argument list is above the first
+        assert_eq!(over(&format!("a{}", "(1)".repeat(500))), "");
+        assert_eq!(over(&format!("a{}", "(1)".repeat(501))), operators);
+        // the items of a list are beside each other, not below
+        assert_eq!(over(&format!("[{}a]", "a+a+a, ".repeat(2000))), "");
     }
 
     // ---- real-span coverage (Stage 2) ----
