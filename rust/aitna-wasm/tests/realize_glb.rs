@@ -929,12 +929,16 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// "Equal corners of a textured part are one vertex"): the two textured assets write fewer
 /// vertices, and all three write 16-bit indices. Read through the indices, each corner has
 /// the same bits in each attribute as before.
+///
+/// Re-pinned a ninth time, deliberately, for the frame law (DECISIONS, "The first direction of a
+/// swept profile"): each tube of `hologram_conduit_cube` starts its ring of points at another
+/// corner of the same circle. The surface, its area and the byte length are unchanged.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
         ("eval__programs__weld_probe.aitna", 1_702_068, 0x216c_1d51_fce5_3624),
-        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x5468_56b6_fd76_05a6),
+        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0xbe14_864d_2076_f6ee),
         ("eval__programs__tex_flow_probe.aitna", 5_348, 0xf1a1_498d_c0e8_8350),
     ];
     for (asset, len, hash) in want {
