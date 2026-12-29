@@ -55,12 +55,9 @@ channel stays in the atlas:
 | 0.7 mm + 1.0001 mm | atlas | 2.3 % |
 
 - **The last two rows printed nothing (AF-294).** The export now gives an advisory when a raster holds
-  less than 4 of the 48 texels that a repeat asks for (`atlas::COARSE_HELD`). Its name `W-TEX-DENSITY` is
-  PROVISIONAL and waits for the user. The files do not change. Of 348 models in `aitna/gallery`,
-  `aitna/eval/programs` and `aitna/assets/lib`, 344 export, 35 have a raster of this kind, and 7 give the
-  warning: `tread_plate`, `grimy_workbench`, `gauge_tick_dial`, `tapered_stud_strip`,
-  `scuffed_deck_plate`, `iris_hatch` and `sensor_tower`. `--texture-size 1024` gives the same 7, because
-  the default stops at 1024. A limit of 2 texels gives 5 models, and a limit of 8 gives 15.
+  less than a third of the texels that show a pattern (`atlas::COARSE`), after the default raster has
+  grown. Its name `W-TEX-DENSITY` is PROVISIONAL and waits for the user. Of the 344 models that export,
+  1 give it: `tread_plate`.
 - `pitch: 0.2 / n` is a choice of the AUTHOR of the library material. A user who needs a line of 0.7 mm
   writes 0.7 mm.
 - **A `wave` of `pitch: p` repeats at `p·π²/10`, which is 0.987 p, in each kernel.** The factor is the
@@ -95,17 +92,24 @@ suites too, so compare them with each other only as an order of size.
 - **The rule.** A raster of at most 1024 px stays when it holds enough texels for one repeat of each
   pattern: 12 for a smooth one, a quarter of what `atlas::density` asks (`texbake::AUTO_HOLD`), and half
   of it for one with hard edges, which is 20 for `dots` (`EDGE_HOLD`). Otherwise the exporter takes the
-  smallest raster that holds them, with fine texels along `X` only for a `wave`.
+  smallest raster that holds them.
+- **Each axis of the part asks on its own**, because a `scale:` pattern repeats by each side of the box.
+  The first form read the shortest side for all of them and made `grimy_workbench` worse than before.
+- **Texels are SQUARE in a chart whose two axes have a pattern.** The mip level of a viewer with no
+  anisotropic filter follows the finer axis. With fine texels on X alone, a checker beside a `wave` of
+  2 mm had an error of 36 at a pixel of 4 mm, against 10 before the change (RMS × 100, linear). Square
+  texels give 9. An axis with no pattern keeps texels 8 times longer.
 - **Why these numbers.** Measured on the 344 models that export:
 
   | Share for a smooth pattern, for a hard edge | Models that change | Their files | Their GPU memory |
   |---|---|---|---|
   | 1, 1 | 31 | 89 to 275 MB | 552 to 5165 MB |
   | ¼, 1 | 26 | 76 to 117 MB | 463 to 2236 MB |
-  | **¼, ½** | **25** | **76 to 112 MB** | **440 to 1682 MB** |
+  | ¼, ½, the first form | 25 | 76 to 112 MB | 440 to 1682 MB |
+  | **¼, ½, by axis and square** | **21** | **63 to 94 MB** | **394 to 1278 MB** |
   | ¼, ¼ | 17 | 59 to 92 MB | 348 to 1204 MB |
 
-  The other 319 are equal byte for byte.
+  The other 323 are equal byte for byte.
 - **Beside the direct viewport**, `night_runner` from near: the mean difference of a pixel was 0.97 of 255,
   it is 0.56 with a quarter for each pattern, and 0.39 with the rule. The 99th percentile went from 24 to
   15 and to 10. The dots of the livery were blurs, and are discs with a slightly rough edge now.
@@ -115,7 +119,7 @@ suites too, so compare them with each other only as an order of size.
   memory and 25 s.
 - **A pattern that the limit cannot show keeps the raster of 1024** and gives the warning of AF-294. Noise
   that no texel resolves does not compress: `tread_plate` would grow from 2 to 30 MB and still not show it.
-- **The heaviest change** is `scuffed_deck_plate`, from 1.3 to 12.9 MB, which holds 14 % at the limit.
+- **The heaviest change** is `scuffed_deck_plate`, from 1.3 to 10.0 MB.
 
 ## A composed `normal:`
 
