@@ -3,6 +3,15 @@
   "repository": "https://github.com/cordillera-labs/aitna",
   "models": [
     {
+      "name": "stewart_platform",
+      "source": "aitna/gallery/stewart_platform.aitna",
+      "title": "Stewart platform",
+      "text": "Six legs change length together and move one plate in all six directions. Each leg solves its own two bends and its own stroke.",
+      "alt": "Six electric actuators in pairs hold a drilled metal plate over a round base.",
+      "view": [2.2, -6.5, 2.4],
+      "manual": { "show": 0 }
+    },
+    {
       "name": "planetary_gearbox",
       "source": "aitna/gallery/planetary_gearbox.aitna",
       "title": "Planetary gearbox",
