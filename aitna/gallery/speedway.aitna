@@ -314,7 +314,9 @@ fn car_slash_row(x: Scalar, wide: Scalar, j: Scalar): Path = polyline([car_over(
 fn car_short_row(x0: Scalar, x1: Scalar, z: Scalar): Path = polyline([car_side(car_mix(x0, x1, 0), z, 0.0015), car_side(car_mix(x0, x1, 0.5), z, 0.0015), car_side(car_mix(x0, x1, 1), z, 0.0015)])
 fn car_slash_side(x0: Scalar, x1: Scalar, wide: Scalar, t: Scalar): Path = car_short_row(car_mix(x0, x1, t), car_mix(x0, x1, t) + wide, car_mix(car_top(x0) - 2.2 * car_turn(x0), 0.126, t))
 fn car_slash(x0: Scalar, x1: Scalar, wide: Scalar, dx: Scalar): Surface = loft([car_slash_row(x0 + dx, wide, 0.4), car_slash_row(x0 + dx, wide, 1), car_slash_row(x0 + dx, wide, 1.125), car_slash_row(x0 + dx, wide, 1.25), car_slash_row(x0 + dx, wide, 1.375), car_slash_row(x0 + dx, wide, 1.5), car_slash_row(x0 + dx, wide, 1.625), car_slash_row(x0 + dx, wide, 1.75), car_slash_row(x0 + dx, wide, 1.875), car_slash_row(x0 + dx, wide, 2), car_slash_side(x0 + dx, x1 + dx, wide, 0), car_slash_side(x0 + dx, x1 + dx, wide, 0.2), car_slash_side(x0 + dx, x1 + dx, wide, 0.4), car_slash_side(x0 + dx, x1 + dx, wide, 0.6), car_slash_side(x0 + dx, x1 + dx, wide, 0.8), car_slash_side(x0 + dx, x1 + dx, wide, 1)], ruled: true)
-fn car_hood_stripe(p0: Scalar, p1: Scalar): Surface = loft(car_hood_line(p0, 0, 0.995, 0.0024), car_hood_line(p1, 0, 0.995, 0.0024))
+# a stripe has the points of the hood below it, so that it cannot cut a corner
+fn car_hood_edge(p: Scalar): Path = polyline([car_hood(p, 0, 0.0024), car_hood(p, 0.0833, 0.0024), car_hood(p, 0.1667, 0.0024), car_hood(p, 0.25, 0.0024), car_hood(p, 0.3333, 0.0024), car_hood(p, 0.4167, 0.0024), car_hood(p, 0.5, 0.0024), car_hood(p, 0.5834, 0.0024), car_hood(p, 0.6667, 0.0024), car_hood(p, 0.75, 0.0024), car_hood(p, 0.8334, 0.0024), car_hood(p, 0.9167, 0.0024), car_hood(p, 0.995, 0.0024)])
+fn car_hood_stripe(p0: Scalar, p1: Scalar): Surface = loft(car_hood_edge(p0), car_hood_edge(p1))
 fn car_deck_line(p: Scalar): Path = polyline([car_deck(p, 1, 0.0015), car_deck(p, 0.85, 0.0015), car_deck(p, 0.7, 0.0015), car_deck(p, 0.5, 0.0015), car_deck(p, 0.25, 0.0015), car_deck(p, 0, 0.0015)])
 fn car_deck_stripe(p0: Scalar, p1: Scalar): Surface = loft(car_deck_line(p0), car_deck_line(p1))
 fn car_roof_line(s: Scalar, lift: Scalar): Path = polyline([car_roof(s, 1, lift), car_roof(s, 0.93, lift), car_roof(s, 0.85, lift), car_roof(s, 0.76, lift), car_roof(s, 0.5, lift), car_roof(s, 0.25, lift), car_roof(s, 0.12, lift), car_roof(s, 0.06, lift), car_roof(s, 0, lift)])
@@ -346,7 +348,7 @@ fn car_badges(layout: Scalar): Group = group([
     # two racing stripes over the hood
     mirror(axis: y) of { car_hood_stripe(0.045, 0.125) },
     car_tail_tag(-0.26, 0.26, 0.44, 0.53),
-    mirror(axis: y) of { group([car_tag(-0.60, -0.46, 0.60, 0.70, -0.03), car_tag(-0.78, -0.64, 0.60, 0.70, -0.03), car_tag(-0.78, -0.46, 0.54, 0.57, 0), car_tag(-0.2, 0.38, 0.165, 0.235, 0.02)]) }]) }])
+    mirror(axis: y) of { group([car_tag(-0.60, -0.46, 0.60, 0.70, -0.03), car_tag(-0.78, -0.64, 0.60, 0.70, -0.03), car_tag(-0.78, -0.46, 0.54, 0.57, 0), car_tag(-0.2, 0.32, 0.165, 0.235, 0.02)]) }]) }])
 
 # ---- glass ----
 fn car_right(item: Shape): Shape = item |> scale((1, -1, 1))       # a thing of the left side, on the right side
