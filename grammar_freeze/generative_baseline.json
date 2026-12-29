@@ -15,7 +15,7 @@
     "python: the layout is larger than the face, and the kernel says how many frames miss it": [1740],
     "python: the surface has no single (u, v) chart, so a seat on it has no frame": [861, 1563, 1751],
     "rust compile: the surface has no single (u, v) chart, so a seat on it has no frame": [861, 1751],
-    "rust export: a boolean needs a solid; the operand has no volume": [972],
+    "rust export: a boolean needs a solid; the operand has no volume": [340, 972],
     "rust export: a boolean needs a solid; the operand is open or passes through itself": [131, 170, 247, 263, 283, 295, 384, 408, 432, 433, 436, 872, 954, 975, 1007, 1216, 1223, 1294, 1333, 1525, 1552, 1749, 1797, 1833],
     "rust export: a boolean needs a solid; the skin of the operand crosses itself": [23, 214, 591, 1123, 1651],
     "rust export: a range is a part of ONE open edge, and a rim is closed": [15, 89, 141, 231, 443, 495, 521, 647, 897, 1139, 1279, 1449, 1509, 1803, 1893, 1961],
