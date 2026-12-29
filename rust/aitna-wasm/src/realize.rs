@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use aitna_core::anim::{
-    bake_clips_shared, bake_material_clip, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
+    bake_clips_shared, bake_material_clips, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
 };
 use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
@@ -387,14 +387,14 @@ fn realize_envelope(
     let anim = bake_animation(
         name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs,
     );
-    let mat_clip = material_clip(
+    let mat_clips = material_clips(
         prof, name, body, src, path, params, &prog, base_dir, resolver, &ir,
     );
     assemble(
         &ir.shape,
         &real,
         &anim,
-        mat_clip.as_ref(),
+        &mat_clips,
         base_dir,
         prof,
         texture_size,
@@ -688,7 +688,7 @@ fn bake_animation_shared(
 
 /// The APPEARANCE clip of `ir` for the profile `prof`.
 #[allow(clippy::too_many_arguments)]
-fn material_clip(
+fn material_clips(
     prof: &Profile,
     name: &str,
     body: &[aitna_core::ast::Stmt],
@@ -699,15 +699,15 @@ fn material_clip(
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
     ir: &aitna_core::ir::AssetIR,
-) -> Option<MaterialClip> {
+) -> Vec<MaterialClip> {
     // Sampled only for a target that reads a pointer channel. `generic` asks
     // for none of this and pays nothing, which is what keeps its output
     // byte-identical to the output before profiles existed.
     if !prof.takes_pointer() {
-        return None;
+        return Vec::new();
     }
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        bake_material_clip(
+        bake_material_clips(
             name,
             body,
             src,
@@ -722,7 +722,7 @@ fn material_clip(
     }))
     .ok()
     .and_then(Result::ok)
-    .flatten()
+    .unwrap_or_default()
 }
 
 /// Write the GLB and the review of a realized asset. `shape` is the IR's
@@ -732,7 +732,7 @@ fn assemble(
     shape: &str,
     real: &Realized,
     anim: &Animation,
-    mat_clip: Option<&MaterialClip>,
+    mat_clips: &[MaterialClip],
     base_dir: Option<&Path>,
     prof: &'static Profile,
     texture_size: Option<u32>,
@@ -756,7 +756,7 @@ fn assemble(
         clips,
         base_dir,
         prof,
-        mat_clip,
+        mat_clips,
         texture_size,
         warm,
     );
@@ -794,12 +794,20 @@ fn assemble(
     // channels it replays and the loop it replays them over. A consumer plays
     // the `material` animation ALONGSIDE the node clip — the two loops are
     // independent, so their durations differ and both are stated.
-    if let Some(mc) = mat_clip.filter(|_| report.pointer_channels > 0) {
-        review["target"]["material_clip"] = serde_json::json!({
-            "channels": mc.channels,
-            "duration": mc.duration,
-            "keys": mc.times.len(),
-        });
+    // `material_once` is the clip of the `once` channels.
+    if report.pointer_channels > 0 {
+        for mc in mat_clips {
+            let key = if mc.once {
+                "material_once_clip"
+            } else {
+                "material_clip"
+            };
+            review["target"][key] = serde_json::json!({
+                "channels": mc.channels,
+                "duration": mc.duration,
+                "keys": mc.times.len(),
+            });
+        }
     }
     // A `--clip` note — an unknown channel, an empty clip, a channel in no clip
     // — reaches the consumer as an advisory. `export.py` prints the same text.
@@ -832,15 +840,16 @@ fn assemble(
                     .collect::<Vec<_>>());
             }
         }
-        for c in animated.iter().filter(|c| c.once) {
+        let once = animated.iter().filter(|c| c.once).map(|c| c.name.as_str());
+        for name in once.chain(report.material_once.then_some(MATERIAL_ONCE)) {
             notes.push(serde_json::json!({
                 "code": "I-ANIM-ONCE",
-                "channel": c.name,
+                "channel": name,
                 "message": format!(
                     "the clip `{}` plays one time and holds its last pose. glTF has no field \
                      for this, so the file states it in the `extras` of the animation \
                      (`aitna_playback: once`), and the player must not repeat the clip",
-                    c.name
+                    name
                 ),
             }));
         }
@@ -3038,7 +3047,7 @@ fn build_glb(
     clips: &[GltfClip],
     base_dir: Option<&Path>,
     prof: &Profile,
-    mat_clip: Option<&MaterialClip>,
+    mat_clips: &[MaterialClip],
     texture_size: Option<u32>,
     warm: Option<BakeWarm>,
 ) -> (Vec<u8>, ExportReport) {
@@ -3627,12 +3636,14 @@ fn build_glb(
     }
     // The POINTER lowering, for a target that reads it. It runs after the
     // materials exist, because a channel addresses a material by INDEX.
-    let mut report = match mat_clip {
-        Some(mc) if prof.takes_pointer() => {
-            write_material_animation(&mut doc, &mut bin, prof, mc, &mat_mid)
+    let mut report = ExportReport::default();
+    if prof.takes_pointer() {
+        for mc in mat_clips {
+            write_material_animation(&mut doc, &mut bin, prof, mc, &mat_mid, &mut report);
         }
-        _ => ExportReport::default(),
-    };
+    }
+    report.materials_animated.sort();
+    report.materials_animated.dedup();
     report.profile = prof.name;
     report.triplanar_slots = triplanar_slots;
     report.mixed_space_slots = metric_sets.mixed_space_slots;
@@ -3893,8 +3904,7 @@ fn write_animation(
             "channels": channels,
         });
         if clip.once {
-            // glTF 2.0 stores keyframes and says nothing about loops (§3.11)
-            anim["extras"] = serde_json::json!({ "aitna_playback": "once" });
+            mark_once(&mut anim);
         }
         animations.push(anim);
     }
@@ -3934,6 +3944,8 @@ struct ExportReport {
     extensions: Vec<String>,
     pointer_channels: usize,
     materials_animated: Vec<String>,
+    /// The file holds the clip [`MATERIAL_ONCE`].
+    material_once: bool,
     /// The writer had to declare `KHR_materials_emissive_strength` for a
     /// pointer channel to address it, on a material whose static strength did
     /// not need it.
@@ -4026,16 +4038,26 @@ fn unwrapped_offsets(flow: &[f64]) -> Vec<f64> {
     out
 }
 
+/// State in the file that a player must not repeat `anim`. glTF 2.0 stores
+/// keyframes and says nothing about loops (§3.11).
+fn mark_once(anim: &mut serde_json::Value) {
+    anim["extras"] = serde_json::json!({ "aitna_playback": "once" });
+}
+
+/// The animation of the material channels that play one time. Those that repeat
+/// are in the animation `material`.
+const MATERIAL_ONCE: &str = "material_once";
+
 fn write_material_animation(
     doc: &mut serde_json::Value,
     bin: &mut Vec<u8>,
     prof: &Profile,
     mc: &MaterialClip,
     mats: &[MatRec],
-) -> ExportReport {
-    let mut report = ExportReport::default();
+    report: &mut ExportReport,
+) {
     if mc.times.len() < 2 {
-        return report;
+        return;
     }
     let mut buf = AnimBuf::new(doc);
     let mut samplers: Vec<serde_json::Value> = Vec::new();
@@ -4149,7 +4171,7 @@ fn write_material_animation(
 
     if channels.is_empty() {
         bin.truncate(mark); // `buf` is dropped unflushed, so no view names them
-        return report;
+        return;
     }
     // A pointer channel addresses a property the document must CONTAIN. A
     // material whose static strength is 1.0 carries no emissive-strength
@@ -4163,23 +4185,29 @@ fn write_material_animation(
         }
     }
     buf.flush(doc);
-    let anim = serde_json::json!({
-        "name": "material",
+    let mut anim = serde_json::json!({
+        "name": if mc.once { MATERIAL_ONCE } else { "material" },
         "samplers": samplers,
         "channels": channels,
     });
+    if mc.once {
+        mark_once(&mut anim);
+        report.material_once = true;
+    }
     match doc["animations"].as_array_mut() {
         Some(a) => a.push(anim),
         None => doc["animations"] = serde_json::json!([anim]),
     }
-    report.pointer_channels = channels.len();
-    report.extensions.push("KHR_animation_pointer".into());
+    report.pointer_channels += channels.len();
+    let mut declare = |e: &str| {
+        if !report.extensions.iter().any(|x| x == e) {
+            report.extensions.push(e.into());
+        }
+    };
+    declare("KHR_animation_pointer");
     if uses_transform {
-        report.extensions.push("KHR_texture_transform".into());
+        declare("KHR_texture_transform");
     }
-    report.materials_animated.sort();
-    report.materials_animated.dedup();
-    report
 }
 
 #[cfg(test)]

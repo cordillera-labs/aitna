@@ -6047,6 +6047,20 @@ def test_path_pieces():
     ok("pieces: polyline is one line per span", len(poly.pieces) == 3, str(poly.pieces))
     coherent("polyline (exact)", poly, 1)
 
+    # a CLOSED catmull is a smooth loop: the point where the list starts does not
+    # change the curve (AF-173). Each span reads only its own four points, so the
+    # samples are the same bits, turned.
+    net = ["(0,0,0)", "(1,0.5,0)", "(2,-0.5,0.25)", "(0.3,-1.7,0.1)"]
+    loops = [_path(f"catmull([{', '.join(net[k:] + net[:k] + [net[k]])}])") for k in range(4)]
+    ring = list(loops[0].pts[:-1])
+    ok("pieces: a closed catmull does not depend on its first point",
+       all(_bits(lp.pts) == _bits(ring[10 * k:] + ring[:10 * k] + [ring[10 * k % 40]])
+           for k, lp in enumerate(loops)))
+    coherent("a closed catmull", loops[1], 10)
+    there = _path("catmull([(0,0,0), (1,0,0), (0,0,0)])")
+    ok("pieces: a catmull there and back has two different points — it is not a loop",
+       there.pieces[0].c1 == (0.5, 0.0, 0.0), str(there.pieces[0]))
+
     cat = _path("catmull([(0,0,0), (1,0.5,0), (2,-0.5,0.25), (3,0,0)])")
     ok("pieces: catmull is one cubic per span",
        [type(x).__name__ for x in cat.pieces] == ["Cubic"] * 3, str(cat.pieces))

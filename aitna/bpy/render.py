@@ -2208,7 +2208,7 @@ def pick_anim_param(sd, requested):
 
 
 def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
-              loop_secs=None):
+              loop_secs=None, once=False):
     """Keyframe the native rig over `nframes` — the shared drive core used by both
     render.main() and the geo tests, so both exercise the SAME path (not a
     re-implementation).  Direct joint channels follow their own sweep; coupled
@@ -2218,7 +2218,10 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
     Channels run at their RELATIVE rates inside one seamless loop: the GIF spans
     the loop duration T (lcm of the channel periods); a channel of period p runs
     T/p cycles, so a slow azimuth and a faster nod precess against each other.
-    Returns T (loop seconds, or None when no channel declared a period)."""
+    Returns T (loop seconds, or None when no channel declared a period).
+
+    With `once`, the clip plays one time: it lasts as long as its longest channel,
+    each channel stops at its last value, and key `nframes + 1` holds the end."""
     nodes = nodes if nodes is not None else PROGRAM
     base_dir = base_dir if base_dir is not None else BASE_DIR
     metas = [m for _, m in joint_keyed] + [m for _, m, _ in coupled]
@@ -2226,10 +2229,16 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
     # every channel (rig + appearance) precesses within one seamless GIF loop.
     T = loop_secs if loop_secs is not None else _loop_timebase([m.get("period") for m in metas])
     cyc = (lambda m: max(1, round(T / m["period"])) if (T and m.get("period")) else 1)
+
+    def values(m):
+        if not once:
+            return sweep_values(m, nframes, cyc(m))
+        n = T / m["period"] if (T and m.get("period")) else 1.0
+        return [_rigmath.sweep_value(m, i / nframes * n) for i in range(nframes + 1)]
     for nm, meta in joint_keyed:
-        keyframe_joint(rig[nm], sweep_values(meta, nframes, cyc(meta)))
+        keyframe_joint(rig[nm], values(meta))
     for pname, meta, targets in coupled:
-        sweep = sweep_values(meta, nframes, cyc(meta))
+        sweep = values(meta)
         tracks = {jn: [] for jn in targets}
         for s in sweep:
             dv = E.dof_values(sd, {pname: s}, program=nodes, base_dir=base_dir)

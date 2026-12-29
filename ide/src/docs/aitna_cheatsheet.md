@@ -90,7 +90,8 @@ Path(1)       circle(radius) · rect(w, h) · polyline([(x,y,z),…]) · catmull
               ALL path constructors are Framed (have a tangent), so any of them is a valid `sweep … along` rail.
               CLOSED vs open: a path is CLOSED when its last point ≈ its first (return the loop to its
               start) — `travel` then WRAPS around it; an open path CLAMPS at the ends. (`circle`/`rect` are
-              already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point.)
+              already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point. A closed
+              `catmull` is smooth there too, so it does not matter which point you start with.)
               segment(a, b)   (a straight 2-point edge — the 1-D handle `axis(segment(a, b))` wants)
               `axis(…)` reads a segment, inline or by name (`let ln: Path = segment(a, b)` … `axis(ln)`), or a
               direction `(x, y, z)` through the origin. A solid, a curve or a number is E-SORT.

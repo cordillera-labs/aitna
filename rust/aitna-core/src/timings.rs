@@ -72,7 +72,7 @@ pub enum Stage {
     /// prefix `atlas:` for the per-texel atlas bake.
     Bake,
     /// Sample the animation: [`crate::anim`]'s `bake_clip`,
-    /// `bake_named_clips`, `bake_material_clip` and `channel_tracks`. Each of
+    /// `bake_named_clips`, `bake_material_clips` and `channel_tracks`. Each of
     /// them compiles the shape again per key, so their compile time counts as
     /// [`Stage::Evaluate`].
     Animate,

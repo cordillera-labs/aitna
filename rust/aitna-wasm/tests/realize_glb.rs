@@ -972,7 +972,7 @@ fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
         name, body, src, Some(path), &params, &prog, None, &resolver,
     )
     .expect("the fixture compiles");
-    aitna_core::anim::bake_material_clip(
+    aitna_core::anim::bake_material_clips(
         name,
         body,
         src,
@@ -985,6 +985,7 @@ fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
         aitna_core::anim::DEFAULT_KEYS,
     )
     .expect("the material bake succeeds")
+    .pop()
     .expect("the fixture animates a material")
 }
 
@@ -1124,6 +1125,49 @@ fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
     // The "not exported" advisory must NOT fire: this target carries the motion.
     let notes = review["advisories"].as_array().cloned().unwrap_or_default();
     assert!(notes.iter().all(|a| a["code"] != "W-ANIM-MATERIAL"), "{notes:?}");
+}
+
+/// The `once` channels of a material are in their own clip, which says so (AF-174).
+#[test]
+fn a_once_material_channel_gets_a_clip_that_says_so() {
+    let src = |modes: [&str; 2]| {
+        format!(
+            "s = shape {{
+  param warm: ratio in 0..1 = 0
+  param pulse: ratio in 0..1 = 0
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((1, 0, 0))
+  finish a with:material(emission: (1, 0.3, 0.1), emission_strength: 1 + 4 * warm)
+  finish b with:material(emission: (0.1, 0.3, 1), emission_strength: 1 + 4 * pulse)
+  animate warm {} period: 3
+  animate pulse {} period: 2
+}}
+",
+            modes[0], modes[1]
+        )
+    };
+    let run = |modes| realize_src(&src(modes), "s.aitna", Some("babylon"));
+    let (glb, review) = run(["once", "pingpong"]);
+    let clips: Vec<(&str, bool)> = glb.doc["animations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["name"].as_str().unwrap(), a["extras"]["aitna_playback"] == "once"))
+        .collect();
+    assert_eq!(clips, [("material", false), ("material_once", true)]);
+    assert_profile_conformant(&glb.doc, "babylon");
+    let one = pointer_channels(&glb, "material_once");
+    assert_eq!(one.len(), 1, "the lamp that repeats is not in this clip");
+    assert_eq!((one[0].1[0], *one[0].1.last().unwrap()), (1.0, 5.0));
+    assert_eq!(review["target"]["material_once_clip"]["duration"], 3.0);
+    assert_eq!(review["target"]["material_clip"]["duration"], 2.0);
+    let marked = |r: &serde_json::Value| {
+        r["advisories"].as_array().into_iter().flatten().any(|a| a["code"] == "I-ANIM-ONCE")
+    };
+    assert!(marked(&review), "{review}");
+    let (glb, review) = run(["loop", "pingpong"]);
+    assert_eq!(glb.doc["animations"].as_array().unwrap().len(), 1);
+    assert!(!marked(&review));
 }
 
 /// Godot 4.4 imports pointer channels but fails to resolve a UV-offset one

@@ -920,6 +920,20 @@ These counts are today's minting constants. MEASURED 2026-08-02 over the corpus
 constructor's own `pts` in every case, and bit-equal to the polyline wire 2.2
 carried in `JointNode.path`.
 
+**The control points of a `catmull`.** The span from `P_i` to `P_{i+1}` is one `Cubic`
+over the four points `P_{i−1}, P_i, P_{i+1}, P_{i+2}`. Its tangent at `P_i` is
+`(P_{i+1} − P_{i−1})/2`. The list gives all four, except at its two ends:
+
+- An OPEN list doubles the end point: `P_{−1} = P_0` and `P_{n+1} = P_n`.
+- A list is CLOSED when `|P_n − P_0| ≤ 1e-9 · max |P_i − P_0|` and `n ≥ 3`. It takes the
+  neighbours across the seam: `P_{−1} = P_{n−1}` and `P_{n+1} = P_1`.
+
+So a closed `catmull` is C¹ at every point, and **the curve does not depend on the point
+of the loop where the list starts**: each span reads only its own four points. An author
+who wants a corner writes a `polyline`. A `[a, b, a]` list has two different points, so it
+is not a loop. The sections of a `loft([…])` stay an open list, because that body has two
+end caps (§3.4). Implementations: `pathmath._catmull_net`, `pathmath::catmull_ends`.
+
 **Baking a transform into the pieces.** A curve reaches the WIRE in world space
 (`JointNode.path_pieces`), so the carried transform is applied to the pieces at
 emission rather than at read time. Every kind is closed under a SIMILARITY: a

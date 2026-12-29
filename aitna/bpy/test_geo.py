@@ -1640,6 +1640,57 @@ def test_instanced_idle_channel():
         FAIL.append(f"instanced idle: raised {type(exc).__name__}: {exc}")
 
 
+ONCE_CLIPS = """
+two_slides = shape {
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((1, 0, 0))
+  joint j = slide a to:segment((0, 0, 0), (0, 0, 1)) -> t: distance in 0..1 rest: 0
+  joint k = slide b to:segment((0, 0, 0), (0, 0, 1)) -> u: distance in 0..1 rest: 0
+  animate j once period: 2
+  animate k pingpong period: 5
+}
+"""
+
+
+def test_export_once_clip():
+    """`export.py` puts a `once` channel in its own clip, with the mark that a player
+    reads and with the end pose as its last key (AF-174)."""
+    import bpy
+    import json
+    import struct
+    import subprocess
+    import tempfile
+    here = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as d:
+        src, out = os.path.join(d, "two_slides.aitna"), os.path.join(d, "o.glb")
+        with open(src, "w") as f:
+            f.write(ONCE_CLIPS)
+        run = subprocess.run([bpy.app.binary_path or "blender", "-b", "-P",
+                              os.path.join(here, "export.py"), "--", src, out, "--anim"],
+                             capture_output=True, text=True)
+        if not os.path.exists(out):
+            FAIL.append(f"export once: no GLB — {run.stdout[-300:]} {run.stderr[-300:]}")
+            return
+        with open(out, "rb") as f:
+            glb = f.read()
+    size = struct.unpack_from("<I", glb, 12)[0]
+    doc, data = json.loads(glb[20:20 + size]), glb[28 + size:]
+    marks = {a["name"]: a.get("extras") for a in doc["animations"]}
+    end = None
+    for a in doc["animations"]:
+        if a["name"] == "once":
+            acc = doc["accessors"][a["samplers"][a["channels"][0]["sampler"]]["output"]]
+            view = doc["bufferViews"][acc["bufferView"]]
+            at = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            keys = struct.unpack_from(f"<{3 * acc['count']}f", data, at)
+            end = max(abs(p - q) for p, q in zip(keys[:3], keys[-3:]))
+    good = (marks == {"once": {"aitna_playback": "once"}, "loop": None}
+            and end is not None and abs(end - 1.0) < 1e-5
+            and struct.unpack_from("<I", glb, 8)[0] == len(glb))
+    (PASS if good else FAIL).append(f"export once: its own clip, marked, to the end pose "
+                                    f"({marks}, travel {end})")
+
+
 # --- chain: the sequential accumulating fold. Segments stack tip-to-tail (the
 # bind pose) and each rides the previous via an auto-wired `on`-link, so a single
 # `phase` curls the whole tentacle and the deflection COMPOUNDS toward the tip.
@@ -6485,6 +6536,7 @@ def main():
     test_mechanism_tier()
     test_seat_zero_dof()
     test_instanced_idle_channel()
+    test_export_once_clip()
     test_polygon_realizes()
     test_non_planar_quad_split()
     test_shading_normals()

@@ -4428,7 +4428,7 @@ impl<'a> Env<'a> {
                 })))
             }
             // `catmull [p0, p1, …]` — the SMOOTH sibling of `polyline`: a uniform
-            // Catmull-Rom spline THROUGH the control points, endpoint-doubled
+            // Catmull-Rom spline THROUGH the control points; a closed list is a smooth loop
             // (`_call_catmull`, `evaluator.py:1517`). The reference delegates the
             // math to `pathmath.catmull_rom` so the checker reasons about the SAME
             // curve the realizer builds; this delegates to the port of that

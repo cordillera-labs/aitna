@@ -3969,17 +3969,19 @@ and `Planar`, as `extrude` and `sweep` treat it already.
 
 **Kind:** wrong shape, silent · found in r53 on `pebble_tray` and `kidney_side_table` (2026-12-28)
 
-**STATUS — OPEN, untriaged.** `pathmath.catmull_rom` doubles the end points, also when the first and
-the last point are equal. So "one smooth closed curve" has a visible corner. **Proposed fix.** For a
-closed list, use the neighbours across the seam as the tangent points. This moves the goldens of
-closed `catmull` rails.
+**STATUS — FIXED (RATIFIED by Alex 2026-12-29).** The law is in op-sem §3.7.1, "The control points of
+a `catmull`", and the reason is in DECISIONS. The text below is the state before the fix.
+
+`pathmath.catmull_rom` doubled the end points, also when the first and the last point were equal. So
+"one smooth closed curve" had a visible corner: 63° in `catmull_elbow_probe`, 67° in
+`conveyor_curved`.
 
 ## AF-174 — the GLB does not say that an `animate … once` plays one time
 
 **Kind:** lost statement in the export · found in r53 on `escape_pod_hatch` (2026-12-28)
 
-**STATUS — FIXED in the Rust export (2026-12-28).** The rule is in `spec/aitna_asset_ir.md`, "Baked
-animation". `aitna/bpy/export.py` and a `once` channel of a material still have one clip and no mark.
+**STATUS — FIXED (2026-12-28).** The rule is in `spec/aitna_asset_ir.md`, "Baked
+animation". Since 2026-12-29, `aitna/bpy/export.py` and the material channels follow it too.
 The text below is the state before the fix.
 
 All channels went into one clip with the name `loop`, and nothing in the file said that some were `once`. A player that repeats clips closes the hatch in one frame every 4 s.
@@ -4002,3 +4004,16 @@ eight corners by hand and used `hull`: 60 lines for one idea.
 body one time to see if it is a mark (`_maybe_distributed_mark`). When `inner` holds an array, that
 probe recorded its copies as `b::0`, `b::1` and so on, beside the true `p::0__b::0`. The IDE reads
 these records. Rust was right. The probe now runs in `instance_records.suspended`.
+
+## AF-177 — a mount on a closed tube does not use the frames of the tube
+
+**Kind:** wrong placement, silent, both kernels · found with AF-173 (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The realizer turns the section along a closed rail with
+`_section_frames(pts, closed)`: the tangent at the seam reads both neighbours, and the twist that a
+loop out of one plane collects is spread along the rail. The chart of the same tube
+(`chart._section_frames`, `chart.rs::section_frames`) knows no closed rail. MEASURED, chart against
+realizer: on a circle or a flat loop, only the frame at the seam is wrong, by 4° to 6°. On a tilted
+loop of five points, the error grows along the rail to 23°. A round tube hides most of it. On a
+square section, a stud leaves the face. **Proposed fix.** Give the chart the same closed branch. Two
+corpus assets mount on a closed tube and can move: `orbital_ring` and `inner_track_ring`.
