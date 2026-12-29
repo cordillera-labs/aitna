@@ -77,6 +77,7 @@ pub const SHAPE: &str = "its shape changes, and not only its place, turn or size
 pub const FLAT: &str = "its size is zero at rest, so the file has no mesh to scale";
 pub const SHEAR: &str = "the scale and a turn together shear it, and one node cannot shear";
 pub const PIVOT: &str = "the pivot, the axis or the rail of a joint changes with it";
+pub const QUICK: &str = "it is quicker than the most keys of a clip can show";
 pub const BROKEN: &str = "the program does not compile at a value of it";
 pub const PARTS: &str = "the list of the parts changes with it";
 
@@ -104,10 +105,36 @@ fn peel(mut geo: &Value) -> (Mat4, &Value) {
     (m, geo)
 }
 
+/// Does the look of a part change between two compiles? A finish names a region of a part,
+/// and a region that moves with its part changes no colour.
+fn repaints(rest: &AssetIR, ir: &AssetIR, moved: &BTreeMap<String, Mat4>) -> bool {
+    let paint = |f: &Value| (f["material"].clone(), f["cycle"].clone(), f["uv"].clone());
+    let vec3 = |v: &Value| -> Option<[f64; 3]> {
+        Some([v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?])
+    };
+    // Is the plane `b` the plane `a`, moved by `m`?
+    let follows = |a: &Value, b: &Value, m: &Mat4| {
+        let plane = |v: &Value| Some((vec3(&v["point"])?, vec3(&v["normal"])?));
+        let (Some((p, _)), Some((q, n))) = (plane(a), plane(b)) else { return true };
+        let at = m.xform_point(p);
+        let size = at.iter().chain(&q).fold(1.0f64, |s, x| s.max(x.abs()));
+        (0..3).map(|i| n[i] * (at[i] - q[i])).sum::<f64>().abs() < 1e-9 * size
+    };
+    rest.finishes.len() != ir.finishes.len()
+        || rest.finishes.iter().zip(&ir.finishes).any(|(a, b)| {
+            let (x, y) = (&a["target"], &b["target"]);
+            let part = x[1].as_str().unwrap_or_default();
+            paint(a) != paint(b)
+                || x != y
+                    && !(x[0] == y[0]
+                        && x[1] == y[1]
+                        && moved.get(part).is_some_and(|m| follows(&x[2], &y[2], m)))
+        })
+}
+
 /// Compare the compile `ir` with the compile `rest` of the same shape.
 pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
-    let painted = rest.finishes != ir.finishes;
-    let mut out = Snapshot { moved: BTreeMap::new(), lost: BTreeMap::new(), painted };
+    let mut out = Snapshot { moved: BTreeMap::new(), lost: BTreeMap::new(), painted: false };
     let same_parts = rest.parts.len() == ir.parts.len()
         && rest.parts.iter().zip(&ir.parts).all(|(a, b)| a.id == b.id && a.owner == b.owner);
     if !same_parts {
@@ -142,6 +169,7 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
             out.moved.insert(a.id.clone(), Mat4::of(mb.m).matmul(&Mat4::of(ma.m).inverse()));
         }
     }
+    out.painted = repaints(rest, ir, &out.moved);
     out
 }
 
@@ -396,6 +424,62 @@ fn settle(poses: &mut [Trs]) {
     still(poses, |p| &mut p.t);
     still(poses, |p| &mut p.q);
     still(poses, |p| &mut p.s);
+}
+
+/// The pose that a player shows at the share `f` of the way between two keys.
+pub fn mix(a: &Trs, b: &Trs, f: f64) -> Trs {
+    let line = |x: &[f64; 3], y: &[f64; 3]| std::array::from_fn(|i| x[i] + (y[i] - x[i]) * f);
+    let w = turn(a, b) / 2.0;
+    let sign = if (0..4).map(|i| a.q[i] * b.q[i]).sum::<f64>() < 0.0 { -1.0 } else { 1.0 };
+    let (x, y) = if w < 1e-6 {
+        (1.0 - f, f)
+    } else {
+        (libm::sin((1.0 - f) * w) / libm::sin(w), libm::sin(f * w) / libm::sin(w))
+    };
+    Trs {
+        t: line(&a.t, &b.t),
+        q: std::array::from_fn(|i| x * a.q[i] + sign * y * b.q[i]),
+        s: line(&a.s, &b.s),
+    }
+}
+
+/// How far a motion goes: the measure for a fault between two keys.
+pub struct Extent {
+    t: f64,
+    s: f64,
+}
+
+fn apart(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
+}
+
+impl Extent {
+    pub fn of(poses: &[Trs]) -> Extent {
+        let far = |get: fn(&Trs) -> &[f64; 3]| {
+            poses.iter().map(|p| apart(get(p), get(&poses[0]))).fold(0.0, f64::max)
+        };
+        Extent { t: far(|p| &p.t), s: far(|p| &p.s) }
+    }
+
+    /// The distance between two poses: 1 is a turn of 10°, or 2 % of the whole change of
+    /// the place or of the size.
+    pub fn apart(&self, a: &Trs, b: &Trs) -> f64 {
+        let share = |d: f64, whole: f64| if whole > 1e-9 { d / (0.02 * whole) } else { 0.0 };
+        (turn(a, b) / 10f64.to_radians())
+            .max(share(apart(&a.t, &b.t), self.t))
+            .max(share(apart(&a.s, &b.s), self.s))
+    }
+}
+
+/// The largest difference between the maps of `parts` in two compiles.
+pub fn gap<'a>(parts: impl Iterator<Item = &'a String>, a: &Snapshot, b: &Snapshot) -> f64 {
+    let map = |s: &Snapshot, p: &String| s.moved.get(p).cloned().unwrap_or(Mat4::IDENT);
+    parts
+        .map(|p| {
+            let (x, y) = (map(a, p), map(b, p));
+            x.m.iter().zip(&y.m).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max)
+        })
+        .fold(0.0, f64::max)
 }
 
 /// The angle in radians between two poses.

@@ -41,6 +41,7 @@ use std::path::Path;
 
 use crate::compile::Params;
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
+use crate::dof_reach::{part_reach, PartReach};
 use crate::easing::{self, Ease};
 use crate::eval::Env;
 use crate::ir::AssetIR;
@@ -1192,8 +1193,8 @@ impl Motion {
             self.todo.pop();
         }
         if !self.parts_done {
-            if let Err(Missing(at)) = self.parts(a) {
-                self.memo.take_parts(a, ir, at);
+            if let Err(Missing(mut all)) = self.parts(a) {
+                self.memo.take_parts(a, ir, all.swap_remove(0));
                 return Ok(true);
             }
             self.parts_done = true;
@@ -1203,7 +1204,7 @@ impl Motion {
 
     /// Read what the tables and the clips of the build read of the part motion.
     fn parts(&self, a: &PhaseArgs<'_>) -> Result<(), Missing> {
-        let plan = part_plan(a, &self.channels, &self.memo)?;
+        let plan = part_plan(a, &self.channels, self.keys, &self.memo)?;
         let mut channels = self.channels.clone();
         mark_carries(&mut channels, &plan);
         part_tables(&channels, &plan, self.samples, &self.memo)?;
@@ -1295,8 +1296,8 @@ impl TrackJumps {
 /// Some channels, each with a value. The order is that of the channel names.
 type Binding = Vec<(String, f64)>;
 
-/// A step of the part motion needs the compile at this binding.
-struct Missing(Binding);
+/// A step of the part motion needs the compiles at these bindings.
+struct Missing(Vec<Binding>);
 
 /// What the channels of a shape do to its parts.
 #[derive(Clone, Debug, Default)]
@@ -1308,6 +1309,8 @@ pub struct PartPlan {
     /// The channels that change a material too. Some reach it through an instance, so
     /// their bucket does not tell.
     pub paints: Vec<String>,
+    /// The channels that move a part only together with another one.
+    pub mixed: BTreeSet<String>,
     /// A part (or `""`, the asset) that a channel changes in a way that no node holds.
     pub lost: Vec<LostMotion>,
 }
@@ -1322,7 +1325,16 @@ pub struct LostMotion {
 
 impl PhaseMemo {
     fn parts(&self, at: Binding) -> Result<&Snapshot, Missing> {
-        self.parts.get(&parts_key(&at)).ok_or(Missing(at))
+        self.parts.get(&parts_key(&at)).ok_or_else(|| Missing(vec![at]))
+    }
+
+    /// The compile at each of `at`, or all the bindings that have none.
+    fn all_parts(&self, at: &[Binding]) -> Result<Vec<&Snapshot>, Missing> {
+        let found: Vec<Option<&Snapshot>> =
+            at.iter().map(|b| self.parts.get(&parts_key(b))).collect();
+        let missing: Vec<Binding> =
+            at.iter().zip(&found).filter(|f| f.1.is_none()).map(|f| f.0.clone()).collect();
+        if missing.is_empty() { Ok(found.into_iter().flatten().collect()) } else { Err(Missing(missing)) }
     }
 
     /// The compile that [`Missing`] asks for.
@@ -1349,7 +1361,13 @@ impl PhaseMemo {
         loop {
             match f(self) {
                 Ok(v) => return v,
-                Err(Missing(at)) => self.take_parts(a, rest, at),
+                Err(Missing(all)) => {
+                    for at in all {
+                        if !self.parts.contains_key(&parts_key(&at)) {
+                            self.take_parts(a, rest, at);
+                        }
+                    }
+                }
             }
         }
     }
@@ -1359,50 +1377,149 @@ fn parts_key(at: &Binding) -> Vec<(String, u64)> {
     at.iter().map(|(n, v)| (n.clone(), v.to_bits())).collect()
 }
 
-/// May the param `c` reach a part other than through a joint? A static read, and `true`
+/// What the channel `c` can change other than through a joint: a static read, and the most
 /// where it cannot tell.
-fn may_reach_parts(a: &PhaseArgs<'_>, c: &Channel) -> bool {
+fn reach_of(a: &PhaseArgs<'_>, modules: &crate::compile::Imports<'_>, c: &Channel) -> PartReach {
     let declared = a.body.iter().any(|st| matches!(&st.kind, StmtKind::Param { name, .. } if *name == c.name));
-    c.bucket != Bucket::JointKeyed
-        && declared
-        && match crate::dof_reach::dof_only(a.body, a.program, &[&c.name]) {
-            Ok(reach) => !reach.carriers.is_empty(),
-            Err(_) => true,
-        }
+    if c.bucket == Bucket::JointKeyed || !declared {
+        return PartReach::None;
+    }
+    part_reach(a.body, a.program, modules.all(), &c.name)
 }
 
 const TWO_CLIPS: &str = "a channel that repeats moves the same part, and one node plays one clip";
 
-/// The places of a domain where [`part_plan`] looks: an inner point first, because a
-/// channel often rests at an end.
+/// The places of a domain where [`part_plan`] looks at one channel alone: an inner point
+/// first, because a channel often rests at an end.
 const PROBES: [f64; 3] = [0.381_966_011_250_105, 1.0, 0.0];
 
-/// Which of `channels` move a part, and what they do that a node cannot hold.
-fn part_plan(a: &PhaseArgs<'_>, channels: &[Channel], memo: &PhaseMemo) -> Result<PartPlan, Missing> {
-    let mut plan = PartPlan::default();
-    let mut seen = BTreeSet::new();
-    let mut lost: BTreeMap<(&str, &str), &'static str> = BTreeMap::new();
-    let mut moved: BTreeMap<&str, Vec<(&str, &Mat4)>> = BTreeMap::new();
-    for c in channels {
-        if !seen.insert(&c.name) || !may_reach_parts(a, c) {
-            continue;
+/// The moments of the even keys of a clip of `timed`, each with the values of the channels
+/// that can reach a part.
+fn key_bindings(timed: &[&Channel], keys: KeyRate) -> Vec<Binding> {
+    let (t, once) = clip_time(timed);
+    let span = ClipSpan::of(timed);
+    let line = timeline(span.keys(keys), span.duration, &[]).0;
+    part_bindings(timed, t, once, &line)
+}
+
+/// What the channels do to the parts: the rows of [`part_plan`].
+#[derive(Default)]
+struct Behind<'m> {
+    /// By channel and part.
+    lost: BTreeMap<(&'m str, &'m str), &'static str>,
+    /// By part, each map with its channel.
+    moved: BTreeMap<&'m str, Vec<(&'m str, &'m Mat4)>>,
+    paints: BTreeSet<&'m str>,
+    /// The parts with a channel that moves or changes them alone.
+    alone: BTreeSet<&'m str>,
+}
+
+impl<'m> Behind<'m> {
+    /// Take the compile `snap` at a value of the channel `c` alone.
+    fn note(&mut self, c: &'m str, snap: &'m Snapshot) {
+        self.lost.extend(snap.lost.iter().map(|(k, v)| ((c, k.as_str()), *v)));
+        if snap.painted {
+            self.paints.insert(c);
         }
-        let ([lo, hi], _) = track_values(c, 2);
-        for p in PROBES {
-            let snap = memo.parts(vec![(c.name.clone(), lo + (hi - lo) * p)])?;
-            lost.extend(snap.lost.iter().map(|(k, v)| ((c.name.as_str(), k.as_str()), *v)));
-            if snap.painted && plan.paints.last() != Some(&c.name) {
-                plan.paints.push(c.name.clone());
-            }
-            for (part, m) in &snap.moved {
-                moved.entry(part).or_default().push((&c.name, m));
-            }
-            // The first look at a channel that shapes a mesh is enough.
-            if snap.moved.is_empty() && !snap.lost.is_empty() {
-                break;
+        for (part, m) in &snap.moved {
+            self.moved.entry(part).or_default().push((c, m));
+        }
+        self.alone.extend(snap.moved.keys().chain(snap.lost.keys()).map(String::as_str));
+    }
+}
+
+/// Which of `channels` move a part, and what they do that a node cannot hold.
+///
+/// It looks at each key of the clips, with all channels together: a part can move for a
+/// short time only (a phase of a sequence), and two channels can move a part that neither
+/// moves alone (`q * w`). Then it finds the channel behind each motion.
+fn part_plan(
+    a: &PhaseArgs<'_>,
+    channels: &[Channel],
+    keys: KeyRate,
+    memo: &PhaseMemo,
+) -> Result<PartPlan, Missing> {
+    let mut plan = PartPlan::default();
+    let mut seen = Behind::default();
+    // Every channel that can reach a part counts as one that moves a part.
+    let imports = crate::compile::Imports::load(a.program, a.base_dir, a.resolver);
+    let mut all = channels.to_vec();
+    for c in &mut all {
+        let reach = reach_of(a, &imports, c);
+        c.carries = reach == PartReach::Parts;
+        // An instance can take its colour from a channel, and the bucket does not tell.
+        if reach == PartReach::Paint && c.bucket != Bucket::Material {
+            let ([lo, hi], _) = track_values(c, 2);
+            for p in PROBES {
+                if memo.parts(vec![(c.name.clone(), lo + (hi - lo) * p)])?.painted {
+                    plan.paints.push(c.name.clone());
+                    break;
+                }
             }
         }
     }
+    for (_, timed) in clip_sets(&all) {
+        let mut reach: Vec<&str> = Vec::new();
+        let mut shapes_only = true;
+        for c in channels {
+            let here = timed.iter().any(|t| t.carries && t.name == c.name);
+            if !here || reach.contains(&c.name.as_str()) {
+                continue;
+            }
+            reach.push(&c.name);
+            let ([lo, hi], _) = track_values(c, 2);
+            for p in PROBES {
+                let snap = memo.parts(vec![(c.name.clone(), lo + (hi - lo) * p)])?;
+                seen.note(&c.name, snap);
+                shapes_only &= snap.moved.is_empty() && !snap.lost.is_empty();
+            }
+        }
+        // Each channel changes the shape of a part and moves none: the file cannot show
+        // them, and the client builds the model again. Do not compile at each key for that.
+        if shapes_only {
+            continue;
+        }
+        let at = key_bindings(&timed, keys);
+        let snaps = memo.all_parts(&at)?;
+        let parts = |s: &'_ Snapshot| -> Vec<String> {
+            s.moved.keys().chain(s.lost.keys()).cloned().collect()
+        };
+        let new = |seen: &Behind<'_>, s: &Snapshot| {
+            parts(s).iter().any(|p| !seen.alone.contains(p.as_str()))
+        };
+        if snaps.iter().any(|s| new(&seen, s)) {
+            for c in &reach {
+                let one = |b: &Binding| b.iter().filter(|b| b.0 == *c).cloned().collect();
+                for snap in memo.all_parts(&at.iter().map(one).collect::<Vec<Binding>>())? {
+                    seen.note(c, snap);
+                }
+            }
+        }
+        let paints = seen.paints.is_empty();
+        for snap in snaps {
+            for (part, m) in &snap.moved {
+                let by = seen.moved.entry(part).or_default();
+                if seen.alone.contains(part.as_str()) {
+                    // the frame must serve the channels together too
+                    by.extend(by.first().map(|b| (b.0, m)));
+                } else {
+                    // What no channel does alone belongs to all of them.
+                    by.extend(reach.iter().map(|c| (*c, m)));
+                    plan.mixed.extend(reach.iter().map(|c| c.to_string()));
+                }
+            }
+            for (part, why) in &snap.lost {
+                if !seen.alone.contains(part.as_str()) {
+                    seen.lost.extend(reach.iter().map(|c| ((*c, part.as_str()), *why)));
+                }
+            }
+            if snap.painted && paints {
+                seen.paints.extend(&reach);
+            }
+        }
+    }
+    let Behind { mut lost, moved, paints, .. } = seen;
+    plan.paints.extend(paints.into_iter().map(str::to_string));
     let mut carries = BTreeSet::new();
     for (part, maps) in moved {
         // The channels that only place this part. One that also shapes it is lost.
@@ -1451,7 +1568,7 @@ fn part_tracks(
     at: &[Binding],
     memo: &PhaseMemo,
 ) -> Result<PartTracks, Missing> {
-    let snaps: Vec<&Snapshot> = at.iter().map(|b| memo.parts(b.clone())).collect::<Result<_, _>>()?;
+    let snaps = memo.all_parts(at)?;
     let mut lost: BTreeMap<String, &'static str> = BTreeMap::new();
     for s in &snaps {
         lost.extend(s.lost.iter().map(|(k, v)| (k.clone(), *v)));
@@ -1472,6 +1589,109 @@ fn part_tracks(
         }
     }
     Ok((tracks, lost.into_iter().collect()))
+}
+
+/// The most poses in the table of one channel for the live view.
+const MOST_SAMPLES: usize = 400;
+
+/// The spans between two of `at` where the straight way of a player is not the motion: the
+/// turn is more than 10° away, or the place or the size is more than 2 % of its whole
+/// change away. `inside(k, f)` gives the values at the share `f` of the span `k`. The share
+/// changes from span to span, because a whole number of turns can look still at one share.
+fn rough_spans(
+    frames: &BTreeMap<String, part_motion::Trs>,
+    at: &[Binding],
+    memo: &PhaseMemo,
+    inside: impl Fn(usize, f64) -> Binding,
+) -> Result<Vec<usize>, Missing> {
+    let share = |k: usize| 0.25 + 0.5 * ((k as f64 + 1.0) * 0.618_033_988_749_895).fract();
+    let mids: Vec<Binding> = (0..at.len().max(1) - 1).map(|k| inside(k, share(k))).collect();
+    let (ends, mids) = (memo.all_parts(at)?, memo.all_parts(&mids)?);
+    let mut bad = BTreeSet::new();
+    for (part, frame) in frames {
+        let map = |s: &Snapshot| s.moved.get(part).cloned().unwrap_or(Mat4::IDENT);
+        // the poses in the order of time: an end, a middle, an end …
+        let line: Vec<Mat4> = (0..2 * ends.len() - 1)
+            .map(|i| if i % 2 == 0 { map(ends[i / 2]) } else { map(mids[i / 2]) })
+            .collect();
+        // what shears is reported by `part_tracks`
+        let Ok(t) = part_motion::track(part, *frame, &line) else { continue };
+        let far = part_motion::Extent::of(&t.poses);
+        for k in 0..mids.len() {
+            let p = &t.poses[2 * k..2 * k + 3];
+            if far.apart(&part_motion::mix(&p[0], &p[2], share(k)), &p[1]) > 1.0 {
+                bad.insert(k);
+            }
+        }
+    }
+    Ok(bad.into_iter().collect())
+}
+
+/// What the motion of the parts needs of a clip.
+enum Between {
+    /// More keys.
+    Dense,
+    /// Two keys at each of these jumps.
+    Jumps(Vec<(Moment, Moment)>),
+}
+
+/// Look between the keys `line` of a clip. A step of the geometry (`floor(4 * q)`) stays a
+/// step in a span of any length; a quick motion does not.
+fn between_keys(
+    frames: &BTreeMap<String, part_motion::Trs>,
+    line: &[Moment],
+    jumps: &[(Moment, Moment)],
+    bind: &dyn Fn(Moment) -> Binding,
+    memo: &PhaseMemo,
+) -> Result<Between, Missing> {
+    let is_jump = |a: Moment, b: Moment| jumps.iter().any(|j| *j == (a, b));
+    let at: Vec<Binding> = line.iter().map(|m| bind(*m)).collect();
+    let inner = |a: Moment, b: Moment, f: f64| Moment::at(a.u + (b.u - a.u) * f);
+    let rough = rough_spans(frames, &at, memo, |k, f| {
+        // nothing is between the two sides of a jump
+        if is_jump(line[k], line[k + 1]) { at[k].clone() } else { bind(inner(line[k], line[k + 1], f)) }
+    })?;
+    let mut found = Vec::new();
+    for k in rough {
+        let (mut a, mut b) = (line[k], line[k + 1]);
+        if is_jump(a, b) {
+            continue;
+        }
+        let gap = |a: Moment, b: Moment| -> Result<f64, Missing> {
+            let (x, y) = (memo.parts(bind(a))?, memo.parts(bind(b))?);
+            Ok(part_motion::gap(frames.keys(), x, y))
+        };
+        let whole = {
+            let m = inner(a, b, 0.5);
+            gap(a, m)?.max(gap(m, b)?).max(gap(a, b)?)
+        };
+        while b.u - a.u > 1e-9 {
+            let m = inner(a, b, 0.5);
+            let (x, y) = (gap(a, m)?, gap(m, b)?);
+            if x.max(y) < 1e-3 * whole {
+                return Ok(Between::Dense);
+            }
+            if x > y { b = m } else { a = m }
+        }
+        found.push((a, b));
+    }
+    Ok(Between::Jumps(found))
+}
+
+/// A frame for each part that moves at one of `at` and has none in `frames`.
+fn new_frames(
+    frames: &BTreeMap<String, part_motion::Trs>,
+    at: &[Binding],
+    memo: &PhaseMemo,
+) -> Result<BTreeMap<String, Result<part_motion::Trs, &'static str>>, Missing> {
+    let mut maps: BTreeMap<&str, Vec<Mat4>> = BTreeMap::new();
+    for snap in memo.all_parts(at)? {
+        for (part, m) in snap.moved.iter().filter(|(p, _)| !frames.contains_key(*p)) {
+            maps.entry(part).or_insert_with(|| vec![Mat4::IDENT]).push(m.clone());
+        }
+    }
+    let frame = |m: Vec<Mat4>| part_motion::frame(&m, [0.0; 3]);
+    Ok(maps.into_iter().map(|(part, m)| (part.to_string(), frame(m))).collect())
 }
 
 /// The value of each channel of `timed` that moves a part, at each moment of a clip.
@@ -1806,7 +2026,7 @@ pub fn channel_tracks_shared(
     let rest_map: HashMap<String, f64> =
         ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
     let mut channels = resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir);
-    let plan = memo.with_parts(a, ir, |m| part_plan(a, &channels, m));
+    let plan = memo.with_parts(a, ir, |m| part_plan(a, &channels, KeyRate::Preview, m));
     mark_carries(&mut channels, &plan);
     let parts = memo.with_parts(a, ir, |m| part_tables(&channels, &plan, samples, m));
 
@@ -1857,13 +2077,30 @@ fn part_tables(
     let mut out: BTreeMap<String, PartTable> = BTreeMap::new();
     let mut users: HashMap<String, Vec<String>> = HashMap::new();
     for c in channels.iter().filter(|c| c.carries) {
-        let shapes =
-            plan.paints.contains(&c.name) || plan.lost.iter().any(|l| l.channel == c.name);
+        let shapes = plan.paints.contains(&c.name)
+            || plan.mixed.contains(&c.name)
+            || plan.lost.iter().any(|l| l.channel == c.name);
         if out.contains_key(&c.name) || (shapes && c.bucket != Bucket::Coupled) {
             continue;
         }
-        let (_, values) = track_values(c, samples);
-        let at: Vec<Binding> = values.iter().map(|v| vec![(c.name.clone(), *v)]).collect();
+        // A quick turn needs more poses. A step has no table: the client builds it again.
+        let bind = |v: f64| vec![(c.name.clone(), v)];
+        let mut n = samples.max(2);
+        let table = loop {
+            let (_, values) = track_values(c, n);
+            let at: Vec<Binding> = values.iter().map(|v| bind(*v)).collect();
+            let bad = rough_spans(&plan.frames, &at, memo, |k, f| {
+                bind(values[k] + (values[k + 1] - values[k]) * f)
+            })?;
+            if bad.is_empty() {
+                break Some((values, at));
+            }
+            n = 2 * n - 1;
+            if n > MOST_SAMPLES {
+                break None;
+            }
+        };
+        let Some((values, at)) = table else { continue };
         let (tracks, _) = part_tracks(&plan.frames, &at, memo)?;
         let mut parts = BTreeMap::new();
         for t in tracks {
@@ -2210,8 +2447,9 @@ pub fn bake_clip_shared(
 ) -> Result<GltfClip, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     memo.learn(a, ir);
-    let ctx = part_ctx(a, ir, memo);
-    bake_from_ctx(a, &ctx, "loop", None, keys, memo)
+    let ctx = part_ctx(a, ir, keys, memo);
+    let mut frames = ctx.frames.clone();
+    bake_from_ctx(a, &ctx, &mut frames, "loop", None, keys, memo)
 }
 
 /// The clips of an asset with no `--clip` list: the `loop` of [`bake_clip_shared`], and a
@@ -2226,15 +2464,16 @@ pub fn bake_clips_shared(
 ) -> Result<Vec<GltfClip>, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     memo.learn(a, ir);
-    let ctx = part_ctx(a, ir, memo);
+    let ctx = part_ctx(a, ir, keys, memo);
+    let mut frames = ctx.frames.clone();
     let sets = clip_sets(&ctx.channels);
     if !sets.iter().any(|(name, _)| *name == "once") {
-        return Ok(vec![bake_from_ctx(a, &ctx, "loop", None, keys, memo)?]);
+        return Ok(vec![bake_from_ctx(a, &ctx, &mut frames, "loop", None, keys, memo)?]);
     }
     let mut clips = Vec::new();
     for (name, chans) in sets {
         let members = chans.iter().map(|c| c.name.clone()).collect();
-        let mut clip = bake_from_ctx(a, &ctx, name, Some(&members), keys, memo)?;
+        let mut clip = bake_from_ctx(a, &ctx, &mut frames, name, Some(&members), keys, memo)?;
         // the other clip runs at the same time, so this one leaves its joints alone
         clip.rest_hold.clear();
         clip.parts_hold.clear();
@@ -2314,7 +2553,8 @@ pub fn bake_named_clips(
     let args = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
     let mut memo = PhaseMemo::default();
     memo.learn(&args, ir);
-    let ctx = part_ctx(&args, ir, &mut memo);
+    let ctx = part_ctx(&args, ir, keys, &mut memo);
+    let mut frames = ctx.frames.clone();
     let rig_channels: BTreeSet<String> = ctx
         .channels
         .iter()
@@ -2376,7 +2616,7 @@ pub fn bake_named_clips(
             notes.push(format!("note: clip '{name}' has no rig channels — skipped"));
             continue;
         }
-        let clip = bake_from_ctx(&args, &ctx, name, Some(&members), keys, &mut memo)?;
+        let clip = bake_from_ctx(&args, &ctx, &mut frames, name, Some(&members), keys, &mut memo)?;
         let one_time: Vec<String> = ctx
             .channels
             .iter()
@@ -2441,9 +2681,14 @@ pub(crate) fn resolved_channels(
 }
 
 /// [`clip_ctx`] with the part motion of the channels.
-fn part_ctx<'i>(a: &PhaseArgs<'_>, ir: &'i AssetIR, memo: &mut PhaseMemo) -> ClipCtx<'i> {
+fn part_ctx<'i>(
+    a: &PhaseArgs<'_>,
+    ir: &'i AssetIR,
+    keys: KeyRate,
+    memo: &mut PhaseMemo,
+) -> ClipCtx<'i> {
     let mut ctx = clip_ctx(a.body, a.program, a.base_dir, a.resolver, ir);
-    let plan = memo.with_parts(a, ir, |m| part_plan(a, &ctx.channels, m));
+    let plan = memo.with_parts(a, ir, |m| part_plan(a, &ctx.channels, keys, m));
     mark_carries(&mut ctx.channels, &plan);
     // A channel that a node holds in full is not a motion that the file lacks.
     ctx.geom.retain(|g| !plan.carries.contains(g) || plan.lost.iter().any(|l| l.channel == *g));
@@ -2616,6 +2861,9 @@ impl<'a> Poses<'a> {
 /// turn is already wrong.
 const MAX_TURN: f64 = std::f64::consts::PI / 6.0;
 
+/// How often [`bake_from_ctx`] looks for one more jump of a part at one key count.
+const MOST_ROUNDS: usize = 16;
+
 /// What [`find_jumps`] saw in one channel.
 #[derive(Default)]
 struct Jumps {
@@ -2773,6 +3021,7 @@ fn timeline(n: usize, duration: f64, jumps: &[(Moment, Moment)]) -> (Vec<Moment>
 fn bake_from_ctx(
     args: &PhaseArgs<'_>,
     ctx: &ClipCtx<'_>,
+    frames: &mut BTreeMap<String, part_motion::Trs>,
     name: &str,
     members: Option<&BTreeSet<String>>,
     keys: KeyRate,
@@ -2780,7 +3029,7 @@ fn bake_from_ctx(
 ) -> Result<GltfClip, String> {
     let ClipCtx {
         ir,
-        frames,
+        frames: _,
         lost,
         joints,
         rig_names,
@@ -2801,6 +3050,7 @@ fn bake_from_ctx(
     // them. One round is exact for a hinge; a `travel` can need a second one, because
     // a rail can turn more than the 180° that two keys show.
     let mut jumps: Vec<(Moment, Moment)>;
+    let mut quick = false;
     loop {
         jumps = Vec::new();
         if keys == KeyRate::Preview {
@@ -2817,6 +3067,28 @@ fn bake_from_ctx(
             }
         }
         if timed.iter().any(|c| c.carries) {
+            let bind = |m: Moment| part_bindings(&timed, t, once, &[m]).remove(0);
+            // A new jump gives new spans, and each can hold another one.
+            let mut dense = false;
+            for _ in 0..MOST_ROUNDS {
+                let line = timeline(n, duration, &jumps).0;
+                let seen = memo
+                    .with_parts(args, ir, |m| between_keys(frames, &line, &jumps, &bind, m));
+                match seen {
+                    Between::Dense => dense = true,
+                    Between::Jumps(new) => {
+                        let first = jumps.len();
+                        jumps.extend(new);
+                        if jumps.len() > first {
+                            continue;
+                        }
+                    }
+                }
+                break;
+            }
+            if dense {
+                turn = turn.max(2.0 * MAX_TURN);
+            }
             let line = timeline(n, duration, &jumps).0;
             let at = part_bindings(&timed, t, once, &line);
             let (moved, _) = memo.with_parts(args, ir, |m| part_tracks(frames, &at, m));
@@ -2827,10 +3099,8 @@ fn bake_from_ctx(
                     }
                 }
             }
-            // Two poses cannot tell 350° from 10°, so an angle gives its value too.
-            for c in timed.iter().filter(|c| c.carries && c.meta.kind.as_deref() == Some("angle")) {
-                let ([lo, hi], _) = track_values(c, 2);
-                turn = turn.max((hi - lo).abs() * clip_cycles(c, t, once) / n as f64);
+            if dense && n == MAX_KEYS {
+                quick = true;
             }
         }
         let more = (turn / MAX_TURN - 1e-9).ceil().max(1.0) as usize;
@@ -2842,8 +3112,28 @@ fn bake_from_ctx(
     let (line, times) = timeline(n, duration, &jumps);
     let samples = line.len();
     let at = part_bindings(&timed, t, once, &line);
-    let (parts, more_lost) = memo.with_parts(args, ir, |m| part_tracks(frames, &at, m));
+    // A key of a longer clip can move a part that no key of the plan moves.
     let mut lost = lost.clone();
+    let late = memo.with_parts(args, ir, |m| new_frames(frames, &at, m));
+    let channel = at.first().map_or(String::new(), |b| {
+        b.iter().map(|b| b.0.as_str()).collect::<Vec<_>>().join(", ")
+    });
+    for (part, frame) in late {
+        match frame {
+            Ok(f) => {
+                frames.insert(part, f);
+            }
+            // The plan reports a part that shears at its keys.
+            Err(why) if !lost.iter().any(|l| l.part == part) => {
+                lost.push(LostMotion { channel: channel.clone(), part, why });
+            }
+            Err(_) => {}
+        }
+    }
+    if quick {
+        lost.push(LostMotion { channel, part: String::new(), why: part_motion::QUICK });
+    }
+    let (parts, more_lost) = memo.with_parts(args, ir, |m| part_tracks(frames, &at, m));
     for (part, why) in more_lost {
         if !lost.iter().any(|l| l.part == part) {
             let channel = at[0].iter().map(|b| b.0.as_str()).collect::<Vec<_>>().join(", ");

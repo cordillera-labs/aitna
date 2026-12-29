@@ -1222,7 +1222,7 @@ class Checker:
         for st in sd.body:
             if isinstance(st, A.JointStmt) and getattr(st, "dof_name", None) \
                     and st.dof_name not in self._dof_only \
-                    and self.lookup(st.dof_name) is None:
+                    and (self.lookup(st.dof_name) or ("joint",))[0] == "joint":
                 self._dof_only[st.dof_name] = st.name
         # type each member, recompute bindings
         for st in sd.body:

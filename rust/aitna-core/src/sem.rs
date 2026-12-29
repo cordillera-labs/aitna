@@ -622,8 +622,9 @@ struct Sem {
     /// namespace alone and the value environment never binds it (`checker.py`
     /// `_dof_only`, RESEARCH.md "A joint does NOT bind its name").
     shape_dof_only: HashMap<String, String>,
-    /// Inside a coupled driver. `check_joint_dof` reported its DOF names, so
-    /// `infer_name` does not report them again (`checker.py` `_dof_driver`).
+    /// Inside a coupled driver, or the `on` of a joint. `check_joint_dof` reported the
+    /// DOF names of a driver, and `on` reads the joint, so `infer_name` reports neither
+    /// (`checker.py` `_dof_driver`).
     in_dof_driver: bool,
     /// Per-node element-type override for the group functor-map (`_elem_override`
     /// in the reference, `_inf_Call` 4744): when a per-element unary op is mapped
@@ -1138,7 +1139,8 @@ impl Sem {
                 };
                 if !dof_name.is_empty()
                     && !dof_only.contains_key(dof_name)
-                    && self.lookup(dof_name).is_none()
+                    // a joint is no value, so its name does not hide the DOF
+                    && self.lookup(dof_name).is_none_or(|(form, _)| form == "joint")
                 {
                     dof_only.insert(dof_name.clone(), name.clone());
                 }
@@ -5131,9 +5133,15 @@ impl Sem {
                 // `check_joint` (3357) resolves `of`, `to`, `on`; `by:` is a port
                 // name (like attach), never resolved locally.
                 self.infer(of);
-                for e in [on, to].into_iter().flatten() {
+                // `on scan` names the JOINT, also when its DOF has the same name.
+                self.in_dof_driver = true;
+                on.iter().for_each(|e| {
                     self.infer(e);
-                }
+                });
+                self.in_dof_driver = false;
+                to.iter().for_each(|e| {
+                    self.infer(e);
+                });
                 // The reference's control-flow prefix (3362-3391): the `by:` /
                 // instance-call E-REL-SUBJECT gates, then the D9 port-spelling law —
                 // each a hard `return` that SKIPS the DOF-accounting tail

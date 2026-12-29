@@ -374,8 +374,9 @@ fn the_session_has_a_table_for_each_part_that_moves() {
     while !s.motion_step().is_empty() {
         steps += 1;
     }
-    // three looks at the domain, the samples of the table and the keys of the clip
-    assert!((24..=60).contains(&steps), "{steps}");
+    // three looks at the domain, the samples of the table, one look between each two of
+    // them, and the keys of the clip
+    assert!((24..=80).contains(&steps), "{steps}");
     let t = table(&s.channel_tracks(24).unwrap());
     let p = &t["parts"]["q"]["parts"]["p"];
     assert_eq!(t["rebuild"], serde_json::json!([]));
@@ -393,4 +394,71 @@ fn a_coupled_travel_is_no_loss() {
     let g = export(&shape(body), "", None);
     assert!(g.notes("W-ANIM-GEOM").is_empty(), "{:?}", g.notes("W-ANIM-GEOM"));
     assert_eq!(g.paths(), ["rotation", "translation"]);
+}
+
+/// A phase of a sequence: the lid moves for 0.4 of the way only, and it is still at both
+/// ends and at the middle of the search.
+#[test]
+fn a_short_motion_is_found() {
+    let lid = "part lid = cube(0.1) |> move((0, 0, max(0, 1 - abs(q - 0.7) / 0.2)))";
+    for beside in ["", "part a = cube(0.1) |> move((1, 0, q))\n  "] {
+        let g = export(&shape(&format!("{beside}{lid}")), "", None);
+        assert!(g.notes("W-ANIM-GEOM").is_empty(), "{:?}", g.notes("W-ANIM-GEOM"));
+        // at a key: a kink between two keys is as wrong as the keys are apart
+        let top = |t: f64| g.world(&["loop"], t)["lid"].iter().map(|p| p.0[1]).fold(f64::MIN, f64::max);
+        assert!((top(0.708_333_333) - 1.008_333).abs() < 1e-4, "{}", top(0.708_333_333));
+        assert!((top(0.25) - 0.05).abs() < 1e-7);
+    }
+}
+
+#[test]
+fn two_channels_that_act_only_together_move_the_part() {
+    let src = "s = shape {\n  param q: ratio in 0..1 = 0\n  param w: ratio in 0..1 = 0\n  \
+        part p = cube(0.1) |> move((q * w, 0, 0))\n  part a = cube(0.1) |> move((1, 0, q))\n  \
+        part b = cube(0.1) |> move((2, 0, w))\n  \
+        animate q pingpong period: 2\n  animate w pingpong period: 3\n}\n";
+    let g = export(src, "", None);
+    let tri = |t: f64, p: f64| 1.0 - (2.0 * (t / p).fract() - 1.0).abs();
+    for t in [0.5, 1.25, 2.75, 4.5] {
+        let x = g.world(&["loop"], t)["p"].iter().map(|p| p.0[0]).fold(f64::MIN, f64::max);
+        assert!((x - 0.05 - tri(t, 2.0) * tri(t, 3.0)).abs() < 2e-3, "{t}: {x}");
+    }
+    // a table holds one channel, so the live view builds this one again
+    let t: Value = serde_json::from_str(&aitna_wasm::channel_tracks(src, "s.aitna", "", "{}", 5).unwrap()).unwrap();
+    assert_eq!(t["rebuild"], serde_json::json!(["q", "w"]));
+}
+
+#[test]
+fn a_quick_turn_gets_more_keys() {
+    for turns in [10, 20, 48] {
+        let body = format!("part p = cube((0.3, 0.1, 0.1)) |> move((0.2, 0, 0)) |> rotz(q * tau * {turns})");
+        let g = exact(&shape(&body), by_q, 1e-5);
+        assert_eq!(g.paths(), ["rotation"]);
+        // the table of the live view has the same turn between two of its poses
+        let t: Value = serde_json::from_str(&aitna_wasm::channel_tracks(&shape(&body), "s.aitna", "", "{}", 24).unwrap()).unwrap();
+        let n = t["parts"]["q"]["values"].as_array().map_or(usize::MAX, Vec::len);
+        assert!(n > 2 * turns, "{turns}: {n} poses");
+    }
+}
+
+#[test]
+fn a_step_of_the_geometry_stays_a_step() {
+    let body = "part p = cube(0.1) |> move((floor(q * 4) / 4, 0, 0))";
+    let g = exact(&shape(body), by_q, 1e-6);
+    assert_eq!(g.paths(), ["translation"]);
+    let t: Value = serde_json::from_str(&aitna_wasm::channel_tracks(&shape(body), "s.aitna", "", "{}", 24).unwrap()).unwrap();
+    assert_eq!(t["rebuild"], serde_json::json!(["q"]));
+}
+
+/// The region of a finish moves with its part, so no colour changes.
+#[test]
+fn a_region_that_moves_with_its_part_is_no_paint() {
+    let red = "with: material(base_colour: (1, 0, 0))";
+    let on = |at: &str, part: &str| {
+        shape(&format!("part p = cube(0.1){part}\n  finish (planar(normal: (0, 0, 1){at}) on p) {red}"))
+    };
+    for part in [" |> move((0, 0, q))", " |> rotx(q * tau / 9) |> move((0, 0, 0.3))"] {
+        let g = export(&on("", part), "", None);
+        assert!(g.notes("W-ANIM-MATERIAL").is_empty(), "{part}: {:?}", g.notes("W-ANIM-MATERIAL"));
+    }
 }

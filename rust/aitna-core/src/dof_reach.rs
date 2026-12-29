@@ -195,6 +195,195 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
     Ok(Reach { lets, names: tainted, carriers, paints })
 }
 
+/// What a param can change beside the DOF of a joint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PartReach {
+    /// Nothing.
+    None,
+    /// The material of a finish, and no part.
+    Paint,
+    /// The place, the size or the shape of a part, or the static read cannot tell.
+    Parts,
+}
+
+type Modules = std::collections::BTreeMap<String, std::rc::Rc<crate::modules::Module>>;
+
+/// Can `param` of the shape `body` change a part other than through the DOF of a joint?
+///
+/// This asks less than [`dof_only`], which needs ONE compile to serve all values: here the
+/// DOF expression can be any expression, and the read follows an instance argument into
+/// the shape that takes it, also into a module. It is conservative in the same way.
+pub fn part_reach(body: &[Stmt], program: &[Stmt], modules: &Modules, param: &str) -> PartReach {
+    Follow { open: Vec::new() }.shape(body, program, modules, param)
+}
+
+struct Follow {
+    /// The shapes and params on the way here: a shape cannot hold itself.
+    open: Vec<(usize, String)>,
+}
+
+/// Where a name of a shape comes from.
+#[derive(Clone, Copy)]
+struct Home<'a> {
+    body: &'a [Stmt],
+    program: &'a [Stmt],
+    modules: &'a Modules,
+}
+
+impl Follow {
+    fn shape(&mut self, body: &[Stmt], program: &[Stmt], modules: &Modules, param: &str) -> PartReach {
+        let declared = |st: &&Stmt| declares(st, param);
+        if !body.iter().any(|st| matches!(&st.kind, StmtKind::Param { name, .. } if name == param))
+            || body.iter().filter(declared).count() != 1
+        {
+            return PartReach::Parts;
+        }
+        let key = (body.as_ptr() as usize, param.to_string());
+        if self.open.contains(&key) || self.open.len() > 24 {
+            return PartReach::Parts;
+        }
+        self.open.push(key);
+        let home = Home { body, program, modules };
+        let mut names: HashSet<String> = HashSet::from([param.to_string()]);
+        let mut out = PartReach::None;
+        // the `let`s and the `fn`s that read it, in any order of the text
+        loop {
+            let before = names.len();
+            for st in body {
+                match &st.kind {
+                    StmtKind::Let { name, value, .. } if !names.contains(name) => {
+                        out = out.max(self.bind(name, value, &mut names, home));
+                    }
+                    StmtKind::Fn { name, body, .. } if expr_mentions(body, &names) => {
+                        names.insert(name.clone());
+                    }
+                    _ => {}
+                }
+            }
+            if names.len() == before {
+                break;
+            }
+        }
+        for st in body {
+            out = out.max(self.stmt(st, &names, home));
+        }
+        self.open.pop();
+        out
+    }
+
+    /// The `let` `name = value`: it holds an instance, or a value that reads `names`.
+    fn bind(&mut self, name: &str, value: &Expr, names: &mut HashSet<String>, home: Home<'_>) -> PartReach {
+        if !expr_mentions(value, names) {
+            return PartReach::None;
+        }
+        let through = self.value(value, names, home);
+        if through == PartReach::Parts {
+            names.insert(name.to_string());
+            return PartReach::None;
+        }
+        through
+    }
+
+    fn stmt(&mut self, st: &Stmt, names: &HashSet<String>, home: Home<'_>) -> PartReach {
+        let reads = |e: &Option<Expr>| e.as_ref().is_some_and(|e| expr_mentions(e, names));
+        let parts = |yes: bool| if yes { PartReach::Parts } else { PartReach::None };
+        match &st.kind {
+            StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Animate { .. }
+            | StmtKind::Where(_) | StmtKind::Import { .. } => PartReach::None,
+            StmtKind::Named { value, .. } => self.value(value, names, home),
+            StmtKind::Finish { subject, material, .. } => {
+                if expr_mentions(subject, names) {
+                    PartReach::Parts
+                } else if reads(material) {
+                    PartReach::Paint
+                } else {
+                    PartReach::None
+                }
+            }
+            StmtKind::Joint { of, on, to, by, dof, .. } => {
+                let free = matches!(dof, Some(d @ Dof::Param { .. }) if dof_mentions(d, names));
+                parts(free || reads(on) || reads(to) || reads(by)).max(self.value(of, names, home))
+            }
+            StmtKind::Attach { subject, to, by, at, roll, .. } => {
+                parts(reads(to) || reads(by) || reads(at) || reads(roll))
+                    .max(self.value(subject, names, home))
+            }
+            _ => parts(mentions(st, names)),
+        }
+    }
+
+    /// Does the part value `e` read `names` other than as the argument of an instance whose
+    /// shape sends it to a joint?
+    fn value(&mut self, e: &Expr, names: &HashSet<String>, home: Home<'_>) -> PartReach {
+        if !expr_mentions(e, names) {
+            return PartReach::None;
+        }
+        let Ok(_in) = crate::eval::stack_level() else { return PartReach::Parts };
+        match &e.kind {
+            ExprKind::Pipe(l, r) | ExprKind::Bin(_, l, r) | ExprKind::Clause { head: l, arg: r, .. } => {
+                self.value(l, names, home).max(self.value(r, names, home))
+            }
+            ExprKind::List(items) => {
+                items.iter().map(|x| self.value(x, names, home)).max().unwrap_or(PartReach::None)
+            }
+            ExprKind::Closure { params, body } => {
+                let mut inner = names.clone();
+                for (n, _) in params {
+                    inner.remove(n);
+                }
+                let mut out = PartReach::None;
+                for st in &body.locals {
+                    let StmtKind::Let { name, value, .. } = &st.kind else { return PartReach::Parts };
+                    inner.remove(name);
+                    let mut with = inner.clone();
+                    out = out.max(self.bind(name, value, &mut with, home));
+                    inner = with;
+                }
+                out.max(self.value(&body.result, &inner, home))
+            }
+            ExprKind::Call { head, pos, named } => {
+                if pos.iter().any(|x| expr_mentions(x, names)) || expr_mentions(head, names) {
+                    return PartReach::Parts;
+                }
+                let mut out = PartReach::None;
+                for (arg, _) in named.iter().filter(|(_, x)| expr_mentions(x, names)) {
+                    out = out.max(self.argument(head, arg, home));
+                }
+                out
+            }
+            _ => PartReach::Parts,
+        }
+    }
+
+    /// What the param `arg` of the shape that `head` names can change.
+    fn argument(&mut self, head: &Expr, arg: &str, home: Home<'_>) -> PartReach {
+        fn shape<'p>(program: &'p [Stmt], name: &str) -> Option<&'p [Stmt]> {
+            let mut all = program.iter().filter(|st| declares(st, name));
+            match (all.next().map(|st| &st.kind), all.next()) {
+                (Some(StmtKind::Shape { body, .. }), None) => Some(body),
+                _ => None,
+            }
+        }
+        match &head.kind {
+            ExprKind::Name(h) if !home.body.iter().any(|st| declares(st, h)) => {
+                match shape(home.program, h) {
+                    Some(b) => self.shape(b, home.program, home.modules, arg),
+                    None => PartReach::Parts,
+                }
+            }
+            ExprKind::Field(m, h) => {
+                let ExprKind::Name(alias) = &m.kind else { return PartReach::Parts };
+                let Some(m) = home.modules.get(alias) else { return PartReach::Parts };
+                match shape(&m.nodes, h) {
+                    Some(b) => self.shape(b, &m.nodes, &m.imports, arg),
+                    None => PartReach::Parts,
+                }
+            }
+            _ => PartReach::Parts,
+        }
+    }
+}
+
 /// The body of a shape without the statements that no joint needs, for a compile that is
 /// read for its joint rests alone. `None` when [`dof_only`] refuses `params`, or when no
 /// part goes: then the full body is the one to compile.
