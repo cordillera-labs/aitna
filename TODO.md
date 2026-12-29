@@ -65,6 +65,25 @@ Alex asked that a name which the standard library has gives a hint with its `imp
 the hints that need no library, in Rust too: today only Python has them. Then the import root (S6 in
 DECISIONS), then the index of the library exports. Do it before `helix`, `pinwheel` and `flower` ship.
 
+## 2026-12-29 — QUEUED for after 0.2.0: finished materials in the standard library
+
+Ruled by Alex (DECISIONS, "The standard library ships finished materials"). It joins step 6 of
+[the appearance plan](agent-plans/2026-10-21-composed-surface-appearance.md) and the wood grain.
+
+1. **One material to the bar first: brushed steel.** Then concrete, then wood. Render each on a
+   sphere, a flat plate and a real model, near and far, in an engine and beside a photograph.
+   Alex looks at the sheet before the next one starts.
+2. **The bake size.** `--texture-size` stops at 2048. A 4K grade needs 4096, and its time and file
+   size must be measured. State the grade as texels for each metre too: 4096 px over 2 m is 0.5 mm
+   for each texel, and over 20 m it is 5 mm.
+3. **The form.** PROPOSED: the source of a material is small and ships in the binary. A baked set of
+   images is made from that source and ships as a separate download, for a user who wants the
+   material in an engine without Aitna. The two cannot differ, because one makes the other.
+4. **An image from outside** needs a licence that permits a copy under `MIT OR Apache-2.0`, for
+   example CC0, with its source recorded. It also repeats and has no inside for a cut to show.
+5. **The format.** Core glTF reads PNG and JPEG. Check from the documents of Unity, Godot and
+   three.js how each reads KTX2 and WebP, before a choice.
+
 ## 2026-12-29 — IDEA for the Variants drawer: the number of designs in a file
 
 Alex proposed this: each model is a generator, so the drawer can say how many designs it holds.

@@ -5494,3 +5494,13 @@ name, so a library module defines it in Aitna from that sweep, and an author imp
 `pinwheel` and `flower`. The law and its limits are in
 [the field plan](agent-plans/2026-12-29-field-sort.md), "The scale of a sweep is a field on its
 path". It is built with the scale and the twist, after 0.2.0; the spelling waits for the blind eval.
+
+## The standard library ships finished materials (RATIFIED by Alex, 2026-12-29)
+
+The library of S6 holds complete PBR materials and not only pattern functions: brushed steel,
+concrete, wood and others, each with its colour, roughness, metallic and bump channels set. Alex
+set the bar: they must look very good, at the grade of a 4K asset. A material is a function where
+that reaches the bar. An image is allowed where it does not. The file format of an image is open:
+it is whatever the game engines read well. A large image need not be in the binary.
+
+What this record does not settle is in TODO.md, "Finished materials in the standard library".
