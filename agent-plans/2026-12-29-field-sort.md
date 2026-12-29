@@ -288,11 +288,48 @@ profile that stands off the rail comes nearer to it as `k` becomes smaller.
 other candidate. Both denote the same `k`. If a field on a path and an Ease are one thing, then the
 sort of this plan must say so.
 
+**Ruled by Alex on 2026-12-29:** the scale can be a pair in the coordinates of the profile, and
+`twist` is the same kind of thing, a function of the position on the rail. The full form is
+
+    X(s, p) = r(s) + F(s) · R(φ(s)) · diag(k₁(s), k₂(s)) · p
+
+- `F(s) = [N(s) B(s)]` is the frame that the sweep carries today (`realize.rs::section_frames`):
+  it turns as little as possible along the rail.
+- `diag(k₁, k₂)` scales in the axes of the profile. One number means `k₁ = k₂`.
+- `R(φ)` turns by the angle `φ(s)` about the tangent. Today `φ = 0`.
+
+**The order is not free.** `R · diag ≠ diag · R` when `k₁ ≠ k₂`. The scale is in the coordinates of
+the profile, so it acts first, and the twist turns the scaled profile. An author can write the two
+arguments in any order.
+
+**One function settles four old questions** of the path plan
+([2026-07-26-path-layout-and-frieze.md](2026-07-26-path-layout-and-frieze.md), Part G):
+
+| Question there | Answer |
+|---|---|
+| `roll:θ`, the turn at the start of a rail | `φ` constant |
+| a `screw`/`twist` operator, for an auger or a twisted column | `φ(s) = n · tau · s` on a straight rail |
+| twist by N turns, as in CAD | the same |
+| G-b, a closed rail that does not close | the sweep spreads the defect already; `φ` adds to that |
+
+A coil spring is not in the list. Its RAIL is a helix, and it still needs a `helix` path.
+
+**A closed rail with a twist** closes when `φ(1) − φ(0)` is a symmetry of the scaled profile: a whole turn
+for any profile, and a multiple of `tau / n` for one with `n`-fold symmetry. So a square section
+with a quarter turn closes, and the wall joins corner `j` to corner `j + 1` at the seam. Any other
+value is an error. An open ribbon with a half turn is a Möbius band. It has one side, and op-sem
+§3.4 has no sort for it, so it stays an error.
+
+**A straight rail needs sections too.** Today a segment has two rings. With a twist or a scale the
+sampler must split it: a point at the reach `ρ` departs from the chord by `ρ (1 − cos(Δφ / 2))`.
+
 **Open, for a blind eval and then a ruling:**
-1. The spelling: a `scale:` argument of `sweep`, and which of the two forms authors reach for.
-2. One number, or also a pair `(k₁, k₂)` for a section that gets flat as it gets thin.
-3. `twist:` as the same kind of function, an angle about the tangent. A ram's horn needs both.
-4. Is a scale a pure ratio only, or may an author state a width in metres (`k = width / own width`)?
+1. The spelling: arguments `scale:` and `twist:` of `sweep`, and a closure, an Ease, or both.
+2. Does `s` run from 0 to 1 only, or may an author also read the distance in metres? A thread has
+   a pitch in metres, and `path @ s` uses the fraction.
+3. May an author state a width in metres in place of a ratio?
 
 **The test.** Rewrite the carved leg: each scroll and each lobe becomes one sweep, and the
-hand-written sections go away. The result must equal the sweep of today for `k = 1`, bit for bit.
+hand-written sections go away. A ram's horn, an auger and
+a twisted column are the other three. The result must equal the sweep of today for `k = 1` and `φ = 0`,
+bit for bit.
