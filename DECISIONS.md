@@ -5762,3 +5762,35 @@ This replaces the part of AF-142 that made the export warn and return 0.
 - `check` and `review` keep `W-TEX-IMAGE` as a warning: they write no file.
 - `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
   them needs `--force`.
+
+## Definitions nest at most 256 deep, and a `fn` with no end is an error (2026-12-29)
+
+**Status: a fix of a crash (AF-118).** Alex has not ruled on the number.
+
+- **Why a count and not the stack.** Two kernels must accept the same programs, and their stacks
+  differ. 256 is six times the depth of the deepest corpus program, and each kernel can hold it.
+- **Why the checker refuses only a use on every path.** The language has no conditional, but a
+  stamp can make zero copies. So `map(count: min(n, 1)) of { i -> tree(n - 1) }` ends, and it stays
+  legal. A use outside a closure and an `of` runs each time, and such a program has no value.
+
+## `W-LEAN`: a load on a rail that is turned the wrong way about its direction of motion (RATIFIED by Alex 2026-12-29)
+
+Alex approved the name, on the condition that the rule is not specific to the racetrack where the
+defect was seen. It is a rule about a path and the rotation of what moves along it.
+
+- **The subject** is the load of each `travel` and `slide` joint. The rule knows no vehicle, no
+  wheel and no road. A tray that slides on a tilted deck gives the same row.
+- **The verdict** is the correction and not the depth: the load cuts the surface, and one narrow
+  interval of turns about the direction of motion makes it fit. RESEARCH, "The depth at rest does
+  not find a vehicle that leans the wrong way", holds the measurement.
+- **It is a `W-`,** because no correct model of the corpus gets it.
+- **Not covered:** a wrong turn about the two other axes, and a load that cuts nothing.
+
+The contract is the module note of `rust/aitna-core/src/review/lean.rs`.
+
+## The `standard` tier names the overlap that it does not measure (RATIFIED by Alex 2026-12-29)
+
+`W-OVERLAP` runs from the `animation` tier up. When two unrelated parts meet, a review at `standard`
+has a `not_run` row for it, with the reason `tier`. Without the row, a report with no finding reads
+as "no part goes through another part". The row is on about 3 of 10 corpus models, and the IDE then
+shows "1 check incomplete" at its default tier. Alex accepts that.

@@ -4341,6 +4341,31 @@ new vector agreed with the Rust vector to six digits, and Rust had never seen th
 fix. A name of the enclosing scope is evaluated outside the chain of calls, or its
 identity would depend on who reads it first.
 
+## Equal nodes of two operands shared one face identity
+
+Found 2026-12-28 on the hexapod (AF-110), fixed 2026-12-29. The IR wire has no source spans, so the
+Rust identity of a face is a hash of the STRUCTURE of its node. A `finish … region` target is matched
+by structure too, but the set of its ids holds each node BELOW it. Two bevelled slabs of different
+thickness hold the same `quad`, so `faces from` one slab also took the flat faces of the other.
+`select.rs::part_ids` now names the parent as well, for a node that occurs more than one time in the
+part. `realize_part` holds these ids for the time of one realization, by the address of the node, and
+`target_ids` reads the same ids back. Two rules follow:
+
+- Realize a part through `realize_part`, or its ids and those of `target_ids` can differ.
+- A copy of a node that the realizer makes has another address, so it gets the structural id.
+  `target_ids` holds that id too.
+
+The defect needed two operands with a shared leaf, and no GLB of the 349 programs of the corpus
+changed with the fix.
+
+## A `segment` is a tuple as a value and a `Path` as a field
+
+The reference holds a `segment` as `("segment", a, b)`, so an axis can read its ends. `geo_to_json`
+wrote that tuple as a bare array for a section or a profile, and the Rust reader has no such node
+(AF-282). `evaluator.py::_seg_path` now makes the `Path` where the segment becomes a field. In the
+other direction, Rust put an `Xf` round a moved segment, and the reference moves the two ends
+(AF-193, `eval.rs::apply_mat_place`). `segment_fields_probe` holds each field in both kernels.
+
 ## The first corner of a non-convex face can point the wrong way
 
 Found 2026-12-28. `coplanar.face_plane` took the normal of a polygon from its
@@ -7239,6 +7264,27 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
 
+## The stack of the evaluator (2026-12-29)
+
+`Env::eval` recurses through each `let`, `fn` and expression, and a stack overflow ends the
+process. Two things stop it (AF-118):
+
+- `eval::nested` counts the definitions, as the reference does (`vocab.MAX_NESTED`, 256). The
+  deepest corpus program (`iris_hatch`) has 40 open calls of `eval` in all.
+- `eval::stack_level` refuses when the stack is near its end. The count alone is not enough: one
+  definition can hold 64 brackets, and one call of `eval` takes up to 13 KB in a release build.
+  A new walk that goes through the bodies of the `fn`s must call it too. The facts of the `fn`
+  memo did not, and a chain of 5000 `fn`s ended the browser there.
+
+**A wasm module has TWO stacks.** The module owns one (`-zstack-size`, 16 MiB), and its addresses
+show how much is left. The engine owns the other, about 1 MB in a worker, and nothing shows it.
+A chain of small calls ends the second one first, so `stack_level` also counts the open calls in
+wasm: 600 at most. Measure this limit in a real browser. Node held 1000 calls, and Chromium
+stopped at 750. A `RangeError` there leaves the module in a state that no later call can trust,
+so the IDE then starts a new worker (`core-worker.js`, `dead`).
+
+The CLI runs its command on a thread with 256 MiB, because a main thread has 8.
+
 ## A pattern in a shader has no mipmap (2026-12-29)
 
 A baked raster has mipmaps, so a pattern that is finer than a pixel shows its mean. A shader takes
@@ -7294,6 +7340,34 @@ Two facts about the raster go with it:
 - One raster covers every part that uses a material. The steel parts of `planetary_gearbox` ask for
   0.2 mm with `--texel-size`, and they hold 0.76 mm at 4096 px. The export prints a warning. A raster
   for each part would hold more, and it is not built.
+
+## The depth at rest does not find a vehicle that leans the wrong way, and the angle that fits does (2026-12-29)
+
+The pace car of the speedway had the wrong sign on its lean joint, and no rule fired (AF-240).
+`W-CLASH` subtracts the depth at rest, and `W-OVERLAP` asks unrelated parts only. The first idea was
+a rule for the depth at rest of a jointed part against a part that is not in its joint chain.
+
+**Measured at the `animation` tier over 354 programs:** 69 of them hold such a jointed pair, 271
+pairs in total. Nearly all are joins that the author made: a pin in a bore, a wheel on its axle, a
+carriage round its tube. Neither the depth, the joint kind nor the place in the joint tree separates them from the car.
+
+**What separates them is the correction.** Turn the load of the rail about its direction of motion,
+and note the angles at which it fits. A join fits at no angle. A part that strikes something with one
+side is free over a wide range. A load that must stand flat fits in ONE narrow interval. `W-LEAN`
+asks for that interval, and its middle is the angle to write in the message: -10° on the straight and
+-44° in the turn, two times the bank of 5° and of 22°.
+
+Three traps, each measured on the speedway:
+
+- **One wheel is not a car.** A single part comes free at any turn that lifts it. The rule turns the
+  whole load of the joint.
+- **One strip is not a road.** The road has a part for each lane. Against one lane the car rolls away
+  on the other side, so all the parts together must close the interval.
+- **A cleat that crosses the end of a side rail has a narrow interval too** (`conveyor_tee`). There
+  the motion makes the depth, and `W-CLASH` has the pair, so the rule leaves it.
+
+`thicken(-0.2)` in the small form of AF-240 grows UP from the road and buries the car at each lean.
+The fixtures use `thicken(0.2)`.
 
 ## A GLB has more vertices than the mesh, and a check that pairs them gives NaN (2026-12-29)
 
