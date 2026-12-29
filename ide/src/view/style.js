@@ -31,7 +31,9 @@ canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
 .clock > * { pointer-events: auto; }
 .play { flex: none; width: 36px; height: 36px; padding: 10px; border: 0; border-radius: 50%; background: var(--ground); color: var(--ink); cursor: pointer; }
 .play svg { display: block; width: 16px; height: 16px; fill: currentColor; }
-.scrub { flex: 1; max-width: 320px; }
+.slide { touch-action: pan-y; }
+.slide input { display: block; }
+.clock .slide { flex: 1; max-width: 320px; }
 @media (hover: hover) {
   .layout:not(.sliders) .clock { opacity: 0; transition: opacity .15s; }
   .layout:not(.sliders) .frame:hover .clock, .layout:not(.sliders) .clock:focus-within { opacity: 1; }
@@ -49,7 +51,7 @@ slot[name="code"] { grid-area: code; }
 }
 .params { display: grid; gap: 14px; align-content: start; }
 .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
-.row > input, .choice { grid-column: 1 / -1; }
+.slide, .choice { grid-column: 1 / -1; }
 legend { padding: 0; margin-bottom: 4px; float: left; }
 output { color: var(--quiet); font-variant-numeric: tabular-nums; }
 input[type="range"] { appearance: none; width: 100%; height: 24px; margin: 0; background: none; cursor: pointer; }
@@ -75,7 +77,7 @@ select, .actions button { font: inherit; color: inherit; background: none; borde
 .actions button:not(:disabled):hover { border-color: var(--ink); }
 .status { margin: 10px 0 0; min-height: 1.4em; font-size: 13px; color: var(--quiet); white-space: pre-wrap; max-height: 8em; overflow: auto; }
 .status.bad { color: light-dark(#a3261b, #ff9c8f); }
-@media (pointer: coarse) { input[type="range"] { height: 36px; } .choice span, .choice.wide { display: grid; grid-template-columns: 1fr 1fr; }
+@media (pointer: coarse) { .slide input { pointer-events: none; } input[type="range"] { height: 36px; } .choice span, .choice.wide { display: grid; grid-template-columns: 1fr 1fr; }
 .choice.wide label:nth-child(odd) { border-left: 0; }
 .choice.wide label:nth-child(n + 3) { border-top: 1px solid var(--line); }
 .more { align-self: start; margin-top: 12px; font: inherit; color: var(--ink); background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }

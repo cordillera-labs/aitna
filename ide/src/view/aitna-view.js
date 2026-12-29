@@ -33,6 +33,7 @@
  * element loads the 3D code when it comes near the viewport and the compiler when
  * the reader goes to a slider.
  */
+import { slideTrack } from "./slide.js";
 import { CSS } from "./style.js";
 
 const NEAR = "60% 0px";                    // load this far outside the viewport
@@ -44,7 +45,7 @@ template.innerHTML = `
     <canvas></canvas>
     <div class="clock" part="clock" hidden>
       <button type="button" class="play"><svg viewBox="0 0 16 16" aria-hidden="true"><path/></svg></button>
-      <input class="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time" hidden>
+      <input class="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time">
     </div>
   </div>
   <div class="panel" part="panel" role="group" aria-label="Parameters" hidden></div>
@@ -74,6 +75,9 @@ class AitnaView extends HTMLElement {
     root.adoptedStyleSheets = [CSS];
     root.append(template.content.cloneNode(true));
     this.$ = (q) => root.querySelector(q);
+    const scrub = this.$(".scrub");
+    const place = scrub.nextSibling;
+    place.before(slideTrack(scrub));
   }
 
   get level() { return ["sliders", "code"].includes(this.getAttribute("level")) ? "sliders" : "window"; }
@@ -211,7 +215,7 @@ class AitnaView extends HTMLElement {
     button.querySelector("path").setAttribute("d", playing ? PAUSE : PLAY);
     button.setAttribute("aria-label", playing ? "Pause" : "Play");
     this.$(".clock").hidden = this.hasAttribute("passive") || !this.#view?.moves;
-    this.$(".scrub").hidden = this.level !== "sliders" || !this.#view?.duration;
+    this.$(".slide").hidden = this.level !== "sliders" || !this.#view?.duration;
     this.#view?.setPlaying(playing);
   }
 
@@ -286,9 +290,10 @@ class AitnaView extends HTMLElement {
     if (prebuilt) {
       build(prebuilt);
       // The compiler is the largest file. It loads when the reader goes to the panel.
-      const start = () => startCompiler();
+      // A finger on the panel may only scroll, so a touch waits for the first change.
+      const start = (e) => { if (e.pointerType !== "touch") startCompiler(); };
       for (const type of ["pointerenter", "pointerdown", "focusin"]) {
-        box.addEventListener(type, start, { once: true, signal: this.#abort.signal });
+        box.addEventListener(type, start, { signal: this.#abort.signal });
       }
     } else this.#live.build({});
   }

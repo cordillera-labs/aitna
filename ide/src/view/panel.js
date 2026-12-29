@@ -4,6 +4,7 @@
  * of the source.
  */
 import { canRandomizeVariant, describeVariant, sampleVariant } from "../variants.js";
+import { slideTrack } from "./slide.js";
 
 const SEGMENTS = 5;                        // a longer choice becomes a menu
 const LINE = 34;                           // letters that fit in one row of segments
@@ -73,7 +74,11 @@ export function createPanel(container, params, { onChange, onAim = () => {}, fir
     list.append(row.el);
     if (variant.type === "range") {
       const aim = () => onAim({ ...values }, sliderOf(name, values[name] ?? variant.defaultValue));
-      for (const event of ["pointerenter", "pointerdown", "focusin"]) row.el.addEventListener(event, aim);
+      // A finger that lands on a row may only scroll, so a touch aims when its drag starts.
+      for (const event of ["pointerenter", "pointerdown", "focusin"]) {
+        row.el.addEventListener(event, (e) => { if (e.pointerType !== "touch") aim(); });
+      }
+      row.onStart(aim);
     }
     row.show(variant.value);
   }
@@ -119,8 +124,10 @@ function rangeRow({ name, title, kind, type, min, max }, id, change) {
   const input = element("input", { type: "range", id, min, max, step: whole ? 1 : (max - min) / 200 || 0.001 });
   const value = element("output", { htmlFor: id });
   input.oninput = () => change(name, Number(input.value));
+  let start = () => {};
   return {
-    el: element("div", { className: "row" }, element("label", { htmlFor: id, textContent: title }), value, input),
+    onStart(fn) { start = fn; },
+    el: element("div", { className: "row" }, element("label", { htmlFor: id, textContent: title }), value, slideTrack(input, () => start())),
     show(v) {
       if (Number(input.value) !== v) input.value = v;
       value.textContent = valueText(kind, v, max - min);
