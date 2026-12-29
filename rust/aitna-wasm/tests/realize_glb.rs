@@ -899,11 +899,17 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// again at a sharp edge: 44 656 vertices for 42 052. The two textured assets
 /// already wrote one vertex per triangle corner. Read through the indices, every
 /// triangle corner has the POSITION and the TEXCOORD_0 bytes of the previous pin.
+///
+/// Re-pinned a fifth time, deliberately, for the own frame of a part (DECISIONS, "A part
+/// is realized in its own frame"): `weld_probe` moves the boolean `cut` to its place after
+/// the cut. The JSON chunk, the byte length and the set of positions are unchanged; ten
+/// vertices of `cut` stand in another order, with its index list. The other parts and the
+/// two textured assets keep their bytes.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 2_087_104, 0x29be_65a5_df3c_e759),
+        ("eval__programs__weld_probe.aitna", 2_087_104, 0x0126_c25b_c866_20ad),
         ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
         ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
     ];
