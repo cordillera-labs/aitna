@@ -1094,8 +1094,8 @@ fn assemble(
         let mut coarse: Vec<(&str, f64)> = report
             .atlases
             .iter()
-            .filter_map(|a| Some((a["material"].as_str()?, a["density_held"].as_f64()?)))
-            .filter(|(_, held)| *held < aitna_core::atlas::COARSE_HELD)
+            .filter_map(|a| Some((a["material"].as_str()?, a["pattern_held"].as_f64()?)))
+            .filter(|(_, held)| *held < aitna_core::atlas::COARSE)
             .collect();
         coarse.sort_by(|a, b| a.0.cmp(b.0));
         for (material, held) in coarse {
@@ -2445,11 +2445,11 @@ impl SolidPlan {
             }
             let layout = match self.texture_size {
                 texbake::TexRes::Texel(d) => {
-                    let mut axes = vec![[0.0f64; 2]; self.n_parts];
+                    let mut axes = vec![[0.0f64; 3]; self.n_parts];
                     for &p in &parts_of_slot {
                         for (_, n) in &rest {
                             let k = atlas::density_texel(n, self.spans[p], d);
-                            axes[p] = [axes[p][0].max(k[0]), axes[p][1].max(k[1])];
+                            axes[p] = [0, 1, 2].map(|i| axes[p][i].max(k[i]));
                         }
                     }
                     atlas::Atlas::layout_texel(
@@ -2460,31 +2460,53 @@ impl SolidPlan {
                     )
                 }
                 size => {
-                    let lay =
+                    let mut lay =
                         atlas::Atlas::layout(&acc.tris, &density, size.px(), texbake::AUTO_MAX_PX);
-                    let mut axes = vec![[0.0f64; 2]; self.n_parts];
+                    let mut axes = vec![[0.0f64; 3]; self.n_parts];
                     for &p in &parts_of_slot {
                         for (_, n) in &rest {
                             let k = atlas::density_axes(n, self.spans[p]);
-                            axes[p] = [axes[p][0].max(k[0]), axes[p][1].max(k[1])];
+                            axes[p] = [0, 1, 2].map(|i| axes[p][i].max(k[i]));
                         }
                     }
-                    let need = |p: &usize| axes[*p][0].max(axes[*p][1]) / density[*p];
+                    let need =
+                        |p: &usize| axes[*p].iter().copied().fold(0.0, f64::max) / density[*p];
                     let need = parts_of_slot.iter().map(need).fold(0.0, f64::max);
+                    lay.pattern_held = (lay.scale / need).min(1.0);
                     if size.px().is_some() || lay.scale >= need {
                         lay
                     } else {
-                        let mut fine = atlas::Atlas::layout_texel(
-                            &acc.tris,
-                            &axes,
-                            texbake::FINE_MAX_PX,
-                            texbake::FINE_MAX_ROWS,
-                        );
+                        // No axis gets coarser than the raster of 1024 has it. At the
+                        // limit the layout scales both axes down, so ask for more on
+                        // the one that is too coarse, and the other one gives way.
+                        let wanted = axes.clone();
+                        let mut scale = 1.0f64;
+                        let mut fine = None;
+                        for _ in 0..6 {
+                            for &p in &parts_of_slot {
+                                let now = lay.scale * density[p] / scale;
+                                axes[p] = wanted[p].map(|k| k.max(now));
+                            }
+                            let next = atlas::Atlas::layout_texel(
+                                &acc.tris,
+                                &axes,
+                                texbake::FINE_MAX_PX,
+                                texbake::FINE_MAX_ROWS,
+                            );
+                            let settled = next.scale >= 0.98 * scale;
+                            scale = next.scale.min(1.0);
+                            fine = Some(next);
+                            if settled {
+                                break;
+                            }
+                        }
+                        let mut fine = fine.expect("the loop runs");
                         // `density_held` is the share of the full density in each case
-                        fine.scale = fine.scale.min(1.0) * need;
+                        fine.pattern_held = fine.scale.min(1.0);
+                        fine.scale = fine.pattern_held * need;
                         // A pattern that the largest raster cannot show gains nothing
                         // from it, and noise that no texel resolves does not compress.
-                        if fine.scale >= atlas::COARSE_HELD {
+                        if fine.pattern_held >= atlas::COARSE {
                             fine
                         } else {
                             lay
@@ -3786,6 +3808,8 @@ fn build_glb(
                 // the share of the texel density the trees asked for that the
                 // atlas holds; below 1 the size cap made the grain softer
                 "density_held": lay.scale.min(1.0),
+                // the share of the texels that show each pattern; the warning reads it
+                "pattern_held": lay.pattern_held,
             });
             if lay.rows != lay.size {
                 row["rows"] = lay.rows.into();
