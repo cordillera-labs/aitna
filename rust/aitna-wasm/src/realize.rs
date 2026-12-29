@@ -285,9 +285,13 @@ pub fn realize_glb_native(
             Err(e) => return fail(e),
         };
         // a bare file name has the EMPTY parent, which is the working directory
-        let base = Path::new(path)
-            .parent()
-            .map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p });
+        let base = Path::new(path).parent().map(|p| {
+            if p.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                p
+            }
+        });
         let resolver = aitna_core::modules::Resolver::default();
         realize_envelope(
             src,
@@ -704,7 +708,10 @@ impl<'a> Skip<'a> {
         let (shape, what) = head.split_once(':').unwrap_or(("", head));
         let why = msg.strip_prefix("EvalError: ").unwrap_or(msg);
         if let Some((code, text)) = msg.split_once(": ").filter(|(c, _)| c.starts_with("W-")) {
-            return Skip::Note { code, message: format!("`{what}`: {text}") };
+            return Skip::Note {
+                code,
+                message: format!("`{what}`: {text}"),
+            };
         }
         if what.starts_with("attach") || what.starts_with("joint ") {
             return Skip::Note {
@@ -712,7 +719,11 @@ impl<'a> Skip<'a> {
                 message: format!("`{what}` was not applied, so its part is not seated: {why}"),
             };
         }
-        let name = if shape == entry { what.to_string() } else { format!("{shape}:{what}") };
+        let name = if shape == entry {
+            what.to_string()
+        } else {
+            format!("{shape}:{what}")
+        };
         Skip::Part { name, why }
     }
 }
@@ -722,9 +733,9 @@ impl<'a> Skip<'a> {
 fn denotes_nothing(geo: &serde_json::Value) -> bool {
     let sub = |k: &str| denotes_nothing(&geo[k]);
     match geo["$"].as_str() {
-        Some("Group" | "Weld" | "Hull") => {
-            geo["items"].as_array().is_some_and(|v| v.iter().all(denotes_nothing))
-        }
+        Some("Group" | "Weld" | "Hull") => geo["items"]
+            .as_array()
+            .is_some_and(|v| v.iter().all(denotes_nothing)),
         Some("Xf" | "Bevel" | "Shell" | "Offset") => sub("child"),
         Some("Op") => match geo["op"].as_str() {
             Some("union") => sub("a") && sub("b"),
@@ -3079,7 +3090,7 @@ fn tangents(vs: &[TanVert]) -> Vec<[f32; 4]> {
     type Key = ([u32; 3], [u32; 3], [u32; 2], bool);
     let mut sum: HashMap<Key, [f64; 3]> = HashMap::new();
     let mut key_of: Vec<Option<Key>> = vec![None; vs.len()];
-    for (t, c) in vs.chunks_exact(3).enumerate() {
+    for (t, c) in vs.as_chunks::<3>().0.iter().enumerate() {
         let (Some(u0), Some(u1), Some(u2)) = (c[0].uv, c[1].uv, c[2].uv) else {
             continue;
         };

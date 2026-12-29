@@ -91,7 +91,7 @@ fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
         let nrm = &doc["accessors"][prim["attributes"]["NORMAL"].as_u64().unwrap() as usize];
         assert_eq!(nrm["count"], pos["count"], "one normal per vertex");
         let distinct: std::collections::HashSet<&[u8]> =
-            g.bin[off..off + 12 * count].chunks_exact(12).collect();
+            g.bin[off..off + 12 * count].as_chunks::<12>().0.iter().map(|c| &c[..]).collect();
         out.push((
             n["name"].as_str().unwrap().to_string(),
             distinct.len(),
@@ -278,7 +278,7 @@ fn a_posed_and_a_scaled_part_have_the_right_world_normals() {
         let (mut p, mut nn): (Vec<[f32; 3]>, Vec<[f32; 3]>) = {
             let v = |k: &str| {
                 let a = read_f32(&g, at[k].as_u64().unwrap() as usize);
-                a.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
+                a.as_chunks::<3>().0.to_vec()
             };
             (v("POSITION"), v("NORMAL"))
         };

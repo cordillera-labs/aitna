@@ -257,7 +257,11 @@ fn export_source(name: &str, src: &str, flags: &[&str]) -> (bool, String, Option
         .expect("launch aitna");
     let bytes = std::fs::read(&out).ok();
     std::fs::remove_dir_all(&dir).unwrap();
-    (result.status.success(), String::from_utf8_lossy(&result.stderr).into_owned(), bytes)
+    (
+        result.status.success(),
+        String::from_utf8_lossy(&result.stderr).into_owned(),
+        bytes,
+    )
 }
 
 /// A part that does not reach the file is an ERROR that names the part, the line and the
@@ -265,15 +269,25 @@ fn export_source(name: &str, src: &str, flags: &[&str]) -> (bool, String, Option
 #[test]
 fn a_lost_part_fails_the_export() {
     let cases = [
-        ("gone", "cube(0.1) ∩ (cube(0.1) |> move((1, 0, 0)))", "the geometry is empty"),
+        (
+            "gone",
+            "cube(0.1) ∩ (cube(0.1) |> move((1, 0, 0)))",
+            "the geometry is empty",
+        ),
         ("wire", "circle(1)", "the part is a curve"),
     ];
     for (name, expr, why) in cases {
         let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");
         let (ok, stderr, file) = export_source(name, &src, &[]);
         assert!(!ok && file.is_none(), "{name}: {stderr}");
-        assert!(stderr.contains("part `bad`") && stderr.contains(why), "{stderr}");
-        assert!(stderr.contains(&format!("{name}.aitna:3)")), "names the line: {stderr}");
+        assert!(
+            stderr.contains("part `bad`") && stderr.contains(why),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains(&format!("{name}.aitna:3)")),
+            "names the line: {stderr}"
+        );
 
         let (ok, stderr, file) = export_source(name, &src, &["--allow-partial"]);
         assert!(ok && file.is_some(), "{name}: {stderr}");
@@ -304,12 +318,18 @@ fn a_program_with_an_error_is_not_exported() {
             .expect("launch aitna");
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert_eq!(run.status.code(), Some(1), "{stderr}");
-        assert!(stderr.contains("x.aitna:2:16: E-ARG `grid` has no argument `spacing:`"), "{stderr}");
+        assert!(
+            stderr.contains("x.aitna:2:16: E-ARG `grid` has no argument `spacing:`"),
+            "{stderr}"
+        );
         assert!(stderr.contains("x.aitna:3:12: E-ARG"), "{stderr}");
         assert_eq!(std::fs::read(&out).unwrap(), b"an older export");
         if flags == ["--json"] {
             let doc: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
-            let at: Vec<_> = doc["errors"].as_array().unwrap().iter()
+            let at: Vec<_> = doc["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
                 .map(|e| (e["code"].as_str().unwrap(), e["line"].as_u64().unwrap()))
                 .collect();
             assert_eq!(at, [("E-ARG", 2), ("E-ARG", 3)]);
@@ -342,7 +362,10 @@ fn a_moved_point_is_never_silent() {
                { q -> sphere(0.1) |> move(q |> move((0, 0, 1))) }\n}\n";
     let (ok, stderr, file) = export_source("moved_point", src, &[]);
     assert!(!ok && file.is_none(), "{stderr}");
-    assert!(stderr.contains("move a point with arithmetic: `v + d` (line 2)"), "{stderr}");
+    assert!(
+        stderr.contains("move a point with arithmetic: `v + d` (line 2)"),
+        "{stderr}"
+    );
 }
 
 /// A warning does not stop an export.
@@ -504,14 +527,25 @@ fn a_once_channel_gets_a_clip_that_says_so() {
 #[test]
 fn an_error_names_the_line_and_holds_no_dump() {
     let cases = [
-        ("list", "group([cube(0.1)] |> move((0, 0, 1)))", "a list `[…]`"),
-        ("sort", "cube(pivot((0, 0, 1)))", "expected a number, got a Frame"),
+        (
+            "list",
+            "group([cube(0.1)] |> move((0, 0, 1)))",
+            "a list `[…]`",
+        ),
+        (
+            "sort",
+            "cube(pivot((0, 0, 1)))",
+            "expected a number, got a Frame",
+        ),
         ("chart", "cube(1) @ (0.5, 0.5)", "this is a Solid"),
     ];
     for (name, expr, why) in cases {
         let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");
         let (ok, stderr, _) = export_source(name, &src, &[]);
-        assert!(!ok && stderr.contains(why) && stderr.contains("(line 3)"), "{stderr}");
+        assert!(
+            !ok && stderr.contains(why) && stderr.contains("(line 3)"),
+            "{stderr}"
+        );
         for dump in ["Expr", "Span", "kind:", "Some(", "Geo::", "\\\""] {
             assert!(!stderr.contains(dump), "{stderr}");
         }
@@ -524,9 +558,8 @@ fn an_error_names_the_line_and_holds_no_dump() {
 fn a_bare_file_name_resolves_its_imports() {
     let dir = std::env::temp_dir().join(format!("aitna-bare-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let peg = |bad: &str| {
-        format!("peg = shape {{\n  part ok = cube(1)\n  part other = {bad}\n}}\n")
-    };
+    let peg =
+        |bad: &str| format!("peg = shape {{\n  part ok = cube(1)\n  part other = {bad}\n}}\n");
     let main = "import \"parts\" as h\nmain = shape {\n  part a = cube(1)\n  part b = h.peg()\n}\n";
     std::fs::write(dir.join("main.aitna"), main).unwrap();
     let run = |bad: &str| {
@@ -536,13 +569,20 @@ fn a_bare_file_name_resolves_its_imports() {
             .current_dir(&dir)
             .output()
             .expect("launch aitna");
-        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
     };
     let good = run("cube(2)");
     let bad = run("cube(pivot((0, 0, 1)))");
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(good.0, "{}", good.1);
-    assert!(!bad.0 && bad.1.contains("(line 3 of ") && bad.1.contains("parts.aitna)"), "{}", bad.1);
+    assert!(
+        !bad.0 && bad.1.contains("(line 3 of ") && bad.1.contains("parts.aitna)"),
+        "{}",
+        bad.1
+    );
 }
 
 /// A hinge that turns `cycles` times in a loop of `period` seconds.

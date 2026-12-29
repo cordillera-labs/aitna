@@ -116,7 +116,9 @@ impl Glb {
                 // the file is Y-up: (x, y, z) goes back to (x, -z, y)
                 let points: Vec<V3> = self
                     .view(&p["attributes"]["POSITION"], 12)
-                    .chunks_exact(12)
+                    .as_chunks::<12>()
+                    .0
+                    .iter()
                     .map(|b| {
                         let f = |i: usize| {
                             f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap()) as f64
@@ -131,17 +133,23 @@ impl Glb {
                     == 5125;
                 let ids: Vec<usize> = if wide {
                     self.view(&p["indices"], 4)
-                        .chunks_exact(4)
-                        .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|b| u32::from_le_bytes(*b) as usize)
                         .collect()
                 } else {
                     self.view(&p["indices"], 2)
-                        .chunks_exact(2)
-                        .map(|b| u16::from_le_bytes(b.try_into().unwrap()) as usize)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|b| u16::from_le_bytes(*b) as usize)
                         .collect()
                 };
                 let tris = ids
-                    .chunks_exact(3)
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|t| [points[t[0]], points[t[1]], points[t[2]]])
                     .collect();
                 out.push((
