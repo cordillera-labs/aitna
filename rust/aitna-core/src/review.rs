@@ -3009,7 +3009,7 @@ pub fn review(
         advisories.extend(rows);
         out.not_run.extend(not_run);
     } else {
-        out.not_run.extend(coverage::no_source(ir, tier));
+        out.not_run = coverage::no_source(ir, tier);
     }
     if tier == Tier::Standard {
         out.not_run.extend(unasked_overlap(&parts, &diags, &artic, &comp));
