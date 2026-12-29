@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "board",
+    "posts"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/raked_trail_sign.aitna",
+  "shape": "raked_trail_sign",
+  "tier": "mechanism"
+}

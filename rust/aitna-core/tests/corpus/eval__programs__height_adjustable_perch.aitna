@@ -1,0 +1,53 @@
+# A workshop perch: a round base, a telescoping central post and a pill-shaped seat.
+# Units are metres. `seat_height` is the height of the TOP of the seat above the floor.
+height_adjustable_perch = shape {
+  param seat_height: distance in 0.5..0.8 = 0.65
+
+  let lowest_height: distance = 0.5          # the lower end of the `seat_height` domain
+
+  let base_radius: distance = 0.24
+  let base_thickness: distance = 0.04
+
+  let sleeve_radius: distance = 0.034
+  let sleeve_length: distance = 0.38
+  let riser_radius: distance = 0.025
+
+  let seat_thickness: distance = 0.04
+  let seat_length: distance = 0.42
+  let seat_width: distance = 0.16
+  let end_offset: distance = (seat_length - seat_width) / 2   # centre of each round end
+
+  # The riser is built at the lowest setting. Its top is the underside of the seat.
+  let riser_bottom: distance = base_thickness + 0.01
+  let riser_length: distance = lowest_height - seat_thickness - riser_bottom
+
+  let painted_steel: Material = material(base_colour:(0.05, 0.055, 0.06), metallic:0.8, roughness:0.5)
+  let bright_steel: Material = material(base_colour:(0.6, 0.62, 0.65), metallic:1.0, roughness:0.25)
+  let beech: Material = material(base_colour:(0.42, 0.23, 0.09), roughness:0.55)
+
+  part base = disc(base_radius) |> extrude(base_thickness)
+
+  # The fixed outer tube of the post. The riser slides in its bore.
+  part sleeve = annulus(riser_radius, sleeve_radius) |> extrude(sleeve_length)
+    |> move((0, 0, base_thickness))
+
+  # The sliding inner tube of the post. It stays in the sleeve at the highest setting.
+  part riser = disc(riser_radius) |> extrude(riser_length) |> move((0, 0, riser_bottom))
+
+  # A flat pill: two round ends and two straight sides. Its underside is at local z = 0.
+  part seat = hull([disc(seat_width / 2) |> move((-end_offset, 0, 0)),
+                    disc(seat_width / 2) |> move((end_offset, 0, 0))])
+    |> extrude(seat_thickness)
+
+  # The seat sits on the top of the riser and rides it.
+  attach seat to:((cap(at:end) on riser) @ center)
+
+  # A rail of unit length, so the DOF is a distance in metres.
+  anchor lift_rail = segment((0, 0, 0), (0, 0, 1))
+  joint lift = slide riser to:lift_rail -> stroke = seat_height - lowest_height
+
+  finish base with:painted_steel
+  finish sleeve with:painted_steel
+  finish riser with:bright_steel
+  finish seat with:beech
+}

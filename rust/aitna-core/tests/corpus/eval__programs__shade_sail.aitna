@@ -1,0 +1,40 @@
+# A garden shade sail: a flat triangle of cloth between the tops of three poles.
+# Z is up. The ground is the XY plane.
+
+shade_sail = shape {
+  # Each pole has its own height.
+  param height_back:  distance in 1.8..3.5 = 3.0
+  param height_left:  distance in 1.8..3.5 = 2.2
+  param height_right: distance in 1.8..3.5 = 2.5
+
+  let pole_radius: Distance = 0.04
+  let cloth_thickness: Distance = 0.006
+
+  # Where each pole stands on the ground.
+  let foot_back  = (0, 2.4, 0)
+  let foot_left  = (-2.1, -1.2, 0)
+  let foot_right = (2.1, -1.2, 0)
+
+  # The top of each pole. The poles and the cloth both use these heights.
+  let top_back  = foot_back  + (0, 0, height_back)
+  let top_left  = foot_left  + (0, 0, height_left)
+  let top_right = foot_right + (0, 0, height_right)
+
+  # A disc extruded upward has its base on the ground.
+  fn pole(height: distance): Solid = disc(pole_radius) |> extrude(height)
+
+  part pole_back  = pole(height_back)  |> move(foot_back)
+  part pole_left  = pole(height_left)  |> move(foot_left)
+  part pole_right = pole(height_right) |> move(foot_right)
+
+  # Three points always lie in one plane, so the cloth is flat at all heights.
+  part cloth = hull([top_back, top_left, top_right], flat: true) |> thicken(cloth_thickness)
+
+  let steel: Material = material(base_colour: (0.35, 0.37, 0.4), metallic: 1.0, roughness: 0.35)
+  let canvas: Material = material(base_colour: (0.72, 0.38, 0.14), roughness: 0.9)
+
+  finish pole_back  with:steel
+  finish pole_left  with:steel
+  finish pole_right with:steel
+  finish cloth      with:canvas
+}

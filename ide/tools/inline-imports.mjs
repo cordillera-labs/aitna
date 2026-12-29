@@ -39,3 +39,28 @@ export function inlineImports(path) {
   const at = source.search(IMPORT);
   return `${source.slice(0, at)}${units.join("\n")}\n${source.slice(at).replace(IMPORT, "").replace(/^\n+/, "")}`;
 }
+
+/**
+ * The files `[name, source]` that a program needs in the flat browser workspace, the
+ * program last. A program with only siblings from its own directory keeps its files. A
+ * program that imports by a path becomes one file. Throws when the workspace cannot
+ * hold the program.
+ */
+export function workspaceFiles(path) {
+  const files = new Map();
+  const flat = (file) => {
+    const source = readFileSync(file, "utf8");
+    for (const [, spec] of source.matchAll(IMPORT)) {
+      if (spec.includes("/")) return false;
+      const dep = join(dirname(file), `${spec}.aitna`);
+      if (files.has(basename(dep))) continue;
+      files.set(basename(dep), readFileSync(dep, "utf8"));
+      if (!flat(dep)) return false;
+    }
+    return true;
+  };
+  const siblings = flat(path);
+  if (!siblings) return [[basename(path), inlineImports(path)]];
+  files.delete(basename(path));
+  return [...files, [basename(path), readFileSync(path, "utf8")]];
+}

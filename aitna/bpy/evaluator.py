@@ -9,6 +9,7 @@ the let-graph is acyclic, so a cycle here is a bug, not user error).
 """
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
+import contextlib
 import copy
 import math
 from fractions import Fraction
@@ -115,6 +116,15 @@ class XTup(tuple):
         out = XTup(t)
         out.x = x
         return out
+
+
+def _seg_path(v):
+    """A `segment` as the FIELD of a geo node: the `Path` of its two ends. A segment is a
+    bare tuple as a value, so an axis or a rail can read its ends, and the wire carries
+    each field of a geo node as a geo node (AF-282). Any other value comes back as it is."""
+    if isinstance(v, tuple) and len(v) == 3 and v[0] == "segment":
+        return G.Path([v[1], v[2]], pieces=[G.Line(v[1], v[2])])
+    return v
 
 
 def tup_x(v):
@@ -354,6 +364,44 @@ class Scope:
             self.env.locals = full
 
 
+_NESTED = [0]       # the definitions that the evaluation is inside (`vocab.MAX_NESTED`)
+_INSTANCES = [0]    # the instances among them
+
+
+class _TooNested(BaseException):
+    """An instance is over the limit. The evaluation of a sub-shape drops a part that
+    fails and goes on with the next pass over the same shape. For a shape that holds itself
+    that is three passes at each level, so this error goes through to the first instance."""
+
+
+@contextlib.contextmanager
+def _nested():
+    """One more definition around the evaluation (`eval.rs::nested`)."""
+    if _NESTED[0] >= _vocab.MAX_NESTED:
+        raise EvalError(_vocab.TOO_NESTED)
+    _NESTED[0] += 1
+    try:
+        yield
+    finally:
+        _NESTED[0] -= 1
+
+
+@contextlib.contextmanager
+def _nested_instance():
+    if _NESTED[0] >= _vocab.MAX_NESTED:
+        raise _TooNested(_vocab.TOO_NESTED)
+    _INSTANCES[0] += 1
+    try:
+        with _nested():
+            yield
+    except _TooNested as e:
+        if _INSTANCES[0] == 1:
+            raise EvalError(str(e)) from None
+        raise
+    finally:
+        _INSTANCES[0] -= 1
+
+
 class Env:
     """A shape's evaluation environment: top-level defs + a stack of local scopes
     (fn-call frames, closure bodies, block locals)."""
@@ -551,6 +599,12 @@ class Env:
     def _resolve_def(self, name: str):
         if name in self._resolving:
             raise EvalError(f"cyclic definition '{name}'")
+        if isinstance(self.defs[name], A.FnStmt):     # it evaluates nothing
+            return self._resolve_def_in(name)
+        with _nested():
+            return self._resolve_def_in(name)
+
+    def _resolve_def_in(self, name: str):
         st = self.defs[name]
         self._resolving.add(name)
         self._dep_stack.append(set())
@@ -1165,7 +1219,8 @@ class Env:
         outer = _CALL_SITE[0]
         _CALL_SITE[0] = (G.prov_id((n.line, n.col, n.end_line, n.end_col) + outer),)
         try:
-            return env.eval(fn.stmt.body)
+            with _nested():
+                return env.eval(fn.stmt.body)
         finally:
             _CALL_SITE[0] = outer
             env.pop()
@@ -2599,7 +2654,7 @@ class Env:
         return _pathmath.catmull_rom(P, spp)
 
     def _call_sweep(self, n: A.Call):
-        prof = self._parg(n, 0, "profile")
+        prof = _seg_path(self._parg(n, 0, "profile"))
         rail = self.eval(n.clause_expr["along"])
         if isinstance(rail, G.Edges):
             # edges as a rail: a multi-path edge value sweeps EACH assembled path (M2 —
@@ -3274,6 +3329,7 @@ class Env:
     @staticmethod
     def _extrude(prof, h):
         """`G.Extrude` with the height lowered; an exact height rides in `x`."""
+        prof = _seg_path(prof)
         if type(h) is XN.Exact:
             return G.Extrude(prof, float(h), x={"height": h})
         return G.Extrude(prof, h)
@@ -3281,6 +3337,7 @@ class Env:
     @staticmethod
     def _revolve(prof, angle):
         """`G.Revolve` with the angle lowered; an exact angle rides in `x`."""
+        prof = _seg_path(prof)
         if type(angle) is XN.Exact:
             return G.Revolve(prof, float(angle), x={"angle": angle})
         return G.Revolve(prof, angle)
@@ -3416,12 +3473,9 @@ class Env:
     def _loft_through(self, n: A.Call, secs: list):
         """`loft([a, b, c, …])`. A list of two IS `loft(a, b)`."""
         self._check_loft_args(n, 1, len(secs))
+        secs = [_seg_path(s) for s in secs]
         if len(secs) == 2:
             return G.Loft(secs[0], secs[1])
-        # a `segment` is a bare tuple; the wire carries every section as a geo node
-        secs = [G.Path([s[1], s[2]], pieces=[G.Line(s[1], s[2])])
-                if isinstance(s, tuple) and len(s) == 3 and s[0] == "segment" else s
-                for s in secs]
         try:
             curves = _loft.matched([_loft.section(s) for s in secs])
         except ValueError as exc:
@@ -3435,7 +3489,7 @@ class Env:
         if len(n.pos) == 1 and isinstance(getattr(n.pos[0], "value", None), list):
             return self._loft_through(n, n.pos[0].value)      # `[a, b, c] |> loft()`
         self._check_loft_args(n, len(n.pos))
-        return G.Loft(self.eval(n.pos[0]), self.eval(n.pos[1]))
+        return G.Loft(_seg_path(self.eval(n.pos[0])), _seg_path(self.eval(n.pos[1])))
 
     def _call_bridge(self, n: A.Call):
         return G.Bridge(self.eval(n.pos[0]), self.eval(n.pos[1]))
@@ -3933,6 +3987,11 @@ class Env:
 
     def _eval_subshape_value(self, sub: A.ShapeDef, prog, bdir,
                              named, pos, site=None) -> G.Group:
+        with _nested_instance():
+            return self._eval_subshape_value_in(sub, prog, bdir, named, pos, site)
+
+    def _eval_subshape_value_in(self, sub: A.ShapeDef, prog, bdir,
+                                named, pos, site=None) -> G.Group:
         """Evaluate a sub-shape (local or imported) to a Group{rig}: its parts +
         resolved rig, with the instance's args bound.  Args evaluate in the CURRENT
         scope (so a `of { i -> leg(phase: drive + i*…) }` index is in scope, and a
@@ -3955,24 +4014,28 @@ class Env:
         if msg is not None:
             raise EvalError(f"E-ARG: {msg}")
         fns = refgraph.fnmap(self.sd) if self.sd else {}    # or the body of a `fn`
-        params: Dict[str, float] = {}
+        given: Dict[str, float] = {}
         parent_refs: Dict[str, set] = {}
         arg_recs: List[dict] = []
-        for i, pst in enumerate(sparams):
-            ae = named.get(pst.name)
-            if ae is None and i < len(pos):
-                ae = pos[i]
-            if ae is None:
-                ae = pst.default
-            params[pst.name] = self.eval(ae) if ae is not None else 0.0
-            refs = (refgraph.ref_closure(self.sd, ae, dm, fns)
-                    if (ae is not None and self.sd is not None) else set())
-            parent_refs[pst.name] = refs & pnames
+        asked = {p.name: named.get(p.name, pos[i] if i < len(pos) else None)
+                 for i, p in enumerate(sparams)}
+        for name, ae in asked.items():
+            if ae is not None:
+                given[name] = self.eval(ae)
+                refs = refgraph.ref_closure(self.sd, ae, dm, fns) if self.sd is not None else set()
+                parent_refs[name] = refs & pnames
+        params = bind_params(sub, given, prog, bdir)
+        for p in sparams:                       # a default can read a param that the call gives
+            if p.name not in given:
+                reads = default_reads(sub, p) & given.keys()
+                parent_refs[p.name] = set().union(*(parent_refs[n] for n in reads))
+        for pst in sparams:
+            ae = asked[pst.name] if asked[pst.name] is not None else pst.default
             if _irec.active() is not None:
                 arg_recs.append({
                     "name": pst.name,
                     "sort": pst.kind or None,
-                    "from_default": named.get(pst.name) is None and i >= len(pos),
+                    "from_default": pst.name not in given,
                     "source_ref": self._span(ae),
                     **_arg_value(params[pst.name])})
         if _irec.active() is not None:
@@ -5125,6 +5188,33 @@ Env._ev__Lit = _ev_Lit  # register handler for the synthetic node
 # --------------------------------------------------------------------------- #
 #  top-level entry                                                             #
 # --------------------------------------------------------------------------- #
+def bind_params(sub: A.ShapeDef, given: Dict[str, Any], program, base_dir) -> Dict[str, Any]:
+    """The value of each param of an instance of `sub`: what the call gives, or else the
+    default. A default belongs to the shape, so it reads the `let`s, the params and the file
+    of the SHAPE, and no name of the caller (AF-49)."""
+    params = [st for st in sub.body if isinstance(st, A.ParamStmt)]
+    rest = [st for st in params if st.name not in given]
+    if not rest:
+        return {st.name: given[st.name] for st in params}
+    # the file scope costs a read of its imports, and most defaults are a number
+    names = any(st.default is not None and refgraph.refd_names(st.default) | refgraph.called_names(
+        st.default) for st in rest)
+    env = Env(sub, given, base_dir=base_dir,
+              outer=_file_scope(program, base_dir) if names else None)
+    return {st.name: given[st.name] if st.name in given else env.lookup(st.name) for st in params}
+
+
+def default_reads(sub: A.ShapeDef, param: A.ParamStmt) -> set:
+    """Each name that the default of `param` reads in `sub`, through the `let`s, the `fn`s
+    and the defaults of other params."""
+    defaults = {s.name: s.default for s in sub.body
+                if isinstance(s, A.ParamStmt) and s.default is not None}
+    if param.default is None:
+        return set()
+    return refgraph.ref_closure(sub, param.default, {**refgraph.defmap(sub), **defaults},
+                                refgraph.fnmap(sub))
+
+
 def _file_scope(program, base_dir):
     """The enclosing file scope (top-level defs + imports) a shape resolves
     against, or None when a shape is evaluated standalone (no imports)."""

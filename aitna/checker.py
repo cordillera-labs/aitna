@@ -57,10 +57,9 @@ _RESERVED_BIND = {"on", "of", "along", "from", "over", "in", "as", "reversed",
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
 _STAMP_HEADS = vocab.STAMP_HEADS
 
-# heads whose positional args (or topology labels) GENERATE geometry — a value
-# feeding one of these is baked at build time, so it can't be a runtime channel.
+# heads that GENERATE geometry: each positional argument goes into the mesh, also the shape
+# that it is made from. `vocab.builds_mesh` has the rule for every other argument.
 _GEOM_PRIM_HEADS = vocab.GEOM_PRIM_HEADS
-_GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
 # Built-in operator / combinator / selector heads a user CALLS (`hull([…])`, `x |>
 # sweep(…)`, `planar(…) on s`). A CALLABLE binding named after one is E-SHADOW-HEAD
@@ -361,6 +360,43 @@ STYLE_PROFILES = {
     "art": {"bevel", "smooth"},
     "house": {"namedargs", "consts", "annotate", "naming", "magic", "sqrt"},
 }
+
+
+def _needs(e, out: set):
+    """Add to `out` each head that the value of `e` calls every time. A closure and what an
+    `of` stamps can run zero times, so they are not read."""
+    if isinstance(e, A.Closure):
+        return
+    if isinstance(e, A.Call):
+        out.add(e.head)
+        for x in [*e.pos, *e.named.values(), *(v for k, v in e.clause_expr.items() if k != "of")]:
+            _needs(x, out)
+        return
+    if isinstance(e, A.Pipe) and isinstance(e.right, A.Name):
+        out.add(e.right.id)
+    if isinstance(e, A.FnStmt):
+        return
+    for x in vars(e).values():
+        for y in x if isinstance(x, (list, tuple)) else (x,):
+            if isinstance(y, A.Node):
+                _needs(y, out)
+
+
+def _block_names(e) -> set:
+    """Each name that a block inside `e` binds."""
+    out = set()
+    todo = [e]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, (list, tuple)):
+            todo += x
+        elif isinstance(x, dict):
+            todo += x.values()
+        elif isinstance(x, A.Node):
+            if isinstance(x, (A.LetStmt, A.FnStmt)):
+                out.add(x.name)
+            todo += vars(x).values()
+    return out
 
 
 class Checker:
@@ -748,6 +784,7 @@ class Checker:
             elif isinstance(st, A.ExprStmt):
                 self.check_bare(st)
                 self.infer(st.expr)
+        self.check_endless(stmts)
         # record this file's own export surface (top-level let/fn/shape types) so
         # an importer can type its qualified member accesses.
         for st in stmts:
@@ -1108,7 +1145,7 @@ class Checker:
         # E-BIND (F17): a cond-3 continuation word bound as a name. HARD, and it
         # fires even in libraries — a reserved word is unbindable everywhere, not
         # a stylistic shadow.
-        if name in vocab.UNBUILT:
+        if name in vocab.RESERVED_UNBUILT:
             self.err("E-BIND",
                      f"{kind} '{name}' is a reserved word of the language, for a "
                      f"construct that is not built yet. Rename it (name what it is).", node)
@@ -3435,6 +3472,13 @@ class Checker:
         for c in self._child_nodes(node):
             yield from self._walk_calls(c)
 
+    def _piped_calls(self, node):
+        """The ids of the calls on the right of a pipe: their subject is not in `pos`."""
+        if isinstance(node, A.Pipe):
+            yield id(node.right)
+        for c in self._child_nodes(node):
+            yield from self._piped_calls(c)
+
     def _first_geom_use(self, sd: A.ShapeDef, tainted: set):
         roots = []
         for s in sd.body:
@@ -3443,13 +3487,17 @@ class Checker:
             elif isinstance(s, A.JointStmt) and s.dof_expr is not None:
                 roots.append(s.dof_expr)
         for root in roots:
+            piped = set(self._piped_calls(root))
             for call in self._walk_calls(root):
-                geom = []
-                if self._is_geom_prim_head(call.head):
+                h = call.head
+                own = self._head_shadowed(h)            # a head of the file: only its counts are known
+                geom = [v for k, v in call.named.items()
+                        if vocab.builds_mesh("" if own else h, k)]
+                if self._is_geom_prim_head(h):
                     geom += call.pos
-                for k in _GEOM_TOPO_LABELS:
-                    if k in call.named:
-                        geom.append(call.named[k])
+                elif not own:
+                    geom += [p for i, p in enumerate(call.pos, id(call) in piped)
+                             if vocab.builds_mesh(h, i)]
                 if any(self._refs_any(g, tainted) for g in geom):
                     return call.head
         return None
@@ -4158,9 +4206,10 @@ class Checker:
                    and s.name == name), None)
         if pd is None:
             return None
-        e = pd.expr
+        lets = refgraph.letmap(self._sd)                # `let v = leg()`, `part a = v`
+        e = refgraph.follow(pd.expr, lets)
         while isinstance(e, A.Pipe):
-            e = e.left
+            e = refgraph.follow(e.left, lets)
         if isinstance(e, A.Call) and e.head == "@apply" and e.pos \
                 and isinstance(e.pos[0], A.FieldAcc) \
                 and isinstance(e.pos[0].base, A.Name):
@@ -4200,10 +4249,19 @@ class Checker:
                 return SURFACE           # an unsampled region port
         return None
 
+    def _named_member(self, expr: A.Name) -> Optional[A.FieldAcc]:
+        """The member (`f.normal`, `a.pin`) that the name stands for, or None. A name does
+        not change the result, so `to:v` has the type of `to:f.normal` (AF-54)."""
+        e = self._written(expr)
+        return e if isinstance(e, A.FieldAcc) else None
+
     def anchor_type(self, expr: A.Node) -> Optional[Type]:
         if expr is None:
             return None
         if isinstance(expr, A.Name):
+            member = self._named_member(expr)
+            if member is not None:
+                return self.anchor_type(member)
             b = self.lookup(expr.id)
             if b:
                 return b[1]
@@ -4950,6 +5008,17 @@ class Checker:
                  f"seat that, or use an instance call", st)
         return True
 
+    def _check_attach_at(self, st: A.AttachStmt):
+        """The values of `at:` and `roll:`: each name resolves, and `at:` is a pair."""
+        at = st.at
+        if at is not None:
+            word = (isinstance(at, A.Name) and at.id in ("center", "centre")
+                    and self.lookup(at.id) is None)
+            if word or self.infer(at).sort not in (VEC, ANY.sort):
+                self.err("E-ARG", vocab.ATTACH_AT, at)
+        if st.roll is not None:
+            self.infer(st.roll)
+
     def check_attach(self, st: A.AttachStmt):
         sh = self.infer(st.shape)
         if sh.has(CHARTED):
@@ -4977,6 +5046,7 @@ class Checker:
         if self._check_port_spellings(st.shape, subj_label, st.to, st.by, st):
             return
         self._lint_by_face_projection(st.to, st.by, st)
+        self._check_attach_at(st)
         if self.infer(st.to).sort == FRAMESET:
             # step 6 (§F.5): this checked clean and died at eval two stages
             # later. attach seats ONE part; it does not distribute over a set —
@@ -5027,6 +5097,49 @@ class Checker:
                          st)
 
     # ---- value-binding cycle detection ----
+    def check_endless(self, stmts: List[A.Node]):
+        """E-CONSTR for a `fn` or a shape that needs its own value each time (AF-118). The
+        language has no conditional, but a stamp can make zero copies, so a use under a
+        closure or an `of` can end. Those are not read here (`vocab.MAX_NESTED` stops
+        them when they do not)."""
+        def report(kind, nodes, uses):
+            # `nodes`: name -> statement; `uses`: name -> the names that it needs
+            reach = {}
+            for n in nodes:
+                seen, todo = set(), list(uses[n])
+                while todo:
+                    m = todo.pop()
+                    if m in nodes and m not in seen:
+                        seen.add(m)
+                        todo += uses[m]
+                reach[n] = seen
+            told = set()
+            for n, st in nodes.items():
+                if n in reach[n] and n not in told:
+                    told |= {m for m in reach[n] if n in reach[m]}     # one for each ring
+                    self.err("E-CONSTR", vocab.endless_msg(kind, n), st)
+
+        def fns(body):
+            nodes = {st.name: st for st in body if isinstance(st, A.FnStmt)}
+            uses = {}
+            for n, st in nodes.items():
+                uses[n] = set()
+                _needs(st.body, uses[n])
+                # a parameter or a block local with the name hides the `fn`
+                uses[n] -= {p for p, _ in st.params} | _block_names(st.body)
+            report("fn", nodes, uses)
+
+        fns(stmts)
+        shapes = {st.name: st for st in stmts if isinstance(st, A.ShapeDef)}
+        uses = {}
+        for n, sd in shapes.items():
+            fns(sd.body)
+            uses[n] = set()
+            for st in sd.body:
+                if isinstance(st, A.PartStmt):
+                    _needs(st.expr, uses[n])
+        report("shape", shapes, uses)
+
     def check_binding_cycles(self, sd: A.ShapeDef):
         # All value-producing bindings share one namespace in the evaluator's defmap
         # (§11/§12): let / part / surface. A reference resolves to the binding of that
@@ -7504,6 +7617,10 @@ class Checker:
             if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit):
                 inner = [self.infer(x) for x in e.pos[0].items]
                 return group_of(inner[0] if inner else ANY)
+            # `let v = [a, b]`: the type of `v` is the group of its items (AF-25)
+            if len(e.pos) == 1 and isinstance(e.pos[0], A.Name) \
+                    and isinstance(self._written(e.pos[0]), A.ListLit):
+                return ts[0]
             return group_of(ts[0] if ts else ANY)
         if h == "on":
             return self.infer(e.pos[0]) if e.pos else ANY

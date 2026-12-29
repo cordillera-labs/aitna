@@ -130,7 +130,7 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signatures::{fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+use crate::signatures::{builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
     UserCall, LONE_LIST, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
@@ -979,6 +979,7 @@ impl Sem {
                 _ => self.walk_member(st),
             }
         }
+        self.check_endless(stmts);
         // the decode elaboration of image leaves (`checker.py::run`, texture-sort
         // plan §2.6): one pure pass per file. A message names a line when the caller
         // gave the root source text (`check_full_src`), else a byte offset.
@@ -1757,6 +1758,76 @@ impl Sem {
                     frac_pct = frac * 100.0,
                 ),
             );
+        }
+    }
+
+    /// `check_endless` — E-CONSTR for a `fn` or a shape that needs its own value each time
+    /// (AF-118). A use under a closure or an `of` can run zero times, so it can end, and
+    /// this does not read it. [`crate::vocab::MAX_NESTED`] stops those that do not.
+    fn check_endless(&mut self, stmts: &[Stmt]) {
+        self.endless_fns(stmts);
+        let mut shapes = Vec::new();
+        for st in stmts {
+            let StmtKind::Shape { name, body } = &st.kind else { continue };
+            self.endless_fns(body);
+            let mut uses = HashSet::new();
+            for m in body {
+                if let StmtKind::Named { tag: NamedTag::Part, value, .. } = &m.kind {
+                    needs(value, &mut uses);
+                }
+            }
+            shapes.push((name.as_str(), st.span, uses));
+        }
+        self.report_endless("shape", shapes);
+    }
+
+    fn endless_fns(&mut self, body: &[Stmt]) {
+        let mut fns = Vec::new();
+        for st in body {
+            let StmtKind::Fn { name, params, body, .. } = &st.kind else { continue };
+            let mut uses = HashSet::new();
+            needs(body, &mut uses);
+            // a parameter or a block local with the name hides the `fn`
+            let mut hidden: HashSet<String> = params.iter().map(|(p, _)| p.clone()).collect();
+            block_names(body, &mut hidden);
+            uses.retain(|n| !hidden.contains(n));
+            fns.push((name.as_str(), st.span, uses));
+        }
+        self.report_endless("fn", fns);
+    }
+
+    /// Report the first definition of each ring. Each row is a name, its span and the
+    /// names that it needs.
+    fn report_endless(&mut self, kind: &str, rows: Vec<(&str, Span, HashSet<String>)>) {
+        // a later declaration of a name takes its place, as in a Python dict
+        let mut at: HashMap<&str, usize> = HashMap::new();
+        let mut order: Vec<&str> = Vec::new();
+        for (i, (n, ..)) in rows.iter().enumerate() {
+            if at.insert(n, i).is_none() {
+                order.push(n);
+            }
+        }
+        let reach = |n: &str| {
+            let mut seen: HashSet<&str> = HashSet::new();
+            let mut todo = vec![n];
+            while let Some(m) = todo.pop() {
+                for u in &rows[at[m]].2 {
+                    if let Some((&u, _)) = at.get_key_value(u.as_str()) {
+                        if seen.insert(u) {
+                            todo.push(u);
+                        }
+                    }
+                }
+            }
+            seen
+        };
+        let mut told: HashSet<&str> = HashSet::new();
+        for &n in &order {
+            let mine = reach(n);
+            if mine.contains(n) && !told.contains(n) {
+                told.extend(mine.iter().filter(|m| reach(m).contains(n)));
+                self.err_at(rows[at[n]].1, "E-CONSTR", crate::vocab::endless_msg(kind, n));
+            }
         }
     }
 
@@ -3604,7 +3675,7 @@ impl Sem {
         self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
         // 7. E-ANIM — a runtime channel must feed ONLY rigid transforms, never geometry.
         let tainted = taint_set(body, st_name);
-        if let Some(bad) = first_geom_use(body, &tainted) {
+        if let Some(bad) = first_geom_use(body, &tainted, |h| self.head_shadowed(h)) {
             self.err(
                 "E-ANIM",
                 format!(
@@ -5076,6 +5147,7 @@ impl Sem {
                                 by.as_ref(),
                             ) {
                                 self.lint_by_face_projection(Some(toe), by.as_ref(), Some(subject));
+                                self.check_attach_at(at.as_ref(), roll.as_ref());
                                 self.check_attach_dof(Some(toe), at.as_ref(), roll.as_ref());
                             }
                         }
@@ -6046,6 +6118,12 @@ impl Sem {
         );
     }
 
+    /// The member (`f.normal`, `a.pin`) that the name stands for, or `None`
+    /// (`checker.py::_named_member`, AF-54): `to:v` has the type of `to:f.normal`.
+    fn named_member(&self, expr: &Expr) -> Option<Expr> {
+        Some(self.written(expr, false)).filter(|e| matches!(e.kind, ExprKind::Field(..)))
+    }
+
     /// `anchor_type` (checker.py 3287): the best-effort sort of an anchor target.
     /// A bound Name resolves through the symbol table; a `.port` field access
     /// resolves through role-name heuristics (`.rail`→Path, `.axis`→Axis, …); any
@@ -6053,7 +6131,10 @@ impl Sem {
     /// the reference's safety valve against a false E-DOF).
     fn anchor_type(&mut self, expr: &Expr) -> Option<Type> {
         match &expr.kind {
-            ExprKind::Name(id) => self.lookup(id).map(|(_, ty)| ty),
+            ExprKind::Name(id) => match self.named_member(expr) {
+                Some(member) => self.anchor_type(&member),
+                None => self.lookup(id).map(|(_, ty)| ty),
+            },
             ExprKind::Field(base, name) => {
                 // a DECLARED port read off a local instance resolves to its
                 // declaration's sort — naming a Frame port `rail` must not re-sort
@@ -6244,9 +6325,10 @@ impl Sem {
             _ => None,
         })?;
         // unwrap pipes: `X() |> move(…)` — ports ride pipes.
-        let mut e = value;
+        let lets = letmap(body); // `let v = leg()`, `part a = v`
+        let mut e = follow(value, &lets);
         while let ExprKind::Pipe(l, _) = &e.kind {
-            e = l;
+            e = follow(l, &lets);
         }
         let head = match &e.kind {
             ExprKind::Name(h) => Some(h.as_str()),
@@ -6267,6 +6349,20 @@ impl Sem {
             return None;
         }
         crate::types::dim(&ty.sort)
+    }
+
+    /// `_check_attach_at`: each name of `at:` and `roll:` resolves, and `at:` is a pair.
+    fn check_attach_at(&mut self, at: Option<&Expr>, roll: Option<&Expr>) {
+        if let Some(at) = at {
+            let word = matches!(&at.kind, ExprKind::Name(w)
+                if matches!(w.as_str(), "center" | "centre") && self.lookup(w).is_none());
+            if word || !matches!(self.infer(at).sort.as_ref(), VEC | ANY) {
+                self.err_at(at.span, "E-ARG", crate::vocab::ATTACH_AT.into());
+            }
+        }
+        if let Some(roll) = roll {
+            self.infer(roll);
+        }
     }
 
     /// `check_attach` (3820) — the DOF-by-dimension accounting: 3-D → E-SORT (a
@@ -9516,6 +9612,9 @@ impl Sem {
             }
             // ---- coercions ----
             "mesh" => {
+                if let Some(msg) = crate::vocab::unbuilt_error(h) {
+                    self.err("E-UNBUILT", msg);
+                }
                 self.parg(pos, 0);
                 t(SOLID, &[FACES, EDGES])
             }
@@ -9674,6 +9773,12 @@ impl Sem {
                     let ptt = self.infer(p);
                     if first.is_none() {
                         first = Some(ptt);
+                    }
+                }
+                // `let v = [a, b]`: the type of `v` is the group of its items (AF-25)
+                if let ([p @ Expr { kind: ExprKind::Name(_), .. }], Some(ty)) = (pos, &first) {
+                    if matches!(self.written(p, false).kind, ExprKind::List(_)) {
+                        return Some(ty.clone());
                     }
                 }
                 group_of(first.unwrap_or_else(|| Type::new(ANY)), &[])
@@ -11148,8 +11253,8 @@ const CONST_VALS: &[(&str, f64)] = &[
     ("π", std::f64::consts::PI),
     ("tau", std::f64::consts::TAU),
     ("τ", std::f64::consts::TAU),
-    ("phi", 1.618_033_988_749_895),
-    ("φ", 1.618_033_988_749_895),
+    ("phi", std::f64::consts::GOLDEN_RATIO),
+    ("φ", std::f64::consts::GOLDEN_RATIO),
     ("euler", std::f64::consts::E),
     ("ℯ", std::f64::consts::E),
     ("plastic", 1.324_717_957_244_746),
@@ -11173,7 +11278,7 @@ const NAMED_VALUES: &[(f64, &str)] = &[
     (std::f64::consts::FRAC_PI_3, "pi/3"),
     (std::f64::consts::FRAC_PI_4, "pi/4"),
     (std::f64::consts::FRAC_PI_6, "pi/6"),
-    (1.618_033_988_749_895, "phi"),
+    (std::f64::consts::GOLDEN_RATIO, "phi"),
     (std::f64::consts::E, "euler"),
     (1.324_717_957_244_746, "plastic"),
     (1.465_571_231_876_768, "supergolden"),
@@ -11652,6 +11757,68 @@ fn subst_block(block: &Block, env: &HashMap<String, Expr>, shadow: &HashSet<Stri
         locals,
         result: Box::new(subst(&block.result, env, &bound)),
     }
+}
+
+/// `checker._needs` — add to `out` each head that the value of `e` calls every time.
+fn needs(e: &Expr, out: &mut HashSet<String>) {
+    let mut all = |es: &[&Expr]| es.iter().for_each(|x| needs(x, out));
+    match &e.kind {
+        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) | ExprKind::Name(_) => {}
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) => all(&[x]),
+        ExprKind::Bin(_, l, r) | ExprKind::Range(l, r) | ExprKind::At(l, r) | ExprKind::Subscript(l, r) => {
+            all(&[l, r])
+        }
+        ExprKind::Pipe(l, r) => {
+            all(&[l, r]);
+            if let ExprKind::Name(n) = &r.kind {
+                out.insert(n.clone());
+            }
+        }
+        ExprKind::Call { head, pos, named } => {
+            all(&pos.iter().chain(named.iter().map(|(_, x)| x)).collect::<Vec<_>>());
+            if let ExprKind::Name(n) = &head.kind {
+                out.insert(n.clone());
+            }
+        }
+        // the stamped value, and a closure after `with`, can run zero times
+        ExprKind::Clause { word, head, arg } => {
+            all(&[head]);
+            if word != "of" && !matches!(arg.kind, ExprKind::Closure { .. }) {
+                all(&[arg]);
+            }
+        }
+        ExprKind::Vec(items) | ExprKind::List(items) => all(&items.iter().collect::<Vec<_>>()),
+        // `{ let …; result … }` is a block, and a binder makes it a closure
+        ExprKind::Closure { params, body } if params.is_empty() => {
+            for st in &body.locals {
+                if let StmtKind::Let { value, .. } = &st.kind {
+                    needs(value, out);
+                }
+            }
+            needs(&body.result, out);
+        }
+        ExprKind::Closure { .. } => {}
+    }
+}
+
+/// `checker._block_names` — each name that a block inside `e` binds.
+fn block_names(e: &Expr, out: &mut HashSet<String>) {
+    if let ExprKind::Closure { body, .. } = &e.kind {
+        for st in &body.locals {
+            match &st.kind {
+                StmtKind::Let { name, value: x, .. } | StmtKind::Fn { name, body: x, .. } => {
+                    out.insert(name.clone());
+                    block_names(x, out);
+                }
+                _ => {}
+            }
+        }
+        block_names(&body.result, out);
+        return;
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    kids.iter().for_each(|k| block_names(k, out));
 }
 
 /// `checker._refs_any` — does `e` reference any name in `names` (anywhere in its
@@ -12186,18 +12353,15 @@ fn rigid_scan(
 /// directly-constructed AST — kept faithful anyway; unit-tested via a built stmt.)
 const ANIM_MODES: &[&str] = &["loop", "once", "pingpong"];
 
-/// Heads whose POSITIONAL args (or topology labels) generate geometry
-/// (`checker._GEOM_PRIM_HEADS`): a value feeding one is baked at build time, so it
-/// can't be a runtime animation channel (→ E-ANIM).
+/// Heads that generate geometry (`checker._GEOM_PRIM_HEADS`): each positional arg goes
+/// into the mesh, also the shape that it is made from. `signatures::builds_mesh_named`
+/// and `builds_mesh_operand` have the rule for every other argument.
 const GEOM_PRIM_HEADS: &[&str] = &[
     "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace", "disc", "quad",
     "square", "ngon", "polygon", "plane", "sector", "circle", "rect", "polyline", "catmull", "arc",
     "elbow", "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill", "hull",
     "skin", "panel", "inset", "section", "fracture",
 ];
-/// Topology-count labels (`checker._GEOM_TOPO_LABELS`) — a NAMED arg feeding one of
-/// these is a geometry generator on ANY call head, not just a `_GEOM_PRIM_HEADS` one.
-const GEOM_TOPO_LABELS: &[&str] = &["count", "sides", "rows", "cols"];
 
 /// Replication combinators (`checker._REPL_HEADS`): a limb stamped around a hub, so
 /// an animated transform reached THROUGH one is almost certainly an attached
@@ -12880,9 +13044,25 @@ fn common_prefix(names: &[&str]) -> String {
     first[..end].to_string()
 }
 
+/// The calls on the right of a pipe (`checker._piped_calls`): their subject is not in `pos`.
+fn piped_calls(e: &Expr, out: &mut Vec<*const Expr>) {
+    if let ExprKind::Pipe(_, right) = &e.kind {
+        let mut call: &Expr = right;
+        while let ExprKind::Clause { head, .. } = &call.kind {
+            call = head;
+        }
+        out.push(call);
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for c in kids {
+        piped_calls(c, out);
+    }
+}
+
 /// `checker._first_geom_use` — the first call head through which a tainted value
-/// reaches a GEOMETRY argument (a `_GEOM_PRIM_HEADS` positional, or a
-/// `_GEOM_TOPO_LABELS` named arg on any head), scanning the value expressions of
+/// reaches a GEOMETRY argument (a `_GEOM_PRIM_HEADS` positional, or what
+/// `vocab.builds_mesh` says), scanning the value expressions of
 /// every `let`/`part`/`anchor`/`surface` plus every coupled joint DOF. `None` if
 /// the channel only ever feeds transforms. The returned head borrows from `body`.
 /// Does `body` rebind `name` as a `fn`? The AST half of DECLARED-WINS
@@ -12990,7 +13170,11 @@ fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> Option<Stri
     None
 }
 
-fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a str> {
+fn first_geom_use<'a>(
+    body: &'a [Stmt],
+    tainted: &HashSet<String>,
+    shadowed: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
     let mut roots: Vec<&Expr> = Vec::new();
     for s in body {
         match &s.kind {
@@ -13002,25 +13186,38 @@ fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a
     for root in roots {
         let mut calls = Vec::new();
         walk_calls(root, &mut calls);
+        let mut piped = Vec::new();
+        piped_calls(root, &mut piped);
         for call in calls {
             let ExprKind::Call { head, pos, named } = &call.kind else {
                 continue;
             };
-            // a non-`Name` head reads as "" (matches nothing in _GEOM_PRIM_HEADS),
-            // but the topology-label check still runs — faithful to the Python
-            // `call.head` string field being falsy, not absent.
+            // a non-`Name` head reads as "" (matches no built-in head), but the
+            // count labels still apply — faithful to the Python `call.head` string
+            // field being falsy, not absent.
             let head_s: &str = match &head.kind {
                 ExprKind::Name(s) => s.as_str(),
                 _ => "",
             };
             let mut geom: Vec<&Expr> = Vec::new();
-            if GEOM_PRIM_HEADS.contains(&head_s) && !head_shadowed_in(body, head_s) {
-                geom.extend(pos.iter());
-            }
+            // a head of the file: only its counts are known
+            let own = shadowed(head_s);
             for (label, v) in named {
-                if GEOM_TOPO_LABELS.contains(&label.as_str()) {
+                if builds_mesh_named(if own { "" } else { head_s }, label) {
                     geom.push(v);
                 }
+            }
+            if own {
+                // its operands are its own
+            } else if GEOM_PRIM_HEADS.contains(&head_s) {
+                geom.extend(pos.iter());
+            } else {
+                let shift = usize::from(piped.contains(&std::ptr::from_ref(call)));
+                geom.extend(
+                    (pos.iter().enumerate())
+                        .filter(|(i, _)| builds_mesh_operand(head_s, i + shift))
+                        .map(|(_, p)| p),
+                );
             }
             if geom.iter().any(|g| refs_any(g, tainted)) {
                 return Some(head_s);
