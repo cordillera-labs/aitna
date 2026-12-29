@@ -1558,7 +1558,22 @@ LEAN_STRIPS = ("  part low = loft(foot, middle) |> thicken(0.2)\n"
                "  part high = loft(middle, top) |> thicken(0.2)")
 
 
+LEAN_TRAY = """
+ramp = shape {{
+  param run: ratio in 0..1 = 0.2
+  part deck = cube((3, 1.2, 0.1)) |> move((0, 0, -0.05)) |> rotx(18°)
+  part tray = cube((0.5, 0.8, 0.12)) |> move((-1, 0, 0.065)) |> rotx({tilt})
+  joint ride = slide tray to:segment((-1, 0, 0), (1, 0, 0)) -> s = run
+  animate run pingpong
+}}
+"""
+
+
 def test_lean():
+    check("lean: a tray that slides on a tilted deck fires",
+          LEAN_TRAY.format(tilt="-18°"), "animation", present=("W-LEAN",))
+    check("lean: a tray that lies on the tilted deck is silent",
+          LEAN_TRAY.format(tilt="18°"), "animation", absent=("W-LEAN",))
     for name, road, sole, roll, fires in (
             ("the wrong sign fires", LEAN_ROAD, 0, "bank", True),
             ("the correct sign is silent", LEAN_ROAD, 0, "-bank", False),

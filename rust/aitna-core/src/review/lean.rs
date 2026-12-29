@@ -429,6 +429,27 @@ mod tests {
         assert_eq!(leans(&track(ROAD, &car, "-bank")), []);
     }
 
+    /// The rule knows no vehicle: a tray that slides on a tilted deck gives the same row.
+    #[test]
+    fn a_tray_on_a_tilted_deck_is_reported() {
+        let ramp = |tilt: &str| {
+            format!(
+                "ramp = shape {{
+  param run: ratio in 0..1 = 0.2
+  part deck = cube((3, 1.2, 0.1)) |> move((0, 0, -0.05)) |> rotx(18°)
+  part tray = cube((0.5, 0.8, 0.12)) |> move((-1, 0, 0.065)) |> rotx({tilt})
+  joint ride = slide tray to:segment((-1, 0, 0), (1, 0, 0)) -> s = run
+  animate run pingpong
+}}"
+            )
+        };
+        let rows = leans(&ramp("-18°"));
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].0, ["deck", "tray"]);
+        assert!(rows[0].1.contains("a turn of about 36°"), "{}", rows[0].1);
+        assert_eq!(leans(&ramp("18°")), []);
+    }
+
     /// A carriage round its tube is a join.
     #[test]
     fn a_carriage_round_its_tube_is_silent() {
