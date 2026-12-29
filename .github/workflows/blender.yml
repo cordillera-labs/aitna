@@ -3,10 +3,9 @@ name: Aitna Blender suites
 # The suites that need the reference backend. Blender comes from PyPI
 # (`tools/blender/install.sh`) and renders with the software drivers of Mesa.
 #
-# A pull request runs the suites that are green on `main`. Two suites are red
-# there for a known cause, so only a manual run includes them:
+# A pull request runs the suites that are green on `main`. One suite is red
+# there for a known cause, so only a manual run includes it:
 #   test_geo            the radial seeds 11, 23, 35 and 39 (TODO.md)
-#   test_render_parity  `rusty_water_tank` is above the p95 limit
 # The change that makes one of them green adds it to the pull-request list.
 
 on:
@@ -36,7 +35,7 @@ jobs:
       matrix:
         suite: >-
           ${{ fromJSON(github.event_name == 'pull_request'
-          && '["test_rig_parity", "test_mechanisms"]'
+          && '["test_rig_parity", "test_mechanisms", "test_render_parity"]'
           || '["test_rig_parity", "test_mechanisms", "test_geo", "test_render_parity"]') }}
     steps:
       - uses: actions/checkout@v4

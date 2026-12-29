@@ -7426,12 +7426,12 @@ GLB and 8 in the mesh. `ide/test/wasm-smoke.mjs` compared vertex `i` with vertex
 shorter list, and reported `worst NaN` on each asset. The GLB was correct. Nobody saw it, because no CI job ran
 the script. It now compares each TRIANGLE, corner by corner, and `ide-ci.yml` runs it.
 
-## Two atlases of different sizes fail the render parity, and no CI job says so (2026-12-29)
+## Two atlases of different sizes fail the render parity (2026-12-29)
 
 #122 gave the GLB a raster of 2048 × 1024 for `rusty_water_tank`. The bake of the Blender reference
 (`aitna/bpy/bake.py`) still stopped at 1024, so a hard edge had one blur in A and another in B: p95 ΔE00
-2.05 and 2.27, with a limit of 2.0. The GLB was the better picture. `test_render_parity` needs Blender, so
-`ci.yml` does not run it, and #122 was green.
+2.05 and 2.27, with a limit of 2.0. The GLB was the better picture. `test_render_parity` needs Blender, and
+no CI job ran it then, so #122 was green. `blender.yml` runs it now.
 
 `atlas::Atlas::auto_layout` and `bake.auto_layout` are now the one rule in two languages, and the gate fails when
 the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run

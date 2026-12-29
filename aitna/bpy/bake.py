@@ -164,10 +164,14 @@ def _walk(node):
             yield from _walk(c)
 
 
+# `atlas::texels_per_repeat`; every other kind takes 28.
+_PER_REPEAT = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0, "voronoi": 40.0,
+               "rings": 48.0}
+
+
 def auto_resolution(spec) -> int:
     """`texbake::auto_resolution`."""
-    per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
-           "voronoi": 40.0, "rings": 48.0}.get(spec["kind"], 28.0)
+    per = _PER_REPEAT.get(spec["kind"], 28.0)
     need = max(math.ceil(spec["scale"] * per), TILE_PX)
     fine = need * (EDGE_HOLD if spec["kind"] in ("checker", "dots", "grid") else AUTO_HOLD)
     if fine > AUTO_MAX_PX:          # 1024 cannot hold it: a larger tile
@@ -200,8 +204,7 @@ def density(node, span) -> float:
     for n in _walk(node):
         if n[0] == "leaf":
             spec = n[1]
-            per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
-                   "voronoi": 40.0, "rings": 48.0}.get(spec["kind"], 28.0)
+            per = _PER_REPEAT.get(spec["kind"], 28.0)
             rep = (1.0 / max(spec["scale"], 1e-12) if spec.get("metric")
                    else shortest / max(spec["scale"], 1e-12))
             rep *= min(1.0, spec.get("stretch", 1.0))
@@ -218,13 +221,12 @@ def density_axes(node, span):
     for n in _walk(node):
         if n[0] == "leaf":
             spec = n[1]
-            per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
-                   "voronoi": 40.0}.get(spec["kind"], 28.0)
+            per = _PER_REPEAT.get(spec["kind"], 28.0)
             hold = EDGE_HOLD if spec["kind"] in ("checker", "dots", "grid") else AUTO_HOLD
-            for k in range(1 if spec["kind"] == "wave" else 3):
+            for k, rate in enumerate(TF.rates(spec)):
                 side = 1.0 if spec.get("metric") else span[k]
-                if side > 1e-9:
-                    out[k] = max(out[k], per * spec["scale"] / side * hold)
+                if rate > 0.0 and side > 1e-9:
+                    out[k] = max(out[k], per * spec["scale"] * rate / side * hold)
         elif n[0] == "image":
             d = density(n, span) * AUTO_HOLD
             out = [max(k, d) for k in out]
