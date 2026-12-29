@@ -17,10 +17,15 @@ fence, the stand as a building with 5,300 people, pits with crews, 46 race cars,
 It has no goldens, no test and no copy in the IDE examples: the look waits for the user. The first
 form, for timing comparisons, is the file at commit 59f26045.
 
-Measured on a shared 4-core machine: 2.54 million triangles, 230 draws, 151 MB, 16 to 18 s to
+Measured on a shared 4-core machine: 2.64 million triangles, 230 draws, 154 MB, 16 to 18 s to
 export with the CLI of 00f1333. The CLI of main is 4 to 9 times slower for an animated model. AF-210 to
 AF-229 file what the asset exposed. **AF-213** decides the road: step 1 after 0.2.0 and step 2 in
 0.3 let patterns replace the embedded pictures. **AF-113** decides the size.
+
+In the browser editor the first frame comes after 27 s with software graphics. The worker timeout is
+30 s, so a slow computer can fail to open the asset. The geometry review reports 2 `W-ZFIGHT` pairs
+of zero area, 16 `W-FLOAT` parts (most are marks a few millimetres off a surface) and 1 `W-LOFT-CROSS`
+on the fence cables. Nobody has examined the last one.
 
 ## 2026-12-28 — `solar_concentrator` as a showcase (branch `feat/solar-concentrator-showcase`)
 

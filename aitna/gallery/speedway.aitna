@@ -2336,7 +2336,7 @@ speedway = shape {
     result station(s, w, ride(s, w) + z)
   }
   let panels: count = floor(line_length(w) / 6)
-  part wall_joints = map(count: panels) of { i: index -> box((-0.012, -0.4, -0.02), (0.012, 0.007, wall_h - 0.06)) |> align(on_wall((i + 0.5) * line_length(w) / panels, 0)) }
+  part wall_joints = map(count: panels) of { i: index -> box((-0.012, -0.4, -0.02), (0.012, 0.007, wall_h - 0.07)) |> align(on_wall((i + 0.5) * line_length(w) / panels, 0)) }
   part wall_scuffs = map(count: 90) of { i: index -> hull([(0, 0.013, 0.055), (0.5 + 8 * hash(i, 61) * hash(i, 62), 0.013, 0.09), (1.4 + 8 * hash(i, 61) * hash(i, 62), 0.013, 0.05), (0.9, 0.013, 0), (0, 0.002, 0.05), (0.9, 0.002, 0.02)]) |> align(on_wall(line_length(w) * hash(i, 60), 0.18 + 0.62 * hash(i, 63))) }
   finish wall_joints with:tar
   finish wall_scuffs with:rubber_mark
@@ -2547,7 +2547,7 @@ speedway = shape {
   let car_bays: count = floor(2 * lot_half / 2.7)
   fn row_y(r: index): distance = lot_y - 5.5 - 6 * r - 4.2 * floor(r / 2)
   part bay_lines = map(count: car_bays) of { i: index -> group([
-    box((-lot_half + 2.7 * i, row_y(1) - 2.6, 0.02), (-lot_half + 2.7 * i + 0.1, row_y(0) + 2.6, 0.115)), box((-lot_half + 2.7 * i, row_y(3) - 2.6, 0.02), (-lot_half + 2.7 * i + 0.1, row_y(2) + 2.6, 0.115)), box((-lot_half + 2.7 * i, row_y(5) - 2.6, 0.02), (-lot_half + 2.7 * i + 0.1, row_y(4) + 2.6, 0.115)), box((-lot_half + 2.7 * i, row_y(6) - 2.6, 0.02), (-lot_half + 2.7 * i + 0.1, row_y(6) + 2.6, 0.115))]) }
+    box((-lot_half + 0.01 + 2.7 * i, row_y(1) - 2.6, 0.02), (-lot_half + 0.01 + 2.7 * i + 0.1, row_y(0) + 2.6, 0.115)), box((-lot_half + 0.01 + 2.7 * i, row_y(3) - 2.6, 0.02), (-lot_half + 0.01 + 2.7 * i + 0.1, row_y(2) + 2.6, 0.115)), box((-lot_half + 0.01 + 2.7 * i, row_y(5) - 2.6, 0.02), (-lot_half + 0.01 + 2.7 * i + 0.1, row_y(4) + 2.6, 0.115)), box((-lot_half + 0.01 + 2.7 * i, row_y(6) - 2.6, 0.02), (-lot_half + 0.01 + 2.7 * i + 0.1, row_y(6) + 2.6, 0.115))]) }
   finish service_road with:tone_6
   finish forecourt with:concrete
   finish car_park with:tone_5
@@ -2699,36 +2699,39 @@ speedway = shape {
   let last: index = stand_sections - 1
   let press: index = floor(stand_sections / 2) - 1
 
+  # Parts of the building end on the same planes. Each colour stands some millimetres apart from the
+  # others, so that no two faces lie in one plane.
+  fn hair(k: scalar): Vec3 = (k * 0.001, k * 0.001, k * 0.001)
   part building_deck = group([every(0, 2, stand_deck(stand_rows, stand_ground, stand_flare, 0)), every(1, 2, stand_deck(stand_rows, stand_ground, stand_flare, 1)),
     every(0, 4, stand_tower(stand_rows, stand_ground)), every(3, 4, stand_ramp(stand_rows, stand_ground)), every(1, 3, stand_platform()),
-    one(0, stand_end_walls(stand_rows, stand_ground, stand_flare, -1)), one(last, stand_end_walls(stand_rows, stand_ground, stand_flare, 1))])
-  part building_frame_dark = group([each(stand_frame(stand_rows, stand_ground, stand_flare)), every(0, 2, stand_stairs(stand_rows, stand_ground, stand_flare, 0)), every(1, 2, stand_stairs(stand_rows, stand_ground, stand_flare, 1))])
+    one(0, stand_end_walls(stand_rows, stand_ground, stand_flare, -1)), one(last, stand_end_walls(stand_rows, stand_ground, stand_flare, 1))]) |> move(hair(-2))
+  part building_frame_dark = group([each(stand_frame(stand_rows, stand_ground, stand_flare)), every(0, 2, stand_stairs(stand_rows, stand_ground, stand_flare, 0)), every(1, 2, stand_stairs(stand_rows, stand_ground, stand_flare, 1))]) |> move(hair(-4))
   part building_white = group([every(1, 2, stand_vom_marks(stand_rows, stand_flare)), each(stand_steel(stand_rows, stand_ground, stand_flare)), each(stand_front_boards(1)), each(stand_front_marks(0)), each(stand_front_marks(2)),
     every(3, 4, stand_ramp_panels(stand_rows, stand_ground)), every(1, 4, stand_gate_canopy(stand_rows, stand_ground)), one(press, stand_press_shell(stand_rows, stand_flare)), one(press + 1, stand_press_shell(stand_rows, stand_flare)),
-    every(1, 3, stand_design_1_white(stand_rows)), every(2, 3, stand_banner_cloth(stand_rows)), every(0, 3, stand_design_3_white(stand_rows)), every(1, 2, stand_roof_units(stand_rows)), each(stand_skylights(stand_rows, stand_ground, stand_flare))])
+    every(1, 3, stand_design_1_white(stand_rows)), every(2, 3, stand_banner_cloth(stand_rows)), every(0, 3, stand_design_3_white(stand_rows)), every(1, 2, stand_roof_units(stand_rows)), each(stand_skylights(stand_rows, stand_ground, stand_flare))]) |> move(hair(3))
   part building_metal = group([every(0, 2, stand_rails(stand_rows, stand_ground, stand_flare, 0)), every(1, 2, stand_rails(stand_rows, stand_ground, stand_flare, 1)), each(stand_flag_poles(stand_rows, stand_ground, stand_flare)),
     every(3, 4, stand_ramp_rails(stand_rows, stand_ground)), every(1, 4, stand_gate_metal(stand_rows, stand_ground)), every(1, 3, stand_platform_rails()), one(press, stand_press_rails(stand_rows)), one(press + 1, stand_press_rails(stand_rows)),
-    each(stand_banner_frame(stand_rows)), each(stand_yard_metal(stand_rows, stand_ground)), every(2, 4, stand_shade_tables(stand_rows, stand_ground)), one(0, stand_end_rails(stand_rows, stand_ground, stand_flare, -1)), one(last, stand_end_rails(stand_rows, stand_ground, stand_flare, 1))])
+    each(stand_banner_frame(stand_rows)), each(stand_yard_metal(stand_rows, stand_ground)), every(2, 4, stand_shade_tables(stand_rows, stand_ground)), one(0, stand_end_rails(stand_rows, stand_ground, stand_flare, -1)), one(last, stand_end_rails(stand_rows, stand_ground, stand_flare, 1))]) |> move(hair(5))
   part building_roofing = each(stand_roof(stand_rows, stand_ground, stand_flare))
   part building_team = group([each(stand_bands(stand_rows, stand_ground, stand_flare)), each(stand_front_boards(0)), every(0, 4, stand_tower_head(stand_rows, stand_ground)), every(1, 4, stand_gate_board(stand_rows, stand_ground)),
     every(1, 3, stand_banner_cloth(stand_rows)), every(2, 3, stand_design_2_team(stand_rows)), each(stand_doors(stand_rows, stand_ground, stand_flare)),
     one(0, stand_end_team(stand_rows, stand_ground, stand_flare, -1)), one(last, stand_end_team(stand_rows, stand_ground, stand_flare, 1)), every(0, 2, stand_flags(stand_rows, stand_ground, stand_flare)),
-    each(stand_goods(stand_rows, stand_ground, stand_flare, 0)), every(2, 4, stand_shades(stand_rows, stand_ground, 0))])
+    each(stand_goods(stand_rows, stand_ground, stand_flare, 0)), every(2, 4, stand_shades(stand_rows, stand_ground, 0))]) |> move(hair(1))
   part building_accent = group([every(1, 2, stand_vom_frame(stand_rows, stand_flare)), each(stand_band_marks(stand_rows, stand_ground, stand_flare)), each(stand_front_marks(1)), each(stand_awnings(stand_rows, stand_ground, stand_flare)), every(1, 4, stand_gate_stripe(stand_rows, stand_ground)), every(0, 4, stand_tower_stripes(stand_rows, stand_ground)),
     every(1, 3, stand_design_1_accent(stand_rows)), every(2, 3, stand_design_2_accent(stand_rows)), every(0, 3, stand_design_3_accent(stand_rows)),
     one(0, stand_end_accent(stand_rows, stand_ground, stand_flare, -1)), one(last, stand_end_accent(stand_rows, stand_ground, stand_flare, 1)), every(1, 2, stand_flags(stand_rows, stand_ground, stand_flare)),
-    each(stand_goods(stand_rows, stand_ground, stand_flare, 1)), every(2, 4, stand_shades(stand_rows, stand_ground, 1))])
+    each(stand_goods(stand_rows, stand_ground, stand_flare, 1)), every(2, 4, stand_shades(stand_rows, stand_ground, 1))]) |> move(hair(-5))
   part building_black = group([each(stand_suite_bars(stand_rows, stand_ground, stand_flare)), each(stand_shops(stand_rows, stand_ground, stand_flare)), each(stand_flood_boxes(stand_rows, stand_ground, stand_flare)), each(stand_front_boards(2)),
-    every(0, 4, stand_tower_bars(stand_rows, stand_ground)), every(1, 4, stand_gate_frames(stand_rows, stand_ground)), every(0, 3, stand_banner_cloth(stand_rows)), one(press, stand_press_black(stand_rows, stand_flare)), one(press + 1, stand_press_black(stand_rows, stand_flare))])
-  part building_glass = group([each(stand_suite_glass(stand_rows, stand_ground, stand_flare)), every(0, 4, stand_tower_glass(stand_rows, stand_ground)), one(press, stand_press_glass(stand_rows, stand_flare)), one(press + 1, stand_press_glass(stand_rows, stand_flare))])
+    every(0, 4, stand_tower_bars(stand_rows, stand_ground)), every(1, 4, stand_gate_frames(stand_rows, stand_ground)), every(0, 3, stand_banner_cloth(stand_rows)), one(press, stand_press_black(stand_rows, stand_flare)), one(press + 1, stand_press_black(stand_rows, stand_flare))]) |> move(hair(-1))
+  part building_glass = group([each(stand_suite_glass(stand_rows, stand_ground, stand_flare)), every(0, 4, stand_tower_glass(stand_rows, stand_ground)), one(press, stand_press_glass(stand_rows, stand_flare)), one(press + 1, stand_press_glass(stand_rows, stand_flare))]) |> move(hair(2))
   part building_wood = each(stand_suite_wood(stand_rows, stand_ground, stand_flare))
-  part building_light_walls = each(stand_suite_walls(stand_rows, stand_ground, stand_flare))
+  part building_light_walls = (each(stand_suite_walls(stand_rows, stand_ground, stand_flare))) |> move(hair(-3))
   part building_pads = every(1, 3, stand_platform_pads())
   part building_floods = each(stand_flood_faces(stand_rows, stand_ground, stand_flare))
   part building_warm = group([every(1, 2, stand_vom_lights(stand_rows, stand_flare)), each(stand_warm_faces(stand_rows, stand_ground, stand_flare)), every(0, 4, stand_tower_lights(stand_rows, stand_ground)), one(press, stand_press_lights(stand_rows, stand_flare)), one(press + 1, stand_press_lights(stand_rows, stand_flare))])
   part building_signs = group([each(stand_menus(stand_rows, stand_ground, stand_flare)), each(stand_shop_signs(stand_rows, stand_ground, stand_flare)), every(0, 2, stand_shop_words(stand_rows, stand_ground)), every(1, 4, stand_gate_word(stand_rows, stand_ground)), one(1, stand_gate_letter(stand_rows, stand_ground, stand_letter_a)), one(5, stand_gate_letter(stand_rows, stand_ground, stand_letter_d))])
 
-  part building_rooms = group([each(stand_shop_rooms(stand_rows, stand_ground, stand_flare)), every(1, 4, stand_gate_windows(stand_rows, stand_ground)), every(1, 2, stand_vom_room(stand_rows, stand_flare)), every(0, 4, group([stand_tower_room(stand_rows, stand_ground)]))])
+  part building_rooms = group([each(stand_shop_rooms(stand_rows, stand_ground, stand_flare)), every(1, 4, stand_gate_windows(stand_rows, stand_ground)), every(1, 2, stand_vom_room(stand_rows, stand_flare)), every(0, 4, group([stand_tower_room(stand_rows, stand_ground)]))]) |> move(hair(4))
   finish building_rooms with:stand_room(night)
   finish building_deck with:stand_concrete
   finish building_frame_dark with:stand_concrete_dark
@@ -2813,7 +2816,7 @@ speedway = shape {
   part pit_concrete = (group([pit_each(pits_pad(pit_stall)), pit_each(group([pits_stall_concrete(pit_stall)])), pits_wall_concrete(pit_half - 4), pit_pylon(pits_pylon_concrete()), pit_fuel(pits_fuel_concrete())])) |> move(pit_o)
   part pit_stain = (pit_each(pits_pad_stain(pit_stall))) |> move(pit_o)
   part pit_walls = (group([pit_front(pits_garage_wall(pit_bays)), pit_rear(pits_garage_wall(pit_bays)), pit_office(pits_office_wall())])) |> move(pit_o)
-  part pit_inside = (group([pit_front(pits_garage_foot(pit_bays)), pit_front(pits_garage_inside(pit_bays)), pit_rear(pits_garage_inside(pit_bays))])) |> move(pit_o)
+  part pit_inside = (group([pit_front(pits_garage_foot(pit_bays)), pit_front(pits_garage_inside(pit_bays)), pit_rear(pits_garage_inside(pit_bays))])) |> move(pit_o + (0, 0, 0.004))
   part pit_roofs = (group([pit_front(pits_garage_roof(pit_bays)), pit_rear(pits_garage_roof(pit_bays)), pit_front(pits_garage_cover(pit_bays)), pit_rear(pits_garage_cover(pit_bays))])) |> move(pit_o)
   part pit_teams = (map(count: pit_count) of { i: index -> group([pits_stall_team(i, pit_stall) |> move((pit_stall_x(i), 0, 0)), map(count: max(min(pit_haulers - i, 1), 0)) of { k: index -> pits_hauler_team() |> move(pit_hauler_at(i)) }]) }) |> move(pit_o)
   part pit_whites = (group([pit_yard(pits_yard_white()), 
@@ -2823,7 +2826,7 @@ speedway = shape {
   part pit_yellows = (group([pit_yard(pits_yard_yellow()), pit_each(pits_pad_yellow(pit_stall)), map(count: pit_count) of { i: index -> pits_stall_yellow(i) |> move((pit_stall_x(i), 0, 0)) }, pits_gates(pit_half - 4), pit_fuel(pits_fuel_yellow()), box((-pit_half, 13.8, -0.4), (pit_half, 14, 0.004))])) |> move(pit_o)
   part pit_reds = (group([map(count: pit_count) of { i: index -> pits_stall_red(i) |> move((pit_stall_x(i), 0, 0)) }, pit_front(pits_garage_red(pit_bays)), pit_rear(pits_garage_red(pit_bays)), pit_fuel(pits_fuel_red())])) |> move(pit_o)
   part pit_blacks = (group([pit_yard(pits_yard_black()), map(count: pit_count) of { i: index -> pits_stall_black(i) |> move((pit_stall_x(i), 0, 0)) }, pit_hauled(pits_hauler_black()), pit_fuel(pits_fuel_black()), pit_pylon(pits_pylon_black(pit_rows)), pit_screen(pits_screen_black()), pit_folk(1)])) |> move(pit_o)
-  part pit_steels = (group([pit_yard(pits_yard_steel()), map(count: pit_count) of { i: index -> pits_stall_steel(i) |> move((pit_stall_x(i), 0, 0)) }, pits_wall_steel(pit_half - 4), pit_front(pits_garage_steel(pit_bays)), pit_rear(pits_garage_steel(pit_bays)), pit_office(pits_office_steel()), pit_hauled(pits_hauler_steel()), pit_fuel(pits_fuel_steel()), pit_pylon(pits_pylon_steel(pit_rows)), pit_screen(pits_screen_steel())])) |> move(pit_o)
+  part pit_steels = (group([pit_yard(pits_yard_steel()), map(count: pit_count) of { i: index -> pits_stall_steel(i) |> move((pit_stall_x(i), 0, 0)) }, pits_wall_steel(pit_half - 4), pit_front(pits_garage_steel(pit_bays)), pit_rear(pits_garage_steel(pit_bays)), pit_office(pits_office_steel()), pit_hauled(pits_hauler_steel()), pit_fuel(pits_fuel_steel()), pit_pylon(pits_pylon_steel(pit_rows)), pit_screen(pits_screen_steel())])) |> move(pit_o + (0.004, 0, 0.004))
   part pit_wear = (map(count: pit_count) of { i: index -> pits_pad_wear(i) |> move((pit_stall_x(i), 0, 0)) }) |> move(pit_o)
   part pit_wire = (pits_wall_mesh(pit_half - 4)) |> move(pit_o)
   part pit_panes = (group([pit_front(pits_garage_glass(pit_bays, 3)), pit_rear(pits_garage_glass(pit_bays, 4)), pit_office(pits_office_glass()), pit_hauled(pits_hauler_glass())])) |> move(pit_o)
