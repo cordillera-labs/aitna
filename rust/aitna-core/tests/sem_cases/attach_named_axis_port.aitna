@@ -1,0 +1,10 @@
+leg = shape {
+  part p = cube(0.1)
+  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))
+}
+x = shape {
+  part a = leg()
+  part q = cube(0.1)
+  let v = a.pin
+  attach q to:v
+}

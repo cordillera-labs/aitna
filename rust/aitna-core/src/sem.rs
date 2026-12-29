@@ -5116,6 +5116,7 @@ impl Sem {
                                 by.as_ref(),
                             ) {
                                 self.lint_by_face_projection(Some(toe), by.as_ref(), Some(subject));
+                                self.check_attach_at(at.as_ref(), roll.as_ref());
                                 self.check_attach_dof(Some(toe), at.as_ref(), roll.as_ref());
                             }
                         }
@@ -6107,6 +6108,12 @@ impl Sem {
         );
     }
 
+    /// The member (`f.normal`, `a.pin`) that the name stands for, or `None`
+    /// (`checker.py::_named_member`, AF-54): `to:v` has the type of `to:f.normal`.
+    fn named_member(&self, expr: &Expr) -> Option<Expr> {
+        Some(self.written(expr, false)).filter(|e| matches!(e.kind, ExprKind::Field(..)))
+    }
+
     /// `anchor_type` (checker.py 3287): the best-effort sort of an anchor target.
     /// A bound Name resolves through the symbol table; a `.port` field access
     /// resolves through role-name heuristics (`.rail`→Path, `.axis`→Axis, …); any
@@ -6114,7 +6121,10 @@ impl Sem {
     /// the reference's safety valve against a false E-DOF).
     fn anchor_type(&mut self, expr: &Expr) -> Option<Type> {
         match &expr.kind {
-            ExprKind::Name(id) => self.lookup(id).map(|(_, ty)| ty),
+            ExprKind::Name(id) => match self.named_member(expr) {
+                Some(member) => self.anchor_type(&member),
+                None => self.lookup(id).map(|(_, ty)| ty),
+            },
             ExprKind::Field(base, name) => {
                 // a DECLARED port read off a local instance resolves to its
                 // declaration's sort — naming a Frame port `rail` must not re-sort
@@ -6305,9 +6315,10 @@ impl Sem {
             _ => None,
         })?;
         // unwrap pipes: `X() |> move(…)` — ports ride pipes.
-        let mut e = value;
+        let lets = letmap(body); // `let v = leg()`, `part a = v`
+        let mut e = follow(value, &lets);
         while let ExprKind::Pipe(l, _) = &e.kind {
-            e = l;
+            e = follow(l, &lets);
         }
         let head = match &e.kind {
             ExprKind::Name(h) => Some(h.as_str()),
@@ -6328,6 +6339,20 @@ impl Sem {
             return None;
         }
         crate::types::dim(&ty.sort)
+    }
+
+    /// `_check_attach_at`: each name of `at:` and `roll:` resolves, and `at:` is a pair.
+    fn check_attach_at(&mut self, at: Option<&Expr>, roll: Option<&Expr>) {
+        if let Some(at) = at {
+            let word = matches!(&at.kind, ExprKind::Name(w)
+                if matches!(w.as_str(), "center" | "centre") && self.lookup(w).is_none());
+            if word || !matches!(self.infer(at).sort.as_ref(), VEC | ANY) {
+                self.err_at(at.span, "E-ARG", crate::vocab::ATTACH_AT.into());
+            }
+        }
+        if let Some(roll) = roll {
+            self.infer(roll);
+        }
     }
 
     /// `check_attach` (3820) — the DOF-by-dimension accounting: 3-D → E-SORT (a
@@ -9738,6 +9763,12 @@ impl Sem {
                     let ptt = self.infer(p);
                     if first.is_none() {
                         first = Some(ptt);
+                    }
+                }
+                // `let v = [a, b]`: the type of `v` is the group of its items (AF-25)
+                if let ([p @ Expr { kind: ExprKind::Name(_), .. }], Some(ty)) = (pos, &first) {
+                    if matches!(self.written(p, false).kind, ExprKind::List(_)) {
+                        return Some(ty.clone());
                     }
                 }
                 group_of(first.unwrap_or_else(|| Type::new(ANY)), &[])

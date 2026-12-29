@@ -767,6 +767,10 @@ COPY_COUNTS = {
 }
 
 
+# The `at:` of an `attach` that is no `(u, v)` pair (E-ARG). `center` is a word of
+# `@ center` alone (AF-60).
+ATTACH_AT = "attach `at:` takes a `(u, v)` pair; for the center of the face write `at:(0.5, 0.5)`"
+
 # The most definitions that one evaluation is inside at one time: a `let`, a `param`, a
 # `part`, the body of a `fn` and an instance each count as one. `vocab.rs` (`MAX_NESTED`)
 # holds the same value. The deepest corpus program has fewer than 20. Without a limit a
