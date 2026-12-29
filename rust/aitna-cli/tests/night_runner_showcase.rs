@@ -144,7 +144,7 @@ fn exported_part_bounds(
     assert!(start + 12 * count <= binary.len(), "{name_fragment} POSITION buffer out of range");
     let mut low = [f32::INFINITY; 3];
     let mut high = [f32::NEG_INFINITY; 3];
-    for pos in binary[start..start + count * 12].chunks_exact(12) {
+    for pos in binary[start..start + count * 12].as_chunks::<12>().0 {
         for axis in 0..3 {
             let v = f32::from_le_bytes(pos[4 * axis..4 * axis + 4].try_into().unwrap());
             assert!(v.is_finite(), "{name_fragment} contains invalid coordinates");

@@ -1,0 +1,86 @@
+# Clad reactor pod: an upright seven-sided frustum with one armour plate on each side.
+# The body stands on z = 0. Side 0 faces +X. Side k faces the angle k * tau / 7.
+
+clad_reactor_pod = shape {
+  param body_height: distance in 1.6..3.0 = 2.2
+  param base_radius: distance in 0.6..0.9 = 0.75      # corner radius at the foot
+  param top_radius: distance in 0.35..0.55 = 0.48     # corner radius at the top
+  param groove_margin: distance in 0.015..0.05 = 0.03 # plate edge to side edge
+  param plate_raise: distance in 0.02..0.05 = 0.03    # plate face above the side
+
+  where top_radius < base_radius
+
+  # Body: two heptagons with a straight wall between them.
+  let half_angle = pi / 7
+  let cos_1 = cos(half_angle)
+  let sin_1 = sin(half_angle)
+  let cos_3 = cos(3 * half_angle)
+  let sin_3 = sin(3 * half_angle)
+  let cos_5 = cos(5 * half_angle)
+  let sin_5 = sin(5 * half_angle)
+
+  let foot: Surface = polygon([
+    (base_radius * cos_1, base_radius * sin_1),
+    (base_radius * cos_3, base_radius * sin_3),
+    (base_radius * cos_5, base_radius * sin_5),
+    (-1 * base_radius, 0),
+    (base_radius * cos_5, -1 * base_radius * sin_5),
+    (base_radius * cos_3, -1 * base_radius * sin_3),
+    (base_radius * cos_1, -1 * base_radius * sin_1)
+  ])
+  let crown: Surface = polygon([
+    (top_radius * cos_1, top_radius * sin_1),
+    (top_radius * cos_3, top_radius * sin_3),
+    (top_radius * cos_5, top_radius * sin_5),
+    (-1 * top_radius, 0),
+    (top_radius * cos_5, -1 * top_radius * sin_5),
+    (top_radius * cos_3, -1 * top_radius * sin_3),
+    (top_radius * cos_1, -1 * top_radius * sin_1)
+  ])
+
+  part body = loft(foot, crown |> move((0, 0, body_height)))
+
+  # Side 0 (faces +X): a trapezoid that leans inward as it goes up.
+  let base_apothem = base_radius * cos_1
+  let base_half_width = base_radius * sin_1
+  let top_half_width = top_radius * sin_1
+  let lean = base_apothem - top_radius * cos_1
+  let slant_length = sqrt(lean * lean + body_height * body_height)
+  let up_z = body_height / slant_length      # also the x part of the side normal
+  let lean_ratio = lean / slant_length       # also the z part of the side normal
+  let edge_taper = (base_half_width - top_half_width) / slant_length
+  let edge_stretch = sqrt(1 + edge_taper * edge_taper)
+
+  # Plate outline: the side, moved in by groove_margin from all four edges.
+  let low_run = groove_margin
+  let high_run = slant_length - groove_margin
+  let low_half = base_half_width - edge_taper * low_run - groove_margin * edge_stretch
+  let high_half = base_half_width - edge_taper * high_run - groove_margin * edge_stretch
+
+  let low_x = base_apothem - lean_ratio * low_run
+  let low_z = up_z * low_run
+  let high_x = base_apothem - lean_ratio * high_run
+  let high_z = up_z * high_run
+
+  # The back of the plate sits a little inside the body, so no gap can open.
+  let embed = 0.002
+
+  let plate: Solid = hull([
+    (low_x - embed * up_z, -1 * low_half, low_z - embed * lean_ratio),
+    (low_x - embed * up_z, low_half, low_z - embed * lean_ratio),
+    (high_x - embed * up_z, high_half, high_z - embed * lean_ratio),
+    (high_x - embed * up_z, -1 * high_half, high_z - embed * lean_ratio),
+    (low_x + plate_raise * up_z, -1 * low_half, low_z + plate_raise * lean_ratio),
+    (low_x + plate_raise * up_z, low_half, low_z + plate_raise * lean_ratio),
+    (high_x + plate_raise * up_z, high_half, high_z + plate_raise * lean_ratio),
+    (high_x + plate_raise * up_z, -1 * high_half, high_z + plate_raise * lean_ratio)
+  ])
+
+  part armour = place(ring(count:7, radius:0)) of { plate }
+
+  let groove_dark: Material = material(base_colour:(0.015, 0.018, 0.022), metallic:0.6, roughness:0.6)
+  let plate_steel: Material = material(base_colour:(0.32, 0.35, 0.38), metallic:0.85, roughness:0.38)
+
+  finish body with:groove_dark
+  finish armour with:plate_steel
+}

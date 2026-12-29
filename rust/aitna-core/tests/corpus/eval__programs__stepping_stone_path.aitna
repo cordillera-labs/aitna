@@ -1,0 +1,33 @@
+# A garden path of fourteen flat stepping stones in a gentle line along +X.
+# `rand(lo, hi, i, k)` is pure: each stone differs, and each build is the same.
+
+let slate: Material = material(base_colour:(0.19, 0.20, 0.21), roughness:0.85)
+let sandstone: Material = material(base_colour:(0.30, 0.26, 0.20), roughness:0.9)
+let granite: Material = material(base_colour:(0.26, 0.26, 0.25), roughness:0.8)
+
+stepping_stone_path = shape {
+  let stone_pitch: Distance = 0.65      # centre-to-centre distance along the path
+  let sway_amplitude: Distance = 0.3    # one gentle S-curve over the whole path
+
+  part stones = map(count:14) of { i: index ->
+    let stone_radius: Distance = rand(0.20, 0.25, i, 0)
+    let stone_height: Distance = rand(0.045, 0.065, i, 1)
+    let length_stretch = rand(0.88, 1.12, i, 2)
+    let width_stretch = rand(0.88, 1.12, i, 3)
+    let yaw_angle = rand(0, tau, i, 4)
+    let side_jitter = rand(-0.07, 0.07, i, 5)
+    let along_jitter = rand(-0.025, 0.025, i, 6)
+
+    let place_x = (i - 6.5) * stone_pitch + along_jitter
+    let place_y = sway_amplitude * sin(i * tau / 13) + side_jitter
+
+    result ngon(7, stone_radius)
+      |> round(0.05)
+      |> extrude(stone_height)
+      |> scale((length_stretch, width_stretch, 1))
+      |> rotz(yaw_angle)
+      |> move((place_x, place_y, 0))
+  }
+
+  finish stones with:[slate, sandstone, granite, slate, granite]
+}

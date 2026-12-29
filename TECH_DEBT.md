@@ -89,22 +89,19 @@ coerce exactly three positional scalars to `(x, y, z)`; the lone-arg form
 (`point((x,y,z))` / `point(pos)`) is unchanged. Locked by `eval_geo`'s
 `flat_point_args_coerce_like_the_tuple_form` + `anchor_probe` (which now authors the
 flat form, so the whole differential covers it byte-exact). Other flat counts
-(`point(0,0)`, `point(0,0,1,2)`) still fall to the lone-arg `_v3` path — no NEW
-silent trap introduced, but not validated either (the checker does not arity-check
-`point` at all).
+(`point(0,0)`, `point(0,0,1,2)`) are `E-ARG` since 2026-12-28 (`vocab.SIGNATURES`).
 
 **Still debt:**
 - Q1 is unimplemented for every OTHER vector head (`move`, `scale`, `cube`, …) —
   they require the explicit tuple (they `E-ARG` on the flat form).
-- The checker accepts any `point` arity clean; ideally it validates "1 vector or 3
-  scalars" and rejects `point(0, 0)` loudly (with matching Rust `sem::check`).
 
 **Exit — SEQUENCED (agreed 2026-07-24). The general fix splits in two with different
 timing/risk; do NOT do it as one corpus-wide pass, and there is NO forcing function
 (`point`'s silent trap is closed; every other head fails loud), so this is
 schedule-when-convenient.**
 
-1. **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
+1. **DONE 2026-12-28: `vocab.SIGNATURES` is that table (DECISIONS, "Nothing is ignored").**
+   **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
    S3 retirements settle so it doesn't collide with in-flight gate retargets).**
    Consolidate the scattered per-head arity/sort checks into ONE table-driven
    validator keyed on the SAME param spec the evaluator reads (`vocab.PRIM_PARAMS` /
@@ -1377,32 +1374,19 @@ and its readers, or move `Piece` out of the serde tier. Until then the Cargo.tom
 claim that the default build proves the front end stands alone is false, and
 `cargo test` cannot catch it (the self dev-dependency unifies the feature in).
 
-## The round's vertex patch reproduces Blender's SURFACE, not its parameterisation (2026-08-03)
+## The facets of a ball corner are fitted to Blender, not derived (2026-08-03, 2026-12-29)
 
-`bevel.rs` builds a `round`'s corner as a patch on the sphere of radius `w`
-about the vertex incentre. That surface is MEASURED, exactly: every one of the
-19 vertices of Blender 5.2's corner patch on a size-2 cube at width 0.2 and
-segments 4 is exactly 0.2 from `(0.8, 0.8, 0.8)`.
+Where all the edges of a corner are round, both kernels put facets on one ball of radius `w`. Each vertex of both
+is on that ball (`bevel_cuts.rs` holds it for 2 to 9 steps). Two choices of the facets do not enclose one volume, so
+the choice has a measured cost. Until 2026-12-29 the port used a fan, and about 18 corpus parts were outside the
+tolerances. `bevel.rs::emit_blocks` now has the count of facets of Blender, in the same blocks, and one constant,
+`PULL` = 0.48, for the place of the inner lines. It is FITTED to measured vertices. The volume of a corner agrees to
+3e-4 of `w³`, and a vertex is up to 0.02 `w` from the one of Blender, along the ball.
 
-What the port does NOT reproduce is Blender's ADJ parameterisation of that
-patch — three `3x3` blocks meeting at the sphere point in the mean direction,
-12 quads in all. Two inscribed polygonisations of one spherical cap do not
-enclose the same volume, so the choice of density is a measured trade: a
-`segments`-deep concentric fan lands 1.6e-4 relative OVER the reference's
-7.787069096552, and a `segments/2`-deep one 5.0e-5 UNDER it. The port ships
-`segments/2`, which is Blender's own block depth.
+**Cost:** ten entries of `KNOWN_DIVERGENCES` went. A round with a large `w` for the size of its part can still pass
+1e-4 in volume.
 
-**Cost:** about 18 corpus parts sit just outside the ε gate's volume and
-sampled-distance tolerances — 1e-5 to 5e-4 relative in volume, up to 3e-3
-absolute in a probe distance. `agent-plans/2026-08-03-realizer-port.md`
-Part 6 step 5 lists them by name.
-
-**Exit:** recover the ADJ block parameterisation from measurement. The
-boundary and the centre are already known exactly; what is missing is the rule
-for each block's interior points. A Coons patch on the direction sphere and a
-normalised mean of the four neighbours both land ~1e-3 off the measured
-`(0.878455, 0.878455, 0.966402)`, so the rule is neither. Until it is
-recovered, the residual is a reviewed number, not a hidden one.
+**Exit:** none is needed while each vertex is on the ball. Do not fit further constants.
 
 ## A chamfer on a BOOLEAN result drifts from the reference (2026-08-03)
 
@@ -1617,9 +1601,9 @@ grades the pure-math tier (member sets, per-clip timebase, rest-hold matrices,
 the two files' KEY VALUES. Three known differences make that comparison
 non-trivial rather than merely unwritten:
 
-- Blender keys `max(2, round(T · fps))` frames over `[1/fps, T]`; this writer
-  keys `DEFAULT_KEYS + 1` over `[0, T]`. The curves agree; the sample points
-  do not, so a comparator must resample.
+- Blender keys `n` frames over `[T/n, T]`; this writer keys `n + 1` over
+  `[0, T]`, with the same `n` (`clip_keys`) for one clip. The curves agree; the
+  sample points do not, so a comparator must resample.
 - Blender's `export_optimize_animation_size` DROPS every rest-hold track as
   constant, so the Blender file does not carry the cross-fade contract its own
   `bake_clips` docstring states. This writer keeps them (R2, always emit).
@@ -1990,21 +1974,21 @@ EXIT: send only the transitive import closure of the buffer being compiled. That
 needs the import graph, which needs the parse the compile is about to do anyway,
 so it is a caching problem rather than a new capability.
 
-## `wasm-opt` is skipped on a host with binaryen below 116
+## `wasm-opt` is skipped on a local host with binaryen below 116
 
 `build-wasm.sh` refuses `wasm-opt` below version 116: v108 drops the growable
 externref table wasm-bindgen 0.2.126 emits, and the module then dies at init
-(`WebAssembly.Table.grow(): failed to grow table`). The unoptimized binary is
-CORRECT and stays inside the brotli budget — 890,592 B against the soft
-1,048,576 B — so skipping is safe, not a silent downgrade.
+(`WebAssembly.Table.grow(): failed to grow table`). The module without `wasm-opt` is
+CORRECT, and it is about 4 % larger after brotli, so a local build prints a note and
+continues. The size check then does not run.
 
-The measured numbers in this repo therefore describe an UNOPTIMIZED module. A
-build host with binaryen 116 or newer produces a smaller one, and the deploy
-build should run on such a host.
+With `CI=true` the script and the size check fail in that case. Until 2026-12-29 they
+skipped in CI too: `ide-ci.yml` did not install binaryen, and `deploy-ide.yml` installed
+the Ubuntu package, version 108. So no size check ran in CI, and the deployed module had
+no `wasm-opt`.
 
-EXIT: none needed in the code; it is a host requirement. Record the binaryen
-version beside any published size figure.
-
+EXIT: none needed in the code. Install the version of `wasm-size-baseline.json`:
+`npm install --global --ignore-scripts binaryen@134.0.0`.
 
 ## A synthesized statement is marked by `span.end == 0`, not by a field
 
@@ -2903,3 +2887,103 @@ kernels. Op-sem §3.4 says that `@ center` of a Solid is its centroid. Both eval
 call each `Loft` a surface value, and read the middle of its chart. A loft through three
 or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
 `is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.
+
+## The clip of the Blender exporter has no keys at a jump (2026-12-28)
+
+The Rust GLB export writes two keys at a jump of a channel (DECISIONS, "A jump in an exported
+clip is two keys"). `aitna/bpy/export.py --anim` does not. The glTF exporter of Blender samples
+whole frames at one rate, so a jump inside a clip slides across one frame. Its clip has no
+closing key, so the loop point is not wrong. It has no 30° rule either.
+
+No test, gate or service reads this clip: `ide_worker.py`, the one importer, exports with
+`anim=False`. An author gets it only from a hand-run command.
+
+**Exit:** give the scene one frame for each moment of the timeline, and write the real times
+into the GLB after the export. Do it when something reads the clip, or delete `--anim`.
+
+## The clash sweep in Blender builds a large asset again for each size (2026-12-29)
+
+`W-CLASH` holds one model for each size that the sweep gives a param (DECISIONS, "A pose of
+the clash sweep has its own meshes"). The Rust review does the `mechanism` tier of `hexapod`
+in 26 s. The Blender reference takes 1222 s, and took 462 s before the sizes, on a busy
+machine with 4 cores. Only a bake of the goldens runs it, and no CI job does.
+The bake stops an asset that gives no record for 900 s (`_ASSET_STALL` in
+`grammar_freeze/geo_review_equiv.py`), and `portal_harbor_crane` takes 1020 s. Raise the limit
+with the next change of that file: each edit of it changes the input hash of every golden.
+
+**Exit:** share the parts of two models that have the same wire, before `realize` runs and
+not after the evaluation, as `anim.rs` does with its lanes.
+
+## The EXACT boolean of Blender loses a part of a face at a tangent (2026-12-29)
+
+A box and a disc of the same width, with their side faces in one plane, meet at a tangent:
+
+```
+ear = box((0.019, -0.013, -0.036), (0.028, 0.013, 0)) ∪ (cyl(0.013, 0.009) |> roty(90°) |> move((0.0235, 0, 0)))
+```
+
+Blender gives `ear` an area of 0.0036507 m², as the port does. Its mirror image in `x` has
+0.0033707 m²: one side face stops at the box, and the half disc is gone. There is no tilt and
+no cut. A union with a web and a cut after it make the error larger, and some faces fold. The
+port has one area for each of these. No gate compares an area.
+
+**Exit:** find which input of the solver differs between the two copies. `hull([box, cyl])` in
+place of the union has no tangent, and no error.
+
+## A decal in the GLB keeps the metal and the roughness of its host (2026-12-29)
+
+`texbake::bake_decal_stack` bakes the colour of a decal. The reference mixes two complete
+materials, so a decal has its own `metallic`, `roughness` and `normal` there. On a metal host
+the decal is darker in the GLB: `warning_placard` differs by ΔE00 3.2 in the mean.
+
+**Exit:** bake the stack into the metallic-roughness raster and the normal raster too.
+
+## The search for jumps compiles the whole shape for each round (2026-12-29)
+
+`anim.rs::find_jumps` needs the DOF expressions and their branches. Each of its rounds calls
+`joint_rests_begin`, which evaluates every part too. A large asset pays for that: the speedway
+(2.6 million triangles) takes 10 rounds of 4.3 s each. A `min` or a `max` in a DOF costs rounds
+also where the motion does not jump, because the branch changes there. More values in one round
+do not help: 4096 in place of 1024 took `solar_concentrator` from 17 s to 46 s.
+
+**Exit:** compile a shape for its joints alone, without the parts that no joint, instance or
+`let` of a joint reads, and compare the rests of the first value with the full compile.
+
+## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
+
+The reference builds extra triangles of zero volume on some flat faces. The mesh gate sees
+them only through `closed`, `euler` and `probe_dist`, because it does not compare the area.
+Measured on a fork of `stewart_platform` that was a weld of two boxes with discs, united with
+a web that shares their side planes, then cut by a pin hole: the area of the reference is up
+to 46 % over the area of the port at a tilt, and the volume is equal to 1e-6. The Rust mesh,
+and so each export, is correct. Such a fold also makes a false `W-CLASH`, because the midpoint
+of its edge lies in the pin, and the winding number confirms a point on the surface.
+
+The same fork as one hull with a slot and a hole has no fold at each tilt, so the asset uses
+that form.
+
+A second case of the same class: `outline ∖ disc |> extrude |> bevel` moves one point of the
+beveled rim by about 1 mm on a 0.4 plate, near the seam that joins the hole to the outline.
+The asset bevels the plate first and cuts the window after it.
+
+**Exit:** find whether the n-gon of the EXACT solver or its triangulation (`loop_triangles`)
+is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
+that step is not the only cause. Compare the area in the mesh gate.
+
+## Two smoke scripts of the IDE fail, and CI does not run them (2026-12-29)
+
+Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
+
+- `ide/test/static-smoke.mjs`, "mobile layout is not usable": `labelledTools` is false. The
+  script expects a visible `.tool-label` in each tool button at 390 px. #50 hides these
+  labels in the mobile rule of `ide/src/style.css`. The script stops there, so the checks
+  after it do not run.
+- `ide/test/wasm-smoke.mjs`, "counts + positions within f32 cast" on five assets: the script
+  compares vertex `i` of the GLB with vertex `i` of `aitna realize --json`. Since the
+  shading normals (#65) the GLB writes a vertex again at a sharp edge, so the two lists have
+  different lengths. The script also needs `rust/target/release/aitna`, and without it the
+  error is only `ENOENT`.
+
+**Exit:** compare the corners through the indices in `wasm-smoke.mjs`, rule whether a mobile
+tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
+does not hold a contract.

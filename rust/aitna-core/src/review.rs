@@ -17,6 +17,8 @@
 //! | `W-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
 //! | `I-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
 //! | `W-LOFT-CROSS` | all | `realize.py::loft_cross_advisories` |
+//! | `W-CUT-WIDE` | all | `realize.py::cut_wide_advisories` |
+//! | `W-CUT-MISS` | all | `realize.py::cut_miss_advisories` |
 //! | `E-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
 //! | `W-SEAT` | standard | `realize.py::seat_advisories` |
 //! | `I-CARRY` | standard | `realize.py::carry_advisories` |
@@ -308,6 +310,7 @@ fn realize_parts(
     Vec<f64>,
     HashMap<String, Mesh>,
     Vec<SelfCrossing>,
+    Vec<Advisory>,
 ) {
     use crate::rigmath::{Joint, JointKind};
 
@@ -338,14 +341,19 @@ fn realize_parts(
     let mut rotors: HashMap<String, Mesh> = HashMap::new();
     let mut errs = BTreeMap::new();
     let mut crossings = Vec::new();
+    let mut wide = Vec::new();
     for (pi, p) in ir.parts.iter().enumerate() {
         let name = obj_name(&p.id);
         let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || p.id.clone());
             crate::csg::take_admitted_crossing();
+            crate::bevel::take_wide_cut();
+            crate::bevel::take_missed();
             crate::csg::measuring(|| realize_value(&p.geo))
         }));
         if let Ok(Ok(Some(m))) = &realized {
+            wide.extend(crate::bevel::take_wide_cut().map(|c| cut_wide_advisory(&name, c)));
+            wide.extend(crate::bevel::take_missed().map(|c| cut_miss_advisory(&name, c)));
             let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();
             let admitted = crate::csg::take_admitted_crossing();
             if let Some(c) = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth)) {
@@ -405,7 +413,7 @@ fn realize_parts(
         boxes.push(aabb(&corners));
         out.push((name, mesh));
     }
-    (out, errs, boxes, locals, diags, rotors, crossings)
+    (out, errs, boxes, locals, diags, rotors, crossings, wide)
 }
 
 /// For a part that realized to NO mesh: does the reference emit no object for it?
@@ -1195,6 +1203,45 @@ fn seat_approx_advisories(declines: &[SeatDecline]) -> Vec<Advisory> {
             }
         })
         .collect()
+}
+
+// ------------------------------------------------------------- W-CUT-WIDE --
+
+/// `W-CUT-WIDE` — a `bevel` or a `round` that is wider than the wall between its edge and a
+/// hole of the same face, so the new edge of the face goes through the hole
+/// (`realize.py::cut_wide_advisories`). `bevel.rs` finds it where it cuts.
+fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
+    let digits = |x: f64| (3.0 - x.max(1e-12).log10().floor()).max(0.0) as usize; // four of them
+    let (dw, df) = (digits(width), digits(fits));
+    let fits = (fits * 10f64.powi(df as i32)).floor() / 10f64.powi(df as i32);
+    Advisory {
+        code: "W-CUT-WIDE".into(),
+        parts: vec![part.to_string()],
+        msg: format!(
+            "part '{part}' has a `bevel` or a `round` of width {width:.dw$}, and it goes through \
+             a hole of the same face, so the surface folds. The largest width that fits \
+             between the edge and the hole is {fits:.df$}. Make the cut smaller, or cut the \
+             hole after it."
+        ),
+    }
+}
+
+// ------------------------------------------------------------- W-CUT-MISS --
+
+/// `W-CUT-MISS` — the selector of a `bevel` or a `round` names an edge that the solid does
+/// not have, so that edge gets no cut (`realize.py::cut_miss_advisories`). An earlier cut
+/// that ends at the same corner makes the edge shorter.
+fn cut_miss_advisory(part: &str, (missed, asked): (usize, usize)) -> Advisory {
+    Advisory {
+        code: "W-CUT-MISS".into(),
+        parts: vec![part.to_string()],
+        msg: format!(
+            "part '{part}' has a selective `bevel` or `round` that does not cut {missed} of the \
+             {asked} edge(s) that it selects, because the solid that it cuts does not have \
+             them. An earlier cut or boolean changed them. Put edges that meet in one \
+             selector, `group([e1, e2])`, or select on the solid as it is now."
+        ),
+    }
 }
 
 // ----------------------------------------------------------- W-LOFT-CROSS --
@@ -2586,7 +2633,12 @@ fn finish_advisories(
     let mut ordered: Vec<&serde_json::Value> = ir.finishes.iter().collect();
     ordered.sort_by_key(|f| f.get("specificity").and_then(|v| v.as_i64()).unwrap_or(0));
 
-    for f in ordered {
+    let runs = authored_runs(&ordered);
+    let (mut painted, mut ambiguous, mut refused) = (0usize, 0usize, false);
+    for (f, (first, run)) in ordered.iter().zip(runs) {
+        if first {
+            (painted, ambiguous, refused) = (0, 0, false);
+        }
         let Some(target) = f.get("target").and_then(|v| v.as_array()) else {
             continue;
         };
@@ -2610,9 +2662,6 @@ fn finish_advisories(
             .to_string();
         let decal = sel.get("decal").filter(|d| !d.is_null());
 
-        let mut painted = 0usize;
-        let mut ambiguous = 0usize;
-        let mut refused = false;
         for i in targets {
             let idxs = match resolve(&locals[i].1, geo_of(i), kind, &sel) {
                 Ok(v) => v,
@@ -2654,14 +2703,20 @@ fn finish_advisories(
             }
             painted += idxs.len();
         }
-        if refused {
-            continue; // no answer for this finish — see the doc comment
-        }
+        // the last copy of a run speaks for all of them
+        let Some(run) = run.filter(|_| !refused) else {
+            continue; // `refused`: no answer for this finish — see the doc comment
+        };
         // The manifest names its subject by PART ID (`field::0__reflector`); the
         // reference's advisory names the OBJECT (`field__0__reflector`), because
         // `apply_finishes` reads the object it just painted. `export_name` is the
         // same substitution `obj_name` makes for every other code here.
-        let sub = owner.map(export_name).unwrap_or_default();
+        let mut sub = owner.map(export_name).unwrap_or_default();
+        let named: Vec<String> = run.iter().map(|o| export_name(o)).collect();
+        if named.len() > 1 {
+            // a run of copies has the name of the array and the part, `bank__body`
+            sub = without_copy_index(&named[0]);
+        }
         let place = if sub.is_empty() { "any part" } else { sub.as_str() };
         if painted > 0 && subkind == "planarplane" {
             comps.push((sub.clone(), ambiguous));
@@ -2669,7 +2724,7 @@ fn finish_advisories(
         if painted > 0 && subkind == "planarplane" && ambiguous > 1 {
             out.push(Advisory {
                 code: "W-FINISH-AMBIGUOUS".into(),
-                parts: owner.map(|_| vec![sub.clone()]).unwrap_or_default(),
+                parts: named.clone(),
                 msg: format!(
                     "`planar` finish on '{place}' matched {ambiguous} disjoint faces, not \
                      one — the normal names a whole family here; narrow it (`faces from \
@@ -2682,10 +2737,7 @@ fn finish_advisories(
             let hint = match subkind.as_str() {
                 "normal" | "planarplane" => {
                     " — a normal that matches no face is usually OFF-AXIS (e.g. (1,1,0) \
-                     on a box); use a real face's outward normal. If the part is \
-                     `attach`ed, a face-region is resolved in its PRE-attach frame and \
-                     misses — finish it by whole-part name (`finish <part> with:…`), or \
-                     finish the host's named surface"
+                     on a box); use a real face's outward normal"
                 }
                 "provenance" => {
                     " — the operand contributes no face here (it may be fully carved \
@@ -2695,7 +2747,7 @@ fn finish_advisories(
             };
             out.push(Advisory {
                 code: "W-FINISH-EMPTY".into(),
-                parts: owner.map(|_| vec![sub.clone()]).unwrap_or_default(),
+                parts: named.clone(),
                 msg: format!(
                     "finish on the {subkind} region of '{place}' matched no faces, so it \
                      painted nothing{hint}"
@@ -2704,6 +2756,49 @@ fn finish_advisories(
         }
     }
     FinishReview { advisories: out, errors: errs, components: comps }
+}
+
+/// The name of a copy without its indices: `bank__0__body` is `bank__body`.
+fn without_copy_index(name: &str) -> String {
+    let parts: Vec<&str> = name.split("__").collect();
+    let last = parts.len() - 1;
+    let index = |i: usize| {
+        i > 0 && i < last && !parts[i].is_empty() && parts[i].bytes().all(|b| b.is_ascii_digit())
+    };
+    (0..parts.len()).filter(|&i| !index(i)).map(|i| parts[i]).collect::<Vec<_>>().join("__")
+}
+
+/// `render.py::_authored_runs`: `(first, owners)` for each finish. One authored
+/// `finish (<selector> on bank.body)` is one finish for each copy, so "it painted nothing" is a
+/// verdict on the RUN of them, and not on a copy that has no such face. `owners` is on the last
+/// finish of the run. Two neighbours are of one run when they differ in the copy index of the
+/// owner only.
+fn authored_runs<'f>(finishes: &[&'f serde_json::Value]) -> Vec<(bool, Option<Vec<&'f str>>)> {
+    let owner = |f: &'f serde_json::Value| f["target"][1].as_str();
+    let bare = |f: &'f serde_json::Value| {
+        let own = crate::finish::export_name(owner(f).filter(|_| f["target"][0] == "region")?);
+        let bare = without_copy_index(&own);
+        (bare != own && f["target"][2]["kind"] != "provenance").then_some(bare)
+    };
+    let same = |a: &'f serde_json::Value, b: &'f serde_json::Value| {
+        bare(a).is_some_and(|n| Some(n) == bare(b))
+            && a["target"][2] == b["target"][2]
+            && a["material"]["mid"] == b["material"]["mid"]
+            && a["uv"] == b["uv"]
+            && a["specificity"] == b["specificity"]
+    };
+    let mut run: Vec<&str> = Vec::new();
+    (0..finishes.len())
+        .map(|i| {
+            let first = i == 0 || !same(finishes[i - 1], finishes[i]);
+            if first {
+                run.clear();
+            }
+            run.extend(owner(finishes[i]));
+            let last = i + 1 == finishes.len() || !same(finishes[i], finishes[i + 1]);
+            (first, last.then(|| run.clone()))
+        })
+        .collect()
 }
 
 // ------------------------------------------------------------- the driver --
@@ -2753,7 +2848,7 @@ pub fn review(
         .iter()
         .filter_map(|j| j.part.as_deref().map(obj_name))
         .collect();
-    let (parts, part_errors, boxes, locals, diags, rotor_locals, self_crossings) =
+    let (parts, part_errors, boxes, locals, diags, rotor_locals, self_crossings, wide_cuts) =
         realize_parts(ir, want_local, &rotor_names);
     out.parts = parts.iter().map(|(n, _)| n.clone()).collect();
     out.part_errors = part_errors;
@@ -2799,6 +2894,7 @@ pub fn review(
     advisories.extend(zfight_advisories(&parts));
     advisories.extend(seat_approx_advisories(declines));
     advisories.extend(loft_cross_advisories(ir));
+    advisories.extend(wide_cuts);
     if tier >= Tier::Animation {
         advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
         advisories.extend(hidden_advisories(&parts, &boxes));
@@ -2831,12 +2927,13 @@ pub fn review(
             out.not_run.extend(clash::open_domains(ir));
         }
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
-            Ok(poses) => {
+            Ok(plan) => {
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
-                let (hits, refused) = clash::sweep(ir, &locals, &poses, tier, ceiling);
-                advisories.extend(hits.iter().map(|c| clash::advisory(c, tier)));
-                out.clashes = hits;
-                out.not_run.extend(clash::refusal(refused, ceiling));
+                let swept = clash::sweep(ir, &locals, &plan, tier, ceiling);
+                advisories.extend(swept.hits.iter().map(|c| clash::advisory(c, tier)));
+                out.clashes = swept.hits;
+                out.not_run.extend(clash::refusal(swept.refused, ceiling));
+                out.not_run.extend(clash::unbuilt(&swept.failed));
             }
             // The reference returns an empty list here, which reads as clean.
             Err(why) => out.not_run.push(NotRun {

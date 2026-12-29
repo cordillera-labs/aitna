@@ -296,7 +296,8 @@ pub fn synthesize_asset(
     };
     let mut sorted = dims;
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    if sorted[2] > 1e-6 && sorted[0] < 0.25 * sorted[2] {
+    let geo = serde_json::from_value::<Geo>(node.geo.clone());
+    if let (true, Ok(geo)) = (sorted[2] > 1e-6 && sorted[0] < 0.25 * sorted[2], &geo) {
         for (name, front) in [("front", true), ("back", false)] {
             add(
                 &mut out,
@@ -304,12 +305,12 @@ pub fn synthesize_asset(
                 format!("{part}.{name}"),
                 "side",
                 false,
-                select::side(&mesh, front),
+                select::side(&mesh, geo, front),
                 &mesh,
             );
         }
     }
-    if let Ok(geo) = serde_json::from_value::<Geo>(node.geo.clone()) {
+    if let Ok(geo) = geo {
         if let Some(kind) = prim_kind(&geo) {
             let head = match kind {
                 "cyl" | "prism" => Some("cylindrical"),

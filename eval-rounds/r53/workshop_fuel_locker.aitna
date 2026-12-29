@@ -1,0 +1,51 @@
+# Workshop corner: a steel locker with an oil drum beside it.
+# Z is up. The room opens toward -Y. The locker door faces -Y.
+
+workshop_fuel_locker = shape {
+  let wall_paint: Material = material(base_colour:(0.45, 0.43, 0.38), roughness:0.9)
+  let concrete: Material = material(base_colour:(0.18, 0.18, 0.17), roughness:0.85)
+  let locker_steel: Material = material(base_colour:(0.32, 0.36, 0.38), metallic:0.8, roughness:0.42)
+  let door_steel: Material = material(base_colour:(0.4, 0.45, 0.48), metallic:0.8, roughness:0.36)
+  let dark_steel: Material = material(base_colour:(0.05, 0.05, 0.055), metallic:0.9, roughness:0.35)
+  let drum_blue: Material = material(base_colour:(0.015, 0.08, 0.38), metallic:0.3, roughness:0.4)
+  let drum_yellow: Material = material(base_colour:(0.85, 0.55, 0.01), metallic:0.2, roughness:0.45)
+
+  # --- room corner ---
+  part floor_slab = box((-1.2, -0.9, -0.05), (1.1, 0.6, 0.0))
+  part back_wall = box((-1.2, 0.6, -0.05), (1.1, 0.68, 2.2))
+  part side_wall = box((-1.28, -0.9, -0.05), (-1.2, 0.68, 2.2))
+
+  # --- locker ---
+  part plinth = box((-0.86, 0.13, 0.0), (-0.28, 0.57, 0.08))
+  part carcass = box((-0.88, 0.1, 0.08), (-0.26, 0.58, 1.9)) |> bevel(0.008)
+  part door = box((-0.85, 0.07, 0.11), (-0.29, 0.1, 1.87)) |> inset(size:(0.42, 0.9)) on (planar(normal:(0, -1, 0)))
+
+  # Handle on the latch side of the door frame, two hinge barrels on the other side.
+  part handle = box((-0.335, 0.035, 0.93), (-0.31, 0.07, 1.09)) |> bevel(0.006)
+  part hinge_low = cyl(radius:0.014, height:0.14) |> move((-0.855, 0.075, 0.38))
+  part hinge_high = cyl(radius:0.014, height:0.14) |> move((-0.855, 0.075, 1.6))
+
+  # --- oil drum ---
+  part drum = cyl(radius:0.29, height:0.88) |> move((0.36, 0.2, 0.44))
+  part hoop_low = annulus(0.284, 0.304) |> extrude(0.028) |> move((0.36, 0.2, 0.276))
+  part hoop_high = annulus(0.284, 0.304) |> extrude(0.028) |> move((0.36, 0.2, 0.576))
+
+  part bung = disc(0.038) |> extrude(0.018)
+  attach bung to:(planar(normal:(0, 0, 1)) on drum) at:(0.78, 0.5)
+
+  # --- paint ---
+  finish floor_slab with:concrete
+  finish back_wall with:wall_paint
+  finish side_wall with:wall_paint
+  finish plinth with:dark_steel
+  finish carcass with:locker_steel
+  finish door with:door_steel
+  finish handle with:dark_steel
+  finish hinge_low with:dark_steel
+  finish hinge_high with:dark_steel
+  finish drum with:drum_blue
+  finish (caps(drum)) with:drum_yellow
+  finish hoop_low with:drum_blue
+  finish hoop_high with:drum_blue
+  finish bung with:dark_steel
+}

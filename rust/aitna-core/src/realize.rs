@@ -6,7 +6,7 @@
 //! closed-form primitives, the affine transform, group concatenation, the
 //! revolve lathe, the sweep/loft/skin/bridge stitching, and explicit
 //! `MeshData`. Every other `Geo` node returns `Err`, which the
-//! `aitna realize --json` contract reports as `unsupported: Geo::<Kind>` and
+//! `aitna realize --json` contract reports as the part's `error` and
 //! `grammar_freeze/mesh_equiv.py` grades as a SKIP.
 //!
 //! The reference is `aitna/bpy/realize.py`, which builds `bmesh` faces of any
@@ -1163,7 +1163,7 @@ fn angle_between(a: Vec3, b: Vec3) -> f64 {
 
 /// Per-rail-point parallel-transport frames `(origin, u, v)`
 /// (`realize.py::_section_frames`), including the closed-rail holonomy unwind.
-fn section_frames(pts: &[Vec3], closed: bool) -> Vec<(Vec3, Vec3, Vec3)> {
+pub(crate) fn section_frames(pts: &[Vec3], closed: bool) -> Vec<(Vec3, Vec3, Vec3)> {
     let tangents = rail_tangents(pts, closed);
     let t0 = tangents[0];
     let reference = if t0[2].abs() < 0.9 {
@@ -2008,6 +2008,50 @@ fn rounded_region(g: &Geo, child: &Geo, mat: &Mat4) -> Result<Option<Mesh>, Stri
     Ok(Some(m))
 }
 
+/// The flat region where the plane `(point, normal)` cuts a solid (`realize.py::_section`),
+/// with its front on the side of `normal`. The kernel cuts the solid with the half space
+/// behind the plane, and the region is the faces that lie ON the plane. `point` defaults to
+/// the centre of the bounds. The plane lies in the frame of the solid, so `mat` moves both.
+fn section_mesh(
+    solid: &Geo,
+    point: Option<Vec3>,
+    normal: Vec3,
+    mat: &Mat4,
+) -> Result<Option<Mesh>, String> {
+    let Some(m) = realize_in(solid, &Mat4::IDENT)? else { return Ok(None) };
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in &m.pos {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let centre: Vec3 = std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
+    let at = point.unwrap_or(centre);
+    let n = unit(normal);
+    let reach = 2.0 * (norm(sub(hi, lo)) + norm(sub(at, centre))).max(1e-6);
+    let mut behind = Mesh::new();
+    let turn = crate::eval::align_z(n);
+    let slab = Geo::Prim {
+        kind: "box".into(),
+        params: serde_json::json!({ "min": [-reach, -reach, -reach], "max": [reach, reach, 0.0] }),
+        x: None,
+    };
+    if let Some(s) = realize_in(&slab, &Mat4::translate(at).matmul(&turn))? {
+        behind = s;
+    }
+    let Some(cut) = crate::csg::boolean(&m, &behind, "intersect")? else { return Ok(None) };
+    let on = |p: Vec3| dot(sub(p, at), n).abs() < 1e-6 * reach;
+    let mut out = Mesh::new();
+    let mut own: std::collections::HashMap<u32, u32> = Default::default();
+    for t in cut.tris.iter().filter(|t| t.iter().all(|&v| on(cut.pos[v as usize]))) {
+        let t = t.map(|v| *own.entry(v).or_insert_with(|| out.vert(cut.pos[v as usize])));
+        out.face(&t);
+    }
+    out.transform(mat);
+    Ok((!out.tris.is_empty()).then_some(out))
+}
+
 /// Skin between two profiles (`realize.py::_bm_loft`). Two FILLED regions cap
 /// to a Solid; two CLOSED loops with a `Path` outline give an uncapped tube; two
 /// OPEN Paths give a sheet. A profile that has nothing to loft is refused.
@@ -2305,9 +2349,24 @@ fn planes_coplanar(p: (Vec3, Vec3), q: (Vec3, Vec3)) -> bool {
     dot(n0, n).abs() >= 1.0 - 1e-3 && (d - d0).abs().min((d + d0).abs()) <= 1e-3
 }
 
-/// The Geo node's wire tag, for the `unsupported: Geo::<Kind>` message.
-/// The reference's type name for a geo node — the spelling `unsupported:
-/// Geo::<Kind>` reports, and the discriminant the provenance hash mixes
+/// Why a node that the evaluator gives has no mesh, in the author's words.
+fn not_geometry(g: &Geo) -> String {
+    match g {
+        Geo::SurfaceSel { kind, .. } => format!(
+            "`{kind}(…) on s` names a face to mount on or to paint, and it is not geometry: \
+             `faces(s, normal: n)` gives a flat face as a Surface"
+        ),
+        Geo::SubSurf { .. } => "a patch `S @ (a..b, c..d)` is a place to mount on, and it is not \
+                                geometry: write a smaller region"
+            .into(),
+        Geo::SideRef { .. } => "`S.front` and `S.back` name a side to mount on, and they are not \
+                                geometry: use `S`"
+            .into(),
+        other => format!("this kernel builds no mesh for a `{}`", geo_kind(other)),
+    }
+}
+
+/// The reference's type name for a geo node, the discriminant the provenance hash mixes
 /// (`crate::select`).
 pub(crate) fn geo_kind(g: &Geo) -> &'static str {
     match g {
@@ -2340,6 +2399,8 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
         Geo::SubSurf { .. } => "SubSurf",
         Geo::SideRef { .. } => "SideRef",
         Geo::Faces { .. } => "Faces",
+        Geo::Fill { .. } => "Fill",
+        Geo::Section { .. } => "Section",
     }
 }
 
@@ -2347,7 +2408,7 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
 ///
 /// `Ok(None)` is the reference's "this node has no mesh of its own" — a bare
 /// `Path` or `Edges` value, or an empty `Group`. `Err` names the first
-/// unported node, which the CLI reports as `unsupported: Geo::<Kind>`.
+/// unported node, which the CLI reports as the error of the part.
 pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
     realize_in(g, &Mat4::IDENT)
 }
@@ -2601,7 +2662,15 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 ///
 /// Returns `None` on any recognition failure, which is the caller's signal to
 /// run the 3-D fold unchanged.
+///
+/// The height of the slab is a length of the group's frame, so a scale in `mat` moves the
+/// finished solid (see `realize_dispatch`).
 fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
+    if !keeps_lengths(mat) {
+        let mut m = compose_same_slab_group(items, &Mat4::IDENT)?;
+        m.transform(mat);
+        return Some(m);
+    }
     if items.len() < 2 {
         return None;
     }
@@ -2923,8 +2992,7 @@ fn similarity(mat: &Mat4) -> Option<f64> {
 /// triangles: `cone ∖ cone` gave 1166 triangles for 380, with more than 1000
 /// crossings (RESEARCH, "A turn breaks the coincident faces of a boolean").
 ///
-/// The scale stays inside, because a child can hold a length that the matrix does
-/// not scale (`offset`, `bevel`, `shell`).
+/// The scale stays inside, so that the pose is a rigid motion.
 fn authored_frame(mat: &Mat4) -> Option<(Mat4, Mat4)> {
     let l = |r: usize, c: usize| mat.m[4 * r + c];
     if (0..3).all(|r| (0..3).filter(|&c| l(r, c) != 0.0).count() <= 1) {
@@ -2957,7 +3025,58 @@ pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     Ok(out)
 }
 
+/// How far the squared length of an axis of a frame can be from 1. A chain of turns, or an
+/// axis that the source gives to a few digits, is not exact.
+const UNIT_EPS: f64 = 1e-6;
+
+/// How far two unit axes can lean. A frame of a sampled chart takes `v` along a chord of a
+/// facet and the normal from the surface, so they lean by half a step: `π/48 = 0.0654`
+/// (AF-252). That is no scale.
+const LEAN: f64 = 0.1;
+
+/// Does `mat` keep a length? A scale changes the length of an axis of its linear part `M`,
+/// or makes the axes lean. The entries of `Mᵀ·M` hold both.
+fn keeps_lengths(mat: &Mat4) -> bool {
+    let l = |r: usize, c: usize| mat.m[4 * r + c];
+    (0..3).all(|i| {
+        (0..3).all(|j| {
+            let d: f64 = (0..3).map(|k| l(k, i) * l(k, j)).sum();
+            if i == j { (d - 1.0).abs() <= UNIT_EPS } else { d.abs() <= LEAN }
+        })
+    })
+}
+
+/// Does the node `g` hold a length that its arm applies to realized vertices: a height, a
+/// thickness, an offset, a width, a blend radius, a gap? `round` of a flat region is not
+/// one: its arm rounds the exact outline in the frame of the node.
+fn holds_length(g: &Geo) -> bool {
+    match g {
+        Geo::Extrude { .. }
+        | Geo::Shell { .. }
+        | Geo::Offset { .. }
+        | Geo::Smin { .. }
+        | Geo::Fracture { .. } => true,
+        Geo::Bevel { .. } => !crate::loft::is_rounded(g),
+        Geo::Weld { .. } => {
+            let (mut leaves, mut fillets) = (Vec::new(), Vec::new());
+            weld_leaves(g, &mut leaves, &mut fillets);
+            fillets.iter().any(|f| *f > 0.0)
+        }
+        _ => false,
+    }
+}
+
 fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    // A length is a number of the frame of its node, so a scale above the node scales it.
+    // The arms below apply it to vertices that `mat` already moved. That is the same thing
+    // only when `mat` keeps every length.
+    if holds_length(g) && !keeps_lengths(mat) {
+        let mut out = realize_dispatch(g, &Mat4::IDENT)?;
+        if let Some(m) = out.as_mut() {
+            m.transform(mat);
+        }
+        return Ok(out);
+    }
     match g {
         Geo::Prim { kind, params, .. } => {
             let mut m = bm_prim(kind, params)?;
@@ -3061,7 +3180,9 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                             let sides = chain_sides(base, &p, &rmat);
                             (p.iter().map(|&q| rmat.xform_point(q)).collect(), sides)
                         }
-                        None => return Err(format!("unsupported: Geo::Sweep{{{}}}", geo_kind(r))),
+                        None => {
+                            return Err("the rail of a `sweep` is a Path or an edge set".into())
+                        }
                     }
                 }
                 None => Default::default(),
@@ -3078,6 +3199,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             child,
             sel,
             segments,
+            faces,
         } => {
             let c = match child.as_deref() {
                 Some(g) => realize_in(g, mat)?,
@@ -3096,7 +3218,16 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 &m,
                 *width,
                 *segments,
+                faces.is_some(),
                 picked.as_deref(),
+                &match sel.as_deref() {
+                    Some(s) => crate::edges::selector_ends(s, mat)?,
+                    None => Vec::new(),
+                },
+                child
+                    .as_deref()
+                    .map(|c| crate::select::Owners::new(c, crate::select::MADE_BY[usize::from(*segments > 1 && faces.is_none())]))
+                    .as_ref(),
             )?))
         }
 
@@ -3174,6 +3305,33 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 None => extrude_wall(profile.as_deref(), *height, mat),
             }
         }
+
+        Geo::Fill { child: Some(path) } => {
+            let (base, pmat) = unwrap_xf(path);
+            let Some(raw) = base.and_then(path_points) else {
+                return Err("`fill` needs a closed path, for example `circle(r)` or \
+                            `polyline([…])` that ends where it starts"
+                    .into());
+            };
+            let mut pts: Vec<Vec3> = raw.iter().map(|&p| pmat.xform_point(p)).collect();
+            let sides = chain_sides(base, &raw, &pmat);
+            if !closed_loop(&pts) {
+                return Err("`fill` needs a closed path, and this one is open".into());
+            }
+            let mut m = Mesh::new();
+            for (w, t) in pts.windows(2).zip(sides) {
+                m.field.push_rim(w[0], w[1], t);
+            }
+            pts.pop();
+            let ring: Vec<u32> = pts.iter().map(|&p| m.vert(p)).collect();
+            m.face(&ring);
+            m.transform(mat);
+            Ok((!m.tris.is_empty()).then_some(m))
+        }
+
+        Geo::Section { solid: Some(solid), point, normal } => section_mesh(solid, *point, *normal, mat),
+
+        Geo::Faces { .. } => crate::edges::faces_mesh(g, mat),
 
         Geo::Shell { child, thickness } => {
             let c = match child.as_deref() {
@@ -3336,7 +3494,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         // a bare path / edge value is PATH geometry — not renderable on its own.
         Geo::Path { .. } | Geo::Edges { .. } => Ok(None),
 
-        other => Err(format!("unsupported: Geo::{}", geo_kind(other))),
+        other => Err(not_geometry(other)),
     }
 }
 
@@ -4256,6 +4414,7 @@ mod tests {
             })),
             sel: None,
             segments: 4,
+            faces: None,
         };
         let area = |g: &Geo| {
             let m = realize(g).unwrap().unwrap();
@@ -4402,7 +4561,7 @@ mod tests {
             v0: 0.0,
             v1: 1.0,
         };
-        assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::SubSurf");
+        assert!(realize(&g).unwrap_err().contains("a place to mount on"));
     }
 
     /// `Xf` of a rotation by `a` radians about X.

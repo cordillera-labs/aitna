@@ -67,7 +67,7 @@ fn grade(g: &Glb) -> (Vec<String>, usize) {
             let idx: Vec<usize> =
                 g.read::<1>(&prim["indices"]).iter().map(|i| i[0] as usize).collect();
             let scale = idx.iter().flat_map(|&i| p[i]).fold(0.0f64, |m, c| m.max(c.abs()));
-            for t in idx.chunks_exact(3) {
+            for t in idx.as_chunks::<3>().0 {
                 let [a, b, c] = [p[t[0]], p[t[1]], p[t[2]]];
                 let e = |x: [f64; 3], y: [f64; 3]| [y[0] - x[0], y[1] - x[1], y[2] - x[2]];
                 let (u, v, w) = (e(a, b), e(a, c), e(b, c));

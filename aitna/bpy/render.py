@@ -8,7 +8,9 @@ Renders with Workbench (fast, GPU-free) — a low-poly preview, not a beauty sho
 """
 import dataclasses
 import heapq
+import json
 import math
+import re
 import os
 import sys
 import base64
@@ -36,6 +38,7 @@ from aitna.bpy import realize as R                   # noqa: E402
 from aitna.bpy import shade as SH                    # noqa: E402
 from aitna.bpy import geo as G                       # noqa: E402
 from aitna.bpy import bake as BK                     # noqa: E402
+from aitna import ir as IR                           # noqa: E402
 from aitna import texfield as TF                     # noqa: E402
 from aitna import rigmath as _rigmath                # noqa: E402
 from aitna.bpy import curve as _curve                # noqa: E402
@@ -1357,7 +1360,7 @@ def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
 PROV_FALLBACKS = []
 
 
-def _polys_from_geo(obj, geo, bdir=None):
+def _polys_from_geo(obj, geo, bdir=None, made=None):
     """Boolean PROVENANCE: faces of `obj` contributed by `geo` (the operand a
     union/diff/intersect consumed). FAST PATH — read the `aitna_prov` face id layer
     the realizer stamped (see realize._stamp_prov) and keep faces whose id is in the
@@ -1366,7 +1369,8 @@ def _polys_from_geo(obj, geo, bdir=None):
     faces (id 0) exist and the id set matched none, drop to the proximity probe below."""
     if geo is None:
         return set()
-    ids = G.prov_ids(geo)
+    # `made: bevel` keeps the faces that a bevel made on the operand
+    ids = G.made_ids(geo, made) if made else G.prov_ids(geo)
     a = obj.data.attributes.get(R.PROV_ATTR)
     if ids and a is not None and a.domain == "FACE" and a.data_type == "INT":
         vals = a.data
@@ -1380,6 +1384,8 @@ def _polys_from_geo(obj, geo, bdir=None):
         PROV_FALLBACKS.append((ids, "prov-layer has unknown (0) faces; id set matched none"))
     else:
         PROV_FALLBACKS.append((ids, "prov-layer absent (remesh?) or operand untagged"))
+    if made:                                   # the surface of the operand has no such face
+        return set()
     return _polys_from_geo_proximity(obj, geo, bdir)
 
 
@@ -1412,17 +1418,26 @@ def _polys_from_geo_proximity(obj, geo, bdir=None):
     return out
 
 
-def _polys_side(obj, which):
-    """A `double_sided`/slab front or back face group. The slab is thin along one
-    axis; split its broad faces by sign on that axis (front = +, back = −). An
-    approximation (no provenance from Solidify), but stable for flat panels. A bare
-    (un-thickened) double_sided is a SINGLE face shown both ways — if the requested
-    side has no distinct geometry, fall back to that one face so it still paints."""
+def _polys_side(obj, which, geo=None):
+    """The faces of the front or the back of a slab: `.front` and `.back` (op-sem §3.4).
+
+    A slab is a sheet that `thicken`, `extrude` or `shell` gave a thickness. A face is on
+    the front when its normal agrees with the front normal of the SHEET at the nearest
+    point, and on the back when it is opposite. The sheet carries every transform of the
+    slab, so a turn never changes the answer. `select::side` is the Rust twin.
+
+    A value with no slab in it keeps a rule of thumb: the sign of the world normal on the
+    thin axis. A bare sheet is one face for both sides."""
+    front = which == "front"
+    sheet = R.slab_sheet(geo) if geo is not None else None
+    if sheet is not None:
+        want = 0.5 if front else -0.5
+        return {p.index for p in obj.data.polygons
+                if (p.normal.dot(sheet(p.center)) - want) * want > 0}
     sums = [sum(p.area * abs(p.normal[k]) for p in obj.data.polygons) for k in range(3)]
     ax = sums.index(max(sums)) if any(sums) else 2
-    want_pos = which == "front"
     sel = {p.index for p in obj.data.polygons
-           if abs(p.normal[ax]) > 0.5 and (p.normal[ax] >= 0) == want_pos}
+           if abs(p.normal[ax]) > 0.5 and (p.normal[ax] >= 0) == front}
     if sel:
         return sel
     # no faces on this side → a thin sheet with one face; paint the broad face(s).
@@ -1460,6 +1475,36 @@ def _face_components(obj, idxs):
     return len({find(i) for i in idxs})
 
 
+_COPY_INDEX = re.compile(r"__\d+(?=__)")
+
+
+def _authored_runs(finishes):
+    """`[(first, owners)]` for each finish, in the order of the paint: one authored
+    `finish (<selector> on bank.body)` is one finish for each copy
+    (`evaluator._region_per_copy`), so "it painted nothing" is a verdict on the RUN of them, and
+    not on a copy that has no such face. `first` starts a run, and `owners` is the list of its
+    parts on the LAST finish of the run and None before that.
+
+    Two neighbours are of one run when they differ in the copy index of the owner only: the same
+    selector, material, uv and specificity. Rust twin: `review.rs::authored_runs`."""
+    def key(f):
+        t = f.target
+        if t[0] != "region" or not t[1] or t[2].get("kind") == "provenance":
+            return None
+        own = t[1].replace("::", "__")
+        bare = _COPY_INDEX.sub("", own)
+        return None if bare == own else (
+            bare, t[2], getattr(f.material, "mid", None) or id(f.material), f.uv, f.specificity)
+    keys = [key(f) for f in finishes]
+    out, run = [], []
+    for i, f in enumerate(finishes):
+        first = i == 0 or keys[i] is None or keys[i] != keys[i - 1]
+        run = [f.target[1]] if first else run + [f.target[1]]
+        last = i + 1 == len(finishes) or keys[i] is None or keys[i] != keys[i + 1]
+        out.append((first, run if last else None))
+    return out
+
+
 def _select_polys(obj, sel, bdir=None):
     """A region selector descriptor → the set of matching polygon indices on `obj`."""
     kind = sel.get("kind")
@@ -1471,7 +1516,7 @@ def _select_polys(obj, sel, bdir=None):
         return _polys_tubular(obj, sel.get("caps") or [],
                               sel.get("facing", "outward"), sel.get("rail"))
     if kind == "provenance":
-        polys = _polys_from_geo(obj, sel.get("geo"), bdir)
+        polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"))
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
             polys = polys & _polys_by_normal(obj, sel["normal"])
         return polys
@@ -1590,13 +1635,14 @@ def _bake_chart_uv(ob, idxs, sel, kind):
         return False
 
 
-def apply_finishes(objs, finishes, bdir=None, skip=None):
+def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
     """Assign materials per the finish manifest. Default clay first, then finishes in
     specificity order (all < part < side < region) so a more-specific finish wins on
     its faces. Part-level finishes recolour the whole object; side/region finishes
     resolve to a face set (normal / curved-face / boolean-provenance / slab-side) and
     paint only those polygons via an extra material slot. `skip` names parts already
-    coloured per-element by a cycling list (realize_parts) — leave them untouched."""
+    coloured per-element by a cycling list (realize_parts) — leave them untouched.
+    `geos` maps a part name to its value: `.front` reads the sheet of the slab there."""
     _FINISH_MAT_CACHE.clear()
     _DECAL_MAT_CACHE.clear()
     FINISH_MISS.clear()      # region finishes that resolved to zero faces (W-FINISH-EMPTY)
@@ -1637,7 +1683,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
     # keyframe the SAME materials: a single material for part/all/side/region, or the
     # per-entry cycle LIST for a per-copy cycle (a rigged button panel's lamps).
     fin_mat = {}
-    for f in sorted(finishes, key=lambda x: x.specificity):
+    ordered = sorted(finishes, key=lambda x: x.specificity)
+    painted = ambiguous = 0
+    for f, (first, run) in zip(ordered, _authored_runs(ordered)):
         uv = getattr(f, "uv", "")
         mat = build_finish_material(f.material, bdir, _projection_mode(f.material, uv))
         cyc = ([build_finish_material(m, bdir, _projection_mode(m, uv)) for m in f.cycle]
@@ -1687,13 +1735,15 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
         if not targets:
             print(f"  ! finish: no part '{owner}' to finish (skipped)")
             continue
-        painted = 0
+        if first:
+            painted = 0
+            ambiguous = 0        # `planar` faces that split into >1 disjoint component
         subkind = f.target[2].get("kind") if isinstance(f.target[2], dict) else None
         decal = f.target[2].get("decal") if isinstance(f.target[2], dict) else None
-        ambiguous = 0            # `planar` faces that split into >1 disjoint component
         chart_mat = None         # built lazily on first successful uv:chart bake
         for ob in targets:
-            idxs = (_polys_side(ob, f.target[2]) if kind == "side"
+            idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
+                    if kind == "side"
                     else _select_polys(ob, f.target[2], bdir))
             if not idxs:
                 continue
@@ -1752,11 +1802,16 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             painted += len(idxs)
         if chart_mat is not None:
             fin_mat[id(f)] = chart_mat
+        if run is None:
+            continue             # the last copy of the run speaks for all of them
+        # a run of copies has the name of the array and the part, `bank__body`
+        named = [owner] if len(run) == 1 else [o.replace("::", "__") for o in run]
+        where = "any part" if not owner else owner if len(run) == 1 \
+            else _COPY_INDEX.sub("", named[0])
         if painted and subkind == "planarplane" and ambiguous > 1:
-            where = owner if owner else "any part"
             FINISH_MISS.append({
                 "code": "W-FINISH-AMBIGUOUS",
-                "parts": [owner] if owner else [],
+                "parts": named if owner else [],
                 # EVIDENCE, not a verdict: the component count itself, so a port
                 # that counts over a different face unit can be graded on the
                 # NUMBER and not only on the `> 1` predicate
@@ -1768,22 +1823,18 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
                        f"specific selector) so it targets a single face",
             })
         if not painted:
-            where = owner if owner else "any part"
             sel = f.target[2] if len(f.target) > 2 and isinstance(f.target[2], dict) else {}
             selkind = sel.get("kind", kind)
             hint = ""
             if selkind in ("normal", "planarplane"):
                 hint = (" — a normal that matches no face is usually OFF-AXIS "
-                        "(e.g. (1,1,0) on a box); use a real face's outward normal. "
-                        "If the part is `attach`ed, a face-region is resolved in its "
-                        "PRE-attach frame and misses — finish it by whole-part name "
-                        "(`finish <part> with:…`), or finish the host's named surface")
+                        "(e.g. (1,1,0) on a box); use a real face's outward normal")
             elif selkind == "provenance":
                 hint = (" — the operand contributes no face here (it may be fully "
                         "carved away, or isn't part of this solid)")
             FINISH_MISS.append({
                 "code": "W-FINISH-EMPTY",
-                "parts": [owner] if owner else [],
+                "parts": named if owner else [],
                 "msg": f"finish on the {selkind} region of '{where}' matched no faces, "
                        f"so it painted nothing{hint}",
             })
@@ -1869,7 +1920,8 @@ def build(nodes, params):
                            out_cycle_mats=cyc_mats)
     rest = [f for f in finishes
             if not (f.cycle and f.target[0] == "part" and f.target[1] in group_parts)]
-    fin_mat, _fin_miss = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
+    fin_mat, _fin_miss = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join),
+                                         geos=dict(parts))
     # The SOLID bakes (`bake.py`): one atlas per material over every polygon that
     # carries it, now that every finish has painted. A Workbench render shows the
     # flat base colour only, so it skips the pixels (`bake.ALWAYS` forces them).
@@ -2196,7 +2248,7 @@ def pick_anim_param(sd, requested):
 
 
 def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
-              loop_secs=None):
+              loop_secs=None, once=False):
     """Keyframe the native rig over `nframes` — the shared drive core used by both
     render.main() and the geo tests, so both exercise the SAME path (not a
     re-implementation).  Direct joint channels follow their own sweep; coupled
@@ -2206,7 +2258,10 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
     Channels run at their RELATIVE rates inside one seamless loop: the GIF spans
     the loop duration T (lcm of the channel periods); a channel of period p runs
     T/p cycles, so a slow azimuth and a faster nod precess against each other.
-    Returns T (loop seconds, or None when no channel declared a period)."""
+    Returns T (loop seconds, or None when no channel declared a period).
+
+    With `once`, the clip plays one time: it lasts as long as its longest channel,
+    each channel stops at its last value, and key `nframes + 1` holds the end."""
     nodes = nodes if nodes is not None else PROGRAM
     base_dir = base_dir if base_dir is not None else BASE_DIR
     metas = [m for _, m in joint_keyed] + [m for _, m, _ in coupled]
@@ -2214,10 +2269,16 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
     # every channel (rig + appearance) precesses within one seamless GIF loop.
     T = loop_secs if loop_secs is not None else _loop_timebase([m.get("period") for m in metas])
     cyc = (lambda m: max(1, round(T / m["period"])) if (T and m.get("period")) else 1)
+
+    def values(m):
+        if not once:
+            return sweep_values(m, nframes, cyc(m))
+        n = T / m["period"] if (T and m.get("period")) else 1.0
+        return [_rigmath.sweep_value(m, i / nframes * n) for i in range(nframes + 1)]
     for nm, meta in joint_keyed:
-        keyframe_joint(rig[nm], sweep_values(meta, nframes, cyc(meta)))
+        keyframe_joint(rig[nm], values(meta))
     for pname, meta, targets in coupled:
-        sweep = sweep_values(meta, nframes, cyc(meta))
+        sweep = values(meta)
         tracks = {jn: [] for jn in targets}
         for s in sweep:
             dv = E.dof_values(sd, {pname: s}, program=nodes, base_dir=base_dir)
@@ -2891,7 +2952,9 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
        standard  — DEFAULT, "a plausible static model": W-EMPTY (a part built
                    nothing) + I-CARRY on animated joints + W-ZFIGHT (coincident
                    coplanar faces — a visible defect, motion or not) +
-                   W-LOFT-CROSS (a loft that passes through itself).
+                   W-LOFT-CROSS (a loft that passes through itself) +
+                   W-CUT-WIDE (a bevel that goes through a hole) +
+                   W-CUT-MISS (an edge that a selective cut did not find).
        animation — "a plausible animated model" (legacy alias: intensive):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
                    (volume interpenetration at rest, pairs named) + I-SEAM
@@ -2940,6 +3003,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.zfight_advisories(objs))                   # all tiers
     keep(seat_approx_advisories())                     # all tiers — I-SEAT-APPROX
     keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — W-LOFT-CROSS
+    keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
+    keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
     if tier >= 2:
@@ -3526,10 +3591,12 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
     but slices it mid-swing is a mechanically implausible model, and the
     still/GIF may never show the offending pose.
 
-    Pure-pose sweep, nothing keyframed or rebuilt: the same channels the GIF
-    drives (resolve_channels: direct joint sweeps + coupled drivers re-evaluated
-    per sample) are sampled along the shared loop timebase, each sample posed
-    with rigmath.part_worlds, and penetration measured in each PAIR's frame.
+    Pose sweep, nothing keyframed: the same channels the GIF drives
+    (resolve_channels: direct joint sweeps + coupled drivers re-evaluated per
+    sample) are sampled along the shared loop timebase, each sample posed with
+    rigmath.part_worlds, and penetration measured in each PAIR's frame. A driver
+    that feeds the geometry too gives its pose another model (`_clash_model`), and
+    only a part with another shape is realized again.
 
     `reachable` (the MECHANISM tier): a physical object must be interference-
     free in EVERY reachable configuration, not just along the shipped
@@ -3552,87 +3619,92 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
     A pose that does not evaluate is a row of `NOT_RUN`, never a silent pass.
     GEOM (rebuild-per-frame) channels are W-DETACH's domain, not swept here."""
     try:
-        joints, part_owner, poses = _clash_poses(sd, samples, reachable, box_samples)
+        models, poses = _clash_poses(sd, samples, reachable, box_samples)
     except Exception as exc:
         NOT_RUN.append({"code": "W-CLASH", "reason": "error", "pairs": [],
                         "msg": f"a pose of the sweep does not evaluate: {exc}"})
         return []
     if not poses:
         return []
-    meshes = sorted((o for o in objs
-                     if getattr(o, "data", None) is not None
-                     and hasattr(o.data, "vertices") and len(o.data.vertices)),
-                    key=lambda o: o.name)
+    slots, solids = _clash_solids(models, objs)
 
-    def worlds(dofs):
-        w = _rigmath.part_worlds(joints, part_owner, dofs)
-        return {o.name: Matrix(w[o.name].rows()) if o.name in w
-                else Matrix.Identity(4) for o in meshes}
+    def worlds(m, dofs):
+        w = _rigmath.part_worlds(models[m]["joints"], models[m]["owner"], dofs)
+        return {n: Matrix(x.rows()) for n, x in w.items()}
 
-    at = [worlds(dofs) for dofs, _lbl in poses]
-    rest = worlds({j["name"]: float(j.get("dof_value", 0.0)) for j in joints})
-    owner = {o.name: part_owner.get(o.name) for o in meshes}
-    soups = {o.name: R.tri_soup(o, world=False) for o in meshes}
-    boxes = {n: _soup_box(s) for n, s in soups.items()}
-    diag = {n: (b[1] - b[0]).length for n, b in boxes.items()}
-    centre = {n: (b[0] + b[1]) * 0.5 for n, b in boxes.items()}
+    at = [(slots[size], worlds(size, dofs), [worlds(size, r) for r in rests])
+          for dofs, _lbl, size, rests in poses]
+    still_at = Matrix.Identity(4)           # a part with no joint
 
-    out = []
-    names = [o.name for o in meshes]
-    for i, a in enumerate(names):
-        for b in names[i + 1:]:
-            if owner[a] == owner[b]:
-                continue                # no relative motion — static rules own it
-            small = min(diag[a], diag[b])
+    def relative(w, a, b):
+        return w.get(b, still_at).inverted() @ w.get(a, still_at)
+
+    def pair_groups(a, b):
+        """`[[body a, body b, eps, rest map, [(pose, map), …]], …]`: the poses that
+        can fire, by the meshes and the baseline they share."""
+        groups = {}
+        for s, (slot, now, rests) in enumerate(at):
+            if a not in slot or b not in slot or slot[a][1] == slot[b][1]:
+                continue                # absent, or no relative motion
+            ba, bb = slot[a][0], slot[b][0]
+            (_, _, da, ca), (_, _, db, cb) = solids[ba], solids[bb]
+            rel = relative(now, a, b)
+            if (rel @ ca - cb).length > 0.5 * (da + db) + 1e-5:
+                continue
+            rel0 = next((r for r in (relative(w, a, b) for w in rests)
+                         if any(abs(r[i][k] - rel[i][k]) >= 1e-6
+                                for i in range(4) for k in range(4))), None)
+            if rel0 is None:
+                continue                # still at each rest
+            small = min(da, db)
             # penetration threshold: the game-asset allowance, or surface
             # tolerance at the mechanism tier (any real penetration is a fail)
             eps = max(1e-5, 5e-4 * small) if reachable else max(2e-4, 0.02 * small)
-            reach = 0.5 * (diag[a] + diag[b])
-            rels, seen = [], set()
-            for s, w in enumerate(at):
-                if (w[a] @ centre[a] - w[b] @ centre[b]).length > reach + 1e-5:
-                    continue
-                rel = w[b].inverted() @ w[a]
-                key = tuple(x for row in rel for x in row)
-                if key not in seen:
-                    seen.add(key)
-                    rels.append((s, rel))
-            if not rels:
-                continue
-            first = at[0][b].inverted() @ at[0][a]
-            if all(max(abs(r[ri][ci] - first[ri][ci])
-                       for ri in range(4) for ci in range(4)) < 1e-6
-                   for r in (w[b].inverted() @ w[a] for w in at)):
-                continue                # the pair holds still over the whole plan
-            swap = len(soups[a][0]) > len(soups[b][0])   # move the smaller mesh
-            mover, still = (b, a) if swap else (a, b)
-            turn = (lambda r: r.inverted()) if swap else (lambda r: r)
+            g = groups.setdefault((ba, bb, tuple(x for row in rel0 for x in row)),
+                                  [ba, bb, eps, rel0, {}])
+            g[4].setdefault(tuple(x for row in rel for x in row), (s, rel))
+        return groups.values()
 
-            def deepest(confirm):
-                worst, pose, best = eps, None, None
-                for s, rel in rels:
-                    d = _pair_depth(soups[mover], soups[still], boxes[still],
-                                    turn(rel), worst, confirm)
-                    if d > worst:
-                        worst, pose, best = d, s, rel
-                return worst, pose, best
+    def measure(ba, bb, eps, rel0, rels, beat):
+        """`(depth, pose, rest)` when the motion creates more than `beat`."""
+        (sa, xa, _, _), (sb, xb, _, _) = solids[ba], solids[bb]
+        swap = len(sa[0]) > len(sb[0])  # move the smaller mesh
+        mover, still, box = (sb, sa, xa) if swap else (sa, sb, xb)
+        turn = (lambda r: r.inverted()) if swap else (lambda r: r)
 
-            worst, pose, rel = deepest(False)
+        def deepest(confirm):
+            worst, pose, best = beat, None, None
+            for s, rel in rels.values():
+                d = _pair_depth(mover, still, box, turn(rel), worst, confirm)
+                if d > worst:
+                    worst, pose, best = d, s, rel
+            return worst, pose, best
+
+        worst, pose, rel = deepest(False)
+        if pose is None:
+            return None
+        if _pair_depth(mover, still, box, turn(rel), eps, True) < worst:
+            worst, pose, rel = deepest(True)     # a witness was refuted
             if pose is None:
-                continue
-            if _pair_depth(soups[mover], soups[still], boxes[still], turn(rel),
-                           eps, True) < worst:
-                worst, pose, rel = deepest(True)     # a witness was refuted
-                if pose is None:
-                    continue
-            rel0 = turn(rest[b].inverted() @ rest[a])
-            base = _pair_depth(soups[mover], soups[still], boxes[still], rel0,
-                               0.0, True)
-            if base > 0.0 and worst - base > eps:
-                base = _rest_depth(_moved_soup(soups[mover], rel0), soups[still],
-                                   base, worst - eps, eps / 16.0)
-            if worst - base <= eps:
+                return None
+        rel0 = turn(rel0)
+        base = _pair_depth(mover, still, box, rel0, 0.0, True)
+        if base > 0.0 and worst - base > beat:
+            base = _rest_depth(_moved_soup(mover, rel0), still, base,
+                               worst - beat, eps / 16.0)
+        return (worst, pose, base) if worst - base > beat else None
+
+    out = []
+    names = sorted({n for slot in slots for n in slot})
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            found = None
+            for ba, bb, eps, rel0, rels in pair_groups(a, b):
+                beat = max(eps, found[0] - found[2]) if found else eps
+                found = measure(ba, bb, eps, rel0, rels, beat) or found
+            if found is None:
                 continue                # the motion creates no penetration
+            worst, pose, base = found
             span = ("somewhere in their DOF range" if reachable
                     else "during the declared animation")
             at_rest = f", against ~{base:.3f} at rest" if base >= 5e-4 else ""
@@ -3647,11 +3719,64 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
     return out
 
 
+def _clash_solids(models, objs):
+    """`(slots, solids)`: for each model `{part: (solid, joint)}`, and the solids as
+    `(soup, box, diagonal, centre)` in the LOCAL frame of the part. The review's own
+    meshes are model 0. A part is realized once for each shape that the models give
+    it, whatever the number of models that hold it."""
+    solids, known, failed = [], {}, {}
+
+    def add(o):
+        if (o is None or getattr(o, "data", None) is None
+                or not hasattr(o.data, "vertices") or not len(o.data.vertices)):
+            return None
+        soup = R.tri_soup(o, world=False)
+        box = _soup_box(soup)
+        solids.append((soup, box, (box[1] - box[0]).length, (box[0] + box[1]) * 0.5))
+        return len(solids) - 1
+
+    own = {o.name: o for o in objs}
+    slots = []
+    for m in models:
+        for part, why in m["dropped"].items():
+            if part not in models[0]["dropped"]:
+                failed.setdefault(part[1], why)
+        ids = {j["name"] for j in m["joints"]}
+        slot = {}
+        for name, geo, wire in m["parts"]:
+            if m is models[0]:
+                known[(name, wire)] = add(own.get(name))
+            elif (name, wire) not in known:
+                o = None
+                try:
+                    o = R.realize(geo, G.Mat4())
+                except Exception as exc:
+                    failed.setdefault(name, str(exc))
+                known[(name, wire)] = add(o)
+                if o is not None:
+                    me = o.data
+                    bpy.data.objects.remove(o, do_unlink=True)
+                    bpy.data.meshes.remove(me)
+            if known[(name, wire)] is not None:
+                joint = m["owner"].get(name)
+                slot[name] = (known[(name, wire)], joint if joint in ids else None)
+        slots.append(slot)
+    if failed:
+        part = min(failed)
+        NOT_RUN.append({"code": "W-CLASH", "reason": "error", "pairs": [],
+                        "msg": f"{len(failed)} part(s) do not build at a size of the "
+                               f"sweep: '{part}': {failed[part]}"})
+    return slots, solids
+
+
 def _clash_poses(sd, samples, reachable, box_samples):
-    """`(joints, part_owner, [(dofs, label), …])`: the pose plan of `W-CLASH`."""
-    _, joints, part_owner = E.eval_assembly(sd, {}, PROGRAM, BASE_DIR)
+    """`(models, [(dofs, label, model, [rest dofs, …]), …])`: the pose plan of
+    `W-CLASH`. Model 0 is the model of the review. The others are those that a param
+    of the sweep builds in another shape (`_clash_model`)."""
+    base, rest = _clash_model(sd, {})
+    models, joints = [base], base["joints"]
     if not joints:
-        return joints, part_owner, []
+        return models, []
     drivers = E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR)
     to_joint = _direct_joints(joints, drivers)
     movers = []                         # (channel, meta, joint or None)
@@ -3667,22 +3792,32 @@ def _clash_poses(sd, samples, reachable, box_samples):
     n = _rigmath.fair_count(samples, cyc)
     tracks = [[_rigmath.sweep_value(m, (i / n) * c) for i in range(n)]
               for (_, m, _), c in zip(movers, cyc)]
-    rest = E.dof_values(sd, {}, PROGRAM, BASE_DIR)
+    sizes, out = set(), []
 
-    def pose(vals):                     # vals: [(name, value, joint or None)]
+    def pose(vals, label, held=()):     # vals: [(name, value, joint or None)]
+        """Add one pose. `held` names the drivers that build another model: the
+        first rest of the pose keeps them."""
         dv = {nm: v for nm, v, j in vals if j is None}
-        dofs = E.dof_values(sd, dv, PROGRAM, BASE_DIR) if dv else dict(rest)
-        dofs.update({j: v for _, v, j in vals if j is not None})
-        return dofs
+        dofs, size, rests = dict(rest), 0, [rest]
+        if dv:
+            m, dofs = _clash_model(sd, dv)
+            size = next((i for i, k in enumerate(models) if k["key"] == m["key"]), None)
+            if size is None:
+                size = len(models)
+                models.append(m)
+        if size and held:
+            rests.insert(0, _clash_model(
+                sd, {nm: v for nm, v in dv.items() if nm in held})[1])
+        out.append(({**dofs, **{j: v for _, v, j in vals if j is not None}},
+                    label, size, rests))
+        return size
 
-    out = []
     # 1. the declared-animation path (both tiers)
     for i in range(n if movers else 0):
-        out.append((pose([(nm, t[i], j) for (nm, _, j), t in zip(movers, tracks)]),
-                    ", ".join(f"{nm}≈{t[i]:.2f}"
-                              for (nm, _, _), t in zip(movers, tracks))))
+        pose([(nm, t[i], j) for (nm, _, j), t in zip(movers, tracks)],
+             ", ".join(f"{nm}≈{t[i]:.2f}" for (nm, _, _), t in zip(movers, tracks)))
     if not reachable:
-        return joints, part_owner, out
+        return models, out
     # 2. the DOF domain box: domained driver params + domained undriven joint
     #    DOFs (couplings map the param box through their exprs, so the reachable
     #    set is exactly what a user can dial in)
@@ -3711,14 +3846,42 @@ def _clash_poses(sd, samples, reachable, box_samples):
     for nm in box:                      # per-channel extremes, others at rest
         lo, hi, j = doms[nm]
         for v in (lo, hi):
-            out.append((pose([(nm, v, j)]), f"{nm}={v:.2f}"))
+            if pose([(nm, v, j)], f"{nm}={v:.2f}"):
+                sizes.add(nm)
     g = 0.6180339887498949              # low-discrepancy joint-box samples
+    for nm in box:                      # a periodic size has the rest model at both ends
+        lo, hi, j = doms[nm]
+        if j is None and nm not in sizes and _clash_model(
+                sd, {nm: lo + (hi - lo) * g})[0]["key"] != base["key"]:
+            sizes.add(nm)
     for i in range(box_samples if box else 0):
         vals = [(nm, doms[nm][0] + (doms[nm][1] - doms[nm][0])
                  * (((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
                 for k, nm in enumerate(box)]
-        out.append((pose(vals), ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals)))
-    return joints, part_owner, out
+        pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals), sizes)
+    return models, out
+
+
+def _clash_model(sd, params):
+    """`(model, dofs)` of the program at `params`: its rig, its parts and the parts
+    it drops. Two models with one `key` differ in the DOF values alone. A `travel`
+    joint keeps the point of its DOF in `pivot`, and its rail is `path_pieces`."""
+    kept = list(E.EVAL_SKIPS)
+    E.EVAL_SKIPS.clear()
+    try:
+        parts, joints, owner = E.eval_assembly(sd, params, PROGRAM, BASE_DIR)
+        dropped = {(s, p): why for s, p, why in E.EVAL_SKIPS}
+    finally:
+        E.EVAL_SKIPS[:] = kept
+    parts = [(n, g, json.dumps(IR.geo_to_json(g))) for n, g in parts]
+    rig = [(j["name"], j["kind"], j.get("parent"),
+            repr(j["path_pieces"]) if j.get("path_pieces") is not None
+            else (tuple(map(float, j["pivot"])), tuple(map(float, j["axis"]))))
+           for j in joints]
+    key = ([(n, wire, owner.get(n)) for n, _, wire in parts], rig)
+    return ({"joints": joints, "owner": owner, "parts": parts, "dropped": dropped,
+             "key": key},
+            {j["name"]: float(j.get("dof_value", 0.0)) for j in joints})
 
 
 def _declared_channels(sd):
