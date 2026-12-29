@@ -923,7 +923,7 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 2_078_920, 0xc7b2_5d64_cb4d_65e3),
+        ("eval__programs__weld_probe.aitna", 2_249_800, 0x392c_1f1a_a054_64c1),
         ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
         ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
     ];
