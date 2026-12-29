@@ -1109,6 +1109,13 @@ texture path is loud. The GLB export also reports `W-TEX-IMAGE` with the path (A
 `bpy.data.images.load` does NOT refuse a file that is not an image: it returns a
 datablock of size (0, 0), so `_load_image` reads the size.
 
+Two decoders read an image in the Rust export. The `image` crate judges a plain image, and
+`png.rs` reads the texels for a composed texture. `png.rs` refused a depth under 8, an
+interlaced file and a side over 4096. The marker that stands for a refused image is a
+PATTERN, so the slot became a SOLID bake (`solid_trees`), and that path dropped the message
+(AF-222). `png.rs` now reads each form of PNG, and a channel with a message never takes the
+solid path. Test a new image form against both decoders (`tests/png_forms.rs`).
+
 ### `scale:` vs `pitch:` and the noise-scale silent no-op
 
 - `noise` pattern Scale was never being set — Blender's default 5.0 was silently in
