@@ -178,6 +178,8 @@ impl Geo {
             | Geo::Offset { child, .. }
             | Geo::Fracture { child, .. }
             | Geo::Shell { child, .. }
+            | Geo::Fill { child }
+            | Geo::Section { solid: child, .. }
             | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
             Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
                 items.iter_mut().collect()
@@ -656,6 +658,22 @@ pub enum Geo {
         #[serde(default)]
         base: Option<Box<Geo>>,
         side: String,
+    },
+
+    /// `fill(path)` — the flat region that a closed path bounds (`geo.py::Fill`).
+    Fill {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+    },
+
+    /// `section(solid, plane)` — the flat region where a plane cuts a solid
+    /// (`geo.py::Section`). `point: null` is the centre of the solid's bounds.
+    Section {
+        #[serde(default)]
+        solid: Option<Box<Geo>>,
+        #[serde(default)]
+        point: Option<[f64; 3]>,
+        normal: [f64; 3],
     },
 
     /// `faces X` / `faces from X` — a solid's faces as mountable Surfaces, in a

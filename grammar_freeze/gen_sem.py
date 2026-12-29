@@ -73,7 +73,8 @@ CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
 MODULES_DIR = os.path.join("rust", "aitna-core", "tests", "sem_modules")
 # The rows `sem::check` implements, so the module manifest compares like for like
 # (the reference emits nothing else for these entries, but filter to be safe).
-MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE")
+MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE",
+                "E-UNBUILT")
 
 # The sort/facet-inference codes this parity suite pins per corpus asset:
 # E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
@@ -84,7 +85,7 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 # an unported/over-emitted row is not invisible to this multiset gate). Planar-
 # weld coplanarity stays deferred (symbolic coordinate eval). E-NAME is guarded
 # corpus-clean separately.
-SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE")
+SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE", "E-UNBUILT")
 
 # The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
 # idiomatic assets carry nudges (e.g. a `fn hull` captures the `hull` head) —
@@ -911,6 +912,26 @@ BOUNDARY = [
     ("hull_solid_a_column",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
+    # a reserved head with no realizer says so
+    ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
+    # a bare vector is a position or a direction, so a transform of it has no one meaning
+    ("a_transform_of_a_point",
+     "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"
+     "  part a = cube(0.1) |> move(v)\n}\n", "E-SORT"),
+    ("a_scale_of_a_number", "s = shape {\n  let v = 3 |> scale(2)\n  part a = cube(v)\n}\n", "E-SORT"),
+    # a plain copy has no part name beside the parts of a shape (AF-231)
+    ("a_cycle_of_a_shape_and_a_solid",
+     "u = shape {\n  part b = cube(0.1)\n}\ns = shape {\n  let k = u() |> move((0, 0, 1))\n"
+     "  part a = ring(count: 4, radius: 1) of [k, cube(0.1)]\n}\n", "E-SORT"),
+    ("a_cycle_of_two_shapes",
+     "u = shape {\n  part b = cube(0.1)\n}\nv = shape {\n  part c = sphere(0.1)\n}\n"
+     "s = shape {\n  part a = ring(count: 4, radius: 1) of [u, v() |> rotz(1)]\n}\n", "CLEAN"),
+    ("square_and_plane_name_their_size",
+     "s = shape {\n  part a = square(size: 2) |> extrude(0.1)\n"
+     "  part b = plane(size: 2) |> move((0, 0, 1)) |> extrude(0.1)\n}\n", "CLEAN"),
+    # a retired head names its replacement
+    ("skin_is_retired",
+     "s = shape {\n  part a = skin([circle(1), circle(0.5) |> move((0, 0, 1))])\n}\n", "E-NAME"),
     ("hull_of_a_number",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull([cube(1), 3])\n}\n", "E-SORT"),

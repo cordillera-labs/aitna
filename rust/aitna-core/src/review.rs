@@ -2633,7 +2633,12 @@ fn finish_advisories(
     let mut ordered: Vec<&serde_json::Value> = ir.finishes.iter().collect();
     ordered.sort_by_key(|f| f.get("specificity").and_then(|v| v.as_i64()).unwrap_or(0));
 
-    for f in ordered {
+    let runs = authored_runs(&ordered);
+    let (mut painted, mut ambiguous, mut refused) = (0usize, 0usize, false);
+    for (f, (first, run)) in ordered.iter().zip(runs) {
+        if first {
+            (painted, ambiguous, refused) = (0, 0, false);
+        }
         let Some(target) = f.get("target").and_then(|v| v.as_array()) else {
             continue;
         };
@@ -2657,9 +2662,6 @@ fn finish_advisories(
             .to_string();
         let decal = sel.get("decal").filter(|d| !d.is_null());
 
-        let mut painted = 0usize;
-        let mut ambiguous = 0usize;
-        let mut refused = false;
         for i in targets {
             let idxs = match resolve(&locals[i].1, geo_of(i), kind, &sel) {
                 Ok(v) => v,
@@ -2701,14 +2703,20 @@ fn finish_advisories(
             }
             painted += idxs.len();
         }
-        if refused {
-            continue; // no answer for this finish — see the doc comment
-        }
+        // the last copy of a run speaks for all of them
+        let Some(run) = run.filter(|_| !refused) else {
+            continue; // `refused`: no answer for this finish — see the doc comment
+        };
         // The manifest names its subject by PART ID (`field::0__reflector`); the
         // reference's advisory names the OBJECT (`field__0__reflector`), because
         // `apply_finishes` reads the object it just painted. `export_name` is the
         // same substitution `obj_name` makes for every other code here.
-        let sub = owner.map(export_name).unwrap_or_default();
+        let mut sub = owner.map(export_name).unwrap_or_default();
+        let named: Vec<String> = run.iter().map(|o| export_name(o)).collect();
+        if named.len() > 1 {
+            // a run of copies has the name of the array and the part, `bank__body`
+            sub = without_copy_index(&named[0]);
+        }
         let place = if sub.is_empty() { "any part" } else { sub.as_str() };
         if painted > 0 && subkind == "planarplane" {
             comps.push((sub.clone(), ambiguous));
@@ -2716,7 +2724,7 @@ fn finish_advisories(
         if painted > 0 && subkind == "planarplane" && ambiguous > 1 {
             out.push(Advisory {
                 code: "W-FINISH-AMBIGUOUS".into(),
-                parts: owner.map(|_| vec![sub.clone()]).unwrap_or_default(),
+                parts: named.clone(),
                 msg: format!(
                     "`planar` finish on '{place}' matched {ambiguous} disjoint faces, not \
                      one — the normal names a whole family here; narrow it (`faces from \
@@ -2729,10 +2737,7 @@ fn finish_advisories(
             let hint = match subkind.as_str() {
                 "normal" | "planarplane" => {
                     " — a normal that matches no face is usually OFF-AXIS (e.g. (1,1,0) \
-                     on a box); use a real face's outward normal. If the part is \
-                     `attach`ed, a face-region is resolved in its PRE-attach frame and \
-                     misses — finish it by whole-part name (`finish <part> with:…`), or \
-                     finish the host's named surface"
+                     on a box); use a real face's outward normal"
                 }
                 "provenance" => {
                     " — the operand contributes no face here (it may be fully carved \
@@ -2742,7 +2747,7 @@ fn finish_advisories(
             };
             out.push(Advisory {
                 code: "W-FINISH-EMPTY".into(),
-                parts: owner.map(|_| vec![sub.clone()]).unwrap_or_default(),
+                parts: named.clone(),
                 msg: format!(
                     "finish on the {subkind} region of '{place}' matched no faces, so it \
                      painted nothing{hint}"
@@ -2751,6 +2756,49 @@ fn finish_advisories(
         }
     }
     FinishReview { advisories: out, errors: errs, components: comps }
+}
+
+/// The name of a copy without its indices: `bank__0__body` is `bank__body`.
+fn without_copy_index(name: &str) -> String {
+    let parts: Vec<&str> = name.split("__").collect();
+    let last = parts.len() - 1;
+    let index = |i: usize| {
+        i > 0 && i < last && !parts[i].is_empty() && parts[i].bytes().all(|b| b.is_ascii_digit())
+    };
+    (0..parts.len()).filter(|&i| !index(i)).map(|i| parts[i]).collect::<Vec<_>>().join("__")
+}
+
+/// `render.py::_authored_runs`: `(first, owners)` for each finish. One authored
+/// `finish (<selector> on bank.body)` is one finish for each copy, so "it painted nothing" is a
+/// verdict on the RUN of them, and not on a copy that has no such face. `owners` is on the last
+/// finish of the run. Two neighbours are of one run when they differ in the copy index of the
+/// owner only.
+fn authored_runs<'f>(finishes: &[&'f serde_json::Value]) -> Vec<(bool, Option<Vec<&'f str>>)> {
+    let owner = |f: &'f serde_json::Value| f["target"][1].as_str();
+    let bare = |f: &'f serde_json::Value| {
+        let own = crate::finish::export_name(owner(f).filter(|_| f["target"][0] == "region")?);
+        let bare = without_copy_index(&own);
+        (bare != own && f["target"][2]["kind"] != "provenance").then_some(bare)
+    };
+    let same = |a: &'f serde_json::Value, b: &'f serde_json::Value| {
+        bare(a).is_some_and(|n| Some(n) == bare(b))
+            && a["target"][2] == b["target"][2]
+            && a["material"]["mid"] == b["material"]["mid"]
+            && a["uv"] == b["uv"]
+            && a["specificity"] == b["specificity"]
+    };
+    let mut run: Vec<&str> = Vec::new();
+    (0..finishes.len())
+        .map(|i| {
+            let first = i == 0 || !same(finishes[i - 1], finishes[i]);
+            if first {
+                run.clear();
+            }
+            run.extend(owner(finishes[i]));
+            let last = i + 1 == finishes.len() || !same(finishes[i], finishes[i + 1]);
+            (first, last.then(|| run.clone()))
+        })
+        .collect()
 }
 
 // ------------------------------------------------------------- the driver --

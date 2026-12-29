@@ -284,9 +284,14 @@ pub fn realize_glb_native(
             Ok(k) => k,
             Err(e) => return fail(e),
         };
-        let base = Path::new(path)
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty());
+        // a bare file name has the EMPTY parent, which is the working directory
+        let base = Path::new(path).parent().map(|p| {
+            if p.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                p
+            }
+        });
         let resolver = aitna_core::modules::Resolver::default();
         realize_envelope(
             src,
@@ -587,9 +592,17 @@ fn realize_parts(
                 mats: None,
                 error: None,
             }),
-            // no mesh of its own (a bare Path/Edges value) — dropped, like the
-            // reference drops it; the review does not name it either.
-            Ok(None) => {}
+            // ∅ is the author's choice: a part that a parameter turns off
+            Ok(None) if denotes_nothing(&p.geo) => {}
+            Ok(None) => parts.push(PartOut {
+                name,
+                part_id: p.id.clone(),
+                owner: p.owner.clone(),
+                mesh: None,
+                normals: Vec::new(),
+                mats: None,
+                error: Some(no_mesh_reason(&p.geo).into()),
+            }),
             Err(msg) => parts.push(PartOut {
                 name,
                 part_id: p.id.clone(),
@@ -640,19 +653,108 @@ fn realize_parts(
             }
         }
     }
-    let review_parts: Vec<serde_json::Value> = parts
+    let lost = |name: &str, line: Option<usize>, why: &str| {
+        let mut row = serde_json::json!({ "name": name, "error": why });
+        if let Some(line) = line {
+            row["line"] = line.into();
+        }
+        row
+    };
+    let mut review_parts: Vec<serde_json::Value> = parts
         .iter()
         .map(|p| match (&p.mesh, &p.error) {
             (Some(m), _) => serde_json::json!({ "name": p.name, "tris": m.tris.len() }),
-            (None, Some(e)) => serde_json::json!({ "name": p.name, "error": e }),
+            (None, Some(e)) => {
+                let declared = p.part_id.split("::").next().unwrap_or(&p.part_id);
+                lost(&p.name, aitna_core::ide::part_line(declared, src), e)
+            }
             (None, None) => unreachable!("a PartOut carries a mesh or an error"),
         })
         .collect();
+    // What the COMPILE dropped never became a part of the IR, so only `ir.skips` knows
+    // it. An instance repeats the rows of its shape, and one row is enough.
+    let mut seen = std::collections::HashSet::new();
+    for skip in ir.skips.iter().filter(|s| seen.insert(s.as_str())) {
+        match Skip::of(skip, &ir.shape) {
+            Skip::Part { name, why } => {
+                let declared = name.rsplit(':').next().unwrap_or(&name);
+                let line = aitna_core::ide::part_line(declared, src);
+                review_parts.push(lost(&name, line, why));
+            }
+            Skip::Note { code, message } => finish_notes.push(serde_json::json!({
+                "code": code, "channel": "", "message": message,
+            })),
+        }
+    }
     Realized {
         joints,
         parts,
         finish_notes,
         review_parts,
+    }
+}
+
+/// One row of `AssetIR::skips`, `"{shape}:{what}: {ExcType}: {message}"`.
+enum Skip<'a> {
+    /// A part that is not in the IR, so it is not in the file.
+    Part { name: String, why: &'a str },
+    /// The parts are all there, and one of them is not where the source puts it.
+    Note { code: &'a str, message: String },
+}
+
+impl<'a> Skip<'a> {
+    fn of(row: &'a str, entry: &str) -> Skip<'a> {
+        let (head, msg) = row.split_once(": ").unwrap_or((row, ""));
+        let (shape, what) = head.split_once(':').unwrap_or(("", head));
+        let why = msg.strip_prefix("EvalError: ").unwrap_or(msg);
+        if let Some((code, text)) = msg.split_once(": ").filter(|(c, _)| c.starts_with("W-")) {
+            return Skip::Note {
+                code,
+                message: format!("`{what}`: {text}"),
+            };
+        }
+        if what.starts_with("attach") || what.starts_with("joint ") {
+            return Skip::Note {
+                code: "W-SEAT-DROPPED",
+                message: format!("`{what}` was not applied, so its part is not seated: {why}"),
+            };
+        }
+        let name = if shape == entry {
+            what.to_string()
+        } else {
+            format!("{shape}:{what}")
+        };
+        Skip::Part { name, why }
+    }
+}
+
+/// Does `geo` denote ∅ because the AUTHOR wrote ∅ (`if on { … } else { ∅ }`)? A boolean
+/// that leaves nothing of two real operands does not: that part is lost.
+fn denotes_nothing(geo: &serde_json::Value) -> bool {
+    let sub = |k: &str| denotes_nothing(&geo[k]);
+    match geo["$"].as_str() {
+        Some("Group" | "Weld" | "Hull") => geo["items"]
+            .as_array()
+            .is_some_and(|v| v.iter().all(denotes_nothing)),
+        Some("Xf" | "Bevel" | "Shell" | "Offset") => sub("child"),
+        Some("Op") => match geo["op"].as_str() {
+            Some("union") => sub("a") && sub("b"),
+            Some("intersect") => sub("a") || sub("b"),
+            _ => sub("a"),
+        },
+        _ => false,
+    }
+}
+
+/// Why a part that realizes with no error has no mesh.
+fn no_mesh_reason(geo: &serde_json::Value) -> &'static str {
+    match geo["$"].as_str() {
+        Some("Xf") => no_mesh_reason(&geo["child"]),
+        Some("Path" | "Edges") => {
+            "the part is a curve, and a file of meshes cannot hold it: sweep a profile \
+             along it, or keep it in a `let`"
+        }
+        _ => "the geometry is empty: no material is left after its booleans",
     }
 }
 

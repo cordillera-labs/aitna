@@ -157,7 +157,6 @@ SIGNATURES = {
     "cone": _sig("radius_base height radius_top?", form="`cone(0.5, 1)`"),
     "prism": _sig("sides radius height", form="`prism(6, 0.5, 1)`"),
     "sphere": _sig("radius", form="`sphere(0.5)`"),
-    "superfrustum": _sig("_ *", form="`superfrustum(…)`"),
     "halfspace": _sig("_?", "normal at", form="`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`"),
     # flat regions
     "disc": _sig("radius", clauses="on", form="one radius: `disc(0.5)`"),
@@ -207,7 +206,6 @@ SIGNATURES = {
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
-    "skin": _sig("_ *", form="`skin(a, b)`"),
     "sweep": _sig("profile", clauses="along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
@@ -402,7 +400,7 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
 
 
 # the heads that take ONE list or its values one by one
-LONE_LIST = ("skin", "stops")
+LONE_LIST = ("stops",)
 
 
 def lone_list_error(head):
@@ -413,6 +411,23 @@ def lone_list_error(head):
 def two_sizes(head):
     """The E-ARG text for a `bevel` or `round` with a size by position and by name."""
     return f"`{head}` has two sizes: give it by position or as `radius:`, not both"
+
+
+# The E-SORT text for `<layout> of [link(), cube(0.1)]` with a shape and plain geometry (AF-231).
+# Each member of a shape is a part with a name, and a plain copy has none. Rust twin:
+# `vocab.rs::MIXED_CYCLE`.
+MIXED_CYCLE = ("`of [ … ]` has a shape and plain geometry in one list, and a plain copy has no "
+               "part name beside the parts of the shape: put the plain geometry in a shape of "
+               "its own, `stud = shape { part body = … }`, and list `stud`")
+
+
+def transform_subject_error(head, noun):
+    """The E-SORT text for a transform of a value that is not geometry (AF-221). A bare
+    vector does not say if it is a position or a direction, so no transform of it has one
+    meaning. The checker and the evaluator both raise it (Rust twin:
+    `sem.rs::transform_subject_error`)."""
+    return (f"`{head}` moves a shape, a path, a surface or a frame, not {noun}; move a point "
+            f"with arithmetic: `v + d`")
 
 
 def strut_error(profile):
@@ -458,7 +473,7 @@ def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=())
 # parameter names of the primitives, in order; a trailing `?` marks an optional one
 PRIM_PARAMS = {h: list(SIGNATURES[h].operands) for h in (
     "cube", "box", "cyl", "cone", "prism", "sphere", "disc", "quad", "ngon", "annulus",
-    "sector", "circle", "rect")}
+    "sector", "circle", "rect", "square", "plane")}
 
 
 def prim_names(kind):
@@ -534,6 +549,22 @@ def is_chartable_flat_kind(kind):
     t = PRIM_TRAITS.get(kind)
     return bool(t and t["dim"] == 2 and t["planar"] and t["simply_connected"])
 
+
+# The words of the language that NO kernel builds, each with the spelling to use now. A
+# use is E-UNBUILT, and a binding of the name is E-BIND. A construct that one kernel
+# builds and the other does not is a defect, and does not go here (DEFERRED).
+UNBUILT = {"superfrustum": "`cone`, `loft([...])` or `hull`"}
+
+
+def unbuilt_error(head):
+    """The E-UNBUILT text of `head` (Rust twin: `vocab.rs::unbuilt_error`)."""
+    return f"`{head}` is reserved and is not built yet; use {UNBUILT[head]}"
+
+
+# `skin` stays a reserved head, so a program that has it gets this message and not
+# "unknown name" (smooth-loft plan, L2).
+SKIN_RETIRED = ("`skin` is retired: `loft([a, b, c])` makes one smooth surface through its "
+                "sections, and `ruled: true` joins them with straight walls")
 
 # Surface SELECTORS — a native/curved face of a host, usable in BOTH positions:
 # a mount host (`… on (SEL on X …)`, consumed by chart.surface_chart) AND a material

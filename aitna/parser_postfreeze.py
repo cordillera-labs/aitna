@@ -99,6 +99,7 @@ class Parser:
         self.i = 0
         self._block_depth = 0   # >0 while inside a {} block body → `result` is the
                                 # result keyword there (and only there)
+        self._in_coord = False  # while parsing the coordinate of an `@`
         self._no_juxt = 0       # >0 while parsing a RANGE-domain expr (`animate … over
                                 # <dom>`): a bare Name head must NOT gather juxtaposed
                                 # args, so a trailing mode word / keyarg (`over dom loop`,
@@ -701,7 +702,11 @@ class Parser:
 
     # ===================== expressions =====================
     def parse_expr(self) -> A.Node:
-        return self.parse_range()
+        outer, self._in_coord = self._in_coord, False
+        try:
+            return self.parse_range()
+        finally:
+            self._in_coord = outer
 
     def parse_range(self) -> A.Node:
         # `..` is left-associative and PERMISSIVE (B1): `a..b..c` parses as
@@ -806,7 +811,8 @@ class Parser:
             return True
         return False
 
-    def parse_app(self) -> A.Node:
+    def parse_app(self, at: bool = True) -> A.Node:
+        """`at` is False for the operand of `∂`: `∂ p @ t` is `(∂ p) @ t` (GRAMMAR_SPEC §3.6)."""
         head = self.parse_postfix()
         # POST-FREEZE: application is parenthesised — parse_postfix has already
         # consumed the whole call (`head(a, b)`). All that can follow a head is a
@@ -830,7 +836,7 @@ class Parser:
         else:
             node = head
         # postfix @ coord (evaluation) binds after application
-        while self.at_sym("@"):
+        while at and self.at_sym("@") and not self._in_coord:
             self.next()
             coord = self.parse_at_coord()
             node = self._finish(A.At(node.line, node.col, base=node, coord=coord))
@@ -1037,8 +1043,14 @@ class Parser:
         return self.parse_postfix()
 
     def parse_at_coord(self) -> A.Node:
-        # a coordinate: number, (u,v), or range lo..hi or (a..b, c..d)
-        return self.parse_range()
+        # a coordinate: number, (u,v), or range lo..hi or (a..b, c..d). It ends at the
+        # next `@`: `S @ A @ B` is `(S @ A) @ B` (§3.6, `unary ('@' at_coord)*`).
+        # `parse_expr` opens the operator again inside brackets.
+        outer, self._in_coord = self._in_coord, True
+        try:
+            return self.parse_range()
+        finally:
+            self._in_coord = outer
 
     def parse_postfix(self) -> A.Node:
         node = self.parse_atom()
@@ -1124,7 +1136,7 @@ class Parser:
             return self._finish(A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix()))
         if t.kind == "SYM" and t.val in ("∂",):
             self.next()
-            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))
+            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app(at=False)))
         if t.kind == "SYM" and t.val == "∅":
             self.next()
             return self._empty_lit(t)
@@ -1140,7 +1152,7 @@ class Parser:
             return self._finish(A.Unary(t.line, t.col, op="√", operand=operand))
         if t.kind == "IDENT" and t.val == "boundary":
             self.next()
-            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))
+            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app(at=False)))
         if t.kind == "IDENT" and t.val == "empty":
             self.next()
             return self._empty_lit(t)

@@ -5591,6 +5591,47 @@ plane of the scene. BUILT 2026-12-28.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
 
+## A moved layout lands where the author put it (RATIFIED by the user, 2026-12-28)
+
+`F |> M` poses each frame of the `FrameSet` `F` as `(M · pos, linear(M) @ rot)`. Each
+reader (`place`, `connect`, a frame binder) sees one move. Before, `place` of a moved ring
+moved it twice in both kernels, and `connect` in one (AF-61).
+
+WHY a law and not only a comparison: the two kernels had the same defect, so no
+comparison of them could find it. `grammar_freeze/generative_laws.py` checks
+`C(X |> M) = M · C(X)` in each kernel by itself.
+
+## A program with an E- code is not exported (RATIFIED by the user, 2026-12-29)
+
+`aitna export glb` runs the checker first. With one or more errors it prints each one as
+`file:line:col: CODE message`, writes no file, leaves an older output file as it is, and
+returns 1. `--json` puts the same rows in `errors`. Warnings do not stop an export, and
+`--allow-partial` does not permit an error: that option is for a lost part. The IDE and the
+Blender exporter (`aitna/bpy/export.py`) refuse in the same way.
+
+WHY: `grid(rows: 4, cols: 4, spacing: (0.5, 0.8))` has no argument `spacing:`. The export
+ignored the word, wrote a wrong model and returned 0. `compile` and `realize` stay without
+the gate: the conformance suites read a wire from programs that the checker refuses.
+
+## An export that loses a part is an ERROR (RATIFIED by the user, 2026-12-28)
+
+`aitna export glb` writes no file and returns a nonzero status when a part that the source
+declares cannot be written. It names the part, the line and the reason.
+`--allow-partial` permits the other parts, and then each lost part is a warning. The IDE
+refuses the same export, shows the same rows, and has one button for the partial file.
+
+- **∅ is not a loss.** A part that a parameter turns off denotes `∅`, and the author chose
+  that (`night_runner` and `portal_harbor_crane` have eleven such parts). A boolean that
+  leaves no material of two real operands IS a loss.
+- **A part that is a curve is a loss** (the implementer's reading): a file of meshes cannot
+  hold it.
+- **A seat that failed is a warning, `W-SEAT-DROPPED`** (the implementer's reading). The
+  part is in the file, at the place where it was built.
+
+WHY: the export printed nothing and returned 0, so an incomplete model looked finished.
+Two committed assets lose a part: `parts_drawer`, which RESEARCH keeps broken on purpose,
+and `edges_probe`, which declares six curves as parts.
+
 ## A bevel belongs to its operand, and `made:` selects it (RULED by Alex 2026-12-28)
 
 A `bevel` after a boolean makes faces that lie on no operand. Rust gave them to nobody, so they kept
@@ -5683,7 +5724,9 @@ This replaces the part of AF-142 that made the export warn and return 0.
 - **`--force`** writes the file and prints the list as a large warning. The missing-texture marker
   stays in place of the image. A channel holds a texture or a plain value and not both, so there is
   no plain value to use. A `normal:` channel is left out.
-- `--force` covers images only. A failed part and an error in the source stay errors.
+- Each option covers its own fault. `--force` does not permit a lost part, `--allow-partial` does
+  not permit a broken image, and neither permits an error in the source. A program with both
+  faults lists both.
 - **The IDE** shows the same list before the download, and "Export anyway" is its `--force`.
 - `check` and `review` keep `W-TEX-IMAGE` as a warning: they write no file.
 - `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of

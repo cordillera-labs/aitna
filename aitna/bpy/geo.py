@@ -265,6 +265,18 @@ class Mat4:
                 r[i * 4 + j] = sum(a[i * 4 + k] * b[k * 4 + j] for k in range(4))
         return Mat4(r)
 
+    def linear(self) -> "Mat4":
+        """This matrix without its translation: what acts on a DIRECTION. Exact on an
+        exact matrix, and the chain stays: linear(A @ B) = linear(A) @ linear(B), so it
+        drops each `translate` factor and the last column of each `mat` factor."""
+        if self.x is not None:
+            o = _N.ZERO
+            keep = lambda e: tuple(o if i in (3, 7, 11) else c for i, c in enumerate(e))
+            ops = tuple(("mat", keep(f[1])) if f[0] == "mat" else f
+                        for f in self.ops if f[0] != "translate")
+            return Mat4._exact(keep(self.x), ops)
+        return Mat4([0.0 if i in (3, 7, 11) else c for i, c in enumerate(self.m)])
+
     def ortho_inverse(self) -> "Mat4":
         """Inverse of an ORTHOGONAL-linear rigid/reflection transform (R⁻¹ = Rᵀ):
         M = [[R,t],[0,1]] → M⁻¹ = [[Rᵀ,-Rᵀ·t],[0,1]]. Exact for every stamp map

@@ -247,7 +247,7 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
         "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT", "E-DECODE",
-        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD",
+        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -556,7 +556,7 @@ const HARD: &[&str] = &[
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
     "E-PORT-VARIANT", "E-PORT-PLACED",
     "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT", "E-DECODE",
-    "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD",
+    "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT",
 ];
 
 struct Sem {
@@ -8753,6 +8753,9 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "sphere" | "superfrustum" => {
+                if let Some(msg) = crate::vocab::unbuilt_error(h) {
+                    self.err("E-UNBUILT", msg);
+                }
                 if h == "sphere" {
                     self.check_prim_arg_sorts(h, pos, named);
                     self.infer_named_and_clauses(named, &[], skip_named);
@@ -8904,6 +8907,7 @@ impl Sem {
             // legal; the eval desugar is T(p)·R·T(−p)) ----
             "move" | "rotx" | "roty" | "rotz" | "rotate" | "world" | "local" | "align" => {
                 let subj = self.parg(pos, 0);
+                self.check_transform_subject(h, &subj);
                 let is_rot = matches!(h, "rotx" | "roty" | "rotz" | "rotate");
                 if is_rot {
                     // `about:` is the ONE named arg a rotation takes (checker.py,
@@ -9040,6 +9044,7 @@ impl Sem {
             }
             "scale" => {
                 let subj = self.parg(pos, 0);
+                self.check_transform_subject(h, &subj);
                 let uniform = scale_uniform(pos);
                 for p in pos.iter().skip(1) {
                     self.infer(p);
@@ -9553,7 +9558,10 @@ impl Sem {
                 t(SURFACE, &[PLANAR, ONESIDED, EDGES, INCIDENT])
             }
             "skin" => {
-                self.infer_lone_list(h, pos);
+                self.err("E-NAME", crate::vocab::SKIN_RETIRED.into()); // the span of the call
+                for p in pos {
+                    self.infer(p);
+                }
                 Type::new(SURFACE)
             }
             "mate" => {
@@ -9783,6 +9791,16 @@ impl Sem {
         Some(ty)
     }
 
+    /// `_check_transform_subject`: a transform moves geometry, not a point or a number.
+    fn check_transform_subject(&mut self, h: &str, t: &Type) {
+        let noun = match t.sort.as_str() {
+            s if NUMERIC.contains(&s) => "a number".to_string(),
+            s if s == VEC || s == POINT => format!("a {s}"),
+            _ => return,
+        };
+        self.err("E-SORT", transform_subject_error(h, &noun));
+    }
+
     /// `_check_prim_arg_sorts` (1879): a primitive arg must carry the sort its slot
     /// expects (a number for a radius/height/size, a point for a box corner).
     fn check_prim_arg_sorts(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)]) {
@@ -9849,6 +9867,31 @@ impl Sem {
         }
     }
 
+    /// `_is_instance`: is `n` an instance of a shape, also through pipes, `let` names and a
+    /// wrapper fn?
+    fn is_instance(&mut self, n: &Expr) -> bool {
+        let mut n = n.clone();
+        for _ in 0..32 {
+            let mut got = self.written(&n, false);
+            while let ExprKind::Pipe(l, _) = got.kind {
+                got = *l;
+            }
+            if got == n {
+                break;
+            }
+            n = got;
+        }
+        let Some(((alias, name), ..)) =
+            self.resolve_shape_call(&n, &FnScope::Root, &mut HashSet::new(), None)
+        else {
+            return false;
+        };
+        match alias {
+            None => self.shape_defs.contains_key(&name),
+            Some(_) => self.infer_quiet(&n).sort == GROUP,
+        }
+    }
+
     /// The operand types of a `weld` (`_weld_operands` 5250, simplified): the
     /// positional operands, unwrapping a single list literal or group element.
     /// `_block_elem` (checker.py 6599) — the ELEMENT type a stamper contributes
@@ -9867,6 +9910,11 @@ impl Sem {
             Some(Expr { kind: ExprKind::List(items), .. }) => {
                 let items = items.clone();
                 let ts: Vec<Type> = items.iter().map(|x| self.infer(x)).collect();
+                if ts.iter().any(|t| [SOLID, SURFACE, PATH].contains(&t.sort.as_str()))
+                    && items.iter().any(|x| self.is_instance(x))
+                {
+                    self.err("E-SORT", crate::vocab::MIXED_CYCLE.into());
+                }
                 ts.into_iter().next().unwrap_or_else(|| Type::new(ANY))
             }
             Some(e) => {
@@ -12443,7 +12491,7 @@ fn descend_fused_clause<'a>(n: &'a Expr, counts: &mut HashMap<String, Vec<&'a Ex
 /// `_render` (checker.py 1583): a compact human-readable rendering of a numeric /
 /// name / arithmetic / call expression for a diagnostic message (`…` for
 /// anything richer). Message-only — not compared by any gate.
-fn render_expr(e: &Expr) -> String {
+pub(crate) fn render_expr(e: &Expr) -> String {
     match &e.kind {
         // Mirror the reference `_render` (checker.py 1584): an integral value
         // collapses to its `int` form (`0`, not `0.0`), else the `repr(float)`
@@ -12491,6 +12539,23 @@ fn render_expr(e: &Expr) -> String {
         }
         _ => "…".into(),
     }
+}
+
+/// An expression for a message: its source form, or what kind of thing it is.
+pub(crate) fn phrase(e: &Expr) -> String {
+    let kind = match &e.kind {
+        ExprKind::List(_) => "a list `[…]`",
+        ExprKind::Closure { .. } => "a block `{ … }`",
+        ExprKind::Range(..) => "a range `a..b`",
+        ExprKind::Str(_) => "a text",
+        ExprKind::Sort(s) => return format!("the sort `{s}`"),
+        ExprKind::Pipe(..) => "a pipe `… |> …`",
+        _ => {
+            let source = render_expr(e);
+            return if source == "…" { "this expression".into() } else { format!("`{source}`") };
+        }
+    };
+    kind.into()
 }
 
 /// Format a folded numeric like the reference's `repr(float)` — an integral
@@ -13220,6 +13285,15 @@ fn all_scalar_literal_leaves(e: &Expr) -> Option<bool> {
         return None;
     }
     Some(leaves.iter().all(|l| *l == LeafLit::Scalar))
+}
+
+/// The E-SORT text for a transform of a value that is not geometry (AF-221,
+/// `vocab.transform_subject_error`). The checker and the evaluator both raise it.
+pub(crate) fn transform_subject_error(h: &str, noun: &str) -> String {
+    format!(
+        "`{h}` moves a shape, a path, a surface or a frame, not {noun}; move a point with \
+         arithmetic: `v + d`"
+    )
 }
 
 

@@ -15,10 +15,16 @@ the same GLB writer. It does **not** execute WASM, Blender or Node.
     aitna export glb moving.aitna --clip loop=drive,turn -o moving.glb
     aitna export glb model.aitna --params '{"width":1.2}' -o model.glb
     aitna export glb model.aitna --texture-size auto -o model.glb
+    aitna export glb model.aitna --allow-partial -o model.glb
     aitna export glb model.aitna --texture-size 2048 -o model-detail.glb
 
-Output defaults to the source name with a .glb extension. Exports fail
-closed when geometry has failed parts, rather than publishing partial GLBs.
+Output defaults to the source name with a .glb extension. The export checks the
+program first: with an `E-` code it prints each error with its line, writes no
+file and returns a nonzero status. An export that would
+lose a part writes no file, returns a nonzero status, and names each lost part
+with its line and the reason. `--allow-partial` writes the other parts, and
+reports each lost one as a warning. A part that denotes `∅`, because a parameter
+turns it off, is not lost.
 
 An export also stops when an image that the model uses does not load: the file
 is missing or damaged, or it is not a PNG or a JPEG. The command lists each such
@@ -26,8 +32,8 @@ image with the reason and the parts and channels that use it. It returns a
 non-zero exit code, and it leaves an existing output file as it is. `--force`
 exports without these images: the magenta missing-texture marker is in their
 place, a `normal:` channel is left out, and the command prints a large warning.
-`--force` covers images only. A part that fails and an error in the source stop
-the export with it too. The `--json` review holds the list as `failed_images`.
+Each option covers its own fault: `--force` does not permit a lost part or an
+`E-` code, and `--allow-partial` does not permit a broken image. The `--json` review holds the list as `failed_images`.
 
 The browser WASM entry keeps its existing signature and virtual-workspace
 confinement. The native CLI resolves relative image files from the source

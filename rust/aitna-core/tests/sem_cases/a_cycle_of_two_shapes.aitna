@@ -1,0 +1,9 @@
+u = shape {
+  part b = cube(0.1)
+}
+v = shape {
+  part c = sphere(0.1)
+}
+s = shape {
+  part a = ring(count: 4, radius: 1) of [u, v() |> rotz(1)]
+}

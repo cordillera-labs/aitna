@@ -220,6 +220,21 @@ def check_pieces(name, src, expected):
         PASS.append(name)
 
 
+def check_finish_rows(name, src, want):
+    """The parts of each W-FINISH-EMPTY row of the LAST shape of `src`."""
+    keep, Rnd.MAIN_SHAPE = Rnd.MAIN_SHAPE, "t"
+    try:
+        Rnd.clear_scene()
+        nodes = parse(src)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        objs, _ = Rnd.build(nodes, {})
+        advs = Rnd.geo_review(nodes[-1], src, objs, "standard")
+    finally:
+        Rnd.MAIN_SHAPE = keep
+    got = [a["parts"] for a in advs if a["code"] == "W-FINISH-EMPTY"]
+    (PASS if got == want else FAIL).append(name if got == want else f"{name}: {got}")
+
+
 def check(name, src, mode, present=(), absent=(), anim_target=None):
     try:
         codes = codes_for(src, mode, anim_target)
@@ -410,6 +425,18 @@ t = shape {
   finish (planar(normal: (0, 0, 1)) on box) with:m
 }
 """
+# one authored finish is one region for each copy, and copies 1 and 2 have no such face
+FINISH_COPIES_SOME = """
+unit = shape {
+  part body = cube(0.4)
+  part cap = cyl(0.1, 0.2) |> move((0, 0, 0.4))
+}
+t = shape {
+  part bank = map(count: 3) of { i: index -> unit() |> rotz(i * 0.35) |> move((i, 0, 0)) }
+  finish (planar(normal: (1, 0, 0)) on bank.body) with: material(base_colour: (0, 1, 0))
+}
+"""
+FINISH_COPIES_NONE = FINISH_COPIES_SOME.replace("normal: (1, 0, 0)", "normal: (1, 0, 1)")
 FINISH_PROV_CARVED = """
 t = shape {
   let m: Material = material(base_colour: (0.2, 0.3, 0.9))
@@ -5788,16 +5815,13 @@ def test_fill_and_faces():
         # cube above, and a cylinder whose +Z face is its cap.
         sel_ok = (n0('t = shape {\n  part p = faces(cube(1), normal: (0, 0, 1))\n}') == (0.0, 0.0, 1.0)
                   and n0('t = shape {\n  part p = faces(cyl(0.4, 0.8), normal: (0, 0, 1))\n}') == (0.0, 0.0, 1.0))
-        # skin THROUGH ≥2 profiles → an uncapped surface bridging consecutive loops
-        sk = build('t = shape {\n  part p = skin([circle(0.4), circle(0.2) |> move((0, 0, 0.5)), circle(0.4) |> move((0, 0, 1))])\n}')
-        skin_ok = sk is not None and len(sk.data.polygons) > 0 and len(sk.data.vertices) > 0
-        if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok and skin_ok:
-            PASS.append("fill/faces/skin: fill loop; faces by normal: selector; skin bridges profiles")
+        if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok:
+            PASS.append("fill/faces: fill loop; faces by normal: selector")
         else:
-            FAIL.append(f"fill/faces/skin: fill={fill_ok} slab={slab_ok} face={face_ok} "
-                        f"all={all_ok} canon={canon_ok} sel={sel_ok} skin={skin_ok}")
+            FAIL.append(f"fill/faces: fill={fill_ok} slab={slab_ok} face={face_ok} "
+                        f"all={all_ok} canon={canon_ok} sel={sel_ok}")
     except Exception as exc:
-        FAIL.append(f"fill/faces/skin: raised {type(exc).__name__}: {exc}")
+        FAIL.append(f"fill/faces: raised {type(exc).__name__}: {exc}")
 
 
 def test_detail_ops():
@@ -6879,6 +6903,9 @@ def main():
           "standard", present=["W-FINISH-EMPTY"])
     check("finish-empty silenced in the off tier", FINISH_OFFAXIS, "off",
           absent=["W-FINISH-EMPTY"])
+    check_finish_rows("finish-empty silent when one copy has the face", FINISH_COPIES_SOME, [])
+    check_finish_rows("finish-empty speaks once for the authored finish", FINISH_COPIES_NONE,
+                      [["bank__0__body", "bank__1__body", "bank__2__body"]])
     check("finish-ambiguous fires when planar catches two disjoint faces", FINISH_AMBIG,
           "standard", present=["W-FINISH-AMBIGUOUS"])
     check("finish-empty silent on an attached part's seated face", FINISH_ATTACHED,

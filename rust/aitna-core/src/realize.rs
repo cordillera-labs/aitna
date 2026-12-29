@@ -6,7 +6,7 @@
 //! closed-form primitives, the affine transform, group concatenation, the
 //! revolve lathe, the sweep/loft/skin/bridge stitching, and explicit
 //! `MeshData`. Every other `Geo` node returns `Err`, which the
-//! `aitna realize --json` contract reports as `unsupported: Geo::<Kind>` and
+//! `aitna realize --json` contract reports as the part's `error` and
 //! `grammar_freeze/mesh_equiv.py` grades as a SKIP.
 //!
 //! The reference is `aitna/bpy/realize.py`, which builds `bmesh` faces of any
@@ -2008,6 +2008,50 @@ fn rounded_region(g: &Geo, child: &Geo, mat: &Mat4) -> Result<Option<Mesh>, Stri
     Ok(Some(m))
 }
 
+/// The flat region where the plane `(point, normal)` cuts a solid (`realize.py::_section`),
+/// with its front on the side of `normal`. The kernel cuts the solid with the half space
+/// behind the plane, and the region is the faces that lie ON the plane. `point` defaults to
+/// the centre of the bounds. The plane lies in the frame of the solid, so `mat` moves both.
+fn section_mesh(
+    solid: &Geo,
+    point: Option<Vec3>,
+    normal: Vec3,
+    mat: &Mat4,
+) -> Result<Option<Mesh>, String> {
+    let Some(m) = realize_in(solid, &Mat4::IDENT)? else { return Ok(None) };
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in &m.pos {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let centre: Vec3 = std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
+    let at = point.unwrap_or(centre);
+    let n = unit(normal);
+    let reach = 2.0 * (norm(sub(hi, lo)) + norm(sub(at, centre))).max(1e-6);
+    let mut behind = Mesh::new();
+    let turn = crate::eval::align_z(n);
+    let slab = Geo::Prim {
+        kind: "box".into(),
+        params: serde_json::json!({ "min": [-reach, -reach, -reach], "max": [reach, reach, 0.0] }),
+        x: None,
+    };
+    if let Some(s) = realize_in(&slab, &Mat4::translate(at).matmul(&turn))? {
+        behind = s;
+    }
+    let Some(cut) = crate::csg::boolean(&m, &behind, "intersect")? else { return Ok(None) };
+    let on = |p: Vec3| dot(sub(p, at), n).abs() < 1e-6 * reach;
+    let mut out = Mesh::new();
+    let mut own: std::collections::HashMap<u32, u32> = Default::default();
+    for t in cut.tris.iter().filter(|t| t.iter().all(|&v| on(cut.pos[v as usize]))) {
+        let t = t.map(|v| *own.entry(v).or_insert_with(|| out.vert(cut.pos[v as usize])));
+        out.face(&t);
+    }
+    out.transform(mat);
+    Ok((!out.tris.is_empty()).then_some(out))
+}
+
 /// Skin between two profiles (`realize.py::_bm_loft`). Two FILLED regions cap
 /// to a Solid; two CLOSED loops with a `Path` outline give an uncapped tube; two
 /// OPEN Paths give a sheet. A profile that has nothing to loft is refused.
@@ -2305,9 +2349,24 @@ fn planes_coplanar(p: (Vec3, Vec3), q: (Vec3, Vec3)) -> bool {
     dot(n0, n).abs() >= 1.0 - 1e-3 && (d - d0).abs().min((d + d0).abs()) <= 1e-3
 }
 
-/// The Geo node's wire tag, for the `unsupported: Geo::<Kind>` message.
-/// The reference's type name for a geo node — the spelling `unsupported:
-/// Geo::<Kind>` reports, and the discriminant the provenance hash mixes
+/// Why a node that the evaluator gives has no mesh, in the author's words.
+fn not_geometry(g: &Geo) -> String {
+    match g {
+        Geo::SurfaceSel { kind, .. } => format!(
+            "`{kind}(…) on s` names a face to mount on or to paint, and it is not geometry: \
+             `faces(s, normal: n)` gives a flat face as a Surface"
+        ),
+        Geo::SubSurf { .. } => "a patch `S @ (a..b, c..d)` is a place to mount on, and it is not \
+                                geometry: write a smaller region"
+            .into(),
+        Geo::SideRef { .. } => "`S.front` and `S.back` name a side to mount on, and they are not \
+                                geometry: use `S`"
+            .into(),
+        other => format!("this kernel builds no mesh for a `{}`", geo_kind(other)),
+    }
+}
+
+/// The reference's type name for a geo node, the discriminant the provenance hash mixes
 /// (`crate::select`).
 pub(crate) fn geo_kind(g: &Geo) -> &'static str {
     match g {
@@ -2340,6 +2399,8 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
         Geo::SubSurf { .. } => "SubSurf",
         Geo::SideRef { .. } => "SideRef",
         Geo::Faces { .. } => "Faces",
+        Geo::Fill { .. } => "Fill",
+        Geo::Section { .. } => "Section",
     }
 }
 
@@ -2347,7 +2408,7 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
 ///
 /// `Ok(None)` is the reference's "this node has no mesh of its own" — a bare
 /// `Path` or `Edges` value, or an empty `Group`. `Err` names the first
-/// unported node, which the CLI reports as `unsupported: Geo::<Kind>`.
+/// unported node, which the CLI reports as the error of the part.
 pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
     realize_in(g, &Mat4::IDENT)
 }
@@ -3113,7 +3174,9 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                             let sides = chain_sides(base, &p, &rmat);
                             (p.iter().map(|&q| rmat.xform_point(q)).collect(), sides)
                         }
-                        None => return Err(format!("unsupported: Geo::Sweep{{{}}}", geo_kind(r))),
+                        None => {
+                            return Err("the rail of a `sweep` is a Path or an edge set".into())
+                        }
                     }
                 }
                 None => Default::default(),
@@ -3236,6 +3299,33 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 None => extrude_wall(profile.as_deref(), *height, mat),
             }
         }
+
+        Geo::Fill { child: Some(path) } => {
+            let (base, pmat) = unwrap_xf(path);
+            let Some(raw) = base.and_then(path_points) else {
+                return Err("`fill` needs a closed path, for example `circle(r)` or \
+                            `polyline([…])` that ends where it starts"
+                    .into());
+            };
+            let mut pts: Vec<Vec3> = raw.iter().map(|&p| pmat.xform_point(p)).collect();
+            let sides = chain_sides(base, &raw, &pmat);
+            if !closed_loop(&pts) {
+                return Err("`fill` needs a closed path, and this one is open".into());
+            }
+            let mut m = Mesh::new();
+            for (w, t) in pts.windows(2).zip(sides) {
+                m.field.push_rim(w[0], w[1], t);
+            }
+            pts.pop();
+            let ring: Vec<u32> = pts.iter().map(|&p| m.vert(p)).collect();
+            m.face(&ring);
+            m.transform(mat);
+            Ok((!m.tris.is_empty()).then_some(m))
+        }
+
+        Geo::Section { solid: Some(solid), point, normal } => section_mesh(solid, *point, *normal, mat),
+
+        Geo::Faces { .. } => crate::edges::faces_mesh(g, mat),
 
         Geo::Shell { child, thickness } => {
             let c = match child.as_deref() {
@@ -3398,7 +3488,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         // a bare path / edge value is PATH geometry — not renderable on its own.
         Geo::Path { .. } | Geo::Edges { .. } => Ok(None),
 
-        other => Err(format!("unsupported: Geo::{}", geo_kind(other))),
+        other => Err(not_geometry(other)),
     }
 }
 
@@ -4127,7 +4217,7 @@ mod tests {
             v0: 0.0,
             v1: 1.0,
         };
-        assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::SubSurf");
+        assert!(realize(&g).unwrap_err().contains("a place to mount on"));
     }
 
     /// `Xf` of a rotation by `a` radians about X.

@@ -51,7 +51,6 @@ HEADS = {
     "cyl": ("", "0.5, 1", "", "", _PART, {}), "cone": ("", "0.5, 1", "", "", _PART, {}),
     "prism": ("", "6, 0.5, 1", "", "", _PART, {"sides": ("6", "5")}),
     "sphere": ("", "0.5", "", "", _PART, {}),
-    "superfrustum": ("", "1", "", "", _PART, {}),
     "halfspace": ("", "", "normal: (0, 0, 1), at: (0, 0, 0)", "", "part body = cube(1) ∩ {e}",
                   {"normal": ("(0, 0, 1)", "(1, 0, 0)"), "at": ("(0, 0, 0)", "(0, 0, 0.1)")}),
     "disc": ("", "0.5", "", "", _PART, {}), "quad": ("", "1, 0.6", "", "", _PART, {}),
@@ -110,8 +109,6 @@ HEADS = {
     "loft": ("let a = rect(1, 1)\n  let b = rect(1, 2) |> move((0, 0, 1))\n"
              "  let c = rect(2, 1) |> move((0, 0, 2))\n  ", "[a, b, c]", "", "", _PART,
              {"ruled": ("true", "false")}),
-    "skin": ("let a = circle(1)\n  let b = circle(2) |> move((0, 0, 1))\n  ", "[a, b]", "", "", _PART,
-             {}),
     "sweep": (_P, "p", "", "along segment((0, 0, 0), (0, 0, 1))", _PART,
               {"profile": ("disc(0.5)", "disc(0.6)")}),
     "section": (_S, "s, plane(normal: (0, 0, 1))", "", "", _PART, {}),
@@ -251,15 +248,13 @@ def _split(text):
 
 
 _C = "cube(1) |> move((0, {}, 0))"
-_CIRCLE = "circle({}) |> move((0, 0, 2))"
 # head with `*` -> (the operands before, two values of one more operand): both must be read
 MORE = {
     **{h: ("a, b", _C.format("0.6"), _C.format("0.7")) for h in ("hull", "weld", "fuse")},
-    "skin": ("a, b", _CIRCLE.format("1"), _CIRCLE.format("2")),
     "stops": ("0, 1", "0.2", "0.3"),
     "min": ("1, 2", "0.2", "0.3"), "max": ("0.1, 0.2", "0.3", "0.4"),
 }
-assert set(MORE) == {h for h, s in vocab.SIGNATURES.items() if "*" in s.operands} - {"superfrustum"}
+assert set(MORE) == {h for h, s in vocab.SIGNATURES.items() if "*" in s.operands}
 
 
 # (head, argument) whose unknown name the checker does not see yet (AUTHORING_ISSUES AF-211). None

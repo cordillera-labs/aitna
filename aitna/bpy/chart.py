@@ -1480,7 +1480,7 @@ def _profile_width(prof):
 
 
 def _sweep_ribbon(ev, sweep, facing="outward"):
-    pts = sweep.rail.pts if sweep.rail else []
+    pts = getattr(sweep.rail, "pts", None) or []
     if len(pts) < 2:
         return _uncharted("sweep ribbon has a degenerate rail")
     # a CLOSED section (circle/rect) sweeps to a TUBE — chart v around the section loop
@@ -1547,7 +1547,7 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
     inward-facing side of a SOLID torus, sub-range `v` around 0 (`@ (0..1, 0.9..1.0)` or a
     row `at:(_, 0)`); the outward side is around v=0.5. (`facing:` picks a distinct WALL of a
     HOLLOW section; this v-seam is how you reach a region of one skin.)"""
-    rail = list(sweep.rail.pts) if sweep.rail else []
+    rail = list(getattr(sweep.rail, "pts", None) or [])
     if len(rail) < 2:
         return None
     prof_base, prof_mat = _peel_xf(sweep.profile)
