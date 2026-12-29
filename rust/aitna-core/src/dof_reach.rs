@@ -377,6 +377,7 @@ impl Decls<'_> {
     ///
     /// `open` holds the `fn`s around `e`: a recursive `fn` is not arithmetic.
     fn scalar(&self, e: &Expr, open: &mut Vec<String>) -> bool {
+        let Ok(_in) = crate::eval::stack_level() else { return false };
         match &e.kind {
             ExprKind::Num(_) | ExprKind::Name(_) => true,
             ExprKind::Unary(op, x) => matches!(op.as_str(), "-" | "neg" | "√" | "°" | "◌") && self.scalar(x, open),

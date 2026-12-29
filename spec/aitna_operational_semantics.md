@@ -723,7 +723,7 @@ it explicitly or apply `f` before grouping.
 ### 3.6 Coercions (explicit representation swap)
 
 ```
-mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
+mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)        E-UNBUILT
 field : Solid          → Solid{Field}           (DROP Faces,Edges)
 hull  : Group | value… → Solid{Field,Faces,Edges}   (one or more operands)
                        | Surface{Planar,OneSided,Edges}   (the text shows one plane, or `flat: true`)
@@ -1183,6 +1183,14 @@ define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … o
 the arrays inside a copy count too. The checker refuses a constant count over the limit
 with `E-ARG`. A computed count is refused before a frame exists, with the same text.
 `panel` and `fracture` have the same limit on their pieces, at evaluation only.
+
+**The limit on nested definitions (AF-118).** An evaluation is inside at most 256 definitions
+at one time. A `let`, a `param`, a `part`, the body of a `fn` and an instance each count as one.
+One more is `E-CONSTR`, and the part that asks for it is lost. A kernel that has too little
+memory for large expressions inside these definitions refuses with `E-CONSTR` too. It must not
+end the process. The checker refuses a `fn` or a shape that needs its own value each time,
+directly or through another one (`E-CONSTR`). A use under a closure or an `of` can run zero
+times, so `map(count: min(n, 1)) of { i -> tree(n - 1) }` is legal and ends.
 
 **`by:<port>` — the stamping family's seat selector (§C of the seating decisions).**
 `place`, `grid`, `linear`, `ring`, `radial`, `scatter` and `map` take a named argument
@@ -2638,6 +2646,10 @@ ordinary value expression, not only in a stamp body:
 - bare `S` = instantiate helper shape `S` with its default params
 - `S(args…)` = instantiate helper shape `S` with explicit param binding
 
+An argument is evaluated in the scope of the call. A default is evaluated in the scope of
+`S`: it reads the `let`s, the params (with the values that the call gives) and the file of
+`S`, and no name of the caller.
+
 Both forms evaluate to the same kind of value-level sub-assembly (`Group{rig}` if
 the helper has joints), and rigid pipes on top preserve that value-level rig:
 `S |> move (...) |> rotz a`. This is VALUE-level reuse, not a membership edge by
@@ -2823,8 +2835,8 @@ E-NAME       unresolved name / use-before-decl across the dep graph
 E-BIND       bare assignment, or wrong binding form for the value, or a
              reserved word as the name (GRAMMAR_SPEC §1.4)
 E-UNBUILT    a word of the language that no kernel builds yet. The message names
-             the spelling to use now. Today the only one is `superfrustum`
-             (DEFERRED).
+             the spelling to use now. Today: `superfrustum`
+             (DEFERRED) and `mesh`.
 E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
@@ -3101,6 +3113,8 @@ is the one missing shaper; `period:`/`rate:` is the one missing timebase.
 
 ```
 E-SORT       ease: arg (or an Ease combinator operand) is not an Ease
+E-ANIM       an animated value goes into a mesh: an argument of a head that makes a shape,
+             by name or by position (`vocab.builds_mesh`), or a count of parts on each head
 E-ANIM       period: and rate: given together (mutually exclusive)
 E-CONSTR     period:/rate: literal ≤ 0
 W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not error
@@ -3137,6 +3151,12 @@ W-PHASE-SEAM  a layout adds a step per copy to an `angle` param that `animate �
              step that is not a number at check time is not judged. I-CYCLE is its
              companion: a body that reads the index of the copy only as `mod(i, k)`,
              with one literal `k` from 2 to 6, is the list `of [a, b, …]`.
+W-ALTERNATE  a list `of [a, b, …]` goes round a closed layout, and the count is no
+             multiple of its length, so two entries meet out of turn at the join. The
+             layouts are `ring` and `radial`, also as the frames of a `place`, and a
+             `linear` with no `offset:` along a path that the text shows as closed
+             (`circle`, `rect`, or a `catmull` or `polyline` that ends at its first
+             point).
 W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
              leaf, a `pattern(...)`, a `mix(...)`, a `smoothstep`, `clamp` or
              `remap`, or an operand of a texture `*`, `+`, `-` (a side holds a

@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "board",
+        "posts"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "board",
+    "posts"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/raked_trail_sign.aitna",
+  "shape": "raked_trail_sign",
+  "tier": "animation"
+}

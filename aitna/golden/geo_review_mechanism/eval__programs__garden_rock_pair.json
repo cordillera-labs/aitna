@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "large_rock",
+    "small_rock"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/garden_rock_pair.aitna",
+  "shape": "garden_rock_pair",
+  "tier": "mechanism"
+}
