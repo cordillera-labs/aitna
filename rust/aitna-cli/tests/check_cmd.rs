@@ -170,3 +170,14 @@ fn json_form_keeps_exit_code_zero() {
     let (code, text) = run_check("json_code", TWO_ERRORS, true);
     assert_eq!(code, 0, "{text}");
 }
+
+/// `--version` names the version of the crate, on stdout, with exit code 0.
+#[test]
+fn version_prints_the_crate_version() {
+    for flag in ["--version", "-V", "version"] {
+        let out = bin().arg(flag).output().unwrap();
+        assert!(out.status.success(), "{flag}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(text, format!("aitna {}\n", env!("CARGO_PKG_VERSION")), "{flag}");
+    }
+}
