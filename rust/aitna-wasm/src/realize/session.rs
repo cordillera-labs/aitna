@@ -519,8 +519,9 @@ impl BuildSession {
     /// [`BuildSession::channel_tracks`] has two samples at each jump. No clip reads
     /// them, so the IDE takes these steps last.
     pub fn jump_step(&mut self) -> String {
-        let (more, t) =
-            aitna_core::timings::collect(crate::clock, || self.with_motion(|m, a, _| m.jump_step(a)));
+        let (more, t) = aitna_core::timings::collect(crate::clock, || {
+            self.with_motion(|m, a, _| m.jump_step(a))
+        });
         if more {
             t.to_json().to_string()
         } else {
