@@ -34,7 +34,7 @@ review found no collision at the poses that it sampled over all six sliders.
 
 ![A close view of an open drawer: the dark pins of the curved front lock between the pale oak tails of the side](images/bombe-chest-corner.webp)
 
-[`bombe_chest.aitna`](../aitna/gallery/bombe_chest.aitna), 159 lines. The body, the drawer fronts and the
+[`bombe_chest.aitna`](../aitna/gallery/bombe_chest.aitna), 161 lines. The body, the drawer fronts and the
 brass are cuts of one bulging block. One tree trunk runs through that block, so the
 growth rings cross from the body to a drawer and back. There is no image file: patterns draw the wood and the
 marble. The dovetails follow the curve, and two parameters set their number and their angle.
