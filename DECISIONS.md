@@ -5593,6 +5593,24 @@ its place (`rust/aitna-wasm/src/realize/share.rs`).
 - **What it does not do.** Each part is still one draw call. Copies INSIDE one part (an array
   in a `part`) stay one mesh, because a mesh of core glTF has no copies in it.
 
+## Equal corners of a textured part are one vertex (2026-12-29)
+
+A textured part wrote one vertex for each corner of each triangle. Now two corners are one
+vertex when every attribute has the same bits: position, normal, tangent and each UV set
+(`rust/aitna-wasm/src/realize/merge.rs`). A reader that follows the indices gets the same
+bits at each corner, so no picture changes. With the short indices below, each of 346
+programs has a smaller file; the largest gain of a showcase is `night_runner`, 14.2 to
+9.0 MB.
+
+- **No tolerance.** A tolerance moves a surface or a texture, and it must be ruled for each
+  attribute. 0.0 and -0.0 are different bits, so they do not merge.
+- **An index has 16 bits** when the largest index of its primitive is below 65,535, and 32
+  bits if not. 65,535 is the restart value of a 16-bit list, so it is never an index.
+- **The vertices of a part without a texture do not change.** It had an indexed vertex array before, which
+  splits a vertex where the normals differ by more than `SAME_NORMAL`.
+- **A copy (section above) uses the vertices of the first copy** when its own UV sets and
+  tangents have one value at each of them. If not, it writes all its vertices.
+
 ## The mesh cache keys a shape by its whole payload (2026-12-29)
 
 The build session of the IDE keeps the realized mesh of a shape from one edit to the next
@@ -6149,3 +6167,35 @@ Alex: "yes, accept all four field sort recommendations". The page is
   again after the first experiment with soft bodies, with a blind test of the words.
 - **`smoothmin(a, b, k: 0)` is the plain union.** Both kernels read 0 as the default 0.05, so a join
   that gets sharper as `k` goes to 0 jumped back to soft at 0.
+
+## A flat shape that lies on a face is a decal (RATIFIED by Alex 2026-12-29)
+
+Alex: "A flat disk on a surface feels like maybe it should just be a decal though?", and then: "Other
+flat shapes on a surface should get the same treatment, not just circles. This is also a general
+problem with decals. I think the decal implementation is like not actually fully done because it
+doesn't support more complex geometry."
+
+- No kernel lifts a flat sheet off its host. `W-ZFIGHT` gives the lines of the decal for that program,
+  for each flat shape. The compiler does not rewrite the sheet, because a part has a name, a joint and
+  selectors that a decal does not have.
+- The decal gets the rest of its build: each flat shape ("A mark accepts any flat shape" above), its
+  own metal and roughness in the GLB, and layouts on a cylinder wall. How a decal lies on a surface with
+  two curvatures is open.
+
+## Only a solid that flickers sinks, and only in the export (RATIFIED by Alex 2026-12-29)
+
+The question was: "is it okay to sink solid parts a tiny amount at export, only where they really
+flicker?" Alex: "yes to both". It completes "A flush seat gets an inset only if a measurement shows
+flicker".
+
+- A solid guest whose face lies in one plane with a visible face of its host sinks by a tiny amount in
+  the exported mesh. Both kernels use one rule. The IR, the review and the measurements keep the exact
+  model.
+- Each other part keeps its exact place. The lift of each flush guest in the Blender backend
+  (`realize.apply_seat_lift`) goes.
+- The author gets a row that names the pair. The export does not move a part in silence.
+
+## Two symmetry changes go to main: #119 and #135 (RATIFIED by Alex 2026-12-29)
+
+Alex: "yes to both, merge #119 and #135 once green". #119 gives warnings for symmetry that an author
+writes by hand and that has an error or a shorter form. #135 gives `linear(…) along path`.
