@@ -164,6 +164,9 @@ let geoHash = null;
 let renderedGeoHash = null; // hash of the mesh currently mounted in the viewport
 let renderedFinal = true;   // false while that mesh is a progressive-render preview
 let paramVals = {};        // geometry-param slider overrides
+// The values of a shared design that no compile has judged yet, `{name, values}`: a link can
+// carry a value that the model no longer accepts (`splitSavedValues`).
+let unjudged = null;
 let dofOverrides = {};     // joint-slider overrides (joint id -> dof)
 const channels = new Map(); // name -> {playing, phase, meta, period, row}
 let building = false;
@@ -412,7 +415,7 @@ async function loadEditorBuffer(path, source, { markDirty = false, recompileScen
   sourcePill(null);
   replaceEditorSource(source);
   if (recompileScene) {
-    paramVals = {}; dofOverrides = {}; channels.clear();
+    paramVals = {}; unjudged = null; dofOverrides = {}; channels.clear();
     tracks = null; geoHash = null; renderedGeoHash = null; dirty = markDirty;
     selectedTarget = null;
     await recompile();
@@ -1169,6 +1172,7 @@ async function openSharedDesign(payload) {
   const view = (payload.view && typeof payload.view === "object") ? payload.view : {};
   if (typeof view.profile === "string") setExportTargetLive(view.profile);
   if (view.params && typeof view.params === "object") paramVals = { ...view.params };
+  unjudged = Object.keys(paramVals).length ? { name, values: { ...paramVals } } : null;
   if (view.pose && typeof view.pose === "object") dofOverrides = { ...view.pose };
   if (view.anim && view.anim.phase && typeof view.anim.phase === "object") {
     for (const [chName, phase] of Object.entries(view.anim.phase)) {
@@ -1188,23 +1192,6 @@ async function openSharedDesign(payload) {
   sharedUntrusted = true;
   buildClient.timeoutMs = SHARE_BUILD_TIMEOUT_MS;
   await recompile();
-  await dropRefusedParams(name);
-}
-
-// A link can carry a value that the model no longer accepts. That parameter keeps
-// the value of the source, and the banner says so. An instance can refuse the value
-// too, and then no model exists that could give the domains.
-async function dropRefusedParams(name) {
-  const asked = { ...paramVals };
-  if (!Object.keys(asked).length) return;
-  const failed = renderState.failed;
-  if (failed) { paramVals = {}; await recompile(); }
-  if (renderState.failed) { paramVals = asked; await recompile(); return; }
-  const { kept, refused } = splitSavedValues(variantParams(), asked);
-  if (!refused.length && !failed) return;
-  paramVals = kept;
-  await recompile();
-  if (refused.length) showSharedBanner(name, refused);
 }
 
 function showSharedBanner(name, refused = []) {
@@ -2281,11 +2268,26 @@ async function recompileTimed(pipe, { background = false } = {}) {
       : coreIr(sceneSource, corePath(rootPath), params, overlays)));
     if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; return; }
     if (!rr.ok) {
+      if (unjudged && Object.keys(params).length) {
+        // An instance can refuse a saved value. The model at the values of the source
+        // gives the domains, and the next lines judge the saved values with them.
+        paramVals = {};
+        return recompile({ background });
+      }
+      unjudged = null;
       pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
       setRenderState({ stale: true, failed: true });
       return;
     }
     const ir = rr.value;
+    if (unjudged) {
+      const { name, values } = unjudged;
+      unjudged = null;
+      const { kept, refused } = splitSavedValues(ir.asset.params || {}, values);
+      paramVals = kept;
+      if (refused.length) showSharedBanner(name, refused);
+      if (JSON.stringify(kept) !== JSON.stringify(params)) return recompile({ background });
+    }
     // The first frame does not wait for the motion. The old table stays while the
     // new one is made when the rig did not change: it still names these joints and
     // drives them over the same domains, so the motion goes on through an edit.
