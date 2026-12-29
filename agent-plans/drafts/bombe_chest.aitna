@@ -6,15 +6,24 @@ fn sec(w: Scalar, d: Scalar, bow: Scalar): Surface = fill(catmull([
   (w * 0.32, -d - bow * 0.1, 0), (w / 2 - 0.05, -d + 0.004, 0), (w / 2 - 0.008, -d + 0.05, 0), (w / 2 + 0.004, -d * 0.45, 0),
   (w / 2, 0, 0), (w * 0.25, 0.03, 0), (-w * 0.25, 0.03, 0), (-w / 2, 0, 0)]))
 
-let trunk: Frame = frame(origin: (0, 0.2, 0.2), normal: (1, 0.04, 0.02))
-let streak: Texture = smoothstep(pattern(wave, pitch: 0.021, frame: frame(normal: (0.02, 0.35, 1))), 0.2, 0.9)
-let cloud: Texture = pattern(noise, pitch: 0.16)
-let kingwood: Material = material(roughness: 0.26,
-  base_colour: mix(mix((0.23, 0.075, 0.03), (0.09, 0.022, 0.012), mask: streak), (0.3, 0.12, 0.045), mask: 0.6 * cloud))
-let oak: Material = material(roughness: 0.6, base_colour: texture(pattern: wave, pitch: 0.012, colours: [(0.55, 0.36, 0.19), (0.44, 0.27, 0.13)], frame: frame(normal: (0, 0.2, 1))))
+# Two trunks, each a frame whose normal is the length of the tree. The block of the body and
+# the three drawer fronts are cut from ONE trunk, so the grain runs on from piece to piece.
+fn wood(trunk: Frame, year: Scalar, light: Vec, dark: Vec, gloss: Scalar): Material = material(
+  roughness: gloss,
+  base_colour: mix(light, dark, mask: 0.8 * smoothstep(pattern(rings, pitch: year, frame: trunk,
+      phase: 1.7 * remap(pattern(noise, pitch: 0.11, stretch: 5, frame: trunk), -1, 1)), 0.3, 0.92))
+    * remap(pattern(noise, pitch: 0.2, stretch: 4, frame: trunk), 0.55, 1.4)
+    * (1 - 0.5 * smoothstep(pattern(noise, pitch: 0.006, stretch: 22, frame: trunk), 0.46, 0.66)))
+let walnut: Frame = frame(origin: (0, -0.3, 0.42), normal: (1, 0.03, 0.05))
+let kingwood: Material = wood(walnut, 0.011, (0.27, 0.095, 0.036), (0.06, 0.014, 0.008), 0.22)
+let upright: Material = wood(frame(origin: (0.3, -0.2, 0), normal: (0, 0.06, 1)), 0.009, (0.27, 0.095, 0.036), (0.06, 0.014, 0.008), 0.22)
+let oak: Material = wood(frame(origin: (0, 0.1, 0.1), normal: (0.05, 1, 0)), 0.007, (0.56, 0.37, 0.19), (0.38, 0.22, 0.1), 0.55)
 let brass: Material = material(base_colour: (0.86, 0.58, 0.22), metallic: 1.0, roughness: 0.24)
-let marble: Material = material(roughness: 0.16, base_colour: mix((0.16, 0.045, 0.035), (0.6, 0.48, 0.4),
-  mask: smoothstep(pattern(noise, pitch: 0.055), 0.56, 0.66)))
+# veins: the crests of slanted bands that a noise moves by many bands
+fn vein(gap: Scalar, lean: Vec, lo: Scalar): Texture = smoothstep(pattern(wave, pitch: gap, frame: frame(normal: lean),
+  phase: 4 * pattern(noise, pitch: 0.17) + 0.8 * pattern(noise, pitch: 0.03)), lo, 1)
+let marble: Material = material(roughness: 0.14, base_colour: mix(mix((0.05, 0.012, 0.01), (0.2, 0.05, 0.035), mask: smoothstep(pattern(noise, pitch: 0.05), 0.42, 0.6)),
+  (0.62, 0.5, 0.42), mask: clamp(0.9 * vein(0.21, (1, 0.6, 0.3), 0.93) + 0.5 * vein(0.09, (0.5, -1, 0.2), 0.95), 0, 1)))
 
 fn body(b: Scalar): Solid = loft([
     sec(1.02 - b * 0.35, 0.43 - b * 0.3, 0.03) |> move((0, 0, 0.15)),
@@ -77,7 +86,7 @@ bombe_chest = shape {
   let legs: Solid = weld(leg(lx, -ly, 1, -1), leg(-lx, -ly, -1, -1), leg(lx, -0.05, 1, 0), leg(-lx, -0.05, -1, 0))
   part feet = legs ∖ block ∖ box((-1, -1, -0.1), (1, 1, 0.035))
   part shoes = legs ∩ box((-1, -1, 0), (1, 1, 0.034))
-  finish feet with: kingwood
+  finish feet with: upright
   finish shoes with: brass
 
   part upper = drawer(b: b, low: 0.64, high: 0.81, edge: edge)
