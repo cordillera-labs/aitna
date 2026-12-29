@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 
+use super::merge::Merge;
 use super::pack::PackedPart;
 use super::PartOut;
 use aitna_core::ir::AssetIR;
@@ -69,6 +70,8 @@ fn same_cut(a: &PartOut, b: &PartOut) -> bool {
 /// which projection reads the shape alone.
 pub(super) struct Written {
     pub packed: PackedPart,
+    /// The vertices of the corners of `packed`; `None` for a part that is not textured.
+    pub merge: Option<Merge>,
     pub pos: usize,
     pub normals: usize,
     /// The index accessor of each material slot; `None` for an empty slot.
