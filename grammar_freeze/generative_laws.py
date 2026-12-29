@@ -20,6 +20,9 @@ second kernel. It compares two programs of ONE kernel:
   SPELLING. The call form of an operator is its sign, on each sort that the sign accepts:
       union(X, Y, Z)  =  X ∪ Y ∪ Z            the wires are equal, source locations aside
 
+  FUNCTION. A value that a `fn` returns is the value, with a result sort and with none:
+      C(op(f()))  =  C(op(X))                 where `fn f(): Sort = X`; the wires are equal
+
 `CASES` has one entry for each sort that a transform accepts, in the consumers that read
 that sort. The numbers and the motions come from a seed. Each program must also be
 ACCEPTED and BUILT, so a case that a kernel skips is red.
@@ -387,7 +390,29 @@ def _spellings():
                      body.replace("{X}", form.replace("{}", x.removeprefix("∂ "))), exact=True)
 
 
-PIECES = [*_pieces(), *_spellings()]
+# a sort that has arithmetic: its annotation, a value, and the body that reads the result `v`
+_VALUES = {
+    "Texture": ("pattern(wave, pitch: {a})",
+                "part p = cube(1)\nfinish p with: material(roughness: smoothstep(v, 0.3, 0.7))"),
+    "Vec": ("({a}, {b}, 0.1)", "part p = cube(0.1) |> move(v)"),
+    "Distance": ("{a}", "part p = cyl(v, 1)"),
+}
+
+
+def _functions():
+    for sort, (x, read) in _VALUES.items():
+        for op in ("0.5 * X", "X * 0.5", "X + X", "X - 0.25 * X", "2 * (X + X)"):
+            want = f"let v = {op.replace('X', x)}\n{read}"
+            for ret in ("", f": {sort}"):
+                yield Pieces(f"{sort}: {op}, X from a fn{ret and ' with a result sort'}", want,
+                             f"fn f(){ret} = {x}\nlet v = {op.replace('X', 'f()')}\n{read}", exact=True)
+    x, read = _VALUES["Texture"]
+    for ret in ("", ": Texture"):         # a product of two scalar fields
+        yield Pieces(f"Texture: X * X, X from a fn{ret and ' with a result sort'}", f"let v = {x} * {x}\n{read}",
+                     f"fn f(){ret} = {x}\nlet v = f() * f()\n{read}", exact=True)
+
+
+PIECES = [*_pieces(), *_spellings(), *_functions()]
 for _p in PIECES:
     if _p.exact:
         continue

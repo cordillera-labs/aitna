@@ -99,6 +99,7 @@ PROBES = {
     'attach_flip':    's = shape {\n  part a = cube(1)\n  anchor seat = point((0,0,1))\n  attach a to:seat flip\n}\n',
     'spin_joint':     's = shape {\n  part pad = cube(1)\n  anchor hp = axis(segment((0,0,0),(0,0,1)))\n'
                       '  joint sw = spin pad to:hp -> t: angle in 0..tau\n}\n',
+    'import_std':     'import std "threads" as t\nimport std "metal"\nimport "lib/std" as std\ns = shape {\n  part b = t.coil(1)\n}\n',
     'clean_call':     's = shape {\n  part b = cube(1)\n}\n',
     # The call form of an operator sign (GRAMMAR_SPEC §3.6) is lowered in each parser to the
     # tree of the sign, so no later pass sees the word.
@@ -275,7 +276,7 @@ def enc_ast(n):
     if T == 'FnStmt':
         params = tuple((p, _ann(s)) for (p, s) in (n.params or []))
         return ('fn', n.name, params, _ann(getattr(n, 'ret', None)), enc_ast(n.body))
-    if T == 'ImportStmt': return ('import', n.path, n.alias)
+    if T == 'ImportStmt': return ('import', n.path, n.alias or None)
     if T == 'ShapeDef':   return ('shape', n.name, tuple(enc_ast(s) for s in n.body))
     if T == 'ExprStmt':   return ('exprstmt', enc_ast(n.expr))
     return ('UNKNOWN_AST', T)

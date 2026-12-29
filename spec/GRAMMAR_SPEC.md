@@ -449,7 +449,8 @@ toplevel       ::= import_stmt
                  | shape_def
                  | value_def                 (* name = expr — a top-level let *)
 
-import_stmt    ::= 'import' STR ('as' IDENT)?
+import_stmt    ::= 'import' 'std'? STR ('as' IDENT)?       (* 'std' only here: the word is
+                                                               no keyword (op-sem §4.1) *)
 shape_def      ::= IDENT '=' 'shape' '{' shape_body '}'
 value_def      ::= IDENT '=' expr
 ```
