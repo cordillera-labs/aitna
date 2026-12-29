@@ -140,7 +140,7 @@ pub(super) fn realize_part_cached(
     geo: &serde_json::Value,
     curves: &[Curve],
 ) -> Result<Option<Shaded>, String> {
-    let mesh = realize_part_in(geo, curves, &mut |key, make| {
+    let placed = realize_part_in(geo, curves, &mut |key, make| {
         let key = key();
         let hit = STORE.with(|s| s.borrow_mut().get(&key));
         aitna_core::timings::note_mesh_cache(hit.is_some());
@@ -154,14 +154,14 @@ pub(super) fn realize_part_cached(
         });
         value
     })?;
-    Ok(mesh.map(|m| {
+    Ok(placed.map(|p| {
         let key = normals_key(geo, curves);
         if let Some(Kept::Normals(n)) = STORE.with(|s| s.borrow_mut().get(&key)) {
-            return (m, n);
+            return (p, n);
         }
-        let n = aitna_core::shade::corner_normals(&m);
+        let n = aitna_core::shade::corner_normals(&p.mesh);
         STORE.with(|s| s.borrow_mut().put(key, &Kept::Normals(n.clone())));
-        (m, n)
+        (p, n)
     }))
 }
 

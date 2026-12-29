@@ -105,6 +105,34 @@ pub fn quat_mul(a: Quat, b: Quat) -> Quat {
     ]
 }
 
+/// The unit quaternion `(w, x, y, z)` of the rotation in `m`, `w >= 0` or the largest
+/// component positive: the inverse of [`quat_to_mat4`] up to the sign.
+pub fn mat4_to_quat(m: &Mat4) -> [f64; 4] {
+    let r = |i: usize, j: usize| m.m[4 * i + j];
+    let t = r(0, 0) + r(1, 1) + r(2, 2);
+    let mut q = [0.0; 4];
+    if t > 0.0 {
+        let s = (t + 1.0).sqrt() * 2.0;
+        q = [
+            0.25 * s,
+            (r(2, 1) - r(1, 2)) / s,
+            (r(0, 2) - r(2, 0)) / s,
+            (r(1, 0) - r(0, 1)) / s,
+        ];
+    } else {
+        // divide by the largest component, so that no half turn loses digits
+        let i = (0..3).fold(0, |b, k| if r(k, k) > r(b, b) { k } else { b });
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        let s = (1.0 + r(i, i) - r(j, j) - r(k, k)).sqrt() * 2.0;
+        q[0] = (r(k, j) - r(j, k)) / s;
+        q[1 + i] = 0.25 * s;
+        q[1 + j] = (r(j, i) + r(i, j)) / s;
+        q[1 + k] = (r(k, i) + r(i, k)) / s;
+    }
+    let n = q.iter().map(|x| x * x).sum::<f64>().sqrt();
+    q.map(|x| x / n)
+}
+
 /// The rotation matrix of a quaternion (normalizes first).
 pub fn quat_to_mat4(q: Quat) -> Mat4 {
     let [mut w, mut x, mut y, mut z] = q;

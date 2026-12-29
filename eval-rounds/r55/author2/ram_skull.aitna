@@ -1,0 +1,63 @@
+# Bleached skull of a desert ram, without the lower jaw, on a table.
+# Z is up, the table top is z = 0, and the snout points along +Y.
+
+let bone: Material = material(base_colour: (0.72, 0.68, 0.56), roughness: 0.75,
+  normal: (texture(pattern: noise, pitch: 0.03, range: (0, 0.6))))
+let dry_wood: Material = material(base_colour: (0.12, 0.065, 0.03), roughness: 0.8,
+  normal: (texture(pattern: wave, pitch: 0.07, range: (0, 0.5))))
+
+ram_skull = shape {
+  let blend: distance = 0.045
+
+  # One horn: a circular curl in side view (back, down, forward) that also spreads outward.
+  # Each section is a disc at curl angle a, at (y, z) = (-0.34 + 0.34 cos a, 0.40 + 0.34 sin a),
+  # turned by rotx(a) so that it stands across the horn.
+  fn horn(side: Scalar): Solid = loft([
+    disc(0.140) |> rotx(40°)  |> move((side * 0.11, -0.080, 0.619)),
+    disc(0.128) |> rotx(85°)  |> move((side * 0.21, -0.310, 0.739)),
+    disc(0.110) |> rotx(130°) |> move((side * 0.31, -0.559, 0.660)),
+    disc(0.092) |> rotx(175°) |> move((side * 0.40, -0.679, 0.430)),
+    disc(0.074) |> rotx(220°) |> move((side * 0.46, -0.600, 0.181)),
+    disc(0.056) |> rotx(265°) |> move((side * 0.51, -0.370, 0.061)),
+    disc(0.018) |> rotx(315°) |> move((side * 0.58, -0.100, 0.160))
+  ])
+
+  # Round braincase.
+  let braincase: Solid = sphere(0.26) |> scale((1.0, 1.12, 0.92)) |> move((0, -0.14, 0.42))
+
+  # Long snout: rounded sections that get smaller and lower toward the tip.
+  let snout: Solid = field(loft([
+    quad(0.38, 0.30) |> round(0.11)  |> rotx(pi/2) |> move((0, -0.05, 0.36)),
+    quad(0.27, 0.23) |> round(0.09)  |> rotx(pi/2) |> move((0, 0.22, 0.27)),
+    quad(0.20, 0.17) |> round(0.07)  |> rotx(pi/2) |> move((0, 0.49, 0.17)),
+    quad(0.15, 0.12) |> round(0.055) |> rotx(pi/2) |> move((0, 0.76, 0.08))
+  ]))
+
+  # Bone around each eye, and the brow that stands out over it.
+  let orbit_right: Solid = sphere(0.135) |> scale((1.0, 1.05, 0.95)) |> move((0.155, 0.09, 0.39))
+  let orbit_left: Solid = sphere(0.135) |> scale((1.0, 1.05, 0.95)) |> move((-0.155, 0.09, 0.39))
+  let brow_right: Solid = sphere(0.10) |> scale((1.4, 1.15, 0.6)) |> move((0.175, 0.09, 0.505))
+  let brow_left: Solid = sphere(0.10) |> scale((1.4, 1.15, 0.6)) |> move((-0.175, 0.09, 0.505))
+
+  let horn_right: Solid = field(horn(1))
+  let horn_left: Solid = field(horn(-1))
+
+  # All bone masses are one smooth blend.
+  let head: Solid = smoothmin(braincase, snout, k: blend)
+  let eyes: Solid = smoothmin(orbit_right, orbit_left, k: blend)
+  let brows: Solid = smoothmin(brow_right, brow_left, k: blend)
+  let horns: Solid = smoothmin(horn_right, horn_left, k: blend)
+  let mass: Solid = smoothmin(smoothmin(head, eyes, k: blend), smoothmin(brows, horns, k: blend), k: blend)
+
+  # Deep eye sockets and the nose opening.
+  let socket_right: Solid = sphere(0.098) |> move((0.255, 0.125, 0.39))
+  let socket_left: Solid = sphere(0.098) |> move((-0.255, 0.125, 0.39))
+  let nose_opening: Solid = sphere(0.055) |> scale((0.9, 2.4, 1.15)) |> move((0, 0.69, 0.165))
+
+  part skull = mass ∖ socket_right ∖ socket_left ∖ nose_opening
+
+  part table = box((-1.0, -1.1, -0.09), (1.0, 1.15, 0.0)) |> bevel(0.015)
+
+  finish skull with:bone
+  finish table with:dry_wood
+}

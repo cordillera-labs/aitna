@@ -35,7 +35,7 @@ early.
   **style** tier (`S-*`, off by default, **opt-in per rule** `--style=bevel,…`)
   below improve, for art-direction + house-style nudges, bundled into **profiles**
   (`art` = bevel/smooth; `house` = namedargs/consts/annotate/naming/magic; `all`):
-  `S-BEVEL` (chamfer hard corners), `S-SMOOTH` (flag field blends vs flat-shaded),
+  `S-BEVEL` (chamfer hard corners),
   `S-NAMEDARGS` (≥3 positional args → name them), `S-CONSTS` (literal ≈ π/τ/e/φ →
   named constant; constants now `pi`, `tau`, `e`, `phi`, `plastic`, `supergolden`,
   and provisional `varpi`/`ϖ` lemniscate), `S-ANNOTATE`, `S-NAMING`,

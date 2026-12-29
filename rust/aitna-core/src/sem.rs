@@ -198,7 +198,6 @@ pub fn expand_styles(styles: &[&str]) -> HashSet<String> {
             }
             "art" => {
                 out.insert("bevel".to_string());
-                out.insert("smooth".to_string());
             }
             "house" => {
                 for s in ["namedargs", "consts", "annotate", "naming", "magic", "sqrt"] {
@@ -1222,7 +1221,7 @@ impl Sem {
         self.check_travel_seg(body);
         // W-SEAT-TURN (`check_seat_turn`): the default `up` of a `pivot` turns the part.
         self.check_seat_turn(body);
-        // S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
+        // S-NAMING / S-ANNOTATE / S-SQRT / S-NAMEDARGS / S-CONSTS /
         // S-MAGIC (`check_style`, checker.py 1182, call site 892): opt-in style
         // conventions. Runs LAST in the driver, mirroring the reference. Every
         // code is `S-*`, so `err()`'s opt-in gate suppresses it under the default
@@ -1235,7 +1234,7 @@ impl Sem {
     }
 
     /// `check_style` (checker.py 1182) — the opt-in style-convention pass
-    /// (S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
+    /// (S-NAMING / S-ANNOTATE / S-SQRT / S-NAMEDARGS / S-CONSTS /
     /// S-MAGIC). Faithful port: bindings are checked for name length + missing
     /// annotation, then a single AST walk over every statement's defining
     /// expression (plus a coupled joint's `dof_expr`) fires the per-node style
@@ -1320,7 +1319,7 @@ impl Sem {
     }
 
     /// `_style_walk` (checker.py 1219) — the recursive per-node half of the style
-    /// pass: fires S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS and tallies literal
+    /// pass: fires S-SQRT / S-NAMEDARGS / S-CONSTS and tallies literal
     /// frequencies (`lit`) for the deferred S-MAGIC report. Recurses exactly like
     /// the reference's dataclass walk (pos/named values, then every child Expr —
     /// never a `Name` call head, which is a plain string in the reference model).
@@ -1344,15 +1343,6 @@ impl Sem {
                                 "S-SQRT",
                                 "use the √ shorthand for square root: `√x` or `√(…)` \
                                  (must sit directly against a number or `(`)."
-                                    .to_string(),
-                            );
-                        }
-                        if h == "smoothmin" {
-                            self.err(
-                                "S-SMOOTH",
-                                "smoothmin (field blend) conflicts with the flat-shaded \
-                                 low-poly look — prefer a hard boolean or a low-DOF \
-                                 primitive (DESIGN.md)."
                                     .to_string(),
                             );
                         }
@@ -4927,6 +4917,7 @@ impl Sem {
                     }
                 }
                 self.check_pitch_mapping(subject, material.as_ref(), uv.as_deref());
+                self.check_frame_mapping(subject, material.as_ref(), uv.as_deref());
                 // `check_finish` (4738): a `uv:` mode outside the closed delimiter
                 // set (box / triplanar / generated / chart) is E-DELIM. `uv` is a
                 // parsed keyword, not an expression — no inference needed.
@@ -5360,7 +5351,7 @@ impl Sem {
         if head != "conical" && head != "spherical" {
             return;
         }
-        if let Some(start) = self.pitch_leaf(m, 0) {
+        if let Some(start) = self.pitch_leaf(m, 0, "pitch") {
             let at = crate::texdecode::position(self.root_src.as_deref(), start);
             self.err(
                 "E-TEX-METRIC",
@@ -5398,14 +5389,41 @@ impl Sem {
         }
     }
 
-    /// The byte offset of the first `pitch:` leaf `e` reaches.
-    fn pitch_leaf(&self, e: &Expr, depth: u32) -> Option<u32> {
+    /// `_check_frame_mapping`: a leaf with `frame:` or `stretch:` is a field in space.
+    /// `uv:chart` and a flush decal (a mark that no `emboss` or `engrave` raises) read a
+    /// pattern in 2-D, where neither has a meaning.
+    fn check_frame_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) {
+        let decal = matches!(&subject.kind, ExprKind::Name(n) if self.is_charted_binding(n)
+            && !self.shape_body.iter().flat_map(|b| b.iter()).any(|s| {
+                matches!(&s.kind, StmtKind::Relief { subject: raised, .. }
+                    if matches!(&raised.kind, ExprKind::Name(t) if *t == *n))
+            }));
+        let Some(m) = material.filter(|_| decal || uv == Some("chart")) else { return };
+        let (place, fix) =
+            if decal { ("a flat decal", "") } else { ("`uv:chart`", ", or use `uv:box`") };
+        for key in ["frame", "stretch"] {
+            if let Some(start) = self.pitch_leaf(m, 0, key) {
+                let at = crate::texdecode::position(self.root_src.as_deref(), start);
+                self.err(
+                    "E-ARG",
+                    format!(
+                        "the `{key}:` texture at {at} is a field in space, but {place} reads a \
+                         pattern along the surface. Remove `{key}:`{fix}"
+                    ),
+                );
+                return;
+            }
+        }
+    }
+
+    /// The byte offset of the first leaf with the argument `key` that `e` reaches.
+    fn pitch_leaf(&self, e: &Expr, depth: u32, key: &str) -> Option<u32> {
         if depth > 32 {
             return None;
         }
         match &e.kind {
-            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1)),
-            ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1)),
+            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1, key)),
+            ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1, key)),
             ExprKind::Call { head, pos, named } => {
                 let h = match &head.kind {
                     ExprKind::Name(n) => n.as_str(),
@@ -5413,19 +5431,21 @@ impl Sem {
                 };
                 match h {
                     "texture" | "pattern" => {
-                        named.iter().any(|(k, _)| k == "pitch").then_some(e.span.start)
+                        named.iter().any(|(k, _)| k == key).then_some(e.span.start).or_else(|| {
+                            self.pitch_leaf(named_get(named, "phase")?, depth + 1, key)
+                        })
                     }
                     "material" | "mix" | "smoothstep" | "clamp" | "remap" => pos
                         .iter()
                         .chain(named.iter().map(|(_, v)| v))
-                        .find_map(|a| self.pitch_leaf(a, depth + 1)),
+                        .find_map(|a| self.pitch_leaf(a, depth + 1, key)),
                     _ => None,
                 }
             }
             // the lifted ring operations (plan step 2) hold a texture tree too
             ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*") => self
-                .pitch_leaf(l, depth + 1)
-                .or_else(|| self.pitch_leaf(r, depth + 1)),
+                .pitch_leaf(l, depth + 1, key)
+                .or_else(|| self.pitch_leaf(r, depth + 1, key)),
             _ => None,
         }
     }
@@ -9662,12 +9682,18 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "smoothmin" => {
-                let a = self.parg(pos, 0);
-                self.parg(pos, 1);
-                self.infer_named_and_clauses(named, clauses, &[]);
-                if a.sort == SOLID && !a.has(FIELD) {
-                    self.err("E-CAP", "smoothmin needs Field operands".into());
+                // each solid has a distance, so no capability is necessary; a flat shape or
+                // a path has no inside
+                let ab = [self.parg(pos, 0), self.parg(pos, 1)];
+                if ab.iter().any(|o| o.sort == SURFACE || o.sort == PATH) {
+                    self.err(
+                        "E-SORT",
+                        "smoothmin blends two solids, and a flat shape or a path has no \
+                         inside: write `extrude(h)` or `thicken(t)` first"
+                            .into(),
+                    );
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 t(SOLID, &[FIELD])
             }
             "fuse" => {
@@ -10327,7 +10353,7 @@ impl Sem {
                     if !TEXTURE_PATTERNS.contains(&id.as_str()) {
                         self.err(
                             "E-ARG",
-                            format!("unknown texture pattern '{id}' (one of checker, dots, gradient, grid, noise, voronoi, wave)"),
+                            format!("unknown texture pattern '{id}' (one of checker, dots, gradient, grid, noise, rings, voronoi, wave)"),
                         );
                     }
                 }
@@ -10336,7 +10362,7 @@ impl Sem {
                 }
             }
         }
-        self.check_tex_scale_pitch("texture", named);
+        self.check_tex_scale_pitch("texture", pat, named);
         self.check_tex_image_keys(named, img.is_some() && pat.is_none());
         if let Some(rv) = get("range") {
             if !matches!(&rv.kind, ExprKind::Vec(items) if items.len() == 2) {
@@ -10378,10 +10404,76 @@ impl Sem {
         }
     }
 
-    /// `_check_tex_scale_pitch`: the `scale:` / `pitch:` rules shared by
-    /// `texture(...)` and `pattern(...)`.
-    fn check_tex_scale_pitch(&mut self, head: &str, named: &[(String, Expr)]) {
+    /// `_check_tex_scale_pitch`: the rules of the numbers, the `frame:` and the `phase:`
+    /// of `texture(...)` and `pattern(...)`.
+    fn check_tex_scale_pitch(&mut self, head: &str, kind: Option<&Expr>, named: &[(String, Expr)]) {
         let get = |key: &str| named.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        let image = get("image").is_some() && get("pattern").is_none();
+        if let Some(sv) = get("stretch") {
+            if !matches!(self.infer(sv).sort.as_str(), s if is_numeric(s) || s == ANY) {
+                self.err_at(
+                    sv.span,
+                    "E-SORT",
+                    format!(
+                        "{head} stretch: must be a number, how many times longer the pattern is \
+                         along the normal of its frame"
+                    ),
+                );
+            } else if matches!(&sv.kind, ExprKind::Num(s) if s.parse::<f64>().map(|x| x <= 0.0).unwrap_or(false)) {
+                self.err_at(
+                    sv.span,
+                    "E-ARG",
+                    format!("{head} stretch: must be more than 0 (25 = 25 times longer along the normal of the frame)"),
+                );
+            }
+            if image {
+                self.err_at(sv.span, "E-ARG", "`stretch:` applies to a pattern, not to an image".into());
+            }
+        }
+        if let Some(fv) = get("phase") {
+            let (ok, pay) = self.tex_arg_payload(fv);
+            if !ok || pay == Some(TEX_COLOUR) || matches!(&fv.kind, ExprKind::Vec(_)) {
+                self.err_at(
+                    fv.span,
+                    "E-SORT",
+                    format!("{head} phase: must be a scalar field or a number — it moves the bands, 1 for one whole band"),
+                );
+            }
+            let other = kind.and_then(|k| match &k.kind {
+                ExprKind::Name(id) if TEXTURE_PATTERNS.contains(&id.as_str()) && !PHASED.contains(&id.as_str()) => {
+                    Some(format!("`{id}`"))
+                }
+                _ => None,
+            });
+            if let Some(what) = image.then(|| "an image".to_string()).or(other) {
+                self.err_at(
+                    fv.span,
+                    "E-ARG",
+                    format!("`phase:` moves the bands of a `wave` or of `rings`; {what} has none"),
+                );
+            }
+        }
+        if let Some(fv) = get("frame") {
+            if !matches!(self.infer(fv).sort.as_str(), "Frame" | ANY) {
+                self.err_at(
+                    fv.span,
+                    "E-SORT",
+                    format!(
+                        "{head} frame: must be a Frame — the pattern changes along its normal, \
+                         e.g. `frame(normal: (0, 0, 1))`"
+                    ),
+                );
+            }
+            if image {
+                self.err_at(
+                    fv.span,
+                    "E-ARG",
+                    "`frame:` applies to a pattern: an image is flat, and `uv:` on the finish \
+                     projects it"
+                        .into(),
+                );
+            }
+        }
         if let Some(sc) = get("scale") {
             if !matches!(self.infer(sc).sort.as_str(), s if is_numeric(s) || s == ANY) {
                 self.err("E-SORT", format!("{head} scale: must be a number"));
@@ -10415,19 +10507,19 @@ impl Sem {
                     if !TEXTURE_PATTERNS.contains(&id.as_str()) {
                         self.err(
                             "E-ARG",
-                            format!("unknown pattern '{id}' (one of checker, dots, gradient, grid, noise, voronoi, wave)"),
+                            format!("unknown pattern '{id}' (one of checker, dots, gradient, grid, noise, rings, voronoi, wave)"),
                         );
                     }
                 }
                 _ => {
                     self.err(
                         "E-SORT",
-                        "pattern kind must be a bare name (checker, dots, gradient, grid, noise, voronoi, wave)".into(),
+                        "pattern kind must be a bare name (checker, dots, gradient, grid, noise, rings, voronoi, wave)".into(),
                     );
                 }
             }
         }
-        self.check_tex_scale_pitch("pattern", named);
+        self.check_tex_scale_pitch("pattern", pos.first(), named);
         Type::new(TEXTURE).with_facets([TEX_SCALAR])
     }
 
@@ -14311,7 +14403,9 @@ const TEX_COLOUR: &str = "TexColour";
 const TEX_TREE: &str = "TexTree";
 /// `checker.TEX_OPEN`: a Texture that only its annotation gives (AF-292).
 const TEX_OPEN: &str = "TexOpen";
-const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"];
+const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"];
+/// The patterns with bands that `phase:` can move.
+const PHASED: &[&str] = &["wave", "rings"];
 
 // ===================== small helpers =====================
 
