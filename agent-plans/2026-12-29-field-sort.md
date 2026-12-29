@@ -288,18 +288,20 @@ profile that stands off the rail comes nearer to it as `k` becomes smaller.
 other candidate. Both denote the same `k`. If a field on a path and an Ease are one thing, then the
 sort of this plan must say so.
 
-**Ruled by Alex on 2026-12-29:** the scale can be a pair in the coordinates of the profile, and
+**Ruled by Alex on 2026-12-29:** the scale can be a pair in the reference plane of the profile, and
 `twist` is the same kind of thing, a function of the position on the rail. The full form is
 
     X(s, p) = r(s) + F(s) · R(φ(s)) · diag(k₁(s), k₂(s)) · p
 
 - `F(s) = [N(s) B(s)]` is the frame that the sweep carries today (`realize.rs::section_frames`):
   it turns as little as possible along the rail.
-- `diag(k₁, k₂)` scales in the axes of the profile. One number means `k₁ = k₂`.
+- `diag(k₁, k₂)` scales in the **reference plane** of the profile: the XY plane in which the
+  author draws it, with the rail through the origin. `k₁` is along X and `k₂` along Y. One number
+  means `k₁ = k₂`. Do not call these axes `u` and `v`: on a swept surface, `u` runs along the rail.
 - `R(φ)` turns by the angle `φ(s)` about the tangent. Today `φ = 0`.
 
-**The order is not free.** `R · diag ≠ diag · R` when `k₁ ≠ k₂`. The scale is in the coordinates of
-the profile, so it acts first, and the twist turns the scaled profile. An author can write the two
+**The order is not free.** `R · diag ≠ diag · R` when `k₁ ≠ k₂`. The scale is in the reference
+plane, so it acts first, and the twist turns the scaled profile. An author can write the two
 arguments in any order.
 
 **One function settles four old questions** of the path plan
