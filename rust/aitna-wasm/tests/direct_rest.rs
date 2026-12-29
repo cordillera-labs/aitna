@@ -102,8 +102,14 @@ fn the_rest_pose_of_a_snapshot_is_that_of_the_glb() {
         let manifest: Value = serde_json::from_str(&three.manifest()).unwrap();
         let parts = manifest["parts"].as_array().unwrap();
         assert_eq!(parts.len(), want.len(), "{name}");
-        // copies with equal materials are one mesh entry
-        copied += want.len() - doc["meshes"].as_array().unwrap().len();
+        // each copy points to the positions of the first one
+        let meshes = doc["meshes"].as_array().unwrap().iter();
+        let mut own: Vec<u64> = meshes
+            .map(|m| m["primitives"][0]["attributes"]["POSITION"].as_u64().unwrap())
+            .collect();
+        own.sort_unstable();
+        own.dedup();
+        copied += want.len() - own.len();
         for (id, want) in &want {
             let part = parts.iter().find(|p| p["id"] == *id).unwrap();
             let mut rest = [0.0; 16];
