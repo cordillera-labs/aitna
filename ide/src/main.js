@@ -44,7 +44,7 @@ import {
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
 import { sampleSheet } from "./sheet/agent.js";
-import { refuseValues, variantAccepts } from "./sheet/sampler.js";
+import { refuseValues, splitSavedValues, variantAccepts } from "./sheet/sampler.js";
 import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
@@ -1188,14 +1188,32 @@ async function openSharedDesign(payload) {
   sharedUntrusted = true;
   buildClient.timeoutMs = SHARE_BUILD_TIMEOUT_MS;
   await recompile();
+  await dropRefusedParams(name);
 }
 
-function showSharedBanner(name) {
+// A link can carry a value that the model no longer accepts. That parameter keeps
+// the value of the source, and the banner says so. An instance can refuse the value
+// too, and then no model exists that could give the domains.
+async function dropRefusedParams(name) {
+  const asked = { ...paramVals };
+  if (!Object.keys(asked).length) return;
+  const failed = renderState.failed;
+  if (failed) { paramVals = {}; await recompile(); }
+  if (renderState.failed) { paramVals = asked; await recompile(); return; }
+  const { kept, refused } = splitSavedValues(variantParams(), asked);
+  if (!refused.length && !failed) return;
+  paramVals = kept;
+  await recompile();
+  if (refused.length) showSharedBanner(name, refused);
+}
+
+function showSharedBanner(name, refused = []) {
   const b = $("shared-banner");
   if (!b) return;
   b.hidden = false;
   const label = b.querySelector("span");
-  if (label) label.textContent = `shared design (not saved) — ${name}`;
+  if (label) label.textContent = `shared design (not saved) — ${name}`
+    + (refused.length ? `. The model does not accept: ${refused.join("; ")}` : "");
 }
 
 function hideSharedBanner() {

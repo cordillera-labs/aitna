@@ -2611,7 +2611,12 @@ gate declines, the inset is `0` and the body seats origin-at-frame.
   cycle is a compile error. `param`s are independent (a `param` may not be defined
   by `let`).
 - `where pred` — a pure `Bool` predicate over `param`s and `let`s. Checked
-  statically; never back-solved. A `where` that references a non-param/non-let
+  statically at the defaults; never back-solved. A caller must hold it too: a value
+  that an instance call or an entry point gives must lie in the kind and the domain
+  of its `param`, and make each `where` true. Else it is `E-CONSTR`. The checker
+  asks this of a constant argument. The build asks it of each other argument, for
+  each copy and for each sample of a clip. A `param` with no `in` takes each value of
+  its kind. A `where` that references a non-param/non-let
   name, or whose body isn't boolean, is an error.
 - geometric relations → `attach`/anchors (§5), not constraints.
 

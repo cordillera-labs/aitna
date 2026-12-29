@@ -8,7 +8,7 @@
 # with a travel joint that positions it along the hoist loop path.
 # `link_phase` (coupled from the parent's `drive + i/n`) drives arc-fraction.
 chain_link = shape {
-  param link_phase: angle in 0..tau = 0
+  param link_phase: angle = 0
   param weave: angle = 0  # 0 / pi/2: successive links alternate about the chain axis
   # geometry
   let link_outer_radius: distance = 0.045
