@@ -663,7 +663,8 @@ does not enter the history. A response that `max_tokens` cut off runs no
 tool call, and each call gets an error result. The panel names each stop
 reason to the visitor.
 
-**Connector 2, OpenAI-compatible.** Base URL plus an OPTIONAL key, so a
+**Connector 2, OpenAI-compatible.** (The hosted editor reaches only the
+hosts of Part D.) Base URL plus an OPTIONAL key, so a
 localhost Ollama or LM Studio drives the IDE with no credential at all.
 Model name is free text. One wire difference is load-bearing: a
 chat-completions `tool` message carries text only, so the screenshot
@@ -787,6 +788,21 @@ subscription has no sanctioned path — Anthropic access is API key only
 
 ## Part D — launch hygiene
 
+**The page policy — BUILT 2026-12-29.** `ide/public/_headers` sends a
+`Content-Security-Policy`, `Referrer-Policy: no-referrer` and
+`X-Content-Type-Options: nosniff`. That file is the one source:
+`vite preview` reads it, and a browser test runs the editor under it.
+`script-src` is `'self' 'wasm-unsafe-eval'`. `style-src` also has
+`'unsafe-inline'`, because CodeMirror adds a `<style>` element and a
+static host cannot give it a nonce. `connect-src` names the three
+providers and `localhost` and `127.0.0.1` on any port. The chat panel
+reads the policy of its own page, and names a base URL that the policy
+refuses. The policy limits where a script can send a key. It does not
+close every path: an allowed provider accepts a request from any
+account. The protection against that is `script-src`.
+
+- A key stays with the provider that it came with. A change of the
+  provider or of the base URL in the form empties the key field.
 - Keys live in browser storage behind an explicit opt-in; the page
   works fully without one (the IDE stays useful credential-free).
 - The agent loop's system prompt and tool schema are part of the open

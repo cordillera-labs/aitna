@@ -315,6 +315,31 @@ OpenRouter until the visitor deletes it there. The sign-in needs an `https` page
 sets. For OpenRouter the estimate is the cost that OpenRouter states. For an
 OpenAI-compatible server there is no estimate, so the limit does not stop it.
 
+**Hosts that the page can call.** The page policy (below) lets the hosted editor
+call `api.anthropic.com`, `api.openai.com`, `openrouter.ai`, and a server on
+`localhost` or `127.0.0.1` at any port. For another base URL the chat panel says so
+and sends nothing. A model server on your computer must also accept requests from
+the address of the editor (for Ollama, set `OLLAMA_ORIGINS`), and some browsers
+ask for your permission first. A browser does not let the policy name an IPv6
+address such as `[::1]`: use `localhost`.
+
+## The page policy
+
+`public/_headers` sends a `Content-Security-Policy`, `Referrer-Policy: no-referrer`
+and `X-Content-Type-Options: nosniff`. Only the scripts of the bundle run, and the
+page calls only the hosts in `connect-src`. The comments in that file give the
+reason for each directive. `vite preview` serves the same headers
+(`tools/headers.mjs` reads the file), and `test/browser/page-policy.test.mjs` runs
+the editor under them. The dev server and the Python service do not send them.
+
+**To add a host** to a copy that you run, add its origin to `connect-src` in
+`public/_headers`, for example `https://llm.example.org`, and build again. A host
+that does not read `_headers` must send the three headers itself.
+
+The policy does not stop an injected script from all uses of a key: the script
+policy is what stops the injection. Text from a design, a diagnostic or a model
+reaches the page as text nodes, not as HTML.
+
 ## Export
 
 `export glb` builds the current design through the SAME browser realizer the

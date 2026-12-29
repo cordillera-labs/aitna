@@ -64,7 +64,8 @@ import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
 // before any other code of this page runs.
 const oauthReturn = (() => {
   try {
-    return takeOAuthReturn({ location, history, storage: sessionStorage });
+    // `window.history`: here, the name `history` is the undo history of the editor.
+    return takeOAuthReturn({ location, history: window.history, storage: sessionStorage });
   } catch {
     return null;   // a browser that refuses `sessionStorage` cannot start the sign-in
   }
@@ -3170,11 +3171,18 @@ function renderCandidates() {
     row.className = "pp-cand" + (i === paint.sel ? " sel" : "");
     const badge = c.kind === "isolable" ? "name"
       : c.family ? "family" : "single";
-    row.innerHTML =
-      `<div class="pp-cand-main"><span class="pp-cand-label">${candLabel(c)}</span>` +
-      `<span class="pp-cand-badge ${badge}">${badge}</span></div>` +
-      `<div class="pp-cand-sub"><code>${c.text || "name → faces from …"}</code>` +
-      `<span class="pp-cand-n">${c.faces}f</span></div>`;
+    // The texts come from the source, and a shared design is not ours: text nodes only.
+    const node = (tag, className, text) => {
+      const n = document.createElement(tag);
+      n.className = className;
+      n.textContent = text;
+      return n;
+    };
+    const main = node("div", "pp-cand-main", "");
+    main.append(node("span", "pp-cand-label", candLabel(c)), node("span", `pp-cand-badge ${badge}`, badge));
+    const sub = node("div", "pp-cand-sub", "");
+    sub.append(node("code", "", c.text || "name → faces from …"), node("span", "pp-cand-n", `${c.faces}f`));
+    row.append(main, sub);
     row.onclick = () => selectCandidate(i);
     row.onmouseenter = () => showPaintHighlight(c, paint.part);
     row.onmouseleave = () => {
@@ -3230,7 +3238,7 @@ async function paintPick(clientX, clientY) {
               normal: [nLocal.x, nLocal.y, nLocal.z], candidates: cands.list, sel: 0 };
     // fill the material palette from the live buffer; default to the first
     const mats = materialNames(getSourceForPath(scenePath || curPath));
-    paintEls.matList.innerHTML = mats.map((n) => `<option value="${n}">`).join("");
+    paintEls.matList.replaceChildren(...mats.map((n) => new Option("", n)));
     if (!paintEls.mat.value && mats.length) paintEls.mat.value = mats[0];
     renderCandidates();
     if (paint.candidates.length) {
@@ -3268,7 +3276,7 @@ function openNamedPaint(name) {
   paintEls.part.textContent = name;
   paintEls.name.value = "";
   const mats = materialNames(getSourceForPath(scenePath || curPath));
-  paintEls.matList.innerHTML = mats.map((n) => `<option value="${n}">`).join("");
+  paintEls.matList.replaceChildren(...mats.map((n) => new Option("", n)));
   paintNote(`re-paint “${name}” — pick a material`);
   paintEls.mat.focus();
 }
@@ -6200,7 +6208,8 @@ function loadDoc(name, el) {
     el.innerHTML = `<div class="md">${marked.parse(text)}</div>`;
   }).catch((e) => {
     docCache.delete(name);
-    el.innerHTML = `<div class="doc-error">failed to load: ${e.message}</div>`;
+    el.innerHTML = '<div class="doc-error"></div>';
+    el.firstChild.textContent = `failed to load: ${e.message}`;
   });
 }
 

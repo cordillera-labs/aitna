@@ -20,6 +20,7 @@ import {
 } from "./openrouter.js";
 import { DEFAULT_LIMITS, STOP_REASONS, runAgentTurn } from "./loop.js";
 import { loadSettings, saveSettings, isConfigured, keyFor } from "./settings.js";
+import { connectSources, canReach, unreachableMessage } from "./reach.js";
 import { registerWebMcp } from "./webmcp.js";
 import { summarizeArgs } from "./tools.js";
 
@@ -159,6 +160,18 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
         ).slice(0, 4000);
       },
     };
+  }
+
+  // The policy of this page, from the header of its own address (`reach.js`).
+  const sources = fetch(location.pathname, { method: "HEAD" })
+    .then((r) => connectSources(r.headers.get("content-security-policy")))
+    .catch(() => null);
+
+  /** A text for the visitor when the page cannot call the chosen server, else "". */
+  async function refusedHost() {
+    if (settings.connector !== "openai" || !settings.baseUrl) return "";
+    return canReach(await sources, settings.baseUrl, location.origin)
+      ? "" : unreachableMessage(settings.baseUrl);
   }
 
   // ---- connection state ---------------------------------------------------
@@ -322,6 +335,7 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
     save.onclick = () => {
       use({ ...settings, ...choices(), apiKey: key.value.trim() });
       setup.hidden = true;
+      refusedHost().then((refused) => { if (refused) addText("system", refused); });
     };
     forget.onclick = () => {
       use({ ...settings, apiKey: "", remember: false });
@@ -414,6 +428,13 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
     }
 
     addText("user", trimmed);
+    const refused = await refusedHost();
+    if (refused) {
+      addText("system", refused);
+      return;
+    }
+    // A second Enter can arrive while the policy loads.
+    if (running) return;
     running = true;
     controller = new AbortController();
     syncConnection();
@@ -464,7 +485,11 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
         + "No unfinished tool call ran. Say \"continue\" to go on, or ask for a smaller step.",
       [STOP_REASONS.CONTEXT_FULL]:
         "The conversation is too long for the model. Press **clear** to start a new one.",
-      [STOP_REASONS.ERROR]: `The provider call failed: ${result.detail || "unknown error"}`,
+      [STOP_REASONS.ERROR]: `The provider call failed: ${result.detail || "unknown error"}`
+        + (/^https?:\/\/(localhost|127\.0\.0\.1)\b/.test(settings.baseUrl || "") && settings.connector === "openai"
+          ? `. Check that the server runs, and that it accepts requests from \`${location.origin}\` `
+            + "(for Ollama, set `OLLAMA_ORIGINS`)."
+          : ""),
     }[result.stop];
     if (note) addText("system", note);
   }
