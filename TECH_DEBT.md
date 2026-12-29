@@ -2904,18 +2904,18 @@ call each `Loft` a surface value, and read the middle of its chart. A loft throu
 or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
 `is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.
 
-## Two places do not have the keys at a jump (2026-12-28)
+## The clip of the Blender exporter has no keys at a jump (2026-12-28)
 
 The Rust GLB export writes two keys at a jump of a channel (DECISIONS, "A jump in an exported
-clip is two keys"). Two other places do not:
+clip is two keys"). `aitna/bpy/export.py --anim` does not. The glTF exporter of Blender samples
+whole frames at one rate, so a jump inside a clip slides across one frame. Its clip has no
+closing key, so the loop point is not wrong. It has no 30° rule either.
 
-* **`aitna/bpy/export.py`.** The glTF exporter of Blender samples whole frames at one rate, so
-  a jump inside a clip still slides across one frame. Its clip has no closing key, so the
-  loop point is not wrong. It has no 30° rule either. **Exit:** give the scene one frame for
-  each moment of the timeline, and write the real times into the GLB after the export.
-* **The live view of the IDE.** It draws a line between the samples of the channel tables,
-  so a jump slides across one sample. The staged preview and the export are right.
-  **Exit:** put the jumps beside the tables (`ChannelTracks::browser_json`).
+No test, gate or service reads this clip: `ide_worker.py`, the one importer, exports with
+`anim=False`. An author gets it only from a hand-run command.
+
+**Exit:** give the scene one frame for each moment of the timeline, and write the real times
+into the GLB after the export. Do it when something reads the clip, or delete `--anim`.
 
 ## The clash sweep in Blender builds a large asset again for each size (2026-12-29)
 

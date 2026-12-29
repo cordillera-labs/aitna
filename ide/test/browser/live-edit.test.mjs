@@ -364,6 +364,26 @@ test("the motion goes on through an edit that keeps the rig", { timeout: 240_000
   assert.equal(r.still, 0, "the rig stood still during the edit");
 });
 
+// AF-112: a table with even samples only draws a line through a jump, so the belt slides
+// back across one sample.
+test("a joint that jumps does not slide back in the live view", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openDesign(page, "belt.aitna", `belt = shape {
+  param a: angle in 0..tau = 0
+  part cleat = cube(0.1)
+  let rail: Path = segment((0, 0, 0), (0, 1, 0))
+  joint s = slide cleat to:rail -> x = mod(a / tau + 0.3, 1)
+  animate a loop period: 4
+}
+`);
+  await page.waitForFunction(() => window.__ideTest.tracksTest()?.channels.a.values.length > 24, null,
+    { timeout: 60_000 });
+  const { values, joints } = await page.evaluate(() => window.__ideTest.tracksTest().channels.a);
+  const i = joints.s.findIndex((x, k) => joints.s[k + 1] < x);
+  assert.ok(joints.s[i] > 0.9999 && joints.s[i + 1] < 1e-4, `${joints.s[i]} -> ${joints.s[i + 1]}`);
+  assert.ok(values[i + 1] - values[i] < 1e-5, "the two samples stand together");
+});
+
 // AF-160: the markers of the last build stay until the next one. A shorter source must
 // not make them throw, because the checker error of that source would then not show.
 test("a checker error shows when old build markers lie past the end of the source",

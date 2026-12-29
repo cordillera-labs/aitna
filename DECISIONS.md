@@ -5475,6 +5475,12 @@ no threshold on the sampled motion (AF-112).
 - **A rail corner** counts from 30° up. A smaller one is a facet of a sampled curve, and a
   line through it is nearer to the curve.
 - `hash` and `rand` are noise, so they note nothing.
+- **The live view of the IDE** poses a coupled joint from a table of 24 samples. After the
+  build, when the author is idle, `Motion::jump_step` puts two more samples into the table at
+  each jump. It stops at 1/2²⁰ of the domain and not at neighbouring f64 values: a sample of a
+  table is always a true one, so nothing depends on the last bits. One step takes 0.5 s at
+  most on the corpus, and a newer edit waits for one step. Until the search ends (3 s at most
+  on the corpus) the joint slides across one sample.
 
 The largest error of the twelve assets that change, in % of their size, against a clip with 240 keys per
 second: `belt_curve` 91 to 2.3, `cleat_belt` 51 to 0, `orbital_dock` 41 to 0.04,

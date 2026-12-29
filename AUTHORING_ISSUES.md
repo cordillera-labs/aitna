@@ -3380,11 +3380,11 @@ arrive; share one set of compiles between the tracks and the clip.
 **Kind:** wrong motion in the export, silent · found on the track of the hexapod
 (2026-12-28) · Rust `export glb`; the Blender export is not measured
 
-**STATUS — DONE for the Rust export (2026-12-28).** The closing key has the value at the end
+**STATUS — DONE for the Rust export (2026-12-28) and the live view (2026-12-29).** The closing key has the value at the end
 of the domain, and a jump inside a clip has two keys (DECISIONS, "A jump in an exported clip
 is two keys"). The Blender export writes no closing key, so it does not run back there. Its
-jumps inside a clip, and those of the live view, are open (TECH_DEBT, "Two places do not have
-the keys at a jump").
+jumps inside a clip are open, and nothing reads that clip (TECH_DEBT, "The clip of the Blender
+exporter has no keys at a jump").
 
 ```
 d = shape {

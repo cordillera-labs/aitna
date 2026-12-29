@@ -46,6 +46,9 @@
 //   op "session_motion_step" { gen } — make some of the joint rests that the
 //                        tracks and the clip read, at most one compile;
 //                        answers `{ more }`
+//   op "session_jump_step" { gen } — search the tracks for the jumps of the
+//                        joints, at most one compile; `value.more` as above.
+//                        `session_tracks` then has two samples at each jump
 //   op "session_tracks"  { gen, samples } — the `tracks` envelope
 //   op "session_realize" { gen, stage: "rest" | "mesh" | "preview" | "full",
 //                        target, size }
@@ -257,6 +260,7 @@ function sessionOp(mod, msg) {
     if (t) (session.motionTimings ||= []).push(JSON.parse(t));
     return { ok: true, value: { more: !!t } };
   }
+  if (op === "session_jump_step") return { ok: true, value: { more: !!s.jump_step?.() } };
   if (op === "session_tracks") {
     const value = JSON.parse(s.channel_tracks(msg.samples || 0));
     if (value.error) return { ok: false, error: value.error };
@@ -295,7 +299,7 @@ function sessionOp(mod, msg) {
   return { ok: false, error: `unknown op ${op}` };
 }
 
-const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_tracks",
+const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_jump_step", "session_tracks",
   "session_realize", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 self.onmessage = async (ev) => {

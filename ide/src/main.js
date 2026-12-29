@@ -2188,10 +2188,12 @@ async function recompileTimed(pipe, { background = false } = {}) {
       if (!background) setRenderState({});
       if (session) {
         await loadMotion();
-        sessionCall({ op: "session_close", gen: session });
       }
     }
     await beside;
+    // Not awaited: the build is complete, and only a jump of a joint gets better.
+    if (session && driven && !background) refineTracks(session, stillCurrent);
+    else if (session && pipe.stop === "geometry-unchanged") sessionCall({ op: "session_close", gen: session });
   }
 }
 
@@ -2252,6 +2254,21 @@ async function refreshTracks(source, overlays, rootPath = scenePath || curPath, 
   if (r.ok && pipe && motion.pending) motionFrame = pipe;
   setMotionPending(false);
   return true;
+}
+
+// Give the table two samples where a joint jumps (a `mod` that starts again). Without
+// them the joint slides back across one sample. The search can need many compiles, so it
+// is the last work of a build: it waits until the author is idle, and it stops between two
+// compiles when a newer build starts.
+async function refineTracks(session, isCurrent) {
+  if (!(await waitForIdle(isCurrent))) return;
+  for (let more = true; more;) {
+    const step = await sessionCall({ op: "session_jump_step", gen: session });
+    if (!step.ok || !isCurrent()) return;
+    ({ more } = step.value);
+  }
+  const r = await sessionCall({ op: "session_tracks", gen: session, samples: 24 });
+  if (r.ok && isCurrent()) tracks = r.value;
 }
 
 const flat = (id) => id.replaceAll("::", "__");
