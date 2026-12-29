@@ -1892,6 +1892,49 @@ fn a_pitch_leaf_in_a_solid_tree_is_metric_and_not_reported() {
     }
 }
 
+/// `uv:chart` on a loft, a sweep or a revolve repeats a `pitch:` pattern in metres:
+/// a tile and a metric UV set, and no atlas. The default stays the solid reading.
+#[test]
+fn uv_chart_on_a_surface_with_no_chart_is_a_tile_in_metres() {
+    let road = "loft(polyline([(0, 0, 0), (1000, 0, 0)]), polyline([(0, 10, 0), (1000, 10, 0)]))";
+    let run = |geo: &str, target: &str, tex: &str, uv: &str| {
+        let src = format!(
+            "r = shape {{\n  let g = {geo}\n  part lane = g\n  \
+             finish {target} with:material(base_colour: {tex}) {uv}\n}}\n"
+        );
+        realize_src(&src, "r", None)
+    };
+    let noise = "texture(pattern: noise, pitch: 0.1)";
+    let (glb, review) = run(road, "lane", noise, "uv:chart");
+    assert!(review["texture_bake"]["atlases"].as_array().is_none_or(Vec::is_empty), "{review}");
+    let info = the_material(&glb)["pbrMetallicRoughness"]["baseColorTexture"].clone();
+    assert_eq!(info["texCoord"], 1, "{info}");
+    let u: Vec<f32> = part_attr(&glb, "lane", "TEXCOORD_1").iter().step_by(2).copied().collect();
+    let span = u.iter().fold(0f32, |a, b| a.max(*b)) - u.iter().fold(0f32, |a, b| a.min(*b));
+    // 8 cells of 0.1 m in a tile, so 1000 m is 1250 tiles
+    assert!((span - 1250.0).abs() < 1e-3, "{span}");
+
+    let tiled = |geo: &str, target: &str, tex: &str, uv: &str| {
+        let (glb, _) = run(geo, target, tex, uv);
+        glb.doc["materials"].as_array().unwrap().iter().any(|m| {
+            m["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"] == 1
+        })
+    };
+    let pipe = "sweep(disc(0.1)) along segment((0, 0, 0), (3, 0, 0))";
+    let bowl = "revolve(polyline([(0.2, 0, 0), (0.4, 0, 0.5)]))";
+    for geo in [road, pipe, bowl] {
+        assert!(tiled(geo, "lane", noise, "uv:chart"), "{geo}");
+        assert!(tiled(geo, "all", noise, "uv:chart"), "{geo}");
+    }
+    assert!(!tiled(pipe, "lane", noise, ""), "the default is solid");
+    let cut = "(sweep(disc(0.1)) along segment((0, 0, 0), (3, 0, 0))) ∖ cube((0.1, 0.1, 0.1))";
+    assert!(tiled(cut, "lane", noise, "uv:chart"), "a cut keeps the tile");
+    // a solid with no such surface, and a pitch that has no tile, keep the solid reading
+    assert!(!tiled("cube((1, 1, 1))", "lane", noise, "uv:chart"));
+    assert!(!tiled(road, "lane", "texture(pattern: gradient, pitch: 0.1)", "uv:chart"));
+    assert!(!tiled(road, "lane", "mix((1, 0, 0), (0, 0, 1), mask: pattern(noise, pitch: 0.1))", "uv:chart"));
+}
+
 // --------------------------------------------------------------------------- //
 //  The texture-space position (texture-sort plan §2.4, §12.1, R13, R18)        //
 // --------------------------------------------------------------------------- //

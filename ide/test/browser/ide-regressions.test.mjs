@@ -217,6 +217,9 @@ test("a hue in the Variants drawer shows its colours, and follows the slider and
       return { strip: range.style.getPropertyValue("--strip"), colour: range.style.getPropertyValue("--colour"),
         plain: document.querySelector('#variants-view input[type="range"][data-param="wheelbase"]').className };
     });
+    // 3·5·4·4·4·4·3·3·4 whole-number settings (TODO, the design count)
+    assert.equal(await page.textContent("#variants-view .variant-designs"),
+      "138,240 designs, with 13 sliders on each one");
     const first = await read();
     assert.match(first.strip, /^linear-gradient\(to right, hsl\(0 92% 50%\),/);
     assert.equal(first.colour, "hsl(334.8 92% 50%)");

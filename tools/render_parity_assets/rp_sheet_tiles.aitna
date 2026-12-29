@@ -1,0 +1,20 @@
+# Render-parity probe: `uv:chart` on a loft, a sweep and a revolve. These have no
+# chart, so a pattern takes the box projection in metres, as an image does. The
+# grain has one physical size on the three parts, and the pattern repeats. The slab
+# is the same on a flat face, which has a chart: a `pitch:` is metric there too.
+rp_sheet_tiles = shape {
+  let stone: Material = material(base_colour: (texture(pattern: voronoi, pitch: 0.05, colours: [(0.15, 0.2, 0.3), (0.9, 0.85, 0.6)])), metallic: 0.0, roughness: 0.6)
+  let tiles: Material = material(base_colour: (texture(pattern: checker, pitch: 0.06, colours: [(0.7, 0.2, 0.15), (0.95, 0.9, 0.8)])), metallic: 0.0, roughness: 0.6)
+  let speck: Material = material(base_colour: (texture(pattern: noise, pitch: 0.03, colours: [(0.1, 0.3, 0.15), (0.9, 0.95, 0.7)])), metallic: 0.0, roughness: 0.6)
+
+  part lane = loft(polyline([(0, 0, 0), (2, 0, 0.1)]), polyline([(0, 0.6, 0.15), (2, 0.6, 0.25)])) |> thicken(0.03)
+  part pipe = sweep(disc(0.09)) along catmull([(0, -0.3, 0.1), (0.7, -0.5, 0.35), (1.3, -0.2, 0.2), (2, -0.4, 0.3)])
+  part bowl = revolve(polyline([(0.05, 0, 0), (0.25, 0, 0.1), (0.3, 0, 0.35)])) |> thicken(0.02) |> move((1, 1.1, 0))
+  part slab = box((0, -1.2, 0), (0.7, -0.75, 0.05))
+
+  finish lane with:stone uv:chart
+  finish pipe with:tiles uv:chart
+  finish bowl with:speck uv:chart
+  finish slab with:speck
+  finish (planar(normal: (0, 0, 1)) on slab) with:tiles uv:chart
+}
