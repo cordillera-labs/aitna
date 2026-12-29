@@ -137,6 +137,19 @@ part of the "before" error is the gate, which the new definition does not have (
    of 2 to 4 cylinders). So the extraction can skip a part of the form, and a ray marcher can
    step through it. This formula is not safe as it is.
 
+   *On paper: when can such a reach have a bounded slope?* Not from the normals alone. A piece
+   has a medial axis, the set of points with two nearest points on its surface. The normal
+   `n_i` jumps there, and `d_i` does not. So each reach that is a function of the `n_i` alone jumps
+   there too, and `B` jumps with it. The bound needs one more input: `ρ_i(x)`, a distance to
+   the medial axis of piece `i` or a lower bound of it. Each primitive here has a formula for that.
+   Use `φ(ρ_i/k)·n_i`, where `φ` goes from 0 to 1. Then the reach changes at a bounded rate,
+   because the slope of `n_i` is at most of the order `1/ρ_i`. The constant is not computed, and
+   a mesh operand has no such formula.
+
+6. **`k_ij` for each pair** (a proposal of the field session) is a fourth rule. It has one formula and is
+   continuous too. It leaves the surface with a crease when the inner `k` is more than 4 times the
+   outer one, which is usual for a small detail on a large form. Rule C is convex for all `k`.
+
 `S-SMOOTH` is retired, as the TODO orders.
 
 **Checked against the laws of `feat/field-sort-foundation`** (`generative_field_laws.py`, 36 laws,

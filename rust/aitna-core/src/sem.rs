@@ -9497,9 +9497,17 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "smoothmin" => {
-                // each solid has a distance, so no gate
-                self.parg(pos, 0);
-                self.parg(pos, 1);
+                // each solid has a distance, so no capability is necessary; a flat shape or
+                // a path has no inside
+                let ab = [self.parg(pos, 0), self.parg(pos, 1)];
+                if ab.iter().any(|o| o.sort == SURFACE || o.sort == PATH) {
+                    self.err(
+                        "E-SORT",
+                        "smoothmin blends two solids, and a flat shape or a path has no \
+                         inside: write `extrude(h)` or `thicken(t)` first"
+                            .into(),
+                    );
+                }
                 self.infer_named_and_clauses(named, clauses, &[]);
                 t(SOLID, &[FIELD])
             }

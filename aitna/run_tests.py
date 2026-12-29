@@ -2123,6 +2123,12 @@ thing = shape {
 }
 """)
 
+NEG["E-SORT smoothmin of a flat shape (AF-239)"] = ("E-SORT", """
+thing = shape {
+  part b = smoothmin(sphere(1), quad(1, 1), k: 0.2)
+}
+""")
+
 NEG["E-NAME attach as expression"] = ("E-NAME", """
 thing = shape {
   part a = cube(1)

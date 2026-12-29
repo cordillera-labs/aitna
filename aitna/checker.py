@@ -7393,7 +7393,11 @@ class Checker:
         # (union/intersect/difference are INFIX boolean operators — `a union b` —
         #  parsed to ∪/∩/∖ and handled by the Bin boolean rule, not prefix heads.)
         if h == "smoothmin":
-            parg(0), parg(1)                  # each solid has a distance, so no gate
+            # each solid has a distance, so no capability is necessary; a flat shape or a
+            # path has no inside
+            if any(o.sort in (SURFACE, PATH) for o in (parg(0), parg(1))):
+                self.err("E-SORT", "smoothmin blends two solids, and a flat shape or a path "
+                         "has no inside: write `extrude(h)` or `thicken(t)` first", e)
             self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin
                                               # has no geometric radius, so no I-FILLET)
             return T(SOLID, FIELD)            # smooth-min drops Faces/Edges
