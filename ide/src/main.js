@@ -6532,6 +6532,75 @@ window.__ideTest = {
     controls3d.update();
     modelRoot.visible = model;
   },
+  // One picture of the model at the current pose, for a comparison of two viewports.
+  // The pose, the camera and the picture belong to one task, so a slow frame cannot
+  // give an old picture. `view` is the camera of an earlier call. With no `view`, the camera
+  // fits the posed model, or it stands `near` times the size of the model from the
+  // point of the surface that is nearest to the centre of that picture: a camera that only moves
+  // to the centre of the box ends inside the model, or looks at air. `mask` comes from a flat render of the model alone: it
+  // does not depend on a light, a material or the background. Rows run top-down.
+  viewportPictureTest({ closer = 1.7, near = 0, view = null } = {}) {
+    renderCaptureFrame(null, captureView());   // poses the parts
+    modelRoot.updateMatrixWorld(true);
+    // `update` with damping on carries the rest of an earlier motion into this view
+    const damping = controls3d.enableDamping;
+    controls3d.enableDamping = false;
+    controls3d.update();
+    if (view) {
+      controls3d.target.set(...view.target);
+      camera.position.set(...view.pos);
+    } else {
+      fitCamera();
+      camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
+    }
+    controls3d.update();
+    if (near && !view) {
+      camera.updateMatrixWorld();
+      const ray = new THREE.Raycaster();
+      let hit = null;
+      // rings of rays from the centre outwards
+      for (let r = 0; r < 24 && !hit; r++) {
+        for (let k = 0; k < Math.max(1, 6 * r) && !hit; k++) {
+          const a = (2 * Math.PI * k) / Math.max(1, 6 * r);
+          ray.setFromCamera(new THREE.Vector2(Math.cos(a), Math.sin(a)).multiplyScalar(r / 24), camera);
+          [hit] = ray.intersectObject(modelRoot, true);
+        }
+      }
+      if (hit) {
+        const size = new THREE.Box3().setFromObject(modelRoot).getSize(new THREE.Vector3()).length();
+        controls3d.target.copy(hit.point);
+        camera.position.copy(hit.point).addScaledVector(ray.ray.direction, -near * size);
+        controls3d.update();
+      }
+    }
+    controls3d.enableDamping = damping;
+    followClipPlanes(camera, controls3d.target, modelSphere);
+    const box = new THREE.Box3().setFromObject(modelRoot);
+    return withCaptureSize(camera, (w, h) => {
+      const picture = () => {
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        c.getContext("2d").putImageData(new ImageData(readFrameRgba(w, h), w, h), 0, 0);
+        return c.toDataURL("image/png").split(",")[1];
+      };
+      renderCaptureFrame(null, captureView());
+      const png = picture();
+      const shown = scene.children.map((c) => c.visible);
+      const { background, overrideMaterial } = scene;
+      const flat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide,
+        toneMapped: false });
+      scene.children.forEach((c) => { c.visible = c === modelRoot; });
+      scene.background = new THREE.Color(0x000000);
+      scene.overrideMaterial = flat;
+      renderer.render(scene, camera);
+      const mask = picture();
+      Object.assign(scene, { background, overrideMaterial });
+      scene.children.forEach((c, i) => { c.visible = shown[i]; });
+      flat.dispose();
+      return { png, mask, view: { pos: camera.position.toArray(), target: controls3d.target.toArray() },
+        box: [...box.min.toArray(), ...box.max.toArray()] };
+    });
+  },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
   // True while a build (a foreground one or a geometry-channel one) runs.

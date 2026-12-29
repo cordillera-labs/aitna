@@ -7313,6 +7313,20 @@ camera of an imported design was still far away, and the panels of the IDE lay o
 the model filled a few pixels. The tool now fits the camera, hides the panels and counts the pixels that the
 model covers. The browser test asks for a minimum of those pixels, and for a large difference with an empty view.
 
+Three more faults of that tool gave numbers that proved nothing, and it now holds each of them:
+
+- The near camera moved towards the centre of the model. It ended INSIDE `hazard_bollard` and beside
+  `maintenance_gantry`: both pictures were the background, so their difference was 0. It now stands before
+  the point of the surface that is nearest to the centre of the far picture.
+- A picture came 600 ms after the camera moved. A slow frame, or a pose that a frame had not applied, gave
+  another view. The pose, the camera, the render and the reading of the pixels are now one task, and the second viewport takes
+  the camera of the first.
+- The pixels of the model were those that differ from an empty view, so a light or a dark material
+  changed them. They now come from a flat white render of the model alone.
+
+A view with fewer than 1000 pixels of the model is an error, and `silhouette` counts the pixels that only one
+viewport covers.
+
 ## A point inside a straight edge has a corner of rounding noise, and a mitre divides by it (2026-12-29)
 
 A plane that cuts a curved solid crosses facets, and it leaves a point in the middle of a straight edge of a
