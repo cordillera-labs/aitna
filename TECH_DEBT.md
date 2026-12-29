@@ -2994,11 +2994,11 @@ does not hold a contract.
 ## `--texel-size` is in the Rust exporter only (2026-12-29)
 
 `aitna export glb --texel-size LENGTH` lays out the raster by a texel length
-(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
-layout of at most 1024 px only, and not the larger raster of a fine pattern (`AUTO_HOLD`), so `grammar_freeze/texture_equiv.py` grades the default layout only.
+(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has that layout and
+the automatic size (`auto_layout`), and no option for a texel length.
 Blender renders the pattern itself and needs no raster, so its picture does not change.
 
-**Exit:** port `layout_texel` and `density_texel` to `bake.py`, and give `texture_equiv.py` a
+**Exit:** port `density_texel` to `bake.py`, and give `texture_equiv.py` a
 texel length, if the Python side gets an export that a user runs.
 
 ## No corpus gate reads the speedway (2026-12-29)
