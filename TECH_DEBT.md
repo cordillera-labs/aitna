@@ -3026,7 +3026,8 @@ first order in the step. The asset itself has 0.0708, because a lattice plane li
 that is not symmetric about the frame does not have that luck (RESEARCH, "A root search ends on the surface").
 
 A sharp rim has the same limit. The tip of a rim of 56° that lies between two lattice planes loses up to
-0.8 of a step.
+0.8 of a step. At a sharp corner of a blended box a triangle can turn exactly 18°, the limit of the fold rule, and
+the corner is then chipped by about one step.
 
 **Exit:** refine the hidden lattice only in the cells near such a slot, or compute the line where the grown
 surfaces meet and measure the distance to it. A half step everywhere costs four times the triangles.

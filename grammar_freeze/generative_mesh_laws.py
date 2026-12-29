@@ -135,17 +135,23 @@ SAME_PAINT = {
 # blend does not count, and the form does not jump where the two `k` become equal.
 _THREE = ["sphere(0.3) |> move((0.35, 0, 0))", "cube(0.4) |> move((-0.17, 0.3, 0))",
           "cyl(0.2, 0.6) |> move((-0.17, -0.3, 0))"]
+# The pieces of a law on `k` are round. At a sharp corner the extraction can choose another
+# triangle for a very small change, and the law is about the form.
+_ROUND = ["sphere(0.3) |> move((0.35, 0, 0))", "sphere(0.25) |> move((-0.17, 0.3, 0))",
+          "sphere(0.2) |> move((-0.17, -0.3, 0))"]
 
 
-def _blend(order, inner: float, outer: float = 0.3) -> str:
-    a, b, c = (_THREE[i] for i in order)
+def _blend(order, inner: float, outer: float = 0.3, of=_THREE) -> str:
+    a, b, c = (of[i] for i in order)
     return f"law = shape {{\n  part p = smoothmin(smoothmin({a}, {b}, k: {inner}), {c}, k: {outer})\n}}\n"
 
 
 SAME_FORM = {
     "a blend of three pieces in two orders": (_blend((0, 1, 2), 0.3), _blend((2, 0, 1), 0.3), 1e-4),
-    "a nested blend, just below equal k": (_blend((0, 1, 2), 0.3), _blend((0, 1, 2), 0.29999), 1e-4),
-    "a nested blend, just above equal k": (_blend((0, 1, 2), 0.3), _blend((0, 1, 2), 0.30001), 1e-4),
+    "a nested blend, just below equal k": (
+        _blend((0, 1, 2), 0.3, of=_ROUND), _blend((0, 1, 2), 0.29999, of=_ROUND), 1e-4),
+    "a nested blend, just above equal k": (
+        _blend((0, 1, 2), 0.3, of=_ROUND), _blend((0, 1, 2), 0.30001, of=_ROUND), 1e-4),
     "field(s) is the same solid": (
         "law = shape {\n  part p = cube(1)\n}\n", "law = shape {\n  part p = field(cube(1))\n}\n", TOL),
 }
