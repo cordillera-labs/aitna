@@ -2938,17 +2938,6 @@ the decal is darker in the GLB: `warning_placard` differs by ΔE00 3.2 in the me
 
 **Exit:** bake the stack into the metallic-roughness raster and the normal raster too.
 
-## The search for jumps compiles the whole shape for each round (2026-12-29)
-
-`anim.rs::find_jumps` needs the DOF expressions and their branches. Each of its rounds calls
-`joint_rests_begin`, which evaluates every part too. A large asset pays for that: the speedway
-(2.6 million triangles) takes 10 rounds of 4.3 s each. A `min` or a `max` in a DOF costs rounds
-also where the motion does not jump, because the branch changes there. More values in one round
-do not help: 4096 in place of 1024 took `solar_concentrator` from 17 s to 46 s.
-
-**Exit:** compile a shape for its joints alone, without the parts that no joint, instance or
-`let` of a joint reads, and compare the rests of the first value with the full compile.
-
 ## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
 
 The reference builds extra triangles of zero volume on some flat faces. The mesh gate sees
