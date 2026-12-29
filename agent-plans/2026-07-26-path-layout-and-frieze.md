@@ -40,18 +40,18 @@ scripts behind each number here. `round/` holds the twelve programs of §0.2, as
 
 | # | Question | Recommendation | Part |
 |---|---|---|---|
-| R1 | Four pieces of code frame a path, and they disagree. Unify them? | Yes: the law of `sweep` for all. `travel` and `path @ t` change their roll, and the rig goldens change | G.1 |
-| R2 | How does a layout follow a path? | `linear(count: 12) along seam of { … }`. A copy has +X along the path, +Y to the left, +Z up | A |
+| R1, **RATIFIED 2026-12-29** | Four pieces of code frame a path, and they disagree. Unify them? | Yes: the law of `sweep` for all. `travel` and `path @ t` change their roll, and the rig goldens change | G.1 |
+| R2, **RATIFIED 2026-12-29** | How does a layout follow a path? | `linear(count: 12) along seam of { … }`. A copy has +X along the path, +Y to the left, +Z up | A |
 | R3, **RATIFIED 2026-12-29** | How does an author write a pattern of a symmetry group? | By COMPOSITION, with no name of a group: a motif, rows, and a list that alternates. All 24 build today in 2 to 4 lines. One new argument: `alternate: rows`, `columns` or `chessboard` on `grid`, because the list alone depends on whether `cols` is odd | H |
 | R4a, **RATIFIED 2026-12-29** | Which plain names, and where? | `pinwheel`, `flower`, `face`, `flipped` as LIBRARY functions, so the language gets no word | H.3 |
-| R4b | Which bond words? | `bond:` with `running`, `hex`, `herringbone`, `basket` | C, H.4 |
+| R4b, **RATIFIED 2026-12-29** | Which bond words? | `bond:` with `running`, `hex`, `herringbone`, `basket` | C, H.4 |
 | R4c, **RATIFIED 2026-12-29** | Does `turn: half` stay in, as ruled on 2026-07-26? | No, it is dropped. A list says it, and the angle is written in turns with `◌`: `of [link, link \|> rotz(0.25◌)]` | B |
-| R5 | Does `phase:` become an argument? | Yes, as an angle per copy, but LAST: authors write phases correctly by hand | D |
-| R6 | How does an author write a coil spring? | A path constructor: `helix(radius: 0.1, pitch: 0.03, turns: 5)` | G.3 |
-| R7, revised | The order, and what leaves this plan | Frame law and `along`; `alternate:` with the bonds and the ornament library; marks; `helix`; `phase:`. Heights and patterns as textures go to the field plan | Slices |
+| R5, **RATIFIED 2026-12-29** | Does `phase:` become an argument? | Yes, as an angle per copy, but LAST: authors write phases correctly by hand | D |
+| R6, OPEN, revised | How does an author write a coil spring? | No `helix`. A swept POINT is a path, and the twist of a sweep makes it a helix: `sweep(point(0.1, 0, 0), twist: { s -> 5◌ * s }) along axis_line`. Then sweep a disc along it | G.3 |
+| R7, **RATIFIED 2026-12-29** but for springs | The order, and what leaves this plan | Frame law and `along`; `alternate:` with the bonds and the ornament library; marks; `phase:`. Springs come with the twist and the scale of a sweep (field-sort plan). Heights and patterns as textures go to the field plan | Slices |
 | R8, **RATIFIED 2026-12-29** | What may a mark be? | Any flat region, turned, mirrored and laid out in any way. Today it is a `disc` or a `quad` | F |
-| R9, new | How does a row fit a given length? | `linear(offset: 0.05) along edge` with NO `count:` takes the nearest whole number of steps and stretches them. Today both checkers accept it and no kernel builds it | H.5 |
-| R10, new | Colours that swap, and strands that cross | Two woods come with `alternate:`: `finish field with: [maple, padauk]` follows the list. Over and under is not in 0.3. Both are one sign for each map of the group, the same law as a phase | H.5 |
+| R9, **RATIFIED 2026-12-29** | How does a row fit a given length? | `linear(offset: 0.05) along edge` with NO `count:` takes the nearest whole number of steps and stretches them. Today both checkers accept it and no kernel builds it | H.5 |
+| R10, **RATIFIED 2026-12-29** | Colours that swap, and strands that cross | Two woods come with `alternate:`: `finish field with: [maple, padauk]` follows the list. Over and under is not in 0.3. Both are one sign for each map of the group, the same law as a phase | H.5 |
 
 ---
 
@@ -691,16 +691,47 @@ part differently: this is a major version, and it should share a release with an
 
 ### G.2 and G.3 — helix and screw
 
-**R6.** `helix(radius: r, pitch: h, turns: n)` is a path constructor beside `arc`, with its axis
-on +Z. Then a coil spring is `sweep(disc(0.008)) along helix(radius: 0.1, pitch: 0.03, turns: 5)`,
-`turns` can be a `param`, and `travel` along it is a screw motion. A thread and an auger are a
-sweep too. A separate `screw` head waits for a profile that a sweep cannot carry.
+**R6, revised after a remark of the user:** "it seems like we can compose simpler primitives into
+things like helices and springs and twisted paths instead of doing like one-off functions." That is
+right, and it needs no new primitive. The field-sort plan (2026-12-29) has the ratified law of a sweep
+with a twist and a scale, each a function of the fraction `s` of the rail:
+
+    X(s, p) = r(s) + F(s) · R(φ(s)) · diag(k₁(s), k₂(s)) · p
+
+A profile is a set of points `p`: a region gives a solid, an outline a wall. **ONE point gives a
+path.** The dimension ladder already says so (op-sem §3.4: a sweep adds one dimension), and today
+`sweep` refuses a point. So the one change is the sort rule `sweep(Point) along Path → Path{Framed}`.
+
+```aitna
+let axis_line: Path = segment((0, 0, 0), (0, 0, 0.3))                            # spelling: open
+let coil: Path = sweep(point(0.07, 0, 0), twist: { s -> 7◌ * s }) along axis_line
+part spring = sweep(disc(0.009)) along coil
+```
+
+| Form | How |
+|---|---|
+| coil spring | a point, a twist, a straight rail |
+| conical or barrel spring | the same with a scale `k(s)` |
+| a strand of a rope, a vine round a branch | the same on a bent rail |
+| a strand of a braid | the point `(1, 1)` with the pair `(k₁(s), k₂(s))`: any curve round the rail. It replaces the 13 typed points of `braided_valance` |
+| twisted column, auger, screw thread | the PROFILE takes the twist, in one step |
+
+`attachments/2026-07-26-symmetry/point_sweep.py` builds the first four from the formula. The helix agrees with
+its closed form to 4·10⁻¹⁶ m.
+
+**A spring needs two sweeps, not one.** A disc that stands off the axis and takes the twist stays
+level, so it cuts a flat spring thin. For a radius of 0.10 m and a pitch of 0.03 m the wire is 5 % as
+thick as intended across its run. The review can say so: "sweep a point first, then the wire".
+
+**What the rule must add for a point:** `k` may be zero or negative, which it may not be for a
+profile, because a path has no wall to fold. The frame of the new path is the one law of G.1. A
+helix from a straight rail and a linear twist keeps an exact form; the other curves are sampled.
 
 | Question | Answer |
 |---|---|
-| G-a a computed list of points | Yes, in its own plan ([value-returning map](2026-08-16-value-returning-map.md)). A helix still earns a word: it is exact, and a list of points is not |
+| G-a a computed list of points | Yes, in its own plan ([value-returning map](2026-08-16-value-returning-map.md)). A swept point covers each curve round a rail before that |
 | G-b the seed | `roll:`, on `sweep`, `travel` and `along`. A closed rail spreads the rest of the turn, as `sweep` does |
-| G-c parameters | `pitch` and `turns`. The height follows. `radius_top:` for a cone, as on `cone` |
+| G-c parameters | None. The rail gives the height, the twist the turns, the point the radius, the scale the taper. A library function `coil(radius, height, turns)` can name the common case |
 | G-d `travel` | It takes the one law |
 
 ---
@@ -832,7 +863,7 @@ proposed for this revision (phase and running bond, `along`, glide, woven bonds,
 | **1** | One frame law, then `along` with `up:` and `roll:` | [footprint_trail](attachments/2026-07-26-symmetry/footprint_trail.aitna) with `along`; a rivet arch | `W-RAIL-SEAM`; no step of 180° on the arch |
 | **2** | `alternate:`, `bond: running` and `hex` on `grid`, `dist: hex`; the ornament library; fit without `count:` (R9) | the 24 programs of `gen_composed.py`, and the same on a cylinder with one `grid` each; [hex_grille](attachments/2026-07-26-symmetry/hex_grille.aitna); [brick_wall](attachments/2026-07-26-symmetry/brick_wall.aitna) | `W-ALTERNATE`, `W-MOTIF-OVERLAP`, `W-SYMMETRY-CHART` |
 | **3** | Marks of any flat region, in any layout, and groups of marks (R8) | [inlaid_table](attachments/2026-07-26-symmetry/inlaid_table.aitna) and [frieze_vase](attachments/2026-07-26-symmetry/frieze_vase.aitna) with marks | the old `E-SORT` and `E-CAP` go |
-| **4** | `helix` | a coil spring with `turns` as a `param` | the fold test of `sweep` |
+| **4** | a point as the profile of a sweep. It WAITS for `twist:` and `scale:` of the field-sort plan | a coil spring with its turns as a `param`; the strand of `braided_valance` | the fold test of `sweep`; the message on a level wire |
 | **5** | `bond: herringbone`, `basket` | a deck, a floor | `I-BOND`; `E-ARG` when the brick is not `k : 1` |
 | **6** | `phase:` | [strider_walks](attachments/2026-07-26-symmetry/strider_walks.aitna) | `E-PHASE`; `W-PHASE-SEAM` reads the argument |
 | with the field sort | a flat composition as a pattern; one baked cell with `UV = B⁻¹·(u, v)`; heights | the vase, painted | the proof that a motif is inside its region |
@@ -846,7 +877,7 @@ What each slice changes:
 | 1 | op-sem §3.5, §3.7, `travel`; cheatsheet "Laying out along a path" | the `along` row, `up:`, `roll:` | both; one `section_frames` in place of four laws; `pose.mjs` | the meaning of `travel` changes: major | rig math and steep paths, reviewed one by one |
 | 2 | op-sem §3.5: the order of a list; the picture of 24 in the cheatsheet, in plain words | rows in `SIGNATURES` and `WORD_ARGS`; three codes; `classify` for the overlap | both: the index of the list, and the shift of a row, in `grid_stamps` and the chart layout | none | new assets only |
 | 3 | op-sem §3.9 | the mark gate | both: the footprint is a region, not two shapes | the mark record holds a region: minor | marks of the corpus must not move |
-| 4 | op-sem §3.7.1; cheatsheet | one signature row, `Framed` | both | one path kind: minor | new assets only |
+| 4 | op-sem §3.4: one row of the ladder | one sort rule | both: the curve that the sweep of a profile computes for one point | one path kind: minor | new assets only |
 | 5 | the bond table | three words, one condition | both: a turn for each copy, which the chart layout already carries | none | new assets only |
 | 6 | op-sem §9; cheatsheet | `E-PHASE` | both: one substitution in the scope of a copy | none | new assets only |
 

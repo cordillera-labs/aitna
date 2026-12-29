@@ -5526,9 +5526,28 @@ stripes, with no message.
 
 The design is Part H of
 [2026-07-26-path-layout-and-frieze.md](agent-plans/2026-07-26-path-layout-and-frieze.md). A cold
-round tests the spelling. The other rulings of that plan are open.
+round tests the spelling.
 
 **`turn: half` is dropped (Alex, the same day).** It was ruled in on 2026-07-26 as a word of a
 layout, for legibility. The list says it, with the angle in turns: `of [link, link |> rotz(0.25◌)]`.
 Examples of a rotation by a part of a turn use `◌`. The exact layer stores turns already, so the
 word would add no precision and no speed.
+
+## Layouts on a path, bonds, fit and phase: the recommendations of the symmetry plan (RATIFIED by Alex, 2026-12-29, NOT BUILT)
+
+Alex accepted these recommendations of
+[2026-07-26-path-layout-and-frieze.md](agent-plans/2026-07-26-path-layout-and-frieze.md) ("the other
+8 mostly look good, except possibly the springs"). The plan holds the reasons and the evidence.
+
+- **One frame law** for each reader of a path: that of `sweep`. `travel` and `path @ t` change their
+  roll on steep paths, and the rig goldens change with them (R1).
+- **`linear(…) along path of { … }`**, with +X of a copy along the path and +Z up (R2).
+- **`bond: running`, `hex`, `herringbone`, `basket`** on `grid` (R4b).
+- **`phase:`** on a layout, an angle for each copy, built last (R5).
+- **`linear(offset: d)` with no `count:`** takes the nearest whole number of steps (R9).
+- **Two materials follow the list of the layout**, so `alternate:` makes a chessboard of woods. Over
+  and under is not in 0.3 (R10).
+- **The order for 0.3:** lints and docs, paths, patterns, marks (R7).
+
+**Springs are open.** Alex prefers to compose them from simpler primitives. The plan proposes no
+`helix`: a swept point is a path, and the twist of a sweep makes that path a helix (Part G.3).
