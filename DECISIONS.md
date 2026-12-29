@@ -5498,6 +5498,24 @@ its place (`rust/aitna-wasm/src/realize/share.rs`).
 - **What it does not do.** Each part is still one draw call. Copies INSIDE one part (an array
   in a `part`) stay one mesh, because a mesh of core glTF has no copies in it.
 
+## Equal corners of a textured part are one vertex (2026-12-29)
+
+A textured part wrote one vertex for each corner of each triangle. Now two corners are one
+vertex when every attribute has the same bits: position, normal, tangent and each UV set
+(`rust/aitna-wasm/src/realize/merge.rs`). A reader that follows the indices gets the same
+bits at each corner, so no picture changes. With the short indices below, each of 346
+programs has a smaller file; the largest gain of a showcase is `night_runner`, 14.2 to
+9.0 MB.
+
+- **No tolerance.** A tolerance moves a surface or a texture, and it must be ruled for each
+  attribute. 0.0 and -0.0 are different bits, so they do not merge.
+- **An index has 16 bits** when the largest index of its primitive is below 65,535, and 32
+  bits if not. 65,535 is the restart value of a 16-bit list, so it is never an index.
+- **The vertices of a part without a texture do not change.** It had an indexed vertex array before, which
+  splits a vertex where the normals differ by more than `SAME_NORMAL`.
+- **A copy (section above) uses the vertices of the first copy** when its own UV sets and
+  tangents have one value at each of them. If not, it writes all its vertices.
+
 ## The mesh cache keys a shape by its whole payload (2026-12-29)
 
 The build session of the IDE keeps the realized mesh of a shape from one edit to the next

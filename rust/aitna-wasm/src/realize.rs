@@ -45,6 +45,7 @@ use aitna_core::realize::Mesh;
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod merge;
 mod mesh_cache;
 mod session;
 mod share;
@@ -2879,26 +2880,33 @@ fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
     [q[1], q[2], q[3], q[0]]
 }
 
-/// Append one float vertex attribute: its bytes, its view and its accessor.
-fn push_vertex_attr<const N: usize>(
-    bin: &mut Vec<u8>,
-    views: &mut Vec<serde_json::Value>,
-    accessors: &mut Vec<serde_json::Value>,
-    vals: &[[f32; N]],
-    ty: &str,
-) -> usize {
-    let off = bin.len();
-    for c in vals.iter().flatten() {
-        bin.extend_from_slice(&c.to_le_bytes());
+/// Where the vertex attributes of a part go.
+struct Attributes<'a> {
+    bin: &'a mut Vec<u8>,
+    views: &'a mut Vec<serde_json::Value>,
+    accessors: &'a mut Vec<serde_json::Value>,
+    /// The vertices of the corners; `None` when each value is a vertex.
+    vertices: Option<&'a merge::Merge>,
+}
+
+impl Attributes<'_> {
+    /// Append one float attribute: its bytes, its view and its accessor.
+    fn push<const N: usize>(&mut self, values: &[[f32; N]], ty: &str) -> usize {
+        let picked = self.vertices.map(|m| m.pick(values));
+        let values = picked.as_deref().unwrap_or(values);
+        let off = self.bin.len();
+        for c in values.iter().flatten() {
+            self.bin.extend_from_slice(&c.to_le_bytes());
+        }
+        self.views.push(serde_json::json!({
+            "buffer": 0, "byteOffset": off, "byteLength": self.bin.len() - off, "target": 34962,
+        }));
+        self.accessors.push(serde_json::json!({
+            "bufferView": self.views.len() - 1, "componentType": 5126, "type": ty,
+            "count": values.len(),
+        }));
+        self.accessors.len() - 1
     }
-    let view = views.len();
-    views.push(serde_json::json!({
-        "buffer": 0, "byteOffset": off, "byteLength": bin.len() - off, "target": 34962,
-    }));
-    accessors.push(serde_json::json!({
-        "bufferView": view, "componentType": 5126, "type": ty, "count": vals.len(),
-    }));
-    accessors.len() - 1
 }
 
 /// One corner of an un-indexed triangle list, for [`tangents`]. `uv` is the
@@ -3230,9 +3238,9 @@ fn build_glb(
             None => vec![(0..mesh.tris.len()).collect()],
         };
 
-        // positions, Z-up → glTF Y-up. A textured part writes one position per
-        // triangle CORNER, in slot order, so its per-corner UV has somewhere to
-        // live; every other part writes an indexed vertex array.
+        // positions, Z-up → glTF Y-up. A textured part has one position per
+        // triangle CORNER, in slot order, beside its per-corner UV, and `merge` makes
+        // equal corners one vertex; every other part has an indexed vertex array.
         //
         // A part with an equal writes the vertices of the SHAPE, in the shape's frame,
         // and its node holds the place. A later copy points to the vertices of the first
@@ -3244,20 +3252,8 @@ fn build_glb(
             .and_then(|f| written.get(&f))
             .filter(|w| w.textured == textured);
         let positions = shape.and_then(|s| s.pos.as_ref()).unwrap_or(&mesh.pos);
-        let mut min = [f32::INFINITY; 3];
-        let mut max = [f32::NEG_INFINITY; 3];
-        while !bin.len().is_multiple_of(4) {
-            bin.push(0);
-        }
-        let pos_off = bin.len();
-        let mut push_pos = |bin: &mut Vec<u8>, v: [f64; 3]| {
-            let y = yup(v);
-            for (i, c) in [y[0] as f32, y[1] as f32, y[2] as f32].iter().enumerate() {
-                min[i] = min[i].min(*c);
-                max[i] = max[i].max(*c);
-                bin.extend_from_slice(&c.to_le_bytes());
-            }
-        };
+        let at = |v: usize| yup(positions[v]).map(|c| c as f32);
+        let mut pos: Vec<[f32; 3]> = Vec::new();
         let corner_order: Vec<usize> = by_slot.iter().flatten().copied().collect();
         // The shading normals, one per written vertex. An indexed part writes a
         // vertex once for each DIFFERENT normal at it, so an edge splits where
@@ -3275,11 +3271,12 @@ fn build_glb(
         // the written vertex of each corner of each triangle (indexed layout)
         let mut vert_of: Vec<[u32; 3]> = Vec::new();
         if let Some(w) = first {
+            pos.clone_from(&w.pos);
             normals.clone_from(&w.normals);
         } else if textured {
             for &t in &corner_order {
                 for (k, v) in mesh.tris[t].into_iter().enumerate() {
-                    push_pos(&mut bin, positions[v as usize]);
+                    pos.push(at(v as usize));
                     normals.push(corner_normal(t, k));
                 }
             }
@@ -3295,7 +3292,7 @@ fn build_glb(
                     };
                     let old = seen[v].iter().find(same).copied();
                     old.unwrap_or_else(|| {
-                        push_pos(&mut bin, positions[v]);
+                        pos.push(at(v));
                         normals.push(n);
                         seen[v].push(normals.len() as u32 - 1);
                         normals.len() as u32 - 1
@@ -3303,32 +3300,6 @@ fn build_glb(
                 }));
             }
         }
-        let pos_count = normals.len();
-        let (pos_off, pos_acc, nrm_acc) = if let Some(w) = first {
-            (w.pos_off, w.pos_acc, w.nrm_acc)
-        } else {
-            let pos_len = bin.len() - pos_off;
-            // both element sizes are 4-byte, so the views stay aligned by
-            // construction.
-            let pos_view = buffer_views.len();
-            buffer_views.push(serde_json::json!({
-                "buffer": 0, "byteOffset": pos_off, "byteLength": pos_len,
-                "target": 34962,
-            }));
-            let pos_acc = accessors.len();
-            accessors.push(serde_json::json!({
-                "bufferView": pos_view, "componentType": 5126, "type": "VEC3",
-                "count": pos_count, "min": min, "max": max,
-            }));
-            let nrm_acc = push_vertex_attr(
-                &mut bin,
-                &mut buffer_views,
-                &mut accessors,
-                &normals,
-                "VEC3",
-            );
-            (pos_off, pos_acc, nrm_acc)
-        };
         // TEXCOORD_0: the chart bake where a slot asked for `uv:chart` and the
         // bake succeeded, the box unwrap everywhere else.
         // The TEXTURE-SPACE positions every position-reading UV source below
@@ -3365,12 +3336,10 @@ fn build_glb(
             });
         let same_uv = first
             .and_then(|w| w.uvs.as_ref())
-            .filter(|u| uv_of_shape && u.accs.len() == k_max + 1);
-        // the byte offset in `bin` of each UV set, for the tangents below
-        let mut uv_offs: Vec<usize> = same_uv.map(|u| u.offs.clone()).unwrap_or_default();
-        let uv_acc = if let Some(u) = same_uv {
-            Some(u.accs[0])
-        } else if textured {
+            .filter(|u| uv_of_shape && u.sets.len() == k_max + 1);
+        // the value of each UV set at each corner
+        let mut uvs: Vec<Vec<[f32; 2]>> = same_uv.map(|u| u.sets.clone()).unwrap_or_default();
+        if textured && same_uv.is_none() {
             use aitna_core::texbake;
             let boxuv = texbake::box_uv(tex_pos, tex_tris);
             // `uv:generated` on an image material (`finish::projection_mode`);
@@ -3378,7 +3347,7 @@ fn build_glb(
             // cannot blend three projections (the review notes the loss).
             let genuv = texbake::generated_uv(tex_pos, tex_tris);
             let chart = pm.map(|pm| &pm.uv).filter(|u| !u.is_empty());
-            let uv_off = bin.len();
+            let mut set: Vec<[f32; 2]> = Vec::with_capacity(normals.len());
             for (si, tris) in by_slot.iter().enumerate() {
                 // A decal slot reads its own FOOTPRINT coordinates; a charted
                 // slot reads the chart bake; everything else takes the box
@@ -3429,10 +3398,11 @@ fn build_glb(
                     if let Some(ai) = atlas.and_then(|b| b.index.get(&(pi, t))) {
                         let b = atlas.expect("an index implies the bake");
                         let lay = b.atlas.as_ref().expect("an index implies an atlas");
-                        for c in lay.corner_uv[*ai] {
-                            bin.extend_from_slice(&(c[0] as f32).to_le_bytes());
-                            bin.extend_from_slice(&(c[1] as f32).to_le_bytes());
-                        }
+                        set.extend(
+                            lay.corner_uv[*ai]
+                                .iter()
+                                .map(|c| [c[0] as f32, c[1] as f32]),
+                        );
                         continue;
                     }
                     for k in 0..3 {
@@ -3450,46 +3420,30 @@ fn build_glb(
                         };
                         // glTF's V axis points DOWN the image, and both bakes
                         // measure V up from the region's origin.
-                        bin.extend_from_slice(&(uv[0] as f32).to_le_bytes());
-                        bin.extend_from_slice(&((1.0 - uv[1]) as f32).to_le_bytes());
+                        set.push([uv[0] as f32, (1.0 - uv[1]) as f32]);
                     }
                 }
             }
-            uv_offs.push(uv_off);
-            let uv_view = buffer_views.len();
-            buffer_views.push(serde_json::json!({
-                "buffer": 0, "byteOffset": uv_off, "byteLength": bin.len() - uv_off,
-                "target": 34962,
-            }));
-            let a = accessors.len();
-            accessors.push(serde_json::json!({
-                "bufferView": uv_view, "componentType": 5126, "type": "VEC2",
-                "count": pos_count,
-            }));
-            Some(a)
-        } else {
-            None
-        };
+            uvs.push(set);
+        }
 
         // The METRIC UV sets this mesh's materials name (`MetricSets`): set k
         // holds box-projected metres ÷ the k-th tile length, so a `pitch:`
         // grain repeats every `pitch` metres on every part, whatever its size.
         // A mesh writes sets 1..=k_max with no gap; a corner whose slot reads
         // no metric set still gets a value, which nothing samples.
-        let mut metric_accs: Vec<usize> = same_uv.map(|u| u.accs[1..].to_vec()).unwrap_or_default();
         if k_max > 0 && same_uv.is_none() {
             let metres = aitna_core::texbake::metric_box_uv(tex_pos, tex_tris);
             for k in 1..=k_max {
+                let mut out: Vec<[f32; 2]> = Vec::with_capacity(normals.len());
                 let set = metric_sets.tiles[k - 1];
-                let off = bin.len();
                 for &t in by_slot.iter().flatten() {
                     match set {
                         UvSet::Tile(tile) => {
                             for c in 0..3 {
                                 let m = metres[3 * t + c];
                                 // V down the image, as TEXCOORD_0 writes it
-                                bin.extend_from_slice(&((m[0] / tile) as f32).to_le_bytes());
-                                bin.extend_from_slice(&((1.0 - m[1] / tile) as f32).to_le_bytes());
+                                out.push([(m[0] / tile) as f32, (1.0 - m[1] / tile) as f32]);
                             }
                         }
                         UvSet::Strip(scale) => {
@@ -3515,23 +3469,12 @@ fn build_glb(
                             let dir = aitna_core::texbake::strip_dir(n);
                             for p in corners {
                                 let uv = aitna_core::texbake::strip_uv(p, dir, scale);
-                                bin.extend_from_slice(&(uv[0] as f32).to_le_bytes());
-                                bin.extend_from_slice(&(uv[1] as f32).to_le_bytes());
+                                out.push([uv[0] as f32, uv[1] as f32]);
                             }
                         }
                     }
                 }
-                uv_offs.push(off);
-                let view = buffer_views.len();
-                buffer_views.push(serde_json::json!({
-                    "buffer": 0, "byteOffset": off, "byteLength": bin.len() - off,
-                    "target": 34962,
-                }));
-                metric_accs.push(accessors.len());
-                accessors.push(serde_json::json!({
-                    "bufferView": view, "componentType": 5126, "type": "VEC2",
-                    "count": pos_count,
-                }));
+                uvs.push(out);
             }
         }
 
@@ -3547,46 +3490,97 @@ fn build_glb(
         let same_tan = same_uv
             .and(first)
             .and_then(|w| w.tangents.as_ref())
-            .filter(|(sets, _)| *sets == tan_sets)
-            .map(|(_, acc)| *acc);
-        let tan_acc = same_tan.or_else(|| {
+            .filter(|t| t.sets == tan_sets);
+        let tan: Option<Vec<[f32; 4]>> = same_tan.map(|t| t.values.clone()).or_else(|| {
             (textured && tan_sets.iter().any(Option::is_some)).then(|| {
-                let f = |o: usize| f32::from_le_bytes([bin[o], bin[o + 1], bin[o + 2], bin[o + 3]]);
-                let mut set_of: Vec<Option<usize>> = Vec::with_capacity(pos_count);
+                let mut set_of: Vec<Option<usize>> = Vec::with_capacity(pos.len());
                 for (si, tris) in by_slot.iter().enumerate() {
                     set_of.resize(set_of.len() + 3 * tris.len(), tan_sets[si]);
                 }
-                let verts: Vec<TanVert> = (0..pos_count)
+                let verts: Vec<TanVert> = (0..pos.len())
                     .map(|i| TanVert {
-                        p: [0, 1, 2].map(|k| f(pos_off + 12 * i + 4 * k)),
+                        p: pos[i],
                         n: normals[i],
-                        uv: set_of[i].map(|s| [0, 1].map(|k| f(uv_offs[s] + 8 * i + 4 * k))),
+                        uv: set_of[i].map(|s| uvs[s][i]),
                     })
                     .collect();
-                let t = tangents(&verts);
-                push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
+                tangents(&verts)
             })
         });
 
+        // A copy uses the vertices of the first one, when its own UV sets and tangents have
+        // one value at each of them.
+        let first = first.filter(|w| {
+            w.merge.as_ref().is_none_or(|m| {
+                (same_uv.is_some() || uvs.iter().all(|u| m.fits(u)))
+                    && (same_tan.is_some() || tan.as_ref().is_none_or(|t| m.fits(t)))
+            })
+        });
+        let (same_uv, same_tan) = (first.and(same_uv), first.and(same_tan));
+        let own_merge = (textured && first.is_none()).then(|| {
+            let mut streams: Vec<&dyn merge::Stream> = vec![&pos, &normals];
+            streams.extend(uvs.iter().map(|u| u as &dyn merge::Stream));
+            streams.extend(tan.iter().map(|t| t as &dyn merge::Stream));
+            merge::Merge::new(pos.len(), &streams)
+        });
+        let vertices = first.map_or(own_merge.as_ref(), |w| w.merge.as_ref());
+
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        let mut write = Attributes {
+            bin: &mut bin,
+            views: &mut buffer_views,
+            accessors: &mut accessors,
+            vertices,
+        };
+        let (pos_acc, nrm_acc) = match first {
+            Some(w) => (w.pos_acc, w.nrm_acc),
+            None => {
+                let a = write.push(&pos, "VEC3");
+                let edge = |f: fn(f32, f32) -> f32, from: f32| {
+                    pos.iter()
+                        .fold([from; 3], |m, p| [0, 1, 2].map(|k| f(m[k], p[k])))
+                };
+                write.accessors[a]["min"] = serde_json::json!(edge(f32::min, f32::INFINITY));
+                write.accessors[a]["max"] = serde_json::json!(edge(f32::max, f32::NEG_INFINITY));
+                (a, write.push(&normals, "VEC3"))
+            }
+        };
+        let uv_accs: Vec<usize> = match same_uv {
+            Some(u) => u.accs.clone(),
+            None => uvs.iter().map(|u| write.push(u, "VEC2")).collect(),
+        };
+        let tan_acc = match same_tan {
+            Some(t) => Some(t.acc),
+            None => tan.as_ref().map(|t| write.push(t, "VEC4")),
+        };
+
         let mut primitives = Vec::with_capacity(by_slot.len());
         let mut indices: Vec<Option<usize>> = Vec::with_capacity(by_slot.len());
-        let mut corner_base = 0u32;
+        let mut corner_base = 0usize;
         for (si, tris) in by_slot.iter().enumerate() {
             let m = mat_of.get(si).copied().unwrap_or(0);
             let idx_acc = if let Some(w) = first {
                 w.indices[si]
             } else {
-                let idx: Vec<u32> = if textured {
-                    let r = (corner_base..corner_base + 3 * tris.len() as u32).collect();
-                    corner_base += 3 * tris.len() as u32;
-                    r
+                let idx: Vec<u32> = if let Some(m) = &own_merge {
+                    let corners = corner_base..corner_base + 3 * tris.len();
+                    corner_base = corners.end;
+                    m.of[corners].to_vec()
                 } else {
                     tris.iter().flat_map(|&i| vert_of[i]).collect()
                 };
-                (!idx.is_empty()).then(|| {
+                idx.iter().max().map(|&last| {
                     let idx_off = bin.len();
-                    for i in &idx {
-                        bin.extend_from_slice(&i.to_le_bytes());
+                    // 65535 is the restart value of a 16-bit list, so it is no index
+                    let short = last < u32::from(u16::MAX);
+                    for &i in &idx {
+                        if short {
+                            bin.extend_from_slice(&(i as u16).to_le_bytes());
+                        } else {
+                            bin.extend_from_slice(&i.to_le_bytes());
+                        }
                     }
                     let idx_view = buffer_views.len();
                     buffer_views.push(serde_json::json!({
@@ -3594,9 +3588,13 @@ fn build_glb(
                         "target": 34963,
                     }));
                     accessors.push(serde_json::json!({
-                        "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
-                        "count": idx.len(),
+                        "bufferView": idx_view, "componentType": if short { 5123 } else { 5125 },
+                        "type": "SCALAR", "count": idx.len(),
                     }));
+                    // the next view holds 4-byte numbers
+                    while !bin.len().is_multiple_of(4) {
+                        bin.push(0);
+                    }
                     accessors.len() - 1
                 })
             };
@@ -3607,11 +3605,8 @@ fn build_glb(
             if let Some(a) = tan_acc.filter(|_| normal_set(si).is_some()) {
                 attrs["TANGENT"] = serde_json::json!(a);
             }
-            if let Some(a) = uv_acc {
-                attrs["TEXCOORD_0"] = serde_json::json!(a);
-            }
-            for (k, a) in metric_accs.iter().enumerate() {
-                attrs[format!("TEXCOORD_{}", k + 1)] = serde_json::json!(a);
+            for (k, a) in uv_accs.iter().enumerate() {
+                attrs[format!("TEXCOORD_{k}")] = serde_json::json!(a);
             }
             primitives.push(serde_json::json!({
                 "attributes": attrs,
@@ -3623,16 +3618,19 @@ fn build_glb(
             continue;
         }
         if p.first == Some(pi) {
-            let uvs = uv_acc.filter(|_| uv_of_shape).map(|a| share::Uvs {
-                accs: std::iter::once(a)
-                    .chain(metric_accs.iter().copied())
-                    .collect(),
-                offs: uv_offs.clone(),
+            let uvs = uv_of_shape.then_some(share::Uvs {
+                accs: uv_accs,
+                sets: uvs,
             });
-            let tangents = tan_acc.map(|a| (tan_sets, a));
+            let tangents = tan_acc.zip(tan).map(|(acc, values)| share::Tangents {
+                sets: tan_sets,
+                acc,
+                values,
+            });
             let w = share::Written {
                 textured,
-                pos_off,
+                merge: own_merge,
+                pos,
                 normals,
                 pos_acc,
                 nrm_acc,

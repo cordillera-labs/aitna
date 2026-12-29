@@ -64,10 +64,13 @@ fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
         let idx = &doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
         assert_eq!(pos["componentType"], 5126);
         assert_eq!(pos["type"], "VEC3");
-        assert_eq!(idx["componentType"], 5125);
+        let short = idx["componentType"] == 5123;
+        assert!(short || idx["componentType"] == 5125);
+        let last = read_indices(g, prim).into_iter().max().unwrap();
+        assert_eq!(short, last < 65535, "16 bits when each index fits, and 65535 is no index");
         assert_eq!(idx["type"], "SCALAR");
         // the views the accessors point at must fit the BIN chunk exactly.
-        for (acc, elem) in [(pos, 12usize), (idx, 4usize)] {
+        for (acc, elem) in [(pos, 12usize), (idx, if short { 2 } else { 4 })] {
             let view = &doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
             let off = view["byteOffset"].as_u64().unwrap() as usize;
             let len = view["byteLength"].as_u64().unwrap() as usize;
@@ -445,8 +448,8 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
     }
     assert_eq!(textured, 7);
 
-    // a textured part is UN-INDEXED: one position per triangle corner, and a
-    // TEXCOORD_0 of the same length.
+    // a textured part has a TEXCOORD_0 as long as its positions, and equal corners are
+    // one vertex.
     for n in doc["nodes"].as_array().unwrap() {
         let Some(mi) = n["mesh"].as_u64() else { continue };
         let prim = &doc["meshes"][mi as usize]["primitives"][0];
@@ -458,7 +461,9 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
         assert_eq!(uv["type"], "VEC2");
         assert_eq!(uv["count"], pos["count"], "one UV per position");
         let idx = &doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
-        assert_eq!(idx["count"], pos["count"], "un-indexed: one corner per index");
+        let used: std::collections::HashSet<usize> = read_indices(&glb, prim).into_iter().collect();
+        assert_eq!(used.len() as u64, pos["count"].as_u64().unwrap(), "each vertex is used");
+        assert!(used.len() < idx["count"].as_u64().unwrap() as usize, "equal corners merge");
     }
 }
 
@@ -910,13 +915,18 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// their vertices in the GLB"): two parts of `weld_probe` are one shape, so the file has 8
 /// meshes for 9, and 24 accessors for 27. Through the nodes, each corner of each part has
 /// its previous position within 3e-8 of the size, and its normal.
+///
+/// Re-pinned a seventh time, deliberately, for the vertices and the indices (DECISIONS,
+/// "Equal corners of a textured part are one vertex"): the two textured assets write fewer
+/// vertices, and all three write 16-bit indices. Read through the indices, each corner has
+/// the same bits in each attribute as before.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 2_078_920, 0xc7b2_5d64_cb4d_65e3),
-        ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
-        ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
+        ("eval__programs__weld_probe.aitna", 1_575_996, 0xb4c9_45a2_e05e_a1ff),
+        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x5468_56b6_fd76_05a6),
+        ("eval__programs__tex_flow_probe.aitna", 5_348, 0xf1a1_498d_c0e8_8350),
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
@@ -1783,8 +1793,8 @@ fn a_pitch_leaf_in_a_solid_tree_is_metric_and_not_reported() {
 //  The texture-space position (texture-sort plan §2.4, §12.1, R13, R18)        //
 // --------------------------------------------------------------------------- //
 
-/// One part's accessor `attr` (`TEXCOORD_0`, `POSITION`, …), found by the part
-/// node's name. An instance part carries a namespaced name, so the match also
+/// One part's accessor `attr` (`TEXCOORD_0`, `POSITION`, …) at each CORNER of each
+/// triangle, read through the indices. The part is found by its node's name. An instance part carries a namespaced name, so the match also
 /// takes the name's first segment.
 fn part_attr(glb: &Glb, part: &str, attr: &str) -> Vec<f32> {
     let node = glb.doc["nodes"]
@@ -1801,10 +1811,30 @@ fn part_attr(glb: &Glb, part: &str, attr: &str) -> Vec<f32> {
         })
         .unwrap_or_else(|| panic!("no part node {part}: {}", glb.doc["nodes"]));
     let mesh = &glb.doc["meshes"][node["mesh"].as_u64().unwrap() as usize];
-    let acc = mesh["primitives"][0]["attributes"][attr]
+    let prim = &mesh["primitives"][0];
+    let acc = prim["attributes"][attr]
         .as_u64()
         .unwrap_or_else(|| panic!("{part}: no {attr}")) as usize;
-    read_f32(glb, acc)
+    let values = read_f32(glb, acc);
+    let n = if attr.starts_with("TEXCOORD") { 2 } else { 3 };
+    read_indices(glb, prim)
+        .into_iter()
+        .flat_map(|v| values[n * v..n * v + n].to_vec())
+        .collect()
+}
+
+/// The indices of a primitive.
+fn read_indices(g: &Glb, prim: &Value) -> Vec<usize> {
+    let acc = &g.doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
+    let view = &g.doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+    let off = view["byteOffset"].as_u64().unwrap() as usize;
+    let short = acc["componentType"] == 5123;
+    (0..acc["count"].as_u64().unwrap() as usize)
+        .map(|i| match short {
+            true => u16::from_le_bytes(g.bin[off + 2 * i..off + 2 * i + 2].try_into().unwrap()) as usize,
+            false => u32::from_le_bytes(g.bin[off + 4 * i..off + 4 * i + 4].try_into().unwrap()) as usize,
+        })
+        .collect()
 }
 
 /// The span of every `stride`-th value from `offset`.
@@ -2114,16 +2144,9 @@ fn world_corners(g: &Glb, name: &str) -> Vec<[f64; 3]> {
     let prim = &g.doc["meshes"][nodes[at.unwrap()]["mesh"].as_u64().unwrap() as usize]
         ["primitives"][0];
     let pos = read_f32(g, prim["attributes"]["POSITION"].as_u64().unwrap() as usize);
-    let acc = &g.doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
-    let off = g.doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize]["byteOffset"]
-        .as_u64()
-        .unwrap() as usize;
-    let mut out: Vec<[f64; 3]> = (0..acc["count"].as_u64().unwrap() as usize)
-        .map(|i| {
-            let b = &g.bin[off + 4 * i..off + 4 * i + 4];
-            let v = u32::from_le_bytes(b.try_into().unwrap()) as usize;
-            [0, 1, 2].map(|k| f64::from(pos[3 * v + k]))
-        })
+    let mut out: Vec<[f64; 3]> = read_indices(g, prim)
+        .into_iter()
+        .map(|v| [0, 1, 2].map(|k| f64::from(pos[3 * v + k])))
         .collect();
     while let Some(i) = at {
         let arr = |k: &str| serde_json::from_value::<Vec<f64>>(nodes[i][k].clone()).ok();
@@ -2139,4 +2162,19 @@ fn world_corners(g: &Glb, name: &str) -> Vec<[f64; 3]> {
         });
     }
     out
+}
+
+/// A textured box has 36 corners and 24 vertices: three at each point, one for each face.
+#[test]
+fn equal_corners_of_a_textured_part_are_one_vertex() {
+    let src = "x = shape {\n  \
+               let grain = material(roughness: texture(pattern: noise, scale: 4))\n  \
+               part a = cube(1)\n  finish a with:grain\n}\n";
+    let (glb, _) = realize_src(src, "x", None);
+    let prim = |i: usize| glb.doc["meshes"][i]["primitives"][0].clone();
+    let at = |a: &str| glb.doc["accessors"][prim(0)["attributes"][a].as_u64().unwrap() as usize].clone();
+    assert_eq!(read_indices(&glb, &prim(0)).len(), 36);
+    for a in ["POSITION", "NORMAL", "TEXCOORD_0"] {
+        assert_eq!(at(a)["count"], 24, "{a}");
+    }
 }

@@ -36,13 +36,17 @@ impl Glb {
         let v = &self.doc["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
         let off = v["byteOffset"].as_u64().unwrap_or(0) as usize;
         let n = a["count"].as_u64().unwrap() as usize;
-        let at = |o: usize| self.bin[o..o + 4].try_into().unwrap();
-        let int = a["componentType"] == 5125;
+        let size = if a["componentType"] == 5123 { 2 } else { 4 };
         (0..n)
             .map(|i| {
                 std::array::from_fn(|k| {
-                    let w = at(off + 4 * (N * i + k));
-                    if int { u32::from_le_bytes(w) as f64 } else { f32::from_le_bytes(w) as f64 }
+                    let o = off + size * (N * i + k);
+                    let b = &self.bin[o..o + size];
+                    match a["componentType"].as_u64().unwrap() {
+                        5123 => u16::from_le_bytes(b.try_into().unwrap()) as f64,
+                        5125 => u32::from_le_bytes(b.try_into().unwrap()) as f64,
+                        _ => f32::from_le_bytes(b.try_into().unwrap()) as f64,
+                    }
                 })
             })
             .collect()
