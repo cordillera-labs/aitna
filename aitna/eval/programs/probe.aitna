@@ -37,8 +37,8 @@ probe = shape {
   part cone_vents = grid(rows: 2, cols: 6, spread: (0.35, 0.18)) on cone_face of { cube((0.025, 0.025, 0.012)) }
   # === THRUSTER BELL (frustum solid for robust backend; shell via cone) ===
   # Use a frustum (cone with r_top) as the engine bell housing
-  let bell_outer: Solid = cone(r_base: 0.24, height: 0.28, r_top: 0.12)
-  let bell_inner: Solid = cone(r_base: 0.22, height: 0.28, r_top: 0.1)
+  let bell_outer: Solid = cone(radius_base: 0.24, height: 0.28, radius_top: 0.12)
+  let bell_inner: Solid = cone(radius_base: 0.22, height: 0.28, radius_top: 0.1)
   part thruster_bell = bell_outer ∖ bell_inner |> move((0, 0, -0.62))
   # Instruments on the conical bell face — spread only (conical = normalized-only)
   let bell_cone_face: Surface = conical(axis: (0, 0, 1)) on bell_outer

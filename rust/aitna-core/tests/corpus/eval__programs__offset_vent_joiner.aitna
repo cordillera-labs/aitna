@@ -1,0 +1,28 @@
+# Offset vent joiner: a low wide box, a smaller square box higher and further
+# along +X, and a closed straight-walled duct between their facing end faces.
+offset_vent_joiner = shape {
+  param inlet_length: distance in 0.8..1.6 = 1.2
+  param inlet_width:  distance in 0.7..1.4 = 1.0
+  param inlet_height: distance in 0.2..0.4 = 0.3
+
+  param outlet_side:   distance in 0.3..0.55 = 0.4
+  param outlet_length: distance in 0.4..0.8  = 0.5
+
+  # Horizontal gap between the two end faces, and the height difference of the
+  # box centres. The ranges keep the two end faces the nearest pair of faces.
+  param duct_run:  distance in 0.9..1.4  = 1.2
+  param duct_rise: distance in 0.45..0.7 = 0.6
+
+  let outlet_x: Distance = inlet_length / 2 + duct_run + outlet_length / 2
+
+  let inlet_box: Solid = cube((inlet_length, inlet_width, inlet_height))
+  let outlet_box: Solid = cube((outlet_length, outlet_side, outlet_side)) |> move((outlet_x, 0, duct_rise))
+
+  # bridge reads the two built solids, so the duct follows every box dimension.
+  let joining_duct: Solid = bridge(inlet_box, outlet_box)
+
+  part vent_body = inlet_box ∪ joining_duct ∪ outlet_box
+
+  let sheet_metal: Material = material(base_colour:(0.45, 0.48, 0.5), metallic: 0.9, roughness: 0.4)
+  finish vent_body with:sheet_metal
+}

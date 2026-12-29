@@ -13,7 +13,7 @@ fan_head = shape {
 }
 
 desk_fan = shape {
-  part base = cone(r_base:0.13, height:0.025, r_top:0.1) |> move((0, 0, 0.0125))
+  part base = cone(radius_base:0.13, height:0.025, radius_top:0.1) |> move((0, 0, 0.0125))
   anchor base_top = (cap(at:end) on base) @ center
 
   part column = cyl(radius:0.01, height:0.28)

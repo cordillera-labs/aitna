@@ -1,0 +1,75 @@
+{
+  "advisories": [
+    {
+      "code": "I-HIDDEN",
+      "parts": [
+        "pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cloth",
+        "pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "finials",
+        "uprights"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "pole",
+        "uprights"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pole",
+          "uprights",
+          0.044903702992593955
+        ],
+        [
+          "uprights",
+          "finials",
+          0.015000105129652237
+        ],
+        [
+          "cloth",
+          "pole",
+          0.001995544039784124
+        ]
+      ],
+      "parts": [
+        "cloth",
+        "finials",
+        "pole",
+        "uprights"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "cloth",
+    "finials",
+    "pole",
+    "uprights"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/festival_banner.aitna",
+  "shape": "festival_banner",
+  "tier": "animation"
+}

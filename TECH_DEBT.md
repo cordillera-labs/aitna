@@ -89,22 +89,19 @@ coerce exactly three positional scalars to `(x, y, z)`; the lone-arg form
 (`point((x,y,z))` / `point(pos)`) is unchanged. Locked by `eval_geo`'s
 `flat_point_args_coerce_like_the_tuple_form` + `anchor_probe` (which now authors the
 flat form, so the whole differential covers it byte-exact). Other flat counts
-(`point(0,0)`, `point(0,0,1,2)`) still fall to the lone-arg `_v3` path — no NEW
-silent trap introduced, but not validated either (the checker does not arity-check
-`point` at all).
+(`point(0,0)`, `point(0,0,1,2)`) are `E-ARG` since 2026-12-28 (`vocab.SIGNATURES`).
 
 **Still debt:**
 - Q1 is unimplemented for every OTHER vector head (`move`, `scale`, `cube`, …) —
   they require the explicit tuple (they `E-ARG` on the flat form).
-- The checker accepts any `point` arity clean; ideally it validates "1 vector or 3
-  scalars" and rejects `point(0, 0)` loudly (with matching Rust `sem::check`).
 
 **Exit — SEQUENCED (agreed 2026-07-24). The general fix splits in two with different
 timing/risk; do NOT do it as one corpus-wide pass, and there is NO forcing function
 (`point`'s silent trap is closed; every other head fails loud), so this is
 schedule-when-convenient.**
 
-1. **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
+1. **DONE 2026-12-28: `vocab.SIGNATURES` is that table (DECISIONS, "Nothing is ignored").**
+   **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
    S3 retirements settle so it doesn't collide with in-flight gate retargets).**
    Consolidate the scattered per-head arity/sort checks into ONE table-driven
    validator keyed on the SAME param spec the evaluator reads (`vocab.PRIM_PARAMS` /
@@ -1377,32 +1374,19 @@ and its readers, or move `Piece` out of the serde tier. Until then the Cargo.tom
 claim that the default build proves the front end stands alone is false, and
 `cargo test` cannot catch it (the self dev-dependency unifies the feature in).
 
-## The round's vertex patch reproduces Blender's SURFACE, not its parameterisation (2026-08-03)
+## The facets of a ball corner are fitted to Blender, not derived (2026-08-03, 2026-12-29)
 
-`bevel.rs` builds a `round`'s corner as a patch on the sphere of radius `w`
-about the vertex incentre. That surface is MEASURED, exactly: every one of the
-19 vertices of Blender 5.2's corner patch on a size-2 cube at width 0.2 and
-segments 4 is exactly 0.2 from `(0.8, 0.8, 0.8)`.
+Where all the edges of a corner are round, both kernels put facets on one ball of radius `w`. Each vertex of both
+is on that ball (`bevel_cuts.rs` holds it for 2 to 9 steps). Two choices of the facets do not enclose one volume, so
+the choice has a measured cost. Until 2026-12-29 the port used a fan, and about 18 corpus parts were outside the
+tolerances. `bevel.rs::emit_blocks` now has the count of facets of Blender, in the same blocks, and one constant,
+`PULL` = 0.48, for the place of the inner lines. It is FITTED to measured vertices. The volume of a corner agrees to
+3e-4 of `w³`, and a vertex is up to 0.02 `w` from the one of Blender, along the ball.
 
-What the port does NOT reproduce is Blender's ADJ parameterisation of that
-patch — three `3x3` blocks meeting at the sphere point in the mean direction,
-12 quads in all. Two inscribed polygonisations of one spherical cap do not
-enclose the same volume, so the choice of density is a measured trade: a
-`segments`-deep concentric fan lands 1.6e-4 relative OVER the reference's
-7.787069096552, and a `segments/2`-deep one 5.0e-5 UNDER it. The port ships
-`segments/2`, which is Blender's own block depth.
+**Cost:** ten entries of `KNOWN_DIVERGENCES` went. A round with a large `w` for the size of its part can still pass
+1e-4 in volume.
 
-**Cost:** about 18 corpus parts sit just outside the ε gate's volume and
-sampled-distance tolerances — 1e-5 to 5e-4 relative in volume, up to 3e-3
-absolute in a probe distance. `agent-plans/2026-08-03-realizer-port.md`
-Part 6 step 5 lists them by name.
-
-**Exit:** recover the ADJ block parameterisation from measurement. The
-boundary and the centre are already known exactly; what is missing is the rule
-for each block's interior points. A Coons patch on the direction sphere and a
-normalised mean of the four neighbours both land ~1e-3 off the measured
-`(0.878455, 0.878455, 0.966402)`, so the rule is neither. Until it is
-recovered, the residual is a reviewed number, not a hidden one.
+**Exit:** none is needed while each vertex is on the ball. Do not fit further constants.
 
 ## A chamfer on a BOOLEAN result drifts from the reference (2026-08-03)
 
@@ -2916,3 +2900,24 @@ clip is two keys"). Two other places do not:
 * **The live view of the IDE.** It draws a line between the samples of the channel tables,
   so a jump slides across one sample. The staged preview and the export are right.
   **Exit:** put the jumps beside the tables (`ChannelTracks::browser_json`).
+
+## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
+
+The reference builds extra triangles of zero volume on some flat faces. The mesh gate sees
+them only through `closed`, `euler` and `probe_dist`, because it does not compare the area.
+Measured on a fork of `stewart_platform` that was a weld of two boxes with discs, united with
+a web that shares their side planes, then cut by a pin hole: the area of the reference is up
+to 46 % over the area of the port at a tilt, and the volume is equal to 1e-6. The Rust mesh,
+and so each export, is correct. Such a fold also makes a false `W-CLASH`, because the midpoint
+of its edge lies in the pin, and the winding number confirms a point on the surface.
+
+The same fork as one hull with a slot and a hole has no fold at each tilt, so the asset uses
+that form.
+
+A second case of the same class: `outline ∖ disc |> extrude |> bevel` moves one point of the
+beveled rim by about 1 mm on a 0.4 plate, near the seam that joins the hole to the outline.
+The asset bevels the plate first and cuts the window after it.
+
+**Exit:** find whether the n-gon of the EXACT solver or its triangulation (`loop_triangles`)
+is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
+that step is not the only cause. Compare the area in the mesh gate.

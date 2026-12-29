@@ -246,7 +246,7 @@ fn mat_is_identity(mat: &Mat4) -> bool {
 
 /// Strip Xf transforms AND cosmetic Bevel wrappers, accumulating the transform
 /// outer→inner (`_peel_xf`, `chart.py:139`).
-fn peel_xf(geo: &Geo) -> (&Geo, Mat4) {
+pub(crate) fn peel_xf(geo: &Geo) -> (&Geo, Mat4) {
     let mut mat = Mat4::IDENT;
     let mut cur = geo;
     loop {
@@ -1106,11 +1106,19 @@ fn rotate(vec: V3, axis: V3, ang: f64) -> V3 {
 /// +X, up +Y)` along a rail — a twin of the realizer's, so a ribbon/tube chart
 /// sits on the realized mesh. `_len(axis)` + `atan2` + Rodrigues (naive sqrt for
 /// the axis length; `atan2` is 0-ULP).
+///
+/// On a CLOSED rail (the last point repeats the first) the tangents wrap, and the
+/// twist that a loop out of one plane collects is spread along the rail by arc
+/// length, as the realizer does. The last frame is then the first frame.
 fn section_frames(pts: &[V3]) -> Vec<(V3, V3, V3)> {
+    let closed = closed_loop3(pts);
+    let pts = if closed { &pts[..pts.len() - 1] } else { pts };
     let n = pts.len();
     let tg: Vec<V3> = (0..n)
         .map(|i| {
-            let d = if i == 0 {
+            let d = if closed {
+                sub(pts[(i + 1) % n], pts[(i + n - 1) % n])
+            } else if i == 0 {
                 sub(pts[1], pts[0])
             } else if i == n - 1 {
                 sub(pts[n - 1], pts[n - 2])
@@ -1140,6 +1148,29 @@ fn section_frames(pts: &[V3]) -> Vec<(V3, V3, V3)> {
         }
         out.push((pts[i], u, v));
     }
+    if !closed {
+        return out;
+    }
+    let mut u_end = out[n - 1].1;
+    let axis = cross(tg[n - 1], t0);
+    if length(axis) > 1e-9 {
+        let ang = libm::atan2(length(axis), dot(tg[n - 1], t0));
+        u_end = rotate(u_end, norm(axis), ang);
+    }
+    let drift = libm::atan2(dot(cross(u_end, out[0].1), t0), dot(u_end, out[0].1));
+    if drift.abs() >= 1e-9 {
+        let seg: Vec<f64> = (0..n).map(|i| dist3(pts[(i + 1) % n], pts[i])).collect();
+        let s = neumaier_sum(seg.iter().copied());
+        let total = if s == 0.0 { 1.0 } else { s };
+        let mut acc = 0.0;
+        for i in 0..n {
+            let roll = drift * (acc / total);
+            let (p, ui, vi) = out[i];
+            out[i] = (p, rotate(ui, tg[i], roll), rotate(vi, tg[i], roll));
+            acc += seg[i];
+        }
+    }
+    out.push(out[0]);
     out
 }
 
@@ -1387,8 +1418,12 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
         let rx = (x - cx) * facing_flip; // inner wall faces the hole
         let ry = (y - cy) * facing_flip;
         let nrm = norm(add(mul(eu, rx), mul(evv, ry)));
-        let t_v = norm(add(mul(eu, dx), mul(evv, dy))); // around the tube
-        (o, nrm, t, t_v)
+        let around = add(mul(eu, dx), mul(evv, dy)); // around the tube
+        // The normal is that of the tube, and `t` and `around` are chords of its samples.
+        // They lean by up to half a step, and a frame that leans shears the part on it.
+        let t_u = norm(sub(t, mul(nrm, dot(t, nrm))));
+        let t_v = norm(cross(nrm, t_u));
+        (o, nrm, t_u, if dot(t_v, around) > 0.0 { t_v } else { mul(t_v, -1.0) })
     });
     let mut ch = Chart::new(sample_fn, e_u, e_v);
     ch.metric = false;
@@ -2324,6 +2359,110 @@ mod piece_coherence {
                 Piece::Cubic { .. } => "Cubic",
             })
             .collect()
+    }
+
+    /// The chart of a tube uses the frames of its wall, on an open rail and round the
+    /// seam of a closed one. The tilted loop is not in one plane, so its wall turns (AF-177).
+    #[test]
+    fn a_tube_chart_has_the_frames_of_the_wall() {
+        use crate::vecnorm::dist3;
+        let points = "(0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0), (0.05, -0.5, -0.15)";
+        for (rail, closed) in [
+            ("circle(1)".to_string(), true),
+            (format!("catmull([(0.6, 0, 0.1), {points}, (0.6, 0, 0.1)])"), true),
+            (format!("catmull([(0.6, 0, 0.1), {points}])"), false),
+        ] {
+            let (pts, _) = parts(&path(&rail));
+            let ring = if closed { &pts[..pts.len() - 1] } else { &pts[..] };
+            let mut wall = crate::realize::section_frames(ring, closed);
+            if closed {
+                wall.push(wall[0]);
+            }
+            let chart = super::section_frames(&pts);
+            assert_eq!(chart.len(), wall.len());
+            for (i, (c, w)) in chart.iter().zip(&wall).enumerate() {
+                let off = dist3(c.1, w.1).max(dist3(c.2, w.2));
+                assert!(off < 1e-9, "{rail}: frame {i}");
+            }
+        }
+    }
+
+    /// The frame `(point, section x, section y)` of a tube along the EXACT closed
+    /// `catmull` through `net`, at the fraction `u` of its length, with no use of the chart
+    /// or the realizer: tangents from the derivative of the pieces, the smallest turn from
+    /// step to step, and the turn that is left at the seam spread by arc length.
+    fn exact_wall(net: &[V3], u: f64) -> [V3; 3] {
+        use super::{add, cross, dot, mul, norm, sub};
+        use crate::vecnorm::dist3;
+        let (mut pts, mut tan) = (Vec::new(), Vec::new());
+        for (c0, c1, c2, c3, _) in crate::pathmath::catmull_pieces(net) {
+            for s in 0..400 {
+                let t = f64::from(s) / 400.0;
+                let at = |k: usize| c0[k] + t * (c1[k] + t * (c2[k] + t * c3[k]));
+                let slope = |k: usize| c1[k] + t * (2.0 * c2[k] + t * 3.0 * c3[k]);
+                pts.push([at(0), at(1), at(2)]);
+                tan.push(norm([slope(0), slope(1), slope(2)]));
+            }
+        }
+        let n = pts.len();
+        let mut xs = vec![norm(cross([0.0, 0.0, 1.0], tan[0]))];
+        for i in (1..n).chain([0]) {
+            let x = xs[xs.len() - 1];
+            xs.push(norm(sub(x, mul(tan[i], dot(x, tan[i])))));
+        }
+        let left = dot(cross(xs[n], xs[0]), tan[0]).atan2(dot(xs[n], xs[0]));
+        let mut acc = vec![0.0];
+        for i in 0..n {
+            acc.push(acc[i] + dist3(pts[i], pts[(i + 1) % n]));
+        }
+        let far = |i: usize| (acc[i] / acc[n] - u).abs();
+        let i = (0..n).min_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap();
+        let a = left * acc[i] / acc[n];
+        let x = add(mul(xs[i], a.cos()), mul(cross(tan[i], xs[i]), a.sin()));
+        [pts[i], x, cross(tan[i], x)]
+    }
+
+    /// A mount on a closed sweep lies on the exact surface of the tube, before, at and after
+    /// the seam (AF-177). The wall has 10 steps for each span, so the limits are the error of
+    /// that sampling: the mount was up to 23 degrees off.
+    #[test]
+    fn a_mount_on_a_closed_tube_is_on_the_exact_wall() {
+        use super::{dot, mul, sub, sweep_tube_chart, Chart};
+        let bar = path("quad(0.12, 0.12)");
+        let wall = |rail: &str| sweep_tube_chart(Some(&bar), Some(&path(rail)), "outward").unwrap();
+        let check = |ch: &Chart, u: f64, [p, x, y]: [V3; 3], deg: f64, mm: f64| {
+            for (v, n) in [(0.125, mul(y, -1.0)), (0.375, x), (0.625, y), (0.875, mul(x, -1.0))] {
+                let f = ch.sample(u, v);
+                let off = dot(f.1, n).clamp(-1.0, 1.0).acos().to_degrees();
+                let high = 1000.0 * (dot(sub(f.0, p), n) - 0.06).abs();
+                assert!(off < deg && high < mm, "u={u} v={v}: {off} degrees, {high} mm");
+            }
+        };
+        // a ring in one plane: the exact wall is known in closed form
+        let ring = wall("circle(1)");
+        for u in [0.0, 1.0 / 48.0, 47.0 / 48.0, 0.5] {
+            let (s, c) = (std::f64::consts::TAU * u).sin_cos();
+            check(&ring, u, [[c, s, 0.0], [-c, -s, 0.0], [0.0, 0.0, 1.0]], 1e-3, 1e-3);
+        }
+        for tilt in [0.0, 1.0] {
+            let net: Vec<V3> = [
+                [0.6, 0.0, 0.1],
+                [0.35, 0.5, -0.1],
+                [-0.4, 0.42, 0.2],
+                [-0.55, -0.1, 0.0],
+                [0.05, -0.5, -0.15],
+                [0.6, 0.0, 0.1],
+            ]
+            .map(|p| [p[0], p[1], p[2] * tilt])
+            .to_vec();
+            let text: Vec<String> =
+                net.iter().map(|p| format!("({}, {}, {})", p[0], p[1], p[2])).collect();
+            let ch = wall(&format!("catmull([{}])", text.join(", ")));
+            for u in [0.99, 0.998, 0.0, 0.002, 0.01, 0.25, 0.5, 0.75] {
+                let deg = if u == 0.0 { 0.5 } else { 4.0 };
+                check(&ch, u, exact_wall(&net, u), deg, 1.5);
+            }
+        }
     }
 
     #[test]

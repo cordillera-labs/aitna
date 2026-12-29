@@ -15,10 +15,16 @@ the same GLB writer. It does **not** execute WASM, Blender or Node.
     aitna export glb moving.aitna --clip loop=drive,turn -o moving.glb
     aitna export glb model.aitna --params '{"width":1.2}' -o model.glb
     aitna export glb model.aitna --texture-size auto -o model.glb
+    aitna export glb model.aitna --allow-partial -o model.glb
     aitna export glb model.aitna --texture-size 2048 -o model-detail.glb
 
-Output defaults to the source name with a .glb extension. Exports fail
-closed when geometry has failed parts, rather than publishing partial GLBs.
+Output defaults to the source name with a .glb extension. The export checks the
+program first: with an `E-` code it prints each error with its line, writes no
+file and returns a nonzero status. An export that would
+lose a part writes no file, returns a nonzero status, and names each lost part
+with its line and the reason. `--allow-partial` writes the other parts, and
+reports each lost one as a warning. A part that denotes `∅`, because a parameter
+turns it off, is not lost.
 The browser WASM entry keeps its existing signature and virtual-workspace
 confinement. The native CLI resolves relative image files from the source
 file's directory instead of the shell's current working directory.

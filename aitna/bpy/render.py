@@ -10,6 +10,7 @@ import dataclasses
 import heapq
 import json
 import math
+import re
 import os
 import sys
 import base64
@@ -1359,7 +1360,7 @@ def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
 PROV_FALLBACKS = []
 
 
-def _polys_from_geo(obj, geo, bdir=None):
+def _polys_from_geo(obj, geo, bdir=None, made=None):
     """Boolean PROVENANCE: faces of `obj` contributed by `geo` (the operand a
     union/diff/intersect consumed). FAST PATH — read the `aitna_prov` face id layer
     the realizer stamped (see realize._stamp_prov) and keep faces whose id is in the
@@ -1368,7 +1369,8 @@ def _polys_from_geo(obj, geo, bdir=None):
     faces (id 0) exist and the id set matched none, drop to the proximity probe below."""
     if geo is None:
         return set()
-    ids = G.prov_ids(geo)
+    # `made: bevel` keeps the faces that a bevel made on the operand
+    ids = G.made_ids(geo, made) if made else G.prov_ids(geo)
     a = obj.data.attributes.get(R.PROV_ATTR)
     if ids and a is not None and a.domain == "FACE" and a.data_type == "INT":
         vals = a.data
@@ -1382,6 +1384,8 @@ def _polys_from_geo(obj, geo, bdir=None):
         PROV_FALLBACKS.append((ids, "prov-layer has unknown (0) faces; id set matched none"))
     else:
         PROV_FALLBACKS.append((ids, "prov-layer absent (remesh?) or operand untagged"))
+    if made:                                   # the surface of the operand has no such face
+        return set()
     return _polys_from_geo_proximity(obj, geo, bdir)
 
 
@@ -1414,17 +1418,26 @@ def _polys_from_geo_proximity(obj, geo, bdir=None):
     return out
 
 
-def _polys_side(obj, which):
-    """A `double_sided`/slab front or back face group. The slab is thin along one
-    axis; split its broad faces by sign on that axis (front = +, back = −). An
-    approximation (no provenance from Solidify), but stable for flat panels. A bare
-    (un-thickened) double_sided is a SINGLE face shown both ways — if the requested
-    side has no distinct geometry, fall back to that one face so it still paints."""
+def _polys_side(obj, which, geo=None):
+    """The faces of the front or the back of a slab: `.front` and `.back` (op-sem §3.4).
+
+    A slab is a sheet that `thicken`, `extrude` or `shell` gave a thickness. A face is on
+    the front when its normal agrees with the front normal of the SHEET at the nearest
+    point, and on the back when it is opposite. The sheet carries every transform of the
+    slab, so a turn never changes the answer. `select::side` is the Rust twin.
+
+    A value with no slab in it keeps a rule of thumb: the sign of the world normal on the
+    thin axis. A bare sheet is one face for both sides."""
+    front = which == "front"
+    sheet = R.slab_sheet(geo) if geo is not None else None
+    if sheet is not None:
+        want = 0.5 if front else -0.5
+        return {p.index for p in obj.data.polygons
+                if (p.normal.dot(sheet(p.center)) - want) * want > 0}
     sums = [sum(p.area * abs(p.normal[k]) for p in obj.data.polygons) for k in range(3)]
     ax = sums.index(max(sums)) if any(sums) else 2
-    want_pos = which == "front"
     sel = {p.index for p in obj.data.polygons
-           if abs(p.normal[ax]) > 0.5 and (p.normal[ax] >= 0) == want_pos}
+           if abs(p.normal[ax]) > 0.5 and (p.normal[ax] >= 0) == front}
     if sel:
         return sel
     # no faces on this side → a thin sheet with one face; paint the broad face(s).
@@ -1462,6 +1475,36 @@ def _face_components(obj, idxs):
     return len({find(i) for i in idxs})
 
 
+_COPY_INDEX = re.compile(r"__\d+(?=__)")
+
+
+def _authored_runs(finishes):
+    """`[(first, owners)]` for each finish, in the order of the paint: one authored
+    `finish (<selector> on bank.body)` is one finish for each copy
+    (`evaluator._region_per_copy`), so "it painted nothing" is a verdict on the RUN of them, and
+    not on a copy that has no such face. `first` starts a run, and `owners` is the list of its
+    parts on the LAST finish of the run and None before that.
+
+    Two neighbours are of one run when they differ in the copy index of the owner only: the same
+    selector, material, uv and specificity. Rust twin: `review.rs::authored_runs`."""
+    def key(f):
+        t = f.target
+        if t[0] != "region" or not t[1] or t[2].get("kind") == "provenance":
+            return None
+        own = t[1].replace("::", "__")
+        bare = _COPY_INDEX.sub("", own)
+        return None if bare == own else (
+            bare, t[2], getattr(f.material, "mid", None) or id(f.material), f.uv, f.specificity)
+    keys = [key(f) for f in finishes]
+    out, run = [], []
+    for i, f in enumerate(finishes):
+        first = i == 0 or keys[i] is None or keys[i] != keys[i - 1]
+        run = [f.target[1]] if first else run + [f.target[1]]
+        last = i + 1 == len(finishes) or keys[i] is None or keys[i] != keys[i + 1]
+        out.append((first, run if last else None))
+    return out
+
+
 def _select_polys(obj, sel, bdir=None):
     """A region selector descriptor → the set of matching polygon indices on `obj`."""
     kind = sel.get("kind")
@@ -1473,7 +1516,7 @@ def _select_polys(obj, sel, bdir=None):
         return _polys_tubular(obj, sel.get("caps") or [],
                               sel.get("facing", "outward"), sel.get("rail"))
     if kind == "provenance":
-        polys = _polys_from_geo(obj, sel.get("geo"), bdir)
+        polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"))
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
             polys = polys & _polys_by_normal(obj, sel["normal"])
         return polys
@@ -1592,13 +1635,14 @@ def _bake_chart_uv(ob, idxs, sel, kind):
         return False
 
 
-def apply_finishes(objs, finishes, bdir=None, skip=None):
+def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
     """Assign materials per the finish manifest. Default clay first, then finishes in
     specificity order (all < part < side < region) so a more-specific finish wins on
     its faces. Part-level finishes recolour the whole object; side/region finishes
     resolve to a face set (normal / curved-face / boolean-provenance / slab-side) and
     paint only those polygons via an extra material slot. `skip` names parts already
-    coloured per-element by a cycling list (realize_parts) — leave them untouched."""
+    coloured per-element by a cycling list (realize_parts) — leave them untouched.
+    `geos` maps a part name to its value: `.front` reads the sheet of the slab there."""
     _FINISH_MAT_CACHE.clear()
     _DECAL_MAT_CACHE.clear()
     FINISH_MISS.clear()      # region finishes that resolved to zero faces (W-FINISH-EMPTY)
@@ -1639,7 +1683,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
     # keyframe the SAME materials: a single material for part/all/side/region, or the
     # per-entry cycle LIST for a per-copy cycle (a rigged button panel's lamps).
     fin_mat = {}
-    for f in sorted(finishes, key=lambda x: x.specificity):
+    ordered = sorted(finishes, key=lambda x: x.specificity)
+    painted = ambiguous = 0
+    for f, (first, run) in zip(ordered, _authored_runs(ordered)):
         uv = getattr(f, "uv", "")
         mat = build_finish_material(f.material, bdir, _projection_mode(f.material, uv))
         cyc = ([build_finish_material(m, bdir, _projection_mode(m, uv)) for m in f.cycle]
@@ -1689,13 +1735,15 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
         if not targets:
             print(f"  ! finish: no part '{owner}' to finish (skipped)")
             continue
-        painted = 0
+        if first:
+            painted = 0
+            ambiguous = 0        # `planar` faces that split into >1 disjoint component
         subkind = f.target[2].get("kind") if isinstance(f.target[2], dict) else None
         decal = f.target[2].get("decal") if isinstance(f.target[2], dict) else None
-        ambiguous = 0            # `planar` faces that split into >1 disjoint component
         chart_mat = None         # built lazily on first successful uv:chart bake
         for ob in targets:
-            idxs = (_polys_side(ob, f.target[2]) if kind == "side"
+            idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
+                    if kind == "side"
                     else _select_polys(ob, f.target[2], bdir))
             if not idxs:
                 continue
@@ -1754,11 +1802,16 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             painted += len(idxs)
         if chart_mat is not None:
             fin_mat[id(f)] = chart_mat
+        if run is None:
+            continue             # the last copy of the run speaks for all of them
+        # a run of copies has the name of the array and the part, `bank__body`
+        named = [owner] if len(run) == 1 else [o.replace("::", "__") for o in run]
+        where = "any part" if not owner else owner if len(run) == 1 \
+            else _COPY_INDEX.sub("", named[0])
         if painted and subkind == "planarplane" and ambiguous > 1:
-            where = owner if owner else "any part"
             FINISH_MISS.append({
                 "code": "W-FINISH-AMBIGUOUS",
-                "parts": [owner] if owner else [],
+                "parts": named if owner else [],
                 # EVIDENCE, not a verdict: the component count itself, so a port
                 # that counts over a different face unit can be graded on the
                 # NUMBER and not only on the `> 1` predicate
@@ -1770,22 +1823,18 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
                        f"specific selector) so it targets a single face",
             })
         if not painted:
-            where = owner if owner else "any part"
             sel = f.target[2] if len(f.target) > 2 and isinstance(f.target[2], dict) else {}
             selkind = sel.get("kind", kind)
             hint = ""
             if selkind in ("normal", "planarplane"):
                 hint = (" — a normal that matches no face is usually OFF-AXIS "
-                        "(e.g. (1,1,0) on a box); use a real face's outward normal. "
-                        "If the part is `attach`ed, a face-region is resolved in its "
-                        "PRE-attach frame and misses — finish it by whole-part name "
-                        "(`finish <part> with:…`), or finish the host's named surface")
+                        "(e.g. (1,1,0) on a box); use a real face's outward normal")
             elif selkind == "provenance":
                 hint = (" — the operand contributes no face here (it may be fully "
                         "carved away, or isn't part of this solid)")
             FINISH_MISS.append({
                 "code": "W-FINISH-EMPTY",
-                "parts": [owner] if owner else [],
+                "parts": named if owner else [],
                 "msg": f"finish on the {selkind} region of '{where}' matched no faces, "
                        f"so it painted nothing{hint}",
             })
@@ -1871,7 +1920,8 @@ def build(nodes, params):
                            out_cycle_mats=cyc_mats)
     rest = [f for f in finishes
             if not (f.cycle and f.target[0] == "part" and f.target[1] in group_parts)]
-    fin_mat, _fin_miss = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
+    fin_mat, _fin_miss = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join),
+                                         geos=dict(parts))
     # The SOLID bakes (`bake.py`): one atlas per material over every polygon that
     # carries it, now that every finish has painted. A Workbench render shows the
     # flat base colour only, so it skips the pixels (`bake.ALWAYS` forces them).
@@ -2198,7 +2248,7 @@ def pick_anim_param(sd, requested):
 
 
 def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
-              loop_secs=None):
+              loop_secs=None, once=False):
     """Keyframe the native rig over `nframes` — the shared drive core used by both
     render.main() and the geo tests, so both exercise the SAME path (not a
     re-implementation).  Direct joint channels follow their own sweep; coupled
@@ -2208,7 +2258,10 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
     Channels run at their RELATIVE rates inside one seamless loop: the GIF spans
     the loop duration T (lcm of the channel periods); a channel of period p runs
     T/p cycles, so a slow azimuth and a faster nod precess against each other.
-    Returns T (loop seconds, or None when no channel declared a period)."""
+    Returns T (loop seconds, or None when no channel declared a period).
+
+    With `once`, the clip plays one time: it lasts as long as its longest channel,
+    each channel stops at its last value, and key `nframes + 1` holds the end."""
     nodes = nodes if nodes is not None else PROGRAM
     base_dir = base_dir if base_dir is not None else BASE_DIR
     metas = [m for _, m in joint_keyed] + [m for _, m, _ in coupled]
@@ -2216,10 +2269,16 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
     # every channel (rig + appearance) precesses within one seamless GIF loop.
     T = loop_secs if loop_secs is not None else _loop_timebase([m.get("period") for m in metas])
     cyc = (lambda m: max(1, round(T / m["period"])) if (T and m.get("period")) else 1)
+
+    def values(m):
+        if not once:
+            return sweep_values(m, nframes, cyc(m))
+        n = T / m["period"] if (T and m.get("period")) else 1.0
+        return [_rigmath.sweep_value(m, i / nframes * n) for i in range(nframes + 1)]
     for nm, meta in joint_keyed:
-        keyframe_joint(rig[nm], sweep_values(meta, nframes, cyc(meta)))
+        keyframe_joint(rig[nm], values(meta))
     for pname, meta, targets in coupled:
-        sweep = sweep_values(meta, nframes, cyc(meta))
+        sweep = values(meta)
         tracks = {jn: [] for jn in targets}
         for s in sweep:
             dv = E.dof_values(sd, {pname: s}, program=nodes, base_dir=base_dir)
@@ -2893,7 +2952,9 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
        standard  — DEFAULT, "a plausible static model": W-EMPTY (a part built
                    nothing) + I-CARRY on animated joints + W-ZFIGHT (coincident
                    coplanar faces — a visible defect, motion or not) +
-                   W-LOFT-CROSS (a loft that passes through itself).
+                   W-LOFT-CROSS (a loft that passes through itself) +
+                   W-CUT-WIDE (a bevel that goes through a hole) +
+                   W-CUT-MISS (an edge that a selective cut did not find).
        animation — "a plausible animated model" (legacy alias: intensive):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
                    (volume interpenetration at rest, pairs named) + I-SEAM
@@ -2942,6 +3003,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.zfight_advisories(objs))                   # all tiers
     keep(seat_approx_advisories())                     # all tiers — I-SEAT-APPROX
     keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — W-LOFT-CROSS
+    keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
+    keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
     if tier >= 2:

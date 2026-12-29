@@ -1,0 +1,107 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body_shell",
+        "coaming_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body_shell",
+        "coaming_wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body_shell",
+        "seat_back"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body_shell",
+        "seat_pan"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "coaming_lip",
+        "coaming_wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "seat_back",
+        "seat_pan"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "body_shell",
+        "coaming_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_shell",
+          "coaming_wall",
+          0.02500003580932735
+        ],
+        [
+          "seat_pan",
+          "seat_back",
+          0.018470063761532027
+        ],
+        [
+          "coaming_wall",
+          "coaming_lip",
+          0.01399162381114956
+        ],
+        [
+          "body_shell",
+          "seat_pan",
+          0.004000000678875567
+        ]
+      ],
+      "parts": [
+        "body_shell",
+        "coaming_lip",
+        "coaming_wall",
+        "seat_back",
+        "seat_pan"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "body_shell",
+    "coaming_lip",
+    "coaming_wall",
+    "seat_back",
+    "seat_pan"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/river_kayak.aitna",
+  "shape": "river_kayak",
+  "tier": "animation"
+}

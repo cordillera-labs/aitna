@@ -11,9 +11,13 @@ The LEVEL of an expression is the number `c`, or None when the text does not sho
 number is a literal, or arithmetic on literals, directly or through a `let`. A `param`, a
 DOF and a binder have no number here, so a parameter never changes the sort.
 
+The operand of a `fill` gets `open_path = True` when the text shows that the path does not
+come back to its first point. The checker refuses it. The build refuses the rest.
+
 The Rust twin is `rust/aitna-core/src/level.rs`. The two files keep the same rules in the
 same order."""
 from __future__ import annotations
+import math
 from dataclasses import fields, is_dataclass
 from typing import Optional
 
@@ -24,6 +28,8 @@ _FLAT = {"disc", "quad", "square", "ngon", "polygon", "annulus", "sector", "plan
          "circle", "rect"}
 # ops that keep a flat shape in its plane, whatever their settings are
 _KEEP = {"rotz", "round", "bevel", "offset", "double_sided", "fill"}
+# transforms: they keep the two ends of a path together or apart
+_MOVES = {"move", "rotx", "roty", "rotz", "rotate", "scale"}
 _BUNDLE = {"group", "weld", "fuse", "hull"}
 _BUDGET = 20000         # nodes that one `hull` may read
 _DEPTH = 64
@@ -165,7 +171,7 @@ class _Reader:
         if blocks or clauses:
             return None
         if h in _FLAT:
-            return None if h == "plane" and named else 0.0
+            return None if h == "plane" and set(named) - {"size"} else 0.0
         if h in _KEEP and pos:
             return self.level(pos[0], fr, depth + 1)
         if h in _BUNDLE:
@@ -188,8 +194,8 @@ class _Reader:
             return self.same(pos, fr, depth)
         if h in ("polyline", "catmull") and len(pos) == 1:
             return self.level(pos[0], fr, depth + 1)
-        if h == "arc" and pos:
-            return self.level(pos[0], fr, depth + 1)
+        if h == "arc" and (pos or "center" in named):
+            return self.level(pos[0] if pos else named["center"], fr, depth + 1)
         if h == "elbow" and all(k in named for k in ("from", "via", "to")):
             return self.same([named[k] for k in ("from", "via", "to")], fr, depth)
         return None
@@ -206,14 +212,40 @@ class _Reader:
             if off is not None and self.z_of(off, fr, depth) != 0.0:
                 return None
         elif h == "mirror":
-            ax = named.get("axis")
-            if pos or "normal" in named or ax is not None \
+            ax = named.get("axis", pos[0] if pos else None)
+            if "normal" in named or ax is not None \
                     and not (isinstance(ax, A.Name) and ax.id in ("x", "y")):
                 return None
         elif h not in ("radial", "grid", "map"):
             return None
         z = self.level(body, fr, depth + 1)
         return None if z is None or shift is None else z + shift
+
+
+    def is_open(self, e, fr, depth=0) -> bool:
+        """Does the text show that the ends of a path are apart?"""
+        if not self._spend(depth):
+            return False
+        e, fr = self.follow(e, fr)
+        if isinstance(e, A.Pipe):
+            h = e.right.id if isinstance(e.right, A.Name) else getattr(e.right, "head", None)
+            return h in _MOVES and self.is_open(e.left, fr, depth + 1)
+        if not isinstance(e, A.Call) or fr.find(e.head)[1] is not None:
+            return False
+        if e.head in ("segment", "elbow"):
+            return True
+        if e.head == "arc" and len(e.pos) == 4:
+            a, b = (self.number(x, fr, depth + 1) for x in e.pos[2:])
+            return a is not None and b is not None and abs(abs(b - a) - math.tau) > 1e-6
+        if e.head in ("polyline", "catmull") and len(e.pos) == 1 \
+                and isinstance(e.pos[0], A.ListLit) and len(e.pos[0].items) > 1:
+            (p, pf), (q, qf) = (self.follow(e.pos[0].items[i], fr) for i in (0, -1))
+            if isinstance(p, A.VecLit) and isinstance(q, A.VecLit):
+                for x, y in zip(p.items, q.items):
+                    a, b = self.number(x, pf, depth + 1), self.number(y, qf, depth + 1)
+                    if a is not None and b is not None and abs(a - b) > 1e-9:
+                        return True
+        return False
 
 
 def _set(operands, named, fr):
@@ -243,8 +275,12 @@ def _visit(n, fr):
             _set([n.left], {}, fr)
         elif isinstance(r, A.Call) and r.head == "hull":
             _set([n.left] + list(r.pos), r.named, fr)
+        if (r.id if isinstance(r, A.Name) else getattr(r, "head", None)) == "fill":
+            n.left.open_path = _Reader().is_open(n.left, fr)
     elif isinstance(n, A.Call) and n.head == "hull" and n.pos:
         _set(n.pos, n.named, fr)
+    elif isinstance(n, A.Call) and n.head == "fill" and n.pos:
+        n.pos[0].open_path = _Reader().is_open(n.pos[0], fr)
     for c in _children(n):
         _visit(c, fr)
 
@@ -265,7 +301,7 @@ def _children(n):
 
 
 def mark(stmts):
-    """Put `in_plane` on the first operand of each `hull` of a program. Returns `stmts`."""
+    """Mark the operands of each `hull` and `fill` of a program. Returns `stmts`."""
     top = _Frame()
     _declare(top, stmts)
     for s in stmts:

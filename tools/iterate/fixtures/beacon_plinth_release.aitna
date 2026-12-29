@@ -1,9 +1,8 @@
-# Compatibility reference for the last published native Aitna CLI package.
-# The release accepts material(base_color: ...); current source syntax uses
-# material(base_colour: ...). Keep the canonical model unchanged; this fixture
-# is deliberately version-pinned to test the installed released binary.
-# When the release catches up to current Aitna, replace this with a pinned
-# release fixture or explicitly retarget the smoke job to a built-head CLI.
+# The smoke model of the PUBLISHED native Aitna CLI (cli-v0.1.0). It has no base colour: that
+# release reads `base_color:` and refuses `base_colour:`, and the current CLI does the reverse
+# and refuses to export a program with an error. So both export this file. The smoke job
+# checks geometry and views, and no colour. Add the colours when no published CLI reads
+# `base_color:`.
 beacon_plinth = shape {
   # proportions: a short, wide base plinth; a taller, narrower lamp housing
   # seated flush and centered on the plinth's painted top face
@@ -11,9 +10,9 @@ beacon_plinth = shape {
   let plinth_height: distance = 0.18
   let housing_radius: distance = 0.16
   let housing_height: distance = 0.55
-  let bare_metal: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
-  let safety_paint: Material = material(base_color: (0.95, 0.75, 0.05), metallic: 0, roughness: 0.55)
-  let beacon_lens: Material = material(base_color: (1, 0.25, 0.1), emission: (1, 0.25, 0.1), emission_strength: 4)
+  let bare_metal: Material = material(metallic: 1, roughness: 0.35)
+  let safety_paint: Material = material(metallic: 0, roughness: 0.55)
+  let beacon_lens: Material = material(emission: (1, 0.25, 0.1), emission_strength: 4)
   part plinth = disc(plinth_radius) |> extrude(plinth_height)
   part housing = disc(housing_radius) |> extrude(housing_height)
   surface plinth_top = planar(normal: (0, 0, 1)) on plinth
