@@ -47,8 +47,8 @@ of an option names no line.
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
-"Animation lowers to node-TRS + morph weights", holds the rule. Open: AF-304 (`animate` with the name of a DOF),
-and the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+"Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
+the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
 
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 
