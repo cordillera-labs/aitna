@@ -169,7 +169,8 @@ area) over a primitive of the GLB, with the default options:
 - **A bake on a unique unwrap spreads one raster over the whole part.** The cap is
   `AUTO_MAX_PX = 1024`, and `auto_resolution` reads the frequency of the pattern and never the size
   of the part. So a scratch thinner than 2 mm cannot exist in the first three models.
-- **At 1024 and more the supersampling is off** (`bake_with`, `ss = 1`), so fine detail aliases.
+- **A repeated tile loses its supersampling at 1024 and more** (`bake_with`, `ss = 1`), so fine
+  detail aliases there. A raster on a unique unwrap has 2 × 2 samples at each size.
 - **A repeated tile has detail but shows its repeat,** and it cannot carry wear at an edge.
 
 **Proposed.** (1) Let the author state the detail as a length, and choose the raster from the size of

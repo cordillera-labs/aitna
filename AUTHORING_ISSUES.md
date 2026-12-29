@@ -4408,7 +4408,19 @@ it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
 **Kind:** false negative in the review · the user saw it in a render (2026-12-29) · measured
 with the Rust CLI
 
-**STATUS — OPEN.** Point 2 is the first point of AF-34, met in a real model.
+**STATUS — BUILT, WAITS FOR A RULING (2026-12-29).** Local commits 001992e9, aa610f02 and cae2be36
+of the racetrack session. Point 2 is the first point of AF-34, met in a real model.
+
+- **The first rule proposed below is not usable.** 69 of 354 programs hold a jointed part that is
+  deep at rest in a part outside its chain, and nearly all are true joins (a pin in a bore).
+- **Built instead: `W-LEAN`** (a proposed name), at the `animation` tier. It turns the load of a
+  `travel` or `slide` about its direction of motion. It fires when the load cuts the surface and
+  the angles that fit are one interval of 20° at most, and it states the correction. It finds the
+  car below, and it gives no row on the 55 corpus files with a rail.
+- **`not_run` names `W-OVERLAP`** with the reason `tier`, when two unrelated parts meet. The IDE
+  then says "1 check incomplete" on about 104 of 348 models at the default tier.
+- **The small form below has an error:** `thicken(-0.2)` grows the road UP, so it buries the car at
+  each lean. Use `thicken(0.2)`; the table was measured with the wrong sign.
 
 The pace car of `speedway.aitna` (branch `feat/racetrack-showcase`, ce873056) had the wrong
 sign on its lean joint. Its slope across the wheels was −0.398 in a turn where the road has
