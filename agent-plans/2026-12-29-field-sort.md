@@ -239,5 +239,19 @@ Limits to state in the checker or the realizer:
 - `f ∘ Φ⁻¹` is not a true distance where `S` curves, so the blend radius changes there.
 - The export needs an iso-surface, and its triangle count follows the finest detail.
 
-No code has this map. The first probe is one acanthus leaf with a curled tip, flat and then on a
-curved leg.
+No code has this map.
+
+**A study with the present language (2026-12-29).** Alex proposed a simpler reading: a base with a
+height field, and sweeps with parallel transport for the ornament. A leg of about 50 lines tests
+the sweep half. Each scroll and each lobe of an acanthus is a smooth `loft([...])` of sections
+that shrink along a rail of its own. The lobes roll over themselves, so the overhang needs no new
+construct. One parameter sets the roll. Three gaps stay:
+- **A sweep has one constant profile.** The study writes 10 to 15 `loft` sections by hand, and
+  computes each pose. A profile that is a function of the rail position removes that. This is the
+  smallest change with the largest gain.
+- **The leaf does not follow the leg.** It is a stiff plate in front of a round knee. The map `Φ`
+  above, or a rail that lies on the surface, is the answer.
+- **The joins are hard.** A lobe goes into the stem with a crease, and not with a blend.
+
+So the order is: the varying profile, then rails on a surface, then the blend. `Φ` for a whole
+solid waits until a form needs more than rails can give.
