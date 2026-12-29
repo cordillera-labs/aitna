@@ -4016,14 +4016,14 @@ impl<'a> Env<'a> {
                         });
                         (Some(sel), size.unwrap_or(0.02))
                     }
-                    Some(_) if size.is_some() => {
-                        return Err(format!("E-ARG: {}", two_sizes(head)));
-                    }
                     Some(Val::Geo(_)) => {
                         return Err(format!(
                             "`{head}` cuts the edges of a solid: its selector is an edge \
                              `(∂ a) ∩ (∂ b)`, `edges(s, …)`, `∂ face`, or a `group` of them"
                         ))
+                    }
+                    Some(_) if size.is_some() => {
+                        return Err(format!("E-ARG: {}", two_sizes(head)));
                     }
                     Some(v) => (None, v.as_f64()?),
                 };

@@ -3198,12 +3198,12 @@ class Env:
         sel = None if not edges else edges[0] if len(edges) == 1 else G.Group(edges)
         size = self.named(call, "radius", self.named(call, "fillet"))
         if p0 is not None and sel is None:
-            if size is not None:
-                raise EvalError(f"E-ARG: {_vocab.two_sizes(call.head)}")
             if not hasattr(p0, "__float__"):
                 raise EvalError(f"`{call.head}` cuts the edges of a solid: its selector is an "
                                 f"edge `(∂ a) ∩ (∂ b)`, `edges(s, …)`, `∂ face`, or a `group` "
                                 f"of them")
+            if size is not None:
+                raise EvalError(f"E-ARG: {_vocab.two_sizes(call.head)}")
             size = p0
         w = 0.02 if size is None else float(size)
         # A `bevel` is one flat cut, or `segments:` (alias `cuts:`) flat cuts. A `round` is
