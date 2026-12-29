@@ -1407,6 +1407,10 @@ reuse   a helper `shape` can be used as an ordinary part VALUE, not only inside 
           `pod(args…)` = instantiate it with EXPLICIT param binding
           both evaluate to a reusable sub-assembly value (`Group{rig}` if it has joints)
           rigid pipes preserve it (`pod |> move(…) |> rotz(a)`)
+        An OPTIONAL unit stays an instance and empties itself: `param present: index in <0, 1> = 1`
+        in the unit, and `part case = group([map(count: present) of { k: index -> … }])` for its
+        parts. Its joints may stay. Do not stamp a rigged unit with `count: 0`: an `attach` of the
+        empty array is an `E-DROP`.
         Use this for local reusable modules. It is VALUE-level reuse, not by itself a static
         membership edge — if separate authored parts must stay mounted to a moving host, say so
         with `attach` / `joint`.

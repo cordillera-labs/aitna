@@ -54,7 +54,7 @@ const SUBSET: &[&str] = &[
     "eval__programs__octopod_strider.aitna",
     "eval__programs__gripper.aitna",
     "eval__programs__chalice.aitna",
-    "eval__programs__iris_hatch.aitna",
+    "eval__programs__solar_concentrator.aitna",
     "eval__programs__gear_spinner_beacon.aitna",
     "assets__lib__hinge_walker.aitna",
 ];
@@ -79,7 +79,6 @@ fn full_sweep_skips(name: &str, src: &str) -> bool {
 const TRACKS_SUBSET: &[&str] = &[
     "eval__programs__octopod_strider.aitna",
     "eval__programs__gripper.aitna",
-    "eval__programs__iris_hatch.aitna",
     "assets__lib__hinge_walker.aitna",
 ];
 

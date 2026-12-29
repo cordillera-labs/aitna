@@ -1052,8 +1052,8 @@ after touching either checker; it is the only audit that sees a code no
 expectation manifest happens to mention.
 
 Related, smaller: `sem_parity.rs` still carries hardcoded corpus footprints for
-two info rows (`OVER_EXPECTED`, the 7 `I-ANIM-OVER` assets; the `iris_hatch`-only
-`I-RIG` arm) that `I_EXPECT` now also pins. Two sources of truth for one fact —
+two info rows (`OVER_EXPECTED`, the 6 `I-ANIM-OVER` assets, and the absence of
+`I-RIG`) that `I_EXPECT` now also pins. Two sources of truth for one fact —
 delete the hardcoded halves when the E-tier widening rewrites those guards.
 
 **A live divergence this filter hides, found 2026-08-17.** `emit` naming a
@@ -1967,10 +1967,10 @@ agrees. Until then, no consumer may treat `asset.source` as a path it can open.
 service's by per-code counts, severity, `valid`, `shapes` and `rigs` — the same
 contract `sem_parity`/`check_parity` already hold the two checkers to.
 
-Three corpus assets show the two sides placing the SAME advisory differently:
-`gripper` (`I-MIRROR` at line 17 vs 24), `chalice` (`I-DOUBLE-SIDED` at col 3 vs
-48), `iris_hatch` (`I-ANIM-OVER`, col 3 vs 28, and the message renders the domain
-as `0.0..1.0` vs `0..1`). These are PRE-EXISTING port gaps, not regressions from
+Two corpus assets show the two sides placing the SAME advisory differently:
+`gripper` (`I-MIRROR` at line 17 vs 24) and `chalice` (`I-DOUBLE-SIDED` at col 3 vs
+48). A third one, `I-ANIM-OVER` (col 3 vs 28, and the message renders the domain as
+`0.0..1.0` vs `0..1`), was seen on the `iris_hatch` of before 2026-12-28. These are PRE-EXISTING port gaps, not regressions from
 the static-IDE work — they were simply invisible while the IDE only ever showed
 the Python side.
 
@@ -2850,7 +2850,7 @@ carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases
   kernels cut some corners into other triangles, so a corner of one has no twin in the
   other, or lies in another facet. Measured: a chamfer over a dome-and-cheek seam
   (`lib__turret`, 8 corners), slivers of a boolean, and the voxel remeshes. Blender's
-  bevel also makes crossed quads on two parts of `iris_hatch`, whose normal then has
+  bevel also made crossed quads on two parts of the old `iris_hatch`, whose normal then has
   no correct side. They were there before the normals, and the GLB does not have them.
   Exit: none planned. The GLB is the reference picture.
 - **`tangents` does not split a vertex whose triangles share no edge.** The MikkTSpace

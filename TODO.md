@@ -10,6 +10,15 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — `iris_hatch` as a showcase asset (branch `feat/iris-hatch-showcase`)
+
+A powered iris on the mechanism library. `rust/aitna-cli/tests/iris_hatch.rs` measures the
+seal, the free hole, the pins in their slots and the blade clearance, and reviews random
+settings (`AITNA_IRIS_SETTINGS=200` for the long run). Open: AF-120, AF-122 to AF-129 and AF-180 to AF-183. **AF-123**
+decides the first frame of each asset that stamps a rigged unit: 1.0 s without the
+animation compiles, several seconds with them. Next: make the glass cover (`cover: 2`)
+the default. AF-121 kept it out, and that defect is fixed.
+
 ## 2026-12-28 — the hexapod as a showcase (branch `feat/hexapod-showcase`)
 
 `aitna/eval/programs/hexapod.aitna` is rebuilt: solved leg kinematics, two library rams per
