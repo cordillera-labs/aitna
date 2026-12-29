@@ -1522,44 +1522,53 @@ fn crowd_neck(bay: index, rows: count, taken: ratio, block: index, e: Scalar): V
 fn crowd_turn(bay: index, e: Scalar): Scalar = floor(9 * hash(e, bay + 900) - 4) / 10
 
 # ── The runs ──────────────────────────────────────────────────────────────────────────────────
-# A run is `length` places of a cycle of people, from place `first`. `crowd_member` is person i of the run.
-fn crowd_members(bay: index, rows: count, taken: ratio, block: index, cycle: count, first: index, length: count): Scalar = floor(crowd_total(bay, rows, taken, block) / cycle) * length + min(length, max(0, mod(crowd_total(bay, rows, taken, block), cycle) - first))
-fn crowd_member(cycle: count, first: index, length: count, i: index): Scalar = cycle * floor(i / length) + first + mod(i, length)
+# Each person of the whole stand has a number of their own: block `block` of section `bay` starts at
+# `crowd_from`. Shirt, trousers, hat, skin and pose go round in cycles of 47, 11, 26, 13 and 39 of that
+# number, so two people have the same outfit only by chance, and not because their sections are equal.
+fn crowd_from(bay: index, block: index): Scalar = 531 * (3 * bay + block)
+# A run is `length` places of a cycle of people, from place `first`. `crowd_before` is how many people of
+# the run have a number below n, and `crowd_member` is person i of the run in this block.
+fn crowd_before(n: Scalar, cycle: count, first: index, length: count): Scalar = floor(n / cycle) * length + min(length, max(0, mod(n, cycle) - first))
+fn crowd_members(bay: index, rows: count, taken: ratio, block: index, cycle: count, first: index, length: count): Scalar = crowd_before(crowd_from(bay, block) + crowd_total(bay, rows, taken, block), cycle, first, length) - crowd_before(crowd_from(bay, block), cycle, first, length)
+fn crowd_member(bay: index, block: index, cycle: count, first: index, length: count, i: index): Scalar = {
+  let n: Scalar = i + crowd_before(crowd_from(bay, block), cycle, first, length)
+  result cycle * floor(n / length) + first + mod(n, length)
+}
 
 fn crowd_shirts(bay: index, rows: count, taken: ratio, first: index, length: count): Group = group([
   map(count: crowd_members(bay, rows, taken, 0, 47, first, length)) of { i: index ->
-  let e: Scalar = crowd_member(47, first, length, i)
+  let e: Scalar = crowd_member(bay, 0, 47, first, length, i)
   result group([crowd_torso(crowd_size(bay, e), crowd_stand(e), crowd_lean(bay, e), 0.02 * mod(e, 5)), crowd_sleeves(crowd_size(bay, e), crowd_stand(e), crowd_lean(bay, e), crowd_raise(e), crowd_raise(e) * mod(e, 2))]) |> move(crowd_spot(bay, rows, taken, 0, e)) },
   map(count: 2) of { block: index -> map(count: crowd_members(bay, rows, taken, block + 1, 47, first, length)) of { i: index ->
-  let e: Scalar = crowd_member(47, first, length, i)
+  let e: Scalar = crowd_member(bay, block + 1, 47, first, length, i)
   result crowd_far_torso(crowd_size(bay, e), crowd_stand(e), crowd_lean(bay, e), 0.02 * mod(e, 5)) |> move(crowd_spot(bay, rows, taken, block + 1, e)) } }])
 fn crowd_hats(bay: index, rows: count, taken: ratio, first: index, length: count, brim: Scalar, tail: Scalar): Group = {
   let near: Solid = crowd_hat(brim, tail)
   let far: Solid = crowd_far_hat(brim, tail)
   result group([
   map(count: crowd_members(bay, rows, taken, 0, 26, first, length)) of { i: index ->
-  let e: Scalar = crowd_member(26, first, length, i)
+  let e: Scalar = crowd_member(bay, 0, 26, first, length, i)
   result near |> rotz(crowd_turn(bay, e)) |> move(crowd_neck(bay, rows, taken, 0, e)) },
   map(count: 2) of { block: index -> map(count: crowd_members(bay, rows, taken, block + 1, 26, first, length)) of { i: index ->
-  let e: Scalar = crowd_member(26, first, length, i)
+  let e: Scalar = crowd_member(bay, block + 1, 26, first, length, i)
   result far |> move(crowd_neck(bay, rows, taken, block + 1, e)) } }])
 }
 fn crowd_heads(bay: index, rows: count, taken: ratio, first: index, length: count): Group = group([
   map(count: crowd_members(bay, rows, taken, 0, 13, first, length)) of { i: index ->
-  let e: Scalar = crowd_member(13, first, length, i)
+  let e: Scalar = crowd_member(bay, 0, 13, first, length, i)
   result crowd_head |> rotz(crowd_turn(bay, e)) |> move(crowd_neck(bay, rows, taken, 0, e)) },
   map(count: 2) of { block: index -> map(count: crowd_members(bay, rows, taken, block + 1, 13, first, length)) of { i: index ->
-  let e: Scalar = crowd_member(13, first, length, i)
+  let e: Scalar = crowd_member(bay, block + 1, 13, first, length, i)
   result crowd_far_head |> move(crowd_neck(bay, rows, taken, block + 1, e)) } }])
 fn crowd_arm_run(bay: index, rows: count, taken: ratio, block: index, cycle: count, first: index, length: count): Group = map(count: crowd_members(bay, rows, taken, block, cycle, first, length)) of { i: index ->
-  let e: Scalar = crowd_member(cycle, first, length, i)
+  let e: Scalar = crowd_member(bay, block, cycle, first, length, i)
   result crowd_arms(4 - min(block, 1), crowd_size(bay, e), crowd_stand(e), crowd_lean(bay, e), crowd_raise(e), crowd_raise(e) * mod(e, 2), crowd_hold(e), 0.05 * mod(e, 3)) |> move(crowd_spot(bay, rows, taken, block, e)) }
 fn crowd_trousers(bay: index, rows: count, taken: ratio, first: index, length: count): Group = group([
   map(count: crowd_members(bay, rows, taken, 0, 11, first, length)) of { i: index ->
-  let e: Scalar = crowd_member(11, first, length, i)
+  let e: Scalar = crowd_member(bay, 0, 11, first, length, i)
   result crowd_legs(crowd_size(bay, e), crowd_stand(e)) |> move(crowd_spot(bay, rows, taken, 0, e)) },
   map(count: 2) of { block: index -> map(count: crowd_members(bay, rows, taken, block + 1, 11, first, length)) of { i: index ->
-  let e: Scalar = crowd_member(11, first, length, i)
+  let e: Scalar = crowd_member(bay, block + 1, 11, first, length, i)
   result crowd_far_legs(crowd_size(bay, e), crowd_stand(e)) |> move(crowd_spot(bay, rows, taken, block + 1, e)) } }])
 # Arms. The low block has all arms, from the cycle of 13 of the skin. In the middle block only the people
 # with a pose have arms (9 to 13 and 16 to 28 of 39), and in the high block only those who stand (9 to 13).
@@ -1569,19 +1578,19 @@ fn crowd_arms_up(bay: index, rows: count, taken: ratio, first: index, length: co
 # ── The things in their hands ─────────────────────────────────────────────────────────────────
 # a flag on a stick and a foam finger are in the left hand of a person with the arms up
 fn crowd_held(item: Shape, bay: index, rows: count, taken: ratio, first: index, cycle: count): Group = map(count: 3) of { block: index -> map(count: crowd_members(bay, rows, taken, block, cycle, first, 1)) of { i: index ->
-  let e: Scalar = cycle * i + first
+  let e: Scalar = crowd_member(bay, block, cycle, first, 1, i)
   result item |> move(crowd_spot(bay, rows, taken, block, e) + crowd_size(bay, e) * (-0.24, 0.18 + 0.08 * crowd_stand(e) + 0.42 * crowd_lean(bay, e), 0.95 + 0.42 * crowd_stand(e))) } }
 let crowd_stick: Solid = box((-0.012, -0.012, -0.1), (0.012, 0.012, 0.85))
 let crowd_cloth: Surface = extrude(polyline([(0, 0, 0), (0.14, 0.05, 0), (0.29, -0.03, 0), (0.42, 0.05, 0), (0.56, 0.02, 0)]), 0.36) |> move((0.01, 0, 0.48))
 let crowd_foam: Solid = polygon([(-0.09, -0.02), (0.09, -0.02), (0.13, 0.2), (0.09, 0.27), (0, 0.27), (-0.02, 0.56), (-0.09, 0.56), (-0.11, 0.2)]) |> extrude(0.06) |> rotx(90°)
 let crowd_cup: Solid = prism(8, 0.045, 0.15)
 fn crowd_cups(bay: index, rows: count, taken: ratio): Group = map(count: 2) of { block: index -> map(count: crowd_members(bay, rows, taken, block, 39, 22, 1)) of { i: index ->
-  let e: Scalar = 39 * i + 22
+  let e: Scalar = crowd_member(bay, block, 39, 22, 1, i)
   result crowd_cup |> move(crowd_spot(bay, rows, taken, block, e) + crowd_size(bay, e) * (0, 0.42 + 0.42 * crowd_lean(bay, e), 0.42)) } }
 # sunglasses for one person of five, in the low rows
 let crowd_lenses: Solid = box((-0.078, 0.06, 0.15), (0.078, 0.122, 0.192))
 fn crowd_shades(bay: index, rows: count, taken: ratio): Group = map(count: crowd_members(bay, rows, taken, 0, 5, 0, 1)) of { i: index ->
-  let e: Scalar = crowd_member(5, 0, 1, i)
+  let e: Scalar = crowd_member(bay, 0, 5, 0, 1, i)
   result crowd_lenses |> rotz(crowd_turn(bay, e)) |> move(crowd_neck(bay, rows, taken, 0, e)) }
 
 # ── One material of one section ───────────────────────────────────────────────────────────────
@@ -2619,7 +2628,7 @@ speedway = shape {
   part visitor_hubs = map(count: visitors) of { i: index -> map(count: 1 - far_row(i)) of { q: index -> group([side_disc(1.35, 0.325, 0.2, 0.9), side_disc(-1.35, 0.325, 0.2, 0.9)]) } |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
   part visitor_heads = map(count: visitors) of { i: index -> map(count: 1 - far_row(i)) of { q: index -> front_lamps() } |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
   part visitor_tails = map(count: visitors) of { i: index -> map(count: 1 - far_row(i)) of { q: index -> rear_lamps() } |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
-  finish visitor_bodies with:[paint_white, paint_silver, paint_black, paint_red, paint_grey, paint_white, paint_blue, paint_silver, paint_grey, paint_black, paint_sand]
+  finish visitor_bodies with:[paint_white, paint_silver, paint_black, paint_red, paint_grey, paint_white, paint_blue, paint_silver, paint_grey, paint_black, paint_sand, car_green, paint_white, car_navy, paint_grey, car_orange, paint_silver]
   finish visitor_glass with:dark_glass
   finish visitor_wheels with:black
   finish visitor_hubs with:paint_silver
@@ -2824,37 +2833,39 @@ speedway = shape {
   finish building_signs with:stand_sign(night)
 
 
-  # ── The people and their seats: one part for each colour, over the whole stand. Three kinds of
-  # section take turns, so no two neighbours are equal
-  part crowd_of_white = group([every(0, 3, crowd_in_white(0, stand_rows, seats_taken)), every(1, 3, crowd_in_white(1, stand_rows, seats_taken)), every(2, 3, crowd_in_white(2, stand_rows, seats_taken))])
+  # ── The people and their seats: one part for each colour, over the whole stand. The number of
+  # the section is the seed of its people, so no two sections are equal
+  # Three arrays for each colour, because one array takes 10,000 copies at most
+  fn third(first: index): count = max(0, ceil((stand_sections - first) / 3))
+  part crowd_of_white = group([map(count: third(0)) of { j: index -> crowd_in_white(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_white(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_white(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_white with:crowd_white
-  part crowd_of_grey = group([every(0, 3, crowd_in_grey(0, stand_rows, seats_taken)), every(1, 3, crowd_in_grey(1, stand_rows, seats_taken)), every(2, 3, crowd_in_grey(2, stand_rows, seats_taken))])
+  part crowd_of_grey = group([map(count: third(0)) of { j: index -> crowd_in_grey(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_grey(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_grey(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_grey with:crowd_grey
-  part crowd_of_charcoal = group([every(0, 3, crowd_in_charcoal(0, stand_rows, seats_taken)), every(1, 3, crowd_in_charcoal(1, stand_rows, seats_taken)), every(2, 3, crowd_in_charcoal(2, stand_rows, seats_taken))])
+  part crowd_of_charcoal = group([map(count: third(0)) of { j: index -> crowd_in_charcoal(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_charcoal(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_charcoal(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_charcoal with:crowd_charcoal
-  part crowd_of_black = group([every(0, 3, crowd_in_black(0, stand_rows, seats_taken)), every(1, 3, crowd_in_black(1, stand_rows, seats_taken)), every(2, 3, crowd_in_black(2, stand_rows, seats_taken))])
+  part crowd_of_black = group([map(count: third(0)) of { j: index -> crowd_in_black(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_black(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_black(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_black with:crowd_black
-  part crowd_of_denim = group([every(0, 3, crowd_in_denim(0, stand_rows, seats_taken)), every(1, 3, crowd_in_denim(1, stand_rows, seats_taken)), every(2, 3, crowd_in_denim(2, stand_rows, seats_taken))])
+  part crowd_of_denim = group([map(count: third(0)) of { j: index -> crowd_in_denim(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_denim(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_denim(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_denim with:crowd_denim
-  part crowd_of_navy = group([every(0, 3, crowd_in_navy(0, stand_rows, seats_taken)), every(1, 3, crowd_in_navy(1, stand_rows, seats_taken)), every(2, 3, crowd_in_navy(2, stand_rows, seats_taken))])
+  part crowd_of_navy = group([map(count: third(0)) of { j: index -> crowd_in_navy(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_navy(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_navy(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_navy with:crowd_navy
-  part crowd_of_red = group([every(0, 3, crowd_in_red(0, stand_rows, seats_taken)), every(1, 3, crowd_in_red(1, stand_rows, seats_taken)), every(2, 3, crowd_in_red(2, stand_rows, seats_taken))])
+  part crowd_of_red = group([map(count: third(0)) of { j: index -> crowd_in_red(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_red(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_red(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_red with:crowd_red
-  part crowd_of_blue = group([every(0, 3, crowd_in_blue(0, stand_rows, seats_taken)), every(1, 3, crowd_in_blue(1, stand_rows, seats_taken)), every(2, 3, crowd_in_blue(2, stand_rows, seats_taken))])
+  part crowd_of_blue = group([map(count: third(0)) of { j: index -> crowd_in_blue(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_blue(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_blue(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_blue with:crowd_blue
-  part crowd_of_yellow = group([every(0, 3, crowd_in_yellow(0, stand_rows, seats_taken)), every(1, 3, crowd_in_yellow(1, stand_rows, seats_taken)), every(2, 3, crowd_in_yellow(2, stand_rows, seats_taken))])
+  part crowd_of_yellow = group([map(count: third(0)) of { j: index -> crowd_in_yellow(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_yellow(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_yellow(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_yellow with:crowd_yellow
-  part crowd_of_tan = group([every(0, 3, crowd_in_tan(0, stand_rows, seats_taken)), every(1, 3, crowd_in_tan(1, stand_rows, seats_taken)), every(2, 3, crowd_in_tan(2, stand_rows, seats_taken))])
+  part crowd_of_tan = group([map(count: third(0)) of { j: index -> crowd_in_tan(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_tan(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_tan(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_tan with:crowd_tan
-  part crowd_of_brown = group([every(0, 3, crowd_in_brown(0, stand_rows, seats_taken)), every(1, 3, crowd_in_brown(1, stand_rows, seats_taken)), every(2, 3, crowd_in_brown(2, stand_rows, seats_taken))])
+  part crowd_of_brown = group([map(count: third(0)) of { j: index -> crowd_in_brown(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_brown(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_brown(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_brown with:crowd_brown
-  part crowd_of_pale = group([every(0, 3, crowd_in_pale(0, stand_rows, seats_taken)), every(1, 3, crowd_in_pale(1, stand_rows, seats_taken)), every(2, 3, crowd_in_pale(2, stand_rows, seats_taken))])
+  part crowd_of_pale = group([map(count: third(0)) of { j: index -> crowd_in_pale(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_pale(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_pale(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_pale with:crowd_pale
-  part crowd_of_skin_light = group([every(0, 3, crowd_in_skin_light(0, stand_rows, seats_taken)), every(1, 3, crowd_in_skin_light(1, stand_rows, seats_taken)), every(2, 3, crowd_in_skin_light(2, stand_rows, seats_taken))])
+  part crowd_of_skin_light = group([map(count: third(0)) of { j: index -> crowd_in_skin_light(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_skin_light(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_skin_light(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_skin_light with:crowd_skin_light
-  part crowd_of_skin_medium = group([every(0, 3, crowd_in_skin_medium(0, stand_rows, seats_taken)), every(1, 3, crowd_in_skin_medium(1, stand_rows, seats_taken)), every(2, 3, crowd_in_skin_medium(2, stand_rows, seats_taken))])
+  part crowd_of_skin_medium = group([map(count: third(0)) of { j: index -> crowd_in_skin_medium(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_skin_medium(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_skin_medium(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_skin_medium with:crowd_skin_medium
-  part crowd_of_skin_dark = group([every(0, 3, crowd_in_skin_dark(0, stand_rows, seats_taken)), every(1, 3, crowd_in_skin_dark(1, stand_rows, seats_taken)), every(2, 3, crowd_in_skin_dark(2, stand_rows, seats_taken))])
+  part crowd_of_skin_dark = group([map(count: third(0)) of { j: index -> crowd_in_skin_dark(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_skin_dark(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_skin_dark(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_skin_dark with:crowd_skin_dark
   let seat_paint: Material = material(base_colour: (hue(0, 0.02, 0.16), hue(66%, 0.02, 0.16), hue(33%, 0.02, 0.16)), roughness: 0.5)
   let seat_faded: Material = material(base_colour: (hue(0, 0.06, 0.17), hue(66%, 0.06, 0.17), hue(33%, 0.06, 0.17)), roughness: 0.6)
