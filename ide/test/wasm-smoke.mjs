@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   channel_tracks, check_module, edit, initSync, ir_wire, probe, rewrite, synthesize, realize_glb,
-  realize_glb_with_overlays, version,
+  realize_glb_with_overlays, version, BuildSession,
 } from "../src/wasm/aitna_wasm.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -151,6 +151,36 @@ check("the compile-loop exports are present",
   const synth = JSON.parse(synthesize(synthSrc, "s.aitna", "b", "[0.5,0,0]", "null", "s", "{}", JSON.stringify({ "s.aitna": synthSrc })));
   check("synthesize: generated export returns paint candidates and highlight triangles",
     synth.shape === "s" && synth.candidates.some((c) => c.kind === "planar" && c.tris.length), JSON.stringify(synth));
+}
+
+// The direct viewport: a session gives typed arrays and a manifest, and no GLB. A pattern
+// is a shader; with `shaders` false it is the raster of the GLB, to the byte.
+{
+  const name = "tex_patterns_probe.aitna";
+  const src = readFileSync(join(ROOT, "aitna", "eval", "programs", name), "utf8");
+  const session = new BuildSession(src, name, "{}", "{}");
+  const snapshot = (stage, known, shaders) => {
+    const out = session.realize_three(stage, 256, JSON.stringify(known), shaders);
+    const s = { manifest: JSON.parse(out.manifest()), data: out.data() };
+    out.free();
+    return s;
+  };
+  const drawn = snapshot("rest", [], true);
+  check("three: the first stage draws each pattern, with no raster to wait for",
+    drawn.manifest.aitna_three === 3 && drawn.manifest.textures.length === 0
+    && drawn.manifest.review.omits.length === 0
+    && Object.values(drawn.manifest.materials).some((m) => m.shader));
+  const keys = drawn.manifest.parts.map((p) => p.geometry.key);
+  check("three: a snapshot sends no byte of what the caller has",
+    snapshot("full", keys, true).data.length === 0);
+  const baked = snapshot("full", [], false);
+  const glb = realize_glb(src, name, "");
+  const bytes = Buffer.from(glb.glb());
+  check("three: a bake is the raster of the GLB",
+    baked.manifest.textures.length > 0 && baked.manifest.textures.every((t) => (
+      bytes.includes(baked.data.subarray(t.offset, t.offset + t.length)))));
+  glb.free();
+  session.free();
 }
 
 // ---- the compile loop the IDE runs client-side ------------------------------
