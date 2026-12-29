@@ -29,6 +29,26 @@ outline of the cut depth along the edge. Queued by Alex: `bevel(edge @ a..b, rad
 stop: S)`, where `S` is such an outline. Plain is the default, and the library holds the
 others. It needs a partial edge that builds, and an eval round for the spelling.
 
+### The target: French furniture of the 18th century style
+
+The user gave three reference pictures. Original designs only. The order goes from the piece
+that the language can build first to the piece that needs organic form.
+
+1. **A chest with curved drawers.** The body is one block that bulges, and the drawer fronts
+   are cuts of that same block, so the grain runs across all three fronts. The sides of the
+   drawers are a pale wood with end grain in the dovetails. The drawers slide. Sliders: the
+   bulge, the round of the edges, the drawers. It needs the wood material and `loft([...])`.
+2. **A round table with veneer.** The top is wedges of thin wood around a centre, and each
+   wedge turns the grain with it. The legs are curved lofts, a brass band follows the edge,
+   and the top is glass. It needs a frame of the grain for each piece of veneer.
+3. **A carved and gilded leg.** Scrolls, leaves and flutes flow into one another. The gold is
+   worn on the high places and dark in the hollows. It needs the organic form steps below, and
+   wear and grime that read the shape (composed-surface plan).
+
+**The test.** Judge the exported GLB in an engine and not the Blender render: the grain
+continues over each edge between two faces, an end cut shows rings, no seam of the bake is
+visible, and the grain is sharp at a near camera.
+
 ## 2026-12-29 — QUEUED: pattern textures that repeat on a curved surface
 
 Ruled by the user on 2026-12-29. AF-213 (branch `feat/racetrack-showcase`) holds the
