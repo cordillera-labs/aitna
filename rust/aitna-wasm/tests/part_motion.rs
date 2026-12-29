@@ -504,3 +504,21 @@ fn one_of_two_equal_parts_grows() {
         assert_eq!(g.doc["meshes"].as_array().unwrap().len(), 1);
     }
 }
+
+/// A `fn` of the shape reads the param, and the part names the `fn` only. A joint next to it
+/// moves with the same param, so nothing else shows that the part stands still.
+#[test]
+fn a_part_that_moves_through_a_fn_moves_in_the_clip() {
+    let joint = "part arm = cube(0.1) |> move((-1, 0, 0))\n  \
+        joint turn = hinge arm to:(axis(segment((-1, 0, 0), (-1, 0, 1)))) -> a = q\n  ";
+    for body in [
+        "let up: length = 0.3 * q\n  fn at(x: length): Vec3 = (x, 0, up)\n  part p = cube(0.1) |> move(at(0.4))",
+        "fn up(x: length): length = x * q\n  fn at(x: length): Vec3 = (x, 0, up(x))\n  \
+         part p = cube(0.1) |> rotz(up(1)) |> move(at(0.4))",
+        "fn up(x: length): length = x * q\n  let to: Vec3 = (0.4, 0, up(0.3))\n  part p = cube(0.1) |> move(to)",
+        "fn at(x: length): Vec3 = (x, 0, q)\n  part host = cube(0.1)\n  part p = cyl(0.02, 0.1)\n  attach p to:(frame(origin: at(0.4), normal: (0, 0, 1), up: (1, 0, 0)))",
+    ] {
+        let g = exact(&shape(&format!("{joint}{body}")), by_q, 1e-6);
+        assert!(g.review["animation"]["parts"].to_string().contains("p"), "{}\n{body}", g.review["animation"]);
+    }
+}
