@@ -7027,28 +7027,6 @@ were too small by 1.1e-5 and 5.6e-5. The Rust hull holds every point of its oper
 (`tests/hull_op.rs`). The mesh gate allows 1e-4, so both pass. If a hull part fails the gate
 on its volume, compare the vertex counts before you look for a defect in `hull.rs`.
 
-## `--bake-check` says "reproduces exactly" and compares within the tolerance (2026-12-28)
-
-A full bake moved about 45 mesh, material and animation goldens of assets that no change had
-touched, and `--bake-check --only <asset>` then said that each committed file "reproduces
-exactly". That looked like state that leaks from one asset to the next. It is not.
-`mesh_equiv.py` and `material_equiv.py` print that text when `compare_part` finds nothing
-outside the GATE tolerance, and the material gate does not grade `area` at all. An exact
-comparison gave these results:
-
-- **No order effect was found.** Each tested asset gives its moved value as the first asset of
-  a fresh process, again after itself and after other assets, and on the code before the change.
-- **The goldens are old.** The oldest commit of the shallow clone (`b56f4c5b`) gives the moved
-  mesh and material values too. Rust agrees with the new areas and not with the committed
-  ones: 34.2272 and not 46.9472 for `tower_crane::base_static`. The rest pose of
-  `maintenance_gantry` in `anim_equiv` moved with a later code change.
-- **Two assets really change from run to run:** the tangent unions of `fuel_depot` (see the
-  entry on the EXACT boolean) and one overlap depth of `raw_stamp_probe` at the `animation`
-  tier, in the ninth decimal.
-
-So a green `--bake-check` does not mean that the file is current. Read `git diff` after a bake,
-and compare a moved file with a bake of the code before the change.
-
 ## A ray that restarts after each hit misses the second face of a thin wall (2026-12-28)
 
 `inside` casts a ray and restarts it `1e-4` after each hit, in both kernels. A ray through
@@ -7056,6 +7034,30 @@ a wall thinner than that counts one hit of two, so a point in the AIR behind the
 as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
 `W-CLASH`, `W-OVERLAP` and `I-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
+
+## A golden can be old and green, and one bake cannot prove that it is old (2026-12-28)
+
+**A tolerance hides an old golden.** A realizer change moved 43 mesh and material goldens on
+`main`, and nobody baked again. `--bake-check` graded them with the gate tolerance and said
+"reproduces exactly". It now says "within tolerance", and it names each golden that is not equal
+to the fresh bake, with the largest move.
+
+**Blender is not deterministic on more assets than `fuel_depot`.** Two full bakes of one commit
+on one machine gave different values for `sensor_tower` (area, 9e-5 relative), `water_tower_kit`
+(1e-6), and `hangar_lamp`, `indicator_console` and `smoothmin_probe` (1e-8). `fuel_depot` also
+changed the genus of `tank_left`. So bake twice before you commit a moved golden. When the two
+bakes differ from each other as much as from the golden, the golden is not old: keep it.
+
+**No state leaks from one asset to the next.** Each tested asset gives its moved value as the
+first asset of a fresh process, and again after other assets. Rust agrees with the new areas:
+34.2272 and not 46.9472 for `tower_crane::base_static`. Blender gives two values for one overlap
+depth of `raw_stamp_probe` at the `animation` tier, in the ninth decimal. The review goldens
+therefore hold a depth at six digits.
+
+**A bake after each wave of changes to the Blender backend finds old goldens.** On 2026-12-29 two
+bakes agreed on 116 mesh and material goldens that differed from the committed ones, by 1e-9 to
+1e-2. The code of the day before gave the committed values on the same machine, so the changes in
+`aitna/bpy/` moved them. No gate was red, because each move is inside the tolerance.
 
 ## Iris blades with edges of one radius cannot meet (2026-12-28)
 
@@ -7292,6 +7294,25 @@ fine, and a later cut of it failed: "a directed edge is used twice". An eval rou
    cuts. Do not test against the normal of one cut: at a sharp edge that normal can be the one of the other face.
 
 With these steps none of 400 random blends of parts as thin as half a cell crosses itself. With a limit of 60° in step 4, 39 of them do.
+
+### A root search ends on the surface, and the sign there is rounding (2026-12-29)
+
+A change of 1e-9 in one size of `coral_heatsink` moved its top by 1e-4, and the two kernels differed by as much.
+Two defects had this one symptom, and each hid the other:
+
+- **The normal turned around.** The gradient of a triangle mesh is `±(p − q)/|p − q|`, with `q` the nearest point and
+  the sign from the inside test. The root search gives a `p` with `|p − q|` near 1e-13, where the inside test is only
+  rounding. The face normal then replaced the quotient only below 1e-14. Some cuts had a normal that points INTO the
+  solid, and step 4 above flattened the tip around them. The limit is now `sdf.rs::ON`, 1e-9 of the size, for a mesh
+  and for a cone. The root search stops nearer than that.
+- **The lattice was as symmetric as the form.** Lattice points at whole multiples of the step lie in the planes
+  `x = ±y` of a form around `z`, and on flat faces at round numbers. In such a plane two equal pieces are equally
+  near, and rounding chooses the normal. `sdf.rs::SHIFT` moves the lattice by about 0.01 of a step. Keep it small: a
+  shift of 0.1 to 0.4 of a step also breaks the ties, but it cut 0.8 of a step off the 56° rim of a cone, and it
+  made a fillet 1 % too full. A round form on a round lattice gets those two right only because they are aligned.
+
+With both, `coral` moves by 1e-7 at the top for a change of 1e-7. A mesh that is measured from another extracted mesh (a
+`weld(…, fillet:)`, an operand of a blend) amplifies each such choice, so look at its FIRST stage.
 
 ## The stack of the evaluator (2026-12-29)
 

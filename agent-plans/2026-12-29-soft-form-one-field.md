@@ -62,9 +62,9 @@ part of the "before" error is the gate, which the new definition does not have (
 
 - **Thin tips.** The greatest distance of `coral` before, 29 mm on a form of 1.94 m, is the
   length that the tips of the branches lost. It is 6.3 mm now.
-- **The two kernels agree.** For the 12 meshes measured the counts are equal. For 9 of them
-  the vertices differ by less than 5e-7, which is one
-  float32 rounding. `coral` has the same count, and its volume differs by 0.003 %.
+- **The two kernels agree.** For the 17 parts of the four assets the counts are equal, and the
+  vertices differ by less than 1e-6, which is float32 rounding. The one exception is
+  `coral`: 127 of its 19 220 vertices differ by more, and its box and volume agree.
 - **The reach of the change.** 62 corpus files name one of the three operators. 11 parts in
   4 files change, all in the table of times: 10 of them are parts of a probe.
 - **Sharp edges stay sharp.** The cut of each lattice edge is a root search, so its normal is that of

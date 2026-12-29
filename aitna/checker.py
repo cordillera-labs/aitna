@@ -4155,9 +4155,10 @@ class Checker:
                    and s.name == name), None)
         if pd is None:
             return None
-        e = pd.expr
+        lets = refgraph.letmap(self._sd)                # `let v = leg()`, `part a = v`
+        e = refgraph.follow(pd.expr, lets)
         while isinstance(e, A.Pipe):
-            e = e.left
+            e = refgraph.follow(e.left, lets)
         if isinstance(e, A.Call) and e.head == "@apply" and e.pos \
                 and isinstance(e.pos[0], A.FieldAcc) \
                 and isinstance(e.pos[0].base, A.Name):
@@ -4197,10 +4198,19 @@ class Checker:
                 return SURFACE           # an unsampled region port
         return None
 
+    def _named_member(self, expr: A.Name) -> Optional[A.FieldAcc]:
+        """The member (`f.normal`, `a.pin`) that the name stands for, or None. A name does
+        not change the result, so `to:v` has the type of `to:f.normal` (AF-54)."""
+        e = self._written(expr)
+        return e if isinstance(e, A.FieldAcc) else None
+
     def anchor_type(self, expr: A.Node) -> Optional[Type]:
         if expr is None:
             return None
         if isinstance(expr, A.Name):
+            member = self._named_member(expr)
+            if member is not None:
+                return self.anchor_type(member)
             b = self.lookup(expr.id)
             if b:
                 return b[1]
@@ -4947,6 +4957,17 @@ class Checker:
                  f"seat that, or use an instance call", st)
         return True
 
+    def _check_attach_at(self, st: A.AttachStmt):
+        """The values of `at:` and `roll:`: each name resolves, and `at:` is a pair."""
+        at = st.at
+        if at is not None:
+            word = (isinstance(at, A.Name) and at.id in ("center", "centre")
+                    and self.lookup(at.id) is None)
+            if word or self.infer(at).sort not in (VEC, ANY.sort):
+                self.err("E-ARG", vocab.ATTACH_AT, at)
+        if st.roll is not None:
+            self.infer(st.roll)
+
     def check_attach(self, st: A.AttachStmt):
         sh = self.infer(st.shape)
         if sh.has(CHARTED):
@@ -4974,6 +4995,7 @@ class Checker:
         if self._check_port_spellings(st.shape, subj_label, st.to, st.by, st):
             return
         self._lint_by_face_projection(st.to, st.by, st)
+        self._check_attach_at(st)
         if self.infer(st.to).sort == FRAMESET:
             # step 6 (§F.5): this checked clean and died at eval two stages
             # later. attach seats ONE part; it does not distribute over a set —
@@ -7543,6 +7565,10 @@ class Checker:
             if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit):
                 inner = [self.infer(x) for x in e.pos[0].items]
                 return group_of(inner[0] if inner else ANY)
+            # `let v = [a, b]`: the type of `v` is the group of its items (AF-25)
+            if len(e.pos) == 1 and isinstance(e.pos[0], A.Name) \
+                    and isinstance(self._written(e.pos[0]), A.ListLit):
+                return ts[0]
             return group_of(ts[0] if ts else ANY)
         if h == "on":
             return self.infer(e.pos[0]) if e.pos else ANY

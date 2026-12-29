@@ -13,6 +13,7 @@ import math
 import numpy as np
 
 CHUNK = 1 << 16                 # points in one evaluation
+_ON = 1e-9                      # a point nearer than this part of the size is on the surface
 
 
 def _dot(a, b):
@@ -100,7 +101,7 @@ class Shape:
             seg[m] = x
         inside = (np.abs(z) < h) & (rho * 2.0 * h < r0 * (h - z) + r1 * (h + z))
         s, d = np.where(inside, -1.0, 1.0), np.sqrt(best)
-        on = d <= 1e-14
+        on = d <= _ON * (max(r0, r1) + h)
         dd, wall = np.where(on, 1.0, d), math.sqrt(4.0 * h * h + (r0 - r1) ** 2)
         # on the surface: the normal of the segment
         nr, nz = np.array([[0.0, -1.0], [2.0 * h / wall, (r0 - r1) / wall], [0.0, 1.0]])[seg].T
@@ -235,7 +236,7 @@ class Tris:
         s = np.where(self._inside(p), -1.0, 1.0)
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         n /= np.maximum(np.sqrt(_dot(n, n)), 1e-300)[:, None]
-        on = d <= 1e-14
+        on = d <= _ON * self.bounds.diag()
         return s * d, np.where(on[:, None], n, v * (s / np.where(on, 1.0, d))[:, None])
 
 
@@ -540,6 +541,7 @@ def _eval(f, p):
 
 
 _NONE = np.zeros((0, 3)), np.zeros((0, 3), int)
+_SHIFT = np.array([0.0041, 0.0087, 0.0126])        # `sdf.rs::SHIFT`
 
 
 def extract(f, h, iso=0.0, safe=True):
@@ -549,11 +551,11 @@ def extract(f, h, iso=0.0, safe=True):
     if f.bounds.empty() or not h > 0.0:
         return _NONE
     b = f.bounds.grow(max(iso, 0.0))
-    i0 = np.floor(b.lo / h).astype(int) - 2
-    n = np.ceil(b.hi / h).astype(int) + 3 - i0
+    i0 = np.floor(b.lo / h - _SHIFT).astype(int) - 2
+    n = np.ceil(b.hi / h - _SHIFT).astype(int) + 3 - i0
 
     def at(i):
-        return (i0 + i) * h
+        return (i0 + i + _SHIFT) * h
 
     def grid(to, step):
         z, y, x = np.meshgrid(*(np.arange(0, to[k], step) for k in (2, 1, 0)), indexing="ij")

@@ -56,7 +56,7 @@
     "filleted": {
       "slots": [
         {
-          "area": 1.39143063,
+          "area": 1.39142027,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 1.39143063
+      "total_area": 1.39142027
     },
     "fused": {
       "slots": [
@@ -181,7 +181,7 @@
     "piped": {
       "slots": [
         {
-          "area": 1.56790201,
+          "area": 1.56790029,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,7 +201,7 @@
           }
         }
       ],
-      "total_area": 1.56790201
+      "total_area": 1.56790029
     },
     "ring_fold": {
       "slots": [

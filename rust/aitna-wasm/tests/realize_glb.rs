@@ -174,7 +174,7 @@ fn weld_probe_parts_match_cli() {
         ("filleted", 5096, 10188),
         ("fillet_zero", 104, 200),
         ("fused", 490, 972),
-        ("piped", 38132, 76256),
+        ("piped", 38140, 76272),
         ("mixed", 682, 1348),
         ("cut", 200, 396),
     ];
@@ -202,10 +202,10 @@ fn smoothmin_probe_parts_match_cli() {
     let (glb, _) = realize("eval__programs__smoothmin_probe.aitna");
     let want: &[(&str, usize, usize)] = &[
         ("blended", 5008, 10012),
-        ("default_k", 12192, 24380),
-        ("zero_k", 12192, 24380),
-        ("piped", 24892, 49780),
-        ("chained", 41122, 82240),
+        ("default_k", 12204, 24404),
+        ("zero_k", 12204, 24404),
+        ("piped", 24896, 49788),
+        ("chained", 41142, 82280),
     ];
     let got = glb_parts(&glb);
     let got_ref: Vec<(&str, usize, usize)> =
@@ -905,14 +905,20 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// already wrote one vertex per triangle corner. Read through the indices, every
 /// triangle corner has the POSITION and the TEXCOORD_0 bytes of the previous pin.
 ///
-/// Re-pinned a fifth time, deliberately, for the one field of the soft operators
+/// Re-pinned a fifth time, deliberately, for the own frame of a part (DECISIONS, "A part
+/// is realized in its own frame"): `weld_probe` moves the boolean `cut` to its place after
+/// the cut. The JSON chunk, the byte length and the set of positions are unchanged; ten
+/// vertices of `cut` stand in another order, with its index list. The other parts and the
+/// two textured assets keep their bytes.
+///
+/// Re-pinned a sixth time, deliberately, for the one field of the soft operators
 /// (DECISIONS, "A tree of soft operators is one function"): the two parts of
 /// `weld_probe` with a fillet have another mesh. The other two assets do not move.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 2_257_600, 0xb1a8_3443_06eb_dc25),
+        ("eval__programs__weld_probe.aitna", 2_257_984, 0xd099_9a92_19b8_4985),
         ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
         ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
     ];
