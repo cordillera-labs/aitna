@@ -3307,6 +3307,223 @@ Blender does not. For a `quad` part both report it.
 
 ---
 
+## AF-110 — `faces from` loses a flat face when two bevelled extrudes share a side plane
+
+**Kind:** wrong material, silent · found while the hexapod got its worn edges
+(2026-12-28) · Rust; the Blender reference is right
+
+**STATUS — OPEN, untriaged.**
+
+```
+fn slab_of(thick: Scalar, chamfer: Scalar): Solid = quad(0.4, 0.2) |> extrude(thick) |> move((0, 0, -thick / 2)) |> bevel(chamfer)
+d = shape {
+  let steel: Solid = slab_of(0.012, 0.002)
+  part a = slab_of(0.016, 0.0055) ∪ steel
+  finish a with: material(name: "PAINT", base_colour: (1, 0.4, 0))
+  finish (faces from steel) with: material(name: "STEEL", base_colour: (0.3, 0.3, 0.3))
+}
+```
+
+`steel` is thinner, so only its rim comes through the chamfer. Its two flat faces are
+inside the other slab. Painted areas, in square metres:
+
+| | PAINT | STEEL |
+|---|---|---|
+| Blender | 0.1536 | 0.0198 |
+| Rust | 0.0085 | 0.1650 |
+
+Rust gives the flats of the OUTER slab to `steel`. The condition is the four side planes
+that both slabs share. With the outline of `steel` 1.5 mm smaller, Rust gives 0.0138
+to STEEL, which is right. `cube` in place of `quad |> extrude` is right too. The `fn` is
+not the cause: the same text written out twice gives the same areas.
+
+**What the hexapod does instead.** The steel plate is `inset` by 1 mm.
+
+---
+
+## AF-111 — the IDE compiles the whole asset 48 times before it draws a clock-driven instance
+
+**Kind:** the first frame is slow · found while the hexapod was timed (2026-12-28) ·
+Rust kernel and IDE
+
+**STATUS — FIXED by #83.** The IDE draws the first frame before the tracks, and one compile
+serves all keys. The hexapod now has its first frame after 1.4 to 1.6 s, on the same 4 cores.
+
+The defect was this. `recompileTimed` (`ide/src/main.js`) awaited the tracks before
+it started the realize. `channel_tracks_of` compiled the asset once per sample, 24 times
+for each coupled channel, and the first realize baked the clip with 24 compiles more.
+`compile::joint_rests` served all keys from one compile only when the param reached the
+DOFs of DIRECT joints. The idiom of the cheatsheet for a gait,
+`leg(phase: drive + k * pi)`, passes the clock as an argument of an instance, so it took
+the slow path.
+
+Measured before the fix in headless Chromium on 4 cores, first frame:
+
+| asset | first frame | of it: tracks | first realize call | the mesh alone |
+|---|---|---|---|---|
+| `portal_harbor_crane` | 10.7 s | 5.2 s | 5.0 s | 0.4 s |
+| `hexapod`, new, the head on a library unit with its own clock | 30.0 s | 13.8 s | 15.4 s | 0.3 s |
+| `hexapod`, new, the head on direct joints | 19.0 s | 10.2 s | 8.1 s | 0.3 s |
+
+One native compile of the hexapod takes about 130 ms. In a callgrind profile,
+`source_ref_value` has 25 % of the instructions, and `harvest_copy` spends most of the
+rest on serde round trips of `Geo` through `serde_json::Value`.
+
+**The fix that the entry proposed.** Any one of: evaluate the DOF expressions of an instance argument
+without the geometry (`joint_rests` for instances); draw the mesh before the tracks
+arrive; share one set of compiles between the tracks and the clip.
+
+---
+
+## AF-112 — a clip closes on its first key, so a conveyor runs backwards
+
+**Kind:** wrong motion in the export, silent · found on the track of the hexapod
+(2026-12-28) · Rust `export glb`; the Blender export is not measured
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  param drive: angle in 0..tau = 0
+  part belt = cube(0.1)
+  let run: distance = drive / tau
+  joint go = slide belt to:(segment((0, 0, 0), (0, 1, 0))) -> s = run
+  animate drive loop period: 4
+}
+```
+
+The 25 keys of the GLB go 0, 0.042, … 0.958, 0. `sample_channel_closed` reads the last key
+at phase 1, and the sweep wraps to the value of phase 0. For a full turn both are one pose.
+For a slide they are not: the belt goes back by its whole travel in the last 1/24 of the
+loop. A repeated pattern (slats, a chain, a texture) needs the value at the END of the
+domain there. The IDE viewport is right, because its table ends at the end of the domain.
+
+**Proposed fix.** Evaluate the closing key of a `loop` channel at `hi`, not at `lo`. Where
+the two poses are equal nothing changes, and where they differ the player jumps at the loop
+point, which is what `loop` says.
+
+---
+
+## AF-113 — the copies of a stamp do not share a mesh in the GLB
+
+**Kind:** file size · found with AF-111 (2026-12-28) · Rust `export glb`
+
+**STATUS — OPEN, untriaged.** `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
+parts have equal geometry in their joint frames. The hexapod writes 146 meshes for 146
+nodes. The vertex and index data of the six legs take 2.03 MB of 3.36 MB, and one leg needs
+0.34 MB. The old hexapod did the same with 13 meshes.
+
+**Proposed fix.** Key each mesh on its bytes in the joint frame, on a grid as in
+`solid_bakes`, and let the nodes of equal meshes point to one mesh.
+
+---
+
+## AF-114 — a call of a `fn` drops an argument that has no parameter
+
+**Kind:** silent acceptance · found when a mast of the hexapod stood in the wrong place
+(2026-12-28) · BOTH kernels
+
+**STATUS — OPEN, untriaged.**
+
+```
+fn stud(r: Scalar, h: Scalar): Solid = cyl(r, h)
+d = shape { part a = stud(0.1, 0.2, (5, 0, 0)) }
+```
+
+Both checkers print no diagnostic, and the stud stands at the origin. The third argument is
+gone. A built-in head refuses this (`E-ARG`). The case is common after an edit: a `fn` loses
+a parameter and one of its calls keeps the argument.
+
+**Proposed fix.** `E-ARG` for more positional arguments than parameters.
+
+---
+
+## AF-115 — the timing report skips each program that imports the library
+
+**Kind:** a tool that does not see the slow assets · found with AF-111 (2026-12-28) · IDE
+
+**STATUS — OPEN, untriaged.** `ide/tools/pipeline-timings.mjs browser` reports `hexapod`,
+`sensor_tower` and `portal_harbor_crane` as `skipped` ("imports a file that the flat browser
+workspace cannot hold"). These are the three heaviest assets that the IDE ships, and it opens
+them as folded sources.
+
+**Proposed fix.** Read such a program through `inlineImports`, as `sync-examples.mjs` does.
+
+---
+
+## AF-116 — a second clock thins the keys of the first one
+
+**Kind:** quality limit with no message, a second case of AF-67 · found on the hexapod
+(2026-12-28) · Rust `export glb`
+
+**STATUS — OPEN, untriaged.** The 24 keys cover the SHARED loop. With a gait of 4 s and a
+head that looks around in 16 s, the gait gets 6 keys per cycle, and the feet slip. With
+24 keys per cycle the slip between two keys stays under 0.13 mm for a stride of 380 mm.
+
+**What the hexapod does instead.** Both clocks have a period of 4 s, and the head gets its
+variety from a second harmonic.
+
+**Proposed fix.** 24 keys per cycle of the FASTEST channel.
+
+---
+
+## AF-117 — the reference cannot see `faces from` a `loft([a, b, c])`
+
+**Kind:** wrong material, silent, and on another part · found by `material_equiv` on the
+hexapod (2026-12-28) · Blender backend; Rust is right
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  let nose: Solid = loft([disc(0.2), disc(0.3) |> move((0, 0, 0.3)), disc(0.1) |> move((0, 0, 0.6))])
+  part a = (cube((1, 1, 0.2)) ∪ nose) |> move((0, 0, 2))
+  finish a with: material(name: "PAINT", base_colour: (1, 0.4, 0))
+  finish (faces from nose) with: material(name: "NOSE", base_colour: (0.3, 0.3, 0.3))
+}
+```
+
+Blender paints no face with NOSE, and Rust paints 0.88 m². With the two-profile
+`loft(a, b)` both are right. `geo.py` gives a source identity to the node types of
+`GEO_TYPES`, and the faces of a `LoftN` get none. The lookup then falls back to a search by
+distance over EVERY part, in the frame of the operand before its seat. On the hexapod it
+painted the slats of the track, which lie where the unseated hull was drawn.
+
+**What the hexapod does instead.** `loft([…]) |> move(…)`: the move has an identity, and it
+takes the faces that have none.
+
+**Proposed fix.** Add `LoftN` to `GEO_TYPES`. Also hold the search by distance to the part
+that consumes the operand.
+
+---
+
+## AF-118 — a debug build overflows a test stack on a large asset
+
+**Kind:** red test on `main`, and a depth limit with no message · found while the gates of the
+hexapod ran (2026-12-28) · Rust
+
+**STATUS — half fixed.** #81 gives each test thread 16 MiB (`rust/.cargo/config.toml`), so the
+test passes now. The depth limit is open. `cargo test -p aitna-core --test fn_memo_corpus` aborted
+with a stack overflow on `main` at `9063ab67`, without the new hexapod. A test thread has 2 MB. With
+`RUST_MIN_STACK=4194304` the test passes. The least stack for `aitna compile` in a debug
+build, by `ulimit -s`:
+
+| asset | stack |
+|---|---|
+| `portal_harbor_crane` | 2300 to 2600 KB |
+| `hexapod` | 1300 to 1600 KB |
+| `sensor_tower` | 1000 to 1300 KB |
+
+The evaluator recurses through each lazy `let`, `fn` and instance argument. A release build
+uses less, and the browser IDE opens all three.
+
+**What the hexapod does.** It binds each joint angle of a leg to a `let` (`femur_now`), so
+the rams do not evaluate the kinematics again below the scope of the library unit.
+
+**Proposed fix.** Make the evaluator answer a depth limit with an error in place of an abort.
+
+---
+
 ## AF-150 — Python shares one material between the copies of a named sub-assembly
 
 **Kind:** Python evaluator, silent · (2026-12-28)

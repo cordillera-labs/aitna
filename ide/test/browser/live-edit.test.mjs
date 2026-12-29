@@ -47,8 +47,8 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
       "the full stage of the session differs from the clean GLB");
     assert.notDeepEqual(mesh.bytes, full.bytes);
 
-    // An asset with no raster is complete at the mesh stage.
-    await openExample(page, "hexapod.aitna", "hexapod");
+    // An asset with no raster and no clock is complete at the mesh stage.
+    await openExample(page, "chalice.aitna", "chalice");
     const plain = await page.evaluate(async () => ({
       session: await window.__ideTest.sessionBytesTest(["mesh"]),
       clean: await window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }),
