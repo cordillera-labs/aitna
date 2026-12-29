@@ -83,7 +83,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage:\n  \
          aitna parse [--json] <file>...   parse Aitna source (--json: dump the AST)\n  \
-         aitna check [--json] [--styles[=rules]] <file>...   parse + semantic-check\n                                          (--json: envelope per file; --styles: opt in the S-* tier,\n                                          alone = all, or =house,bevel,… a comma-list of rules/profiles)\n  \
+         aitna check [--json] [--styles[=rules]] <file>...   parse + semantic-check\n                                          (--json: envelope per file; --styles: opt in the S-* tier,\n                                          alone = all, or =house,bevel,… a comma-list of rules/profiles;\n                                          returns 1 on an error, but 0 with --json: read the envelope)\n  \
          aitna module-info --json <file|dir>...  dump a module's export surface + drivable\n                                          signatures (a dir → NDJSON, one line per *.aitna)\n  \
          aitna compile [--json] <file|dir>...  parse + compile each source file's top-level\n                                          shapes to the IR wire (a dir → NDJSON, one line per\n                                          shape; a per-shape compile error SKIPs, never aborts)\n  \
          aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n  \
@@ -93,12 +93,13 @@ fn usage() -> ExitCode {
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH)\n  \
-         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--force] [--allow-partial] [--timings[=PATH]]\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (a part that cannot be written is an error and no file is\n  \
                                written; --allow-partial writes the other parts)\n  \
                                (--timings: the stage times as JSON, on stderr or in PATH)\n  \
-         aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n"
+         aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n  \
+         aitna --version                  print the version\n"
     );
     ExitCode::from(2)
 }
@@ -134,6 +135,10 @@ fn main() -> ExitCode {
         "anim" => cmd_anim(rest),
         "dump" => cmd_dump(rest),
         "export" => cmd_export(rest),
+        "-V" | "--version" | "version" => {
+            println!("aitna {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
         "-h" | "--help" | "help" => {
             usage();
             ExitCode::SUCCESS
@@ -1916,13 +1921,30 @@ fn cmd_check(args: &[String]) -> ExitCode {
                     let env = serde_json::json!({"parsed": true, "diags": objs});
                     println!("{env}");
                 } else {
-                    let n = shape.len() + sem.len();
-                    let mut codes: Vec<&str> = shape.iter().map(|d| d.code.label()).collect();
-                    codes.extend(sem.iter().map(|d| d.code));
-                    if n == 0 {
-                        println!("{path}: OK — no diagnostics");
-                    } else {
-                        println!("{path}: {n} diagnostic(s) — {}", codes.join(", "));
+                    // One line for each finding, in source order, in the form
+                    // `path:line:col`, which editors and agents can open.
+                    let li = LineIndex::new(&src);
+                    let mut found: Vec<(u32, u32, &str, &str)> = shape
+                        .iter()
+                        .map(|d| (d.span, d.code.label(), d.msg.as_str()))
+                        .chain(sem.iter().map(|d| (d.span, d.code, d.msg.as_str())))
+                        .map(|(span, code, msg)| {
+                            let (line, col) = li.line_col(span.start);
+                            (line, col, code, msg)
+                        })
+                        .collect();
+                    found.sort_by_key(|f| (f.0, f.1));
+                    let errors = found.iter().filter(|f| f.2.starts_with("E-")).count();
+                    // The verdict of the reference (`aitna.cli`): an error blocks,
+                    // a warning or an improvement does not.
+                    had_error |= errors > 0;
+                    match (errors, found.len()) {
+                        (0, 0) => println!("{path}: OK — no diagnostics"),
+                        (0, n) => println!("{path}: OK — {n} note(s)"),
+                        (e, _) => println!("{path}: INVALID — {e} error(s)"),
+                    }
+                    for (line, col, code, msg) in found {
+                        println!("  {path}:{line}:{col} {code} {msg}");
                     }
                 }
             }
@@ -1948,9 +1970,9 @@ fn cmd_check(args: &[String]) -> ExitCode {
                     let (line, col) = li.line_col(e.span().start);
                     println!("{path}: REJECT ({line}:{col}) — {e}");
                 }
-                // A parse reject is a legitimate verdict for `check` (the harness
-                // reads the envelope), not a process error — mirror `cmd_parse`'s
-                // exit convention only for the non-JSON path.
+                // With `--json` the envelope holds the verdict, and the exit code
+                // is 0 for a parse reject and for a checker error alike: the
+                // harnesses read the envelope. The text form returns 1.
                 if !as_json {
                     had_error = true;
                 }
