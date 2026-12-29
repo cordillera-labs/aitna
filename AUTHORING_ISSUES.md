@@ -6254,7 +6254,11 @@ such a rule, because a stand of more than 900 rows makes an array of more than 1
 
 **Kind:** wrong classification · Rust exporter
 
-**STATUS — OPEN, untriaged.** `car |> align(station(drive))` with an animated `drive` moves a
+**STATUS — FIXED 2026-12-29 in the Rust export and the live view, with AF-303.** The exporter reads
+the motion from the compiled part, so an `align` is the same as a `move`. The last sentence of the
+proposal (`up:` on `travel`) is not built. The report was:
+
+`car |> align(station(drive))` with an animated `drive` moves a
 rigid body. The exporter reports `W-ANIM-GEOM` ("rebuild the mesh per frame") and writes no
 motion, and the checker reports nothing. The cheatsheet allows a channel to feed "rigid
 transforms". The author then needs `travel` for the place and a second joint for the lean.
@@ -6451,3 +6455,112 @@ The name of the edge comes first when a selector gives one. A later step is a li
 limit from a piece that continues a longer edge.
 
 **Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+---
+
+## AF-244 — `smoothmin(a, b, k: 0)` blended by 0.05
+
+**Kind:** wrong geometry, silent, both kernels · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29), ruled by Alex.** Both evaluators read `named("k", 0.05) or 0.05`, and `0` is
+false in Python. So a parameter that took `k` to 0 gave a jump: the bulge got smaller, and at 0 it was back
+at 0.05. An explicit 0 stays 0 now, and both realizers build `a ∪ b` for it, with no lattice. One part of the
+corpus changed, `smoothmin_probe.zero_k`. `generative_mesh_laws.py` holds the two laws: `k: 0` is the union,
+and a very small `k` goes to it.
+
+---
+
+## AF-248 — `weld(…, k: r)` is accepted, and no kernel reads the `k:`
+
+**Kind:** an argument with no effect, silent, both kernels · found with AF-244 (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `k:` on `weld`, `fuse` and `elbow` is `E-ARG`: "`k` is spelled `fillet`"
+(`vocab.RENAMED_ARGS`). No evaluator read the name, so `weld(…, k: 0.1)` had sharp seams and `elbow(…, k: 0.3)` had a
+sharp corner. The checkers gave only the note `I-FILLET`, which is retired. The signature cases did not see it, because
+`gen_signatures.HEADS` had `None` for that name. No committed asset used it.
+
+---
+
+## AF-290 — `I-ARRAY` calls two layouts equal when only their `of` bodies differ
+
+**Kind:** wrong advice, both checkers · found with the fixtures of slice 0 of the symmetry plan (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Three parts with the same head and arguments and three different bodies get
+"parts a, b, c are structurally identical modulo a transform":
+
+```
+t = shape {
+  part a = mirror(axis: x) of { cube(0.1) |> move((1, 0, 0)) }
+  part b = mirror(axis: x) of { sphere(0.2) |> move((2, 0, 0)) }
+  part c = mirror(axis: x) of { cyl(0.1, 3) |> move((3, 0, 0)) }
+}
+```
+
+The signature that the lint compares (`checker._exact_sig`) does not hold the operand of `of`.
+
+**Proposed fix.** Put the clauses and the blocks of a call into the signature, in both checkers.
+
+---
+
+## AF-291 — `map(count: 4) of [a, b]` checks clean and does not build
+
+**Kind:** the checkers accept what the kernel refuses · found with AF-290 (2026-12-29)
+
+**STATUS — OPEN, untriaged.** `aitna export glb` stops: "`map … of` expects a `{ … }` block or an `[a, b, …]`
+list". The message names the form that the author wrote. Each other layout cycles through the list.
+
+**Proposed fix.** Let `map` cycle through the list as `linear` does, or refuse it in the checkers.
+
+---
+
+## AF-302 — a size that reads a joint value passes the checker, and the export has no such name
+
+**Kind:** a check that is not made · both kernels · found with an experiment on moving sizes (2026-12-29)
+
+**STATUS — FIXED 2026-12-29.** With `joint elbow = hinge fore to:… -> q: angle in 0..2 rest: 0`, the line
+`part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))` had no diagnostic. `aitna export glb` then said
+`unbound name 'q'`.
+
+**Fix.** Each expression that reads a DOF name is `E-DOF-DRIVER`, and the message gives the repair: one
+`param` that drives the joint and the size. No program of the corpus has the fault. A size that follows a
+joint is `-> q = bend` and `1 + bend`, and since AF-303 the export carries both motions.
+
+## AF-303 — an animated scale is not in the GLB
+
+**Kind:** a ratified rule that was not built · Rust exporter and live view · found with an experiment on
+moving sizes (2026-12-29)
+
+**STATUS — FIXED 2026-12-29.** `DECISIONS.md` says "scale animation → node SCALE channel". The exporter
+skipped such a channel with `W-ANIM-GEOM`, and the live view built the model again at 8 frames per second. A
+param that drove a joint AND a size, or a material AND a size, lost the size without a message.
+
+```aitna
+s = shape {
+  param beat: ratio in 0..1 = 0
+  part heart = sphere(0.1) |> scale((1, 1, 1 + 0.4 * beat)) |> move((0, 0, 0.3))
+  animate beat pingpong period: 1.2
+}
+```
+
+**Fix.** `part_motion.rs` (`DECISIONS.md`, "Animation lowers to node-TRS + morph weights"). A clip now has
+the tracks of each part that a channel moves, turns or scales, about the correct point. The live view gets a
+table of the same values, and it draws the parts at the full frame rate.
+
+The bake looks at each key with all channels together, and between the keys. So a short phase of a sequence, a
+motion that needs two channels (`q * w`), a quick turn and a step (`floor(4 * q)`) are exact too.
+
+**What stays reported.** `W-ANIM-GEOM` names the channel, the parts and the reason. Examples in the corpus: the
+legs of `millipede` change their shape, and a turning part under a moving scale is a shear.
+
+## AF-304 — `animate` with the name of a DOF moves nothing
+
+**Kind:** a documented spelling that does not work · both kernels · found with AF-303 (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The cheatsheet says: "`animate <joint>` references the JOINT name (or its DOF
+name) — both resolve". With `joint turn = hinge hub to:… -> q: angle in 0..2 rest: 0`, `animate turn` moves the
+hub in the export, and `animate q` does not. The checker accepts both. The exporter says `W-ANIM-GEOM`: "`q`
+moves no part of the file". The same holds for a `spin` with an explicit clause (`-> turn: angle in …`), because
+its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `valve_stand`.
+
+**Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
+in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.
