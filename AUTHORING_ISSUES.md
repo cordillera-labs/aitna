@@ -4733,7 +4733,7 @@ of solid slots that `texture_equiv` leaves out, so that a loss of coverage is vi
 
 # The first environment: `speedway` (2026-12-29)
 
-AF-210 to AF-224 come from `aitna/gallery/speedway.aitna`, a whole racetrack in one file. The
+AF-210 to AF-229 come from `aitna/gallery/speedway.aitna`, a whole racetrack in one file. The
 times are of one 4-core cloud machine, with a release build of the Rust CLI. The branch
 changes no kernel.
 
@@ -5065,3 +5065,68 @@ and draws a black view. The speedway has a diagonal of 1.3 km.
 committed: `camera.near = Math.max(0.01, s / 2000); camera.far = Math.max(100, s * 10);
 camera.updateProjectionMatrix();`. Do the same when a share link sets the camera. The near
 plane also needs to follow the zoom, so that a person can go down to a seat.
+
+## AF-225 — four programs that pass `check` and fail in the export
+
+**Kind:** the checker is too weak · Rust · found by the four modules of the speedway
+
+**STATUS — OPEN, untriaged.** Each program below has no diagnostic at all.
+
+| the line | the export says |
+|---|---|
+| `fn peg(size: distance, tall: distance): Solid = cube((size, size, tall))`, then `peg(1)` | fn 'peg' missing arg 'tall' |
+| `let place_at: Vec3 = (1, 2, 3)`, then `cube(place_at.x)` | cannot evaluate Field(…) |
+| `let empty: Scalar = 3`, then `cube(empty)` | cannot evaluate Empty(None) |
+| `loft(row(0) @ 0.2..0.6, row(1) @ 0.2..0.6)`, where `row` gives a `catmull` | `@` on this value is outside the flat-chart slice |
+
+The cheatsheet documents the last form ("path @ 0.2..0.6 → sub-Path"). An author reads VALID and
+finds the fault only in the export, and the text of the second and the third message does not
+help.
+
+**Proposed fix.** Report a missing argument as `E-ARG`, as the call of a primitive does. Refuse
+the name `empty` for a binding, or let it work. Build `.x` of a `Vec3` and the sub-path, or refuse
+both in the checker.
+
+## AF-226 — `offset` of a region with an inner corner is wrong
+
+**Kind:** wrong geometry, silent · Rust
+
+**STATUS — OPEN, untriaged.** `polygon([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)]) |> offset(0.1)`
+puts the outer corners at −0.071 and 2.071 and the inner corner at (0.929, 0.929). A parallel
+outline has them at −0.1, 2.1 and (1.1, 1.1). Each corner moves 0.1 away from the middle of the shape, along
+its diagonal, so the inner corner moves into the material.
+
+**Proposed fix.** Move each edge along its own normal, and intersect the neighbours.
+
+## AF-227 — a polygon that crosses itself has no diagnostic
+
+**Kind:** silent wrong output · Rust
+
+**STATUS — OPEN, untriaged.** `polygon([(0, 0), (1, 2), (2, 0), (2.15, 0), (1.15, 2), (0.15, 0)]) |> extrude(0.12)`
+passes `check`, exports, and fills the wrong area.
+
+**Proposed fix.** A warning at build time that names the two edges that cross.
+
+## AF-228 — `sweep` refuses a triangle where it accepts a square
+
+**Kind:** false refusal · Rust
+
+**STATUS — OPEN, untriaged.** `sweep(ngon(3, 0.044))` along a polyline of six points (the arms of a
+spectator) fails with "profile is wider than the rail's turn radius". The same line with
+`ngon(4, 0.044)` builds. The two profiles have one radius. The rail is
+`polyline([(-0.055, 0.3, 0.43), (-0.255, 0.05, 0.23), (-0.18, -0.01, 0.42), (0.18, -0.01, 0.42), (0.255, 0.05, 0.23), (0.055, 0.3, 0.43)])`.
+
+**Proposed fix.** Measure the width of the profile and not the sample that the message names.
+
+## AF-229 — a smooth curve has one price
+
+**Kind:** cost, language gap · both kernels
+
+**STATUS — OPEN, untriaged.** A `disc` has 48 sides at each size, and a `catmull` has 10 steps for
+each span. A disc of 1 cm radius with a height of 1 cm has 188 triangles. `ngon` has the number
+that the author wants, but it shades flat. So the crew, the crowd and the cars had to choose
+between a visible facet and ten times the triangles. The working escape is a `hull` that contains
+one small curve: it shades smooth, and that looks like a side effect and not a promise.
+
+**Proposed fix.** Choose the steps by an error length, as the engine-ready export plan does
+("one error length for all curves"). This asset is a test of it.
