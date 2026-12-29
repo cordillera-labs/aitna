@@ -831,6 +831,44 @@ test("phone touch tools and Structure tree suppress native selection without blo
 // The phone layout shares the one renderer and the one canvas, so the mode
 // costs nothing extra there — but the viewport toolbar it is reached from is
 // laid out differently, and the status strip has to fit.
+// The planes of the camera were fixed at 0.01 and 100, and the camera stands 1.6
+// diagonals from a new model. So a model of more than about 65 m was behind the
+// far plane: the pill said "model ready" and the view was empty.
+for (const [name, size] of [["5 mm", 0.005], ["1 m", 1], ["1.3 km", 1300]]) {
+  test(`a model of ${name} is visible in the work view and in the staged preview`,
+    { timeout: 240_000 }, async (t) => {
+      const page = await harness.newPage(t);
+      await page.evaluate(async (s) => {
+        window.__ideEditor.dispatch({ changes: { from: 0, to: window.__ideEditor.state.doc.length,
+          insert: `asset = shape {\n  let blue = material(base_colour: (0.1, 0.35, 1), roughness: 0.9)\n`
+            + `  part block = cube(${s})\n  finish block with: blue\n}\n` } });
+        await window.__ideTest.recompile();
+      }, size);
+      await page.waitForFunction(() => document.getElementById("pill-build").textContent === "model ready"
+        && !window.__ideTest.isBuilding(), null, { timeout: 60_000 });
+      // The share of the canvas that is clearly blue.
+      const blueShare = async () => {
+        const png = (await page.locator("#gl").screenshot()).toString("base64");
+        return page.evaluate(async (b64) => {
+          const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+          const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
+          c.drawImage(img, 0, 0);
+          const d = c.getImageData(0, 0, img.width, img.height).data;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i + 2] - d[i] > 40) n++;
+          return n / (d.length / 4);
+        }, png);
+      };
+      await page.waitForTimeout(500);
+      const work = await blueShare();
+      assert.ok(work > 0.15, `the work view shows ${(work * 100).toFixed(1)} % of blue`);
+      await page.evaluate(() => window.__ideTest.captureStagedScreenshotBytesTest({ keepOpen: true }));
+      await page.waitForTimeout(500);
+      const staged = await blueShare();
+      assert.ok(staged > 0.15, `the staged preview shows ${(staged * 100).toFixed(1)} % of blue`);
+    });
+}
+
 test("the staged preview works in the phone layout", { timeout: 240_000 }, async (t) => {
   const page = await harness.newPage(t, { viewport: { width: 390, height: 780 } });
   await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
