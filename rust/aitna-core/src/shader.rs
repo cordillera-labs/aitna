@@ -114,6 +114,7 @@ fn kernel(kind: Kind) -> Option<&'static str> {
         Kind::Wave => "aitnaWave",
         Kind::Noise => "aitnaNoise",
         Kind::Gradient => "aitnaGradient",
+        Kind::Rings => "aitnaSaw",
         // the marker of a broken image: the bake reports it
         Kind::MissingTexture => return None,
     })
@@ -155,24 +156,74 @@ impl Writer {
         Var { name, widths }
     }
 
-    fn leaf(&mut self, s: &TexSpec, at: Reading) -> Option<Var> {
+    /// The `phase` of a leaf, as a number that the leaf can read: one value for the pixel,
+    /// written before the leaves. It is smooth, so the taps do not take it apart.
+    fn phase(&mut self, n: &TexNode, at: Reading) -> Option<String> {
+        let (taps, body, shapes, memo) = (
+            std::mem::take(&mut self.taps),
+            std::mem::take(&mut self.body),
+            std::mem::take(&mut self.shapes),
+            std::mem::take(&mut self.memo),
+        );
+        let v = self.node(n, at);
+        let own = std::mem::replace(&mut self.body, body);
+        (self.taps, self.shapes, self.memo) = (taps, shapes, memo);
+        self.fields.push_str(&own);
+        Some(format!("aitnaLum({})", v?.name))
+    }
+
+    fn leaf(&mut self, s: &TexSpec, at: Reading, phase: Option<&TexNode>) -> Option<Var> {
+        let phase = match phase {
+            Some(n) => Some(self.phase(n, at)?),
+            None => None,
+        };
         self.leaves += 1;
         let f = kernel(s.kind)?;
         let (lo, hi) = s.range.unwrap_or((0.0, 1.0));
-        // With no `colours:` a `noise` or a `gradient` gives its own field `f`,
+        // With no `colours:` a `noise`, a `gradient` or `rings` gives its own field `f`,
         // which is `mix(0, 1, f)`.
-        let own = !s.two_tone && matches!(s.kind, Kind::Noise | Kind::Gradient);
+        let own = !s.two_tone && matches!(s.kind, Kind::Noise | Kind::Gradient | Kind::Rings);
         let (a, b) = if own {
             ([0.0; 3], [1.0; 3])
         } else {
             (s.base, s.accent)
         };
-        let a = self.constant([a[0], a[1], a[2], s.scale]);
+        // the cells in one unit of the input: of the axis that a banded kind reads, or the most
+        let cells = match s.kind {
+            _ if at != Reading::Solid => s.scale,
+            Kind::Wave | Kind::Gradient => s.scale / s.stretch,
+            Kind::Rings => s.scale,
+            _ => s.scale * (1.0 / s.stretch).max(1.0),
+        };
+        let a = self.constant([a[0], a[1], a[2], cells]);
         let b = self.constant([b[0], b[1], b[2], f64::from(s.period)]);
         let r = self.constant([lo, hi, 0.0, 0.0]);
         // The coordinate, and how it changes over a pixel. The change comes from the
         // coordinate with no repeat, because the repeat has a jump.
+        // The rows of a frame hold the scale, so the coordinate is ready.
+        let mut ready = false;
         let (q, dq, input, flat) = match at {
+            Reading::Solid if s.axes().is_some() => {
+                let (c, axes) = s.axes()?;
+                // the extent of the box along a turned axis belongs to the part, not to the
+                // material
+                if !s.metric && s.frame.is_some() {
+                    return None;
+                }
+                let k = [s.scale, s.scale, s.scale / s.stretch];
+                let rows = [0, 1, 2].map(|i| {
+                    let a = axes[i].map(|x| x * k[i]);
+                    let w = -(a[0] * c[0] + a[1] * c[1] + a[2] * c[2]);
+                    self.constant([a[0], a[1], a[2], w])
+                });
+                ready = true;
+                let i = if s.metric { "P" } else { "G" };
+                let at = |v: String| {
+                    let d = rows.iter().map(|r| format!("dot({r}, {v})")).collect::<Vec<_>>();
+                    format!("vec3({})", d.join(", "))
+                };
+                (at(format!("vec4({i}, 1.0)")), at(format!("vec4(D({i}), 0.0)")), i.into(), false)
+            }
             Reading::Solid => {
                 let i = if s.metric { "P" } else { "G" };
                 (format!("{i}.yzx"), format!("D({i}.yzx)"), i.into(), false)
@@ -194,13 +245,32 @@ impl Writer {
             "  float {w} = aitnaMax(aitnaW{input}) * {a}.w;"
         );
         self.inputs.insert(input);
-        let (q, dq) = (format!("{q} * {a}.w"), format!("{dq} * {a}.w"));
+        let (q, dq) = match ready {
+            true => (q, dq),
+            false => (format!("{q} * {a}.w"), format!("{dq} * {a}.w")),
+        };
+        // the one number that a banded kind reads, with its phase
+        let banded = |p: &str| match (s.kind, &phase) {
+            (Kind::Rings, None) => format!("aitnaRadius({q}, {a}.w)"),
+            (Kind::Rings, Some(_)) => format!("aitnaRadius({q}, {a}.w) + {p}"),
+            _ => format!("aitnaAxis({q}) + {p} / AITNA_WAVE_CYCLES"),
+        };
+        if let Some(p) = &phase {
+            let _ = writeln!(self.fields, "  float p{n} = {p};");
+        }
+        let p = format!("p{n}");
         if self.taps {
             // `(core, its change, shape)`; `None` is the difference of the core
             let mean = |tile: &'static str, solid: &'static str| if flat { tile } else { solid };
             let near = |r: &str| format!("aitnaNear({q}, {r}, int({b}.w))");
             let cells = (format!("aitnaCells({q})"), Some(format!("aitnaPad({dq})")));
-            let axis = (format!("aitnaAxis({q})"), Some(format!("aitnaAxis({dq})")));
+            let axis = match &phase {
+                Some(_) => (
+                    banded(&p),
+                    Some(format!("aitnaAxis({dq}) + D({p}) / AITNA_WAVE_CYCLES")),
+                ),
+                None => (format!("aitnaAxis({q})"), Some(format!("aitnaAxis({dq})"))),
+            };
             let ((core, change), shape) = match s.kind {
                 Kind::Checker => (cells, format!("aitnaCheckerShape(@, {w})")),
                 Kind::Grid => (cells, format!("aitnaGridShape(@, {w})")),
@@ -220,6 +290,7 @@ impl Writer {
                     format!("aitnaWaveShape{}(@, {w})", if flat { 2 } else { 3 }),
                 ),
                 Kind::Gradient => (axis, "aitnaClampShape(@)".into()),
+                Kind::Rings => ((banded(&p), None), format!("aitnaSaw(@, aitnaEdge({w}))")),
                 Kind::Noise => (
                     (format!("{f}({q}, {w}, int({b}.w))"), None),
                     "aitnaClampShape(@)".into(),
@@ -241,7 +312,14 @@ impl Writer {
             let core = format!("f{n} + x{n} * o.x + y{n} * o.y");
             let _ = writeln!(self.shapes, "  float g{n} = {};", shape.replace('@', &core));
         } else {
-            let _ = writeln!(self.fields, "  float g{n} = {f}({q}, {w}, int({b}.w));");
+            let value = match (s.kind, &phase) {
+                (Kind::Rings, _) => format!("{f}({}, {w})", banded(&p)),
+                (_, Some(_)) => {
+                    format!("aitnaWaveShape{}({}, {w})", if flat { 2 } else { 3 }, banded(&p))
+                }
+                (_, None) => format!("{f}({q}, {w}, int({b}.w))"),
+            };
+            let _ = writeln!(self.fields, "  float g{n} = {value};");
         }
         let v = format!("aitnaTone(g{n}, {a}, {b}, {r})");
         // a ramp has no cell that a pixel can lose
@@ -263,7 +341,11 @@ impl Writer {
                 let k = self.constant([c[0], c[1], c[2], 0.0]);
                 self.var(&format!("{k}.rgb"), Vec::new())
             }
-            TexNode::Leaf(s) => self.leaf(s, at)?,
+            TexNode::Leaf(s) => self.leaf(s, at, None)?,
+            TexNode::Phase(leaf, by) => match &**leaf {
+                TexNode::Leaf(s) => self.leaf(s, at, Some(by))?,
+                _ => return None,
+            },
             // the image needs a sampler and its own file: it bakes
             TexNode::Image(..) => return None,
             TexNode::Mix(a, b, m) => {
@@ -433,11 +515,20 @@ pub fn fits(n: &TexNode, lo: [f64; 3], span: [f64; 3]) -> bool {
             } else {
                 1.0
             };
-            far * s.scale <= MAX_CELLS
+            let turned = s.axes().map_or(far, |(c, _)| {
+                // the length of the vector from the origin of the frame, at most
+                let o = if s.metric { norm(c) } else { 0.0 };
+                far * 3f64.sqrt() + o
+            });
+            turned * s.scale * (1.0 / s.stretch).max(1.0) <= MAX_CELLS
         }
         _ => true,
     };
     own && n.children().into_iter().all(|c| fits(c, lo, span))
+}
+
+fn norm(v: [f64; 3]) -> f64 {
+    v.iter().map(|x| x * x).sum::<f64>().sqrt()
 }
 
 #[cfg(test)]
@@ -465,7 +556,7 @@ mod tests {
         let tones = json!({"scale": 5.3, "colours": [[0.8, 0.2, 0.1], [0.05, 0.3, 0.6]]});
         let metric = json!({"pitch": 0.037, "range": [0.2, 0.9]});
         for p in [
-            "checker", "grid", "dots", "voronoi", "wave", "noise", "gradient",
+            "checker", "grid", "dots", "voronoi", "wave", "noise", "gradient", "rings",
         ] {
             for (word, more) in [("scale", &tones), ("pitch", &metric)] {
                 let def = leaf(p, more.clone());
@@ -478,6 +569,30 @@ mod tests {
                     Reading::Tile(0),
                 ));
             }
+        }
+        // a turned frame, a stretch, and a field that moves the bands (ruled 2026-12-29)
+        let (h, t) = (0.5f64.sqrt(), (1.0f64 / 3.0).sqrt());
+        let frame = json!([[0.03, -0.1, 0.2], [t, t, t], [h, -h, 0.0]]);
+        let wander = leaf("noise", json!({"pitch": 0.3, "stretch": 4.0, "frame": frame}));
+        for (name, def) in [
+            ("noise framed", leaf("noise", json!({"pitch": 0.037, "stretch": 9.0, "frame": frame}))),
+            ("noise squashed", leaf("noise", json!({"scale": 3.1, "stretch": 0.4}))),
+            ("checker stretched", leaf("checker", json!({"scale": 4.3, "stretch": 2.5}))),
+            ("wave framed", leaf("wave", json!({"pitch": 0.05, "frame": frame}))),
+            ("rings framed", leaf("rings", json!({"pitch": 0.05, "frame": frame}))),
+        ] {
+            out.push((name.into(), node_from_value(&def, None).unwrap(), Reading::Solid));
+        }
+        for p in ["wave", "rings"] {
+            let bands = leaf(p, json!({"pitch": 0.05, "frame": frame}));
+            let v = op("phase", &[bands, op("mul", &[json!(1.6), wander.clone()])]);
+            let cut = op("smoothstep", &[v.clone(), json!(0.35), json!(0.9)]);
+            for (name, v) in [("phased", v), ("phased cut", cut)] {
+                out.push((format!("{p} {name}"), node_from_value(&v, None).unwrap(), Reading::Solid));
+            }
+            let flat = op("phase", &[leaf(p, json!({"scale": 4.0})), leaf("noise", json!({"scale": 3.0}))]);
+            let node = node_from_value(&flat, None).unwrap().for_chart();
+            out.push((format!("{p} phased tile"), node, Reading::Tile(0)));
         }
         let noise = leaf("noise", json!({"pitch": 0.05}));
         let wave = leaf("wave", json!({"pitch": 0.012}));

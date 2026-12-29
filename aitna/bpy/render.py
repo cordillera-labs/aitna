@@ -526,8 +526,8 @@ def _tex_record(t, bdir=None):
         out = {"kind": pat, "scale": s, "colors": two}
     elif pat == "wave":
         out = {"kind": "wave", "scale": s / math.pi, "colors": two}
-    elif pat == "noise":
-        out = {"kind": "noise", "scale": s, "colors": two if len(cols) >= 2 else None}
+    elif pat in ("noise", "rings"):
+        out = {"kind": pat, "scale": s, "colors": two if len(cols) >= 2 else None}
     else:
         out = {"kind": "gradient", "scale": None, "colors": two if len(cols) >= 2 else None}
     rng = getattr(t, "range", None)
@@ -537,6 +537,10 @@ def _tex_record(t, bdir=None):
             out["colors"] = [[lo, lo, lo], [hi, hi, hi]]
         else:
             out["range"] = [lo, hi]
+    if t.frame is not None:
+        out["frame"] = [list(v) for v in t.frame]
+    if t.stretch != 1.0:
+        out["stretch"] = t.stretch
     return out
 
 
@@ -927,7 +931,7 @@ def _reads_tile(mdef):
     """True when `uv:chart` on a surface with no chart gives this material the TILE
     reading (op-sem, "The metre tile"): the 2-D reading over the box projection, with
     each `pitch:` leaf in metres, as an image leaf there. It needs a procedural leaf. A
-    `pitch:` leaf with no tile of its own (inside a composed texture, or a `gradient`)
+    `pitch:` leaf with no tile of its own (inside a composed texture, a `gradient` or `rings`)
     keeps the solid reading for the whole material. `finish.rs::reads_tile` is the Rust
     twin."""
     pattern = False

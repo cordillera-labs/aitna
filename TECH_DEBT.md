@@ -2532,6 +2532,9 @@ texels it asks for (`density_held < 1` in the review's `texture_bake.atlases`). 
 holds them exactly. **Exit:** a per-profile cap above 1024, or a tile per axis-aligned
 plane for the periodic kinds (`checker`, `grid`). Not built.
 
+A `pitch:` wave with a `frame:` has no strip either, because the strip coordinate is the
+object X. **Exit:** give the strip the coordinate `n̂·(p − c)` of the frame.
+
 ## The strip normal of a `wave` is too strong on a tilted face (2026-10-22)
 
 The strip normal map holds the slope along the strip direction as if the face were
