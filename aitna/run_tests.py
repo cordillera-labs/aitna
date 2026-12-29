@@ -1180,6 +1180,31 @@ asset = shape {
 }
 """
 
+NEG["E-ARG only `sweep` follows a path: `linear … along p of {…}`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = linear(count: 5) along p of { cube(0.02) }
+}""")
+NEG["E-ARG only `sweep` follows a path: `linear … along (p @ a..b) of {…}`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = linear(count: 5) along (p @ 0.2..0.8) of { cube(0.02) }
+}""")
+NEG["E-ARG only `sweep` follows a path: `grid … of {…} along p`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = grid(rows: 2, cols: 2) of { cube(0.02) } along p
+}""")
+NEG["E-ARG only `sweep` follows a path: `mirror … along p`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = mirror(axis: x) along p of { cube(0.02) }
+}""")
+NEG["E-ARG only `sweep` follows a path: `extrude … along p`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = extrude(disc(0.1), 0.2) along p
+}""")
 NEG["E-ARG map refuses an `on S` clause"] = ("E-ARG", """
 asset = shape {
   part slab = box((-1, -1, -0.12), (1, 1, 0.12))

@@ -30,7 +30,7 @@ use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::mat4::Mat4;
 use crate::relief::{self, MarkGeom};
 use crate::signatures::{call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
-    WITH_STRUT,
+    word_error, WITH_STRUT,
 };
 use crate::vocab;
 
@@ -4173,7 +4173,7 @@ impl<'a> Env<'a> {
         // A prim's params hold the lowering of each value; with the IR 6.0
         // switch ON, each exact param also rides in `$x` (`Env._prim`).
         let prim = |kind: &str, ps: Vec<(&str, P)>| Ok(Val::Geo(Box::new(prim_geo(kind, ps))));
-        if let Some(msg) = signature_error(head, pos.len(), named, &[]) {
+        if let Some(msg) = signature_error(head, pos.len(), named, &[]).or_else(|| word_error(head, named)) {
             return Err(format!("E-ARG: {msg}"));
         }
         refuse_list_beside(head, pos)?;
@@ -6044,7 +6044,7 @@ pub(crate) fn piped_call(l: &Expr, r: &Expr) -> Option<Expr> {
 pub(crate) fn check_signature(call: &Expr, piped: usize) -> Result<(), String> {
     let Some((head, pos, named, words)) = call_parts(call) else { return Ok(()) };
     let ExprKind::Name(head) = &head.kind else { return Ok(()) };
-    if let Some(msg) = signature_error(head, pos.len() + piped, named, &words) {
+    if let Some(msg) = signature_error(head, pos.len() + piped, named, &words).or_else(|| word_error(head, named)) {
         return Err(format!("E-ARG: {msg}"));
     }
     refuse_list_beside(head, pos)

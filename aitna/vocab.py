@@ -296,13 +296,43 @@ _COLOURED = "for colours or a range write `texture(pattern: …, colours: …)`"
 _IMAGE_KEY = "it applies to an image: `texture(image: …)`"
 _SEAT = "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"
 _CORNER = "nothing ever read it: a bevel has ONE corner form, and it has no taper"
+_NO_RAIL = "the copies would ignore the path. Put each copy at a point of the path: " \
+           "`map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"
 ARG_HINTS = {
     **{(h, k): _CORNER for h in ("bevel", "round") for k in ("corner", "taper")},
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
+    **{(h, "along"): _NO_RAIL for h in ("linear", "grid", "map", "place", "ring", "radial",
+                                        "chain", "scatter", "mirror")},
     **{(h, "on"): _SEAT for h in ("cube", "box", "cyl", "cone", "prism", "sphere")},
 }
+
+
+# (head, argument) -> the words that it takes. Another word is E-ARG, in both checkers and both
+# builds. The word is read as written: a `let` of the same name does not replace it. The other
+# word arguments (`pattern:`, `decode:`, `axis:`, `at:` of a `cap`, …) have a refusal of their own;
+# the "word" cases of `grammar_freeze/gen_signatures.py` try a wrong word on EVERY named argument.
+WORD_ARGS = {
+    ("panel", "dist"): ("grid", "voronoi", "poisson"),
+    ("fracture", "dist"): ("grid", "voronoi", "poisson"),
+    ("scatter", "dist"): ("jittered", "poisson", "voronoi"),
+    ("scatter", "yaw"): ("quarter", "free"),
+    **{(h, "facing"): ("inward", "outward") for h in
+       ("ring", "radial", "linear", "grid", "cylindrical", "conical", "spherical", "tubular")},
+}
+
+
+def word_error(head, named):
+    """The E-ARG text for a word that an argument does not take, or None. `named` holds pairs of
+    an argument name and its word, with None for a value that is not a bare word (Rust twin:
+    `signatures.rs::word_error`)."""
+    for k, word in named:
+        legal = WORD_ARGS.get((head, k))
+        if legal and word not in legal:
+            got = f"`{word}`" if word else "a value"
+            return f"`{k}:` of `{head}` takes {' or '.join(f'`{w}`' for w in legal)}, not {got}"
+    return None
 
 
 def _lev(a, b):

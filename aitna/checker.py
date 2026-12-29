@@ -6400,7 +6400,9 @@ class Checker:
         sig = vocab.SIGNATURES.get(h)
         if sig is not None \
                 and not (e.pos and id(e.pos[0]) in self._elem_override):
-            msg = vocab.signature_error(h, len(e.pos), e.named, e.clause_expr, e.blocks)
+            msg = vocab.signature_error(h, len(e.pos), e.named, e.clause_expr, e.blocks) \
+                or vocab.word_error(h, [(k, v.id if isinstance(v, A.Name) else None)
+                                        for k, v in e.named.items()])
             if msg is not None:
                 self.err("E-ARG", msg, e)
                 for p in e.pos:   # one refusal; a bare word can be an enum (`pattern(noise)`)
@@ -7266,10 +7268,6 @@ class Checker:
             # sync (vocab.SURFACE_SELECTORS).
             host = e.clause_expr.get("on")
             self._infer_named_policy(e)   # axis: / center: (+ `facing:inward|outward` enum)
-            fc = e.named.get("facing")
-            if isinstance(fc, A.Name) and fc.id not in ("inward", "outward"):
-                self.err("E-ARG", f"`{h} … facing:{fc.id}` — facing is `inward` or `outward` "
-                         "(the inner bore wall vs the outer wall of a hollow host) (§3.8)", e)
             for p in e.pos: self.infer(p)
             what = "the wall of a swept tube" if h == "tubular" else "a curved face of a Solid"
             if host is not None:

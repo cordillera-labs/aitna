@@ -2669,7 +2669,9 @@ class Env:
         """The build half of the gate: E-ARG for what the signature of `h` does not list."""
         if h in _vocab.SIGNATURES:
             c = call if call is not None else A.Call(0, 0, head=h)
-            msg = _vocab.signature_error(h, n, c.named, c.clause_expr, c.blocks)
+            msg = _vocab.signature_error(h, n, c.named, c.clause_expr, c.blocks) \
+                or _vocab.word_error(h, [(k, v.id if isinstance(v, A.Name) else None)
+                                         for k, v in c.named.items()])
             if msg is not None:
                 raise EvalError(f"E-ARG: {msg}")
 

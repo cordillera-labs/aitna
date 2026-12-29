@@ -5,7 +5,7 @@
 //! checker and the evaluator both call them, so an argument that no kernel reads is never silent.
 
 use crate::ast::{Expr, ExprKind};
-use crate::signature_table::{ARG_HINTS, RENAMED_ARGS, SIGNATURES};
+use crate::signature_table::{ARG_HINTS, RENAMED_ARGS, SIGNATURES, WORD_ARGS};
 
 /// The arguments of one built-in head (`vocab.Signature`).
 pub(crate) struct Signature {
@@ -61,6 +61,20 @@ fn lookup(table: &[(&str, &str, &'static str)], head: &str, word: &str) -> Optio
         .iter()
         .find(|(h, k, _)| *h == head && *k == word)
         .map(|(_, _, v)| *v)
+}
+
+/// The E-ARG text for a word that an argument does not take, or `None` (`vocab.word_error`).
+pub(crate) fn word_error(head: &str, named: &[(String, Expr)]) -> Option<String> {
+    named.iter().find_map(|(k, v)| {
+        let (_, _, legal) = WORD_ARGS.iter().find(|(h, a, _)| *h == head && a == k)?;
+        let got = match &v.kind {
+            ExprKind::Name(w) if legal.contains(&w.as_str()) => return None,
+            ExprKind::Name(w) => format!("`{w}`"),
+            _ => "a value".to_string(),
+        };
+        let words: Vec<String> = legal.iter().map(|w| format!("`{w}`")).collect();
+        Some(format!("`{k}:` of `{head}` takes {}, not {got}", words.join(" or ")))
+    })
 }
 
 fn lev(a: &str, b: &str) -> usize {

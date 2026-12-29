@@ -3928,3 +3928,49 @@ The leg struts of `cargo_crane` go from 0.08 to 0.10.
 
 A call as the profile, `strut(cyl(r, t))`, is `E-ARG` too (ruled the same day): it used `t` and dropped
 `r`. The same holds for a name of such a call.
+
+---
+
+## AF-210 — `linear(…) along path` built a straight row, and an unknown `dist:` built the default
+
+**Kind:** silent wrong model · found while the symmetry plan was measured again (2026-12-29) ·
+both checkers, both kernels
+
+**STATUS — FIXED** on `fix/silent-layout-words`, on top of the signature table of AF-98.
+
+| Spelling | What it did | Now |
+|---|---|---|
+| `linear(count: 5) of { cube(0.02) } along seam`, and `along (seam @ 0..1) of { … }` | Python: a straight row on X, and the path had no effect. Rust: the export stopped | `E-ARG`, and the message shows `map` with `align((path @ t))` |
+| `linear(count: 5) along seam of { cube(0.02) }` | Python: a part with no geometry | the same `E-ARG` |
+| `panel(dist: hex)`, `scatter(dist: banana)`, `fracture(dist: 3)` | the default distribution | `E-ARG`, with the legal words |
+| `scatter(yaw: banana)`, `linear(facing: banana)` | the default | `E-ARG`, with the legal words |
+
+`vocab.WORD_ARGS` holds the words, and `gen_signatures.py` writes the Rust twin. A "word" case
+tries an undefined word on every named argument of every head, in both languages.
+
+**The parser defect** behind the third spelling is fixed too. The operand of a clause has no
+clause and no `@` of its own (GRAMMAR_SPEC, `operand`). The reference parser read the operand of
+`along`, `from`, `with` and `of` with `parse_app`, so it gave the `of { … }` to `seam`. It now
+uses `parse_postfix`, as for `on`. No corpus file changes its tree. Three probes in
+`same_source_equiv` hold it.
+
+---
+
+## AF-211 — twelve named arguments accept a name that nothing defines
+
+**Kind:** silent argument · found with AF-210 (2026-12-29) · both checkers
+
+**STATUS — OPEN.** The "word" cases of AF-210 found them, and `UNSEEN` in
+`grammar_freeze/gen_signatures.py` lists them. None takes a word from a fixed set.
+
+- **`by: zzword`** on `grid`, `linear`, `ring`, `radial`, `map`, `place`, `scatter`. With a body,
+  the build says that the copy has no such port. A bare `ring(…, by: zzword)` has no body, and the
+  argument does nothing.
+- **`fuse(a, b, fillet: zzword)`**: the checker is silent, and the build stops. With `k: zzword`
+  the Python build is silent too. `weld` refuses both.
+- **`texture(…, colours: zzword)`**: the checker is silent, and the build stops.
+- **`double_sided(front: zzword)`**: both are silent. The names are the author's, so this one may
+  be correct.
+
+**Proposed fix.** Resolve each value as an expression. For `by:`, look for the port in the ports
+of the stamped shape, and refuse `by:` on a layout with no body.

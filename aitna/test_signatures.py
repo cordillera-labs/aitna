@@ -2,7 +2,8 @@
 
 `grammar_freeze/gen_signatures.py` makes the cases from `vocab.SIGNATURES`. A legal call checks and
 builds. The checker and the build both refuse an unknown name, a surplus operand and an unknown
-clause, in the call form and in the piped form. An argument that a row lists changes the result.
+clause, in the call form and in the piped form. The checker refuses an unknown word in each named
+argument, and for a row of `vocab.WORD_ARGS` the build does too. An argument that a row lists changes the result.
 The Rust test `rust/aitna-core/tests/signatures.rs` reads the same cases.
 
     python3 -m aitna.test_signatures
@@ -60,6 +61,11 @@ def problem(case):
         return "a listed argument changes nothing" if one == other else None
     found = codes(src)
     asset, said = build(src)
+    if kind == "word":
+        if not found:
+            return "the checker accepts a word that nothing defines"
+        if (case["head"], case["name"]) not in vocab.WORD_ARGS:
+            return None
     if kind == "legal":
         if found:
             return f"the checker refuses a legal call: {found}"

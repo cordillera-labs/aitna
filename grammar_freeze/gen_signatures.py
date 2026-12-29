@@ -221,6 +221,10 @@ def render():
                  f"pub(crate) static {name}: &[(&str, &str, &str)] = &["]
         rows += [f"    ({_s(h)}, {_s(k)}, {_s(v)})," for (h, k), v in sorted(table.items())]
         rows += ["];", ""]
+    rows += ["/// `vocab.WORD_ARGS`: (head, argument, the words that it takes).", "#[rustfmt::skip]",
+             "pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &["]
+    rows += [f"    ({_s(h)}, {_s(k)}, {_list(v)})," for (h, k), v in sorted(vocab.WORD_ARGS.items())]
+    rows += ["];", ""]
     return "\n".join(rows[:-1]) + "\n"
 
 
@@ -256,6 +260,13 @@ MORE = {
     "min": ("1, 2", "0.2", "0.3"), "max": ("0.1, 0.2", "0.3", "0.4"),
 }
 assert set(MORE) == {h for h, s in vocab.SIGNATURES.items() if "*" in s.operands} - {"superfrustum"}
+
+
+# (head, argument) whose unknown name the checker does not see yet (AUTHORING_ISSUES AF-211). None
+# of them takes a word from a fixed set. Do not add a row: refuse the name.
+UNSEEN = {("double_sided", "front"), ("double_sided", "back"), ("fuse", "fillet"), ("fuse", "k"),
+          ("texture", "colours"),
+          *((h, "by") for h in ("grid", "linear", "map", "place", "radial", "ring", "scatter"))}
 
 
 def cases():
@@ -310,6 +321,12 @@ def cases():
                 srcs.append(prog(_call(head, *args, clause)))
             out.append({"head": head, "kind": "reads", "name": name, "src": srcs[0],
                         "other": srcs[1]})
+        for name in sig.options:       # a word that nothing defines is refused, never ignored
+            if (head, name) in UNSEEN:
+                continue
+            keep = [n for n in named if n.split(":")[0] != name]
+            out.append({"head": head, "kind": "word", "name": name,
+                        "src": prog(_call(head, pos, keep + [f"{name}: zzword"], clause))})
     return out
 
 

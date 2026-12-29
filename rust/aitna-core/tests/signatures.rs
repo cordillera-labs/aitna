@@ -22,6 +22,9 @@ const UNBUILT: &[&str] = &[
     "superfrustum",
 ];
 
+/// The arguments of `vocab.WORD_ARGS`: a build refuses a wrong word too.
+const WORD_ARGS: &[&str] = &["dist", "yaw", "facing"];
+
 fn codes(src: &str) -> Vec<String> {
     match aitna_core::parse(src) {
         Ok(prog) => {
@@ -72,6 +75,14 @@ fn problem(case: &Value) -> Option<String> {
         let same = (ir, said.clone()) == build(other);
         return (same || !said.is_empty())
             .then(|| format!("a listed argument changes nothing or fails: {said}"));
+    }
+    if kind == "word" {
+        if found.is_empty() {
+            return Some("the checker accepts a word that nothing defines".into());
+        }
+        if !WORD_ARGS.contains(&text("name")) || !found.contains(&"E-ARG".to_string()) {
+            return None;
+        }
     }
     if kind == "legal" || kind == "reads" {
         if !found.is_empty() {

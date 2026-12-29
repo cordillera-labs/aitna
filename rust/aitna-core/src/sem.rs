@@ -131,7 +131,7 @@ use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signatures::{fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    UserCall, LONE_LIST, WITH_STRUT,
+    UserCall, LONE_LIST, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
@@ -8085,7 +8085,7 @@ impl Sem {
         let words: Vec<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
         let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
         if !shadowed {
-            if let Some(msg) = signature_error(h, pos.len(), named, &words) {
+            if let Some(msg) = signature_error(h, pos.len(), named, &words).or_else(|| word_error(h, named)) {
                 self.err_at(head.span, "E-ARG", msg);
                 // one refusal; a bare word can be an enum (`pattern(noise)`)
                 for p in pos.iter().filter(|p| !matches!(p.kind, ExprKind::Name(_))) {
@@ -9318,15 +9318,6 @@ impl Sem {
             "cylindrical" | "conical" | "spherical" | "tubular" => {
                 let host = Self::clause(clauses, "on").cloned();
                 self.infer_named_and_clauses(named, clauses, skip_named);
-                // `facing:` is an enum word (inward | outward), read literally.
-                if let Some((_, Expr { kind: ExprKind::Name(id), .. })) = named.iter().find(|(k, _)| k == "facing") {
-                    if id != "inward" && id != "outward" {
-                        self.err(
-                            "E-ARG",
-                            format!("`{h} … facing:{id}` — facing is `inward` or `outward` (the inner bore wall vs the outer wall of a hollow host)"),
-                        );
-                    }
-                }
                 for p in pos {
                     self.infer(p);
                 }
@@ -10467,7 +10458,7 @@ impl Sem {
             if skip_named.contains(&k.as_str()) {
                 continue;
             }
-            if NAMED_ENUM_KEYS.contains(&k.as_str()) && matches!(&v.kind, ExprKind::Name(_)) {
+            if NAMED_ENUM_KEYS.contains(&k.as_str()) && matches!(&v.kind, ExprKind::Name(w) if is_enum_word(k, w)) {
                 continue; // an enum word, not a reference
             }
             self.infer(v);
@@ -10748,7 +10739,8 @@ const SOLID_AT_COORDS: &[&str] = &["center", "centre", "centroid", "axis"];
 /// plus the per-head enum slots the reference reads literally: `pattern:`
 /// (texture), `at:` (cap start/end), `front:`/`back:` (double_sided side names).
 /// The value is skipped only when it is a bare `Name` (an expression still
-/// resolves), so over-skipping cannot invent or hide an error on a valid asset.
+/// resolves). `at:` and `facing:` also take an expression on other heads, so there only
+/// the words themselves are skipped ([`is_enum_word`]).
 const NAMED_ENUM_KEYS: &[&str] = &[
     "corner", "cap", "ends", "facing", "pattern", "front", "back", "at",
     // distribution / mode enum words: `dist:` (grid|voronoi|poisson, on
@@ -10757,6 +10749,15 @@ const NAMED_ENUM_KEYS: &[&str] = &[
     // an image leaf's `decode:` and `filter:` (texture-sort plan §2.6)
     "decode", "filter",
 ];
+
+/// `word` can be the enum word of the argument `key`.
+fn is_enum_word(key: &str, word: &str) -> bool {
+    match key {
+        "at" => matches!(word, "start" | "end" | "center"),
+        "facing" => matches!(word, "inward" | "outward"),
+        _ => true,
+    }
+}
 
 /// Named numeric constants usable as values (`vocab.CONSTS` keys).
 const CONSTS: &[&str] = &[
@@ -14284,6 +14285,24 @@ mod tests {
             "}\n"
         ));
         assert!(cs.contains(&"E-ARG"), "expected E-ARG, got {cs:?}");
+    }
+
+    #[test]
+    fn along_is_read_by_sweep_alone() {
+        for call in [
+            "linear(count: 5) along p of { cube(0.02) }",
+            "linear(count: 5) along (p @ 0.2..0.8) of { cube(0.02) }",
+            "grid(rows: 2, cols: 2) of { cube(0.02) } along p",
+            "mirror(axis: x) along p of { cube(0.02) }",
+            "extrude(disc(0.1), 0.2) along p",
+        ] {
+            let cs = codes(&format!(
+                "asset = shape {{\n  let p: Path = segment((0, 0, 0), (1, 0, 0))\n  part a = {call}\n}}\n"
+            ));
+            assert_eq!(cs.iter().filter(|c| **c == "E-ARG").count(), 1, "{call}: {cs:?}");
+        }
+        let cs = codes("asset = shape {\n  part a = sweep(disc(0.1)) along segment((0, 0, 0), (1, 0, 0))\n}\n");
+        assert!(!cs.contains(&"E-ARG"), "{cs:?}");
     }
 
     #[test]
