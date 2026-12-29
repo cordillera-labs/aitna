@@ -79,6 +79,12 @@ OPS = [
     Op("bore, then a bevel", "(s ∖ (cyl({r}, 9) |> move(({dx}, {dy}, {dz})))) |> bevel(edges(s, direction: (0, 0, 1)), radius: 0.03)"),
     Op("shell", "s |> shell(0.04)"),
     Op("offset", "s |> offset({r})", tol=2e-3, seeds=1),
+    Op("a nested blend",
+       "smoothmin(smoothmin(s, sphere(0.35) |> move(({dx}, {dy}, {dz} + 0.6)), k: 0.25), "
+       "sphere(0.3) |> scale((1, 2, 1)) |> move(({dx} + {a}, {dy}, {dz})), k: 0.1)",
+       tol=1e-2, seeds=1),     # a move of the operands moves the form on its lattice
+    Op("weld with a fillet", "weld(s, cyl({r}, 2) |> move(({dx}, {dy}, {dz})), fillet: 0.08)",
+       tol=1e-2, seeds=1),
     Op("sweep along the edges", "sweep(disc(0.03)) along edges(s, normal: (0, 0, 1))",
        tol=2e-3),     # the polygon of the profile starts at another angle after a turn
     Op("hull with a point", "hull([s, sphere(0.1) |> move(({dx}, {dy}, {dz} + {a} + 0.5))])"),
@@ -125,13 +131,38 @@ SAME_PAINT = {
 }
 
 
-# name -> two programs that denote ONE form: a section on a straight rail is an extrusion, and
-# `rail @ s` is the frame that carries the section there (op-sem, "The frame of a direction").
+# Two programs of one form: `name -> (left, right, tolerance)`. The order of the pieces of a
+# blend does not count, and the form does not jump where the two `k` become equal.
+_THREE = ["sphere(0.3) |> move((0.35, 0, 0))", "cube(0.4) |> move((-0.17, 0.3, 0))",
+          "cyl(0.2, 0.6) |> move((-0.17, -0.3, 0))"]
+# The pieces of a law on `k` are round. At a sharp corner the extraction can choose another
+# triangle for a very small change, and the law is about the form.
+_ROUND = ["sphere(0.3) |> move((0.35, 0, 0))", "sphere(0.25) |> move((-0.17, 0.3, 0))",
+          "sphere(0.2) |> move((-0.17, -0.3, 0))"]
+
+
+def _blend(order, inner: float, outer: float = 0.3, of=_THREE) -> str:
+    a, b, c = (of[i] for i in order)
+    return f"law = shape {{\n  part p = smoothmin(smoothmin({a}, {b}, k: {inner}), {c}, k: {outer})\n}}\n"
+
+
+SAME_FORM = {
+    "a blend of three pieces in two orders": (_blend((0, 1, 2), 0.3), _blend((2, 0, 1), 0.3), 1e-4),
+    "a nested blend, just below equal k": (
+        _blend((0, 1, 2), 0.3, of=_ROUND), _blend((0, 1, 2), 0.29999, of=_ROUND), 1e-4),
+    "a nested blend, just above equal k": (
+        _blend((0, 1, 2), 0.3, of=_ROUND), _blend((0, 1, 2), 0.30001, of=_ROUND), 1e-4),
+    "field(s) is the same solid": (
+        "law = shape {\n  part p = cube(1)\n}\n", "law = shape {\n  part p = field(cube(1))\n}\n", TOL),
+}
+
+# A section on a straight rail is an extrusion, and `rail @ s` is the
+# frame that carries the section there (op-sem, "The frame of a direction").
 _L = "quad(0.3, 0.1) |> move((0.2, 0.05, 0))"        # no symmetry, so a turn shows
 _RAILS = {"up": (0, 0, 1.2), "steep": (0.2, -0.3, 1.2), "sloped": (0.7, 0.4, 0.6),
           "level": (-0.8, 0.5, 0), "steep, down": (0.3, 0.1, -1.1), "down": (0, 0, -1.2)}
 _ARCH = "arc((0, 0, 0), 0.5, 0, pi) |> rotx(pi / 2)"
-SAME_FORM = {
+_STANDS = {
     "sweep up a straight rail is an extrude": (
         f"a = shape {{ part p = sweep({_L}) along segment((0, 0, 0), (0, 0, 1.2)) }}\n",
         f"a = shape {{ part p = {_L} |> extrude(1.2) }}\n"),
@@ -154,6 +185,7 @@ SAME_FORM = {
         f"a = shape {{\n  part p = map(count: 13) of {{ i: index -> {_L} |> extrude(0.01) "
         f"|> move((0.5, 0, 0)) |> roty(-pi * i / 12) }}\n}}\n"),
 }
+SAME_FORM |= {name: (*pair, TOL) for name, pair in _STANDS.items()}
 
 
 def _scale(k):
@@ -354,13 +386,13 @@ def run(binary: str, seeds: list[int], verbose: bool = False) -> dict[tuple[str,
                 bad[name, "rust"] = why
                 if verbose:
                     print(f"{name}\n  {why}\n{pair[1]}")
-        for i, (name, pair) in enumerate(SAME_FORM.items()):
-            a, b = (_export(binary, os.path.join(tmp, f"f{i}_{k}"), src) for k, src in enumerate(pair))
-            why = next((m for m in (a, b) if isinstance(m, str)), None) or difference(measure(a), measure(b))
+        for i, (name, (a, b, tol)) in enumerate(SAME_FORM.items()):
+            a, b = (_export(binary, os.path.join(tmp, f"f{i}_{k}"), src) for k, src in enumerate((a, b)))
+            why = next((m for m in (a, b) if isinstance(m, str)), None) or difference(measure(b), measure(a), tol)
             if why:
                 bad[name, "rust"] = why
                 if verbose:
-                    print(f"{name}\n  {why}\n{pair[0]}{pair[1]}")
+                    print(f"{name}\n  {why}")
     return bad
 
 

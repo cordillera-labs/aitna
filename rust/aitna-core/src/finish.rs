@@ -62,7 +62,7 @@ pub fn projection_mode(mdef: &Value, uv: Option<&str>) -> &'static str {
 /// reading (op-sem §8, "The metre tile"): the 2-D reading over the box
 /// projection, with each `pitch:` leaf in metres, as an image leaf there. It
 /// needs a procedural leaf. A `pitch:` leaf with no tile of its own (inside a
-/// composed texture, or a `gradient`) keeps the solid reading, in which its
+/// composed texture, a `gradient` or `rings`) keeps the solid reading, in which its
 /// pitch is metric; a slot has ONE reading, so the whole material keeps it.
 /// `render.py::_reads_tile` is the Python twin.
 fn reads_tile(mdef: &Value) -> bool {
@@ -246,6 +246,17 @@ fn is_texture(v: &Value) -> bool {
 /// ONE node shape per pattern, so the record each shape yields is a function of
 /// the `TextureDef` fields alone.
 fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
+    let mut out = leaf_info(t, base_dir);
+    if let Some(f) = t.get("frame").filter(|f| !f.is_null()) {
+        out["frame"] = f.clone();
+    }
+    if let Some(s) = t.get("stretch").and_then(Value::as_f64).filter(|s| *s != 1.0) {
+        out["stretch"] = json!(s);
+    }
+    out
+}
+
+fn leaf_info(t: &Value, base_dir: Option<&Path>) -> Value {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     // `pitch:` is a METRIC repeat and overrides `scale:` — `1 / pitch` cells per
     // metre; `scale:` is repeats-across-the-region.
@@ -294,7 +305,7 @@ fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
             // `scale:` means bands-across-the-region like every other pattern.
             "wave" => json!({"kind": "wave", "scale": s / std::f64::consts::PI,
                              "colors": two_tone}),
-            "noise" => json!({"kind": "noise", "scale": s,
+            "noise" | "rings" => json!({"kind": pat, "scale": s,
                               "colors": if colors.len() >= 2 { two_tone } else { Value::Null }}),
             // gradient rides the mapping node, so it has no Scale of its own;
             // an unrecognised pattern name lands here too, as it does in the

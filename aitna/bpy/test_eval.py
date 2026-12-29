@@ -2615,7 +2615,7 @@ def test_rail_frames_follow_the_section():
         frame("sweep(quad(1, 1), up: (0, 0, 2)) along segment((0, 0, 0), (0, 0, 2))", 0.5)
         ok("an `up:` along the rail is an error", False)
     except E.EvalError as exc:
-        ok("an `up:` along the rail is an error with a repair", "`up: (1, 0, 0)`" in str(exc), str(exc))
+        ok("an `up:` along the rail is an error with a repair", "`up: (0, 1, 0)`" in str(exc), str(exc))
     arch = "arc((0, 0, 0), 0.5, 0, pi) |> rotx(pi / 2)"
     got = [frame(arch, f"({k} / 12)")[0] for k in range(13)]
     want = [(math.cos(math.radians(15 * k)), 0.0, math.sin(math.radians(15 * k))) for k in range(13)]

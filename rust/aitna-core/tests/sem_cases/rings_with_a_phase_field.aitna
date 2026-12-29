@@ -1,0 +1,4 @@
+d = shape {
+  part b = cube(1)
+  finish b with: material(roughness: pattern(rings, pitch: 0.1, stretch: 2, phase: 0.5 * pattern(noise, scale: 4)))
+}

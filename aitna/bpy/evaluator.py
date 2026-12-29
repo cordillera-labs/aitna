@@ -1405,6 +1405,13 @@ class Env:
     def _xf_double_sided(self, subj, call):
         return subj
 
+    def _call_field(self, n: A.Call):
+        # the same solid: the kernels give each solid its distance (`soft.py`)
+        return self.eval(n.pos[0])
+
+    def _xf_field(self, subj, call):
+        return subj
+
     # =================== appearance (§ materials) ===================
     def _call_material(self, n: A.Call):
         # An omitted channel holds `None` (`∅`, plan §6): this evaluator fills no
@@ -1465,9 +1472,37 @@ class Env:
             fv = n.named.get("filter")
             if isinstance(fv, A.Name) and fv.id in ("linear", "nearest"):
                 filt = fv.id
-        return G.TextureDef(image=image, pattern=pattern, scale=scale,
-                            colours=colors, range=rng, pitch=pitch,
-                            decode=decode, filter=filt)
+        return self._phased(n, G.TextureDef(
+            image=image, pattern=pattern, scale=scale, colours=colors, range=rng, pitch=pitch,
+            decode=decode, filter=filt, frame=self._leaf_frame(n), stretch=self._leaf_stretch(n)))
+
+    def _phased(self, n: A.Call, leaf):
+        """`phase: f` of a leaf is the operation `TexOp("phase", [leaf, f])`."""
+        if "phase" not in n.named:
+            return leaf
+        f = self._tex_arg(self.eval(n.named["phase"]))
+        if isinstance(f, tuple):
+            raise EvalError(f"E-SORT: `{n.head} phase:` is a scalar field or a number")
+        return self._tex_op("phase", [leaf, f])
+
+    def _leaf_stretch(self, n: A.Call):
+        if "stretch" not in n.named:
+            return 1.0
+        s = float(self.eval(n.named["stretch"]))
+        if not (s > 0.0 and math.isfinite(s)):
+            raise EvalError(f"`{n.head} stretch:` must be more than 0")
+        return s
+
+    def _leaf_frame(self, n: A.Call):
+        """`frame:` of a pattern leaf: `(origin, normal, up)` as floats, or None."""
+        if "frame" not in n.named:
+            return None
+        f = self.eval(n.named["frame"])
+        if not (isinstance(f, tuple) and len(f) >= 5 and f[0] == "frame"):
+            raise EvalError(f"E-SORT: `{n.head} frame:` needs a Frame, such as "
+                            "`frame(normal: (0, 0, 1))` or `part @ center`")
+        m = self._frame_mat(f)
+        return tuple(tuple(float(m.m[4 * i + c]) for i in range(3)) for c in (3, 2, 1))
 
     def _call_pattern(self, n: A.Call):
         # `pattern(kind, scale:|pitch:)` is the RAW [0,1] field: the colourless
@@ -1476,8 +1511,9 @@ class Env:
         kind = n.pos[0].id
         scale = float(self.eval(n.named["scale"])) if "scale" in n.named else 1.0
         pitch = float(self.eval(n.named["pitch"])) if "pitch" in n.named else None
-        return G.TextureDef(pattern=kind, scale=scale, pitch=pitch,
-                            colours=[], range=(0.0, 1.0))
+        return self._phased(n, G.TextureDef(
+            pattern=kind, scale=scale, pitch=pitch, colours=[], range=(0.0, 1.0),
+            frame=self._leaf_frame(n), stretch=self._leaf_stretch(n)))
 
     def _call_mix(self, n: A.Call):
         # `mix(a, b, mask: m)` → `TexOp("mix", [a, b, m])`. A number arg is a float

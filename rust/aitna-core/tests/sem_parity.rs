@@ -1117,11 +1117,11 @@ fn s_sqrt_fires_on_spelled_call() {
     assert_eq!(style_count(glyph, "S-SQRT"), 0);
 }
 
-/// S-SMOOTH — a `smoothmin` field blend.
+/// No style rule speaks against `smoothmin`: Aitna has no house look.
 #[test]
-fn s_smooth_fires_on_smoothmin() {
+fn no_style_rule_flags_smoothmin() {
     let src = "widget = shape {\n  part body = smoothmin(cube(1), sphere(1))\n}";
-    assert_eq!(style_count(src, "S-SMOOTH"), 1);
+    assert_eq!(style_count(src, "S-SMOOTH"), 0);
 }
 
 /// S-NAMEDARGS — a non-`POSITIONAL_OK` head with 3+ positional args.

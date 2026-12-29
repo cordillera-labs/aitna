@@ -5111,6 +5111,8 @@ impl<'a> Env<'a> {
             // one-sided surface two-sided. Geometrically a PASSTHROUGH: it emits NO
             // node, so the subject's tree reaches the wire unwrapped.
             "double_sided" => self.eval(arg(pos, 0, "double_sided")?),
+            // `field(s)` is the same solid: the kernels give each solid its distance
+            "field" => self.eval(arg(pos, 0, "field")?),
             // `group [g0, g1, …]` (`_call_group`, evaluator.py:3254) — collect raw
             // geo into one `Group` VALUE (`rig` null, `stamps` empty — `geo_to_json`
             // walks every dataclass field, so both ride the wire regardless). A
@@ -5591,7 +5593,7 @@ impl<'a> Env<'a> {
                     };
                     (json!(d), f.to_string())
                 };
-                Ok(Val::Geo(Box::new(Geo::TextureDef {
+                let leaf = Geo::TextureDef {
                     image,
                     pattern,
                     scale,
@@ -5600,7 +5602,10 @@ impl<'a> Env<'a> {
                     pitch,
                     decode,
                     filter,
-                })))
+                    frame: self.leaf_frame(head, g("frame"))?,
+                    stretch: self.leaf_stretch(head, g("stretch"))?,
+                };
+                self.phased(head, leaf, named)
             }
             // `pattern(kind, scale:|pitch:)` (`_call_pattern`): the RAW `[0,1]` value of
             // a procedural pattern — the colourless texture leaf with an explicit
@@ -5618,7 +5623,8 @@ impl<'a> Env<'a> {
                     Some((_, e)) => json!(self.eval(e)?.as_f64()?),
                     None => Value::Null,
                 };
-                Ok(Val::Geo(Box::new(Geo::TextureDef {
+                let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+                let leaf = Geo::TextureDef {
                     image: Value::Null,
                     pattern,
                     scale,
@@ -5627,7 +5633,10 @@ impl<'a> Env<'a> {
                     pitch,
                     decode: Value::Null,
                     filter: "linear".to_string(),
-                })))
+                    frame: self.leaf_frame(head, g("frame"))?,
+                    stretch: self.leaf_stretch(head, g("stretch"))?,
+                };
+                self.phased(head, leaf, named)
             }
             // `mix(a, b, mask: m)` (`_call_mix`): `TexOp { op: "mix", args: [a, b, m] }`.
             // A texture rides as its geo Value, a number as a float and a tuple as a
@@ -5673,6 +5682,42 @@ impl<'a> Env<'a> {
             )),
             other => Err(format!("unsupported head '{other}'")),
         }
+    }
+
+    /// `_phased`: `phase: f` of a leaf is the operation `TexOp { op: "phase", args: [leaf, f] }`.
+    fn phased(&mut self, head: &str, leaf: Geo, named: &[(String, Expr)]) -> Result<Val, String> {
+        let Some((_, e)) = named.iter().find(|(n, _)| n == "phase") else {
+            return Ok(Val::Geo(Box::new(leaf)));
+        };
+        let f = tex_arg(self.eval(e)?)?;
+        if f.is_array() {
+            return Err(format!("E-SORT: `{head} phase:` is a scalar field or a number"));
+        }
+        tex_op("phase", vec![serde_json::to_value(&leaf).map_err(|x| x.to_string())?, f])
+    }
+
+    /// `_leaf_stretch`: `stretch:` of a pattern leaf, 1 when the author states none.
+    fn leaf_stretch(&mut self, head: &str, e: Option<&Expr>) -> Result<f64, String> {
+        let Some(e) = e else { return Ok(1.0) };
+        let s = self.eval(e)?.as_f64()?;
+        if s > 0.0 && s.is_finite() {
+            Ok(s)
+        } else {
+            Err(format!("`{head} stretch:` must be more than 0"))
+        }
+    }
+
+    /// `_leaf_frame`: `frame:` of a pattern leaf, `[origin, normal, up]`, or `null`.
+    fn leaf_frame(&mut self, head: &str, e: Option<&Expr>) -> Result<Value, String> {
+        let Some(e) = e else { return Ok(Value::Null) };
+        let Val::Frame { origin, normal, up, right, .. } = self.eval(e)? else {
+            return Err(format!(
+                "E-SORT: `{head} frame:` needs a Frame, such as `frame(normal: (0, 0, 1))` or \
+                 `part @ center`"
+            ));
+        };
+        let m = frame_mat(origin, normal, up, right).m;
+        Ok(json!([3, 2, 1].map(|c| [m[c], m[4 + c], m[8 + c]])))
     }
 
     /// Does the file of this environment declare a shape `name`?

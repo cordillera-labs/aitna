@@ -38,6 +38,7 @@ _S = "let s = cube(1)\n  "
 _AB = "let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  "
 _P = "let p = disc(0.5)\n  "
 _T = "let t = pattern(noise, scale: 4)\n  let u = pattern(wave, scale: 8)\n  "
+_FRAMES = ("frame(normal: (0, 1, 0))", "frame(normal: (0, 1, 1))")
 _RIB = "let s = sweep(segment((0, -0.2, 0), (0, 0.2, 0))) along segment((0, 0, 0), (1, 0, 0))\n  "
 _UP = "planar(normal: (0, 0, 1)) on s"
 _POS = {"about": ("origin", "(1, 0, 0)")}
@@ -178,8 +179,9 @@ HEADS = {
                 {"image": None, "pattern": ("checker", "noise"),
                  "colours": ("[(1, 0, 0), (0, 0, 1)]", "[(1, 0, 0), (0, 1, 0)]"),
                  "scale": ("4", "8"), "range": ("(0.1, 0.2)", "(0.1, 0.3)"),
+                 "frame": _FRAMES, "stretch": ("2", "3"), "phase": None,
                  "decode": None, "filter": None}),
-    "pattern": ("", "noise", "", "", _TEX, {"scale": ("4", "8")}),
+    "pattern": ("", "noise", "", "", _TEX, {"scale": ("4", "8"), "frame": _FRAMES, "stretch": ("2", "3"), "phase": None}),
     "mix": (_T, "t, u", "mask: 0.5", "", _TEX, {"mask": ("0.5", "0.6")}),
     **{h: (_T, "t, 0.2, 0.8", "", "", _TEX, {}) for h in ("smoothstep", "clamp", "remap")},
     "bezier": ("", "0.4, 0, 0.2, 1", "", "", _EASE, {}), "steps": ("", "4", "", "", _EASE, {}),

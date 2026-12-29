@@ -1,0 +1,16 @@
+# Wood as a field in space: `rings`, `stretch:` and `phase:` in one frame, the trunk.
+# A block with the heart of the trunk in it, a board from beside the heart, and a hole. The
+# end cuts show rings, the sides show long grain, and the hole shows the inside.
+let trunk: Frame = frame(origin: (0, 0.02, 0.01), normal: (1, 0.03, 0.02))
+let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5.5, frame: trunk), -1, 1)
+let year: Texture = smoothstep(pattern(rings, pitch: 0.012, frame: trunk, phase: wander), 0.35, 0.92)
+let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0016, stretch: 30, frame: trunk), 0.42, 0.66)
+let oak: Material = material(roughness: 0.45 + 0.2 * fibre,
+  base_colour: mix((0.5, 0.255, 0.105), (0.2, 0.075, 0.028), mask: 0.75 * year) * (1 - 0.5 * fibre))
+
+tex_wood_probe = shape {
+  part block = cube((0.26, 0.15, 0.1)) ∖ (cyl(0.03, 1) |> move((0.06, 0, 0)))
+  part board = cube((0.5, 0.18, 0.05)) |> move((0, 0.25, -0.025))
+  finish block with: oak
+  finish board with: oak
+}
