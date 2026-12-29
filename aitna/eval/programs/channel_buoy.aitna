@@ -21,7 +21,7 @@ slope_lamp = shape {
 mast_lantern = shape {
   part deck  = disc(0.17) |> extrude(0.04)
   part glass = disc(0.11) |> extrude(0.18) |> move((0, 0, 0.04))
-  part roof  = cone(r_base:0.16, height:0.11) |> move((0, 0, 0.275))
+  part roof  = cone(radius_base:0.16, height:0.11) |> move((0, 0, 0.275))
   part posts = place(ring(count:4, radius:0.135, at:(0, 0, 0.13))) of { cyl(0.012, 0.19) }
 
   finish deck  with:galvanised
@@ -43,7 +43,7 @@ channel_buoy = shape {
   part float_drum = disc(float_radius) |> extrude(float_height) |> bevel(0.07, segments:3)
   part fender = sweep(disc(0.05)) along (circle(float_radius)) |> move((0, 0, float_height / 2))
 
-  part body = cone(r_base:body_base_radius, height:body_height, r_top:body_top_radius) |> move((0, 0, float_height + body_height / 2))
+  part body = cone(radius_base:body_base_radius, height:body_height, radius_top:body_top_radius) |> move((0, 0, float_height + body_height / 2))
 
   # The lamps mount on the conical wall. Each lamp takes the surface normal as its +Z.
   surface slope = conical on body

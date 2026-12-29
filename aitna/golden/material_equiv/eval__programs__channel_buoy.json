@@ -185,7 +185,7 @@
     "lower_lamps__0__housing": {
       "slots": [
         {
-          "area": 0.0362188329,
+          "area": 0.0362188274,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -205,7 +205,7 @@
           }
         }
       ],
-      "total_area": 0.0362188329
+      "total_area": 0.0362188274
     },
     "lower_lamps__0__lens": {
       "slots": [
@@ -239,7 +239,7 @@
     "lower_lamps__1__housing": {
       "slots": [
         {
-          "area": 0.0362188327,
+          "area": 0.0362188272,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -259,7 +259,7 @@
           }
         }
       ],
-      "total_area": 0.0362188327
+      "total_area": 0.0362188272
     },
     "lower_lamps__1__lens": {
       "slots": [
@@ -293,7 +293,7 @@
     "lower_lamps__2__housing": {
       "slots": [
         {
-          "area": 0.0362188278,
+          "area": 0.0362188274,
           "area_fraction": 1.0,
           "name": "aitna_finish.004",
           "pbr": {
@@ -313,7 +313,7 @@
           }
         }
       ],
-      "total_area": 0.0362188278
+      "total_area": 0.0362188274
     },
     "lower_lamps__2__lens": {
       "slots": [
@@ -347,7 +347,7 @@
     "lower_lamps__3__housing": {
       "slots": [
         {
-          "area": 0.0362188332,
+          "area": 0.0362188272,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -367,7 +367,7 @@
           }
         }
       ],
-      "total_area": 0.0362188332
+      "total_area": 0.0362188272
     },
     "lower_lamps__3__lens": {
       "slots": [
@@ -401,7 +401,7 @@
     "lower_lamps__4__housing": {
       "slots": [
         {
-          "area": 0.0362188329,
+          "area": 0.0362188274,
           "area_fraction": 1.0,
           "name": "aitna_finish.008",
           "pbr": {
@@ -421,7 +421,7 @@
           }
         }
       ],
-      "total_area": 0.0362188329
+      "total_area": 0.0362188274
     },
     "lower_lamps__4__lens": {
       "slots": [
@@ -455,7 +455,7 @@
     "lower_lamps__5__housing": {
       "slots": [
         {
-          "area": 0.0362188327,
+          "area": 0.0362188272,
           "area_fraction": 1.0,
           "name": "aitna_finish.010",
           "pbr": {
@@ -475,7 +475,7 @@
           }
         }
       ],
-      "total_area": 0.0362188327
+      "total_area": 0.0362188272
     },
     "lower_lamps__5__lens": {
       "slots": [
@@ -509,7 +509,7 @@
     "lower_lamps__6__housing": {
       "slots": [
         {
-          "area": 0.0362188278,
+          "area": 0.0362188274,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -529,7 +529,7 @@
           }
         }
       ],
-      "total_area": 0.0362188278
+      "total_area": 0.0362188274
     },
     "lower_lamps__6__lens": {
       "slots": [
@@ -563,7 +563,7 @@
     "lower_lamps__7__housing": {
       "slots": [
         {
-          "area": 0.0362188332,
+          "area": 0.0362188272,
           "area_fraction": 1.0,
           "name": "aitna_finish.014",
           "pbr": {
@@ -583,7 +583,7 @@
           }
         }
       ],
-      "total_area": 0.0362188332
+      "total_area": 0.0362188272
     },
     "lower_lamps__7__lens": {
       "slots": [
@@ -617,7 +617,7 @@
     "upper_lamps__0__housing": {
       "slots": [
         {
-          "area": 0.0362188317,
+          "area": 0.0362188316,
           "area_fraction": 1.0,
           "name": "aitna_finish.016",
           "pbr": {
@@ -637,7 +637,7 @@
           }
         }
       ],
-      "total_area": 0.0362188317
+      "total_area": 0.0362188316
     },
     "upper_lamps__0__lens": {
       "slots": [
@@ -671,7 +671,7 @@
     "upper_lamps__1__housing": {
       "slots": [
         {
-          "area": 0.0362188334,
+          "area": 0.0362188333,
           "area_fraction": 1.0,
           "name": "aitna_finish.018",
           "pbr": {
@@ -691,7 +691,7 @@
           }
         }
       ],
-      "total_area": 0.0362188334
+      "total_area": 0.0362188333
     },
     "upper_lamps__1__lens": {
       "slots": [
@@ -779,7 +779,7 @@
     "upper_lamps__3__housing": {
       "slots": [
         {
-          "area": 0.0362188355,
+          "area": 0.0362188333,
           "area_fraction": 1.0,
           "name": "aitna_finish.022",
           "pbr": {
@@ -799,7 +799,7 @@
           }
         }
       ],
-      "total_area": 0.0362188355
+      "total_area": 0.0362188333
     },
     "upper_lamps__3__lens": {
       "slots": [
@@ -833,7 +833,7 @@
     "upper_lamps__4__housing": {
       "slots": [
         {
-          "area": 0.0362188317,
+          "area": 0.0362188316,
           "area_fraction": 1.0,
           "name": "aitna_finish.024",
           "pbr": {
@@ -853,7 +853,7 @@
           }
         }
       ],
-      "total_area": 0.0362188317
+      "total_area": 0.0362188316
     },
     "upper_lamps__4__lens": {
       "slots": [
@@ -887,7 +887,7 @@
     "upper_lamps__5__housing": {
       "slots": [
         {
-          "area": 0.0362188334,
+          "area": 0.0362188333,
           "area_fraction": 1.0,
           "name": "aitna_finish.026",
           "pbr": {
@@ -907,7 +907,7 @@
           }
         }
       ],
-      "total_area": 0.0362188334
+      "total_area": 0.0362188333
     },
     "upper_lamps__5__lens": {
       "slots": [
@@ -995,7 +995,7 @@
     "upper_lamps__7__housing": {
       "slots": [
         {
-          "area": 0.0362188355,
+          "area": 0.0362188333,
           "area_fraction": 1.0,
           "name": "aitna_finish.030",
           "pbr": {
@@ -1015,7 +1015,7 @@
           }
         }
       ],
-      "total_area": 0.0362188355
+      "total_area": 0.0362188333
     },
     "upper_lamps__7__lens": {
       "slots": [

@@ -36,7 +36,7 @@ kidney_side_table = shape {
     |> move((0, 0, underside_z - band_lip)))
 
   # Each leg tapers to the floor and stops at the underside of the top.
-  let leg: Solid = cone(r_base: 0.013, height: underside_z, r_top: 0.024) |> move((0, 0, underside_z / 2))
+  let leg: Solid = cone(radius_base: 0.013, height: underside_z, radius_top: 0.024) |> move((0, 0, underside_z / 2))
 
   part front_legs = mirror(axis:x) of { leg |> move((0.23, -0.07, 0)) }
   part rear_leg = leg |> move((0, 0.15, 0))

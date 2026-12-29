@@ -4948,6 +4948,24 @@ text below is the state before the fix. Both files were valid, and no review rul
 **Proposed rule.** A range that runs down to 0, `spread: (a, 0)`, is almost always the old spelling. The
 checker can steer to `spread: a`.
 
+## AF-179 — a chain of `smoothmin` loses volume at each step
+
+**Kind:** shape error, silent, both kernels · found in r53 on `ergonomic_saw_grip` (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Each `smoothmin` meshes its result on a voxel of `0.18 k`, and the next
+one samples that mesh again. MEASURED against the field formula of the kernels on a 1 mm grid, with
+the volume of the faceted operands (`k: 0.012`, solids of 9 mm to 30 mm):
+
+| blends | formula | Rust | Blender |
+|---|---|---|---|
+| 1 | 73.9 cm³ | -1.0 % | -1.3 % |
+| 5 | 228.8 cm³ | -1.5 % | -2.5 % |
+| 9 | 303.1 cm³ | -2.2 % | -3.8 % |
+
+So the kernels also differ from each other, by 2.3 % after 12 blends. The cause is read from the code
+and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `smoothmin` of a
+`smoothmin` keeps the field, and the chain meshes one time at its end.
+
 ## AF-252 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
 
 **Kind:** wrong geometry, small and silent · the value layer, both kernels · found with AF-137

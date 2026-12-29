@@ -21,6 +21,7 @@
     "aitna/eval/programs/coolant_loop.aitna",
     "aitna/eval/programs/cooling_towers.aitna",
     "aitna/eval/programs/crane_cab_pillar.aitna",
+    "aitna/eval/programs/desk_drawer_front.aitna",
     "aitna/eval/programs/desk_fan.aitna",
     "aitna/eval/programs/drawer_cabinet.aitna",
     "aitna/eval/programs/escape_pod_hatch.aitna",
