@@ -161,9 +161,16 @@ impl TexSpec {
             _ => [1.0, 1.0, long],
         };
         [0, 1, 2].map(|k| {
-            let r = (0..3).map(|i| (own[i] * axes[i][k]).powi(2)).sum::<f64>().sqrt();
+            let r = (0..3)
+                .map(|i| (own[i] * axes[i][k]).powi(2))
+                .sum::<f64>()
+                .sqrt();
             // the rounding of a right angle is not a pattern
-            if r > 1e-6 { r } else { 0.0 }
+            if r > 1e-6 {
+                r
+            } else {
+                0.0
+            }
         })
     }
 
@@ -388,7 +395,9 @@ fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpe
         period,
         tile_m,
         metric: pitch.is_some(),
-        frame: t.get("frame").and_then(|f| serde_json::from_value(f.clone()).ok()),
+        frame: t
+            .get("frame")
+            .and_then(|f| serde_json::from_value(f.clone()).ok()),
         stretch: t.get("stretch").and_then(Value::as_f64).unwrap_or(1.0),
     })
 }
@@ -530,7 +539,11 @@ fn sample_phased(spec: &TexSpec, x: f64, y: f64, phase: f64) -> [f64; 3] {
             mix3(spec.base, spec.accent, d)
         }
         Kind::Wave => {
-            let f = 0.5 + 0.5 * libm::sin(x * s * 20.0 / std::f64::consts::PI + 2.0 * std::f64::consts::PI * phase);
+            let f = 0.5
+                + 0.5
+                    * libm::sin(
+                        x * s * 20.0 / std::f64::consts::PI + 2.0 * std::f64::consts::PI * phase,
+                    );
             mix3(spec.base, spec.accent, f.clamp(0.0, 1.0))
         }
         // about the middle of the region
@@ -1699,8 +1712,15 @@ impl TexNode {
         match self {
             TexNode::Leaf(s)
                 if s.metric
-                    && matches!(s.kind, Kind::Wave | Kind::Noise | Kind::Checker | Kind::Rings)
-                    && if s.kind == Kind::Wave { s.stretch } else { s.stretch.min(1.0) } / s.scale
+                    && matches!(
+                        s.kind,
+                        Kind::Wave | Kind::Noise | Kind::Checker | Kind::Rings
+                    )
+                    && if s.kind == Kind::Wave {
+                        s.stretch
+                    } else {
+                        s.stretch.min(1.0)
+                    } / s.scale
                         < 0.5 * texel =>
             {
                 let mid = if matches!(s.kind, Kind::Noise | Kind::Rings) && !s.two_tone {
@@ -1868,7 +1888,9 @@ impl TreeBuilder<'_> {
                         "phase" => {
                             let leaf = kid(0)?;
                             if !matches!(*leaf, TexNode::Leaf(_)) {
-                                return Err("the texture operation `phase` moves a pattern leaf".into());
+                                return Err(
+                                    "the texture operation `phase` moves a pattern leaf".into()
+                                );
                             }
                             Ok(TexNode::Phase(leaf, kid(1)?))
                         }
