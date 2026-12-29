@@ -1240,3 +1240,24 @@ Each member of a shape is a part with a name (`p::0__bar`), and a plain copy has
 joint would name it.
 
 **Trigger:** an asset that cannot put the plain geometry in a shape of its own.
+
+## A material through the volume: the inside, the surface and the mass (idea of 2026-12-29, not ratified)
+
+Today a solid has one material, and a solid texture (wood) makes its cut faces correct. Three
+additions fit that model:
+
+- **An inside material and a surface material.** The surface material covers the faces of the
+  original solid. A face that a cut or a `fracture` makes shows the inside material. The two kernels
+  already carry which operand a face came from (the `made:` selector of `faces`), so the choice needs
+  no new geometry. This is painted wood, plaster over brick, or a coated metal.
+- **A density `ρ(p)` of the material, in kg/m³**, a constant or a field over the same solid
+  coordinates as the texture. The mass is `∫ρ dV` over the solid, and the centre of mass and the
+  inertia follow in the same pass. A constant `ρ` has a closed form over a closed mesh. Colour is
+  not density: the density is its own value, beside the texture.
+- **Shards that a game engine can use.** `fracture` already makes the pieces. An export would write
+  each piece with its two materials, its mass and a collision shape.
+
+**Not decided:** the spelling, how thick a surface material is (zero, or a real layer that has a
+mass), and what a cut through two materials shows. **Trigger:** the collision shapes of
+`agent-plans/2026-12-28-engine-ready-export.md`, which need the mass, or a showcase of a model that
+breaks.
