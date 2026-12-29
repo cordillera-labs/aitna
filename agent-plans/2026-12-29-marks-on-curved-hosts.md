@@ -94,6 +94,12 @@ exact to the tolerance of Newton and not to the distance between the rays.
 
 ### 3.5 Both kernels
 
+**One idea carries the build.** `sticker_chart(chart, u, v)` gives a new `Chart` with the anchor at `(0, 0)` and
+metres on both axes: its `sample(x, y)` is `E(x, y)` with the normal there. That chart is metric, so the code of
+`_relief_mesh`, `_apply_relief_group` and the decal takes it as it takes a wall. Two marks at one anchor share a
+chart and stack. Two marks that overlap and have different anchors need the outline of the second in the
+chart of the first, `L₁(E₂(x, y))`; until that is built they are `E-CAP`.
+
 The map lives beside the chart: `chart.rs` and `chart.py`, with the operations in the same order, so the
 wire stays equal to the bit. The order of the tests: `E` on a lattice of points in both kernels first,
 then the meshes.
