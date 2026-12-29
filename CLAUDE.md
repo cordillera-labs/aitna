@@ -122,6 +122,10 @@ PYTHONPATH=. python3 grammar_freeze/oracle.py                      # corpus acce
 PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict  # three-way RD/PEG/Rust equivalence
 
 # Rust core
+bash tools/check-format.sh        # 1 s. Before each push that changes Rust: CI
+                                  # refuses three files that are not in rustfmt
+                                  # style (`--fix` formats them). Do not format
+                                  # the other files.
 cd rust && cargo test -p aitna-core && cargo clippy --workspace --all-targets -- -D warnings
 cd rust && cargo test -p aitna-cli --release --test mesh_equiv_gate
                                   # the ε mesh-gate twin — RELEASE on purpose:
