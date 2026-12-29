@@ -1715,7 +1715,7 @@ fn pits_oval(z: distance, r: distance, out: distance): Path = polyline([(1 * r, 
 fn pits_ring_line(z: distance, r: distance): Path = catmull([(r, 0, z), (-0.5 * r, 0.93 * r, z), (-0.5 * r, -0.93 * r, z), (r, 0, z)])
 fn pits_sleeve(z0: distance, r0: distance, z1: distance, r1: distance): Surface = loft(pits_ring_line(z0, r0), pits_ring_line(z1, r1))
 # a box with soft edges, for all that stands near the camera
-fn pits_soft(x: distance, y: distance, z: distance, long: distance, deep: distance, high: distance, r: distance): Solid = cube((long, deep, high)) |> round(r, segments: 2) |> move((x, y, z + high / 2))
+fn pits_soft(x: distance, y: distance, z: distance, long: distance, deep: distance, high: distance, r: distance): Solid = cube((long, deep, high)) |> round(r) |> move((x, y, z + high / 2))
 
 # ── People: 1.78 m tall. +x is forward, the feet stand on z = 0. `layer` 0 = suit in the team ───
 # colour, 1 = black, 2 = white. The pieces of a body: a limb runs along +z from its near joint.
@@ -1960,7 +1960,7 @@ fn pits_wall_span(half: distance, low: distance, high: distance, thick: distance
   result box(((max(12 * j - 5, 0) - n / 2) * 3, 7.4 - thick / 2, low), ((min(12 * j + 6, n) - n / 2) * 3, 7.4 + thick / 2, high)) }
 fn pits_wall_coping(half: distance): Group = map(count: floor((pits_wall_blocks(half) + 4) / 12) + 1) of { j: index ->
   let n: count = pits_wall_blocks(half)
-  result box(((max(12 * j - 5, 0) - n / 2) * 3, 7.23, 0.94), ((min(12 * j + 6, n) - n / 2) * 3, 7.57, 1.07)) |> round(0.035, segments: 2) }
+  result box(((max(12 * j - 5, 0) - n / 2) * 3, 7.23, 0.94), ((min(12 * j + 6, n) - n / 2) * 3, 7.57, 1.07)) |> round(0.035) }
 fn pits_wall_steel(half: distance): Group = group([
   pits_wall_each(half, group([box((0, -0.03, 1.06), (0.06, 0.03, 2.62))])),
   pits_wall_span(half, 2.56, 2.61, 0.05), pits_wall_span(half, 1.72, 1.74, 0.02), pits_wall_span(half, 1.14, 1.17, 0.03)])
