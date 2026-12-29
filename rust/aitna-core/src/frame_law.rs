@@ -5,6 +5,8 @@
 //! `up:`. [`axes`] gives the X and the Y of the frame whose Z is the unit direction `t`. A rail reads
 //! it ONE time, at its start; [`rail_frames`] then carries the frame along by the smallest turns.
 
+use crate::pathmath::neumaier_sum;
+
 type V3 = [f64; 3];
 
 /// From this `|t.z|` on, a direction is steep: 25.8° from vertical, between 22.5° and 30°.
@@ -143,7 +145,7 @@ pub fn parallel_up(pts: &[V3], up: V3) -> Option<String> {
     let tg = rail_tangents(pts);
     let u = unit(up);
     let seg: Vec<f64> = pts.windows(2).map(|w| crate::vecnorm::dist3(w[0], w[1])).collect();
-    let total = Some(seg.iter().sum::<f64>()).filter(|s| *s != 0.0).unwrap_or(1.0);
+    let total = Some(neumaier_sum(seg.iter().copied())).filter(|s| *s != 0.0).unwrap_or(1.0);
     let (mut walked, mut at) = (0.0, None);
     for (i, &t) in tg.iter().enumerate() {
         if len(up) <= 1e-12 || len(cross(u, t)) < PARALLEL {
@@ -179,7 +181,7 @@ pub fn fastest_turn(pts: &[V3], up: V3) -> Option<(f64, f64, V3)> {
     let closed = is_loop(pts);
     let tg = rail_tangents(pts);
     let seg: Vec<f64> = pts.windows(2).map(|w| crate::vecnorm::dist3(w[0], w[1])).collect();
-    let total: f64 = seg.iter().sum();
+    let total = neumaier_sum(seg.iter().copied());
     let (mut walked, mut best) = (0.0, None);
     for i in 0..if closed { tg.len() } else { tg.len() - 1 } {
         let (t, n) = (tg[i], tg[(i + 1) % tg.len()]);
@@ -235,7 +237,7 @@ pub fn rail_frames(pts: &[V3], start: Option<V3>, up: Option<V3>) -> Vec<(V3, V3
     if drift.abs() >= 1e-9 {
         let seg: Vec<f64> =
             (0..n).map(|i| crate::vecnorm::dist3(pts[(i + 1) % n], pts[i])).collect();
-        let total = Some(seg.iter().sum::<f64>()).filter(|s| *s != 0.0).unwrap_or(1.0);
+        let total = Some(neumaier_sum(seg.iter().copied())).filter(|s| *s != 0.0).unwrap_or(1.0);
         let mut acc = 0.0;
         for (i, f) in out.iter_mut().enumerate() {
             let roll = drift * (acc / total);
@@ -251,7 +253,7 @@ pub fn rail_frames(pts: &[V3], start: Option<V3>, up: Option<V3>) -> Vec<(V3, V3
 /// has the direction `t`.
 pub fn frame_at(pts: &[V3], frames: &[(V3, V3, V3)], s: f64, t: V3) -> (V3, V3) {
     let seg: Vec<f64> = pts.windows(2).map(|w| crate::vecnorm::dist3(w[0], w[1])).collect();
-    let (mut left, mut i) = (s * seg.iter().sum::<f64>(), 0);
+    let (mut left, mut i) = (s * neumaier_sum(seg.iter().copied()), 0);
     while i < seg.len() - 1 && left > seg[i] {
         left -= seg[i];
         i += 1;
