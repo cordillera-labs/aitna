@@ -11,6 +11,7 @@ a pipe; and for each argument that a row lists, two calls that differ in that ar
 """
 import json
 import os
+import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -100,7 +101,7 @@ HEADS = {
     "edges": (_S, "s", "", "", "part body = s |> bevel({e}, radius: 0.1)",
               {"direction": ("(0, 0, 1)", "(1, 0, 0)"), "normal": ("(0, 0, 1)", "(1, 0, 0)")}),
     "boundary": (_P, "p", "", "", "part body = sweep(disc(0.05)) along ({e})", {}),
-    "group": (_AB, "[a, b]", "", "", _PART, {}), 
+    "group": (_AB, "[a, b]", "", "", _PART, {}),
     # `flat:` states the sort, so one of its two values is always refused (`test_hull`)
     "hull": (_AB, "a, b", "", "", _PART, {"flat": None}),
     "weld": (_AB, "a, b", "", "", _PART, {"k": None}), "fuse": (_AB, "a, b", "", "", _PART, {"k": None}),
@@ -113,7 +114,6 @@ HEADS = {
               {"profile": ("disc(0.5)", "disc(0.6)")}),
     "section": (_S, "s, plane(normal: (0, 0, 1))", "", "", _PART, {}),
     "fill": ("let p = circle(1)\n  ", "p", "", "", _PART, {}),
-    "mesh": (_S, "s", "", "", _PART, {}), "field": (_S, "s", "", "", _PART, {}),
     "bounds": (_S, "s", "", "", _PART, {}),
     "double_sided": (_P, "p", "", "", _PART, {"front": None, "back": None}),
     "extrude": (_P, "p, 0.2", "", "", _PART, {}), "revolve": (
@@ -222,6 +222,13 @@ def render():
              "pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &["]
     rows += [f"    ({_s(h)}, {_s(k)}, {_list(v)})," for (h, k), v in sorted(vocab.WORD_ARGS.items())]
     rows += ["];", ""]
+    for name, words in (("KEEPS_THE_MESH", vocab.KEEPS_THE_MESH), ("TOPOLOGY_ARGS", vocab.TOPOLOGY_ARGS)):
+        rows += [f"/// `vocab.{name}`, sorted.", "#[rustfmt::skip]",
+                 f"pub(crate) static {name}: &[&str] = {_list(sorted(words))};", ""]
+    rows += ["/// `vocab.COUNT_OPERANDS`: (head, how many of its first operands are counts).",
+             "pub(crate) static COUNT_OPERANDS: &[(&str, usize)] = &["]
+    rows += [f"    ({_s(h)}, {n})," for h, n in sorted(vocab.COUNT_OPERANDS.items())]
+    rows += ["];", ""]
     return "\n".join(rows[:-1]) + "\n"
 
 
@@ -245,6 +252,13 @@ def _split(text):
         else:
             cur += ch
     return out + ([cur.strip()] if cur.strip() else [])
+
+
+def _with_g(value):
+    """`value` with its last number as the parameter `g`, or None for a word, a shape or a name."""
+    if value is None or not re.match(r"[-\d(\[]", value) or not re.search(r"\d", value):
+        return None
+    return re.sub(r"\d+(\.\d+)?(?=\D*$)", "g", value)
 
 
 _C = "cube(1) |> move((0, {}, 0))"
@@ -290,6 +304,18 @@ def cases():
             if not clause:
                 word = next(w for w in ("along", "from") if w not in sig.clauses)
                 add("clause", piped, pos, named, f"{word} segment((0, 0, 0), (0, 0, 1))")
+        # an animated value in each place that takes a number: does it go into the mesh?
+        def animated(name, builds, *call, piped=False):
+            top, body = prog(_call(head, *call, piped=piped)).rsplit("d = shape {\n", 1)
+            out.append({"head": head, "kind": "animated", "name": name, "builds": builds,
+                        "src": f"{top}d = shape {{\n  param g: scale in 0.1..0.9 = 0.2\n"
+                               f"  animate g loop\n{body}"})
+
+        for piped in (False, True) if pos and head not in NO_PIPE else (False,):
+            for i, p in enumerate(pos):
+                if _with_g(p) and not (piped and i == 0):
+                    animated(f"operand {i}", vocab.builds_mesh(head, i) or head in vocab.GEOM_PRIM_HEADS,
+                             pos[:i] + [_with_g(p)] + pos[i + 1:], named, clause, piped=piped)
         if head in MORE:               # one more operand is read, or refused beside a list
             before, one, other = MORE[head]
             srcs = [prog(_call(head, _split(before) + [v], [], "")) for v in (one, other)]
@@ -307,13 +333,17 @@ def cases():
             keep = [n for n in named if n.split(":")[0] not in rivals]
             at = names.index(name) if name in names else None
             srcs = []
-            for v in pair:
+            g = _with_g(pair[0])
+            for v in pair + ((g,) if g else ()):
                 if at is None or at > len(pos):
                     args = (pos, keep + [f"{name}: {v}"])
                 else:          # the operands from this one on go by name
                     tail = [f"{names[i]}: {p}" for i, p in enumerate(pos) if i > at]
                     args = (pos[:at], [f"{name}: {v}"] + tail + keep)
-                srcs.append(prog(_call(head, *args, clause)))
+                if v is g:
+                    animated(name, vocab.builds_mesh(head, name), *args, clause)
+                else:
+                    srcs.append(prog(_call(head, *args, clause)))
             out.append({"head": head, "kind": "reads", "name": name, "src": srcs[0],
                         "other": srcs[1]})
         for name in sig.options:       # a word that nothing defines is refused, never ignored

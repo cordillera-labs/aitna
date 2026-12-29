@@ -1171,11 +1171,11 @@ def soundness(n: int = 400):
 # animation mode or named argument that no generator writes makes the coverage audit red.
 # The hand-written list before this one said 76 of 76 while 45 words had no program.
 COVERAGE_EXCLUDED = {
-    "superfrustum": "no kernel builds it (E-UNBUILT)",
+    **{word: "no kernel builds it (E-UNBUILT)" for word in ("superfrustum", "mesh", "field")},
     "skin": "retired, and both checkers refuse it",
     # No generator writes these yet. `gen_signatures.py` makes a legal call of each one.
     **{word: "only the signature cases have it" for word in (
-        "bezier", "boundary", "bounds", "field", "frame", "fuse", "mesh", "path", "point",
+        "bezier", "boundary", "bounds", "frame", "fuse", "path", "point",
         "reverse", "steps", "stops", "then", "cuts:", "made:", "up:", "alpha:", "colours:",
         "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:",
         "image:", "ior:", "name:", "pitch:", "range:", "transmission:")},

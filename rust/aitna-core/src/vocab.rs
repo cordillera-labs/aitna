@@ -117,8 +117,15 @@ pub const MIXED_CYCLE: &str = "`of [ … ]` has a shape and plain geometry in on
                                and list `stud`";
 
 /// The words of the language that NO kernel builds, each with the spelling to use now
-/// (`vocab.py::UNBUILT`). A use is E-UNBUILT, and a binding of the name is E-BIND.
-pub const UNBUILT: &[(&str, &str)] = &[("superfrustum", "`cone`, `loft([...])` or `hull`")];
+/// (`vocab.py::UNBUILT`). A use is E-UNBUILT, and a binding of a [`RESERVED_UNBUILT`] name is E-BIND.
+pub const UNBUILT: &[(&str, &str)] = &[
+    ("superfrustum", "`cone`, `loft([...])` or `hull`"),
+    ("mesh", "the solid itself"),
+    ("field", "the solid itself"),
+];
+
+/// The ones that no binding can take (`vocab.py::RESERVED_UNBUILT`); a `let field = …` is legal.
+pub const RESERVED_UNBUILT: &[&str] = &["superfrustum"];
 
 /// The E-UNBUILT text of `head`, or `None` for a word that is not in [`UNBUILT`]
 /// (`vocab.py::unbuilt_error`).

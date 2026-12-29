@@ -140,7 +140,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "-h" | "--help" | "help" => {
-            usage();
+            let _ = usage();
             ExitCode::SUCCESS
         }
         other => {

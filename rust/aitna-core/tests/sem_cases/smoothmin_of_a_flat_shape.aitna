@@ -1,0 +1,3 @@
+s = shape {
+  part a = smoothmin(sphere(1), quad(1, 1), k: 0.2)
+}

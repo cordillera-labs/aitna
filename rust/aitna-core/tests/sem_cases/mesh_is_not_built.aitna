@@ -1,0 +1,3 @@
+s = shape {
+  part a = mesh(sphere(1))
+}

@@ -74,6 +74,7 @@ faces_from_inline_operand.aitna E-BIND
 faces_from_let_named_cube.aitna CLEAN
 faces_from_part_named_scale.aitna CLEAN
 faces_smoothed_solid.aitna E-CAP
+field_is_not_built.aitna E-UNBUILT
 fill_closed_catmull.aitna CLEAN
 fill_ends_from_a_param.aitna CLEAN
 fill_open_path.aitna E-CAP
@@ -147,6 +148,7 @@ material_positional.aitna E-ARG
 material_unknown_chan.aitna E-ARG
 math1_arity.aitna E-ARG
 math2_arity.aitna E-ARG
+mesh_is_not_built.aitna E-UNBUILT
 mix_anim_mask.aitna W-ANIM-MATERIAL
 mix_coloured_mask.aitna E-SORT
 mix_divided.aitna E-SORT
@@ -221,6 +223,8 @@ shadow_result_keyword.aitna W-RESULT-NAME
 shape_named_cube_is_refused_alone.aitna E-SHADOW-HEAD
 shell_surface.aitna E-SORT
 skin_is_retired.aitna E-NAME
+smoothmin_of_a_flat_shape.aitna E-SORT
+smoothmin_second_operand.aitna E-CAP
 smoothstep_shadow_head.aitna E-SHADOW-HEAD
 square_and_plane_name_their_size.aitna CLEAN
 stamp_by_takes_bare_port_name.aitna E-ARG

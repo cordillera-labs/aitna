@@ -1949,6 +1949,12 @@ thing = shape {
 }
 """)
 
+NEG["E-UNBUILT field, which no kernel builds (AF-246)"] = ("E-UNBUILT", """
+thing = shape {
+  part body = field(sphere(1))
+}
+""")
+
 NEG["E-BIND word-operator alias as binding name"] = ("E-BIND", """
 let union = 3
 
@@ -2003,6 +2009,22 @@ thing = shape {
   animate k loop
   let h: distance = k * 0.4
   part p = cyl(0.1, h)
+}
+""")
+
+NEG["E-ANIM a named size is geometry too (AF-247)"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop
+  part p = cube(size: k)
+}
+""")
+
+NEG["E-ANIM the size of a piped operator (AF-247)"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.01..0.1 = 0.05
+  animate k loop
+  part p = cube(1) |> offset(k)
 }
 """)
 
@@ -2119,6 +2141,18 @@ NEG["E-CAP smoothmin needs field"] = ("E-CAP", """
 thing = shape {
   let plate = cube((1, 1, 0.1)) |> bevel(0.02)
   part b = smoothmin(plate, plate, k: 0.1)
+}
+""")
+
+NEG["E-CAP smoothmin reads its second operand too (AF-239)"] = ("E-CAP", """
+thing = shape {
+  part b = smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.1)
+}
+""")
+
+NEG["E-SORT smoothmin of a flat shape (AF-239)"] = ("E-SORT", """
+thing = shape {
+  part b = smoothmin(sphere(1), quad(1, 1), k: 0.1)
 }
 """)
 

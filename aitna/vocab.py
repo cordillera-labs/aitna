@@ -209,8 +209,6 @@ SIGNATURES = {
     "sweep": _sig("profile", clauses="along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
-    "mesh": _sig("_", form="ONE solid: `mesh(s)`"),
-    "field": _sig("_", form="ONE solid: `field(s)`"),
     "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
     "double_sided": _sig("_", "front back", form="ONE surface: `s |> double_sided`"),
     "extrude": _sig("_ height", form="a profile and one height: `p |> extrude(0.2)`"),
@@ -280,6 +278,38 @@ SIGNATURES = {
     "hash": _sig("_ _?", form="an index and a stream: `hash(i, k)`"),
     "rand": _sig("_ _ _ _?", form="two limits, an index and a stream: `rand(lo, hi, i, k)`"),
 }
+
+# The heads whose arguments pose, select, paint or compute, and never go into a mesh. Each
+# other head of `SIGNATURES` makes a shape from its arguments, so an animated value there is
+# E-ANIM. A new head is therefore refused until somebody puts it here.
+KEEPS_THE_MESH = frozenset(
+    {"move", "scale", "rotx", "roty", "rotz", "rotate", "align", "mirror",
+     "point", "frame", "pivot", "axis", "path", "segment",
+     "planar", "cylindrical", "conical", "spherical", "tubular", "cap", "caps", "faces", "edges",
+     "boundary", "group", "bounds", "double_sided",
+     "ring", "radial", "linear", "grid", "map", "place", "chain", "scatter", "connect",
+     "material", "texture", "pattern", "mix", "smoothstep", "clamp", "remap",
+     "bezier", "steps", "stops", "reverse", "then", "atan2", "mod", "min", "max", "hash", "rand"}
+    | set(MATH1))
+# These set the number of the parts, on each head.
+TOPOLOGY_ARGS = frozenset({"count", "sides", "rows", "cols", "density", "seed"})
+# The layouts take their counts by position too: the first operands of the head.
+COUNT_OPERANDS = {"ring": 1, "radial": 1, "linear": 1, "map": 1, "grid": 2}
+
+
+def builds_mesh(head, arg):
+    """Does the argument `arg` of the built-in `head`, a name or the index of an operand, go into
+    the mesh? The subject of a pipe is operand 0 (Rust twin: `signatures.rs::builds_mesh`). An
+    operand with no name is a shape; `offset(s |> move(d), r)` moves `s`, and `r` is the size."""
+    if isinstance(arg, str):
+        return arg in TOPOLOGY_ARGS or head in SIGNATURES and head not in KEEPS_THE_MESH
+    if arg < COUNT_OPERANDS.get(head, 0):
+        return True
+    if head not in SIGNATURES or head in KEEPS_THE_MESH:
+        return False
+    ops = SIGNATURES[head].operands
+    return arg < len(ops) and ops[arg] not in ("", "*")
+
 
 # a name that the language had, and its present spelling
 RENAMED_ARGS = {
@@ -551,9 +581,12 @@ def is_chartable_flat_kind(kind):
 
 
 # The words of the language that NO kernel builds, each with the spelling to use now. A
-# use is E-UNBUILT, and a binding of the name is E-BIND. A construct that one kernel
+# use is E-UNBUILT, and a binding of a `RESERVED_UNBUILT` name is E-BIND. A construct that one kernel
 # builds and the other does not is a defect, and does not go here (DEFERRED).
-UNBUILT = {"superfrustum": "`cone`, `loft([...])` or `hull`"}
+UNBUILT = {"superfrustum": "`cone`, `loft([...])` or `hull`",
+           "mesh": "the solid itself", "field": "the solid itself"}
+# the ones that no binding can take; a `let field = …` is legal
+RESERVED_UNBUILT = frozenset({"superfrustum"})
 
 
 def unbuilt_error(head):

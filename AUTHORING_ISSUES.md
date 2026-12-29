@@ -5555,3 +5555,40 @@ circle into the angle, so its curve is a piece of an ellipse. The spec says "an 
 **Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
 the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
 the arc at 90° only.
+
+---
+
+## AF-239 — `smoothmin` tested its first operand only
+
+**Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)` passed, and
+the same two solids in the other order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed
+too, and a flat shape has no inside. Both checkers now test each operand, and a shape that is no solid
+is `E-SORT`. The laws SWAP of `generative_laws.py` hold it. Whether a stretched solid may blend is a
+separate ruling: the kernels can build it.
+
+---
+
+## AF-246 — `mesh(s)` and `field(s)` passed the checkers, and no kernel builds them
+
+**Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** Both words are `E-UNBUILT`, as `superfrustum` is. A `let field = …` stays
+legal, because `night_runner.aitna` has one. `bounds(g)` has the same defect: the checkers accept it, and no
+kernel builds it. It is OPEN, because the cheatsheet recommends it as an anchor.
+
+---
+
+## AF-247 — an animated size passed the checker when the argument had a name
+
+**Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `cube(g)` with an animated `g` was `E-ANIM`, and `cube(size: g)` passed.
+The export then warned and wrote one fixed size. The rule read the positional arguments of a list of heads
+and four labels. It now comes from `vocab.SIGNATURES`: each argument of a head goes into the mesh, unless the
+head is in `vocab.KEEPS_THE_MESH`. So `bevel(g)`, `offset(g)` and `weld(…, fillet: g)` are refused too. No
+committed asset changed. `signature_cases.json` has a case for each place that takes a number.
+
+**What it still does not see:** a value that goes through a shape of the file, `wheel(radius: g)`, and a
+rail, `sweep(p) along segment((0, 0, 0), (0, 0, g))`.
