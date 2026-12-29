@@ -4851,6 +4851,16 @@ is another field. On a banked road the two differ. So the tile must stay behind 
 author (`uv:chart`), and the default stays solid. Then the exporter should warn when the texel of
 an atlas is larger than the `pitch:` of a leaf.
 
+**The period must be longer than 8 cells.** `metric_tile` holds 8 cells of noise, dots or
+voronoi. Stones of 3 cm then repeat each 24 cm, and a baked sample of the four patterns shows
+the repeat at once. The lattice can wrap at 32 or 64 cells: 64 cells of 3 cm are a tile of 1.9 m,
+and 1024 texels give 16 to each cell. Without this, step 1 is good for a relief and a soft
+colour, but not for the stones of an asphalt.
+
+**What the road uses after each step.** After step 1: `noise` as the colour, one for each tone, and
+`voronoi` as the relief. The stones as colour over soft patches are two patterns in one channel,
+so they wait for step 2, and the generated pictures stay until then.
+
 **Size of the work.** Step 1 is small: the choice of the path for a slot, the UV writer, and the
 same choice in the Blender reference. Step 2 is of medium size: the common tile, a periodic
 evaluation of each leaf in `bake_node_tile`, its Python twin, and the op-sem. Both need cases in
