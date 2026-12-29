@@ -447,7 +447,7 @@ flap = shape {
 
     #[test]
     fn a_number_of_turns_prints_as_python_prints_it() {
-        for (x, s) in [(1.6, "1.6"), (0.636_619_772, "0.637"), (12.0, "12"), (123.4, "123")] {
+        for (x, s) in [(1.6, "1.6"), (std::f64::consts::FRAC_2_PI, "0.637"), (12.0, "12"), (123.4, "123")] {
             assert_eq!(three_digits(x), s);
         }
     }
