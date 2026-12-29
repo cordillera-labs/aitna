@@ -1,0 +1,10 @@
+body = shape {
+  param tall: scale in 0.58..1.42 = 1              # squash and stretch
+  let wide: Scalar = 0.14 / sqrt(tall)
+  let bulge: Scalar = 0.25 * max(0, 1 - tall)
+  fn cut(s: Scalar, end: Scalar): Surface = {
+    let w: Scalar = wide * (1 - 0.2 * s + 4 * bulge * s * (1 - s)) * end
+    result quad(w, w) |> round(0.35 * w) |> move((0, 0, 0.2 * tall * s))
+  }
+  part torso = loft([cut(0, 0.45), cut(0.2, 0.97), cut(0.4, 1), cut(0.6, 1), cut(0.8, 0.97), cut(1, 0.45)])
+}

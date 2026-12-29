@@ -1,0 +1,4 @@
+body = shape {
+  param tall: scale in 0.58..1.42 = 1
+  part torso = sphere(1) |> scale((0.08 / sqrt(tall), 0.08 / sqrt(tall), 0.1 * tall)) |> move((0, 0, 0.1 * tall))
+}

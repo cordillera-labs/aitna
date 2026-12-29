@@ -1,0 +1,9 @@
+gill = shape {
+  param open: angle in 0..0.75 = 0                 # the turn at the hinge
+  let bend: Scalar = 1.7 - 1.73 * open
+  let turn: Angle = -open
+  let high: Scalar = 0.16
+  fn cut(s: Scalar, long: Scalar): Surface = quad(0.016 * long, 0.12 * long) |> round(0.0063 * long) |> roty(bend * s)
+    |> move((high / bend * (1 - cos(bend * s)), 0, high / bend * sin(bend * s)))
+  part cover = loft([cut(0, 0.97), cut(0.25, 0.93), cut(0.5, 0.85), cut(0.75, 0.78), cut(1, 0.68)]) |> roty(turn)
+}

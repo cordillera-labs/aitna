@@ -1,0 +1,4 @@
+gill = shape {
+  param open: angle in 0..0.75 = 0
+  part cover = superfrustum(width: 0.016, depth: 0.12, height: 0.16, taper: 0.7, bend: 1.7 - 1.73 * open, roundness: 0.8) |> roty(-open)
+}

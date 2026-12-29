@@ -1,0 +1,5 @@
+body = shape {
+  param tall: scale in 0.58..1.42 = 1
+  let wide: Scalar = 0.14 / sqrt(tall)
+  part torso = superfrustum(width: wide, depth: wide, height: 0.2 * tall, taper: 0.8, bulge: 0.25 * max(0, 1 - tall), roundness: 0.7)
+}

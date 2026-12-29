@@ -1,0 +1,8 @@
+tentacle = shape {
+  param bend: angle in -0.6..3.2 = 1.3
+  let long: Scalar = 0.5
+  let safe: Scalar = bend + 0.0001                 # a straight arm divides by zero
+  fn cut(s: Scalar): Surface = disc(0.035 * (1 - 0.75 * s)) |> roty(safe * s)
+    |> move((long / safe * (1 - cos(safe * s)), 0, long / safe * sin(safe * s)))
+  part arm = loft([cut(0), cut(0.125), cut(0.25), cut(0.375), cut(0.5), cut(0.625), cut(0.75), cut(0.875), cut(1)])
+}

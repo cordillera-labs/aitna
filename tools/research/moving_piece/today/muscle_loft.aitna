@@ -1,0 +1,9 @@
+muscle = shape {
+  param flex: ratio in 0..1 = 0
+  let g: Scalar = 1 + 0.29 * flex
+  let long: Scalar = 0.21 / g
+  let bend: Scalar = 0.14 * flex + 0.0001
+  fn cut(s: Scalar, r: Scalar): Surface = disc(r) |> scale((1.03, g, 1)) |> roty(bend * s)
+    |> move((long / bend * (1 - cos(bend * s)), 0, long / bend * sin(bend * s)))
+  part belly = loft([cut(0.02, 0.012), cut(0.14, 0.03), cut(0.38, 0.03), cut(0.62, 0.028), cut(0.86, 0.022), cut(0.98, 0.009)])
+}

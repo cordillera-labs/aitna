@@ -1,0 +1,5 @@
+muscle = shape {
+  param flex: ratio in 0..1 = 0                    # 0 long and thin, 1 short and thick
+  let g: Scalar = 1 + 0.29 * flex
+  part belly = sphere(1) |> scale((0.033, 0.032 * g, 0.105 / g)) |> move((0, 0, 0.105 / g))
+}

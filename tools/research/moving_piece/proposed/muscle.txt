@@ -1,0 +1,5 @@
+muscle = shape {
+  param flex: ratio in 0..1 = 0
+  let g: Scalar = 1 + 0.29 * flex
+  part belly = superfrustum(width: 0.058, depth: 0.056 * g, height: 0.21 / g, taper: 0.72, bulge: 0.22, bend: 0.14 * flex)
+}
