@@ -1214,6 +1214,11 @@ impl<'a> Imports<'a> {
         self.modules.iter()
     }
 
+    /// The modules by alias.
+    pub(crate) fn all(&self) -> &BTreeMap<String, std::rc::Rc<crate::modules::Module>> {
+        &self.modules
+    }
+
     /// One resolved module by alias — the animation baker follows an
     /// `alias.shape` instancing reference into the module that declares it.
     pub(crate) fn module(&self, alias: &str) -> Option<&std::rc::Rc<crate::modules::Module>> {
