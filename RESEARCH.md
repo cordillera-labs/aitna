@@ -7254,15 +7254,19 @@ that is subtracted from a distance (the plan of the posed form, §3) does not, a
 The first form of `sdf.rs::extract_at` put one vertex in each cell, as `fast-surface-nets` does. Where two sheets of a
 thin form pass through one cell, they shared the vertex, and an edge got four triangles. The export of the blend was
 fine, and a later cut of it failed: "a directed edge is used twice". An eval round found it (a hand with thin fingers,
-`smoothmin(…) ∩ halfspace(…)`). Three steps make the surface legal, and `a_surface_is_a_legal_operand` holds them:
+`smoothmin(…) ∩ halfspace(…)`). Four steps make the surface legal, and `a_surface_is_a_legal_operand` holds them:
 
 1. Each sheet in a cell has its own vertex (`cell_sheets`). On a face with four cuts, the sign at the CENTRE of the
    face decides the pairs. Both cells at the face read the same fact.
 2. Two cells can still meet in two places of one face. Each place gets a vertex of its own.
-3. The vertex that keeps a sharp edge can fold a triangle. A quad first takes the diagonal that keeps to the surface.
+3. Find the cut of a lattice edge by a ROOT SEARCH, and not on a straight line between its two values. Beside a sharp
+   edge the straight line gives a point next to the solid. Its nearest point is then the edge itself, with a normal
+   between the two faces. That normal is no tangent plane. It made chips on each rim, and ripples on a fillet.
+4. The vertex that keeps a sharp edge can fold a triangle. A quad first takes the diagonal that keeps to the surface.
    A triangle that still turns 18° from EACH normal of its three cells sends its vertices back to the means of their
-   cuts. Do not test against the normal of one cut: at a sharp edge that normal can be the one of the other face, and
-   the rim then gets chips. With all vertices at the means, no form of the test crosses itself.
+   cuts. Do not test against the normal of one cut: at a sharp edge that normal can be the one of the other face.
+
+With these steps none of 400 random blends of parts as thin as half a cell crosses itself. Without step 4, 2 of them do.
 
 ### MESH_IS_NOT_BUILT: `mesh(f)` and `bounds(g)` check, and no kernel builds them
 

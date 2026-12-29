@@ -293,7 +293,7 @@ impl Shape {
                 // the meridian: base, wall and top, as three segments in (ρ, z)
                 let rho = (p[0] * p[0] + p[1] * p[1]).sqrt();
                 let pts = [[0.0, -h], [r0, -h], [r1, h], [0.0, h]];
-                let (mut best, mut foot) = (f64::INFINITY, [0.0; 2]);
+                let (mut best, mut foot, mut on) = (f64::INFINITY, [0.0; 2], 0);
                 for i in 0..3 {
                     let (a, b) = (pts[i], pts[i + 1]);
                     let (e, v) = ([b[0] - a[0], b[1] - a[1]], [rho - a[0], p[2] - a[1]]);
@@ -306,7 +306,7 @@ impl Shape {
                     let q = [a[0] + e[0] * t, a[1] + e[1] * t];
                     let d = (rho - q[0]).powi(2) + (p[2] - q[1]).powi(2);
                     if d < best {
-                        (best, foot) = (d, q);
+                        (best, foot, on) = (d, q, i);
                     }
                 }
                 let inside = p[2].abs() < h && rho * 2.0 * h < r0 * (h - p[2]) + r1 * (h + p[2]);
@@ -315,9 +315,9 @@ impl Shape {
                 let (gr, gz) = if d > 1e-14 {
                     (s * (rho - foot[0]) / d, s * (p[2] - foot[1]) / d)
                 } else {
-                    // on the surface: the normal of the wall is good enough for a step of 0
+                    // on the surface: the normal of the segment
                     let l = (4.0 * h * h + (r0 - r1) * (r0 - r1)).sqrt();
-                    (2.0 * h / l, (r0 - r1) / l)
+                    [(0.0, -1.0), (2.0 * h / l, (r0 - r1) / l), (0.0, 1.0)][on]
                 };
                 let (cx, cy) = if rho > 0.0 { (p[0] / rho, p[1] / rho) } else { (1.0, 0.0) };
                 (s * d, [gr * cx, gr * cy, gz])
@@ -975,10 +975,10 @@ impl Soft {
         let size = self.bounds().diag();
         let h = (0.2 * r).max(size / 200.0);
         let grown = if self.exact_outside() {
-            extract_at(&self, r, h)
+            extract_at(&self, r, h, false)
         } else {
             let d = Soft::Tris(Tris::new(&extract(&self, h.min(self.voxel()))));
-            extract_at(&d, r, h)
+            extract_at(&d, r, h, false)
         };
         Soft::Close(Box::new(self), Tris::new(&grown), r)
     }
@@ -1016,20 +1016,22 @@ pub fn surface(f: &Soft) -> Mesh {
 
 /// The surface of `f`, on a lattice with the step `h`.
 pub fn extract(f: &Soft, h: f64) -> Mesh {
-    extract_at(f, 0.0, h)
+    extract_at(f, 0.0, h, true)
 }
 
 /// The surface `f = iso`, by dual contouring.
 ///
 /// 1. Find the sign at each lattice point. `|∇f| ≤ 1`, so one value at the centre
 ///    of a block decides the block if it is greater than the half diagonal.
-/// 2. Find where the surface cuts each lattice edge, and read `f` and `∇f` there.
-///    That gives a tangent plane.
+/// 2. Find where the surface cuts each lattice edge by a root search, and read `f` and
+///    `∇f` there. That gives a tangent plane.
 /// 3. Give each sheet of the surface in a cell its own vertex ([`cell_sheets`]). Put it at
 ///    the point nearest to its tangent planes ([`corner`]), which keeps a sharp edge. Then
 ///    move it to the surface.
 /// 4. Make one quad around each cut edge.
-fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
+///
+/// With `safe` false the surface may cross itself: it only gives distances.
+fn extract_at(f: &Soft, iso: f64, h: f64, safe: bool) -> Mesh {
     let mut m = Mesh::new();
     let b = f.bounds();
     if b.lo[0] > b.hi[0] || h.is_nan() || h <= 0.0 {
@@ -1103,10 +1105,33 @@ fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
             if (a < 0.0) == (c < 0.0) {
                 continue;
             }
+            // The cut is a root search: near a sharp edge the distance along the lattice
+            // edge is not a straight line, and beside the surface the nearest point is the
+            // sharp edge itself, with a normal between the two faces.
+            let (mut lo, mut hi) = ((0.0, a), (1.0, c));
             let mut p = at(*i);
-            p[k] += h * a / (a - c);
+            let (from, mut last) = (p[k], 0);
+            let (mut d, mut g) = (0.0, [0.0; 3]);
+            for _ in 0..12 {
+                let t = lo.0 + (hi.0 - lo.0) * lo.1 / (lo.1 - hi.1);
+                p[k] = from + h * t;
+                (d, g) = f.eval(p);
+                let v = d - iso;
+                if v.abs() < 1e-7 * h {
+                    break;
+                }
+                // regula falsi, and the end that stays twice counts half (Illinois)
+                if (v < 0.0) == (a < 0.0) {
+                    lo = (t, v);
+                    hi.1 *= if last == 1 { 0.5 } else { 1.0 };
+                    last = 1;
+                } else {
+                    hi = (t, v);
+                    lo.1 *= if last == 2 { 0.5 } else { 1.0 };
+                    last = 2;
+                }
+            }
             let e = p;
-            let (d, g) = f.eval(p);
             let gg = dot(g, g);
             if gg > 1e-12 {
                 p = sub(p, mul(g, (d - iso) / gg));
@@ -1146,13 +1171,16 @@ fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
         }));
     }
     let mean = |s: &[Vec3]| mul(s.iter().fold([0.0; 3], |a, p| add(a, *p)), 1.0 / s.len() as f64);
+    // a surface that only gives distances may cross itself, so a vertex can follow a sharp
+    // edge a little out of its cell
+    let slack = if safe { 0.0 } else { 0.5 * h };
     for (lo, many, s, e) in &planes {
         // two sheets in one cell stay apart at the means of their own cuts
         if *many {
             m.vert(mean(e));
             continue;
         }
-        let mut p = corner(s, *lo, h);
+        let mut p = corner(s, *lo, h, slack);
         for _ in 0..3 {
             let (d, g) = f.eval(p);
             let d = d - iso;
@@ -1162,7 +1190,7 @@ fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
             }
             let q = sub(p, mul(g, d / gg));
             // stay in the cell, or two sheets of a thin part can cross
-            p = core::array::from_fn(|k| q[k].clamp(lo[k], lo[k] + h));
+            p = core::array::from_fn(|k| q[k].clamp(lo[k] - slack, lo[k] + h + slack));
         }
         m.vert(p);
     }
@@ -1199,7 +1227,7 @@ fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
     // A triangle that does not fit is a fold, or cuts a corner. Its vertices go back to the
     // means of their cuts, where no triangle crosses another.
     let mut back = vec![false; planes.len()];
-    for _ in 0..3 {
+    for _ in 0..if safe { 3 } else { 0 } {
         for (c, q) in cuts.iter().zip(&quads) {
             for t in split(&m.pos, c, *q) {
                 if fit(&m.pos, t) < FIT {
@@ -1339,7 +1367,7 @@ fn cell_sheets(inside: [bool; 8], centre: impl Fn(Vec3) -> bool) -> [usize; 12] 
 /// The point that is nearest to the tangent planes `(point, unit normal)` of a
 /// cell, in the least-squares sense. A small pull to the mean of the points
 /// decides the directions that no plane decides.
-fn corner(planes: &[(Vec3, Vec3)], lo: Vec3, h: f64) -> Vec3 {
+fn corner(planes: &[(Vec3, Vec3)], lo: Vec3, h: f64, slack: f64) -> Vec3 {
     let mean = mul(planes.iter().fold([0.0; 3], |s, p| add(s, p.0)), 1.0 / planes.len() as f64);
     let pull = 0.01 * planes.len() as f64;
     let mut a = [[pull, 0.0, 0.0], [0.0, pull, 0.0], [0.0, 0.0, pull]];
@@ -1357,7 +1385,7 @@ fn corner(planes: &[(Vec3, Vec3)], lo: Vec3, h: f64) -> Vec3 {
     let c = [cross(a[1], a[2]), cross(a[2], a[0]), cross(a[0], a[1])];
     let det = dot(a[0], c[0]);
     let x = [dot(c[0], r) / det, dot(c[1], r) / det, dot(c[2], r) / det];
-    core::array::from_fn(|k| (mean[k] + x[k]).clamp(lo[k], lo[k] + h))
+    core::array::from_fn(|k| (mean[k] + x[k]).clamp(lo[k] - slack, lo[k] + h + slack))
 }
 
 /// The principal axes and half sizes of the image of the unit ball under the matrix
@@ -1442,8 +1470,7 @@ mod tests {
             twice += e.values().any(|n| *n > 1) as usize;
             crossed += crate::csg::crossing(&m).is_some() as usize;
         }
-        // The pieces are as thin as half a cell. One form of the 400 still crosses itself.
-        assert!(twice == 0 && crossed <= 1, "of 400: {twice} edges used twice, {crossed} cross");
+        assert_eq!((twice, crossed), (0, 0), "of 400: an edge used twice, a crossing");
     }
 
     fn assert_closed(m: &Mesh) {

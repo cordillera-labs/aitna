@@ -202,12 +202,9 @@ INTEGER topology metrics Blender itself does not reproduce run to run (measured,
 not assumed — see that dict's comment). Volume, AABB and the probe distances stay
 gated on them; only the integers are excused, by name, with the reason.
 
-Expected first occupants of `KNOWN_DIVERGENCES`: the SDF trio (`weld … fillet:`,
-`smoothmin`, closed-solid `offset` — 21/2/2 corpus uses). The reference runs them
-as hand-rolled Geometry-Nodes SDF pipelines; the port runs its own grid +
-`fast-surface-nets` (Q-c). Two different isosurface extractions of one implicit
-field agree in TOPOLOGY, not to 1e-4 in volume. Those are a pinned, reviewed,
-per-part waiver — not a reason to loosen the table for every asset.
+The SDF trio (`weld … fillet:`, `smoothmin`, closed-solid `offset`) needed a waiver until
+2026-12-29, because each kernel had its own isosurface extraction. The two kernels take the
+same steps now (`sdf.rs`, `aitna/bpy/soft.py`), so the trio has the tolerance of all parts.
 
 
 THE SAMPLING RECIPE (canonical, deterministic, no RNG)

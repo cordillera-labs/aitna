@@ -1,7 +1,7 @@
 # Soft form: one field, one extraction
 
-**Status: STEP 1 BUILT ON A BRANCH / RULINGS OPEN (2026-12-29).** The user must see the
-before and after pictures first. No golden is regenerated, and the branch has no PR.
+**Status: RATIFIED 2026-12-29 (DECISIONS) AND BUILT IN BOTH KERNELS.** Alex approved the pictures
+and chose rule C for a nested blend. Open: §4.4 (`weld(…, fillet:)` of each solid) and §4.5 (the ring).
 It is step 1 of "organic form, in four steps" (TODO).
 
 ## 1. What the kernels do now
@@ -43,10 +43,10 @@ Time of `aitna realize` or `export`, release build, 4 cores:
 
 | Asset | Before | After |
 |---|---|---|
-| `coral_heatsink` | 34.5 s | 1.4 s |
-| `smoothmin_probe` | 27.3 s | 0.5 s |
-| `weld_probe` | 3.8 s | 1.1 s |
-| `offset_probe` | 0.7 s | 1.0 s |
+| `coral_heatsink` | 34.5 s | 1.7 s |
+| `smoothmin_probe` | 27.3 s | 0.8 s |
+| `weld_probe` | 3.8 s | 1.4 s |
+| `offset_probe` | 0.7 s | 1.1 s |
 | `ergonomic_saw_grip` (eval round r53, a chain of 12) | 141 s | 0.2 s |
 
 The error is against an extraction of the same function on a lattice 2.5 times finer. A
@@ -54,28 +54,28 @@ part of the "before" error is the gate, which the new definition does not have (
 
 | Part | Size | Volume, before | after | Mean distance, before | after | Greatest, before | after |
 |---|---|---|---|---|---|---|---|
-| `coral` | 1.93 | −4.2 % | −0.11 % | 3.4e-3 | 9.0e-5 | 2.9e-2 | 6.8e-3 |
-| `chained` | 1.18 | −1.3 % | −0.04 % | 8.4e-4 | 2.5e-5 | 6.2e-3 | 3.0e-3 |
-| `blended` | 1.18 | −1.9 % | −0.25 % | 1.2e-3 | 1.4e-4 | 8.1e-3 | 8.1e-3 |
-| `filleted` | 1.06 | +0.4 % | −0.13 % | 1.7e-3 | 1.7e-4 | 1.1e-2 | 9.7e-3 |
+| `coral` | 1.95 | −4.2 % | −0.05 % | 3.4e-3 | 6.7e-5 | 2.9e-2 | 6.3e-3 |
+| `chained` | 1.19 | −1.3 % | −0.02 % | 8.4e-4 | 1.7e-5 | 6.2e-3 | 2.9e-3 |
+| `blended` | 1.18 | −1.9 % | −0.16 % | 1.2e-3 | 1.0e-4 | 8.1e-3 | 4.1e-4 |
+| `filleted` | 1.06 | +0.4 % | −0.01 % | 1.7e-3 | 6.7e-5 | 1.1e-2 | 1.1e-3 |
 | `weld_probe.piped` | 1.11 | −0.8 % | −0.01 % | 6.9e-4 | 1.1e-5 | 7.5e-3 | 7.7e-5 |
 
 - **Thin tips.** The greatest distance of `coral` before, 29 mm on a form of 1.94 m, is the
-  length that the tips of the branches lost. It is 6.8 mm now.
+  length that the tips of the branches lost. It is 6.3 mm now.
 - **The two kernels agree.** For the 12 meshes measured the counts are equal. For 9 of them
   the vertices differ by less than 5e-7, which is one
   float32 rounding. `coral` has the same count, and its volume differs by 0.003 %.
 - **The reach of the change.** 62 corpus files name one of the three operators. 11 parts in
   4 files change, all in the table of times: 10 of them are parts of a probe.
-- **A sharp edge of a blended part is not better than before.** The greatest error stays there, about
-  half a cell. A vertex that folds a triangle goes back to the mean of its cuts, and that
-  makes the surface a legal operand of a later cut (RESEARCH, ONE_VERTEX_PER_SHEET).
+- **Sharp edges stay sharp.** The cut of each lattice edge is a root search, so its normal is that of
+  one face and not of the edge between two faces (RESEARCH, ONE_VERTEX_PER_SHEET).
 
-## 4. Open rulings
+## 4. The rulings
 
-1. **The symmetric blend.** Is the function of §2 the one? It answers the open question of
+1. **The symmetric blend: RATIFIED.** The function of §2 answers the open question of
    [2026-12-29-posed-form-denotation.md](2026-12-29-posed-form-denotation.md) §8.
-2. **The nested blend.** Built: calls with the SAME `k` are one blend of all their pieces.
+2. **The nested blend: rule C RATIFIED and built** (`blend_tree` in both kernels). Before the ruling the
+   build had rule A: calls with the SAME `k` are one blend of all their pieces.
    With another `k`, the outer blend reads the VALUE of the inner one. This has one cost.
    The form jumps when two values of `k` become equal: at a point that is equally far
    from three pieces the surface moves by 0.057 k, which is 4 mm for `k` = 70 mm. The
@@ -85,7 +85,7 @@ part of the "before" error is the gate, which the new definition does not have (
    A chain with one `k` looks tighter than before, because the old chain added a bulge at each
    step. The saw grip of r53 shows it.
 
-   **A continuous rule exists (rule C, a prototype in Rust).** Let `G(u) = ½(1 − Σ u_i²)` for weights with
+   **Rule C is continuous.** Let `G(u) = ½(1 − Σ u_i²)` for weights with
    the sum 1; a blend is then `min over w of Σ w_i·d_i − k·G(w)`. For the tree
    `smoothmin(smoothmin(a, b, k: k₁), c, k: k₂)` let `v = w_a + w_b` and `m = min(k₁, k₂)`:
 
@@ -113,18 +113,19 @@ part of the "before" error is the gate, which the new definition does not have (
    | saw grip of r53 | 0.19 s | 0.22 s | 0.21 s |
    | `smoothmin_probe` | 0.63 s | 0.64 s | 0.79 s |
 
-   The code is ready for each answer: `Soft::smooth` and `soft.py::smooth` are the only
-   places that decide what a nested call means.
-3. **The gate.** The old `smoothmin` multiplied its bulge by `clamp((k − min)/k, 0, 1)`, from
+   The box of a nested blend must be continuous too, because it sets the step of the lattice.
+   `Soft::bounds` therefore reads all the pieces of the tree, and not the box of the inner blend.
+
+3. **The gate: gone, RATIFIED with the pictures.** The old `smoothmin` multiplied its bulge by `clamp((k − min)/k, 0, 1)`, from
    a Blender node graph. It took one fifth of the bulge away at the place where two
    pieces are equally far. It has no reason in the definition, so it is gone, and each
    blend grows a little.
-4. **`smoothmin` takes each solid.** The checker refused a stretched sphere and a bevelled
+4. **`smoothmin` takes each solid: RATIFIED with the pictures.** The checker refused a stretched sphere and a bevelled
    box as `E-CAP`, because `scale` and `bevel` drop `Field`. The way out, `field(…)`, was in the
    spec, but no kernel built it (both build it now, as the same solid). Each solid has a distance now, so the gate is gone.
-   `weld(…, fillet:)` still has the same gate. Must it go too?
+   `weld(…, fillet:)` still has the same gate. OPEN: Alex judges it from pictures.
 
-5. **A soft join swells a straight limb.** Where two pieces have the same surface, each blend
+5. **A soft join swells a straight limb: OPEN, parked.** Where two pieces have the same surface, each blend
    lifts it by `k/4`: 20 mm for `k` = 80 mm. The experiment on posed forms measured 23.5 mm with
    its own blend, and the bands across the knuckles in round r55 look like the same effect. A
    reach that follows the angle, `k·(1 − |Σ w_i n_i|²)`, took it to 0.2 mm there. Our `blend` gets the
@@ -160,21 +161,6 @@ textures; both failed before too.
 
 ## 5. Not done
 
-- **The bake.** All gates ran on `0e5983a3` (with main up to #107): 22 of 25 are green. The red ones:
-
-  | Pin | Old | New |
-  |---|---|---|
-  | `realize_glb.rs`, `smoothmin_probe`, triangles: `blended` | 9996 | 10012 |
-  | the same: `default_k`, `zero_k` | 24412, 24396 | 24380, 24380 |
-  | the same: `piped`, `chained` | 49620, 94488 | 49780, 82996 |
-  | `realize_glb.rs`, `weld_probe`, triangles: `filleted`, `piped` | 10252, 68740 | 10188, 76256 |
-  | `realize_glb.rs`, bytes of the generic output of `weld_probe` | 2087104 | 2265856 |
-  | `mesh_equiv.py`, `closed` of `coral` and of `chained` | pinned as open | closed: the two pins go |
-
-  The third red check is `test_geo`, with the four radial seeds that are red on main too.
-  A bake also writes the reference meshes of the 11 parts. It waits for the user. The pins can become much tighter, because the two kernels now agree.
-- The comment of `smoothmin_probe.aitna` names `S-SMOOTH`. A change of it moves the lines of a
-  wire golden, so it goes with the bake.
 - The normals of a blend still come from the angle between the faces (`shade::crease`). The
   gradient of the field is the exact normal, and the extraction already has it.
 
@@ -183,4 +169,4 @@ textures; both failed before too.
 Built in both kernels on the local experiment branch `local/superfrustum`, and tested in the blind eval r55
 (`aitna/eval/FINDINGS.md`). 2 of 8 authors used it, for one part each. The scores of the two
 groups are equal within the noise. All authors chose `loft([…])` for a limb. By the rule of
-the TODO, the word stays reserved. The user decides from the renders.
+the TODO, the word stays reserved. Alex ruled the same (DEFERRED), and wants to see the primitive with animation.

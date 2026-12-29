@@ -5781,7 +5781,8 @@ version without the jump, option C."
   the value of the inner blend to the outer one makes the order count. To do so only for
   different `k` makes the form jump, by 1.1 % of the volume in the test, where two `k` become equal.
 - **The gate near the surface is gone.** It copied a Blender node graph, and it had no reason in the
-  definition. Each blend grows a little: 1.6 % of the volume in the largest case of the corpus.
+  definition. A blend grows a little: 1.7 % of the volume in `smoothmin_probe`, which includes the volume that the
+  old kernels lost.
 - **`smoothmin` takes each solid,** because each solid has a distance: a stretched sphere is a good
   piece. A flat shape or a path is `E-SORT` (AF-239).
 - **Open:** if `weld(…, fillet:)` takes each solid too (Alex wants pictures), and the ring that a blend

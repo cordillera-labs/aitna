@@ -88,7 +88,8 @@ class Shape:
         rho, z = np.sqrt(p[:, 0] ** 2 + p[:, 1] ** 2), p[:, 2]
         pts = [(0.0, -h), (r0, -h), (r1, h), (0.0, h)]
         best, fr, fz = np.full(len(p), np.inf), np.zeros(len(p)), np.zeros(len(p))
-        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        seg = np.zeros(len(p), int)
+        for x, ((ax, ay), (bx, by)) in enumerate(zip(pts, pts[1:])):
             ex, ey = bx - ax, by - ay
             ee = ex * ex + ey * ey
             t = np.clip(((rho - ax) * ex + (z - ay) * ey) / ee, 0.0, 1.0) if ee > 0 else 0.0
@@ -96,12 +97,14 @@ class Shape:
             d = (rho - qx) ** 2 + (z - qy) ** 2
             m = d < best
             best, fr, fz = np.where(m, d, best), np.where(m, qx, fr), np.where(m, qy, fz)
+            seg[m] = x
         inside = (np.abs(z) < h) & (rho * 2.0 * h < r0 * (h - z) + r1 * (h + z))
         s, d = np.where(inside, -1.0, 1.0), np.sqrt(best)
         on = d <= 1e-14
         dd, wall = np.where(on, 1.0, d), math.sqrt(4.0 * h * h + (r0 - r1) ** 2)
-        gr = np.where(on, 2.0 * h / wall, s * (rho - fr) / dd)
-        gz = np.where(on, (r0 - r1) / wall, s * (z - fz) / dd)
+        # on the surface: the normal of the segment
+        nr, nz = np.array([[0.0, -1.0], [2.0 * h / wall, (r0 - r1) / wall], [0.0, 1.0]])[seg].T
+        gr, gz = np.where(on, nr, s * (rho - fr) / dd), np.where(on, nz, s * (z - fz) / dd)
         rr = np.where(rho > 0, rho, 1.0)
         cx, cy = np.where(rho > 0, p[:, 0] / rr, 1.0), np.where(rho > 0, p[:, 1] / rr, 0.0)
         return s * d, np.stack([gr * cx, gr * cy, gz], 1)
@@ -513,7 +516,7 @@ def close(f, r):
     """`weld(…, fillet: r)` of the union `f`."""
     h = max(0.2 * r, f.bounds.diag() / 200.0)
     g = f if f.exact_outside else Tris(*extract(f, min(h, voxel(f))))
-    return Close(f, Tris(*extract(g, h, r)), r)
+    return Close(f, Tris(*extract(g, h, r, safe=False)), r)
 
 
 def voxel(f):
@@ -539,9 +542,10 @@ def _eval(f, p):
 _NONE = np.zeros((0, 3)), np.zeros((0, 3), int)
 
 
-def extract(f, h, iso=0.0):
+def extract(f, h, iso=0.0, safe=True):
     """The surface `f = iso` by dual contouring, on a lattice with the step `h`. The steps
-    are those of `sdf.rs::extract_at`."""
+    are those of `sdf.rs::extract_at`. With `safe` false the surface may cross itself: it only
+    gives distances."""
     if f.bounds.empty() or not h > 0.0:
         return _NONE
     b = f.bounds.grow(max(iso, 0.0))
@@ -572,7 +576,7 @@ def extract(f, h, iso=0.0):
         todo = spread(np.abs(d) <= lim, step)
     todo = todo[np.argsort(ix(todo), kind="stable")]
     v[ix(todo)] = _eval(f, at(todo))[0] - iso
-    return _contour(f, h, iso, todo, v, n, at, ix)
+    return _contour(f, h, iso, todo, v, n, at, ix, safe)
 
 
 _AROUND = ((1, 1), (0, 1), (0, 0), (1, 0))      # the four cells around an edge, in turn
@@ -641,7 +645,33 @@ def _split(out, q, fit):
     return t
 
 
-def _contour(f, h, iso, todo, v, n, at, ix):
+def _cuts(f, h, iso, p, k, a, c):
+    """The cut of each lattice edge from `p` along the axis `k`, by the root search of
+    `sdf.rs::extract_at`; `a` and `c` are the values at its two ends."""
+    n = len(p)
+    row, start = np.arange(n), p[np.arange(n), k]
+    t0, v0, t1, v1 = np.zeros(n), a.copy(), np.ones(n), c.copy()
+    d, g, last, live = np.zeros(n), np.zeros((n, 3)), np.zeros(n, int), row
+    for _ in range(12):
+        t = t0[live] + (t1[live] - t0[live]) * v0[live] / (v0[live] - v1[live])
+        p[live, k[live]] = start[live] + h * t
+        d[live], g[live] = _eval(f, p[live])
+        v = d[live] - iso
+        go = np.abs(v) >= 1e-7 * h
+        live, t, v = live[go], t[go], v[go]
+        if not len(live):
+            break
+        # regula falsi, and the end that stays twice counts half (Illinois)
+        same = (v < 0) == (a[live] < 0)
+        x, y = live[same], live[~same]
+        t0[x], v0[x], t1[y], v1[y] = t[same], v[same], t[~same], v[~same]
+        v1[x] *= np.where(last[x] == 1, 0.5, 1.0)
+        v0[y] *= np.where(last[y] == 2, 0.5, 1.0)
+        last[x], last[y] = 1, 2
+    return p, d, g
+
+
+def _contour(f, h, iso, todo, v, n, at, ix, safe):
     """Steps 2 to 4 of `extract`: the cut edges, the vertices, the quads."""
     unit = np.eye(3, dtype=int)
     m = len(todo)
@@ -654,9 +684,7 @@ def _contour(f, h, iso, todo, v, n, at, ix):
     i, k, a, c = i[cut], k[cut], a[cut], c[cut]
     if not len(i):
         return _NONE
-    edge = at(i).astype(float)
-    edge[np.arange(len(edge)), k] += h * a / (a - c)
-    d, g = _eval(f, edge)
+    edge, d, g = _cuts(f, h, iso, at(i).astype(float), k, a, c)
     gg = _dot(g, g)
     p = np.where((gg > 1e-12)[:, None],
                  edge - g * ((d - iso) / np.maximum(gg, 1e-12))[:, None], edge)
@@ -698,7 +726,10 @@ def _contour(f, h, iso, todo, v, n, at, ix):
     A[:, (0, 1, 2), (0, 1, 2)] += 0.01 * num[:, None]
     x = np.linalg.solve(A, total(N * e[:, None])[:, :, None])[:, :, 0]
     # two sheets in one cell stay apart at the means of their own cuts
-    out = np.where(many[:, None], plain, np.clip(mean + x, lo, lo + h))
+    # a surface that only gives distances may cross itself, so a vertex can follow a sharp
+    # edge a little out of its cell
+    slack = 0.0 if safe else 0.5 * h
+    out = np.where(many[:, None], plain, np.clip(mean + x, lo - slack, lo + h + slack))
     live = np.flatnonzero(~many)
     for _ in range(3):
         d, g = _eval(f, out[live])
@@ -709,7 +740,7 @@ def _contour(f, h, iso, todo, v, n, at, ix):
         if not len(live):
             break
         # stay in the cell, or two sheets of a thin part can cross
-        out[live] = np.clip(out[live] - g * (d / gg)[:, None], lo[live], lo[live] + h)
+        out[live] = np.clip(out[live] - g * (d / gg)[:, None], lo[live] - slack, lo[live] + h + slack)
 
     # 4. a quad around each cut edge. A triangle that does not fit is a fold, or cuts a
     # corner: its vertices go back to the means of their cuts
@@ -731,7 +762,7 @@ def _contour(f, h, iso, todo, v, n, at, ix):
                 best = np.maximum(best, np.maximum.reduceat(_dot(u[me], N[j]), at_))
         return np.where(size > 0, best / np.where(size > 0, size, 1.0), 1.0)
     back = np.zeros(nc, bool)
-    for _ in range(3):
+    for _ in range(3 if safe else 0):
         t = _split(out, turned, fit).reshape(-1, 3)
         back[t[fit(out, t) < _FIT]] = True
         out[back] = plain[back]

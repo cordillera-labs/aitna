@@ -874,6 +874,7 @@ smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bul
                          `k` is a length: two flat faces join across a gap of up to `k/2`. For
                          fingers that must not web, keep `k` below twice the gap. For more pieces,
                          nest the calls: with one `k` they are ONE blend, and the order has no effect.
+                         Calls can have different `k`, and the form changes smoothly with each `k`.
                          For a merge of separate masses. A handle, a grip or a limb is ONE form along a
                          path: use `loft([a, b, c, …])` through its sections, or it gets lumps.
 bounds(g)                AABB box of a group → Solid (a fit/anchor handle)
