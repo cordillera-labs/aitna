@@ -198,7 +198,7 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref_mut().into_iter().collect()
             }
-            Geo::Sweep { profile, rail } => {
+            Geo::Sweep { profile, rail, .. } => {
                 profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
             }
             _ => Vec::new(),
@@ -422,6 +422,9 @@ pub enum Geo {
         profile: Option<Box<Geo>>,
         #[serde(default)]
         rail: Option<Box<Geo>>,
+        /// The scale and the twist along the rail (`sweep_law::table`); empty with neither.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        law: Vec<crate::sweep_law::Row>,
     },
 
     /// A surface/solid of revolution: an open meridian profile lathed about Z

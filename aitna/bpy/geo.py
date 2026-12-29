@@ -558,6 +558,8 @@ class Path:
 class Sweep:
     profile: "GeoNode" = None
     rail: "Path" = None             # the path to sweep the profile along
+    # `[(s, k₁, k₂, φ)]`, the scale and the twist along the rail (`sweep_law.table`)
+    law: list = field(default=None, metadata={"wire": "nondefault"})
 
 
 @dataclass

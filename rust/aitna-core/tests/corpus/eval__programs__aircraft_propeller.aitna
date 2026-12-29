@@ -1,0 +1,53 @@
+# Two-blade wooden aircraft propeller, 1.8 m across.
+# The shaft runs along Y, the blades stand along +Z and -Z, and they turn in the XZ plane.
+aircraft_propeller = shape {
+  let tip_radius   = 0.9
+  let hub_radius   = 0.1
+  let hub_depth    = 0.11
+  let root_radius  = 0.07     # each blade starts inside the hub, so no gap shows
+
+  let root_chord   = 0.095
+  let widest_chord = 0.16
+  let tip_chord    = 0.055
+  let root_thick   = 0.05
+  let tip_thick    = 0.01
+  let root_angle   = 50       # degrees from the plane of rotation
+  let tip_angle    = 15
+
+  # Position on the rail (0..1) -> fraction of the visible blade (0 at the hub face, 1 at the tip).
+  fn blade_fraction(rail_position: Scalar): Scalar =
+    max(0, (root_radius + rail_position * (tip_radius - root_radius) - hub_radius) / (tip_radius - hub_radius))
+
+  # Widest at one third of the blade; the slope is zero there from both sides.
+  fn chord_at(fraction: Scalar): Scalar =
+    root_chord
+      + (widest_chord - root_chord) * sin(min(3 * fraction, 1) * pi / 2)
+      - (widest_chord - tip_chord) * max(1.5 * fraction - 0.5, 0) * max(1.5 * fraction - 0.5, 0)
+
+  # Thickness and blade angle change linearly from the hub to the tip.
+  fn thickness_at(fraction: Scalar): Scalar = root_thick + (tip_thick - root_thick) * fraction
+  fn angle_at(fraction: Scalar): Angle = deg(root_angle + (tip_angle - root_angle) * fraction)
+
+  # The section is an ellipse of unit diameter: X becomes the chord, Y becomes the thickness.
+  let blade: Solid = sweep(disc(0.5),
+      scale: { s -> (chord_at(blade_fraction(s)), thickness_at(blade_fraction(s))) },
+      # on a rail along +Z the X of the profile is world -Y: a quarter turn puts the chord in the disc
+      twist: { s -> angle_at(blade_fraction(s)) + pi / 2 })
+    along (segment((0, 0, root_radius), (0, 0, tip_radius)))
+
+  let hub_blank: Solid = cyl(hub_radius, hub_depth) |> rotx(pi/2)
+  let shaft_bore: Solid = cyl(0.018, 0.2) |> rotx(pi/2)
+  let bolt_holes: Group = radial(count: 6, radius: 0.047) of { cyl(0.007, 0.2) } |> rotx(pi/2)
+
+  let blank: Solid = hub_blank ∪ blade ∪ (blade |> roty(pi))
+  part propeller = (blank ∖ shaft_bore) ∖ weld(bolt_holes)
+
+  joint rotation = spin propeller to:(axis((0, 1, 0)))
+  animate rotation loop period: 1.2
+
+  let varnished_wood: Material = material(
+    base_colour: (texture(pattern: wave, pitch: 0.018, colours: [(0.28, 0.11, 0.03), (0.46, 0.22, 0.07)])),
+    metallic: 0.0,
+    roughness: 0.25)
+  finish propeller with: varnished_wood
+}

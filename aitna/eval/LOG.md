@@ -1,5 +1,13 @@
 # Aitna subagent-authoring eval log
 
+## Round `r55` — 3/3 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| aircraft_propeller | static | ✅ | — |
+| candy_column | static | ✅ | — |
+| ram_horn | static | ✅ | — |
+
 ## Round `r53` — 14/16 valid (87%)
 
 Failing codes: `E-CAP`×2

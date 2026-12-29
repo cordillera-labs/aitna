@@ -19,6 +19,8 @@ from .. import rigmath as _rigmath
 from .. import coplanar as _coplanar
 from . import curve as _curve
 from . import shade as _shade
+from . import chart as _chart
+from .. import sweep_law as _law
 from . import hull as _hull_v
 from . import loft as _loft
 
@@ -887,6 +889,69 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
     return bm
 
 
+def _bm_law_sweep(g, rail_pts, rail_sides, field):
+    """A sweep whose section changes along the rail (`sweep_law.py`): one ring for each row of
+    `g.law`. A section with the scale 0 at an end is one point, and it has no cap."""
+    closed = len(rail_pts) > 2 and math.dist(rail_pts[0], rail_pts[-1]) < 1e-6
+    fr = _law.fractions(rail_pts)
+    rows = _law.merge(g.law, fr)
+    verts2d, loops, faces, sides = _profile_section(g.profile)
+    poses = _law.poses(rows, fr, _chart._section_frames(rail_pts))
+    rings = [_law.ring(r, f, verts2d) for r, f in zip(rows, poses)]
+    to = _law.closing(rows, verts2d, loops) if closed else None
+    wall = _law.Wall(rows, rings, _law.smooth_rows(rows, rail_sides, _shade.smooth_join, closed), to)
+
+    bm = bmesh.new()
+    last = len(rows) - 1
+    bv = []
+    for r, pts in enumerate(rings[:last] if closed else rings):
+        one = [bm.verts.new(pts[0])] if rows[r][1] == 0 else None
+        bv.append(one * len(pts) if one else [bm.verts.new(p) for p in pts])
+    uv = bm.loops.layers.uv.new("UVMap")
+    nsec = max(len(verts2d), 1)
+
+    def normal(r, q, end, p, t):
+        x, y = _law.tangent(rows, r + end, r + 1 - end, t)
+        _, u, v = poses[q]
+        d = wall.along(r, end, p)
+        return _shade.cross(_shade.add(_shade.muls(u, x), _shade.muls(v, y)), d)
+
+    for r in range(last):
+        a = bv[r]
+        b = [bv[0][to[p]] for p in range(len(verts2d))] if closed and r + 1 == last else bv[r + 1]
+        for li, (loop, wraps) in enumerate(loops):
+            for k in range(len(loop) if wraps else len(loop) - 1):
+                p, q = loop[k], loop[(k + 1) % len(loop)]
+                corner = [(a[p], r, 0, p), (a[q], r, 0, q), (b[q], r + 1, 1, q), (b[p], r + 1, 1, p)]
+                tp, tq = sides[li][k] if li < len(sides) else (None, None)
+                norms = tp and [_shade.unit(normal(r, i, end, c, t))
+                                for (_, i, end, c), t in zip(corner, (tp, tq, tq, tp))]
+                point = 0 if a[p] is a[q] else 2 if b[p] is b[q] else None
+                if point is not None:                       # a triangle to the tip
+                    other = 1 if point == 0 else 3
+                    if norms:
+                        norms[point] = _shade.add(norms[point], norms[other])
+                        del norms[other]
+                    del corner[other]
+                f = bm.faces.new([c[0] for c in corner])
+                for lp, (_, i, _, c) in zip(f.loops, corner):
+                    lp[uv].uv = (rows[i][0], (p if c == p else q) / nsec)
+                if norms:
+                    field.push_poly([rings[i][c] for _, i, _, c in corner], norms)
+    if faces:
+        _check_walls(bm, rail_pts, _law.folds(poses, rings, loops))
+    if not closed:
+        for f in faces:
+            if rows[0][1]:
+                bm.faces.new([bv[0][i] for i in reversed(f)])
+            if rows[-1][1]:
+                bm.faces.new([bv[-1][i] for i in f])
+    if all(wraps for _, wraps in loops):      # a ribbon keeps the front of its construction
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    return bm
+
+
 def _sweep_field(field, rings, frames, loops, sides, rail_sides, rail_closed):
     """Record the wall of a sweep (`realize.rs::bm_sweep` states the rule): the normal at
     a ring is normal to the outline tangent, posed by the ring's frame, and to the
@@ -977,7 +1042,7 @@ def _min_turn_radius(pts):
     return best
 
 
-def _check_walls(bm, rail_pts=()):
+def _check_walls(bm, rail_pts=(), folded=False):
     """REFUSE a swept tube whose WALL folds through itself, and say why.
 
     When the rail's turn radius drops below the profile's, the inner wall sweeps past the
@@ -1001,7 +1066,7 @@ def _check_walls(bm, rail_pts=()):
     so the SHAPE — volume, and at a tight enough bend the genus — depended on a realizer
     grid, and on this corpus it returned a mesh that was not even watertight. A form the
     author cannot predict from the program is worse than a refusal the author can fix."""
-    if not _walls_self_cross(bm):
+    if not (folded or _walls_self_cross(bm)):
         return
     turn = _min_turn_radius(list(rail_pts))
     hint = (f" The sampled rail's tightest turn radius is {turn:.6f}; the profile must "
@@ -3234,8 +3299,11 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             return _join([o for o in objs if o is not None])
         rail_pts = _mesh_pts(g.rail) if g.rail else []
         field = _shade.NormalField()
-        bm = _bm_sweep(g.profile, rail_pts, check=True, field=field,
-                       rail_sides=_mesh_sides(g.rail, G.Mat4()) if g.rail else None)
+        sides = _mesh_sides(g.rail, G.Mat4()) if g.rail else None
+        if g.law:
+            bm = _bm_law_sweep(g, [tuple(p) for p in rail_pts], sides, field)
+        else:
+            bm = _bm_sweep(g.profile, rail_pts, check=True, field=field, rail_sides=sides)
         _posed_field(field, mat)
         _bake(bm, mat)
         return _obj_from_bm(bm, "sweep")

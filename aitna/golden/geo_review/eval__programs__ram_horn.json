@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "horn",
+    "plaque"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/ram_horn.aitna",
+  "shape": "ram_horn",
+  "tier": "standard"
+}

@@ -1917,6 +1917,23 @@ thing = shape {{
   part a = {_layout} of {{ cube(0.1) }}
 }}
 """)
+for _why, _law in [("two binders", "scale: { s, t -> s }"), ("a triple", "scale: { s -> (s, s, 1) }"),
+                   ("a pair as the angle", "twist: { s -> (s, s) }"), ("a solid", "twist: cube(1)")]:
+    NEG[f"a sweep law that is no function to a scale or an angle: {_why}"] = (
+        "E-ARG" if "binders" in _why else "E-SORT", f"""
+thing = shape {{
+  part a = sweep(disc(0.2), {_law}) along segment((0, 0, 0), (0, 0, 1))
+}}
+""")
+POS["a sweep law as a closure, a pair, an Ease and a constant, and the sweep of a point"] = """
+thing = shape {
+  let mast: Path = segment((0, 0, 0), (0, 0, 1))
+  part a = sweep(disc(0.2), scale: { s -> (1 - 0.5 * s, 1) }, twist: { s -> pi * s }) along mast
+  part b = sweep(disc(0.2), scale: remap(sine.out, 1, 0.3), twist: 30°) along mast |> move((1, 0, 0))
+  let coil: Path = sweep(point(0.2, 0, 0), twist: { s -> tau * s }) along mast
+  part c = sweep(disc(0.02)) along coil |> move((2, 0, 0))
+}
+"""
 NEG["E-ARG a list beside a value: stops"] = ("E-ARG", """
 let v = [0, 1]
 let e = stops(v, 0.5)

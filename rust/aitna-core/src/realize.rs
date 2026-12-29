@@ -49,6 +49,7 @@
 use crate::geo::{Curve, Geo, Piece};
 use crate::loft;
 use crate::mat4::{Mat4, Vec3};
+use crate::sweep_law;
 use crate::shade::{self, smooth_face, NormalField};
 use serde_json::Value;
 
@@ -115,7 +116,7 @@ pub struct Mesh {
 /// sentinel `0` (`realize.py::_stamp_prov`).
 pub const PROV_UNSET: u32 = 0;
 
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
+pub(crate) fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
@@ -144,11 +145,11 @@ fn unit(v: Vec3) -> Vec3 {
     }
 }
 
-fn add(a: Vec3, b: Vec3) -> Vec3 {
+pub(crate) fn add(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-fn muls(a: Vec3, s: f64) -> Vec3 {
+pub(crate) fn muls(a: Vec3, s: f64) -> Vec3 {
     [a[0] * s, a[1] * s, a[2] * s]
 }
 
@@ -1431,6 +1432,10 @@ fn check_walls(m: &Mesh, rail: &[Vec3]) -> Result<(), String> {
     if !crate::csg::self_crosses(m) {
         return Ok(());
     }
+    Err(fold_error(rail))
+}
+
+fn fold_error(rail: &[Vec3]) -> String {
     let hint = match min_turn_radius(rail) {
         Some(r) => format!(
             " The sampled rail's tightest turn radius is {r:.6}; the profile must fit \
@@ -1438,11 +1443,11 @@ fn check_walls(m: &Mesh, rail: &[Vec3]) -> Result<(), String> {
         ),
         None => String::new(),
     };
-    Err(format!(
+    format!(
         "a `sweep` whose profile is wider than the rail's turn radius folds through \
          itself — the swept skin self-intersects, so it is not a Solid and no boolean \
          can consume it.{hint} Widen the bend or narrow the profile."
-    ))
+    )
 }
 
 /// Sweep a profile along a rail polyline (`realize.py::_bm_sweep`).
@@ -1547,6 +1552,109 @@ fn bm_sweep(
         }
     }
     m.recalc_normals();
+    Ok(m)
+}
+
+/// [`section_frames`] for each point of `pts`; a closed rail repeats its first frame at its end.
+pub(crate) fn rail_frames(pts: &[Vec3]) -> Vec<(Vec3, Vec3, Vec3)> {
+    if !closed_loop(pts) {
+        return section_frames(pts, false);
+    }
+    let mut out = section_frames(&pts[..pts.len() - 1], true);
+    out.push(out[0]);
+    out
+}
+
+/// A sweep whose section changes along the rail ([`sweep_law`]): one ring for each row of `law`
+/// (`realize.py::_bm_law_sweep`). A section with the scale 0 at an end is one point, with no cap.
+fn law_sweep(
+    prof: Option<&Geo>,
+    rail: &[Vec3],
+    rail_sides: &[(Vec3, Vec3)],
+    law: &[sweep_law::Row],
+) -> Result<Mesh, String> {
+    let closed = closed_loop(rail);
+    let fr = sweep_law::fractions(rail);
+    let rows = sweep_law::merge(law, &fr);
+    let (verts2d, loops, caps, sides) = profile_section(prof)?;
+    let poses = sweep_law::poses(&rows, &fr, &rail_frames(rail));
+    let rings: Vec<Vec<Vec3>> =
+        rows.iter().zip(&poses).map(|((r, _), f)| sweep_law::ring(r, f, &verts2d)).collect();
+    let to = closed.then(|| sweep_law::closing(&rows, &verts2d, &loops)).transpose()?;
+    let smooth = sweep_law::smooth_rows(&rows, rail_sides, closed);
+    let wall = sweep_law::Wall { rows: &rows, rings: &rings, smooth, to: to.as_deref() };
+    let tip = |r: usize| rows[r].0[1] == 0.0;
+
+    let mut m = Mesh::new();
+    let last = rows.len() - 1;
+    let mut ids: Vec<Vec<u32>> = Vec::with_capacity(rows.len());
+    for (r, pts) in rings.iter().enumerate() {
+        ids.push(match &to {
+            Some(to) if r == last => to.iter().map(|&q| ids[0][q]).collect(),
+            _ if tip(r) => vec![m.vert(pts[0]); pts.len()],
+            _ => pts.iter().map(|&p| m.vert(p)).collect(),
+        });
+    }
+    // the normal of the wall of the quad `r`, at its start or its end
+    let normal = |r: usize, end: bool, p: usize, t: Vec3| {
+        let (q, near) = if end { (r + 1, r) } else { (r, r + 1) };
+        let [x, y] = sweep_law::tangent(&rows, q, near, t);
+        let (_, u, v) = &poses[q];
+        unit(cross(add(muls(*u, x), muls(*v, y)), wall.along(r, end, p)))
+    };
+    for r in 0..last {
+        let (a, b) = (&ids[r], &ids[r + 1]);
+        for (li, (l, wraps)) in loops.iter().enumerate() {
+            for k in 0..if *wraps { l.len() } else { l.len().saturating_sub(1) } {
+                let (p, q) = (l[k], l[(k + 1) % l.len()]);
+                let mut face = vec![a[p], a[q], b[q], b[p]];
+                let side = sides.get(li).and_then(|s| s.get(k));
+                let mut n: Vec<Vec3> = side.map_or(Vec::new(), |&(tp, tq)| {
+                    vec![
+                        normal(r, false, p, tp),
+                        normal(r, false, q, tq),
+                        normal(r, true, q, tq),
+                        normal(r, true, p, tp),
+                    ]
+                });
+                // a triangle to the tip
+                let pair = if tip(r) { Some((0, 1)) } else { tip(r + 1).then_some((2, 3)) };
+                if let Some((keep, drop)) = pair {
+                    face.remove(drop);
+                    if !n.is_empty() {
+                        n[keep] = add(n[keep], n[drop]);
+                        n.remove(drop);
+                    }
+                }
+                if n.is_empty() {
+                    m.face(&face);
+                } else {
+                    smooth_face(&mut m, &face, &n);
+                }
+            }
+        }
+    }
+    if !caps.is_empty() {
+        if sweep_law::folds(&poses, &rings, &loops) {
+            return Err(fold_error(rail));
+        }
+        check_walls(&m, rail)?;
+    }
+    if !closed {
+        for cap in &caps {
+            if !tip(0) {
+                let first: Vec<u32> = cap.iter().rev().map(|&i| ids[0][i]).collect();
+                m.face(&first);
+            }
+            if !tip(last) {
+                let end: Vec<u32> = cap.iter().map(|&i| ids[last][i]).collect();
+                m.face(&end);
+            }
+        }
+    }
+    if loops.iter().all(|(_, wraps)| *wraps) {
+        m.recalc_normals(); // a ribbon keeps the front of its construction
+    }
     Ok(m)
 }
 
@@ -3148,7 +3256,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
-        Geo::Sweep { profile, rail } => {
+        Geo::Sweep { profile, rail, law } => {
             // An `Edges` rail is a GROUP of rails (M2): the sweep maps over each
             // assembled polyline, so a twelve-edge wireframe stays twelve tubes.
             // `edges_paths` already bakes `mat` into world coordinates, so the
@@ -3181,7 +3289,11 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 }
                 None => Default::default(),
             };
-            let mut m = bm_sweep(profile.as_deref(), &rail_pts, &sides, true)?;
+            let mut m = if law.is_empty() {
+                bm_sweep(profile.as_deref(), &rail_pts, &sides, true)?
+            } else {
+                law_sweep(profile.as_deref(), &rail_pts, &sides, law)?
+            };
             m.transform(mat);
             Ok(Some(m))
         }

@@ -190,6 +190,15 @@ pub(crate) fn signature_error(
     Some(format!("`{head}` takes {} (got {got})", sig.form))
 }
 
+/// What `scale:` and `twist:` of a `sweep` take (`vocab.rail_fn_error`).
+pub(crate) fn rail_fn_error(name: &str) -> String {
+    let gives = if name == "scale" { "a factor, or a pair for X and Y" } else { "an angle" };
+    format!(
+        "`{name}:` of `sweep` is a function of the position on the rail, from 0 to 1, that gives \
+         {gives}: `{name}: {{ s -> … }}`"
+    )
+}
+
 /// The heads that take ONE list or its values one by one (`vocab.LONE_LIST`).
 pub(crate) const LONE_LIST: &[&str] = &["stops"];
 

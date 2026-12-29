@@ -1172,6 +1172,8 @@ class Parser:
                 f"expected — there is nothing for it to label. Write '{t.val}' for the "
                 f"bare value, or place the `{t.val}: <value>` named argument after a "
                 f"call head (e.g. `ring {t.val}:6`).", t.line, t.col)
+        if self.at_sym("{"):
+            return self._finish(self.parse_closure())
         if self.at_sym(*vocab.UNIT_OPS):
             raise ParseError(unit_no_operand_msg(t.val), t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}'", t.line, t.col)

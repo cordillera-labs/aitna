@@ -1,0 +1,54 @@
+# Two-blade wooden aircraft propeller, 1.8 m across.
+# Built with the shaft on +Z and the blades on +-X, then turned so the front faces +Y.
+aircraft_propeller = shape {
+  # One blade station: a cambered section in the YZ plane at distance station_x
+  # from the shaft. The leading edge is at +x of the drawing, the camber faces front.
+  # blade_angle is measured from the plane of rotation.
+  fn section(station_x: distance, chord: distance, depth: distance, blade_angle: angle): Surface =
+    polygon([
+      ( 0.50 * chord,  0.00 * depth),
+      ( 0.25 * chord,  0.55 * depth),
+      ( 0.00 * chord,  0.60 * depth),
+      (-0.50 * chord,  0.02 * depth),
+      (-0.10 * chord, -0.35 * depth),
+      ( 0.25 * chord, -0.40 * depth)
+    ])
+    |> rotx(pi/2)
+    |> rotz(pi/2)
+    |> rotx(blade_angle)
+    |> move((station_x, 0, 0))
+
+  # Stations are evenly spaced, 0.14 m apart. The tip is at 0.90 m.
+  # Chord: widest at one third of the blade. Depth: 5 cm to 1 cm, linear.
+  # Blade angle: 50 degrees at the hub to 15 degrees at the tip.
+  let blade: Solid = loft([
+    section(0.06, 0.092, 0.05000, 50°),
+    section(0.20, 0.138, 0.04333, 42°),
+    section(0.34, 0.152, 0.03667, 35°),
+    section(0.48, 0.138, 0.03000, 29°),
+    section(0.62, 0.118, 0.02333, 23.5°),
+    section(0.76, 0.092, 0.01667, 19°),
+    section(0.90, 0.052, 0.01000, 15°)
+  ])
+  let opposite_blade: Solid = blade |> rotz(pi)
+
+  let hub: Solid = cyl(0.1, 0.12) |> bevel(0.012)
+  let faceplate: Solid = cyl(0.082, 0.012) |> move((0, 0, 0.065))
+  let bolts: Solid = weld(place(ring(count:6, radius:0.055, at:(0, 0, 0.075))) of {
+    cyl(0.01, 0.012)
+  })
+  let shaft_bore: Solid = cyl(0.022, 0.3)
+
+  part propeller = ((hub ∪ blade ∪ opposite_blade ∪ faceplate ∪ bolts) ∖ shaft_bore)
+    |> rotx(-pi/2)
+
+  joint turn = spin propeller to:(axis((0, 1, 0)))
+  animate turn loop period: 1.6
+
+  let varnished_wood: Material = material(base_colour:(0.27, 0.11, 0.035), roughness:0.32)
+  let steel: Material = material(base_colour:(0.55, 0.57, 0.6), metallic:1.0, roughness:0.35)
+
+  finish propeller with:varnished_wood
+  finish (faces from faceplate) with:steel
+  finish (faces from bolts) with:steel
+}

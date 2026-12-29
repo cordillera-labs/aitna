@@ -290,6 +290,18 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             THE TUBE MUST FIT THE BEND: a closed profile wider than the rail's turn radius folds the tube through
             itself, and the realizer REFUSES it (the message prints the rail's tightest turn radius). Widen the bend
             or narrow the profile — a `catmull` through tight control points turns much harder than it looks.
+            A SECTION THAT CHANGES along the rail: `scale:` and `twist:` take a function of the position `s`, written as a closure.
+              sweep(disc(0.05), scale: { s -> 1 - 0.7 * s }) along rail              one factor: it gets thinner
+              sweep(quad(0.1, 0.02), scale: { s -> (1 - 0.5 * s, 1) }) along rail    a pair: X and Y each have a factor
+              sweep(quad(0.1, 0.1), twist: { s -> pi * s }) along rail               the angle, in radians: half a turn in all
+            `s` is the position on the rail, 0 at its start and 1 at its end, a fraction of the length (as in `rail @ s`). The scale acts first, in
+            the plane where you draw the profile (X and Y, the rail goes through its origin), and the twist then turns the result about
+            the rail. A scale of 0 at an end closes the solid in a point; inside the rail it is an error.
+            WHERE THE PROFILE STANDS: on a rail that starts along +Z, the profile's X is world -Y and its Y is world +X; add `pi / 2` to
+            `twist:` to put X on world +X. On a rail that starts level, X is level and Y is up. Along the rail the section turns only as the
+            rail bends. `twist: 30°` with no closure is one turn of the whole profile. On a closed rail the last section must be the first.
+            THE SWEEP OF A POINT is a path, so a helix is `sweep(point(0.2, 0, 0), twist: { s -> 5 * tau * s }) along rail`, and a spring is
+            `sweep(disc(0.02))` along that. A disc that stands off the axis and turns is NOT a spring: its sections stay normal to the rail.
 fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a
             `polyline`/`catmull` that repeats its first point at the end. So ONE curve gives the plate and its rim:
               let outline: Path = catmull([a, b, c, d, a])
@@ -2184,8 +2196,7 @@ Scalar functions (all return a number, usable in any coordinate/size expression)
 `min` and `max` take two or more numbers and read them all: `max(a, b, c)`. `atan2` and
 `mod` take two, and the others take one. Another count is `E-ARG`. (`mod(x, n)`
 = x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no
-infix `%`.) `min` and `max` take exactly TWO values: a third one is dropped with no
-diagnostic (AF-100), so write `max(max(a, b), c)`. `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
+infix `%`.) `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
 integer-ish work: `Index` is a KIND, not an integer type, so an ordinal is an exact
 whole number in the ordinary numeric tower (DECISIONS.md). There is no `trunc` — it
 equals `floor` on a non-negative ordinal and DISAGREES on the negatives you actually

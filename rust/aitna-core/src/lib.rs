@@ -124,6 +124,7 @@ mod signature_table;
 mod signatures;
 pub mod solidify;
 /// Blender-free face-selector synthesis for IDE paint authoring.
+pub mod sweep_law;
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
 /// can carry.

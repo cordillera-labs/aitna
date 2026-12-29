@@ -2942,6 +2942,29 @@ class Checker:
                      f"about anchors): the rig animates them all at once.",
                      geom[1][1])
 
+    def _check_rail_fn(self, name, node):
+        """`scale:` or `twist:` of a `sweep`: a function of the position on the rail."""
+        if isinstance(node, A.Closure):
+            if len(node.params) != 1:
+                self.err("E-ARG", vocab.rail_fn_error(name), node)
+                return
+            self._closure_elem_override[id(node)] = T(RATIO)
+            t, body = self.infer(node), node.body
+            while isinstance(body, A.Block):
+                body = body.result
+        else:
+            words = _easing.ease_position_words(node)
+            prev, self._ease_words = self._ease_words, {id(w) for w in words}
+            try:
+                t, body = self.infer(node), node
+            finally:
+                self._ease_words = prev
+        pair = name == "scale" and t.sort == VEC \
+            and not (isinstance(body, A.VecLit) and len(body.items) != 2)
+        if not (pair or t.sort in NUMERIC or t.sort == "Any"
+                or t.sort == EASE and not isinstance(node, A.Closure)):
+            self.err("E-SORT", f"{vocab.rail_fn_error(name)}; got {t.sort}", node)
+
     def _infer_lone_list(self, e, h):
         """Infer the operands of `e`; a list beside another operand is E-ARG (`LONE_LIST`)."""
         sorts = [self.infer(p).sort for p in e.pos]
@@ -7197,6 +7220,9 @@ class Checker:
             if prof is None and e.pos:
                 prof = e.pos[0]
             pt = self.infer(prof) if prof is not None else ANY
+            for name in ("scale", "twist"):
+                if name in e.named:
+                    self._check_rail_fn(name, e.named[name])
             rail = e.clause_expr.get("along")
             if rail is not None:
                 rt = self.infer(rail)
@@ -7212,17 +7238,16 @@ class Checker:
                              f"{self._sibling_hint(rail, 'Path')}.", e)
             else:
                 self.err("E-SORT", "sweep needs `along <path>` (§9.4)", e)
+            if pt.sort in (POINT, VEC, FRAME):  # the sweep of a point is a curve
+                return T(PATH, FRAMED, SPINE)
             # result sort is profile-keyed by SORT, not closedness (sweep raises
             # dimension by one): a Path PROFILE (1-D outline) sweeps to a ruled
             # Surface — an OPEN path → a ribbon/wall, a CLOSED outline (circle) → a
             # tube SHELL; a Surface PROFILE (a filled region, e.g. `disc`) → a Solid
             # tube. Want a solid rod? sweep the filled `disc`, not `circle`.
-            # ORIENTABILITY GUARD: the OneSided tag below is safe ONLY because
-            # sweep has no twist/framing control. A *closed* rail whose frame
-            # twists by an odd multiple of π yields a non-orientable Möbius strip
-            # (no coherent normal). If a twist/frame arg is ever added, this
-            # branch must reject odd-π holonomy on a closed rail (or drop OneSided)
-            # — an open-profile sweep along an open rail is always orientable.
+            # ORIENTABILITY: a closed rail with a half turn gives a Möbius strip,
+            # which has no front. The realizers refuse it (`sweep_law.closing`),
+            # so the OneSided tag below is safe.
             if pt.sort == PATH:
                 return T(SURFACE, ONESIDED, EDGES, SPINE)
             return T(SOLID, FIELD, SPINE)

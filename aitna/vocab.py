@@ -206,7 +206,7 @@ SIGNATURES = {
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
-    "sweep": _sig("profile", clauses="along", form="ONE profile: `sweep(p) along r`"),
+    "sweep": _sig("profile", "scale twist", "along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
     "mesh": _sig("_", form="ONE solid: `mesh(s)`"),
@@ -397,6 +397,13 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
         got = f"{n - 1} after the subject" if "|>" in sig.form else f"{n} operands"
         return f"`{head}` takes {sig.form} (got {got})"
     return None
+
+
+def rail_fn_error(name):
+    """What `scale:` and `twist:` of a `sweep` take."""
+    gives = "a factor, or a pair for X and Y" if name == "scale" else "an angle"
+    return (f"`{name}:` of `sweep` is a function of the position on the rail, from 0 to 1, that gives "
+            f"{gives}: `{name}: {{ s -> … }}`")
 
 
 # the heads that take ONE list or its values one by one

@@ -1,0 +1,55 @@
+# One ram's horn on a small round wall plaque.
+# The wall is the XZ plane. The front of the plaque looks along +Y.
+# The horn leaves the plaque, makes one and a quarter turns parallel to the wall,
+# and moves away from the wall as it turns.
+
+ram_horn = shape {
+  param horn_root_radius: length in 0.08..0.13 = 0.12   # half the long axis of the oval
+  param sideways_reach: length in 0.2..0.55 = 0.36      # travel along the curl axis
+  param plaque_radius: length in 0.22..0.34 = 0.27
+
+  let plaque_depth: Distance = 0.09
+  let curl_start: Distance = 0.25          # distance of the first curl point from the wall
+  let reach_step: Distance = sideways_reach / 10
+
+  let wood: Material = material(base_colour:(0.09, 0.04, 0.018), roughness:0.55)
+  let keratin: Material = material(base_colour:(0.45, 0.32, 0.17), roughness:0.42)
+
+  # The rail. Two points lead out of the plaque. Then there is one point for each
+  # 45 degrees of the curl (450 degrees in all), and the curl radius grows.
+  let horn_rail: Path = catmull([
+    (0.22, 0.045, -0.21),
+    (0.22, 0.18, -0.145),
+    (0.22, curl_start, 0),
+    (0.248*cos(deg(45)),  curl_start + 1*reach_step,  0.248*sin(deg(45))),
+    (0.276*cos(deg(90)),  curl_start + 2*reach_step,  0.276*sin(deg(90))),
+    (0.304*cos(deg(135)), curl_start + 3*reach_step,  0.304*sin(deg(135))),
+    (0.332*cos(deg(180)), curl_start + 4*reach_step,  0.332*sin(deg(180))),
+    (0.360*cos(deg(225)), curl_start + 5*reach_step,  0.360*sin(deg(225))),
+    (0.388*cos(deg(270)), curl_start + 6*reach_step,  0.388*sin(deg(270))),
+    (0.416*cos(deg(315)), curl_start + 7*reach_step,  0.416*sin(deg(315))),
+    (0.444*cos(deg(360)), curl_start + 8*reach_step,  0.444*sin(deg(360))),
+    (0.472*cos(deg(405)), curl_start + 9*reach_step,  0.472*sin(deg(405))),
+    (0.500*cos(deg(450)), curl_start + 10*reach_step, 0.500*sin(deg(450)))
+  ])
+
+  # Thickness factor at equal steps of length: almost full for the first third,
+  # then thinner, down to zero (a sharp point).
+  let horn_taper: Ease = stops([1.0, 0.98, 0.96, 0.93, 0.81, 0.67, 0.52, 0.36, 0.18, 0.0])
+
+  let oval_section: Surface = disc(horn_root_radius) |> scale((1.0, 0.72, 1.0))
+
+  # The move puts the root of the horn on the axis of the plaque.
+  part horn = (sweep(oval_section, scale: horn_taper) along (horn_rail))
+    |> move((-0.22, 0, 0.21))
+
+  # disc + extrude grows along +Z. The rotation turns that direction to +Y.
+  let board: Solid = disc(plaque_radius) |> extrude(plaque_depth) |> rotx(-pi/2)
+  let moulding: Solid = (sweep(disc(0.018)) along (circle(plaque_radius - 0.035)))
+    |> rotx(pi/2)
+    |> move((0, plaque_depth, 0))
+  part plaque = board ∪ moulding
+
+  finish plaque with:wood
+  finish horn with:keratin
+}

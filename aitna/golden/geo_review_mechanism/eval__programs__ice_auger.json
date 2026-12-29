@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "auger",
+    "handle"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/ice_auger.aitna",
+  "shape": "ice_auger",
+  "tier": "mechanism"
+}

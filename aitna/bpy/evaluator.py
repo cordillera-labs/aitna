@@ -26,6 +26,7 @@ from .. import relation_resolution
 from .. import instance_records as _irec
 from .. import vocab as _vocab
 from .. import pathmath as _pathmath
+from .. import sweep_law as _law
 from . import geo as G
 from . import curve as _curve
 from .. import units as _units
@@ -1030,7 +1031,8 @@ class Env:
         raise EvalError("surface @ — give a point `(u,v)` or a sub-range `(a..b,c..d)`")
 
     def _ev_Closure(self, n: A.Closure):
-        return n  # closures are evaluated where they are consumed (of/with)
+        # a closure is evaluated where it is consumed (of/with); a block with no binder is a value
+        return n if n.params else self.eval(n.body)
 
     def _ev_Call(self, n: A.Call):
         return self.call(n)
@@ -2602,6 +2604,9 @@ class Env:
         prof = self._parg(n, 0, "profile")
         rail = self.eval(n.clause_expr["along"])
         if isinstance(rail, G.Edges):
+            if n.named.keys() & {"scale", "twist"}:
+                raise EvalError("E-ARG: `sweep` along an edge set takes no `scale:` and no `twist:`; "
+                                "sweep along one path")
             # edges as a rail: a multi-path edge value sweeps EACH assembled path (M2 —
             # the group-map rule); a single loop → one tube. The realizer expands it.
             return G.Sweep(prof, rail)
@@ -2612,7 +2617,55 @@ class Env:
             if pts is None:
                 raise EvalError("sweep needs a Path rail (`along <path>`)")
             rail = G.Path(pts)
-        return G.Sweep(prof, rail)
+        if isinstance(prof, tuple) and prof and prof[0] != "segment":
+            return self._sweep_point(n, self._v3(prof), rail.pts)
+        law = self._sweep_law(n, rail.pts, _law.TURN)
+        return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law)
+
+    def _sweep_point(self, n, p, pts):
+        """The sweep of a point is a path: the smooth curve through its places on the rail."""
+        fr = _law.fractions(pts)
+        rows = _law.merge(self._sweep_law(n, pts, 4 * _law.TURN, True) or
+                          [(0.0, 1.0, 1.0, 0.0), (1.0, 1.0, 1.0, 0.0)], fr)
+        frames = _chart._section_frames(pts)
+        ctrl = [_law.ring(r, f, [p[:2]])[0] for r, f in zip(rows, _law.poses(rows, fr, frames))]
+        return G.Path(self._catmull_rom(ctrl),
+                      pieces=[G.Cubic(*c) for c in _pathmath.catmull_pieces(ctrl)])
+
+    def _sweep_law(self, n, pts, turn, point=False):
+        """The table of `scale:` and `twist:` (`sweep_law.table`), or None with neither."""
+        if not n.named.keys() & {"scale", "twist"}:
+            return None
+        k, phi = self._rail_fn(n, "scale", (1.0, 1.0)), self._rail_fn(n, "twist", 0.0)
+
+        def f(s):
+            a, b = k(s), phi(s)
+            a = a if isinstance(a, tuple) else (a, a)
+            if len(a) != 2 or not all(isinstance(c, XN.NUM_TYPES) for c in (*a, b)):
+                raise EvalError("E-SORT: `scale:` of a `sweep` gives one number or a pair for X and Y, "
+                                "and `twist:` gives one angle")
+            return float(a[0]), float(a[1]), float(b)
+        try:
+            return _law.table(f, _law.fractions(pts), turn, point)
+        except ValueError as exc:
+            raise EvalError(f"E-ARG: {exc}")
+
+    def _rail_fn(self, n, name, default):
+        """The function of the position on the rail that the argument `name` denotes: a closure, an
+        `Ease`, or a constant."""
+        node = n.named.get(name)
+        if isinstance(node, A.Closure):
+            binder = node.params[0][0]
+
+            def f(s):
+                self.push({binder: s})
+                try:
+                    return self.eval(node.body)
+                finally:
+                    self.pop()
+            return f
+        v = default if node is None else self.eval_ease(node)
+        return v if callable(v) else lambda s: v
 
     # =================== connect (truss) ===================
     @staticmethod

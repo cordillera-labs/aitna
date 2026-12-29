@@ -1,0 +1,22 @@
+# Each form of a sweep whose section changes along the rail.
+sweep_law_probe = shape {
+  let mast: Path = segment((0, 0, 0), (0, 0, 1))
+  let bend: Path = catmull([(0, 0, 0), (0.3, 0, 0.3), (0.3, 0.4, 0.6), (0, 0.5, 0.9)])
+
+  part cone_tip = sweep(disc(0.15), scale: { s -> 1 - s }) along mast
+  part spindle = sweep(quad(0.2, 0.2), scale: { s -> 4 * s * (1 - s) }) along mast |> move((0.6, 0, 0))
+  part flat_end = sweep(quad(0.3, 0.1), scale: { s -> (1 - 0.6 * s, 1 + s) }) along mast |> move((1.2, 0, 0))
+  part eased = sweep(disc(0.1), scale: stops([1, 0.4, 1])) along mast |> move((1.8, 0, 0))
+  part bent = sweep(quad(0.12, 0.05), scale: { s -> 1 - 0.7 * s }, twist: { s -> tau * s }) along bend |> move((2.2, 0, 0))
+  part rolled = sweep(quad(0.2, 0.05), twist: 30°) along mast |> move((3, 0, 0))
+  part pipe = sweep(annulus(0.06, 0.1), scale: { s -> 1 + 0.5 * sin(pi * s) }) along mast |> move((3.6, 0, 0))
+
+  # a closed rail: a square section with a quarter turn meets itself at the seam
+  part quarter_ring = sweep(quad(0.12, 0.12), twist: { s -> tau / 4 * s }) along circle(0.4) |> move((0.4, 1.5, 0))
+  part kinked = sweep(disc(0.05), scale: { s -> 1 - 0.5 * s }) along polyline([(0, 0, 0), (0.4, 0, 0), (0.4, 0, 0.5)]) |> move((1.2, 1.5, 0))
+  part ribbon = sweep(segment((-0.1, 0, 0), (0.1, 0, 0)), twist: { s -> pi * s }) along mast |> move((2.2, 1.5, 0))
+
+  # the sweep of a point is a path
+  let coil: Path = sweep(point(0.15, 0, 0), scale: { s -> 1 - 0.5 * s }, twist: { s -> 2 * tau * s }) along mast
+  part spring = sweep(disc(0.02)) along coil |> move((3, 1.5, 0))
+}

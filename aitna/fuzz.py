@@ -518,7 +518,10 @@ def _solid(r, depth):
     if k < 0.86:                                  # sweep a FILLED profile → solid tube
         # (a Path profile — circle/rect — sweeps to a SURFACE by dimension-by-sort, so it
         # would mix-sort under a later boolean/shell; keep `_solid` genuinely solid.)
-        return f"sweep ({_filled_prof(r)}) along ({_rail(r)})"
+        prof, rail = _filled_prof(r), _rail(r)
+        # a constant law is legal on each rail, also on a closed one (no draw from `r`)
+        law = ["", " twist:0.4", " scale:0.9", " scale:(0.9,0.7) twist:0.4"][len(prof + rail) % 4]
+        return f"sweep ({prof}){law} along ({rail})"
     if k < 0.89:                                  # loft two FILLED profiles (z-offset) → solid
         return (f"loft ({_filled_prof(r)}) "
                 f"(({_filled_prof(r)}) |> move (0,0,{_f(r, 0.3, 0.7)}))")

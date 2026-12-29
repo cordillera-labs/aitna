@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "auger",
+        "handle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "auger",
+          "handle",
+          0.017961407183497185
+        ]
+      ],
+      "parts": [
+        "auger",
+        "handle"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "auger",
+    "handle"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/ice_auger.aitna",
+  "shape": "ice_auger",
+  "tier": "animation"
+}

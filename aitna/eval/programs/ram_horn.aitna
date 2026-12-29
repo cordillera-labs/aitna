@@ -1,0 +1,52 @@
+# One ram horn on a small round wall plaque.
+# The wall is the XZ plane at y = 0, and the plaque faces +Y.
+# The horn curls 1.25 turns in front of the wall and moves away from it as it curls.
+
+ram_horn = shape {
+  param inner_radius: distance in 0.22..0.30 = 0.24   # curl radius at the root
+  param outer_radius: distance in 0.45..0.60 = 0.50   # curl radius at the tip
+  param reach: distance in 0.55..0.85 = 0.70          # sideways travel of the curl
+  param plaque_radius: distance in 0.34..0.44 = 0.37
+  param plaque_depth: distance in 0.05..0.08 = 0.06
+
+  let growth = outer_radius - inner_radius
+  let diagonal = sqrt(2) / 2
+  let root_y = -0.06
+
+  # Spine points, one each 45 degrees. The fraction of the travel is s * (2 - s),
+  # so the root leaves the wall steeply.
+  let spine: Path = catmull([
+    (0, root_y, inner_radius),
+    ((inner_radius + 0.1 * growth) * diagonal, root_y + 0.19 * reach, (inner_radius + 0.1 * growth) * diagonal),
+    (inner_radius + 0.2 * growth, root_y + 0.36 * reach, 0),
+    ((inner_radius + 0.3 * growth) * diagonal, root_y + 0.51 * reach, -(inner_radius + 0.3 * growth) * diagonal),
+    (0, root_y + 0.64 * reach, -(inner_radius + 0.4 * growth)),
+    (-(inner_radius + 0.5 * growth) * diagonal, root_y + 0.75 * reach, -(inner_radius + 0.5 * growth) * diagonal),
+    (-(inner_radius + 0.6 * growth), root_y + 0.84 * reach, 0),
+    (-(inner_radius + 0.7 * growth) * diagonal, root_y + 0.91 * reach, (inner_radius + 0.7 * growth) * diagonal),
+    (0, root_y + 0.96 * reach, inner_radius + 0.8 * growth),
+    ((inner_radius + 0.9 * growth) * diagonal, root_y + 0.99 * reach, (inner_radius + 0.9 * growth) * diagonal),
+    (outer_radius, root_y + reach, 0)
+  ])
+
+  # Oval section. The girth falls only a little in the first third, then goes to a point.
+  let oval: Surface = disc(0.1) |> scale((1.3, 0.9, 1))
+  let tapered: Solid = sweep(oval, scale: { s -> (1 - 0.15 * s) * (1 - (max(3 * s - 1, 0) / 2) * (max(3 * s - 1, 0) / 2)) }) along spine
+
+  # The wall plane trims the buried root.
+  part horn = tapered ∩ halfspace(normal: (0, 1, 0), at: (0, 0, 0))
+
+  part plaque = disc(plaque_radius)
+    |> extrude(plaque_depth)
+    |> bevel(0.012)
+    |> rotx(-pi/2)
+    |> move((0.09, 0, inner_radius - 0.04))
+
+  let horn_keratin: Material = material(
+    base_colour: mix((0.50, 0.38, 0.22), (0.30, 0.21, 0.11), mask: pattern(noise, pitch: 0.05)),
+    roughness: 0.5)
+  let dark_wood: Material = material(base_colour: (0.10, 0.045, 0.018), roughness: 0.4)
+
+  finish horn with: horn_keratin
+  finish plaque with: dark_wood
+}

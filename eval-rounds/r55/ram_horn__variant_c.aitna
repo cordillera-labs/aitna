@@ -1,0 +1,41 @@
+# One ram horn on a small round wall plaque.
+# The wall is the XZ plane. The front looks along +Y.
+ram_horn = shape {
+  param root_radius: distance in 0.07..0.1 = 0.09      # half of the wide axis of the oval
+  param oval_ratio: ratio in 0.6..0.85 = 72%           # narrow axis / wide axis
+  param plaque_radius: distance in 0.15..0.24 = 0.18
+
+  # Spiral of 1.25 turns: one point for each 45 degrees. The curl lies parallel
+  # to the wall, its centre is at x = 0.36, z = 0, and its radius decreases from
+  # 0.36 to 0.215. The y value moves the horn sideways out of the curl plane.
+  let horn_rail: Path = catmull([
+    (0.000, 0.00,  0.000),
+    (0.114, 0.15,  0.246),
+    (0.360, 0.25,  0.335),
+    (0.586, 0.31,  0.226),
+    (0.665, 0.36,  0.000),
+    (0.565, 0.41, -0.205),
+    (0.360, 0.46, -0.275),
+    (0.176, 0.52, -0.184),
+    (0.115, 0.58,  0.000),
+    (0.197, 0.64,  0.163),
+    (0.360, 0.70,  0.215)
+  ])
+
+  # The back of the plaque is at y = -0.09. The front face is at y = 0.
+  # The root of the horn goes into the plaque.
+  part plaque = disc(plaque_radius) |> extrude(0.09) |> bevel(0.015) |> rotx(pi/2)
+
+  # Thickness: almost full for the first third, then down to zero at the tip.
+  part horn = sweep({ s ->
+    let tip_progress = max(0, 1.5 * s - 0.5)
+    let thickness = (1 - 0.1 * s) * (1 - tip_progress) * (1 + 0.6 * tip_progress)
+    result disc(root_radius) |> scale((thickness, thickness * oval_ratio, 1))
+  }) along horn_rail
+
+  let keratin: Material = material(base_colour: (0.42, 0.31, 0.17), roughness: 0.45)
+  let dark_wood: Material = material(base_colour: (0.09, 0.04, 0.02), roughness: 0.6)
+
+  finish horn with:keratin
+  finish plaque with:dark_wood
+}

@@ -130,7 +130,7 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signatures::{fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+use crate::signatures::{fn_args_error, lone_list_error, operand_names, rail_fn_error, signature_error, strut_error, two_sizes,
     UserCall, LONE_LIST, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
@@ -610,6 +610,8 @@ struct Sem {
     /// A span, not an `expr_id`: `infer_pipe` infers a CLONE of the piped
     /// subject, and a clone keeps the span but not the address.
     ease_words: HashSet<(u32, u32)>,
+    /// The closure of a `scale:` or a `twist:` of a `sweep`: its binder is a Ratio.
+    rail_fn: Option<usize>,
     /// The names of ALL joints declared in the current shape body (`checker.py`
     /// `_joint_names`, 842) — the set a `joint … on <j>` "rides" clause must name.
     /// Every declared joint, not just the surviving ones (a bare `spin`'s DOF
@@ -710,6 +712,7 @@ impl Sem {
             block_fns: Vec::new(),
             block_lets: Vec::new(),
             ease_words: HashSet::new(),
+            rail_fn: None,
             shape_joint_names: HashSet::new(),
             shape_dof_only: HashMap::new(),
             elem_override: HashMap::new(),
@@ -7987,7 +7990,8 @@ impl Sem {
                 }
                 self.bind(p, "param", Type::new(crate::types::INDEX));
             } else {
-                self.bind(p, "param", Type::new(ANY));
+                let on_rail = self.rail_fn == Some(id) && sort.is_none();
+                self.bind(p, "param", Type::new(if on_rail { RATIO } else { ANY }));
             }
         }
         self.block_fns.push(HashMap::new());
@@ -9265,6 +9269,11 @@ impl Sem {
                     .map(|(_, v)| v)
                     .or_else(|| pos.first());
                 let pt = prof.map(|p| self.infer(p)).unwrap_or_else(|| Type::new(ANY));
+                for name in ["scale", "twist"] {
+                    if let Some((_, v)) = named.iter().find(|(k, _)| k == name) {
+                        self.check_rail_fn(name, v);
+                    }
+                }
                 if let Some(rail) = Self::clause(clauses, "along") {
                     let rt = self.infer(rail);
                     if rt.sort == PATH && !rt.has(FRAMED) {
@@ -9286,7 +9295,9 @@ impl Sem {
                 } else {
                     self.err("E-SORT", "sweep needs `along <path>`".into());
                 }
-                if pt.sort == PATH {
+                if pt.sort == POINT || pt.sort == VEC || pt.sort == FRAME {
+                    t(PATH, &[FRAMED, SPINE]) // the sweep of a point is a curve
+                } else if pt.sort == PATH {
                     t(SURFACE, &[ONESIDED, EDGES, SPINE])
                 } else {
                     t(SOLID, &[FIELD, SPINE])
@@ -10562,6 +10573,36 @@ impl Sem {
             self.infer(a);
         }
         self.infer_named_and_clauses(named, clauses, skip_named);
+    }
+
+    /// `scale:` or `twist:` of a `sweep`: a function of the position on the rail.
+    fn check_rail_fn(&mut self, name: &str, e: &Expr) {
+        let mut body = e;
+        let t = if let ExprKind::Closure { params, body: b } = &e.kind {
+            if params.len() != 1 {
+                self.err_at(e.span, "E-ARG", rail_fn_error(name));
+                return;
+            }
+            body = &b.result;
+            let prev = self.rail_fn.replace(expr_id(e));
+            let t = self.infer(e);
+            self.rail_fn = prev;
+            t
+        } else {
+            let words = crate::anim::ease_position_words(e);
+            let words = words.iter().map(|w| (w.span.start, w.span.end)).collect();
+            let prev = std::mem::replace(&mut self.ease_words, words);
+            let t = self.infer(e);
+            self.ease_words = prev;
+            t
+        };
+        let pair = name == "scale"
+            && t.sort == VEC
+            && !matches!(&body.kind, ExprKind::Vec(v) if v.len() != 2);
+        let ease = t.sort == EASE && !matches!(e.kind, ExprKind::Closure { .. });
+        if !(pair || ease || is_numeric(&t.sort) || t.sort == ANY) {
+            self.err_at(e.span, "E-SORT", format!("{}; got {}", rail_fn_error(name), t.sort));
+        }
     }
 
     /// Infer the operands of `h`; a list beside another operand is E-ARG ([`LONE_LIST`]).

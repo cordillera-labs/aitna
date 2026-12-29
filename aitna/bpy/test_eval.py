@@ -1671,6 +1671,38 @@ def test_ease_word_is_the_curve():
         ok(f"{call} reads its third value", (e(0.5), e(1.0)) == (1.0, 0.5))
 
 
+def test_sweep_law():
+    head = "s = shape {\n  let mast: Path = segment((0, 0, 0), (0, 0, 1))\n  part p = "
+
+    def law(call, rail="mast"):
+        nodes = parse(f"{head}{call} along {rail}\n}}\n")
+        env = E.Env(nodes[0], {})
+        return env.eval(next(s for s in nodes[0].body if isinstance(s, A.PartStmt)).expr)
+
+    taper = law("sweep(disc(0.2), scale: { s -> 1 - 0.5 * s })").law
+    ok("sweep law: a straight taper needs its two ends only",
+       taper == [(0.0, 1.0, 1.0, 0.0), (1.0, 0.5, 0.5, 0.0)], str(taper))
+    turn = law("sweep(quad(1, 1), twist: { s -> tau * s })").law
+    ok("sweep law: a turn has a row for each 1/64",
+       len(turn) == 65 and max(b[3] - a[3] for a, b in zip(turn, turn[1:])) < 0.0982)
+    ok("sweep law: scale 1 and twist 0 are the plain sweep",
+       law("sweep(disc(0.2), scale: { s -> 1 }, twist: 0)").law is None)
+    for why, arg, text in [("negative", "{ s -> 1 - 1.5 * s }", "s = "),
+                           ("zero inside", "{ s -> abs(s - 0.5) }", "s = 0.5"),
+                           ("one component zero", "{ s -> (1 - s, 1) }", "s = 1")]:
+        try:
+            law(f"sweep(disc(0.2), scale: {arg})")
+            ok(f"sweep law: {why} is refused", False)
+        except E.EvalError as exc:
+            ok(f"sweep law: {why} is refused, with its place", "E-ARG" in str(exc) and text in str(exc),
+               str(exc))
+    from .. import sweep_law as L
+    square, loop = [(-1, -1), (1, -1), (1, 1), (-1, 1)], [([0, 1, 2, 3], True)]
+    rows = [(0.0, 1.0, 1.0, 0.0, 0), (1.0, 1.0, 1.0, math.pi / 2, 1)]
+    ok("sweep law: a square with a quarter turn closes on its next corner",
+       L.closing(rows, square, loop) == [1, 2, 3, 0], str(L.closing(rows, square, loop)))
+
+
 def test_animate_domain_preserved():
     # A bare `animate` (no explicit range) must NOT wipe out the param's declared
     # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
@@ -7760,6 +7792,7 @@ CASES = (
     test_const_shadowing_flip,
     test_callable_shadow_refused,
     test_ease_word_is_the_curve,
+    test_sweep_law,
     test_mirror_normal_guard,
     test_mirror_oblique_householder,
     test_mirror_at,

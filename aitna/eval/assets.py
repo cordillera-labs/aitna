@@ -1329,4 +1329,21 @@ ASSETS = [
      "A trestle: one heavy horizontal beam on two pairs of splayed legs. The two "
      "lower long edges of the beam have a chamfer that stops short of each end "
      "of the beam; its two upper long edges are rounded along their whole length."),
+    # ---- r55: a sweep whose section changes along the rail; three spellings, one
+    # cheatsheet each (constructs unnamed) ----
+    ("candy_column", "static",
+     "A twisted stone column, 2.4 m tall, on a square plinth. Its section is a "
+     "square, 30 cm wide at the bottom and 18 cm wide at the top, and the four "
+     "corners wind around the column two full times from bottom to top."),
+    ("ram_horn", "static",
+     "One horn of a ram, on a small round wall plaque. The horn curls outward in "
+     "a spiral of about one and a quarter turns that also moves sideways. Its "
+     "section is an oval. It stays almost as thick as at the root for the first "
+     "third of its length, and then it becomes thinner, down to a sharp point."),
+    ("aircraft_propeller", "static",
+     "A two-blade wooden aircraft propeller, 1.8 m across, on a round hub. Each "
+     "blade is widest at about one third of its length and narrower at the hub "
+     "and at the tip. Its thickness goes steadily from 5 cm at the hub to 1 cm at "
+     "the tip. The blade stands steep at the hub, about 50 degrees, and flattens "
+     "to about 15 degrees at the tip."),
 ]

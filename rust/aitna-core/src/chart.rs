@@ -1433,13 +1433,17 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
     Some(ch)
 }
 
+const LAW_NO_CHART: &str = "the wall of a sweep with `scale:` or `twist:` has no surface coordinates \
+                            yet: mount on an end cap, or on a frame of the rail (`rail @ s`)";
+
 /// `_tubular_on_sweep` (`chart.py:785`): the WALL of a swept tube via the `tubular`
 /// selector — a thin wrapper over the shared tube chart. An OPEN section has no
 /// tube wall → E-CAP.
 fn tubular_on_sweep(host: &Geo, facing: &str) -> Chart {
     let (base, mat) = peel_xf(host);
     let (profile, rail) = match base {
-        Geo::Sweep { profile, rail } if rail.is_some() => (profile.as_deref(), rail.as_deref()),
+        Geo::Sweep { law, .. } if !law.is_empty() => return uncharted(LAW_NO_CHART),
+        Geo::Sweep { profile, rail, .. } if rail.is_some() => (profile.as_deref(), rail.as_deref()),
         _ => {
             return uncharted(
                 "`tubular` needs a swept tube (a closed section swept along a rail)",
@@ -1821,7 +1825,12 @@ fn loft_end_cap(a: Option<&Geo>, b: Option<&Geo>, which: &str) -> Option<Chart> 
 /// `_sweep_end_cap` (`chart.py:362`): the profile posed at the rail ends (start =
 /// t=0 faces −tangent, end = t=1 faces +tangent). A CLOSED rail (a torus) has no
 /// caps. Origin+normal come from the RAIL, so a hollow (annulus) pipe caps fine.
-fn sweep_end_cap(rail: Option<&Geo>, profile: Option<&Geo>, which: &str) -> Option<Chart> {
+fn sweep_end_cap(
+    rail: Option<&Geo>,
+    profile: Option<&Geo>,
+    law: &[crate::sweep_law::Row],
+    which: &str,
+) -> Option<Chart> {
     let pts = rail.and_then(geo_path_pts)?;
     if pts.len() < 2 {
         return None;
@@ -1830,8 +1839,15 @@ fn sweep_end_cap(rail: Option<&Geo>, profile: Option<&Geo>, which: &str) -> Opti
     if dot(dlast, dlast) < 1e-9 {
         return None; // closed loop → no caps
     }
-    let ext = profile.and_then(profile_extent)?;
+    let mut ext = profile.and_then(profile_extent)?;
     let (t, sgn) = if which == "start" { (0.0, -1.0) } else { (1.0, 1.0) };
+    // the end section has the scale of that end
+    if let Some(row) = if which == "start" { law.first() } else { law.last() } {
+        if row[1] == 0.0 {
+            return None;
+        }
+        ext = (ext.0 * row[1], ext.1 * row[2]);
+    }
     // the exact end frame (spec §3.7.1), with the sampled polyline as fallback.
     let (o, tan) = match curve::path_sample_at(rail.and_then(geo_path_pieces), t) {
         Some(s) => s,
@@ -1946,7 +1962,9 @@ fn cap_chart(base: &Geo, which: &str) -> Option<Chart> {
             let i = if which == "start" { 0 } else { n.checked_sub(2)? };
             loft_end_cap(sections.get(i), sections.get(i + 1), which)
         }
-        Geo::Sweep { profile, rail } => sweep_end_cap(rail.as_deref(), profile.as_deref(), which),
+        Geo::Sweep { profile, rail, law } => {
+            sweep_end_cap(rail.as_deref(), profile.as_deref(), law, which)
+        }
         Geo::Revolve { profile, angle, .. } => revolve_end_cap(profile.as_deref(), *angle, which),
         Geo::Extrude { profile, height, .. } => extrude_end_cap(profile.as_deref(), *height, which),
         Geo::Prim { kind, params, .. } if matches!(kind.as_str(), "cyl" | "cone" | "prism") => {
@@ -2209,7 +2227,8 @@ pub fn surface_chart_facing(geo: &Geo, facing: &str) -> Chart {
         // A `Sweep` surface VALUE (an open profile → ruled ribbon; a closed section
         // → tube). A DIRECT mount has no selector to carry `facing:`, so the word
         // comes straight from the combinator.
-        Geo::Sweep { profile, rail } => sweep_ribbon(profile.as_deref(), rail.as_deref(), facing),
+        Geo::Sweep { law, .. } if !law.is_empty() => uncharted(LAW_NO_CHART),
+        Geo::Sweep { profile, rail, .. } => sweep_ribbon(profile.as_deref(), rail.as_deref(), facing),
         // A `Revolve` surface VALUE (an open meridian → a surface of revolution);
         // same direct-mount rule as `Sweep`. Loft charts a ruled band between two
         // open profiles and has no inner/outer side.

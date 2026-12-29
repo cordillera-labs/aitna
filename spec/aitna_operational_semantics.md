@@ -356,6 +356,8 @@ loft [a, b, c, …] : the same rule over ALL sections: only Surface regions → 
 sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Surface | Path{Closed} → Solid{Field}        (tube)
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
+                  p Point | Vec            → Path{Framed}  (a curve beside the rail)
+                  `scale:` and `twist:` change the section along the rail (below)
                   a TUBE whose skin folds through itself is REFUSED at realize
                   (the self-crossing side-condition below this block)
 fill     : Path (closed, in one plane) → Surface{Planar,OneSided,Edges}
@@ -367,6 +369,29 @@ faces  : Solid{Faces}        → Group(Surface{OneSided,Edges})   (+Planar per f
 edges  : Solid{Edges}|Surface{Edges} → Group(Path{Framed})
 section: Solid → Surface{Planar,OneSided}
 ```
+
+**The section of a `sweep` along its rail** (the spelling is UNRATIFIED). `scale:` is a function
+`k = (k₁, k₂)` and `twist:` a function `φ` of `s`, the fraction of the length of the rail. A
+closure `{ s -> … }`, an `Ease` and a constant each denote such a function; one number means
+`k₁ = k₂`. With the rail `r(s)` and its transported frame `F(s) = [u(s) v(s)]` (§5, "The frames of
+a sweep"), a point `p` of the profile goes to
+
+    X(s, p) = r(s) + F(s) · R(φ(s)) · diag(k₁(s), k₂(s)) · p
+
+- `diag(k₁, k₂)` acts in the plane where the author draws the profile, so it acts before `R(φ)`.
+- `k ≥ 0`, and `k = 0` only at an end of the rail, for both components. That end is a point with
+  no cap. Another value is `E-ARG`, and the message gives `s`. For a point `p` each `k` is legal.
+- On a closed rail the last section must be the first one, up to a symmetry of the profile. An
+  open profile has no such symmetry, so a Möbius band is refused.
+- The solid folds where `k·ρ·κ ≥ 1`, with `ρ` the reach of the profile to the inner side and `κ` the
+  curvature of the rail. The realizer refuses it.
+- `k = 1` and `φ = 0` for all `s` give the sweep with no law, bit for bit.
+- The wall has no chart yet: `tubular on` it is `E-CAP`. The end caps have one.
+
+The IR holds the law as the table `Sweep.law = [[s, k₁, k₂, φ], …]`, sampled in one place
+(`aitna/sweep_law.py::table`, `sweep_law.rs`). It has a row at each sample point of the rail. Between
+two of them it halves a step until `φ` changes by at most `tau/64` and the chord of `k` errs by at
+most 1/512 of the largest `k`, but not below a step of 1/4096.
 
 **`sweep` self-crossing is a build-time side-condition.** A swept tube whose
 profile is wider than the rail's turn radius folds through itself: the inner wall
@@ -678,9 +703,8 @@ meeting the axis, or `loft` profiles collapsing to a point) where `∂p₁ × �
 exactly as at a `cone` apex or `sphere` pole — the front *side* stays globally
 determined and those measure-zero singularities don't break the facet. The one
 construction that would be genuinely **non-orientable** is a `sweep` along a
-*closed* rail whose frame twists by an odd multiple of π (a Möbius band); Aitna's
-`sweep` exposes no twist/framing control, so it cannot be built today (see the guard
-comment at the sweep typing rule in the checker).
+*closed* rail whose frame twists by an odd multiple of π (a Möbius band). `twist:` can
+write one, and the realizer refuses it (§3.3, the section of a `sweep`).
 
 ### 3.5 Combinators (capability-polymorphic)
 

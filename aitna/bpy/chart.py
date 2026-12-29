@@ -1091,6 +1091,11 @@ def _sweep_end_cap(ev, sweep, which):
     if ext is None:
         return None
     t, sgn = (0.0, -1.0) if which == "start" else (1.0, 1.0)
+    if sweep.law:                              # the end section has the scale of that end
+        _, kx, ky, _ = sweep.law[0 if which == "start" else -1]
+        if kx == 0:
+            return None
+        ext = (ext[0] * kx, ext[1] * ky)
     o, tan = ev._path_at(sweep.rail, pts, t)   # exact end frame (spec §3.7.1)
     if _dot(tan, tan) < 1e-12:
         return None
@@ -1643,6 +1648,10 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
                  metric_reason="a swept tube is doubly-curved — use `spread`")
 
 
+_LAW_NO_CHART = ("the wall of a sweep with `scale:` or `twist:` has no surface coordinates yet: mount on "
+                 "an end cap, or on a frame of the rail (`rail @ s`)")
+
+
 def _tubular_on_sweep(ev, host, facing="outward"):
     """`tubular on <sweep>` — the WALL of a swept tube. Thin wrapper over the shared
     tube chart (the same chart a closed-section sweep Surface gets when mounted on
@@ -1652,6 +1661,8 @@ def _tubular_on_sweep(ev, host, facing="outward"):
     if not (isinstance(base, G.Sweep) and base.rail):
         return _uncharted("`tubular` needs a swept tube (a closed section swept "
                           "along a rail)")
+    if base.law:
+        return _uncharted(_LAW_NO_CHART)
     ch = _sweep_tube_chart(ev, base, facing)
     if ch is None:
         extra = (" `facing:inward` additionally needs a HOLLOW (annulus) section — a solid "
@@ -1956,7 +1967,7 @@ def surface_chart(ev, geo, facing="outward"):
             return _flat_chart(ev, geo)
         return _uncharted(f"a {geo.kind} is a solid, not a mountable surface")
     if isinstance(geo, G.Sweep):
-        return _sweep_ribbon(ev, geo, facing)
+        return _uncharted(_LAW_NO_CHART) if geo.law else _sweep_ribbon(ev, geo, facing)
     if isinstance(geo, G.Revolve):
         return _revolve_shell(ev, geo, facing)
     if isinstance(geo, G.Loft):

@@ -29,6 +29,7 @@ use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
+use crate::sweep_law;
 use crate::signatures::{call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
     word_error, WITH_STRUT,
 };
@@ -2606,6 +2607,88 @@ impl<'a> Env<'a> {
         Ok(wraps)
     }
 
+    /// The sweep of a point is a path: the smooth curve through its places on the rail
+    /// (`evaluator.py::_sweep_point`).
+    fn sweep_point(
+        &mut self,
+        named: &[(String, Expr)],
+        p: [f64; 3],
+        pts: &[[f64; 3]],
+    ) -> Result<Val, String> {
+        let fr = sweep_law::fractions(pts);
+        let mut law = self.sweep_law(named, pts, 4.0 * sweep_law::TURN, true)?;
+        if law.is_empty() {
+            law = vec![[0.0, 1.0, 1.0, 0.0], [1.0, 1.0, 1.0, 0.0]];
+        }
+        let rows = sweep_law::merge(&law, &fr);
+        let poses = sweep_law::poses(&rows, &fr, &crate::realize::rail_frames(pts));
+        let ctrl: Vec<[f64; 3]> = rows
+            .iter()
+            .zip(&poses)
+            .map(|((r, _), f)| sweep_law::ring(r, f, &[[p[0], p[1]]])[0])
+            .collect();
+        Ok(catmull_path(&ctrl))
+    }
+
+    /// The table of `scale:` and `twist:` (`sweep_law::table`), empty with neither.
+    fn sweep_law(
+        &mut self,
+        named: &[(String, Expr)],
+        pts: &[[f64; 3]],
+        turn: f64,
+        point: bool,
+    ) -> Result<Vec<sweep_law::Row>, String> {
+        let get = |name: &str| named.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+        let (scale, twist) = (get("scale"), get("twist"));
+        if scale.is_none() && twist.is_none() {
+            return Ok(Vec::new());
+        }
+        let (scale, twist) = (self.rail_fn(scale)?, self.rail_fn(twist)?);
+        let mut f = |s: f64| -> Result<[f64; 3], String> {
+            let k = match self.rail_value(&scale, s)? {
+                None => [1.0, 1.0],
+                Some(Val::Num(n)) => [n.f(), n.f()],
+                Some(Val::Vec(v)) if v.len() == 2 => [v[0], v[1]],
+                _ => return Err(RAIL_FN_SORT.into()),
+            };
+            match self.rail_value(&twist, s)? {
+                None => Ok([k[0], k[1], 0.0]),
+                Some(Val::Num(n)) => Ok([k[0], k[1], n.f()]),
+                _ => Err(RAIL_FN_SORT.into()),
+            }
+        };
+        sweep_law::table(&mut f, &sweep_law::fractions(pts), turn, point)
+    }
+
+    /// The function of the position on the rail that an argument denotes: a closure, an `Ease`, or
+    /// a constant.
+    fn rail_fn<'e>(&mut self, e: Option<&'e Expr>) -> Result<RailFn<'e>, String> {
+        Ok(match e {
+            None => RailFn::None,
+            Some(Expr { kind: ExprKind::Closure { params, body }, .. }) if !params.is_empty() => {
+                RailFn::Closure(&params[0].0, body)
+            }
+            Some(e) => match crate::anim::eval_ease(e, self, 0) {
+                Some(ease) => RailFn::Ease(ease),
+                None => RailFn::Value(self.eval(e)?),
+            },
+        })
+    }
+
+    fn rail_value(&mut self, f: &RailFn, s: f64) -> Result<Option<Val>, String> {
+        Ok(match f {
+            RailFn::None => None,
+            RailFn::Value(v) => Some(v.clone()),
+            RailFn::Ease(e) => Some(Val::Num(Num::from(e(s)))),
+            RailFn::Closure(name, body) => {
+                self.push_local(name, Val::Num(Num::from(s)));
+                let v = self.eval_block(body);
+                self.pop_local();
+                Some(v?)
+            }
+        })
+    }
+
     /// A trailing relation clause. `<planar|cylindrical|conical|spherical|tubular>
     /// on <solid>` → a `SurfaceSel` mount value (`_surface_sel`, `evaluator.py:897`).
     fn eval_clause(&mut self, e: &Expr) -> Result<Val, String> {
@@ -2630,7 +2713,7 @@ impl<'a> Env<'a> {
         if word == "along" {
             if let ExprKind::Call { head: h, pos, named } = &head.kind {
                 if head_name(h)? == "sweep" {
-                    let profile = self.parg(pos, named, 0, "profile")?.geo()?;
+                    let profile = self.parg(pos, named, 0, "profile")?;
                     let rail_val = self.eval(arg)?.geo()?;
                     let rail = match rail_val {
                         Geo::Path { .. } => rail_val,
@@ -2638,6 +2721,11 @@ impl<'a> Env<'a> {
                         // group-map rule); a single loop gives one tube. It rides
                         // through UNCHANGED — taking its rim points would collapse a
                         // twelve-edge wireframe to one polyline.
+                        Geo::Edges { .. } if named.iter().any(|(k, _)| k != "profile") => {
+                            return Err("E-ARG: `sweep` along an edge set takes no `scale:` and no \
+                                        `twist:`; sweep along one path"
+                                .into())
+                        }
                         Geo::Edges { .. } => rail_val,
                         other => {
                             let pts = chart::geo_path_pts(&other).ok_or_else(|| {
@@ -2655,9 +2743,18 @@ impl<'a> Env<'a> {
                             }
                         }
                     };
+                    let on = chart::geo_path_pts(&rail).unwrap_or_default();
+                    if let Val::Vec(_) | Val::Frame { .. } = &profile {
+                        return self.sweep_point(named, profile.v3()?, &on);
+                    }
+                    let mut law = self.sweep_law(named, &on, sweep_law::TURN, false)?;
+                    if sweep_law::is_plain(&law) {
+                        law.clear();
+                    }
                     return Ok(Val::Geo(Box::new(Geo::Sweep {
-                        profile: Some(Box::new(profile)),
+                        profile: Some(Box::new(profile.geo()?)),
                         rail: Some(Box::new(rail)),
+                        law,
                     })));
                 }
             }
@@ -4668,19 +4765,7 @@ impl<'a> Env<'a> {
                 for it in items {
                     ctrl.push(self.eval(it)?.v3()?);
                 }
-                let pts: Vec<Value> = crate::pathmath::catmull_rom(&ctrl, 10)
-                    .into_iter()
-                    .map(|q| json!([q[0], q[1], q[2]]))
-                    .collect();
-                let pieces = crate::pathmath::catmull_pieces(&ctrl)
-                    .into_iter()
-                    .map(|(c0, c1, c2, c3, end)| Piece::Cubic { c0, c1, c2, c3, end })
-                    .collect();
-                Ok(Val::Geo(Box::new(Geo::Path {
-                    pts: json!(pts),
-                    pieces,
-                    seg: None,
-                })))
+                Ok(catmull_path(&ctrl))
             }
             // `elbow from:a via:c to:b [fillet:r]` — a corner path (`_call_elbow`,
             // `evaluator.py:1540`). Bare: the 3 points verbatim. With `fillet:`:
@@ -6411,6 +6496,30 @@ fn refuse_list_beside(head: &str, pos: &[Expr]) -> Result<(), String> {
         return Err(format!("E-ARG: {}", lone_list_error(head)));
     }
     Ok(())
+}
+
+/// `scale:` or `twist:` of a `sweep` ([`Env::rail_fn`]).
+enum RailFn<'e> {
+    None,
+    Value(Val),
+    Ease(crate::easing::Ease),
+    Closure(&'e str, &'e crate::ast::Block),
+}
+
+const RAIL_FN_SORT: &str = "E-SORT: `scale:` of a `sweep` gives one number or a pair for X and Y, \
+                            and `twist:` gives one angle";
+
+/// The smooth curve through the points `ctrl`.
+fn catmull_path(ctrl: &[[f64; 3]]) -> Val {
+    let pts: Vec<Value> = crate::pathmath::catmull_rom(ctrl, 10)
+        .into_iter()
+        .map(|q| json!([q[0], q[1], q[2]]))
+        .collect();
+    let pieces = crate::pathmath::catmull_pieces(ctrl)
+        .into_iter()
+        .map(|(c0, c1, c2, c3, end)| Piece::Cubic { c0, c1, c2, c3, end })
+        .collect();
+    Val::Geo(Box::new(Geo::Path { pts: json!(pts), pieces, seg: None }))
 }
 
 /// Positional argument `i` of a call of `head`, or an error when the call does
