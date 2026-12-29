@@ -1,0 +1,85 @@
+# Kitchen wall rail: 60 cm rail on two wall brackets, three S-hooks,
+# and a small copper saucepan on the middle hook.
+# Units are metres. The wall is the plane y = 0. The front looks along +Y.
+# The rail axis is along X at z = 0.
+import std "metals"
+
+kitchen_rail = shape {
+  let rail_length: distance = 0.6
+  let rail_radius: distance = 0.008
+  let rail_standoff: distance = 0.06       # wall to rail axis
+  let bracket_x: distance = 0.265
+  let hook_pitch: distance = 0.15
+
+  let wire_radius: distance = 0.0025       # hook wire and hanging loop
+  let top_bend: distance = rail_radius + wire_radius
+  let curl_radius: distance = 0.012
+  let shank_drop: distance = 0.06
+  let shank_y = rail_standoff + top_bend
+  let curl_y = shank_y + curl_radius       # lowest point of the hook is at this y
+  let half_diagonal = sqrt(0.5)
+
+  # One S-hook in the YZ plane. It rests on top of the rail and curls forward.
+  let hook_line: Path = catmull([
+    (0, rail_standoff - top_bend, -0.006),
+    (0, rail_standoff - top_bend, 0),
+    (0, rail_standoff - top_bend * half_diagonal, top_bend * half_diagonal),
+    (0, rail_standoff, top_bend),
+    (0, rail_standoff + top_bend * half_diagonal, top_bend * half_diagonal),
+    (0, shank_y, 0),
+    (0, shank_y, -0.2 * shank_drop),
+    (0, shank_y, -0.4 * shank_drop),
+    (0, shank_y, -0.6 * shank_drop),
+    (0, shank_y, -0.8 * shank_drop),
+    (0, shank_y, -shank_drop),
+    (0, curl_y - curl_radius * half_diagonal, -shank_drop - curl_radius * half_diagonal),
+    (0, curl_y, -shank_drop - curl_radius),
+    (0, curl_y + curl_radius * half_diagonal, -shank_drop - curl_radius * half_diagonal),
+    (0, curl_y + curl_radius, -shank_drop),
+    (0, curl_y + curl_radius, -shank_drop + 0.01)
+  ])
+  let hook: Solid = sweep(disc(wire_radius)) along (hook_line)
+
+  # Rail with a small collar at each end. The total length is rail_length.
+  let tube: Solid = cyl(rail_radius, rail_length) |> roty(pi/2) |> move((0, rail_standoff, 0))
+  let end_collar: Solid = cyl(0.0095, 0.008) |> roty(pi/2)
+  let left_end: Solid = end_collar |> move((-rail_length/2 + 0.004, rail_standoff, 0))
+  let right_end: Solid = end_collar |> move((rail_length/2 - 0.004, rail_standoff, 0))
+
+  # Bracket: round wall plate, stem, and a sleeve around the rail.
+  let wall_plate: Solid = cyl(0.022, 0.006) |> bevel(0.0015) |> rotx(-pi/2) |> move((0, 0.003, 0))
+  let stem: Solid = cyl(0.006, rail_standoff - 0.006) |> rotx(-pi/2) |> move((0, rail_standoff/2, 0))
+  let sleeve: Solid = cyl(0.012, 0.018) |> roty(pi/2) |> move((0, rail_standoff, 0))
+  let bracket: Solid = wall_plate ∪ stem ∪ sleeve
+
+  part rail = tube ∪ left_end ∪ right_end
+  part brackets = mirror(axis:x) of { bracket |> move((bracket_x, 0, 0)) }
+  part hooks = linear(count:3, offset:(hook_pitch, 0, 0), at:(-hook_pitch, 0, 0)) of { hook }
+
+  # Saucepan. It hangs by the loop at the end of its handle, mouth to the front.
+  let loop_radius: distance = 0.008
+  let loop_z = -shank_drop - curl_radius - loop_radius + 2 * wire_radius
+  let pan_radius: distance = 0.07
+  let pan_depth: distance = 0.07
+  let pan_wall: distance = 0.002
+  let pan_floor: distance = 0.003
+  let pan_z: distance = -0.275                        # centre of the pan mouth circle
+  let pan_mouth_y = curl_y + 0.008
+  let pan_mid_y = pan_mouth_y - pan_depth/2
+
+  let pan_outer: Solid = cyl(pan_radius, pan_depth) |> rotx(-pi/2) |> move((0, pan_mid_y, pan_z))
+  let pan_cavity: Solid = cyl(pan_radius - pan_wall, pan_depth)
+    |> rotx(-pi/2)
+    |> move((0, pan_mid_y + pan_floor, pan_z))
+  let pan_cup: Solid = pan_outer ∖ pan_cavity
+  let pan_handle: Solid = box((-0.009, curl_y - 0.0025, pan_z + pan_radius - pan_wall),
+                              (0.009, curl_y + 0.0025, loop_z - loop_radius - 0.001))
+  let loop_line: Path = circle(loop_radius) |> rotx(pi/2) |> move((0, curl_y, loop_z))
+  let pan_loop: Solid = sweep(disc(wire_radius)) along (loop_line)
+
+  part saucepan = pan_cup ∪ pan_handle ∪ pan_loop
+
+  # Satin finish with fine brush lines: stainless steel, and the same finish on copper.
+  finish all with: metals.brushed_steel
+  finish saucepan with: metals.brushed_copper
+}

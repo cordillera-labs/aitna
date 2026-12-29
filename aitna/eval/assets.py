@@ -1347,4 +1347,9 @@ ASSETS = [
      "A round cabinet knob on a thin round backplate, on a small piece of white "
      "cabinet door. The knob and the backplate are a pale champagne-gold metal "
      "with a finely brushed, slightly dull finish."),
+    # r55, a second author after the fix of the cheatsheet: the direction of the lines
+    ("lift_call_plate", "static",
+     "A lift call plate on a piece of grey concrete wall that stands upright. "
+     "The plate is brushed steel, 24 cm wide and 9 cm high, and its brush lines "
+     "run horizontally. Two round push buttons sit side by side on it."),
 ]

@@ -1562,9 +1562,18 @@ lever = shape {
   `brushed_copper` · `brushed_titanium`: metal with fine straight brush lines.
 - `metals.brushed((0.8, 0.7, 0.5), 0.3)`: the same finish for any metal, from its linear
   colour and the roughness of its smooth lines (0.24 is a clean brush, 0.35 a dull one).
-- The lines run along Y on a top face and along Z on a front face, for any part. A face that
-  faces X shows no lines, and `rotz(90°)` in the part does not turn them. So build a plate
-  with its long side along Y when the lines must run the long way.
+- The lines are slices of constant X of the part: along Y on a top face, along Z on a front
+  face, rings around a bar along X. A face that faces X shows no lines.
+- **To turn the lines, turn the PART and not its geometry.** `rotz(90°)` in the `part` line
+  changes the shape and the lines stay. `attach` and a joint carry the lines with the part. So
+  for an upright plate with lines from left to right, build it lying flat with its long side
+  along Y, and attach it to the wall:
+
+```
+part plate = cube((0.06, 0.2, 0.002))                  # flat, the lines run along Y
+anchor spot = frame(origin: (0, -0.02, 1.5), normal: (0, -1, 0), up: (1, 0, 0))
+attach plate to:spot                                   # upright, the lines run along X
+```
 
 ### Materials & textures — appearance is a SEPARATE layer (never inline on geometry)
 

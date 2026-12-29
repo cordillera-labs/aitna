@@ -1,6 +1,6 @@
 # Brushed metals. The brush lines are slices of constant X of the finished part: they run
 # along Y on a top face and along Z on a front face. A face that faces X shows no lines.
-# A turn of the part's geometry does not turn them. The grain repeats every 0.2 m.
+# `rotz` in the part does not turn them, and `attach` does. The grain repeats every 0.2 m.
 
 fn hairline(n: Count): Texture = pattern(wave, pitch: 0.2 / n)
 

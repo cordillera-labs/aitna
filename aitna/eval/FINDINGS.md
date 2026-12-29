@@ -2785,3 +2785,29 @@ gives `W-CUT-MISS` (AF-219).
 **What the authors had to guess**, now in the cheatsheet: a `group` of edges is a selector, with ranges in it;
 "wide" in the stop rule is the `radius:`; two cuts of different sizes go in a chain, when their edges do not meet.
 `porch_post` moved its range in by the length of the stop, so that the square end keeps its full 0.4 m.
+
+## Round r55 — the first module of the standard library, `import std "metals"`
+
+Surface under test: finished materials by name. The briefs ask for a metal and its finish in plain words,
+and name no module, no entry and no direction word. Five cold authors, one shot each, the cheatsheet alone.
+
+| asset | valid | render | what the author found |
+|---|---|---|---|
+| `brass_hand_bell` | yes | correct | `metals.brushed_brass` |
+| `kitchen_rail` | yes | correct | `metals.brushed_steel` and `metals.brushed_copper` |
+| `door_name_plate` | yes | correct, but the door lies flat | `metals.brushed_aluminium`, long side along Y |
+| `champagne_cabinet_knob` | yes | correct | `metals.brushed((0.72, 0.60, 0.41), 0.35)` for a metal with no entry |
+| `lift_call_plate`, after the fix | yes | correct, upright | `metals.brushed_steel`, built flat and attached |
+
+**Headline.** 5 of 5 valid, and each author found the module and the right name with no help. The names
+`brushed_<metal>` and the two parameters of `brushed` stay as they are.
+
+**The gap was the DIRECTION of the lines.** All four of the first authors asked about it. The author of the
+name plate found no way to run the lines across an upright plate, and laid the door flat. The cheatsheet
+said only that `rotz` in a part does not turn them. The full fact, measured in the GLB: a pattern reads the
+finished part in its own frame, so a transform inside the `part` line leaves the lines, and `attach` or a
+joint carries them. The cheatsheet now says so, with an upright plate as its example, and the fifth author
+used it at once.
+
+**Open.** No entry takes a direction, although the plan asks for one ("direction from a frame"). A turned part
+such as the bell gets straight lines, where a lathe would leave rings. Both need a frame on a solid pattern.
