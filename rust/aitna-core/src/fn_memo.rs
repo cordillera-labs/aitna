@@ -303,6 +303,8 @@ impl Walk<'_> {
     }
 
     fn expr(&mut self, e: &Expr) -> Option<()> {
+        // A long chain of `fn`s: without the memo the value is the same.
+        let _in = crate::eval::stack_level().ok()?;
         self.cost = self.cost.saturating_add(1);
         match &e.kind {
             ExprKind::Num(_) => Some(()),

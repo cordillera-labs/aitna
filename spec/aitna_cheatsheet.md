@@ -198,7 +198,7 @@ local swing plane, rotated to its compass position.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
+| `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · a stretch drops it |
 | `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -211,12 +211,14 @@ local swing plane, rotated to its compass position.
 
 ```
 ∪ ∩ ∖   slab ∖ cyl(0.2, 1)               booleans — two Solids→Solid, or two coplanar Surfaces→Surface
-        ASCII infix aliases: `union` `intersect` `difference` (`a union b` ≡ `a ∪ b`); ∩/intersect binds tighter
+        the same as functions: `union(a, b, …)` `intersect(a, b)` `difference(body, hole1, hole2)` ≡ `body ∖ hole1 ∖ hole2`;
+        two or more values, no list and no named argument; also `body |> difference(hole)`. There is no infix word:
+        `a union b` is an error. ∩ binds tighter than ∪ and ∖. A blend is `smoothmin(a, b, k:)`
 ▷       disc(0.5) ▷ extrude(0.2)         pure value→value pipe. Spellings: `▷` (canonical) ≡ `|>` (ASCII twin) ≡ `⧐`
         the pipe is the LOOSEST operator: `bed ∪ kerb ∪ rail |> bevel(0.004)` bevels the WHOLE union
         ("build everything, then transform"); pipe ONE operand with parens: `plate ∪ (boss |> move((0.05,0,0)))`
 ∅       empty Solid                      bottom / identity for ∪
-∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅
+∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅ · the same as a function: `boundary(box)`
 @       circle(1) @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path
 ```
 
@@ -505,6 +507,8 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 ### Combinators
 
 One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
+A `fn` may call itself only under a count that comes to 0:
+`map(count: min(n, 1)) of { i: index -> tree(n - 1) }`. Definitions nest at most 256 deep.
 
 ```
 radial    radial(count:6, radius:2) of { bolt }   (WORLD XY only — no axis param; for a ring in
@@ -572,7 +576,7 @@ fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)              
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
             ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
             (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
-coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(a, b, …)
+coerce    field(solidExpr)  ·  hull(a, b, …)          (`mesh(…)` is E-UNBUILT: use the solid itself)
 ```
 
 A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/
@@ -1877,7 +1881,7 @@ spinner = shape {
 ```
 
 `animate spin loop` is the override; `over 0..tau` is implied for an angle.
-E-ANIM if `spin` ever reaches a geometry arg (`cyl(spin, …)`) — you can't resize a
+E-ANIM if `spin` ever reaches a geometry arg (`cyl(spin, …)`, `cyl(radius: spin, …)`, `bevel(spin)`) — you can't resize a
 baked mesh at runtime.
 
 **(b) Articulated joint(s) — `hinge`/`slide` with a freed DOF, driven by name.**

@@ -148,15 +148,6 @@ def has_pattern(t) -> bool:
     return False
 
 
-def _has_leaf(node) -> bool:
-    k = node[0]
-    if k in ("leaf", "image"):
-        return True
-    if k == "const":
-        return False
-    return any(_has_leaf(c) for c in node[1:] if isinstance(c, tuple))
-
-
 def _walk(node):
     yield node
     for c in node[1:]:

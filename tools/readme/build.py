@@ -45,6 +45,10 @@ MACHINES = {
         "source": "aitna/eval/programs/hexapod.aitna", "seconds": 4, "file": SMALL,
         "shot": {"scale": 1.4, "exposure": -0.4, "size": [640, 480], "frames": 60,
                  "camera": {"at": [-6.0, 8.6, 4.4], "look": [0, 0, 0.95], "lens": 68}}},
+    "octopod-strider": {
+        "source": "aitna/eval/programs/octopod_strider.aitna", "seconds": 4, "file": SMALL,
+        "shot": {"theme": "dark", "scale": 0.52, "exposure": -0.4, "size": [640, 480], "frames": 60,
+                 "camera": {"at": [-4.2, -9.6, 2.7], "look": [0, 0, 1.12], "lens": 72}}},
     "iris-hatch": {
         "source": "aitna/eval/programs/iris_hatch.aitna", "seconds": 4, "file": {"quality": 42, "size": [560, 420]},
         "shot": {"scale": 2.2, "sink": 4.0, "exposure": -0.4, "size": [640, 480], "frames": 60,

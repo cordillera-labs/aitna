@@ -46,7 +46,7 @@ def has_points(g) -> bool:
         return has_points(g.child)
     if isinstance(g, G.Group):
         return all(has_points(x) for x in g.items)
-    return isinstance(g, G.GEO_TYPES + (G.LoftN,)) and not isinstance(g, _NO_POINTS)
+    return isinstance(g, G.GEO_TYPES) and not isinstance(g, _NO_POINTS)
 
 
 def items(v, out, loose):

@@ -6,8 +6,11 @@ diagnostic code.  Run:  python -m aitna.run_tests
 """
 import sys
 import os
+import re
 import tempfile
+from . import vocab
 from .checker import check_text, check_file
+from .parser_postfreeze import sign_word_msg
 from . import test_order as _order
 
 # ---------------- POSITIVE (must be valid) ----------------
@@ -1906,6 +1909,45 @@ _DEEP = "thing = shape {{\n  part slab = cube({})\n}}\n"
 NEG["E-PARSE more than 64 open brackets"] = (
     "E-PARSE", _DEEP.format("abs(" * 63 + "1" + ")" * 63))
 NEG["E-PARSE more than 500 operators"] = ("E-PARSE", _DEEP.format("1" + " + 0" * 499))
+NEG["E-PARSE more than 500 operators in a call form"] = (
+    "E-PARSE", _DEEP.format("1) ∪ union(" + ", ".join(["cube(1)"] * 499)))
+# The call form of an operator sign (GRAMMAR_SPEC §3.6). `sign_call_form` in
+# `same_source_equiv.py` holds the trees, and `generative_laws.py` (SPELLING) the wires.
+_CALLED = "thing = shape {{\n  let body: Solid = cube(1)\n  let top = planar(normal: (0, 0, 1)) on body\n" \
+          "  part slab = {}\n}}\n"
+for _why, _expr in [("two values", "union(body, sphere(0.6))"),
+                    ("four values", "difference(body, cyl(0.1, 2), cyl(0.2, 1), sphere(0.1))"),
+                    ("a pipe", "body\n    |> difference(sphere(0.6))\n    |> union(cube(0.2))"),
+                    ("a line for each value", "union(\n    body,\n    sphere(0.6),\n  )"),
+                    ("a sign beside it", "body ∖ union(cyl(0.1, 2), sphere(0.6)) ∪ cube(0.2)"),
+                    ("a boundary", "body |> bevel(boundary(top), radius: 0.02)"),
+                    ("a boundary in a pipe", "body |> bevel(top |> boundary, radius: 0.02)")]:
+    POS[f"an operator in call form: {_why}"] = _CALLED.format(_expr)
+POS["the word of an operator is a free name for a value"] = \
+    "thing = shape {\n  let union: Solid = cube(1)\n  part slab = union ∪ sphere(0.6)\n}\n"
+for _why, _code, _expr in [
+        ("no value", "E-PARSE", "union()"), ("one value", "E-PARSE", "union(body)"),
+        ("a list", "E-PARSE", "union([body, body])"),
+        ("a named argument", "E-PARSE", "union(body, body, k: 0.1)"),
+        ("a pipe and no value", "E-PARSE", "body |> difference()"),
+        ("a sign after the pipe", "E-PARSE", "body |> difference(sphere(1)) ∪ body"),
+        ("a space before the parenthesis", "E-PARSE", "union (body, body)"),
+        ("an argument list on the result", "E-PARSE", "union(body, body)(1)"),
+        ("a clause", "E-PARSE", "union(body, body) on top"),
+        ("two boundaries", "E-PARSE", "body |> bevel(boundary(top, top), radius: 0.02)"),
+        ("a scalar", "E-SORT", "union(body, 3)")]:
+    NEG[f"{_code} an operator in call form: {_why}"] = (_code, _CALLED.format(_expr))
+
+# The infix words and the prefix word retired on 2026-12-29: `(expression, word)`. Each text
+# names the two forms that stay.
+_SIGN_WORDS = [("body union body", "union"), ("body difference (body)", "difference"),
+               ("body intersect(body)", "intersect"), ("body union\n    body", "union"),
+               ("body\n    union body", "union"), ("union (body, body)", "union"),
+               ("(body) union body", "union"), ("sphere(1) union body", "union"),
+               ("body |> bevel(boundary top, radius: 0.02)", "boundary"),
+               ("body |> bevel(boundary (top), radius: 0.02)", "boundary"),
+               ("body |> bevel(boundary ∂ top, radius: 0.02)", "boundary")]
+
 POS["an expression at both depth limits"] = _DEEP.format(
     "abs(" * 62 + "1" + ")" * 62 + " + 0" * 436)
 for _why, _layout in [("grid", "grid(rows: 101, cols: 100, gap: 1)"),
@@ -1917,6 +1959,21 @@ thing = shape {{
   part a = {_layout} of {{ cube(0.1) }}
 }}
 """)
+for _why, _defs in [
+    ("fn", "fn f(n: Scalar): Scalar = f(n: n - 1) + 1"),
+    ("two fns", "fn f(n: Scalar): Scalar = g(n)\nfn g(n: Scalar): Scalar = 2 * f(n)"),
+    ("fn in a block", "fn f(n: Scalar): Scalar = { let k = f(n - 1)\n  result k + 1 }"),
+    ("fn in a pipe", "fn f(x: Solid): Solid = x |> f"),
+    ("shape", "leg = shape {\n  part foot = cube(0.1)\n  part next = leg()\n}"),
+]:
+    NEG[f"E-CONSTR a definition with no end: {_why}"] = (
+        "E-CONSTR", _defs + "\nthing = shape {\n  part slab = cube(1)\n}\n")
+POS["a fn that uses itself under a count can end"] = """
+fn tree(n: count): Group = group([cyl(0.02, 0.2), group([map(count: min(n, 1)) of { i: index -> tree(n - 1) |> move((0, 0, 0.2)) }])])
+thing = shape {
+  part trunk = tree(3)
+}
+"""
 NEG["E-ARG a list beside a value: stops"] = ("E-ARG", """
 let v = [0, 1]
 let e = stops(v, 0.5)
@@ -1949,16 +2006,22 @@ thing = shape {
 }
 """)
 
-NEG["E-BIND word-operator alias as binding name"] = ("E-BIND", """
-let union = 3
+NEG["E-UNBUILT mesh, which no kernel builds (AF-246)"] = ("E-UNBUILT", """
+thing = shape {
+  part body = mesh(sphere(1))
+}
+""")
+
+NEG["E-SHADOW-HEAD the word of an operator as a fn"] = ("E-SHADOW-HEAD", """
+fn union(a: Solid): Solid = a
 
 thing = shape {
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
 }
 """)
 
-# `boundary` and `empty` are NOT cond-3 words — they stay bindable (with a
-# W-SHADOW lint, not a hard error), so this must remain VALID.
+# `boundary`, `union` and `empty` are NOT cond-3 words — they stay bindable, so this must
+# remain VALID.
 POS["boundary_and_empty_are_bindable"] = """
 thing = shape {
   let boundary = 0.5
@@ -2003,6 +2066,22 @@ thing = shape {
   animate k loop
   let h: distance = k * 0.4
   part p = cyl(0.1, h)
+}
+""")
+
+NEG["E-ANIM a named size is geometry too (AF-247)"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop
+  part p = cube(size: k)
+}
+""")
+
+NEG["E-ANIM the size of a piped operator (AF-247)"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.01..0.1 = 0.05
+  animate k loop
+  part p = cube(1) |> offset(k)
 }
 """)
 
@@ -3084,7 +3163,7 @@ for _nm, _call in (
         ("segment", "sweep(disc(0.1)) along segment((0, 0, 0), (0, 0, 1), (1, 1, 1))"),
         ("arc", "sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, 1, 2)"),
         ("elbow", "sweep(disc(0.1)) along elbow((0, 0, 0), (1, 0, 0), (1, 1, 0))"),
-        ("boundary", "sweep(disc(0.1)) along boundary(quad(1), quad(2))")):
+        ("boundary", "sweep(disc(0.1)) along (∂ (quad(1), quad(2)))")):
     NEG[f"a wrong number of operands is E-ARG: {_nm}"] = (
         "E-ARG", "asset = shape {\n  part a = " + _call + "\n}\n")
 # `hull` (op-sem §3.6). `extrude` takes a flat region and refuses a solid, so it reads the
@@ -6063,6 +6142,30 @@ rig = shape {
 }
 """
 
+# AF-292: a declared result sort is a fact, and the result of an unannotated fn is unknown.
+# Neither one is a number, so arithmetic must not make a `Scalar` of it.
+for _ret in ("", ": Texture"):
+    for _v in ("0.5 * h(0.1)", "h(0.1) + h(0.2)", "h(0.1) * h(0.2)", "h(0.1) * texture(pattern: noise)"):
+        POS[f"AF-292 {_v} of a fn{_ret}"] = f"""
+fn h(p: Scalar){_ret} = pattern(wave, pitch: p)
+let v: Texture = {_v}
+x = shape {{
+  part body = cube(1)
+  finish body with: material(roughness: smoothstep(v, 0.3, 0.7))
+}}
+"""
+NEG["E-SORT a Texture that a fn returns is not a number (AF-292)"] = ("E-SORT", """
+fn h(): Texture = pattern(wave, pitch: 0.1)
+x = shape { part body = cube(1) ∪ (2 * h()) }
+""")
+NEG["E-TEX-CHANNEL a sum of two fn results on normal (AF-292)"] = ("E-TEX-CHANNEL", """
+fn h(): Texture = pattern(wave, pitch: 0.1)
+x = shape {
+  part body = cube(1)
+  finish body with: material(normal: h() + h())
+}
+""")
+
 
 def _import_tests():
     """`import` resolution needs files on disk, so these run check_file in a
@@ -6125,6 +6228,22 @@ widget = shape {
         r = check_file(bad)
         want("unknown member -> E-NAME",
              "E-NAME" in {x.code for x in r.errors}, r.report())
+
+        # an unknown name that an import exports: the text names the import (AF-241). The Rust
+        # twin of these texts is `sem.rs::an_unknown_name_points_at_the_import`.
+        def text(body, imp="lib/parts"):
+            with open(bad, "w") as f:
+                f.write(f'import "{imp}" as p\nwidget = shape {{ {body} }}\n')
+            return [x.msg for x in check_file(bad).errors if x.code == "E-NAME"]
+        want("member of an import -> its full name",
+             text("part body = boltcyl(0.1)") == ["unknown operator or function 'boltcyl' — "
+                                                  "`boltcyl` is in `p`; write `p.boltcyl`"])
+        want("a value of an import -> its full name", text("part body = tank |> move((1, 0, 0))")
+             == ["unresolved name 'tank' — `tank` is in `p`; write `p.tank`"])
+        want("near a member of an import", text("part body = bolctyl(0.1)")
+             == ["unknown operator or function 'bolctyl' — did you mean `p.boltcyl`?"])
+        want("an import that did not load gives no hint", text("part body = extrud(0.1)", "lib/nope")
+             == ["unknown operator or function 'extrud'"])
 
         # missing file -> E-IMPORT
         miss = os.path.join(d, "miss.aitna")
@@ -7883,6 +8002,26 @@ t = shape {
     else:
         nfail += 1
         fails.append(("PROFILE house/art expansion", f"house={hc} art={ac}"))
+    for expr, word in _SIGN_WORDS:
+        got = [(d.code, d.msg) for d in check_text(_CALLED.format(expr), word).errors]
+        ok = got == [("E-PARSE", sign_word_msg(word))]
+        npass, nfail = npass + ok, nfail + (not ok)
+        if not ok:
+            fails.append((f"the retired word in {expr!r}", repr(got)))
+    # each replacement that `vocab.NAME_ALIASES` names is a program that the checker accepts
+    values = {"a": "a", "b": "b", "inner": "0.1", "outer": "0.2", "height": "1", "r": "0.1", "R": "1"}
+    for word, new in sorted(vocab.NAME_ALIASES.items()):
+        for code in re.findall("`([^`]*)`", new):
+            if " " not in code:                    # one head: its signature row says that it exists
+                ok, rep = code in vocab.SIGNATURES, code
+            else:
+                expr = re.sub(r"\b[A-Za-z]+\b", lambda m: values.get(m[0], m[0]), code)
+                res = check_text("s = shape {\n  let a: Solid = cube(1)\n  let b: Solid = sphere(0.6)\n"
+                                 f"  part p = {expr}\n}}\n", word)
+                ok, rep = res.valid, f"{expr}: {res.report()}"
+            npass, nfail = npass + ok, nfail + (not ok)
+            if not ok:
+                fails.append((f"the replacement of `{word}`", rep))
     # S-SQRT glyph-exemption: `√x` parses to a Unary("√") (not a `sqrt` Call), so the
     # style must fire on the `sqrt(x)` call form yet stay silent on the glyph — even
     # with the rule ON. (The reconciled √-as-unary representation; see SAME_SOURCE_EQUIV.md.)

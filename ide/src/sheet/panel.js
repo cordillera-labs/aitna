@@ -7,7 +7,7 @@
  * `host.apply`, when the user clicks a cell.
  *
  *   host.model()        -> { ok, reason, params, overrides, locked, busy }
- *   host.snapshot()     -> { job, direction, timeoutMs } for `buildSheet`
+ *   host.snapshot()     -> { job, direction, timeoutMs, direct, shaders } for `buildSheet`
  *   host.sourceIsCurrent(job)
  *   host.apply(overrides) -> names of the locked parameters it did not change
  *   host.toggleWide()
@@ -125,7 +125,7 @@ export function createSheetPanel(container, host) {
     if (!plan.cells.length)
       return { error: "Every parameter is locked or has no range to sample." };
     sheet?.run?.cancel();
-    const { job, direction, timeoutMs } = host.snapshot();
+    const { job, ...view } = host.snapshot();
     const mine = { settings: { mode, count, seed }, plan, params: model.params, job,
       run: null, result: null, stale: false,
       cells: plan.cells.map((cell) => ({ ...cell, state: "waiting", reason: "", warning: "",
@@ -134,7 +134,7 @@ export function createSheetPanel(container, host) {
     message = "";
     layoutGrid();
     mine.run = buildSheet({
-      cells: plan.cells, job, direction, timeoutMs, width: CELL_W, height: CELL_H,
+      cells: plan.cells, job, ...view, width: CELL_W, height: CELL_H,
       onCell(index, { bitmap, ...change }) {
         const cell = mine.cells[index];
         Object.assign(cell, change);

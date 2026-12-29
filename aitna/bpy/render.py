@@ -1362,13 +1362,16 @@ def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
 PROV_FALLBACKS = []
 
 
-def _polys_from_geo(obj, geo, bdir=None, made=None):
+def _polys_from_geo(obj, geo, bdir=None, made=None, part=None):
     """Boolean PROVENANCE: faces of `obj` contributed by `geo` (the operand a
     union/diff/intersect consumed). FAST PATH — read the `aitna_prov` face id layer
     the realizer stamped (see realize._stamp_prov) and keep faces whose id is in the
     operand's source-id set: ground truth, O(faces), no re-realize. FALLBACK — if the
     layer is ABSENT (a remesh healed this mesh and dropped it) or unknown-provenance
-    faces (id 0) exist and the id set matched none, drop to the proximity probe below."""
+    faces (id 0) exist and the id set matched none, drop to the proximity probe below.
+    The probe reads the operand in the frame before its seat, so it asks only a `part`
+    that holds the operand: another part can stand there (AF-117). A relief is no node
+    of the part, and its faces answer by their id."""
     if geo is None:
         return set()
     # `made: bevel` keeps the faces that a bevel made on the operand
@@ -1386,9 +1389,17 @@ def _polys_from_geo(obj, geo, bdir=None, made=None):
         PROV_FALLBACKS.append((ids, "prov-layer has unknown (0) faces; id set matched none"))
     else:
         PROV_FALLBACKS.append((ids, "prov-layer absent (remesh?) or operand untagged"))
-    if made:                                   # the surface of the operand has no such face
-        return set()
+    if made or part is not None and not _holds(part, geo):
+        return set()                           # `made`: the operand has no such face
     return _polys_from_geo_proximity(obj, geo, bdir)
+
+
+def _holds(part, geo):
+    """Does the geometry `part` hold the operand `geo`, or a node that the same source
+    made (a mirrored or a repeated copy)?"""
+    ids = G.prov_ids(geo)
+    return any(n is geo or n == geo or G.prov_id(getattr(n, "_prov", None)) in ids
+               for n in G.walk(part))
 
 
 def _polys_from_geo_proximity(obj, geo, bdir=None):
@@ -1507,8 +1518,9 @@ def _authored_runs(finishes):
     return out
 
 
-def _select_polys(obj, sel, bdir=None):
-    """A region selector descriptor → the set of matching polygon indices on `obj`."""
+def _select_polys(obj, sel, bdir=None, part=None):
+    """A region selector descriptor → the set of matching polygon indices on `obj`.
+    `part` is the geometry that `obj` shows, where the caller knows it."""
     kind = sel.get("kind")
     if kind == "normal":
         return _polys_by_normal(obj, sel["normal"])
@@ -1518,7 +1530,7 @@ def _select_polys(obj, sel, bdir=None):
         return _polys_tubular(obj, sel.get("caps") or [],
                               sel.get("facing", "outward"), sel.get("rail"))
     if kind == "provenance":
-        polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"))
+        polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"), part)
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
             polys = polys & _polys_by_normal(obj, sel["normal"])
         return polys
@@ -1746,7 +1758,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         for ob in targets:
             idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
                     if kind == "side"
-                    else _select_polys(ob, f.target[2], bdir))
+                    else _select_polys(ob, f.target[2], bdir, (geos or {}).get(ob.name)))
             if not idxs:
                 continue
             # a flush DECAL (§3.9): bake the mark's footprint UV, then repaint each host
@@ -2961,7 +2973,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
                    (volume interpenetration at rest, pairs named) + I-SEAM
                    ("attach, don't raw-move") + W-CLASH swept along the
-                   DECLARED animation path. W-DETACH belongs to this rung too,
+                   DECLARED animation path + W-LEAN (a load that leans the wrong
+                   way on its rail). W-DETACH belongs to this rung too,
                    and `detach_advisories` runs it, because it rebuilds the scene. Game allowances stay: what the
                    shipped animation never reaches is legal.
        mechanism — "a possible physical object": everything above, but W-CLASH
@@ -3009,6 +3022,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
+    if tier == 1:
+        _unasked_overlap(sd, objs)
     if tier >= 2:
         keep(R.hidden_advisories(objs))
         # `W-OVERLAP` asks UNRELATED pairs only, off the ONE relation map
@@ -3481,6 +3496,36 @@ def overlap_pairs(objs, artic=(), comp=None):
     return out
 
 
+def _unasked_overlap(sd, objs):
+    """The `NOT_RUN` row of `W-OVERLAP` at the `standard` tier, which does not run the
+    rule: the unrelated pairs whose surfaces cross. A pair that crosses nothing is no
+    subject. The Rust port is `review.rs::unasked_overlap`."""
+    _rel, artic, comp = _logical_relations(sd)
+    meshes = [o for o in objs if getattr(o, "data", None) is not None
+              and hasattr(o.data, "vertices") and len(o.data.vertices)
+              and o.name not in artic]
+    soups = [R.tri_soup(o) for o in meshes]
+    boxes = [_soup_box(s) for s in soups]
+    pairs = []
+    for i, a in enumerate(meshes):
+        for k in range(i + 1, len(meshes)):
+            b = meshes[k]
+            if comp.get(a.name) is not None and comp.get(a.name) == comp.get(b.name):
+                continue
+            eps = max(1e-6, 5e-4 * min(_local_diag(a), _local_diag(b)))
+            if (soups[i][2] is not None and soups[k][2] is not None
+                    and _boxes_allow(boxes[i], boxes[k], eps)
+                    and _contact_bands(soups[i], soups[k], boxes[k])[0]):
+                pairs.append([a.name, b.name])
+    if pairs:
+        named = ", ".join(f"'{a}'+'{b}'" for a, b in pairs[:4])
+        NOT_RUN.append({
+            "code": "W-OVERLAP", "reason": "tier", "pairs": pairs,
+            "msg": f"{len(pairs)} pair(s) of parts meet ({named}"
+                   f"{', …' if len(pairs) > 4 else ''}), and this tier does not measure "
+                   f"how deep. The `animation` tier does"})
+
+
 def _moved_soup(soup, rel):
     """A part's local triangles moved by `rel`, with a tree over them."""
     verts, tris, _bvh = soup
@@ -3626,7 +3671,8 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
         NOT_RUN.append({"code": "W-CLASH", "reason": "error", "pairs": [],
                         "msg": f"a pose of the sweep does not evaluate: {exc}"})
         return []
-    if not poses:
+    rails = [j for j in models[0]["joints"] if j["kind"] in ("travel", "slide")]
+    if not poses and not rails:
         return []
     slots, solids = _clash_solids(models, objs)
 
@@ -3718,6 +3764,139 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                         f"~{worst:.3f}{at_rest}) — a real mechanism never sweeps one part "
                         f"through another. Bound the DOF domain to the clear "
                         f"range, move the pivot, or reshape the parts to clear.")})
+    return out + lean_advisories(models[0], rails, poses, slots[0], solids,
+                                 [set(a["parts"]) for a in out])
+
+
+LEAN_RANGE, LEAN_WINDOW = 60, 20        # degrees
+
+
+def lean_advisories(model, rails, poses, slot, solids, clashes):
+    """W-LEAN (animation tier, RIG) — a load that rides a rail and leans the wrong
+    way, so one side of it cuts the surface below and the other side stands clear.
+
+    The rule turns the load of each `travel` and `slide` joint about its direction of
+    motion. It fires when the load cuts a part, and the angles at which it fits every
+    part are ONE interval inside the range and at most `LEAN_WINDOW` degrees wide. A
+    pair that `W-CLASH` reports (`clashes`) is the motion's fault and gives no row.
+
+    THE CONTRACT is the module note of `rust/aitna-core/src/review/lean.rs`, which
+    argues each term. `slot` is `{part: (solid, joint)}` of the review's own meshes.
+    Only the Rust core has a work ceiling."""
+    if not rails:
+        return []
+    up = {j["name"]: j.get("parent") for j in model["joints"]}
+    on_rail = {j["name"] for j in rails}
+
+    def chain(j):
+        out = []
+        while j in up and j not in out:
+            out.append(j)
+            j = up[j]
+        return out
+
+    above = {n: chain(j) for n, (_b, j) in slot.items()}
+    every = list(range(-LEAN_RANGE, LEAN_RANGE + 1))
+    done, joined, out = set(), {}, []
+    stands = [({}, None)] + [(d, lbl) for d, lbl, size, _r in poses if size == 0]
+    for dofs, label in stands:
+        jw = _rigmath.joint_worlds(model["joints"], dofs)
+        pw = {n: Matrix(m.rows()) for n, m in _rigmath.part_worlds(
+            model["joints"], model["owner"], dofs).items()}
+        for j in rails:
+            name = j["name"]
+            load = [n for n in slot if name in above[n]]
+            if name in done or not load:
+                continue
+            w = Matrix(jw[name].rows())
+            c = w @ Vector((0, 0, 0))
+            tip = (0, 0, 1) if j["kind"] == "travel" else tuple(map(float, j["axis"]))
+            t = w @ Vector(tip) - c
+            if t.length < 1e-12:
+                continue
+            t.normalize()
+            placed = {n: pw.get(n, Matrix.Identity(4)) for n in slot}
+            pts = [placed[n] @ Vector(v) for n in load for v in solids[slot[n][0]][0][0]]
+            lo, hi = _soup_box((pts,))
+            reach = max((p - c).cross(t).length for p in pts)
+            tol = max(1e-4, 0.01 * (hi - lo).length)
+            # The ball that holds each turn of the load. A part with no surface in it is
+            # clear of the load, or holds the load at every angle.
+            along = [(p - c).dot(t) for p in pts]
+            mid = c + t * (0.5 * (min(along) + max(along)))
+            ball = math.hypot(reach, 0.5 * (max(along) - min(along)))
+            held = joined.setdefault(name, set())
+            rail_above = chain(name)
+            hosts = []
+            for n in slot:
+                if (n in load or n in held or any(
+                        k in on_rail and k not in rail_above for k in above[n])):
+                    continue
+                inv, tree = placed[n].inverted(), solids[slot[n][0]][0][2]
+                if tree is not None and tree.find_nearest(inv @ mid, ball)[0] is not None:
+                    hosts.append((n, inv))
+            hosts.sort(key=lambda h: len(solids[slot[h[0]][0]][0][1]))
+
+            def cut(host, deg, floor, among=load):
+                n, inv = host
+                soup, box = solids[slot[n][0]][:2]
+                turn = (inv @ Matrix.Translation(c)
+                        @ Matrix.Rotation(math.radians(deg), 4, t)
+                        @ Matrix.Translation(-c))
+                for x in among:
+                    floor = _pair_depth(solids[slot[x][0]][0], soup, box,
+                                        turn @ placed[x], floor, True)
+                return floor
+
+            def fits(host, among):
+                ok, start = [], -1000
+                for deg in among:
+                    if deg < start:
+                        continue
+                    d = cut(host, deg, 0.5 * tol)
+                    if d > 0.5 * tol:       # no angle nearer than this can fit
+                        start = deg + max(1, int(math.degrees(
+                            (d - 0.5 * tol) / max(reach, 1e-9))))
+                    else:
+                        ok.append(deg)
+                return ok
+
+            free, struck, depth, stuck = every, [], 0.0, False
+            for h in hosts:
+                d = cut(h, 0, tol)
+                if d <= tol:
+                    continue
+                ok = fits(h, free)
+                if not ok:
+                    if fits(h, [k for k in every if k not in free]):
+                        stuck = True        # two parts that no one angle clears
+                        break
+                    held.add(h[0])
+                    continue
+                free, depth = ok, max(depth, d)
+                struck.append(h)
+            if stuck or not struck:
+                continue
+            for h in hosts:
+                if h not in struck and h[0] not in held:
+                    free = fits(h, free)
+            if not (free and free[0] > -LEAN_RANGE and free[-1] < LEAN_RANGE
+                    and free[-1] - free[0] <= LEAN_WINDOW
+                    and free[-1] - free[0] + 1 == len(free)):
+                continue
+            parts = {h[0] for h in struck} | {
+                x for h in struck for x in load if cut(h, 0, tol, [x]) > tol}
+            if any(k <= parts for k in clashes):
+                continue
+            done.add(name)
+            at = f" (at {label})" if label else ""
+            out.append({
+                "code": "W-LEAN", "parts": sorted(parts),
+                "msg": (f"the load of joint '{name}' leans the wrong way{at}: one side "
+                        f"cuts ~{depth:.3f} into the surface and the other side stands "
+                        f"clear. It fits after a turn of about "
+                        f"{0.5 * (free[0] + free[-1]):.0f}° about the direction of "
+                        f"motion. Correct the sign or the size of the lean.")})
     return out
 
 

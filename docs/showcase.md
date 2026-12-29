@@ -2,7 +2,7 @@
 
 Each model on this page is one Aitna program with typed parameters. Click a file name to read
 its source. The compiler wrote each GLB, and [one command](../tools/readme/build.py) makes
-the pictures again.
+the pictures again, except those of the racetrack, which have a scene of their own.
 
 ## Hypercar
 
@@ -28,12 +28,34 @@ every tooth, roller and bolt.
 the plate: three shifts and three turns. Each leg finds its own length and its own angles. The
 review found no collision at the poses that it sampled over all six sliders.
 
+## Racetrack
+
+![Three race cars and a silver pace car on the start line at dusk, beside a full grandstand](images/speedway.webp)
+
+![Animation: the silver pace car drives one lap of the banked oval, past the parked race cars, the pits and the stand](images/speedway-lap.webp)
+
+[`speedway.aitna`](../aitna/environments/speedway.aitna) is a whole place in one file: the banked road,
+46 race cars, a stand with about 5,400 people, the pits, the woods and the hills. The length of the lap is
+one parameter, and everything finds its place along it. The sky and the light come from the renderer.
+
+The animation runs six times faster than the clip. This is a large model: the GLB has 176 MB, and
+the export takes about 25 seconds on a 4-core machine. So it is not among the examples
+of the browser editor. See [what is tested](../aitna/environments/README.md).
+
 ## Six-legged walker
 
 ![Animation: an orange six-legged robot walks on a moving track and turns its head](images/hexapod.webp)
 
 [`hexapod.aitna`](../aitna/eval/programs/hexapod.aitna). One `map` makes the six
 legs. Each leg states where its foot goes, and the joint angles and the rams follow.
+
+## Walking listening station
+
+![Animation: a station with a glass dome turns on eight red and white lattice legs over a dial, and two scanners spin under the glass](images/octopod-strider.webp)
+
+[`octopod_strider.aitna`](../aitna/eval/programs/octopod_strider.aitna). One
+parameter takes it from a low spider to a tall stilt walker. The station turns on the spot,
+and a foot that stands on the dial never slips.
 
 ## Iris hatch
 

@@ -5,10 +5,13 @@ suppression. Covers the tricky parse/eval edge cases:
 
 Geometry/realize rules (I-CARRY/W-ZFIGHT/I-HIDDEN) need Blender — see test_geo.py.
 """
+import contextlib
 import glob
+import io
 import math
 from .. import fmath
 from .. import test_order as _order
+from .. import vocab as _vocab
 import os
 
 from ..parser_postfreeze import parse
@@ -91,12 +94,12 @@ def test_parser():
        and (g.col, g.end_col) == (g.operand.col - 1, g.operand.end_col + 2),
        f"{g!r} {g.col}..{g.end_col}")
 
-    # boolean word operators are infix, mapped to the canonical symbols
+    # each boolean word is a function, and the parser lowers it to the canonical symbol
     for word, sym in (("union", "∪"), ("intersect", "∩"), ("difference", "∖")):
-        b = _part(f"t = shape {{ part p = sphere(1) {word} cube(1) }}").expr
-        ok(f"parse: '{word}' is infix {sym}",
+        b = _part(f"t = shape {{ part p = {word}(sphere(1), cube(1)) }}").expr
+        ok(f"parse: '{word}(a, b)' is {sym}",
            isinstance(b, A.Bin) and b.op == sym, f"{type(b).__name__} op={getattr(b,'op','?')}")
-    # precedence: intersect binds tighter than union (a union b intersect c)
+    # precedence: intersect binds tighter than union (a ∪ b ∩ c)
     pe = _part('t = shape {\n  part p = cube(2) ∪ sphere(1) ∩ cube(1)\n}').expr
     ok("parse: intersect binds tighter than union",
        isinstance(pe, A.Bin) and pe.op == "∪" and isinstance(pe.right, A.Bin) and pe.right.op == "∩")
@@ -7581,6 +7584,43 @@ t = shape {{
     ok("copy limit: 10000 nested copies are legal", made and not skips, f"{skips}")
 
 
+def test_nested_limit():
+    # An evaluation inside more than `vocab.MAX_NESTED` definitions drops the part with a
+    # message (AF-118). `tests/nested_limit.rs` holds the same table for the Rust kernel.
+    def skips(src):
+        prog = parse(src)
+        before = len(E.EVAL_SKIPS)
+        with contextlib.redirect_stdout(io.StringIO()):
+            E.eval_shape(prog[-1], {}, program=prog)
+        out = [m for _, _, m in E.EVAL_SKIPS[before:]]
+        del E.EVAL_SKIPS[before:]
+        return out
+
+    def lets(n):
+        chain = "".join(f"  let a{i} = a{i - 1} + 0.001\n" for i in range(1, n))
+        return f"d = shape {{\n  let a0 = 1\n{chain}  part p = cube(a{n - 1})\n}}\n"
+
+    def fns(n):
+        chain = "".join(f"fn f{i}(x: Scalar): Scalar = abs(f{i - 1}(x)) + 1\n" for i in range(1, n))
+        return (f"fn f0(x: Scalar): Scalar = x\n{chain}"
+                f"d = shape {{\n  part p = cube(f{n - 1}(1))\n}}\n")
+
+    refused = [f"EvalError: {_vocab.TOO_NESTED}"]
+    n = _vocab.MAX_NESTED
+    for name, src, want in [
+        ("a chain of lets at the limit", lets(n), []),
+        ("a chain of lets over it", lets(n + 1), refused),
+        ("a chain of fns at the limit", fns(n), []),
+        ("a chain of fns over it", fns(n + 1), refused),
+        ("a fn with no end", "fn f(n: Scalar): Scalar = f(n - 1) + 1\n"
+         "d = shape {\n  part p = cube(f(9))\n}\n", refused),
+        ("a shape with no end", "leg = shape {\n  part a = leg()\n}\n"
+         "d = shape {\n  part p = leg()\n}\n", refused),
+    ]:
+        got = skips(src)
+        ok(f"nested limit: {name}", got == want, f"{got}")
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -7766,6 +7806,7 @@ CASES = (
     test_mirror_oblique_rig,
     test_chart_coord_nonfinite,
     test_copy_limit,
+    test_nested_limit,
     test_rotation_pivot_about,
     test_pattern_head,
     test_texture_decode,

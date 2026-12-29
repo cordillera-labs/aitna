@@ -723,7 +723,7 @@ it explicitly or apply `f` before grouping.
 ### 3.6 Coercions (explicit representation swap)
 
 ```
-mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
+mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)        E-UNBUILT
 field : Solid          → Solid{Field}           (DROP Faces,Edges)
 hull  : Group | value… → Solid{Field,Faces,Edges}   (one or more operands)
                        | Surface{Planar,OneSided,Edges}   (the text shows one plane, or `flat: true`)
@@ -1159,6 +1159,14 @@ define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … o
 the arrays inside a copy count too. The checker refuses a constant count over the limit
 with `E-ARG`. A computed count is refused before a frame exists, with the same text.
 `panel` and `fracture` have the same limit on their pieces, at evaluation only.
+
+**The limit on nested definitions (AF-118).** An evaluation is inside at most 256 definitions
+at one time. A `let`, a `param`, a `part`, the body of a `fn` and an instance each count as one.
+One more is `E-CONSTR`, and the part that asks for it is lost. A kernel that has too little
+memory for large expressions inside these definitions refuses with `E-CONSTR` too. It must not
+end the process. The checker refuses a `fn` or a shape that needs its own value each time,
+directly or through another one (`E-CONSTR`). A use under a closure or an `of` can run zero
+times, so `map(count: min(n, 1)) of { i -> tree(n - 1) }` is legal and ends.
 
 **`by:<port>` — the stamping family's seat selector (§C of the seating decisions).**
 `place`, `grid`, `linear`, `ring`, `radial`, `scatter` and `map` take a named argument
@@ -1680,6 +1688,7 @@ nothing else, and nothing transitive.
 
 ```
 import "P" as a            -- bind module-alias `a`
+import std "M" as a        -- the same, for the module `M` of the standard library
 ```
 
 - **Resolution.** `P` is a path RELATIVE to the importing file's directory; a
@@ -1687,6 +1696,12 @@ import "P" as a            -- bind module-alias `a`
   recursively resolves ITS imports. The load is memoised by absolute path (a
   diamond loads once) and guarded by the active resolution chain (a cycle is
   rejected, not diverged).
+- **The standard library** (S6). `M` is the NAME of a module, and not a path. The library is
+  versioned with the language and ships in each kernel, so the import gives the same module
+  from each file and under each import root. With no `as`, the alias is `M`. The path of the
+  module in a `source_ref` is `/@std/M.aitna`. A library module imports a sibling by its name.
+  A name that the library does not have is `E-IMPORT`, and the text lists the modules. An
+  `E-NAME` for a name that the library exports gives the import line and the full name.
 - **Member access.** `a.m` is well-typed iff `m ∈ exports(P)`; its type is the
   exported binding's type (`fn` → its arrow, `shape` → instanceable `Group`,
   `let` → its value sort). `a.m` may be CALLED both with parens (`a.m(x,y)`) and
@@ -2789,8 +2804,8 @@ E-NAME       unresolved name / use-before-decl across the dep graph
 E-BIND       bare assignment, or wrong binding form for the value, or a
              reserved word as the name (GRAMMAR_SPEC §1.4)
 E-UNBUILT    a word of the language that no kernel builds yet. The message names
-             the spelling to use now. Today the only one is `superfrustum`
-             (DEFERRED).
+             the spelling to use now. Today: `superfrustum`
+             (DEFERRED) and `mesh`.
 E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
@@ -3067,6 +3082,8 @@ is the one missing shaper; `period:`/`rate:` is the one missing timebase.
 
 ```
 E-SORT       ease: arg (or an Ease combinator operand) is not an Ease
+E-ANIM       an animated value goes into a mesh: an argument of a head that makes a shape,
+             by name or by position (`vocab.builds_mesh`), or a count of parts on each head
 E-ANIM       period: and rate: given together (mutually exclusive)
 E-CONSTR     period:/rate: literal ≤ 0
 W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not error

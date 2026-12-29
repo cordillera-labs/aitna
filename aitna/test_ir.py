@@ -1318,6 +1318,25 @@ rig = shape {
         _check("span rewrite refuses non-literal", "not a literal" in str(ex), str(ex))
 
 
+def test_boolean_call_form_spans():
+    """The IDE reads the source of `union(a, b, c)` at the span of the whole form: a part of
+    it is not an expression."""
+    from aitna.outline import build_outline
+    form = "difference(cube(1), cyl(0.2, 3) |> move((0, 0, 0.5)), sphere(0.1))"
+    src = f"w = shape {{\n  part a = {form}\n  part b = cube(1) |> union(sphere(1))\n}}\n"
+    a, b = parse(src)[0].body
+    text = lambda n: src.split("\n")[n.line - 1][n.col - 1:n.end_col - 1]
+    _check("each node of a call form has its whole span",
+           text(a.expr) == text(a.expr.left) == form, (text(a.expr), text(a.expr.left)))
+    _check("a piped call form has the span of the pipe",
+           text(b.expr) == "cube(1) |> union(sphere(1))", text(b.expr))
+    _check("the outline names the first value",
+           [m["meta"] for m in build_outline(src)["shapes"][0]["members"]] == ["cube", "cube"])
+    st = {"line": a.line, "col": a.col, "end_line": a.end_line, "end_col": a.end_col}
+    out, _ = service.rewrite_move_literal(src, st, "z", 0.25)
+    _check("a rewrite edits a literal in a call form", out == src.replace("0, 0.5", "0, 0.75"), out)
+
+
 def test_outline_authored_structure():
     # the IDE tree view: one node per SOURCE construct — a mirrored assembly
     # is ONE part node referencing its sub-shape, never per-stamp copies

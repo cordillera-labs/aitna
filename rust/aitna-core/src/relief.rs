@@ -954,7 +954,11 @@ fn arrangement(
         if ok {
             break;
         }
-        rot_a += ROT0 * 1.6180339887;
+        // Ten decimals, as the reference has. The std constant has other bits, and the
+        // relief goldens hold the result of these.
+        #[allow(clippy::approx_constant)]
+        let phi = 1.6180339887;
+        rot_a += ROT0 * phi;
     }
     let rpolys: Vec<Vec<P2>> = fps.iter().map(|fp| rot(&fp.poly, rot_a)).collect();
     let signs: Vec<f64> = rpolys
