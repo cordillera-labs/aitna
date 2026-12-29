@@ -59,6 +59,11 @@ input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: va
 input[type="range"]::-moz-range-track { height: 2px; background: var(--line); border-radius: 1px; }
 input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -7px; border-radius: 50%; background: var(--ink); border: 0; }
 input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 0; }
+input.hue[type="range"]::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: var(--strip); }
+input.hue[type="range"]::-moz-range-track { height: 12px; border-radius: 6px; background: var(--strip); }
+input.hue[type="range"]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -4px; background: var(--colour); border: 3px solid #fff; box-shadow: 0 0 0 1px #0006; }
+input.hue[type="range"]::-moz-range-thumb { box-sizing: border-box; width: 20px; height: 20px; background: var(--colour); border: 3px solid #fff; box-shadow: 0 0 0 1px #0006; }
+.swatch { width: 28px; height: 14px; align-self: center; border-radius: 4px; background: var(--colour); }
 :is(input, button, select):focus-visible, .choice input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
 .choice { clear: both; display: flex; border: 1px solid var(--line); border-radius: 6px; }
 .choice label { flex: 1; position: relative; cursor: pointer; }
@@ -77,10 +82,11 @@ select, .actions button { font: inherit; color: inherit; background: none; borde
 .actions button:not(:disabled):hover { border-color: var(--ink); }
 .status { margin: 10px 0 0; min-height: 1.4em; font-size: 13px; color: var(--quiet); white-space: pre-wrap; max-height: 8em; overflow: auto; }
 .status.bad { color: light-dark(#a3261b, #ff9c8f); }
-@media (pointer: coarse) { .slide input { pointer-events: none; } input[type="range"] { height: 36px; } .choice span, .choice.wide { display: grid; grid-template-columns: 1fr 1fr; }
-.choice.wide label:nth-child(odd) { border-left: 0; }
-.choice.wide label:nth-child(n + 3) { border-top: 1px solid var(--line); }
-.more { align-self: start; margin-top: 12px; font: inherit; color: var(--ink); background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
-select, .actions button { padding-block: 10px; } }
+@media (pointer: coarse) {
+  .slide input { pointer-events: none; }
+  input[type="range"] { height: 36px; }
+  .choice span, select, .actions button { padding-block: 10px; }
+  .more { padding-block: 10px; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `);

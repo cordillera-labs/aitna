@@ -32,6 +32,16 @@ export function panelParams(asset, source = "", hidden = []) {
     .sort(([a], [b]) => (at(a) === at(b) ? 0 : at(a) - at(b)));
 }
 
+/**
+ * True for a parameter that is a hue: a ratio with the name `hue` or `…_hue`. The language has
+ * no such kind, so the name decides. The models share one colour wheel, from red at 0 round
+ * to red at 1, and that is the wheel of `hsl()`.
+ */
+export const isHue = ({ name, kind }) => kind === "ratio" && /(^|_)hue$/.test(name);
+
+/** The colour of a hue, for the strip and the swatch. */
+export const hueColour = (value) => `hsl(${Math.round(value * 3600) / 10} 92% 50%)`;
+
 function element(tag, props = {}, ...children) {
   const el = Object.assign(document.createElement(tag), props);
   el.append(...children);
@@ -123,6 +133,13 @@ function rangeRow({ name, title, kind, type, min, max }, id, change) {
   const whole = type === "integer-range";
   const input = element("input", { type: "range", id, min, max, step: whole ? 1 : (max - min) / 200 || 0.001 });
   const value = element("output", { htmlFor: id });
+  const hue = isHue({ name, kind });
+  if (hue) {
+    input.className = "hue";
+    value.className = "swatch";
+    const stops = Array.from({ length: 13 }, (_, i) => hueColour(min + (max - min) * i / 12));
+    input.style.setProperty("--strip", `linear-gradient(to right, ${stops.join()})`);
+  }
   input.oninput = () => change(name, Number(input.value));
   let start = () => {};
   return {
@@ -130,6 +147,11 @@ function rangeRow({ name, title, kind, type, min, max }, id, change) {
     el: element("div", { className: "row" }, element("label", { htmlFor: id, textContent: title }), value, slideTrack(input, () => start())),
     show(v) {
       if (Number(input.value) !== v) input.value = v;
+      if (hue) {
+        for (const el of [input, value]) el.style.setProperty("--colour", hueColour(v));
+        input.setAttribute("aria-valuetext", `${Math.round(v * 360)} degrees`);
+        return;
+      }
       value.textContent = valueText(kind, v, max - min);
       input.setAttribute("aria-valuetext", value.textContent);
       input.style.setProperty("--fill", `${100 * (v - min) / (max - min || 1)}%`);

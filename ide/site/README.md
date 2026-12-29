@@ -43,6 +43,8 @@ the files must allow requests from the page that embeds them (CORS).
 The build stops when `choices` names a parameter that the source does not have, or another
 number of options. A name in the source itself (`in <crates, mast>`) shows without an entry.
 
+A `ratio` with a name that ends in `hue` shows a strip of the colours, with no entry.
+
 The index shows posters. A model loads and moves while the pointer or the focus is on it. An
 animated WebP does the same job worse: at 640 pixels and 15 frames per second it took 1.1 to
 1.9 MB, and most of the models take 0.3 to 0.6 MB.
