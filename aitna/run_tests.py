@@ -3139,6 +3139,20 @@ NEG["`flat:` of a hull is a word"] = ("E-ARG", _HULL.format("disc(1), flat: 1", 
 NEG["a hull has no other argument"] = ("E-ARG", _HULL.format("disc(1), ruled: true", ""))
 NEG["a hull of nothing is E-ARG"] = ("E-ARG", _HULL.format("", ""))
 NEG["a hull checks each loose operand"] = ("E-SORT", _HULL.format("cube(1), 3", ""))
+# `fill` takes a closed path in one plane (op-sem §3.4). The text can show an open one.
+_FILL = "asset = shape {{\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n" \
+    "  part p = {} |> extrude(0.1)\n}}\n"
+for _nm, _call in (
+        ("a closed catmull", "fill(catmull([a, (0, 1, 0), (-1, 0, 0), a]))"),
+        ("a turned polyline", "(polyline([a, (0, 1, 0), (-1, 0, 0), (1, 0, 0)]) |> rotx(1)) |> fill"),
+        ("the rim of a disc", "fill(∂ (disc(1)))"), ("a whole arc", "fill(arc((0, 0, 0), 1, 0, tau))"),
+        ("ends that a param sets", "fill(polyline([a, (0, 1, 0), (1, w, 0)]))")):
+    POS[f"fill of {_nm}"] = _FILL.format(_call)
+for _nm, _call in (
+        ("an open polyline", "fill(polyline([a, (0, 1, 0), (-1, 0, 0)]))"),
+        ("a moved open catmull", "(catmull([a, (0, 1, 0), (-1, 0, 0)]) |> move(a)) |> fill"),
+        ("a segment", "fill(segment(a, (0, 0, 0)))"), ("a part of a circle", "fill(arc((0, 0, 0), 1, 0, 3))")):
+    NEG[f"fill of {_nm}"] = ("E-CAP", _FILL.format(_call))
 NEG["a shape named after a head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 hull = shape {
   part s = sphere(0.2)

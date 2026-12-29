@@ -1,0 +1,108 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.017912387791200413,
+      "parts": [
+        "bolt_bottom",
+        "bolt_side"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.019999996109756224,
+      "parts": [
+        "bolt_bottom",
+        "bolt_top"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.04000002132262483,
+      "parts": [
+        "bolt_bottom",
+        "wheel"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.019999996109399912,
+      "parts": [
+        "bolt_side",
+        "bolt_top"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.04000003587453018,
+      "parts": [
+        "bolt_side",
+        "wheel"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.04000003587452966,
+      "parts": [
+        "bolt_top",
+        "wheel"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0016109496503228962,
+      "parts": [
+        "bracket_lower",
+        "hatch"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0016109496503228962,
+      "parts": [
+        "bracket_upper",
+        "hatch"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "beacon",
+    "bolt_bottom",
+    "bolt_side",
+    "bolt_top",
+    "bracket_lower",
+    "bracket_upper",
+    "hatch",
+    "keeper_bottom",
+    "keeper_side",
+    "keeper_top",
+    "pin_lower",
+    "pin_upper",
+    "shelf",
+    "wall",
+    "wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/escape_pod_hatch.aitna",
+  "shape": "escape_pod_hatch",
+  "tier": "mechanism"
+}

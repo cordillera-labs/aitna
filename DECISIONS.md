@@ -5591,6 +5591,33 @@ plane of the scene. BUILT 2026-12-28.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
 
+## A side of a slab belongs to its sheet, and not to the world axes (2026-12-28)
+
+**Status: a fix of a defect (AF-171, AF-81). The spec already defined the front of a sheet.** Alex
+has not ruled on the details.
+
+- **The rule** is op-sem §3.4, "`.front` and `.back` of a slab". Each kernel realizes the sheet with
+  the transforms of the slab, and compares each face with the sheet at the nearest point.
+- **Why not a mark on each face.** A solidify can mark its faces, but a boolean kernel makes new
+  ones. The nearest point works after a cut and after a `bevel`.
+- **What changed.** No committed asset of `main` used `.front` in a `finish`, so no golden moves. A
+  curved panel now gets paint on its whole side. A side can also change its name there: the front of
+  a loft follows the order of its sections.
+
+## A closed `catmull` is a smooth loop (RATIFIED by Alex 2026-12-29)
+
+**Status: BUILT, both kernels.** The law is in op-sem §3.7.1. A list whose last point is its first
+point takes its tangents across the seam (AF-173).
+
+WHY: the author writes one closed curve, and the text has no mark that asks for a corner. The old
+rule put a corner of 60° or more at the point where the list started. So two lists of the same loop
+gave two shapes, and the author could not see why. A `polyline` still gives a corner.
+
+COST: every closed `catmull` moves. The corpus has two, `catmull_elbow_probe` and `conveyor_curved`,
+and Alex saw both before the ruling.
+The frozen polyline of the D4 migration stays frozen: `travel_path_closed_catmull_deltas.json` pins
+the 18 points of one loop that the law moves.
+
 ## A moved layout lands where the author put it (RATIFIED by the user, 2026-12-28)
 
 `F |> M` poses each frame of the `FrameSet` `F` as `(M · pos, linear(M) @ rot)`. Each

@@ -7142,6 +7142,14 @@ The first value of `joint_rests_begin` goes through the whole compile, with the 
 geometry in it. `PhaseMemo::step` passes that value a second time, so that its record comes
 from a lane like the others.
 
+## One fixed pair of clip planes cannot serve a screw and a racetrack (2026-12-29)
+
+The IDE camera had `near` 0.01 and `far` 100, and it stands 1.6 diagonals from a new model.
+So the full model was behind the far plane when its diagonal was more than about 65 m. The
+IDE said "model ready" and drew an empty view, with no error. The staged preview scaled
+`far` but not `near`, and the depth buffer then drew jagged edges at 1.3 km. The planes now
+follow the camera on each frame (`followClipPlanes` in `ide/src/main.js`).
+
 ## A length in a node belongs to the frame of that node (2026-12-28)
 
 Both realizers push the matrix `M` of a transform down to the leaves. The arm of `extrude`,

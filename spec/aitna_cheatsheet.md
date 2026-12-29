@@ -90,7 +90,8 @@ Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) �
               ALL path constructors are Framed (have a tangent), so any of them is a valid `sweep … along` rail.
               CLOSED vs open: a path is CLOSED when its last point ≈ its first (return the loop to its
               start) — `travel` then WRAPS around it; an open path CLAMPS at the ends. (`circle`/`rect` are
-              already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point.)
+              already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point. A closed
+              `catmull` is smooth there too, so it does not matter which point you start with.)
               segment(a, b)   (a straight 2-point edge — the 1-D handle `axis(segment(a, b))` wants)
               `axis(…)` reads a segment, inline or by name (`let ln: Path = segment(a, b)` … `axis(ln)`), or a
               direction `(x, y, z)` through the origin. A solid, a curve or a number is E-SORT.
@@ -109,9 +110,9 @@ analogue of a centred `cyl` is `disc(r) |> extrude(h)` — a cylinder grown up f
 the origin (see the flush-seat note under Seating for using it as a mount host).
 **The world is Z-up: XY is the GROUND plane.** Everything flat — `disc`, `annulus`,
 `circle`, `rect`, an `arc`, an `extrude` base — is born LYING on the ground with its
-face/normal up `+Z`. An upright feature (a wheel, a dial face, a hanging hook's C, a
+face/normal up `+Z`. **The front of a model looks along `+Y`**: previews show that side. An upright feature (a wheel, a dial face, a hanging hook's C, a
 chain link's ring) lives in a VERTICAL plane: author it flat in XY, then stand it up
-with `|> rotx(pi/2)` (face → `+Y`; a wheel on a Y axle) or `|> roty(pi/2)` (face →
+with `|> rotx(pi/2)` (face → `-Y`; a wheel on a Y axle; `-pi/2` → `+Y`) or `|> roty(pi/2)` (face →
 `+X`). `travel` maps a part's `+Z` onto the path tangent, so a ring whose plane should
 CONTAIN the chain/rail gets the same `rotx(pi/2)` first.
 `cyl`/`cone`/`prism` are CENTRED on the origin with their axis up
@@ -289,7 +290,10 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             THE TUBE MUST FIT THE BEND: a closed profile wider than the rail's turn radius folds the tube through
             itself, and the realizer REFUSES it (the message prints the rail's tightest turn radius). Widen the bend
             or narrow the profile — a `catmull` through tight control points turns much harder than it looks.
-fill      fill(∂ shell)                        Closed→ the thing it bounds (∂⁻¹)
+fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a
+            `polyline`/`catmull` that repeats its first point at the end. So ONE curve gives the plate and its rim:
+              let outline: Path = catmull([a, b, c, d, a])
+              part plate = fill(outline) |> extrude(0.02)      part rim = sweep(disc(0.005)) along (outline)
 offset    gear2d |> offset(-0.02)              Solid→Solid (Minkowski) / Surface→Surface (NOT field-gated):
             flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its FRONT normal (parallel surface):
             a positive `d` moves to the front, a negative `d` to the back
@@ -303,9 +307,9 @@ round     cube(1) |> round(0.05)               fillet-all (global counterpart of
 shell     cube(1) |> shell(0.04)               hollow a Solid to an even-thickness wall. Solid ONLY (a Surface has no
             interior — `shell <Surface>` is E-SORT → use `thicken` for thickness, `offset` for a parallel wall)
 faces     faces(plate) → [Surface]    edges(plate) → [Path]
-            `(faces(s))[k]` indexes a CANONICAL order (sorted by normal then centroid) — stable, but position-
-            based and solid-specific ([0] is the −X face). For a SEMANTIC face prefer the selector
-            `faces(s, normal:(0,0,1))` (the +Z face on any solid) — realizer-order-independent.
+            There is no index: name a face by its normal, `faces(s, normal:(0,0,1))` = the +Z face(s) of any solid.
+            A raised sheet on a face = MAP over the faces: `map(faces(s, normal:(1,0,0))) of { f: Surface -> f |> thicken(0.02) }`.
+            The faces of a solid look outward, so `thicken` adds outside it. The bare `faces(…) |> thicken(…)` is E-SORT.
 section   section(solid, plane(normal:(0,0,1), at:(px,py,pz)))   the flat cross-section where the plane cuts the
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
             the solid's CENTRE; `plane` carries the cut normal (and optional point).
@@ -558,7 +562,7 @@ panel     solid |> panel(rows:3, cols:3, gap:0.08) on (planar(normal:n))        
             `dist:` — `grid` (default: rows×cols rectangles) · `voronoi` (irregular cells, evenly-sized) · `poisson`
             (irregular cells, more varied). `depth:` sets the raise on EVERY dist (default 0.04 — bump it for a big
             panel so the seams read); `gap:` the seam width. ADDITIVE (base ∪ panels, no boolean), any cardinal face.
-inset     solid |> inset(size:(.7,.4)) on (planar(normal:n))               a framed inset panel (border bars + recessed plate)
+inset     solid |> inset(size:(.7,.4)) on (planar(normal:n))               a framed panel ON the face: raised border bars, and a lower plate. `size` is METRES (u, v)
             (`panelize` RETIRED → `panel`; `greeble` RETIRED → `scatter`. All name the OUTPUT, not the algorithm.)
 fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)                DESTRUCTIVE dice into nx×ny×nz block fragments
           solid |> fracture(dist:voronoi, count:20, gap:0.01, seed:3)            ORGANIC shards (solid ∩ Voronoi-cell per seed)
@@ -864,6 +868,8 @@ weld(parts)              ∪-fold a Group(Solid) → one Solid (non-convex; cf h
 weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
 smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two field solids — the join bulges
                          (k = smoothness, NOT a radius; Field-gated; ≠ weld's fillet)
+                         For a merge of separate masses. A handle, a grip or a limb is ONE form along a
+                         path: use `loft([a, b, c, …])` through its sections, or it gets lumps.
 bounds(g)                AABB box of a group → Solid (a fit/anchor handle)
 g @ center               group centroid → Frame (animation pivot; also solid @ center/axis)
 ```
@@ -1832,7 +1838,10 @@ asset = shape {
 - **`double_sided(front:X, back:Y)`**: `X`/`Y` are required side-HANDLE labels (NOT
   materials, and not the selectors). You select the faces with the fixed side words
   `finish part.front` / `finish part.back`. Needs a `thicken`/`extrude` first so the
-  two faces physically exist.
+  two faces physically exist. The sides turn with the part: `front` of a flat shape is the
+  side that looked along `+Z` when you drew it. For a `loft([a, b, c])` the front follows the
+  ORDER of the sections, so the outer skin can be `.back`. Reverse the list, `loft([c, b, a])`,
+  to turn the front round (`thicken` then grows to the other side too).
 
 ### Animation, end to end (two ways — they don't mix in one channel)
 
@@ -1945,7 +1954,8 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   # 0.5 cycles/sec, o
   give ONE, not both. Omit and a `loop`/`pingpong` channel gets 1 s/cycle
   (`rigmath.DEFAULT_PERIOD`) at export — a number your program never chose;
   `W-ANIM-PERIOD` says so and how to silence it (declare `period:`). A `once`
-  channel never gets this notice — it plays its domain once regardless. With
+  channel never gets this notice — it plays its domain once regardless. In a GLB the `once`
+  channels are a clip of their own, `once`, that the player must not repeat (its `extras` say so). With
   SEVERAL animated
   channels the loop spans the lcm of their periods, so channels at different
   periods run at their real relative rates and PRECESS against each other (a slow
@@ -2202,7 +2212,7 @@ For a radial array of N copies, prefer `place(ring(count:n, radius:0)) of { e }`
 DETERMINISTIC pseudo-random: `hash(i) → [0,1)`, `hash(i, k)` (k = a decorrelated stream —
 x vs y vs size), `rand(lo, hi, i)` / `rand(lo, hi, i, k)`. PURE (same args → same value),
 so it's reproducible — no stateful RNG. Pair with `map(count:n) of { i: index -> … }` for
-per-copy variation: `cube(rand(0.1, 0.25, hash(i, 2))) |> move((rand(-0.5, 0.5, hash(i, 0)), …))`.
+per-copy variation: `cube(rand(0.1, 0.25, i, 2)) |> move((rand(-0.5, 0.5, i, 0), …))`.
 The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
 NOT an animatable channel.
 

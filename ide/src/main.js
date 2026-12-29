@@ -4554,6 +4554,7 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
   takeBuildReview(review, { background });
   if (!fitted) { fitCamera(); fitted = true; }
+  modelSphere = sphereOf(modelRoot);
 }
 
 function disposeGroup(g) {
@@ -4564,6 +4565,33 @@ function disposeGroup(g) {
         .forEach((m) => m?.dispose());
     }
   });
+}
+
+// The sphere round the model, for the clip planes. A swap of the scene sets it;
+// `null` is an empty model.
+let modelSphere = null;
+
+function sphereOf(root) {
+  const box = new THREE.Box3().setFromObject(root);
+  return box.isEmpty() ? null : box.getBoundingSphere(new THREE.Sphere());
+}
+
+// The clip planes follow the camera on each frame, because one fixed pair cannot
+// serve a 5 mm screw and a racetrack of 1.3 km. With `far` at 100 the IDE showed a
+// black view of every model of more than about 65 m.
+// - `far` is behind the model from every camera position.
+// - `near` is a fixed part of the orbit distance, so the depth buffer keeps its
+//   precision on a large model and a zoom still reaches a small detail.
+// A model that a camera sees from 0.1 m to 2 m keeps the planes 0.01 and 100.
+function followClipPlanes(cam, target, sphere) {
+  const orbit = cam.position.distanceTo(target);
+  const near = Math.max(Math.min(0.01, orbit / 10), orbit / 200);
+  const reach = sphere ? cam.position.distanceTo(sphere.center) + sphere.radius : 0;
+  const far = Math.max(100, reach * 1.05);
+  if (near === cam.near && far === cam.far) return;
+  cam.near = near;
+  cam.far = far;
+  cam.updateProjectionMatrix();
 }
 
 function fitCamera() {
@@ -4720,8 +4748,10 @@ function fitStagedCamera() {
   const s = box.getSize(new THREE.Vector3()).length();
   staged.controls.target.copy(c);
   staged.camera.position.copy(c).add(new THREE.Vector3(0.95, -1.15, 0.55).multiplyScalar(s));
-  staged.camera.updateProjectionMatrix();
   staged.controls.update();
+  staged.sphere = box.getBoundingSphere(new THREE.Sphere());
+  // A capture can render before the next tick.
+  followClipPlanes(staged.camera, staged.controls.target, staged.sphere);
 }
 
 // A `GLTFLoader.parse` of the export bytes allocates fresh GPU resources every
@@ -5706,11 +5736,13 @@ function tick(now) {
   // scene stays resident and untouched, so leaving the mode costs no rebuild.
   if (stagedOn && staged) {
     staged.controls.update();
+    followClipPlanes(staged.camera, staged.controls.target, staged.sphere);
     staged.mixer?.update(dt);
     renderer.render(staged.scene, staged.camera);
     return;
   }
   controls3d.update();
+  followClipPlanes(camera, controls3d.target, modelSphere);
 
   if (asset) {
     const dofs = {};

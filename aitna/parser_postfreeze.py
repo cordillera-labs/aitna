@@ -1332,4 +1332,4 @@ def parse(src: str) -> List[A.Node]:
     if sys.getrecursionlimit() < _RECURSION_LIMIT:
         sys.setrecursionlimit(_RECURSION_LIMIT)      # for this pass and the later ones
     stmts = Parser(toks).parse_program()
-    return level.mark(stmts) if "hull" in src else stmts
+    return level.mark(stmts) if "hull" in src or "fill" in src else stmts

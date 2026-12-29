@@ -28,7 +28,7 @@
 //! is matched by structure and by nothing else.
 
 use crate::geo::Geo;
-use crate::mat4::Vec3;
+use crate::mat4::{Mat4, Vec3};
 use crate::realize::{Mesh, PROV_UNSET};
 use crate::region;
 use serde_json::Value;
@@ -628,13 +628,39 @@ pub fn on_planes(m: &Mesh, planes: &[(Vec3, Vec3)], tol_deg: f64) -> Vec<usize> 
     out
 }
 
-/// A slab's FRONT (`+`) or BACK (`−`) broad faces (`render.py::_polys_side`).
+/// The triangles of the front or the back of a slab: `.front` and `.back` (op-sem §3.4,
+/// `render.py::_polys_side`).
 ///
-/// The slab is thin along one axis; the split is by the sign of the face normal
-/// on that axis. It is an approximation in the reference too — a solidify has no
-/// provenance to separate its two shells — and this port keeps the reference's
-/// rule rather than improving on it, so the two agree face for face.
-pub fn side(m: &Mesh, front: bool) -> Vec<usize> {
+/// A slab is a sheet that `thicken`, `extrude` or `shell` gave a thickness. A triangle is
+/// on the front when its normal agrees with the front normal of the SHEET at the nearest
+/// point, and on the back when it is opposite. The sheet carries every transform of the
+/// slab, so a turn never changes the answer.
+///
+/// A value with no slab in it keeps a rule of thumb: the sign of the world normal on the
+/// thin axis. A bare sheet is one face for both sides.
+pub fn side(m: &Mesh, geo: &Geo, front: bool) -> Vec<usize> {
+    let sheet = slab_sheet(geo);
+    if !sheet.is_empty() {
+        let want = if front { 0.5 } else { -0.5 };
+        return (0..m.tris.len())
+            .filter(|&i| {
+                let f = tri_normal(m, i);
+                if norm(f) <= 1e-12 {
+                    return false;
+                }
+                let [a, b, c] = m.tris[i].map(|v| m.pos[v as usize]);
+                let at = [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) / 3.0);
+                let mut best = (f64::INFINITY, [0.0; 3]);
+                for (t, n) in &sheet {
+                    let d = dist2_tri(at, t);
+                    if d < best.0 {
+                        best = (d, *n);
+                    }
+                }
+                (dot(unit(f), best.1) - want) * want > 0.0
+            })
+            .collect();
+    }
     let mut sums = [0.0f64; 3];
     for i in 0..m.tris.len() {
         let f = tri_normal(m, i);
@@ -669,6 +695,81 @@ pub fn side(m: &Mesh, front: bool) -> Vec<usize> {
     } else {
         sel
     }
+}
+
+/// The sheet of each slab in `g`, for [`slab_sheet`]. A cutter gives none.
+fn slab_sheets<'a>(g: &'a Geo, mat: &Mat4, out: &mut Vec<(&'a Geo, Mat4)>) {
+    match g {
+        Geo::Xf { mat: m, child: Some(c), .. } => {
+            slab_sheets(c, &mat.matmul(&crate::geom::as_mat4(m)), out)
+        }
+        Geo::Bevel { child: Some(c), .. } | Geo::Offset { child: Some(c), .. } => {
+            slab_sheets(c, mat, out)
+        }
+        Geo::Op { op, a, b } => {
+            a.iter().for_each(|x| slab_sheets(x, mat, out));
+            if op == "union" {
+                b.iter().for_each(|x| slab_sheets(x, mat, out));
+            }
+        }
+        Geo::Group { items, .. } | Geo::Weld { items, .. } => {
+            items.iter().for_each(|x| slab_sheets(x, mat, out))
+        }
+        Geo::Extrude { profile: Some(c), .. } | Geo::Shell { child: Some(c), .. } => {
+            out.push((c, mat.clone()))
+        }
+        _ => {}
+    }
+}
+
+/// The triangles of the slab sheets of `g`, each with its front normal. Empty when `g`
+/// has no slab (`realize.py::slab_sheet`).
+fn slab_sheet(g: &Geo) -> Vec<([Vec3; 3], Vec3)> {
+    let mut found = Vec::new();
+    slab_sheets(g, &Mat4::IDENT, &mut found);
+    let mut out = Vec::new();
+    for (g, mat) in found {
+        // no mesh: the profile is an open path, which makes a wall and no slab
+        let Ok(Some(m)) = crate::realize::realize_in(g, &mat) else { continue };
+        for i in 0..m.tris.len() {
+            let n = tri_normal(&m, i);
+            if norm(n) > 1e-12 {
+                out.push((m.tris[i].map(|v| m.pos[v as usize]), unit(n)));
+            }
+        }
+    }
+    out
+}
+
+/// The squared distance from `p` to a triangle (Ericson, "Real-Time Collision Detection",
+/// 5.1.5).
+fn dist2_tri(p: Vec3, [a, b, c]: &[Vec3; 3]) -> f64 {
+    let at = |o: Vec3, d: Vec3, t: f64| [0, 1, 2].map(|k| o[k] + d[k] * t);
+    let (ab, ac, ap) = (sub(*b, *a), sub(*c, *a), sub(p, *a));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    let bp = sub(p, *b);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    let cp = sub(p, *c);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    let (va, vb, vc) = (d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2);
+    let q = if d1 <= 0.0 && d2 <= 0.0 {
+        *a
+    } else if d3 >= 0.0 && d4 <= d3 {
+        *b
+    } else if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        at(*a, ab, d1 / (d1 - d3))
+    } else if d6 >= 0.0 && d5 <= d6 {
+        *c
+    } else if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        at(*a, ac, d2 / (d2 - d6))
+    } else if va <= 0.0 && d4 >= d3 && d5 >= d6 {
+        at(*b, sub(*c, *b), (d4 - d3) / ((d4 - d3) + (d5 - d6)))
+    } else {
+        let s = va + vb + vc;
+        at(at(*a, ab, vb / s), ac, vc / s)
+    };
+    let d = sub(p, q);
+    dot(d, d)
 }
 
 /// The maximal COPLANAR faces of the mesh, each as its own triangle indices,
@@ -877,8 +978,9 @@ mod tests {
     #[test]
     fn the_slab_split_reads_the_thin_axis() {
         let m = bm_box([-1.0, -1.0, 0.0], [1.0, 1.0, 0.05]);
-        let front = side(&m, true);
-        let back = side(&m, false);
+        let bare = Geo::Path { pts: Value::Null, pieces: Vec::new(), seg: None };
+        let front = side(&m, &bare, true);
+        let back = side(&m, &bare, false);
         assert_eq!(front.len(), 2);
         assert_eq!(back.len(), 2);
         assert!(front.iter().all(|i| !back.contains(i)));

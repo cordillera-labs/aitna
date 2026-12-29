@@ -515,6 +515,15 @@ datum lives, and the field-by-field table are in
   fan-out (what `build_manifest` pioneered); pose sampling stays a pure
   function of these (the pose-function extraction is the next Phase-1/2
   slice). Baked clips remain an export-time product (GLB `--clip`).
+  An export with no `--clip` list has the clip `loop`. When a channel is `once`, all `once`
+  channels go into a second clip, `once`, which ends with the longest of them. glTF 2.0 does not
+  define loops, so that animation has `extras: {"aitna_playback": "once"}`: the player starts it
+  together with `loop`, does not repeat it, and holds its last pose. A `--clip` whose channels are
+  all `once` has the same mark. A `--clip` that mixes the two kinds gets a note and no mark.
+  For a target that reads material channels, the same rule makes the clips `material` and
+  `material_once`. A material property that both kinds drive is in both clips. The two exporters
+  (`aitna export glb` and `aitna/bpy/export.py`) write the same mark; `export.py` has no
+  material clips.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,
   not nested documents; parts/joints arrive pre-harvested and namespaced. If a
   future editor needs the unexpanded tree it reads the AST, not this IR.

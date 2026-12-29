@@ -1775,6 +1775,57 @@ def test_instanced_idle_channel():
         FAIL.append(f"instanced idle: raised {type(exc).__name__}: {exc}")
 
 
+ONCE_CLIPS = """
+two_slides = shape {
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((1, 0, 0))
+  joint j = slide a to:segment((0, 0, 0), (0, 0, 1)) -> t: distance in 0..1 rest: 0
+  joint k = slide b to:segment((0, 0, 0), (0, 0, 1)) -> u: distance in 0..1 rest: 0
+  animate j once period: 2
+  animate k pingpong period: 5
+}
+"""
+
+
+def test_export_once_clip():
+    """`export.py` puts a `once` channel in its own clip, with the mark that a player
+    reads and with the end pose as its last key (AF-174)."""
+    import bpy
+    import json
+    import struct
+    import subprocess
+    import tempfile
+    here = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as d:
+        src, out = os.path.join(d, "two_slides.aitna"), os.path.join(d, "o.glb")
+        with open(src, "w") as f:
+            f.write(ONCE_CLIPS)
+        run = subprocess.run([bpy.app.binary_path or "blender", "-b", "-P",
+                              os.path.join(here, "export.py"), "--", src, out, "--anim"],
+                             capture_output=True, text=True)
+        if not os.path.exists(out):
+            FAIL.append(f"export once: no GLB — {run.stdout[-300:]} {run.stderr[-300:]}")
+            return
+        with open(out, "rb") as f:
+            glb = f.read()
+    size = struct.unpack_from("<I", glb, 12)[0]
+    doc, data = json.loads(glb[20:20 + size]), glb[28 + size:]
+    marks = {a["name"]: a.get("extras") for a in doc["animations"]}
+    end = None
+    for a in doc["animations"]:
+        if a["name"] == "once":
+            acc = doc["accessors"][a["samplers"][a["channels"][0]["sampler"]]["output"]]
+            view = doc["bufferViews"][acc["bufferView"]]
+            at = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            keys = struct.unpack_from(f"<{3 * acc['count']}f", data, at)
+            end = max(abs(p - q) for p, q in zip(keys[:3], keys[-3:]))
+    good = (marks == {"once": {"aitna_playback": "once"}, "loop": None}
+            and end is not None and abs(end - 1.0) < 1e-5
+            and struct.unpack_from("<I", glb, 8)[0] == len(glb))
+    (PASS if good else FAIL).append(f"export once: its own clip, marked, to the end pose "
+                                    f"({marks}, travel {end})")
+
+
 # --- chain: the sequential accumulating fold. Segments stack tip-to-tail (the
 # bind pose) and each rides the previous via an auto-wired `on`-link, so a single
 # `phase` curls the whole tentacle and the deflection COMPOUNDS toward the tip.
@@ -2370,6 +2421,24 @@ def test_loft_sheet_and_chart():
         n = tuple(o.data.polygons[0].normal)
         (PASS if max(abs(a - b) for a, b in zip(n, want)) < 1e-6 else FAIL).append(
             f"hull: the front of a vertical flat hull is {want} — {n}")
+    # `.front` and `.back` belong to the sheet of a slab, and turn with it (op-sem §3.4).
+    # The same table is in `tests/slab_sides.rs`.
+    slab = "quad(1, 0.6) |> double_sided(front: a, back: b) |> thicken(0.05)"
+    for nm, e, want in (
+            ("flat", slab, (0, 0, 1)), ("rotx(pi/2)", slab + " |> rotx(pi/2)", (0, -1, 0)),
+            ("rotx(-pi/2)", slab + " |> rotx(-pi/2)", (0, 1, 0)),
+            ("rotx(3)", slab + " |> rotx(3)", (0, -math.sin(3), math.cos(3))),
+            ("a negative thickness", slab.replace("0.05", "-0.05"), (0, 0, 1)),
+            ("a reflection", slab + " |> scale((1, 1, -1))", (0, 0, -1)),
+            ("a cut", f"(({slab}) ∖ cyl(0.1, 1)) |> rotx(pi)", (0, 0, -1))):
+        for side, sign in (("front", 1), ("back", -1)):
+            o = build(f"t = shape {{\n  part p = {e}\n  finish p.{side} with: "
+                      f"material(base_colour: (1, 0, 0))\n}}")["p"]
+            got = [p for p in o.data.polygons
+                   if o.data.materials[p.material_index].name.startswith("aitna_finish")]
+            (PASS if got and all(p.normal.dot(want) * sign > 0.999 for p in got)
+             and sum(p.area for p in got) > 0.55 else FAIL).append(
+                f"slab side: .{side}, {nm} — {[tuple(p.normal) for p in got][:2]}")
     # AF-93: collinear points in the outline of a 2-D boolean gave a triangle with no normal,
     # and `extrude` then moved a corner the wrong way. The volume is the area times the depth.
     for nm, e in (("a union", "disc(0.5) ∪ quad(1.3, 0.3)"),
@@ -4374,6 +4443,25 @@ board = shape {
                         "3 per-element materials AND lands at the moved position")
     except Exception as exc:
         FAIL.append(f"cycle survives transform: raised {type(exc).__name__}: {exc}")
+
+
+def test_tube_chart_frames():
+    """The chart of a tube uses the frames of its wall, also round the seam of a
+    closed rail that is not in one plane (AF-177)."""
+    from mathutils import Vector
+    from aitna import pathmath
+    from aitna.bpy import chart as C
+    from aitna.bpy import realize as R
+    net = [(0.6, 0, 0.1), (0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0),
+           (0.05, -0.5, -0.15)]
+    for name, rail, closed in (("closed", pathmath.catmull_rom(net + net[:1]), True),
+                               ("open", pathmath.catmull_rom(net), False)):
+        wall = R._section_frames([Vector(p) for p in (rail[:-1] if closed else rail)], closed)
+        wall += wall[:1] if closed else []
+        off = max((Vector(c[k]) - w[k]).length for c, w in zip(C._section_frames(rail), wall)
+                  for k in (1, 2))
+        (PASS if off < 1e-5 else FAIL).append(
+            f"tube chart: the frames of the wall on a {name} rail (off by {off:.2g})")
 
 
 def test_periodic_mount_wraps():
@@ -6813,6 +6901,7 @@ def main():
     test_material_channel_anim()
     test_material_cycle_anim()
     test_cycle_survives_transform()
+    test_tube_chart_frames()
     test_periodic_mount_wraps()
     test_surf_at_mount()
     test_mount_on_extruded_band()
@@ -6838,6 +6927,7 @@ def main():
     test_mechanism_tier()
     test_seat_zero_dof()
     test_instanced_idle_channel()
+    test_export_once_clip()
     test_polygon_realizes()
     test_non_planar_quad_split()
     test_shading_normals()

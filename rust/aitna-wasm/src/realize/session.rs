@@ -66,7 +66,7 @@ use aitna_core::profile::Profile;
 use wasm_bindgen::prelude::*;
 
 use super::{
-    assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clip, mesh_cache,
+    assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clips, mesh_cache,
     parse_profile, realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut,
     Realized, NO_ENTRY, PREVIEW_KEYS,
 };
@@ -101,8 +101,8 @@ pub struct BuildSession {
     motion: Option<Motion>,
     /// The node animation, baked once.
     anim: Option<Animation>,
-    /// The appearance clip for each profile name that a call asked for.
-    mat_clips: HashMap<&'static str, Option<MaterialClip>>,
+    /// The appearance clips for each profile name that a call asked for.
+    mat_clips: HashMap<&'static str, Vec<MaterialClip>>,
     /// The staged full bake that [`BuildSession::bake_begin`] planned.
     staged: Option<Staged>,
 }
@@ -376,7 +376,7 @@ impl BuildSession {
             ));
         }
         if !self.mat_clips.contains_key(prof.name) {
-            let mc = material_clip(
+            let mc = material_clips(
                 prof,
                 a.shape,
                 a.body,
@@ -429,12 +429,12 @@ impl BuildSession {
         ) else {
             unreachable!("the caller prepared the session")
         };
-        let mat_clip = self.mat_clips.get(prof.name).and_then(Option::as_ref);
+        let mat_clips = self.mat_clips.get(prof.name).map_or(&[][..], Vec::as_slice);
         assemble(
             &ir.shape,
             real,
             anim,
-            mat_clip,
+            mat_clips,
             Some(base_dir.as_path()),
             prof,
             texture_size,
@@ -669,7 +669,7 @@ impl BuildSession {
                     &shape,
                     real,
                     &still,
-                    None,
+                    &[],
                     Some(base_dir.as_path()),
                     prof,
                     None,

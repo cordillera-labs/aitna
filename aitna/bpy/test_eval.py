@@ -5734,6 +5734,23 @@ def test_hull():
             ok(f"hull: {e} is refused", str(exc) == text, str(exc))
 
 
+def test_fill():
+    """`fill` takes a closed path in one plane (op-sem §3.4)."""
+    from .. import vocab as V
+    ring = "[(1, 0, 0), (0, 1, 0), (-1, 0, 0), (1, 0, 0)]"
+    for e in (f"fill(catmull({ring}))", f"polyline({ring}) |> fill", "fill(∂ (disc(1)))",
+              f"fill(polyline({ring}) |> rotx(1))", "circle(1) |> fill"):
+        ok(f"fill: {e}", type(_loft_value(e)).__name__ == "Fill")
+    for e, text in (("polyline([(1, 0, 0), (0, 1, 0), (1, 0.1, 0)])", V.FILL_OPEN),
+                    ("segment((0, 0, 0), (1, 0, 0))", V.FILL_OPEN),
+                    ("polyline([(1, 0, 0), (0, 1, 0), (-1, 0, 1), (0, -1, 0), (1, 0, 0)])", V.FILL_BENT)):
+        try:
+            _loft_value(f"fill({e})")
+            ok(f"fill: {e} is refused", False)
+        except E.EvalError as exc:
+            ok(f"fill: {e} is refused", str(exc) == f"E-CAP: {text}", str(exc))
+
+
 def test_region_round():
     """`round(r)` of a flat region: the readers in the evaluator (op-sem §3.4, "Rounded
     corners"). `test_geo.py` measures the meshes."""
@@ -5865,6 +5882,7 @@ def test_region_round():
 
 from . import curve as _C             # noqa: E402
 from .curve import sample_pieces      # noqa: E402  (the canonical sampler)
+from . import chart as CH             # noqa: E402
 
 
 def _bits(pts):
@@ -6018,6 +6036,81 @@ r = shape {
        f"{j['axis']} vs {(-fmath.sin(th), fmath.cos(th))}")
 
 
+def _exact_wall(net, spp=400):
+    """The frame of a tube along the EXACT closed `catmull` through `net`, with no use of
+    the chart or the realizer: tangents from the derivative of the pieces, the smallest
+    turn from step to step, and the turn that is left at the seam spread by arc length.
+    Returns `u -> (point, section x, section y)`."""
+    from .. import pathmath as _pm
+    pts, tan = [], []
+    for c0, c1, c2, c3, _end in _pm.catmull_pieces(net + net[:1]):
+        for s in range(spp):
+            t = s / spp
+            pts.append(tuple(c0[k] + c1[k] * t + c2[k] * t * t + c3[k] * t ** 3
+                             for k in range(3)))
+            tan.append(CH._norm(tuple(c1[k] + 2 * c2[k] * t + 3 * c3[k] * t * t
+                                      for k in range(3))))
+    n = len(pts)
+    xs = [CH._norm(CH._cross((0, 0, 1), tan[0]))]
+    for i in [*range(1, n), 0]:
+        x = xs[-1]
+        xs.append(CH._norm(CH._sub(x, CH._mul(tan[i], CH._dot(x, tan[i])))))
+    left = math.atan2(CH._dot(CH._cross(xs[-1], xs[0]), tan[0]), CH._dot(xs[-1], xs[0]))
+    acc = [0.0]
+    for i in range(n):
+        acc.append(acc[-1] + math.dist(pts[i], pts[(i + 1) % n]))
+
+    def at(u):
+        i = min(range(n), key=lambda j: abs(acc[j] / acc[-1] - u % 1.0))
+        a, y = left * acc[i] / acc[-1], CH._cross(tan[i], xs[i])
+        x = CH._add(CH._mul(xs[i], math.cos(a)), CH._mul(y, math.sin(a)))
+        return pts[i], x, CH._cross(tan[i], x)
+    return at
+
+
+def test_closed_tube_mounts():
+    """A mount on a closed sweep lies on the exact surface of the tube, before, at and
+    after the seam (AF-177). The wall of the bar has 10 steps for each span, so the
+    limits are the error of that sampling: the mount was up to 23 degrees off."""
+    def wall(rail):
+        sd = _shape("t = shape { let s: Solid = sweep(quad(0.12, 0.12)) along (" + rail + ") }")
+        ev = E.Env(sd, {})
+        return CH._sweep_tube_chart(ev, ev.eval(sd.body[0].expr))
+
+    def off(got, want):
+        return math.degrees(math.acos(max(-1.0, min(1.0, CH._dot(got, want)))))
+
+    # a ring in one plane: the exact wall is known in closed form
+    ring, worst = wall("circle(1)"), 0.0
+    for u in (0.0, 1 / 48, 47 / 48, 0.5):
+        a = 2 * math.pi * u
+        radial = (math.cos(a), math.sin(a), 0.0)
+        for v, n in ((0.125, (0, 0, -1)), (0.375, CH._mul(radial, -1)),
+                     (0.625, (0, 0, 1)), (0.875, radial)):
+            o, got = ring.sample(u, v)[:2]
+            on = CH._add(radial, CH._mul(n, 0.06))
+            worst = max(worst, off(got, n), 1000 * math.dist(o, on))
+    ok("closed tube: a mount on a ring is on the exact wall, at the seam too",
+       worst < 1e-3, f"off by {worst}")
+
+    tilted = [(0.6, 0, 0.1), (0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0),
+              (0.05, -0.5, -0.15)]
+    for name, net in (("flat", [(x, y, 0.0) for x, y, _z in tilted]), ("tilted", tilted)):
+        ch, exact = wall(f"catmull({net + net[:1]})"), _exact_wall(net)
+        for u in (0.99, 0.998, 0.0, 0.002, 0.01, 0.25, 0.5, 0.75):
+            p, x, y = exact(u)
+            for v, n in ((0.125, CH._mul(y, -1)), (0.375, x), (0.625, y), (0.875, CH._mul(x, -1))):
+                o, got = ch.sample(u, v)[:2]
+                deg = off(got, n)
+                mm = 1000 * abs(CH._dot(CH._sub(o, p), n) - 0.06)
+                if deg > 4.0 or mm > 1.5:
+                    ok(f"closed tube: {name} loop, u={u} v={v}", False, f"{deg} deg, {mm} mm")
+        ok(f"closed tube: a mount on a {name} loop is on the exact wall", True)
+    seam = max(off(ch.sample(0.0, v)[1], n) for v, n in ((0.125, CH._mul(exact(0)[2], -1)),
+                                                         (0.375, exact(0)[1])))
+    ok("closed tube: the mount at the seam of a tilted loop", seam < 0.5, f"{seam} deg")
+
+
 def test_path_pieces():
     """THE COHERENCE INVARIANT. For every minting constructor, `pts` is EXACTLY
     the sampling of `pieces` at today's normative constants — bit-equal, not
@@ -6058,6 +6151,20 @@ def test_path_pieces():
     poly = _path("polyline([(0,0,0), (1,0,0), (1,2,0.5), (-1,2,0)])")
     ok("pieces: polyline is one line per span", len(poly.pieces) == 3, str(poly.pieces))
     coherent("polyline (exact)", poly, 1)
+
+    # a CLOSED catmull is a smooth loop: the point where the list starts does not
+    # change the curve (AF-173). Each span reads only its own four points, so the
+    # samples are the same bits, turned.
+    net = ["(0,0,0)", "(1,0.5,0)", "(2,-0.5,0.25)", "(0.3,-1.7,0.1)"]
+    loops = [_path(f"catmull([{', '.join(net[k:] + net[:k] + [net[k]])}])") for k in range(4)]
+    ring = list(loops[0].pts[:-1])
+    ok("pieces: a closed catmull does not depend on its first point",
+       all(_bits(lp.pts) == _bits(ring[10 * k:] + ring[:10 * k] + [ring[10 * k % 40]])
+           for k, lp in enumerate(loops)))
+    coherent("a closed catmull", loops[1], 10)
+    there = _path("catmull([(0,0,0), (1,0,0), (0,0,0)])")
+    ok("pieces: a catmull there and back has two different points — it is not a loop",
+       there.pieces[0].c1 == (0.5, 0.0, 0.0), str(there.pieces[0]))
 
     cat = _path("catmull([(0,0,0), (1,0.5,0), (2,-0.5,0.25), (3,0,0)])")
     ok("pieces: catmull is one cubic per span",
@@ -7630,7 +7737,9 @@ CASES = (
     test_loft_through,
     test_loft_sections,
     test_hull,
+    test_fill,
     test_region_round,
+    test_closed_tube_mounts,
     test_path_pieces,
     test_exact_curve,
     test_sector_rim,

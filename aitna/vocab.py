@@ -679,6 +679,12 @@ def ordinal(i):
     return _ORDINALS[i] if i < len(_ORDINALS) else f"no. {i + 1}"
 
 
+FILL_OPEN = ("`fill` needs a closed path, and the last point of this one is not its first "
+             "point. Repeat the first point at the end of the list (§9.5)")
+FILL_BENT = ("`fill` needs a path in one plane, and the points of this one are not in one "
+             "plane (§9.5)")
+
+
 def hull_arg_errors(named):
     """The E-ARG messages for the named arguments of a `hull` call: one text for both
     checkers and both evaluators (`sem.rs::hull_arg_errors`)."""

@@ -4,6 +4,7 @@ assets__lib__piston_ram.aitna I-PIVOT:1
 eval__programs__airlock_keypad.aitna I-RATIO:1
 eval__programs__align_probe.aitna I-LET:1
 eval__programs__archive_drawers.aitna I-ARRAY:1,I-COUPLE:1,I-MOUNT:3
+eval__programs__asteroid_cluster.aitna I-LABEL-NAME:1
 eval__programs__banked_curve.aitna I-DOUBLE-SIDED:2
 eval__programs__banked_racetrack.aitna I-DOUBLE-SIDED:1
 eval__programs__beacon_tower.aitna I-HOLLOW:1,I-LET:5
@@ -26,12 +27,14 @@ eval__programs__conveyor_tee.aitna I-ARRAY:2,I-LET:3
 eval__programs__cooling_towers.aitna I-LET:3
 eval__programs__cracked_hull_plate.aitna I-LABEL-NAME:1
 eval__programs__crane_trolley.aitna I-LET:1
+eval__programs__deep_sea_observatory.aitna I-LET:1
 eval__programs__dish_sensor_bowl.aitna I-DOUBLE-SIDED:1
 eval__programs__dish_sensor_bowl_v2.aitna I-RATIO:1
 eval__programs__dist_mark_probe.aitna I-RATIO:2
 eval__programs__draped_cable.aitna I-MIRROR:1
 eval__programs__drawer_cabinet.aitna I-MOUNT:3
 eval__programs__edges_probe.aitna I-LET:1
+eval__programs__escape_pod_hatch.aitna I-COUPLE:1,I-LET:2
 eval__programs__facing_probe.aitna I-RATIO:3
 eval__programs__fuel_depot.aitna I-MIRROR:1
 eval__programs__gauges.aitna I-ARRAY:4,I-LET:7
@@ -47,6 +50,7 @@ eval__programs__hydraulic_ram.aitna I-LABEL-NAME:1
 eval__programs__idle_beacon.aitna I-LET:1
 eval__programs__indicator_console.aitna I-LET:1,I-PIVOT:2
 eval__programs__inner_rib_pipe.aitna I-DOUBLE-SIDED:1
+eval__programs__inner_track_ring.aitna I-RATIO:1
 eval__programs__instrument_console.aitna I-ANIM-OVER:1,I-LET:1,I-PIVOT:2
 eval__programs__iris_hatch.aitna I-LABEL-NAME:1,I-LET:7,I-MOUNT:1,I-PIVOT:1,I-UNIFORM:4
 eval__programs__iris_vent.aitna I-PIVOT:1

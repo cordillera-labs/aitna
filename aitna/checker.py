@@ -7228,10 +7228,12 @@ class Checker:
             return T(SOLID, FIELD, SPINE)
         if h == "fill":
             t = parg(0)
-            if t.sort == PATH and not (t.has(CLOSED) and t.has(PLANAR)):
-                self.err("E-CAP", "fill of a Path needs Closed+Planar (§9.5)", e)
-                return T(SURFACE, PLANAR, ONESIDED, EDGES)
             if t.sort == PATH:
+                # the text can show an open path, and an edge of a solid is one; the
+                # build refuses the others
+                if getattr(e.pos[0], "open_path", False) \
+                        or t.has(INCIDENT) and not t.has(CLOSED):
+                    self.err("E-CAP", vocab.FILL_OPEN, e)
                 return T(SURFACE, PLANAR, ONESIDED, EDGES)
             if t.sort == SURFACE:
                 if not t.has(CLOSED):

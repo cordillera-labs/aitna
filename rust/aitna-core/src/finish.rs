@@ -873,7 +873,9 @@ pub(crate) fn resolve(
 ) -> Result<Vec<usize>, String> {
     if kind == "side" {
         let which = sel.as_str().unwrap_or("front");
-        return Ok(select::side(mesh, which == "front"));
+        let geo: crate::geo::Geo =
+            serde_json::from_value(part_geo.clone()).map_err(|e| format!("geo decode: {e}"))?;
+        return Ok(select::side(mesh, &geo, which == "front"));
     }
     match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
         "normal" => Ok(select::by_normal(

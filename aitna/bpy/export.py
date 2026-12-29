@@ -32,12 +32,17 @@ node-TRS representation"). What ships:
   rate, so the clips share the --keys-per-second rate, raised where the shortest
   one needs it for 24 keys, and --keys is refused. --fps is the old name. Channels in
   no clip are not exported (printed). The game crossfades clips by state.
+  Without a --clip list, `once` channels go into a second clip, `once`. A clip
+  that plays one time has `extras: {"aitna_playback": "once"}`: the player does
+  not repeat it, and holds its last pose.
   Material channels (emission pulses etc.) are NOT exported: glTF has no core
   material animation and the game runtime drives shared materials procedurally.
   They are listed in the summary so the consumer knows to wire them.
   Geometry-rebuilding channels can't ship in a static mesh — skipped loudly.
 """
+import json
 import os
+import struct
 import sys
 
 import bpy
@@ -109,12 +114,20 @@ def _set_rate(scene, rate):
     scene.render.fps_base = rate / scene.render.fps
 
 
+def _clip_time(metas):
+    """The loop of a clip of these channels, and True when the clip plays one time. That
+    clip ends with its longest channel (the twin is `anim::clip_time`)."""
+    periods = [m["period"] for m in metas if m.get("period")]
+    once = bool(metas) and all(plays_once(m) for m in metas)
+    return (max(periods, default=None) if once else RD._loop_timebase(periods)), once
+
+
 def _clip_keys(metas, rate, count=None):
     """`(duration, keys)` of the clip of these channels (`rigmath.clip_keys`)."""
-    T = RD._loop_timebase([m.get("period") for m in metas])
+    T, once = _clip_time(metas)
     dur = _rigmath.clip_duration(T)
     grid = _rigmath.key_grid(
-        (max(1, round(T / m["period"])) if T and m.get("period") else 1,
+        (max(1, round(T / m["period"])) if T and m.get("period") and not once else 1,
          m.get("mode") == "pingpong") for m in metas)
     if count is None and dur * rate > _rigmath.MAX_KEYS + 1e-6:
         print(f"note: a clip of {dur} s would get {dur * rate:.0f} keys at {rate} per "
@@ -153,7 +166,36 @@ def _restore_rest(empties, snap):
         e.rotation_euler = eul.copy()
 
 
-def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir):
+def plays_once(meta):
+    """Does the channel play one time? The default mode is that of
+    `rigmath.sweep_value`; the Rust writer has the same test (`anim::plays_once`)."""
+    mode = meta.get("mode")
+    if mode:
+        return mode == "once"
+    return meta.get("kind") != "angle" and not isinstance(meta.get("domain"), tuple)
+
+
+def mark_once(path, names):
+    """Write `extras: {"aitna_playback": "once"}` on the animations `names` of a GLB.
+
+    glTF 2.0 stores keyframes and says nothing about loops, so the player reads
+    this mark (spec/aitna_asset_ir.md, "Baked animation")."""
+    with open(path, "rb") as f:
+        glb = f.read()
+    size = struct.unpack_from("<I", glb, 12)[0]
+    doc = json.loads(glb[20:20 + size])
+    for a in doc.get("animations", []):
+        if a.get("name") in names:
+            a.setdefault("extras", {})["aitna_playback"] = "once"
+    text = json.dumps(doc, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    rest = glb[20 + size:]
+    with open(path, "wb") as f:
+        f.write(glb[:8] + struct.pack("<II", 20 + len(text) + len(rest), len(text))
+                + glb[16:20] + text + rest)
+
+
+def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir, hold=True):
     """Bake each named clip as its own NLA track set (glTF NLA_TRACKS mode
     turns same-named tracks into one named glTF animation).
 
@@ -170,7 +212,11 @@ def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir):
     file freezes the joints the incoming clip does not drive. The Rust writer
     (`anim::bake_named_clips`) keeps them; see RESEARCH.md's entry.
 
-    Returns [(name, loop_secs, nframes, labels)] for the summary."""
+    A clip whose channels are all `once` plays one time: it ends with its longest
+    channel. `hold=False` leaves the joints of the other clips alone, for clips that
+    run at the same time.
+
+    Returns [(name, loop_secs, nframes, labels, once)] for the summary."""
     empties = _rig_empties(rig)
     rest = _snapshot_rest(empties)
     out = []
@@ -186,13 +232,16 @@ def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir):
             continue
         _restore_rest(empties, rest)
         metas = [m for _, m in jk] + [m for _, m, _ in cp]
-        T = _rigmath.clip_duration(
-            RD._loop_timebase([m.get("period") for m in metas]))
+        T, once = _clip_time(metas)
+        if not once and any(plays_once(m) for m in metas):
+            print(f"note: clip '{cname}' mixes channels that play one time with "
+                  f"channels that repeat — it has no mark, so a player repeats it")
+        T = _rigmath.clip_duration(T)
         nframes = max(2, round(T * fps))
-        RD.drive_rig(sd, rig, jk, cp, nframes, nodes, base_dir, loop_secs=T)
+        RD.drive_rig(sd, rig, jk, cp, nframes, nodes, base_dir, loop_secs=T, once=once)
         # rest-key every joint the clip does NOT animate (full-rig pose track)
         _restore_hold = [e for e in empties
-                         if not (e.animation_data and e.animation_data.action)]
+                         if hold and not (e.animation_data and e.animation_data.action)]
         for e in _restore_hold:
             loc, rmode, quat, eul, sc = rest[e.name]
             e.location = loc.copy()
@@ -216,7 +265,7 @@ def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir):
             tr.strips.new(act.name, 1, act)
             ad.action = None
         labels = [n for n, _ in jk] + [f"{p}→{'+'.join(ts)}" for p, _, ts in cp]
-        out.append((cname, T, nframes, labels))
+        out.append((cname, T, nframes, labels, once))
     _restore_rest(empties, rest)
     return out
 
@@ -299,10 +348,21 @@ def main():
             print(f"note: material channel(s) {[n for n, _ in material]} are not "
                   f"exported (glTF core has no material animation) — drive the "
                   f"named material(s) at runtime instead")
-        if o["clips"]:
+        # A `once` channel cannot share a clip with one that repeats, so without a
+        # `--clip` list the two kinds get the clips `loop` and `once`.
+        clips, hold = o["clips"], True
+        kinds = {"loop": [], "once": []}
+        for n, m in joint_keyed + [(p, m) for p, m, _ in coupled]:
+            kinds["once" if plays_once(m) else "loop"].append(n)
+        if not clips and kinds["once"]:
+            clips, hold = [(k, v) for k, v in kinds.items() if v], False
+            if o["keys"] is not None:
+                print("note: --keys has no effect: the `once` channels need a clip of "
+                      "their own, and a Blender scene has one frame rate for all clips")
+        if clips:
             # named clips: bake each onto its own NLA track set. Any channel
             # in no clip is left out ON PURPOSE (say so, don't silently drop).
-            clipped = {c for _, chans in o["clips"] for c in chans}
+            clipped = {c for _, chans in clips for c in chans}
             allch = ({n for n, _ in joint_keyed}
                      | {p for p, _, _ in coupled})
             orphan = sorted(allch - clipped)
@@ -313,7 +373,7 @@ def main():
             # one rate for all clips: the shortest one needs MIN_KEYS, the longest
             # one has at most MAX_KEYS
             spans = []
-            for _, chans in o["clips"]:
+            for _, chans in clips:
                 ms = ([m for n, m in joint_keyed if n in chans]
                       + [m for p, m, _ in coupled if p in chans])
                 if ms:
@@ -321,10 +381,10 @@ def main():
             fps = max([o["rate"]] + [_rigmath.MIN_KEYS / t for t in spans])
             fps = min([fps] + [_rigmath.MAX_KEYS / t for t in spans])
             _set_rate(scene, fps)
-            clip_summary = bake_clips(sd, rig, o["clips"], joint_keyed,
-                                      coupled, fps, nodes, RD.BASE_DIR)
+            clip_summary = bake_clips(sd, rig, clips, joint_keyed,
+                                      coupled, fps, nodes, RD.BASE_DIR, hold)
             scene.frame_start = 1
-            scene.frame_end = max((nf for _, _, nf, _ in clip_summary),
+            scene.frame_end = max((nf + one for _, _, nf, _, one in clip_summary),
                                   default=2)
         elif joint_keyed or coupled:
             _, nframes = _clip_keys([m for _, m in joint_keyed]
@@ -348,6 +408,9 @@ def main():
 
     export(o["out"], root_name, anim=bool(labels or clip_summary),
            nla=bool(clip_summary))
+    once = {c[0] for c in clip_summary if c[4]}
+    if once:
+        mark_once(o["out"], once)
 
     mats = sorted({m.name for m in bpy.data.materials
                    if m.users and not m.name.startswith("aitna_clay")})
@@ -356,9 +419,9 @@ def main():
     if labels:
         print(f"  clips: 1 baked loop [{', '.join(labels)}]"
               + (f", {loop_secs}s period" if loop_secs else ""))
-    for cname, T, nf, clabels in clip_summary:
-        print(f"  clip '{cname}': [{', '.join(clabels)}]  {T}s loop, "
-              f"{nf} frames")
+    for cname, T, nf, clabels, one in clip_summary:
+        print(f"  clip '{cname}': [{', '.join(clabels)}]  {T}s "
+              f"{'one time' if one else 'loop'}, {nf} frames")
 
 
 if __name__ == "__main__":

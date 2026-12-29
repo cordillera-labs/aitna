@@ -1669,7 +1669,7 @@ impl Sem {
                 let last = pts[pts.len() - 1];
                 closed = (0..3).all(|k| (pts[0][k] - last[k]).abs() < 1e-9);
                 samples = if hname == "catmull" {
-                    pm_catmull_rom(&pts, 10)
+                    crate::pathmath::catmull_rom(&pts, 10)
                 } else {
                     pts
                 };
@@ -9295,8 +9295,17 @@ impl Sem {
             "fill" => {
                 let subj = self.parg(pos, 0);
                 if subj.sort == PATH {
-                    if !(subj.has(CLOSED) && subj.has(PLANAR)) {
-                        self.err("E-CAP", "fill of a Path needs Closed+Planar".into());
+                    // the text can show an open path, and an edge of a solid is one; the
+                    // build refuses the others
+                    if pos.first().is_some_and(|p| p.open_path.get())
+                        || (subj.has(INCIDENT) && !subj.has(CLOSED))
+                    {
+                        self.err(
+                            "E-CAP",
+                            "`fill` needs a closed path, and the last point of this one is not \
+                             its first point. Repeat the first point at the end of the list"
+                                .into(),
+                        );
                     }
                     t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                 } else if subj.sort == SURFACE {
@@ -13963,37 +13972,6 @@ fn pm_turn(u: [f64; 3], v: [f64; 3]) -> f64 {
     }
     let d = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (nu * nv);
     libm::acos(d.clamp(-1.0, 1.0))
-}
-
-/// `pathmath.catmull_rom` (pathmath.py 10) — uniform Catmull-Rom through `p` with
-/// endpoint doubling; `spp` samples per span.
-fn pm_catmull_rom(p: &[[f64; 3]], spp: usize) -> Vec<[f64; 3]> {
-    if p.len() < 2 {
-        return p.to_vec();
-    }
-    let mut ext = Vec::with_capacity(p.len() + 2);
-    ext.push(p[0]);
-    ext.extend_from_slice(p);
-    ext.push(p[p.len() - 1]);
-    let mut out = Vec::new();
-    for i in 1..ext.len() - 2 {
-        let (p0, p1, p2, p3) = (ext[i - 1], ext[i], ext[i + 1], ext[i + 2]);
-        for s in 0..spp {
-            let t = s as f64 / spp as f64;
-            let (t2, t3) = (t * t, t * t * t);
-            let mut pt = [0.0f64; 3];
-            for k in 0..3 {
-                pt[k] = 0.5
-                    * ((2.0 * p1[k])
-                        + (-p0[k] + p2[k]) * t
-                        + (2.0 * p0[k] - 5.0 * p1[k] + 4.0 * p2[k] - p3[k]) * t2
-                        + (-p0[k] + 3.0 * p1[k] - 3.0 * p2[k] + p3[k]) * t3);
-            }
-            out.push(pt);
-        }
-    }
-    out.push(p[p.len() - 1]);
-    out
 }
 
 /// `pathmath.sustained_turn_fraction` (pathmath.py 90) — the fraction of arc length

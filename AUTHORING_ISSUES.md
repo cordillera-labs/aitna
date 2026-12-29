@@ -3713,7 +3713,9 @@ Before the fix, the way around was to scale the profile and write the distance.
 
 **Kind:** Rust realizer, SILENT · found in the rebuild of `night_runner` (2026-12-28)
 
-**STATUS — OPEN, untriaged.** Not checked in the Blender reference.
+**STATUS — FIXED (2026-12-28), with AF-171.** The whole front of the panel gets the paint: 2.91 m².
+The front of `loft([a, b, …])` is `∂p₁ × ∂p₂`. For the ribs below it looks DOWN, so the outer skin
+is `hood.back`.
 
 ```
 x = shape {
@@ -5188,6 +5190,134 @@ cases cannot find them. The gate needs no Blender. **First step, cheap:** print 
 of solid slots that `texture_equiv` leaves out, so that a loss of coverage is visible.
 
 ---
+
+## AF-171 — `.front` and `.back` swap when a `double_sided` sheet turns
+
+**Kind:** silent wrong output, both kernels · found in eval round r53, `festival_banner` (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** Both kernels now read the side from the sheet of the slab (op-sem
+§3.4). The text below is the state before the fix.
+
+```
+x = shape {
+  part p = quad(1, 1) |> double_sided(front: a, back: b) |> thicken(0.1) |> rotx(pi/2)
+  finish p.front with: material(base_colour: (1, 0, 0))
+  finish p.back with: material(base_colour: (0, 1, 0))
+}
+```
+
+`rotx(pi/2)` turns the front from `+Z` to `-Y`. The red paint is on the `+Y` side. `_polys_side` in
+`aitna/bpy/render.py` and `select::side` in Rust take the side whose WORLD normal is positive on the
+thin axis. `rotx(1)`, `rotx(1.7)` and `roty(-pi/2)` give the swap too. The banner has the wrong
+colour toward the street, and the check, the build and the review are silent.
+
+**Proposed fix.** The one of AF-81: `thicken` records the side of each face, and `.front` reads it.
+
+## AF-172 — `fill` refuses every closed curve that an author draws
+
+**Kind:** the checker refuses what the reference builds · found in r53 by two of two authors (2026-12-28)
+
+**STATUS — FIXED in both checkers and in both builds (2026-12-29).** The text below is the state before the fix. `path |> fill` also gave no mesh.
+
+`fill(catmull([a, …, a]))`, `fill(polyline([a, …, a]))` and `fill(∂ (disc(0.5)))` are `E-CAP` ("needs
+Closed+Planar"). `circle` and `rect` pass, and for those `disc` and `quad` are shorter. The Blender
+backend builds a good solid from the refused `catmull`. The third form was the example in the
+cheatsheet.
+
+**Proposed fix.** Give a path with equal first and last points, all in one plane, the marks `Closed`
+and `Planar`, as `extrude` and `sweep` treat it already.
+
+## AF-173 — a closed `catmull` has a corner at its first point
+
+**Kind:** wrong shape, silent · found in r53 on `pebble_tray` and `kidney_side_table` (2026-12-28)
+
+**STATUS — FIXED (RATIFIED by Alex 2026-12-29).** The law is in op-sem §3.7.1, "The control points of
+a `catmull`", and the reason is in DECISIONS. The text below is the state before the fix.
+
+`pathmath.catmull_rom` doubled the end points, also when the first and the last point were equal. So
+"one smooth closed curve" had a visible corner: 63° in `catmull_elbow_probe`, 67° in
+`conveyor_curved`.
+
+## AF-174 — the GLB does not say that an `animate … once` plays one time
+
+**Kind:** lost statement in the export · found in r53 on `escape_pod_hatch` (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** The rule is in `spec/aitna_asset_ir.md`, "Baked
+animation". Since 2026-12-29, `aitna/bpy/export.py` and the material channels follow it too.
+The text below is the state before the fix.
+
+All channels went into one clip with the name `loop`, and nothing in the file said that some were `once`. A player that repeats clips closes the hatch in one frame every 4 s.
+glTF has no such flag. **Proposed fix.** Put `once` channels in their own clip, and write the mode in
+the `extras` of the animation.
+
+## AF-175 — a tapered prism has no faces that an author can use
+
+**Kind:** missing construct · found in r53 on `clad_reactor_pod` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** The brief asks for an armour plate on each side of a tapered seven-sided
+body. `prism` has no taper, and `faces(…)` of a `loft` is `E-CAP`. The author computed
+eight corners by hand and used `hull`: 60 lines for one idea.
+
+## AF-176 — a probe of a stamped body left records of copies that do not exist
+
+**Kind:** wrong instance records, Python only · found with `deep_sea_observatory` of r53 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** `linear(count: 2) on (spherical on s @ …) of { inner }` evaluates the
+body one time to see if it is a mark (`_maybe_distributed_mark`). When `inner` holds an array, that
+probe recorded its copies as `b::0`, `b::1` and so on, beside the true `p::0__b::0`. The IDE reads
+these records. Rust was right. The probe now runs in `instance_records.suspended`.
+
+## AF-177 — a mount on a closed tube does not use the frames of the tube
+
+**Kind:** wrong placement, silent, both kernels · found with AF-173 (2026-12-29)
+
+**STATUS — FIXED, both kernels (2026-12-29).** The law is in op-sem §3.7.1, "The frames of a sweep". The
+chart has the closed branch of the realizer, and the tests grade it against the exact surface. The text
+below is the state before the fix. One of 24 pads of `inner_track_ring` moves 14 mm, and five of 16 pods
+of `orbital_ring` move 1 mm to 5 mm.
+
+The realizer turns the section along a closed rail with
+`_section_frames(pts, closed)`: the tangent at the seam reads both neighbours, and the twist that a
+loop out of one plane collects is spread along the rail. The chart of the same tube
+(`chart._section_frames`, `chart.rs::section_frames`) knows no closed rail. MEASURED, chart against
+realizer: on a circle or a flat loop, only the frame at the seam is wrong, by 4° to 6°. On a tilted
+loop of five points, the error grows along the rail to 23°. A round tube hides most of it. On a
+square section, a stud leaves the face.
+
+## AF-178 — two ring assets do not show what their text says
+
+**Kind:** wrong assets, silent · found with AF-177 (2026-12-29)
+
+**STATUS — FIXED in both files (2026-12-29); the proposed rule is OPEN.** The
+text below is the state before the fix. Both files were valid, and no review rule fired.
+- `orbital_ring`: 16 pods "around the ring" stand in one clump on 1/16 of it. `spread: (pod_pitch, 0)`
+  was a pitch for each axis in r14. When a charted `linear` got one axis (`b7fd150`), it became the RANGE
+  from `pod_pitch` to 0. That commit missed this file. Fix: remove `spread:`, since a bare `linear` fills
+  the ring.
+- `inner_track_ring`: the pads "on the inward-facing wall" are on the outside. Its text says that `v = 0.5`
+  is the inner equator, but op-sem §3.8 says that `v = 0` is. Fix: `at: (0.5, 0)` on the whole wall.
+
+**Proposed rule.** A range that runs down to 0, `spread: (a, 0)`, is almost always the old spelling. The
+checker can steer to `spread: a`.
+
+## AF-179 — a chain of `smoothmin` loses volume at each step
+
+**Kind:** shape error, silent, both kernels · found in r53 on `ergonomic_saw_grip` (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Each `smoothmin` meshes its result on a voxel of `0.18 k`, and the next
+one samples that mesh again. MEASURED against the field formula of the kernels on a 1 mm grid, with
+the volume of the faceted operands (`k: 0.012`, solids of 9 mm to 30 mm):
+
+| blends | formula | Rust | Blender |
+|---|---|---|---|
+| 1 | 73.9 cm³ | -1.0 % | -1.3 % |
+| 5 | 228.8 cm³ | -1.5 % | -2.5 % |
+| 9 | 303.1 cm³ | -2.2 % | -3.8 % |
+
+So the kernels also differ from each other, by 2.3 % after 12 blends. The cause is read from the code
+and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `smoothmin` of a
+`smoothmin` keeps the field, and the chain meshes one time at its end. The draft plan
+`2026-12-29-field-sort.md` (not ratified, and not on `main` yet) names the same hidden step.
 
 ## AF-252 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
 
