@@ -473,6 +473,8 @@ pub fn synthesize_source(
     let Some(hit) = nearest(&mesh, point) else {
         return Ok((Vec::new(), shape_name.to_string()));
     };
+    let part_geo: crate::geo::Geo =
+        serde_json::from_value(node.geo.clone()).map_err(|e| format!("geo decode: {e}"))?;
     let snapped = snap(normal.unwrap_or_else(|| tri_normal(&mesh, hit)));
     let mut out = synthesize_asset(&asset, part, point, Some(snapped))?;
     let mut env = crate::eval::Env::from_body_with_params(
@@ -488,7 +490,7 @@ pub fn synthesize_source(
         let Ok(geo) = env.eval(value).and_then(crate::eval::Val::geo) else {
             continue;
         };
-        let faces = select::faces_from(&mesh, &geo);
+        let faces = select::faces_from(&mesh, &part_geo, &geo);
         if !faces.contains(&hit) {
             continue;
         }
@@ -536,7 +538,7 @@ pub fn synthesize_source(
             let Ok(geo) = env.eval(expression).and_then(crate::eval::Val::geo) else {
                 continue;
             };
-            let faces = select::faces_from(&mesh, &geo);
+            let faces = select::faces_from(&mesh, &part_geo, &geo);
             if !faces.contains(&hit) || faces.len() >= mesh.tris.len() {
                 continue;
             }

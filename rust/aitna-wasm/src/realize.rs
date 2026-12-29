@@ -191,7 +191,15 @@ pub fn realize_glb(
         };
         let resolver = aitna_core::modules::Resolver::default();
         realize_envelope(
-            src, path, &params, &clips, None, &resolver, prof, aitna_core::texbake::TexRes::Auto, keys,
+            src,
+            path,
+            &params,
+            &clips,
+            None,
+            &resolver,
+            prof,
+            aitna_core::texbake::TexRes::Auto,
+            keys,
         )
     })
 }
@@ -277,7 +285,10 @@ pub fn realize_glb_native(
 ) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
-        if texture_size.px().is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048 | 4096)) {
+        if texture_size
+            .px()
+            .is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048 | 4096))
+        {
             return fail("texture-size: expected auto, 256, 512, 1024, 2048, or 4096".into());
         }
         let params = match parse_params(params_json) {
@@ -2191,7 +2202,11 @@ fn solid_bakes(
 }
 
 /// Collect the inputs of every SOLID slot (see [`SolidPlan`]).
-fn solid_plan(parts: &[PartOut], base_dir: Option<&Path>, texture_size: aitna_core::texbake::TexRes) -> SolidPlan {
+fn solid_plan(
+    parts: &[PartOut],
+    base_dir: Option<&Path>,
+    texture_size: aitna_core::texbake::TexRes,
+) -> SolidPlan {
     use aitna_core::{atlas, texbake};
     let mut accs: BTreeMap<String, SolidAcc> = BTreeMap::new();
     let mut not_solid: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -2445,17 +2460,20 @@ impl SolidPlan {
                     )
                 }
                 size => {
-                    let lay = atlas::Atlas::layout(&acc.tris, &density, size.px(), texbake::AUTO_MAX_PX);
-                    if size.px().is_some() || lay.scale >= texbake::AUTO_HOLD {
+                    let lay =
+                        atlas::Atlas::layout(&acc.tris, &density, size.px(), texbake::AUTO_MAX_PX);
+                    let mut axes = vec![[0.0f64; 2]; self.n_parts];
+                    for &p in &parts_of_slot {
+                        for (_, n) in &rest {
+                            let k = atlas::density_axes(n, self.spans[p]);
+                            axes[p] = [axes[p][0].max(k[0]), axes[p][1].max(k[1])];
+                        }
+                    }
+                    let need = |p: &usize| axes[*p][0].max(axes[*p][1]) / density[*p];
+                    let need = parts_of_slot.iter().map(need).fold(0.0, f64::max);
+                    if size.px().is_some() || lay.scale >= need {
                         lay
                     } else {
-                        let mut axes = vec![[0.0f64; 2]; self.n_parts];
-                        for &p in &parts_of_slot {
-                            for (_, n) in &rest {
-                                let k = atlas::density_axes(n, self.spans[p], texbake::AUTO_HOLD);
-                                axes[p] = [axes[p][0].max(k[0]), axes[p][1].max(k[1])];
-                            }
-                        }
                         let mut fine = atlas::Atlas::layout_texel(
                             &acc.tris,
                             &axes,
@@ -2463,7 +2481,7 @@ impl SolidPlan {
                             texbake::FINE_MAX_ROWS,
                         );
                         // `density_held` is the share of the full density in each case
-                        fine.scale = fine.scale.min(1.0) * texbake::AUTO_HOLD;
+                        fine.scale = fine.scale.min(1.0) * need;
                         // A pattern that the largest raster cannot show gains nothing
                         // from it, and noise that no texel resolves does not compress.
                         if fine.scale >= atlas::COARSE_HELD {
@@ -3040,8 +3058,17 @@ fn gltf_material(
             let px = tree_px(&tree.node, texture_size).filter(|_| tree.node.constant().is_none());
             px.map(|px| {
                 let (png, _, _) = bank.baked(
-                    format!("normaltree|{normal_def}|{px}|{chart}|{:x}", (uv_unit as f32).to_bits()),
-                    || (texbake::bake_normal_tile(&tree.node, px, uv_unit).png(), None, false),
+                    format!(
+                        "normaltree|{normal_def}|{px}|{chart}|{:x}",
+                        (uv_unit as f32).to_bits()
+                    ),
+                    || {
+                        (
+                            texbake::bake_normal_tile(&tree.node, px, uv_unit).png(),
+                            None,
+                            false,
+                        )
+                    },
                 );
                 (bank.add(png, "image/png", false, bin, views), None)
             })

@@ -1,10 +1,9 @@
 # A finish in two layers, and a composed `normal:`
 
-Status, by part. The user accepted version B of the brushed steel as the first material of the library
-and a composed `normal:` on 2026-12-29 ("Version B looks good enough to be the first material. Combined
-textures are acceptable"). A measured prototype of both is on the branch `proto/two-layer`. The size of
-the default raster, below, is BUILT and NOT recorded as a decision: the session that built it has the
-user's words only through another session.
+Status, by part. RATIFIED by the user on 2026-12-29 (DECISIONS): version B of the brushed steel is the
+first material of the library, `normal:` takes a composed texture, and the size of a default raster
+follows the finest pattern. The largest size and its cost are NOT ruled: the numbers are below. The
+branch `proto/two-layer` holds the first prototype.
 
 ## The measurements (2026-12-29, 4 cores, release build)
 
@@ -91,20 +90,27 @@ suites too, so compare them with each other only as an order of size.
   curved part needs a coordinate that is continuous over the part (a chart) or a blend of three
   projections, which core glTF cannot say. The unique raster has neither problem and costs the most.
 
-## The size of the default raster (BUILT, waits for the word of the user in DECISIONS)
+## The size of the default raster (BUILT; the limit waits for a ruling)
 
-- **The rule.** A raster of at most 1024 px stays when it holds 12 texels for one repeat of the finest
-  pattern (`texbake::AUTO_HOLD`, a quarter of what `atlas::density` asks). Otherwise the exporter takes
-  the smallest raster that holds 12, with fine texels along `X` only for a `wave`.
-- **Why 12.** Measured on the 344 models that export:
+- **The rule.** A raster of at most 1024 px stays when it holds enough texels for one repeat of each
+  pattern: 12 for a smooth one, a quarter of what `atlas::density` asks (`texbake::AUTO_HOLD`), and half
+  of it for one with hard edges, which is 20 for `dots` (`EDGE_HOLD`). Otherwise the exporter takes the
+  smallest raster that holds them, with fine texels along `X` only for a `wave`.
+- **Why these numbers.** Measured on the 344 models that export:
 
-  | Texels for a repeat | Models that change | Their files | Their GPU memory |
+  | Share for a smooth pattern, for a hard edge | Models that change | Their files | Their GPU memory |
   |---|---|---|---|
-  | 48, the full density | 31 | 89 to 275 MB | 552 to 5165 MB |
-  | 24 | 29 | 86 to 213 MB | 502 to 3058 MB |
-  | 12, with the last rule below | 17 | 59 to 92 MB | 348 to 1204 MB |
+  | 1, 1 | 31 | 89 to 275 MB | 552 to 5165 MB |
+  | ¼, 1 | 26 | 76 to 117 MB | 463 to 2236 MB |
+  | **¼, ½** | **25** | **76 to 112 MB** | **440 to 1682 MB** |
+  | ¼, ¼ | 17 | 59 to 92 MB | 348 to 1204 MB |
 
-  The other 327 are equal byte for byte.
+  The other 319 are equal byte for byte.
+- **Beside the direct viewport**, `night_runner` from near: the mean difference of a pixel was 0.97 of 255,
+  it is 0.56 with a quarter for each pattern, and 0.39 with the rule. The 99th percentile went from 24 to
+  15 and to 10. The dots of the livery were blurs, and are discs with a slightly rough edge now.
+- **What it costs there:** `night_runner` goes from 14.7 to 16.2 MB, and its textures from 22 to 246 MB of
+  GPU memory. The full export in the browser took 26 s on a loaded machine.
 - **The limit** is 4096 × 4096, and 4096 × 2048 in the browser, where the full square took 593 MB of wasm
   memory and 25 s.
 - **A pattern that the limit cannot show keeps the raster of 1024** and gives the warning of AF-294. Noise

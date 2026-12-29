@@ -1,0 +1,55 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "cone"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "fan"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "nose"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "sheet"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "wall"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "cone",
+    "fan",
+    "fin",
+    "nose",
+    "rod",
+    "sheet",
+    "wall"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/segment_fields_probe.aitna",
+  "shape": "segment_fields_probe",
+  "tier": "animation"
+}

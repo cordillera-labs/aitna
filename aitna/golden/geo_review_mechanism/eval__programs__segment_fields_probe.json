@@ -1,0 +1,19 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "cone",
+    "fan",
+    "fin",
+    "nose",
+    "rod",
+    "sheet",
+    "wall"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/segment_fields_probe.aitna",
+  "shape": "segment_fields_probe",
+  "tier": "mechanism"
+}
