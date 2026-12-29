@@ -56,6 +56,15 @@ def axes_up(t, up):
     return x, _cross(t, x)
 
 
+PLAIN = ((0, 1, 0), (1, 0, 0), (0, 0, 1), (1, 1, 0), (1, -1, 0), (0, 1, 1), (1, 0, 1), (0, -1, 1), (-1, 0, 1))
+
+
+def across(ts):
+    """A plain direction across each of `ts`: the first with 25° to spare, else the widest."""
+    margin = {c: min(_len(_cross(_unit(c), t)) for t in ts) for c in PLAIN}
+    return next((c for c in PLAIN if margin[c] > 0.42), max(PLAIN, key=margin.get))
+
+
 def parallel_up(pts, up):
     """The message for an `up:` with no answer somewhere on the rail `pts`, or None. The rail has the
     direction of `up` at a point, or passes through it between two points."""
@@ -79,8 +88,7 @@ def parallel_up(pts, up):
         walked += seg[i] if i < len(seg) else 0.0
     if at is None:
         return None
-    fix = max(((0, 1, 0), (1, 0, 0), (0, 0, 1), (1, 1, 0), (1, 0, 1), (0, 1, 1)),
-              key=lambda c: min(_len(_cross(_unit(c), t)) for t in tg))
+    fix = across(tg)
     where = "at its start" if at == 0 else f"at {100 * at:.0f} % of its length"
     return (f"E-ARG: the rail of this `sweep` runs along `up: ({', '.join(f'{c:g}' for c in up)})` {where}, "
             f"so `up:` gives the profile no direction there. Write a direction across the rail, "

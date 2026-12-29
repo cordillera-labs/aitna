@@ -326,21 +326,10 @@ fn short(v: f64) -> String {
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
 }
 
-/// A direction that lies across each rail of `ts` at each point, with the widest margin.
-fn up_for(ts: &[Read]) -> Option<[f64; 3]> {
-    let fit = |u: &[f64; 3]| {
-        let n = u.iter().map(|c| c * c).sum::<f64>().sqrt();
-        let along = |t: &[f64; 3]| (0..3).map(|k| u[k] * t[k]).sum::<f64>().abs() / n;
-        1.0 - ts.iter().flat_map(|r| r.all.iter()).map(along).fold(0.0, f64::max)
-    };
-    let mut best = ([0.0; 3], 0.015);        // 10° from each rail
-    for u in [[0., 1., 0.], [1., 0., 0.], [1., 1., 0.], [1., -1., 0.], [0., 1., 1.], [1., 0., 1.], [0., -1., 1.], [-1., 0., 1.]] {
-        let f = fit(&u);
-        if f > best.1 + 1e-6 {
-            best = (u, f);
-        }
-    }
-    (best.1 > 0.015).then_some(best.0)
+/// A direction that lies 10° or more from each rail of `reads` at each point.
+fn up_for(reads: &[Read]) -> Option<[f64; 3]> {
+    let (up, margin) = crate::frame_law::across(reads.iter().flat_map(|r| r.all.iter()));
+    (margin > 0.17).then_some(up)
 }
 
 fn advisory(reads: &[Read], how: &str) -> Advisory {

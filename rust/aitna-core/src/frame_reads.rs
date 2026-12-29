@@ -78,7 +78,7 @@ fn push(kind: Kind, span: Span, t: [f64; 3], all: impl FnOnce() -> Rc<[[f64; 3]]
 pub(crate) fn note_stated(span: Span, pts: &[[f64; 3]], up: [f64; 3]) {
     if SINK.with(|s| s.borrow().is_some()) {
         if let Some((at, turn, t)) = crate::frame_law::fastest_turn(pts, up) {
-            note(Kind::Stated { up, at, turn, fix: crate::frame_law::across(pts) }, span, t);
+            note(Kind::Stated { up, at, turn, fix: crate::frame_law::across(crate::frame_law::rail_tangents(pts).iter()).0 }, span, t);
         }
     }
 }

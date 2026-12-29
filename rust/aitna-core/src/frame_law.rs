@@ -120,17 +120,20 @@ pub fn rail_tangents(pts: &[V3]) -> Vec<V3> {
     tangents(if closed { &pts[..pts.len() - 1] } else { pts }, closed)
 }
 
-/// The plain direction that is farthest from each tangent of a rail.
-pub fn across(pts: &[V3]) -> V3 {
-    let tg = rail_tangents(pts);
-    let margin = |c: &V3| tg.iter().map(|&t| len(cross(unit(*c), t))).fold(f64::MAX, f64::min);
-    let mut fix = [0.0, 1.0, 0.0];
-    for c in [[1., 0., 0.], [0., 0., 1.], [1., 1., 0.], [1., 0., 1.], [0., 1., 1.]] {
-        if margin(&c) > margin(&fix) {
-            fix = c;
-        }
-    }
-    fix
+/// The plain directions to offer for an `up:`, an axis first.
+const PLAIN: [V3; 9] = [
+    [0., 1., 0.], [1., 0., 0.], [0., 0., 1.], [1., 1., 0.], [1., -1., 0.], [0., 1., 1.], [1., 0., 1.],
+    [0., -1., 1.], [-1., 0., 1.],
+];
+
+/// A plain direction across each of the directions `ts`, and the sine of its smallest angle to one.
+/// The first one with 25° to spare wins, so an axis comes before a diagonal, and without one the
+/// widest.
+pub fn across<'a>(ts: impl Iterator<Item = &'a V3> + Clone) -> (V3, f64) {
+    let margin = |c: V3| ts.clone().map(|&t| len(cross(unit(c), t))).fold(f64::MAX, f64::min);
+    let all = PLAIN.map(|c| (c, margin(c)));
+    let best = all.iter().fold(all[0], |a, &b| if b.1 > a.1 + 1e-9 { b } else { a });
+    all.into_iter().find(|c| c.1 > 0.42).unwrap_or(best)
 }
 
 /// The message for an `up:` with no answer somewhere on the rail `pts`. The rail has the direction
@@ -158,7 +161,7 @@ pub fn parallel_up(pts: &[V3], up: V3) -> Option<String> {
         walked += seg.get(i).copied().unwrap_or(0.0);
     }
     let at = at?;
-    let fix = across(pts);
+    let fix = across(tg.iter()).0;
     let show = |v: V3| v.map(|c| c.to_string()).join(", ");
     let place =
         if at == 0.0 { "at its start".into() } else { format!("at {:.0} % of its length", 100.0 * at) };
