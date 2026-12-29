@@ -9,6 +9,29 @@ It is the base for
 consumers from
 [2026-11-04-domain-field-algebra-and-specialized-consumers.md](2026-11-04-domain-field-algebra-and-specialized-consumers.md).
 
+## 0. The rule: a small core, and sugar on top
+
+The user's direction (2026-12-29): the language can have much sugar for textures and
+colours, but the ordered algebra must state the geometric and mathematical properties of
+the fields, because the language is built on it. Composition comes from the denotation.
+Lintable animation is the evidence: no plan asked for it. It followed because a joint
+denotes a motion, and a pose is a value that the checker can evaluate.
+
+Three conditions follow:
+
+1. **Each sugar has a core term.** The spec writes that term. The two spellings give the
+   same IR, as `rot(θ, about: p)` and its three matrices do now (op-sem §3.2). The
+   generative tester checks the pair.
+2. **A form with no core term is not sugar.** It is a new primitive, and it needs a
+   denotation, its laws and a ruling. "The GLB writer can do it" is not a denotation.
+3. **An error speaks in the words of the author.** A person who writes `texture(…)` reads an
+   error about the texture. The core term is available on request, not by default.
+
+The core that this plan proposes: the shapes with their set operations; the fields with
+their pointwise operations; the maps between spaces; and `distance` and `inside` between
+the first two. Test each present feature against it. A feature that does not fit shows an
+error in the core or in the feature, and both are worth knowing before a build.
+
 ## 1. What exists
 
 - **Shapes have an algebra.** `∪`, `∩` and `∖` on `Solid` are the operations on sets, and
@@ -171,7 +194,8 @@ one mapping at the finish, the decode of an image, and `*` that lifts.
 
 ## 6. Work, in order
 
-1. **On paper:** write the laws of §2 and §3 as judgments beside op-sem §2 and §3. List
+1. **On paper:** write the core term of each present texture, material, blend and motion form
+   (§0), and list those that have none. Then write the laws of §2 and §3 as judgments beside op-sem §2 and §3. List
    each use of the capability `Field` and give it a new name, for example `Distance`.
 2. **Laws in the generative tester:** the two order laws, the blend law, and pullback.
 3. **One evaluator** for the present `Texture`, with no change of output (goldens hold).
