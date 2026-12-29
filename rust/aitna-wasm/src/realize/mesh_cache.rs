@@ -42,7 +42,7 @@ type Normals = Vec<[[f64; 3]; 3]>;
 /// What an entry holds. The keys of the two kinds differ in their first byte.
 #[derive(Clone, Debug, PartialEq)]
 enum Kept {
-    Shape(Realized),
+    Shape(Box<Realized>),
     Normals(Normals),
 }
 
@@ -145,10 +145,13 @@ pub(super) fn realize_part_cached(
         let hit = STORE.with(|s| s.borrow_mut().get(&key));
         aitna_core::timings::note_mesh_cache(hit.is_some());
         if let Some(Kept::Shape(value)) = hit {
-            return value;
+            return *value;
         }
         let value = make();
-        STORE.with(|s| s.borrow_mut().put(key, &Kept::Shape(value.clone())));
+        STORE.with(|s| {
+            s.borrow_mut()
+                .put(key, &Kept::Shape(Box::new(value.clone())))
+        });
         value
     })?;
     Ok(placed.map(|p| {
@@ -188,8 +191,10 @@ fn size_of(value: &Kept) -> usize {
             + heap(&m.copies)
     };
     match value {
-        Kept::Shape(Ok(m)) => m.as_ref().map_or(0, mesh),
-        Kept::Shape(Err(msg)) => msg.len(),
+        Kept::Shape(made) => match made.as_ref() {
+            Ok(m) => m.as_ref().map_or(0, mesh),
+            Err(msg) => msg.len(),
+        },
         Kept::Normals(n) => heap(n),
     }
 }
@@ -201,7 +206,7 @@ mod tests {
     fn cube(m: f64) -> Kept {
         let mut mesh = Mesh::default();
         mesh.pos = vec![[m; 3]; 100];
-        Kept::Shape(Ok(Some(mesh)))
+        Kept::Shape(Box::new(Ok(Some(mesh))))
     }
 
     #[test]
@@ -224,7 +229,7 @@ mod tests {
     #[test]
     fn an_entry_over_the_cap_is_not_stored() {
         let mut s = Store::new(1000);
-        let no = Kept::Shape(Err("no".into()));
+        let no = Kept::Shape(Box::new(Err("no".into())));
         s.put(b"small".to_vec(), &no);
         s.put(b"big".to_vec(), &cube(1.0));
         assert!(s.get(b"big").is_none());
