@@ -723,7 +723,7 @@ it explicitly or apply `f` before grouping.
 ### 3.6 Coercions (explicit representation swap)
 
 ```
-mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
+mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)        E-UNBUILT
 field : Solid          → Solid{Field}           (DROP Faces,Edges)
 hull  : Group | value… → Solid{Field,Faces,Edges}   (one or more operands)
                        | Surface{Planar,OneSided,Edges}   (the text shows one plane, or `flat: true`)
@@ -2614,6 +2614,10 @@ ordinary value expression, not only in a stamp body:
 - bare `S` = instantiate helper shape `S` with its default params
 - `S(args…)` = instantiate helper shape `S` with explicit param binding
 
+An argument is evaluated in the scope of the call. A default is evaluated in the scope of
+`S`: it reads the `let`s, the params (with the values that the call gives) and the file of
+`S`, and no name of the caller.
+
 Both forms evaluate to the same kind of value-level sub-assembly (`Group{rig}` if
 the helper has joints), and rigid pipes on top preserve that value-level rig:
 `S |> move (...) |> rotz a`. This is VALUE-level reuse, not a membership edge by
@@ -2799,8 +2803,8 @@ E-NAME       unresolved name / use-before-decl across the dep graph
 E-BIND       bare assignment, or wrong binding form for the value, or a
              reserved word as the name (GRAMMAR_SPEC §1.4)
 E-UNBUILT    a word of the language that no kernel builds yet. The message names
-             the spelling to use now. Today the only one is `superfrustum`
-             (DEFERRED).
+             the spelling to use now. Today: `superfrustum`
+             (DEFERRED) and `mesh`.
 E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
@@ -3077,6 +3081,8 @@ is the one missing shaper; `period:`/`rate:` is the one missing timebase.
 
 ```
 E-SORT       ease: arg (or an Ease combinator operand) is not an Ease
+E-ANIM       an animated value goes into a mesh: an argument of a head that makes a shape,
+             by name or by position (`vocab.builds_mesh`), or a count of parts on each head
 E-ANIM       period: and rate: given together (mutually exclusive)
 E-CONSTR     period:/rate: literal ≤ 0
 W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not error

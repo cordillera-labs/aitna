@@ -56,8 +56,9 @@ smaller one uses 2×2. A raster on the unwrap of a part uses 2×2 at each size.
 
 `--texel-size LENGTH`, for example `--texel-size 0.2mm`, states the detail as a
 length instead. The raster then follows the size of the part, up to 4096 pixels.
-A `wave` varies along X only, so a brushed grain gets fine texels on that axis and
-coarse ones on the other. A `wave`, `noise` or `checker` leaf that is finer than
+Texels are square, so that no pattern blurs at a distance. A material of `wave`
+patterns alone varies along X only, and its texels are 8 times longer on the other
+axis. A `wave`, `noise` or `checker` leaf that is finer than
 half a texel bakes as its mean, because its samples would make a false pattern.
 When the limit of the raster makes the texels longer than the length, the export
 says so with the length that it holds. Without `--texel-size`, the export gives the

@@ -132,7 +132,9 @@ def main(argv: list[str] | None = None) -> int:
     drifted: list[str] = []
     created: list[str] = []
 
-    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
+    # `aitna/environments/` is too large for the gates (its README)
+    files = sorted(f for f in glob.glob('aitna/**/*.aitna', recursive=True)
+                   if not f.startswith('aitna/environments/'))
     for path in files:
         name = slug(path)
         src = open(path).read()  # the corpus IS post-freeze: the twin is the source

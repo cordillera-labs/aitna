@@ -1293,6 +1293,7 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
     coverage_fail = 0
     rows: list[tuple[str, str, str, str, float, float]] = []
     worst = (1.0, "", "")
+    trees: dict[str, tuple[int, int]] = {}      # asset -> (texture trees, graded textures)
     for rel in files:
         with contextlib.ExitStack() as stack:
             if timing is not None:
@@ -1311,6 +1312,8 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
                     asset_errors += 1
                 continue
             recs = env.get("textures", [])
+            if env.get("trees"):
+                trees[rel] = (env["trees"], len(recs))
             if pyerr is None and len(recs) != len(pyd):
                 coverage_fail += 1
                 rows.append((rel, "-", "COVERAGE",
@@ -1334,7 +1337,7 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
 
     return {"counts": counts, "asset_errors": asset_errors,
             "coverage_fail": coverage_fail, "rows": rows, "worst": worst,
-            "assets": len(files)}
+            "assets": len(files), "trees": trees}
 
 
 # ================================================================ selftest ==
@@ -1564,6 +1567,13 @@ def main() -> int:
     print(f"\n  PASS {c['PASS']}   FAIL {c['FAIL']}   SKIP {c['SKIP']}"
           f"   coverage-fail {res['coverage_fail']}"
           f"   asset-errors {res['asset_errors']}")
+    if res["trees"]:
+        bare = sorted(rel for rel, (_, graded) in res["trees"].items() if not graded)
+        print(f"  NOT GRADED: the baked atlas of {sum(n for n, _ in res['trees'].values())} "
+              f"texture tree(s) in {len(res['trees'])} asset(s). {len(bare)} of these assets "
+              f"have no graded texture at all:")
+        for rel in bare:
+            print(f"      {rel}")
     if res["worst"][1]:
         print(f"  worst PASSING score: SSIM {res['worst'][0]:.6f} "
               f"({res['worst'][1]}::{res['worst'][2]})")

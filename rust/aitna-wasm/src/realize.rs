@@ -2485,7 +2485,7 @@ impl SolidPlan {
                         for _ in 0..6 {
                             for &p in &parts_of_slot {
                                 let now = lay.scale * density[p] / scale;
-                                axes[p] = wanted[p].map(|k| k.max(now));
+                                axes[p] = wanted[p].map(|k| if k > 0.0 { k.max(now) } else { k });
                             }
                             let next = atlas::Atlas::layout_texel(
                                 &acc.tris,
