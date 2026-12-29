@@ -2474,8 +2474,6 @@ impl SolidPlan {
                     )
                 }
                 size => {
-                    let mut lay =
-                        atlas::Atlas::layout(&acc.tris, &density, size.px(), texbake::AUTO_MAX_PX);
                     let mut axes = vec![[0.0f64; 3]; self.n_parts];
                     for &p in &parts_of_slot {
                         for (_, n) in &rest {
@@ -2483,49 +2481,7 @@ impl SolidPlan {
                             axes[p] = [0, 1, 2].map(|i| axes[p][i].max(k[i]));
                         }
                     }
-                    let need =
-                        |p: &usize| axes[*p].iter().copied().fold(0.0, f64::max) / density[*p];
-                    let need = parts_of_slot.iter().map(need).fold(0.0, f64::max);
-                    lay.pattern_held = (lay.scale / need).min(1.0);
-                    if size.px().is_some() || lay.scale >= need {
-                        lay
-                    } else {
-                        // No axis gets coarser than the raster of 1024 has it. At the
-                        // limit the layout scales both axes down, so ask for more on
-                        // the one that is too coarse, and the other one gives way.
-                        let wanted = axes.clone();
-                        let mut scale = 1.0f64;
-                        let mut fine = None;
-                        for _ in 0..6 {
-                            for &p in &parts_of_slot {
-                                let now = lay.scale * density[p] / scale;
-                                axes[p] = wanted[p].map(|k| if k > 0.0 { k.max(now) } else { k });
-                            }
-                            let next = atlas::Atlas::layout_texel(
-                                &acc.tris,
-                                &axes,
-                                texbake::FINE_MAX_PX,
-                                texbake::FINE_MAX_ROWS,
-                            );
-                            let settled = next.scale >= 0.98 * scale;
-                            scale = next.scale.min(1.0);
-                            fine = Some(next);
-                            if settled {
-                                break;
-                            }
-                        }
-                        let mut fine = fine.expect("the loop runs");
-                        // `density_held` is the share of the full density in each case
-                        fine.pattern_held = fine.scale.min(1.0);
-                        fine.scale = fine.pattern_held * need;
-                        // A pattern that the largest raster cannot show gains nothing
-                        // from it, and noise that no texel resolves does not compress.
-                        if fine.pattern_held >= atlas::COARSE {
-                            fine
-                        } else {
-                            lay
-                        }
-                    }
+                    atlas::Atlas::auto_layout(&acc.tris, &density, &axes, size.px())
                 }
             };
             // the texel that the raster holds: the cap can make it longer
