@@ -687,6 +687,13 @@ fn realize_parts(
             })),
         }
     }
+    if std::env::var_os("AITNA_PER_PART").is_some() {
+        for (i, p) in parts.iter_mut().enumerate() {
+            for slot in p.mats.iter_mut().flat_map(|m| m.slots.iter_mut()) {
+                slot.name = format!("{}@{i}", slot.name);
+            }
+        }
+    }
     Realized {
         joints,
         parts,

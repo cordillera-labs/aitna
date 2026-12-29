@@ -10026,7 +10026,7 @@ impl Sem {
                 continue;
             }
             let vt = self.infer(v);
-            if (k == "normal" || k == "emission") && vt.facets.contains(TEX_TREE) {
+            if k == "emission" && vt.facets.contains(TEX_TREE) {
                 self.err(
                     "E-TEX-CHANNEL",
                     format!("a composed texture on `{k}:` is not realized yet; step 1 realizes base_colour, roughness and metallic"),
