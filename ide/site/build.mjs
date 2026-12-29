@@ -3,7 +3,7 @@
  *
  *     rust/aitna-wasm/build-wasm.sh          # once, and after a change of the compiler
  *     (cd ide && npm ci && cd site && npm ci)
- *     node ide/site/build.mjs [--url https://example.org/aitna/]
+ *     node ide/site/build.mjs [--url https://example.org/aitna/] [--models OTHER.json]
  *
  * THE LIST OF THE MODELS IS `models.json`, AND NOWHERE ELSE. Every link is relative, so
  * the output works on any host and below any path. Only the link previews need the
@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { availableParallelism, tmpdir } from "node:os";
-import { extname, join } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { chromium } from "playwright-core";
@@ -33,9 +33,9 @@ const ASSETS = join(OUT, "assets");
 const POSTER_WIDTHS = [800, 1600];
 const PREVIEW = { width: 1200, height: 630, background: "#e4e6e9" };
 
-const config = JSON.parse(readFileSync(join(HERE, "models.json"), "utf8"));
-const flag = process.argv.indexOf("--url");
-const url = (flag > 0 ? process.argv[flag + 1] : config.site).replace(/\/*$/, "/");
+const option = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
+const config = JSON.parse(readFileSync(option("--models") || join(HERE, "models.json"), "utf8"));
+const url = (option("--url") || config.site).replace(/\/*$/, "/");
 const work = mkdtempSync(join(tmpdir(), "aitna-site-"));
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 8);
@@ -51,10 +51,10 @@ async function makeModels() {
   const lane = async () => {
     for (let m; (m = queue.shift());) {
       await promisify(execFile)(process.execPath,
-        [join(HERE, "model.mjs"), m.name, join(ROOT, m.source), work], { maxBuffer: 1 << 26 });
+        [join(HERE, "model.mjs"), m.name, resolve(ROOT, m.source), work], { maxBuffer: 1 << 26 });
       m.glb = asset(`${m.name}.glbz`, readFileSync(join(work, `${m.name}.glbz`)));
       m.code = asset(`${m.name}.aitna`, readFileSync(join(work, `${m.name}.aitna`)));
-      m.lines = readFileSync(join(ROOT, m.source), "utf8").trimEnd().split("\n").length;
+      m.lines = readFileSync(resolve(ROOT, m.source), "utf8").trimEnd().split("\n").length;
       Object.assign(m, JSON.parse(readFileSync(join(work, `${m.name}.json`), "utf8")));
     }
   };

@@ -17,6 +17,10 @@
  *   start     the second of the loop to start at.
  *   label     what the picture shows, for a screen reader. The `alt` of the image is used
  *             when it is absent.
+ *   manual    "name:value,…": parameters that take these values while the reader poses the
+ *             model by hand. For a model whose clock and whose sliders move the same joints.
+ *             The first slider then pauses the clock, and Play gives the joints back to it.
+ *             These parameters have no control of their own.
  *   still     do not move before the reader asks. `prefers-reduced-motion` does the same.
  *   passive   no input at all: use it inside a link.
  *
@@ -55,6 +59,9 @@ class AitnaView extends HTMLElement {
   #abort = null;
   #wantsPlay = null;                       // null until the reader presses the button
   #refit = false;
+  #byHand = false;                         // the sliders hold the joints, not the clip
+  #values = {};                            // the values of the panel that differ from the source
+  #clipOf = "{}";                          // the values that the clip on screen was made for
 
   constructor() {
     super();
@@ -82,9 +89,13 @@ class AitnaView extends HTMLElement {
       canvas.setAttribute("aria-roledescription", "3D model");
       canvas.setAttribute("aria-label", `${label}. Turn it with the arrow keys. Zoom with plus and minus.`);
     }
-    this.$(".play").addEventListener("click", () => this.#play(!this.playing), { signal });
+    this.$(".play").addEventListener("click", () => {
+      this.#play(!this.playing);
+      if (this.playing) this.#giveBack();
+    }, { signal });
     this.$(".scrub").addEventListener("input", (e) => {
       this.#play(false);
+      this.#giveBack();
       this.#view?.seek(e.target.value * this.#view.duration * 0.9999);
     }, { signal });
     calm?.addEventListener("change", () => this.#play(this.#wantsPlay), { signal });
@@ -182,6 +193,15 @@ class AitnaView extends HTMLElement {
     this.#view?.setPlaying(playing);
   }
 
+  // The clock takes the joints again. The clip on screen plays at once, and a clip for the
+  // values of the sliders replaces it when it is ready.
+  #giveBack() {
+    if (!this.#byHand) return;
+    this.#byHand = false;
+    this.#view?.letGo();
+    if (JSON.stringify(this.#values) !== this.#clipOf) this.#live.build(this.#values);
+  }
+
   #status(text, bad) { this.#panel?.say(text, bad); }
 
   async #sliders(source, prebuilt) {
@@ -190,27 +210,49 @@ class AitnaView extends HTMLElement {
     if (!this.isConnected) return;
     const box = this.$(".panel");
     let asked = 0;
+    const manual = Object.fromEntries((this.getAttribute("manual") || "").split(",").filter(Boolean)
+      .map((pair) => [pair.split(":")[0].trim(), Number(pair.split(":")[1])]));
     const build = (asset) => {
-      this.#panel = createPanel(box, panelParams(asset, source), {
-        onChange: (values) => {
+      // Sliders can pose a model that has no clock, or one that says how to set its clock aside.
+      const posable = !asset.channels.length || Object.keys(manual).length > 0;
+      this.#panel = createPanel(box, panelParams(asset, source, Object.keys(manual)), {
+        onAim: (values, slider) => { if (posable) this.#live.aim({ ...values, ...manual }, slider); },
+        onChange: (values, slider) => {
           asked = performance.now();
+          this.#values = values;
           this.#refit = !Object.keys(values).length;     // Reset also gives the first framing
-          this.#live.build(values);
+          if (posable) this.#live.move({ ...values, ...manual }, slider);
+          else this.#live.build(values);
         },
       });
     };
     const name = this.getAttribute("source").split(/[?#]/)[0].split("/").pop();
     this.#live = new LiveModel({
       // The compiler takes the main shape from the file name, without the hash of the build.
-      source, path: `${this.getAttribute("name") || name.replace(/\.aitna$/, "")}.aitna`,
+      source, rig: prebuilt?.rig, path: `${this.getAttribute("name") || name.replace(/\.aitna$/, "")}.aitna`,
       onBusy: (busy) => {
         this.$(".layout").classList.toggle("busy", busy);
         if (busy) this.#status("Compiling…");
       },
       onError: (reason) => this.#status(reason, true),
-      onModel: async (bytes, { asset, final }) => {
+      onPose: (joints) => {
+        // The first pose by hand goes there from the pose of the clip. Later ones follow the
+        // slider, and an exact compile between them is a short step.
+        const first = !this.#byHand;
+        this.#byHand = true;
+        if (first) this.#play(false);
+        const now = performance.now();
+        this.#view?.hold(joints, first ? 0.3 : now - asked < 30 ? 0 : 0.12);
+        this.dispatchEvent(new CustomEvent("aitna-pose"));
+      },
+      onModel: async (bytes, { asset, params, final }) => {
         if (!this.#panel) build(asset);
-        await this.#view?.show(bytes, { refit: this.#refit });
+        const shown = await this.#view?.show(bytes, { refit: this.#refit });
+        if (!shown) return;
+        const mine = Object.fromEntries(Object.entries(params).filter(([key]) => !(key in manual)));
+        const forHand = Object.keys(manual).some((key) => key in params);
+        this.#clipOf = forHand ? "" : JSON.stringify(mine);
+        if (forHand) { this.#byHand = true; this.#play(false); this.#view.hold(asset.joints); }
         if (asked) {
           this.#status(`Compiled in ${((performance.now() - asked) / 1000).toFixed(1)} s`);
           asked = 0;

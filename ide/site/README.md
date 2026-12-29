@@ -29,6 +29,19 @@ Settings, Pages, Source to "GitHub Actions".
 The header comment of `src/view/aitna-view.js` lists the levels and the attributes. The host of
 the files must allow requests from the page that embeds them (CORS).
 
+## Sliders that move joints
+
+A new mesh takes 1 s or more, but a new pose does not need one. The compiler says which case it
+is: when `geo_hash` and the joint frames stay equal, only the joint values differ
+(`src/view/pose-table.js`). The viewer compiles five places of a slider when the pointer or
+the focus reaches it, and then poses each frame of a drag from them. When the slider rests, one
+exact compile gives the final pose.
+
+A clock and a slider can move the same joints. The entry in `models.json` then names the
+parameters that set the clock aside, for example `"manual": { "show": 0 }`. The first slider
+pauses the clock and takes the joints. Play gives them back. Those parameters get no control.
+A model that has a clock and no `manual` compiles a new clip for each change.
+
 ## Limits
 
 - The motion is the clip of the GLB, so a clock that changes a material stands still: the glow

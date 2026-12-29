@@ -4716,3 +4716,26 @@ triangles that use it:
 This finds a wrong unwrap, a wrong frame and two charts that share texels. The point
 cases cannot find them. The gate needs no Blender. **First step, cheap:** print the number
 of solid slots that `texture_equiv` leaves out, so that a loss of coverage is visible.
+
+---
+
+## AF-192 — the IDE viewport ignores `ease:`, so its motion differs from the export
+
+**Kind:** IDE defect · found while the embeddable viewer was built (2026-12-29) · browser
+
+**STATUS — OPEN, untriaged.** `tick` in `ide/src/main.js` calls `sweepValue(st.meta, st.phase)`
+and passes no `ease`, although `pose.mjs::sweepValue` accepts a function for it. The clip of the
+GLB has the curve (`anim.rs`), so the same model moves in two ways.
+
+Repro: open `iris_hatch` (`animate aperture pingpong period: 4 ease: sine.inOut`) in the IDE.
+The blades move at a constant speed and turn round abruptly. In the exported GLB, and in
+`<aitna-view>`, they start and stop softly. `sensor_tower` and `solar_concentrator` also have an
+`ease:`.
+
+The IR cannot supply the curve today. Its channel record holds the NAME of the head only: for
+`ease: clamp(remap(sine.inOut, -0.1, 1.1), 0, 1)` the wire says `"ease": "clamp"`.
+
+**Proposed fix.** `channel_tracks` samples the domain of the driver evenly. Let it also return the
+evaluated curve of each channel at even phases, and let the IDE interpolate that list as the
+`ease` of `sweepValue`. This changes the tracks envelope and adds to the wasm. `phaseOfValue`
+then needs the inverse of the curve, so that a channel still starts at its rest pose.

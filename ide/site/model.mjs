@@ -17,6 +17,7 @@ import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { dedup, meshopt, prune, textureCompress, weld } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
 import sharp from "sharp";
+import { rigKey } from "../src/view/pose-table.js";
 import { inlineImports } from "../tools/inline-imports.mjs";
 
 const [name, file, out] = process.argv.slice(2);
@@ -47,7 +48,7 @@ await doc.transform(dedup(), prune(), weld(),
   meshopt({ encoder: MeshoptEncoder, level: "medium" }));
 const { params, channels } = ir.asset;
 const scene = doc.getRoot().getDefaultScene() || doc.getRoot().listScenes()[0];
-scene.setExtras({ ...scene.getExtras(), aitna: { params, channels: channels.map((c) => ({ name: c.name })) } });
+scene.setExtras({ ...scene.getExtras(), aitna: { params, channels: channels.map((c) => ({ name: c.name })), rig: rigKey(ir) } });
 const small = gzipSync(await io.writeBinary(doc), { level: 9 });
 
 writeFileSync(join(out, `${name}.glbz`), small);

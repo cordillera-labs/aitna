@@ -12,6 +12,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { jointLocal, matmul, translate } from "../pose.mjs";
 import { release, studio } from "../studio.js";
 import { Orbit } from "./orbit.js";
 
@@ -107,6 +108,9 @@ function runOn(clip) {
   }
 }
 
+const TO_YUP = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+const TO_ZUP = TO_YUP.clone().invert();
+
 export class View {
   /**
    * `canvas` is the 2D canvas of the element. `direction` points from the model to
@@ -163,7 +167,10 @@ export class View {
       mixer.clipAction(clip).play();
     }
     this.drop();
-    this.model = { root, mixer, clip, extras: gltf.scene.userData || {} };
+    const joints = new Map();
+    root.traverse((o) => { if (o.userData.aitna_joint_id) joints.set(o.userData.aitna_joint_id, o); });
+    this.model = { root, mixer, clip, joints, extras: gltf.scene.userData || {} };
+    this.held = null;
     this.scene.add(root);
     this.scene.environment = gl().environment;
     this.measure(refit);
@@ -193,8 +200,56 @@ export class View {
 
   pose(time) {
     const { mixer, root } = this.model;
-    mixer?.setTime(time);
+    if (!this.held) mixer?.setTime(time);
     root.updateMatrixWorld(true);
+  }
+
+  /**
+   * Hold the joints at the values `rest` of these records, in place of the clip. The pose
+   * law is `pose.mjs`. With `seconds` the joints go there from where they are.
+   */
+  hold(records, seconds = 0) {
+    if (!this.model) return;
+    const by = new Map(records.map((j) => [j.id, j]));
+    const m = new THREE.Matrix4();
+    const targets = [];
+    for (const j of records) {
+      const node = this.model.joints.get(j.id);
+      if (!node) continue;
+      const parent = by.get(j.parent);
+      const local = jointLocal(j, j.rest);
+      const [x, y, z] = parent && parent.kind !== "travel" ? parent.pivot : [0, 0, 0];
+      m.set(...matmul(translate([-x, -y, -z]), local)).premultiply(TO_YUP).multiply(TO_ZUP);
+      const to = { node, position: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
+        position0: node.position.clone(), quaternion0: node.quaternion.clone() };
+      m.decompose(to.position, to.quaternion, new THREE.Vector3());
+      targets.push(to);
+    }
+    this.held = { targets, seconds, at: 0 };
+    this.approach(0);
+    this.redraw();
+  }
+
+  approach(dt) {
+    const { held } = this;
+    if (!held || held.at >= 1) return false;
+    held.at = held.seconds ? Math.min(1, held.at + dt / held.seconds) : 1;
+    const k = held.at * (2 - held.at);
+    for (const { node, position0, position, quaternion0, quaternion } of held.targets) {
+      node.position.lerpVectors(position0, position, k);
+      node.quaternion.slerpQuaternions(quaternion0, quaternion, k);
+    }
+    return true;
+  }
+
+  /** Give the joints back to the clip. */
+  letGo() {
+    if (!this.held) return;
+    this.held = null;
+    const { mixer, clip } = this.model || {};
+    // The mixer writes only values that changed since its last write, so it starts again.
+    if (mixer) { mixer.stopAllAction(); mixer.clipAction(clip).play(); }
+    this.redraw();
   }
 
   // The points that the framing must hold: a sample of the vertices, over the clip.
@@ -244,6 +299,12 @@ export class View {
     s.updateProjectionMatrix();
     key.shadow.normalBias = radius * 0.004;
     key.shadow.bias = -0.0004;
+    // The shadow belongs to the picture: a cut shadow shows the edge of the canvas.
+    const light = v.subVectors(key.position, centre).normalize();
+    for (let i = 0, n = points.length; i < n; i += 3) {
+      const fall = (points[i + 2] - box.min.z) / light.z;
+      points.push(points[i] - light.x * fall, points[i + 1] - light.y * fall, box.min.z);
+    }
     const next = this.frame(points, centre, radius);
     // A new size of the model must be visible as a new size, so the framing moves
     // only when the model does not fit any more.
@@ -296,11 +357,12 @@ export class View {
   step(dt) {
     if (!this.visible || !this.model) return false;
     const { orbit, duration } = this;
+    const approaching = this.approach(dt);
     if (this.playing && duration) this.time = (this.time + dt) % duration;
     else if (this.playing && !orbit.held) orbit.azimuth += TURNTABLE * dt;
     const coasting = orbit.step(dt);
-    if (this.dirty || this.playing || coasting) this.draw();
-    return this.playing || coasting;
+    if (this.dirty || this.playing || coasting || approaching) this.draw();
+    return this.playing || coasting || approaching;
   }
 
   draw() {

@@ -76,7 +76,7 @@ export function modelPage(site, m) {
     image: { path: `${m.name}/preview.jpg`, alt: m.alt },
     body: `${header(site, "../")}
 <main class="model">
-  ${viewer(m, "../", ` level="sliders" source="../${m.code}" name="${m.name}"`, poster(m, "../", "(min-width: 760px) 75vw, 100vw", ' fetchpriority="high"'))}
+  ${viewer(m, "../", ` level="sliders" source="../${m.code}" name="${m.name}"${m.manual ? ` manual="${Object.entries(m.manual).map((pair) => pair.join(":")).join()}"` : ""}`, poster(m, "../", "(min-width: 760px) 75vw, 100vw", ' fetchpriority="high"'))}
   <div class="about">
     <h1>${esc(m.title)}</h1>
     <p>${esc(m.text)}</p>

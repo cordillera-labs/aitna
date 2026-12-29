@@ -17,10 +17,10 @@ export function valueText(kind, value, span = 1) {
 /**
  * The parameters to show, in the order of the source. A parameter that a clock moves
  * has no control: the clock sets it. The IR sorts the names, so the order comes from
- * the text; a name that the text does not show goes last.
+ * the text; a name that the text does not show goes last. `hidden` names more to leave out.
  */
-export function panelParams(asset, source = "") {
-  const clocks = new Set((asset.channels || []).map((c) => c.name));
+export function panelParams(asset, source = "", hidden = []) {
+  const clocks = new Set((asset.channels || []).map((c) => c.name).concat(hidden));
   const at = (name) => {
     const i = source.lastIndexOf(`param ${name}:`);
     return i < 0 ? Infinity : i;
@@ -38,8 +38,12 @@ function element(tag, props = {}, ...children) {
 
 let ids = 0;
 
-/** Build the controls. `onChange(values)` gets the values that differ from the source. */
-export function createPanel(container, params, { onChange, random = Math.random }) {
+/**
+ * Build the controls. `onChange(values, slider)` gets the values that differ from the source,
+ * and the range slider that moved, `{ name, value, domain }`, or null for another change.
+ * `onAim(slider)` says that the reader is about to move that slider.
+ */
+export function createPanel(container, params, { onChange, onAim = () => {}, random = Math.random }) {
   const values = {};
   const rows = new Map();
   const set = (name, value) => {
@@ -48,7 +52,11 @@ export function createPanel(container, params, { onChange, random = Math.random 
     rows.get(name).show(value);
     reset.disabled = !Object.keys(values).length;
   };
-  const change = (name, value) => { set(name, value); onChange({ ...values }); };
+  const sliderOf = (name, value) => {
+    const { type, min, max } = rows.get(name).variant;
+    return type === "range" ? { name, value, domain: [min, max] } : null;
+  };
+  const change = (name, value) => { set(name, value); onChange({ ...values }, sliderOf(name, value)); };
 
   const list = element("div", { className: "params" });
   for (const [name, meta] of params) {
@@ -58,6 +66,10 @@ export function createPanel(container, params, { onChange, random = Math.random 
     const row = variant.type === "choice" ? choiceRow(variant, id, change) : rangeRow(variant, id, change);
     rows.set(name, { variant, show: row.show });
     list.append(row.el);
+    if (variant.type === "range") {
+      const aim = () => onAim({ ...values }, sliderOf(name, values[name] ?? variant.defaultValue));
+      for (const event of ["pointerenter", "pointerdown", "focusin"]) row.el.addEventListener(event, aim);
+    }
     row.show(variant.value);
   }
 
@@ -66,12 +78,12 @@ export function createPanel(container, params, { onChange, random = Math.random 
     for (const [name, { variant }] of rows) {
       if (canRandomizeVariant(variant)) set(name, sampleVariant(variant, random));
     }
-    onChange({ ...values });
+    onChange({ ...values }, null);
   };
   const reset = element("button", { type: "button", textContent: "Reset", disabled: true });
   reset.onclick = () => {
     for (const [name, { variant }] of rows) set(name, variant.defaultValue);
-    onChange({});
+    onChange({}, null);
   };
   const status = element("p", { className: "status", role: "status" });
   container.replaceChildren(list, element("div", { className: "actions" }, dice, reset), status);
