@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "post",
+    "post_cap"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/porch_post.aitna",
+  "shape": "porch_post",
+  "tier": "mechanism"
+}

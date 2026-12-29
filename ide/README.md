@@ -289,6 +289,12 @@ the checker has an error, or before the first compile finishes; the refusal
 states which. The file name always comes from the design's own name, for both
 `.aitna` (`Ctrl-S` / the export button) and `.glb`.
 
+"Animation keys" sets how densely the exported clip samples the motion: keys per
+second of the clip (24 by default, and 24 keys at least) or an exact count per
+clip. The line under it states the count for the open design, from the core that
+writes the file. The browser remembers the choice. The live view does not read it.
+The export runs on a worker of its own, so the view stays usable during a long one.
+
 ## Share by URL
 
 `share` computes a link that carries the whole design: source, camera pose,

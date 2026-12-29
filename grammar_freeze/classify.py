@@ -66,6 +66,8 @@ CHECKER = [
      "grammar cannot refuse it without a second copy of the operand rules"),
     ("reserved-word-bind", "foo = shape {\n  let on = 5\n  part g = cyl(1)\n}", "E-BIND",
      "a cond-3 continuation word as a binding name is layout-dependent; parse it, reject in the checker"),
+    ("unbuilt-word-bind", "foo = shape {\n  let superfrustum = 5\n  part g = cyl(1)\n}", "E-BIND",
+     "a word of the language that no kernel builds stays reserved, so that a program does not take it"),
     ("finish-no-with",  "foo = shape {\n  part g = cyl(1)\n  finish g\n}", "E-FINISH-NOWITH",
      "RECOVERY-SENSITIVE: grammar-expressible, but keep the FinishStmt (material=None) so an editor "
      "mid-edit still has the node + can complete `with:`"),

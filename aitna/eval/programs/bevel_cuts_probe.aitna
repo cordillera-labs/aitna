@@ -1,0 +1,19 @@
+# `bevel(r, segments: n)` is n flat faces, `round(r)` is an arc, and `edge @ lo..hi` is a
+# part of an edge (op-sem §5).
+#
+#   gem     three flat cuts on each edge, with flat corners.
+#   drum    three flat cuts on a round rim: each one is a cone band with sharp edges.
+#   post    a chamfer on a part of one edge. A flat facet goes up to the edge at each end.
+#   rail    the same with three cuts, and from the start of the edge: one stop.
+#   sill    the same with `round`.
+bevel_cuts_probe = shape {
+  let bar: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on bar
+  surface front = planar(normal: (0, -1, 0)) on bar
+  let brow: Path = (∂ top) ∩ (∂ front)
+  part gem = cube(0.4) |> bevel(0.08, segments: 3) |> move((0.8, 0, 0))
+  part drum = cyl(0.2, 0.4) |> bevel(0.06, segments: 3) |> move((0.8, 0.6, 0))
+  part post = bar |> bevel(brow @ 0.2..0.8, radius: 0.06)
+  part rail = bar |> bevel(brow @ 0.0..0.7, radius: 0.06, segments: 3) |> move((0, 0.5, 0))
+  part sill = bar |> round(brow @ 0.2..0.8, radius: 0.06) |> move((0, 1, 0))
+}

@@ -2673,3 +2673,115 @@ third.
 - **Pale colours.** The tank's `(0.50, 0.72, 0.52)` renders almost white.
   The scene-linear note is in the cheatsheet now; authors still write
   display-like values. Watch in the next round.
+
+## Round r53 — features that no committed model uses
+
+2026-12-28, on `main` at c622f106. The user asked: "refer to old evals to see if they were
+exercised properly and maybe build new models using those features for real". The earlier rounds
+marked `fill`, `faces` and `skin` "RESOLVED" after a Blender build. The Rust kernel, which makes
+every export, did not build them.
+
+Twelve blind Sonnet authors got briefs that name no feature. Four more got a brief that names it.
+Each asset was checked, built in both kernels part by part, exported, rendered in EEVEE and viewed.
+
+| asset | feature | found alone | valid | parts in Rust | look |
+|---|---|---|---|---|---|
+| cross_section_exhibit | `section` | yes | ✅ | 2 of 3: no steel plate | ✅ in Blender |
+| pebble_tray | `fill` | yes | ❌ E-CAP | — | a corner at the seam |
+| clad_reactor_pod | `faces` | no: `hull` of 8 computed corners | ✅ | all | ✅ |
+| channel_buoy | `conical` | yes | ✅ | all | ✅ |
+| deep_sea_observatory | `spherical` | yes | ✅ | all | ✅ |
+| ergonomic_saw_grip | `smoothmin` | yes | ✅ | all; volume 2.3 % off | ❌ lumps, not a handle |
+| offset_vent_joiner | `bridge` | yes | ✅ | all | ✅ plain |
+| escape_pod_hatch | `once` | yes | ✅ | all | ✅; the GLB loops (AF-174) |
+| lattice_launch_tower | `connect` | yes | ✅ | all | ✅ |
+| stepping_stone_path | `rand` | yes | ✅ | all | ✅ |
+| river_kayak | `loft([…])`, not `skin` | yes | ✅ | all | ✅ |
+| festival_banner | `double_sided` | yes | ✅ | all | ❌ the colours are on the wrong sides (AF-171) |
+| armoured_cargo_crate | `faces` | named | ✅ | 2 of 6: no armour | ✅ in Blender |
+| kidney_side_table | `fill` | named | ❌ E-CAP | — | a corner at the seam |
+| workshop_fuel_locker | `inset`, `caps` | named | ✅ | none: `inset` stops the export | ✅ in Blender |
+| asteroid_cluster | `hash` | named | ✅ | all | ✅ |
+
+**The headline: authors find these features, and the kernels lose them.** Eleven of twelve blind
+authors found the feature or its replacement. Three valid assets lose parts in Rust. Two of them
+export with exit code 0 and no word on stderr; only `aitna review` says `E-DROP`.
+
+### Defects filed
+
+AF-171 (`.front` and `.back` swap after a turn, both kernels), AF-172 (`fill` refuses every drawn
+curve), AF-173 (a corner in a closed `catmull`), AF-174 (`once` in the GLB), AF-175 (no faces on a
+tapered body).
+
+### Cheatsheet lines that were wrong (fixed)
+
+- `rotx(pi/2)` turns `+Z` to `-Y`, and the text said `+Y`.
+- `(faces(s))[k]` is refused by the checker. The text now shows the `map` form.
+- `fill(∂ shell)` is `E-CAP`.
+- The `rand` example passed a `hash` as the index. Two authors stopped at it.
+- Four authors put the front of the model on `-Y`. The text now says that previews show `+Y`.
+- `inset` gives raised bars, and its `size` is in metres.
+
+### Where the assets are
+
+The two invalid tops are in `eval-rounds/r53/`. So are `cross_section_exhibit`,
+`armoured_cargo_crate` and `workshop_fuel_locker`: they are valid, but the Rust kernel does not
+build `section`, mapped `faces` and `inset`. They move to the corpus when it does.
+`ergonomic_saw_grip` is there too: it is valid, and it does not look like a handle.
+
+One committed source is not as its author wrote it: `river_kayak` has the cockpit at -0.147 and
+not at -0.15. At -0.15 the cut leaves Blender vertices that the weld of `mesh_equiv` merges, and the
+gate reads an open mesh (RESEARCH, "A cutter whose mesh lines run along those of the skin").
+
+### What the user ruled on two features (2026-12-28)
+
+- `square` stays, as sugar for `quad`, as `cube` is for `box`. Rust did not build it in this round.
+- `superfrustum` is parked and not retired. No kernel builds it. It becomes a reserved word that
+  the checkers refuse with a reason.
+
+## Round r51 — the faces that a bevel or a round makes (AF-136)
+
+Surface under test: the new default owner of a chamfer, and the selector `made:`. The briefs name no
+construct. Four cold authors, one shot each, the cheatsheet alone.
+
+| asset | valid | render | the construct that the author found |
+|---|---|---|---|
+| `worn_ammo_box` | yes | correct | `faces(body, made: round)` on a part that is a boolean |
+| `gilded_keepsake_box` | yes | correct | `faces(body, made: bevel)` after a `move` |
+| `granite_brass_pedestal` | yes | correct | `faces from base_block(made: bevel)`, and `faces from column` with its rim |
+| `anodized_valve_block` | yes | correct | `faces(block, made: bevel, normal: …)`, sixteen times |
+
+**Headline.** 4 of 4 valid, and each render agrees with its brief. No author used the old way (a
+second, larger solid under the first one). `granite_brass_pedestal` read the rule "the first one
+written owns it" and predicted the pale ring at the foot of its column.
+
+**What the authors had to guess**, now in the cheatsheet: the corner patches are in the set; the
+selector works after a `move` or a boolean; `normal:` of a finish keeps the faces within 33°.
+
+**A gap that stays open.** "The chamfers around the top face" has no short spelling. A chamfer at 45°
+is outside the 33° of `normal: (0, 0, 1)`, so the author wrote one finish for each direction, 16 in
+all. Filed as AF-253.
+
+## Round r54 — a cut of n flat faces, and a cut along a part of an edge
+
+Surface under test: `bevel(r, segments: n)` as n flat faces, and `edge @ lo..hi` as a selector. The
+briefs name no construct. Four cold authors, one shot each, the cheatsheet alone.
+
+| asset | valid | render | the construct that the author found |
+|---|---|---|---|
+| `glass_paperweight` | yes | correct | `bevel(cut_width, segments: 3)` |
+| `porch_post` | yes | did not build, then correct | `bevel(group([e1 @ a..b, …]), radius: r)` |
+| `desk_drawer_front` | yes | correct | `round(e @ (1/3)..(2/3), radius: r)` |
+| `timber_trestle` | yes | did not build, then correct | a `group` of ranges, then `round` of a `group` |
+
+**Headline.** 4 of 4 valid, and two of the four did not build. Op-sem §5 permits `Path | Group(Path)` as the
+selector and the checker takes it, but both evaluators took one `Edges` value only, and read the group as a
+number. The authors wrote the correct program. The fix is in the evaluators (AF-218), and no source changed.
+
+**What the tests of the fix found.** Ranges of one edge that overlap or touch gave no cut. They are one range
+now. A second cut in a chain, on an edge that meets the first one, cut nothing and said nothing. The review now
+gives `W-CUT-MISS` (AF-219).
+
+**What the authors had to guess**, now in the cheatsheet: a `group` of edges is a selector, with ranges in it;
+"wide" in the stop rule is the `radius:`; two cuts of different sizes go in a chain, when their edges do not meet.
+`porch_post` moved its range in by the length of the stop, so that the square end keeps its full 0.4 m.

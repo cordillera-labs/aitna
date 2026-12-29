@@ -1,0 +1,63 @@
+# A turned brass bottle and, next to it, a steel plate with the outline of its
+# vertical mid-section. Both come from the one solid `vessel`. Units are metres.
+
+let brass: Material = material(base_colour:(0.78, 0.57, 0.2), metallic:1.0, roughness:0.25)
+let steel: Material = material(base_colour:(0.55, 0.58, 0.62), metallic:1.0, roughness:0.35)
+let wood: Material = material(
+  base_colour: mix((0.23, 0.11, 0.045), (0.11, 0.05, 0.02), mask: pattern(noise, pitch:0.02)),
+  roughness: 0.55)
+
+cross_section_exhibit = shape {
+  param bottle_h: distance in 0.24..0.36 = 0.3
+  param belly_r: distance in 0.05..0.08 = 0.065
+  param neck_r: distance in 0.014..0.025 = 0.018
+  param wall: distance in 0.004..0.008 = 0.006
+
+  let plate_t: Distance = 0.008
+  let plinth_h: Distance = 0.08
+  let slot_depth: Distance = 0.015
+  let slot_clearance: Distance = 0.0004
+  let bottle_x: Distance = -0.13
+  let plate_x: Distance = 0.13
+  let slot_half_length: Distance = belly_r + wall + slot_clearance
+  let slot_half_width: Distance = plate_t / 2 + slot_clearance
+
+  # Inner meridian in the XZ plane: (radius, 0, height). The wall grows outward.
+  let meridian: Path = polyline([
+    (0, 0, 0),
+    (0.8 * belly_r, 0, 0),
+    (0.95 * belly_r, 0, 0.04 * bottle_h),
+    (belly_r, 0, 0.11 * bottle_h),
+    (belly_r, 0, 0.42 * bottle_h),
+    (0.93 * belly_r, 0, 0.5 * bottle_h),
+    (0.72 * belly_r, 0, 0.57 * bottle_h),
+    (neck_r, 0, 0.68 * bottle_h),
+    (neck_r, 0, 0.93 * bottle_h),
+    (neck_r + 0.008, 0, 0.96 * bottle_h),
+    (neck_r + 0.008, 0, bottle_h)
+  ])
+
+  let vessel: Solid = meridian |> revolve(tau) |> thicken(wall)
+
+  # The metal that the vertical plane through the bottle axis cuts.
+  let mid_cut: Surface = section(vessel, plane(normal:(0, 1, 0), at:(0, 0, 0)))
+
+  let slot: Solid = box((plate_x - slot_half_length, -slot_half_width, plinth_h - slot_depth),
+                        (plate_x + slot_half_length, slot_half_width, plinth_h + 0.01))
+
+  part plinth = (box((-0.26, -0.11, 0), (0.26, 0.11, plinth_h)) |> bevel(0.004)) ∖ slot
+
+  # The thickened floor reaches z = -wall, so each part rises by `wall`.
+  part bottle = vessel |> move((bottle_x, 0, plinth_h + wall))
+
+  # Lay the cut flat, extrude it to the plate thickness, then stand it up again.
+  part plate = (mid_cut
+    |> rotx(-pi/2)
+    |> extrude(plate_t)
+    |> rotx(pi/2)
+    |> move((plate_x, plate_t / 2, plinth_h - slot_depth + wall)))
+
+  finish plinth with:wood
+  finish bottle with:brass
+  finish plate with:steel
+}

@@ -169,3 +169,29 @@ fn a_part_under_a_thin_roof_is_not_inside_it() {
     let depth = env["overlap_pairs"][0][2].as_f64().unwrap();
     assert!((depth - 0.05).abs() < 1e-9, "{depth}");
 }
+
+/// `finish (… on bank.body)` is one region for each copy on the wire. "It painted nothing" is a
+/// verdict on the authored finish: silent when one copy has the face, and said once when none
+/// has. The twin is in `aitna/bpy/test_geo.py`, FINISH_COPIES_SOME and FINISH_COPIES_NONE.
+#[test]
+fn a_finish_on_a_part_of_an_array_has_one_verdict() {
+    let empty = |name: &str, normal: &str| {
+        let src = format!(
+            "unit = shape {{\n  part body = cube(0.4)\n  part cap = cyl(0.1, 0.2) |> move((0, 0, 0.4))\n}}\n\
+             t = shape {{\n  part bank = map(count: 3) of {{ i: index -> unit() |> rotz(i * 0.35) |> \
+             move((i, 0, 0)) }}\n  finish (planar(normal: {normal}) on bank.body) with: \
+             material(base_colour: (0, 1, 0))\n}}\n"
+        );
+        let (env, _) = review(name, &src, "standard");
+        let rows = env["advisories"].as_array().unwrap().iter();
+        rows.filter(|a| a["code"] == "W-FINISH-EMPTY").cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(empty("some", "(1, 0, 0)"), Vec::<serde_json::Value>::new());
+    let none = empty("none", "(1, 0, 1)");
+    assert_eq!(none.len(), 1, "{none:?}");
+    assert_eq!(
+        none[0]["parts"],
+        serde_json::json!(["bank__0__body", "bank__1__body", "bank__2__body"])
+    );
+    assert!(none[0]["msg"].as_str().unwrap().contains("region of 'bank__body'"), "{none:?}");
+}

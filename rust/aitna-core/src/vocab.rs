@@ -105,6 +105,28 @@ pub fn check_nested_copies(head: &str, total: usize) -> Result<(), String> {
     ))
 }
 
+/// The message for the retired head `skin` (`vocab.py::SKIN_RETIRED`).
+pub const SKIN_RETIRED: &str = "`skin` is retired: `loft([a, b, c])` makes one smooth surface \
+                                through its sections, and `ruled: true` joins them with \
+                                straight walls";
+
+/// The E-SORT text for `of [link(), cube(0.1)]` (`vocab.py::MIXED_CYCLE`, AF-231).
+pub const MIXED_CYCLE: &str = "`of [ … ]` has a shape and plain geometry in one list, and a plain \
+                               copy has no part name beside the parts of the shape: put the plain \
+                               geometry in a shape of its own, `stud = shape { part body = … }`, \
+                               and list `stud`";
+
+/// The words of the language that NO kernel builds, each with the spelling to use now
+/// (`vocab.py::UNBUILT`). A use is E-UNBUILT, and a binding of the name is E-BIND.
+pub const UNBUILT: &[(&str, &str)] = &[("superfrustum", "`cone`, `loft([...])` or `hull`")];
+
+/// The E-UNBUILT text of `head`, or `None` for a word that is not in [`UNBUILT`]
+/// (`vocab.py::unbuilt_error`).
+pub fn unbuilt_error(head: &str) -> Option<String> {
+    let (_, instead) = UNBUILT.iter().find(|(w, _)| *w == head)?;
+    Some(format!("`{head}` is reserved and is not built yet; use {instead}"))
+}
+
 #[cfg(test)]
 mod hash_tests {
     use super::hash01;

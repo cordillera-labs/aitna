@@ -10,13 +10,32 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-29 — the generative tester builds in Rust (branch `feat/generative-rust-lane`)
+
+BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
+
+- `grammar_freeze/generative.py` exports 2,000 programs with fixed seeds with the CLI and
+  compares the IR of the two kernels. The workflow `generative.yml` runs it on each pull
+  request, and `generative-nightly.yml` runs new seeds. When it started, 734 programs had a
+  gap. The pins can only get fewer.
+- `grammar_freeze/generative_laws.py` holds the laws that need no second kernel: a motion of
+  the operand is a motion of the result, the full range changes nothing, and pieces compose.
+- `aitna/fuzz_sorts.py` writes the current spelling, and the coverage list comes from
+  `vocab.py`, so a new word that no program uses is red.
+- A correction of the first measurement: `chain` of jointed links did build in Rust. The gaps
+  were a chain of a plain solid, and a pipe after a layout of a shape (AF-232).
+
+OPEN: `path @ a..b` (AF-225, the session of the partial edge), a patch or a selected face as
+geometry (AF-228, the smooth-loft plan), an instance as a value (AF-230), a moved Point, plane
+or edge selection (AF-221). The language has no `if`, so no program has one.
+
 ## 2026-12-28 — `solar_concentrator` as a showcase (branch `feat/solar-concentrator-showcase`)
 
 The mirror field keeps its idea and its `drive`, and it is now a solar plant at 1:10 with 12
 params. `rust/aitna-cli/tests/solar_concentrator.rs` reflects the sun on each facet of the exported
 GLB and asks that the ray enters the receiver. AF-100 to AF-109 and AF-190 file what the asset exposed.
 With #83 the first frame in the browser takes 0.7 s, and the asset moves after 0.9 s (AF-101 and
-AF-190, both fixed). Open, for a ruling: AF-106 and AF-108. **AF-100** is the cheap one to fix
+AF-190, both fixed). AF-108 is fixed. Open, for a ruling: AF-106. **AF-100** is the cheap one to fix
 first: `max(a, b, c)` drops `c` with no message.
 
 ## 2026-12-28 — `iris_hatch` as a showcase asset (branch `feat/iris-hatch-showcase`)
@@ -63,10 +82,10 @@ give one result, in each kernel. It found sixteen sites that broke the law (AF-4
 AF-55). Fourteen are fixed: each kernel has one resolver from a name to its expression
 and scope (`Env::follow`, `Scope.follow`). What is left waits on a ruling: AF-49 (the
 default of a `param` that reads a `let`), AF-54 (the sort of a named `frame.normal` or
-port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is open too.
+port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is fixed.
 AF-56 to AF-60 came from the same session. AF-56 to AF-59 are fixed, with AF-38 (branch
 `fix/rust-kernel-defects`); AF-60, `at:center`, is open. AF-61 (`connect` of a
-moved FrameSet) came from the fix, and it needs a ruling.
+moved FrameSet) came from the fix; it is ruled and fixed.
 
 ## 2026-12-28 — `loft([a, b, c])` (`feat/smooth-loft`, on top of the shading normals)
 
@@ -74,7 +93,7 @@ Step 3 of the smooth-loft plan: one smooth surface through N sections, `ruled: t
 IR 7.0 (#74). On `feat/loft-sections`: rounded regions and any polygon are sections, and
 closed sections line up automatically (both ruled 2026-12-28; plan §11). `round(r)`
 of a flat region is one exact outline for every reader (`feat/region-round`, AF-90). AF-92,
-AF-98, AF-99, AF-151 and AF-152 wait for triage. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
+AF-99, AF-151 and AF-152 wait for triage. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
 (step 6), the car (step 7).
 
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)

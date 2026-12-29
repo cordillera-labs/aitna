@@ -1,0 +1,69 @@
+# A steel ammunition box in olive drab. The paint is worn off the rounded edges.
+# The lid swings open on a back hinge. The carry handle folds up from the lid.
+
+worn_ammo_box = shape {
+  param box_length:  distance in 0.24..0.36   = 0.30
+  param box_width:   distance in 0.12..0.20   = 0.155
+  param box_height:  distance in 0.14..0.24   = 0.18
+  param lid_height:  distance in 0.028..0.05  = 0.035
+  param edge_radius: distance in 0.006..0.011 = 0.01
+
+  let wall: Distance = 0.013            # more than edge_radius, so the rim stays flat
+  let rod_radius: Distance = 0.005
+  let lid_top: Distance = box_height + lid_height
+
+  let olive_drab: Material = material(base_colour:(0.092, 0.105, 0.032), metallic:0.0, roughness:0.62)
+  let bare_steel: Material = material(base_colour:(0.72, 0.73, 0.75), metallic:1.0, roughness:0.24)
+
+  # Box: a rounded tub, open at the top, with the hinge barrel on the back seam.
+  let tub_blank: Solid = cube((box_length, box_width, box_height))
+    |> round(edge_radius)
+    |> move((0, 0, box_height / 2))
+  let cavity: Solid = box((-box_length/2 + wall, -box_width/2 + wall, wall),
+                          (box_length/2 - wall, box_width/2 - wall, box_height + 0.02))
+  let hinge_barrel: Solid = cyl(0.45 * edge_radius, 0.72 * box_length)
+    |> roty(pi/2)
+    |> move((0, box_width / 2, box_height))
+  part body = (tub_blank ∖ cavity) ∪ hinge_barrel
+
+  # Lid: a rounded cap with two lugs that hold the handle.
+  let lid_blank: Solid = cube((box_length, box_width, lid_height))
+    |> round(edge_radius)
+    |> move((0, 0, box_height + lid_height / 2))
+  let grip_back: Distance = -0.024      # y of the handle pivot
+  let grip_front: Distance = 0.03       # y of the hand bar at rest
+  let grip_half: Distance = 0.058       # half of the handle width
+  let grip_chamfer: Distance = 0.014
+  let grip_z: Distance = lid_top + rod_radius
+  let lug: Solid = cube((0.014, 0.018, 0.015))
+  let lug_left: Solid = lug |> move((-0.034, grip_back, lid_top + 0.0055))
+  let lug_right: Solid = lug |> move((0.034, grip_back, lid_top + 0.0055))
+  part lid = lid_blank ∪ lug_left ∪ lug_right
+
+  # Carry handle: one closed loop of steel rod, flat on the lid at rest.
+  let grip_loop: Path = polyline([
+    (-grip_half, grip_back, grip_z),
+    (grip_half, grip_back, grip_z),
+    (grip_half, grip_front - grip_chamfer, grip_z),
+    (grip_half - grip_chamfer, grip_front, grip_z),
+    (-grip_half + grip_chamfer, grip_front, grip_z),
+    (-grip_half, grip_front - grip_chamfer, grip_z),
+    (-grip_half, grip_back, grip_z)
+  ])
+  part handle = sweep(disc(rod_radius)) along grip_loop
+
+  # Both axis directions make a positive angle lift the moving part.
+  anchor lid_axis = axis(segment((box_length/2, box_width/2, box_height),
+                                 (-box_length/2, box_width/2, box_height)))
+  anchor grip_axis = axis(segment((-grip_half, grip_back, grip_z),
+                                  (grip_half, grip_back, grip_z)))
+  joint lid_swing = hinge lid to:lid_axis -> lid_open: angle in 0..deg(110) rest: 0
+  joint grip_swing = hinge handle on lid_swing to:grip_axis -> grip_lift: angle in 0..deg(95) rest: 0
+
+  finish body with:olive_drab
+  finish lid with:olive_drab
+  finish handle with:olive_drab
+  # Worn paint: only the faces that `round` made show bare steel.
+  finish (faces(body, made: round)) with:bare_steel
+  finish (faces(lid, made: round)) with:bare_steel
+}

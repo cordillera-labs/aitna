@@ -1,0 +1,62 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "feet",
+        "struts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "platform",
+        "upper_joints"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "struts",
+        "upper_joints"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "struts",
+          "upper_joints",
+          0.10976447806793724
+        ],
+        [
+          "feet",
+          "struts",
+          0.10000000353902821
+        ]
+      ],
+      "parts": [
+        "feet",
+        "struts",
+        "upper_joints"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 25,
+  "ok": true,
+  "parts": [
+    "feet",
+    "platform",
+    "struts",
+    "upper_joints"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lattice_launch_tower.aitna",
+  "shape": "lattice_launch_tower",
+  "tier": "animation"
+}

@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "block"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "tile"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "block",
+    "lens",
+    "tile"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/made_faces_probe.aitna",
+  "shape": "made_faces_probe",
+  "tier": "animation"
+}

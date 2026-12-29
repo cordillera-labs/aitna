@@ -32,7 +32,7 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     const textured = await page.evaluate(async () => ({
       session: await window.__ideTest.sessionBytesTest(["mesh", "preview", "full", "staged"]),
-      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true }),
+      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }),
     }));
     assert.equal(textured.session.ok, true, textured.session.reason);
     assert.equal(textured.clean.ok, true, textured.clean.reason);
@@ -51,7 +51,7 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
     await openExample(page, "chalice.aitna", "chalice");
     const plain = await page.evaluate(async () => ({
       session: await window.__ideTest.sessionBytesTest(["mesh"]),
-      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true }),
+      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }),
     }));
     assert.equal(plain.session.ok, true, plain.session.reason);
     assert.equal(plain.session.stages[0].final, true);
@@ -236,12 +236,12 @@ test("the tracks and the exported clip use the slider values", { timeout: 240_00
     assert.ok(Math.abs(last(after) - 4 * Math.PI) < 1e-6,
       `the tracks read the slider, got ${last(after)}`);
     const bySlider = await page.evaluate(
-      () => window.__ideTest.exportGlbBytesTest({ bytes: true }));
+      () => window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }));
     assert.equal(bySlider.ok, true, bySlider.reason);
 
     await openDesign(page, "gain_two.aitna", gainDesign(2));
     const bySource = await page.evaluate(
-      () => window.__ideTest.exportGlbBytesTest({ bytes: true }));
+      () => window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }));
     assert.equal(bySource.ok, true, bySource.reason);
     assert.deepEqual(bySlider.bytes, bySource.bytes,
       "the clip of the export differs from the clip of the same design with k = 2 in the source");
@@ -362,6 +362,51 @@ test("the motion goes on through an edit that keeps the rig", { timeout: 240_000
   });
   assert.ok(r.pending > 0, "the edit makes a new table");
   assert.equal(r.still, 0, "the rig stood still during the edit");
+});
+
+// AF-112: a table with even samples only draws a line through a jump, so the belt slides
+// back across one sample.
+test("a joint that jumps does not slide back in the live view", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openDesign(page, "belt.aitna", `belt = shape {
+  param a: angle in 0..tau = 0
+  part cleat = cube(0.1)
+  let rail: Path = segment((0, 0, 0), (0, 1, 0))
+  joint s = slide cleat to:rail -> x = mod(a / tau + 0.3, 1)
+  animate a loop period: 4
+}
+`);
+  await page.waitForFunction(() => window.__ideTest.tracksTest()?.channels.a.values.length > 24, null,
+    { timeout: 60_000 });
+  const { values, joints } = await page.evaluate(() => window.__ideTest.tracksTest().channels.a);
+  const i = joints.s.findIndex((x, k) => joints.s[k + 1] < x);
+  assert.ok(joints.s[i] > 0.9999 && joints.s[i + 1] < 1e-4, `${joints.s[i]} -> ${joints.s[i + 1]}`);
+  assert.ok(values[i + 1] - values[i] < 1e-5, "the two samples stand together");
+});
+
+test("an export asks before it leaves out an image that does not load", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openDesign(page, "logo.aitna", `logo = shape {
+  part plate = cube(0.1)
+  finish plate with:texture(image: "no_such_logo.png")
+}
+`);
+  let files = 0;
+  page.on("download", () => { files++; });
+  const ask = async () => {
+    await page.evaluate(() => document.getElementById("export-glb-btn").click());
+    await page.waitForSelector("#image-export-modal-bg:not([hidden])", { timeout: 60_000 });
+    return page.evaluate(() => document.querySelector("#image-export-modal-bg").textContent);
+  };
+  const text = await ask();
+  assert.match(text, /no_such_logo\.png/);
+  assert.match(text, /base_colour of part plate/);
+  await page.click(".image-export-cancel");
+  await page.waitForTimeout(300);
+  assert.equal(files, 0, "Cancel writes no file");
+  await ask();
+  await Promise.all([page.waitForEvent("download"), page.click(".image-export-anyway")]);
+  assert.match(await page.evaluate(() => document.getElementById("pill-build").textContent), /WITHOUT 1 image/);
 });
 
 // AF-160: the markers of the last build stay until the next one. A shorter source must

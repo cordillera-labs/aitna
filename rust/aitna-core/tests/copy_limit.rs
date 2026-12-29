@@ -61,7 +61,7 @@ fn a_computed_count_over_the_limit_is_refused() {
         ),
         ("linear(count: 5001, offset: (1, 0, 0)) of { unit() }", nested.to_string()),
     ] {
-        assert_eq!(compile(layout), Err(msg), "{layout}");
+        assert_eq!(compile(layout), Err(format!("{msg} (line 6)")), "{layout}");
     }
     let legal = "linear(count: 100, offset: (0, 1, 0)) of { \
                  linear(count: 100, offset: (1, 0, 0)) of { cube(0.1) } }";

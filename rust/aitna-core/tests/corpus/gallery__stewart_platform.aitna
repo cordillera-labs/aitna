@@ -1,0 +1,169 @@
+# A Stewart platform: six legs that change length together move one plate in all six
+# directions. Move the plate, and each leg solves its own two bends and its own stroke.
+let grain: Texture = texture(pattern: noise, pitch: 0.012, range: (0, 0.35))
+let plate_metal = material(base_colour: (0.62, 0.63, 0.65), metallic: 1, roughness: 0.38, normal: grain)
+let satin = material(base_colour: (0.55, 0.53, 0.51), metallic: 1, roughness: 0.32)
+let chrome = material(base_colour: (0.8, 0.81, 0.83), metallic: 1, roughness: 0.12)
+let motor_metal = material(base_colour: (0.72, 0.74, 0.77), metallic: 1, roughness: 0.22)
+let bronze = material(base_colour: (0.58, 0.4, 0.25), metallic: 1, roughness: 0.4)
+let black = material(base_colour: (0.025, 0.026, 0.03), metallic: 0.3, roughness: 0.45)
+
+# ---- the layout: joint centres in three pairs, on the base and on the plate ----
+let base_radius = 0.4
+let plate_radius = 0.3
+let pair = 13°                         # half the angle between the two joints of a pair
+let home = 0.5                         # height of the plate joints over the base joints
+let joint_z = 0.074                    # height of the base joints over the base
+let drop = 0.05                        # depth of the plate joints below the plate
+let fan = 60° - 2 * pair               # angle from a base joint to its plate joint
+
+fn side(i: index): Scalar = 1 - 2 * mod(i, 2)
+fn bearing(i: index): angle = floor(i / 2) * 120° - 90° + side(i) * pair
+fn polar(r: Scalar, a: angle, z: Scalar): Vec = (r * cos(a), r * sin(a), z)
+
+# the leg at home, seen from its base joint: +x points out of the machine
+let home_x = plate_radius * cos(fan) - base_radius
+let home_y = plate_radius * sin(fan)
+let home_length = sqrt(home_x * home_x + home_y * home_y + home * home)
+let lean_in = asin(home_x / home_length)
+let lean_side = atan2(home_y, home)
+fn along_leg(i: index, thing: Shape): Shape = thing |> roty(lean_in) |> rotx(-side(i) * lean_side) |> rotz(bearing(i))
+
+fn turned(r: Scalar, z0: Scalar, z1: Scalar): Solid = cyl(r, z1 - z0) |> move((0, 0, (z0 + z1) / 2))
+fn on_x(r: Scalar, l: Scalar): Solid = cyl(r, l) |> roty(90°)
+fn on_y(r: Scalar, l: Scalar): Solid = cyl(r, l) |> rotx(90°)
+
+# a fork with its two ears on the x axis: a rounded block, a slot and a hole
+let fork: Solid = hull([box((-0.028, -0.013, -0.044), (0.028, 0.013, 0)), on_x(0.013, 0.056)])
+  ∖ box((-0.019, -0.05, -0.034), (0.019, 0.05, 0.05)) ∖ on_x(0.0085, 0.08)
+
+let screw: Solid = prism(6, 0.0045, 0.005)
+
+# the actuator: a motor beside the screw, joined by a belt case
+actuator = shape {
+  param hand: ratio = 1
+  let motor_at: angle = hand * 35°
+  let bore: Solid = turned(0.0195, 0.055, 0.4)       # deep enough for the shortest stroke
+  part tube = (fork |> rotx(180°) |> rotz(90°))
+    ∪ ((turned(0.031, 0.07, 0.35) ∪ turned(0.0325, 0.071, 0.082) ∪ turned(0.0325, 0.2, 0.206)) ∖ bore)
+  part case = (box((-0.036, -0.035, 0.044), (0.106, 0.035, 0.071)) |> bevel(0.004) |> rotz(motor_at, about: origin)) ∖ turned(0.0325, 0.07, 0.08) ∖ bore
+  part motor = turned(0.029, 0.071, 0.16) |> bevel(0.003) |> move((0.073, 0, 0)) |> rotz(motor_at, about: origin)
+  part cap = turned(0.0295, 0.16, 0.166) |> move((0.073, 0, 0)) |> rotz(motor_at, about: origin)
+  part collar = (cube((0.074, 0.074, 0.044)) |> bevel(0.005) |> move((0, 0, 0.335))) ∖ bore ∖ turned(0.031, 0.3, 0.35)
+  part strip = box((0, -0.0055, 0.09), (0.0345, 0.0055, 0.305)) ∖ turned(0.0326, 0, 0.4) |> rotz(-motor_at)
+  part screws = weld(grid(rows: 2, cols: 2, gap: 0.054, at: (0, 0, 0.3595)) of { screw })
+    ∪ (weld(grid(rows: 2, cols: 2, gap: (0.126, 0.054), at: (0.035, 0, 0.0735)) of { screw }) |> rotz(motor_at, about: origin))
+  finish all with: satin
+  finish case with: bronze
+  finish motor with: motor_metal
+  finish [cap, strip, screws] with: black
+}
+
+piston = shape {
+  part shaft = turned(0.017, home_length - 0.35, home_length - 0.03) ∪ turned(0.0095, home_length - 0.031, home_length)
+    ∪ (sphere(0.019) |> move((0, 0, home_length)))
+  part scale_marks = linear(count: 12, offset: (0, 0, 0.012), at: (0, 0, home_length - 0.17)) of { box((0.017, -0.004, 0), (0.0175, 0.004, 0.0018)) }
+  finish shaft with: chrome
+  finish scale_marks with: black
+}
+
+leg = shape {
+  param hand: ratio = 1                # +1 or -1: which way the leg leans
+  param around: angle = 0              # the bearing of the base joint
+  param x: distance = 0                # the pose of the plate
+  param y: distance = 0
+  param z: distance = 0
+  param rx: angle = 0
+  param ry: angle = 0
+  param rz: angle = 0
+
+  # ---- the plate joint: turn it with the plate, then look at it from the base joint ----
+  let joint_at = around + hand * fan
+  let px = plate_radius * cos(joint_at)
+  let py = plate_radius * sin(joint_at)
+  let qx = px * cos(ry) + py * sin(rx) * sin(ry)
+  let qy = py * cos(rx)
+  let qz = py * sin(rx) * cos(ry) - px * sin(ry)
+  let ux = x * cos(around) + y * sin(around) + qx * cos(rz - around) - qy * sin(rz - around) - base_radius
+  let uy = y * cos(around) - x * sin(around) + qx * sin(rz - around) + qy * cos(rz - around)
+  let uz = z + home + qz
+  # ---- the same point in the frame of the leg at home ----
+  let vy = uy * cos(lean_side) - hand * uz * sin(lean_side)
+  let vz = hand * uy * sin(lean_side) + uz * cos(lean_side)
+  let wx = ux * cos(lean_in) - vz * sin(lean_in)
+  let wz = ux * sin(lean_in) + vz * cos(lean_in)
+  let reach: distance = sqrt(wx * wx + vy * vy + wz * wz)
+
+  part yoke = fork ∪ turned(0.024, -0.052, -0.043)
+  part cross = sphere(0.013) ∪ on_x(0.008, 0.053) ∪ on_y(0.008, 0.053)
+  part body = actuator(hand: hand)
+  part rod = piston()
+  joint bend = hinge cross to:axis(segment((-0.02, 0, 0), (0.02, 0, 0))) -> a = atan2(-vy, wz)
+  joint swing = hinge body on bend to:axis(segment((0, -0.02, 0), (0, 0.02, 0))) -> b = asin(wx / reach)
+  joint stroke = slide rod on swing to:segment((0, 0, 0), (0, 0, 1)) -> s = reach - home_length
+  finish yoke with: black
+  finish cross with: chrome
+}
+
+# one flat plate: a triangle with cut corners, a window, and rows of tapped holes
+fn plate(corner: Scalar, cut: angle, first: angle, window: Scalar, thick: Scalar): Solid = {
+  fn corner_at(k: Scalar, s: Scalar): Vec = polar(corner, first + k * 120° + s * cut, 0)
+  let outline: Surface = polygon([corner_at(0, -1), corner_at(0, 1), corner_at(1, -1), corner_at(1, 1), corner_at(2, -1), corner_at(2, 1)])
+  let hole: Solid = cyl(0.0035, 0.02)
+  let holes: Solid = weld(radial(count: 24, radius: window + 0.024) of { hole })
+    ∪ weld(map(count: 3) of { k: index ->
+      weld(grid(rows: 5, cols: 2, gap: 0.03) of { hole }) |> move((corner * 0.82, 0, 0)) |> rotz(first + k * 120°, about: origin) })
+  let rim: Solid = cone(window - 0.004, 0.012, window + 0.008)      # opens the edge of the window by 0.004
+  result (outline |> extrude(thick) |> bevel(0.004)) ∖ cyl(window, 3 * thick) ∖ (rim |> move((0, 0, thick - 0.002)))
+    ∖ (rim |> rotx(180°) |> move((0, 0, 0.002))) ∖ (holes |> move((0, 0, thick)))
+}
+
+moving_plate = shape {
+  part table = plate(0.4, 25°, -30°, 0.17, 0.036) |> move((0, 0, drop))
+  # each socket points down its leg at home, and the underside of the plate cuts it off
+  let cups: Solid = weld(map(count: 6) of { i: index ->
+    along_leg(i, turned(0.031, -0.008, 0.11) ∖ sphere(0.0195)) |> move(polar(plate_radius, bearing(i) + side(i) * fan, 0)) })
+  part sockets = cups ∖ halfspace(normal: (0, 0, 1), at: (0, 0, drop))
+  finish table with: plate_metal
+  finish sockets with: satin
+}
+
+stewart_platform = shape {
+  param x: distance in -0.04..0.04 = 0
+  param y: distance in -0.04..0.04 = 0
+  param z: distance in -0.04..0.04 = 0
+  param rx: angle in -9°..9° = 0
+  param ry: angle in -9°..9° = 0
+  param rz: angle in -12°..12° = 0
+  param show: ratio in 0..1 = 1        # 1: the clock moves the plate; 0: only the sliders do
+  param clock: angle in 0..tau = 0
+
+  # the pose: each slider, plus a loop of the clock that uses the rest of the travel
+  fn pose(slider: Scalar, limit: Scalar, wave: Scalar): Scalar = slider + show * (limit - abs(slider)) * wave
+  let at_x: distance = pose(x, 0.04, 0.8 * cos(clock))
+  let at_y: distance = pose(y, 0.04, 0.8 * sin(clock))
+  let at_z: distance = pose(z, 0.04, sin(2 * clock))
+  let turn_x: angle = pose(rx, 9°, 0.9 * sin(clock))
+  let turn_y: angle = pose(ry, 9°, 0.9 * cos(clock))
+  let turn_z: angle = pose(rz, 12°, sin(2 * clock))
+
+  part base = plate(0.52, 24°, -90°, 0.21, 0.04) |> move((0, 0, -0.04))
+  part feet = weld(map(count: 6) of { i: index ->
+    ((along_leg(i, turned(0.024, -0.14, -0.052)) |> move(polar(base_radius, bearing(i), joint_z))) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0)))
+    ∪ (cube((0.075, 0.075, 0.01)) |> bevel(0.002) |> move((base_radius, 0, 0.005)) |> rotz(bearing(i), about: origin)) })
+  part legs = map(count: 6) of { i: index ->
+    leg(hand: side(i), around: bearing(i), x: at_x, y: at_y, z: at_z, rx: turn_x, ry: turn_y, rz: turn_z)
+      |> roty(lean_in) |> rotx(-side(i) * lean_side) |> rotz(bearing(i)) |> move(polar(base_radius, bearing(i), joint_z)) }
+  part top = moving_plate() |> move((0, 0, joint_z + home))
+
+  let centre: Vec = (0, 0, joint_z + home)
+  joint shift_x = slide top to:segment(centre, centre + (1, 0, 0)) -> a = at_x
+  joint shift_y = slide top on shift_x to:segment(centre, centre + (0, 1, 0)) -> b = at_y
+  joint lift = slide top on shift_y to:segment(centre, centre + (0, 0, 1)) -> c = at_z
+  joint twist = hinge top on lift to:axis(segment(centre, centre + (0, 0, 0.1))) -> d = turn_z
+  joint tilt_y = hinge top on twist to:axis(segment(centre, centre + (0, 0.1, 0))) -> e = turn_y
+  joint tilt_x = hinge top on tilt_y to:axis(segment(centre, centre + (0.1, 0, 0))) -> f = turn_x
+  finish base with: plate_metal
+  finish feet with: black
+  animate clock loop period: 6
+}

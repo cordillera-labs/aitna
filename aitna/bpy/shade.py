@@ -436,14 +436,15 @@ def offset_field(field, src, out_co):
     return out
 
 
-def bevel_field(field, src, dst, segs):
+def bevel_field(field, src, dst, segs, flat=False):
     """The field of a bevel (`shade.rs::bevel_field` states the rules). Blender's bevel
     does not say which faces it made, so a face of the result that lies in a face of the
     source is a source face, pulled in, and each other face is new. `src` and `dst` are
     `(co, idx)`."""
     out = NormalField()
     out.patches = list(field.patches)
-    if segs == 1 and not field.patches:
+    flat = flat or segs == 1
+    if flat and not field.patches:
         return out
     (sco, sidx), (dco, didx) = src, dst
     source = Reader([((sco[p[i]], sco[p[j]], sco[p[k]]), None)
@@ -492,7 +493,7 @@ def bevel_field(field, src, dst, segs):
     key = lambda a, b: (min(a, b), max(a, b))
     strips, taken = [], set()
     for (v, w), g0 in side_of.items():
-        chain, a, b = [], v, w
+        chain, a, b, rows = [], v, w, [(v, w)]
         while True:
             nxt = [f for f in by_edge.get(key(a, b), ())
                    if f not in chain and f not in taken and len(didx[f]) == 4]
@@ -504,19 +505,22 @@ def bevel_field(field, src, dst, segs):
             # the opposite side, in the order that follows `a` and `b`
             c, d = p[(k + 2) % 4], p[(k + 3) % 4]
             a, b = (d, c) if p[k] == a else (c, d)
+            rows.append((a, b))
         g1 = side_of.get(key(a, b))
         if len(chain) == segs and g1 is not None:
             taken.update(chain)
-            strips.append((chain, (v, w, b, a), g0, g1))
-    if segs == 1:
-        for (fi,), (v, w, b, a), g0, g1 in strips:
-            at = {}
-            for x, y in ((v, a), (w, b)):
-                at[x] = at[y] = add(corner[g0, x], corner[g1, y])
-            out.push_poly(polys[fi], [at[x] for x in didx[fi]])
-        return out                           # the corner face of a chamfer is flat
+            strips.append((chain, (v, w, b, a), g0, g1, rows))
+    if flat:
+        for chain, (v, w, b, a), g0, g1, rows in strips:
+            for k, fi in enumerate(chain):
+                at, t = {}, (k + 0.5) / len(chain)
+                for x, y, e in ((v, a, 0), (w, b, 1)):
+                    at[rows[k][e]] = at[rows[k + 1][e]] = _between(
+                        corner[g0, x], corner[g1, y], t)
+                out.push_poly(polys[fi], [at[x] for x in didx[fi]])
+        return out                           # the corner faces of a chamfer are flat
     way = {}
-    for chain, (v, w, _, _), _, _ in strips:
+    for chain, (v, w, _, _), _, _, _ in strips:
         way.update(dict.fromkeys(chain, unit(sub(dco[w], dco[v]))))
     fan = {}
     for fi, p in enumerate(didx):
@@ -559,6 +563,14 @@ def bevel_field(field, src, dst, segs):
             ns = [at(v, geo[fi], way.get(fi)) for v in p]
         out.push_poly(polys[fi], ns)
     return out
+
+
+def _between(n0, n1, t):
+    """`shade.rs::between`."""
+    angle = fmath.acos(max(-1.0, min(1.0, dot(n0, n1))))
+    if t == 0.5 or angle < 1e-9:
+        return add(n0, n1)
+    return add(muls(n0, fmath.sin((1.0 - t) * angle)), muls(n1, fmath.sin(t * angle)))
 
 
 def _no_width(p, thin):

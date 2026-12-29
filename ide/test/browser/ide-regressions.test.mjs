@@ -831,6 +831,44 @@ test("phone touch tools and Structure tree suppress native selection without blo
 // The phone layout shares the one renderer and the one canvas, so the mode
 // costs nothing extra there — but the viewport toolbar it is reached from is
 // laid out differently, and the status strip has to fit.
+// The planes of the camera were fixed at 0.01 and 100, and the camera stands 1.6
+// diagonals from a new model. So a model of more than about 65 m was behind the
+// far plane: the pill said "model ready" and the view was empty.
+for (const [name, size] of [["5 mm", 0.005], ["1 m", 1], ["1.3 km", 1300]]) {
+  test(`a model of ${name} is visible in the work view and in the staged preview`,
+    { timeout: 240_000 }, async (t) => {
+      const page = await harness.newPage(t);
+      await page.evaluate(async (s) => {
+        window.__ideEditor.dispatch({ changes: { from: 0, to: window.__ideEditor.state.doc.length,
+          insert: `asset = shape {\n  let blue = material(base_colour: (0.1, 0.35, 1), roughness: 0.9)\n`
+            + `  part block = cube(${s})\n  finish block with: blue\n}\n` } });
+        await window.__ideTest.recompile();
+      }, size);
+      await page.waitForFunction(() => document.getElementById("pill-build").textContent === "model ready"
+        && !window.__ideTest.isBuilding(), null, { timeout: 60_000 });
+      // The share of the canvas that is clearly blue.
+      const blueShare = async () => {
+        const png = (await page.locator("#gl").screenshot()).toString("base64");
+        return page.evaluate(async (b64) => {
+          const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+          const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
+          c.drawImage(img, 0, 0);
+          const d = c.getImageData(0, 0, img.width, img.height).data;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i + 2] - d[i] > 40) n++;
+          return n / (d.length / 4);
+        }, png);
+      };
+      await page.waitForTimeout(500);
+      const work = await blueShare();
+      assert.ok(work > 0.15, `the work view shows ${(work * 100).toFixed(1)} % of blue`);
+      await page.evaluate(() => window.__ideTest.captureStagedScreenshotBytesTest({ keepOpen: true }));
+      await page.waitForTimeout(500);
+      const staged = await blueShare();
+      assert.ok(staged > 0.15, `the staged preview shows ${(staged * 100).toFixed(1)} % of blue`);
+    });
+}
+
 test("the staged preview works in the phone layout", { timeout: 240_000 }, async (t) => {
   const page = await harness.newPage(t, { viewport: { width: 390, height: 780 } });
   await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
@@ -890,3 +928,49 @@ test("a geometry-channel gif records real motion, not one repeated frame",
     assert.equal(shot.cap.ok, true, shot.cap.reason);
     assert.equal(shot.restored, true, "the capture left the viewport resized");
   });
+
+// ------------------------------------------------- the key option (AF-67) --
+test("the export states its key count, obeys it, and remembers it", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+  const count = () => page.locator("#keys-count").textContent();
+  const shown = async (re) => {
+    await page.waitForFunction((src) => new RegExp(src)
+      .test(document.getElementById("keys-count").textContent), re.source);
+    return Number((await count()).match(/^\d+/)?.[0]);
+  };
+  const file = () => page.evaluate(async () => {
+    for (;;) {                                   // the first build can still run
+      const r = await window.__ideTest.exportGlbBytesTest();
+      if (r.ok || !/already running/.test(r.reason)) return r;
+      await new Promise((done) => setTimeout(done, 200));
+    }
+  });
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+
+  // the default: 24 for each second, and the number on screen is the file's
+  const auto = await shown(/^\d+ keys in [\d.]+ s$/);
+  const first = await file();
+  assert.equal(first.animation.keys, auto + 1, "the file holds the stated keys and the seam");
+  assert.ok(auto >= Math.ceil(first.animation.duration * 24), `${auto} keys`);
+
+  await page.locator("#keys-value").fill("60");
+  const dense = await shown(new RegExp(`^(?!${auto} )\\d+ keys`));
+  assert.equal((await file()).animation.keys, dense + 1);
+
+  await page.locator("#keys-mode").selectOption("count");
+  await page.locator("#keys-value").fill("37");
+  assert.equal(await shown(/^37 keys/), 37);
+  assert.equal((await file()).animation.keys, 38);
+
+  // the core refuses the value, in the control and in the export
+  await page.locator("#keys-value").fill("1");
+  await page.waitForFunction(() => document.getElementById("keys-count").classList.contains("err"));
+  assert.equal((await file()).ok, false);
+
+  await page.locator("#keys-value").fill("37");
+  await shown(/^37 keys/);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("keys-mode").value === "count"
+    && document.getElementById("keys-value").value === "37");
+});
