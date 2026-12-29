@@ -3504,6 +3504,9 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
     if j.kind == "travel" {
         let tangent = [j.axis[0], j.axis[1], j.axis[2]];
         j.rail_turn = crate::rigmath::pose_carriage(j.rail_turn, tangent, m).0;
+        // on one straight line, one matrix is right at each point
+        let bends = j.path_pieces.as_deref().is_some_and(|p| !matches!(p, [Piece::Line { .. }]));
+        j.rail_uneven |= bends && curve::similarity_scale(m).is_none();
     }
     let law = if j.kind == "hinge" {
         DirLaw::Pseudovector
@@ -6015,6 +6018,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         drivers: j.drivers.iter().cloned().collect(),
         path_pieces: j.path_pieces.clone(),
         rail_turn: None,
+        rail_uneven: false,
         x: j.x.wire(),
         extra,
         lanes: j.lanes.clone(),

@@ -2049,7 +2049,8 @@ IR 8.0. The law is opsem §5, "The pose of a travel rig". The tests are
 `test_travel_instance_pose` (`aitna/bpy/test_eval.py`) and
 `rust/aitna-core/tests/travel_pose.rs`.
 
-Two limits stay. A non-uniform scale is right at the rest pose only. An instance that is
+Two limits stay. A non-uniform scale of a rail that bends is right at the rest pose only,
+and `W-RAIL-SCALE` says so in the review and at the export of a clip. An instance that is
 seated BY a port on its own carriage (`attach a by:car_port`) still reads the port as if
 the carriage stood at the origin of the shape.
 

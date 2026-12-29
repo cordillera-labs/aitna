@@ -246,6 +246,11 @@ pub struct JointNode {
     /// has no key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rail_turn: Option<crate::rigmath::Turn>,
+    /// travel: a pose scaled a rail that bends, and not by one factor. What the carriage
+    /// holds is then right at the rest pose alone (`W-RAIL-SCALE`). The wire has the key
+    /// only when it is true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rail_uneven: bool,
     /// IR 6.0 (`W-ZFIGHT` Part 2, ruling Q16): the EXACT `pivot` / `axis` /
     /// `rest`, beside their lowering in the fields above, in its wire form
     /// (`{"pivot": [e, e, e], "axis": [e, e, e], "rest": e}`, the exact

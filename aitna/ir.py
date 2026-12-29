@@ -237,6 +237,10 @@ class JointNode:
     # row by row (a quarter turn is exact in a matrix). The carriage keeps its roll in the turned frame
     # (`rigmath.travel_turn`). None for no rotation, and the wire then has no key.
     rail_turn: Optional[Tuple[float, ...]] = None
+    # travel: a pose scaled a rail that bends, and not by one factor. What the carriage
+    # holds is then right at the rest pose alone (`W-RAIL-SCALE`). The wire has the key
+    # only when it is true.
+    rail_uneven: bool = False
     source_ref: Optional[SourceRef] = None
     mount_source_ref: Optional[SourceRef] = None
     # IR 6.0 (`W-ZFIGHT` Part 2): the EXACT pivot, axis and rest, beside their
@@ -1379,6 +1383,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 drivers=tuple(sorted(j.get("drivers", ()))),
                 path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
                 rail_turn=j.get("rail_turn"),
+                rail_uneven=bool(j.get("rail_uneven")),
                 source_ref=local.source_ref,
                 mount_source_ref=local.mount_source_ref,
                 x=j.get("x"),
@@ -1525,6 +1530,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             drivers=tuple(sorted(j.get("drivers", ()))),
             path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
             rail_turn=j.get("rail_turn"),
+            rail_uneven=bool(j.get("rail_uneven")),
             source_ref=_local_ref(j["name"], joint_src) or _local_ref(j["name"], part_src),
             mount_source_ref=mount_ref,
             x=j.get("x"),
@@ -1730,7 +1736,7 @@ def asset_to_json(ir: AssetIR) -> dict:
     def rec(x):
         d = {}
         for f in dataclasses.fields(x):
-            if f.name == "rail_turn" and x.rail_turn is None:
+            if f.name in ("rail_turn", "rail_uneven") and not getattr(x, f.name):
                 continue                # an ADDITIVE key: absent, not null
             if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
                 # the exact record: on the 6.0 wire only, and only when it is

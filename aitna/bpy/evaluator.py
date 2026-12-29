@@ -2883,6 +2883,11 @@ class Env:
                 nj.pop("rail_turn", None)
                 if turn is not None:
                     nj["rail_turn"] = turn
+                # on one straight line, one matrix is right at each point
+                pcs = j.get("path_pieces") or []
+                if (_curve.similarity_scale(mat) is None and pcs
+                        and not (len(pcs) == 1 and isinstance(pcs[0], G.Line))):
+                    nj["rail_uneven"] = True
             nj["pivot"] = mat.xform_point(j["pivot"])
             # each direction by ITS law (Mat4.xform_dir): hinge axes are
             # pseudovectors, slide directions true vectors, travel rides its

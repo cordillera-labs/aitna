@@ -7794,6 +7794,11 @@ def test_travel_instance_pose():
     got, _ = worlds(top(" |> scale((1, 2, 1))", dofs), rig)
     ok("travel instance, a non-uniform scale is right at the rest pose of the car",
        off(sc((1.0, 2.0, 1.0)) @ base["w::car"], got["w::car"]) < 1e-12)
+    uneven = [worlds(top(" |> " + pipe, dofs), r)[1].joints[0].rail_uneven
+              for r, pipe in ((rig, "scale((1, 2, 1))"), (TRAVEL_RIG, "scale((1, 2, 1))"),
+                              (TRAVEL_RIG, "scale(2) |> rotx(1)"))]
+    ok("travel instance, `rail_uneven` is for an uneven scale of a rail that bends",
+       uneven == [False, True, False], str(uneven))
     # seats and stampers pose each copy; `bed` has no joint, so it gives the pose
     d = "t: 0.3, a: 0.7, d: 0.1"
     base, _ = worlds(top("", d))

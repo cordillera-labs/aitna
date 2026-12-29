@@ -124,7 +124,7 @@ pub struct Clip {
 }
 
 /// One non-fatal animation finding.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Advisory {
     pub code: String,
     pub channel: String,
@@ -2067,6 +2067,8 @@ struct ClipCtx {
     channels: Vec<Channel>,
     material: Vec<String>,
     geom: Vec<String>,
+    /// The rows of `W-RAIL-SCALE`: a clip shows what the rest pose hides.
+    rails: Vec<Advisory>,
 }
 
 /// Every `animate` channel of a compiled asset, resolved to its bucket: the
@@ -2126,6 +2128,10 @@ fn clip_ctx(
         channels,
         material,
         geom,
+        rails: crate::review::rail_scale_advisories(ir)
+            .into_iter()
+            .map(|a| Advisory { code: a.code, channel: String::new(), message: a.msg })
+            .collect(),
     }
 }
 
@@ -2412,6 +2418,7 @@ fn bake_from_ctx(
         channels,
         material,
         geom,
+        rails,
     } = ctx;
     let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
 
@@ -2577,7 +2584,10 @@ fn bake_from_ctx(
                 .iter()
                 .filter(|c| c.bucket != Bucket::Geom)
                 .collect::<Vec<_>>(),
-        ),
+        )
+        .into_iter()
+        .chain(rails.iter().cloned())
+        .collect(),
         material: material.clone(),
         geom: geom.clone(),
         limited: if timed.is_empty() { None } else { span.limited(name, keys) },

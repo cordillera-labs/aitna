@@ -125,6 +125,15 @@ fn a_posed_instance_is_the_image_of_the_instance() {
 }
 
 #[test]
+fn an_uneven_scale_of_a_rail_that_bends_gets_a_row() {
+    for (pipe, want) in [(" |> scale((1, 2, 1))", 1), (" |> scale(2) |> rotx(1)", 0)] {
+        let rows = aitna_core::review::rail_scale_advisories(&compile(&wagon(pipe)));
+        assert_eq!(rows.len(), want, "{pipe}");
+        assert!(rows.iter().all(|r| r.code == "W-RAIL-SCALE" && r.parts == ["w__car"]));
+    }
+}
+
+#[test]
 fn each_seated_or_stamped_copy_rides_its_own_rail() {
     let base = worlds(&compile(&format!("  part w = wagon({DOFS})\n")));
     let slab = "  part base = box((-1, -1, 0), (1, 1, 0.5)) |> rotx(0.4)\n";

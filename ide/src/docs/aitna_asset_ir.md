@@ -256,11 +256,15 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   non-travel joint, and on a `travel` joint whose `to:` target has no spine.
 
   A `travel` joint also has `rail_turn` when the pose of its instance turned the rail:
-  the rotation `Q` as a unit quaternion `[w, x, y, z]`, `w ≥ 0`. A reader poses the
+  the rotation `Q` as nine numbers, row by row. It is a matrix and not a quaternion,
+  because a quarter turn is exact in a matrix. A reader poses the
   follower with the orientation `Q · track_z_y(Q⁻¹ · tangent)`
   (`aitna_operational_semantics.md` §5, "The pose of a travel rig"; `rigmath.travel_turn`).
   The key is ABSENT for no rotation. A reader that ignores the key rolls the follower
   about its rail, or yaws it where the tangent is vertical.
+
+  The key `rail_uneven: true` says that a pose scaled a rail that bends by different
+  factors. The carriage is then right at the rest pose only. The key is absent otherwise.
 
   A reader that needs ONE agreed polyline — to pose the joint, to draw the rail,
   to diff two assets — takes the CANONICAL SAMPLING of

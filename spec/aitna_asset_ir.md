@@ -263,6 +263,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   The key is ABSENT for no rotation. A reader that ignores the key rolls the follower
   about its rail, or yaws it where the tangent is vertical.
 
+  The key `rail_uneven: true` says that a pose scaled a rail that bends by different
+  factors. The carriage is then right at the rest pose only. The key is absent otherwise.
+
   A reader that needs ONE agreed polyline — to pose the joint, to draw the rail,
   to diff two assets — takes the CANONICAL SAMPLING of
   `aitna_operational_semantics.md` §3.7.1. That law is normative and lives in the

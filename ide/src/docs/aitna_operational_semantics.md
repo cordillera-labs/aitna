@@ -1849,7 +1849,9 @@ parts, and the ports on them that a guest is mounted on.
   stays. `track` is symmetric in x, so the follower of the reflected rail is the
   reflected follower.
 - `M` has a non-uniform scale: no one `K` is right on the whole rail. `Q` stays, and
-  `K` is right at the rest pose.
+  `K` is right at the rest pose. On a rail that is one straight line, that is every
+  pose. On a rail that bends, the joint has `rail_uneven` on the wire and the review gives
+  `W-RAIL-SCALE`.
 
 So a posed instance shows, at each value of its DOFs, the image under `M` of the
 instance with no pose. The non-uniform case holds this at the rest pose only.
