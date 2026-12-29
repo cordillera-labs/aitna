@@ -2050,3 +2050,84 @@ def _side(parent, side):
                  metric_reason=parent.metric_reason, simply=parent.simply,
                  domain_u=parent.domain_u, domain_v=parent.domain_v,
                  flat=parent.flat, seat=back_seat, seat_reason=back_seat_reason)
+
+
+# --- stickers: a mark on a face with no flat development (op-sem §3.9) ----------------
+
+def sticker_chart(ch, u, v):
+    """The chart of a mark on the curved face `ch` with its anchor at `(u, v)`: the geodesic
+    map. `sample(x, y)` is the point at the end of the geodesic that leaves the anchor in the
+    direction `x·x̂ + y·ŷ` with the length `√(x² + y²)`, all in metres. `x̂` is `t̂_u` of the
+    face and `ŷ = n̂ × x̂`, so a shape is never mirrored. The chart is metric, so a relief and
+    a decal take it as they take a wall. `reach` is the radius of the largest disc about the
+    anchor that does not meet itself, and `holds(x, y)` says if a point is on the face.
+    None for a face that has no such map yet."""
+    if ch.seat is None or ch.seat[0] not in ("cone", "sphere"):
+        return None
+    o, n, x_, _tv = ch.sample(u, v)
+    y_ = _cross(n, x_)
+    if ch.seat[0] == "sphere":
+        R = ch.seat[1]
+        c = _sub(o, _mul(n, R))
+
+        def smp(x, y):
+            d = math.sqrt(x * x + y * y)
+            if d < 1e-15:
+                return (o, n, x_, y_)
+            t = _add(_mul(x_, x / d), _mul(y_, y / d))
+            cs, sn = fmath.cos(d / R), fmath.sin(d / R)
+            n2 = _add(_mul(n, cs), _mul(t, sn))
+            t2 = _sub(_mul(t, cs), _mul(n, sn))
+            s2 = _cross(n2, t2)                       # square to the geodesic
+            tu = _sub(_mul(t2, x / d), _mul(s2, y / d))
+            return (_add(c, _mul(n2, R)), n2, tu, _cross(n2, tu))
+
+        def locate(p):
+            q = _norm(_sub(p, c))
+            a, b, h = _dot(q, x_), _dot(q, y_), _dot(q, n)
+            s = math.sqrt(a * a + b * b)
+            k = R * fmath.atan2(s, h) / s if s > 1e-15 else 0.0
+            return (a * k, b * k)
+        reach, holds = math.pi * R, None
+    else:
+        _, r0, dr, h, _flip = ch.seat
+        l = math.hypot(h, dr)
+        k = abs(dr) / l
+        r = r0 + dr * v
+        if k < 1e-9 or r < 1e-9:
+            return None
+        s = 1.0 if dr < 0.0 else -1.0                  # the apex is on the side `s·ŷ`
+        rho0 = r / k
+        a_ = _norm(_sub(_mul(y_, h), _mul(n, dr)))     # the axis, and the radius at the anchor
+        e_ = _norm(_add(_mul(y_, dr), _mul(n, h)))
+        apex = _add(o, _mul(y_, s * rho0))
+
+        def smp(x, y):
+            down = rho0 - s * y
+            rho, th = math.sqrt(x * x + down * down), fmath.atan2(x, down) / k
+            cs, sn = fmath.cos(th), fmath.sin(th)
+            e2 = _add(_mul(e_, cs), _mul(x_, sn))
+            g = _mul(_add(_mul(e2, dr), _mul(a_, h)), 1.0 / l)      # along the wall, to v = 1
+            n2 = _mul(_sub(_mul(e2, h), _mul(a_, dr)), 1.0 / l)
+            t = _sub(_mul(x_, cs), _mul(e_, sn))
+            # the line to the apex turned by `ψ = atan2(x, down)` in the development
+            c1, s1 = (down / rho, x / rho) if rho > 1e-15 else (1.0, 0.0)
+            tu = _add(_mul(t, c1), _mul(g, -s * s1))
+            return (_add(apex, _mul(g, -s * rho)), n2, tu, _cross(n2, tu))
+
+        def locate(p):
+            w = _sub(p, apex)
+            z = _dot(w, a_)
+            q = _sub(w, _mul(a_, z))
+            th = fmath.atan2(_dot(q, x_), _dot(q, e_))
+            rho = math.sqrt(_dot(w, w))
+            return (rho * fmath.sin(th * k), s * (rho0 - rho * fmath.cos(th * k)))
+        reach = rho0 * fmath.sin(min(math.pi * k, math.pi / 2))
+
+        def holds(x, y):
+            down = rho0 - s * y
+            t = (math.sqrt(x * x + down * down) * k - r0) / dr
+            return -1e-9 <= t <= 1.0 + 1e-9
+    out = Chart(smp, 1.0, 1.0, metric=True, contains=lambda _x, _y: True)
+    out.locate, out.reach, out.holds = locate, reach, holds or (lambda _x, _y: True)
+    return out
