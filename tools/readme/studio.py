@@ -3,10 +3,11 @@
 JOBS.json is a list of jobs. A job is one GLB in one theme:
   {"glb": path, "out": path.png, "theme": "light" | "dark", "size": [w, h],
    "samples": n, "camera": {"at": [x, y, z], "look": [x, y, z], "lens": mm},
-   "scale": s, "exposure": stops, "frames": n, "from": i, "step": k, "part": p}
+   "scale": s, "sink": h, "exposure": stops, "frames": n, "from": i, "step": k, "part": p}
 `scale` multiplies the model, so that a small model fits the studio of a car.
 With `frames`, the job plays the first animation of the GLB as n pictures, and
 `out` holds a `{}` for the number. `from` and `step` select a part of the n.
+`sink` lowers the model and the floor, so that the top of a tall model gets the light.
 `part` is the fraction of the animation to play, for a model that repeats sooner.
 """
 import json
@@ -50,7 +51,7 @@ def softbox(name, at, look, size, watts, skip=None, only=None):
         ob.light_linking.receiver_collection = lit
 
 
-def studio(theme):
+def studio(theme, sink=0):
     look = THEMES[theme]
     # a floor that curves up into a wall behind the car (+Y is away from the camera)
     rows = [(-30, 0)] + [(9 + 5 * math.sin(a), 5 - 5 * math.cos(a))
@@ -61,6 +62,7 @@ def studio(theme):
     mesh.from_pydata(verts, [], faces)
     mesh.polygons.foreach_set("use_smooth", [True] * len(faces))
     ob = bpy.data.objects.new("backdrop", mesh)
+    ob.location.z = -sink
     ob.data.materials.append(plain("backdrop", look["floor"], look["rough"]))
     bpy.context.collection.objects.link(ob)
     world = bpy.context.scene.world or bpy.data.worlds.new("world")
@@ -106,6 +108,24 @@ def camera(spec):
     bpy.context.scene.camera = ob
 
 
+def run_on():
+    """A belt that jumps back to its start in the last key interval runs on instead.
+
+    The exporter samples the jump as one fast slide back (AUTHORING_ISSUES AF-112).
+    A row of equal slats looks the same one mark later, so the loop still closes.
+    """
+    for action in bpy.data.actions:
+        for bag in (b for l in action.layers for s in l.strips for b in s.channelbags):
+            for curve in bag.fcurves:
+                keys = curve.keyframe_points
+                if not curve.data_path.endswith("location") or len(keys) < 4:
+                    continue
+                step, last = keys[-2].co.y - keys[-3].co.y, keys[-1].co.y - keys[-2].co.y
+                if abs(last) > 0.05 and last * step < 0 and abs(last) > 5 * abs(step):
+                    keys[-1].co.y = keys[-2].co.y + step
+                    curve.update()
+
+
 def render(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=job["glb"])
@@ -117,9 +137,10 @@ def render(job):
                 ob.parent = root
         root.scale = [job["scale"]] * 3
         bpy.context.view_layer.update()  # then stand the model on the floor
-        root.location.z = -min((ob.matrix_world @ Vector(c)).z for ob in bpy.context.scene.objects
-                               if ob.type == "MESH" for c in ob.bound_box)
-    studio(job["theme"])
+        root.location.z = -job.get("sink", 0) - min(
+            (ob.matrix_world @ Vector(c)).z for ob in bpy.context.scene.objects if ob.type == "MESH"
+            for c in ob.bound_box)
+    studio(job["theme"], job.get("sink", 0))
     camera(job["camera"])
     settings(job)
     scene = bpy.context.scene
@@ -128,6 +149,7 @@ def render(job):
         scene.render.filepath = job["out"]
         bpy.ops.render.render(write_still=True)
         return
+    run_on()
     # the frames are the loop: the last one is the step before the first
     first, last = (f(a.frame_range[i] for a in bpy.data.actions) for i, f in ((0, min), (1, max)))
     for i in range(job["from"], n, job["step"]):
