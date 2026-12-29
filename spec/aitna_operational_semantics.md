@@ -2602,6 +2602,10 @@ ordinary value expression, not only in a stamp body:
 - bare `S` = instantiate helper shape `S` with its default params
 - `S(args…)` = instantiate helper shape `S` with explicit param binding
 
+An argument is evaluated in the scope of the call. A default is evaluated in the scope of
+`S`: it reads the `let`s, the params (with the values that the call gives) and the file of
+`S`, and no name of the caller.
+
 Both forms evaluate to the same kind of value-level sub-assembly (`Group{rig}` if
 the helper has joints), and rigid pipes on top preserve that value-level rig:
 `S |> move (...) |> rotz a`. This is VALUE-level reuse, not a membership edge by

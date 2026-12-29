@@ -7572,17 +7572,39 @@ fn harvest_copy(
     let defs = scope.defs(inst.at);
     let fns = sem::fnmap(scope.body); // an argument can read a param in a `fn` body
     let mut arg_recs: Vec<crate::ir::ArgBinding> = Vec::new();
-    for (i, (pname, pkind, pdefault)) in sub_params.iter().enumerate() {
-        let named_ae = named.iter().find(|(n, _)| n == pname).map(|(_, e)| e);
-        let ae: Option<&Expr> = named_ae.or_else(|| pos.get(i)).or(*pdefault);
-        let v = match ae {
-            Some(e) => val_numx(parent_env.eval_in(inst.at, e)?)?,
-            None => Num::int(0),
+    let asked = |i: usize, pname: &str| {
+        named.iter().find(|(n, _)| n == pname).map(|(_, e)| e).or_else(|| pos.get(i))
+    };
+    for (i, (pname, _, _)) in sub_params.iter().enumerate() {
+        let Some(e) = asked(i, pname) else { continue };
+        bind.insert((*pname).to_string(), val_numx(parent_env.eval_in(inst.at, e)?)?);
+        // a call that is written at the top of the file reads no param
+        let refs = if scope.file || inst.at == Scope::File {
+            BTreeSet::new()
+        } else {
+            sem::ref_closure_in(&defs, e, &fns)
+                .into_iter()
+                .filter(|n| parent_pnames.contains(n.as_str()))
+                .collect()
         };
+        parent_refs.insert((*pname).to_string(), refs);
+    }
+    let given: HashSet<String> = bind.keys().cloned().collect();
+    bind_defaults(&inst.home, sub_body, &mut bind)?;
+    for (i, (pname, pkind, pdefault)) in sub_params.iter().enumerate() {
+        let ae: Option<&Expr> = asked(i, pname).or(*pdefault);
+        let v = &bind[*pname];
+        if !given.contains(*pname) {
+            // a default can read a param that the call gives
+            let reads = pdefault.map(|d| default_reads(sub_body, d)).unwrap_or_default();
+            let refs = reads.iter().filter(|n| given.contains(*n)).flat_map(|n| parent_refs[n].clone());
+            let refs: BTreeSet<String> = refs.collect();
+            parent_refs.insert((*pname).to_string(), refs);
+        }
         if recording {
             // An argument taken from the sub-shape's own DEFAULT is authored in
             // the SUB-shape's file, so its span maps against that file.
-            let from_default = named_ae.is_none() && i >= pos.len();
+            let from_default = !given.contains(*pname);
             let span_src = if from_default { src } else { parent_src };
             let span_file = crate::instance_records::AuthoringFile {
                 src: span_src.into(),
@@ -7603,17 +7625,6 @@ fn harvest_copy(
                 }),
             });
         }
-        bind.insert((*pname).to_string(), v);
-        let refs: BTreeSet<String> = match ae {
-            // a call that is written at the top of the file reads no param
-            Some(_) if scope.file || inst.at == Scope::File => BTreeSet::new(),
-            Some(e) => sem::ref_closure_in(&defs, e, &fns)
-                .into_iter()
-                .filter(|n| parent_pnames.contains(n.as_str()))
-                .collect(),
-            None => BTreeSet::new(),
-        };
-        parent_refs.insert((*pname).to_string(), refs);
     }
     if recording {
         crate::instance_records::note_call(
@@ -7973,6 +7984,53 @@ fn harvest_copy(
     })
 }
 
+/// Give each param of an instance that the call leaves out its default
+/// (`evaluator.py::bind_params`). A default belongs to the shape, so it reads the `let`s,
+/// the params and the file of the SHAPE, and no name of the caller (AF-49).
+fn bind_defaults(home: &ShapeHome, sub_body: &[Stmt], bind: &mut Params) -> Result<(), String> {
+    let rest: Vec<(&String, Option<&Expr>)> = sub_body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Param { name, default, .. } if !bind.contains_key(name) => {
+                Some((name, default.as_ref()))
+            }
+            _ => None,
+        })
+        .collect();
+    if rest.is_empty() {
+        return Ok(());
+    }
+    // the file scope costs a read of its imports, and most defaults are a number
+    let number = |d: &Option<&Expr>| d.is_none_or(|e| matches!(e.kind, ExprKind::Num(..)));
+    let imports = if rest.iter().all(|(_, d)| number(d)) {
+        Imports::empty(home.resolver)
+    } else {
+        Imports::load(home.program, home.base_dir, home.resolver)
+    };
+    let given = bind.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
+    let mut env = imports.env(sub_body, given, home.program);
+    for (name, default) in rest {
+        let v = match default {
+            Some(e) => val_numx(env.eval(e)?)?,
+            None => Num::int(0),
+        };
+        bind.insert(name.clone(), v);
+    }
+    Ok(())
+}
+
+/// Each name that a default of `sub_body` reads, through the `let`s, the `fn`s and the
+/// defaults of other params (`evaluator.py::default_reads`).
+fn default_reads(sub_body: &[Stmt], default: &Expr) -> HashSet<String> {
+    let mut defs = sem::defmap(sub_body);
+    for s in sub_body {
+        if let StmtKind::Param { name, default: Some(d), .. } = &s.kind {
+            defs.insert(name, d);
+        }
+    }
+    sem::ref_closure_in(&defs, default, &sem::fnmap(sub_body))
+}
+
 /// What the lanes of the instancing shape ask of the sub-shape of one copy: the
 /// params whose argument reads a lane name, and their value at each lane. `None`
 /// refuses the lanes: a value is not a number there, or it is not the scalar
@@ -7997,17 +8055,24 @@ fn argument_lanes<'s>(
         crate::dof_reach::block_reach(locals, &mut names);
     }
     let mut args: Vec<&Expr> = Vec::new();
+    let mut defaults: Vec<&Expr> = Vec::new();
     for (i, (pname, _, default)) in sub_params.iter().enumerate() {
         let given = inst.named.iter().find(|(n, _)| n == pname).map(|(_, e)| e).or_else(|| inst.pos.get(i));
-        let Some(e) = given.or(*default) else { continue };
-        if crate::dof_reach::expr_mentions(e, &names) {
-            given?; // a default of the sub-shape: nobody looked at what it reads
-            out.params.push(pname.to_string());
-            args.push(e);
+        match given {
+            Some(e) if crate::dof_reach::expr_mentions(e, &names) => {
+                out.params.push(pname.to_string());
+                args.push(e);
+            }
+            Some(_) => {}
+            None => defaults.extend(*default),
         }
     }
     if args.is_empty() {
         return Some(out);
+    }
+    // a default that reads one of these params has a value of its own at each lane
+    if defaults.iter().any(|d| out.params.iter().any(|p| default_reads(inst.sub_body, d).contains(p))) {
+        return None;
     }
     // The block `let`s that read a lane name, each with the frame that holds it.
     let mut block: Vec<(usize, &str, &Expr)> = Vec::new();
@@ -9745,28 +9810,13 @@ fn measure_copy_aabb(
     // bind the sub-shape's params from the args (eval in the PARENT scope, index
     // bound) — the same arg resolution `harvest_copy` uses.
     let mut bind: Params = BTreeMap::new();
-    let sub_params: Vec<(&str, Option<&Expr>)> = inst
-        .sub_body
-        .iter()
-        .filter_map(|s| match &s.kind {
-            StmtKind::Param { name, default, .. } => Some((name.as_str(), default.as_ref())),
-            _ => None,
-        })
-        .collect();
-    for (i, (pname, pdefault)) in sub_params.iter().enumerate() {
-        let ae: Option<&Expr> = inst
-            .named
-            .iter()
-            .find(|(n, _)| n == pname)
-            .map(|(_, e)| e)
-            .or_else(|| inst.pos.get(i))
-            .or(*pdefault);
-        let v = match ae {
-            Some(e) => val_numx(parent_env.eval_in(inst.at, e)?)?,
-            None => Num::int(0),
-        };
-        bind.insert((*pname).to_string(), v);
+    for (i, pname) in sem::param_names(inst.sub_body).into_iter().enumerate() {
+        let given = inst.named.iter().find(|(n, _)| n == pname).map(|(_, e)| e);
+        if let Some(e) = given.or_else(|| inst.pos.get(i)) {
+            bind.insert(pname.to_string(), val_numx(parent_env.eval_in(inst.at, e)?)?);
+        }
     }
+    bind_defaults(&inst.home, inst.sub_body, &mut bind)?;
     // The sub-shape compiles against ITS OWN file (`inst.home`), which is the
     // module's for an imported shape.
     let sub = compile_static_with_params(

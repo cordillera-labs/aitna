@@ -696,10 +696,6 @@ SYNTAX = [
 ]
 
 KNOWN = [
-    Row("AF-49", "the default of a `param` reads a `let` of its shape: an instance of the "
-        "shape cannot find it", BOTH,
-        lambda s: s.root == "param:default" and s.shape in s.prog.instanced,
-        shape("  part a = pin()", PIN % "0.2"), shape("  part a = pin()", PIN % "r0")),
     Row("AF-25-weld", "`weld(group(v))` of a named list", BOTH,
         lambda s: s.kind == "ListLit" and s.slot == "group#0"
         and ("weld#0" in s.path or "|>left" in s.path),
@@ -785,6 +781,10 @@ HOLDS = {
               "  joint k = hinge q to:(axis(segment((0, 0, 0.36), (1, 0, 0.52)))) -> s = d"),
         shape(D + "  part q = cube(0.1)\n  joint k = hinge q to:v -> s = d",
               "let v = axis(segment((0, 0, 0.36), (1, 0, 0.52)))\n")),
+    "AF-49": (shape("  part a = pin()", PIN % "0.2"), shape("  part a = pin()", PIN % "r0")),
+    "AF-49, a name of the caller": (
+        shape("  let r0 = 0.4\n  part a = pin()", PIN % "0.2"),
+        shape("  let r0 = 0.4\n  part a = pin()", PIN % "r0")),
     "AF-54": pair(D + "  part q = cube(0.1)\n  let f = frame(origin: (0, 0, 1), normal: (0, 1, 0))\n",
                   "f.normal", "  joint k = hinge q to:%s -> s = d"),
     "AF-43": pair("", CUT % 0.5, "  part b = sphere(1) ∩ halfspace(%s)"),

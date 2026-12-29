@@ -2351,7 +2351,10 @@ not the default.
 
 ## AF-49 — a `param` default that reads a `let` of its shape fails in an instance
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** Both kernels evaluate a default in the scope of its shape (op-sem,
+"Helper shape values"). The fault was larger than this entry said: they evaluated it in the scope of
+the CALLER. A caller with a `let r0 = 0.4` of its own gave the pin a radius of 0.4, with no message. A
+default that reads another param failed too.
 
 ```
 pin = shape {
