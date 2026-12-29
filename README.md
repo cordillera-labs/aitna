@@ -14,6 +14,19 @@ A typed, declarative 3D geometry language where **a file denotes a bounded param
   <sub>One page of source: <a href="aitna/gallery/planetary_gearbox.aitna">a planetary gearbox</a>. Choose two counts, and every tooth, bearing and bolt follows.</sub>
 </p>
 
+<table align="center">
+  <tr>
+    <td align="center" valign="top" width="50%">
+      <a href="aitna/eval/programs/hexapod.aitna"><img src="docs/images/hexapod.webp" width="400" alt="Animation: an orange six-legged robot walks on a moving track and turns its head."></a>
+      <br><sub><a href="aitna/eval/programs/hexapod.aitna">A six-legged walker</a>. One clock moves every leg, and each leg solves its own joints.</sub>
+    </td>
+    <td align="center" valign="top" width="50%">
+      <a href="aitna/eval/programs/iris_hatch.aitna"><img src="docs/images/iris-hatch.webp" width="400" alt="Animation: a round hatch in a floor. Curved steel blades turn outward and open the hole over a lit shaft, then they close again."></a>
+      <br><sub><a href="aitna/eval/programs/iris_hatch.aitna">An iris hatch</a>. One parameter opens it, and the blades never meet.</sub>
+    </td>
+  </tr>
+</table>
+
 Aitna is a small algebra of shapes and transforms with first-class typed parameters, named parts, frames, anchors, surfaces, and field-driven materials, so authored structure survives lowering instead of being flattened to anonymous CSG geometry.
 
 * **A file is a family of models:** Bounded parameter domains (`0..tau`, `20%..80%`, `<3,4,6>`) double as animation contracts, static physical-claims bounds, and procedural variant samplers.
