@@ -659,6 +659,111 @@ fn interp2(c: &[[f64; 2]; 3], l: [f64; 3]) -> [f64; 2] {
     ]
 }
 
+/// STUDY. How much a raster with texels of `texel[part]` metres loses of a field, as a
+/// viewer sees it whose pixel covers `pixel` metres of the surface: the RMS difference,
+/// over the area of `tris`, between the field and the bilinear reading of its raster, each
+/// averaged over the pixel. `f` gives the value that the eye compares, one unit for one step
+/// of 8 bits. `n` points, always the same ones.
+pub fn loss(
+    tris: &[Tri],
+    texel: &[f64],
+    pixel: f64,
+    n: usize,
+    f: &dyn Fn(&Tri, [f64; 3], [f64; 2]) -> [f64; 3],
+) -> f64 {
+    let area = |t: &Tri| {
+        let e = |a: usize| [0, 1, 2].map(|k| t.pos[a][k] - t.pos[0][k]);
+        let (a, b) = (e(1), e(2));
+        let c = [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ];
+        0.5 * (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt()
+    };
+    let mut sums = Vec::with_capacity(tris.len());
+    let mut total = 0.0;
+    for t in tris {
+        total += area(t);
+        sums.push(total);
+    }
+    if total <= 0.0 {
+        return 0.0;
+    }
+    let frac = |v: f64| v - v.floor();
+    let mut acc = 0.0;
+    for i in 0..n {
+        let h = |a: f64| frac((i as f64 + 0.5) * a);
+        let pick = (i as f64 + 0.5) / n as f64 * total;
+        let tri = &tris[sums.partition_point(|s| *s < pick).min(tris.len() - 1)];
+        let (mut u, mut v) = (h(0.7548776662466927), h(0.5698402909980532));
+        if u + v > 1.0 {
+            (u, v) = (1.0 - u, 1.0 - v);
+        }
+        let (axis, _) = group_of(tri);
+        let flat = tri.pos.map(|p| project(p, axis));
+        let a2 = area2(&flat);
+        if a2.abs() < 1e-18 {
+            continue;
+        }
+        let l = [1.0 - u - v, u, v];
+        let p = interp2(&flat, l);
+        let at = |q: [f64; 2]| {
+            let l = bary(&flat, a2, q);
+            f(tri, interp3(&tri.tex, l), interp2(&tri.uv, l))
+        };
+        let t = texel[tri.part];
+        if t <= 0.25 * pixel {
+            continue;
+        }
+        // the place of the point in the grid of texels
+        let phase = [h(0.8191725133961645), h(0.6710436067037893)];
+        let origin = [p[0] - phase[0] * t, p[1] - phase[1] * t];
+        let mut grid: HashMap<(i64, i64), [f64; 3]> = HashMap::new();
+        let mut cell = |c: (i64, i64)| {
+            *grid.entry(c).or_insert_with(|| {
+                let mut m = [0.0; 3];
+                for (dx, dy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
+                    let q = [
+                        origin[0] + (c.0 as f64 + dx) * t,
+                        origin[1] + (c.1 as f64 + dy) * t,
+                    ];
+                    let s = at(q);
+                    for k in 0..3 {
+                        m[k] += 0.25 * s[k];
+                    }
+                }
+                m
+            })
+        };
+        let (mut truth, mut shown) = ([0.0; 3], [0.0; 3]);
+        for a in 0..3 {
+            for b in 0..3 {
+                let q = [
+                    p[0] + (f64::from(a) - 1.0) / 3.0 * pixel,
+                    p[1] + (f64::from(b) - 1.0) / 3.0 * pixel,
+                ];
+                let s = at(q);
+                let g = [(q[0] - origin[0]) / t, (q[1] - origin[1]) / t];
+                let (gx, gy) = (g[0].floor(), g[1].floor());
+                let (fx, fy) = (g[0] - gx, g[1] - gy);
+                let c = |dx: i64, dy: i64| (gx as i64 + dx, gy as i64 + dy);
+                let (c00, c10, c01, c11) =
+                    (cell(c(0, 0)), cell(c(1, 0)), cell(c(0, 1)), cell(c(1, 1)));
+                for k in 0..3 {
+                    truth[k] += s[k] / 9.0;
+                    shown[k] += ((c00[k] * (1.0 - fx) + c10[k] * fx) * (1.0 - fy)
+                        + (c01[k] * (1.0 - fx) + c11[k] * fx) * fy)
+                        / 9.0;
+                }
+            }
+        }
+        let d = (0..3).map(|k| (truth[k] - shown[k]).abs()).fold(0.0, f64::max);
+        acc += d * d;
+    }
+    (acc / n as f64).sqrt()
+}
+
 /// Call `f(row, values, coverage)` for each row of `n` texels. A row reads no other
 /// row, so the native build shares them between the cores, and the result is the
 /// same as in one thread.

@@ -2472,44 +2472,68 @@ impl SolidPlan {
                     let need =
                         |p: &usize| axes[*p].iter().copied().fold(0.0, f64::max) / density[*p];
                     let need = parts_of_slot.iter().map(need).fold(0.0, f64::max);
-                    lay.pattern_held = (lay.scale / need).min(1.0);
-                    if size.px().is_some() || lay.scale >= need {
+                    let _ = need;
+                    if size.px().is_some() || lay.size < texbake::AUTO_MAX_PX {
                         lay
                     } else {
-                        // No axis gets coarser than the raster of 1024 has it. At the
-                        // limit the layout scales both axes down, so ask for more on
-                        // the one that is too coarse, and the other one gives way.
-                        let wanted = axes.clone();
-                        let mut scale = 1.0f64;
-                        let mut fine = None;
-                        for _ in 0..6 {
-                            for &p in &parts_of_slot {
-                                let now = lay.scale * density[p] / scale;
-                                axes[p] = wanted[p].map(|k| if k > 0.0 { k.max(now) } else { k });
-                            }
-                            let next = atlas::Atlas::layout_texel(
-                                &acc.tris,
-                                &axes,
-                                texbake::FINE_MAX_PX,
-                                texbake::FINE_MAX_ROWS,
-                            );
-                            let settled = next.scale >= 0.98 * scale;
-                            scale = next.scale.min(1.0);
-                            fine = Some(next);
-                            if settled {
-                                break;
+                        // STUDY: the smallest raster whose loss nobody sees
+                        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+                        for (l, sp) in &self.boxes {
+                            for k in 0..3 {
+                                lo[k] = lo[k].min(l[k]);
+                                hi[k] = hi[k].max(l[k] + sp[k]);
                             }
                         }
-                        let mut fine = fine.expect("the loop runs");
-                        // `density_held` is the share of the full density in each case
-                        fine.pattern_held = fine.scale.min(1.0);
-                        fine.scale = fine.pattern_held * need;
-                        // A pattern that the largest raster cannot show gains nothing
-                        // from it, and noise that no texel resolves does not compress.
-                        if fine.pattern_held >= atlas::COARSE {
-                            fine
-                        } else {
+                        let model = (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f64>().sqrt();
+                        let pixel = model / 1500.0;
+                        let max: f64 = std::env::var("AITNA_LOSS_MAX")
+                            .ok()
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(3.0);
+                        let loss = |z: f64| {
+                            let texel: Vec<f64> = density
+                                .iter()
+                                .map(|d| 1.0 / (lay.scale.min(1.0) * d.max(1e-9) * z))
+                                .collect();
+                            rest.iter()
+                                .map(|(key, n)| {
+                                    let f = |t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
+                                        let (lo, span) = self.boxes[t.part];
+                                        let c = texbake::sample_node_at(
+                                            n,
+                                            &texbake::Sample {
+                                                uv,
+                                                puv: uv,
+                                                solid: Some(texbake::SolidAt { p, lo, span }),
+                                            },
+                                        );
+                                        match *key {
+                                            "base_colour" | "emission" => {
+                                                c.map(|v| f64::from(texbake::srgb(v)))
+                                            }
+                                            _ => [255.0 * texbake::luminance(c); 3],
+                                        }
+                                    };
+                                    atlas::loss(&acc.tris, &texel, pixel, 600, &f)
+                                })
+                                .fold(0.0, f64::max)
+                        };
+                        if std::env::var_os("AITNA_LOSS").is_some() {
+                            let chans = rest.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(",");
+                            eprintln!("ROW {name}|{chans}|{:.3}|{:.3}|{:.3}", loss(1.0), loss(2.0), loss(4.0));
+                        }
+                        let mut z = 1u32;
+                        let first = loss(1.0);
+                        let mut now = first;
+                        while now > max && z < 4 {
+                            z *= 2;
+                            now = loss(f64::from(z));
+                        }
+                        eprintln!("LOSS {name} {first:.1} -> {now:.1} at {}", 1024 * z);
+                        if z == 1 {
                             lay
+                        } else {
+                            atlas::Atlas::layout(&acc.tris, &density, Some(1024 * z), 1024 * z)
                         }
                     }
                 }
