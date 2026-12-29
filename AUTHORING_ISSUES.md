@@ -4866,6 +4866,11 @@ t = shape {
 One `b` takes 4 ms. 840 copies take 3.1 s, although `let` binds one value. So a bench with
 slots between its seats is not possible, and the bench of the speedway is a group of quads.
 
+Plain solids pay too. The crowd of the speedway is 10,584 copies of two solids, a torso and a
+head. Alone it takes 588 ms: 314 ms to realize and 196 ms to evaluate. A box, a prism or a hull
+as the person changes the total by at most 7%, and a constant place for each person saves 9%.
+So the number of copies sets the time, and the asset cannot reduce it without fewer people.
+
 **Proposed fix.** Keep the mesh of a solid by its content hash inside one build, and move the
 copy. The copies of AF-113 then also have one source.
 
