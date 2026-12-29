@@ -20,7 +20,7 @@ const FOV = 26;
 const MARGIN = 1.06;
 const MAX_RATIO = 2;               // the largest device pixel ratio that is drawn
 const FIT_POSES = 8;               // poses of the clip that the framing must hold
-const FIT_VERTICES = 240;          // vertices of each mesh that the framing reads
+const OUTLINE = 24;                // directions on the screen that stand for the silhouette of a mesh
 const TURNTABLE = 0.16;            // radians for each second, for a model with no clip
 const DEFAULT_VIEW = [0.9, -1.1, 0.65];
 
@@ -252,27 +252,51 @@ export class View {
     this.redraw();
   }
 
-  // The points that the framing must hold: a sample of the vertices, over the clip.
+  // The vertices of each mesh that lie farthest in OUTLINE directions of the first screen.
   // The silhouette is the measure, because the corners of a bounding box lie far
   // outside a round model.
+  outline() {
+    const { right, up } = this.orbit.home();
+    const v = new THREE.Vector3();
+    const out = [];
+    this.model.root.traverse((o) => {
+      const at = o.isMesh && o.geometry.getAttribute("position");
+      if (!at) return;
+      const best = Array.from({ length: OUTLINE }, (_, k) => {
+        const c = Math.cos(2 * Math.PI * k / OUTLINE), s = Math.sin(2 * Math.PI * k / OUTLINE);
+        return { d: right.map((r, axis) => c * r + s * up[axis]), reach: -Infinity, i: 0 };
+      });
+      for (let i = 0; i < at.count; i++) {
+        v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld);
+        for (const b of best) {
+          const reach = b.d[0] * v.x + b.d[1] * v.y + b.d[2] * v.z;
+          if (reach > b.reach) { b.reach = reach; b.i = i; }
+        }
+      }
+      out.push({ o, at, picks: [...new Set(best.map((b) => b.i))] });
+    });
+    return out;
+  }
+
+  // The size of the model over its clip, and from it the light, the ground and the camera.
   measure(refit) {
     const box = new THREE.Box3();
     const points = [];
     const v = new THREE.Vector3();
     const poses = this.duration ? FIT_POSES : 1;
+    this.pose(0);
+    const outline = this.outline();
     for (let k = 0; k < poses; k++) {
       this.pose((k / poses) * this.duration);
-      this.model.root.traverse((o) => {
-        const at = o.isMesh && o.geometry.getAttribute("position");
-        if (!at) return;
-        const stride = Math.max(1, Math.floor(at.count / FIT_VERTICES));
-        for (let i = 0; i < at.count; i += stride) {
+      for (const { o, at, picks } of outline) {
+        for (const i of picks) {
           v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld);
           box.expandByPoint(v);
           points.push(v.x, v.y, v.z);
         }
-      });
+      }
     }
+    box.union(new THREE.Box3().setFromObject(this.model.root, true));
     this.pose(this.time);
     const centre = box.getCenter(new THREE.Vector3());
     // A model with no clip turns, so the framing must hold it from every side.
