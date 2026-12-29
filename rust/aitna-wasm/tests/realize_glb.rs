@@ -2308,6 +2308,63 @@ fn world_corners(g: &Glb, name: &str) -> Vec<[f64; 3]> {
     out
 }
 
+/// Two turned copies on two joints, at each key of the clip: each corner is where a file
+/// with that part alone has it. Alone, a part has no equal, so its vertices are in place.
+#[test]
+fn a_moving_copy_is_where_the_part_alone_is() {
+    let source = |keep: &str| {
+        let row = |part: &str, text: &str| if keep.contains(part) { text.to_string() } else { String::new() };
+        format!(
+            "x = shape {{\n  let s: Solid = cube((0.4, 0.2, 0.1)) ∖ (cyl(0.05, 1) |> move((0.1, 0, 0)))\n{}{}}}\n",
+            row("a", "  part a = s |> rotx(0.4) |> move((1, 0, 0.3))
+  joint spin = hinge a to:axis(segment((1, 0.5, 0), (1, 0.5, 1))) -> turn: angle in 0..tau
+  animate spin loop
+"),
+            row("b", "  part b = s |> rotz(0.7) |> move((0, 1, 0))
+  joint lift = slide b to:segment((0, 1, 0), (0.5, 1, 0)) -> up: ratio in 0..1
+  animate lift over 0..1 pingpong
+"),
+        )
+    };
+    let build = |keep: &str| {
+        let out = aitna_wasm::realize_glb(&source(keep), "x.aitna", "", None, None, keys());
+        parse_glb(&out.glb())
+    };
+    let both = build("ab");
+    assert_eq!(both.doc["meshes"].as_array().unwrap().len(), 1, "the parts are copies");
+    for part in ["a", "b"] {
+        let alone = build(part);
+        let rest = world_corners(&both, part);
+        let mut moved: f64 = 0.0;
+        for k in 0..=8 {
+            let (p, q) = [&both, &alone].map(|g| world_corners(&posed(g, k as f64 / 8.0), part)).into();
+            assert_eq!(p.len(), q.len());
+            for ((p, q), r) in p.iter().zip(&q).zip(&rest) {
+                assert!((0..3).all(|i| (p[i] - q[i]).abs() < 1e-6), "{part} {k}: {p:?} {q:?}");
+                moved = moved.max((0..3).map(|i| (p[i] - r[i]).abs()).fold(0.0, f64::max));
+            }
+        }
+        assert!(moved > 0.2, "{part} moves: {moved}");
+    }
+}
+
+/// The file with its nodes at one key of each channel, at the fraction `at` of the keys.
+fn posed(g: &Glb, at: f64) -> Glb {
+    let mut out = Glb { doc: g.doc.clone(), bin: g.bin.clone() };
+    for a in g.doc["animations"].as_array().unwrap() {
+        for c in a["channels"].as_array().unwrap() {
+            let s = &a["samplers"][c["sampler"].as_u64().unwrap() as usize];
+            let vals = read_f32(g, s["output"].as_u64().unwrap() as usize);
+            let path = c["target"]["path"].as_str().unwrap();
+            let width = if path == "rotation" { 4 } else { 3 };
+            let k = ((vals.len() / width - 1) as f64 * at).round() as usize;
+            let node = c["target"]["node"].as_u64().unwrap() as usize;
+            out.doc["nodes"][node][path] = serde_json::json!(vals[width * k..width * (k + 1)]);
+        }
+    }
+    out
+}
+
 /// A textured box has 36 corners and 24 vertices: three at each point, one for each face.
 #[test]
 fn equal_corners_of_a_textured_part_are_one_vertex() {
