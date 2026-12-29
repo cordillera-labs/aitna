@@ -1219,6 +1219,8 @@ impl Sem {
         // travel joint whose path bends significantly within the part's own
         // along-travel footprint. Runs LAST, mirroring the reference (891).
         self.check_travel_seg(body);
+        // W-SEAT-TURN (`check_seat_turn`): the default `up` of a `pivot` turns the part.
+        self.check_seat_turn(body);
         // S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
         // S-MAGIC (`check_style`, checker.py 1182, call site 892): opt-in style
         // conventions. Runs LAST in the driver, mirroring the reference. Every
@@ -1487,6 +1489,69 @@ impl Sem {
                             .to_string(),
                     );
                 }
+            }
+        }
+    }
+
+    /// `check_seat_turn` (checker.py) — W-SEAT-TURN. A joint seats its part on a
+    /// `pivot`/`frame` that has no `up:`, and the default turns the part by a quarter turn
+    /// (AF-138). A bare joint to a Frame is a mount: the part takes the axes of the frame.
+    /// With the normal +Z the author expects no turn, but the default `up` is +X, so the +X
+    /// of the part points to -Y. Not fired where no seat is made (`on`, `by:`, `travel`, one
+    /// axis of a frame) or for another normal, where a turn is the purpose.
+    fn check_seat_turn(&mut self, body: &[Stmt]) {
+        let mut env: HashMap<&str, f64> = HashMap::new();
+        let mut lets: HashMap<&str, &Expr> = HashMap::new();
+        let mut named_by: HashMap<&str, &Expr> = HashMap::new();
+        for st in body {
+            match &st.kind {
+                StmtKind::Param { name, default: Some(d), .. } => {
+                    if let Some(v) = self.const_fold(d) {
+                        env.insert(name, v);
+                    }
+                }
+                StmtKind::Let { name, value, .. } => {
+                    lets.insert(name, value);
+                    named_by.insert(name, value);
+                }
+                StmtKind::Named { tag: NamedTag::Anchor, name, value } => {
+                    named_by.insert(name, value);
+                }
+                _ => {}
+            }
+        }
+        for st in body {
+            let StmtKind::Joint { name, kind, on: None, to: Some(to), by: None, .. } = &st.kind else {
+                continue;
+            };
+            if kind == "travel" {
+                continue;
+            }
+            let (mut f, mut seen) = (to, HashSet::new());
+            while let ExprKind::Name(id) = &f.kind {
+                match named_by.get(id.as_str()) {
+                    Some(e) if seen.insert(id.as_str()) => f = e,
+                    _ => break,
+                }
+            }
+            let ExprKind::Call { head, named, .. } = &f.kind else { continue };
+            let ExprKind::Name(head) = &head.kind else { continue };
+            let get = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+            if !matches!(head.as_str(), "pivot" | "frame") || get("up").is_some() {
+                continue;
+            }
+            let n = if head == "pivot" { get("about") } else { None }.or_else(|| get("normal"));
+            let up_z = match n {
+                None => head == "pivot",
+                Some(e) => matches!(fold_v3(e, &env, &lets), Some([x, y, z]) if x == 0.0 && y == 0.0 && z > 0.0),
+            };
+            if up_z {
+                self.err("W-SEAT-TURN", format!(
+                    "joint '{name}' seats its part on a `{head}` with no `up:`. The default turns \
+                     the part by -90° about +Z: its +X points to -Y. To keep the part as it is \
+                     built, write `frame(origin: …, normal: (0, 0, 1), up: (0, 1, 0))`, or turn \
+                     about a line, `to: axis(…)`. To keep the turn, write `up: (1, 0, 0)`"
+                ));
             }
         }
     }
@@ -9240,7 +9305,15 @@ impl Sem {
             }
             // ---- extract down ----
             "faces" => {
-                if let Some(src) = Self::clause(clauses, "from") {
+                let from = Self::clause(clauses, "from");
+                // `made:` names an op. It rides `faces(s, made: …)`, or the operand of
+                // `faces from X(made: …)`, as `normal:` does.
+                if let Some(ExprKind::Call { named, .. }) = from.map(|s| &s.kind) {
+                    if let Some(msg) = word_error(h, named) {
+                        self.err("E-ARG", msg);
+                    }
+                }
+                if let Some(src) = from {
                     // provenance keys on the operand's IDENTITY, so `from X` must NAME
                     // the operand (a `let`/part) — a `.member`, or `<name>` optionally
                     // carrying a normal:/axis: filter (`notch axis:(…)` parses head=notch).
@@ -9273,14 +9346,16 @@ impl Sem {
                     let st = match &src.kind {
                         ExprKind::Call { head: fh, pos: fp, named: fnm }
                             if matches!(&fh.kind, ExprKind::Name(id) if self.lookup(id).is_some())
-                                && fnm.iter().any(|(k, _)| k == "normal" || k == "axis") =>
+                                && fnm.iter().any(|(k, _)| matches!(k.as_str(), "normal" | "axis" | "made")) =>
                         {
                             let st = self.infer(fh);
                             for a in fp {
                                 self.infer(a);
                             }
-                            for (_, v) in fnm {
-                                self.infer(v);
+                            for (k, v) in fnm {
+                                if k != "made" {
+                                    self.infer(v);
+                                }
                             }
                             st
                         }
@@ -10767,6 +10842,8 @@ const NAMED_ENUM_KEYS: &[&str] = &[
     // distribution / mode enum words: `dist:` (grid|voronoi|poisson, on
     // fracture/panel/inset/scatter) and `yaw:` (free|quarter, on scatter).
     "dist", "yaw",
+    // `faces(s, made: bevel)`: the op that made the faces
+    "made",
     // an image leaf's `decode:` and `filter:` (texture-sort plan §2.6)
     "decode", "filter",
 ];
@@ -16560,6 +16637,8 @@ mod tests {
         // the `on` host attaches under the post-freeze parser, so only the enum-word
         // E-ARG fires (no host E-SORT).
         assert_eq!(codes("d = cylindrical(facing:sideways) on cyl(1,2)"), vec!["E-ARG"]);
+        assert_eq!(codes("d = faces(cube(1), made: chamfer)"), vec!["E-ARG"]);
+        assert!(codes("d = faces(cube(1), normal: (0, 0, 1), made: bevel)").is_empty());
         assert_eq!(codes("d = cap(cyl(1,2), at:middle)"), vec!["E-ARG"]);
         // the valid enum words — clean.
         assert!(codes("d = cylindrical(facing:inward) on cyl(1,2)").is_empty());

@@ -523,6 +523,10 @@ impl FnDecl {
 pub(crate) const AXIS_ARG_MSG: &str =
     "axis(…) needs a straight line — a `segment(a, b)` or a direction `(x, y, z)`";
 
+/// `evaluator.py::STRUT_ARG_MSG`.
+const ONE_EDGE: &str = "`@ lo..hi` takes a part of an EDGE of a solid, one time \
+                        (`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)";
+
 /// Is `err` the refusal of an argument that a site cannot read? The reference raises
 /// each of these with the same text, so the compile drops the part and records a skip
 /// row, as the reference does.
@@ -1735,6 +1739,7 @@ impl<'a> Env<'a> {
                                 vec: None,
                                 other: None,
                                 index: None,
+                                span: None,
                             })))
                         }
                         other => Ok(other),
@@ -1996,6 +2001,43 @@ impl<'a> Env<'a> {
                         }
                     }
                 }
+            }
+        }
+        // `edge @ lo..hi` — a part of an edge of a solid. The range can have a name.
+        let node = self.follow(coord).0;
+        let (is_vec, is_range) =
+            (matches!(node.kind, ExprKind::Vec(_)), matches!(node.kind, ExprKind::Range(..)));
+        if let Val::Geo(g) = &baseval {
+            if let Geo::Edges { child, by, vec, other, index, span } = &**g {
+                let part = match self.eval(coord)? {
+                    Val::Vec(v) if !is_vec && v.len() == 2 => [v[0], v[1]],
+                    _ => {
+                        return Err("`edge @ t` as a POINT is not built: only the mesh knows where \
+                                    the edge is. A range is a selector, `edge @ 0.3..0.7`; for a \
+                                    point use a face, `top @ (u, v)`"
+                            .into())
+                    }
+                };
+                let [lo, hi] = part;
+                if span.is_some() {
+                    return Err(ONE_EDGE.into());
+                }
+                if !(0.0 <= lo && lo < hi && hi <= 1.0) {
+                    return Err(format!(
+                        "`@ {lo}..{hi}` of an edge: the range goes up, inside 0..1"
+                    ));
+                }
+                return Ok(Val::Geo(Box::new(Geo::Edges {
+                    child: child.clone(),
+                    by: by.clone(),
+                    vec: *vec,
+                    other: other.clone(),
+                    index: *index,
+                    span: Some(part),
+                })));
+            }
+            if is_range {
+                return Err(ONE_EDGE.into());
             }
         }
         Err(format!(
@@ -3725,6 +3767,7 @@ impl<'a> Env<'a> {
                     vec: None,
                     other: Some(Box::new(b)),
                     index: None,
+                    span: None,
                 })));
             }
             return Ok(Val::Geo(Box::new(Geo::Op {
@@ -3963,22 +4006,34 @@ impl<'a> Env<'a> {
                 // from `radius:`, so `bevel radius:0.03` is not silently 0.02.
                 let size = named.iter().find(|(k, _)| k == "radius" || k == "fillet");
                 let size = size.map(|(_, e)| self.eval(e)?.as_f64()).transpose()?;
+                let mut picked = Vec::new();
                 let (sel, w) = match pos.first().map(|e| self.eval(e)).transpose()? {
                     None => (None, size.unwrap_or(0.02)),
-                    Some(Val::Geo(g)) if matches!(*g, Geo::Edges { .. }) => {
-                        (Some(g), size.unwrap_or(0.02))
+                    Some(Val::Geo(g)) if crate::edges::edge_set(&g, &mut picked) && !picked.is_empty() => {
+                        let sel = Box::new(match picked.len() {
+                            1 => picked.remove(0),
+                            _ => Geo::Group { items: picked, rig: None, stamps: Vec::new() },
+                        });
+                        (Some(sel), size.unwrap_or(0.02))
+                    }
+                    Some(Val::Geo(_)) => {
+                        return Err(format!(
+                            "`{head}` cuts the edges of a solid: its selector is an edge \
+                             `(∂ a) ∩ (∂ b)`, `edges(s, …)`, `∂ face`, or a `group` of them"
+                        ))
                     }
                     Some(_) if size.is_some() => {
                         return Err(format!("E-ARG: {}", two_sizes(head)));
                     }
                     Some(v) => (None, v.as_f64()?),
                 };
-                // Cut count: `bevel` is a chamfer (1 flat cut default); `round` a
-                // fillet (multi-segment). `segments:`/`cuts:` overrides either.
+                // A `bevel` is one flat cut, or `segments:` (`cuts:`) flat cuts. A `round`
+                // is an arc, and it takes no count: the checker refuses one.
+                let count = |k: &str| head == "bevel" && (k == "segments" || k == "cuts");
                 let default_seg: i64 = if head == "bevel" { 1 } else { 4 };
                 let segments = match named
                     .iter()
-                    .find(|(k, _)| k == "segments" || k == "cuts")
+                    .find(|(k, _)| count(k))
                     .map(|(_, e)| e)
                 {
                     Some(e) => (self.eval(e)?.as_f64()?.round_ties_even() as i64).max(1),
@@ -4000,6 +4055,7 @@ impl<'a> Env<'a> {
                     child: Some(Box::new(subj)),
                     sel,
                     segments,
+                    faces: (head == "bevel" && segments > 1).then_some(crate::geo::CutFaces::Flat),
                 })))
             }
             // `|> panel on <face> …` (`_xf_panel`, evaluator.py:1896) — raised panels
@@ -4134,6 +4190,7 @@ impl<'a> Env<'a> {
             vec,
             other: None,
             index: None,
+            span: None,
         })))
     }
 

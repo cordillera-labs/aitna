@@ -5749,8 +5749,6 @@ def test_region_round():
     q = _loft_value("quad(1, 0.6) |> round(0.1)")
     ok("region round: a rounded region has no corner",
        _loft_value("quad(1, 0.6) |> round(0.1) |> round(0.2)") == q)
-    ok("region round: a cut count changes nothing",
-       _loft_value("quad(1, 0.6) |> round(0.1, segments: 1)") == q)
     many = _loft_value("grid(rows: 1, cols: 2, gap: 2) of { quad(1, 0.6) } |> round(0.1)")
     ok("region round: a group rounds each region",
        isinstance(many, G.Group) and len(many.items) == 2
@@ -5785,7 +5783,7 @@ def test_region_round():
     for e in ("quad(1) |> bevel(0.1)", "quad(1) |> bevel(0.1, segments: 3)", "bevel(quad(1), 0.1)"):
         ok(f"region round: {e} is the region", _loft_value(e) == _loft_value("quad(1)"))
     for call, pipe in (("round(quad(1), 0.1)", "quad(1) |> round(0.1)"),
-                       ("round(cube(1), 0.1, segments: 2)", "cube(1) |> round(0.1, segments: 2)"),
+                       ("bevel(cube(1), 0.1, segments: 2)", "cube(1) |> bevel(0.1, segments: 2)"),
                        ("bevel(cube(1), 0.1)", "cube(1) |> bevel(0.1)"),
                        ("move(cube(1), (1, 0, 0))", "cube(1) |> move((1, 0, 0))"),
                        ("scale(cube(1), 2)", "cube(1) |> scale(2)"),

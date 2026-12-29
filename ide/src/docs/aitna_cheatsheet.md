@@ -144,6 +144,8 @@ rotate(a, <frame>)           lid |> rotate(deg(30), hinge_seat)  rotate about th
                             (pivot = F.origin, axis = F.normal — the same (pivot, axis) a joint reads;
                             "seat here, tilted a off the face normal" is one call, no trig)
 scale((x,y,z))                part |> scale((1,1,2))            uniform keeps Field; non-uniform drops it
+                            scales the LENGTHS too: extrude(1) |> scale(0.5) is 0.5 high, and a bevel shrinks.
+                            To keep a length, write it after: scale(0.5) |> bevel(0.01)
                             transforms act on ANY geometry value — a Path too:
                             circle(0.021) |> scale((1, 1.9, 1)) is an ellipse rail (an oval link's sweep path)
 align(<frame>)            arm |> align(dock @ center) pose AT a frame (orient +Z→n̂ AND translate), NO parenting
@@ -366,6 +368,16 @@ faces from notch                  a CURVED face a boolean made (provenance) → 
                                   Provenance survives `weld`/∪ folds: after `part chain_run =
                                   weld(links) ∪ end_ring`, `finish (faces from end_ring)` still
                                   paints just the ring.
+                                  A bevel or a round belongs to the operand whose edge it cuts, so
+                                  `faces from end_ring` includes them. Between two operands the
+                                  FIRST one written owns it (`a` of `a ∪ b`, the first in a weld).
+faces(p, made: bevel)             only the faces that a `bevel` made (`made: round` for a `round`):
+                                  `finish (faces(p, made: bevel)) with: steel` is a worn edge.
+                                  `faces from raw(made: bevel)` keeps those of one operand, and
+                                  `normal:` combines with it, and keeps the faces within 33° of
+                                  it: the chamfer on the +X side of a top is `normal: (1, 0, 1)`.
+                                  The corner patches are in the set. It still works after a `move`,
+                                  a `∪` or a `∖` of the beveled solid. For a finish, not for a mount.
 faces from <halfspace>            the PLANAR face a `halfspace` cut — one selector for BOTH
                                   `finish` AND mount: `surface slant = faces from cutter` then
                                   `finish slant …` OR `grid(…) on slant of {…}` (the slanted cut
@@ -390,7 +402,15 @@ does not apply. A cube/sphere/boolean has NO construction cap — `planar` (or
 tubular on (sweep(disc(r)) along rail) the wall of a SOLID swept tube (filled section) → mount around a pipe/torus
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
-edge @ 0.3..0.7                   a partial edge (sub-path)
+edge @ 0.3..0.7                   a part of ONE open edge of a solid, as a selector: `post |> bevel(((∂ top)
+                                  ∩ (∂ front)) @ 0.3..0.7, radius: 0.02)`. 0 is the end first in x, then y,
+                                  then z. The cut is complete over the range, and past each end a flat
+                                  facet as long as the cut is wide goes up to the edge (a plain stop).
+                                  "Wide" is the `radius:`, the distance along each face.
+group([e1, e2 @ 0.1..0.9])        several edges, whole or in part, as ONE selector of `bevel` or `round`.
+                                  Different sizes need two cuts in a chain: `s |> bevel(…) |> round(…)`,
+                                  each with a selector on `s`. Their edges must not meet at a corner: the
+                                  first cut makes the other edge shorter, and the review gives `W-CUT-MISS`.
 edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path)
 faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
@@ -398,11 +418,20 @@ faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / 
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges
-s |> round(SEL, radius:r)         fillet just SEL. There is one corner form: no `corner:`, no `taper:`
-s |> bevel(r, segments:n)         cut count across the edge (alias `cuts:`): 1 = single flat
-                                  45° chamfer (sharp — the `bevel` default), higher = rounder.
-                                  `round` defaults to a multi-segment fillet. Applies to the
-                                  global and selective forms: `bevel(r, segments:3)`, `round(r, cuts:6)`.
+s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `round` is an exact ARC,
+                                  so it takes no count of faces (`segments:` on it is E-ARG).
+                                  A turn after the cut carries it: `post |> bevel(e, radius:0.02) |>
+                                  rotx(pi/2)`, with `e = (∂ (planar(normal:(0,0,1)) on post)) ∩
+                                  (∂ (planar(normal:(0,-1,0)) on post))`, cuts the top front edge of
+                                  `post`, and then turns the post. Each `normal:` is in the own frame of
+                                  the solid, never in the frame after the turn. A cut that is wider than
+                                  the wall beside a hole folds the face: the review gives `W-CUT-WIDE`
+                                  with the largest width that fits.
+s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
+                                  a gem: 1 = the 45° chamfer (the default). Never shaded smooth, and no
+                                  quality setting changes the count. Also `bevel(SEL, radius:r, segments:n)`.
+                                  There is one corner form: the faces of a `bevel` meet in a mitre, and
+                                  those of a `round` in a ball. No `corner:`, no `taper:`.
 ```
 Selectors must survive parameterization: prefer `faces from <operand>` for
 boolean-made faces (it alone tells two equal cuts apart), the shape selectors for
@@ -422,6 +451,7 @@ names a feature by MEANING and either finds it or SAYS SO (`W-FINISH-EMPTY`,
 | one specific edge | `(∂ top) ∩ (∂ front)` — the edge two faces share |
 | part of an edge | `edge @ 0.3..0.7` |
 | one face | `faces(s, normal:(0,0,1))`, or `faces from <operand>` for a boolean-made face |
+| the chamfers or the rounds of a part | `faces(p, made: bevel)`, `faces(p, made: round)` |
 | a named boundary | `ribbon.left_rail` |
 | ONE copy of an array to differ | `of [a, a, hero, a]` — vary the copy by POSITION |
 | one copy painted differently | `finish bank with:[m0, m1, …]` — the cycle names each copy |
@@ -1379,6 +1409,9 @@ a `slide` DOF MULTIPLIES the rail vector: `slide … to:(segment(a, b)) -> s` mo
 anchor `to:` a joint by SORT — hinge: an Axis (`axis(segment(a, b))`, pivot=midpoint); slide: a Path rail
         (`segment(a, b)`); either also takes a Frame:
         pivot((0,0,.2), about:(0,1,0))       sugar for `frame(origin:(..), normal:(..))` — pivot=origin, axis=normal
+          ⚠ a Frame SEATS the part: its +X, +Y, +Z go to the frame's right, up, normal. With no `up:`
+          and the normal +Z, `up` is +X, so the part turns by -90° (W-SEAT-TURN). To spin a part
+          where you built it: `to:(axis((0,0,1)))`, or `frame(…, up:(0,1,0))`.
         joint pitch = hinge barrel to:(pivot((0,0,.2), about:(0,1,0))) -> a: angle in -.4..8 rest: .2
         rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism/revolve
           axis, bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal —

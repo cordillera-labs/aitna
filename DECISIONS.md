@@ -5544,7 +5544,7 @@ next (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
 - **Only the session reads it.** The one-call entries, the CLI and the review realize each
   part. The review measures each boolean as it runs, so a hit would hide a crossing.
 
-## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28, NOT BUILT)
+## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28)
 
 A facet count that an author writes is a form, not a detail level. An author can want a
 bevel of exactly three flat cuts, as on a gem.
@@ -5558,6 +5558,10 @@ bevel of exactly three flat cuts, as on a gem.
 WHY: today a `bevel` with more than one segment is shaded smooth, so the count means a
 rough arc in one reading and flat faces in the other. This keeps the rider of 2026-08-15
 that an authored count is denotation. No program in `aitna/` writes a count.
+
+BUILT 2026-12-28 for `bevel` and `round`; the detail options of the export are not built. On the wire a
+`Bevel` with more than one flat cut has `faces: "flat"` (IR 7.0). The flat faces of a `bevel` meet
+in a mitre, and the arcs of a `round` meet in a ball. No argument chooses the corner.
 
 **An export with no option keeps today's detail.** A lower detail and a higher detail are
 both options. The merge of meshes is a separate option, off by default, and it combines
@@ -5580,6 +5584,34 @@ plane of the scene. BUILT 2026-12-28.
 - **`W-FLOAT` stays a warning.** Of the 46, 25 are probes that lay out loose pieces.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
+
+## A bevel belongs to its operand, and `made:` selects it (RULED by Alex 2026-12-28)
+
+A `bevel` after a boolean makes faces that lie on no operand. Rust gave them to nobody, so they kept
+the finish of the part. Blender gave each one to the face on one side of the edge, and the side
+changed with the pose of the part and with the order of the operands (AF-136).
+
+- **The default.** The faces that a `bevel` or a `round` makes belong to the operand whose edge they
+  replace, so `faces from X` includes them. "By default I would assume the cut faces get the same
+  texture and you use a cut selector if you want them different."
+- **Between two operands the FIRST one wins**: the left side of a boolean, the first item of a
+  `weld`. A corner takes the first operand around its vertex. The order of the source is the one
+  order that a pose, a param and a kernel do not change.
+- **The selector is `made:`**, with the words `bevel` and `round`: `faces(s, made: bevel)`,
+  `faces from raw(made: bevel)`. It combines with `normal:`. Another word is `E-ARG`, and a filter
+  that matches no face is `W-FINISH-EMPTY`.
+- **How it is stored.** A new face has the id `made_id(owner, op)`, one number that names both. The
+  provenance layer keeps one number per face through a boolean, so no second layer is necessary.
+  `faces from X` matches the ids of X and the ids made on them.
+- **The wire.** A provenance target gets the optional key `made`, in IR 7.0 and not in a new major. A
+  reader that ignores it paints the whole operand, which is a wrong render, so the rule asks for a
+  major. But no release holds 7.0: the last one, `cli-v0.1.0` of 2026-10-18, is older than IR 4.0.
+  Incompatible changes gather in one major before it ships, as for 4.0. The major closes with the CLI
+  release 0.2.0, so a later key of this kind needs 8.0. A reader refuses an unknown word.
+- **Not covered.** The seam of `weld(fillet:)` and the blend of `smoothmin` come from a remesh, which
+  drops the operands. `made:` has no word for them.
+
+No corpus asset changed: the finishes of all 334 files have the same areas as before.
 
 ## Nothing is ignored: one table of arguments, and full words for sizes (RATIFIED by Alex 2026-12-28)
 

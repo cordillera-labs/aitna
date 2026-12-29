@@ -904,7 +904,15 @@ class Env:
                 return sa
         # `path @ t` / `tube @ t` — a scalar fraction along a spine → an oriented
         # Frame (point + tangent). `@ 0.5` is the midpoint.
-        if not isinstance(n.coord, A.Range):
+        node = self.follow(n.coord)[0]           # a range can have a name
+        part = None
+        if isinstance(base, G.Edges) and not isinstance(node, A.VecLit):
+            part = self.eval(n.coord)
+        if isinstance(base, G.Edges) and not (isinstance(part, tuple) and len(part) == 2):
+            raise EvalError("`edge @ t` as a POINT is not built: only the mesh knows where the "
+                            "edge is. A range is a selector, `edge @ 0.3..0.7`; for a point use "
+                            "a face, `top @ (u, v)`")
+        if part is None and not isinstance(node, A.Range):
             pts = self._geo_path_pts(base)
             if pts:
                 tv = self.eval(n.coord)
@@ -913,8 +921,13 @@ class Env:
                     if s:
                         return self._make_frame(s[0], s[1])
             return base
-        # `@ lo..hi` (sub-range / sub-path) — pass the base through.
-        return base
+        if part is None or base.span is not None:
+            raise EvalError("`@ lo..hi` takes a part of an EDGE of a solid, one time "
+                            "(`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)")
+        lo, hi = map(float, part)
+        if not 0.0 <= lo < hi <= 1.0:
+            raise EvalError(f"`@ {lo:g}..{hi:g}` of an edge: the range goes up, inside 0..1")
+        return replace(base, span=(lo, hi))
 
     def _relieved(self, o, n):
         """Land a face-chart frame origin on the RELIEVED surface (§3.9): inside
@@ -3151,24 +3164,52 @@ class Env:
         s = self._v3x(v) if isinstance(v, tuple) else self._sx(v)
         return self._apply_mat(subj, G.Mat4.scale(s))
 
+    def _edge_set(self, g):
+        """The members of a selector of `bevel` and `round`: edges of a solid, or a `group`
+        of them. None for another value. Ranges of one edge that overlap or touch are one
+        range, because a cut does not stop where the next one starts."""
+        out, todo = [], [g]
+        while todo:
+            g = todo.pop(0)
+            if isinstance(g, G.Group):
+                todo[:0] = g.items
+                continue
+            if not isinstance(g, G.Edges):
+                return None
+            lo, hi = g.span or (0.0, 1.0)
+            rest = []
+            for e in out:
+                a, b = e.span or (0.0, 1.0)
+                if a <= hi + 1e-9 and lo <= b + 1e-9 \
+                        and replace(e, span=None) == replace(g, span=None):
+                    lo, hi = min(lo, a), max(hi, b)
+                else:
+                    rest.append(e)
+            whole = g.span is None or (lo <= 0.0 and hi >= 1.0)
+            out = [*rest, replace(g, span=None if whole else [lo, hi])]
+        return out
+
     def _xf_bevel(self, subj, call):
         # GLOBAL `bevel r` (all edges) OR SELECTIVE `bevel <edge-selector> radius:r`
         # (only the selector's edges). Dispatch on pos[0]: an `Edges` value → selective
         # (width from radius:/fillet:); a scalar → global width.
         p0 = self.eval(call.pos[0]) if call.pos else None
-        sel = p0 if isinstance(p0, G.Edges) else None
+        edges = self._edge_set(p0)
+        sel = None if not edges else edges[0] if len(edges) == 1 else G.Group(edges)
         size = self.named(call, "radius", self.named(call, "fillet"))
         if p0 is not None and sel is None:
+            if not hasattr(p0, "__float__"):
+                raise EvalError(f"`{call.head}` cuts the edges of a solid: its selector is an "
+                                f"edge `(∂ a) ∩ (∂ b)`, `edges(s, …)`, `∂ face`, or a `group` "
+                                f"of them")
             if size is not None:
                 raise EvalError(f"E-ARG: {_vocab.two_sizes(call.head)}")
             size = p0
         w = 0.02 if size is None else float(size)
-        # Cut count across the edge. `bevel` is a chamfer → 1 flat cut by default;
-        # `round` is a fillet → multi-segment by default. `segments:` (alias `cuts:`)
-        # overrides either, e.g. `bevel 0.02 segments:3` for a rounded chamfer.
-        default_seg = 1 if call.head == "bevel" else 4
-        segs = int(round(float(self.named(call, "segments",
-                                          self.named(call, "cuts", default_seg)))))
+        # A `bevel` is one flat cut, or `segments:` (alias `cuts:`) flat cuts. A `round` is
+        # an arc, and it takes no count.
+        segs = 4 if call.head == "round" else max(1, int(round(float(
+            self.named(call, "segments", self.named(call, "cuts", 1))))))
         base = subj
         while isinstance(base, G.Xf):
             base = base.child
@@ -3184,7 +3225,8 @@ class Env:
                     return _loft.round_region(flat, w)
                 except ValueError as exc:
                     raise EvalError(str(exc))
-        return G.Bevel(w, subj, sel=sel, segments=max(1, segs))
+        return G.Bevel(w, subj, sel=sel, segments=segs,
+                       faces="flat" if call.head == "bevel" and segs > 1 else None)
     _xf_round = _xf_bevel
 
     # =================== build ops (call form) ===================
@@ -3395,6 +3437,9 @@ class Env:
         # PRINCIPLED selector — stable regardless of realizer polygon order).
         frm = n.clause_expr.get("from")
         src = frm if frm is not None else (n.pos[0] if n.pos else None)
+        if "made" in n.named or isinstance(frm, A.Call) and "made" in frm.named:
+            raise EvalError("`faces(…, made: …)` names faces for a `finish`; it has no "
+                            "chart, so nothing can mount on it")
         nrm = None
         if "normal" in n.named:
             nrm = self._v3(self.eval(n.named["normal"]))
@@ -7127,7 +7172,7 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
 
 # named args whose VALUE is an enum word / policy, never a part reference — `_first_name`
 # must skip them or it grabs e.g. `facing:outward`'s `outward` as the finished part.
-_ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern"}
+_ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern", "made"}
 
 
 def _first_name(node):
@@ -7156,6 +7201,24 @@ def _first_name(node):
                         walk(x)
     walk(node)
     return found
+
+
+def _provenance(env, operand, filters):
+    """The selector for the faces that `operand` contributed. The key `made` is on the
+    wire only when the source has the filter."""
+    geo = None
+    if env is not None and operand is not None:
+        try:
+            geo = env.eval(operand)
+        except EvalError:
+            geo = None
+    sel = {"kind": "provenance", "geo": geo}
+    narrow = filters.get("normal", filters.get("axis"))
+    if narrow is not None:                    # realizer intersects with the normal family
+        sel["normal"] = _sel_vec(env, narrow)
+    if isinstance(filters.get("made"), A.Name):
+        sel["made"] = filters["made"].id
+    return sel
 
 
 def _finish_owner(node, parts, bindings):
@@ -7425,6 +7488,12 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
             env._check_signature(h, len(node.pos), node)
         on = node.clause_expr.get("on")
         owner = _finish_owner(on, parts, bindings) if on is not None else None
+        if h == "faces" and "made" in node.named and "from" not in node.clause_expr:
+            # `faces from s(made: …)` on the part that holds `s`. The operand of a
+            # boolean is no part, and any part can hold its faces.
+            sel = _provenance(env, node.pos[0] if node.pos else None, node.named)
+            who = _finish_owner(node, parts, bindings)
+            return ("region", who if who in parts else None, sel)
         way = node.named.get("normal", node.named.get("axis"))
         if h == "faces" and way is not None and "from" not in node.clause_expr:
             sel = {"kind": "normal", "normal": _sel_vec(env, way),
@@ -7502,24 +7571,14 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
             # the seam floor) without the base's sides. The grammar binds `normal:`
             # (or `axis:`) to the operand call X, not to `faces`, so peel it off
             # here: the bare operand is the provenance geo, the arg is the narrow.
-            narrow = None
+            filters = {}
             if isinstance(from_expr, A.Call) and \
-                    ("normal" in from_expr.named or "axis" in from_expr.named):
-                key = "normal" if "normal" in from_expr.named else "axis"
-                narrow = _sel_vec(env, from_expr.named[key])
+                    not {"normal", "axis", "made"}.isdisjoint(from_expr.named):
+                filters = from_expr.named
                 from_expr = A.Name(from_expr.line, from_expr.col, id=from_expr.head)
-            geo = None
-            if env is not None:
-                try:
-                    geo = env.eval(from_expr)
-                except EvalError:
-                    geo = None
             # provenance owner is unknown (the faces may live in whichever part
             # absorbed the operand) → None means "search every part".
-            sel = {"kind": "provenance", "geo": geo}
-            if narrow is not None:                    # realizer intersects with the normal family
-                sel["normal"] = narrow
-            return ("region", owner, sel)
+            return ("region", owner, _provenance(env, from_expr, filters))
     return ("region", _finish_owner(node, parts, bindings), {"kind": "whole"})
 
 

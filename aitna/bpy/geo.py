@@ -11,7 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields as _dc_fields, replace as _dc_replace
 from typing import List, Optional, Tuple
 import math
+import zlib
 from .. import fmath
+from .. import vocab as _vocab
 from .. import exactnum as _N
 
 Vec = Tuple[float, float, float]
@@ -372,8 +374,11 @@ class Bevel:
     #                                  selector → bevel ONLY its edges (resolved against
     #                                  this solid's bmesh by exact position match).
     segments: int = 1                # cut count across the edge: 1 = a single flat 45°
-    #                                  chamfer (sharp, the `bevel` default); higher =
-    #                                  more facets → a rounded edge (the `round` default).
+    #                                  chamfer (the `bevel` default); higher = the facets
+    #                                  of a `round`, or the flat cuts of a `bevel`.
+    faces: object = field(default=None, metadata={"wire": "nondefault"})   # None | "flat"
+    #                                  a `bevel` with more than one cut: each cut is a flat
+    #                                  face with sharp edges, never a sample of an arc.
     #                                  Author-set via `segments:`/`cuts:`.
 
 
@@ -604,6 +609,10 @@ class Edges:                         # a solid's edges as PATH geometry (a Group
     index: object = None             # vec: direction/normal filter (by=direction|normal)
     #                                  other: the 2nd Edges for by=shared (∂A ∩ ∂B)
     #                                  index: None → all paths; int → the k-th (for `map`)
+    span: object = field(default=None, metadata={"wire": "nondefault"})
+    #                                  `edge @ lo..hi`: the part of each path between two
+    #                                  fractions of its length, from the end that is first
+    #                                  in x, then in y, then in z
 
 
 @dataclass
@@ -889,6 +898,16 @@ def prov_id(span) -> int:
     return h or 1
 
 
+MADE_BY = _vocab.MADE_BY
+
+
+def made_id(owner, by) -> int:
+    """The id of a face that the op `by` (a word of `MADE_BY`) made on an edge of the
+    faces with id `owner`. It names both, so a boolean carries the answer to "whose face"
+    and "made by what" in the one FACE attribute."""
+    return (zlib.crc32(f"{owner}:{by}".encode()) & 0x7FFFFFFF) or 1
+
+
 def walk(g):
     """Yield every geo node in the tree rooted at `g` (each once, any order),
     descending through dataclass fields, lists, and tuples."""
@@ -911,17 +930,45 @@ def walk(g):
 
 def prov_table(g) -> dict:
     """{prov_id: span} over every tagged node under `g` — the reverse index the
-    synthesizer uses to turn a stamped face id back into a source span."""
+    synthesizer uses to turn a stamped face id back into a source span. A face that a
+    `bevel` or a `round` made reads as the operand that owns it."""
     out = {}
     for n in walk(g):
         sp = getattr(n, "_prov", None)
         if sp is not None:
-            out.setdefault(prov_id(sp), sp)
+            for i in owned_ids(prov_id(sp)):
+                out.setdefault(i, sp)
     return out
 
 
 def prov_ids(g) -> set:
     """The set of prov ids contributed by the subtree `g` — the forward match set
-    for `faces from <that subtree>`."""
-    return {prov_id(sp) for n in walk(g)
-            if (sp := getattr(n, "_prov", None)) is not None}
+    for `faces from <that subtree>`. The faces that a `bevel` or a `round` made on an
+    operand belong to that operand."""
+    return {i for o in _ordered_ids(g) for i in owned_ids(o)}
+
+
+def owned_ids(owner) -> tuple:
+    """The ids of the faces that belong to `owner`: its own, and those made on them."""
+    return (owner, *(made_id(owner, by) for by in MADE_BY))
+
+
+def made_ids(g, by) -> set:
+    """The match set for `faces from <that subtree>(made: by)`."""
+    return {made_id(o, by) for o in _ordered_ids(g)}
+
+
+def _ordered_ids(g) -> list:
+    """The id of each tagged node of `g` in PREORDER, so the ids of operand `a` of `a ∪ b`
+    come before those of `b`, and the items of a `weld` keep their order."""
+    return [prov_id(sp) for n in walk(g) if (sp := getattr(n, "_prov", None)) is not None]
+
+
+def owner_table(g) -> dict:
+    """id of a face of `g` → (its place in the source, the id that owns it). The FIRST
+    operand owns a face that an op makes between two faces (AF-136)."""
+    out = {}
+    for k, o in enumerate(_ordered_ids(g)):
+        for i in owned_ids(o):
+            out.setdefault(i, (k, o))
+    return out
