@@ -3897,7 +3897,7 @@ strap, a cable duct, a pipe shoe. The boxes then overlap and the rule does not f
 
 **Kind:** false negative · found with AF-100 (2026-12-28) · measured in the Rust review
 
-**STATUS — OPEN, untriaged.**
+**STATUS — MEASURED (2026-12-29), not for 0.2.0.** The measurement is at the end.
 
 ```
 sib = shape {
@@ -3919,6 +3919,35 @@ seat between them. A scene must attach everything to its ground to pass `W-FLOAT
 wheels inside a chassis (0.008). An independent check of the exported mesh found them.
 
 **Proposed fix.** Exempt the pair of a guest and its host, and not the pair of two guests.
+
+**Measured on 2026-12-29** with a prototype in both kernels, at the `animation` tier. The
+prototype exempts a pair only when one part is a guest of the other. It covered 334 corpus
+files and 13 IDE examples, without `scatter_dist*` and `coral_heat*`.
+
+- 18 assets get 137 new pairs, and the two kernels give the same pairs. An exact boolean in
+  Blender finds a shared volume in each pair. No `W-CLASH` row changes.
+- 116 pairs are joins that the author made: a brace in a boom, a hose in a clamp, a lens in
+  its case. That number comes from a reading of the sources. Five showcases (the harbor
+  crane, the hexapod, the solar plant, the sensor tower, the iris hatch) would get a
+  `W-OVERLAP` and have no real collision in these rows.
+- 2 pairs are small and unclear: the truck wheels of `solar_concentrator` in a painted line,
+  and the cables of `sensor_tower` through a flange.
+- 19 pairs are collisions or wrong placement, and the assets need a correction:
+  - `carousel_lamp`: each shade cuts the next one (4), and each bulb is inside a solid shade (4)
+  - `port_carry_probe`: `ground` with `third__base`, `head__base` and `sign`, and
+    `third__base` with `head__base`
+  - `studded_plate`: `studs` with `fitting_a` and `fitting_b`
+  - `desk_fan`: `head__housing` with `head__hub` and `head__blades`
+  - `hull_detail_panel`: `vents` with `boxes`
+  - `vent_collar_v3`: `bolt_ring` with `fin_ring`
+  - `raw_stamp_probe`: `b_linear_on` with `b_ring_on`
+- No smaller rule was found. With the parts of one attached instance exempt too, 52 pairs
+  stay and 39 of them are joins. The depth and the share of the volume do not separate them.
+- The cost: the overlap step in Rust goes from 6.0 s to 8.1 s over all files. In Blender it
+  goes from 0.05 s to 6.8 s on `solar_concentrator`.
+
+**The option that stays open** is a suggestion, `I-OVERLAP`, for a pair of two guests. A correct
+model receives the finding, so the severity law asks for `I-`. It needs a ruling.
 
 ---
 
