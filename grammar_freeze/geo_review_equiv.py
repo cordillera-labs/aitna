@@ -481,10 +481,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'shared-false-negative',
     ('aitna/eval/programs/bench_grinder.aitna', 'W-ZFIGHT', ('spindle', 'wheel')):
         'vertex-rounding',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'W-ZFIGHT', ('junction_cap', 'out_rail_a')):
-        'vertex-rounding',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'W-ZFIGHT', ('junction_cap', 'out_rail_b')):
-        'vertex-rounding',
     ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
         'f64-exactness',
     ('aitna/eval/programs/block_and_tackle.aitna', 'W-ZFIGHT', ('hook', 'lower_block')):
