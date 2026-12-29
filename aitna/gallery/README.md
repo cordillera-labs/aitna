@@ -41,6 +41,14 @@ geometry's arc-length U.
   - All 25 combinations run without contact. At 250 random settings, slices of the built
     meshes show a clearance between the flanks of 0.09 to 0.11 modules.
 
+- **stewart_platform** — a motion platform: six legs that change length together move one
+  plate in all six directions. The author states the pose of the plate, not the joints.
+  - **Each leg solves itself.** The leg looks at its plate joint from its base joint. Two
+    `atan2`/`asin` lines give the two bends of the fork, and one square root gives the stroke.
+  - **`show` mixes the clock with the sliders.** At 1 the clock moves the plate through the
+    travel that the sliders leave free; at 0 only the sliders move it.
+  - The mechanism review samples the six sliders, alone and together, and finds no contact.
+
 ## Working machine
 
 - **portal_harbor_crane** — a level-luffing dockside crane at 1:20 (one unit is 20 m) that

@@ -15,10 +15,26 @@ the same GLB writer. It does **not** execute WASM, Blender or Node.
     aitna export glb moving.aitna --clip loop=drive,turn -o moving.glb
     aitna export glb model.aitna --params '{"width":1.2}' -o model.glb
     aitna export glb model.aitna --texture-size auto -o model.glb
+    aitna export glb model.aitna --allow-partial -o model.glb
     aitna export glb model.aitna --texture-size 2048 -o model-detail.glb
 
-Output defaults to the source name with a .glb extension. Exports fail
-closed when geometry has failed parts, rather than publishing partial GLBs.
+Output defaults to the source name with a .glb extension. The export checks the
+program first: with an `E-` code it prints each error with its line, writes no
+file and returns a nonzero status. An export that would
+lose a part writes no file, returns a nonzero status, and names each lost part
+with its line and the reason. `--allow-partial` writes the other parts, and
+reports each lost one as a warning. A part that denotes `∅`, because a parameter
+turns it off, is not lost.
+
+An export also stops when an image that the model uses does not load: the file
+is missing or damaged, or it is not a PNG or a JPEG. The command lists each such
+image with the reason and the parts and channels that use it. It returns a
+non-zero exit code, and it leaves an existing output file as it is. `--force`
+exports without these images: the magenta missing-texture marker is in their
+place, a `normal:` channel is left out, and the command prints a large warning.
+Each option covers its own fault: `--force` does not permit a lost part or an
+`E-` code, and `--allow-partial` does not permit a broken image. The `--json` review holds the list as `failed_images`.
+
 The browser WASM entry keeps its existing signature and virtual-workspace
 confinement. The native CLI resolves relative image files from the source
 file's directory instead of the shell's current working directory.
@@ -66,8 +82,10 @@ created from the exact commit. A separate GitHub-hosted runner downloads the
 actual published release asset through the GitHub Releases API, verifies its
 SHA256, installs it with APT, and exercises export + GLB structure validation.
 
-The release tag is cli-v0.1.0+git<commit>, so each published commit is
-identifiable. A pull request into main runs the tests, the parity gates and
+The release tag is cli-v<version>+git<commit>, so each published commit is
+identifiable. A release needs two things in the tree: a version in
+rust/aitna-cli/Cargo.toml that no release has, and the notes in
+packaging/release-notes/<version>.md. Without them the publish job stops. A pull request into main runs the tests, the parity gates and
 the GLB export only: it does not package, because nothing consumes that
 package. A pull request into releases/latest (a promotion) and a manual
 workflow run also package and install the .deb, without publishing. A pull

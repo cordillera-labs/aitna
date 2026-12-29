@@ -604,7 +604,7 @@ searchlight = shape {
   param lamp_power: ratio in 0..1 = 0.6
   param dip: angle in 0..0.6 = 0.45
   part bracket = slab((0, 0, 0.006), (0.020, 0.024, 0.012))
-  part housing = cone(r_base: 0.017, height: 0.045, r_top: 0.030) |> move((0, 0, 0.0225)) |> rotx(dip, about: origin) |> move((0, 0, 0.012))
+  part housing = cone(radius_base: 0.017, height: 0.045, radius_top: 0.030) |> move((0, 0, 0.0225)) |> rotx(dip, about: origin) |> move((0, 0, 0.012))
   part lens = cyl(0.026, 0.003) |> move((0, 0, 0.0455)) |> rotx(dip, about: origin) |> move((0, 0, 0.012))
   anchor foot = (planar(normal: (0, 0, -1)) on bracket) @ center
   finish bracket with: graphite

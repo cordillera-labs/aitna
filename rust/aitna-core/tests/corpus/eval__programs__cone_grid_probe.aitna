@@ -11,7 +11,7 @@ tile = shape {
 }
 
 cone_grid_probe = shape {
-  part horn = cone(r_base: 0.5, height: 1.0, r_top: 0.2)
+  part horn = cone(radius_base: 0.5, height: 1.0, radius_top: 0.2)
   surface flank = conical on horn
   part studs = grid(rows: 3, cols: 6) on flank of { tile }
 }

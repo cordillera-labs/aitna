@@ -73,7 +73,8 @@ CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
 MODULES_DIR = os.path.join("rust", "aitna-core", "tests", "sem_modules")
 # The rows `sem::check` implements, so the module manifest compares like for like
 # (the reference emits nothing else for these entries, but filter to be safe).
-MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE")
+MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE",
+                "E-UNBUILT")
 
 # The sort/facet-inference codes this parity suite pins per corpus asset:
 # E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
@@ -84,7 +85,7 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 # an unported/over-emitted row is not invisible to this multiset gate). Planar-
 # weld coplanarity stays deferred (symbolic coordinate eval). E-NAME is guarded
 # corpus-clean separately.
-SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE")
+SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE", "E-UNBUILT")
 
 # The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
 # idiomatic assets carry nudges (e.g. a `fn hull` captures the `hull` head) —
@@ -341,7 +342,7 @@ BOUNDARY = [
     # cap`; with no host it is refused, as both evaluators refuse it.
     ("cap_call_without_host_beside_let_cap",
      "d = shape {\n  let cap = sphere(1)\n  part a = cap(normal: (0, 0, 1))\n}\n",
-     "E-SORT"),
+     "E-ARG"),
     # A local `shape` named after a head is E-SHADOW-HEAD (RATIFIED by Alex,
     # 2026-10-21). The refusal is the ONLY code: the checker still types the call
     # as the instance, so `k:` adds no E-ARG.
@@ -612,6 +613,14 @@ BOUNDARY = [
     ("pattern_scale_and_pitch", "d = pattern(noise, scale:2, pitch:0.5)\n", "E-ARG"),
     ("pattern_pitch_nonpositive", "d = pattern(noise, pitch:0)\n", "E-ARG"),
     ("prim_arity_short", "d = cyl(1)\n", "E-ARG"),
+    ("strut_profile", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with strut(sphere(0.05))\n}\n", "E-ARG"),
+    ("strut_of_a_call", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with strut(cyl(0.02, 0.06))\n}\n", "E-ARG"),
+    ("strut_of_a_named_call", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  let v = cyl(0.02, 0.06)\n  part p = connect(a, a) with strut(v)\n}\n", "E-ARG"),
+    ("connect_with_no_strut", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with cyl(0.05, 1)\n}\n", "E-ARG"),
     ("prim_unknown_named", "d = cyl(radius:1, height:2, bogus:3)\n", "E-ARG"),
     ("combinator_bad_key", "d = ring(count:6, wibble:2)\n", "E-ARG"),
     ("radial_gap_hint", "d = radial(count:6, gap:2)\n", "E-ARG"),
@@ -833,6 +842,21 @@ BOUNDARY = [
     # `bevel` of a flat region has no effect (AF-95)
     ("bevel_flat_region", "d = quad(1) |> bevel(0.1) |> extrude(0.1)\n", "W-BEVEL-FLAT"),
     # `hull(a, b)` is `hull([a, b])` (AF-94)
+    ("fill_closed_catmull",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(catmull([a, (0, 1, 0), (-1, 0, 0), a])) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("fill_rim_of_a_disc",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(∂ (disc(1))) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("fill_ends_from_a_param",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(polyline([a, (0, 1, 0), (1, w, 0)])) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("fill_open_polyline",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(polyline([a, (0, 1, 0), (-1, 0, 0)])) |> extrude(0.1)\n}\n", "E-CAP"),
+    ("fill_segment_in_a_pipe",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = segment(a, (0, 0, 0)) |> fill |> extrude(0.1)\n}\n", "E-CAP"),
     ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "CLEAN"),
     ("hull_no_args", "d = hull()\n", "E-ARG"),
     # `hull` (op-sem §3.6): the text decides between a flat region and a solid, and a
@@ -903,6 +927,26 @@ BOUNDARY = [
     ("hull_solid_a_column",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
+    # a reserved head with no realizer says so
+    ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
+    # a bare vector is a position or a direction, so a transform of it has no one meaning
+    ("a_transform_of_a_point",
+     "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"
+     "  part a = cube(0.1) |> move(v)\n}\n", "E-SORT"),
+    ("a_scale_of_a_number", "s = shape {\n  let v = 3 |> scale(2)\n  part a = cube(v)\n}\n", "E-SORT"),
+    # a plain copy has no part name beside the parts of a shape (AF-231)
+    ("a_cycle_of_a_shape_and_a_solid",
+     "u = shape {\n  part b = cube(0.1)\n}\ns = shape {\n  let k = u() |> move((0, 0, 1))\n"
+     "  part a = ring(count: 4, radius: 1) of [k, cube(0.1)]\n}\n", "E-SORT"),
+    ("a_cycle_of_two_shapes",
+     "u = shape {\n  part b = cube(0.1)\n}\nv = shape {\n  part c = sphere(0.1)\n}\n"
+     "s = shape {\n  part a = ring(count: 4, radius: 1) of [u, v() |> rotz(1)]\n}\n", "CLEAN"),
+    ("square_and_plane_name_their_size",
+     "s = shape {\n  part a = square(size: 2) |> extrude(0.1)\n"
+     "  part b = plane(size: 2) |> move((0, 0, 1)) |> extrude(0.1)\n}\n", "CLEAN"),
+    # a retired head names its replacement
+    ("skin_is_retired",
+     "s = shape {\n  part a = skin([circle(1), circle(0.5) |> move((0, 0, 1))])\n}\n", "E-NAME"),
     ("hull_of_a_number",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull([cube(1), 3])\n}\n", "E-SORT"),
@@ -921,6 +965,9 @@ BOUNDARY = [
     ("hull_of_a_face_of_a_solid",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull(planar(normal: (0, 0, 1)) on cube(1))\n}\n", "E-CAP"),
+    # the default `up` of a pivot turns the part (AF-138)
+    ("seat_turn", "d = shape {\n  part a = cube(1)\n  joint j = hinge a to:pivot((0, 0, 0.2)) "
+     "-> q: angle in 0..1 rest: 0\n}\n", "W-SEAT-TURN"),
     # a surplus or a missing operand (AF-96)
     ("disc_two_args", "d = disc(1, 2)\n", "E-ARG"),
     ("segment_three_points", "d = segment((0,0,0), (0,0,1), (1,1,1))\n", "E-ARG"),

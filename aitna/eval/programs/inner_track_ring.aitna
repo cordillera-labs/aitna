@@ -24,25 +24,14 @@ inner_track_ring = shape {
   #   u = position along the rail (0..1, periodic — wraps all the way around the ring)
   #   v = position around the tube cross-section (0..1, periodic)
   #
-  # For a torus swept along a circle lying in the XY plane, the tube cross-section's
-  # v=0 is taken at the OUTER equator (farthest from the ring centre axis) by the
-  # sweep seam convention. Travelling half a turn around the section — v=0.5 — reaches
-  # the INNER equator: the surface facing toward the ring's own centre.
-  #
-  # Target a narrow band at v ≈ 0.5 (inner equator ± 10% of the section circumference)
-  # to place pads exclusively on the inward-facing wall, not the outer face.
-  let inner_wall: Surface = (tubular on torus_body) @ (0..1, 0.45..0.55)
+  # v = 0 (the seam) is the INNER equator, the side that faces the centre of the ring.
+  # v = 0.5 is the OUTER equator.
+  let tube_wall: Surface = tubular on torus_body
   # ── pad placement ───────────────────────────────────────────────────────
-  # `linear count:N on <surface>` lays N frames across the u-axis of the chart.
-  # u is periodic on a closed torus rail, so the row wraps evenly all the way around.
-  # v is centred on the sub-patch (the inner wall strip), so each pad sits at the
-  # inward equator. Bare `linear` (no offset/gap/spread) fills the full u range
-  # and its default `at:(0.5, 0.5)` already pins v to the centre of the strip —
-  # no explicit `spread:`/`at:` needed. (`linear` has one axis; a dual-axis
-  # `spread:(u_spec, v_spec)` — this file's ORIGINAL spelling — is refused: it
-  # silently discarded v_spec instead of pinning v, landing every pad at the
-  # default centre anyway. Same net position, now by the documented mechanism.)
-  part guide_pads = linear(count: pad_count) on inner_wall of { guide_pad }
+  # `linear(count: N)` with no pitch fills the whole of u. u is periodic on a closed
+  # rail, so the row goes evenly all the way around. `at:(0.5, 0)` puts the row on the
+  # inner equator.
+  part guide_pads = linear(count: pad_count, at: (0.5, 0)) on tube_wall of { guide_pad }
   # ── materials ────────────────────────────────────────────────────────────
   let ring_metal: Material = material(base_colour: (0.25, 0.27, 0.31), metallic: 0.9, roughness: 0.35)
   let pad_accent: Material = material(base_colour: (0.85, 0.55, 0.1), metallic: 0.4, roughness: 0.5)

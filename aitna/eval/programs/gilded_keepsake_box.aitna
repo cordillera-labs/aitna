@@ -1,0 +1,37 @@
+# A small black lacquered keepsake box on four short feet.
+# Every edge of the body has a 45 degree cut. Only the cut strips are gilded.
+# Units are metres. The feet stand on the ground plane z = 0.
+
+gilded_keepsake_box = shape {
+  param box_width:   distance in 0.12..0.24   = 0.16
+  param box_depth:   distance in 0.08..0.16   = 0.11
+  param box_height:  distance in 0.05..0.10   = 0.07
+  param edge_cut:    distance in 0.003..0.010 = 0.006
+  param foot_height: distance in 0.008..0.020 = 0.012
+  param foot_radius: distance in 0.006..0.011 = 0.009
+
+  # Each foot is fully under the flat bottom face, clear of the cut strips.
+  let foot_margin: distance = 0.004
+  let foot_offset_x: distance = box_width / 2 - edge_cut - foot_radius - foot_margin
+  let foot_offset_y: distance = box_depth / 2 - edge_cut - foot_radius - foot_margin
+
+  let black_lacquer: Material = material(base_colour: (0.004, 0.004, 0.005), metallic: 0.0, roughness: 0.12)
+  let gilding: Material = material(base_colour: (1.0, 0.72, 0.29), metallic: 1.0, roughness: 0.25)
+
+  # One chamfer segment gives a flat 45 degree cut on all twelve edges.
+  part body = cube((box_width, box_depth, box_height))
+    |> bevel(edge_cut, segments: 1)
+    |> move((0, 0, foot_height + box_height / 2))
+
+  # A short tapered foot, narrow at the ground.
+  let foot: Solid = cone(radius_base: foot_radius * 0.75, height: foot_height, radius_top: foot_radius)
+
+  part feet = mirror(axis: y) of {
+    mirror(axis: x) of {
+      foot |> move((foot_offset_x, foot_offset_y, foot_height / 2))
+    }
+  }
+
+  finish all with: black_lacquer
+  finish (faces(body, made: bevel)) with: gilding
+}

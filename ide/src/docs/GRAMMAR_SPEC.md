@@ -260,10 +260,10 @@ Lexical laws:
 
 ### 1.4 Reserved words (namespace law, decided 2026-07-12; F17 folded 2026-07-13)
 
-Two sets of words are **reserved as binding names** — declaring one (as a
+Three sets of words are **reserved as binding names** — declaring one (as a
 `value_def`, `let`, `part`/`anchor`/`surface`, `param`, `fn`, or parameter
-name) is an **E-BIND** error. Neither set is reserved as an argument *label*,
-and each keeps its role in expression/operator/clause position — where a word
+name) is an **E-BIND** error. No set is reserved as an argument *label*,
+and each of the first two keeps its role in expression/operator/clause position — where a word
 would be a bare reference it fails at name resolution with a specific steer,
 not a raw parse error.
 
@@ -284,6 +284,10 @@ animate  emboss  engrave  emit  import  where  result
    them removes that wart (F17, decided 2026-07-13); none is a good identifier
    anyway, and the corpus binds none of them (sweep confirms at freeze). They
    keep their contextual clause/operator meaning unchanged.
+
+3. The words of the language that **no kernel builds yet** (`vocab.py::UNBUILT`): today
+   `superfrustum`. A use is `E-UNBUILT`. The name stays free for the construct, so a program
+   cannot take it.
 
 Everything else — operation heads (`cyl`, `hull`, `sweep`, …), constants
 (`pi`, `tau`, …), joint kinds (`hinge`, `spin`, `slide`, `travel`), the

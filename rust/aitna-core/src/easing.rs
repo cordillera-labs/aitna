@@ -155,7 +155,9 @@ pub fn steps(n: i64) -> Ease {
     Rc::new(move |t: f64| {
         if n > 1 {
             let nf = n as f64;
-            libm::floor(t * nf).min(nf - 1.0) / (nf - 1.0)
+            let k = libm::floor(t * nf).min(nf - 1.0);
+            crate::branch::note(|| k);
+            k / (nf - 1.0)
         } else {
             1.0
         }
@@ -219,6 +221,8 @@ pub fn smoothstep(e: Ease, lo: f64, hi: f64) -> Ease {
 /// the first half of progress, `b` shapes `0.5 → 1` over the second.
 pub fn then(a: Ease, b: Ease) -> Ease {
     Rc::new(move |t: f64| {
+        // `then(reverse(a), b)` jumps at the join
+        crate::branch::note(|| (t < 0.5) as u8 as f64);
         if t < 0.5 {
             0.5 * a(2.0 * t)
         } else {

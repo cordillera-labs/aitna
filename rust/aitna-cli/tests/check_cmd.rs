@@ -123,3 +123,61 @@ fn i_let_sees_a_repeated_call_of_an_imported_shape() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Run the text form: the exit code and the output.
+fn run_check(name: &str, src: &str, json: bool) -> (i32, String) {
+    let p = tmp_src(name, src);
+    let mut cmd = bin();
+    cmd.arg("check");
+    if json {
+        cmd.arg("--json");
+    }
+    let out = cmd.arg(&p).output().expect("run aitna check");
+    let _ = std::fs::remove_file(&p);
+    (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap())
+}
+
+const TWO_ERRORS: &str = "a = shape {\n  part b = cube(1, hieght: 2)\n  part c = nope(3)\n}\n";
+
+#[test]
+fn text_form_locates_each_error_and_fails() {
+    let (code, text) = run_check("two_errors", TWO_ERRORS, false);
+    assert_eq!(code, 1, "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(lines[0].ends_with("INVALID — 2 error(s)"), "{text}");
+    assert!(lines[1].contains(".aitna:2:12 E-ARG ") && lines[1].contains("hieght"), "{text}");
+    assert!(lines[2].contains(".aitna:3:12 E-NAME ") && lines[2].contains("nope"), "{text}");
+}
+
+#[test]
+fn text_form_passes_a_file_with_notes_only() {
+    // The corpus records one `I-LET` for this asset (`I_EXPECT`). A note does
+    // not block.
+    let probe = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../aitna/eval/programs/edges_probe.aitna");
+    let out = bin().arg("check").arg(&probe).output().expect("run aitna check");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("OK — 1 note(s)") && text.contains(" I-LET "), "{text}");
+    let (code, text) = run_check("clean", "a = shape {\n  part b = cube(1)\n}\n", false);
+    assert_eq!((code, text.lines().count()), (0, 1), "{text}");
+    assert!(text.contains("OK — no diagnostics"), "{text}");
+}
+
+#[test]
+fn json_form_keeps_exit_code_zero() {
+    let (code, text) = run_check("json_code", TWO_ERRORS, true);
+    assert_eq!(code, 0, "{text}");
+}
+
+/// `--version` names the version of the crate, on stdout, with exit code 0.
+#[test]
+fn version_prints_the_crate_version() {
+    for flag in ["--version", "-V", "version"] {
+        let out = bin().arg(flag).output().unwrap();
+        assert!(out.status.success(), "{flag}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(text, format!("aitna {}\n", env!("CARGO_PKG_VERSION")), "{flag}");
+    }
+}

@@ -1,0 +1,3 @@
+s = shape {
+  part a = skin([circle(1), circle(0.5) |> move((0, 0, 1))])
+}

@@ -1,0 +1,87 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/granite_brass_pedestal.aitna",
+  "eval_skips": [],
+  "parts": {
+    "body": {
+      "slots": [
+        {
+          "area": 0.862433429,
+          "area_fraction": 0.581317614,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.045,
+                    0.043,
+                    0.042
+                  ],
+                  [
+                    0.24,
+                    0.23,
+                    0.22
+                  ]
+                ],
+                "image": null,
+                "kind": "noise",
+                "range": null,
+                "scale": 83.3333333
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.649999976,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.11537441,
+          "area_fraction": 0.0777673669,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.560000002,
+              0.569999993,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.0799999982,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.505776019,
+          "area_fraction": 0.340915019,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.779999971,
+              0.550000012,
+              0.200000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.280000001,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.48358386
+    }
+  },
+  "shape": "granite_brass_pedestal"
+}
