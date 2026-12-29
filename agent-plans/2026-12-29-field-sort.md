@@ -55,25 +55,79 @@ which one is meant.
 
 ## 3. The sort
 
-`Field{D, V}` has a domain and a value type.
+A field has a value type and **two rows of facets: what it READS, and what it GIVES.** The
+user proposed the first row (2026-12-29): a field is a function of position, and also of
+time and of named parameters, and each input is a facet.
 
-| | Members |
+### 3.1 What a field reads
+
+| Facet | The input | Example |
+|---|---|---|
+| `Space` | a position in the rest space of a part | wood grain, a distance |
+| `Chart` | a surface coordinate `(u, v)` | a decal, a label |
+| `Path` | the parameter along a path | the radius of a sweep |
+| `Pose{jaw}` | the value of a named joint | a correction at an elbow |
+| `Param{size}` | a named parameter of the program | a slider |
+| `Time` | the time | a pulse of light |
+
+- **A plain value reads nothing**, so `0.02` fits each slot for a distance.
+- **A combination reads the union.** `0.02 · jaw · spots` reads `Pose{jaw}` and what `spots`
+  reads. DECISIONS already has this union for the views of an appearance channel.
+- **A consumer supplies inputs.** A field fits a slot if the slot supplies all that the
+  field reads. The surface of a part supplies `Space` and `Chart` together, so a field may
+  read both.
+- **A map replaces an input.** `f ∘ φ` reads what `φ` reads. The animation is the map from
+  `Time` to `Pose`.
+
+**The subtype order of this row is the reverse of the order for shapes.** For a shape,
+more facets mean more abilities: `S{Φ} <: S{Φ'}` for `Φ ⊇ Φ'`. A field that reads more
+fits fewer slots, so for `Reads` the condition is `⊆`. One row for both would accept wrong
+programs. This is why there are two rows.
+
+| Consumer | Supplies |
 |---|---|
-| Domains `D` | the space of a part, the surface of a part, a chart, a path, the poses of a joint, time |
-| Values `V` | number, ratio, distance, angle, colour, direction |
+| a material channel | `Space`, `Chart`, `Pose`, `Param`, `Time` |
+| the form of a part | `Space`, `Pose`, `Param`, `Time`; `Chart` only for a height on one piece |
+| the profile along a sweep | `Path`, `Pose`, `Param`, `Time` |
+| an `animate` line | `Time`, `Param` |
+| a count, such as the copies of `radial` | `Param` only |
 
-The values bring the operations, and nothing more is allowed:
+The last row keeps the topology fixed: the number of parts cannot change with the time.
+
+**A correction reads `Pose`, not `Time`.** The same bent elbow then has the same form in each
+animation, and when a user moves the joint by hand. A correction that reads the time is
+legal, but it breaks this property, so the review reports it.
+
+**`Param` needs no new meaning.** Today the compiler puts in the value first. A field that
+keeps the parameter as an input has the same denotation, and a shader can take it as a
+uniform: a slider then moves the form with no new build.
+
+### 3.2 A field in 3-D space
+
+**The appearance half exists.** Solid patterns read a position through a `Frame`
+(DECISIONS, S4), and a cut shows the inside of the pattern. In the table above, that is a
+field that reads `Space`.
+
+**The form half has a simple meaning and a cost.** `inside(f)` is defined for each `f` that
+reads `Space`. A free `f` gives no promise about the result: it can be empty, have no end,
+or have loose pieces. The compiler also needs a box that holds the solid and a bound on
+the slope, or it can miss a thin part. A field from `distance`, a blend or a limited height
+brings both. A first version accepts those and refuses the rest.
+
+### 3.3 Values and operations
+
+The value types are: number, ratio, distance, angle, colour and direction. They bring the
+operations, and nothing more is allowed.
 
 - A number field scales each field. A distance field adds to a distance field. A colour
   field mixes with a colour field. A distance plus a colour is `E-SORT`.
-- `min`, `max` and a blend need an ordered `V`. Colour has no order, so it has none.
-- **A plain value is a constant field.** `0.02` and a field of distances fit the same slot.
-- **Pullback** `f ∘ φ` reads a field through a map `φ : E → D`. It keeps each operation:
-  `(f + g) ∘ φ = f ∘ φ + g ∘ φ`. The maps are those of the posed-form plan, §3.
-- Two fields combine only on one domain. The compiler may insert a map where only one is
-  possible, for example from a part's space to its stock frame. In each other case it asks.
+- `min`, `max` and a blend need an ordered value. Colour has no order, so it has none.
+- **Pullback** keeps each operation: `(f + g) ∘ φ = f ∘ φ + g ∘ φ`. The maps are those of the
+  posed-form plan, §3.
 
-**A field has a row of capabilities too**, computed from its parts:
+### 3.4 What a field gives
+
+The compiler computes this row from the parts of the field:
 
 | Capability | Who needs it |
 |---|---|
@@ -87,16 +141,18 @@ approximate on a blend. Today no check tells the two apart.
 
 ## 4. What becomes one thing
 
-| Today | As fields |
-|---|---|
-| `Texture` | `Field{Surface, Colour}` or `Field{Surface, ratio}` |
-| a material channel | a slot for a field of its type |
-| `bump:`, `normal:` with a height | `Field{Surface, distance}`, for the shading only |
-| `displace` | the same height, for the form |
-| the radius of a sweep along its path | `Field{Path, distance}` |
-| `Ease`, `trajectory:` | `Field{Time, V}` |
-| a correction from a joint | `Field{Pose, V}` |
-| the volumetric textures and the wood grain | `Field{Space, V}` |
+| Today | Value | Reads |
+|---|---|---|
+| `Texture`, a decal | colour or ratio | `Chart` |
+| a solid pattern, wood grain | colour or ratio | `Space` |
+| a height for `bump:` or `displace` | distance | `Chart` or `Space` |
+| the radius of a sweep along its path | distance | `Path` |
+| a correction from a joint | any | `Pose` |
+| `Ease`, `trajectory:`, a light that pulses | any | `Time` |
+
+**A target can supply less than the language.** Core glTF has no material that changes with
+the time; `KHR_animation_pointer` adds one, and not each engine reads it (the profile plan
+of 2026-08-06). The export bakes such a field, or reports it. It must not drop it.
 
 The consumer keeps its own rules. A material still owns its channels, and relief still owns
 its side walls. A shared sort does not make them one operator.
@@ -125,6 +181,8 @@ one mapping at the finish, the decode of an image, and `*` that lifts.
 
 ## 7. Rulings that it needs
 
+- The two rows, `Reads` and `Gives`: does an author ever see them, or only in an error
+  such as "this field reads the time, and a count has no time"?
 - Is `Field` the name of the sort? A reader knows it from physics and graphics. An author
   may never need to write it, as few authors write `Texture`.
 - Are `distance` and `inside` words of the language, or only of the spec?
