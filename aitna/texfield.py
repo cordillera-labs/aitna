@@ -748,11 +748,12 @@ def sample_at(o, node, s: Sample):
     return mix3(a, b, luminance(sample_at(o, node[3], s)))
 
 
-def has_pattern_leaf(node) -> bool:
-    """True when the tree holds a procedural leaf (`TexNode::has_pattern_leaf`)."""
+def reads(node, solid: bool) -> frozenset:
+    """The inputs of a sample that the value depends on, `"chart"` and `"space"`: the union
+    over the leaves (`TexNode::reads`). `solid` selects the reading of a procedural leaf."""
     k = node[0]
     if k == "leaf":
-        return True
-    if k in ("const", "image"):
-        return False
-    return any(has_pattern_leaf(c) for c in node[1:] if isinstance(c, tuple))
+        return frozenset(["space" if solid else "chart"])
+    if k == "image":
+        return frozenset(["chart"])
+    return frozenset().union(*(reads(c, solid) for c in node[1:] if isinstance(c, tuple)))

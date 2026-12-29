@@ -1180,7 +1180,8 @@ axis of a wall) instead of the world-space `box`/`triplanar`/`generated` project
 the SAME χ_S the mount/placement consumers use, applied to loop UVs: a flat face/cap maps to
 the metric rectangle (§3.8's `metric=True` tier), a cylinder wall wraps `u` a full turn with
 `v` scaled by circumference so tiles stay square. Non-metric or non-analytic targets (tubes,
-boolean-made faces) fall back to `box` — never a silently sheared map. (A charted region has
+boolean-made faces) fall back to `box` — never a silently sheared map. On a part that has a
+loft, a sweep or a revolve, that fallback is the 2-D reading (*The metre tile*, § appearance). (A charted region has
 one chart; a `faces …` family textures per-face.)
 
 **Channel-valued textures** (step 4a) ride this substrate: `roughness`/`metallic` accept a
@@ -1382,6 +1383,18 @@ closes at `u = 1` and can pass `v = 1`. So the repeat must have no seam. For `no
 like squares side by side at the wrap. A `pitch:` leaf keeps its metric tile.
 (`texbake::TexSpec::for_chart`, `texfield.for_chart`.) A wall taller than its
 circumference repeats the cell every circumference, with no seam.
+
+*The metre tile.* A loft, a sweep and a revolve have no texture chart. When `uv:chart` names a
+part that has one of them anywhere in its value, or a region of such a part that has no chart,
+each procedural leaf takes the 2-D reading over the BOX projection, as an image leaf does there.
+The box projection drops the axis of the largest component of the face normal. A `pitch: p` leaf
+reads it in metres from the corner of the bounding box in texture space, and its tile repeats:
+8 cells for `noise`, `voronoi` and `dots`, 2 for `checker`, 1 for `grid`, one band for `wave`
+(`texbake::metric_tile`). A `scale:` leaf reads it over the bounding box. The pattern has a seam
+where the dropped axis changes. A `gradient` with a `pitch:`, or a `pitch:` leaf inside a composed
+texture, has no tile, so the whole material keeps the solid reading, in which that pitch is
+metric (`finish::reads_tile`, `finish::holds_sheet`; `render.py::_reads_tile`, `_holds_sheet`).
+A `pitch:` leaf alone on a flat face or a cylinder wall reads the same metres.
 
 *The height of `normal:`.* The bump channel reads the luminance of the leaf as a height
 `h`. One unit of `h` is `R = BUMP_RELIEF_M` metres of relief (`texfield.BUMP_RELIEF_M`,
@@ -1670,6 +1683,7 @@ nothing else, and nothing transitive.
 
 ```
 import "P" as a            -- bind module-alias `a`
+import std "M" as a        -- the same, for the module `M` of the standard library
 ```
 
 - **Resolution.** `P` is a path RELATIVE to the importing file's directory; a
@@ -1677,6 +1691,12 @@ import "P" as a            -- bind module-alias `a`
   recursively resolves ITS imports. The load is memoised by absolute path (a
   diamond loads once) and guarded by the active resolution chain (a cycle is
   rejected, not diverged).
+- **The standard library** (S6). `M` is the NAME of a module, and not a path. The library is
+  versioned with the language and ships in each kernel, so the import gives the same module
+  from each file and under each import root. With no `as`, the alias is `M`. The path of the
+  module in a `source_ref` is `/@std/M.aitna`. A library module imports a sibling by its name.
+  A name that the library does not have is `E-IMPORT`, and the text lists the modules. An
+  `E-NAME` for a name that the library exports gives the import line and the full name.
 - **Member access.** `a.m` is well-typed iff `m ∈ exports(P)`; its type is the
   exported binding's type (`fn` → its arrow, `shape` → instanceable `Group`,
   `let` → its value sort). `a.m` may be CALLED both with parens (`a.m(x,y)`) and

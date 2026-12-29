@@ -114,6 +114,15 @@ export function createPanel(container, params, { onChange, onAim = () => {}, fir
     onChange({}, null);
   };
   const status = element("p", { className: "status", role: "status" });
+  // The list scrolls when the window is low. Its last row then fades, and is not cut.
+  const fade = () => list.classList.toggle("on",
+    list.scrollHeight - list.scrollTop - list.clientHeight > 4);
+  list.addEventListener("scroll", fade, { passive: true });
+  if (globalThis.ResizeObserver) {
+    const size = new ResizeObserver(fade);
+    size.observe(list);
+    for (const row of list.children) size.observe(row);
+  }
   container.replaceChildren(list, more, element("div", { className: "actions" }, dice, reset), status);
   dice.disabled = !rows.size;
   return { count: rows.size, say(text, bad = false) { status.textContent = text; status.classList.toggle("bad", bad); } };
