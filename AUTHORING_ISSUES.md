@@ -3944,25 +3944,26 @@ other value as it was. No corpus asset pipes a transform into a Frame or an Axis
 
 ---
 
-## AF-221 — a transform of a Point, a plane or an edge selection is accepted and not built
+## AF-221 — a transform of a Point, a plane, an edge selection or a list
 
 **Kind:** the checkers accept what no kernel builds · found with AF-220 (2026-12-28)
 
-**STATUS — OPEN.**
+**STATUS — the Point is FIXED (2026-12-29); the rest is OPEN, and loud.**
 
-| the moved value | Python | Rust |
-|---|---|---|
-| `let v: Point = (0.3, 0, 0) \|> move((0, 0, 1))` | the part is skipped, `TypeError` | no move, no message |
-| `halfspace(plane(normal: (0, 0, 1)) \|> move((0, 0, 1)))` | the part is skipped | the part is skipped |
-| `sweep(…) along (edges(cube(1), normal: (0, 0, 1)) \|> move((0, 0, 1)))` | the part is skipped | the part is skipped |
+`let v: Point = (0.3, 0, 0) |> move((0, 0, 1))` did not move the point in Rust, with no
+message. A bare vector does not say if it is a position or a direction, so a transform of it
+has no one meaning. Both checkers refuse it now (`E-SORT`) and name the arithmetic, `v + d`.
+A value whose sort the checker does not know gets the same text from both evaluators: a
+closure binder, and `point(x, y, z)`, which the checkers read as a Frame.
 
-A transform of a LIST has the same state in Rust only: `group([a, b] |> move(d))` builds in
-Python, and Rust says that a list is not a value there.
+| the moved value | state |
+|---|---|
+| `halfspace(plane(normal: (0, 0, 1)) \|> move((0, 0, 1)))` | an error in both kernels; write `halfspace(…) \|> move(d)` |
+| `sweep(…) along (edges(cube(1), normal: (0, 0, 1)) \|> move((0, 0, 1)))` | an error in both kernels |
+| `group([a, b] \|> move(d))` | Python builds it; an error in Rust |
 
-**Proposed fix.** Refuse the Point in both checkers: a transform cannot know if a bare
-vector is a position or a direction, so the author writes `v + d`. For the plane and the
-edges, build them, or refuse them in both checkers with the spelling that works
-(`halfspace(…) |> move(d)`).
+**Proposed fix.** Build the three, or refuse them in both checkers with the spelling that
+works.
 
 ---
 

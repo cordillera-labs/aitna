@@ -152,6 +152,10 @@ table is brief §3.3; this section states the ones the checker decides):
 Γ ⊢ a |> scale … : S{Φ \ {Field}}       (keep Faces/Edges/Planar/Closed; DROP Field)
 ```
 
+The subject is geometry, a Frame, an Axis or a FrameSet. A transform of a point, a vector or
+a number is `E-SORT`: a bare vector does not say if it is a position or a direction, so the
+transform has no one meaning. Move a point with arithmetic, `v + d`.
+
 Each transform requires its arguments: `rotate` takes two, each other transform takes
 one, and `scale` takes one factor or one VECTOR of factors. `extrude` requires its
 height. The checker refuses a missing argument, and the evaluator refuses it with the

@@ -6956,6 +6956,7 @@ class Checker:
                 self.err("E-CAP", "a charted mark is placed by its chart anchor "
                          "(`@ (u%,v%)`), not by a transform — it rides the host "
                          "face (§3.9)", e)
+            self._check_transform_subject(e, h, t)
             if h in self._REV_ROT:
                 bad = sorted((set(e.named) - {"about"})
                              | set(e.clause_expr) | set(e.blocks))
@@ -7049,6 +7050,7 @@ class Checker:
             return t
         if h == "scale":
             t = parg(0)
+            self._check_transform_subject(e, h, t)
             self._no_named(e, h, "scale is positional: scale (x,y,z)")
             uniform = self._scale_uniform(e)
             for p in e.pos[1:]: self.infer(p)
@@ -7812,6 +7814,11 @@ class Checker:
             want = f"{lo}" if lo == hi else f"{lo}–{hi}"
             self.err("E-ARG",
                      f"'{h}' needs {want} arg(s) ({_PRIM_SIG[h]}); got {total}.", e)
+
+    def _check_transform_subject(self, e: A.Call, h: str, t: T):
+        if t.sort in (VEC, POINT) or t.sort in NUMERIC:
+            noun = "a number" if t.sort in NUMERIC else f"a {t.sort}"
+            self.err("E-SORT", vocab.transform_subject_error(h, noun), e)
 
     def _no_named(self, e: A.Call, head: str, hint: str):
         bad = sorted(set(e.named) | set(e.clause_expr) | set(e.blocks))

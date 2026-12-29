@@ -906,6 +906,11 @@ BOUNDARY = [
      "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
     # a reserved head with no realizer says so
     ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
+    # a bare vector is a position or a direction, so a transform of it has no one meaning
+    ("a_transform_of_a_point",
+     "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"
+     "  part a = cube(0.1) |> move(v)\n}\n", "E-SORT"),
+    ("a_scale_of_a_number", "s = shape {\n  let v = 3 |> scale(2)\n  part a = cube(v)\n}\n", "E-SORT"),
     ("square_and_plane_name_their_size",
      "s = shape {\n  part a = square(size: 2) |> extrude(0.1)\n"
      "  part b = plane(size: 2) |> move((0, 0, 1)) |> extrude(0.1)\n}\n", "CLEAN"),

@@ -131,7 +131,8 @@ syntax.) `of`/`with` introduce element blocks.
 ### Transforms — positional (radians; `45°` = `deg(45)` = 45° AS radians); rotations also take `about:`
 
 ```
-move((x,y,z))                cube(1) |> move((0,0,1))          translate
+move((x,y,z))                cube(1) |> move((0,0,1))          translate (a shape, path, surface or
+                             frame; a POINT moves with `v + d`, and `v |> move(d)` is E-SORT)
 rotx(a) · roty(a) · rotz(a)  cyl(0.3, 1) |> rotz(pi/4)          rotate about ONE axis (a in radians)
 rotate(a, (x,y,z))           part |> rotate(pi/2, (0,0,1))      rotate angle a about axis VECTOR (x,y,z)
    … , about: <point>        part |> move(p) |> rotz(a, about: center)   PIVOT for any rot*: `origin` (the

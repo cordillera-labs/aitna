@@ -220,6 +220,7 @@ VALUE_DEFS = (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
 TAU = _vocab.TAU
 CONSTS = {**_vocab.CONSTS, **_vocab.BOOLS}   # math constants + true/false
 MATH1, MATH2 = _vocab.MATH1, _vocab.MATH2
+_POSES = ("move", "rotx", "roty", "rotz", "rotate", "scale", "align")
 PRIM_PARAMS = _vocab.PRIM_PARAMS     # prim arg NAMES — the SAME table the checker validates
 
 
@@ -2667,6 +2668,8 @@ class Env:
             # so a wrong-arity transform fails LOUDLY here rather than silently reading
             # the wrong args (the `rotate (pi/2) 0 0 1` no-op class).
             self._check_transform_arity(h, len(call.pos))
+            if h in _POSES:
+                self._check_transform_subject(h, subj)
             return meth(subj, call)
         # a user fn used in a pipe: subj becomes first positional arg
         fn = self._maybe_fn(h)
@@ -2690,6 +2693,15 @@ class Env:
         msg = _vocab.operand_error(h, n, clauses)
         if msg is not None:
             raise EvalError(f"E-ARG: {msg}")
+
+    def _check_transform_subject(self, h: str, subj):
+        """A value whose sort the checker does not know (a closure binder) can still be a
+        point or a number, and a transform of it has no meaning (AF-221)."""
+        for v in subj if isinstance(subj, list) else (subj,):
+            if isinstance(v, XN.NUM_TYPES):
+                raise EvalError(f"E-SORT: {_vocab.transform_subject_error(h, 'a number')}")
+            if isinstance(v, tuple) and v and all(isinstance(c, XN.NUM_TYPES) for c in v):
+                raise EvalError(f"E-SORT: {_vocab.transform_subject_error(h, 'a Vec')}")
 
     def _check_transform_arity(self, h: str, n: int):
         msg = _vocab.transform_arity_error(h, n)

@@ -8862,6 +8862,7 @@ impl Sem {
             // legal; the eval desugar is T(p)·R·T(−p)) ----
             "move" | "rotx" | "roty" | "rotz" | "rotate" | "world" | "local" | "align" => {
                 let subj = self.parg(pos, 0);
+                self.check_transform_subject(h, &subj);
                 let is_rot = matches!(h, "rotx" | "roty" | "rotz" | "rotate");
                 if is_rot {
                     // `about:` is the ONE named arg a rotation takes (checker.py,
@@ -9007,6 +9008,7 @@ impl Sem {
             }
             "scale" => {
                 let subj = self.parg(pos, 0);
+                self.check_transform_subject(h, &subj);
                 self.no_named_esort(h, named, clauses);
                 let uniform = scale_uniform(pos);
                 for p in pos.iter().skip(1) {
@@ -9758,6 +9760,16 @@ impl Sem {
             _ => return None,
         };
         Some(ty)
+    }
+
+    /// `_check_transform_subject`: a transform moves geometry, not a point or a number.
+    fn check_transform_subject(&mut self, h: &str, t: &Type) {
+        let noun = match t.sort.as_str() {
+            s if NUMERIC.contains(&s) => "a number".to_string(),
+            s if s == VEC || s == POINT => format!("a {s}"),
+            _ => return,
+        };
+        self.err("E-SORT", transform_subject_error(h, &noun));
     }
 
     /// `_no_named` (5597): a transform takes no named/clause args — any present is
@@ -13493,6 +13505,15 @@ pub(crate) fn operand_error(h: &str, n: usize, from: bool) -> Option<String> {
     // `faces from s`: the clause holds the solid
     let (lo, hi) = if from && matches!(h, "faces" | "edges") { (0, 0) } else { (lo, hi) };
     (n < lo || n > hi).then(|| format!("`{h}` takes {form} (got {n} operands)"))
+}
+
+/// The E-SORT text for a transform of a value that is not geometry (AF-221,
+/// `vocab.transform_subject_error`). The checker and the evaluator both raise it.
+pub(crate) fn transform_subject_error(h: &str, noun: &str) -> String {
+    format!(
+        "`{h}` moves a shape, a path, a surface or a frame, not {noun}; move a point with \
+         arithmetic: `v + d`"
+    )
 }
 
 /// The E-ARG text for a transform that gets `n` positional args beside its

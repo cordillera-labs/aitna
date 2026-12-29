@@ -4065,6 +4065,14 @@ impl<'a> Env<'a> {
         self.refuse_callable_shadow(head)?;
         check_operands(head, crate::sem::operand_count(head, pos.len() + 1, named))?;
         check_transform_arity(head, pos.len())?;
+        // the checker does not know the sort of a closure binder (AF-221)
+        if let (true, Val::Num(_) | Val::Vec(_)) = (
+            matches!(head, "move" | "rotx" | "roty" | "rotz" | "rotate" | "scale" | "align"),
+            &subj,
+        ) {
+            let noun = if matches!(subj, Val::Num(_)) { "a number" } else { "a Vec" };
+            return Err(format!("E-SORT: {}", crate::sem::transform_subject_error(head, noun)));
+        }
         match head {
             // `move`/`rot*`/`rotate`/`scale` keep exact parameters exact (the IR
             // 6.0 switch ON): the matrix carries its chain (`W-ZFIGHT` Part 2).
@@ -6870,7 +6878,7 @@ fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
             origin: mat.xform_point(origin),
             dir: mat.xform_dir(dir, DirLaw::Vector),
         },
-        // a bare vector/scalar under a transform is not meaningful geometry here
+        // `apply_transform` refuses a number and a vector before it gets here
         other => other,
     }
 }

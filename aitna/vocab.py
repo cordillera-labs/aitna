@@ -223,6 +223,15 @@ def operand_error(head, n, clauses=()):
     return None if lo <= n <= hi else f"`{head}` takes {form} (got {n} operands)"
 
 
+def transform_subject_error(head, noun):
+    """The E-SORT text for a transform of a value that is not geometry (AF-221). A bare
+    vector does not say if it is a position or a direction, so no transform of it has one
+    meaning. The checker and the evaluator both raise it (Rust twin:
+    `sem.rs::transform_subject_error`)."""
+    return (f"`{head}` moves a shape, a path, a surface or a frame, not {noun}; move a point "
+            f"with arithmetic: `v + d`")
+
+
 def transform_arity_error(head, n):
     """The E-ARG text for a transform that gets `n` positional args beside its
     subject, or None when the count is right. The checker and the evaluator both

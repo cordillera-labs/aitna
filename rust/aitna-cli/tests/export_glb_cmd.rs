@@ -320,6 +320,31 @@ fn a_program_with_an_error_is_not_exported() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Two committed programs that lose a part stay refused, each for its own reason.
+#[test]
+fn the_programs_that_lose_a_part_are_refused() {
+    for (name, reason) in [
+        ("parts_drawer.aitna", "E-CALL 'height' is a param"),
+        ("edges_probe.aitna", "is lost: the part is a curve"),
+    ] {
+        let src = std::fs::read_to_string(asset(name)).unwrap();
+        let (ok, stderr, file) = export_source(name.trim_end_matches(".aitna"), &src, &[]);
+        assert!(!ok && file.is_none(), "{name}: {stderr}");
+        assert!(stderr.contains(reason), "{name}: {stderr}");
+    }
+}
+
+/// The checker does not know the sort of a closure binder. The export still refuses a moved
+/// point there, and does not leave it in its place (AF-221).
+#[test]
+fn a_moved_point_is_never_silent() {
+    let src = "x = shape {\n  part p = map([(0, 0, 0), (1, 0, 0)]) of \
+               { q -> sphere(0.1) |> move(q |> move((0, 0, 1))) }\n}\n";
+    let (ok, stderr, file) = export_source("moved_point", src, &[]);
+    assert!(!ok && file.is_none(), "{stderr}");
+    assert!(stderr.contains("move a point with arithmetic: `v + d` (line 2)"), "{stderr}");
+}
+
 /// A warning does not stop an export.
 #[test]
 fn a_program_with_a_warning_is_exported() {
