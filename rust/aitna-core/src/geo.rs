@@ -205,6 +205,38 @@ impl Geo {
         }
     }
 
+    /// [`Geo::children_mut`], to read.
+    pub fn children(&self) -> Vec<&Geo> {
+        match self {
+            Geo::Xf { child, .. }
+            | Geo::Offset { child, .. }
+            | Geo::Fracture { child, .. }
+            | Geo::Shell { child, .. }
+            | Geo::Faces { child, .. } => child.as_deref().into_iter().collect(),
+            Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
+                items.iter().collect()
+            }
+            Geo::LoftN { sections, .. } => sections.iter().collect(),
+            Geo::Smin { a, b, .. }
+            | Geo::Op { a, b, .. }
+            | Geo::Loft { a, b }
+            | Geo::Bridge { a, b } => a.as_deref().into_iter().chain(b.as_deref()).collect(),
+            Geo::Bevel { child, sel, .. } => {
+                child.as_deref().into_iter().chain(sel.as_deref()).collect()
+            }
+            Geo::Edges { child, other, .. } => {
+                child.as_deref().into_iter().chain(other.as_deref()).collect()
+            }
+            Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
+                profile.as_deref().into_iter().collect()
+            }
+            Geo::Sweep { profile, rail } => {
+                profile.as_deref().into_iter().chain(rail.as_deref()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// The copies that a stamped value holds: the items of its groups
     /// (`evaluator.py::_copies`).
     pub fn copies(&self) -> usize {

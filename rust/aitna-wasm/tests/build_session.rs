@@ -505,16 +505,24 @@ fn every_corpus_program_matches_the_one_call_path() {
     }
 }
 
-/// The GLB, the review and the cache counters `(hits, misses)` of a first frame.
-fn first_frame(src: &str, name: &str, params: &str) -> (Vec<u8>, String, (u64, u64)) {
-    let out = aitna_wasm::BuildSession::new(src, name, params, "{}").realize_rest(None);
+/// The GLB, the review, the cache counters `(hits, misses)` and the direct snapshot (the
+/// manifest and the data) of a first frame.
+type Frame = (Vec<u8>, String, (u64, u64), Option<(String, Vec<u8>)>);
+
+fn first_frame(src: &str, name: &str, params: &str) -> Frame {
+    let mut session = aitna_wasm::BuildSession::new(src, name, params, "{}");
+    let out = session.realize_rest(None);
+    // A refusal is a `JsError`, and that type panics outside of a browser.
+    let three = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        session.realize_three("rest", 0, "[]", true).ok().map(|o| (o.manifest(), o.data()))
+    }));
     let t: Value = serde_json::from_str(&out.timings()).unwrap_or_default();
     let n = |k: &str| t["mesh_cache"][k].as_u64().unwrap_or(0);
-    (out.glb().to_vec(), out.review(), (n("hits"), n("misses")))
+    (out.glb().to_vec(), out.review(), (n("hits"), n("misses")), three.ok().flatten())
 }
 
 /// [`first_frame`] with an empty mesh cache: the cache is one for each thread.
-fn clean_frame(src: &str, name: &str, params: &str) -> (Vec<u8>, String, (u64, u64)) {
+fn clean_frame(src: &str, name: &str, params: &str) -> Frame {
     let (src, name, params) = (src.to_string(), name.to_string(), params.to_string());
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -531,10 +539,12 @@ fn there_and_back(name: &str, src: &str, series: &[String; 2]) -> u64 {
     let mut n = 0;
     let mut parts = 0;
     for (i, params) in [&series[0], &series[1], &series[0], &series[1]].into_iter().enumerate() {
-        let (glb, review, (hits, misses)) = first_frame(src, name, params);
+        let (glb, review, (hits, misses), three) = first_frame(src, name, params);
         let clean = clean_frame(src, name, params);
         assert!(glb == clean.0, "{name} {params}, build {i}: the GLB differs");
         assert_eq!(review, clean.1, "{name} {params}, build {i}: the review");
+        assert!(three == clean.3, "{name} {params}, build {i}: the snapshot differs");
+        assert!(three.is_some() || glb.is_empty(), "{name} {params}: a GLB and no snapshot");
         assert_eq!(hits + misses, clean.2 .0 + clean.2 .1, "{name}: each part counts once");
         if i > 1 {
             assert_eq!(misses, 0, "{name} {params}, build {i}: a value of before is a hit");

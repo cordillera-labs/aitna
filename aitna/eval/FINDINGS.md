@@ -2674,6 +2674,48 @@ third.
   The scene-linear note is in the cheatsheet now; authors still write
   display-like values. Watch in the next round.
 
+## Round r52 — `hull` over any set of points, and `flat: true`
+
+2026-12-28, on PR #87. The round tests whether an author finds `hull` for a flat outline
+and for a solid, and whether an author writes `flat: true` where the text cannot show the
+plane. The briefs name no construct. Eight Sonnet authors read only the cheatsheet and wrote
+once. The first six briefs never needed `flat: true`, so two more briefs followed.
+
+| asset | valid | reached for | look |
+|---|---|---|---|
+| rocker_link | ✅ | `hull([disc, disc \|> move])`, two discs cut out, `extrude` | ✅ tangent sides, two holes |
+| height_adjustable_perch | ✅ | the pill in z = 0, then `extrude` and a `slide` joint | ✅ |
+| raked_trail_sign | ✅ | the pill in z = 0, then `extrude`, `rotx`, `move` | ✅ the board lies on slanted post tops |
+| garden_rock_pair | ✅ | `hull` of 18 and of 13 points | ✅ flat facets, two shapes |
+| ridge_tent | ✅ | `hull` of six points, four heights and lengths from `param`s | ✅ |
+| flight_case_soft | ✅ | `cube \|> round`, which is the better tool here | ✅ at rest; the folded handle enters the lid (`W-CLASH`) |
+| link_plate_set | ✅ | `hull([s, s \|> move], flat: true)` in a `fn` with a `Surface` argument | ✅ |
+| shade_sail | ✅ | `hull([a, b, c], flat: true) \|> thicken`, three heights from `param`s | ✅ the cloth meets the tops at other heights too |
+
+**8 of 8 are valid and look right. No author misused `hull`.** Seven authors used it. All
+seven wrote the list form, and none wrote `hull(a, b)`. Both authors who needed `flat: true`
+wrote it on the first try. Both kernels give the same meshes for the last two assets.
+
+### What the authors had to guess (docs, fixed)
+
+- **`flat: true` outside a slot.** The text showed it only for a height from a `param`. The two
+  authors inferred that it holds for a `Surface` argument and for a tilted triangle. The
+  cheatsheet now says so.
+- **The front of a flat hull.** The sail author did not know on which side `thicken` adds the
+  cloth. The cheatsheet now says that the front looks up.
+- **Points inside the hull.** The rock author did not know if they are an error. They have no
+  effect, and the cheatsheet now says so.
+- **The radius of `ngon`.** It goes to the corner. The cheatsheet now says so.
+
+### Smaller findings, not changed
+
+- `flight_case_soft` is in `eval-rounds/r52/` and not in the corpus. Its source is valid, but the
+  handle enters the lid when it folds. That is an error of the author.
+- The review warns `W-OVERLAP` where the tilted cloth cuts the rim of a pole. The warning is
+  correct: a flat pole top cannot fit a tilted sheet.
+- Authors asked for the length unit, for a radius limit of `round` on a solid, and for a
+  telescoping fit that the review accepts. None of these is about `hull`.
+
 ## Round r53 — features that no committed model uses
 
 2026-12-28, on `main` at c622f106. The user asked: "refer to old evals to see if they were

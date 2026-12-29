@@ -63,7 +63,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 53.0516472
+                "scale": 53.0516477
               }
             },
             "transmission": 0.0
@@ -280,7 +280,7 @@
                   0.28,
                   0.45
                 ],
-                "scale": 33.3333321
+                "scale": 33.3333333
               }
             },
             "transmission": 0.0
@@ -417,7 +417,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 2.86478901
+                "scale": 2.86478898
               }
             },
             "emission_color": null,

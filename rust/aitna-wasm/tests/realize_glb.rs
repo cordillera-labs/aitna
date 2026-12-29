@@ -904,11 +904,17 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// again at a sharp edge: 44 656 vertices for 42 052. The two textured assets
 /// already wrote one vertex per triangle corner. Read through the indices, every
 /// triangle corner has the POSITION and the TEXCOORD_0 bytes of the previous pin.
+///
+/// Re-pinned a fifth time, deliberately, for the own frame of a part (DECISIONS, "A part
+/// is realized in its own frame"): `weld_probe` moves the boolean `cut` to its place after
+/// the cut. The JSON chunk, the byte length and the set of positions are unchanged; ten
+/// vertices of `cut` stand in another order, with its index list. The other parts and the
+/// two textured assets keep their bytes.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 2_087_104, 0x29be_65a5_df3c_e759),
+        ("eval__programs__weld_probe.aitna", 2_087_104, 0x0126_c25b_c866_20ad),
         ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
         ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
     ];
@@ -1879,6 +1885,49 @@ fn a_pitch_leaf_in_a_solid_tree_is_metric_and_not_reported() {
         );
         assert!(review["texture_bake"]["atlases"].is_array(), "{review}");
     }
+}
+
+/// `uv:chart` on a loft, a sweep or a revolve repeats a `pitch:` pattern in metres:
+/// a tile and a metric UV set, and no atlas. The default stays the solid reading.
+#[test]
+fn uv_chart_on_a_surface_with_no_chart_is_a_tile_in_metres() {
+    let road = "loft(polyline([(0, 0, 0), (1000, 0, 0)]), polyline([(0, 10, 0), (1000, 10, 0)]))";
+    let run = |geo: &str, target: &str, tex: &str, uv: &str| {
+        let src = format!(
+            "r = shape {{\n  let g = {geo}\n  part lane = g\n  \
+             finish {target} with:material(base_colour: {tex}) {uv}\n}}\n"
+        );
+        realize_src(&src, "r", None)
+    };
+    let noise = "texture(pattern: noise, pitch: 0.1)";
+    let (glb, review) = run(road, "lane", noise, "uv:chart");
+    assert!(review["texture_bake"]["atlases"].as_array().is_none_or(Vec::is_empty), "{review}");
+    let info = the_material(&glb)["pbrMetallicRoughness"]["baseColorTexture"].clone();
+    assert_eq!(info["texCoord"], 1, "{info}");
+    let u: Vec<f32> = part_attr(&glb, "lane", "TEXCOORD_1").iter().step_by(2).copied().collect();
+    let span = u.iter().fold(0f32, |a, b| a.max(*b)) - u.iter().fold(0f32, |a, b| a.min(*b));
+    // 8 cells of 0.1 m in a tile, so 1000 m is 1250 tiles
+    assert!((span - 1250.0).abs() < 1e-3, "{span}");
+
+    let tiled = |geo: &str, target: &str, tex: &str, uv: &str| {
+        let (glb, _) = run(geo, target, tex, uv);
+        glb.doc["materials"].as_array().unwrap().iter().any(|m| {
+            m["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"] == 1
+        })
+    };
+    let pipe = "sweep(disc(0.1)) along segment((0, 0, 0), (3, 0, 0))";
+    let bowl = "revolve(polyline([(0.2, 0, 0), (0.4, 0, 0.5)]))";
+    for geo in [road, pipe, bowl] {
+        assert!(tiled(geo, "lane", noise, "uv:chart"), "{geo}");
+        assert!(tiled(geo, "all", noise, "uv:chart"), "{geo}");
+    }
+    assert!(!tiled(pipe, "lane", noise, ""), "the default is solid");
+    let cut = "(sweep(disc(0.1)) along segment((0, 0, 0), (3, 0, 0))) ∖ cube((0.1, 0.1, 0.1))";
+    assert!(tiled(cut, "lane", noise, "uv:chart"), "a cut keeps the tile");
+    // a solid with no such surface, and a pitch that has no tile, keep the solid reading
+    assert!(!tiled("cube((1, 1, 1))", "lane", noise, "uv:chart"));
+    assert!(!tiled(road, "lane", "texture(pattern: gradient, pitch: 0.1)", "uv:chart"));
+    assert!(!tiled(road, "lane", "mix((1, 0, 0), (0, 0, 1), mask: pattern(noise, pitch: 0.1))", "uv:chart"));
 }
 
 // --------------------------------------------------------------------------- //

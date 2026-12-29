@@ -7,6 +7,23 @@
 | aircraft_propeller | static | ✅ | — |
 | candy_column | static | ✅ | — |
 | ram_horn | static | ✅ | — |
+## Round `r52` — 2/2 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| link_plate_set | static | ✅ | — |
+| shade_sail | static | ✅ | — |
+
+## Round `r52` — 6/6 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| flight_case_soft | static | ✅ | — |
+| garden_rock_pair | static | ✅ | — |
+| height_adjustable_perch | static | ✅ | — |
+| raked_trail_sign | static | ✅ | — |
+| ridge_tent | static | ✅ | — |
+| rocker_link | static | ✅ | — |
 
 ## Round `r53` — 14/16 valid (87%)
 

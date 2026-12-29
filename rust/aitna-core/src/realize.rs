@@ -2961,6 +2961,23 @@ fn place_tex(out: Option<Mesh>, place: bool, mat: &Mat4, p: &Mat4) -> Option<Mes
     out
 }
 
+/// The uniform scale of `mat` when it is a similarity, else `None`. `s > 0`, and
+/// a scale within 1e-9 of 1 is 1. A mirror passes: the sign of the determinant tells it.
+fn similarity(mat: &Mat4) -> Option<f64> {
+    let l = |r: usize, c: usize| mat.m[4 * r + c];
+    let s = mat.linear_det().abs().cbrt();
+    let s = if (s - 1.0).abs() < 1e-9 { 1.0 } else { s };
+    let similar = s > 0.0
+        && (0..3).all(|i| {
+            (0..3).all(|j| {
+                let d: f64 = (0..3).map(|k| l(k, i) * l(k, j)).sum();
+                let want = if i == j { s * s } else { 0.0 };
+                (d - want).abs() <= 1e-9 * s * s
+            })
+        });
+    similar.then_some(s)
+}
+
 /// Split the matrix above a boolean into the frame the boolean runs in and the
 /// pose of its result: `mat = pose · inner`, `inner = s·I` with `s` the uniform
 /// scale of `mat`. `None` when `mat` turns nothing off the axes, or is not a
@@ -2979,19 +2996,7 @@ fn authored_frame(mat: &Mat4) -> Option<(Mat4, Mat4)> {
     if (0..3).all(|r| (0..3).filter(|&c| l(r, c) != 0.0).count() <= 1) {
         return None; // each axis maps to an axis
     }
-    let s = mat.linear_det().abs().cbrt();
-    let s = if (s - 1.0).abs() < 1e-9 { 1.0 } else { s };
-    let similar = s > 0.0
-        && (0..3).all(|i| {
-            (0..3).all(|j| {
-                let d: f64 = (0..3).map(|k| l(k, i) * l(k, j)).sum();
-                let want = if i == j { s * s } else { 0.0 };
-                (d - want).abs() <= 1e-9 * s * s
-            })
-        });
-    if !similar {
-        return None;
-    }
+    let s = similarity(mat)?;
     if s == 1.0 {
         return Some((Mat4::IDENT, Mat4::of(mat.m)));
     }
@@ -3635,6 +3640,26 @@ fn attach_curves(g: &mut Geo, curves: &[Curve]) {
 /// [`realize_value`], with the exact curves the part's paths sample
 /// (`PartNode::curves`).
 pub fn realize_part(v: &Value, curves: &[Curve]) -> Result<Option<Mesh>, String> {
+    realize_part_in(v, curves, &mut |_, make| make())
+}
+
+/// The result of one realize.
+pub type Realized = Result<Option<Mesh>, String>;
+
+/// How [`realize_part_in`] gets the mesh of a shape: the function that writes the key of
+/// the shape, and the function that makes the mesh. A caller with no store writes no key.
+pub type ShapeStore<'a> =
+    dyn FnMut(&dyn Fn() -> Vec<u8>, &mut dyn FnMut() -> Realized) -> Realized + 'a;
+
+/// [`realize_part`], where `store` can return a mesh it holds. The mesh of a shape is a
+/// function of its key alone, so a store that compares whole keys changes no byte.
+///
+/// A part realizes in its OWN frame (DECISIONS, "A part is realized in its own frame"):
+/// the chain of `Xf` nodes on its outside is `pose · s·I` with `s` the uniform scale, the
+/// shape below the chain realizes under `s·I`, and the pose moves the finished mesh. Two
+/// parts with one shape at two places thus have one key. [`own_frame`] names the parts
+/// that realize in place.
+pub fn realize_part_in(v: &Value, curves: &[Curve], store: &mut ShapeStore) -> Realized {
     let _t = crate::timings::span(crate::timings::Stage::Realize);
     if v.is_null() {
         return Ok(None);
@@ -3643,7 +3668,98 @@ pub fn realize_part(v: &Value, curves: &[Curve]) -> Result<Option<Mesh>, String>
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
-    crate::select::with_part_ids(&g, || realize(&g))
+    // The face ids of `part_ids` are a function of the shape: it occurs one time in the
+    // part, so the nodes above it give it no other id. So they come from the shape, below
+    // the store, and equal shapes have equal ids.
+    use crate::select::with_part_ids;
+    let Some(own) = own_frame(&g, v) else {
+        let make = &mut || with_part_ids(&g, || realize(&g));
+        return store(&|| shape_key(1.0, v, curves), make);
+    };
+    let scale = if own.scale == 1.0 { Mat4::IDENT } else { Mat4::scale([own.scale; 3]) };
+    let key = || shape_key(own.scale, own.wire, curves);
+    let made = store(&key, &mut || with_part_ids(own.shape, || realize_in(own.shape, &scale)));
+    let Some(mut m) = made? else { return Ok(None) };
+    if own.pose != Mat4::IDENT {
+        // The kernel states f32 positions. Under a pose that keeps the axes, a boolean in
+        // place states f32 positions too, so two parts that meet in one plane agree on
+        // it, and `W-ZFIGHT` reads that. A turned boolean has no such positions to keep.
+        let snap = authored_frame(&own.pose).is_none()
+            && m.is_kernel_output()
+            && m.pos.iter().all(|p| crate::csg::quantize(*p) == *p);
+        m.transform(&own.pose);
+        if snap {
+            m.pos.iter_mut().for_each(|p| *p = crate::csg::quantize(*p));
+            m.mark_kernel_output();
+        }
+    }
+    // what each `Xf` arm of the chain does to the mesh of its child, inside out
+    let mut out = Some(m);
+    for (node, above, mat, place) in own.chain.iter().rev() {
+        out = place_tex(out, *place, above, mat);
+        if let Some(m) = out.as_mut() {
+            m.tex_fill_unclaimed();
+            m.stamp(crate::select::prov_id(node));
+        }
+    }
+    Ok(out)
+}
+
+/// The key of a shape: all that its mesh is a function of. `serde_json` and `Debug` both
+/// write the shortest decimal that reads back as the same `f64`, and both keep the sign of
+/// a zero, so two keys are equal only for equal inputs. `Value` has an `Eq` of its own,
+/// which calls 0.0 and -0.0 equal and so cannot serve.
+pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
+    let mut key = wire.to_string().into_bytes();
+    // JSON text holds no raw newline
+    if scale != 1.0 {
+        key.extend_from_slice(format!("\nscale {scale:?}").as_bytes());
+    }
+    if !curves.is_empty() {
+        key.extend_from_slice(format!("\n{curves:?}").as_bytes());
+    }
+    key
+}
+
+/// A part split into its shape and its place: `place = pose · scale·I`.
+struct OwnFrame<'a> {
+    /// Each `Xf` of the outer chain: the node, the matrix above it, its own matrix and
+    /// its placement mark.
+    chain: Vec<(&'a Geo, Mat4, Mat4, bool)>,
+    shape: &'a Geo,
+    wire: &'a Value,
+    scale: f64,
+    pose: Mat4,
+}
+
+/// Split a part for [`realize_part_in`], or `None` when it realizes in place: no `Xf` on
+/// the outside, a place that is not a proper similarity (a mirror, an uneven scale), or an
+/// SDF below. The grid of the SDF mesher stands in the frame that it runs in, so its mesh
+/// is not a function of the shape alone.
+fn own_frame<'a>(g: &'a Geo, wire: &'a Value) -> Option<OwnFrame<'a>> {
+    let mut chain = Vec::new();
+    let (mut shape, mut wire, mut at) = (g, wire, Mat4::IDENT);
+    while let Geo::Xf { mat, child: Some(c), place } = shape {
+        let own = crate::geom::as_mat4(mat);
+        let above = at.clone();
+        at = at.matmul(&own);
+        chain.push((shape, above, own, *place));
+        (shape, wire) = (c, wire.get("child")?);
+    }
+    if chain.is_empty() || meshes_sdf(shape) {
+        return None;
+    }
+    let scale = similarity(&at).filter(|_| at.linear_det() > 0.0)?;
+    let pose = if scale == 1.0 { at } else { at.matmul(&Mat4::scale([1.0 / scale; 3])) };
+    Some(OwnFrame { chain, shape, wire, scale, pose })
+}
+
+/// Can the SDF mesher run in this shape? These are the arms of `realize_dispatch` that
+/// call [`crate::sdf`].
+fn meshes_sdf(g: &Geo) -> bool {
+    matches!(g, Geo::Smin { .. } | Geo::Offset { .. })
+        || matches!(g, Geo::Weld { fillet, .. } if *fillet > 0.0)
+        || g.children().into_iter().any(meshes_sdf)
 }
 
 /// Deserialize a wire `geo` payload and realize it. A `Path` of the wire has no
@@ -3753,6 +3869,121 @@ pub fn rest_part_worlds(
 mod tests {
     use super::*;
 
+    /// Realize each part of a source; the keys that the store saw, and the meshes.
+    fn shapes(src: &str) -> (Vec<Vec<u8>>, Vec<Mesh>) {
+        let program = crate::parse(src).unwrap();
+        let crate::ast::StmtKind::Shape { name, body } = &program[0].kind else {
+            panic!("the program is one shape");
+        };
+        let ir = crate::compile::compile_static(name, body, src, None, &Default::default(), &program)
+            .unwrap();
+        let mut keys = Vec::new();
+        let made = ir.parts.iter().map(|p| {
+            realize_part_in(&p.geo, &p.curves, &mut |k, make| {
+                keys.push(k());
+                make()
+            })
+        });
+        let made = made.map(|m| m.unwrap().unwrap()).collect();
+        (keys, made)
+    }
+
+    /// One shape at three heights and turned: one key, one triangle list. A boolean that
+    /// ran in place rounded each height on its own, and `round` then gave three results.
+    #[test]
+    fn a_shape_has_one_mesh_at_each_place() {
+        let shape = "(cube((0.56, 0.4, 0.3)) ∪ (cone(radius_base: 0.15, height: 0.2, radius_top: 0.06) \
+                     |> rotx(pi / 2) |> move((0, 0.24, 0.03)))) |> round(0.025)";
+        let src = format!(
+            "x = shape {{\n  part a = {shape}\n  part b = {shape} |> move((0, 0, 1))\n  \
+             part c = {shape} |> move((3, 0, 2.02))\n  \
+             part d = {shape} |> rotz(0.3) |> move((0, 5, 0))\n}}\n"
+        );
+        let (keys, made) = shapes(&src);
+        for i in 1..4 {
+            assert_eq!(keys[i], keys[0], "part {i}: the place is not in the key");
+            assert_eq!(made[i].tris, made[0].tris, "part {i}: the triangles");
+            assert!((made[i].signed_volume() - made[0].signed_volume()).abs() < 1e-7);
+        }
+    }
+
+    /// A flat operand is refused at each place. In place, the rounding of the move gave the
+    /// flat cone a small volume, so the boolean accepted it there (generated program 340).
+    #[test]
+    fn a_flat_operand_is_refused_at_each_place() {
+        for place in ["", " |> move((0.69, 0.92, 1.09))"] {
+            let src = format!(
+                "x = shape {{\n  part a = (cone(0.18, 0, 0.22) ∪ cyl(0.3, 0.28)){place}\n}}\n"
+            );
+            let program = crate::parse(&src).unwrap();
+            let crate::ast::StmtKind::Shape { name, body } = &program[0].kind else {
+                panic!("the program is one shape");
+            };
+            let none = Default::default();
+            let ir = crate::compile::compile_static(name, body, &src, None, &none, &program);
+            let part = &ir.unwrap().parts[0];
+            let why = realize_part(&part.geo, &part.curves).unwrap_err();
+            assert!(why.contains("zero-thickness"), "{place}: {why}");
+        }
+    }
+
+    /// A mirror, an uneven scale and an SDF realize in place, so the place is in the key.
+    #[test]
+    fn a_place_that_is_no_rigid_move_stays_in_the_key() {
+        let two = |shape: &str, place: &str| {
+            let src = format!("x = shape {{\n  part a = {shape}\n  part b = {shape} |> {place}\n}}\n");
+            let (k, _) = shapes(&src);
+            k[0] == k[1]
+        };
+        let box_ = "(cube(0.2) ∖ cyl(0.05, 1))";
+        assert!(two(box_, "move((1, 0, 0))"));
+        assert!(!two(box_, "scale((1, 2, 1))"));
+        assert!(!two(box_, "scale(2)"), "the scale is in the key");
+        assert!(!two("(cube(0.2) |> offset(0.02))", "move((1, 0, 0))"));
+        assert!(own_frame_of_mirror().is_none());
+    }
+
+    fn own_frame_of_mirror() -> Option<f64> {
+        let mut m = Mat4::IDENT.m;
+        m[0] = -1.0;
+        let g = Geo::Xf {
+            mat: Box::new(Geo::Mat4 { m: m.to_vec(), x: None }),
+            child: Some(Box::new(Geo::Group { items: Vec::new(), rig: None, stamps: Vec::new() })),
+            place: false,
+        };
+        let v = serde_json::json!({ "child": {} });
+        own_frame(&g, &v).map(|o| o.scale)
+    }
+
+    /// Two parts that meet in one plane agree on it, though one of them moved there: the
+    /// top of the mount is at 1.35 + 0.04, the top of the mast at 1.39.
+    #[test]
+    fn a_moved_boolean_keeps_the_shared_plane() {
+        let src = "x = shape {\n  part mount = ((cube((0.2, 0.2, 0.04)) |> move((0, 0, 0.02))) \
+                   ∖ cyl(0.05, 1)) |> move((0, 0, 1.35))\n  \
+                   part mast = (cube((0.3, 0.3, 0.08)) |> move((0, 0, 1.35))) ∖ cyl(0.02, 9)\n}\n";
+        let (_, made) = shapes(src);
+        let top = |m: &Mesh| m.pos.iter().map(|p| p[2]).fold(f64::MIN, f64::max);
+        assert_eq!(top(&made[0]).to_bits(), top(&made[1]).to_bits());
+    }
+
+    /// Each input reaches the key: the sign of a zero, the last bit of a number, the
+    /// scale and the exact curves.
+    #[test]
+    fn the_shape_key_holds_each_bit_of_its_inputs() {
+        let at = |x: f64| shape_key(1.0, &serde_json::json!({ "m": [x] }), &[]);
+        assert_ne!(at(0.0), at(-0.0));
+        assert_ne!(at(0.1), at(f64::from_bits(0.1f64.to_bits() + 1)));
+        let curve = |x: f64| Curve {
+            pts: vec![[0.0; 3]],
+            pieces: vec![Piece::Line { a: [0.0; 3], b: [x, 0.0, 0.0] }],
+        };
+        let with = |s: f64, c: &[Curve]| shape_key(s, &serde_json::json!({}), c);
+        assert_ne!(with(1.0, &[]), with(1.0, &[curve(1.0)]));
+        assert_ne!(with(1.0, &[curve(0.0)]), with(1.0, &[curve(-0.0)]));
+        assert_ne!(with(1.0, &[curve(1.0)]), with(1.0, &[curve(1.0), curve(1.0)]));
+        assert_ne!(with(1.0, &[]), with(2.0, &[]));
+    }
 
     fn closed_and_positive(m: &Mesh, want: f64, tol: f64) {
         let v = m.signed_volume();
