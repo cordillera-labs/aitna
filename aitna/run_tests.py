@@ -6,7 +6,9 @@ diagnostic code.  Run:  python -m aitna.run_tests
 """
 import sys
 import os
+import re
 import tempfile
+from . import vocab
 from .checker import check_text, check_file
 from . import test_order as _order
 
@@ -6100,6 +6102,22 @@ widget = shape {
         want("unknown member -> E-NAME",
              "E-NAME" in {x.code for x in r.errors}, r.report())
 
+        # an unknown name that an import exports: the text names the import (AF-241). The Rust
+        # twin of these texts is `sem.rs::an_unknown_name_points_at_the_import`.
+        def text(body, imp="lib/parts"):
+            with open(bad, "w") as f:
+                f.write(f'import "{imp}" as p\nwidget = shape {{ {body} }}\n')
+            return [x.msg for x in check_file(bad).errors if x.code == "E-NAME"]
+        want("member of an import -> its full name",
+             text("part body = boltcyl(0.1)") == ["unknown operator or function 'boltcyl' — "
+                                                  "`boltcyl` is in `p`; write `p.boltcyl`"])
+        want("a value of an import -> its full name", text("part body = tank |> move((1, 0, 0))")
+             == ["unresolved name 'tank' — `tank` is in `p`; write `p.tank`"])
+        want("near a member of an import", text("part body = bolctyl(0.1)")
+             == ["unknown operator or function 'bolctyl' — did you mean `p.boltcyl`?"])
+        want("an import that did not load gives no hint", text("part body = extrud(0.1)", "lib/nope")
+             == ["unknown operator or function 'extrud'"])
+
         # missing file -> E-IMPORT
         miss = os.path.join(d, "miss.aitna")
         with open(miss, "w") as f:
@@ -7857,6 +7875,20 @@ t = shape {
     else:
         nfail += 1
         fails.append(("PROFILE house/art expansion", f"house={hc} art={ac}"))
+    # each replacement that `vocab.NAME_ALIASES` names is a program that the checker accepts
+    values = {"a": "a", "b": "b", "inner": "0.1", "outer": "0.2", "height": "1", "r": "0.1", "R": "1"}
+    for word, new in sorted(vocab.NAME_ALIASES.items()):
+        for code in re.findall("`([^`]*)`", new):
+            if " " not in code:                    # one head: its signature row says that it exists
+                ok, rep = code in vocab.SIGNATURES, code
+            else:
+                expr = re.sub(r"\b[A-Za-z]+\b", lambda m: values.get(m[0], m[0]), code)
+                res = check_text("s = shape {\n  let a: Solid = cube(1)\n  let b: Solid = sphere(0.6)\n"
+                                 f"  part p = {expr}\n}}\n", word)
+                ok, rep = res.valid, f"{expr}: {res.report()}"
+            npass, nfail = npass + ok, nfail + (not ok)
+            if not ok:
+                fails.append((f"the replacement of `{word}`", rep))
     # S-SQRT glyph-exemption: `√x` parses to a Unary("√") (not a `sqrt` Call), so the
     # style must fire on the `sqrt(x)` call form yet stay silent on the glyph — even
     # with the rule ON. (The reconciled √-as-unary representation; see SAME_SOURCE_EQUIV.md.)

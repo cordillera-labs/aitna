@@ -221,8 +221,44 @@ def render():
     rows += ["/// `vocab.WORD_ARGS`: (head, argument, the words that it takes).", "#[rustfmt::skip]",
              "pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &["]
     rows += [f"    ({_s(h)}, {_s(k)}, {_list(v)})," for (h, k), v in sorted(vocab.WORD_ARGS.items())]
+    rows += ["];", "", "/// `vocab.NAME_ALIASES`: a called word, and what the language writes for it.",
+             "#[rustfmt::skip]", "pub(crate) static NAME_ALIASES: &[(&str, &str)] = &["]
+    rows += [f"    ({_s(k)}, {_s(v)})," for k, v in sorted(vocab.NAME_ALIASES.items())]
     rows += ["];", ""]
+    for name, words in (("SCALAR_FNS", vocab.SCALAR_FNS), ("CONST_NAMES", vocab.CONSTS)):
+        rows += [f"/// The names of `vocab.{name.replace('CONST_NAMES', 'CONSTS')}`.",
+                 "#[rustfmt::skip]",
+                 f"pub(crate) static {name}: &[&str] = {_list(sorted(words))};", ""]
     return "\n".join(rows[:-1]) + "\n"
+
+
+HINTS = os.path.join(REPO, "rust", "aitna-core", "tests", "name_hints.json")
+_LIB = {"hw": {"clevis_hinge": True, "wall": False}, "kit": {"clevis_hinge": True, "gear": True}}
+_HERE = {"width": False, "arm_length": False, "wheel_1": False, "wheel_2": False, "bracket": True,
+         "brackets_a": True}
+
+
+def hints():
+    """One row for each decision of `vocab.name_hint`. The Rust twin reads the same rows."""
+    calls = (["smothmin", "extrud", "spere", "shpere", "cueb", "weldd", "poligon", "cones"]      # typos
+             + sorted(vocab.NAME_ALIASES) + ["cylindr", "trnaslate"]                             # aliases
+             + ["cube", "sin"]                                                          # a head as it is
+             + ["ab", "cut", "cot", "leg", "well", "clone", "ground", "ridge", "chamber", "planet",
+                "traverse", "pipe", "wibble", "e"]                                     # no safe guess
+             + ["clevis_hinge", "gear", "wall", "clevis_hing", "gaer", "braket", "widht"])
+    values = ["widht", "arm_lenght", "wheel_3", "braket", "cyl", "subtract", "wall", "plastc", "xq", "e"]
+    out = []
+    for name, call in [(n, True) for n in calls] + [(n, False) for n in values]:
+        for modules in ({}, _LIB):
+            out.append({"name": name, "call": call, "scope": _HERE, "modules": modules,
+                        "elsewhere": False, "text": vocab.name_hint(name, call, _HERE, modules)})
+    out.append({"name": "widht", "call": False, "scope": _HERE, "modules": {}, "elsewhere": True,
+                "text": vocab.name_hint("widht", False, _HERE, {}, True)})
+    for name in ("subtract", "union", "intersection", "fillet"):
+        two = ["body", "a_b"]
+        out.append({"name": name, "call": True, "scope": _HERE, "modules": {}, "elsewhere": False,
+                    "operands": two, "text": vocab.name_hint(name, True, _HERE, {}, False, two)})
+    return out
 
 
 def _call(head, pos, named, clause, piped=False):
@@ -327,7 +363,8 @@ def cases():
 
 def _files():
     rows = ",\n".join(json.dumps(c, ensure_ascii=False) for c in cases())
-    return {OUT: render(), CASES: f"[\n{rows}\n]\n"}
+    named = ",\n".join(json.dumps(c, ensure_ascii=False) for c in hints())
+    return {OUT: render(), CASES: f"[\n{rows}\n]\n", HINTS: f"[\n{named}\n]\n"}
 
 
 def stale():

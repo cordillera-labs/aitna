@@ -5555,3 +5555,51 @@ circle into the angle, so its curve is a piece of an ellipse. The spec says "an 
 **Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
 the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
 the arc at 90° only.
+
+---
+
+## AF-241 — an unknown name gives no hint in Rust, and no checker names the library
+
+**Kind:** weak error message · found while the user proposed the library hint (2026-12-29)
+
+**STATUS — steps 1, 2 and 4 are BUILT in both checkers (2026-12-29). Step 3, the standard library, is
+OPEN: it waits for the import root.** The rule is `vocab.name_hint`, and its Rust twin is
+`signatures.rs::name_hint`. `tests/name_hints.json` holds both to one text. The text below is the state
+before the fix.
+
+- **The old table of Python was wrong.** For `subtract` it named `difference`, and `difference(a, b)` is
+  an `E-NAME` too. An operator now shows its word and its sign, with the operands of the author:
+  "write `body difference hole` or `body ∖ hole`". Each replacement is tested: the checker accepts it.
+- **A wrong hint is worse than none.** Two names that are equally near give no hint. Nor does a word
+  whose first letter differs (`ground`, `round`), a short word with a wrong letter (`tube`, `cube`), a
+  name that differs in a digit, a name that another shape declares, or an import that did not load.
+- **One doubtful hint is left:** `liner` gives `linear`. It lacks one letter, as `spere` lacks one of
+  `sphere`, and no general rule parts the two.
+
+```
+part p = smothmin(cube(1), cube(2), k: 0.1)   # Rust: E-NAME unknown operator or function 'smothmin'
+part p = clevis_hinge(1)                      # the file imports the module of that name as `hw`; same message
+part p = helix(radius: 0.1)                   # a future library function; same message
+```
+
+Python has `_did_you_mean` in `checker.py`: a table of aliases, then the nearest built-in head within two edits.
+Rust has no such function, and the CLI and the IDE run Rust. So the readers who need the hint do
+not get it.
+
+**Proposed fix.** One rule in both checkers, tried in this order. The message names the first match.
+
+1. The alias table (`subtract` → `difference`).
+2. A member of a module that the file imports: "`clevis_hinge` is in `hw`; write `hw.clevis_hinge`".
+3. An export of the standard library: "`helix` is in the standard library", with the complete
+   `import` line and the call.
+4. The nearest name within two edits, over the built-in heads, the names in scope and the exports
+   of 2 and 3.
+
+**The names of the library** come from an index: module, export, sort, and other words for the same
+thing (`coil`, `spring`, `screw` → `helix`). A build step makes the index from the library source,
+and a test fails when the index is stale. The checker thus reads one table and no library file.
+The index can also feed the completion list of the IDE and a table in the cheatsheet.
+
+**It needs** the import root that DECISIONS ratified (S6: a standard library under a root that the
+language owns). Today `import` takes a path beside the asset, so no message can give a line that
+works from any file. Steps 1, 2 and 4 need no library and can land first.

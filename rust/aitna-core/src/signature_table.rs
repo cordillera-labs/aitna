@@ -180,3 +180,35 @@ pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
     ("spherical", "facing", &["inward", "outward"]),
     ("tubular", "facing", &["inward", "outward"]),
 ];
+
+/// `vocab.NAME_ALIASES`: a called word, and what the language writes for it.
+#[rustfmt::skip]
+pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
+    ("add", "`a union b` or `a ∪ b`"),
+    ("chamfer", "`bevel`"),
+    ("circ", "`disc` (filled) or `circle` (outline)"),
+    ("combine", "`a union b` or `a ∪ b`"),
+    ("cylinder", "`cyl`"),
+    ("difference", "`a difference b` or `a ∖ b`"),
+    ("fillet", "`round`"),
+    ("intersect", "`a intersect b` or `a ∩ b`"),
+    ("intersection", "`a intersect b` or `a ∩ b`"),
+    ("minus", "`a difference b` or `a ∖ b`"),
+    ("rectangle", "`quad` (filled) or `rect` (outline)"),
+    ("rot", "`rotate`"),
+    ("smin", "`smoothmin`"),
+    ("sub", "`a difference b` or `a ∖ b`"),
+    ("subtract", "`a difference b` or `a ∖ b`"),
+    ("torus", "`sweep(disc(r)) along (circle(R))`"),
+    ("translate", "`move`"),
+    ("tube", "`annulus(inner, outer) |> extrude(height)`"),
+    ("union", "`a union b` or `a ∪ b`"),
+];
+
+/// The names of `vocab.SCALAR_FNS`.
+#[rustfmt::skip]
+pub(crate) static SCALAR_FNS: &[&str] = &["abs", "acos", "asin", "atan", "atan2", "ceil", "cos", "deg", "floor", "hash", "max", "min", "mod", "rand", "sin", "sqrt", "tan", "turns"];
+
+/// The names of `vocab.CONSTS`.
+#[rustfmt::skip]
+pub(crate) static CONST_NAMES: &[&str] = &["euler", "phi", "pi", "plastic", "supergolden", "tau", "varpi", "π", "τ", "φ", "ϖ", "ℯ"];
