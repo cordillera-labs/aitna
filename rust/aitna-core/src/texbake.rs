@@ -775,7 +775,11 @@ pub const FINE_MAX_PX: u32 = 4096;
 /// The most rows of an automatic raster of a fine pattern. A bake of 4096 × 4096 took
 /// 593 MB of wasm memory and 25 s (measured 2026-12-29), and a phone ends a page before
 /// that. The browser stops at half the rows.
-pub const FINE_MAX_ROWS: u32 = if cfg!(target_arch = "wasm32") { 2048 } else { FINE_MAX_PX };
+pub const FINE_MAX_ROWS: u32 = if cfg!(target_arch = "wasm32") {
+    2048
+} else {
+    FINE_MAX_PX
+};
 
 /// The largest raster side of a bake by texel length ([`TexRes::Texel`]).
 pub const TEXEL_MAX_PX: u32 = 4096;
