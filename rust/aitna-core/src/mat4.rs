@@ -392,6 +392,35 @@ impl Mat4 {
             + m[2] * (m[4] * m[9] - m[5] * m[8])
     }
 
+    /// This matrix without its translation: what acts on a DIRECTION
+    /// (`geo.py::Mat4.linear`). Exact on an exact matrix, and the chain stays:
+    /// `linear(A·B) = linear(A)·linear(B)`, so it drops each `Translate` factor and the
+    /// last column of each `Mat` factor.
+    pub fn linear(&self) -> Mat4 {
+        if let Some(x) = &self.x {
+            let keep = |e: &[Exact]| -> Vec<Exact> {
+                let cell = |(i, c): (usize, &Exact)| match i {
+                    3 | 7 | 11 => Exact::zero(),
+                    _ => c.clone(),
+                };
+                e.iter().enumerate().map(cell).collect()
+            };
+            let ops = x
+                .ops
+                .iter()
+                .filter_map(|f| match f {
+                    Factor::Translate(_) => None,
+                    Factor::Mat(e) => Some(Factor::Mat(keep(e))),
+                    f => Some(f.clone()),
+                })
+                .collect();
+            return Mat4::exact(keep(&x.e), ops);
+        }
+        let mut m = self.m;
+        (m[3], m[7], m[11]) = (0.0, 0.0, 0.0);
+        Mat4::of(m)
+    }
+
     /// Inverse of an orthogonal-linear rigid/reflection transform (`R⁻¹ = Rᵀ`).
     /// Not valid under non-uniform scale. Exact on an exact matrix.
     pub fn ortho_inverse(&self) -> Mat4 {
@@ -510,8 +539,11 @@ impl Mat4 {
         let m = &self.m;
         let [x, y, z] = v;
         if law == DirLaw::Covector {
+            // the f64 determinant of the f64 entries, as `geo.py::xform_dir` divides: the
+            // lowering of the exact one can differ in the last bit
             let det = {
-                let d = self.linear_det();
+                let d = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8])
+                    + m[2] * (m[4] * m[9] - m[5] * m[8]);
                 if d == 0.0 {
                     1.0
                 } else {

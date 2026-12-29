@@ -129,6 +129,8 @@ fn children(g: &Geo) -> Vec<&Geo> {
         Geo::Offset { child, .. }
         | Geo::Fracture { child, .. }
         | Geo::Shell { child, .. }
+        | Geo::Fill { child }
+        | Geo::Section { solid: child, .. }
         | Geo::Faces { child, .. } => one(child),
         Geo::Bevel { child, sel, .. } => {
             let mut v = one(child);
@@ -292,6 +294,11 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             }
         }
         Geo::SideRef { side, .. } => h.str(side),
+        Geo::Section { point, normal, .. } => {
+            for x in point.iter().chain([normal]).flatten() {
+                h.f64(*x);
+            }
+        }
         Geo::Faces {
             index, normal, cut, ..
         } => {
@@ -305,6 +312,7 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
         | Geo::Loft { .. }
         | Geo::Bridge { .. }
         | Geo::Sweep { .. }
+        | Geo::Fill { .. }
         | Geo::Hull { .. } => {}
     }
 }

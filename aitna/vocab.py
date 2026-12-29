@@ -223,6 +223,23 @@ def operand_error(head, n, clauses=()):
     return None if lo <= n <= hi else f"`{head}` takes {form} (got {n} operands)"
 
 
+# The E-SORT text for `<layout> of [link(), cube(0.1)]` with a shape and plain geometry (AF-231).
+# Each member of a shape is a part with a name, and a plain copy has none. Rust twin:
+# `vocab.rs::MIXED_CYCLE`.
+MIXED_CYCLE = ("`of [ … ]` has a shape and plain geometry in one list, and a plain copy has no "
+               "part name beside the parts of the shape: put the plain geometry in a shape of "
+               "its own, `stud = shape { part body = … }`, and list `stud`")
+
+
+def transform_subject_error(head, noun):
+    """The E-SORT text for a transform of a value that is not geometry (AF-221). A bare
+    vector does not say if it is a position or a direction, so no transform of it has one
+    meaning. The checker and the evaluator both raise it (Rust twin:
+    `sem.rs::transform_subject_error`)."""
+    return (f"`{head}` moves a shape, a path, a surface or a frame, not {noun}; move a point "
+            f"with arithmetic: `v + d`")
+
+
 def transform_arity_error(head, n):
     """The E-ARG text for a transform that gets `n` positional args beside its
     subject, or None when the count is right. The checker and the evaluator both
@@ -260,6 +277,8 @@ PRIM_PARAMS = {
     "disc": ["radius"], "quad": ["w", "h?"], "ngon": ["sides", "radius"],
     "annulus": ["inner", "outer"], "sector": ["radius", "a0?", "a1?"],
     "circle": ["radius"], "rect": ["w", "h?"],
+    # sugar for a `quad` with equal sides; the size is named as in `cube`
+    "square": ["size"], "plane": ["size?"],
 }
 
 
@@ -342,6 +361,21 @@ def is_chartable_flat_kind(kind):
     t = PRIM_TRAITS.get(kind)
     return bool(t and t["dim"] == 2 and t["planar"] and t["simply_connected"])
 
+
+# The words of the language that NO kernel builds, each with the spelling to use now. A
+# use is E-UNBUILT, and a binding of the name is E-BIND. A construct that one kernel
+# builds and the other does not is a defect, and does not go here (DEFERRED).
+UNBUILT = {"superfrustum": "`cone`, `loft([...])` or `hull`"}
+
+
+def unbuilt_error(head):
+    """The E-UNBUILT text of `head` (Rust twin: `vocab.rs::unbuilt_error`)."""
+    return f"`{head}` is reserved and is not built yet; use {UNBUILT[head]}"
+
+# `skin` stays a reserved head, so a program that has it gets this message and not
+# "unknown name" (smooth-loft plan, L2).
+SKIN_RETIRED = ("`skin` is retired: `loft([a, b, c])` makes one smooth surface through its "
+                "sections, and `ruled: true` joins them with straight walls")
 
 # Named args each FRAME combinator accepts — the union of what the evaluator
 # actually reads across the bare (`_frames_for`) and `on S` (`_chart_layout`) modes.

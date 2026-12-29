@@ -42,7 +42,7 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
         "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT",
-        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD"}
+        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
 # continue a statement across a newline (clause words) or are word-operator
@@ -1114,6 +1114,10 @@ class Checker:
         # E-BIND (F17): a cond-3 continuation word bound as a name. HARD, and it
         # fires even in libraries — a reserved word is unbindable everywhere, not
         # a stylistic shadow.
+        if name in vocab.UNBUILT:
+            self.err("E-BIND",
+                     f"{kind} '{name}' is a reserved word of the language, for a "
+                     f"construct that is not built yet. Rename it (name what it is).", node)
         if name in _RESERVED_BIND:
             self.err("E-BIND",
                      f"{kind} '{name}' is a reserved clause word — it continues a "
@@ -6827,6 +6831,8 @@ class Checker:
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SOLID, FIELD, FACES, EDGES)
+        if h in vocab.UNBUILT:
+            self.err("E-UNBUILT", vocab.unbuilt_error(h), e)
         if h in ("sphere", "superfrustum"):
             if h == "sphere":
                 self._check_prim_args(e, h)
@@ -6951,6 +6957,7 @@ class Checker:
                 self.err("E-CAP", "a charted mark is placed by its chart anchor "
                          "(`@ (u%,v%)`), not by a transform — it rides the host "
                          "face (§3.9)", e)
+            self._check_transform_subject(e, h, t)
             if h in self._REV_ROT:
                 bad = sorted((set(e.named) - {"about"})
                              | set(e.clause_expr) | set(e.blocks))
@@ -7044,6 +7051,7 @@ class Checker:
             return t
         if h == "scale":
             t = parg(0)
+            self._check_transform_subject(e, h, t)
             self._no_named(e, h, "scale is positional: scale (x,y,z)")
             uniform = self._scale_uniform(e)
             for p in e.pos[1:]: self.infer(p)
@@ -7531,6 +7539,7 @@ class Checker:
             return T(SURFACE, PLANAR, ONESIDED, EDGES, INCIDENT)
         if h == "skin":
             for p in e.pos: self.infer(p)
+            self.err("E-NAME", vocab.SKIN_RETIRED, e)
             return T(SURFACE)
         if h == "mate":
             self._infer_named(e)
@@ -7809,6 +7818,11 @@ class Checker:
             self.err("E-ARG",
                      f"'{h}' needs {want} arg(s) ({_PRIM_SIG[h]}); got {total}.", e)
 
+    def _check_transform_subject(self, e: A.Call, h: str, t: T):
+        if t.sort in (VEC, POINT) or t.sort in NUMERIC:
+            noun = "a number" if t.sort in NUMERIC else f"a {t.sort}"
+            self.err("E-SORT", vocab.transform_subject_error(h, noun), e)
+
     def _no_named(self, e: A.Call, head: str, hint: str):
         bad = sorted(set(e.named) | set(e.clause_expr) | set(e.blocks))
         if bad:
@@ -7883,6 +7897,21 @@ class Checker:
             return False
         return True   # scalar uniform scale
 
+    def _is_instance(self, n) -> bool:
+        """Is `n` an instance of a shape, also through pipes, `let` names and a wrapper fn?"""
+        for _ in range(32):
+            got = self._written(n)
+            while isinstance(got, A.Pipe):
+                got = got.left
+            if got is n:
+                break
+            n = got
+        ref = instancing.resolve_shape_call(n, self._lookup_local_fn, self._lookup_import_fn)
+        if ref is None:
+            return False
+        alias, name = ref[0]
+        return name in self.shape_defs if alias is None else self._infer_quiet(n).sort == GROUP
+
     def _block_elem(self, e: A.Call) -> Type:
         blk = e.blocks.get("of")
         if blk is not None:
@@ -7914,6 +7943,9 @@ class Checker:
             # `of [a, b, …]` cycle — the ELEMENT sort is the entries' (each stamped per
             # copy), NOT `group_of(list)`; infer every entry so their args validate.
             ts = [self.infer(it) for it in wexpr.items]
+            if (any(t.sort in (SOLID, SURFACE, PATH) for t in ts)
+                    and any(self._is_instance(it) for it in wexpr.items)):
+                self.err("E-SORT", vocab.MIXED_CYCLE, wexpr)
             return ts[0] if ts else ANY
         if wexpr is not None:
             return self.infer(wexpr)

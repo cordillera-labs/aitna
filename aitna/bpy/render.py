@@ -10,6 +10,7 @@ import dataclasses
 import heapq
 import json
 import math
+import re
 import os
 import sys
 import base64
@@ -1471,6 +1472,36 @@ def _face_components(obj, idxs):
     return len({find(i) for i in idxs})
 
 
+_COPY_INDEX = re.compile(r"__\d+(?=__)")
+
+
+def _authored_runs(finishes):
+    """`[(first, owners)]` for each finish, in the order of the paint: one authored
+    `finish (<selector> on bank.body)` is one finish for each copy
+    (`evaluator._region_per_copy`), so "it painted nothing" is a verdict on the RUN of them, and
+    not on a copy that has no such face. `first` starts a run, and `owners` is the list of its
+    parts on the LAST finish of the run and None before that.
+
+    Two neighbours are of one run when they differ in the copy index of the owner only: the same
+    selector, material, uv and specificity. Rust twin: `review.rs::authored_runs`."""
+    def key(f):
+        t = f.target
+        if t[0] != "region" or not t[1] or t[2].get("kind") == "provenance":
+            return None
+        own = t[1].replace("::", "__")
+        bare = _COPY_INDEX.sub("", own)
+        return None if bare == own else (
+            bare, t[2], getattr(f.material, "mid", None) or id(f.material), f.uv, f.specificity)
+    keys = [key(f) for f in finishes]
+    out, run = [], []
+    for i, f in enumerate(finishes):
+        first = i == 0 or keys[i] is None or keys[i] != keys[i - 1]
+        run = [f.target[1]] if first else run + [f.target[1]]
+        last = i + 1 == len(finishes) or keys[i] is None or keys[i] != keys[i + 1]
+        out.append((first, run if last else None))
+    return out
+
+
 def _select_polys(obj, sel, bdir=None):
     """A region selector descriptor → the set of matching polygon indices on `obj`."""
     kind = sel.get("kind")
@@ -1649,7 +1680,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
     # keyframe the SAME materials: a single material for part/all/side/region, or the
     # per-entry cycle LIST for a per-copy cycle (a rigged button panel's lamps).
     fin_mat = {}
-    for f in sorted(finishes, key=lambda x: x.specificity):
+    ordered = sorted(finishes, key=lambda x: x.specificity)
+    painted = ambiguous = 0
+    for f, (first, run) in zip(ordered, _authored_runs(ordered)):
         uv = getattr(f, "uv", "")
         mat = build_finish_material(f.material, bdir, _projection_mode(f.material, uv))
         cyc = ([build_finish_material(m, bdir, _projection_mode(m, uv)) for m in f.cycle]
@@ -1699,10 +1732,11 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         if not targets:
             print(f"  ! finish: no part '{owner}' to finish (skipped)")
             continue
-        painted = 0
+        if first:
+            painted = 0
+            ambiguous = 0        # `planar` faces that split into >1 disjoint component
         subkind = f.target[2].get("kind") if isinstance(f.target[2], dict) else None
         decal = f.target[2].get("decal") if isinstance(f.target[2], dict) else None
-        ambiguous = 0            # `planar` faces that split into >1 disjoint component
         chart_mat = None         # built lazily on first successful uv:chart bake
         for ob in targets:
             idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
@@ -1765,11 +1799,16 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             painted += len(idxs)
         if chart_mat is not None:
             fin_mat[id(f)] = chart_mat
+        if run is None:
+            continue             # the last copy of the run speaks for all of them
+        # a run of copies has the name of the array and the part, `bank__body`
+        named = [owner] if len(run) == 1 else [o.replace("::", "__") for o in run]
+        where = "any part" if not owner else owner if len(run) == 1 \
+            else _COPY_INDEX.sub("", named[0])
         if painted and subkind == "planarplane" and ambiguous > 1:
-            where = owner if owner else "any part"
             FINISH_MISS.append({
                 "code": "W-FINISH-AMBIGUOUS",
-                "parts": [owner] if owner else [],
+                "parts": named if owner else [],
                 # EVIDENCE, not a verdict: the component count itself, so a port
                 # that counts over a different face unit can be graded on the
                 # NUMBER and not only on the `> 1` predicate
@@ -1781,22 +1820,18 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                        f"specific selector) so it targets a single face",
             })
         if not painted:
-            where = owner if owner else "any part"
             sel = f.target[2] if len(f.target) > 2 and isinstance(f.target[2], dict) else {}
             selkind = sel.get("kind", kind)
             hint = ""
             if selkind in ("normal", "planarplane"):
                 hint = (" — a normal that matches no face is usually OFF-AXIS "
-                        "(e.g. (1,1,0) on a box); use a real face's outward normal. "
-                        "If the part is `attach`ed, a face-region is resolved in its "
-                        "PRE-attach frame and misses — finish it by whole-part name "
-                        "(`finish <part> with:…`), or finish the host's named surface")
+                        "(e.g. (1,1,0) on a box); use a real face's outward normal")
             elif selkind == "provenance":
                 hint = (" — the operand contributes no face here (it may be fully "
                         "carved away, or isn't part of this solid)")
             FINISH_MISS.append({
                 "code": "W-FINISH-EMPTY",
-                "parts": [owner] if owner else [],
+                "parts": named if owner else [],
                 "msg": f"finish on the {selkind} region of '{where}' matched no faces, "
                        f"so it painted nothing{hint}",
             })

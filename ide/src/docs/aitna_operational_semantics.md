@@ -95,8 +95,8 @@ by whether the element types differ. It is decided by **role**:
 - **List** `[…]` : sort `Group(τ)` — one element role, variable length, ordered,
   iterated. Every element is interchangeable-in-kind: it is fed to the *same*
   operation (`finish with:[m0,m1]` cycles a material per copy; `<layout> of
-  [disc, quad]` cycles a profile per anchor; `skin [p0,p1,p2]` lofts a section
-  per rung; `group […]`). Element sorts MAY differ — the join is the element type
+  [disc, quad]` cycles a profile per anchor; `loft [p0,p1,p2]` puts one surface
+  through its sections; `group […]`). Element sorts MAY differ — the join is the element type
   — and that heterogeneity is incidental, not a signal.
 - **Product** `(…)` : a fixed-arity tuple; position *i* carries a distinct sort
   and a distinct job. You cannot add, drop, or reorder a position without
@@ -132,7 +132,7 @@ table is brief §3.3; this section states the ones the checker decides):
 
 ```
 ──────────────────────────  cube/box/cyl/cone/prism : Solid{Field,Faces,Edges}
-──────────────────────────  sphere/superfrustum     : Solid{Field}
+──────────────────────────  sphere                  : Solid{Field}
 ──────────────────────────  halfspace                : Solid{Field,Faces}
 ──────────────────────────  disc/quad/square/ngon/polygon/plane/annulus/sector : Surface{Planar,OneSided,Edges}
 ──────────────────────────  circle/rect              : Path{Closed,Planar,Framed}
@@ -151,6 +151,10 @@ table is brief §3.3; this section states the ones the checker decides):
 ──────────────────────────────────────  scale (x,y,z), x,y,z not all equal
 Γ ⊢ a |> scale … : S{Φ \ {Field}}       (keep Faces/Edges/Planar/Closed; DROP Field)
 ```
+
+The subject is geometry, a Frame, an Axis or a FrameSet. A transform of a point, a vector or
+a number is `E-SORT`: a bare vector does not say if it is a position or a direction, so the
+transform has no one meaning. Move a point with arithmetic, `v + d`.
 
 Each transform requires its arguments: `rotate` takes two, each other transform takes
 one, and `scale` takes one factor or one VECTOR of factors. `extrude` requires its
@@ -227,7 +231,11 @@ laws are an IR/backend obligation:
    tip-minus-origin. Current table: hinge/spin axis = pseudovector; slide
    axis = true vector; travel = its path's points transform as points and the
    follower re-derives orientation from the posed tangent; frame origin =
-   point, frame normal = covector, frame up = true vector.
+   point, frame normal = covector, frame up = true vector. Each frame of a
+   `FrameSet` is a pose, a position and an orientation: the position transforms
+   as a point, and the orientation takes the linear part `M` alone. So a layout
+   that is moved lands where the move puts it, for each reader (`place`,
+   `connect`, a frame binder).
 2. **Re-derive over transport** wherever possible: a quantity recomputed from
    transformed geometry is immune to the law question by construction. This is
    why mesh face normals are recalculated after realize (reflected winding
@@ -637,6 +645,10 @@ comment at the sweep typing rule in the checker).
 → `Group(Solid){Uniform}`. Detail ops (`panelize`/`greeble`/`inset`) require a
 `Surface{Planar}` host and return `Group(Solid)`; the host row is unchanged.
 
+A list `of [a, b, …]` gives copy *i* the element `i mod len`. The elements are all shapes or
+all plain geometry: a list with both is `E-SORT`, because each member of a shape is a part with a
+name and a plain copy has none.
+
 `chain count:n of {e}` (or `of {i -> e(…i…)}`) → `Group(τ_e){Uniform[,Rigged]}` —
 the **sequential accumulating fold**, the cross-copy sibling of the parallel
 stampers. Where `place`/`ring`/`linear` lay INDEPENDENT copies (each rides the
@@ -1045,7 +1057,7 @@ surface's own construction, so two backends agree. There are **two chart sources
 | holed / annular flat | `annulus`, `sector`, `quad ∖ disc`, `ngon ∖ …` | bbox-center in a hole | **`E-CAP`** → world-space `ring`, or a hole-free sub-range |
 | closed shell | `∂ solid`, a whole `box`/`sphere` surface | none (manifold w/o boundary) | **`E-CAP`** → select one face |
 | group of surfaces | `group [s₁, s₂, …]` | none (many charts) | **`E-SORT`** → map the mount over `faces` |
-| field / smoothed face | a face of `smoothmin`/`superfrustum` | none (no `Faces` facet) | **`E-CAP`** (no selectable face) |
+| field / smoothed face | a face of `smoothmin` | none (no `Faces` facet) | **`E-CAP`** (no selectable face) |
 
 `sweep`/`loft`/`revolve` open-profile surfaces are `Charted` **by the construction rule,
 not a hand-list** — the language gains a chart on any future ruled constructor for free.
@@ -2712,7 +2724,11 @@ and carrying a one-line repair hint (brief §3.5):
 E-PARSE      malformed syntax / wrong delimiter for the role
 E-DELIM      right bracket, wrong meaning (vector vs list vs choice vs range)
 E-NAME       unresolved name / use-before-decl across the dep graph
-E-BIND       bare assignment, or wrong binding form for the value
+E-BIND       bare assignment, or wrong binding form for the value, or a
+             reserved word as the name (GRAMMAR_SPEC §1.4)
+E-UNBUILT    a word of the language that no kernel builds yet. The message names
+             the spelling to use now. Today the only one is `superfrustum`
+             (DEFERRED).
 E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)

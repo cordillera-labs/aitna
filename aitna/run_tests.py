@@ -93,7 +93,7 @@ lamp = shape {
   part shade = cone(0.25, 0.4)
   anchor bulb = point((0, 0, arm_length))
   surface metal = group([base, arms])
-  surface exterior = skin(shade)
+  surface exterior = conical on shade
 }
 """
 
@@ -1892,6 +1892,19 @@ thing = shape {
 }
 """)
 
+NEG["E-BIND a word that is not built yet as binding name"] = ("E-BIND", """
+thing = shape {
+  let superfrustum = 0.5
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+}
+""")
+
+NEG["E-UNBUILT a word that no kernel builds"] = ("E-UNBUILT", """
+thing = shape {
+  part body = superfrustum(1)
+}
+""")
+
 NEG["E-BIND word-operator alias as binding name"] = ("E-BIND", """
 let union = 3
 
@@ -2191,9 +2204,15 @@ thing = shape {
 }
 """)
 
+NEG["E-NAME skin is retired, and the message names loft"] = ("E-NAME", """
+thing = shape {
+  part p = skin([circle(0.4), circle(0.2) |> move((0, 0, 0.5))])
+}
+""")
+
 NEG["E-CAP curved surface CSG"] = ("E-CAP", """
 thing = shape {
-  part p = skin(cone(0.25, 0.4)) ∖ disc(0.2)
+  part p = loft(circle(0.25), circle(0.1) |> move((0, 0, 0.4))) ∖ disc(0.2)
 }
 """)
 
@@ -2205,7 +2224,7 @@ thing = shape {
 
 NEG["E-CAP round a curved surface"] = ("E-CAP", """
 thing = shape {
-  part p = skin(cone(0.25, 0.4)) |> round(0.05)
+  part p = loft(circle(0.25), circle(0.1) |> move((0, 0, 0.4))) |> round(0.05)
 }
 """)
 

@@ -2082,3 +2082,22 @@ fn timings_ride_beside_the_output_and_change_none_of_it() {
     let t: Value = serde_json::from_str(&bad.timings()).unwrap();
     assert_eq!(t["aitna_timings"], 1);
 }
+
+/// A part that the COMPILE drops never becomes a part of the IR, and the review names it as
+/// lost, one time. `aitna export glb` refuses this program before the build, because the
+/// checker reports E-CALL. A caller that does not run the checker still sees the loss.
+#[test]
+fn a_part_that_the_compile_drops_is_in_the_review() {
+    let src = corpus("eval__programs__parts_drawer.aitna");
+    let out = aitna_wasm::realize_glb_native(&src, "parts_drawer.aitna", "", None, None, None, None);
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    let lost: Vec<&str> = review["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p.get("error").is_some())
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(lost.len(), 1, "{review}");
+    assert!(lost[0].contains("carcass"), "{lost:?}");
+}

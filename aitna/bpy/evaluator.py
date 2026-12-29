@@ -220,6 +220,7 @@ VALUE_DEFS = (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
 TAU = _vocab.TAU
 CONSTS = {**_vocab.CONSTS, **_vocab.BOOLS}   # math constants + true/false
 MATH1, MATH2 = _vocab.MATH1, _vocab.MATH2
+_POSES = ("move", "rotx", "roty", "rotz", "rotate", "scale", "align")
 PRIM_PARAMS = _vocab.PRIM_PARAMS     # prim arg NAMES — the SAME table the checker validates
 
 
@@ -696,6 +697,10 @@ class Env:
                 and n.name in ("x", "y", "z")):
             return base[("x", "y", "z").index(n.name)]
         raise EvalError(f"cannot evaluate member access '.{n.name}'")
+
+    def _ev_EmptyLit(self, n: A.EmptyLit):
+        """`∅` is the empty group: the identity of ∪, and a part with no geometry."""
+        return G.Group([])
 
     def _ev_VecLit(self, n: A.VecLit):
         return tuple(self.eval(it) for it in n.items)
@@ -1306,7 +1311,7 @@ class Env:
         return G.Xf(G.Mat4.translate(point) @ rot, slab)
 
     def _call_square(self, n: A.Call):
-        s = self._sx(self.eval(n.pos[0]))
+        s = self._sx(self._pargs(n, "square")["size"])
         if "on" in n.clause_expr:
             s = float(s)
             return self._charted_mark(n, "quad", {"w": s, "h": s})
@@ -1540,7 +1545,8 @@ class Env:
         return G.Path(ring, pieces=_line_pieces(ring))
 
     def _call_plane(self, n: A.Call):
-        s = self._sx(self.eval(n.pos[0])) if n.pos else self._sx(1)
+        size = self._pargs(n, "plane")["size"]
+        s = self._sx(1 if size is None else size)
         return self._prim("quad", {"w": s, "h": s})
 
     # --- surface selectors (faces of a solid) as MOUNTABLE values (§3.8) -------
@@ -2056,6 +2062,7 @@ class Env:
                     f"aligns) — {per}")
 
         parts, joints, owner, ap, anc = [], [], {}, {}, {}
+        fins = list(group.rig.finishes)       # posed per copy, in their own order
         for i in range(n):
             # TRUE inverse: a stamp rebased through a pipeline pose (_apply_mat)
             # can be non-orthogonal under non-uniform scale.
@@ -2072,6 +2079,9 @@ class Env:
             sub = G.Rig(buckets[i]["parts"], buckets[i]["joints"], buckets[i]["owner"],
                         attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"])
             posed = self._pose_rig(sub, Ti)
+            fins = [_pose_finish_region(f, Ti)
+                    if f.target[0] == "region" and f.target[1] and cidx(f.target[1]) == i
+                    else f for f in fins]
             parts += posed.parts
             joints += posed.joints
             owner.update(posed.part_owner)
@@ -2079,7 +2089,7 @@ class Env:
             anc.update(posed.anchors)
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner,
-                                 finishes=list(group.rig.finishes), attach_parent=ap,
+                                 finishes=fins, attach_parent=ap,
                                  anchors=anc),
                        stamps=stamps)
 
@@ -2191,7 +2201,9 @@ class Env:
             return ((-r, -r, z0), (r, r, z1))
         if isinstance(geo, G.Sweep):
             # the swept solid roughly fills the rail's bounds (centroid use only).
-            return self._pts_aabb(geo.rail.pts) if geo.rail and geo.rail.pts else None
+            # An edge set as the rail has no points before it is built.
+            pts = getattr(geo.rail, "pts", None)
+            return self._pts_aabb(pts) if pts else None
         if isinstance(geo, G.Path):
             return self._pts_aabb(geo.pts) if geo.pts else None
         if isinstance(geo, G.FrameSet):
@@ -2373,7 +2385,7 @@ class Env:
             # `disc`/`quad` surface never reaches this branch.)
             return self._prim_rim(geo)
         if isinstance(geo, G.Sweep):
-            return geo.rail.pts if geo.rail else None
+            return getattr(geo.rail, "pts", None)
         if isinstance(geo, G.Xf):
             pts = self._geo_path_pts(geo.child)
             return [geo.mat.xform_point(p) for p in pts] if pts else None
@@ -2660,6 +2672,8 @@ class Env:
             # so a wrong-arity transform fails LOUDLY here rather than silently reading
             # the wrong args (the `rotate (pi/2) 0 0 1` no-op class).
             self._check_transform_arity(h, len(call.pos))
+            if h in _POSES:
+                self._check_transform_subject(h, subj)
             return meth(subj, call)
         # a user fn used in a pipe: subj becomes first positional arg
         fn = self._maybe_fn(h)
@@ -2684,6 +2698,15 @@ class Env:
         if msg is not None:
             raise EvalError(f"E-ARG: {msg}")
 
+    def _check_transform_subject(self, h: str, subj):
+        """A value whose sort the checker does not know (a closure binder) can still be a
+        point or a number, and a transform of it has no meaning (AF-221)."""
+        for v in subj if isinstance(subj, list) else (subj,):
+            if isinstance(v, XN.NUM_TYPES):
+                raise EvalError(f"E-SORT: {_vocab.transform_subject_error(h, 'a number')}")
+            if isinstance(v, tuple) and v and all(isinstance(c, XN.NUM_TYPES) for c in v):
+                raise EvalError(f"E-SORT: {_vocab.transform_subject_error(h, 'a Vec')}")
+
     def _check_transform_arity(self, h: str, n: int):
         msg = _vocab.transform_arity_error(h, n)
         if msg is not None:
@@ -2695,7 +2718,10 @@ class Env:
         A modelling pipe leaves it False. A rigged Group is always an instance,
         so its pose is always a placement."""
         if isinstance(subj, G.FrameSet):
-            return G.FrameSet([G.Frame(mat.xform_point(f.pos), mat @ f.rot)
+            # `Frame.mat()` puts `pos` in front of `rot`, so `rot` takes the LINEAR part
+            # only. With the whole of `mat` the translation counts twice (AF-61).
+            lin = mat.linear()
+            return G.FrameSet([G.Frame(mat.xform_point(f.pos), lin @ f.rot)
                                for f in subj.frames])
         # A RIGGED group poses in place: the matrix is pushed through both the
         # geometry items AND the rig payload (part geo, joint pivots/axes), and it
@@ -2845,7 +2871,8 @@ class Env:
         parts = [(name, self._apply_mat(geo, mat, True)) for name, geo in rig.parts]
         anchors = {k: self._pose_anchor_value(v, mat) for k, v in rig.anchors.items()}
         return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner),
-                     finishes=list(rig.finishes), attach_parent=dict(rig.attach_parent),
+                     finishes=[_pose_finish_region(f, mat) for f in rig.finishes],
+                     attach_parent=dict(rig.attach_parent),
                      anchors=anchors)
 
     def _pose_anchor_value(self, v, mat: G.Mat4):
@@ -3456,14 +3483,7 @@ class Env:
         return G.Fill(v)
 
     def _call_skin(self, n: A.Call):
-        # `skin [p0, p1, …]` (a list) or `skin p0 p1 …` (variadic) → the profiles to
-        # skin a surface through, in order.
-        if len(n.pos) == 1:
-            v = self.eval(n.pos[0])
-            profs = list(v) if isinstance(v, (list, tuple)) else [v]
-        else:
-            profs = [self.eval(p) for p in n.pos]
-        return G.Skin(profs)
+        raise EvalError(f"E-NAME: {_vocab.SKIN_RETIRED}")
 
     def _call_faces(self, n: A.Call):
         # `faces s` (or `faces from X`) → the solid's faces as mountable Surfaces, in a
@@ -4028,7 +4048,7 @@ class Env:
                 nj["dof"] = pfx + j["dof"]
             joints.append(nj)
         owner = {pfx + p: pfx + o for p, o in grp.rig.part_owner.items()}
-        fins = [_ns_finish(f, ns) for f in grp.rig.finishes]
+        fins = [_ns_finish(f, ns, str(idx)) for f in grp.rig.finishes]
         aparent = {ns(p): ns(h) for p, h in grp.rig.attach_parent.items()}
         anchors = {ns(k): v for k, v in grp.rig.anchors.items()}
         return G.Group(items=[g for _, g in parts],
@@ -4837,7 +4857,7 @@ class Env:
         gap = float(self.named(n, "gap", 0.0) or 0.0)
         closure = self._closure_arg(n)
         items = []
-        rig_parts, rig_joints, rig_owner = [], [], {}
+        rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
         stamp_mats: list = []
@@ -4887,6 +4907,7 @@ class Env:
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
+                rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
             else:
@@ -4894,7 +4915,7 @@ class Env:
             acc_z += (zmax - zmin) + gap
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
-                           rig=G.Rig(rig_parts, rig_joints, rig_owner,
+                           rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
                                      attach_parent=rig_attach, anchors=rig_anchors),
                            stamps=stamp_mats)
         return G.Group(items)
@@ -5082,6 +5103,12 @@ class Env:
         opname = {"∪": "union", "∩": "intersect", "∖": "diff",
                   "union": "union", "intersect": "intersect",
                   "difference": "diff"}.get(op, op)
+        # the laws of ∅: the identity of ∪, and `x ∩ ∅ = ∅`
+        none = [isinstance(g, G.Group) and g.rig is None and not g.items for g in (a, b)]
+        if any(none):
+            if opname == "union":
+                return b if none[0] else a
+            return a if opname == "diff" or none[0] else b
         # broadcast over a group
         if isinstance(a, G.Group):
             return G.Group([self._boolean(op, it, b) for it in a.items])
@@ -6770,13 +6797,9 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                     part=p,
                     host_part=st_name,
                 ))
-            # the instance's own WORLD attach seat (already baked into its
-            # GEOMETRY above via `_apply_mat`) must also move any analytic
-            # plane a propagated finish already froze (`_seat_finish_region`),
-            # or the plane goes stale against the now-seated mesh.
-            inst_mat = graph.world_attach_mats.get(st_name)
+            # `_pose_rig` posed the regions with the parts, the attach seat included
             for f in val.rig.finishes:
-                finishes.append(_seat_finish_region(_ns_finish(f, ns), inst_mat))
+                finishes.append(_ns_finish(f, ns, st_name))
             # carry the sub-shape's OWN attach seats into the assembly, namespaced
             # under this instancing part (graph-local `::` names; projection flattens
             # them to export names alongside the parts they parent). Gives instanced
@@ -7079,8 +7102,14 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             try:
                 rail = _pose_anchor(env.eval(st.to))
                 pts = env._geo_path_pts(rail)
-            except EvalError:
+                if not pts:
+                    raise EvalError(JOINT_TARGET_MSG)
+            except EvalError as e:
+                # LOUD, as for a hinge and a slide: with no path the part stays at the
+                # default pivot, and the joint moves nothing
                 rail, pts = None, None
+                print(f"  ! joint '{st.name}': {e}")
+                EVAL_SKIPS.append((sd.name, f"joint {st.name}", str(e)))
             if pts:
                 path = [tuple(float(c) for c in p) for p in pts]
                 # THE WIRE CARRIES PIECES (DECISIONS.md 2026-08-02, plan D4): the
@@ -7199,16 +7228,19 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
 _ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern"}
 
 
-def _first_name(node):
-    """The first identifier referenced anywhere in an AST node (the part a selector
-    or surface binding ultimately reads faces of)."""
-    found = None
+def _first_ref(node):
+    """`(name, member)`: the first identifier referenced anywhere in an AST node (the part a
+    selector or surface binding ultimately reads faces of), and `body` when the node reads
+    `bank.body`."""
+    found = member = None
     def walk(n):
-        nonlocal found
+        nonlocal found, member
         if found is not None:
             return
         if isinstance(n, A.Name):
             found = n.id; return
+        if isinstance(n, A.FieldAcc) and isinstance(n.base, A.Name):
+            found, member = n.base.id, n.name; return
         for f in getattr(n, "__dataclass_fields__", {}):
             v = getattr(n, f)
             if isinstance(v, A.Node):
@@ -7224,7 +7256,11 @@ def _first_name(node):
                     if isinstance(x, A.Node):
                         walk(x)
     walk(node)
-    return found
+    return found, member
+
+
+def _first_name(node):
+    return _first_ref(node)[0]
 
 
 def _finish_owner(node, parts, bindings):
@@ -7236,6 +7272,23 @@ def _finish_owner(node, parts, bindings):
             break
         name = _first_name(bindings[name])
     return name if name in parts else first
+
+
+# A member of a value that is not a part of it.
+_NOT_A_SUBPART = {"front", "back", "origin", "pos", "normal", "axis", "up", "right", "x", "y", "z"}
+
+
+def _finish_subpart(node, parts, bindings):
+    """`body` for a selector on `bank.body`: the member of the array or the instance that
+    [`_finish_owner`] names (AF-108)."""
+    for _ in range(16):
+        name, member = _first_ref(node)
+        if name in parts:
+            return member if member not in _NOT_A_SUBPART else None
+        if name not in bindings:
+            return None
+        node = bindings[name]
+    return None
 
 
 def _sel_vec(env, node, default=(0.0, 0.0, 1.0)):
@@ -7318,52 +7371,52 @@ def _planar_plane(env, host_ast, N):
     return (o, n)
 
 
-def _seat_plane(point, normal, seat_mats, owner):
-    """Compose an `attach` SEAT (if `owner` is an attached part) into a finish plane
-    (point + outward normal). A `planar on P`/`cap on P` face is charted in P's OWN
-    frame, but if P is attached its realized faces are SEATED on the host — so the
-    un-seated plane misses the plane-membership match. Applying P's world attach mat
-    lands the plane on the seated faces, the same `world_attach_mats` the joint path
-    composes. A non-attached owner has no entry → pass through unchanged."""
-    mat = seat_mats.get(owner) if seat_mats else None
-    if mat is None:
-        return point, normal
-    return mat.xform_point(point), mat.xform_dir(normal, law="covector")
-
-
-def _seat_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
-    """Compose an INSTANCE's world attach seat into a finish region ALREADY baked
-    to an analytic plane (`planarplane`/`capplanes`) — the harvest-time twin of
-    `_seat_plane`. A sub-shape's own `eval_materials` charts a `planar on P`/
-    `cap on P` face and freezes its (point, outward-normal) in the sub-shape's
-    OWN pre-seat frame — it has no notion that the whole instance will later be
-    attached at the composition site (`attach gauge to:boiler_wall … by:back`).
-    The harvest bakes that seat into the instance's GEOMETRY (`_apply_mat`
-    above); the frozen plane must move with it, or its face-membership match
-    goes stale and the finish paints nothing (W-FINISH-EMPTY). A `side`/
-    `lateral`/`tubular`/`normal`/`provenance`/`whole` region resolves against
-    the REALIZED (already-seated) mesh at APPLY time, so it needs no
-    compensation here — only the two analytic-plane kinds do."""
-    if mat is None or mat.m == G.Mat4().m:
-        return f
+def _pose_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
+    """A finish region after its part moved by `mat`: a pipe, a stamper copy, an instance
+    pose or an `attach` seat (AF-234). A region that a sub-shape froze is in the frame of the
+    sub-shape, and the geometry moves, so each vector of the region moves by its own law
+    (opsem §3.2.1): a plane is a point and a covector, the axis of a wall is a vector, a rail
+    is points, and the footprint of a decal is a frame with extents. A `whole` region and the
+    geometry of a `provenance` region name faces and no place, so they stay.
+    Rust twin: `compile.rs::pose_finish_region`."""
     t = f.target
-    if t[0] != "region" or not isinstance(t[2], dict):
+    if mat is None or mat.m == G.Mat4().m or t[0] != "region" or not isinstance(t[2], dict):
         return f
-    kind = t[2].get("kind")
+    sel = dict(t[2])
+    plane = lambda p: {"point": mat.xform_point(p["point"]),      # noqa: E731
+                       "normal": mat.xform_dir(p["normal"], law="covector")}
+    kind = sel.get("kind")
     if kind == "planarplane":
-        nt = dict(t[2])
-        nt["point"] = mat.xform_point(t[2]["point"])
-        nt["normal"] = mat.xform_dir(t[2]["normal"], law="covector")
-        return G.Finish((t[0], t[1], nt), f.material, f.uv, f.specificity, f.cycle)
-    if kind == "capplanes":
-        nt = dict(t[2])
-        nt["planes"] = [
-            {"point": mat.xform_point(p["point"]),
-             "normal": mat.xform_dir(p["normal"], law="covector")}
-            for p in (t[2].get("planes") or [])
-        ]
-        return G.Finish((t[0], t[1], nt), f.material, f.uv, f.specificity, f.cycle)
-    return f
+        sel.update(plane(sel))
+    elif kind == "capplanes":
+        sel["planes"] = [plane(p) for p in (sel.get("planes") or [])]
+    elif kind == "lateral":
+        sel["axis"] = mat.xform_dir(sel["axis"])
+    elif kind == "tubular":
+        sel["caps"] = [(mat.xform_point(p), mat.xform_dir(n, law="covector"))
+                       for p, n in (sel.get("caps") or [])]
+        if sel.get("rail"):
+            sel["rail"] = [mat.xform_point(p) for p in sel["rail"]]
+    elif sel.get("normal") is not None:           # a family, or a narrowed provenance
+        sel["normal"] = mat.xform_dir(sel["normal"], law="covector")
+    if sel.get("decal"):
+        axis = sel["decal"].get("axis")
+        sel["decal"] = {"marks": [_pose_footprint(m, mat) for m in sel["decal"]["marks"]],
+                        "axis": mat.xform_dir(axis) if axis is not None else None}
+    return G.Finish((t[0], t[1], sel), f.material, f.uv, f.specificity, f.cycle)
+
+
+def _pose_footprint(m: dict, mat: "G.Mat4") -> dict:
+    """The footprint of a decal under `mat`: a unit frame, and extents that take the scale."""
+    def unit(v):
+        k = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        return ((v[0] / k, v[1] / k, v[2] / k), k) if abs(k - 1.0) > 1e-12 and k > 0.0 \
+            else (v, 1.0)
+    tu, su = unit(mat.xform_dir(m["tu"]))
+    tv, sv = unit(mat.xform_dir(m["tv"]))
+    n, _ = unit(mat.xform_dir(m["n"], law="covector"))
+    return {**m, "o": mat.xform_point(m["o"]), "n": n, "tu": tu, "tv": tv,
+            "hw": m["hw"] * su, "hh": m["hh"] * sv, "ztol": m["ztol"] * max(su, sv)}
 
 
 def _mark_relief_region(name: str, reliefs, bindings) -> Optional[tuple]:
@@ -7388,7 +7441,7 @@ def _mark_relief_region(name: str, reliefs, bindings) -> Optional[tuple]:
     return ("region", None, {"kind": "provenance", "geo": geo})
 
 
-def _mark_decal_region(node, mexpr, parts, bindings, env, seat_mats, reliefs):
+def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
     """An UN-raised charted mark finished with a material = a flush painted DECAL
     (§3.9, design A): the mark's ANALYTIC footprint alpha-masked onto the host
     face, no geometry. The region descriptor is the HOST face's own selector
@@ -7403,8 +7456,7 @@ def _mark_decal_region(node, mexpr, parts, bindings, env, seat_mats, reliefs):
     empty = ("region", None, {"kind": "provenance", "geo": None})
     if env is None:
         return empty
-    host_tgt = _finish_target(mexpr.clause_expr["on"], parts, bindings, env,
-                              seat_mats, reliefs)
+    host_tgt = _finish_target(mexpr.clause_expr["on"], parts, bindings, env, reliefs)
     if host_tgt[0] != "region" or not isinstance(host_tgt[2], dict):
         return empty                              # host isn't a charted face region
     try:
@@ -7441,8 +7493,36 @@ def finish_bindings(sd: A.ShapeDef) -> dict:
             if isinstance(s, (A.SurfaceStmt, A.LetStmt))}
 
 
-def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
-                   reliefs=None) -> tuple:
+def _finish_host(node, bindings):
+    """The expression that a finish selector reads its faces of: the `on` of the selector, also
+    through the name of a `surface` and through a mark."""
+    for _ in range(16):
+        if isinstance(node, A.Name) and node.id in bindings:
+            node = bindings[node.id]
+        elif isinstance(node, A.Call) and node.clause_expr.get("on") is not None:
+            node = node.clause_expr["on"]
+        elif isinstance(node, A.At) and isinstance(node.base, A.Call):
+            node = node.base              # `disc(r) on S @ (u, v)`
+        else:
+            break
+    return node
+
+
+def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
+    """`finish (<selector> on bank.body)` as one region finish for each copy, with the owner
+    `bank::0__body`, … (AF-108). `names` are the parts of the assembly. A member that names no
+    part (a port of the instance) keeps the region on the whole of `bank`."""
+    head, own = f.target[1] + "::", []
+    for n in names:
+        # the graph has the export names, `bank__0__body`
+        rest = n[len(head):] if n.replace("::", "__").startswith(f.target[1] + "__") else ""
+        if rest == sub or rest.endswith("__" + sub):
+            own.append(head + rest)
+    return [G.Finish((f.target[0], o, f.target[2]), f.material, f.uv, f.specificity, f.cycle)
+            for o in own] or [f]
+
+
+def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
     resolves real faces, not whole-part fallbacks:
@@ -7468,9 +7548,8 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
                 # UN-raised mark paints a flush DECAL (its analytic footprint, §3.9).
                 got = _mark_relief_region(name, reliefs, bindings)
                 return got if got is not None else _mark_decal_region(
-                    node, mexpr, parts, bindings, env, seat_mats, reliefs)
-            tgt = _finish_target(bindings[name], parts, bindings, env,
-                                 seat_mats, reliefs)
+                    node, mexpr, parts, bindings, env, reliefs)
+            tgt = _finish_target(bindings[name], parts, bindings, env, reliefs)
             if tgt[:2] != ("region", None) or tgt[2].get("kind") != "whole":
                 return tgt
             # the name of a solid that reads no part: the build reports it as
@@ -7485,7 +7564,7 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
         return ("subpart", base, node.name)
     mexpr = refgraph.mark_call(node, bindings)
     if mexpr is not None:                     # an inline mark: no `emboss` can name it
-        return _mark_decal_region(node, mexpr, parts, bindings, env, seat_mats, reliefs)
+        return _mark_decal_region(node, mexpr, parts, bindings, env, reliefs)
     if isinstance(node, A.Call):
         h = node.head
         on = node.clause_expr.get("on")
@@ -7511,8 +7590,7 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
                 for e in ends:
                     pl = _cap_plane(env, chost, e)
                     if pl is not None:
-                        pt, nrm = _seat_plane(pl[0], pl[1], seat_mats, cowner)
-                        planes.append({"point": pt, "normal": nrm})
+                        planes.append({"point": pl[0], "normal": pl[1]})
             # ALWAYS a capplanes region (never a whole-part fallback): a cap that can't
             # resolve (a cap-less host) yields zero planes → paints NOTHING and trips
             # W-FINISH-EMPTY, rather than silently recolouring the entire part.
@@ -7537,9 +7615,8 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
                 if on is not None and env is not None:
                     pl = _planar_plane(env, on, N)
                     if pl is not None:
-                        pt, nrm = _seat_plane(pl[0], pl[1], seat_mats, owner)
                         return ("region", owner,
-                                {"kind": "planarplane", "point": pt, "normal": nrm})
+                                {"kind": "planarplane", "point": pl[0], "normal": pl[1]})
                 # No `on` host to chart (a bare `planar normal:N`) → fall back to the
                 # world-normal match; there is no host frame to reconcile.
                 sel = {"kind": "normal", "normal": N, "family": False}
@@ -7600,12 +7677,15 @@ def _propagated_finishes(sub_finishes, sub) -> List["G.Finish"]:
                 out.append(G.Finish(("part", pn), f.material, f.uv,
                                     f.specificity - 100, f.cycle))
         else:
-            out.append(G.Finish(f.target, f.material, f.uv,
-                                f.specificity - 100, f.cycle))
+            t = f.target
+            if t[0] == "region" and t[1]:
+                # a member of an array of the sub-shape has its export name here, as its part
+                t = (t[0], t[1].replace("::", "__"), t[2])
+            out.append(G.Finish(t, f.material, f.uv, f.specificity - 100, f.cycle))
     return out
 
 
-def _ns_finish(f: "G.Finish", ns) -> "G.Finish":
+def _ns_finish(f: "G.Finish", ns, copy=None) -> "G.Finish":
     """Prefix a finish's target owner name(s) with `ns(name)` (the copy/part prefix),
     so a propagated finish tracks its namespaced parts (`cap` → `bank__0__cap`)."""
     t = f.target
@@ -7616,7 +7696,10 @@ def _ns_finish(f: "G.Finish", ns) -> "G.Finish":
     elif t[0] == "subpart":
         nt = ("subpart", ns(t[1]), t[2])
     elif t[0] == "region":
-        nt = ("region", ns(t[1]) if t[1] else t[1], t[2])
+        # the normal of a narrowed `faces from X` is that of ONE copy or instance (`copy`),
+        # so the search for the faces stays in it
+        narrowed = isinstance(t[2], dict) and t[2].get("normal") is not None
+        nt = ("region", ns(t[1]) if t[1] else (copy if narrowed else None), t[2])
     else:
         nt = t
     return G.Finish(nt, f.material, f.uv, f.specificity, f.cycle)
@@ -7647,13 +7730,20 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     # re-run purely to recover `world_attach_mats`), so every skip would land on
     # the wire twice. Snapshot the sink and truncate the re-run's additions.
     seat_mats: Dict[str, G.Mat4] = {}
-    if any(isinstance(s, A.AttachStmt)
-           or (isinstance(s, A.JointStmt) and s.by is not None)
-           for s in sd.body):
+    names: List[str] = []
+    # `… on bank.body` takes one finish for each copy, so it needs the parts of the assembly
+    subs = {id(s): _finish_subpart(_finish_host(s.target, bindings), parts, bindings)
+            for s in sd.body if isinstance(s, A.FinishStmt)}
+    if any(subs.values()) or any(
+            isinstance(s, A.AttachStmt)
+            or (isinstance(s, A.JointStmt) and s.by is not None)
+            for s in sd.body):
         _skip_mark = len(EVAL_SKIPS)
         try:
-            seat_mats = _full_assembly_graph(sd, params, program, base_dir,
-                                             seed_own_finishes=False).world_attach_mats
+            graph = _full_assembly_graph(sd, params, program, base_dir,
+                                         seed_own_finishes=False)
+            seat_mats = graph.world_attach_mats
+            names = [n for n, _ in graph.assembly_parts]
         except EvalError:
             seat_mats = {}
         del EVAL_SKIPS[_skip_mark:]
@@ -7705,9 +7795,14 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
         except EvalError:
             continue
         with _irec.suspended():
-            tgt = _finish_target(st.target, parts, bindings, env, seat_mats, reliefs)
-        out.append(G.Finish(target=tgt, material=mat, uv=st.uv,
-                            specificity=SPEC.get(tgt[0], 0), cycle=cycle))
+            tgt = _finish_target(st.target, parts, bindings, env, reliefs)
+        # The region is in the part's OWN frame; an attached part moved onto its host.
+        f = _pose_finish_region(
+            G.Finish(target=tgt, material=mat, uv=st.uv,
+                     specificity=SPEC.get(tgt[0], 0), cycle=cycle),
+            seat_mats.get(tgt[1]))
+        sub = subs[id(st)] if tgt[0] == "region" and tgt[1] else None
+        out += _region_per_copy(f, sub, names) if sub else [f]
     return out
 
 
