@@ -41,6 +41,8 @@ const EXAMPLES = [
     "A motion platform: six sliders give the pose of the plate, and each of the six legs solves its own two bends and its own stroke."],
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",
     "A six-legged walker: one clock, six legs from one expression, and the leg solves its joints and its rams from the path of the foot."],
+  ["aitna/eval/programs/octopod_strider.aitna", "octopod_strider.aitna",
+    "A walking listening station: one stature goes from a low spider to a stilt walker, and two scanners turn under glass."],
   ["aitna/eval/programs/solar_concentrator.aitna", "solar_concentrator.aitna",
     "A solar plant: one sun-angle drive aims a nested, indexed field of faceted heliostats at a glowing receiver."],
   ["aitna/gallery/spectrum_ring.aitna", "spectrum_ring.aitna",

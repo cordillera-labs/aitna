@@ -308,7 +308,22 @@ body.resizing #gl { pointer-events: none; }
   font: 10px/1.2 var(--mono); letter-spacing: .08em; color: var(--dim);
 }
 .variant-value-row { display: flex; gap: 10px; align-items: center; }
+/* A finger scrolls past a slider; a sideways drag moves it (`slide.js`). */
+.slide { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; touch-action: pan-y; }
+@media (pointer: coarse) { .slide { min-height: 34px; } .slide input { pointer-events: none; } }
 .variant-slider { flex: 1 1 auto; width: 0; accent-color: var(--accent); cursor: pointer; }
+.variant-hue { appearance: none; height: 20px; margin: 0; background: none; }
+.variant-hue::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: var(--strip); }
+.variant-hue::-moz-range-track { height: 10px; border-radius: 5px; background: var(--strip); }
+.variant-hue::-webkit-slider-thumb {
+  appearance: none; box-sizing: border-box; width: 18px; height: 18px; margin-top: -4px;
+  border: 3px solid #fff; border-radius: 50%; background: var(--colour); box-shadow: 0 0 0 1px #0008;
+}
+.variant-hue::-moz-range-thumb {
+  box-sizing: border-box; width: 18px; height: 18px;
+  border: 3px solid #fff; border-radius: 50%; background: var(--colour); box-shadow: 0 0 0 1px #0008;
+}
+.variant-hue:disabled { opacity: .45; cursor: default; }
 .variant-number {
   flex: 0 0 78px; width: 78px; min-width: 0;
   padding: 4px 5px; color: var(--text); background: var(--panel);
@@ -616,6 +631,7 @@ body.staged #viewport-context { display: none; }
   flex: 0 0 92px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; color: var(--text); font-size: 12px;
 }
+.ctl-row .slide { min-width: auto; }
 .ctl-row input[type="range"] { flex: 1; accent-color: var(--accent); height: 14px; }
 .ctl-row .val { flex: 0 0 44px; text-align: right; color: var(--dim); font-size: 11px; }
 .ctl-row button.play {
