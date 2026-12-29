@@ -82,13 +82,11 @@ REFUSALS: tuple[tuple[str, str], ...] = (
 
 # ------------------------------------------------------------------- the key of a finding
 def normal(msg: str) -> str:
-    """One readable key for each KIND of message: no seed numbers, no measurements, and
-    a debug dump of the AST cut down to the field that it names."""
+    """One readable key for each KIND of message: no line, no seed and no measurement."""
     m = " ".join(msg.split())
-    dump = re.match(r"cannot evaluate Field\(.*?, \\?\"(\w+)\\?\"\)$", m)
-    if dump:
-        return f"cannot evaluate Field .{dump.group(1)}"
-    m = re.sub(r"(Expr|Name|Call|Clause)\b.*", r"\1…", m)
+    if re.search(r"\b(Expr|Span|Cell) \{|\bSome\(", m):
+        return "a debug dump of the kernel reaches the author: " + m[:40]
+    m = re.sub(r" \(line \d+( of \S+)?\)$", "", m)
     m = re.sub(r"-?\d+(\.\d+)?(e-?\d+)?", "N", m)
     return m if len(m) <= 130 else m[:130] + "…"
 
@@ -109,8 +107,8 @@ def _python_side(name: str, src: str, path: str):
     from aitna.parser_postfreeze import parse
     # the evaluator reports its skips and advisories as text; the wire holds them too
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        codes = sorted({d.code for d in check_text(src, name).diagnostics
-                        if d.severity == "error"})
+        found = check_text(src, name, base_dir=os.path.dirname(path)).diagnostics
+        codes = sorted({d.code for d in found if d.severity == "error"})
         if codes:
             return codes, None, None
         nodes = parse(src)
@@ -123,10 +121,21 @@ def _python_side(name: str, src: str, path: str):
             return [], None, f"{type(ex).__name__}: {ex}"
 
 
+def _last_bits(diff) -> bool:
+    """Do the two leaves of an `ir_equiv` difference hold one number, to 1e-12?"""
+    try:
+        a, b = (float(v.split("(")[0]) for v in diff[2:4])
+    except ValueError:
+        return False
+    return abs(a - b) <= 1e-12 * max(1.0, abs(a), abs(b))
+
+
 def _export(binary: str, path: str) -> tuple[int | str, str, dict | None]:
     glb = path + ".glb"
     try:
-        p = subprocess.run([binary, "export", "glb", path, "-o", glb, "--json"],
+        # the size of a baked texture changes no verdict, and 256 px is the cheapest
+        p = subprocess.run([binary, "export", "glb", path, "-o", glb, "--json",
+                            "--texture-size", "256"],
                            capture_output=True, text=True, timeout=EXPORT_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         return "hang", f"the export did not end in {EXPORT_TIMEOUT_S} s", None
@@ -154,13 +163,15 @@ def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,
         return [("rejected", "")]
 
     out: list[tuple[str, str]] = []
-    if py_fail:
+    no_bpy = "No module named 'bpy'"
+    if py_fail and no_bpy not in py_fail:
         out.append(verdict("python", py_fail))
     py = json.loads(py_wire) if py_wire else None
     # Four heads of the reference build their mesh while they evaluate, in Blender.
     # The lane has none, so the IR of such a program is NOT compared. The baseline
     # holds the count: the lane must not become blind without a word.
-    needs_bpy = py is not None and any("No module named 'bpy'" in s for s in py["skips"])
+    needs_bpy = no_bpy in (py_fail or "") or \
+        py is not None and any(no_bpy in s for s in py["skips"])
     if needs_bpy:
         out.append(("uncompared", "python: the reference needs Blender for this program"))
     elif py is not None:
@@ -198,7 +209,9 @@ def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,
         real = [d for d in IE.typed_diffs(IE.canon_typed(IE.load_typed(py_wire)),
                                           IE.canon_typed(IE.load_typed(renv["wire"])))
                 if not IE.is_prov(d[1])]
-        if real:
+        if real and all(_last_bits(d) for d in real):
+            out.append(("gap", "the IR differs in the last bits of a number, and nowhere else"))
+        elif real:
             paths = sorted({re.sub(r"\[\d+\]", "[]", d[0]) for d in real})
             out.append(("gap", "the IR differs at " + ", ".join(paths[:4])))
     return sorted(set(out))
@@ -207,6 +220,7 @@ def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,
 def run_chunk(job: tuple[str, list[int]]) -> list[tuple[int, str, list[tuple[str, str]]]]:
     """`(seed, source, findings)` for each seed of one chunk."""
     from aitna import fuzz as F
+    from aitna.fuzz_sorts import write_library
     binary, seeds = job
     with tempfile.TemporaryDirectory(prefix="aitna_generative_") as tmp:
         progs = []
@@ -217,6 +231,7 @@ def run_chunk(job: tuple[str, list[int]]) -> list[tuple[int, str, list[tuple[str
                 fh.write(src)
             progs.append((s, name, src, path))
         paths = [p[3] for p in progs]
+        write_library(tmp)
         checks = [json.loads(ln) for ln in subprocess.run(
             [binary, "check", "--json", *paths], capture_output=True, text=True,
             check=True).stdout.splitlines()]

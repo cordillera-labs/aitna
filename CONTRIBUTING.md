@@ -288,10 +288,26 @@ direction. A new failing seed is a regression: repair it. A seed that builds now
 improvement: record it with `--update-baseline`, in the commit that earned it. That
 command refuses to add a failing seed. An edit of the generator changes the programs, so
 the old pins stop applying; `--allow-growth` records new ones, and the commit message
-must say why. A comparison of the kernels cannot find a defect that both have, so
-`python3 -m grammar_freeze.generative_laws` checks laws in each kernel by itself: a move
-by `d` moves the result by `d`, and a turn turns it, for each sort that a transform
-accepts. The nightly workflow runs seeds that the baseline does not hold, and it is
+must say why.
+
+A comparison of the kernels cannot find a defect that both have, so
+`python3 -m grammar_freeze.generative_laws` checks laws in each kernel by itself:
+
+- **Motion.** A move by `d` moves the result by `d`, and a turn turns it, for each sort
+  that a transform accepts.
+- **Pieces.** `x @ 0..1` gives the result of `x`, `(p @ a..b) @ t` is a frame of `p`, and a
+  piece of `x` goes where `x` goes.
+
+`KNOWN` in that file lists the laws that do not hold yet, each with its issue. An entry
+that holds again is red.
+
+Two generators write the programs. `aitna/fuzz.py` (even seeds) holds templates, and
+`aitna/fuzz_sorts.py` (odd seeds) has one function for each sort, in the current spelling.
+A NEW WORD goes into `aitna/vocab.py`, and then `python3 -m aitna.fuzz --coverage` is red
+until a generator writes it: `COVERAGE_OPS` is derived from the vocabulary. Syntax with no
+word of its own has a row in `_COVERAGE_FORMS`.
+
+The nightly workflow runs seeds that the baseline does not hold, and it is
 red for each finding whose key the baseline does not list.
 
 ## The `mesh_equiv` baseline and its tolerances (the ε tier)

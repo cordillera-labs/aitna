@@ -12,6 +12,11 @@ second kernel. It compares two programs of ONE kernel:
   HERE, with the matrix code of this file, and not with a pipe of the language: a defect
   of the pipe cannot cancel.
 
+  PIECES. For a value `X` with a length or a chart,
+      C(X @ 0..1) = C(X)                      the full range changes nothing
+      (X @ a..b) @ t = X @ (a + (b − a)·t)    pieces compose
+      C(X) builds  ⇒  C(X @ a..b) builds      a piece is the same kind of thing
+
 `CASES` has one entry for each sort that a transform accepts, in the consumers that read
 that sort. The numbers and the motions come from a seed. Each program must also be
 ACCEPTED and BUILT, so a case that a kernel skips is red.
@@ -44,7 +49,9 @@ EPS = 1e-7
 
 # case -> why one kernel does not hold the law yet. An entry that holds again is red, so
 # the list may only shrink. `python` / `rust` / `check` (both checkers refuse).
-KNOWN: dict[tuple[str, str], str] = {}
+_PART_OF_A_PATH = "AF-225, a part of a path is built by no kernel"
+_PATCH_GEOMETRY = "AF-228, a patch is a place to mount on, and no kernel builds it as a region"
+KNOWN: dict[tuple[str, str], str] = {}          # filled below `PIECES`
 
 
 # ------------------------------------------------------------- motions, and their matrices
@@ -276,21 +283,103 @@ CASES = (
 )
 
 
-def programs(case: Case, seed: int) -> tuple[str, str, list]:
-    """`(C(X), C(X |> M), M)`."""
+@dataclasses.dataclass
+class Pieces:
+    """Two bodies that denote the same thing. `built` true: the second one must only be
+    accepted and built whenever the first one is."""
+    name: str
+    left: str
+    right: str
+    built: bool = False
+
+
+# a consumer of each sort that has a length or a chart; `{X}` is the value
+_READ_PATH = {
+    "sweep rail": "part p = sweep(disc(0.02)) along {X}",
+    "travel": "part p = cube(0.1)\njoint j = travel p to:({X}) -> t: ratio in 0..1 rest: 0",
+    "slide": "part p = cube(0.1)\njoint j = slide p to:({X}) -> t: ratio in 0..1 rest: 0",
+}
+_READ_SURFACE = {
+    "a layout on it": "part p = grid(rows: 2, cols: 2, spread: (0.5, 0.5)) on ({X}) of {{ cube(0.05) }}",
+    "its centre": "part p = cube(0.1) |> align(({X}) @ center)",
+}
+_READ_REGION = {"extrude": "part p = ({X}) |> extrude(0.1)", "offset": "part p = ({X}) |> offset(0.05)"}
+_CHARTS = {
+    "quad": "quad({a}, {b})",
+    "planar face": "(planar(normal: (1, 0, 0)) on cube({a}))",
+    "cylinder wall": "(cylindrical on cyl({a}, {b}))",
+    "cone wall": "(conical on cone(0.5, {a}, 0.2))",
+    "tube wall": "(tubular on (sweep(disc(0.1)) along circle({a})))",
+}
+_EDGES = {"edges": "edges(cube({a}), direction: (0, 0, 1))",
+          "rim": "∂ (planar(normal: (0, 0, 1)) on cube({a}))"}
+
+
+def _pieces():
+    paths = {**_PATHS, **{f"edge set {k}": v for k, v in _EDGES.items()}}
+    for k, x in paths.items():
+        edge = k.startswith("edge set")
+        for c, body in _READ_PATH.items():
+            if edge and c != "sweep rail":
+                continue
+            yield Pieces(f"{k} @ 0..1: {c}", body.replace("{X}", x), body.replace("{X}", f"({x} @ 0..1)"))
+            yield Pieces(f"{k} @ a..b: {c}", body.replace("{X}", x),
+                         body.replace("{X}", f"({x} @ 0.2..0.7)"), built=True)
+        if not edge:
+            seat = "part p = sphere(0.1) |> move({X})"
+            yield Pieces(f"({k} @ a..b) @ t", seat.replace("{X}", f"({x} @ 0.45)"),
+                         seat.replace("{X}", f"(({x} @ 0.2..0.7) @ 0.5)"))
+    for k, x in _EDGES.items():
+        ease = "part p = cube({a}) |> bevel({X}, radius: 0.02)"
+        yield Pieces(f"edge set {k} @ a..b: bevel", ease.replace("{X}", x),
+                     ease.replace("{X}", f"({x} @ 0.2..0.7)"), built=True)
+    # `@` is left-associative, so the parentheses change nothing (GRAMMAR_SPEC §3.6)
+    seat = "part p = cube(0.1) |> align({X})"
+    chained = "quad({a}, {b}) @ (0.2..0.7, 0.4..0.9) @ (0.2, 0.5)"
+    yield Pieces("S @ (patch) @ (point), with no parentheses", seat.replace("{X}", chained),
+                 seat.replace("{X}", f"({chained[:-len(' @ (0.2, 0.5)')]}) @ (0.2, 0.5)"))
+    for k, x in _CHARTS.items():
+        for c, body in {**_READ_SURFACE, **(_READ_REGION if k == "quad" else {})}.items():
+            yield Pieces(f"{k} @ (0..1, 0..1): {c}", body.replace("{X}", x),
+                         body.replace("{X}", f"{x} @ (0..1, 0..1)"))
+            yield Pieces(f"{k} @ (a..b, c..d): {c}", body.replace("{X}", x),
+                         body.replace("{X}", f"{x} @ (0.2..0.7, 0.4..0.9)"), built=True)
+        seat = "part p = cube(0.1) |> align({X})"
+        yield Pieces(f"({k} @ (a..b, c..d)) @ (u, v)", seat.replace("{X}", f"({x} @ (0.3, 0.65))"),
+                     seat.replace("{X}", f"(({x} @ (0.2..0.7, 0.4..0.9)) @ (0.2, 0.5))"))
+
+
+PIECES = list(_pieces())
+for _p in PIECES:
+    if "@ (" in _p.name:
+        if _p.name in ("quad @ (0..1, 0..1): extrude", "quad @ (0..1, 0..1): offset"):
+            KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PATCH_GEOMETRY
+    else:
+        KNOWN[_p.name, "rust"] = _PART_OF_A_PATH
+        if ") @ t" in _p.name:
+            KNOWN[_p.name, "python"] = _PART_OF_A_PATH
+
+
+def _shape(body: str, nums: dict, m: str = "") -> str:
+    lines = body.format(M=m, **nums).split("\n")
+    return "law = shape {\n" + "".join(f"  {ln}\n" for ln in lines) + "}\n"
+
+
+def programs(case, seed: int) -> tuple[str, str, list]:
+    """The two programs of a law and the motion between their results: `C(X)` and
+    `C(X |> M)`, or the two bodies of a `Pieces` with no motion."""
     r = random.Random(f"{case.name} {seed}")
     nums = {"n": r.randint(2, 5), "a": round(r.uniform(0.3, 0.9), 2),
             "b": round(r.uniform(0.2, 0.8), 2)}
+    if isinstance(case, Pieces):
+        return _shape(case.left, nums), _shape(case.right, nums), _shift((0, 0, 0))
     pipe, mat = motion(r)
     if "normal: (0, 0, 1)) on q" in case.body:
         # the selector names a WORLD direction, so only a move keeps the same face
         d = tuple(round(r.uniform(-1, 1), 2) for _ in range(3))
         pipe, mat = f" |> move({d})", _shift(d)
 
-    def shape(m):
-        lines = case.body.format(M=m, **nums).split("\n")
-        return "law = shape {\n" + "".join(f"  {ln}\n" for ln in lines) + "}\n"
-    return shape(""), shape(pipe), mat
+    return _shape(case.body, nums), _shape(case.body, nums, pipe), mat
 
 
 # ------------------------------------------------------------------------------ the kernels
@@ -320,10 +409,12 @@ def rust_wire(env: dict | None) -> dict | str:
     return wire["skips"][0] if wire["skips"] else wire
 
 
-def judge(case: Case, base, moved, mat) -> str | None:
+def judge(case, base, moved, mat) -> str | None:
     for w in (base, moved):
         if isinstance(w, str):
             return w
+    if isinstance(case, Pieces):
+        return None if case.built else difference(denoted(base), denoted(moved))
     return difference(posed(mat, denoted(base), case.parts, case.turns), denoted(moved))
 
 
@@ -332,7 +423,7 @@ def run(binary: str, seeds: list[int], verbose: bool) -> dict[tuple[str, str], s
     bad: dict[tuple[str, str], str] = {}
     with tempfile.TemporaryDirectory(prefix="aitna_laws_") as tmp:
         jobs = []
-        for c, case in enumerate(CASES):
+        for c, case in enumerate([*CASES, *PIECES]):
             for s in seeds:
                 a, b, mat = programs(case, s)
                 rels = (f"{c:03d}_{s}_a.aitna", f"{c:03d}_{s}_b.aitna")
@@ -390,7 +481,7 @@ def main() -> int:
         if key not in bad:
             red += 1
             print(f"HOLDS NOW, delete it from KNOWN: {key[1]} {key[0]}")
-    print(f"{len(CASES)} laws, {len(seeds)} seed(s), two kernels: "
+    print(f"{len(CASES) + len(PIECES)} laws, {len(seeds)} seed(s), two kernels: "
           f"{red} red, {len(bad.keys() & KNOWN.keys())} known")
     return 1 if red else 0
 
