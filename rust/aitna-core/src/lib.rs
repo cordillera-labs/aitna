@@ -120,6 +120,7 @@ pub mod seat_declines;
 pub mod select;
 pub mod sem;
 pub mod shade;
+pub mod shader;
 mod signature_table;
 mod signcall;
 mod std_library;
