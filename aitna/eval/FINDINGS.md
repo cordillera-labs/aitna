@@ -2828,6 +2828,44 @@ gives `W-CUT-MISS` (AF-219).
 "wide" in the stop rule is the `radius:`; two cuts of different sizes go in a chain, when their edges do not meet.
 `porch_post` moved its range in by the length of the stop, so that the square end keeps its full 0.4 m.
 
+## Round r55 — organic form, with and without `superfrustum` (2026-12-29)
+
+Surface under test: the reserved word `superfrustum` as a real primitive (an experiment branch, both
+kernels), and the new kernel of `smoothmin`. Four briefs, two groups, two cold authors for each brief
+and group: 16 programs, one shot each. Authors 1 and 3 had a cheatsheet with the primitive, authors 2
+and 4 had one without it. No brief names a construct. The sources are in `eval-rounds/r55/`.
+
+| Measure | with | without |
+|---|---|---|
+| programs that check and build | 8 of 8 | 7 of 8 (`ram_skull`, `E-SORT`: a mixed `weld`) |
+| authors who used the primitive with no hint | 2 of 8 programs, one call each (the snout of the skull) | — |
+| blind judge, "a good model of the brief", mean of the programs that build | 6.6 | 6.1 |
+| blind judge, "one organic surface" | 6.3 | 6.0 |
+| the skull alone, where the primitive was used: model, flow | 7, 5.5 | 7, 6 (one program) |
+
+**Headline.** The primitive is not the reason for a good form. All 16 authors built the limbs with
+`loft([…])` through posed sections and merged them with `smoothmin` or `weld(…, fillet:)`. Six of the
+eight programs of the first group do not use the primitive at all. One judge gave
+the scores from small renders, so a difference of 1 point has no meaning.
+
+**The defect of the round.** 12 of 16 authors wrote `field(…)` round an operand. The checkers accept
+it, and no kernel built it, so each of those parts was lost. Both kernels build it now, as the same
+solid. The cause is in the cheatsheet: it said that `smoothmin` needs `Field`, and it did not say
+which solids have it. The entry now says that each solid is a legal operand, and what `k` measures.
+
+**A second defect.** A cut after a blend was refused in three programs ("a directed edge is used
+twice"). The new extraction shared one vertex between two sheets of a thin form. It is fixed in both
+kernels (RESEARCH, ONE_VERTEX_PER_SHEET). The scores are from the fixed kernel.
+
+**Gaps that stay open.**
+
+- All four hands have a band across the knuckles, where the fingers start inside the palm.
+- No spelling gives a closed `loft`. Four of four saw handles are an open loft plus a separate grip.
+- No spelling gives a tube with a changing width along a curve. Each horn is a `loft` of discs that the
+  author turned by hand. This is the "scale of a sweep as a function of the position" of the TODO.
+- The end of a `loft` is flat. Each finger tip is a separate sphere.
+
+
 ## Round r56 — a sweep whose section changes along the rail: three spellings
 
 2026-12-29. Eight blind Sonnet authors, three briefs, one cheatsheet per spelling. The three texts had the same place,

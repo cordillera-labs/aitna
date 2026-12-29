@@ -257,9 +257,9 @@ SIGNATURES = {
     "material": _sig("", "name base_colour metallic roughness emission emission_strength "
                      "transmission ior alpha normal flow flow_width",
                      form="`material(base_colour: (1, 0, 0))`"),
-    "texture": _sig("", "image pattern colours scale pitch range decode filter",
+    "texture": _sig("", "image pattern colours scale pitch range frame stretch phase decode filter",
                     form="`texture(pattern: checker)`", either="image|pattern scale|pitch"),
-    "pattern": _sig("_", "scale pitch", form="`pattern(noise, scale: 4)`", either="scale|pitch"),
+    "pattern": _sig("_", "scale pitch frame stretch phase", form="`pattern(noise, scale: 4)`", either="scale|pitch"),
     "mix": _sig("_ _", "mask", form="`mix(a, b, mask: m)`"),
     "smoothstep": _sig("_ _ _", form="`smoothstep(t, 0, 1)`"),
     "clamp": _sig("_ _ _", form="`clamp(t, 0, 1)`"),

@@ -175,6 +175,18 @@ float aitnaWave(vec3 p, float w, int period) { return aitnaWaveShape3(p.z, w); }
 float aitnaGradient(vec2 p, float w, int period) { return clamp(p.x, 0.0, 1.0); }
 float aitnaGradient(vec3 p, float w, int period) { return clamp(p.z, 0.0, 1.0); }
 
+// The mean of `fract` over the width `w`: the field of `rings` at `r` rings.
+float aitnaSaw(float r, float w) {
+  float f = fract(r);
+  if (w < 1e-3) return f;
+  vec2 e = f + 0.5 * w * vec2(1.0, -1.0), t = fract(e);
+  t = 0.5 * (floor(e) + t * t);
+  return (t.x - t.y) / w;
+}
+// The distance to the axis of the rings: the middle of the region in 2-D.
+float aitnaRadius(vec2 p, float scale) { return length(p - 0.5 * scale); }
+float aitnaRadius(vec3 p, float scale) { return length(p.xy); }
+
 float aitnaMax(vec2 v) { return max(v.x, v.y); }
 float aitnaMax(vec3 v) { return max(v.x, max(v.y, v.z)); }
 float aitnaLum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }

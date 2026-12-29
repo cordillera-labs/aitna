@@ -1,0 +1,73 @@
+# Bleached skull of a desert ram, without the lower jaw, resting on a table.
+# Units are metres. The snout points along +Y. The table top is at z = 0.
+
+let bleached_bone: Material = material(
+  base_colour: (0.72, 0.68, 0.57), metallic: 0.0, roughness: 0.82,
+  normal: (texture(pattern:noise, pitch:0.006, range:(0, 0.3))))
+
+let weathered_wood: Material = material(
+  base_colour: (0.16, 0.085, 0.04), roughness: 0.65,
+  normal: (texture(pattern:noise, pitch:0.02, range:(0, 0.4))))
+
+ram_skull = shape {
+  # Round braincase that narrows into a long tapered snout: one smooth body.
+  let cranium: Solid = loft([
+    quad(0.070, 0.070) |> round(0.032) |> rotx(pi/2) |> move((0, -0.12, 0.085)),
+    quad(0.125, 0.110) |> round(0.050) |> rotx(pi/2) |> move((0, -0.07, 0.084)),
+    quad(0.135, 0.115) |> round(0.052) |> rotx(pi/2) |> move((0, -0.02, 0.080)),
+    quad(0.120, 0.100) |> round(0.042) |> rotx(pi/2) |> move((0, 0.03, 0.070)),
+    quad(0.080, 0.075) |> round(0.032) |> rotx(pi/2) |> move((0, 0.08, 0.055)),
+    quad(0.062, 0.055) |> round(0.025) |> rotx(pi/2) |> move((0, 0.13, 0.042)),
+    quad(0.050, 0.040) |> round(0.018) |> rotx(pi/2) |> move((0, 0.18, 0.030)),
+    quad(0.030, 0.024) |> round(0.011) |> rotx(pi/2) |> move((0, 0.23, 0.022))
+  ])
+
+  # Right horn: thick root, thin tip; it sweeps back, down and forward again.
+  let horn_right: Solid = loft([
+    disc(0.031) |> align(frame(origin:(0.030, -0.015, 0.115), normal:(0.030, -0.030, 0.047), up:(1, 0, 0))),
+    disc(0.028) |> align(frame(origin:(0.060, -0.045, 0.165), normal:(0.065, -0.085, 0.042), up:(1, 0, 0))),
+    disc(0.024) |> align(frame(origin:(0.095, -0.100, 0.160), normal:(0.060, -0.090, -0.055), up:(1, 0, 0))),
+    disc(0.020) |> align(frame(origin:(0.120, -0.135, 0.110), normal:(0.040, -0.015, -0.108), up:(1, 0, 0))),
+    disc(0.016) |> align(frame(origin:(0.135, -0.115, 0.052), normal:(0.030, 0.075, -0.080), up:(1, 0, 0))),
+    disc(0.011) |> align(frame(origin:(0.150, -0.060, 0.030), normal:(0.035, 0.105, -0.004), up:(1, 0, 0))),
+    disc(0.004) |> align(frame(origin:(0.170, -0.010, 0.048), normal:(0.020, 0.050, 0.018), up:(1, 0, 0)))
+  ])
+
+  # Brow ridge that stands out over the right eye socket.
+  let brow_right: Solid = sweep(disc(0.012)) along (catmull([
+    (0.046, -0.016, 0.098), (0.064, 0.004, 0.113), (0.069, 0.028, 0.116),
+    (0.060, 0.051, 0.106), (0.036, 0.066, 0.086)]))
+
+  # Lower rim of the eye socket and the cheek bone.
+  let cheek_right: Solid = sweep(disc(0.010)) along (catmull([
+    (0.050, -0.022, 0.062), (0.064, 0.008, 0.051), (0.061, 0.038, 0.049),
+    (0.033, 0.072, 0.045)]))
+
+  # Upper tooth row. The skull rests on it.
+  let teeth_right: Solid = sweep(disc(0.012)) along (catmull([
+    (0.033, 0.010, 0.012), (0.031, 0.040, 0.012), (0.026, 0.072, 0.012),
+    (0.019, 0.105, 0.012)]))
+
+  let bone_mass: Solid = weld([
+    cranium,
+    mirror(axis:x) of { horn_right },
+    mirror(axis:x) of { brow_right },
+    mirror(axis:x) of { cheek_right },
+    mirror(axis:x) of { teeth_right }
+  ], fillet: 0.007)
+
+  let socket_right: Solid = sphere(0.031) |> move((0.067, 0.025, 0.081))
+  let socket_left: Solid = sphere(0.031) |> move((-0.067, 0.025, 0.081))
+  let nose_opening: Solid = sphere(0.020) |> scale((0.8, 1.8, 0.9)) |> move((0, 0.185, 0.050))
+
+  part skull = bone_mass ∖ socket_right ∖ socket_left ∖ nose_opening
+
+  # Thin bone wall that divides the nose opening.
+  part nose_septum = box((-0.0025, 0.150, 0.026), (0.0025, 0.210, 0.038))
+
+  part table = box((-0.30, -0.26, -0.04), (0.30, 0.34, 0.0))
+
+  finish skull with:bleached_bone
+  finish nose_septum with:bleached_bone
+  finish table with:weathered_wood
+}
