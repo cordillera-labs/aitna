@@ -1,10 +1,9 @@
 # A finish in two layers, and a composed `normal:`
 
-Status, by part. The user accepted version B of the brushed steel as the first material of the library
-and a composed `normal:` on 2026-12-29 ("Version B looks good enough to be the first material. Combined
-textures are acceptable"). A measured prototype of both is on the branch `proto/two-layer`. The size of
-the default raster, below, is BUILT and NOT recorded as a decision: the session that built it has the
-user's words only through another session.
+Status, by part. RATIFIED by the user on 2026-12-29 (DECISIONS): version B of the brushed steel is the
+first material of the library, `normal:` takes a composed texture, and the size of a default raster
+follows the finest pattern. The largest size and its cost are NOT ruled: the numbers are below. The
+branch `proto/two-layer` holds the first prototype.
 
 ## The measurements (2026-12-29, 4 cores, release build)
 
@@ -91,7 +90,7 @@ suites too, so compare them with each other only as an order of size.
   curved part needs a coordinate that is continuous over the part (a chart) or a blend of three
   projections, which core glTF cannot say. The unique raster has neither problem and costs the most.
 
-## The size of the default raster (BUILT, waits for the word of the user in DECISIONS)
+## The size of the default raster (BUILT; the limit waits for a ruling)
 
 - **The rule.** A raster of at most 1024 px stays when it holds enough texels for one repeat of each
   pattern: 12 for a smooth one, a quarter of what `atlas::density` asks (`texbake::AUTO_HOLD`), and half

@@ -65,6 +65,8 @@ ease_smoothstep_zero_width.aitna E-ARG
 ease_word_beside_let_of_its_name.aitna W-EASE-WORD
 ease_word_in_then_beside_ease_let.aitna W-EASE-WORD
 ease_word_piped_beside_anchor_of_its_name.aitna W-EASE-WORD
+endless_fn.aitna E-CONSTR
+endless_shape.aitna E-CONSTR
 extrude_call_missing_height.aitna E-ARG
 extrude_missing_height.aitna E-ARG
 extrude_nonplanar_surface.aitna E-CAP
