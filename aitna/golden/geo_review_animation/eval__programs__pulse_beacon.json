@@ -1,42 +1,35 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "I-HIDDEN",
+      "parts": [
+        "feet"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
       "parts": [
         "collar"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "dome"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "feet"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "housing"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-HIDDEN",
-      "parts": [
-        "feet"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "housing",

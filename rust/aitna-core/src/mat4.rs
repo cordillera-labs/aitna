@@ -14,7 +14,7 @@ use std::rc::Rc;
 pub type Vec3 = [f64; 3];
 
 /// One factor of an exact matrix's CHAIN (`geo.py::Mat4.ops`): the
-/// operation and its exact parameters (`B-ZFIGHT` Part 2, change 3). An
+/// operation and its exact parameters (`W-ZFIGHT` Part 2, change 3). An
 /// angle is in exact TURNS.
 #[derive(Clone, Debug)]
 pub enum Factor {
@@ -42,7 +42,7 @@ impl PartialEq for XMat {
 
 /// A 4×4 row-major affine matrix (`m[i*4 + j]` is row `i`, column `j`).
 ///
-/// **The exact form (`B-ZFIGHT` Part 2, changes 3 and 4)**, the twin of
+/// **The exact form (`W-ZFIGHT` Part 2, changes 3 and 4)**, the twin of
 /// `geo.py::Mat4`: a matrix built from exact
 /// parameters carries them in `x` (its exact entries and its chain), and `m`
 /// is their LOWERING, each entry rounded once. A product of two exact

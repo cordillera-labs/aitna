@@ -1,34 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "g__0__bar"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "g__1__bar"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "g__2__bar"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "g__3__bar"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 4,
   "ok": true,

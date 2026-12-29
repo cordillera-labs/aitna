@@ -1,49 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "radial_studs__1__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "radial_studs__3__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "ring_studs__1__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "ring_studs__2__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "ring_studs__4__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "ring_studs__5__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "radial_studs__0__stud",
         "ring_studs__0__stud"
@@ -51,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "radial_studs__2__stud",
         "ring_studs__3__stud"

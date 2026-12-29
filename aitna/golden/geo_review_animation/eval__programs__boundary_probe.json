@@ -1,56 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "corner"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "global_named"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "nut"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "nut_fillet"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "nut_round"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "posted"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "rim_inline"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "rim_named"
       ],

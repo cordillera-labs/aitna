@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CARRY",
+      "code": "I-CARRY",
       "joint": "elbow_joint",
       "parts": [
         "gripper_palm"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base",
         "collar"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "finger_right",
         "gripper_palm"
@@ -25,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "base",

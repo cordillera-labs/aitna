@@ -338,7 +338,7 @@ The set is PROVISIONAL — plan Q4 in
   `/api/glb` (the warm Blender worker). With no service it does not: the
   refusal is stated in the build pill instead.
 
-- Final frame → wasm `review_module` runs the geometry review (`B-*`) at the
+- Final frame → wasm `review_module` runs the geometry review at the
   selected lint tier. `pill-review` shows "review running…", and then the number
   of checks that the core did not complete, with the reason of each. No pill means
   a complete review.

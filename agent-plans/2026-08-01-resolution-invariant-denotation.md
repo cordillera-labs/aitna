@@ -398,9 +398,9 @@ before it, if it stays silent on extents.
    marks — the mark analogue of the depth-law question.
 5. I-TRAVEL-SEG's `sharp_thresh` vertex exclusion has no continuous-curve
    analogue — the lint needs a curve-native reformulation in phase 2.
-7. **Symbolic planes for `B-ZFIGHT` coplanarity — RECORDED 2026-08-13 as this
+7. **Symbolic planes for `W-ZFIGHT` coplanarity — RECORDED 2026-08-13 as this
    plan's destination.** Alex ratified the interim rule the same day
-   (DECISIONS.md, "B-ZFIGHT coplanarity is an exact predicate"): exact
+   (DECISIONS.md, "W-ZFIGHT coplanarity is an exact predicate"): exact
    `orient3d`-style coplanarity on evaluated f64 vertices, the rounded plane
    key demoted to a candidate filter. The interim rule's residue is
    computation-path noise — two expressions that denote ONE plane can evaluate

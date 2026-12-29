@@ -1,6 +1,6 @@
 # The severity of each `B-` code
 
-**Status: PROPOSED, 2026-12-28. The sweep waits for a ruling on the table.**
+**Status: RATIFIED by Alex, 2026-12-28, with `B-FLOAT` as `W-FLOAT`. BUILT 2026-12-28.**
 
 DECISIONS, "A diagnostic code names a DEFECT CLASS, and its prefix is the
 SEVERITY", deletes the `B-` prefix. It asks the implementer to propose the severity
@@ -29,20 +29,21 @@ has no result for the part.
 | `B-SEAM` | `I-SEAM` | Two flanges with a plate between them (AUTHORING_ISSUES, AF-75). |
 | `B-HIDDEN` | `I-HIDDEN` | A mechanism in a closed housing. |
 | `B-SEAT-APPROX` | `I-SEAT-APPROX` | Each seat on a general curved host. |
-| `B-FLOAT` | **`W-FLOAT`** or `I-FLOAT` | A scene of separate objects. See the question. |
+| `B-FLOAT` | `W-FLOAT` | A scene of separate objects. The exemption below covers it. |
+| `B-LOFT-CROSS` | `W-LOFT-CROSS` | None. The wall of a correct loft does not pass through itself. |
 
 `B-SELECT-EMPTY`, `B-OVERSEAT` and `B-REGION-APPROX` are names in documents only.
 They become `W-SELECT-EMPTY`, `I-OVERSEAT` and `I-REGION-APPROX`.
 
-## The question: `B-FLOAT`
+## `B-FLOAT`: ratified as `W-FLOAT`
 
 76 of 310 corpus assets have a `B-FLOAT`. By the letter of the test it is `I-`,
 because a scene of separate objects is correct. But it is also the finding that
 caught the worst defect of the former `sensor_tower`: a deck and a sensor in the air.
 
-The proposal is **`W-FLOAT`, with a structural exemption**: a part that stands on
-the ground plane of the scene does not float. The corpus shows how many of the 76
-remain after that. If many correct ones remain, it becomes `I-FLOAT`.
+The ruling is **`W-FLOAT`, with a structural exemption**: a part that stands on
+the ground plane of the scene does not float. With the lowest point of the scene as
+the ground, 46 of 77 assets keep the warning, and 25 of those are probes.
 
 ## The sweep, after the ruling
 

@@ -407,7 +407,6 @@ fn corpus_is_animate_channel_clean() {
         "eval__programs__iris_hatch.aitna",
         "eval__programs__radar_sentry.aitna",
         "eval__programs__strider_body.aitna",
-        "eval__programs__work_lamp.aitna",
     ];
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
@@ -864,6 +863,7 @@ fn boundary_positives() {
                     | "W-FRAMESET-PART"
                     | "W-PATH-PART"
                     | "W-DOF-UNITS"
+                    | "W-BEVEL-FLAT"
                     | "W-REVOLVE-FLAT"
                     | "I-ANIM-LCM"
                     | "W-ANIM-MULTI"
@@ -1416,7 +1416,7 @@ fn advisory_i_couple_fires_on_parallel_uncoupled_joints() {
 fn advisory_i_travel_fires_on_curved_slide_anchor() {
     let src = "travel_rig = shape {\n  \
         part car = box((-1,-1,-1), (1,1,1))\n  \
-        joint sl = slide car to: (arc((0,0,0), (1,1,0), (2,0,0))) -> d: distance in 0..1\n}";
+        joint sl = slide car to: (arc((0,0,0), 1, 0, pi)) -> d: distance in 0..1\n}";
     assert_eq!(count_code(src, "I-TRAVEL"), 1);
     // a straight segment rail is what a slide wants → no steer.
     let straight = "travel_rig2 = shape {\n  \

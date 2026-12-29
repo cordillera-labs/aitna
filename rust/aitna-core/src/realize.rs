@@ -98,6 +98,10 @@ pub struct Mesh {
     /// corner angles of its own, and `crate::solidify` reads them. An op that
     /// builds a new mesh or concatenates two keeps no entry of its operands.
     pub quads: Vec<u32>,
+    /// The fingerprint of `pos` and `tris` at the moment the CSG kernel returned
+    /// them, or `None`. Read it through [`Mesh::is_kernel_output`] only: the
+    /// fields above are public, so an op can edit the mesh and leave the mark.
+    pub(crate) kernel_mark: Option<u64>,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's
@@ -447,6 +451,7 @@ impl Mesh {
     /// each map becomes `T' = M·T·M⁻¹`. A singular `M` collapses the mesh, and
     /// then the maps stay as they are.
     pub fn transform(&mut self, mat: &Mat4) {
+        let kernel_output = mat.linear_det().abs() >= 1e-15 && self.is_kernel_output();
         for p in self.pos.iter_mut() {
             *p = mat.xform_point(*p);
         }
@@ -460,6 +465,30 @@ impl Mesh {
         if mat.linear_det() < 0.0 {
             self.flip();
         }
+        if kernel_output {
+            self.mark_kernel_output();
+        }
+    }
+
+    /// The fingerprint of the positions and the triangles (FNV-1a).
+    fn fingerprint(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut put = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23);
+        self.pos.iter().flatten().for_each(|c| put(c.to_bits()));
+        self.tris.iter().flatten().for_each(|&i| put(u64::from(i)));
+        h
+    }
+
+    /// Record that the CSG kernel made this mesh. `csg::boolean` calls it on its
+    /// result, and an invertible [`Mesh::transform`] renews it.
+    pub(crate) fn mark_kernel_output(&mut self) {
+        self.kernel_mark = Some(self.fingerprint());
+    }
+
+    /// Is this mesh, as it is NOW, the output of the CSG kernel up to a pose? An
+    /// edit of a position or a triangle after the boolean makes this false.
+    pub(crate) fn is_kernel_output(&self) -> bool {
+        self.kernel_mark.is_some_and(|k| k == self.fingerprint())
     }
 
     /// Reverse every triangle's winding.
@@ -1909,13 +1938,54 @@ fn sheet_normals(m: &Mesh, f: &[u32], p0: loft::Pair, p1: loft::Pair, side: &lof
 }
 
 /// [`profile_loops_3d`], and the exact outline for a region with rounded corners
-/// ([`loft::rounded`]): its mesh keeps the sharp corners (AF-90).
+/// ([`loft::rounded`]): at the canonical step count of a loft (op-sem §3.4).
 fn loft_loops(g: Option<&Geo>) -> Result<Vec<(Vec<Vec3>, Sides)>, String> {
-    let Some((pieces, mat)) = g.and_then(loft::rounded) else { return profile_loops_3d(g) };
+    let Some((pieces, mat)) = g.and_then(|g| loft::rounded(g, false)) else { return profile_loops_3d(g) };
     let mut pts = crate::curve::sample_pieces(&pieces);
     let sides = shade::xform_sides(&shade::path_sides(&pieces, &pts), &mat);
     pts.pop();
     Ok(vec![(pts.into_iter().map(|p| mat.xform_point(p)).collect(), sides)])
+}
+
+/// Do all vertices of `m` lie in one plane (`realize.py::_mesh_plane`)?
+fn is_flat(m: &Mesh) -> bool {
+    let n = m.tris.iter().fold([0.0; 3], |n, t| {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        add(n, cross(sub(b, a), sub(c, a)))
+    });
+    let n = unit(n);
+    dot(n, n) > 0.0 && m.pos.iter().all(|&p| dot(sub(p, m.pos[0]), n).abs() <= 1e-4)
+}
+
+/// `round(r)` of the flat region `child` (`realize.py::_rounded_region`): ONE face on its
+/// exact outline. It faces the same way as the sharp region. The steps of its arcs carry the
+/// tangents of the arcs.
+fn rounded_region(g: &Geo, child: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let Some(old) = realize_in(child, mat)? else { return Ok(None) };
+    let up = |m: &Mesh| {
+        m.tris.iter().fold([0.0; 3], |n, t| {
+            let [a, b, c] = t.map(|i| m.pos[i as usize]);
+            add(n, cross(sub(b, a), sub(c, a)))
+        })
+    };
+    let (pieces, _) = loft::rounded(g, true).ok_or(loft::NO_ROUND)?;
+    let steps: Vec<usize> = pieces.iter().map(|p| loft::region_steps(p, CYL_SEG)).collect();
+    let mut pts: Vec<Vec3> = vec![crate::curve::piece_point(&pieces[0], 0.0)];
+    for (pc, &n) in pieces.iter().zip(&steps) {
+        pts.extend(&crate::curve::sample_piece(pc, n)[1..]);
+    }
+    let mut m = Mesh::new();
+    for (w, t) in pts.windows(2).zip(shade::path_sides_at(&pieces, &pts, &steps)) {
+        m.field.push_rim(w[0], w[1], t);
+    }
+    pts.pop();
+    let ring: Vec<u32> = pts.into_iter().map(|p| m.vert(p)).collect();
+    m.face(&ring);
+    m.transform(mat);
+    if dot(up(&m), up(&old)) < 0.0 {
+        m.flip();
+    }
+    Ok(Some(m))
 }
 
 /// Skin between two profiles (`realize.py::_bm_loft`). Two FILLED regions cap
@@ -2468,7 +2538,8 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// boolean kernels guarantee topological validity, NOT crossing-freedom"), so
 /// the fix sits upstream of the kernel: compose the leaves where the question is
 /// exact — in 2-D, through `CrossSection` — and hand the kernel one prism with
-/// no seam in it. The `check_operand` gate is untouched, on every operand.
+/// no seam in it. Since 2026-12-28 the gate also exempts the kernel's own output from
+/// the crossing test (`Mesh::kernel_mark`); this route still gives the cleaner mesh.
 ///
 /// **The frame.** Recognition runs in the GROUP's frame, under each leaf's own
 /// `Xf` chain and no more. `mat` is common to every leaf, and an affine map
@@ -2971,6 +3042,8 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
+        Geo::Bevel { child: Some(c), .. } if loft::is_rounded(g) => rounded_region(g, c, mat),
+
         Geo::Bevel {
             width,
             child,
@@ -2982,6 +3055,10 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 None => None,
             };
             let Some(m) = c else { return Ok(None) };
+            // a face of a solid is flat too, and its outline is not known exactly
+            if *segments > 1 && sel.is_none() && is_flat(&m) {
+                return Err(loft::NO_ROUND.into());
+            }
             let picked = match sel.as_deref() {
                 Some(s) => Some(crate::edges::selector_segments(s, mat)?),
                 None => None,
@@ -3708,6 +3785,37 @@ mod tests {
         assert!((got - want).abs() < 1e-9, "loft volume {got}, want {want}");
     }
 
+    /// AF-90: `round(r)` of a region reaches the mesh. The inscribed outline of a quarter
+    /// arc in 12 steps has the area `6 r² sin(7.5°)`.
+    #[test]
+    fn a_rounded_region_has_the_area_of_its_outline() {
+        let round = |w: f64, h: f64, r: f64| Geo::Bevel {
+            width: r,
+            child: Some(Box::new(Geo::Prim {
+                kind: "quad".into(),
+                params: serde_json::json!({ "w": w, "h": h }), x: None,
+            })),
+            sel: None,
+            segments: 4,
+        };
+        let area = |g: &Geo| {
+            let m = realize(g).unwrap().unwrap();
+            m.tris.iter().fold(0.0, |s, t| {
+                let [a, b, c] = t.map(|i| m.pos[i as usize]);
+                let n = cross(sub(b, a), sub(c, a));
+                assert!(n[2] > 0.0, "faces up");
+                s + 0.5 * n[2]
+            })
+        };
+        let cut = |r: f64| r * r * (4.0 - 24.0 * libm::sin(core::f64::consts::PI / 24.0));
+        for r in [0.0, 0.1, 0.3] {
+            let got = area(&round(1.0, 0.6, r));
+            assert!((got - (0.6 - cut(r))).abs() < 1e-14, "{r}: {got}");
+        }
+        // two arcs that need more than an edge have no outline
+        assert!(realize(&round(1.0, 0.6, 0.31)).is_err());
+    }
+
     /// AF-91: a square and a disc make one solid in either order. `rotz` of the disc by a
     /// part of a step also needs the finer ring to move.
     #[test]
@@ -3866,7 +3974,7 @@ mod tests {
 
     /// REGRESSION (2026-12-28). A union that a rotation turns and a second
     /// boolean then reads as its operand: the head of the former
-    /// `sensor_tower`, whose pan and tilt made 6 of the 8 `B-DETACH` builds
+    /// `sensor_tower`, whose pan and tilt made 6 of the 8 `W-DETACH` builds
     /// fail with "boolean operand b self-intersects". The rotation must not
     /// decide whether the asset builds, so every angle must build, and every
     /// angle must give the volume of the unturned solid.

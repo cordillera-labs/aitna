@@ -1,17 +1,10 @@
 {
   "advisories": [
     {
-      "code": "B-CARRY",
+      "code": "I-CARRY",
       "joint": "yaw",
       "parts": [
         "arm"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "pedestal"
       ],
       "suppressed": false
     }

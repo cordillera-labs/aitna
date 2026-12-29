@@ -1,4 +1,4 @@
-//! The IR 6.0 wire of exact values (`B-ZFIGHT` Part 2, change 5). The twin of
+//! The IR 6.0 wire of exact values (`W-ZFIGHT` Part 2, change 5). The twin of
 //! the 6.0 branches of `aitna/ir.py` (`geo_to_json`, `geo_from_json`,
 //! `_write_exact`, `_read_exact`, `_mat_from_chain`) and of the wire section of
 //! `aitna/exactnum.py`.
