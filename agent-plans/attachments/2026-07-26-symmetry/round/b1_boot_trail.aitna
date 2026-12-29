@@ -1,0 +1,72 @@
+# A trail of raised boot prints along a curved (circular-arc) route.
+# Units are metres. Z is up. The top of the ground slab is z = 0.
+# The route starts heading toward +X at the middle and bends toward +Y.
+
+boot_trail = shape {
+  param print_count: count in 2..20 = 9
+  param step_length: distance in 0.3..0.5 = 0.38      # along the route, print to print
+  param route_radius: distance in 2.5..6.0 = 3.0
+  param stance_width: distance in 0.16..0.3 = 0.22    # left centre to right centre
+
+  let relief: distance = 0.018
+  let margin: distance = 0.3
+  let slab_depth: distance = 0.08
+  let half_stance = stance_width / 2
+
+  # Angle of the arc between two successive prints, and half of the whole sweep.
+  let step_angle = 2 * asin(step_length / (2 * route_radius))
+  let half_sweep = step_angle * (print_count - 1) / 2
+
+  # Right boot: the toe points to +X, the inner (arch) side is +Y.
+  fn right_boot(): Solid = {
+    let forefoot: Solid = polygon([(-0.020, -0.052), (0.050, -0.064), (0.112, -0.060),
+                                   (0.148, -0.040), (0.162, -0.006), (0.150, 0.028),
+                                   (0.114, 0.048), (0.052, 0.036), (-0.020, 0.034)])
+                          |> extrude(relief)
+    let heel: Solid = polygon([(-0.130, -0.022), (-0.112, -0.044), (-0.048, -0.048),
+                               (-0.048, 0.034), (-0.112, 0.036), (-0.130, 0.014)])
+                      |> extrude(relief)
+    let rear_groove: Solid = cube((0.012, 0.18, 0.08)) |> move((0.025, 0, 0))
+    let front_groove: Solid = cube((0.012, 0.18, 0.08)) |> move((0.085, 0, 0))
+    let heel_groove: Solid = cube((0.010, 0.18, 0.08)) |> move((-0.090, 0, 0))
+    result (forefoot ∖ rear_groove ∖ front_groove) ∪ (heel ∖ heel_groove)
+  }
+
+  # Left boot: the mirror image of the right boot across the XZ plane.
+  # A half turn about X flips y and z; the lift puts z back to 0..relief.
+  # The boot is a straight extrusion, so this is an exact mirror image.
+  fn left_boot(): Solid = right_boot() |> rotx(pi) |> move((0, 0, relief))
+
+  # Print number i sits at arc angle (i * step_angle - half_sweep).
+  # Even numbers are left prints (inner side of the bend), odd are right prints.
+  part left_prints = map(count: floor((print_count + 1) / 2)) of { k: index ->
+    let heading = 2 * k * step_angle - half_sweep
+    let lane_radius = route_radius - half_stance
+    result left_boot()
+      |> rotz(heading)
+      |> move((lane_radius * sin(heading), route_radius - lane_radius * cos(heading), 0))
+  }
+
+  part right_prints = map(count: floor(print_count / 2)) of { k: index ->
+    let heading = (2 * k + 1) * step_angle - half_sweep
+    let lane_radius = route_radius + half_stance
+    result right_boot()
+      |> rotz(heading)
+      |> move((lane_radius * sin(heading), route_radius - lane_radius * cos(heading), 0))
+  }
+
+  # The slab is sized to the trail.
+  let half_length = (route_radius + half_stance) * sin(min(half_sweep, pi / 2)) + margin
+  let near_edge = 0 - half_stance - margin
+  let far_edge = max(route_radius - (route_radius - half_stance) * cos(half_sweep),
+                     route_radius - (route_radius + half_stance) * cos(half_sweep)) + margin
+
+  part ground = box((-half_length, near_edge, -slab_depth), (half_length, far_edge, 0))
+
+  let soil: Material = material(base_colour: (0.22, 0.16, 0.10), roughness: 0.95)
+  let mud: Material = material(base_colour: (0.07, 0.045, 0.03), roughness: 0.7)
+
+  finish ground with: soil
+  finish left_prints with: mud
+  finish right_prints with: mud
+}

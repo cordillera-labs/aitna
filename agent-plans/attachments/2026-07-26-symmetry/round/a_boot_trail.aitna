@@ -1,0 +1,62 @@
+# A trail of raised boot prints along an S-shaped route across a ground slab.
+# Local print frame: +X is the toe direction, +Y is the left, z = 0 is the ground.
+
+boot_trail = shape {
+  param print_count: count in 2..16 = 10
+
+  let route_length: Distance = 3.6      # extent of the route along world X
+  let route_swing: Distance  = 0.45     # sideways amplitude of the S curve
+  let half_stance: Distance  = 0.1      # offset of each print from the route
+  let pad_height: Distance   = 0.018    # height of the sole above the ground
+  let tread_height: Distance = 0.012    # height of the cleats above the sole
+  let sink_depth: Distance   = 0.004    # overlap into the slab
+
+  # side = +1 is a left print and side = -1 is a right print.
+  # The side multiplies every Y coordinate and every yaw, so the two are exact mirror images.
+  fn cleat(side: Scalar, along: Scalar, across: Scalar, span: Distance): Solid =
+    cube((0.016, span, tread_height + pad_height / 2))
+      |> rotz(side * 0.2)
+      |> move((along, side * across, pad_height / 2 + (tread_height + pad_height / 2) / 2))
+
+  fn boot_print(side: Scalar): Solid = {
+    # The toe leans to the inner side of the foot.
+    let forefoot: Surface = hull([
+      disc(0.036) |> move((0.02, side * 0.008, 0)),
+      disc(0.062) |> move((0.065, 0, 0)),
+      disc(0.042) |> move((0.108, side * -0.014, 0))
+    ])
+    let heel: Surface = hull([
+      disc(0.045) |> move((-0.11, 0, 0)),
+      disc(0.042) |> move((-0.075, 0, 0))
+    ])
+    let sole: Solid = (forefoot |> extrude(pad_height + sink_depth))
+      ∪ (heel |> extrude(pad_height + sink_depth))
+    result ((sole |> move((0, 0, -sink_depth)))
+      ∪ cleat(side, 0.032, 0.004, 0.072)
+      ∪ cleat(side, 0.068, 0.0, 0.092)
+      ∪ cleat(side, 0.103, -0.01, 0.06)
+      ∪ cleat(side, -0.074, 0.0, 0.06)
+      ∪ cleat(side, -0.108, 0.0, 0.064))
+  }
+
+  part ground = cube((route_length + 0.8, 2 * route_swing + 0.8, 0.1)) |> move((0, 0, -0.05))
+
+  # Print i sits at route fraction t, turned to the route tangent.
+  part prints = map(count: print_count) of { i: index ->
+    let t = i / (print_count - 1)
+    let route_x = route_length * (t - 0.5)
+    let route_y = route_swing * sin(tau * t)
+    let heading = atan2(route_swing * tau * cos(tau * t), route_length)
+    let side = 1 - 2 * mod(i, 2)
+    result boot_print(side)
+      |> rotz(heading)
+      |> move((route_x - side * half_stance * sin(heading),
+               route_y + side * half_stance * cos(heading),
+               0))
+  }
+
+  let soil: Material = material(base_colour: (0.22, 0.15, 0.09), roughness: 0.95)
+  let tread_mud: Material = material(base_colour: (0.07, 0.045, 0.03), roughness: 0.7)
+  finish ground with: soil
+  finish prints with: tread_mud
+}

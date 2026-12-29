@@ -1,0 +1,59 @@
+# A winding garden path with upright lamp posts along its right-hand edge.
+let gravel: Material = material(base_colour:(0.35,0.29,0.21), roughness:0.95)
+let iron: Material = material(base_colour:(0.04,0.045,0.05), metallic:0.8, roughness:0.45)
+let glow: Material = material(base_colour:(1.0,0.75,0.4), emission:(1,0.65,0.25), emission_strength:5)
+
+# Local frame of one post: origin on the path centreline, +X along the path,
+# +Y to the left (across the path), +Z up. The pole stands on the right edge.
+lamp_post = shape {
+  param setback: distance in 0.4..1.5 = 0.75
+  param post_height: distance in 1.2..3.0 = 2.0
+  param arm_reach: distance in 0.3..1.0 = 0.65
+
+  let head_y: Distance = arm_reach - setback
+
+  part foot = disc(0.11) |> extrude(0.1) |> move((0, -setback, 0))
+  part pole = disc(0.045) |> extrude(post_height) |> move((0, -setback, 0))
+  part arm = box((-0.03, -setback, post_height - 0.06), (0.03, head_y + 0.04, post_height))
+  part hood = cone(r_base:0.15, height:0.14, r_top:0.05) |> move((0, head_y, post_height - 0.12))
+  part bulb = sphere(0.07) |> move((0, head_y, post_height - 0.2))
+
+  finish all with:iron
+  finish bulb with:glow
+}
+
+path_lamps = shape {
+  param posts: count in <3,4,5,6,7,8,10,12> = 6
+  param path_width: distance in 0.8..1.6 = 1.2
+
+  let half_width: Distance = path_width / 2
+
+  # The centreline of the path: two and a half gentle bends.
+  let route: Path = catmull([(-6,0,0), (-4,1,0), (-2,0,0), (0,-1,0), (2,0,0), (4,1,0), (6,0,0)])
+
+  # The two edges: each centreline point moved half a width along the curve normal.
+  let left_edge: Path = catmull([
+    (-6 - 0.447*half_width, 0 + 0.894*half_width, 0),
+    (-4, 1 + half_width, 0),
+    (-2 + 0.447*half_width, 0 + 0.894*half_width, 0),
+    (0, -1 + half_width, 0),
+    (2 - 0.447*half_width, 0 + 0.894*half_width, 0),
+    (4, 1 + half_width, 0),
+    (6 + 0.447*half_width, 0 + 0.894*half_width, 0)])
+  let right_edge: Path = catmull([
+    (-6 + 0.447*half_width, 0 - 0.894*half_width, 0),
+    (-4, 1 - half_width, 0),
+    (-2 - 0.447*half_width, 0 - 0.894*half_width, 0),
+    (0, -1 - half_width, 0),
+    (2 + 0.447*half_width, 0 - 0.894*half_width, 0),
+    (4, 1 - half_width, 0),
+    (6 - 0.447*half_width, 0 - 0.894*half_width, 0)])
+
+  # Right edge first, so that the front of the sheet faces up.
+  part walk = loft(right_edge, left_edge) |> thicken(0.04)
+
+  # Copies are evenly spaced by arc length, turned with the curve, and stay upright.
+  part lamps = linear(count: posts) along route of { lamp_post(setback: half_width + 0.15) }  # 2nd choice: place(route, count: posts) of { lamp_post(setback: half_width + 0.15) }
+
+  finish walk with:gravel
+}

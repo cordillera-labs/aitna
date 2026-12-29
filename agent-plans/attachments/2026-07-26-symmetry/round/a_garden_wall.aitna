@@ -1,0 +1,66 @@
+# A free-standing garden wall in running (stretcher) bond.
+# Units are metres. The wall runs along X, is centred on X and Y, and stands on z = 0.
+
+garden_wall = shape {
+  param courses: count in <2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16> = 9
+  param bricks: count in <2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 30> = 8
+
+  let brick_length: distance = 0.215
+  let brick_depth: distance = 0.1025
+  let brick_rise: distance = 0.065
+  let joint_width: distance = 0.01
+  let mortar_recess: distance = 0.005
+  let edge_chamfer: distance = 0.003
+
+  # A half brick plus one joint is half of the brick module.
+  # Thus each upper joint sits over the middle of a brick below.
+  let half_length = (brick_length - joint_width) / 2
+  let brick_module = brick_length + joint_width
+  let course_module = brick_rise + joint_width
+  let wall_length = bricks * brick_module - joint_width
+
+  # Courses 0, 2, 4, ... hold whole bricks. Courses 1, 3, 5, ... start and end with a half brick.
+  let whole_courses = floor((courses + 1) / 2)
+  let broken_courses = floor(courses / 2)
+
+  let whole_brick: Solid = cube((brick_length, brick_depth, brick_rise)) |> bevel(edge_chamfer)
+  let half_brick: Solid = cube((half_length, brick_depth, brick_rise)) |> bevel(edge_chamfer)
+
+  part whole_course_bricks = linear(count: whole_courses, offset: (0, 0, 2 * course_module), at: (-wall_length / 2 + brick_length / 2, 0, brick_rise / 2)) of {
+    linear(count: bricks, offset: (brick_module, 0, 0)) of { whole_brick }
+  }
+
+  part broken_course_bricks = linear(count: broken_courses, offset: (0, 0, 2 * course_module), at: (-wall_length / 2 + half_length + joint_width + brick_length / 2, 0, course_module + brick_rise / 2)) of {
+    linear(count: bricks - 1, offset: (brick_module, 0, 0)) of { whole_brick }
+  }
+
+  # The two half bricks of each broken course close both ends flush.
+  part end_half_bricks = linear(count: broken_courses, offset: (0, 0, 2 * course_module), at: (-wall_length / 2 + half_length / 2, 0, course_module + brick_rise / 2)) of {
+    linear(count: 2, offset: (wall_length - half_length, 0, 0)) of { half_brick }
+  }
+
+  # Mortar fills the joints only, and sits back from the brick faces.
+  let mortar_depth = brick_depth - 2 * mortar_recess
+
+  part bed_joints = linear(count: courses - 1, offset: (0, 0, course_module), at: (0, 0, brick_rise + joint_width / 2)) of {
+    cube((wall_length - 2 * mortar_recess, mortar_depth, joint_width))
+  }
+
+  part whole_course_head_joints = linear(count: whole_courses, offset: (0, 0, 2 * course_module), at: (-wall_length / 2 + brick_length + joint_width / 2, 0, brick_rise / 2)) of {
+    linear(count: bricks - 1, offset: (brick_module, 0, 0)) of { cube((joint_width, mortar_depth, brick_rise)) }
+  }
+
+  part broken_course_head_joints = linear(count: broken_courses, offset: (0, 0, 2 * course_module), at: (-wall_length / 2 + half_length + joint_width / 2, 0, course_module + brick_rise / 2)) of {
+    linear(count: bricks, offset: (brick_module, 0, 0)) of { cube((joint_width, mortar_depth, brick_rise)) }
+  }
+
+  let fired_clay: Material = material(base_colour: (0.36, 0.09, 0.045), roughness: 0.85)
+  let lime_mortar: Material = material(base_colour: (0.5, 0.46, 0.38), roughness: 0.95)
+
+  finish whole_course_bricks with:fired_clay
+  finish broken_course_bricks with:fired_clay
+  finish end_half_bricks with:fired_clay
+  finish bed_joints with:lime_mortar
+  finish whole_course_head_joints with:lime_mortar
+  finish broken_course_head_joints with:lime_mortar
+}

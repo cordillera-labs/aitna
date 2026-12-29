@@ -1,0 +1,21 @@
+# A garden wall in a running bond. Each second course moves by half a brick and has
+# one brick fewer, and a half brick closes each end.
+let clay: Material = material(base_colour: (0.42, 0.13, 0.07), roughness: 0.85)
+let mortar: Material = material(base_colour: (0.55, 0.53, 0.48), roughness: 0.95)
+brick_wall = shape {
+  param courses: count in 4..16 = 9
+  param across: count in 3..12 = 6
+  let pitch_u: distance = 0.225
+  let pitch_v: distance = 0.075
+  let joint_w: distance = 0.010
+  fn brick(w: distance): Solid = cube((w - joint_w, 0.1025, pitch_v - joint_w)) |> bevel(0.004)
+  part bricks = map(count: courses) of { r: index ->
+    linear(count: across - mod(r, 2), offset: (pitch_u, 0, 0)) of { brick(pitch_u) }
+      |> move(((mod(r, 2) - (across - 1)) * pitch_u / 2 , 0, (r + 0.5) * pitch_v)) }
+  part closers = map(count: courses) of { r: index -> map(count: 2 * mod(r, 2)) of { e: index ->
+    brick(pitch_u / 2) |> move(((2 * e - 1) * (across - 0.5) * pitch_u / 2, 0, (r + 0.5) * pitch_v)) } }
+  part bed = cube((across * pitch_u - 0.012, 0.088, courses * pitch_v - joint_w)) |> move((0, 0, courses * pitch_v / 2))
+  finish bricks with: clay
+  finish closers with: clay
+  finish bed with: mortar
+}

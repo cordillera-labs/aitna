@@ -1,0 +1,85 @@
+# Ripple crawler: a long many-legged walker. +X is forward, Z is up, the ground is z = 0.
+
+let leg_pitch: distance = 0.22       # distance between adjacent leg pairs
+let hip_side: distance = 0.17        # hip offset from the centre line
+let hip_height: distance = 0.28      # equals the drop from hip to sole
+
+let shell_paint: Material = material(base_colour:(0.75, 0.3, 0.03), metallic:0.6, roughness:0.4)
+let steel: Material = material(base_colour:(0.45, 0.47, 0.5), metallic:1.0, roughness:0.35)
+let dark: Material = material(base_colour:(0.04, 0.045, 0.05), metallic:0.5, roughness:0.55)
+let lens: Material = material(base_colour:(0.02, 0.3, 0.35), emission:(0.1, 0.9, 1.0), emission_strength:4)
+
+# One left-side leg. The hip is at the origin and the leg reaches toward +Y.
+leg = shape {
+  param phase: angle in 0..tau = 0
+
+  # The foot goes forward while cos(p) > 0 (in the air) and backward on the ground.
+  fn swing_at(p: angle): angle = sin(p) * 0.3
+  fn lift_at(p: angle): angle = max(0, cos(p)) * 0.4
+
+  part coxa = cyl(0.045, 0.09) ∪ box((-0.028, 0, -0.025), (0.028, 0.09, 0.025))
+  part femur = (box((-0.022, 0.09, -0.022), (0.022, 0.31, 0.022))
+    ∪ (cyl(0.032, 0.07) |> roty(pi/2) |> move((0, 0.09, 0))))
+  part tibia = (box((-0.018, 0.292, -0.255), (0.018, 0.328, 0))
+    ∪ (cyl(0.03, 0.06) |> roty(pi/2) |> move((0, 0.31, 0)))
+    ∪ (cyl(0.035, 0.03) |> move((0, 0.31, -0.265))))
+
+  # Axis direction sets the positive sense: swing moves the foot forward, lift raises it.
+  anchor swing_axis = axis(segment((0, 0, 0.05), (0, 0, -0.05)))
+  anchor lift_axis = axis(segment((-0.05, 0.09, 0), (0.05, 0.09, 0)))
+  anchor knee_axis = axis(segment((-0.05, 0.31, 0), (0.05, 0.31, 0)))
+
+  joint swing = hinge coxa to:swing_axis -> yaw = swing_at(phase)
+  joint lift = hinge femur on swing to:lift_axis -> raise = lift_at(phase)
+  # The knee cancels the lift, so the shin stays upright.
+  joint knee = hinge tibia on lift to:knee_axis -> bend = lift_at(phase) * -1
+
+  finish coxa with:dark
+  finish femur with:shell_paint
+  finish tibia with:steel
+}
+
+# One side of the crawler. Leg 0 is at the front; each later leg lags by `lag`.
+leg_row = shape {
+  param pairs: count = 6
+  param phase: angle in 0..tau = 0
+
+  let lag: angle = tau / pairs          # one full ripple along the body
+  let front_x = (pairs - 1) * leg_pitch / 2
+
+  part legs = linear(count:pairs, offset:(-leg_pitch, 0, 0), at:(front_x, hip_side, hip_height)) of { i: index ->
+    leg(phase: phase - i * lag)
+  }
+}
+
+ripple_crawler = shape {
+  param leg_pairs: count in <4, 5, 6, 8, 10, 12> = 8
+  param gait: angle in 0..tau = 0
+
+  let body_half = leg_pairs * leg_pitch / 2
+  let front_x = (leg_pairs - 1) * leg_pitch / 2
+
+  # Body
+  part chassis = box((-body_half, -0.13, 0.23), (body_half, 0.13, 0.34)) |> bevel(0.02)
+  part plates = linear(count:leg_pairs, offset:(-leg_pitch, 0, 0), at:(front_x, 0, 0.36)) of {
+    cube((0.19, 0.22, 0.05)) |> bevel(0.018)
+  }
+  part head = box((body_half - 0.01, -0.12, 0.22), (body_half + 0.2, 0.12, 0.37)) |> bevel(0.035)
+  part eyes = mirror(axis:y) of {
+    disc(0.025) |> extrude(0.02) |> roty(pi/2) |> move((body_half + 0.19, 0.055, 0.31))
+  }
+  part tail = cone(0.07, 0.16, 0.025) |> roty(-pi/2) |> move((-body_half - 0.07, 0, 0.285))
+
+  # Legs: the right row is the mirror image, half a cycle out of step with the left row.
+  part sides = mirror(axis:y) of { side: index ->
+    leg_row(pairs: leg_pairs, phase: gait + side * pi)
+  }
+
+  finish chassis with:dark
+  finish plates with:shell_paint
+  finish head with:shell_paint
+  finish eyes with:lens
+  finish tail with:steel
+
+  animate gait loop period: 1.6
+}

@@ -1,0 +1,69 @@
+# A free-standing brick garden wall in stretcher (running) bond.
+# The wall runs along X, is centred on X and Y, and stands on the ground (z = 0).
+# A course with whole bricks alternates with a course that has a half brick at each end.
+
+garden_wall = shape {
+  param courses: count in 2..30 = 9            # number of courses
+  param bricks: count in 2..40 = 8             # brick lengths along the wall
+
+  let brick_length: Distance = 0.215
+  let brick_depth: Distance = 0.1025
+  let brick_height: Distance = 0.065
+  let joint_width: Distance = 0.01
+  let joint_recess: Distance = 0.006           # mortar sits back from the brick faces
+
+  let brick_pitch = brick_length + joint_width
+  let course_pitch = brick_height + joint_width
+  # Two half bricks and one joint fill the same length as one whole brick.
+  let half_length = (brick_length - joint_width) / 2
+
+  let wall_length = bricks * brick_pitch - joint_width
+  let wall_height = courses * course_pitch - joint_width
+  let start_x = -wall_length / 2
+
+  let half_course_count = floor(courses / 2)         # courses 1, 3, 5, ...
+  let whole_course_count = courses - half_course_count   # courses 0, 2, 4, ...
+
+  let whole_brick: Solid = cube((brick_length, brick_depth, brick_height)) |> bevel(0.003)
+  let half_brick: Solid = cube((half_length, brick_depth, brick_height)) |> bevel(0.003)
+
+  # Courses 0, 2, 4, ...: whole bricks only.
+  part whole_courses = linear(count: whole_course_count,
+                              offset: (0, 0, 2 * course_pitch),
+                              at: (start_x + brick_length / 2, 0, brick_height / 2)) of {
+    linear(count: bricks, offset: (brick_pitch, 0, 0)) of { whole_brick }
+  }
+
+  # Courses 1, 3, 5, ...: the whole bricks between the two half bricks.
+  # Each joint here is over the middle of a brick below.
+  part staggered_bricks = linear(count: half_course_count,
+                                 offset: (0, 0, 2 * course_pitch),
+                                 at: (start_x + brick_pitch / 2 + brick_length / 2, 0,
+                                      course_pitch + brick_height / 2)) of {
+    linear(count: bricks - 1, offset: (brick_pitch, 0, 0)) of { whole_brick }
+  }
+
+  # Half bricks close both ends of the staggered courses, so the ends stay plumb.
+  part start_halves = linear(count: half_course_count,
+                             offset: (0, 0, 2 * course_pitch),
+                             at: (start_x + half_length / 2, 0,
+                                  course_pitch + brick_height / 2)) of { half_brick }
+  part end_halves = linear(count: half_course_count,
+                           offset: (0, 0, 2 * course_pitch),
+                           at: (-start_x - half_length / 2, 0,
+                                course_pitch + brick_height / 2)) of { half_brick }
+
+  # One recessed mortar core fills every bed joint and head joint.
+  part mortar = box((start_x + joint_recess, -brick_depth / 2 + joint_recess, 0),
+                    (-start_x - joint_recess, brick_depth / 2 - joint_recess,
+                     wall_height - joint_recess))
+
+  let fired_clay: Material = material(base_colour: (0.33, 0.08, 0.04), roughness: 0.85)
+  let lime_mortar: Material = material(base_colour: (0.45, 0.42, 0.36), roughness: 0.95)
+
+  finish whole_courses with: fired_clay
+  finish staggered_bricks with: fired_clay
+  finish start_halves with: fired_clay
+  finish end_halves with: fired_clay
+  finish mortar with: lime_mortar
+}

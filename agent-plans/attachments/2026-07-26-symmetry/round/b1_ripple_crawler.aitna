@@ -1,0 +1,76 @@
+# A long crawler. Forward is +X. The ground is z = 0.
+# One driver (`stride`) moves every leg. Each leg lags the leg in front of it.
+# The left and the right leg of a pair are half a cycle apart.
+
+let segment_pitch: distance = 0.2
+let hip_height: distance = 0.17
+let body_width: distance = 0.22
+let ripple_lag: angle = tau / 8
+
+let shell_paint: Material = material(base_colour:(0.42, 0.12, 0.03), metallic:0.6, roughness:0.35)
+let dark_steel: Material = material(base_colour:(0.05, 0.055, 0.065), metallic:0.9, roughness:0.4)
+let eye_glow: Material = material(base_colour:(0.1, 0.8, 0.9), emission:(0.1, 0.8, 0.9), emission_strength:5)
+
+# One leg on the +Y side. The hip is at the local origin. The foot touches the ground.
+walker_leg = shape {
+  param phase: angle = 0
+
+  # Positive yaw moves the foot backward. Positive lift raises the foot.
+  # The foot is raised while the yaw decreases, so it steps forward in the air.
+  fn leg_yaw(p: angle): angle = cos(p) * 0.34
+  fn leg_lift(p: angle): angle = max(0, sin(p)) * 0.38
+
+  let knee_point = (0, 0.13, 0.07)
+  let ankle_point = (0, 0.23, 0.022 - hip_height)
+
+  part limb = (sphere(0.032)
+    ∪ (sweep(disc(0.022)) along (segment((0, 0, 0), knee_point)))
+    ∪ (sphere(0.027) |> move(knee_point))
+    ∪ (sweep(disc(0.016)) along (segment(knee_point, ankle_point)))
+    ∪ (sphere(0.022) |> move(ankle_point)))
+
+  anchor yaw_axis = axis(segment((0, 0, -0.05), (0, 0, 0.05)))
+  anchor lift_axis = axis(segment((-0.05, 0, 0), (0.05, 0, 0)))
+
+  joint hip_yaw = hinge limb to:yaw_axis -> yaw = leg_yaw(phase)
+  joint hip_lift = hinge limb on hip_yaw to:lift_axis -> lift = leg_lift(phase)
+
+  finish limb with:dark_steel
+}
+
+# One row of legs, front leg first.
+leg_row = shape {
+  param row_pairs: count = 8
+  param row_phase: angle = 0
+
+  part legs = linear(count: row_pairs, offset:(-segment_pitch, 0, 0), at:((row_pairs - 1) * segment_pitch / 2, 0, 0)) of { i: index -> walker_leg(phase: row_phase - i * ripple_lag) }
+}
+
+ripple_crawler = shape {
+  param leg_pairs: count in <4, 6, 8, 10, 12> = 8
+  param stride: angle in 0..tau = 0
+
+  let front_x = (leg_pairs - 1) * segment_pitch / 2
+  let head_x = front_x + 0.21
+
+  let plate: Solid = cube((0.17, body_width, 0.11)) |> bevel(0.03)
+  part plates = linear(count: leg_pairs, offset:(-segment_pitch, 0, 0), at:(front_x, 0, hip_height)) of { plate }
+
+  part spine = cyl(0.04, leg_pairs * segment_pitch + 0.06) |> roty(pi/2) |> move((0, 0, hip_height))
+
+  part head = cube((0.19, 0.2, 0.13)) |> bevel(0.045) |> move((head_x, 0, hip_height + 0.01))
+  part eyes = mirror(axis:y) of { sphere(0.026) |> move((head_x + 0.09, 0.052, hip_height + 0.035)) }
+  part antennae = mirror(axis:y) of { sweep(disc(0.008)) along (catmull([(head_x + 0.07, 0.05, hip_height + 0.06), (head_x + 0.16, 0.09, hip_height + 0.14), (head_x + 0.27, 0.15, hip_height + 0.13)])) }
+  part tail = cone(0.06, 0.16, 0.012) |> roty(-pi/2) |> move((-front_x - 0.17, 0, hip_height))
+
+  part legs = mirror(axis:y) of { side: index -> leg_row(row_pairs: leg_pairs, row_phase: stride + side * pi) |> move((0, body_width/2 + 0.012, hip_height)) }
+
+  finish plates with:shell_paint
+  finish head with:shell_paint
+  finish tail with:shell_paint
+  finish spine with:dark_steel
+  finish antennae with:dark_steel
+  finish eyes with:eye_glow
+
+  animate stride loop period: 1.6
+}

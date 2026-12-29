@@ -1,0 +1,72 @@
+# A winding garden path with lamp posts along its left edge.
+# The path is a chain of equal circular arcs that turn right and left in turn.
+# This makes the position and the heading of each post exact.
+
+let gravel: Material = material(base_colour:(0.45, 0.36, 0.24), roughness:0.95)
+let iron: Material = material(base_colour:(0.03, 0.04, 0.04), metallic:0.9, roughness:0.45)
+let glow: Material = material(base_colour:(0.9, 0.7, 0.35), emission:(1, 0.72, 0.35), emission_strength:5)
+
+# One post. The pole stands on the origin along +Z. The arm reaches along +X.
+lamp_post = shape {
+  param post_height: distance in 1.2..3.5 = 2.2
+  param arm_reach: distance in 0.3..1.0 = 0.6
+
+  let foot: Solid = cyl(0.11, 0.08) |> move((0, 0, 0.04))
+  let pole: Solid = cyl(0.04, post_height) |> move((0, 0, post_height / 2))
+  let arm: Solid = box((0, -0.025, post_height - 0.05), (arm_reach + 0.03, 0.025, post_height))
+
+  part frame_iron = foot ∪ pole ∪ arm
+  part shade = cone(r_base: 0.15, height: 0.11, r_top: 0.05) |> move((arm_reach, 0, post_height - 0.105))
+  part bulb = sphere(0.06) |> move((arm_reach, 0, post_height - 0.17))
+
+  finish frame_iron with:iron
+  finish shade with:iron
+  finish bulb with:glow
+}
+
+path_lamps = shape {
+  param posts: count in <3, 4, 5, 6, 7, 8, 9, 10, 12, 14> = 7
+  param bends: count in <2, 3, 4, 5> = 3
+  param bend_radius: distance in 2.0..5.0 = 3.0
+  param bend_angle: angle in 0.3..1.2 = 0.87          # half of the turn of one bend
+  param path_width: distance in 0.8..1.8 = 1.2
+  param verge: distance in 0.08..0.3 = 0.15           # from the path edge to a post
+
+  let chord = 2 * bend_radius * sin(bend_angle)       # advance along X for each bend
+  let rise = bend_radius * cos(bend_angle)            # from the X axis to an arc centre
+  let edge_offset = path_width / 2 + verge            # from the centre line to the posts
+
+  # Length of the line of posts. On the left side, the bends are outer
+  # (radius + offset) and inner (radius - offset) in turn.
+  let outer_length = 2 * bend_angle * (bend_radius + edge_offset)
+  let pair_length = 4 * bend_angle * bend_radius
+  let line_length = 2 * bend_angle * (bends * bend_radius + mod(bends, 2) * edge_offset)
+
+  part walk = map(count: bends) of { k: index ->
+    let odd = mod(k, 2)
+    let mid = pi / 2 + pi * odd                       # direction from the centre to the arc middle
+    let band = sector(bend_radius + path_width / 2, mid - bend_angle, mid + bend_angle) ∖ disc(bend_radius - path_width / 2)
+    result band |> extrude(0.04) |> move((chord * (k + 0.5), (2 * odd - 1) * rise, 0))
+  }
+
+  part lamps = map(count: posts) of { i: index ->
+    # Equal steps along the line of posts.
+    let station = (i + 0.5) * line_length / posts
+    let pair = floor(station / pair_length)
+    let remainder = station - pair * pair_length
+    let second = floor(remainder / outer_length)           # 0 = right-hand bend, 1 = left-hand bend
+    let bend = 2 * pair + second
+    let side = 1 - 2 * second                         # +1 or -1
+    let fraction = (remainder - second * outer_length) / (2 * bend_angle * (bend_radius + side * edge_offset))
+    let sweep_angle = bend_angle * (2 * fraction - 1)
+    let heading = 0 - side * sweep_angle              # path tangent, from +X
+    let centre_x = chord * (bend + 0.5) + bend_radius * sin(sweep_angle)
+    let centre_y = side * (bend_radius * cos(sweep_angle) - rise)
+    let post_x = centre_x - edge_offset * sin(heading)
+    let post_y = centre_y + edge_offset * cos(heading)
+    # The arm (+X) turns to the right of the tangent, that is, over the path.
+    result lamp_post() |> rotz(heading - pi / 2) |> move((post_x, post_y, 0))
+  }
+
+  finish walk with:gravel
+}

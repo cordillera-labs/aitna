@@ -1,0 +1,76 @@
+# Ripple crawler: a long robot that walks toward +X. +Y is its left side.
+
+let frame_metal: Material = material(base_colour:(0.12, 0.13, 0.15), metallic:0.9, roughness:0.4)
+let shell_paint: Material = material(base_colour:(0.75, 0.32, 0.04), metallic:0.3, roughness:0.45)
+let limb_metal: Material = material(base_colour:(0.45, 0.47, 0.5), metallic:1.0, roughness:0.35)
+let foot_rubber: Material = material(base_colour:(0.03, 0.03, 0.03), roughness:0.85)
+let eye_glow: Material = material(base_colour:(0.05, 0.6, 0.8), emission:(0.05, 0.8, 1.0), emission_strength:5)
+
+# One leg on the left side. The origin is the hip swing pivot.
+# Positive yaw moves the foot forward. Positive raise lifts the foot.
+crawler_leg = shape {
+  param phase: angle = 0
+  param swing_reach: angle in 0..0.5 = 0.28
+  param lift_height: angle in 0..0.8 = 0.4
+
+  let hip_point = (0, 0.07, 0)
+  let knee_point = (0, 0.21, 0.11)
+  let ankle_point = (0, 0.32, -0.215)
+
+  part coxa = cyl(0.035, 0.08) ∪ (sweep(disc(0.026)) along (segment((0, 0, 0), hip_point)))
+  part thigh = (sweep(disc(0.024)) along (segment(hip_point, knee_point))) ∪ (sphere(0.032) |> move(hip_point))
+  let foot_ball: Solid = sphere(0.03) |> move(ankle_point)
+  part shin = (sweep(disc(0.018)) along (segment(knee_point, ankle_point))) ∪ (sphere(0.03) |> move(knee_point)) ∪ foot_ball
+
+  # The swing axis points down, so that a positive angle moves a left foot toward +X.
+  anchor swing_axis = axis(segment((0, 0, 0.05), (0, 0, -0.05)))
+  anchor lift_axis = axis(segment((-0.05, 0.07, 0), (0.05, 0.07, 0)))
+  anchor knee_axis = axis(segment((-0.05, 0.21, 0.11), (0.05, 0.21, 0.11)))
+
+  # The foot is in the air while it moves forward (cos(phase) > 0).
+  joint swing = hinge coxa to:swing_axis -> yaw = swing_reach * sin(phase)
+  joint lift = hinge thigh on swing to:lift_axis -> raise = lift_height * max(0, cos(phase))
+  joint knee = hinge shin on lift to:knee_axis -> flex = -0.45 * lift_height * max(0, cos(phase))
+
+  finish coxa with:frame_metal
+  finish thigh with:shell_paint
+  finish shin with:limb_metal
+  finish (faces from foot_ball) with:foot_rubber
+}
+
+# A left leg and its mirror image. The right leg is half a cycle later.
+crawler_leg_pair = shape {
+  param phase: angle = 0
+  part legs = mirror(axis:y) of { side: index -> crawler_leg(phase: phase + side * pi) |> move((0, 0.16, 0)) }  # 2nd choice: mirror(axis:y, phase: pi) of { crawler_leg(phase: phase) |> move((0, 0.16, 0)) }
+}
+
+ripple_crawler = shape {
+  param leg_pairs: count in <4, 6, 8, 10, 12> = 8
+  param leg_pitch: distance in 0.2..0.32 = 0.23
+  param ripple_lag: angle in 0.2..1.2 = 0.8
+  param gait: angle in 0..tau = 0
+
+  let hip_height = 0.245
+  let front_x = (leg_pairs - 1) * leg_pitch / 2
+  let spine_length = leg_pairs * leg_pitch
+
+  # Body
+  part chassis = cube((spine_length, 0.26, 0.09)) |> bevel(0.015) |> move((0, 0, hip_height))
+  let deck_plate: Solid = cube((leg_pitch * 0.86, 0.22, 0.06)) |> bevel(0.02)
+  part deck = linear(count:leg_pairs, offset:(-leg_pitch, 0, 0), at:(front_x, 0, hip_height + 0.07)) of { deck_plate }
+
+  part head = cube((0.2, 0.24, 0.14)) |> bevel(0.035) |> move((spine_length / 2 + 0.09, 0, hip_height + 0.025))
+  part eyes = mirror(axis:y) of { sphere(0.028) |> move((spine_length / 2 + 0.185, 0.06, hip_height + 0.05)) }
+  part tail = cone(r_base:0.07, height:0.16, r_top:0.025) |> roty(-pi/2) |> move((-spine_length / 2 - 0.07, 0, hip_height))
+
+  # Legs: copy 0 is at the front. Each pair is ripple_lag later than the pair in front of it.
+  part leg_rows = linear(count:leg_pairs, offset:(-leg_pitch, 0, 0), at:(front_x, 0, hip_height)) of { i: index -> crawler_leg_pair(phase: gait - i * ripple_lag) }  # 2nd choice: linear(count:leg_pairs, offset:(-leg_pitch, 0, 0), at:(front_x, 0, hip_height), phase: ripple_lag) of { crawler_leg_pair(phase: gait) }
+
+  finish chassis with:frame_metal
+  finish deck with:shell_paint
+  finish head with:shell_paint
+  finish eyes with:eye_glow
+  finish tail with:frame_metal
+
+  animate gait loop period: 1.6
+}

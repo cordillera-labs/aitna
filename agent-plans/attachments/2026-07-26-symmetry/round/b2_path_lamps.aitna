@@ -1,0 +1,45 @@
+# A winding garden path with lamp posts along its left edge.
+
+let gravel: Material = material(base_colour:(0.45, 0.38, 0.27), roughness:0.95)
+let iron: Material = material(base_colour:(0.03, 0.035, 0.035), metallic:0.8, roughness:0.45)
+let glow: Material = material(base_colour:(1.0, 0.75, 0.35), emission:(1.0, 0.7, 0.3), emission_strength:5)
+
+# One lamp post. Base at the origin, upright along +Z.
+# The arm reaches toward local -Y.
+lamp_post = shape {
+  param post_height: distance in 1.6..3.0 = 2.2
+  param arm_reach: distance in 0.4..1.0 = 0.7
+
+  part plinth = disc(0.11) |> extrude(0.12)
+  part pole   = disc(0.045) |> extrude(post_height)
+  part arm    = box((-0.025, -arm_reach - 0.03, post_height - 0.08), (0.025, 0, post_height - 0.03))
+  part hood   = cone(r_base:0.14, height:0.12, r_top:0.045) |> move((0, -arm_reach, post_height - 0.14))
+  part bulb   = sphere(0.055) |> move((0, -arm_reach, post_height - 0.21))
+
+  finish all with:iron
+  finish bulb with:glow
+}
+
+path_lamps = shape {
+  param posts: count in <3, 4, 5, 6, 8, 10> = 6
+
+  # The path runs toward +X and bends left and right. It is 1.4 wide.
+  let left_edge: Path = catmull([(-6.48, 0.51, 0), (-4, 1.9, 0), (-1.52, 0.51, 0), (0, -0.5, 0),
+                                 (1.52, 0.51, 0), (4, 1.9, 0), (6.48, 0.51, 0)])
+  let right_edge: Path = catmull([(-5.52, -0.51, 0), (-4, 0.5, 0), (-2.48, -0.51, 0), (0, -1.9, 0),
+                                  (2.48, -0.51, 0), (4, 0.5, 0), (5.52, -0.51, 0)])
+
+  # The line of the post feet, 0.15 outside the left edge.
+  let post_line: Path = catmull([(-6.58, 0.62, 0), (-4, 2.05, 0), (-1.42, 0.62, 0), (0, -0.35, 0),
+                                 (1.42, 0.62, 0), (4, 2.05, 0), (6.58, 0.62, 0)])
+
+  # Right edge first, so the front of the sheet faces up.
+  part walk = loft(right_edge, left_edge) |> thicken(0.04)
+
+  # Equal arc-length spacing, a post at each end of the line.
+  # Expected pose of each copy: +Z stays world up, +X is the curve tangent,
+  # +Y is to the left of travel. Thus -Y (the arm) points over the path.
+  part lamps = linear(count:posts) along post_line of { lamp_post() }  # 2nd choice: place(along(post_line, count:posts)) of { lamp_post() }
+
+  finish walk with:gravel
+}

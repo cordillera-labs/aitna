@@ -1,0 +1,62 @@
+# A trail of raised boot prints along a curved route on a flat slab of ground.
+# World is Z-up. The slab top is z = 0. Each print is modelled with its toe
+# toward local +X, so a path layout can turn +X to the route tangent.
+
+boot_trail = shape {
+  param prints: count in <4, 6, 8, 10, 12> = 8
+
+  let relief: distance = 0.025        # height of a print above the ground
+  let half_track: distance = 0.11     # offset of each print from the route
+
+  # One boot print. `side` is +1 for a left boot and -1 for a right boot.
+  # The sign flips every Y coordinate, so the two prints are exact mirror images.
+  # Positive `side * y` is the outer edge. The arch notch is on the inner edge.
+  fn boot(side: Scalar): Solid = {
+    let sole_outline: Surface = polygon([
+      (-0.030, side * -0.036),
+      (-0.030, side *  0.048),
+      ( 0.050, side *  0.064),
+      ( 0.115, side *  0.052),
+      ( 0.150, side *  0.010),
+      ( 0.140, side * -0.035),
+      ( 0.085, side * -0.058),
+      ( 0.025, side * -0.040)
+    ])
+    let heel_outline: Surface = polygon([
+      (-0.145, side * -0.028),
+      (-0.145, side *  0.030),
+      (-0.120, side *  0.048),
+      (-0.060, side *  0.045),
+      (-0.060, side * -0.040),
+      (-0.120, side * -0.044)
+    ])
+    let tread: Solid = cube((0.012, 0.16, 0.02))
+    let grooves: Solid = ((tread |> move((0.015, 0, relief)))
+      ∪ (tread |> move((0.055, 0, relief)))
+      ∪ (tread |> move((0.095, 0, relief)))
+      ∪ (tread |> move((-0.102, 0, relief))))
+    result ((sole_outline |> extrude(relief))
+      ∪ (heel_outline |> extrude(relief))) ∖ grooves
+  }
+
+  let left_print: Solid = boot(1)
+  let right_print: Solid = boot(-1)
+
+  let route: Path = catmull([
+    (-1.70, -0.35, 0),
+    (-0.60,  0.30, 0),
+    ( 0.60, -0.30, 0),
+    ( 1.70,  0.35, 0)
+  ])
+
+  part ground = box((-2.10, -0.90, -0.12), (2.10, 0.90, 0))
+
+  # Copies are spaced evenly along the route. Even copies are left prints on the
+  # left of the direction of travel. Odd copies are right prints on the right.
+  part trail = linear(count:prints, alternate:half_track) along route of [left_print, right_print]   # 2nd choice: linear(count:prints, sides:half_track) on route of [left_print, right_print]
+
+  let soil: Material = material(base_colour:(0.20, 0.13, 0.07), roughness:0.95)
+  let mud: Material = material(base_colour:(0.06, 0.04, 0.025), roughness:0.7)
+  finish ground with:soil
+  finish trail with:mud
+}

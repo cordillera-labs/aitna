@@ -4716,3 +4716,35 @@ triangles that use it:
 This finds a wrong unwrap, a wrong frame and two charts that share texels. The point
 cases cannot find them. The gate needs no Blender. **First step, cheap:** print the number
 of solid slots that `texture_equiv` leaves out, so that a loss of coverage is visible.
+
+---
+
+## AF-212 — copies on a path turn over at a slope of 64°, and copies on a closed ribbon tilt
+
+**Kind:** wrong pose, no message · found while the symmetry plan was measured again
+(2026-12-29, `4c549167`) · measured in the Rust kernel; the Python code has the same branches
+
+**STATUS — OPEN.** Slice 1 of
+[2026-07-26-path-layout-and-frieze.md](agent-plans/2026-07-26-path-layout-and-frieze.md)
+(Part G.1) replaces the four frame laws with one.
+
+```
+arch_flip = shape {
+  let arch: Path = arc((0, 0, 0), 0.5, 0, pi) |> rotx(pi / 2)
+  part a = map(count: 13) of { i: index -> cube((0.12, 0.02, 0.02)) |> align((arch @ (i / 12))) }
+}
+```
+
+**The turned copy.** Each copy turns by 15° against the one before it, and one copy turns by 180°.
+The frame of `path @ t` takes its roll from world up while `|t.z| < 0.9`, and from world X past
+that. The limit is a slope of 64°. `attach` to a point of a path uses the same frame. A ribbon
+along the same arch has no such copy.
+
+**The tilted copy.** Take a `segment` swept along a closed `catmull` that is not flat, and lay
+`linear(count: 12) on ribbon` on it. Each copy tilts by 22° against the mesh of the ribbon. The
+mesh unwinds the rest of the turn of a closed rail (`section_frames` in `realize`), and the
+second copy of that function in `chart` does not. On an open rail and on a flat closed rail the
+tilt is 0°.
+
+**Until then.** For a curve that passes 64°, lay the copies on a ribbon:
+`linear(count: 13) on (sweep(segment((-0.05, 0, 0), (0.05, 0, 0))) along arch) of { … }`.

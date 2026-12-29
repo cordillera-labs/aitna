@@ -1,0 +1,62 @@
+# A free-standing brick garden wall in stretcher (running) bond.
+# The wall runs along X, is centred on the origin in X and Y, and stands on z = 0.
+# Even courses (0, 2, ...) hold `bricks` whole bricks.
+# Odd courses hold `bricks - 1` whole bricks and one half brick at each end.
+
+garden_wall = shape {
+  param courses: count in <2, 3, 4, 6, 8, 10, 12, 15, 18, 21, 24> = 10
+  param bricks: count in <2, 3, 4, 5, 6, 8, 10, 12, 16, 20> = 8
+
+  let brick_length: distance = 0.215
+  let brick_width: distance = 0.1025
+  let brick_height: distance = 0.065
+  let joint_size: distance = 0.01
+  let joint_recess: distance = 0.006
+  let edge_chamfer: distance = 0.0025
+
+  let brick_pitch = brick_length + joint_size
+  let course_pitch = brick_height + joint_size
+  let half_length = (brick_length - joint_size) / 2
+  let wall_length = bricks * brick_pitch - joint_size
+  let wall_height = courses * course_pitch - joint_size
+  let left_end = -wall_length / 2
+
+  let even_count = floor((courses + 1) / 2)
+  let odd_count = floor(courses / 2)
+
+  let whole_brick: Solid = cube((brick_length, brick_width, brick_height)) |> bevel(edge_chamfer)
+  let half_brick: Solid = cube((half_length, brick_width, brick_height)) |> bevel(edge_chamfer)
+
+  part even_courses = map(count: even_count) of { j: index ->
+    linear(count: bricks,
+           offset: (brick_pitch, 0, 0),
+           at: (left_end + brick_length / 2, 0, 2 * j * course_pitch + brick_height / 2))
+      of { whole_brick }
+  }
+
+  part odd_courses = map(count: odd_count) of { j: index ->
+    linear(count: bricks - 1,
+           offset: (brick_pitch, 0, 0),
+           at: (left_end + half_length + joint_size + brick_length / 2, 0, (2 * j + 1) * course_pitch + brick_height / 2))
+      of { whole_brick }
+  }
+
+  part end_halves = map(count: odd_count) of { j: index ->
+    linear(count: 2,
+           offset: (wall_length - half_length, 0, 0),
+           at: (left_end + half_length / 2, 0, (2 * j + 1) * course_pitch + brick_height / 2))
+      of { half_brick }
+  }
+
+  # The mortar is a core that sits behind the brick faces and holds the courses together.
+  part mortar = box((left_end + joint_recess, -brick_width / 2 + joint_recess, 0),
+                    (-left_end - joint_recess, brick_width / 2 - joint_recess, wall_height - joint_recess))
+
+  let fired_clay: Material = material(base_colour: (0.36, 0.09, 0.045), roughness: 0.85)
+  let lime_mortar: Material = material(base_colour: (0.48, 0.45, 0.39), roughness: 0.95)
+
+  finish even_courses with: fired_clay
+  finish odd_courses with: fired_clay
+  finish end_halves with: fired_clay
+  finish mortar with: lime_mortar
+}

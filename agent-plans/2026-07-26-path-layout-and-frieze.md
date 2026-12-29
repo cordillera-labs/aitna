@@ -1,7 +1,8 @@
 # Plan — symmetry as language machinery: path domains, lattices, bonds, phase
 
-**Date:** 2026-07-26
-**Status:** design SKETCH, nothing ratified.
+**Date:** 2026-07-26 · **Revised:** 2026-12-29, measured again at `4c549167`
+**Status:** READY FOR A RULING, target release 0.3. Nothing here is ratified. "Rulings" below
+lists the seven decisions that the user makes. Each other question has an answer in its Part.
 
 **The thesis.** The *surface* vocabulary is the artistic name people actually ask
 for — `bond:running`, `dist:hex`, `herringbone`, `scales`, `glide`, `phase:wave`.
@@ -16,440 +17,306 @@ nobody asks for. Artistic names without the group underneath would be a bag of
 special cases with no analysis, no canonicalization, and no way to steer an author
 away from the fragile spelling.
 
-**Status:** design SKETCH. Nothing ratified; the open questions are live and are
-meant to stay open. **Normative-first** when it lands: spec + reference +
-goldens, then the port.
+**Provenance.** Proposed by Alex on 2026-07-25, from three cases: decorative bands along a
+curve, footsteps along a curved path, and bolts on opposite sides of a seam. The text of
+2026-07-26 is in the history of this file at `4c549167`. The Part letters are unchanged, because
+other documents cite them.
 
-**How this file retires:** each Part moves to `DECISIONS.md` when ratified and
-implemented, or to `DEFERRED.md` with a trigger if parked. Delete the section
-when it lands.
+**How this file retires.** A Part moves to `DECISIONS.md` when the user ratifies it and the build
+lands, or to `DEFERRED.md` with a trigger.
 
-**Provenance.** Proposed 2026-07-25 (Alex) as a glide-symmetry / frieze
-combinator — motivating cases: decorative bands along a curve (2-D texturing),
-footsteps along a curved path, bolt detailing on opposite sides of a 3-D seam.
-Surveyed and probed 2026-07-26; the survey substantially **narrowed** what is
-missing (Part 0) and **widened** what is worth building (Parts C, D, F).
+**Files beside this plan** are in [attachments/2026-07-26-symmetry/](attachments/2026-07-26-symmetry/): six example assets that build today, and the
+scripts behind each number here. `round/` holds the twelve programs of §0.2, as written.
 
 ---
 
-## Part 0 — the substrate, measured
+## Rulings that this plan needs
 
-| # | finding | evidence |
+| # | Question | Recommendation | Part |
+|---|---|---|---|
+| R1 | Four pieces of code frame a path, and they disagree. Unify them? | Yes: the law of `sweep` for all. `travel` and `path @ t` change their roll, and the rig goldens change | G.1 |
+| R2 | How does a layout follow a path? | `linear(count: 12) along seam of { … }`. A copy has +X along the path, +Y to the left, +Z up | A |
+| R3 | How does a layout stagger its rows? | `grid(…, bond: running)`, and `hex`, `herringbone`, `basket`. An odd row has one copy fewer | C |
+| R4 | Do `glide:` and `turn:` become words? | No. The cycle `of [right, left]` says it today. This changes the ruling of 2026-07-26 that `turn:half` is in | B |
+| R5 | Does `phase:` become an argument? | Yes, as an angle per copy, but LAST: authors write phases correctly by hand | D |
+| R6 | How does an author write a coil spring? | A path constructor: `helix(radius: 0.1, pitch: 0.03, turns: 5)` | G.3 |
+| R7 | The order, and what leaves this plan | Frame law and `along`, then `bond:`, `helix`, woven bonds, `phase:`. Heights go to the field plan, `layers:` is parked | Slices |
+
+---
+
+## Part 0 — what is true today
+
+Each row was run with `aitna check`, a Rust export and the Python IR.
+
+| # | The text of 2026-07-26 said | On 2026-12-29 |
 |---|---|---|
-| 1 | **`along` is already a clause word in the frozen grammar** (`call_clause ::= 'of' … \| 'on' operand \| 'along' operand`). A path-domain clause needs **zero grammar change**. | `spec/GRAMMAR_SPEC.md:762-766` |
-| 2 | **A path layout is already promised in the spec and unimplemented.** The brief calls `place (along weld_seam count:12) of { rivet }` "the distribution analog of `ring`". Nothing implements it. | `spec/aitna_language_brief_v2_3.md:1508-1516`; `evaluator.py:2658` has no `along` branch |
-| 3 | **Every stamper funnels through one FrameSet → `_stamp` path**; `mirror` is the sole improper stamp, with its own path applying the pseudovector hinge law at `det = −1`. | `evaluator.py:2402`, `:2658`, `:3266`, `:3315` |
-| 4 | **§5.3 already anticipates improper stamp maps** — per-copy maps `Mᵢ`, conjugation `Tᵢ = Mᵢ·S·Mᵢ⁻¹`, and reflection laws applied once at the stamp step. | `spec/aitna_operational_semantics.md:1098-1133` |
-| 5 | **Composed stampers already give the symmetry groups — geometrically AND for rigs.** Verified 2026-07-26. See §0.1. | probes below |
-| 6 | **`grid` is a rectangular lattice only**, a strict outer product of two axis-position lists with θ ≡ 0, and it **silently drops `gap`'s z**. No corpus asset passes a 3-tuple gap. | `evaluator.py:2367`, `:2925-2938`; filed in TODO |
-| 7 | **No `length(path)` scalar** (the numeric surface is trig/`sqrt`/`abs`/`deg`/`atan2`/`min`/`max`/`mod`/`hash`/`rand`), so metric arc-length pitch on a curve is not authorable by hand. Path frames use `track_z_y`, a *heuristic* roll, degenerate near ±Z. | `vocab.py:53-86`; `rigmath.py:17-23`, `:84-97` |
-| 8 | **Marks are produced by exactly four heads** — `grid`/`linear`/`ring`/`radial` with an `on` clause. `scatter`/`map`/`place` are excluded, and a Group-of-marks is not a mark. Both refusals are LOUD, not silent. | `checker.py:526` (head gate), `:563-571` (binder gate); probed |
+| 1 | A path clause needs no grammar change | **True for the grammar, false for one parser.** The operand of a clause has no clauses (GRAMMAR_SPEC, `operand`). The reference parser gave the `of { … }` to the path. Fixed on `fix/silent-layout-words` |
+| 2 | The brief promises `place (along seam count:12)`, and nothing builds it | Still so. That spelling is `E-PARSE` now. **`linear(…) along seam` checked clean and built a straight row** (AF-210, refused on the same branch) |
+| 3 | Each stamper goes through one path; `mirror` is the one improper map | Still so. A mirrored rig keeps its hinge sense, also through two levels |
+| 4 | A reflection at each station of a curve is not safely authorable, because it skips the pseudovector law | **False now.** `leg(…) \|> scale((1, -1, 1)) \|> align((path @ t))` turns the hinge axis correctly, with no diagnostic |
+| 5 | An oblique `mirror` is silently wrong | Fixed (DECISIONS, "`mirror` is a Householder reflection") |
+| 6 | `grid` drops the z of `gap:` | Fixed: `E-ARG` |
+| 7 | There is no `length(path)` | Still so, and still right (see "measured geometry") |
+| 8 | A mark comes from `grid`, `linear`, `ring` and `radial` only | Still so. `scatter` of a mark, a mirror of marks and a group of marks are `E-SORT` |
+| 9 | A bare `linear` of a unit with a free joint earns `I-INERT` | **False now**, for a call with no driver argument. All the copies are inert, and nothing says so |
+| 10 | A parametric helix is not authorable | Still so: `E-ARG` for a list from `map`, and for a `let` that names a list |
+| 11 | — | An unknown word was silent: `panel(dist: hex)` built the default. Refused on the same branch |
 
-### 0.1 What composition already does (correcting an earlier claim in this file)
+### 0.1 What composition does today
 
-An earlier draft asserted that no reflective frieze group is authorable. **That
-was wrong.** `mirror`'s per-side index closure (`evaluator.py:3271-3280`) supplies
-the half-shift, so a glide reflection composes out of what exists today:
+- **A glide on a straight axis:** `mirror(axis: y) of { i: index -> linear(…) of { … } \|> move((i * pitch / 2, 0, 0)) }`.
+- **A glide on a curve:** `linear(count: 14) on ribbon of [right, right \|> scale((1, -1, 1))]`,
+  where `ribbon` is a segment swept along the path. There is no index and no sign.
+- **Two sides of a curved seam:** `linear(count: 8) on ribbon of { mirror(axis: y) of { bolt } }`.
+  The body is in the frame of the station, so the mirror is local.
+- **Links that turn:** `linear(…) of [link, link \|> rotz(pi / 2)]`.
+- **Dihedral pairs:** `radial(…) of { mirror(axis: y) of { blade } }`
+  ([dihedral_impeller](attachments/2026-07-26-symmetry/dihedral_impeller.aitna)).
+
+So the gap is not expressiveness. The gap is a direct word for a path, the stagger of rows, the
+helix, marks from `scatter`, and an object that the compiler can read.
+
+### 0.2 The cold round of 2026-12-29
+
+Twelve cold Sonnet authors, one shot each, four briefs that name no construct. Arm A read the
+cheatsheet. Arm B read it with one paragraph more: layouts can stagger, offset a phase, follow a
+curve and alternate, and the spelling is not given.
+
+| Brief | Arm A, by hand (1 author) | Arm B, with a word if they want one (2 authors) |
+|---|---|---|
+| garden wall | correct, 6 parts, whole and half bricks apart | **no word at all**, twice: 4 and 5 parts by hand, correct |
+| crawler with a ripple | correct: `phase - i * lag`, `gait + side * pi` | the same by hand, twice, correct. Second choices: `phase: pi` on `mirror`, `phase: ripple_lag` on `linear` |
+| lamps on a winding path | correct, with 14 lines of arc trigonometry | **`linear(count: posts) along route of { … }`, twice** |
+| boot prints | correct shape, `side = 1 - 2 * mod(i, 2)`; one `E-BIND`, a parameter named `along` | once `linear(count: prints, alternate: half_track) along route of [left_print, right_print]`; once by hand on a circle |
+
+What it says, for a small sample:
+
+1. **`along` is the word.** All three authors who followed a curve with a layout wrote the same
+   clause. Both checkers accept the two lamp files in silence, and the export then stops.
+2. **They agree on the pose:** +X along the path, +Z up. `align((path @ t))` gives +Z along the
+   path, and one author avoided it for that reason.
+3. **A phase is not hard to write.** Three of three crawlers push every foot forward, measured on
+   the meshes, and all three wrote a later leg as MINUS.
+4. **Nobody wrote `glide`, `bond`, `wave` or `opposed`.** For two sides, the author used a list of
+   two prints.
+5. **Two authors could not find how to make ONE reflected copy.** `mirror` gives both. The answer,
+   `scale((-1, 1, 1))`, is not in the cheatsheet. This is a documentation defect.
+6. All three walls give an odd course one whole brick fewer, and a half brick at each end.
+
+---
+
+## The core, as the code can hold it
+
+**A layout is a list of maps.** Let `S` be the template: the body of the `of` clause. Copy `k` is
+`M_k · S`, where `M_k` is the stamp map of op-sem §5.3 (`_frames_for` and `_stamp` in
+`aitna/bpy/evaluator.py`, `grid_stamps` and its siblings in `rust/aitna-core/src/compile.rs`).
+Today the kernels compute the list and forget the rule behind it. The core keeps the rule: a
+short list of GENERATORS, each a map with a count.
+
+| Spelling | Generators | Relations |
+|---|---|---|
+| `linear(count: N, offset: d)` | `T`, a move by `d` | none |
+| `ring(count: n)`, `radial` | `R`, a turn by `tau / n` | `R^n = 1` |
+| `mirror(axis: x)` | `M = I − 2 n̂ n̂ᵀ`, `n̂` the unit normal of the plane (`_mirror_mat`) | `M² = 1` |
+| `linear` of the cycle `[e, m(e)]` | `G`, one step and a reflection | `G² = T`, a move of two steps |
+| a nested layout | both lists; the outer map applies last | how the two commute |
+
+**A bond is a lattice with a cell.** Copy `(r, c)` sits at `c·b_u + r·b_v + s(r, c)` and turns by
+`θ(r, c)`. `b_u` and `b_v` are the two steps of `gap:`. `s` and `θ` depend on `r` and `c` modulo
+the cell. The table is complete, and `attachments/2026-07-26-symmetry/bonds.py` tests in whole numbers that each bond covers
+each unit square exactly once.
+
+| Bond | `b_u`, `b_v` | cell | condition |
+|---|---|---|---|
+| `running` | `(p, 0)`, `(0, h)` | `s = (p / 2, 0)` on odd rows | none |
+| `hex` | `(p, 0)`, `(0, p·√3 / 2)` | the same `s` | one pitch gives both steps |
+| `herringbone` | `(w, w)`, `(2k·w, 0)` | one brick flat, one upright | brick length `k·w`, `k` a whole number |
+| `basket` | `(k·w, 0)`, `(0, k·w)` | `k` bricks; the block turns when `r + c` is odd | the same |
+
+Both constants are exact today: the hexagonal vent has `sqrt` nodes and no float on the wire.
+
+**A phase is a map `φ` from the generators to the circle `ℝ/τℤ`.** Copy `g` runs the clock at
+`t + φ(g)`. Three facts follow. The first two correct the text of 2026-07-26.
+
+1. **The group limits a phase. It does not choose it.** `φ` is a homomorphism if and only if each
+   relation sums to a whole turn. `attachments/2026-07-26-symmetry/character.py` solves the relations:
+
+   | Layout | Phases that the group allows |
+   |---|---|
+   | row | any step |
+   | ring or closed rail of `n` | `j·τ / n`, `j` a whole number: a whole number of waves |
+   | mirror | `0` or a half turn |
+   | mirror of a row, plane ALONG the row | any step, and `0` or a half turn for the mirror |
+   | mirror of a row, plane ACROSS the row | `0` or a half turn for BOTH. A wave is not a symmetry |
+   | mirror in a ring | `0` or a half turn for the mirror. The ring step is `0`, or a half turn if `n` is even |
+   | glide with a step phase `ψ` for `G²` | `ψ / 2`, or `ψ / 2` plus a half turn |
+
+   So "phases are derivable, not authored" is wrong as written. An author picks one of the allowed
+   phases, and for a row that is a free number.
+2. **A phase that is not a homomorphism is still a program.** Two rows that ripple outward from the
+   middle are legal. The nested layouts add their offsets, and only the reductions of "What the
+   core buys" are lost. The one real defect is a ring whose last copy does not meet its first.
+3. **No phase makes a machine walk.** Let `p` be the push of one leg, averaged over a cycle. The
+   push of copy `g` is `g·p`, and an average does not depend on the phase. The total is the sum of
+   `g·p` over the copies, so it lies in the directions that every generator keeps.
+
+   | Asset, measured on the meshes | Generators | Total push |
+   |---|---|---|
+   | `strider_body` | two mirrors, sides and ends | **0**. The front legs push against the rear legs |
+   | `octopod_strider` | a ring of 8 | **0**. It turns on the spot |
+   | `millipede_drone` | a row, and a hand-written `side: ±1` | **0**. The swing lacks its sign, so the left feet push backward |
+   | `hexapod` | legs in a list; each gets its `heading` | forward, all six feet |
+   | [strider_walks](attachments/2026-07-26-symmetry/strider_walks.aitna) | a mirror for the sides, a ROW for front and rear | forward, all four feet |
+   | [millipede_declared](attachments/2026-07-26-symmetry/millipede_declared.aitna) | a mirror for the sides, a row | forward, all twenty feet |
+
+**The four gaits.** `octopod_strider` and the tripod of `hexapod` are homomorphisms (ring step
+half a turn; `k·π` in ring order, `6π` a whole number of turns). The metachronal wave of
+`millipede_drone` is one too: 1.6 waves over an open row. **`strider_body` does not fit.** The
+claim that one word lets it walk is false: a mirror across the walking direction reverses the
+step, and only a layout change repairs that. **`hexapod` fits in phase, not in motion:** its legs
+are not images of one leg, because `heading` turns each stroke back to the front.
+
+---
+
+## Part A — `along`: the 1-D placement domain
+
+A `Path{Framed}` is a 1-D placement domain with a chart `χ: [0, 1] → Frame`, as a `Surface` is a
+2-D one. The rules of "Mounting on a surface" apply one dimension down.
 
 ```aitna
-part steps = mirror axis:y of {
-  i: index -> linear count:4 offset:(pitch,0,0) of { boot |> move (0, 0.08, 0) }
-              |> move (i * pitch / 2, 0, 0)
-}
+part rivets = linear(count: 12) along seam of { rivet }
+part beads  = linear(count: 20, offset: 0.04) along seam of { bead }      # 40 mm of arc length
+part crest  = linear(count: 5) along (seam @ 0.2..0.8) of { fin }
+part trail  = linear(count: 14) along route of [right_boot, left_boot]
+part lamps  = linear(count: 7, up: (0, 0, 1)) along hill of { lamp() }    # each post vertical
 ```
 
-IR transforms: side 0 at x = 0, .2, .4, .6 with y = +0.08; side 1 at
-x = .1, .3, .5, .7 under `diag [1,−1,1]`. A textbook p11g. `mirror ∘ radial`
-(dihedral), `mirror ∘ grid` (pm) and `mirror ∘ mirror` (a corner group) all check
-clean too — the last is how `eval/programs/strider_body.aitna:36-42` seats four
-legs.
+- **The pose of a copy:** +X along the path, +Y to the left, +Z up. This is the frame of a ribbon
+  whose section lies flat, and it is what the cold authors assumed.
+- **With no `up:`**, the frame is that of `sweep` (Part G.1): on a slope the copy leans with the
+  path. **With `up: v`**, +Z is exactly `v`, and +X is the direction of the path without its part
+  along `v`. A path that runs along `v` has no such direction, so the build refuses it there.
+- **With no `offset:`**, the copies fill the path, both ends included, as on a chart. A closed path
+  steps by `1 / N`.
 
-**And nested stamps carry rigs correctly.**
-`mirror axis:x of { linear count:3 … of { leg(lift: gait) } }` over a coupled
-sub-shape yields six legs, `drivers: {gait → all six joints}`, mirrored pivots
-(+0.16 → −0.16), and hinge axes with their sense **preserved**
-(`[0.06,0,0]` → `[0.06,−0,−0]`) — the pseudovector law firing through two levels
-of nesting.
-
-So the true gap list is much shorter than "symmetry groups":
-
-| | status |
+| Question | Answer |
 |---|---|
-| straight-axis frieze / reflective wallpaper / dihedral, **incl. glide** | **authorable today**, rig-safe, verified |
-| **curved-rail** frieze | *not* safely authorable — a global reflection matrix cannot produce per-station LOCAL reflections; the only route is a computed `scale (1, 1−2·mod(i,2), 1)` before placing, which is W-RANGE-lint, drops `Field`, and skips the pseudovector law |
-| **marks** (the whole 2-D texturing case) | not authorable at all (finding 8) |
-| **lattices** beyond rectangular | not authorable (finding 6) |
-| **phase distribution** over an orbit | authorable only as hand arithmetic (Part D) |
-| the declarative *word* for any of it | absent |
-
-This inverts the justification. The feature is not buying new expressiveness for
-3-D parts. It is buying **the curved domain, the mark layer, the lattices, and —
-most importantly — a spelling the compiler can analyze** instead of arithmetic it
-cannot.
-
-### 0.2 The framing that makes Part A small
-
-The cheatsheet already says: *"A `Surface` is a 2-D placement domain with a chart
-χ:[0,1]²→Frame"* (`aitna_cheatsheet.md:397`). The whole of Part A is that
-sentence one dimension down:
-
-> **A `Path{Framed}` is a 1-D placement domain with a chart χ:[0,1]→Frame.**
-
-Every rule in "Mounting on a surface" then transfers verbatim: `at:` re-anchors,
-scalar `gap`/`offset` is a metric pitch and a ratio *range* fills the band,
-`of {…}`/`of […]`/`of {i -> …}` unchanged, element **sort** dispatches
-part-seat vs charted-mark, `attach` distributes over the stamp.
-
-### 0.3 The pit of success — what the corpus shows
-
-Two walkers, two spellings of the same idea, and the language has no opinion:
-
-- **`eval/programs/strider_body.aitna:36-42`** — the idiomatic one. Nested
-  `mirror axis:y of { mirror axis:x of { leg(…) |> move (corner_x, corner_y, …) } }`.
-  Declarative, rig-safe, four legs from one body. **But all four hips couple to
-  one driver, so they swing in unison — it cannot actually walk.** Per-copy phase
-  is not expressible without dropping to arithmetic.
-- **`eval/programs/millipede_drone.aitna`** — the hand-rolled one. Bilateral
-  symmetry is a `side: scale` **±1 multiplier threaded through six expressions**
-  (`roty (side * pi/2)`, `move (side * leg_len, …)`, `roty (side * lift)`, …),
-  which bypasses `mirror` entirely — so no pseudovector law, no `Uniform`, no
-  instancing, no rig. The gait wave is `let phase_step: angle = wave_turns * tau /
-  segments` then `gait + i * phase_step`, and the body centring
-  `-body_length / 2 + i * segment_gap` is recomputed inline in a second place.
-
-Nothing steers the second author toward the first spelling. `I-MIRROR` matches
-two *parts* related by a reflection — it cannot see a ±1 function parameter, and
-no rule at all sees `i * phase_step`. **That is the gap this plan is really
-about:** every hand-rolled angle, phase and sign is a place a mistake is
-inevitable and a static analysis is impossible.
-
-### 0.4 On index closures and cycles (settled 2026-07-26)
-
-An earlier draft argued that a cycle list cannot serve a parametric `count`.
-Wrong, and backwards: `of [a, b, …]` **loops when N > len and drops when N < len**
-by design (`aitna_cheatsheet.md:451-459`) — precisely so the count can vary
-during search and the author can extend the cycle later if they care. The cycle
-is the right tool for "which kind", and it handles parametric counts natively.
-
-Index closures stay necessary — continuous ramps and phase (`of { i -> disc (0.04
-+ 0.01*i) }`, `chain … of { i -> seg(bend: gait(phase - i*lag)) }`) cannot be
-enumerated. **But the index is also the language's weak spot.** `mod(i, 2)` to
-select a variety is an imperative habit and an anti-pattern here: it is opaque to
-every static rule, it is where sign and phase errors live, and it is *easier to
-type* today than the declarative form because the declarative form does not
-exist. Parts B, C and D are largely about making the declarative form the path of
-least resistance — after which `mod(i,2)`-as-a-selector becomes lintable
-(`I-BOND`, `I-FRIEZE`, `I-PHASE`) rather than idiomatic.
+| A-1 `along (edges(s))` | Yes: one layout per edge. `sweep` has the same rule |
+| A-2 closed rails | Step `L / N`. An `offset:` that does not divide a closed rail is `W-RAIL-SEAM`, and nothing snaps, because a silent change of a stated length is worse |
+| A-3 `offset:` or `pitch:` | `offset:`. `linear` has it already, on a face too |
+| A-4 which heads | `linear` only. `map` binds a value, `grid` and `ring` need two dimensions. Each of them refuses with a steer |
+| A-5 a bare `spread:` | It stays refused. No author asked, and one word with two units is a trap |
 
 ---
 
-## Part A — `along`: the 1-D placement domain clause
+## Part B — glide and turn
 
-The structural sibling of `on <surface>`:
+**R4: no new word.** A list in `of` is the glide, on a line and on a curve, for parts and rigs:
 
 ```aitna
-let seam: Path = catmull [(0,0,0.4), (0.35,0.10,0.4), (0.70,0,0.4)]
-
-part rivets = linear count:12 along seam of { rivet }        -- 12 seats, tangent-oriented
-part beads  = linear offset:0.04 along seam of { bead }       -- metric arc-length pitch (finding 7)
-part crest  = linear count:5 along (seam @ 0.2..0.8) of { … } -- sub-range for free
+part trail = linear(count: 14) along route of [boot, boot |> scale((1, -1, 1))]
+part run   = linear(count: 6, offset: (0, 0, -pitch)) of [link, link |> rotz(pi / 2)]
 ```
 
-### A.1 Why a clause, not a head
+The compiler reads the generator `G` from the list: entry 2 is entry 1 under one rigid map. This
+costs one lint and no syntax. **It changes a ruling.** On 2026-07-26 the user ruled that
+`turn:half` is in, for legibility. The reason stands, and the cycle now meets it. The word was
+also wrong for its own example: `hanging_chain` turns by a QUARTER.
 
-- **No new head, no parse hazard.** `along` is a cond-3 continuation word
-  (`GRAMMAR_SPEC.md:263-272`); putting it in head position, first token inside
-  parens (finding 2's spelling), is an ambiguity the clause position doesn't have.
-- **One branch in one function** — `_frames_for` already dispatches on
-  `n.clause_expr.get("on")` (`evaluator.py:2659`).
-- **The FrameSet form comes free.** A bare combinator with no `of` already
-  evaluates to its FrameSet (`evaluator.py:2988`), so
-  `let stations = linear count:12 along seam` is reusable via `place stations of
-  {…}`. The clause form **subsumes** the brief's spelling.
+- **`I-CYCLE`** (new lint) replaces `I-FRIEZE`. It fires on `mod(i, k)` that selects a variant, a
+  sign or a fixed angle, and it writes the list. It fires on `hanging_chain` today.
+- **The cheatsheet gets one line:** "`scale((-1, 1, 1))` makes ONE mirrored copy".
+- **`shift: half`** is not a separate argument. `bond: running` is that shift.
 
-### A.2 Spacing: inherit, don't invent
-
-`along` is a 1-D chart, so the chart spacing rules apply unchanged
-(`aitna_cheatsheet.md:555-568`): scalar = pitch, ratio range = fill, `at:`
-re-anchors, bare `count:` fills `0..1`. `linear`'s `offset:` already means "scalar
-arc-length pitch along u" in `on S` mode.
-
-### A.3 The side reference must be explicit
-
-`track_z_y` (finding 7) is the wrong default here: on a symmetric layout its
-degeneracy is not a cosmetic wobble, it **silently swaps which side copies land
-on**. Proposal: `up:(0,0,1)` (default world `+Z`), `side = t̂ × up`, warn when a
-tangent approaches the reference. With a host (Part E) the host normal supplies it
-exactly.
-
-### A.4 Open questions
-
-1. **A-1: `along (edges s)`.** `edges` → `[Path]`, so the group-map rule gives a
-   layout per edge — "rivets down every seam" for free. Feature or surprise?
-   (`sweep … along (edges …)` already answered "feature".)
-2. **A-2: closed rails.** Does `count:N` on a closed rail use period L/N
-   (endpoint-exclusive, as `_axis_positions` already does for a periodic chart
-   axis, `evaluator.py:2864-2880`)? Does a non-dividing `offset:` warn or snap?
-3. **A-3: `offset:` vs `pitch:`.** Consistency with `linear` says reuse
-   `offset:`; readability on a curve may want `pitch:`. Decide once.
-4. **A-4: which heads accept `along`?** `linear`/`map` clearly; `grid`/`ring`/
-   `radial` are meaningless on a 1-D domain — refuse with a steer.
-5. **A-5: bare span-fill `spread:` (deposited 2026-07-29, UNRATIFIED).** Bare
-   `grid`/`linear`'s `spread:` is currently refused outright (DECISIONS.md
-   "Bare `grid`/`linear`'s `at:`/`spread:` no-op", 2026-07-29 — free space has
-   no bounded [0,1] domain for the CHARTED ratio-fill spelling to normalize
-   against). A later feature could give bare `spread:(a..b)` its own, DIFFERENT
-   meaning: an ABSOLUTE span-fill — "lay the row/lattice out so it spans exactly
-   `a..b`" (worldspace units, not a ratio), which `along`'s own spacing story
-   (A.2 above) would want too. If this lands, it is a NEW capability on the name
-   the bare-mode refusal currently owns outright, not a loosening of the
-   refusal's shape — beware the normalized-vs-absolute UNIT PUN this creates
-   against charted `spread:` (ratio-space, §3.8 combinators/marks tables,
-   `aitna_cheatsheet.md`): the same call-site spelling `spread:(a..b)` would mean
-   "fill the [0,1] chart between ratios a and b" when charted vs. "span exactly
-   from world position a to b" when bare — two genuinely different units behind
-   one keyword, disambiguated only by mount mode. Needs its own decision before
-   landing, and probably its own naming scrutiny (`span:` instead of `spread:`
-   for the bare/absolute sense would sidestep the pun entirely).
+| Question | Answer |
+|---|---|
+| B-a does a glide halve the pitch or double the stations? | Neither. `count` counts the prints, each step moves one pitch, and the pattern repeats after two |
+| B-b `mirror(plane(…))` | Keep `normal:` and `at:`. The TODO entry "first-class `plane` syntax" owns the wider question |
 
 ---
 
-## Part B — the one generator composition can't express
-
-Given §0.1, this Part shrinks to two things.
-
-**B-1: `shift:` — the half-lattice offset.** The only generator no composition
-expresses declaratively. It is also, once Part C exists, *mostly sugar over
-bonds* (`bond:running` IS `shift:half` wearing the name people ask for), which is
-a good sign it is the right primitive rather than a feature.
-
-**B-2: local-frame reflection on a curved rail.** The thing composition genuinely
-cannot do (§0.1): a per-station reflection about the station's own plane.
+## Part C — lattices and bonds
 
 ```aitna
-part tracks = linear count:12 along seam glide:side of { boot }
-part rivets = linear count:12 along seam mirror:side of { rivet }
+part bricks = grid(rows: 9, cols: 6, gap: (0.225, 0.075), bond: running) of { brick }
+part cells  = grid(rows: 7, cols: 9, gap: 0.1, bond: hex) of { cell }
+part floor  = grid(rows: 8, cols: 8, gap: (0.20, 0.05), bond: herringbone) of { plank }
 ```
 
-`side`/`normal` name axes of the **local** frame, never the world — the same move
-the surface charts made (`normal:(0,0,1)` names a face in the host's own frame).
-No lateral-offset knob: the element is authored off to one side and the reflection
-produces the other, exactly as `mirror axis:x of { wing }` already reads. And the
-reflection-aware `_apply_mat` must be hoisted out of `_call_mirror` into `_stamp`
-so reflected copies run the pseudovector law — non-negotiable, it is the *"real
-shipped bug, found the first time `mirror` replicated a rig"*
-(`operational_semantics.md:157-162`).
+The cold authors did not write a bond word, and they built each wall correctly, in 4 to 6 parts.
+So `bond:` saves lines and gives the compiler the lattice. It does not remove an error that
+authors make. The hexagonal case is harder by hand (`√3 / 2`, and a turn of each cell), and no
+brief of the round tested it.
 
-**B-3: `turn:half` is IN — ruled 2026-07-26 (Alex).** Not for new capability but
-for legibility: `mod(i,2)*(pi/2)` (`hanging_chain.aitna:42`) is unintelligible at
-a glance and mistake-prone, and it is the exact shape `I-FRIEZE` would suggest a
-rewrite for. The declarative word is the point.
+- **C.1, `dist: hex`**, on `scatter`, `panel` and `fracture` lands with `bond: hex`.
+- **C.3, `layers:` and `pack:`**: PARKED. Trigger: an asset that needs a space frame. `connect`
+  already draws the struts. When it lands, the refusal of a 3-tuple `gap:` becomes conditional: a
+  2-tuple without `layers:`, a 3-tuple with it. Do not delete the refusal.
+- **Space groups** stay out.
 
-**B-4: `mirror` gains `at:` — and its `normal:` is silently wrong off-cardinal.**
-These are one fix, because the current representation cannot express either.
-`_mirror_scale` (`evaluator.py:3315-3325`) returns a **diagonal scale**, built by
-negating every component of `normal:` that is non-zero. So:
-
-| spelling | today's matrix | what it actually is |
-|---|---|---|
-| `mirror axis:x` / `normal:(1,0,0)` | `diag(−1,1,1)` | correct reflection |
-| `normal:(1,1,0)` | `diag(−1,−1,1)`, **det = +1** | a **180° rotation about Z** — not a reflection at all |
-| `normal:(1,1,1)` | `diag(−1,−1,−1)`, det = −1 | point inversion, not a plane reflection |
-
-Measured 2026-07-26: `mirror normal:(1,1,0) of { … }` checks **VALID with no
-diagnostics** and emits `diag(−1,−1,1)`. A chiral part comes back with its
-handedness unchanged, and because the pseudovector hinge law keys on `det = −1`
-(§3.2.1) it does not fire — so a rigged mirror across an oblique plane is
-silently wrong in both geometry and rig. Wanting `at:` (a plane that isn't
-through the origin — a common, legitimate ask) and fixing the oblique normal are
-the same change: replace the diagonal scale with a Householder reflection
-`I − 2n̂n̂ᵀ`, conjugated by `T(at)` when given. A diagonal cannot represent either
-one. Filed as a bug in TODO; the plane-spec design belongs here.
-
-**STATUS 2026-07-28: the bug half is FIXED** — Householder `I − 2n̂n̂ᵀ` landed in
-both front ends, with `at:(p)` as a point-on-plane named arg (`T(p)·H·T(−p)`;
-DECISIONS.md "mirror is a Householder reflection"). What remains HERE is only
-the open spelling question B-b below: whether `mirror` should ALSO accept a
-`plane` VALUE. That is unratified — nothing beyond the point-`at:` form is
-implemented.
-
-### B.5 Open questions
-
-1. **B-a: does `glide` halve the pitch or double the stations?** The p11g reading
-   is the former, the `mirror:` reading the latter. They must not be confusable.
-2. **B-b: `at:` spelling** — `mirror normal:(n) at:(p)`, or accept a `plane`
-   value (`mirror (plane normal:… at:…)`, which `_call_section` already parses
-   for a different op, `evaluator.py:2340-2349`)? The `plane` form reuses an
-   existing value shape and reads better for a named plane.
-   **Broadened 2026-07-28 → TODO.md "first-class `plane` syntax for mirror and
-   friends"**: uniform `plane` spelling across mirror/section/halfspace (layer 1)
-   and a real bindable/transportable Plane value (layer 2). The frieze/glide
-   generators here should consume whatever that lands.
+| Question | Answer |
+|---|---|
+| C-a `bond:` or `lattice:` | `bond:` only. Two words for one argument would need a rule to choose |
+| C-b does a bond change the count? | Yes: an odd row has one copy fewer, so each row stays inside the extent. All four walls of this plan do that. The author adds the half bricks as a second layout |
+| C-c `bond:` on `linear` | `E-ARG`, with the cycle as the steer |
+| C-d hex on a closed chart | A row closes by itself at any `cols`, and it keeps its full count there. Only a chart that is closed in `v` (a torus) needs an even number of rows: `W-RAIL-SEAM` |
 
 ---
 
-## Part C — lattices and bonds (promoted: this is worth more than Part B)
+## Part D — phase
 
-Nobody asks for p4g. They ask for **brick, hex, scales, herringbone, basketweave,
-staggered**. Those are lattice + motif orientation, several are wallpaper groups
-in disguise, and the artistic name is what an agent will actually be steered by.
-
-Three extensions, rising value:
-
-**C.1 `dist:hex` on `scatter`/`panel`/`fracture`.** These already take
-`dist:jittered|poisson|voronoi` / `grid|voronoi|poisson` (`vocab.py:256-260`) — a
-hex entry is one more branch in an existing enum slot, and gives honeycomb
-panels, hex grilles, scale fields. Nearly free; `panel dist:hex` is a constantly
-requested look.
-
-**C.2 `grid` gains a bond word:** `bond:stack|running|hex|herringbone|basket`
-(default `stack` = today's behaviour). Mechanically a per-row offset injected into
-`_axis_positions`' output plus a per-copy θ for the woven ones — a small change in
-`_chart_layout`'s grid branch (`evaluator.py:2925-2938`) and its world twin
-`_frames_grid`. Note `_chart_layout` already returns a θ per copy and the grid
-branch always sets `0.0`, so herringbone/basket have somewhere to put their
-rotation with no new plumbing.
-
-**C.3 A third axis.** `layers:` (or `levels:`) plus `pack:cubic|bcc|fcc|hex` for
-the close-packings. **The payoff is that `connect` already exists**
-(`connect ringTop ringBot with strut box 0.16`), so lattice layers + `connect`
-gives space-frame trusses, octet lattices and 3-D-print infill with **no new
-operator at all**.
-
-**`gap:` is a separate concern from the axis count — do not conflate them.**
-`gap:` is the **metric pitch** mechanism: the distance between adjacent frame
-positions. It is load-bearing, not decorative — a chart-free `grid rows:2 cols:2
-of { cube 0.05 }` does not say where the row and column lines *are*. A grid gets
-its metric exactly two ways: from a **charted host** (or a sub-patch of one,
-which supplies the extent the layout divides), or from an **explicit `gap:`**
-between frames. So finding 6's z-drop is a defect in the pitch mechanism, on its
-own terms, and its fix is a `gap:` decision — *not* blocked on, and not the same
-question as, a third axis. If C.3 later lands, the z slot acquires a meaning it
-does not have today; until then a third component has no axis to price and should
-be **refused loudly** rather than truncated. Filed in TODO on that footing.
-
-**Status (2026-07-28): the refusal shipped** (TODO decision 1) — a bare `grid`'s
-literal 3+-tuple `gap:` is `E-ARG` in both the reference checker and the Rust
-port, with a runtime backstop for a non-literal gap in both evaluators. It is
-deliberately NOT wired to `layers:` (which doesn't exist yet) — **when `layers:`
-lands, this gate must become CONDITIONAL by mode: a 2-tuple `gap:` stays legal
-WITHOUT `layers:`, and a 3-tuple becomes legal WITH `layers:`** (the z slot then
-prices the layer pitch). Never delete the refusal outright — gate it on whether
-`layers:` is present. Comments recording this constraint live at both refusal
-sites (`checker.py` `_inf_Call`, `rust/aitna-core/src/sem.rs` `infer_call`) and
-their runtime backstops (`evaluator.py::_frames_for`, `compile.rs::grid_gap`).
-The CHARTED `grid … on S` mode has the same defect (`_chart_layout`/
-`chart_layout_grid` silently slice a 3-tuple `gap:`/`spread:` too) and was left
-untouched — narrower scope than this fix; folds into TODO decision 2.
-
-**Space groups: skip.** 230 of them; the honest use cases are crystal models
-(niche) and things nobody would reach for a group name to express. The 3-D
-*lattice packings* are the useful abstraction, and C.3 is them.
-
-### C.4 Open questions
-
-1. **C-a: `bond:` vs `lattice:` vs both.** A bond is a lattice plus a motif
-   convention. Is `bond:hex` the same thing as `lattice:hex`, or does `bond`
-   imply the woven/oriented ones and `lattice` the basis?
-2. **C-b: does a bond change the COUNT?** A running bond's odd rows may need one
-   fewer element to fit the same extent. Refuse, clip (existing `W-LAYOUT`
-   overflow, `evaluator.py:2942`), or vary per row?
-3. **C-c: is `bond:` legal on `linear`?** A 1-D bond is just `shift:`.
-4. **C-d: hex on a periodic chart** (a cylinder wall's u) — the row offset must
-   land on the seam commensurably or the pattern breaks at the wrap. Same parity
-   family as A-2 and `W-FRIEZE-WRAP`.
-
----
-
-## Part D — phase distribution over an orbit (the rigging half)
-
-This is where the hand-rolled arithmetic is worst (§0.3) and where the
-group-theoretic core pays off most directly. A gait phase distributed over a
-symmetric family is a map from the family's orbit to the phase circle — the same
-object the layout already knows.
+**R5: `phase:` is an angle per copy, and copy `i` runs LATER by `i` steps.**
 
 ```aitna
-part legs = mirror axis:x of { linear count:3 along spine of { leg } }
-            phase:wave turns:1.6 -> gait          -- sketch, spelling wide open
-part quad = mirror axis:y of { mirror axis:x of { leg } } phase:opposed -> hip_swing
+part legs = mirror(axis: y, phase: pi) of {
+  linear(count: 2, offset: (wheelbase, 0, 0), phase: pi) of { leg(phase: gait) } }
 ```
 
-| word | meaning | replaces |
-|---|---|---|
-| `phase:wave [turns:k]` | offset `i·k·τ/N` along the translation orbit | `millipede_drone`'s `wave_turns * tau / segments` then `gait + i * phase_step` |
-| `phase:opposed` | alternate ±, i.e. the reflection generator carries a half-turn of phase | `mod(i,2)*pi`; and it is what `strider_body` needs to actually walk |
-| `phase:even` | `i·τ/N` | the common special case of `wave` with `turns:1` |
+**Meaning.** The body of copy `i` is evaluated with the clock `c` replaced by `c − i·step`. The
+clock is the one `loop` parameter of sort `angle` that the body reads. Zero or two such
+parameters is `E-PHASE`, which names them. Nested layouts add their offsets.
 
-The claim worth testing: **a symmetric family's phase offsets are derivable from
-its symmetry group, not authored.** A translation orbit of length N gives the
-wave; a reflection generator gives the opposed pair; a rotation of order n gives
-`τ/n` steps. If that holds, `phase:` is not a new computation — it is reading the
-structure the layout already declared, which is exactly the argument for keeping
-the group in the core.
+**The case against it, stated plainly.** The proposed order put `phase:` first, as a small slice
+of high value. The round does not support that. Three of three authors wrote the arithmetic
+correctly, and a phase cannot repair a layout that cannot walk. What the argument adds is
+analysis: the compiler can check that a ring closes, and it can use a half turn to halve a review.
 
-### D.1 Open questions
+| Question | Answer |
+|---|---|
+| D-a spelling | A named argument on the layout head. Both second choices of the cold authors have this form. No words `wave`, `opposed`, `even`: an angle says all three |
+| D-b E-ANIM | Legal. The parameter still drives rigid maps only. The five rebuilt and cold walkers have this form today, and in each one the driver reaches all of its joints |
+| D-c layout or sub-shape | The layout holds the offset. The sub-shape keeps `-> dof = expr` |
+| D-d `chain` | The same `phase:`. The deflections add along the chain, and the clock offsets are independent of that |
 
-1. **D-a: spelling and attachment point.** A named arg on the stamper? A clause?
-   How does it name which driver it distributes (`-> gait`, or by reference)?
-2. **D-b: interaction with E-ANIM.** A phase-offset driver still feeds only rigid
-   transforms — confirm the derived per-copy phase stays on the legal side of the
-   animation contract rather than becoming a per-copy geometry arg.
-3. **D-c: does this belong on the layout or on the SUB-SHAPE instance?** Today
-   the offset is applied at the call (`leg(lift: gait + i*step)`). Moving it to
-   the layout is what makes it analyzable; confirm it doesn't fight the existing
-   coupled-DOF model (`-> dof = expr`).
-4. **D-d: `chain`** is a sequential fold with compounding deflection
-   (`aitna_cheatsheet.md:1116-1125`) — is its lag the same `phase:` concept or a
-   different one?
+**Checks:** `W-PHASE-SEAM` when `count · step` on a ring is not a whole number of turns, and for a
+step on `mirror` that is not `0` or a half turn. Both can fire on `gait - i * step` in the source
+TODAY, without the argument. Build the check first.
 
 ---
 
-## Part E — `S @ <chart-path>`: the lift (the texturing keystone)
+## Part E — `S @ path`: a curve in a chart
 
-The 2-D texturing case is unreachable, and not because of symmetry: marks come
-only from the four heads (finding 8) and **there is no way to name a curve in a
-chart**. `@` already means "sample this domain" at every dimension — `path @ t`,
-`path @ a..b`, `surf @ (u,v)`, `surf @ (a..b, c..d)`. One more step:
+Not in 0.3. `linear … along` needs a path in space, and the smooth-loft plan
+([2026-12-28](2026-12-28-smooth-loft-and-surface-regions.md)) owns regions of a surface.
 
-```aitna
-surface hull_side = planar on hull normal:(0,1,0)
-let    trim: Path = hull_side @ (catmull [(0.1,0.5), (0.5,0.8), (0.9,0.5)])
-
-surface braid = linear count:24 along trim glide:side of { quad 0.02 0.06 }
-emboss  braid depth:0.004 with:brass
-```
-
-It pays three times: the layout gets an unambiguous basis for free (normal = face
-normal, side = in-surface — A.3's heuristic disappears), `sweep (disc r) along
-trim` becomes a decorative piped edge on an arbitrary surface curve, and `travel`
-can drive a part along one.
-
-### E.1 Open questions
-
-1. **E-a: the spelling** — `S @ (<2-D-point path>)`, or interpret `along <path>`
-   as chart-space whenever the layout also carries `on S`, or a distinct
-   chart-path sort?
-2. **E-b: what sort comes back?** A world-space `Path{Framed}` (composes with
-   `sweep`/`travel` at once) or a surface-bound path that remembers its host
-   (needed for the host normal and for staying in chart coords)?
-3. **E-c: metric hosts only** in v1, matching the existing relief rule
-   (`aitna_cheatsheet.md:709`)?
+| Question | Answer |
+|---|---|
+| E-a spelling | `face @ (catmull([(10%, 50%), (50%, 80%)]))`: `@` samples a domain at each dimension |
+| E-b the sort | `Path{Framed}` whose up direction is the normal of the host. Then `sweep`, `travel` and `along` work with no change |
+| E-c hosts | Metric hosts first, as for relief |
 
 ---
 
-## Part F — marks: the missing branch, and marks as heightmaps
+## Part F — marks
 
-### F.1 `scatter` of a profile — an obvious missing branch
+**F.1, a scatter of marks, stays here.** `scatter(…) on top of { disc(0.02) }` is `E-SORT`, but the
+evaluator already computes the place, the turn and the scale of each element. It is one more head
+in a gate. It lands with `dist: hex`.
 
-`scatter … on top of { disc 0.02 }` refuses with `E-SORT` ("the target must be a
-charted mark; got a Group"). Yet `_call_scatter` (`evaluator.py:2808-2851`)
-already computes chart (u,v), a per-element θ, and a per-element scale, and
-`ChartedMark` already carries `anchors`/`variants`/`thetas`
-(`evaluator.py:48-55`). It is a missing branch in `_distributed_mark_type`'s head
-gate (`checker.py:526`), not a missing design — and it is the highest-value one:
-scattered pits, rust, pocks, wear patches, cobble decals, freckles. The
-distributions (`jittered`/`poisson`/`voronoi`, plus `hex` from C.1) are already
-the right models for it.
+**F.3, a height that varies over a mark, moves to the field plan**
+(`2026-12-29-field-sort.md`, on the branch `ccr-b066933e-ni95f4`). That plan has the operation:
+`under`, `{(u, z) : 0 ≤ z ≤ h(u)}` over a chart. Two scalar algebras for one height would be a
+defect. The reasoning below goes with it.
 
 ### F.2 What relief accepts today
 
@@ -501,71 +368,32 @@ which lands on the **ε-equivalence** side of the verification boundary
 constant case on the exact path, add a tessellated path for the continuous case,
 and the algebra above is what says they compose.
 
-### F.4 Open questions
+**Answers, for the field plan to confirm.**
 
-1. **F-a: spelling.** `emboss m depth:0.03 height:(texture pattern:noise
-   scale:8)`? Or does `with:` do double duty (a Material already carries a
-   `normal:` bump — reading its height channel as the displacement would be
-   uncannily neat, and possibly too implicit)?
-2. **F-b: does the mark's `finish` texture double as the height source**, or must
-   they be separate values? Coupling them means one authored image is both the
-   look and the shape; decoupling means a smooth relief can carry a busy texture.
-3. **F-c: resolution knob** — per-mark, per-part, or a global build setting? It is
-   a mesh-density parameter, so it must not silently affect the byte-exact tier.
-4. **F-d: a continuous mark overlapping a constant one.** The algebra says just
-   add; the realizer must promote the whole interacting group to the tessellated
-   path. Confirm that is acceptable rather than a refusal.
-5. **F-e: should `emboss`/`engrave`/`finish` accept a GROUP of marks?** That is
-   the structural blocker behind `map (faces s) of { … mark … }` ("the same badge
-   on every face", which today fails twice — the closure's `f` types as the whole
-   closed shell, and a Group of marks isn't a mark). Bigger than adding a head to
-   a list: it changes what a relief target *is*.
-6. **F-f: which other footprint prims** does the continuous case unlock cheaply?
-   The `disc`/`quad`-only restriction exists because the arrangement needs exact
-   outlines; a tessellated path may not care.
-7. **F-g: the texture EXPRESSION language.** Whatever spelling F-a picks, the
-   height source's authorable form is constrained by a ratified direction
-   (`DEFERRED.md`, "Channel-vector sorts (`Color`, chart-space UV)", Alex
-   2026-08-02): procedural texture generation is the SAME language plus
-   dedicated channel sorts bound inside a closure block — not a sublanguage.
-   The block is the binding site for `uv`/`Color` values; component-wise ops
-   ride those sorts (per DECISIONS, "Vector arithmetic"), so no operator
-   scoping and no second grammar. A texture block denotes an exact function
-   of the chart domain; the realizer samples it (the D1–D5 stance — which is
-   also what F-c's resolution knob must not disturb). This Part is that
-   direction's first consumer, so its design work should mint the sorts.
+| Question | Answer |
+|---|---|
+| F-a, F-b, F-g the source of the height | `depth:` takes a field of distances: `emboss m depth: 0.004 * pattern(noise, scale: 8)`. It is separate from the paint, and it needs no new argument and no second language |
+| F-c resolution | No knob on the mark. One tolerance, as for curves (the engine-ready export plan) |
+| F-d a varying mark over a constant one | Add them, and promote the group to the tessellated path |
+| F-e a group of marks as a target | Not now. `map` over faces needs the value-returning `map` first |
+| F-f other footprints | Any flat region, once `depth:` takes a field |
 
 ---
 
-## Part G — path framing done right, and the paths we can't author
+## Part G — path framing, helix, screw
 
-Raised 2026-07-26 (Alex): *did we half-bake the path framing, and do we need to go
-back and do it right?* Short answer: **yes for layouts, and the reason it hasn't
-bitten harder is that the one existing consumer documented its way around it.**
+### G.1 One frame law
 
-### G.1 The state of path framing — Aitna already has TWO conventions
+**R1.** Four pieces of code frame a path today.
 
-**The decisive finding (2026-07-26): `sweep` and `travel` frame the same rail
-differently, and `sweep` already does it right.**
-
-| consumer | law | where |
+| Consumer | Law | Defect, measured in the Rust kernel |
 |---|---|---|
-| **`sweep`** | **parallel-transport / rotation-minimizing frame** — seeded from a world-up reference, each frame the previous one rotated by the minimal rotation aligning successive tangents; **plus a holonomy-closing pass** on closed rails, unwinding the residual drift linearly by arc-length so the section lands back on the seed at the seam | `bpy/realize.py:168-200` (`_section_frames`) |
-| **`travel`** | `track_z_y` — a per-sample track quaternion (`+Z` on the tangent, `+Y`-up-ish roll), a verbatim port of Blender's *object-constraint* utility `to_track_quat("Z","Y")`. No continuity guarantee | `rigmath.py:17-23`, `:84-118` |
+| `sweep` (`realize.rs` and `realize.py`, `section_frames`) | parallel transport; a closed rail unwinds the rest of the turn | the seed switches at a slope of 64° |
+| a layout on a swept ribbon (`chart.rs` and `chart.py`, a second copy) | parallel transport, with NO unwind | on a closed rail that is not flat, each copy tilts 22° against the mesh that it sits on. Open and flat rails: 0° |
+| `path @ t`, so `align` and `attach` | world up, or world X past a slope of 64° | on a semicircular arch, copies step by 15° and then ONE step is **180°**. Two rails at 63° and 65° give opposite rolls |
+| `travel` (`track_z_y` in `rigmath`, `pose.mjs`) | the track rule of Blender | no promise of continuity near vertical |
 
-So a part **swept** along a rail and a part **travelling** along the same rail do
-not agree on the frame. Worse, `_section_frames`' docstring records the exact bug
-the RMF fixed: *"the old per-point world-up reference flipped (z→x) the instant
-the tangent passed ~63° off horizontal, snapping the section ~90°"* — that is
-precisely `track_z_y`'s failure class, **already hit, already fixed, on one side
-only.** `travel` still carries it as a documented caveat: *"this roll is
-heuristic, not parallel transport — keep travel-path tangents away from ±Z (the
-conveyor vertical-riser lesson)"*.
-
-There is an architectural inversion too: the **better** law lives in the
-non-portable, non-pinned Blender backend, while the **worse** one is the pinned
-cross-language contract (`golden/rigmath_golden.json`, re-implemented in
-`ide/src/pose.mjs`).
+AF-212 holds the second and the third row.
 
 ### G.1.1 What everyone else does
 
@@ -611,93 +439,30 @@ before any of it is cited in `spec/`.)
   degeneracy is worth more to an agent than a familiar knob, and the knob can
   exist anyway as an explicit mode.
 
-### G.1.3 Proposed position — unify on the RMF, retire `track_z_y`
+**Proposed.** Move the law of `sweep` into `rigmath`, pure and pinned, and let all four read it.
+The default seed is world up, projected off the first tangent, at every slope. So the switch at
+64° goes away. One start stays singular in any law: a path that begins exactly vertical has no
+"up", and it takes world X. `roll: θ` turns the seed, and `up: v` replaces the law (Part A).
+Retire `track_z_y`.
 
-Ratified premise (Alex, 2026-07-26): goldens and the JS port are re-mintable; the
-language is unreleased and in active development, so **long-term correctness beats
-contract inertia.** Given that, the earlier "keep `track_z_y`, add a mode"
-position is the wrong trade. Instead:
+**What moves:** the axis that follows the path does not (`align` and `travel` keep +Z on it), but
+the roll does on steep paths. `rigmath_golden.json`, `ide/src/pose.mjs` and the wire goldens with a
+steep path change. The wire does not carry the law, so a reader of version 7 would pose a `travel`
+part differently: this is a major version, and it should share a release with another one.
 
-| framing | law | status |
-|---|---|---|
-| **`transport`** (DEFAULT, all consumers) | the RMF `sweep` already implements — parallel transport + closed-rail holonomy closure | promote `realize._section_frames`' law into `rigmath` (pure, portable, pinned) and make `travel` consume it |
-| `up:(v)` | `side = t̂ × v`, orthonormalized | explicit mode — the CAD "keep normal constant" / guide-reference answer, and what a host surface supplies for free (A.3, Part E) |
-| `roll:θ` | seed rotation at `t = 0` | the twist knob every tool in families 1–3 exposes; also G-b's holonomy seed |
-| ~~`track`~~ | `track_z_y` | **retire.** Its only claim was being the shipped golden |
+### G.2 and G.3 — helix and screw
 
-Why this is cheaper than it looks: the law is already written and already
-debugged, in the same repo, with the closed-rail case handled. Unification is a
-*move plus a re-mint*, not a new algorithm. And it removes a real semantic
-divergence rather than adding a mode to paper over one.
+**R6.** `helix(radius: r, pitch: h, turns: n)` is a path constructor beside `arc`, with its axis
+on +Z. Then a coil spring is `sweep(disc(0.008)) along helix(radius: 0.1, pitch: 0.03, turns: 5)`,
+`turns` can be a `param`, and `travel` along it is a screw motion. A thread and an auger are a
+sweep too. A separate `screw` head waits for a profile that a sweep cannot carry.
 
-**Continuity of look:** seeded world-up-ish, the RMF agrees with `track_z_y` on
-well-behaved horizontal-ish rails — where most existing assets live — and stays
-correct where `track_z_y` falls apart. Expect the golden diff to be small and
-concentrated on steep/vertical tangents, which is exactly the set whose old values
-were wrong.
-
-**One residual wart to fix while unifying, not inherit:** the seed is chosen by a
-hard branch — `ref = (0,0,1) if |t₀.z| < 0.9 else (1,0,0)` (`realize.py:187`). That
-is a *discontinuity in the seed*: two nearly-identical rails either side of the
-threshold get frames ~90° apart. The seed must be either explicit (`up:`/`roll:`),
-host-derived (Part E), or continuously interpolated — a threshold flip is the same
-bug class one layer up.
-
-### G.2 A parametric helix is currently unauthorable
-
-Measured 2026-07-26. The cheatsheet points authors at
-`catmull [(r*cos(0), r*sin(0), 0), (r*cos(t), r*sin(t), h), …]` for a helix
-(`aitna_cheatsheet.md:71-72`), and the point *values* may indeed be computed. But
-the **list itself must be a literal**: `catmull`/`polyline` take a single list
-literal, and there is no way to generate one. `map count:20 of { i: index ->
-(x,y,z) }` yields a `Group`, not a list of points, so:
-
-```aitna
-let pts = map count:20 of { i: index -> (r*cos(i*tau/10), r*sin(i*tau/10), i*0.01) }
-part spring = sweep (disc 0.008) along (catmull pts)
--- E-ARG: catmull takes a single LIST of points: `catmull [(x,y,z), …]`
-```
-
-So a coil spring's every sample must be hand-typed, and its **turn count cannot
-be a `param` at all** — changing the turns changes the number of source lines.
-That is not "awkward", it is outside the parametric model. Three of the most
-ordinary mechanical forms there are — a coil/compression spring, a threaded
-fastener, an auger/screw conveyor — are all blocked on the same thing.
-
-### G.3 What to add
-
-1. **`helix` as a path constructor**, the natural sibling of `arc`:
-   `helix radius pitch turns` (spelling open), a `Path{Framed}` like every other.
-   Everything downstream then works with no further change — `sweep (disc r)
-   along (helix …)` is a coil spring, and `travel` along it is screw motion for
-   free (`travel` already maps `+Z` to the tangent).
-2. **A `screw`/`twist` operator** — the missing sibling of `revolve`. `revolve`
-   lathes a profile about `+Z` with zero rise; a screw is the same sweep with a
-   rise per turn (a thread, an auger flight, a twist-extruded column). Strong
-   candidate to be *defined as* `sweep … along (helix …)` plus a Family 5
-   fusion law rather than a separate kernel.
-3. **`transport` framing (G.1)** — a helix's frame must not wobble, and its
-   correct roll is exactly the rotation-minimizing one.
-
-### G.4 Open questions
-
-1. **G-a: is a computed point LIST worth having in general?** A `helix`
-   constructor sidesteps the need for *this* case, but the underlying limit — no
-   way to build a list of N computed values — will recur (a parametric polyline
-   silhouette for `revolve`, a scatter of authored positions). Fixing the general
-   case is a language-level change (list comprehension / `map`-to-list) with much
-   wider blast radius than adding a constructor. Constructor first is the
-   defensible order; the general question should be recorded, not answered here.
-2. **G-b: does `transport` need a seed?** A rotation-minimizing frame is defined
-   up to its initial roll; on a closed rail it may not close (the holonomy
-   defect). Expose `roll:` at t=0, and decide whether a non-closing closed rail
-   warns or distributes the defect.
-3. **G-c: helix parameterization** — `pitch` (rise per turn) vs `height` (total
-   rise) vs both-with-a-constraint; and whether a conical/tapered helix
-   (`r0`→`r1`) is in v1 (it is what a clock spring and a tapered auger want).
-4. **G-d: does `travel` gain the framing choice too**, or does it stay pinned to
-   `track` forever? Adding the *option* to `travel` is additive; making
-   `transport` its default is a golden change and a separate decision.
+| Question | Answer |
+|---|---|
+| G-a a computed list of points | Yes, in its own plan ([value-returning map](2026-08-16-value-returning-map.md)). A helix still earns a word: it is exact, and a list of points is not |
+| G-b the seed | `roll:`, on `sweep`, `travel` and `along`. A closed rail spreads the rest of the turn, as `sweep` does |
+| G-c parameters | `pitch` and `turns`. The height follows. `radius_top:` for a cone, as on `cone` |
+| G-d `travel` | It takes the one law |
 
 ---
 
@@ -722,7 +487,7 @@ arithmetic. It surfaces as **frames and ratios**:
   as normalized positions.
 - `chain` already stacks copies **tip-to-tail off each copy's measured extent**
   (`aitna_cheatsheet.md:1118`; `evaluator.py` ~3214, `acc_z += (zmax − zmin) + gap`).
-  The author writes `chain count:5 of { seg }` and never sees a number.
+  The author writes `chain(count: 5) of { seg }` and never sees a number.
 - `spread:(a..b)` ratio-range fill, `count:` even division, `%` ratio literals.
 
 That is the pattern to hold: **measurement lives inside the combinator; the author
@@ -753,7 +518,7 @@ already computes arc-lengths in `chart.py`) and never hands the author a scalar.
   ε-equivalence boundary (`ROADMAP.md:33-56`). A build-time scalar whose value
   depends on the CSG kernel is not a scalar you want in a `let`.
 - **`distance(a, b)` is a mate**, and `attach`/anchors/`connect` own that
-  structurally — the whole point of `connect ringTop ringBot with strut` is that
+  structurally — the whole point of `connect(a, b) with strut(…)` is that
   the strut's length is *derived*, not authored.
 
 **Position (agrees with Alex's instinct, 2026-07-26):** ratio-based distribution
@@ -769,153 +534,84 @@ principle. None of Parts A–G needs it.
 
 ---
 
-## Eval-corpus targets
+## What the group in the core buys
 
-Concrete assets to author, grouped by what unlocks them. These are the
-deliverables that prove each Part and the material the front-end gates read;
-several double as gallery pieces. Marked ✎ where the asset is authorable *today*
-and should be written as the before/after partner for a lint (`I-*`) rather than
-waiting on the feature.
+1. **Lints on hand-written symmetry:** `I-CYCLE` (Part B) and `W-PHASE-SEAM` (Part D). Both need a
+   recognizer and no syntax.
+2. **Shared meshes for copies. This is the largest measured gain.** The copies of an orbit have one
+   mesh and `count` maps. AF-104, AF-113 and AF-120 ask for it: the six legs of `hexapod` take
+   2.03 MB of 3.36 MB, and one leg needs 0.34 MB. The exporter can key on the bytes of a mesh
+   without a group. A reflected copy needs the group: its bytes differ, and the map has
+   determinant −1.
+3. **A smaller collision review: less than the text of 2026-07-26 claimed.**
 
-**Part A — path domain**
-- `rivet_seam` — rivets at a metric pitch down a curved welded seam. The
-  motivating case; also the `offset:`-vs-`count:` demo.
-- `baluster_rail` — balusters along a curved handrail; a `linear … along` with a
-  sub-range (`@ 0.2..0.8`) so the run stops short of the newel posts.
-- `chain_link_run` ✎ — `hanging_chain` re-authored `along` a catenary instead of a
-  straight `linear` stack, with `turn:half` replacing `mod(i,2)*(pi/2)`. The
-  direct `I-FRIEZE` before/after.
-- `cable_cleats` — cleats clamping a cable that runs through a 3-D bend; the case
-  where A.3's side reference visibly matters.
+   | Asset | Pairs of parts | After the box test | Classes under the symmetry of the motion | Work left |
+   |---|---|---|---|---|
+   | `hexapod` | 10 585 | 794 | 404 | 51 % |
+   | `solar_concentrator` | 6 328 | 259 | 259 | 100 % |
 
-**Part B — glide / local-frame reflection**
-- `footprint_trail` — the canonical glide: boots alternating about a curved path.
-- `staggered_bolt_seam` — the structural pattern: two bolt courses offset by half
-  a pitch on opposite sides of a flange. `glide:side` on a real engineering form.
-- `oblique_mirror_probe` — a rigged part mirrored across a non-basis plane
-  (`normal:(1,1,0)`, `at:`). Currently a **silently wrong** result (B-4), so this
-  is a regression fixture as much as an example.
+   The box test already removes each pair of legs, so "one cell and its neighbours" saves nothing
+   there. The gain comes from the left and right mirror with a half turn, and it is an upper
+   bound: the moving track must share that symmetry. The mirrors of the solar plant follow the
+   sun, which breaks their ring. So this is a factor of 2 for walkers. Do not build it for 0.3.
+4. **Static checks:** the seam of a closed rail, a torus with an odd number of rows, the whole
+   number `k` of a woven bond.
 
-**Part C — lattices and bonds**
-- `brick_wall` — `bond:running` on a wall face; the bond word's reason to exist.
-- `hex_grille` / `honeycomb_panel` — `panel dist:hex`, plus a `grid bond:hex` of
-  real vents for the parts version.
-- `scale_cladding` — overlapping scales up a curved hull: `bond:hex` on a chart,
-  motif offset per row. The texturing case people ask for by name.
-- `herringbone_deck` / `basket_floor` — the two woven bonds, which are the
-  per-copy θ the grid branch already has a slot for.
-- `octet_truss` — `layers:` + `connect`: a space frame with **no new operator**.
-  The C.3 payoff, and a good stress case for part-count/instancing.
-- `stacked_crates` ✎ — a 3-D `pack:cubic` of cargo; today's hand-rolled nested
-  `grid |> move` stack is the before-picture.
+### Laws to add to `spec/aitna_equational_rewrites.md`
 
-**Part D — phase**
-- `strider_walks` ✎ — `strider_body` with `phase:opposed` so the four legs
-  actually gait instead of swinging in unison. The clearest single demonstration
-  in the whole plan: one word turns a static pose into a walk.
-- `millipede_declared` ✎ — `millipede_drone` re-authored with `mirror` for the
-  ±1 `side` parameter and `phase:wave turns:1.6` for `i * phase_step`. Every
-  hand-rolled angle deleted; the `I-PHASE`/`I-MIRROR` before/after.
-- `caterpillar_track` — a track whose shoe phase rides the same wave, to check
-  `phase:` composes with a closed rail (A-2 parity).
-
-**Part E — chart-path lift**
-- `hull_trim_braid` — a decorative embossed braid following a curve on a hull
-  side. The 2-D texturing motivating case, end to end.
-- `piped_edge` — `sweep (disc r) along (face @ curve)`: a raised piping bead
-  along an arbitrary surface curve. Falls out of E for free.
-- `panel_stitching` — a stitch mark run following a seam curve across a soft
-  panel; the flat-decal (zero-relief) version.
-
-**Part F — marks**
-- `rusted_hatch` — `scatter` of `disc` marks as engraved pits + a rust decal.
-  The F.1 branch's reason to exist.
-- `worn_deckplate` — a heightmap-driven emboss: one noise texture as the height
-  source with `depth:` as amplitude, over a `bond:` tread pattern. Proves F.3's
-  amplitude reading and the two-lowering split.
-- `cast_nameplate` — an image-luminance relief (raised lettering from a picture),
-  the case that currently needs `text` (blocked on a font backend, per DEFERRED)
-  and that a heightmap mark routes around.
-
-**Part G — helices and screws**
-- `coil_spring` — the headline: `sweep (disc r) along (helix …)`, turns as a
-  `param`. Currently unauthorable (G.2).
-- `threaded_bolt` — a `screw`/`twist` thread on a fastener shank; pairs with the
-  existing `chamfered_hex_nut`.
-- `auger_conveyor` — a screw flight in a tube, with `travel` along the same helix
-  driving the transported part. Proves the G.1 `transport` framing under motion.
-- `clock_spring` — a tapered/conical helix (G-c), if that lands in v1.
-
-### Composition examples — no syntax, real training material
-
-The lesser-used symmetries **should not get syntax** (§0.1: composition already
-expresses them correctly, including rigs), but they should be *written down*.
-Nothing in the corpus demonstrates them, so nothing teaches them — and an agent
-generating Aitna will reach for hand-rolled arithmetic instead of a two-word
-nesting it has never seen.
-
-Author these as a documented set, and consider promoting them to a library module
-alongside the existing mechanism primitives in `aitna/assets/lib/` (`ball_socket`,
-`clevis_hinge`, `u_joint`, `piston_ram`, `rail_slide`):
-
-| composition | group | worked example |
-|---|---|---|
-| `mirror ∘ radial` | dihedral `Dₙ` | a vaned impeller whose blades are chiral — mirrored pairs around the hub, not n rotated copies |
-| `mirror ∘ grid` | wallpaper `pm` | a tiled panel whose motif mirrors across every column seam (the seam-continuity case) |
-| `mirror ∘ mirror` | corner group `C₂ᵥ` | four-corner seating — `strider_body:36-42` is already this; document it as *the* idiom |
-| `mirror ∘ linear` + per-side index | frieze `p11g` (glide) | §0.1's verified spelling — the "you can already do this" reference |
-| `radial ∘ mirror` | `Dₙ` the other way round | shows the composition is not commutative and why |
-| `mirror ∘ chain` | a mirrored articulated pair | two tentacles curling in mirror image off one driver |
-
-Each wants: the composition, the group it denotes, the IR/rig evidence that it
-replicates correctly (pivots, `det`, driver fan-out), and a one-line note on when
-to reach for it. That set is small, cheap, and is the highest-leverage
-documentation in this whole plan — it converts "the language already does this"
-from a claim in a design doc into something an author or an agent can copy.
+- **Family 5:** `linear … along segment(a, b)` is `linear` with an `offset:`; `bond: running` is the
+  shift of odd rows; the cycle `[e, m(e)]` squares to a move of two steps.
+- **Family 4:** the relations of the generator table, and the phase rule. It now restricts the
+  phase of `radial_n` to the fundamental domain. That holds only for a phase that is a
+  homomorphism.
+- **Family 3, side condition:** `T(layout) = layout(T·)` for isometries and uniform scale only.
 
 ---
 
-## What the group-theoretic core buys (the analysis payoff)
+## Where this plan meets others
 
-The reason the surface words must denote a group and a lattice basis, not just a
-placement recipe:
+| Plan or entry | Who owns what |
+|---|---|
+| Field sort and core enumeration, 2026-12-29 (branch `ccr-b066933e-ni95f4`, not merged) | They own heights (F.3). **Their core has no layout.** §2 lists set operations, images, sweeps and fields, and the copies of a stamper appear nowhere. Add one row: *orbit*, generators × shape → shape, "exists as `linear`, `ring`, `grid`, `mirror`". A phase is their pullback along `Time` |
+| Value-returning `map`, 2026-08-16 | It owns computed lists (G-a) |
+| Resolution-invariant denotation, 2026-08-01 | A helix joins its table of curves. A frame by transport is an integral, so a copy on a curve is a float on the wire, as `align` is now. `W-ZFIGHT` reports such a pair as INEXACT |
+| Exact value layer (IR 6.0) | Bonds stay exact: halves and `√3` are in the number field |
+| Engine-ready export, 2026-12-28 | It owns shared meshes. This plan supplies the orbit |
+| Ordinal law (DECISIONS 2026-08-13) | Unchanged. `phase:` adds no binder. A bond numbers its copies row by row, and a shorter row leaves no gap |
+| `fix/unknown-named-args`, then `fix/silent-layout-words` | Each new argument is a row of `vocab.SIGNATURES`, and each bond word a row of `vocab.WORD_ARGS` |
 
-1. **Lint the hand-rolled form into the declarative one.** Recognize an orbit and
-   name its group: N parts related by transforms (`I-ARRAY` already does a weak
-   version), a `mod(i,k)` selector, a `side: ±1` parameter threaded through a
-   function (`millipede_drone`), an `i * (k*tau/n)` phase. Each becomes
-   `I-BOND`/`I-FRIEZE`/`I-PHASE` with a concrete rewrite. **`I-FRIEZE` fires on
-   `hanging_chain.aitna:42` on day one** — a good sign the rule is real.
-2. **Fundamental-domain reduction.** Family 4 already claims this for `radial_n`:
-   N copies × params collapse to one template + `{count, basis, generators}`, and
-   global phase restricts to the fundamental domain. Generalizing it needs the
-   group to be *in* the representation.
-3. **Cheaper physical lint.** The geometry lint's `mechanism` tier — "nothing
-   interpenetrates anywhere in the reachable DOF domain" (`README.md:79-83`) — is
-   combinatorial in part count. Under a known symmetry group you check **one cell
-   and its neighbours**, not N copies. That is a real asymptotic win, and it is
-   only available if the compiler knows the family is an orbit rather than N
-   coincidentally-similar parts.
-4. **Phase derived, not computed** (Part D).
-5. **Instancing** — one template + N stamp maps, `Uniform`, IR instance
-   boundaries. Already true for the existing combinators; the point is not to
-   lose it when the pattern gets richer.
-6. **Static checks that need the group:** seam parity on closed rails
-   (`W-FRIEZE-WRAP`), commensurability of a bond with a periodic chart (C-d),
-   side-reference degeneracy (A.3).
+---
 
-### Laws to add
+## Slices, in order
 
-- **Family 5 (fusion/definitional):** `linear … along (segment a b)` ≡
-  `linear count:n offset:v`; `glide² = T(pitch)`; `bond:running` ≡
-  `shift:half`; `mirror:side` factors as `place(along) ∘ mirror`; a `group:`
-  sugar (if taken) canonicalizes to generators.
-- **Family 4 (symmetry-as-equation):** the fundamental-domain reduction above,
-  stated for the frieze/wallpaper/lattice families as it already is for
-  `radial_n`.
-- **Family 3 side condition:** `T(family) = family(T·)` for isometries and
-  uniform scale only — a non-uniform scale destroys a mirror plane's
-  orthogonality and a lattice's basis angles.
+Each slice is useful alone. The order follows the evidence, and it differs from the order that was
+proposed for this revision (phase and running bond, `along`, glide, woven bonds, helix, layers).
+
+| Slice | Contents | Acceptance asset | Lint or check |
+|---|---|---|---|
+| **0, no syntax** | `I-CYCLE`; `W-PHASE-SEAM` on hand arithmetic; `I-INERT` for a bare call and through nested stampers (DEFERRED); the cheatsheet line on one mirrored copy; the composition set; repair `millipede_drone` | [dihedral_impeller](attachments/2026-07-26-symmetry/dihedral_impeller.aitna), [millipede_declared](attachments/2026-07-26-symmetry/millipede_declared.aitna) | the two codes |
+| **1** | One frame law, then `along` with `up:` and `roll:` | [footprint_trail](attachments/2026-07-26-symmetry/footprint_trail.aitna) with `along`; a rivet arch | `W-RAIL-SEAM`; no step of 180° on the arch |
+| **2** | `bond: running` and `hex`; `dist: hex`; a scatter of marks | [brick_wall](attachments/2026-07-26-symmetry/brick_wall.aitna), [hex_grille](attachments/2026-07-26-symmetry/hex_grille.aitna), a rusted hatch | `I-BOND` on a row shift with `mod(r, 2)` |
+| **3** | `helix` | a coil spring with `turns` as a `param` | the fold test of `sweep` |
+| **4** | `bond: herringbone` and `basket` | a deck and a floor | `E-ARG` when the brick is not `k : 1` |
+| **5** | `phase:` | [strider_walks](attachments/2026-07-26-symmetry/strider_walks.aitna) | `E-PHASE`; `W-PHASE-SEAM` reads the argument |
+| parked | `layers:`, `pack:`, `S @ path`, `screw`, a reduced review | — | — |
+
+What each slice changes:
+
+| Slice | Spec | Checkers | Kernels | Wire | Goldens |
+|---|---|---|---|---|---|
+| 0 | cheatsheet | 2 codes in both, `I-INERT` wider | none | none | comments of `millipede_drone` move its line numbers |
+| 1 | op-sem §3.5, §3.7, `travel`; cheatsheet "Laying out along a path" | the `along` row, `up:`, `roll:` | both; one `section_frames` in place of four laws; `pose.mjs` | the meaning of `travel` changes: major | rig math and steep paths, reviewed one by one |
+| 2 | op-sem §3.5, §3.9; cheatsheet | `bond:` in the two tables; the mark gate | both: `grid_stamps` and the chart layout | none | new assets only |
+| 3 | op-sem §3.7.1; cheatsheet | one signature row, `Framed` | both | one path kind: minor | new assets only |
+| 4 | the bond table | two words, one condition | both: a turn per copy, which the chart layout already carries | none | new assets only |
+| 5 | op-sem §9; cheatsheet | `E-PHASE` | both: one substitution in the scope of a copy | none | new assets only |
+
+Each slice ends with a normal `aitna-eval` round.
+
+**The words of slice 2 and 5 are proposals.** No cold author wrote `bond:`, and `phase:` was a
+second choice. The round of the slice decides them.
 
 ---
 
@@ -935,153 +631,37 @@ checker.
 
 ---
 
-## Work breakdown (normative-first, if ratified)
+## Appendix — how to repeat each number
 
-Ordered by value-per-cost, not by Part letter:
+Run from the repo root, with a release build of the CLI.
 
-0. **Bug fixes first, they are independent of every design call:** `mirror`'s
-   Householder reflection (B-4 — silently wrong today), and the `grid` `gap:` z
-   refusal (finding 6). Both filed in TODO.
-1. **Composition examples + lib module.** Zero implementation, immediate value,
-   and it is the reference the rest of the plan keeps pointing at.
-2. **F.1 — `scatter` of a profile.** Smallest feature, highest immediate value.
-   One branch in a head gate; the runtime already computes everything it needs.
-3. **C.1 — `dist:hex`.** One enum branch, three consumers.
-4. **A — `along`, p1 only,** with an explicit `up:`. Discharges the brief's
-   standing promise (finding 2). New goldens, `COMBINATOR_PARAMS` entries, the
-   `Framed` gate.
-5. **G.3.1 — `helix`.** A path constructor, so everything downstream (`sweep`,
-   `travel`, `along`) works with no further change. Unblocks a whole class of
-   ordinary mechanical form that is currently outside the parametric model.
-6. **C.2 — `bond:`** on `grid`.
-7. **E — `S @ <chart-path>`.** Unblocks texturing and gives B-2 a
-   degeneracy-free basis.
-8. **B — `shift:` + local-frame `glide:`/`mirror:` + `turn:half`,** with the
-   reflection-aware `_apply_mat` hoisted into `_stamp`, `W-FRIEZE-WRAP`,
-   `I-FRIEZE`.
-9. **G.1 — unify path framing on the RMF.** Promote `realize._section_frames`' law
-   into `rigmath`, make `travel` consume it, fix the seed discontinuity, retire
-   `track_z_y`, re-mint `rigmath_golden.json` + `ide/src/pose.mjs`. A reviewed
-   semantic change (house rule 1), deliberately taken. Then `screw`/`twist` on
-   top of it.
-10. **C.3 — `layers:`/`pack:`,** then the `octet_truss` asset.
-11. **D — `phase:`.** Wants D-a..D-d answered first; the biggest design surface,
-    and the biggest authoring win (`strider_walks`).
-12. **F.3 — heightmap marks.** Independent of everything above; gated by the
-    two-lowering decision (F-d) and the ε-tier entry.
+| Claim | Command |
+|---|---|
+| The push of each foot | `python3 agent-plans/attachments/2026-07-26-symmetry/gaits.py` (3 minutes; it uses `feet.py`) |
+| The phases that a group allows | `character.py` in the same folder |
+| Each bond tiles | `bonds.py` in the same folder |
+| The pairs of the review | `pairs.py` in the same folder. It reads a dump of the jobs of `review/clash.rs`; the file says which line to print |
 
-**Prerequisite for 6 and 8:** the rig diagnostics must see through nested stamps
-— filed in `DEFERRED.md` ("Rig diagnostics don't see INSIDE a stamping
-combinator"). If composition is the idiomatic spelling, the idiomatic spelling
-cannot be the one with no static analysis.
-
-**Corpus, throughout.** One asset per motivating case (rivet seam, footstep path,
-decorative band, brick/hex field, a walker that actually walks via `phase:`) so
-the front-end gates exercise it. Note finding 6 was missed because the corpus
-covers arg *names* thoroughly and arg *shapes* thinly — see the TODO entry.
-
-## Docs this touches when it lands
-
-`spec/GRAMMAR_SPEC.md` (no grammar delta — new consumers of the `along` clause),
-`spec/aitna_operational_semantics.md` (§3.5 stampers, §3.9 marks — the chirality
-carve-out for an explicit glide, and the height-field generalization, §5.3 cited
-unchanged), `spec/aitna_cheatsheet.md` (a "Laying out along a path" section as the
-sibling of "Mounting on a surface"; bonds in the combinator table; the relief
-section), `spec/aitna_equational_rewrites.md` (Families 3/4/5, the new `I-*`
-codes), `spec/aitna_asset_ir.md` (only if stamp maps / lattice bases become
-explicit IR rather than baked per-copy transforms — check before assuming a minor
-bump).
-
----
-
-## Appendix — reproducing every measurement in this doc
-
-Every empirical claim above was measured 2026-07-26 with the probes below (run
-`python3 -m aitna.cli FILE` / `--ir`). They are recorded here so no claim depends
-on a scratch directory, and because several are the natural starting points for the
-regression fixtures the Parts call for. None is committed to the corpus yet.
-
-**P1 — glide by composition (§0.1).** Establishes that reflective frieze groups
-are already authorable; the `I-FRIEZE` before-picture.
+The probes of 2026-07-26, in the syntax of today:
 
 ```aitna
 glide = shape {
   let pitch: distance = 0.2
-  part steps = mirror axis:y of {
-    i: index -> linear count:4 offset:(pitch, 0, 0) of { cube (0.06,0.04,0.02) |> move (0, 0.08, 0) }
-                |> move (i * pitch / 2, 0, 0)
-  }
-  part vanes = mirror axis:x of { radial count:5 radius:0.4 of { cube (0.1,0.02,0.02) } } |> move (0,0,0.5)
-  part tiles = mirror axis:x of { grid rows:2 cols:3 gap:(0.2,0.2,0) of { cube 0.05 } } |> move (0,0,1)
-  part quad4 = mirror axis:x of { mirror axis:y of { cube 0.04 |> move (0.1,0.1,0) } } |> move (0,0,1.5)
+  part steps = mirror(axis: y) of { i: index ->
+    linear(count: 4, offset: (pitch, 0, 0)) of { cube((0.06, 0.04, 0.02)) |> move((0, 0.08, 0)) }
+      |> move((i * pitch / 2, 0, 0)) }
+}
+arch_flip = shape {
+  let arch: Path = arc((0, 0, 0), 0.5, 0, pi) |> rotx(pi / 2)
+  part a = map(count: 13) of { i: index -> cube((0.12, 0.02, 0.02)) |> align((arch @ (i / 12))) }
+}
+ribbon_tilt = shape {
+  let rail: Path = catmull([(0.5, 0, 0), (0, 0.5, 0.35), (-0.5, 0, 0), (0, -0.5, -0.35), (0.5, 0, 0)])
+  part ribbon = sweep(segment((-0.08, 0, 0), (0.08, 0, 0))) along rail
+  part a = linear(count: 12) on ribbon of { cube(0.02) }
+}
+not_a_helix = shape {
+  let pts = map(count: 20) of { i: index -> (0.1 * cos(i * tau / 10), 0.1 * sin(i * tau / 10), i * 0.01) }
+  part spring = sweep(disc(0.008)) along (catmull(pts))        # E-ARG: a list must be written out
 }
 ```
-VALID. `steps` IR translations: side 0 at x = 0, .2, .4, .6 (y = +0.08); side 1 at
-x = .1, .3, .5, .7 under `diag [1,−1,1]`. All four compositions check.
-
-**P2 — nested stamp rig fan-out (§0.1) and the missing I-INERT (DEFERRED).** With
-`-> dof = lift` (COUPLED) the rig is correct; with an INDEPENDENT `-> lift: angle
-in …` the instances are inert and **no diagnostic fires**.
-
-```aitna
-leg = shape {
-  param lift: angle in -0.4..0.4 = 0
-  part thigh = cube (0.06, 0.24, 0.05)
-  anchor hip = axis (segment (-0.03, 0, 0) (0.03, 0, 0))
-  joint swing = hinge thigh to:hip -> dof = lift
-}
-bug = shape {
-  param gait: angle in -0.4..0.4 = 0
-  part body = cube (0.2, 0.9, 0.12)
-  part legs = mirror axis:x of { linear count:3 offset:(0.16, 0.26, 0) of { leg(lift: gait) } }
-  animate gait pingpong period:1.2
-}
-```
-VALID. Six parts `legs::{0,1}__{0,1,2}__thigh`; joints with pivots
-(0, .16, .32) and (0, −.16, −.32)·(x); axes `[0.06,0,0]` vs `[0.06,−0,−0]` (sense
-PRESERVED = the pseudovector law); `drivers: {gait → all six}`. Swapping the joint
-to an independent DOF keeps it VALID with zero diagnostics — the same body under a
-bare `linear` correctly earns `I-INERT`.
-
-**P3 — `mirror` is not a reflection off-cardinal (B-4, TODO).**
-
-```aitna
-mir = shape { part a = mirror normal:(1,1,0) of { cube (0.2,0.1,0.1) |> move (0.3,0,0) } }
-```
-VALID, no diagnostics. Emits `diag(−1,−1,1)` — det **+1**, a 180° rotation about Z.
-
-**P4 — bare `grid` drops `gap`'s z (finding 6, TODO).**
-
-```aitna
-lat = shape { part cubes = grid rows:2 cols:2 gap:(0.3, 0.3, 0.9) of { cube 0.05 } }
-```
-VALID, no diagnostics. IR translations `(±0.15, ±0.15, 0.0)` — the `0.9` vanishes.
-
-**P5 — a parametric helix is unauthorable (G.2).**
-
-```aitna
-let pts = map count:20 of { i: index -> (r*cos(i*tau/10), r*sin(i*tau/10), i*0.01) }
-part spring = sweep (disc 0.008) along (catmull pts)
-```
-`E-ARG: catmull takes a single LIST of points` — `map` yields a Group, and the list
-must be a literal, so every sample must be hand-typed and the turn count cannot be
-a `param`.
-
-**P6 — marks: what refuses, and how (finding 8, F.1, F-e).**
-
-```aitna
-surface pits   = scatter count:14 seed:3 on top of { disc 0.02 }              -- E-SORT (got a Group)
-surface badges = map (faces blk) of { f: Surface -> disc 0.1 on f @ center }  -- E-CAP + E-SORT
-part    panels = map (faces blk) of { f: Surface -> f |> thicken 0.01 }       -- VALID
-surface ramp   = linear count:5 gap:0.15 on top of { i: index -> disc (0.02 + 0.005*i) }  -- VALID
-surface pair   = linear count:4 gap:0.2  on top of [disc 0.03, quad 0.05 0.05]           -- VALID
-```
-Both refusals are LOUD. The `E-CAP` on `badges` is the separate `Closed`-inheritance
-bug (filed in TODO); the `E-SORT` is F-e's real design question.
-
-**Corpus sweep results worth not re-deriving:** zero corpus assets pass a 3-tuple
-`gap:` (every use is a 2-tuple, `eval/programs/` + `assets/`); the only in-corpus
-uses of an alternating-index idiom are `hanging_chain.aitna:42` and
-`block_and_tackle.aitna:155` (`mod(idx, 2)`); `strider_body.aitna:36-42` is the only
-nested-`mirror` composition; `millipede_drone.aitna` is the only `side: ±1`
-hand-rolled reflection.

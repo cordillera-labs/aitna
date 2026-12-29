@@ -1,0 +1,16 @@
+# A trail of boot prints along a curved path. Left and right alternate: a GLIDE.
+# `align((path @ t))` puts +Z of a print on the path and +Y up, so +X is the side.
+let snow: Material = material(base_colour: (0.42, 0.50, 0.58), roughness: 0.9)
+let print: Material = material(base_colour: (0.02, 0.05, 0.10), roughness: 0.8)
+footprint_trail = shape {
+  param prints: count in 6..40 = 14
+  let path: Path = catmull([(-1.5, -0.55, 0), (-0.7, 0.25, 0), (0.2, -0.2, 0), (0.9, 0.35, 0), (1.5, 0.1, 0)])
+  # the right boot, drawn flat with the toe on +Y, then stood on the path frame
+  let sole: Solid = hull([disc(0.048) |> move((0, 0.085, 0)), disc(0.036) |> move((0.006, -0.02, 0))], flat: true) |> extrude(0.012)
+  let heel: Solid = hull([disc(0.034) |> move((0.004, -0.095, 0)), disc(0.032) |> move((0.004, -0.075, 0))], flat: true) |> extrude(0.012)
+  let boot: Shape = group([sole, heel]) |> move((0.085, 0, 0)) |> rotx(-pi / 2, about: origin) |> roty(pi, about: origin)
+  part ground = cube((3.4, 1.4, 0.05)) |> move((0, 0, -0.025))
+  part trail = map(count: prints) of { i: index -> boot |> scale((1 - 2 * mod(i, 2), 1, 1)) |> align((path @ ((i + 0.5) / prints))) }
+  finish ground with: snow
+  finish trail with: print
+}
