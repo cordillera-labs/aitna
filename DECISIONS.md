@@ -6326,6 +6326,38 @@ it's a best practice." The seating-depth law leaves a flat face on a flat host e
 Blender backend then lifts the part by 5e-4 of the host (`realize.apply_seat_lift`, which is our code
 and not a feature of Blender), and the Rust exporter does not. The measurement decides which of the two stays.
 
+**The measurement (2026-12-29).** GLBs of the Rust core in three.js, 24-bit depth, near plane 0.1 m, a
+model 1 m wide that fills 900 × 650 pixels, the worst of 6 views and 2 drawing orders. The number is the
+count of pixels that show the wrong part.
+
+| guest | placed | 3 m | 10 m | 30 m |
+|---|---|---|---|---|
+| block on a face | flush | 0 | 2 | 17 |
+| | 1 mm in | 1 | 8 | 57 |
+| plate level with the rim of its recess | flush | 424 | 1744 | 1047 |
+| | 1 mm in | 0 | 5 | 292 |
+| disc on a face | flush | 8157 | 9600 | 6284 |
+
+- **A seat puts two faces against each other, and no viewer sees either of them.** So a flush seat does not
+  flicker, and an inset makes its edge slightly worse. The lift left the Blender path, and both kernels now
+  export the same place.
+- **What flickers is a pair of faces that look the same way.** In 361 corpus programs `W-ZFIGHT` has 143
+  such pairs of two parts. None of them is a guest and its host: 125 have no relation and 18 are two guests of one host.
+- **See-through parts:** the GLB does not set `doubleSided`, and glTF then draws the front side alone.
+
+## `W-ZFIGHT` reads the numbers that the file holds (2026-12-29)
+
+**Status: built.** The Rust review rounds each world vertex to float32 before it asks for the exact plane of
+a face. A renderer reads float32, and so does the reference in Blender.
+
+- **Before,** a part that met the boolean kernel was in float32 and its neighbour in float64. One plane then
+  had two values, and the review missed a pair that flickers, such as a plate level with the rim of a recess.
+  A sum of two rounded numbers did the same.
+- **The result:** the 12 pinned rows where the two kernels differed are gone from the `standard` and the
+  `animation` tier. Five of the six wrong verdicts of `grammar_freeze/zfight_probes.py` are now the truth. The
+  sixth, `sealed_cavity`, fires as the reference does; one ulp hid it before, and Part 0.2 owns it.
+- **What stays for Part 3** (plane provenance): a plane that float32 itself cannot hold, as in `strut_caps`.
+
 ## Fields: the name, what an author sees, and `k: 0` (RATIFIED by Alex 2026-12-29)
 
 Alex: "yes, accept all four field sort recommendations". The page is

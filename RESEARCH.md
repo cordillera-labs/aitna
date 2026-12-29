@@ -827,7 +827,7 @@ swap-storming), not in-process — a stuck C call can't be interrupted from Pyth
 - **Charts read the ORIGINAL analytic host** (pre-relief, from `env.cache`) so
   multi-mark order is irrelevant; **seats RIDE the relief** (sampled after the
   relief pass, offset onto the relieved surface). Single-source epsilon
-  `geo.COINCIDENCE_EPS_FRAC` feeds BOTH the seat lift and the relief sink floor.
+  `geo.COINCIDENCE_EPS_FRAC` feeds the relief sink floor.
 
 ### Charts are HOST-LOCAL — never pre-rotate a charted host
 

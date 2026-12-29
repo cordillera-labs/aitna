@@ -1028,11 +1028,9 @@ struct Face {
 fn world_faces(mesh: &Mesh) -> Vec<Face> {
     let mut out = Vec::with_capacity(mesh.tris.len());
     for t in &mesh.tris {
-        let tri = [
-            mesh.pos[t[0] as usize],
-            mesh.pos[t[1] as usize],
-            mesh.pos[t[2] as usize],
-        ];
+        // What a renderer reads: the GLB holds f32.
+        let at = |i: u32| mesh.pos[i as usize].map(|c| f64::from(c as f32));
+        let tri = [at(t[0]), at(t[1]), at(t[2])];
         let Some(key) = face_plane(&tri) else { continue };
         let c = [
             (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0,

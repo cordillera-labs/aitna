@@ -85,6 +85,12 @@
         "upright"
       ]
     ],
+    "recess_plate": [
+      [
+        "base",
+        "plate"
+      ]
+    ],
     "sealed_cavity": [
       [
         "box_shell",

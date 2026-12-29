@@ -166,10 +166,8 @@ def build_reference(path):
     with open(path) as fh:
         nodes = PK.program(parse(fh.read()), RD.BASE_DIR)
     RD.PROGRAM = nodes
-    sd = RD.main_shape(nodes)
     BK.ALWAYS = True
     objs, _ = RD.build(nodes, {})
-    RD.lift_seated_parts(sd, objs)
     bpy.context.view_layer.update()
     return objs
 

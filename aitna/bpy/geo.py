@@ -707,12 +707,10 @@ GeoNode = object  # union of the above (kept loose for the pure-python evaluator
 # --------------------------------------------------------------------------- #
 # The SINGLE SOURCE of the coincident-surface defence epsilon: a sub-visible
 # fraction of the local scale, used wherever two constructed surfaces would
-# otherwise coincide exactly. Consumers: the attach/joint seat lift
-# (realize.apply_seat_lift — × the host's largest extent; cosmetic, applied to
-# the rendered/exported mesh only) and the charted-mark relief's base sink
+# otherwise coincide exactly. Consumer: the charted-mark relief's base sink
 # (evaluator._relief_mesh — × the mark's span; geometric: keeps the exact
-# boolean transversal). One knob so every z-fight/tangency defence moves
-# together.
+# boolean transversal). A flush seat takes no such step (DECISIONS, "A flush seat
+# gets an inset only if a measurement shows flicker").
 COINCIDENCE_EPS_FRAC = 5e-4
 
 
