@@ -13,11 +13,8 @@ use serde_json::Value;
 const UNBUILT: &[&str] = &[
     "bounds",
     "field",
-    "fill",
-    "inset",
     "mesh",
     "path",
-    "section",
 ];
 
 /// The arguments of `vocab.WORD_ARGS`: a build refuses a wrong word too.
