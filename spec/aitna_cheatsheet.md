@@ -1622,7 +1622,8 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # and `pattern(…)`. Bands that lie flat, one every 2 cm:
 #   texture(pattern:wave, pitch:0.02, frame:frame(normal:(0,0,1)))
 # With `pitch:` the frame's origin moves the pattern too. With `scale:` only its directions
-# count. An image, or a finish with `uv:chart`, takes no `frame:` (`E-ARG`): it is flat.
+# count. An image, a flat decal and a finish with `uv:chart` take no `frame:` or `stretch:`
+# (`E-ARG`): they are flat.
 # `stretch:25` makes a solid pattern 25 times LONGER along that normal: a fibre, a brush mark.
 # `phase:` moves the bands of a `wave` or of `rings` by a scalar field or a number, 1 for one
 # whole band (another pattern is `E-ARG`). A noise there makes the bands wander: wood, marble.

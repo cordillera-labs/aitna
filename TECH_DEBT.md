@@ -2535,12 +2535,6 @@ plane for the periodic kinds (`checker`, `grid`). Not built.
 A `pitch:` wave with a `frame:` has no strip either, because the strip coordinate is the
 object X. **Exit:** give the strip the coordinate `n̂·(p − c)` of the frame.
 
-## A `frame:` or a `stretch:` on the pattern of a flush decal has no effect (2026-12-29)
-
-A flush decal reads its pattern in 2-D along its footprint, so neither is read. The checker
-refuses both under `uv:chart` and does not see this case. **Exit:** refuse them at the
-finish of a mark that no `emboss` or `engrave` raises.
-
 ## The strip normal of a `wave` is too strong on a tilted face (2026-10-22)
 
 The strip normal map holds the slope along the strip direction as if the face were

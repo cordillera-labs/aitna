@@ -6341,18 +6341,23 @@ class Checker:
                      f"mapping such as `uv:box`", st)
 
     def _check_frame_mapping(self, st: A.FinishStmt):
-        """A leaf with `frame:` or `stretch:` is a field in space, and `uv:chart` reads a
-        pattern in 2-D, where neither has a meaning. The walk is that of
-        `_check_pitch_mapping`."""
-        if st.material is None or st.uv != "chart":
+        """A leaf with `frame:` or `stretch:` is a field in space. `uv:chart` and a flush
+        decal (a mark that no `emboss` or `engrave` raises) read a pattern in 2-D, where
+        neither has a meaning. The walk is that of `_check_pitch_mapping`."""
+        name = st.target.id if isinstance(st.target, A.Name) else None
+        decal = (name is not None and self._charted_binding(name) is not None
+                 and not any(isinstance(s, A.ReliefStmt) and isinstance(s.target, A.Name)
+                             and s.target.id == name for s in self._sd.body))
+        if st.material is None or not (st.uv == "chart" or decal):
             return
+        where = "a flat decal" if decal else "`uv:chart`"
+        fix = "" if decal else ", or use `uv:box`"
         for key in ("frame", "stretch"):
             leaf = self._pitch_leaf(st.material, 0, key)
             if leaf is not None:
                 self.err("E-ARG",
                          f"the `{key}:` texture at line {leaf.line} is a field in space, but "
-                         f"`uv:chart` reads a pattern along the surface. Remove `{key}:`, or "
-                         f"use `uv:box`", st)
+                         f"{where} reads a pattern along the surface. Remove `{key}:`{fix}", st)
                 return
 
     def _chart_head(self, e, depth: int):

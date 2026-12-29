@@ -310,6 +310,12 @@ BOUNDARY = [
      "  finish b with: texture(pattern: noise, stretch: 0)\n}\n", "E-ARG"),
     ("stretch_under_a_chart", "let t = pattern(noise, pitch: 0.1, stretch: 4)\n"
      "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
+    ("frame_on_a_decal", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "E-ARG"),
+    ("frame_on_a_raised_mark", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n  emboss tag depth: 0.02\n"
+     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "CLEAN"),
     ("frame_under_a_chart", "let t = pattern(wave, pitch: 0.1, frame: frame(normal: (0, 0, 1)))\n"
      "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
     ("frame_of_an_image", "d = shape {\n  part b = cube(1)\n"

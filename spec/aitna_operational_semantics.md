@@ -1316,8 +1316,8 @@ default frame. `F` is a `Frame` in the object space of the part, with origin `c`
 the bounding box, and `q_i = s/2` where `w_i ≤ 10⁻¹²`. So `c` has no effect with `scale:`.
 `stretch: h` with `h > 0` then divides the coordinate along the normal, `q_z := q_z / h`, so
 the field is `h` times longer along `n̂`. It takes the default frame when no `frame:` stands.
-`frame:` or `stretch:` on an image leaf is `E-ARG`, and so is a finish with `uv:chart` whose
-material reaches such a leaf: both read a 2-D coordinate. A value of another sort is `E-SORT`.
+`frame:` or `stretch:` on an image leaf is `E-ARG`. So is a finish with `uv:chart`, or of a
+flush decal, whose material reaches such a leaf: each reads a 2-D coordinate. A value of another sort is `E-SORT`.
 (`texbake::framed_coord`, `texfield.framed_coord`.)
 
 *The phase of a banded leaf.* `phase: f` on a `wave` or a `rings` leaf `l` is the operation

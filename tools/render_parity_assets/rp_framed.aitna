@@ -1,6 +1,7 @@
 # Render-parity probe: `frame:` of a pattern leaf. A board with a hole and a copy that a
-# placement turns show one grain, tilted in the board. The post counts its bands from its
-# own centre, and the cube takes `scale:` along a diagonal. The log has rings that wander.
+# placement turns show one grain, tilted in the board. The two sides of a `mirror` do too.
+# The post counts its bands from its own centre, and the cube takes `scale:` along a
+# diagonal. The log has rings that wander.
 let tones = [(0.6, 0.4, 0.2), (0.3, 0.15, 0.06)]
 let grain: Texture = texture(pattern: wave, pitch: 0.08, colours: tones,
   frame: frame(origin: (0.1, 0, 0), normal: (0.3, 0.2, 1)))
@@ -11,6 +12,7 @@ board = shape {
 rp_framed = shape {
   part a = board()
   part b = board() |> rotate(deg(90), (0, 0, 1)) |> move((0.8, 0, 0))
+  part pair = mirror(axis: x, at: (0.4, 0, 0)) of { board() |> move((0, -0.45, 0)) }
   part log = cyl(0.12, 0.3) |> move((0.8, 0.6, 0))
   part post = cyl(0.1, 0.4) |> move((0.4, 0.6, 0))
   part block = cube(0.3) |> move((0, 0.6, 0.15))

@@ -4926,7 +4926,7 @@ impl Sem {
                     }
                 }
                 self.check_pitch_mapping(subject, material.as_ref(), uv.as_deref());
-                self.check_frame_mapping(material.as_ref(), uv.as_deref());
+                self.check_frame_mapping(subject, material.as_ref(), uv.as_deref());
                 // `check_finish` (4738): a `uv:` mode outside the closed delimiter
                 // set (box / triplanar / generated / chart) is E-DELIM. `uv` is a
                 // parsed keyword, not an expression — no inference needed.
@@ -5398,18 +5398,26 @@ impl Sem {
         }
     }
 
-    /// `_check_frame_mapping`: a leaf with `frame:` or `stretch:` is a field in space, and
-    /// `uv:chart` reads a pattern in 2-D, where neither has a meaning.
-    fn check_frame_mapping(&mut self, material: Option<&Expr>, uv: Option<&str>) {
-        let (Some(m), Some("chart")) = (material, uv) else { return };
+    /// `_check_frame_mapping`: a leaf with `frame:` or `stretch:` is a field in space.
+    /// `uv:chart` and a flush decal (a mark that no `emboss` or `engrave` raises) read a
+    /// pattern in 2-D, where neither has a meaning.
+    fn check_frame_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) {
+        let decal = matches!(&subject.kind, ExprKind::Name(n) if self.is_charted_binding(n)
+            && !self.shape_body.iter().flat_map(|b| b.iter()).any(|s| {
+                matches!(&s.kind, StmtKind::Relief { subject: raised, .. }
+                    if matches!(&raised.kind, ExprKind::Name(t) if *t == *n))
+            }));
+        let Some(m) = material.filter(|_| decal || uv == Some("chart")) else { return };
+        let (place, fix) =
+            if decal { ("a flat decal", "") } else { ("`uv:chart`", ", or use `uv:box`") };
         for key in ["frame", "stretch"] {
             if let Some(start) = self.pitch_leaf(m, 0, key) {
                 let at = crate::texdecode::position(self.root_src.as_deref(), start);
                 self.err(
                     "E-ARG",
                     format!(
-                        "the `{key}:` texture at {at} is a field in space, but `uv:chart` reads a \
-                         pattern along the surface. Remove `{key}:`, or use `uv:box`"
+                        "the `{key}:` texture at {at} is a field in space, but {place} reads a \
+                         pattern along the surface. Remove `{key}:`{fix}"
                     ),
                 );
                 return;
