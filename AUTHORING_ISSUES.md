@@ -5568,8 +5568,9 @@ OPEN: it waits for the import root.** The rule is `vocab.name_hint`, and its Rus
 before the fix.
 
 - **The old table of Python was wrong.** For `subtract` it named `difference`, and `difference(a, b)` is
-  an `E-NAME` too. An operator now shows its word and its sign, with the operands of the author:
-  "write `body difference hole` or `body ∖ hole`". Each replacement is tested: the checker accepts it.
+  an `E-NAME` too. (Since the ruling of 2026-12-29 the call form is legal, and the infix word is not, so
+  `union`, `difference` and `intersect` need no hint.) A boolean now shows its call form and its sign, with the
+  operands of the author: "write `difference(body, hole)` or `body ∖ hole`". Each replacement is tested: the checker accepts it.
 - **A wrong hint is worse than none.** Two names that are equally near give no hint. Nor does a word
   whose first letter differs (`ground`, `round`), a short word with a wrong letter (`tube`, `cube`), a
   name that differs in a digit, a name that another shape declares, or an import that did not load.

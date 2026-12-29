@@ -154,15 +154,20 @@ pub(crate) fn name_hint(
     }
     let alias = NAME_ALIASES.iter().find(|(k, _)| call && *k == name);
     if let Some((_, new)) = alias {
-        // an operator stands between its operands, and it has a word and a sign
-        if !new.starts_with("`a ") {
+        // a boolean has a call form and a sign
+        if !new.ends_with(" b`") {
             return format!(" — did you mean {new}?");
         }
         let [a, b] = operands.unwrap_or(["a", "b"]);
-        let new = new.replace("`a ", &format!("`{a} ")).replace(" b`", &format!(" {b}`"));
+        let new = new
+            .replace("(a, b)", &format!("({a}, {b})"))
+            .replace("`a ", &format!("`{a} "))
+            .replace(" b`", &format!(" {b}`"));
         return format!(" — write {new}");
     }
-    if signature(name).is_some() || SCALAR_FNS.contains(&name) {
+    // the parser lowers these call heads, so they have no signature row
+    const BOOLS: [&str; 3] = ["union", "difference", "intersect"];
+    if signature(name).is_some() || SCALAR_FNS.contains(&name) || BOOLS.contains(&name) {
         return if call { String::new() } else { format!(" — `{name}` is a function: write `{name}(…)`") };
     }
     let owners: Vec<&String> =
@@ -185,7 +190,7 @@ pub(crate) fn name_hint(
     };
     let mut near: BTreeSet<String> = mine(scope).iter().map(|k| format!("`{k}`")).collect();
     let built_in: Vec<&str> = if call {
-        SIGNATURES.iter().map(|(h, _)| *h).chain(SCALAR_FNS.iter().copied()).collect()
+        SIGNATURES.iter().map(|(h, _)| *h).chain(SCALAR_FNS.iter().chain(&BOOLS).copied()).collect()
     } else {
         CONST_NAMES.to_vec()
     };

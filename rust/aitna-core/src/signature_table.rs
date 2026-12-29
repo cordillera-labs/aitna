@@ -184,25 +184,22 @@ pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
 /// `vocab.NAME_ALIASES`: a called word, and what the language writes for it.
 #[rustfmt::skip]
 pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
-    ("add", "`a union b` or `a ∪ b`"),
+    ("add", "`union(a, b)` or `a ∪ b`"),
     ("chamfer", "`bevel`"),
     ("circ", "`disc` (filled) or `circle` (outline)"),
-    ("combine", "`a union b` or `a ∪ b`"),
+    ("combine", "`union(a, b)` or `a ∪ b`"),
     ("cylinder", "`cyl`"),
-    ("difference", "`a difference b` or `a ∖ b`"),
     ("fillet", "`round`"),
-    ("intersect", "`a intersect b` or `a ∩ b`"),
-    ("intersection", "`a intersect b` or `a ∩ b`"),
-    ("minus", "`a difference b` or `a ∖ b`"),
+    ("intersection", "`intersect(a, b)` or `a ∩ b`"),
+    ("minus", "`difference(a, b)` or `a ∖ b`"),
     ("rectangle", "`quad` (filled) or `rect` (outline)"),
     ("rot", "`rotate`"),
     ("smin", "`smoothmin`"),
-    ("sub", "`a difference b` or `a ∖ b`"),
-    ("subtract", "`a difference b` or `a ∖ b`"),
+    ("sub", "`difference(a, b)` or `a ∖ b`"),
+    ("subtract", "`difference(a, b)` or `a ∖ b`"),
     ("torus", "`sweep(disc(r)) along (circle(R))`"),
     ("translate", "`move`"),
     ("tube", "`annulus(inner, outer) |> extrude(height)`"),
-    ("union", "`a union b` or `a ∪ b`"),
 ];
 
 /// The names of `vocab.SCALAR_FNS`.

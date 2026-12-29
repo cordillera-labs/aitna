@@ -188,7 +188,7 @@ HEADS = {
     **{h: ("", "0.5, 2", "", "", _NUM, {}) for h in ("atan2", "mod", "min", "max", "hash")},
     "rand": ("", "0, 1, 3", "", "", _NUM, {}),
 }
-NO_PIPE = {"boundary", "pattern", "strut"}                      # a prefix operator; a bare word is no value
+NO_PIPE = {"pattern", "strut"}                                  # a bare word is no value
 
 
 def _s(text):
@@ -240,13 +240,14 @@ _HERE = {"width": False, "arm_length": False, "wheel_1": False, "wheel_2": False
 
 def hints():
     """One row for each decision of `vocab.name_hint`. The Rust twin reads the same rows."""
-    calls = (["smothmin", "extrud", "spere", "shpere", "cueb", "weldd", "poligon", "cones"]      # typos
+    calls = (["smothmin", "extrud", "spere", "shpere", "cueb", "weldd", "poligon", "cones",
+              "unoin", "differnce"]      # typos
              + sorted(vocab.NAME_ALIASES) + ["cylindr", "trnaslate"]                             # aliases
              + ["cube", "sin"]                                                          # a head as it is
              + ["ab", "cut", "cot", "leg", "well", "clone", "ground", "ridge", "chamber", "planet",
                 "traverse", "pipe", "wibble", "e"]                                     # no safe guess
              + ["clevis_hinge", "gear", "wall", "clevis_hing", "gaer", "braket", "widht"])
-    values = ["widht", "arm_lenght", "wheel_3", "braket", "cyl", "subtract", "wall", "plastc", "xq", "e"]
+    values = ["widht", "arm_lenght", "wheel_3", "braket", "cyl", "union", "subtract", "wall", "plastc", "xq", "e"]
     out = []
     for name, call in [(n, True) for n in calls] + [(n, False) for n in values]:
         for modules in ({}, _LIB):
@@ -254,7 +255,7 @@ def hints():
                         "elsewhere": False, "text": vocab.name_hint(name, call, _HERE, modules)})
     out.append({"name": "widht", "call": False, "scope": _HERE, "modules": {}, "elsewhere": True,
                 "text": vocab.name_hint("widht", False, _HERE, {}, True)})
-    for name in ("subtract", "union", "intersection", "fillet"):
+    for name in ("subtract", "add", "intersection", "fillet"):
         two = ["body", "a_b"]
         out.append({"name": name, "call": True, "scope": _HERE, "modules": {}, "elsewhere": False,
                     "operands": two, "text": vocab.name_hint(name, True, _HERE, {}, False, two)})

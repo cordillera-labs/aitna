@@ -46,11 +46,11 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
-# continue a statement across a newline (clause words) or are word-operator
-# aliases, so binding one as a name is ambiguous for the parser. `boundary` /
-# `empty` are NOT here (they're bindable, with a W-SHADOW lint).
+# continue a statement across a newline, so binding one as a name is ambiguous for
+# the parser. `union` / `boundary` / `empty` are NOT here: they are bindable, as each
+# built-in head is.
 _RESERVED_BIND = {"on", "of", "along", "from", "over", "in", "as", "reversed",
-                  "flip", "with", "union", "intersect", "difference"}
+                  "flip", "with"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -7363,7 +7363,8 @@ class Checker:
 
         # boolean keyword forms
         # (union/intersect/difference are INFIX boolean operators — `a union b` —
-        #  parsed to ∪/∩/∖ and handled by the Bin boolean rule, not prefix heads.)
+        #  or a call form `union(a, b)`; the parser lowers both to ∪/∩/∖, and the Bin
+        #  boolean rule handles them.)
         if h == "smoothmin":
             a, b = parg(0), parg(1)
             self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin

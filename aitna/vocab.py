@@ -359,18 +359,18 @@ def nearest_name(name, names):
 
 # Words that an author calls and that the language spells another way. Rust twin:
 # `signatures.rs::NAME_ALIASES`; `name_hints.json` holds both to one text.
-# Each operator has a word and a sign, and stands between its operands.
-_MINUS, _PLUS, _BOTH = (f"`a {word} b` or `a {sign} b`" for word, sign in
+# A boolean has a call form and a sign, and the hint shows both.
+_MINUS, _PLUS, _BOTH = (f"`{word}(a, b)` or `a {sign} b`" for word, sign in
                         (("difference", "∖"), ("union", "∪"), ("intersect", "∩")))
+BOOL_HEADS = {"union", "difference", "intersect"}    # the parser lowers these call heads
 NAME_ALIASES = {
     "smin": "`smoothmin`", "chamfer": "`bevel`", "fillet": "`round`", "cylinder": "`cyl`",
     "rectangle": "`quad` (filled) or `rect` (outline)",
     "circ": "`disc` (filled) or `circle` (outline)", "rot": "`rotate`",
     "translate": "`move`", "tube": "`annulus(inner, outer) |> extrude(height)`",
     "torus": "`sweep(disc(r)) along (circle(R))`",
-    "subtract": _MINUS, "minus": _MINUS, "sub": _MINUS, "difference": _MINUS,
-    "add": _PLUS, "combine": _PLUS, "union": _PLUS,
-    "intersect": _BOTH, "intersection": _BOTH,
+    "subtract": _MINUS, "minus": _MINUS, "sub": _MINUS,
+    "add": _PLUS, "combine": _PLUS, "intersection": _BOTH,
 }
 
 
@@ -403,7 +403,7 @@ def name_hint(name, call, scope, modules, elsewhere=False, operands=None):
     maps each import alias to such a map of its exports. `elsewhere` says that the name exists
     in a place that this one cannot read. The first match wins: a word with another spelling, a
     member of an import, (the standard library, when it has a root), the ONE name that is a
-    slip of the pen away. `operands` holds the two names that the call has, or None: an operator
+    slip of the pen away. `operands` holds the two names that the call has, or None: a boolean
     is then shown with them. A wrong hint is worse than none, so two such names give none."""
     if name == "e":
         return (" — Euler's constant is `euler` / `ℯ` (bare `e` is a free author name; "
@@ -413,9 +413,10 @@ def name_hint(name, call, scope, modules, elsewhere=False, operands=None):
         if new not in (_MINUS, _PLUS, _BOTH):
             return f" — did you mean {new}?"
         if operands:
-            new = new.replace("`a ", f"`{operands[0]} ").replace(" b`", f" {operands[1]}`")
+            a, b = operands
+            new = new.replace("(a, b)", f"({a}, {b})").replace("`a ", f"`{a} ").replace(" b`", f" {b}`")
         return f" — write {new}"
-    heads = set(SIGNATURES) | SCALAR_FNS
+    heads = set(SIGNATURES) | SCALAR_FNS | BOOL_HEADS
     if name in heads:
         return "" if call else f" — `{name}` is a function: write `{name}(…)`"
     owners = sorted(m for m, exports in modules.items() if name in exports)

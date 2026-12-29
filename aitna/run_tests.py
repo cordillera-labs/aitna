@@ -10,6 +10,7 @@ import re
 import tempfile
 from . import vocab
 from .checker import check_text, check_file
+from .parser_postfreeze import sign_word_msg
 from . import test_order as _order
 
 # ---------------- POSITIVE (must be valid) ----------------
@@ -1908,6 +1909,45 @@ _DEEP = "thing = shape {{\n  part slab = cube({})\n}}\n"
 NEG["E-PARSE more than 64 open brackets"] = (
     "E-PARSE", _DEEP.format("abs(" * 63 + "1" + ")" * 63))
 NEG["E-PARSE more than 500 operators"] = ("E-PARSE", _DEEP.format("1" + " + 0" * 499))
+NEG["E-PARSE more than 500 operators in a call form"] = (
+    "E-PARSE", _DEEP.format("1) ∪ union(" + ", ".join(["cube(1)"] * 499)))
+# The call form of an operator sign (GRAMMAR_SPEC §3.6). `sign_call_form` in
+# `same_source_equiv.py` holds the trees, and `generative_laws.py` (SPELLING) the wires.
+_CALLED = "thing = shape {{\n  let body: Solid = cube(1)\n  let top = planar(normal: (0, 0, 1)) on body\n" \
+          "  part slab = {}\n}}\n"
+for _why, _expr in [("two values", "union(body, sphere(0.6))"),
+                    ("four values", "difference(body, cyl(0.1, 2), cyl(0.2, 1), sphere(0.1))"),
+                    ("a pipe", "body\n    |> difference(sphere(0.6))\n    |> union(cube(0.2))"),
+                    ("a line for each value", "union(\n    body,\n    sphere(0.6),\n  )"),
+                    ("a sign beside it", "body ∖ union(cyl(0.1, 2), sphere(0.6)) ∪ cube(0.2)"),
+                    ("a boundary", "body |> bevel(boundary(top), radius: 0.02)"),
+                    ("a boundary in a pipe", "body |> bevel(top |> boundary, radius: 0.02)")]:
+    POS[f"an operator in call form: {_why}"] = _CALLED.format(_expr)
+POS["the word of an operator is a free name for a value"] = \
+    "thing = shape {\n  let union: Solid = cube(1)\n  part slab = union ∪ sphere(0.6)\n}\n"
+for _why, _code, _expr in [
+        ("no value", "E-PARSE", "union()"), ("one value", "E-PARSE", "union(body)"),
+        ("a list", "E-PARSE", "union([body, body])"),
+        ("a named argument", "E-PARSE", "union(body, body, k: 0.1)"),
+        ("a pipe and no value", "E-PARSE", "body |> difference()"),
+        ("a sign after the pipe", "E-PARSE", "body |> difference(sphere(1)) ∪ body"),
+        ("a space before the parenthesis", "E-PARSE", "union (body, body)"),
+        ("an argument list on the result", "E-PARSE", "union(body, body)(1)"),
+        ("a clause", "E-PARSE", "union(body, body) on top"),
+        ("two boundaries", "E-PARSE", "body |> bevel(boundary(top, top), radius: 0.02)"),
+        ("a scalar", "E-SORT", "union(body, 3)")]:
+    NEG[f"{_code} an operator in call form: {_why}"] = (_code, _CALLED.format(_expr))
+
+# The infix words and the prefix word retired on 2026-12-29: `(expression, word)`. Each text
+# names the two forms that stay.
+_SIGN_WORDS = [("body union body", "union"), ("body difference (body)", "difference"),
+               ("body intersect(body)", "intersect"), ("body union\n    body", "union"),
+               ("body\n    union body", "union"), ("union (body, body)", "union"),
+               ("(body) union body", "union"), ("sphere(1) union body", "union"),
+               ("body |> bevel(boundary top, radius: 0.02)", "boundary"),
+               ("body |> bevel(boundary (top), radius: 0.02)", "boundary"),
+               ("body |> bevel(boundary ∂ top, radius: 0.02)", "boundary")]
+
 POS["an expression at both depth limits"] = _DEEP.format(
     "abs(" * 62 + "1" + ")" * 62 + " + 0" * 436)
 for _why, _layout in [("grid", "grid(rows: 101, cols: 100, gap: 1)"),
@@ -1951,16 +1991,16 @@ thing = shape {
 }
 """)
 
-NEG["E-BIND word-operator alias as binding name"] = ("E-BIND", """
-let union = 3
+NEG["E-SHADOW-HEAD the word of an operator as a fn"] = ("E-SHADOW-HEAD", """
+fn union(a: Solid): Solid = a
 
 thing = shape {
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
 }
 """)
 
-# `boundary` and `empty` are NOT cond-3 words — they stay bindable (with a
-# W-SHADOW lint, not a hard error), so this must remain VALID.
+# `boundary`, `union` and `empty` are NOT cond-3 words — they stay bindable, so this must
+# remain VALID.
 POS["boundary_and_empty_are_bindable"] = """
 thing = shape {
   let boundary = 0.5
@@ -3086,7 +3126,7 @@ for _nm, _call in (
         ("segment", "sweep(disc(0.1)) along segment((0, 0, 0), (0, 0, 1), (1, 1, 1))"),
         ("arc", "sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, 1, 2)"),
         ("elbow", "sweep(disc(0.1)) along elbow((0, 0, 0), (1, 0, 0), (1, 1, 0))"),
-        ("boundary", "sweep(disc(0.1)) along boundary(quad(1), quad(2))")):
+        ("boundary", "sweep(disc(0.1)) along (∂ (quad(1), quad(2)))")):
     NEG[f"a wrong number of operands is E-ARG: {_nm}"] = (
         "E-ARG", "asset = shape {\n  part a = " + _call + "\n}\n")
 # `hull` (op-sem §3.6). `extrude` takes a flat region and refuses a solid, so it reads the
@@ -7875,6 +7915,12 @@ t = shape {
     else:
         nfail += 1
         fails.append(("PROFILE house/art expansion", f"house={hc} art={ac}"))
+    for expr, word in _SIGN_WORDS:
+        got = [(d.code, d.msg) for d in check_text(_CALLED.format(expr), word).errors]
+        ok = got == [("E-PARSE", sign_word_msg(word))]
+        npass, nfail = npass + ok, nfail + (not ok)
+        if not ok:
+            fails.append((f"the retired word in {expr!r}", repr(got)))
     # each replacement that `vocab.NAME_ALIASES` names is a program that the checker accepts
     values = {"a": "a", "b": "b", "inner": "0.1", "outer": "0.2", "height": "1", "r": "0.1", "R": "1"}
     for word, new in sorted(vocab.NAME_ALIASES.items()):
