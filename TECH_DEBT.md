@@ -2948,3 +2948,24 @@ do not help: 4096 in place of 1024 took `solar_concentrator` from 17 s to 46 s.
 
 **Exit:** compile a shape for its joints alone, without the parts that no joint, instance or
 `let` of a joint reads, and compare the rests of the first value with the full compile.
+
+## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
+
+The reference builds extra triangles of zero volume on some flat faces. The mesh gate sees
+them only through `closed`, `euler` and `probe_dist`, because it does not compare the area.
+Measured on a fork of `stewart_platform` that was a weld of two boxes with discs, united with
+a web that shares their side planes, then cut by a pin hole: the area of the reference is up
+to 46 % over the area of the port at a tilt, and the volume is equal to 1e-6. The Rust mesh,
+and so each export, is correct. Such a fold also makes a false `W-CLASH`, because the midpoint
+of its edge lies in the pin, and the winding number confirms a point on the surface.
+
+The same fork as one hull with a slot and a hole has no fold at each tilt, so the asset uses
+that form.
+
+A second case of the same class: `outline ∖ disc |> extrude |> bevel` moves one point of the
+beveled rim by about 1 mm on a 0.4 plate, near the seam that joins the hole to the outline.
+The asset bevels the plate first and cuts the window after it.
+
+**Exit:** find whether the n-gon of the EXACT solver or its triangulation (`loop_triangles`)
+is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
+that step is not the only cause. Compare the area in the mesh gate.
