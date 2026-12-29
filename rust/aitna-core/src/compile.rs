@@ -7538,7 +7538,8 @@ fn harvest_copy(
     //    from the sub asset; only the id is namespaced — `ir.py:843–864`).
     for sa in &sub.anchors {
         let mut a = sa.clone();
-        a.id = ns(&sa.id);
+        // An anchor id keeps `::` at each level, as a joint id does (`_ns_inner`).
+        a.id = ns_joint(&sa.id);
         anchors.push(a);
     }
 
@@ -9576,10 +9577,22 @@ mod tests {
             let want = row("p::a p::b q::0__a q::0__b q::1__a q::1__b", mids);
             assert_eq!(rows(&format!("{P}  part q = {head}")), want, "{head}");
         }
+        // the order of the statements does not count (AF-201)
+        assert_eq!(rows("  part q = p\n  part p = m()"), row("q::a q::b p::a p::b", "m0 m0"));
         // the stamped part keeps one material for each copy, and its reuse has the same
         let (_, mids, _) =
             rows("  part p = linear(count: 2, offset: (1, 0, 0)) of { m() }\n  part q = p");
         assert_eq!(mids, "m0 m1 m0 m1");
+        // a port two instances deep keeps `::` at each level (AF-202)
+        let deep = "m = shape {\n  part a = cube(0.1)\n  \
+            anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, 1))\n}\n\
+            n = shape {\n  part inner = m()\n}\nx = shape {\n  part p = n()\n}\n";
+        let prog = crate::parser::parse(deep).expect("parses");
+        let super::StmtKind::Shape { body, .. } = &prog[2].kind else { panic!("a shape") };
+        let none = std::collections::BTreeMap::new();
+        let two = super::compile_static_in("x", body, deep, None, &none, &prog, None).expect("compiles");
+        let ids = (two.parts[0].id.as_str(), two.anchors[0].id.as_str());
+        assert_eq!(ids, ("p::inner__a", "p::inner::foot"));
         // a name of the block hides the part
         let (parts, _, _) = rows(&format!("{P}  part q = mirror(axis: x) of {{ p: index -> cube(p + 1) }}"));
         assert_eq!(parts, "p::a p::b q");
