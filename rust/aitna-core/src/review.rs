@@ -1263,8 +1263,9 @@ pub fn rail_scale_advisories(ir: &AssetIR) -> Vec<Advisory> {
             parts: j.part.iter().map(|p| obj_name(p)).collect(),
             msg: format!(
                 "joint '{}': an uneven scale stretches its rail, so what rides it has the right \
-                 shape and place at the rest pose only. Scale by one factor, or give the shape a \
-                 param for the length of the rail",
+                 shape and place at the rest pose only. Keep the rail even: scale the shape by \
+                 one factor, as in `|> scale(2)`. For an uneven size, scale the profile inside \
+                 the shape, as in `sweep(disc(0.02) |> scale((1, 2, 1))) along rail`",
                 j.id
             ),
         })

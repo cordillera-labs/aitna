@@ -2788,8 +2788,10 @@ def rail_scale_advisories(joints):
     return [{"code": "W-RAIL-SCALE",
              "parts": [j["part"]] if j.get("part") else [],
              "msg": (f"joint '{j['name']}': an uneven scale stretches its rail, so what rides "
-                     f"it has the right shape and place at the rest pose only. Scale by one "
-                     f"factor, or give the shape a param for the length of the rail")}
+                     f"it has the right shape and place at the rest pose only. Keep the rail "
+                     f"even: scale the shape by one factor, as in `|> scale(2)`. For an "
+                     f"uneven size, scale the profile inside the shape, as in "
+                     f"`sweep(disc(0.02) |> scale((1, 2, 1))) along rail`")}
             for j in joints if j.get("rail_uneven")]
 
 

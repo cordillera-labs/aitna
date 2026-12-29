@@ -61,8 +61,11 @@ fn worlds(ir: &AssetIR) -> HashMap<String, Mat4> {
             rest: j.rest,
         })
         .collect();
-    let owner: HashMap<String, String> =
-        ir.parts.iter().filter_map(|p| Some((p.id.clone(), p.owner.clone()?))).collect();
+    let owner: HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| Some((p.id.clone(), p.owner.clone()?)))
+        .collect();
     let pw = part_worlds(&joints, &owner, &HashMap::new());
     ir.parts
         .iter()
@@ -80,7 +83,9 @@ fn worlds(ir: &AssetIR) -> HashMap<String, Mat4> {
 }
 
 fn off(a: &Mat4, b: &Mat4) -> f64 {
-    a.m.iter().zip(&b.m).fold(0.0, |w, (x, y)| w.max((x - y).abs()))
+    a.m.iter()
+        .zip(&b.m)
+        .fold(0.0, |w, (x, y)| w.max((x - y).abs()))
 }
 
 fn wagon(pipe: &str) -> String {
@@ -98,11 +103,23 @@ fn a_posed_instance_is_the_image_of_the_instance() {
     let turn = Mat4::rot('x', 1.2);
     let flip = Mat4::scale([1.0, -1.0, 1.0]);
     let cases = [
-        (" |> move((0, 2, 0))", Mat4::translate([0.0, 2.0, 0.0]), false),
+        (
+            " |> move((0, 2, 0))",
+            Mat4::translate([0.0, 2.0, 0.0]),
+            false,
+        ),
         (" |> rotx(1.2)", turn.clone(), true),
         (" |> scale(2)", Mat4::scale_uniform(2.0), false),
-        (" |> scale((-1, 1, 1))", Mat4::scale([-1.0, 1.0, 1.0]), false),
-        (" |> rotx(1.2) |> scale((1, -1, 1))", flip.matmul(&turn), true),
+        (
+            " |> scale((-1, 1, 1))",
+            Mat4::scale([-1.0, 1.0, 1.0]),
+            false,
+        ),
+        (
+            " |> rotx(1.2) |> scale((1, -1, 1))",
+            flip.matmul(&turn),
+            true,
+        ),
     ];
     for (pipe, m, turned) in cases {
         let ir = compile(&wagon(pipe));
@@ -113,14 +130,24 @@ fn a_posed_instance_is_the_image_of_the_instance() {
         }
         // the guest on the port of the carriage has no scale, but it has the same place
         let seat = |w: &HashMap<String, Mat4>| {
-            w["w::car"].inverse().matmul(&w["hat"]).xform_point([0.0; 3])
+            w["w::car"]
+                .inverse()
+                .matmul(&w["hat"])
+                .xform_point([0.0; 3])
         };
         let (a, b) = (seat(&base), seat(&got));
-        assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-12), "{pipe}: hat at {b:?} for {a:?}");
+        assert!(
+            (0..3).all(|i| (a[i] - b[i]).abs() < 1e-12),
+            "{pipe}: hat at {b:?} for {a:?}"
+        );
         let ride = ir.joints.iter().find(|j| j.id == "w::ride").unwrap();
         assert_eq!(ride.rail_turn.is_some(), turned, "{pipe}");
         let wire = serde_json::to_value(ride).unwrap();
-        assert_eq!(wire.get("rail_turn").is_some(), turned, "{pipe}: an absent key, not null");
+        assert_eq!(
+            wire.get("rail_turn").is_some(),
+            turned,
+            "{pipe}: an absent key, not null"
+        );
     }
 }
 
@@ -129,8 +156,27 @@ fn an_uneven_scale_of_a_rail_that_bends_gets_a_row() {
     for (pipe, want) in [(" |> scale((1, 2, 1))", 1), (" |> scale(2) |> rotx(1)", 0)] {
         let rows = aitna_core::review::rail_scale_advisories(&compile(&wagon(pipe)));
         assert_eq!(rows.len(), want, "{pipe}");
-        assert!(rows.iter().all(|r| r.code == "W-RAIL-SCALE" && r.parts == ["w__car"]));
+        assert!(rows
+            .iter()
+            .all(|r| r.code == "W-RAIL-SCALE" && r.parts == ["w__car"]));
     }
+}
+
+/// The lines that the message gives compile, and they give no row.
+#[test]
+fn the_advice_for_an_uneven_rail_works() {
+    let rig = |profile: &str, pipe: &str| {
+        let bed = format!("  let rail = catmull([(-0.4, 0, 0), (0, 0.2, 0.1), (0.4, 0, 0.3)])\n  part bed = {profile}\n");
+        compile(&format!(
+            "{bed}  part car = cube(0.1)\n  part w = wagon({DOFS}){pipe}\n"
+        ))
+    };
+    let uneven = rig("sweep(disc(0.02)) along rail", " |> scale((1, 2, 1))");
+    let row = &aitna_core::review::rail_scale_advisories(&uneven)[0].msg;
+    let lines: Vec<&str> = row.split('`').skip(1).step_by(2).collect();
+    assert_eq!(lines.len(), 2, "{row}");
+    let good = rig(lines[1], &format!(" {}", lines[0]));
+    assert!(aitna_core::review::rail_scale_advisories(&good).is_empty());
 }
 
 #[test]
@@ -140,10 +186,26 @@ fn each_seated_or_stamped_copy_rides_its_own_rail() {
     let face = "(planar(normal: (0, 0, 1)) on base)";
     let stamped = format!("radial(3) of {{ wagon({DOFS}) |> move((1, 0, 0)) }}");
     for (name, copies, top) in [
-        ("attach", 1, format!("{slab}  part w = wagon({DOFS})\n  attach w to:{face} at:(0.3, 0.5)\n")),
-        ("mirror", 2, format!("  part w = mirror(axis: x) of {{ wagon({DOFS}) |> move((1, 0, 0)) }}\n")),
-        ("grid", 4, format!("{slab}  part w = grid(2, 2) on {face} of {{ wagon({DOFS}) }}\n")),
-        ("by a port", 3, format!("{slab}  part w = {stamped}\n  attach w by:foot to:{face} at:(0.3, 0.5)\n")),
+        (
+            "attach",
+            1,
+            format!("{slab}  part w = wagon({DOFS})\n  attach w to:{face} at:(0.3, 0.5)\n"),
+        ),
+        (
+            "mirror",
+            2,
+            format!("  part w = mirror(axis: x) of {{ wagon({DOFS}) |> move((1, 0, 0)) }}\n"),
+        ),
+        (
+            "grid",
+            4,
+            format!("{slab}  part w = grid(2, 2) on {face} of {{ wagon({DOFS}) }}\n"),
+        ),
+        (
+            "by a port",
+            3,
+            format!("{slab}  part w = {stamped}\n  attach w by:foot to:{face} at:(0.3, 0.5)\n"),
+        ),
     ] {
         let got = worlds(&compile(&top));
         // no joint moves the bed, so the bed gives the pose of its copy
@@ -163,7 +225,11 @@ fn each_seated_or_stamped_copy_rides_its_own_rail() {
 fn a_finish_region_on_the_carriage_stays_in_its_frame() {
     let normal = |pipe: &str| {
         let ir = compile(&wagon(pipe));
-        let f = ir.finishes.iter().find(|f| f["target"][1] == "w::car").expect("the finish of the car");
+        let f = ir
+            .finishes
+            .iter()
+            .find(|f| f["target"][1] == "w::car")
+            .expect("the finish of the car");
         f["target"][2].clone()
     };
     assert_eq!(normal(" |> rotx(1.2) |> move((0, 2, 0))"), normal(""));
