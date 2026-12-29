@@ -7061,6 +7061,20 @@ the table that poses the coupled joints (`tracks`). Four things follow.
 - **A build that stops also stops the motion of the build before it**, because the worker
   drops the older generation. `recompile` clears the badge in its `finally`.
 
+## `match parg(…) { Ok(v) => …, Err(_) => default }` hides an error in the argument (2026-12-28)
+
+`Env::parg` in `eval.rs` returns `Err` for an argument that is missing AND for one that does not
+evaluate. So the optional tip of `cone(0.5, 1, 1 / 0)` became 0, and the height of `quad(1, 1 / 0)`
+became its width, without a word. `Env::opt_arg` tells the two apart. Use it for every optional
+operand.
+
+## A word that a checker accepts and no kernel reads looks correct in every test (2026-12-28)
+
+`bevel(…, corner: mitre)` was in the spec, the cheatsheet, the checker and two assets, and nothing
+read it. The two kernels agreed, the goldens agreed, and the review was clean, because all of them
+compare one build with another build of the SAME source. Only a pair of sources that differ in
+one argument can show it. `gen_signatures.py` makes that pair for each listed name.
+
 ## Two worktrees that share one cargo target directory can give the wrong binary (2026-12-28)
 
 A build of worktree B with the `CARGO_TARGET_DIR` of worktree A finished at once and gave

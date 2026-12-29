@@ -89,22 +89,19 @@ coerce exactly three positional scalars to `(x, y, z)`; the lone-arg form
 (`point((x,y,z))` / `point(pos)`) is unchanged. Locked by `eval_geo`'s
 `flat_point_args_coerce_like_the_tuple_form` + `anchor_probe` (which now authors the
 flat form, so the whole differential covers it byte-exact). Other flat counts
-(`point(0,0)`, `point(0,0,1,2)`) still fall to the lone-arg `_v3` path — no NEW
-silent trap introduced, but not validated either (the checker does not arity-check
-`point` at all).
+(`point(0,0)`, `point(0,0,1,2)`) are `E-ARG` since 2026-12-28 (`vocab.SIGNATURES`).
 
 **Still debt:**
 - Q1 is unimplemented for every OTHER vector head (`move`, `scale`, `cube`, …) —
   they require the explicit tuple (they `E-ARG` on the flat form).
-- The checker accepts any `point` arity clean; ideally it validates "1 vector or 3
-  scalars" and rejects `point(0, 0)` loudly (with matching Rust `sem::check`).
 
 **Exit — SEQUENCED (agreed 2026-07-24). The general fix splits in two with different
 timing/risk; do NOT do it as one corpus-wide pass, and there is NO forcing function
 (`point`'s silent trap is closed; every other head fails loud), so this is
 schedule-when-convenient.**
 
-1. **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
+1. **DONE 2026-12-28: `vocab.SIGNATURES` is that table (DECISIONS, "Nothing is ignored").**
+   **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
    S3 retirements settle so it doesn't collide with in-flight gate retargets).**
    Consolidate the scattered per-head arity/sort checks into ONE table-driven
    validator keyed on the SAME param spec the evaluator reads (`vocab.PRIM_PARAMS` /
@@ -2923,6 +2920,9 @@ into the GLB after the export. Do it when something reads the clip, or delete `-
 the clash sweep has its own meshes"). The Rust review does the `mechanism` tier of `hexapod`
 in 26 s. The Blender reference takes 1222 s, and took 462 s before the sizes, on a busy
 machine with 4 cores. Only a bake of the goldens runs it, and no CI job does.
+The bake stops an asset that gives no record for 900 s (`_ASSET_STALL` in
+`grammar_freeze/geo_review_equiv.py`), and `portal_harbor_crane` takes 1020 s. Raise the limit
+with the next change of that file: each edit of it changes the input hash of every golden.
 
 **Exit:** share the parts of two models that have the same wire, before `realize` runs and
 not after the evaluation, as `anim.rs` does with its lanes.

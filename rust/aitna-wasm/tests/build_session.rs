@@ -591,7 +591,7 @@ fn a_cached_array_keeps_the_materials_of_its_copies() {
                param w: distance in 0.05..1 = 0.2\n  \
                part bank = linear(count: n, offset: (1, 0, 0)) of { cube(0.2) }\n  \
                part keel = hull([disc(0.2), disc(0.1) |> move((0, 0, w))]) |> move((0, 1, 0))\n  \
-               finish bank with:[material(base_color: (1, 0, 0)), material(base_color: (0, 0, 1))]\n}\n";
+               finish bank with:[material(base_colour: (1, 0, 0)), material(base_colour: (0, 0, 1))]\n}\n";
     let first = first_frame(src, "x.aitna", "");
     assert_eq!(first.2, (0, 2));
     let prims = glb_json(&first.0)["meshes"][0]["primitives"].as_array().unwrap().len();

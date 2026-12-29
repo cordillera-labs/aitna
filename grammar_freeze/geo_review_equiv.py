@@ -264,9 +264,7 @@ UNGRADED_CODES = dict(_UNGRADED_AT["standard"])
 NO_SHAPE = "no top-level shape (a library module)"
 
 BLENDER = os.environ.get("BLENDER", "blender")
-# The `mechanism` clash sweep of a large asset is the slow case: Blender builds the parts
-# again for each size of the sweep. `hexapod` took 1222 s and `portal_harbor_crane` 1020 s.
-_ASSET_STALL = 3600.0
+_ASSET_STALL = 900.0
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s reason
 

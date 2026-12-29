@@ -2322,6 +2322,8 @@ value.
 
 ## AF-48 — `strut(v)` takes the default member
 
+**Superseded by AF-153 (2026-12-28):** the profile of a `strut` is a word, so `strut(v)` is `E-ARG`.
+
 **STATUS — FIXED (2026-12-28), both kernels.** The names of the member and of the `strut(…)` are
 followed. A member that a `fn` receives as a parameter is refused. One spelling
 stays loud and unsupported: a `strut(…)` in a `let` of a BLOCK, because a block
@@ -3246,19 +3248,15 @@ No program in the corpus, the library or the IDE examples changed its verdict. F
 
 ---
 
-## AF-98 — an unknown named argument of a geometry head is dropped in silence
+## AF-98 — an unknown named argument of a geometry head was dropped in silence
 
-**Kind:** silent wrong output, both checkers accept it · found while AF-97 was fixed (2026-12-28)
+**Kind:** silent wrong output, both checkers accepted it · found while AF-97 was fixed (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
-
-`disc(1, foo: 2)`, `quad(1, height: 2)`, `cube(1) |> round(0.1, foo: 2)`, `quad(1) |> extrude(1, foo: 2)`,
-`smoothmin(a, b, foo: 2)` and `segment(a, b, foo: 2)` give no diagnostic. So `quad(1, height: 2)` is a
-square of side 1: the parameter is `h`. The solid primitives, `elbow`, `loft` and the frame
-combinators give `E-ARG`.
-
-**Proposed fix.** Add the legal names to the table of AF-96, and refuse every other name. Measure the
-corpus first.
+**STATUS — FIXED (2026-12-28).** `vocab.SIGNATURES` lists the arguments of every built-in head, and both
+checkers and both builds refuse the rest (DECISIONS, "Nothing is ignored"). `quad(1, zzz: 2)` was a
+square of side 1. The same change covers a user `fn` and a `shape` (AF-114), a piped `weld`, `min` and
+`max` of three numbers, and a wrong name in a `finish … with:` or an `ease:`, which dropped the whole
+finish or curve in the Python build.
 
 ---
 
@@ -3781,7 +3779,9 @@ right one, and `geo_review_equiv` failed.
 **Kind:** wrong value, silent · found while `solar_concentrator` was rebuilt
 (2026-12-28) · BOTH kernels, both checkers
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** `max` and `min` take two or more numbers and read them all, in both
+checkers and both builds. One argument is `E-ARG`, and so are three for `atan2`. The table test of
+`vocab.SIGNATURES` holds it for every head. The text below describes the state before the fix.
 
 ```
 t = shape {
@@ -4397,6 +4397,68 @@ are the same.
 id does. Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
 has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust writes
 `p::inner__foot`. No corpus asset has the form.
+
+---
+
+## AF-153 — `strut(box, 0.1)` ignored the thickness
+
+**Kind:** silent wrong output, both kernels · found by the generated test of AF-98 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28), ruled by Alex: "strut uses the thickness".** `strut(box, t)` and
+`strut(cyl, t)` are a profile and a thickness, and `thickness: t` is legal too. Another profile is
+`E-ARG`. A `connect(…) with` something that is no `strut` is `E-ARG` too; it built the default member.
+The leg struts of `cargo_crane` go from 0.08 to 0.10.
+
+A call as the profile, `strut(cyl(r, t))`, is `E-ARG` too (ruled the same day): it used `t` and dropped
+`r`. The same holds for a name of such a call.
+
+---
+
+## AF-210 — `linear(…) along path` built a straight row, and an unknown `dist:` built the default
+
+**Kind:** silent wrong model · found while the symmetry plan was measured again (2026-12-29) ·
+both checkers, both kernels
+
+**STATUS — FIXED** on `fix/silent-layout-words`, on top of the signature table of AF-98.
+
+| Spelling | What it did | Now |
+|---|---|---|
+| `linear(count: 5) of { cube(0.02) } along seam`, and `along (seam @ 0..1) of { … }` | Python: a straight row on X, and the path had no effect. Rust: the export stopped | `E-ARG`, and the message shows `map` with `align((path @ t))` |
+| `linear(count: 5) along seam of { cube(0.02) }` | Python: a part with no geometry | the same `E-ARG` |
+| `panel(dist: hex)`, `scatter(dist: banana)`, `fracture(dist: 3)` | the default distribution | `E-ARG`, with the legal words |
+| `scatter(yaw: banana)`, `linear(facing: banana)` | the default | `E-ARG`, with the legal words |
+
+`vocab.WORD_ARGS` holds the words, and `gen_signatures.py` writes the Rust twin. A "word" case
+tries an undefined word on every named argument of every head, in both languages.
+
+**The parser defect** behind the third spelling is fixed too. The operand of a clause has no
+clause and no `@` of its own (GRAMMAR_SPEC, `operand`). The reference parser read the operand of
+`along`, `from`, `with` and `of` with `parse_app`, so it gave the `of { … }` to `seam`. It now
+uses `parse_postfix`, as for `on`. No corpus file changes its tree. Three probes in
+`same_source_equiv` hold it.
+
+---
+
+## AF-211 — twelve named arguments accept a name that nothing defines
+
+**Kind:** silent argument · found with AF-210 (2026-12-29) · both checkers
+
+**STATUS — OPEN.** The "word" cases of AF-210 found them, and `UNSEEN` in
+`grammar_freeze/gen_signatures.py` lists them. None takes a word from a fixed set.
+
+- **`by: zzword`** on `grid`, `linear`, `ring`, `radial`, `map`, `place`, `scatter`. With a body,
+  the build says that the copy has no such port. A bare `ring(…, by: zzword)` has no body, and the
+  argument does nothing.
+- **`fuse(a, b, fillet: zzword)`**: the checker is silent, and the build stops. With `k: zzword`
+  the Python build is silent too. `weld` refuses both.
+- **`texture(…, colours: zzword)`**: the checker is silent, and the build stops.
+- **`double_sided(front: zzword)`**: both are silent. The names are the author's, so this one may
+  be correct.
+
+**Proposed fix.** Resolve each value as an expression. For `by:`, look for the port in the ports
+of the stamped shape, and refuse `by:` on a layout with no body.
+
+---
 
 ## AF-120 — the GLB holds one mesh for each copy of a stamped unit
 

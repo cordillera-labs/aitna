@@ -97,7 +97,7 @@ gear_spinner_beacon = shape {
   # every direction — not only where the lit side happens to face the camera.
   let shutter_profile: Surface = sector(shutter_outer, 0, tau * 0.34) ∖ disc(shutter_inner)
   let shutter_band: Solid = shutter_profile |> extrude(lens_height + 0.05) |> move((0, 0, shutter_foot_z))
-  let optic_cowl: Solid = cone(r_base: 0.24, height: 0.19) |> move((0, 0, column_height + lens_height + 0.125))
+  let optic_cowl: Solid = cone(radius_base: 0.24, height: 0.19) |> move((0, 0, column_height + lens_height + 0.125))
   part lamp_optic = carrier_ring ∪ shutter_band ∪ optic_cowl
   # ── Materials ─────────────────────────────────────────────────────────────
   let lens_lit: Material = material(base_colour: (1, 0.3, 0.12), emission: (1, 0.26, 0.08), emission_strength: 2 + 12 * beam, roughness: 0.1, metallic: 0)

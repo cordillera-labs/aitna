@@ -11,7 +11,7 @@ surveillance_pod = shape {
 sensor_mast_array = shape {
   param mast_pan: angle in 0..tau = 0
   param mast_tilt: angle in -0.55..0.65 = 0.12
-  part mast = (cyl(radius: 0.07, height: 3.6) |> move((0, 0, 1.8))) ∪ (disc(0.28) |> extrude(0.08) |> move((0, 0, 0.04))) ∪ (cyl(radius: 0.11, height: 0.08) |> move((0, 0, 1.35))) ∪ (cyl(radius: 0.11, height: 0.08) |> move((0, 0, 2.55))) ∪ (cube((0.15, 0.08, 0.08)) |> move((0.145, 0, 1.35))) ∪ (cube((0.15, 0.08, 0.08)) |> move((-0.145, 0, 2.55))) ∪ (cone(r_base: 0.1, height: 0.16, r_top: 0.05) |> move((0, 0, 3.68)))
+  part mast = (cyl(radius: 0.07, height: 3.6) |> move((0, 0, 1.8))) ∪ (disc(0.28) |> extrude(0.08) |> move((0, 0, 0.04))) ∪ (cyl(radius: 0.11, height: 0.08) |> move((0, 0, 1.35))) ∪ (cyl(radius: 0.11, height: 0.08) |> move((0, 0, 2.55))) ∪ (cube((0.15, 0.08, 0.08)) |> move((0.145, 0, 1.35))) ∪ (cube((0.15, 0.08, 0.08)) |> move((-0.145, 0, 2.55))) ∪ (cone(radius_base: 0.1, height: 0.16, radius_top: 0.05) |> move((0, 0, 3.68)))
   part lower_pod = surveillance_pod(pan: mast_pan, tilt: mast_tilt) |> move((0.22, 0, 1.35))
   part upper_pod = surveillance_pod(pan: mast_pan, tilt: mast_tilt) |> rotz(pi) |> move((-0.22, 0, 2.55))
 }
