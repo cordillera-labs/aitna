@@ -3804,3 +3804,37 @@ There are three causes.
   the angle of the lean is not written. This needs a design; it belongs with the rails on a
   surface in the organic-form queue of TODO.md. A static rule for a wrong contact follows from
   that statement and not before it, because a jump or a slide is legal.
+
+## AF-241 — an unknown name gives no hint in Rust, and no checker names the library
+
+**Kind:** weak error message · found while the user proposed the library hint (2026-12-29)
+
+**STATUS — OPEN.** Queued for after 0.2.0.
+
+```
+part p = smothmin(cube(1), cube(2), k: 0.1)   # Rust: E-NAME unknown operator or function 'smothmin'
+part p = clevis_hinge(1)                      # the file imports the module of that name as `hw`; same message
+part p = helix(radius: 0.1)                   # a future library function; same message
+```
+
+Python has `_did_you_mean` in `checker.py`: a table of aliases, then the nearest built-in head within two edits.
+Rust has no such function, and the CLI and the IDE run Rust. So the readers who need the hint do
+not get it.
+
+**Proposed fix.** One rule in both checkers, tried in this order. The message names the first match.
+
+1. The alias table (`subtract` → `difference`).
+2. A member of a module that the file imports: "`clevis_hinge` is in `hw`; write `hw.clevis_hinge`".
+3. An export of the standard library: "`helix` is in the standard library", with the complete
+   `import` line and the call.
+4. The nearest name within two edits, over the built-in heads, the names in scope and the exports
+   of 2 and 3.
+
+**The names of the library** come from an index: module, export, sort, and other words for the same
+thing (`coil`, `spring`, `screw` → `helix`). A build step makes the index from the library source,
+and a test fails when the index is stale. The checker thus reads one table and no library file.
+The index can also feed the completion list of the IDE and a table in the cheatsheet.
+
+**It needs** the import root that DECISIONS ratified (S6: a standard library under a root that the
+language owns). Today `import` takes a path beside the asset, so no message can give a line that
+works from any file. Steps 1, 2 and 4 need no library and can land first.

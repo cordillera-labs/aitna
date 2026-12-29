@@ -59,6 +59,12 @@ measurements. The tile stays behind `uv:chart`, and the default does not change.
 2. In 0.3, with the symmetry work: a composed texture keeps its pitch and bakes one tile
    when its leaves have a common tile.
 
+## 2026-12-29 — QUEUED for after 0.2.0: an unknown name points to the library (AF-241)
+
+Alex asked that a name which the standard library has gives a hint with its `import` line. First
+the hints that need no library, in Rust too: today only Python has them. Then the import root (S6 in
+DECISIONS), then the index of the library exports. Do it before `helix`, `pinwheel` and `flower` ship.
+
 ## 2026-12-29 — IDEA for the Variants drawer: the number of designs in a file
 
 Alex proposed this: each model is a generator, so the drawer can say how many designs it holds.
