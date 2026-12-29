@@ -19,6 +19,7 @@ from .. import rigmath as _rigmath
 from .. import coplanar as _coplanar
 from . import curve as _curve
 from . import shade as _shade
+from . import hull as _hull_v
 from . import loft as _loft
 
 _CYL_SEG = 48
@@ -1779,23 +1780,62 @@ def _surface_offset(obj, d):
     return obj
 
 
-def _hull(objs):
-    """Convex hull of a bundle of solids (the tightest convex wrapper — cf. weld,
-    which keeps the concavities).
+def _hull_points(g, mat, pts, field):
+    """The world points of one operand of a `hull`, added to `pts`. The outline of a path
+    goes to `field`; `realize` records the others. True when the operand is curved.
+    (`realize.rs::Cloud`)"""
+    t = type(g).__name__
+    if t == "Xf":
+        return _hull_points(g.child, mat @ g.mat, pts, field)
+    if t == "Group":
+        return any([_hull_points(it, mat, pts, field) for it in g.items])
+    if t == "Path":                      # a path has no mesh: its own samples are its points
+        at = [tuple(mat.xform_point(p)) for p in _mesh_pts(g)]
+        for a, b, s in zip(at, at[1:], _mesh_sides(g, mat)):
+            field.push_rim(a, b, s)
+        pts.extend(at)
+        return any(type(p).__name__ != "Line" for p in g.pieces)
+    if t == "Edges":
+        pts.extend(tuple(p) for path in _edges_paths(g, mat) for p in path)
+        return False
+    with _own_field() as own:
+        obj = realize(g, mat)
+    if obj is not None:
+        me = obj.data
+        used = sorted({i for f in me.polygons for i in f.vertices})
+        pts.extend(tuple(me.vertices[i].co) for i in used)
+        bpy.data.objects.remove(obj, do_unlink=True)
+    field.extend(own)
+    return bool(own.patches or own.rims)
 
-    Built from the input VERTS ONLY — feeding `convex_hull` the input FACES (via
+
+def _hull(items, mat):
+    """The convex hull of the points of `items` (op-sem §3.6): a solid, or a flat region
+    when all points lie in one plane.
+
+    Built from the POINTS ONLY — feeding `convex_hull` the input FACES (via
     `bm.from_mesh`) leaves every input face that lands on the hull boundary (a
     cylinder cap, a prism side) COINCIDENT with the new hull face over it: coincident-
     face soup, edges shared by >2 faces (a `hull (group [cyl, prism])` produced 100+
     over-manifold edges, multiplied by any combinator around it). A hull is a function
     of the point set alone, so a clean vert cloud gives a watertight manifold."""
-    objs = [o for o in objs if o is not None]
-    if not objs:
+    pts, field = [], _shade.NormalField()
+    curved = any([_hull_points(it, mat, pts, field) for it in items])
+    if not pts:
         return None
-    base = _join(objs)
+    dim, size, n = _hull_v.span(pts)
+    if dim < 2:
+        raise ValueError(_hull_v.NO_AREA)
     bm = bmesh.new()
-    for v in base.data.vertices:
-        bm.verts.new(v.co)
+    if dim == 2:
+        n = _hull_v.front(n, mat)
+        bm.faces.new([bm.verts.new(p) for p in _hull_v.outline(pts, n, size)])
+        bm.normal_update()
+        field.patches.clear()
+        _FIELD.extend(field)
+        return _obj_from_bm(bm, "hull")
+    for p in sorted(set(pts)):
+        bm.verts.new(p)
     bm.verts.ensure_lookup_table()
     res = bmesh.ops.convex_hull(bm, input=bm.verts[:])
     # drop only verts strictly INSIDE the hull; keep `geom_unused` (verts ON the hull
@@ -1803,9 +1843,11 @@ def _hull(objs):
     # them can strip a hull corner and empty an otherwise-valid hull (two-sphere case).
     bmesh.ops.delete(bm, geom=list(res.get("geom_interior", [])), context="VERTS")
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.to_mesh(base.data)
-    bm.free()
-    return base
+    obj = _obj_from_bm(bm, "hull")
+    # the hull of flat solids is a polytope; one of a curved shape has no facet map
+    if curved:
+        _shade.crease(_shade.mesh_polys(obj.data)[0], _FIELD)
+    return obj
 
 
 def _profile_loops_3d(geo):
@@ -2895,12 +2937,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         return obj
 
     if t == "Hull":
-        with _own_field() as field:
-            obj = _hull([realize(it, mat) for it in g.items])
-        # the hull of flat solids is a polytope; one of a curved solid has no facet map
-        if obj is not None and field.patches:
-            _shade.crease(_shade.mesh_polys(obj.data)[0], _FIELD)
-        return obj
+        return _hull(g.items, mat)
 
     if t == "Loft":
         bm = _bm_loft(g.a, g.b, field := _shade.NormalField())

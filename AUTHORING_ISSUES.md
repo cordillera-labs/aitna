@@ -3191,8 +3191,10 @@ down. `realize._no_flat_triangles` now removes such triangles.
 (2026-12-28)
 
 **STATUS — FIXED (2026-12-28).** `hull(a, b)` is `E-ARG` in both checkers and at build, and the
-message shows `hull([a, b])`. Op-sem §3.5 gives `hull` one operand, a `Group`, so a form with
-two operands is not in the language. AF-96 lists the other heads with this defect.
+message shows `hull([a, b])`. AF-96 lists the other heads with this defect.
+
+**CHANGED the same day, by a ruling of Alex:** "both forms of hull syntax should work." `hull(a, b)`
+is now `hull([a, b])`, and `hull()` stays `E-ARG`.
 
 ---
 
@@ -3253,6 +3255,20 @@ corpus first.
 
 ---
 
+## AF-170 — `hull` built nothing in Rust, and dropped flat shapes, paths and points in Blender
+
+**Kind:** silent wrong output, both checkers accepted it · found by Alex (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** Every `hull(…)` passed the check, and the Rust kernel then said "no
+parts to export". In Blender two discs worked, but two discs in one plane gave a mesh with volume 0, and
+two `circle` paths or four points gave no part and no message. A `halfspace`, a `Frame` or a number was
+accepted too.
+
+`hull` now takes any set of points in both kernels (op-sem §3.6). The sort comes from the text, and
+the rule is a ratified decision (DECISIONS, "`hull` takes any set of points").
+
+---
+
 ## AF-99 — `shell` of a solid with arcs differs between the kernels
 
 **Kind:** kernel divergence, small · found with the probe of AF-90 (2026-12-28) · it does not need
@@ -3308,6 +3324,129 @@ random sample picks that site, so the Python gate fails on some runs. Replay:
 `mid` of each material included. Each read of the name now gives the unit's own materials a
 new `mid` (`evaluator.py::Env._unit_mids`). A material that the unit receives from the scope
 around it stays shared. Three pairs hold it (`HOLDS`, "AF-150").
+
+---
+
+---
+
+## AF-143 — the GLB drops `finish <array> with:[…]` on a plain array
+
+**Kind:** wrong material in the GLB, with a warning · Rust · (2026-12-28)
+
+**STATUS — DONE (2026-12-28).** The lamps of `indicator_console` came out on
+`aitna_default`, with `W-FINISH-DROPPED` ("not ported"). The realizer now records which
+triangles each copy of the array made (`Mesh::copies`), and `finish.rs` paints copy `i`
+with entry `i % len`, as `realize.py::_realize_group_cycled` does. A `finish all` leaves
+these parts alone in both kernels, and of two cycles on one part the last one applies.
+A material that an `animate` drives keeps its channel: `--target godot` writes one
+channel for each lamp.
+
+The material gate moved: SKIP 12 → 2, PASS 1931 → 1941, FAIL 0. No golden changed.
+
+---
+
+## AF-142 — an image that does not load is silent in the GLB export
+
+**Kind:** silent wrong output · both kernels · (2026-12-28)
+
+**STATUS — DONE (2026-12-28).** `texture(image: "/etc/hostname")` and a path to no file
+exported with exit 0 and no message. The design says what the surface shows: the
+magenta missing-texture marker (RESEARCH, "A failed image import renders MAGENTA/black").
+It did not say that the export must speak.
+
+The export now reports `W-TEX-IMAGE` with the path and the reason: the file does not
+exist, it is not a PNG or a JPEG image, or its data is damaged. The export decodes the
+whole file, because a good signature with a broken body reached the GLB. It is a warning
+and not an error, as the design keeps the marker and the rest of the asset. Two surfaces
+changed: a file that is not an image shows the marker (it was a flat colour), and so does
+a WebP or another format that glTF cannot carry. In Python, Blender opened a file that is
+not an image without an error, so `_load_image` now reads the size. An image inside a
+composed texture had its message already (`W-TEX-TREE`).
+
+---
+
+## AF-145 — an array with a large count ends the process
+
+**Kind:** abort · both kernels · (2026-12-28)
+
+**STATUS — DONE (2026-12-28).** `grid(rows: 100000, cols: 100000, gap: 1) of { cube(.1) }`
+ended with "memory allocation of 1360000000000 bytes failed" and an abort. In the browser
+an abort ends the wasm instance.
+
+One array now makes at most 10000 copies (`vocab.MAX_COPIES`, both kernels), the arrays
+inside it included. The largest corpus array has 210. The checker refuses a constant count
+with `E-ARG` and the count. The evaluator refuses a computed count with the same text
+before a frame exists: the Rust compile stops, and Python drops the part with a skip row.
+
+Why 10000: 10000 cubes export in 0.8 s and 160 MB, 40000 in 6 s and 620 MB, and 100000 in
+31 s and 1.5 GB. A limit on copies is not a limit on memory: 10000 spheres take 22 s and
+3.3 GB.
+
+---
+
+## AF-146 — a deep expression ends the parser with a stack overflow
+
+**Kind:** abort · both kernels · (2026-12-28)
+
+**STATUS — DONE (2026-12-28).** 50000 nested parentheses ended the Rust CLI with a stack
+overflow, and Python with a `RecursionError`. The two kernels also failed at different
+depths: parentheses at 64 in Python and at 1000 in Rust.
+
+Both parsers now refuse a program with more than 64 open brackets, or with an expression
+more than 500 operators deep, with `E-PARSE`, the depth and the limit (GRAMMAR_SPEC §1.7).
+The deepest corpus program has 12 and 24. A program at both limits must pass every later
+stage too. In the wasm module it did not, because the stack was 1 MB, so the module now
+links with 8 MB (RESEARCH, "A wasm instance has a 1 MB stack").
+
+**Not fixed.** The Rust checker takes too long on deeply nested `of { … }` bodies (AF-144).
+
+---
+
+## AF-144 — the Rust checker doubles its time with each nested `of { … }` body
+
+**Kind:** slow · RUST · found with AF-146 (2026-12-28)
+
+**STATUS — OPEN, untriaged.** Not new: main at `6ccf1786` gives the same times.
+`linear(count: 1, offset: (1, 0, 0)) of { … }` in itself, checked with `aitna check`:
+18 levels take 0.6 s, 20 levels 2.5 s, 22 levels 9.4 s. Python takes 0.1 s for 28 levels.
+The corpus nests two or three levels.
+
+**Cause.** `Sem::infer_named_and_clauses` infers the body, and then `Sem::block_elem`
+infers it again for the element sort, so each level doubles the work.
+**Proposed fix.** Infer the body once and keep its type. The order of the diagnostics and
+the `Index` sort of the binder (`closure_ordinal`) must not change.
+
+---
+
+## AF-121 — `alpha` does not reach the GLB, so glass is opaque
+
+**Kind:** wrong material, silent · found with AF-120 (2026-12-28) · Rust exporter
+(native and browser)
+
+**STATUS — DONE (2026-12-28).** `alpha` is the fourth number of `baseColorFactor`, and it
+alone sets `alphaMode: BLEND`. `transmission` rides `KHR_materials_transmission`, with `ior`
+in `KHR_materials_ior`. Every `--target` gets both extensions: they are listed as used and
+not as required, so a consumer that does not read them shows the surface without the light.
+A material with `transmission` and no `alpha` was `BLEND` and is now `OPAQUE`, as glTF asks:
+transmission is not coverage. An animated `alpha` still has no channel in the GLB.
+
+```
+top = shape {
+  part pane = cube(1)
+  finish pane with: material(base_colour: (0.7, 0.8, 0.9), alpha: 0.2)
+}
+```
+
+The GLB material is `"alphaMode": "BLEND"` with `"baseColorFactor": [0.7, 0.8, 0.9, 1.0]`.
+The fourth number must be 0.2. `realize.rs` reads `alpha` into a local that only sets
+`alphaMode`. The IDE shows this GLB, so a window there hides what is behind it.
+`transmission` has no effect either (no `KHR_materials_transmission`).
+
+**What the hatch does instead.** The cover of its mechanism is a grating. `cover: 2` is
+the glass, and it is not the default for this reason only.
+
+**Proposed fix.** Write `alpha` into `baseColorFactor[3]`, and write the transmission
+extension.
 
 ---
 
@@ -3732,7 +3871,8 @@ the gate takes more than 10 minutes.
 
 **Kind:** Rust compiler, silent · (2026-12-28)
 
-**STATUS — OPEN.**
+**STATUS — FIXED (2026-12-28).** `StampScope::follow_parts` follows the name of a part. The
+members of `q` take the `mid` scope of `p`, so they share its materials.
 
 ```
 m = shape {
@@ -3746,15 +3886,36 @@ x = shape {
 }
 ```
 
-Python gives `q::a` and `q::b`, and `q::a` has the finish of `p::a`. Rust gives one plain
-part `q` with no finish. The checker accepts the program, and neither kernel writes a skip
-row. The same occurs for `part q = p`, for a `let` of the part, and for `mirror` and
-`linear` over `p`. With `let v = m()` in place of `part p`, both kernels agree.
+Python gives `q::a` and `q::b`, and `q::a` has the finish of `p::a`. Rust gave one part `q`
+with NO geometry, so the copy was not in the model. The checker accepts the program, and
+neither kernel wrote a skip row. The same occurred for `part q = p`, for a `let` of the part,
+and for `mirror` and `linear` over `p`. `weld(p)` and `group([p, …])` lost the geometry of
+`p` too.
 
-**Cause.** `compile.rs::instance_of` finds the call to the shape through
-`StampScope::follow`, which follows the name of a `let` and not the name of a `part`.
+**Cause.** `compile.rs::instance_of` followed the name of a `let` and not the name of a
+`part`. The environment then held an empty `Group` for `p`; it now holds the geometry when a
+value reads the name.
 
-**Proposed fix.** Follow the name of a part in `instance_of` and in `combinator_of`. Two
-points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
-Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
-it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
+---
+
+## AF-201 — Python: a part that is read above its statement is evaluated twice
+
+**Kind:** Python evaluator, material slots only · (2026-12-28)
+
+**STATUS — OPEN.** Found with AF-200. Write `part q = p` ABOVE `part p = m()`. Python evaluates
+`p` for `q`, and `_eval_assembly_graph` evaluates it again for its own statement. So `p::a`
+and `q::a` get two `mid`s, and one when `p` is above. Rust shares in both orders. The colours
+are the same.
+
+**Proposed fix.** `_eval_assembly_graph` uses the cached value of a part. It changes
+`evaluator.py`, so each golden index needs `--seed-cache`.
+
+---
+
+## AF-202 — a port two instances deep has two names on the wire
+
+**Kind:** kernel divergence · (2026-12-28)
+
+**STATUS — OPEN.** Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
+has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust writes
+`p::inner__foot`. No corpus asset has the form.
