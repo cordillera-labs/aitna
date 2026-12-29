@@ -91,6 +91,13 @@ const WIDTH_FLOOR: f64 = 1.0e-4;
 /// inset. 1e-9 is far under any corner a lathe or a boolean produces.
 const SIN_FLOOR: f64 = 1.0e-9;
 
+/// The sine of a corner that is a point INSIDE a straight edge. A plane that cuts a curved solid
+/// leaves such points: two edges of one facet lie on one line, up to the rounding of the
+/// kernel. The sine and the sum of the two directions are then both rounding, and their ratio put
+/// a corner 0.6 m outside the solid. The straight inset differs from the true mitre by less than
+/// `STRAIGHT² / 8` of the width.
+const STRAIGHT: f64 = 1e-3;
+
 /// A region normal counts as AXIS-ALIGNED when one component reaches this.
 ///
 /// `1 − 1e-12` is 1.4e-6 rad off the axis — four orders under the 40° edge
@@ -1377,8 +1384,9 @@ fn corner_points(r: &Regions, beveled: &HashMap<(u32, u32), ()>, w: f64) -> Vec<
                 } else {
                     let ahat = unit(sub(r.pos[next as usize], pv));
                     let bhat = unit(sub(r.pos[prev as usize], pv));
-                    let s = dot(reg.normal, cross(ahat, bhat));
-                    if s.abs() < SIN_FLOOR {
+                    let own = cross(ahat, bhat);
+                    let s = dot(reg.normal, own);
+                    if s.abs() < SIN_FLOOR || (norm(own) < STRAIGHT && dot(ahat, bhat) < 0.0) {
                         // The two boundary lines are parallel, so their offsets
                         // never meet. With BOTH sides beveled the offset is a
                         // straight inset; with one side beveled the bevel

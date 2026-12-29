@@ -397,13 +397,13 @@ def _is_typo(name, k):
     return d <= (2 if n >= 8 else 1)
 
 
-def name_hint(name, call, scope, modules, elsewhere=False, operands=None):
+def name_hint(name, call, scope, modules, elsewhere=False, operands=None, library=None):
     """The end of an E-NAME text: what the author most likely wanted, or "". `call` says that
     the name is called. `scope` maps each name in scope to "it can be called", and `modules`
     maps each import alias to such a map of its exports. `elsewhere` says that the name exists
     in a place that this one cannot read. The first match wins: a word with another spelling, a
-    member of an import, (the standard library, when it has a root), the ONE name that is a
-    slip of the pen away. `operands` holds the two names that the call has, or None: a boolean
+    member of an import, an export of the standard library (`library`, a map as `modules`), the
+    ONE name that is a slip of the pen away. `operands` holds the two names that the call has, or None: a boolean
     is then shown with them. A wrong hint is worse than none, so two such names give none."""
     if name == "e":
         return (" — Euler's constant is `euler` / `ℯ` (bare `e` is a free author name; "
@@ -425,6 +425,10 @@ def name_hint(name, call, scope, modules, elsewhere=False, operands=None):
                 f"{' or '.join(f'`{m}.{name}`' for m in owners)}")
     if elsewhere:
         return ""
+    owners = sorted(m for m, exports in (library or {}).items() if name in exports)
+    if owners:
+        return f" — `{name}` is in the standard library; write " + " or ".join(
+            f"`import std \"{m}\"` and `{m}.{name}`" for m in owners)
     near = {f"`{k}`" for k, f in scope.items() if f == call and _is_typo(name, k)}
     near |= {f"`{k}`" for k in (heads if call else CONSTS) if _is_typo(name, k)}
     if call:
@@ -727,6 +731,21 @@ COPY_COUNTS = {
     "radial": (("count", 0, 0),), "map": (("count", 0, 0),),
     "chain": (("count", 0, 0),), "scatter": (("count", None, 12),),
 }
+
+
+# The most definitions that one evaluation is inside at one time: a `let`, a `param`, a
+# `part`, the body of a `fn` and an instance each count as one. `vocab.rs` (`MAX_NESTED`)
+# holds the same value. The deepest corpus program has fewer than 20. Without a limit a
+# `fn` that calls itself ended the process with a stack overflow.
+MAX_NESTED = 256
+TOO_NESTED = (f"E-CONSTR: the evaluation is inside more than {MAX_NESTED} definitions — a `fn` or "
+              "a shape uses itself with no end, or a chain of `let`s is too long")
+
+
+def endless_msg(kind, name):
+    """The E-CONSTR message for a `fn` or a shape whose value needs itself each time."""
+    return (f"`{kind} {name}` needs its own value each time, directly or through another {kind}, "
+            f"so it has no end — a copy that stops is under a count: `map(count: min(n, 1)) of {{ … }}`")
 
 
 def copies_over(head, counts):

@@ -3666,12 +3666,17 @@ pub fn realize_part_in(v: &Value, curves: &[Curve], store: &mut ShapeStore) -> R
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
+    // The face ids of `part_ids` are a function of the shape: it occurs one time in the
+    // part, so the nodes above it give it no other id. So they come from the shape, below
+    // the store, and equal shapes have equal ids.
+    use crate::select::with_part_ids;
     let Some(own) = own_frame(&g, v) else {
-        return store(&|| shape_key(1.0, v, curves), &mut || realize(&g));
+        let make = &mut || with_part_ids(&g, || realize(&g));
+        return store(&|| shape_key(1.0, v, curves), make);
     };
     let scale = if own.scale == 1.0 { Mat4::IDENT } else { Mat4::scale([own.scale; 3]) };
     let key = || shape_key(own.scale, own.wire, curves);
-    let made = store(&key, &mut || realize_in(own.shape, &scale));
+    let made = store(&key, &mut || with_part_ids(own.shape, || realize_in(own.shape, &scale)));
     let Some(mut m) = made? else { return Ok(None) };
     if own.pose != Mat4::IDENT {
         // The kernel states f32 positions. Under a pose that keeps the axes, a boolean in
@@ -3702,7 +3707,7 @@ pub fn realize_part_in(v: &Value, curves: &[Curve], store: &mut ShapeStore) -> R
 /// write the shortest decimal that reads back as the same `f64`, and both keep the sign of
 /// a zero, so two keys are equal only for equal inputs. `Value` has an `Eq` of its own,
 /// which calls 0.0 and -0.0 equal and so cannot serve.
-fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
+pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
     let mut key = wire.to_string().into_bytes();
     // JSON text holds no raw newline
     if scale != 1.0 {
@@ -4590,7 +4595,7 @@ mod tests {
             Geo::Weld { items, .. } => {
                 for it in items {
                     assert!(
-                        !crate::select::faces_from(&composed, it).is_empty(),
+                        !crate::select::faces_from(&composed, &blades, it).is_empty(),
                         "`faces from <leaf>` must still select"
                     );
                 }
