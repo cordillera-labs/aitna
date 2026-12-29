@@ -17,7 +17,7 @@ triangles. It waits for a choice of the user, so it has no goldens, no test and 
 examples. Measured on the GLB: the road is one closed sheet at laps of 800, 1600 and 4000 m, and
 the review finds no z-fight. AF-210 to AF-221 file what it exposed. **AF-221** comes first: the
 IDE draws nothing for a model of this size. Three more limit a game:
-**AF-211** (the exported pace car leaves the road between its keys), **AF-213** (no texture with
+**AF-211** (the exported pace car leaves the road between its keys), **AF-213** (no pattern with
 grain on a long surface) and **AF-113** (no shared meshes). The crowd takes 1.1 s of the 2.7 s
 to the first frame in the browser.
 

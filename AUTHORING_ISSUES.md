@@ -4721,7 +4721,7 @@ of solid slots that `texture_equiv` leaves out, so that a loss of coverage is vi
 
 # The first environment: `speedway` (2026-12-29)
 
-AF-210 to AF-221 come from `aitna/gallery/speedway.aitna`, a whole racetrack in one file. The
+AF-210 to AF-222 come from `aitna/gallery/speedway.aitna`, a whole racetrack in one file. The
 times are of one 4-core cloud machine, with a release build of the Rust CLI. The branch
 changes no kernel.
 
@@ -4792,27 +4792,49 @@ So the speedway stamps `fn`s that return solids, and has 156 draws.
 in "Combinators" that a stamp of solids is one mesh, and a stamp of shapes is one for each part of
 each copy.
 
-## AF-213 — a texture on a long surface is one atlas, so it has no grain
+## AF-213 — a procedural pattern on a long surface is one atlas, so it has no grain
 
 **Kind:** missing capability, silent · Rust exporter
 
-**STATUS — OPEN, untriaged.**
+**STATUS — OPEN, untriaged. CORRECTED 2026-12-29:** the first text said that an image does not
+repeat either. That was wrong: the probe read only `TEXCOORD_0`, and its image had not loaded.
 
 ```
 road = shape {
-  part x = loft(polyline([(0, 0, 0), (1000, 0, 0)]), polyline([(0, 10, 0), (1000, 10, 0)]))
-  finish x with:texture(image: "asphalt.png", pitch: 1)
+  part lane = loft(polyline([(0, 0, 0), (1000, 0, 0)]), polyline([(0, 10, 0), (1000, 10, 0)]))
+  finish lane with:texture(pattern: noise, pitch: 0.1)
 }
 ```
 
-The asset asks for one picture per metre. The GLB holds one atlas for all of the 1000 m, with
-UVs in 0..1, so one texel is about 1 m. A `cube((1000, 10, 1))` gives the same. A pattern with
-`pitch:` does the same, and `uv:chart` changes nothing on a loft. A road seen from a car needs
-2 cm. So the speedway has no texture: its lanes, seams and tyre marks are strips of geometry.
+The GLB holds one atlas of 1024 texels for the 1000 m, so a texel is about 1 m and the noise
+of 10 cm is gone. `uv:chart` does not change this on a loft. What does repeat, measured:
 
-**Proposed fix.** Export a repeating image, or a pattern that repeats, as a small tile with
-UVs in metres, when the surface has a metric chart. Warn when the texel of an atlas is
-larger than the `pitch:` that the author asked for.
+| the finish | on a loft | on a flat face with `uv:chart` |
+|---|---|---|
+| `texture(image:, pitch:)` as colour, roughness or bump | repeats in metres | repeats in metres |
+| `texture(pattern:, pitch:)` | one atlas | repeats in metres |
+| a composed tree with a `pitch:` leaf, such as `0.6 * img` | loses its pitch (`W-TEX-UNITS`) | loses its pitch (`W-TEX-UNITS`) |
+
+So a road takes images, and each tone of the asphalt needs an image of its own.
+
+**Proposed fix.** Export a pattern or a composed tree as a tile in metres when all of its
+leaves have a common period. Until then, warn when the texel of an atlas is larger than the
+`pitch:` of a leaf.
+
+## AF-222 — two ways for an image to go wrong with no message
+
+**Kind:** silent wrong output · Rust exporter
+
+**STATUS — OPEN, untriaged.** Compare AF-142.
+
+- A PNG with a 16-colour palette (4 bits for each texel) does not load. The GLB gets an atlas of
+  the "missing texture" marker, and neither `check` nor `export` reports it. The same picture as
+  an RGB PNG loads.
+- An RGBA image as `base_colour:` keeps its alpha in the file, but the material has no
+  `alphaMode`. So the holes of a wire mesh are filled. A flush decal does cut its image.
+
+**Proposed fix.** Report an image that does not load, with its reason. Write `alphaMode: MASK`
+when the image of `base_colour:` has transparent texels.
 
 ## AF-214 — a `fn` inside a block switches the memo off for all calls below it
 
