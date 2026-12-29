@@ -8036,19 +8036,11 @@ pub fn param_refusal(
     base_dir: Option<&std::path::Path>,
     resolver: &crate::modules::Resolver,
 ) -> Option<String> {
-    // the file scope costs a read of its imports, and most domains are numbers
-    let number = |e: &Expr| matches!(e.kind, ExprKind::Num(..));
-    let plain = body.iter().all(|s| match &s.kind {
-        StmtKind::Param { domain: Some(Domain::Range(e)), .. } => {
-            matches!(&e.kind, ExprKind::Range(a, b) if number(a) && number(b))
-        }
-        StmtKind::Param { domain: Some(Domain::Choice(items)), .. } => items.iter().all(number),
-        StmtKind::Where(_) => false,
-        _ => true,
-    });
-    let imports = if plain { Imports::empty(resolver) } else { Imports::load(program, base_dir, resolver) };
+    // the file scope costs a read of its imports, and a clip asks this at each of its samples
+    let own = crate::param_domain::reads_own_names_only(body, program);
+    let imports = if own { Imports::empty(resolver) } else { Imports::load(program, base_dir, resolver) };
     let given = values.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
-    let mut env = imports.env(body, given, program);
+    let mut env = imports.env(body, given, if own { &[] } else { program });
     crate::param_domain::refusal(shape, body, values, &mut env)
 }
 
@@ -8144,12 +8136,18 @@ fn argument_lanes<'s>(
         env.rebind_local(*frame, name, old?);
     }
     let home = &inst.home;
-    let refuses = |at: &Vec<Num>| {
-        let mut values = bind.clone();
-        values.extend(out.params.iter().cloned().zip(at.iter().cloned()));
-        param_refusal(inst.sub_name, inst.sub_body, &values, home.program, home.base_dir, home.resolver).is_some()
+    // Where no domain reads a param, the bounds are the same at each lane.
+    let refuses = match crate::param_domain::fixed_bounds(inst.sub_body, home.program, &out.params) {
+        Some(fixed) => out.more.iter().any(|at| {
+            fixed.iter().zip(at).any(|((kind, b), v)| crate::param_domain::fault(*kind, b, v.f()).is_some())
+        }),
+        None => out.more.iter().any(|at| {
+            let mut values = bind.clone();
+            values.extend(out.params.iter().cloned().zip(at.iter().cloned()));
+            param_refusal(inst.sub_name, inst.sub_body, &values, home.program, home.base_dir, home.resolver).is_some()
+        }),
     };
-    if out.more.iter().any(refuses) {
+    if refuses {
         return None;
     }
     (ok && env.kept_entries(&l) == kept).then_some(out)

@@ -120,6 +120,82 @@ fn bounds(env: &mut Env, domain: Option<&Domain>) -> Bounds {
     }
 }
 
+/// Do the domains and the `where`s of a shape read its own params and `let`s, numbers and
+/// built-in names alone? They then need no scope of the file.
+pub(crate) fn reads_own_names_only(body: &[Stmt], program: &[Stmt]) -> bool {
+    let named = |stmts: &[Stmt], n: &str| {
+        stmts.iter().any(|s| match &s.kind {
+            StmtKind::Let { name, .. } | StmtKind::Fn { name, .. } | StmtKind::Named { name, .. } => name == n,
+            _ => false,
+        })
+    };
+    let outside = |n: &str| named(program, n) || crate::eval::const_val(n).is_none();
+    fn own(e: &Expr, body: &[Stmt], outside: &dyn Fn(&str) -> bool, depth: u32) -> bool {
+        let ask = |x: &Expr| depth < 32 && own(x, body, outside, depth + 1);
+        match &e.kind {
+            ExprKind::Num(..) => true,
+            ExprKind::Unary(_, x) => ask(x),
+            ExprKind::Bin(_, a, b) | ExprKind::Range(a, b) => ask(a) && ask(b),
+            ExprKind::Name(n) => {
+                let here = body.iter().find_map(|s| match &s.kind {
+                    StmtKind::Param { name, default, .. } if name == n => Some(default.as_ref()),
+                    StmtKind::Let { name, value, .. } if name == n => Some(Some(value)),
+                    _ => None,
+                });
+                here.map_or(!outside(n), |v| v.is_none_or(ask))
+            }
+            _ => false,
+        }
+    }
+    body.iter().all(|s| match &s.kind {
+        StmtKind::Param { domain: Some(Domain::Range(e)), .. } | StmtKind::Where(e) => own(e, body, &outside, 0),
+        StmtKind::Param { domain: Some(Domain::Choice(items)), .. } => {
+            items.iter().all(|e| own(e, body, &outside, 0))
+        }
+        _ => true,
+    })
+}
+
+/// The kind and the bounds of each param of `names`, if no other value moves them: the shape
+/// has no `where`, and no domain reads a param or a name of the file.
+pub(crate) fn fixed_bounds<'a>(
+    body: &'a [Stmt],
+    program: &[Stmt],
+    names: &[String],
+) -> Option<Vec<(Option<&'a str>, Bounds)>> {
+    let params: Vec<_> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Param { name, kind, domain, .. } => Some((name, kind.as_deref(), domain.as_ref())),
+            _ => None,
+        })
+        .collect();
+    let defs = crate::sem::defmap(body);
+    let fns = crate::sem::fnmap(body);
+    let still = |e: &Expr| {
+        let reads = crate::sem::ref_closure_in(&defs, e, &fns);
+        !params.iter().any(|(n, ..)| reads.contains(n.as_str()))
+    };
+    let fixed = |d: &Domain| match d {
+        Domain::Range(e) => still(e),
+        Domain::Choice(items) => items.iter().all(still),
+    };
+    if body.iter().any(|s| matches!(s.kind, StmtKind::Where(_)))
+        || !params.iter().all(|(_, _, d)| d.is_none_or(fixed))
+        || !reads_own_names_only(body, program)
+    {
+        return None;
+    }
+    let mut env = Env::from_body(body);
+    names
+        .iter()
+        .map(|n| {
+            let (_, kind, domain) = params.iter().find(|(p, ..)| *p == n)?;
+            Some((*kind, bounds(&mut env, *domain)))
+        })
+        .collect()
+}
+
 /// Why `shape` cannot be built at `values`, or None. `env` is the scope of the shape with
 /// `values` bound, so a domain and a `where` can read the other params.
 pub(crate) fn refusal(shape: &str, body: &[Stmt], values: &Params, env: &mut Env) -> Option<String> {
