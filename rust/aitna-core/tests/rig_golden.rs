@@ -101,7 +101,10 @@ fn travel_turn_matches_golden() {
     assert!(!entries.is_empty());
     for e in entries {
         let quat = |v: &Value| -> Quat { serde_json::from_value(v.clone()).unwrap() };
-        let got = quat_to_mat4(aitna_core::rigmath::travel_turn(Some(quat(&e["turn"])), vec3(&e["v"]))).m;
+        let got = quat_to_mat4(aitna_core::rigmath::travel_turn(
+            serde_json::from_value(e["turn"].clone()).unwrap(),
+            vec3(&e["v"]),
+        )).m;
         let err = mat_err(&got, &quat_to_mat4(quat(&e["q"])).m);
         assert!(err < 1e-9, "{e}: {err}");
     }

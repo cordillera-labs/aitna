@@ -126,8 +126,7 @@ def mat3_to_quat(r: Tuple[Vec, Vec, Vec]) -> Quat:
     """The quaternion of the rotation with the ROWS `r`: the inverse of
     `quat_to_mat4`, up to the sign. `w` is never negative. The largest of the four
     squared components selects the branch, so no branch divides by a small number.
-    Rust twin: `rigmath.rs::mat3_to_quat`, operation for operation: the result is
-    wire data (`rail_turn`)."""
+    Rust twin: `rigmath.rs::mat3_to_quat`."""
     (a, b, c), (d, e, f), (g, h, i) = r
     t = a + e + i
     if t >= a and t >= e and t >= i:
@@ -145,24 +144,50 @@ def mat3_to_quat(r: Tuple[Vec, Vec, Vec]) -> Quat:
     return tuple(-x for x in q) if q[0] < 0.0 else q
 
 
-def travel_turn(turn: Optional[Quat], tangent: Vec) -> Quat:
+def travel_turn(turn: Optional[Vec], tangent: Vec) -> Quat:
     """The rotation of a carriage on a rail with the tangent `tangent`.
 
     `track_z_y` rolls the carriage so that its +Y looks up in the WORLD. `turn` is
-    the rotation `Q` that the pose of an instance gave to the rail (`rail_turn`, None
-    for none). The roll is then a roll in the frame of the instance, so the carriage
-    keeps its place on a rail that the pose tilts: `Q · track_z_y(Q⁻¹ · tangent)`."""
+    the rotation `Q` that the pose of an instance gave to the rail (`rail_turn`: nine
+    numbers, row by row; None for none). The roll is then a roll in the frame of the
+    instance, so the carriage keeps its place on a rail that the pose tilts:
+    `Q · track_z_y(Q⁻¹ · tangent)`."""
     if turn is None:
         return track_z_y(tangent)
-    q = tuple(float(c) for c in turn)
-    m = quat_to_mat4(q).m
-    x, y, z = tangent
-    return quat_mul(q, track_z_y((m[0] * x + m[4] * y + m[8] * z,
-                                  m[1] * x + m[5] * y + m[9] * z,
-                                  m[2] * x + m[6] * y + m[10] * z)))
+    q = _turn_rows(turn)
+    return quat_mul(mat3_to_quat(q), track_z_y(_back(q, tangent)))
 
 
-def pose_carriage(turn: Optional[Quat], tangent: Vec, mat: Mat4) -> Tuple[Optional[Quat], Mat4]:
+def travel_frame(turn: Optional[Vec], tangent: Vec) -> Mat4:
+    """`travel_turn` as a matrix. A tangent along an axis gives a signed permutation,
+    whose entries are 0, 1 and −1; `track_z_y` goes through `acos` and `atan2` and
+    misses them by an ulp. The entries are integers here, so a face of the carriage
+    that denotes an axis plane IS in that plane (`W-ZFIGHT` reads it exactly)."""
+    q = _turn_rows(turn) if turn is not None else None
+    u = tuple(tangent) if q is None else _back(q, tangent)
+    m = _rows3(quat_to_mat4(track_z_y(u)).m)
+    if sum(1 for c in u if c == 0.0) == 2:
+        m = tuple(tuple(1.0 if c > 0.5 else -1.0 if c < -0.5 else 0.0 for c in row) for row in m)
+    if q is not None:
+        m = _mul3(q, m)
+    return Mat4([m[0][0], m[0][1], m[0][2], 0.0,
+                 m[1][0], m[1][1], m[1][2], 0.0,
+                 m[2][0], m[2][1], m[2][2], 0.0,
+                 0.0, 0.0, 0.0, 1.0])
+
+
+def _turn_rows(turn) -> Tuple[Vec, Vec, Vec]:
+    t = tuple(float(c) for c in turn)
+    return t[0:3], t[3:6], t[6:9]
+
+
+def _back(q, v) -> Vec:
+    """`Q⁻¹ · v` of a rotation with the rows `q`."""
+    x, y, z = v
+    return tuple(q[0][i] * x + q[1][i] * y + q[2][i] * z for i in range(3))
+
+
+def pose_carriage(turn: Optional[Vec], tangent: Vec, mat: Mat4) -> Tuple[Optional[Vec], Mat4]:
     """`(turn', K)` of a travel joint that the pose `mat` of an instance moves.
 
     The rail moves by `mat`, so the frame `F` of the carriage does too. The things
@@ -183,8 +208,8 @@ def pose_carriage(turn: Optional[Quat], tangent: Vec, mat: Mat4) -> Tuple[Option
     lin = ((m[0], m[1], m[2]), (m[4], m[5], m[6]), (m[8], m[9], m[10]))
     s = _curve.similarity_scale(mat)
     if s is None:
-        old = quat_to_mat4(travel_turn(turn, tangent)).m
-        new = quat_to_mat4(travel_turn(turn, _mul3v(lin, tangent))).m
+        old = travel_frame(turn, tangent).m
+        new = travel_frame(turn, _mul3v(lin, tangent)).m
         k = _mul3(((new[0], new[4], new[8]), (new[1], new[5], new[9]),
                    (new[2], new[6], new[10])),
                   _mul3(lin, _rows3(old)))
@@ -194,7 +219,7 @@ def pose_carriage(turn: Optional[Quat], tangent: Vec, mat: Mat4) -> Tuple[Option
                            0.0, 0.0, 0.0, 1.0])
     if abs(s - 1.0) <= 1e-12:
         s = 1.0
-    a = lin if turn is None else _mul3(lin, _rows3(quat_to_mat4(turn).m))
+    a = lin if turn is None else _mul3(lin, _turn_rows(turn))
     # the SIGN of the determinant alone selects the reflection
     side = -1.0 if (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
                     - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
@@ -202,7 +227,7 @@ def pose_carriage(turn: Optional[Quat], tangent: Vec, mat: Mat4) -> Tuple[Option
     r = tuple((side * row[0] / s, row[1] / s, row[2] / s) for row in a)
     still = all(abs(r[i][j] - (1.0 if i == j else 0.0)) <= 1e-12
                 for i in range(3) for j in range(3))
-    return (None if still else mat3_to_quat(r)), Mat4.scale((side * s, s, s))
+    return (None if still else r[0] + r[1] + r[2]), Mat4.scale((side * s, s, s))
 
 
 def _rows3(m) -> Tuple[Vec, Vec, Vec]:
@@ -256,7 +281,7 @@ def joint_local(j, dof: float) -> Mat4:
         if s is None:
             return Mat4()
         pt, tang = s
-        return Mat4.translate(pt) @ quat_to_mat4(travel_turn(_get(j, "rail_turn"), tang))
+        return Mat4.translate(pt) @ travel_frame(_get(j, "rail_turn"), tang)
     # hinge
     return Mat4.translate(pivot) @ quat_to_mat4(quat_axis_angle(axis, dof))
 

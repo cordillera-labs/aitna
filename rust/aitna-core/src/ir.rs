@@ -240,12 +240,12 @@ pub struct JointNode {
     /// sampling of spec §3.7.1 (`curve::sample_pieces`).
     #[serde(default)]
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
-    /// travel: the rotation `[w, x, y, z]` that the pose of an instance gave to the
-    /// rail. The carriage keeps its roll in the turned frame
+    /// travel: the rotation that the pose of an instance gave to the rail, nine numbers
+    /// row by row. The carriage keeps its roll in the turned frame
     /// ([`crate::rigmath::travel_turn`]). `None` for no rotation, and the wire then
     /// has no key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rail_turn: Option<[f64; 4]>,
+    pub rail_turn: Option<crate::rigmath::Turn>,
     /// IR 6.0 (`W-ZFIGHT` Part 2, ruling Q16): the EXACT `pivot` / `axis` /
     /// `rest`, beside their lowering in the fields above, in its wire form
     /// (`{"pivot": [e, e, e], "axis": [e, e, e], "rest": e}`, the exact

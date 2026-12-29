@@ -233,8 +233,8 @@ class JointNode:
     # agreed polyline takes the CANONICAL sampling of spec §3.7.1
     # (`curve.sample_pieces`).
     path_pieces: Optional[List[Any]] = None
-    # travel: the rotation `[w, x, y, z]` that the pose of an instance gave to the
-    # rail. The carriage keeps its roll in the turned frame
+    # travel: the rotation that the pose of an instance gave to the rail, nine numbers
+    # row by row (a quarter turn is exact in a matrix). The carriage keeps its roll in the turned frame
     # (`rigmath.travel_turn`). None for no rotation, and the wire then has no key.
     rail_turn: Optional[Tuple[float, ...]] = None
     source_ref: Optional[SourceRef] = None

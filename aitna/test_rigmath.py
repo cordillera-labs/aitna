@@ -27,6 +27,7 @@ import os
 from . import ast as A
 from . import ir, pathmath, rigmath
 from .parser_postfreeze import parse
+from . import exactnum as XN
 from .bpy import geo as G
 from .bpy.geo import Mat4
 
@@ -127,8 +128,16 @@ def test_pose_carriage():
             _check(f"pose_carriage {poses.index(a)}, {poses.index(b)}", bad < 1e-12 * max(1.0, s),
                    str(bad))
             if turn is not None:
-                _check("  … the turn is a unit quaternion with w >= 0",
-                       turn[0] >= 0 and abs(math.hypot(*turn) - 1) < 1e-12)
+                q = rigmath.travel_turn(turn, (1.0, 0.0, 0.0))
+                _check("  … the quaternion is that of the matrix", _close(
+                    rigmath.quat_to_mat4(q), rigmath.travel_frame(turn, (1.0, 0.0, 0.0)), 1e-12))
+    # a quarter turn is exact: each entry of the frame is 0, 1 or -1
+    axes = [(1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, -1.0)]
+    quarter = G.Mat4.rot("x", XN.TAU / 4)
+    for m in (Mat4(), quarter, quarter @ G.Mat4.rot("z", XN.TAU / 4)):
+        turn, _ = rigmath.pose_carriage(None, axes[0], m)
+        _check("a quarter turn of a rail is exact", all(
+            c in (0.0, 1.0, -1.0) for v in axes for c in rigmath.travel_frame(turn, v).m))
     turn, k = rigmath.pose_carriage(None, (1.0, 0.0, 0.0), Mat4.translate((0, 2, 0)))
     _check("a translation gives no turn and moves nothing on the carriage",
            turn is None and k.m == Mat4().m)
@@ -214,7 +223,7 @@ def _golden_payload():
         {"v": list(v), "q": [round(c, 12) for c in rigmath.track_z_y(v)]}
         for v in dirs]
 
-    turns = [rigmath.quat_axis_angle(a, r) for a, r in
+    turns = [sum((r[:3] for r in Mat4.axis_angle(a, r).rows()[:3]), []) for a, r in
              (((1, 0, 0), 1.2), ((0, 0, 1), -0.6), ((1, 2, 3), 2.5))]
     payload["travel_turn"] = [
         {"turn": [round(c, 12) for c in t], "v": list(v),
