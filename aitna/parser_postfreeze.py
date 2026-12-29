@@ -14,6 +14,7 @@ scaffolding, now spent — proven at the time by `migrate_check` (AST) and
 cutover this file becomes `aitna/parser.py`.
 """
 from __future__ import annotations
+import sys
 from typing import List
 from .lexer_postfreeze import Tok, lex
 from . import ast as A
@@ -98,6 +99,7 @@ class Parser:
         self.i = 0
         self._block_depth = 0   # >0 while inside a {} block body → `result` is the
                                 # result keyword there (and only there)
+        self._in_coord = False  # while parsing the coordinate of an `@`
         self._no_juxt = 0       # >0 while parsing a RANGE-domain expr (`animate … over
                                 # <dom>`): a bare Name head must NOT gather juxtaposed
                                 # args, so a trailing mode word / keyarg (`over dom loop`,
@@ -700,7 +702,11 @@ class Parser:
 
     # ===================== expressions =====================
     def parse_expr(self) -> A.Node:
-        return self.parse_range()
+        outer, self._in_coord = self._in_coord, False
+        try:
+            return self.parse_range()
+        finally:
+            self._in_coord = outer
 
     def parse_range(self) -> A.Node:
         # `..` is left-associative and PERMISSIVE (B1): `a..b..c` parses as
@@ -805,7 +811,8 @@ class Parser:
             return True
         return False
 
-    def parse_app(self) -> A.Node:
+    def parse_app(self, at: bool = True) -> A.Node:
+        """`at` is False for the operand of `∂`: `∂ p @ t` is `(∂ p) @ t` (GRAMMAR_SPEC §3.6)."""
         head = self.parse_postfix()
         # POST-FREEZE: application is parenthesised — parse_postfix has already
         # consumed the whole call (`head(a, b)`). All that can follow a head is a
@@ -829,7 +836,7 @@ class Parser:
         else:
             node = head
         # postfix @ coord (evaluation) binds after application
-        while self.at_sym("@"):
+        while at and self.at_sym("@") and not self._in_coord:
             self.next()
             coord = self.parse_at_coord()
             node = self._finish(A.At(node.line, node.col, base=node, coord=coord))
@@ -913,7 +920,7 @@ class Parser:
                 if self.at_sym("{"):
                     call.blocks[t.val] = self.parse_closure()
                 else:
-                    call.clause_expr[t.val] = self.parse_app()
+                    call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
                 self.next()
@@ -922,7 +929,7 @@ class Parser:
                         "`with { … }` is no longer a body block — use `of { … }`. "
                         "`with` now only names an APPLIED RESOURCE: `finish <r> with:<m>`, "
                         "`connect a b with <strut>`.", t.line, t.col)
-                call.clause_expr[t.val] = self.parse_app()
+                call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val == "on":
                 self.next()
@@ -943,7 +950,7 @@ class Parser:
                 if self.at_sym("{"):
                     call.blocks[t.val] = self.parse_closure()
                 else:
-                    call.clause_expr[t.val] = self.parse_app()
+                    call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
                 self.next()
@@ -952,7 +959,7 @@ class Parser:
                         "`with { … }` is no longer a body block — use `of { … }`. "
                         "`with` now only names an APPLIED RESOURCE: `finish <r> with:<m>`, "
                         "`connect a b with <strut>`.", t.line, t.col)
-                call.clause_expr[t.val] = self.parse_app()
+                call.clause_expr[t.val] = self.parse_postfix()
                 continue
             # `on <host>` — the detail/surface host (a bare value, no arg gathering)
             if t.kind == "IDENT" and t.val == "on":
@@ -1036,8 +1043,14 @@ class Parser:
         return self.parse_postfix()
 
     def parse_at_coord(self) -> A.Node:
-        # a coordinate: number, (u,v), or range lo..hi or (a..b, c..d)
-        return self.parse_range()
+        # a coordinate: number, (u,v), or range lo..hi or (a..b, c..d). It ends at the
+        # next `@`: `S @ A @ B` is `(S @ A) @ B` (§3.6, `unary ('@' at_coord)*`).
+        # `parse_expr` opens the operator again inside brackets.
+        outer, self._in_coord = self._in_coord, True
+        try:
+            return self.parse_range()
+        finally:
+            self._in_coord = outer
 
     def parse_postfix(self) -> A.Node:
         node = self.parse_atom()
@@ -1123,7 +1136,7 @@ class Parser:
             return self._finish(A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix()))
         if t.kind == "SYM" and t.val in ("∂",):
             self.next()
-            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))
+            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app(at=False)))
         if t.kind == "SYM" and t.val == "∅":
             self.next()
             return self._empty_lit(t)
@@ -1139,7 +1152,7 @@ class Parser:
             return self._finish(A.Unary(t.line, t.col, op="√", operand=operand))
         if t.kind == "IDENT" and t.val == "boundary":
             self.next()
-            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))
+            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app(at=False)))
         if t.kind == "IDENT" and t.val == "empty":
             self.next()
             return self._empty_lit(t)
@@ -1248,6 +1261,75 @@ class Parser:
         return False
 
 
+# The two limits on the depth of one expression. `parser.rs` (`MAX_BRACKETS`,
+# `MAX_OPERATORS`) holds the same values. The deepest corpus program has 12 open
+# brackets and 24 operators. Every pass over a tree recurses once per level, so
+# without a limit a deep source ended the Rust process with a stack overflow, and
+# an abort in the browser ends the wasm instance.
+MAX_BRACKETS = 64
+MAX_OPERATORS = 500
+# A tree at both limits needs about 12 Python frames per bracket and 6 per operator.
+_RECURSION_LIMIT = 10000
+_DEEP_WORDS = {"union", "difference", "intersect", "boundary",
+               "of", "on", "along", "from", "with"}
+
+
+def too_deep_msg(kind: str, depth: int, limit: int) -> str:
+    """The text for an expression over a depth limit. `parser.rs` holds the same."""
+    return (f"this expression is too deep: {depth} levels of {kind}, and the limit is "
+            f"{limit}. Give an inner part of it a name with `let`.")
+
+
+def _check_depth(toks):
+    """Refuse a program with too many open brackets, or with an expression that is
+    too many operators deep, before the parser recurses into it.
+
+    The operator depth is an upper bound of the depth of the tree: the operators and
+    clause words between two separators (`,` or a statement end), plus the deepest
+    operand among them, plus the same count for each bracket pair around it. A bracket
+    pair is one level, and so is each further pair on one operand (`f(a)(b)`)."""
+    # per open bracket: operators, pairs on this operand, deepest operand, deepest part
+    levels = [[0, 0, 0, 0]]
+    outside = 0               # the operators of the levels around the innermost one
+    brackets, operators = (0, None), (0, None)      # (depth, first token over the limit)
+    for t in toks:
+        top = levels[-1]
+        if t.kind == "NEWLINE" or (t.kind == "SYM" and t.val == ","):
+            levels[-1] = [0, 0, 0, max(top[3], top[0] + top[2])]
+            continue
+        if t.kind == "SYM" and t.val in (")", "]", "}"):
+            if len(levels) > 1:
+                levels.pop()
+                part = max(top[3], top[0] + top[2])
+                top = levels[-1]
+                outside -= top[0] + top[1]
+                top[2] = max(top[2], top[1] + part)
+        elif t.kind == "SYM" and t.val in ("(", "[", "{"):
+            top[1] += 1
+            outside += top[0] + top[1]
+            top = [0, 0, 0, 0]
+            levels.append(top)
+        elif (t.val in _DEEP_WORDS if t.kind == "IDENT"
+              else t.kind == "SYM" and t.val not in (":", "=")):
+            top[0] += 1
+            if t.val != ".":      # a field access stays on its operand
+                top[1] = 0
+        d = len(levels) - 1
+        brackets = (max(brackets[0], d),
+                    brackets[1] or (t if d > MAX_BRACKETS else None))
+        d = outside + top[0] + max(top[1], top[2])
+        operators = (max(operators[0], d),
+                     operators[1] or (t if d > MAX_OPERATORS else None))
+    for kind, (depth, t), limit in (("brackets", brackets, MAX_BRACKETS),
+                                    ("operators", operators, MAX_OPERATORS)):
+        if t is not None:
+            raise ParseError(too_deep_msg(kind, depth, limit), t.line, t.col)
+
+
 def parse(src: str) -> List[A.Node]:
-    stmts = Parser(lex(src)).parse_program()
-    return level.mark(stmts) if "hull" in src else stmts
+    toks = lex(src)
+    _check_depth(toks)
+    if sys.getrecursionlimit() < _RECURSION_LIMIT:
+        sys.setrecursionlimit(_RECURSION_LIMIT)      # for this pass and the later ones
+    stmts = Parser(toks).parse_program()
+    return level.mark(stmts) if "hull" in src or "fill" in src else stmts

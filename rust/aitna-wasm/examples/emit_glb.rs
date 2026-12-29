@@ -81,7 +81,7 @@ fn main() -> ExitCode {
         }
     };
     let clips_json = (!clips.is_empty()).then(|| serde_json::json!(clips).to_string());
-    let res = aitna_wasm::realize_glb(&src, file, "", clips_json, target);
+    let res = aitna_wasm::realize_glb(&src, file, "", clips_json, target, None);
     if let Err(e) = std::fs::write(out, res.glb()) {
         eprintln!("emit_glb: {out}: {e}");
         return ExitCode::FAILURE;

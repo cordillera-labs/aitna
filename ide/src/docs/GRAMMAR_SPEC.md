@@ -260,10 +260,10 @@ Lexical laws:
 
 ### 1.4 Reserved words (namespace law, decided 2026-07-12; F17 folded 2026-07-13)
 
-Two sets of words are **reserved as binding names** — declaring one (as a
+Three sets of words are **reserved as binding names** — declaring one (as a
 `value_def`, `let`, `part`/`anchor`/`surface`, `param`, `fn`, or parameter
-name) is an **E-BIND** error. Neither set is reserved as an argument *label*,
-and each keeps its role in expression/operator/clause position — where a word
+name) is an **E-BIND** error. No set is reserved as an argument *label*,
+and each of the first two keeps its role in expression/operator/clause position — where a word
 would be a bare reference it fails at name resolution with a specific steer,
 not a raw parse error.
 
@@ -284,6 +284,10 @@ animate  emboss  engrave  emit  import  where  result
    them removes that wart (F17, decided 2026-07-13); none is a good identifier
    anyway, and the corpus binds none of them (sweep confirms at freeze). They
    keep their contextual clause/operator meaning unchanged.
+
+3. The words of the language that **no kernel builds yet** (`vocab.py::UNBUILT`): today
+   `superfrustum`. A use is `E-UNBUILT`. The name stays free for the construct, so a program
+   cannot take it.
 
 Everything else — operation heads (`cyl`, `hull`, `sweep`, …), constants
 (`pi`, `tau`, …), joint kinds (`hinge`, `spin`, `slide`, `travel`), the
@@ -423,6 +427,28 @@ These cases are part of the lexer-equivalence corpus (§6 item 1).
 > This retires the pre-freeze heuristics entirely: statement keywords are no
 > longer parser stop-words, the `IDENT =` lookahead is gone, and whitespace
 > around `-` carries no meaning (see §3.6).
+
+### 1.7 Depth limits (AF-146, 2026-12-28)
+
+A front end refuses a program over either limit with `E-PARSE`, before it builds a
+tree. The message states the depth and the limit, and the location is the first token
+over the limit.
+
+| Limit | Value | What counts |
+|---|---|---|
+| open brackets | 64 | the `(`, `[` and `{` that are open at one token |
+| operators | 500 | the greatest operator depth of one expression |
+
+The **operator depth** of a stretch of tokens between two separators (`,` or a `NEWLINE`)
+is the number of its operators plus the depth of its deepest operand. An operator is each
+operator token of §1.3 except `:` and `=`, and each of the words `union`, `intersect`,
+`difference`, `boundary`, `of`, `on`, `along`, `from` and `with`. A bracket pair adds one
+level to its operand, plus the depth of what it holds, and each further pair on the same
+operand adds one more. So the depth is an upper bound of the depth of the tree.
+
+Every pass over a tree recurses once per level, so a front end without a limit ends with
+a stack overflow. The deepest corpus program has 12 open brackets and 24 operators.
+Both kernels must run each pass on a program AT both limits.
 
 ---
 

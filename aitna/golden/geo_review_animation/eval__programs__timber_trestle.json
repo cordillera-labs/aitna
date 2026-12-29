@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "beam",
+        "legs"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "beam",
+    "legs"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/timber_trestle.aitna",
+  "shape": "timber_trestle",
+  "tier": "animation"
+}

@@ -8,7 +8,7 @@ pedestal_base = shape {
   param mast_height: distance in 0.3..0.85 = 0.42
   let footing_radius: distance = 0.36
   let mount_radius: distance = 0.16
-  part body = cone(r_base: footing_radius, height: mast_height, r_top: mount_radius) |> move((0, 0, mast_height / 2))
+  part body = cone(radius_base: footing_radius, height: mast_height, radius_top: mount_radius) |> move((0, 0, mast_height / 2))
   # the pedestal's own mount port, measured off its own BUILT top cap —
   # this is what the kit reads to seat the head (cap cannot reach inside
   # a sub-shape INSTANCE from outside; the port must expose its own anchor)

@@ -17,6 +17,12 @@ fn corpus(name: &str) -> String {
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
+/// These tests read the file at one known count. The default of an export follows
+/// the length of the clip (`aitna-cli/tests/export_glb_cmd.rs`).
+fn keys() -> Option<String> {
+    Some(r#"{"count": 24}"#.into())
+}
+
 /// A parsed GLB: the glTF JSON chunk plus the binary chunk.
 struct Glb {
     doc: Value,
@@ -85,7 +91,7 @@ fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
         let nrm = &doc["accessors"][prim["attributes"]["NORMAL"].as_u64().unwrap() as usize];
         assert_eq!(nrm["count"], pos["count"], "one normal per vertex");
         let distinct: std::collections::HashSet<&[u8]> =
-            g.bin[off..off + 12 * count].chunks_exact(12).collect();
+            g.bin[off..off + 12 * count].as_chunks::<12>().0.iter().map(|c| &c[..]).collect();
         out.push((
             n["name"].as_str().unwrap().to_string(),
             distinct.len(),
@@ -151,7 +157,7 @@ fn first_positions_zup(g: &Glb) -> Vec<[f32; 3]> {
 
 fn realize(name: &str) -> (Glb, Value) {
     let src = corpus(name);
-    let out = aitna_wasm::realize_glb(&src, name, "", None, None);
+    let out = aitna_wasm::realize_glb(&src, name, "", None, None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -213,7 +219,7 @@ fn smoothmin_probe_parts_match_cli() {
 #[test]
 fn a_vertex_splits_only_at_a_sharp_edge() {
     let src = "s = shape {\n  part ball = sphere(0.2)\n  part can = cyl(0.1, 0.3) |> move((1, 0, 0))\n  part crate_ = cube(0.2) |> move((2, 0, 0))\n}\n";
-    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None);
+    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None, keys());
     let glb = parse_glb(&out.glb());
     let written: Vec<u64> = glb.doc["meshes"]
         .as_array()
@@ -239,7 +245,7 @@ fn a_vertex_splits_only_at_a_sharp_edge() {
 #[test]
 fn a_posed_and_a_scaled_part_have_the_right_world_normals() {
     let src = "s = shape {\n  param r: angle in 0..2 = 0.8\n  part ball = sphere(0.2) |> move((0.5, 0, 0))\n  part egg = sphere(0.2) |> scale((1, 2, 0.5)) |> move((2, 0, 0))\n  joint turn = hinge ball to:axis(segment((0, 0, 0), (0, 1, 0))) -> yaw = r\n}\n";
-    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None);
+    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None, keys());
     let g = parse_glb(&out.glb());
     let nodes = g.doc["nodes"].as_array().unwrap();
     let arr = |v: &Value, d: &[f32]| -> Vec<f32> {
@@ -272,7 +278,7 @@ fn a_posed_and_a_scaled_part_have_the_right_world_normals() {
         let (mut p, mut nn): (Vec<[f32; 3]>, Vec<[f32; 3]>) = {
             let v = |k: &str| {
                 let a = read_f32(&g, at[k].as_u64().unwrap() as usize);
-                a.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
+                a.as_chunks::<3>().0.to_vec()
             };
             (v("POSITION"), v("NORMAL"))
         };
@@ -362,12 +368,12 @@ fn fracture_probe_carries_skip_reasons() {
 /// `error` and an EMPTY glb — never an exception.
 #[test]
 fn whole_asset_failures_are_envelopes() {
-    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None);
+    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None, keys());
     assert!(out.glb().is_empty());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("parse:"));
 
-    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "", None, None);
+    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "", None, None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].as_str().unwrap().contains("no top-level shape"));
 }
@@ -378,7 +384,7 @@ fn whole_asset_failures_are_envelopes() {
 fn params_bind_and_entry_follows_stem() {
     let src = "sized = shape {\n  param w: distance in 0.05..1 = 0.2\n  part body = cube((w, 0.1, 0.1))\n}\nother = shape {\n  part body = cube(0.05)\n}\n";
     // stem picks `sized` even though `other` is last.
-    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}", None, None);
+    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}", None, None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert_eq!(review["shape"], "sized");
     let glb = parse_glb(&out.glb());
@@ -386,7 +392,7 @@ fn params_bind_and_entry_follows_stem() {
     let max_x = pos.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
     assert!((max_x - 0.25).abs() < 1e-6, "param w=0.5 → half-extent 0.25, got {max_x}");
     // bad params JSON is an envelope too — the entry never throws.
-    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json", None, None);
+    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json", None, None, keys());
     assert!(bad.glb().is_empty());
     let review: Value = serde_json::from_str(&bad.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("params:"));
@@ -574,7 +580,7 @@ fn realize_clips(name: &str, clips: &[(&str, &[&str])]) -> (Glb, Value) {
         .iter()
         .map(|(n, cs)| serde_json::json!({ "name": n, "channels": cs }))
         .collect();
-    let out = aitna_wasm::realize_glb(&src, name, "", Some(serde_json::json!(spec).to_string()), None);
+    let out = aitna_wasm::realize_glb(&src, name, "", Some(serde_json::json!(spec).to_string()), None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -621,12 +627,11 @@ fn glb_animations(g: &Glb) -> Vec<(String, Vec<AnimRow>)> {
 #[test]
 fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../aitna/eval/programs/solar_concentrator.aitna");
+        .join("../../ide/src/examples/solar_concentrator.aitna"); // its imports are inlined
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let out = aitna_wasm::realize_glb(
-        &src, "solar_concentrator.aitna", "", None, None,
-    );
+        &src, "solar_concentrator.aitna", "", None, None, keys());
     let glb = parse_glb(&out.glb());
     let animation = &glb.doc["animations"][0];
     let mut rotation_tracks = 0;
@@ -652,6 +657,7 @@ fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
             previous.copy_from_slice(key);
         }
     }
+    // 36 heliostats of two hinges. The three rams slide, so they turn no node.
     assert_eq!(rotation_tracks, 72);
     assert!(worst >= -1e-6, "opposite quaternion keys remain (min dot {worst})");
 }
@@ -784,14 +790,14 @@ fn a_clip_loops_over_its_own_members_timebase() {
 /// Realize one corpus asset for one target profile.
 fn realize_for(name: &str, target: &str) -> (Glb, Value) {
     let src = corpus(name);
-    let out = aitna_wasm::realize_glb(&src, name, "", None, Some(target.to_string()));
+    let out = aitna_wasm::realize_glb(&src, name, "", None, Some(target.to_string()), keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
 
 /// Realize a test-local source for one target profile.
 fn realize_src(src: &str, name: &str, target: Option<&str>) -> (Glb, Value) {
-    let out = aitna_wasm::realize_glb(src, name, "", None, target.map(str::to_string));
+    let out = aitna_wasm::realize_glb(src, name, "", None, target.map(str::to_string), keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -908,9 +914,9 @@ fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
-        let none = aitna_wasm::realize_glb(&src, asset, "", None, None).glb();
+        let none = aitna_wasm::realize_glb(&src, asset, "", None, None, keys()).glb();
         let generic =
-            aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into())).glb();
+            aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into()), keys()).glb();
         assert_eq!(digest(&none), digest(&generic), "{asset}: no target == generic");
         assert_eq!(digest(&none), (*len, *hash), "{asset}: the generic bytes moved");
     }
@@ -972,7 +978,7 @@ fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
         name, body, src, Some(path), &params, &prog, None, &resolver,
     )
     .expect("the fixture compiles");
-    aitna_core::anim::bake_material_clip(
+    aitna_core::anim::bake_material_clips(
         name,
         body,
         src,
@@ -982,9 +988,10 @@ fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
         None,
         &resolver,
         &ir,
-        aitna_core::anim::DEFAULT_KEYS,
+        aitna_core::anim::PREVIEW_KEYS,
     )
     .expect("the material bake succeeds")
+    .pop()
     .expect("the fixture animates a material")
 }
 
@@ -1126,6 +1133,49 @@ fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
     assert!(notes.iter().all(|a| a["code"] != "W-ANIM-MATERIAL"), "{notes:?}");
 }
 
+/// The `once` channels of a material are in their own clip, which says so (AF-174).
+#[test]
+fn a_once_material_channel_gets_a_clip_that_says_so() {
+    let src = |modes: [&str; 2]| {
+        format!(
+            "s = shape {{
+  param warm: ratio in 0..1 = 0
+  param pulse: ratio in 0..1 = 0
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((1, 0, 0))
+  finish a with:material(emission: (1, 0.3, 0.1), emission_strength: 1 + 4 * warm)
+  finish b with:material(emission: (0.1, 0.3, 1), emission_strength: 1 + 4 * pulse)
+  animate warm {} period: 3
+  animate pulse {} period: 2
+}}
+",
+            modes[0], modes[1]
+        )
+    };
+    let run = |modes| realize_src(&src(modes), "s.aitna", Some("babylon"));
+    let (glb, review) = run(["once", "pingpong"]);
+    let clips: Vec<(&str, bool)> = glb.doc["animations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["name"].as_str().unwrap(), a["extras"]["aitna_playback"] == "once"))
+        .collect();
+    assert_eq!(clips, [("material", false), ("material_once", true)]);
+    assert_profile_conformant(&glb.doc, "babylon");
+    let one = pointer_channels(&glb, "material_once");
+    assert_eq!(one.len(), 1, "the lamp that repeats is not in this clip");
+    assert_eq!((one[0].1[0], *one[0].1.last().unwrap()), (1.0, 5.0));
+    assert_eq!(review["target"]["material_once_clip"]["duration"], 3.0);
+    assert_eq!(review["target"]["material_clip"]["duration"], 2.0);
+    let marked = |r: &serde_json::Value| {
+        r["advisories"].as_array().into_iter().flatten().any(|a| a["code"] == "I-ANIM-ONCE")
+    };
+    assert!(marked(&review), "{review}");
+    let (glb, review) = run(["loop", "pingpong"]);
+    assert_eq!(glb.doc["animations"].as_array().unwrap().len(), 1);
+    assert!(!marked(&review));
+}
+
 /// Godot 4.4 imports pointer channels but fails to resolve a UV-offset one
 /// (issue #104728), so the flow band takes NO channel there. The profile says
 /// `pointer_uv: false`; the writer obeys it and falls back to what `generic`
@@ -1140,8 +1190,8 @@ fn godot_refuses_the_uv_pointer_track_it_cannot_import() {
     // …down to the BYTES: a pass that mints no channel must leave no orphan
     // time axis in the BIN chunk either.
     let src = corpus(asset);
-    let g = aitna_wasm::realize_glb(&src, asset, "", None, Some("godot".into())).glb();
-    let gen = aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into())).glb();
+    let g = aitna_wasm::realize_glb(&src, asset, "", None, Some("godot".into()), keys()).glb();
+    let gen = aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into()), keys()).glb();
     assert_eq!(
         digest(&g),
         digest(&gen),
@@ -1203,7 +1253,7 @@ fn generic_leaves_an_emissive_pulse_static_and_says_so() {
 /// caller asked for and say nothing.
 #[test]
 fn an_unknown_profile_is_refused_with_the_list() {
-    let out = aitna_wasm::realize_glb(BEACON, "beacon.aitna", "", None, Some("threejs".into()));
+    let out = aitna_wasm::realize_glb(BEACON, "beacon.aitna", "", None, Some("threejs".into()), keys());
     assert!(out.glb().is_empty());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     let msg = review["error"].as_str().expect("a top-level error");
@@ -1454,7 +1504,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 /// Realize a source that reads files: the native entry resolves a path image
 /// against the directory of `path`.
 fn realize_native(src: &str, path: &std::path::Path) -> (Glb, Value) {
-    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, None);
+    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, None, None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -1632,6 +1682,152 @@ fn a_missing_image_in_a_tree_reports_w_tex_tree_and_shows_the_marker() {
     // The marker's checker reaches the raster through the mask's luminance.
     let first = &rgb[0..3];
     assert!(rgb.chunks(3).any(|p| p != first), "the marker is not flat");
+}
+
+/// `alpha:` is the fourth number of `baseColorFactor`, and `transmission:` rides
+/// `KHR_materials_transmission`, for every target (AF-121). Glass was opaque: the
+/// fourth number was 1 and the transmission had no effect.
+#[test]
+fn glass_reaches_the_glb_for_every_target() {
+    let dir = temp_dir("glass");
+    let export = |material: &str, target: &str| {
+        let src = format!(
+            "g = shape {{\n  param t: ratio in 0..1 = 0\n  part pane = cube(1)\n  \
+             finish pane with: material(base_colour: (0.7, 0.8, 0.9), {material})\n  \
+             animate t loop period: 2\n}}\n"
+        );
+        let path = dir.join("g.aitna");
+        let target = Some(target.to_string());
+        let out = aitna_wasm::realize_glb_native(&src, path.to_str().unwrap(), "", None, target, None, None);
+        parse_glb(&out.glb())
+    };
+    for target in aitna_core::profile::names() {
+        let pane = the_material(&export("alpha: 0.2", target));
+        assert_eq!(pane["alphaMode"], "BLEND", "{target}");
+        let factor = &pane["pbrMetallicRoughness"]["baseColorFactor"];
+        assert_eq!(factor, &serde_json::json!([0.7, 0.8, 0.9, 0.2]), "{target}");
+        assert!(pane["extensions"].is_null(), "{target}: {pane}");
+
+        // a driven emission strength keeps the glass extensions beside its own
+        let glb = export(
+            "transmission: 0.9, ior: 1.45, emission: (1, 0, 0), emission_strength: 1 + t",
+            target,
+        );
+        let gem = the_material(&glb);
+        assert!(gem["alphaMode"].is_null(), "{target}: transmission is not coverage");
+        let ext = &gem["extensions"];
+        assert_eq!(ext["KHR_materials_transmission"]["transmissionFactor"], 0.9, "{target}");
+        assert_eq!(ext["KHR_materials_ior"]["ior"], 1.45, "{target}");
+        let used = glb.doc["extensionsUsed"].to_string();
+        assert!(used.contains("KHR_materials_transmission"), "{target}: {used}");
+        assert!(used.contains("KHR_materials_ior"), "{target}: {used}");
+    }
+    let plain = export("roughness: 0.5", "generic");
+    assert!(plain.doc["extensionsUsed"].is_null());
+    assert_eq!(the_material(&plain)["pbrMetallicRoughness"]["baseColorFactor"][3], 1.0);
+}
+
+/// A plain image that is missing, is not an image, or is damaged is
+/// `W-TEX-IMAGE` with the path in the message, and the channel shows the
+/// marker. The export was silent, and it wrote a flat colour or the damaged
+/// bytes.
+#[test]
+fn a_plain_image_that_does_not_load_reports_w_tex_image() {
+    let dir = temp_dir("plain_image");
+    std::fs::write(dir.join("text.png"), "not an image").unwrap();
+    std::fs::write(dir.join("cut.png"), b"\x89PNG\r\n\x1a\ncut").unwrap();
+    for (file, why) in [
+        ("no_such.png", "does not exist"),
+        ("text.png", "is not a PNG or a JPEG"),
+        ("cut.png", "is damaged"),
+    ] {
+        for channel in ["base_colour", "roughness", "normal"] {
+            let src = format!(
+                "ms = shape {{\n  part a = box((0, 0, 0), (1, 1, 1))\n  \
+                 finish a with:material({channel}: texture(image: \"{file}\"))\n}}\n"
+            );
+            let (glb, review) = realize_native(&src, &dir.join("ms.aitna"));
+            let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+            let note = notes
+                .iter()
+                .find(|a| a["code"] == "W-TEX-IMAGE")
+                .unwrap_or_else(|| panic!("{file} on {channel}: {review}"));
+            let msg = note["message"].as_str().unwrap();
+            assert!(msg.contains(file) && msg.contains(why), "{note}");
+            if channel == "base_colour" {
+                let mat = the_material(&glb);
+                let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+                    .as_u64()
+                    .unwrap() as usize;
+                let (_, _, rgb) = texture_pixels(&glb, t);
+                assert!(rgb.chunks(3).any(|p| p == [255, 0, 255]), "{file}: magenta");
+            }
+        }
+    }
+}
+
+/// A palette PNG of 1 bit is an image as each other is (AF-222): the file goes into the
+/// GLB as it is, and a composed texture reads its texels. So does an image over the
+/// limit of the core's decoder, which only a composed texture needs.
+#[test]
+fn a_plain_image_goes_into_the_glb_as_it_is() {
+    let dir = temp_dir("as_it_is");
+    let packed = include_bytes!("../../aitna-core/tests/png_fixtures/palette1.png").to_vec();
+    let wide = aitna_core::png::encode_rgb8(4097, 1, &[9; 4097 * 3]);
+    let export = |bytes: &[u8], value: &str| {
+        std::fs::write(dir.join("im.png"), bytes).unwrap();
+        let src = format!(
+            "im = shape {{\n  part a = quad(4, 4)\n  finish a with:material(base_colour: {value})\n}}\n"
+        );
+        let (glb, review) = realize_native(&src, &dir.join("im.aitna"));
+        let t = the_material(&glb)["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64();
+        (glb, review["advisories"].to_string(), t.unwrap() as usize)
+    };
+    for bytes in [&packed, &wide] {
+        let (glb, notes, t) = export(bytes, "texture(image: \"im.png\", pitch: 1)");
+        assert!(!notes.contains("W-TEX"), "{notes}");
+        let i = glb.doc["textures"][t]["source"].as_u64().unwrap() as usize;
+        let v = glb.doc["images"][i]["bufferView"].as_u64().unwrap() as usize;
+        let at = glb.doc["bufferViews"][v]["byteOffset"].as_u64().unwrap_or(0) as usize;
+        assert!(glb.bin[at..].starts_with(bytes), "the file itself");
+    }
+    let tree = "mix((1, 1, 1), texture(image: \"im.png\"), mask: 1)";
+    let (glb, notes, t) = export(&packed, tree);
+    assert!(!notes.contains("W-TEX"), "{notes}");
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    assert!(!rgb.chunks(3).any(|p| p == [255, 0, 255]), "the marker");
+    let (_, notes, _) = export(&wide, tree);
+    assert!(notes.contains("W-TEX-TREE") && notes.contains("over the 4096x4096 limit"), "{notes}");
+}
+
+/// An image that does not load speaks in every slot, for each format (AF-222).
+#[test]
+fn a_broken_image_speaks_beside_a_pattern_and_in_a_tree() {
+    let dir = temp_dir("speaks");
+    std::fs::write(dir.join("cut.png"), b"\x89PNG\r\n\x1a\ncut").unwrap();
+    std::fs::write(dir.join("cut.jpg"), b"\xff\xd8\xff\xe0cut").unwrap();
+    std::fs::write(dir.join("pic.webp"), b"RIFF\0\0\0\0WEBPVP8 ").unwrap();
+    for file in ["cut.png", "cut.jpg", "pic.webp", "no_such.png"] {
+        let image = format!("texture(image: \"{file}\")");
+        for channels in [
+            format!("base_colour: {image}"),
+            format!("base_colour: {image}, roughness: texture(pattern: noise, scale: 4)"),
+            format!("base_colour: mix((1, 1, 1), {image}, mask: 0.5)"),
+            format!("base_colour: mix((1, 1, 1), {image}, mask: texture(pattern: noise, scale: 4))"),
+        ] {
+            let src = format!(
+                "sp = shape {{\n  part a = box((0, 0, 0), (1, 1, 1))\n  \
+                 finish a with:material({channels})\n}}\n"
+            );
+            let (_, review) = realize_native(&src, &dir.join("sp.aitna"));
+            let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+            assert!(
+                notes.iter().any(|n| n["code"].as_str().unwrap().starts_with("W-TEX-")
+                    && n["message"].as_str().unwrap().contains(file)),
+                "{channels}: {review}"
+            );
+        }
+    }
 }
 
 /// The extras record of a tree holds the tree, and a path leaf carries the
@@ -1902,8 +2098,8 @@ fn a_mirror_copy_shows_the_mirror_image_grain() {
 #[test]
 fn timings_ride_beside_the_output_and_change_none_of_it() {
     let src = corpus("eval__programs__weld_probe.aitna");
-    let a = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None);
-    let b = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None);
+    let a = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None, keys());
+    let b = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None, keys());
     assert_eq!(a.glb(), b.glb());
     assert_eq!(a.review(), b.review());
     assert!(
@@ -1946,7 +2142,26 @@ fn timings_ride_beside_the_output_and_change_none_of_it() {
     );
     assert_eq!(calls("glb_write"), 1);
     // A refused build still carries a record.
-    let bad = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None);
+    let bad = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None, keys());
     let t: Value = serde_json::from_str(&bad.timings()).unwrap();
     assert_eq!(t["aitna_timings"], 1);
+}
+
+/// A part that the COMPILE drops never becomes a part of the IR, and the review names it as
+/// lost, one time. `aitna export glb` refuses this program before the build, because the
+/// checker reports E-CALL. A caller that does not run the checker still sees the loss.
+#[test]
+fn a_part_that_the_compile_drops_is_in_the_review() {
+    let src = corpus("eval__programs__parts_drawer.aitna");
+    let out = aitna_wasm::realize_glb_native(&src, "parts_drawer.aitna", "", None, None, None, None);
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    let lost: Vec<&str> = review["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p.get("error").is_some())
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(lost.len(), 1, "{review}");
+    assert!(lost[0].contains("carcass"), "{lost:?}");
 }

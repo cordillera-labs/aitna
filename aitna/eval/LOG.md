@@ -18,6 +18,47 @@
 | ridge_tent | static | ✅ | — |
 | rocker_link | static | ✅ | — |
 
+## Round `r53` — 14/16 valid (87%)
+
+Failing codes: `E-CAP`×2
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| armoured_cargo_crate | static | ✅ | — |
+| asteroid_cluster | static | ✅ | — |
+| channel_buoy | static | ✅ | — |
+| clad_reactor_pod | static | ✅ | — |
+| cross_section_exhibit | static | ✅ | — |
+| deep_sea_observatory | static | ✅ | — |
+| ergonomic_saw_grip | static | ✅ | — |
+| escape_pod_hatch | dynamic | ✅ | — |
+| festival_banner | static | ✅ | — |
+| kidney_side_table | static | ❌ | 30:19 E-CAP [error] fill of a Path needs Closed+Planar (§9.5) |
+| lattice_launch_tower | static | ✅ | — |
+| offset_vent_joiner | static | ✅ | — |
+| pebble_tray | static | ❌ | 20:15 E-CAP [error] fill of a Path needs Closed+Planar (§9.5) |
+| river_kayak | static | ✅ | — |
+| stepping_stone_path | static | ✅ | — |
+| workshop_fuel_locker | static | ✅ | — |
+
+## Round `r54` — 4/4 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| desk_drawer_front | animated | ✅ | — |
+| glass_paperweight | static | ✅ | — |
+| porch_post | static | ✅ | — |
+| timber_trestle | static | ✅ | — |
+
+## Round `r51` — 4/4 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| anodized_valve_block | static | ✅ | — |
+| gilded_keepsake_box | static | ✅ | — |
+| granite_brass_pedestal | static | ✅ | — |
+| worn_ammo_box | static | ✅ | — |
+
 ## Round `r50` — 1/1 valid (100%)
 
 | asset | category | valid | errors |

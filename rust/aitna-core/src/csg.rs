@@ -219,6 +219,22 @@ thread_local! {
     /// The deepest [`Crossing`] that the gate let through since the last
     /// [`take_admitted_crossing`].
     static ADMITTED: std::cell::Cell<Option<Crossing>> = const { std::cell::Cell::new(None) };
+    /// Is a review in progress? Only the review reads [`ADMITTED`], and the test that
+    /// fills it was up to a third of a realize, so a build does not run it.
+    static MEASURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` and measure the crossings of each operand of the kernel's own making.
+pub(crate) fn measuring<R>(f: impl FnOnce() -> R) -> R {
+    struct Off;
+    impl Drop for Off {
+        fn drop(&mut self) {
+            MEASURE.with(|m| m.set(false));
+        }
+    }
+    let _off = Off;
+    MEASURE.with(|m| m.set(true));
+    f()
 }
 
 /// Take, and clear, the deepest crossing that a boolean of this thread accepted
@@ -492,7 +508,8 @@ fn to_kernel(m: &Mesh, which: &str) -> Result<Operand, String> {
     // alone (DECISIONS, "The kernel's own output skips the crossing test").
     if m.is_kernel_output() {
         check_closed(&w, which)?;
-        if let Some(c) = crossing(&w) {
+        let measured = MEASURE.with(std::cell::Cell::get).then(|| crossing(&w));
+        if let Some(c) = measured.flatten() {
             ADMITTED.with(|x| {
                 if x.get().is_none_or(|old| old.depth < c.depth) {
                     x.set(Some(c));
@@ -1718,6 +1735,31 @@ mod tests {
             assert!((volumes[0] - volumes[1]).abs() < 1e-5, "chain {chain}: {volumes:?}");
         }
         assert!(crossed > 0, "the fixture no longer holds the defect");
+    }
+
+    /// A build does not measure the crossings that the gate accepts, and a review
+    /// does. The measurement changes no bit of the mesh.
+    #[test]
+    fn only_a_review_measures_the_accepted_crossings() {
+        use crate::realize::bm_cone;
+        let build = || {
+            take_admitted_crossing();
+            let mut out = Vec::new();
+            for chain in 0..5 {
+                let mut acc = bm_cone(0.5, 0.35, 4.0, 8);
+                for i in 0..6 {
+                    acc = boolean(&acc, &tilted_rod(chain * 6 + i), "union").unwrap().unwrap();
+                }
+                out.push(acc.fingerprint());
+            }
+            (out, take_admitted_crossing())
+        };
+        let (plain, none) = build();
+        let (measured, some) = measuring(build);
+        assert_eq!(plain, measured);
+        assert!(none.is_none());
+        assert!(some.is_some(), "the fixture no longer holds the defect");
+        assert!(build().1.is_none(), "the measurement ends with the review");
     }
 
     /// The exemption belongs to the kernel's output alone. An edit after the

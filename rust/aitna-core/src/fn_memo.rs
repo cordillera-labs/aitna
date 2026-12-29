@@ -33,6 +33,7 @@ use std::rc::Rc;
 use crate::ast::{Expr, ExprKind, StmtKind};
 use crate::eval::{FnDecl, Val};
 use crate::exactnum::{Num, NumVec};
+use crate::signatures::signature_error;
 
 /// What the memo does. [`set_mode`] selects the mode of each environment that
 /// the thread builds after it.
@@ -157,7 +158,7 @@ impl Locals {
         let kept = match &e.kind {
             ExprKind::Name(_) | ExprKind::Clause { .. } | ExprKind::At(..) => true,
             ExprKind::Call { head, .. } => !matches!(&head.kind,
-                ExprKind::Name(h) if PURE_BUILTINS.iter().any(|(b, _)| b == h)),
+                ExprKind::Name(h) if PURE_BUILTINS.contains(&h.as_str())),
             _ => false,
         };
         if kept {
@@ -199,29 +200,18 @@ impl Locals {
     }
 }
 
-/// The scalar builtins a kept body may call: `(head, arity)`, `None` for a
-/// variadic head. Each reads its positional arguments and nothing else. No entry
-/// is an operator head, so `refuse_callable_shadow` has nothing to test.
-pub(crate) const PURE_BUILTINS: &[(&str, Option<usize>)] = &[
-    ("abs", Some(1)),
-    ("acos", Some(1)),
-    ("asin", Some(1)),
-    ("atan", Some(1)),
-    ("atan2", Some(2)),
-    ("ceil", Some(1)),
-    ("cos", Some(1)),
-    ("deg", Some(1)),
-    ("floor", Some(1)),
-    ("hash", None),
-    ("max", Some(2)),
-    ("min", Some(2)),
-    ("mod", Some(2)),
-    ("rand", None),
-    ("sin", Some(1)),
-    ("sqrt", Some(1)),
-    ("tan", Some(1)),
-    ("turns", Some(1)),
+/// The scalar builtins a kept body may call. Each reads its positional arguments
+/// and nothing else, and its signature gives their number. No entry is an operator
+/// head, so `refuse_callable_shadow` has nothing to test.
+pub(crate) const PURE_BUILTINS: &[&str] = &[
+    "abs", "acos", "asin", "atan", "atan2", "ceil", "cos", "deg", "floor", "hash", "max", "min",
+    "mod", "rand", "sin", "sqrt", "tan", "turns",
 ];
+
+/// A call of one of [`PURE_BUILTINS`] that its signature allows.
+pub(crate) fn is_pure_call(h: &str, npos: usize, named: &[(String, Expr)]) -> bool {
+    PURE_BUILTINS.contains(&h) && signature_error(h, npos, named, &[]).is_none()
+}
 
 /// What the memo knows of one accepted `fn`, from its body alone.
 pub(crate) struct FnFacts {
@@ -350,16 +340,15 @@ impl Walk<'_> {
         }
     }
 
-    /// A call whose arguments all evaluate, each one time: the evaluator ignores
-    /// a surplus argument, and a call with one is refused here.
+    /// A call whose arguments all evaluate, each one time: a call that its
+    /// signature refuses is not accepted here.
     fn call(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)]) -> Option<()> {
         if is_head(h) {
             return None;
         }
         pos.iter().chain(named.iter().map(|(_, e)| e)).try_for_each(|x| self.expr(x))?;
         let Some(decl) = (self.resolve)(h, self.file) else {
-            let (_, arity) = PURE_BUILTINS.iter().find(|(n, _)| *n == h)?;
-            return (named.is_empty() && arity.is_none_or(|a| a == pos.len())).then_some(());
+            return is_pure_call(h, pos.len(), named).then_some(());
         };
         let rest = decl.params.get(pos.len()..)?;
         if named.len() != rest.len() || !rest.iter().all(|(p, _)| named.iter().any(|(k, _)| k == p)) {
@@ -938,7 +927,7 @@ mod tests {
         for _ in 0..2 {
             assert!(eval(&mut e, "f(0)").contains("ZeroDivisionError"));
             assert!(eval(&mut e, "f(-1)").contains("math domain error"));
-            assert!(eval(&mut e, "f()").contains("missing arg 'x'"));
+            assert!(eval(&mut e, "f()").contains("needs `x`"));
         }
         assert_eq!(e.memo_hits(), 0);
     }
@@ -951,7 +940,7 @@ mod tests {
         };
         for ok in [
             "fn f(x) = x * 45° + (1/7)◌ - √x",
-            "fn f(x) = { let a = x + k\n result (a, min(a, 1), hash(a, 2)) }",
+            "fn f(x) = { let a = x + k\n result (a, min(a, 1), max(a, 1, k), hash(a, 2)) }",
             "fn g(a, b) = a - b\nfn f(x) = g(b: x, a: 1) + g(x, b: 2) + top(x)",
         ] {
             assert!(accepted(ok), "{ok}");
@@ -967,6 +956,7 @@ mod tests {
             "fn f(x) = nowhere(x)",
             "fn f(x) = lib.g(x)",
             "fn f(x) = min(x)",
+            "fn f(x) = atan2(x, 1, 2)",
             "fn f(x) = sin(x: x)",
             "fn g(a) = a\nfn f(x) = g(x, cube(1))",
             "fn g(a) = a\nfn f(x) = g(x, x)",
@@ -976,7 +966,7 @@ mod tests {
         ] {
             assert!(!accepted(no), "{no}");
         }
-        for (h, _) in PURE_BUILTINS {
+        for h in PURE_BUILTINS {
             assert!(!is_head(h), "{h}");
         }
     }

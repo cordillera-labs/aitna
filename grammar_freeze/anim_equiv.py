@@ -315,6 +315,8 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
             targets = [jn for jn in drivers[name] if jn in rig_names]
             (coupled if targets else geom).append(
                 (name, meta, targets) if targets else (name, meta))
+            if targets and name in mat_drivers:   # one clock can turn an arm AND
+                material.append((name, meta))     # blink a lamp
         elif name in mat_drivers:
             material.append((name, meta))
         else:

@@ -62,16 +62,16 @@ Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) �
               ⚠ `box` takes two CORNER POINTS, not W/D/H — `box(0.6, 0.4, 1.2)` is WRONG (a scalar in a
                 corner slot is E-SORT). For a sized W×D×H box use `cube((0.6,0.4,1.2))`. (Primitive args
                 are sort-checked: a number for radius/height/size, a point for a box corner — E-SORT otherwise.)
-              cone(r_base, height, [r_top]) (r_top optional & trailing → frustum) · prism(sides, radius, height)
-              sphere(radius) · superfrustum(…) · halfspace(normal:(0,0,1), at:(0,0,h))
+              cone(radius_base, height, [radius_top]) (radius_top optional & trailing → frustum) · prism(sides, radius, height)
+              sphere(radius) · halfspace(normal:(0,0,1), at:(0,0,h))
                 (halfspace fills the side the normal points INTO — keeps points p with (p−at)·normal ≥ 0;
                 `∩` it to cap/crop, e.g. sphere → dome, tilt the normal for a slanted shear.
                 Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`, a
                 `let` name of one, a Frame or an axis; any other arg is refused)
-Surface(2)    disc(radius) · quad(w, h) (square: quad(s)) · ngon(sides, radius: center to CORNER) · polygon([a,b,c])   (filled 2-D; disc/quad/ngon are CENTRED on the origin, polygon takes its points verbatim)
+Surface(2)    disc(radius) · quad(width, height) (square: quad(s)) · ngon(sides, radius: center to CORNER) · polygon([a,b,c])   (filled 2-D; disc/quad/ngon are CENTRED on the origin, polygon takes its points verbatim)
               annulus(inner, outer)   (flat ring; sugar for `disc(outer) ∖ disc(inner)`)
               sector(radius, a0, a1)   (filled pie slice; `sector(r, a0, a1) ∖ disc(i)` = annular-sector ray)
-Path(1)       circle(radius) · rect(w, h) · polyline([(x,y,z),…]) · catmull([p,q,r]) · elbow(from:a, via:c, to:b)
+Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) · catmull([p,q,r]) · elbow(from:a, via:c, to:b)
               arc((cx,cy,cz), radius, a0, a1)   (open circular arc — the 1-D counterpart of sector)
               an open HOOK / J-curl is a swept partial arc stood upright — the gap is the mouth:
               `(sweep(disc(0.017)) along (arc((0,0,0), 0.09, 0, tau*0.65))) |> rotx(pi/2)`
@@ -90,15 +90,19 @@ Path(1)       circle(radius) · rect(w, h) · polyline([(x,y,z),…]) · catmull
               ALL path constructors are Framed (have a tangent), so any of them is a valid `sweep … along` rail.
               CLOSED vs open: a path is CLOSED when its last point ≈ its first (return the loop to its
               start) — `travel` then WRAPS around it; an open path CLAMPS at the ends. (`circle`/`rect` are
-              already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point.)
+              already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point. A closed
+              `catmull` is smooth there too, so it does not matter which point you start with.)
               segment(a, b)   (a straight 2-point edge — the 1-D handle `axis(segment(a, b))` wants)
               `axis(…)` reads a segment, inline or by name (`let ln: Path = segment(a, b)` … `axis(ln)`), or a
               direction `(x, y, z)` through the origin. A solid, a curve or a number is E-SORT.
 Point/Frame   point(0,0,0) · frame(origin:(0,0,1), normal:(0,0,1), up:(0,1,0))
 FrameSet      ring(count:6, radius:2)          Group   group([a,b])      ∅   empty Solid
 ```
-Argument order is fixed and positional (`cyl(radius, height)`, `cone(r_base, height)`,
-`box(min, max)`). **`cube(s)` / `cube(w,d,h)` is CENTRED on the origin** (spans
+Argument order is fixed (`cyl(radius, height)`, `cone(radius_base, height)`, `box(min, max)`), and
+every size has a full-word name that also works: `quad(width: 1, height: 0.6)`, `|> extrude(height: 0.3)`,
+`|> thicken(thickness: 0.02)`, `|> shell(thickness: 0.04)`, `|> offset(distance: 0.02)`, `|> revolve(angle: tau)`.
+Give a size by position or by name, never both. **An argument that a call does not know is E-ARG, never
+ignored**, and the message gives the legal names. **`cube(s)` / `cube(w,d,h)` is CENTRED on the origin** (spans
 ±w/2,±d/2,±h/2) — like `cyl`/`cone`/`prism`/`sphere`, and UNLIKE `box` (two explicit
 corners). So a part's local origin is its geometric centre; to seat a face flush on a
 mount, model it with `box((…,0), (…,t))` so its back sits at the origin instead. The round
@@ -106,9 +110,9 @@ analogue of a centred `cyl` is `disc(r) |> extrude(h)` — a cylinder grown up f
 the origin (see the flush-seat note under Seating for using it as a mount host).
 **The world is Z-up: XY is the GROUND plane.** Everything flat — `disc`, `annulus`,
 `circle`, `rect`, an `arc`, an `extrude` base — is born LYING on the ground with its
-face/normal up `+Z`. An upright feature (a wheel, a dial face, a hanging hook's C, a
+face/normal up `+Z`. **The front of a model looks along `+Y`**: previews show that side. An upright feature (a wheel, a dial face, a hanging hook's C, a
 chain link's ring) lives in a VERTICAL plane: author it flat in XY, then stand it up
-with `|> rotx(pi/2)` (face → `+Y`; a wheel on a Y axle) or `|> roty(pi/2)` (face →
+with `|> rotx(pi/2)` (face → `-Y`; a wheel on a Y axle; `-pi/2` → `+Y`) or `|> roty(pi/2)` (face →
 `+X`). `travel` maps a part's `+Z` onto the path tangent, so a ring whose plane should
 CONTAIN the chain/rail gets the same `rotx(pi/2)` first.
 `cyl`/`cone`/`prism` are CENTRED on the origin with their axis up
@@ -116,10 +120,10 @@ CONTAIN the chain/rail gets the same `rotx(pi/2)` first.
 its own axis and leaves it vertical), along `+Y` use `|> rotx(pi/2)`. (A joint
 anchored on `part @ axis` then tracks whichever way the part actually points.)
 `cube`/`prism`/`cone`/`cyl`/`box` are full
-`Solid{Field,Faces,Edges}`; `sphere`/`superfrustum` are `Solid{Field}` only (no
+`Solid{Field,Faces,Edges}`; `sphere` is `Solid{Field}` only (no
 faces/edges to select). The core solids (`cube box cyl cone prism sphere`) also
 take **colon-named** args for clarity, in any order — `cyl(radius:0.3, height:1)`,
-`cone(r_base:0.5, height:1.2, r_top:0.2)` (taper optional), `box(min:(…), max:(…))` —
+`cone(radius_base:0.5, height:1.2, radius_top:0.2)` (taper optional), `box(min:(…), max:(…))` —
 equivalent to the positional form (E-ARG on an unknown name, a doubly-filled slot,
 or wrong count).
 ONE uniform rule across the whole language: **a named argument always uses a colon
@@ -131,7 +135,8 @@ syntax.) `of`/`with` introduce element blocks.
 ### Transforms — positional (radians; `45°` = `deg(45)` = 45° AS radians); rotations also take `about:`
 
 ```
-move((x,y,z))                cube(1) |> move((0,0,1))          translate
+move((x,y,z))                cube(1) |> move((0,0,1))          translate (a shape, path, surface or
+                             frame; a POINT moves with `v + d`, and `v |> move(d)` is E-SORT)
 rotx(a) · roty(a) · rotz(a)  cyl(0.3, 1) |> rotz(pi/4)          rotate about ONE axis (a in radians)
 rotate(a, (x,y,z))           part |> rotate(pi/2, (0,0,1))      rotate angle a about axis VECTOR (x,y,z)
    … , about: <point>        part |> move(p) |> rotz(a, about: center)   PIVOT for any rot*: `origin` (the
@@ -141,6 +146,8 @@ rotate(a, <frame>)           lid |> rotate(deg(30), hinge_seat)  rotate about th
                             (pivot = F.origin, axis = F.normal — the same (pivot, axis) a joint reads;
                             "seat here, tilted a off the face normal" is one call, no trig)
 scale((x,y,z))                part |> scale((1,1,2))            uniform keeps Field; non-uniform drops it
+                            scales the LENGTHS too: extrude(1) |> scale(0.5) is 0.5 high, and a bevel shrinks.
+                            To keep a length, write it after: scale(0.5) |> bevel(0.01)
                             transforms act on ANY geometry value — a Path too:
                             circle(0.021) |> scale((1, 1.9, 1)) is an ellipse rail (an oval link's sweep path)
 align(<frame>)            arm |> align(dock @ center) pose AT a frame (orient +Z→n̂ AND translate), NO parenting
@@ -192,7 +199,7 @@ local swing plane, rotated to its compass position.
 | facet | example — needs / adds / drops |
 |---|---|
 | `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
-| `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin`, `superfrustum` have none |
+| `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
 | `Closed` | `extrude` profiles & `fill` need it; for `loft`/`sweep`/`revolve` it picks seamless-tube vs open-sheet (SORT picks Surface vs Solid, §sweeps) · `∂ closed = ∅` |
@@ -283,7 +290,10 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             THE TUBE MUST FIT THE BEND: a closed profile wider than the rail's turn radius folds the tube through
             itself, and the realizer REFUSES it (the message prints the rail's tightest turn radius). Widen the bend
             or narrow the profile — a `catmull` through tight control points turns much harder than it looks.
-fill      fill(∂ shell)                        Closed→ the thing it bounds (∂⁻¹)
+fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a
+            `polyline`/`catmull` that repeats its first point at the end. So ONE curve gives the plate and its rim:
+              let outline: Path = catmull([a, b, c, d, a])
+              part plate = fill(outline) |> extrude(0.02)      part rim = sweep(disc(0.005)) along (outline)
 offset    gear2d |> offset(-0.02)              Solid→Solid (Minkowski) / Surface→Surface (NOT field-gated):
             flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its FRONT normal (parallel surface):
             a positive `d` moves to the front, a negative `d` to the back
@@ -293,13 +303,13 @@ round     cube(1) |> round(0.05)               fillet-all (global counterpart of
             Holes are fine: `(quad(1) ∖ quad(0.3)) |> round(0.05)` rounds the outline and the hole. Round BEFORE a `∪`/`∩`,
             and before a `∖` that cuts the edge: `(quad(1) |> round(0.1)) ∪ disc(0.6)`; the other order is E-CAP.
             `bevel` of a flat region does NOTHING (W-BEVEL-FLAT): use `round(r)` for its corners, or `bevel` after `extrude`.
-            E-CAP too: a `sector`, and an r larger than the edges can hold (a `quad(w, h)` takes at most min(w, h)/2).
+            E-CAP too: a `sector`, and an r larger than the edges can hold (a `quad(width, height)` takes at most half its smaller side).
 shell     cube(1) |> shell(0.04)               hollow a Solid to an even-thickness wall. Solid ONLY (a Surface has no
             interior — `shell <Surface>` is E-SORT → use `thicken` for thickness, `offset` for a parallel wall)
 faces     faces(plate) → [Surface]    edges(plate) → [Path]
-            `(faces(s))[k]` indexes a CANONICAL order (sorted by normal then centroid) — stable, but position-
-            based and solid-specific ([0] is the −X face). For a SEMANTIC face prefer the selector
-            `faces(s, normal:(0,0,1))` (the +Z face on any solid) — realizer-order-independent.
+            There is no index: name a face by its normal, `faces(s, normal:(0,0,1))` = the +Z face(s) of any solid.
+            A raised sheet on a face = MAP over the faces: `map(faces(s, normal:(1,0,0))) of { f: Surface -> f |> thicken(0.02) }`.
+            The faces of a solid look outward, so `thicken` adds outside it. The bare `faces(…) |> thicken(…)` is E-SORT.
 section   section(solid, plane(normal:(0,0,1), at:(px,py,pz)))   the flat cross-section where the plane cuts the
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
             the solid's CENTRE; `plane` carries the cut normal (and optional point).
@@ -366,6 +376,16 @@ faces from notch                  a CURVED face a boolean made (provenance) → 
                                   Provenance survives `weld`/∪ folds: after `part chain_run =
                                   weld(links) ∪ end_ring`, `finish (faces from end_ring)` still
                                   paints just the ring.
+                                  A bevel or a round belongs to the operand whose edge it cuts, so
+                                  `faces from end_ring` includes them. Between two operands the
+                                  FIRST one written owns it (`a` of `a ∪ b`, the first in a weld).
+faces(p, made: bevel)             only the faces that a `bevel` made (`made: round` for a `round`):
+                                  `finish (faces(p, made: bevel)) with: steel` is a worn edge.
+                                  `faces from raw(made: bevel)` keeps those of one operand, and
+                                  `normal:` combines with it, and keeps the faces within 33° of
+                                  it: the chamfer on the +X side of a top is `normal: (1, 0, 1)`.
+                                  The corner patches are in the set. It still works after a `move`,
+                                  a `∪` or a `∖` of the beveled solid. For a finish, not for a mount.
 faces from <halfspace>            the PLANAR face a `halfspace` cut — one selector for BOTH
                                   `finish` AND mount: `surface slant = faces from cutter` then
                                   `finish slant …` OR `grid(…) on slant of {…}` (the slanted cut
@@ -390,7 +410,15 @@ does not apply. A cube/sphere/boolean has NO construction cap — `planar` (or
 tubular on (sweep(disc(r)) along rail) the wall of a SOLID swept tube (filled section) → mount around a pipe/torus
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
-edge @ 0.3..0.7                   a partial edge (sub-path)
+edge @ 0.3..0.7                   a part of ONE open edge of a solid, as a selector: `post |> bevel(((∂ top)
+                                  ∩ (∂ front)) @ 0.3..0.7, radius: 0.02)`. 0 is the end first in x, then y,
+                                  then z. The cut is complete over the range, and past each end a flat
+                                  facet as long as the cut is wide goes up to the edge (a plain stop).
+                                  "Wide" is the `radius:`, the distance along each face.
+group([e1, e2 @ 0.1..0.9])        several edges, whole or in part, as ONE selector of `bevel` or `round`.
+                                  Different sizes need two cuts in a chain: `s |> bevel(…) |> round(…)`,
+                                  each with a selector on `s`. Their edges must not meet at a corner: the
+                                  first cut makes the other edge shorter, and the review gives `W-CUT-MISS`.
 edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path)
 faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
@@ -398,11 +426,20 @@ faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / 
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges
-s |> round(SEL, radius:r, corner:mitre)   fillet SEL; corner:/taper: = how bevels meet/feather
-s |> bevel(r, segments:n)         cut count across the edge (alias `cuts:`): 1 = single flat
-                                  45° chamfer (sharp — the `bevel` default), higher = rounder.
-                                  `round` defaults to a multi-segment fillet. Applies to the
-                                  global and selective forms: `bevel(r, segments:3)`, `round(r, cuts:6)`.
+s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `round` is an exact ARC,
+                                  so it takes no count of faces (`segments:` on it is E-ARG).
+                                  A turn after the cut carries it: `post |> bevel(e, radius:0.02) |>
+                                  rotx(pi/2)`, with `e = (∂ (planar(normal:(0,0,1)) on post)) ∩
+                                  (∂ (planar(normal:(0,-1,0)) on post))`, cuts the top front edge of
+                                  `post`, and then turns the post. Each `normal:` is in the own frame of
+                                  the solid, never in the frame after the turn. A cut that is wider than
+                                  the wall beside a hole folds the face: the review gives `W-CUT-WIDE`
+                                  with the largest width that fits.
+s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
+                                  a gem: 1 = the 45° chamfer (the default). Never shaded smooth, and no
+                                  quality setting changes the count. Also `bevel(SEL, radius:r, segments:n)`.
+                                  There is one corner form: the faces of a `bevel` meet in a mitre, and
+                                  those of a `round` in a ball. No `corner:`, no `taper:`.
 ```
 Selectors must survive parameterization: prefer `faces from <operand>` for
 boolean-made faces (it alone tells two equal cuts apart), the shape selectors for
@@ -422,6 +459,7 @@ names a feature by MEANING and either finds it or SAYS SO (`W-FINISH-EMPTY`,
 | one specific edge | `(∂ top) ∩ (∂ front)` — the edge two faces share |
 | part of an edge | `edge @ 0.3..0.7` |
 | one face | `faces(s, normal:(0,0,1))`, or `faces from <operand>` for a boolean-made face |
+| the chamfers or the rounds of a part | `faces(p, made: bevel)`, `faces(p, made: round)` |
 | a named boundary | `ribbon.left_rail` |
 | ONE copy of an array to differ | `of [a, a, hero, a]` — vary the copy by POSITION |
 | one copy painted differently | `finish bank with:[m0, m1, …]` — the cycle names each copy |
@@ -469,6 +507,8 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 
 ### Combinators
 
+One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
+
 ```
 radial    radial(count:6, radius:2) of { bolt }   (WORLD XY only — no axis param; for a ring in
             any other plane use `place(ring(count:6, radius:2, at:(0,0,1)))`, whose `at:` IS the axis)
@@ -514,7 +554,8 @@ map       THREE modes: `map(count:n) of { i: index -> … }` = n copies paramete
             `map` binds a VALUE per index — it has no chart layout to define, so an `on S`
             clause is refused (E-ARG). Lay out directly on a surface with
             `ring`/`grid`/`radial`/`linear(…) on S of { … }` instead.
-connect   connect(ringTop, ringBot) with strut(box, 0.16)  (one strut per pair; a frustum truss)
+connect   connect(ringTop, ringBot) with strut(box, 0.16)  (one strut per pair; a frustum truss). The
+            profile is `box` or `cyl`, then the thickness: `strut(cyl, thickness: 0.05)`
 mirror    mirror(axis:x) of { wing }                    (reflected copies; plane through the origin)
           mirror(normal:(1,1,0)) of { wing }            ANY plane orientation — a true reflection about the plane ⊥ the normal
           mirror(axis:x, at:(0.4, 0, 0)) of { wing }    `at:` = a POINT on the mirror plane (works with axis:/normal:); default origin
@@ -524,7 +565,7 @@ panel     solid |> panel(rows:3, cols:3, gap:0.08) on (planar(normal:n))        
             `dist:` — `grid` (default: rows×cols rectangles) · `voronoi` (irregular cells, evenly-sized) · `poisson`
             (irregular cells, more varied). `depth:` sets the raise on EVERY dist (default 0.04 — bump it for a big
             panel so the seams read); `gap:` the seam width. ADDITIVE (base ∪ panels, no boolean), any cardinal face.
-inset     solid |> inset(size:(.7,.4)) on (planar(normal:n))               a framed inset panel (border bars + recessed plate)
+inset     solid |> inset(size:(.7,.4)) on (planar(normal:n))               a framed panel ON the face: raised border bars, and a lower plate. `size` is METRES (u, v)
             (`panelize` RETIRED → `panel`; `greeble` RETIRED → `scatter`. All name the OUTPUT, not the algorithm.)
 fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)                DESTRUCTIVE dice into nx×ny×nz block fragments
           solid |> fracture(dist:voronoi, count:20, gap:0.01, seed:3)            ORGANIC shards (solid ∩ Voronoi-cell per seed)
@@ -830,6 +871,8 @@ weld(parts)              ∪-fold a Group(Solid) → one Solid (non-convex; cf h
 weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
 smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two field solids — the join bulges
                          (k = smoothness, NOT a radius; Field-gated; ≠ weld's fillet)
+                         For a merge of separate masses. A handle, a grip or a limb is ONE form along a
+                         path: use `loft([a, b, c, …])` through its sections, or it gets lumps.
 bounds(g)                AABB box of a group → Solid (a fit/anchor handle)
 g @ center               group centroid → Frame (animation pivot; also solid @ center/axis)
 ```
@@ -907,8 +950,8 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   surface ramp  = linear(count:5, gap:0.3) on top of { i: index -> disc(0.04 + 0.01*i) }
   surface tabs  = ring(count:8, radius:0.7) on top of { quad(0.34, 0.1) }   # each faces outward
   ```
-  On a `ring`/`radial` a mark's `w` (first `quad(w, h)` dim) runs RADIALLY (points out
-  toward the rim); `h` is tangential — so `quad(0.34, 0.1)` is a long radial spoke,
+  On a `ring`/`radial` a mark's `width` (the first size of `quad`) runs RADIALLY (points out
+  toward the rim); `height` is tangential — so `quad(0.34, 0.1)` is a long radial spoke,
   `quad(0.1, 0.34)` a tangential bar. (The closure can add its own rotation on top.)
   Spacing keywords are IDENTICAL to mounting parts (above): `gap:`/`offset:` = metric
   pitch, `spread:` = normalized ratio (`(a..b, c..d)` fills the chart); a `grid`'s
@@ -932,7 +975,7 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   with individual `@ (u%,v%)` anchors).
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
   (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
-  `quad(w, h)` runs `w` **around** the wall (chart-u, the angle) and `h` **along**
+  `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
   the axis (chart-v) — same u=around / v=along convention as mounting.
 - `with:m` is optional on both `emboss` and `engrave` — raise/recess and paint
   in one statement; or drop it and paint later with a separate `finish <mark>
@@ -958,7 +1001,7 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   tiling) and honours the image's OWN transparency — a PNG with an alpha channel
   keys to its shape (a logo on a transparent background shows the surface
   through). A `disc` mark fits the image square (corners clipped to the circle);
-  a `quad(w, h)` fits it to the rectangle. (Only RASTER images — there is no vector
+  a `quad(width, height)` fits it to the rectangle. (Only RASTER images — there is no vector
   / SVG import; a procedural `pattern:` decal tiles by `scale:` as usual.)
 - **Overlapping marks COMPOSE — heights add, in any statement order.** Marks
   on a face are an additive height field: the surface height at a point is the
@@ -1023,7 +1066,7 @@ animated one is a one-keyword edit:
 
 ```
 lamp_head = shape {
-  part shade = cone(r_base: 0.12, height: 0.14, r_top: 0.06)
+  part shade = cone(radius_base: 0.12, height: 0.14, radius_top: 0.06)
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1))
 }
 bench = shape {
@@ -1154,7 +1197,7 @@ no hand-tuned heights anywhere:
 ```aitna
 pedestal = shape {
   param mast_h: distance in 0.3..0.9 = 0.45
-  part body = cone(r_base:0.36, height:mast_h, r_top:0.16) |> move((0, 0, mast_h/2))
+  part body = cone(radius_base:0.36, height:mast_h, radius_top:0.16) |> move((0, 0, mast_h/2))
   anchor top = (cap(at:end) on body) @ center      # measured off the BUILT top face
 }
 
@@ -1376,6 +1419,9 @@ a `slide` DOF MULTIPLIES the rail vector: `slide … to:(segment(a, b)) -> s` mo
 anchor `to:` a joint by SORT — hinge: an Axis (`axis(segment(a, b))`, pivot=midpoint); slide: a Path rail
         (`segment(a, b)`); either also takes a Frame:
         pivot((0,0,.2), about:(0,1,0))       sugar for `frame(origin:(..), normal:(..))` — pivot=origin, axis=normal
+          ⚠ a Frame SEATS the part: its +X, +Y, +Z go to the frame's right, up, normal. With no `up:`
+          and the normal +Z, `up` is +X, so the part turns by -90° (W-SEAT-TURN). To spin a part
+          where you built it: `to:(axis((0,0,1)))`, or `frame(…, up:(0,1,0))`.
         joint pitch = hinge barrel to:(pivot((0,0,.2), about:(0,1,0))) -> a: angle in -.4..8 rest: .2
         rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism/revolve
           axis, bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal —
@@ -1408,6 +1454,10 @@ reuse   a helper `shape` can be used as an ordinary part VALUE, not only inside 
           `pod(args…)` = instantiate it with EXPLICIT param binding
           both evaluate to a reusable sub-assembly value (`Group{rig}` if it has joints)
           rigid pipes preserve it (`pod |> move(…) |> rotz(a)`)
+        An OPTIONAL unit stays an instance and empties itself: `param present: index in <0, 1> = 1`
+        in the unit, and `part case = group([map(count: present) of { k: index -> … }])` for its
+        parts. Its joints may stay. Do not stamp a rigged unit with `count: 0`: an `attach` of the
+        empty array is an `E-DROP`.
         Use this for local reusable modules. It is VALUE-level reuse, not by itself a static
         membership edge — if separate authored parts must stay mounted to a moving host, say so
         with `attach` / `joint`.
@@ -1719,11 +1769,16 @@ asset = shape {
   `button` shape); when you instance it (`part bank = place(ring(…)) of { i: index ->
   button(…) }`), those finishes ride each copy as its DEFAULT. At the composition site,
   target a copy's named sub-part to override: **`finish bank.cap with:[red, lit, amber]`**
+  (a selector takes the same name: `finish (planar(normal:(0,0,1)) on bank.cap) with:red`
+  paints that face of each `cap`, and of no other part)
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
   always wins over the inherited default (it's strictly more specific). `finish bank
   with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same
   target: `part knob = button(…)`, then `finish knob.cap with:red`. Materials ride the
   objects, so animation (a slide-depress on the cap) composes for free.
+  - A face of every copy, in one line: `finish (planar(normal:(0,0,1)) on bank) with:glass`
+    paints that face of EACH part of each copy, in the copy's own frame. `… on bank.cap` paints
+    the other parts too (AF-108).
   - **Scope:** the materials a sub-shape's `finish` names must be in ITS scope — define
     them **inside the sub-shape**, or as **file-level `let`s** (top-level, outside any
     `shape {}` — those are visible to every shape). A *composing* shape's internal `let`s
@@ -1786,7 +1841,10 @@ asset = shape {
 - **`double_sided(front:X, back:Y)`**: `X`/`Y` are required side-HANDLE labels (NOT
   materials, and not the selectors). You select the faces with the fixed side words
   `finish part.front` / `finish part.back`. Needs a `thicken`/`extrude` first so the
-  two faces physically exist.
+  two faces physically exist. The sides turn with the part: `front` of a flat shape is the
+  side that looked along `+Z` when you drew it. For a `loft([a, b, c])` the front follows the
+  ORDER of the sections, so the outer skin can be `.back`. Reverse the list, `loft([c, b, a])`,
+  to turn the front round (`thicken` then grows to the other side too).
 
 ### Animation, end to end (two ways — they don't mix in one channel)
 
@@ -1899,7 +1957,8 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   # 0.5 cycles/sec, o
   give ONE, not both. Omit and a `loop`/`pingpong` channel gets 1 s/cycle
   (`rigmath.DEFAULT_PERIOD`) at export — a number your program never chose;
   `W-ANIM-PERIOD` says so and how to silence it (declare `period:`). A `once`
-  channel never gets this notice — it plays its domain once regardless. With
+  channel never gets this notice — it plays its domain once regardless. In a GLB the `once`
+  channels are a clip of their own, `once`, that the player must not repeat (its `extras` say so). With
   SEVERAL animated
   channels the loop spans the lcm of their periods, so channels at different
   periods run at their real relative rates and PRECESS against each other (a slow
@@ -1925,6 +1984,7 @@ Constructors:
   bezier(x1,y1,x2,y2)   # CSS cubic-bezier; control TIME x1,x2 ∈ [0,1] (else W-EASE)
   steps(n)              # n discrete stages (servo snap)
   stops([v0, v1, …])    # piecewise-linear through these output values, EVENLY spaced
+                        #   ONE list, or the values one by one: `stops(v0, v1, …)`
                         #   over [0,1] (e.g. [0,0,1,1] = dwell, sweep, dwell)
 Curve algebra (Ease → Ease):
   reverse(e)             # e(1−t) (mirror in time)
@@ -2123,9 +2183,12 @@ names as param/let/DOF names — your declaration would win (shadowing the const
 W-NAME-CONST); pick another name.
 `√` is sugar for `sqrt`, glued to its operand: `√2` · `√leg_span` · `√(a+b)`.
 Scalar functions (all return a number, usable in any coordinate/size expression):
-`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil`. (`mod(x, n)`
+`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil`.
+`min` and `max` take two or more numbers and read them all: `max(a, b, c)`. `atan2` and
+`mod` take two, and the others take one. Another count is `E-ARG`. (`mod(x, n)`
 = x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no
-infix `%`.) `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
+infix `%`.) `min` and `max` take exactly TWO values: a third one is dropped with no
+diagnostic (AF-100), so write `max(max(a, b), c)`. `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
 integer-ish work: `Index` is a KIND, not an integer type, so an ordinal is an exact
 whole number in the ordinary numeric tower (DECISIONS.md). There is no `trunc` — it
 equals `floor` on a non-negative ordinal and DISAGREES on the negatives you actually
@@ -2152,7 +2215,7 @@ For a radial array of N copies, prefer `place(ring(count:n, radius:0)) of { e }`
 DETERMINISTIC pseudo-random: `hash(i) → [0,1)`, `hash(i, k)` (k = a decorrelated stream —
 x vs y vs size), `rand(lo, hi, i)` / `rand(lo, hi, i, k)`. PURE (same args → same value),
 so it's reproducible — no stateful RNG. Pair with `map(count:n) of { i: index -> … }` for
-per-copy variation: `cube(rand(0.1, 0.25, hash(i, 2))) |> move((rand(-0.5, 0.5, hash(i, 0)), …))`.
+per-copy variation: `cube(rand(0.1, 0.25, i, 2)) |> move((rand(-0.5, 0.5, i, 0), …))`.
 The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
 NOT an animatable channel.
 

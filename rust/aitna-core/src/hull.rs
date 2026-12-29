@@ -611,7 +611,9 @@ pub(crate) fn flat_points(g: &Geo) -> Option<Vec<Vec3>> {
             let m = crate::geom::as_mat4(mat);
             Some(flat_points(c)?.into_iter().map(|p| m.xform_point(p)).collect())
         }
-        Geo::Bevel { child: Some(c), .. } | Geo::Offset { child: Some(c), .. } => flat_points(c),
+        Geo::Bevel { child: Some(c), .. }
+        | Geo::Offset { child: Some(c), .. }
+        | Geo::Fill { child: Some(c) } => flat_points(c),
         Geo::Op { op, a: Some(a), b: Some(b) } => {
             let mut out = flat_points(a)?;
             if op == "union" {

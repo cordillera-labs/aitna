@@ -6,7 +6,7 @@
     "cleat_0": {
       "slots": [
         {
-          "area": 0.0145495227,
+          "area": 0.0145495243,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.0145495227
+      "total_area": 0.0145495243
     },
     "cleat_1": {
       "slots": [
         {
-          "area": 0.0145495216,
+          "area": 0.014549522,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0145495216
+      "total_area": 0.014549522
     },
     "cleat_2": {
       "slots": [
         {
-          "area": 0.0145495181,
+          "area": 0.0145495198,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.0145495181
+      "total_area": 0.0145495198
     },
     "cleat_3": {
       "slots": [
         {
-          "area": 0.0145495182,
+          "area": 0.0145495163,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0145495182
+      "total_area": 0.0145495163
     },
     "cleat_4": {
       "slots": [
         {
-          "area": 0.0145495204,
+          "area": 0.0145495206,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.0145495204
+      "total_area": 0.0145495206
     },
     "cleat_5": {
       "slots": [
         {
-          "area": 0.0145495203,
+          "area": 0.014549518,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 0.0145495203
+      "total_area": 0.014549518
     },
     "cleat_6": {
       "slots": [
         {
-          "area": 0.0145495212,
+          "area": 0.0145495213,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 0.0145495212
+      "total_area": 0.0145495213
     },
     "cleat_7": {
       "slots": [
         {
-          "area": 0.0145495186,
+          "area": 0.0145495196,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,7 +201,7 @@
           }
         }
       ],
-      "total_area": 0.0145495186
+      "total_area": 0.0145495196
     },
     "entry_lip": {
       "slots": [

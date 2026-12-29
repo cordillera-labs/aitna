@@ -85,7 +85,7 @@ pub fn structured_drops(skips: &[String], source: &str) -> Vec<Drop> {
                 None => head,
             };
             Drop {
-                line: decl_line(part, &lines),
+                line: decl_line(part, &lines).unwrap_or(1),
                 part: part.to_string(),
                 message: if msg.is_empty() { s.clone() } else { msg.to_string() },
             }
@@ -93,28 +93,34 @@ pub fn structured_drops(skips: &[String], source: &str) -> Vec<Drop> {
         .collect()
 }
 
+/// The line that declares `part` in `source`, or `None` when no line does (a part of an
+/// imported shape).
+pub fn part_line(part: &str, source: &str) -> Option<usize> {
+    decl_line(part, &source.split('\n').collect::<Vec<_>>())
+}
+
 /// The source line a drop marks. An `attach@N` drop stamps its own line. A
 /// labelled drop names the STATEMENT it belongs to: `attach foo` marks the
 /// `attach` line (where the failure is), a bare `foo` marks its declaration.
-fn decl_line(part: &str, lines: &[&str]) -> usize {
+fn decl_line(part: &str, lines: &[&str]) -> Option<usize> {
     if let Some(rest) = part.strip_prefix("attach@") {
-        return rest.parse::<usize>().unwrap_or(1);
+        return rest.parse::<usize>().ok();
     }
     let want_attach = part.starts_with("attach ");
-    let Some(name) = part.split_whitespace().next_back() else { return 1 };
+    let name = part.split_whitespace().next_back()?;
     for (i, ln) in lines.iter().enumerate() {
         let toks: Vec<&str> = ln.split_whitespace().collect();
         if toks.len() < 2 || toks[1].trim_end_matches(['=', '(', ':']) != name {
             continue;
         }
         if want_attach && toks[0] == "attach" {
-            return i + 1;
+            return Some(i + 1);
         }
         if !want_attach && (toks[0] == "part" || toks[0] == "joint") {
-            return i + 1;
+            return Some(i + 1);
         }
     }
-    1
+    None
 }
 
 /// The ENTRY-POINT shape of a program (`service.py::_pick_shape` /

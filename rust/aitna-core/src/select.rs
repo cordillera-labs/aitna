@@ -28,7 +28,7 @@
 //! is matched by structure and by nothing else.
 
 use crate::geo::Geo;
-use crate::mat4::Vec3;
+use crate::mat4::{Mat4, Vec3};
 use crate::realize::{Mesh, PROV_UNSET};
 use crate::region;
 use serde_json::Value;
@@ -129,6 +129,8 @@ fn children(g: &Geo) -> Vec<&Geo> {
         Geo::Offset { child, .. }
         | Geo::Fracture { child, .. }
         | Geo::Shell { child, .. }
+        | Geo::Fill { child }
+        | Geo::Section { solid: child, .. }
         | Geo::Faces { child, .. } => one(child),
         Geo::Bevel { child, sel, .. } => {
             let mut v = one(child);
@@ -169,9 +171,12 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
         Geo::Weld { fillet, .. } => h.f64(*fillet),
         Geo::Smin { k, .. } => h.f64(*k),
         Geo::Offset { distance, .. } => h.f64(*distance),
-        Geo::Bevel { width, segments, .. } => {
+        Geo::Bevel { width, segments, faces, .. } => {
             h.f64(*width);
             h.u64(*segments as u64);
+            if faces.is_some() {
+                h.byte(1);
+            }
         }
         Geo::Op { op, .. } => h.str(op),
         Geo::Extrude { height, .. } => h.f64(*height),
@@ -182,7 +187,10 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             h.f64(*angle);
             h.str(axis);
         }
-        Geo::Edges { by, vec, index, .. } => {
+        Geo::Edges { by, vec, index, span, .. } => {
+            for x in span.iter().flatten() {
+                h.f64(*x);
+            }
             h.str(by);
             for x in vec.iter().flatten() {
                 h.f64(*x);
@@ -292,6 +300,11 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             }
         }
         Geo::SideRef { side, .. } => h.str(side),
+        Geo::Section { point, normal, .. } => {
+            for x in point.iter().chain([normal]).flatten() {
+                h.f64(*x);
+            }
+        }
         Geo::Faces {
             index, normal, cut, ..
         } => {
@@ -305,6 +318,7 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
         | Geo::Loft { .. }
         | Geo::Bridge { .. }
         | Geo::Sweep { .. }
+        | Geo::Fill { .. }
         | Geo::Hull { .. } => {}
     }
 }
@@ -377,18 +391,79 @@ pub fn prov_id_of_span(span: &Value) -> u32 {
     banded(h as u64)
 }
 
-/// Every provenance id under `g`, the node itself included — the forward match
-/// set for `faces from <that subtree>` (the reference's `geo.py::prov_ids`).
-pub fn prov_ids(g: &Geo) -> HashSet<u32> {
-    let mut out = HashSet::new();
-    fn walk(g: &Geo, out: &mut HashSet<u32>) {
-        out.insert(prov_id(g));
+/// The words of `made:`, the ops that make faces on the edges of a solid
+/// (`vocab.py::MADE_BY`).
+pub const MADE_BY: [&str; 2] = ["bevel", "round"];
+
+/// The id of a face that the op `by` made on an edge of the faces with id `owner`.
+/// It names both, so a boolean carries the answer to "whose face" and "made by
+/// what" in the one id that the kernel keeps.
+pub fn made_id(owner: u32, by: &str) -> u32 {
+    let mut h = Fnv::new();
+    h.u64(owner as u64);
+    h.str(by);
+    banded(h.0)
+}
+
+/// The id of each node of `g` in PREORDER, so the ids of operand `a` of `a ∪ b`
+/// come before those of `b`, and the items of a `weld` keep their order.
+fn ordered_ids(g: &Geo) -> Vec<u32> {
+    fn walk(g: &Geo, out: &mut Vec<u32>) {
+        out.push(prov_id(g));
         for c in children(g) {
             walk(c, out);
         }
     }
+    let mut out = Vec::new();
     walk(g, &mut out);
     out
+}
+
+/// Every provenance id under `g`, the node itself included — the forward match
+/// set for `faces from <that subtree>` (the reference's `geo.py::prov_ids`). The
+/// faces that a `bevel` or a `round` made on an operand belong to that operand.
+pub fn prov_ids(g: &Geo) -> HashSet<u32> {
+    ordered_ids(g)
+        .into_iter()
+        .flat_map(|id| [id, made_id(id, MADE_BY[0]), made_id(id, MADE_BY[1])])
+        .collect()
+}
+
+/// The match set for `faces from <that subtree>(made: by)`.
+pub fn made_ids(g: &Geo, by: &str) -> HashSet<u32> {
+    ordered_ids(g).into_iter().map(|id| made_id(id, by)).collect()
+}
+
+/// Which operand owns a face that an op makes between two faces: the FIRST one in
+/// the order of the source (AF-136).
+pub struct Owners {
+    by: &'static str,
+    /// id of a face of the child → its place in the source, and the id that owns it
+    rank: std::collections::HashMap<u32, (usize, u32)>,
+}
+
+impl Owners {
+    /// The owners among the faces of `child`, for the op `by`.
+    pub fn new(child: &Geo, by: &'static str) -> Owners {
+        let mut rank = std::collections::HashMap::new();
+        for (k, id) in ordered_ids(child).into_iter().enumerate() {
+            rank.entry(id).or_insert((k, id));
+            for b in MADE_BY {
+                rank.entry(made_id(id, b)).or_insert((k, id));
+            }
+        }
+        Owners { by, rank }
+    }
+
+    /// The id for a face that the op makes between faces with the ids `around`.
+    pub fn made(&self, around: impl IntoIterator<Item = u32>) -> u32 {
+        around
+            .into_iter()
+            .filter(|&id| id != PROV_UNSET)
+            .map(|id| self.rank.get(&id).copied().unwrap_or((usize::MAX, id)))
+            .min()
+            .map_or(PROV_UNSET, |(_, id)| made_id(id, self.by))
+    }
 }
 
 // --------------------------------------------------------------------------- //
@@ -486,7 +561,11 @@ pub fn has_unclaimed(m: &Mesh) -> bool {
 /// cannot answer, the answer is EMPTY, and [`has_unclaimed`] reports whether the
 /// emptiness is a real one.
 pub fn faces_from(m: &Mesh, g: &Geo) -> Vec<usize> {
-    let ids = prov_ids(g);
+    with_ids(m, &prov_ids(g))
+}
+
+/// The triangles whose provenance id is in `ids`.
+pub fn with_ids(m: &Mesh, ids: &HashSet<u32>) -> Vec<usize> {
     (0..m.tris.len())
         .filter(|&i| ids.contains(&m.prov_of(i)))
         .collect()
@@ -549,13 +628,39 @@ pub fn on_planes(m: &Mesh, planes: &[(Vec3, Vec3)], tol_deg: f64) -> Vec<usize> 
     out
 }
 
-/// A slab's FRONT (`+`) or BACK (`−`) broad faces (`render.py::_polys_side`).
+/// The triangles of the front or the back of a slab: `.front` and `.back` (op-sem §3.4,
+/// `render.py::_polys_side`).
 ///
-/// The slab is thin along one axis; the split is by the sign of the face normal
-/// on that axis. It is an approximation in the reference too — a solidify has no
-/// provenance to separate its two shells — and this port keeps the reference's
-/// rule rather than improving on it, so the two agree face for face.
-pub fn side(m: &Mesh, front: bool) -> Vec<usize> {
+/// A slab is a sheet that `thicken`, `extrude` or `shell` gave a thickness. A triangle is
+/// on the front when its normal agrees with the front normal of the SHEET at the nearest
+/// point, and on the back when it is opposite. The sheet carries every transform of the
+/// slab, so a turn never changes the answer.
+///
+/// A value with no slab in it keeps a rule of thumb: the sign of the world normal on the
+/// thin axis. A bare sheet is one face for both sides.
+pub fn side(m: &Mesh, geo: &Geo, front: bool) -> Vec<usize> {
+    let sheet = slab_sheet(geo);
+    if !sheet.is_empty() {
+        let want = if front { 0.5 } else { -0.5 };
+        return (0..m.tris.len())
+            .filter(|&i| {
+                let f = tri_normal(m, i);
+                if norm(f) <= 1e-12 {
+                    return false;
+                }
+                let [a, b, c] = m.tris[i].map(|v| m.pos[v as usize]);
+                let at = [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) / 3.0);
+                let mut best = (f64::INFINITY, [0.0; 3]);
+                for (t, n) in &sheet {
+                    let d = dist2_tri(at, t);
+                    if d < best.0 {
+                        best = (d, *n);
+                    }
+                }
+                (dot(unit(f), best.1) - want) * want > 0.0
+            })
+            .collect();
+    }
     let mut sums = [0.0f64; 3];
     for i in 0..m.tris.len() {
         let f = tri_normal(m, i);
@@ -590,6 +695,81 @@ pub fn side(m: &Mesh, front: bool) -> Vec<usize> {
     } else {
         sel
     }
+}
+
+/// The sheet of each slab in `g`, for [`slab_sheet`]. A cutter gives none.
+fn slab_sheets<'a>(g: &'a Geo, mat: &Mat4, out: &mut Vec<(&'a Geo, Mat4)>) {
+    match g {
+        Geo::Xf { mat: m, child: Some(c), .. } => {
+            slab_sheets(c, &mat.matmul(&crate::geom::as_mat4(m)), out)
+        }
+        Geo::Bevel { child: Some(c), .. } | Geo::Offset { child: Some(c), .. } => {
+            slab_sheets(c, mat, out)
+        }
+        Geo::Op { op, a, b } => {
+            a.iter().for_each(|x| slab_sheets(x, mat, out));
+            if op == "union" {
+                b.iter().for_each(|x| slab_sheets(x, mat, out));
+            }
+        }
+        Geo::Group { items, .. } | Geo::Weld { items, .. } => {
+            items.iter().for_each(|x| slab_sheets(x, mat, out))
+        }
+        Geo::Extrude { profile: Some(c), .. } | Geo::Shell { child: Some(c), .. } => {
+            out.push((c, mat.clone()))
+        }
+        _ => {}
+    }
+}
+
+/// The triangles of the slab sheets of `g`, each with its front normal. Empty when `g`
+/// has no slab (`realize.py::slab_sheet`).
+fn slab_sheet(g: &Geo) -> Vec<([Vec3; 3], Vec3)> {
+    let mut found = Vec::new();
+    slab_sheets(g, &Mat4::IDENT, &mut found);
+    let mut out = Vec::new();
+    for (g, mat) in found {
+        // no mesh: the profile is an open path, which makes a wall and no slab
+        let Ok(Some(m)) = crate::realize::realize_in(g, &mat) else { continue };
+        for i in 0..m.tris.len() {
+            let n = tri_normal(&m, i);
+            if norm(n) > 1e-12 {
+                out.push((m.tris[i].map(|v| m.pos[v as usize]), unit(n)));
+            }
+        }
+    }
+    out
+}
+
+/// The squared distance from `p` to a triangle (Ericson, "Real-Time Collision Detection",
+/// 5.1.5).
+fn dist2_tri(p: Vec3, [a, b, c]: &[Vec3; 3]) -> f64 {
+    let at = |o: Vec3, d: Vec3, t: f64| [0, 1, 2].map(|k| o[k] + d[k] * t);
+    let (ab, ac, ap) = (sub(*b, *a), sub(*c, *a), sub(p, *a));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    let bp = sub(p, *b);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    let cp = sub(p, *c);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    let (va, vb, vc) = (d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2);
+    let q = if d1 <= 0.0 && d2 <= 0.0 {
+        *a
+    } else if d3 >= 0.0 && d4 <= d3 {
+        *b
+    } else if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        at(*a, ab, d1 / (d1 - d3))
+    } else if d6 >= 0.0 && d5 <= d6 {
+        *c
+    } else if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        at(*a, ac, d2 / (d2 - d6))
+    } else if va <= 0.0 && d4 >= d3 && d5 >= d6 {
+        at(*b, sub(*c, *b), (d4 - d3) / ((d4 - d3) + (d5 - d6)))
+    } else {
+        let s = va + vb + vc;
+        at(at(*a, ab, vb / s), ac, vc / s)
+    };
+    let d = sub(p, q);
+    dot(d, d)
 }
 
 /// The maximal COPLANAR faces of the mesh, each as its own triangle indices,
@@ -700,7 +880,8 @@ mod tests {
         assert!(ids.contains(&prov_id(&u)));
         assert!(ids.contains(&prov_id(&a)));
         assert!(ids.contains(&prov_id(&c)));
-        assert_eq!(ids.len(), 3);
+        // the id of the node, and one for the faces that a bevel or a round makes on it
+        assert_eq!(ids.len(), 3 * (1 + MADE_BY.len()));
     }
 
     #[test]
@@ -797,8 +978,9 @@ mod tests {
     #[test]
     fn the_slab_split_reads_the_thin_axis() {
         let m = bm_box([-1.0, -1.0, 0.0], [1.0, 1.0, 0.05]);
-        let front = side(&m, true);
-        let back = side(&m, false);
+        let bare = Geo::Path { pts: Value::Null, pieces: Vec::new(), seg: None };
+        let front = side(&m, &bare, true);
+        let back = side(&m, &bare, false);
         assert_eq!(front.len(), 2);
         assert_eq!(back.len(), 2);
         assert!(front.iter().all(|i| !back.contains(i)));

@@ -54,7 +54,7 @@ fn same(label: &str, src: &str, path: &str, params: &str, overlays: &str, profil
     let old_tracks = aitna_wasm::channel_tracks(src, path, params, overlays, 24)
         .unwrap_or_else(|_| panic!("{label}: channel_tracks threw"));
     let old =
-        aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone());
+        aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone(), Some(r#"{"preview": true}"#.into()));
 
     let mut s = aitna_wasm::BuildSession::new(src, path, params, overlays);
     let ir = s
@@ -148,7 +148,7 @@ fn same_after_steps(label: &str, src: &str, path: &str, overlays: &str) {
         let of = |s: &&Value| s["stage"] == "evaluate";
         stages.expect("stages").iter().find(of).expect("evaluate")["calls"].as_u64().unwrap()
     };
-    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None);
+    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None, Some(r#"{"preview": true}"#.into()));
     let old_tracks = aitna_wasm::channel_tracks(src, path, "", overlays, 24).unwrap();
     let mut s = aitna_wasm::BuildSession::new(src, path, "", overlays);
     s.ir_wire().unwrap();
@@ -192,6 +192,51 @@ fn the_motion_steps_change_no_byte() {
     // refusals: a parse error, and a compile error
     same_after_steps("parse", "shape {", "x.aitna", "{}");
     same_after_steps("compile", "x = shape {\n  param p = 1\n  part a = cube((q, 1, 1))\n  animate p loop\n}\n", "x.aitna", "{}");
+}
+
+/// The live view draws a line between two samples of a track, so a jump of a joint needs
+/// two samples of its own (AF-112). The search for them runs after the clip.
+#[test]
+fn the_tracks_get_two_samples_at_a_jump() {
+    let design = |dof: &str, mesh: &str| {
+        format!(
+            "d = shape {{\n  param a: angle in 0..tau = 0\n  part belt = cube({mesh})\n  \
+             let rail: Path = segment((0, 0, 0), (0, 1, 0))\n  \
+             joint s = slide belt to:rail -> x = {dof}\n  animate a loop period: 4\n}}\n"
+        )
+    };
+    let table = |s: &mut aitna_wasm::BuildSession| {
+        let t: Value = serde_json::from_str(&s.channel_tracks(24).unwrap()).unwrap();
+        let of = |v: &Value| -> Vec<f64> {
+            v.as_array().expect("a row").iter().map(|x| x.as_f64().unwrap()).collect()
+        };
+        let a = &t["channels"]["a"];
+        (of(&a["values"]), of(&a["joints"]["s"]))
+    };
+    // The second mesh reads the clock too, so each value needs a compile of its own.
+    for (mesh, most) in [("0.1", 6), ("0.1 + a / 100", 80)] {
+        let mut s = aitna_wasm::BuildSession::new(&design("mod(a / tau + 0.3, 1)", mesh), "d.aitna", "", "{}");
+        s.ir_wire().unwrap();
+        while !s.motion_step().is_empty() {}
+        let (before, _) = table(&mut s);
+        assert_eq!(before.len(), 24);
+        let mut steps = 0;
+        while !s.jump_step().is_empty() {
+            steps += 1;
+        }
+        assert!((1..=most).contains(&steps), "{mesh}: {steps} steps");
+        let (values, dofs) = table(&mut s);
+        assert_eq!(values.len(), 26, "{mesh}");
+        assert!(values.windows(2).all(|w| w[0] < w[1]), "{mesh}: the values rise");
+        let i = (0..25).find(|&i| dofs[i + 1] < dofs[i]).expect("a jump");
+        assert!((dofs[i] - 1.0).abs() < 1e-5 && dofs[i + 1].abs() < 1e-5, "{mesh}: {} {}", dofs[i], dofs[i + 1]);
+        assert!((values[i] / std::f64::consts::TAU - 0.7).abs() < 1e-5, "{mesh}: {}", values[i]);
+    }
+    // a motion with no jump keeps its table
+    let mut s = aitna_wasm::BuildSession::new(&design("a / tau", "0.1"), "d.aitna", "", "{}");
+    s.ir_wire().unwrap();
+    while !s.jump_step().is_empty() {}
+    assert_eq!(table(&mut s).0.len(), 24);
 }
 
 /// A clock that moves a joint AND a mesh needs one compile for each value, and each
@@ -243,7 +288,7 @@ fn a_texture_bake_matches() {
 fn a_staged_bake_is_the_one_call_bake() {
     let name = "eval__programs__tex_patterns_probe.aitna";
     let src = corpus(name);
-    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None);
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()));
 
     // Stages in order, one of them twice.
     let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
@@ -278,8 +323,7 @@ fn a_staged_bake_is_the_one_call_bake() {
         "",
         "{}",
         None,
-        Some("three".to_string()),
-    );
+        Some("three".to_string()), Some(r#"{"preview": true}"#.into()));
     let three = s.bake_finish(Some("three".to_string()));
     assert_eq!(three.glb(), other.glb(), "a plan for another profile");
 }
@@ -289,7 +333,7 @@ fn a_staged_bake_is_the_one_call_bake() {
 fn a_staged_bake_reports_a_refusal() {
     let mut s = aitna_wasm::BuildSession::new("shape {", "x.aitna", "", "{}");
     assert_eq!(s.bake_begin(None), 0);
-    let old = aitna_wasm::realize_glb_with_overlays("shape {", "x.aitna", "", "{}", None, None);
+    let old = aitna_wasm::realize_glb_with_overlays("shape {", "x.aitna", "", "{}", None, None, Some(r#"{"preview": true}"#.into()));
     assert_eq!(s.bake_finish(None).review(), old.review());
 }
 
@@ -329,7 +373,7 @@ fn an_untextured_asset_is_final_at_the_mesh_stage() {
         mesh.is_final(),
         "no slot needs a raster, so the mesh stage is the full GLB"
     );
-    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None);
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()));
     assert_eq!(mesh.glb(), old.glb());
 }
 
@@ -414,11 +458,11 @@ fn refusals_match() {
     // test cannot make: `JsError::new` calls into JavaScript.)
     let src = "s = shape {\n  part body = cube(0.1)\n}\n";
     let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "not json", "{}");
-    let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "not json", "{}", None, None);
+    let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "not json", "{}", None, None, Some(r#"{"preview": true}"#.into()));
     assert_eq!(s.realize_full(None).review(), old.review());
     // An unknown profile.
     let old =
-        aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()));
+        aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()), Some(r#"{"preview": true}"#.into()));
     let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "", "{}");
     assert_eq!(s.realize_full(Some("nope".into())).review(), old.review());
 }
@@ -459,4 +503,140 @@ fn every_corpus_program_matches_the_one_call_path() {
         same_corpus(name, "generic");
         eprintln!("same  {:>8.3} s  {name}", t.elapsed().as_secs_f64());
     }
+}
+
+/// The GLB, the review and the cache counters `(hits, misses)` of a first frame.
+fn first_frame(src: &str, name: &str, params: &str) -> (Vec<u8>, String, (u64, u64)) {
+    let out = aitna_wasm::BuildSession::new(src, name, params, "{}").realize_rest(None);
+    let t: Value = serde_json::from_str(&out.timings()).unwrap_or_default();
+    let n = |k: &str| t["mesh_cache"][k].as_u64().unwrap_or(0);
+    (out.glb().to_vec(), out.review(), (n("hits"), n("misses")))
+}
+
+/// [`first_frame`] with an empty mesh cache: the cache is one for each thread.
+fn clean_frame(src: &str, name: &str, params: &str) -> (Vec<u8>, String, (u64, u64)) {
+    let (src, name, params) = (src.to_string(), name.to_string(), params.to_string());
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || first_frame(&src, &name, &params))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// Drive a slider there and back. Each build equals a clean build, and the build
+/// that comes back realizes nothing: a key that misses an input fails here. The
+/// result is the number of hits, which is 0 when the program makes no mesh.
+fn there_and_back(name: &str, src: &str, series: &[String; 2]) -> u64 {
+    let mut n = 0;
+    let mut parts = 0;
+    for (i, params) in [&series[0], &series[1], &series[0], &series[1]].into_iter().enumerate() {
+        let (glb, review, (hits, misses)) = first_frame(src, name, params);
+        let clean = clean_frame(src, name, params);
+        assert!(glb == clean.0, "{name} {params}, build {i}: the GLB differs");
+        assert_eq!(review, clean.1, "{name} {params}, build {i}: the review");
+        assert_eq!(hits + misses, clean.2 .0 + clean.2 .1, "{name}: each part counts once");
+        if i > 1 {
+            assert_eq!(misses, 0, "{name} {params}, build {i}: a value of before is a hit");
+        }
+        parts += hits + misses;
+        n += hits;
+    }
+    assert!(n > 0 || parts == 0, "{name}: no hit at all");
+    n
+}
+
+/// The two ends of the domain of each numeric param, from the IR envelope.
+fn slider_values(src: &str, name: &str) -> Vec<[String; 2]> {
+    let ir = aitna_wasm::ir_wire(src, name, "", "{}").unwrap_or_default();
+    let v: Value = serde_json::from_str(&ir).unwrap_or_default();
+    let mut out = Vec::new();
+    for (id, p) in v["asset"]["params"].as_object().into_iter().flatten() {
+        let ends = p["domain"].as_array().and_then(|d| Some((d.first()?, d.last()?)));
+        if let Some((lo, hi)) = ends.filter(|(lo, hi)| lo.is_number() && hi.is_number()) {
+            out.push([lo, hi].map(|x| serde_json::json!({ id: x }).to_string()));
+        }
+    }
+    out
+}
+
+/// One param that reaches one of two parts, a comment that moves each line, and a
+/// curve whose exact pieces the wire does not hold.
+#[test]
+fn the_mesh_cache_changes_no_byte() {
+    let src = "x = shape {\n  param w: distance in 0.05..1 = 0.2\n  \
+               part post = cyl(0.05, 1) ∖ cube(0.06)\n  part body = cube((w, 0.1, 0.1))\n}\n";
+    assert!(there_and_back("x.aitna", src, &["{\"w\": 0.3}".into(), "{\"w\": 0.7}".into()]) > 0);
+    let a = first_frame(src, "x.aitna", "{\"w\": 0.3}");
+    assert_eq!(a.2, (2, 0));
+    assert_eq!(first_frame(src, "x.aitna", "{\"w\": 0.4}").2, (1, 1), "the post is a hit");
+    let moved = format!("# a comment\n\n{src}");
+    assert_eq!(first_frame(&moved, "x.aitna", "{\"w\": 0.3}").2, (2, 0), "no line in the key");
+
+    for name in ["eval__programs__harbor_crane.aitna", "eval__programs__orbital_dock.aitna"] {
+        let src = corpus(name);
+        let sliders = slider_values(&src, name);
+        assert!(!sliders.is_empty(), "{name}: the fixture has a slider");
+        for series in sliders.iter().take(3) {
+            assert!(there_and_back(name, &src, series) > 0, "{name}: the fixture builds");
+        }
+    }
+}
+
+/// The mesh carries the copies of an array, which the paint of a material list reads
+/// after a hit. A build over the copy limit makes no mesh and leaves none.
+#[test]
+fn a_cached_array_keeps_the_materials_of_its_copies() {
+    let src = "x = shape {\n  param n: count in 1..20000 = 5\n  \
+               param w: distance in 0.05..1 = 0.2\n  \
+               part bank = linear(count: n, offset: (1, 0, 0)) of { cube(0.2) }\n  \
+               part keel = hull([disc(0.2), disc(0.1) |> move((0, 0, w))]) |> move((0, 1, 0))\n  \
+               finish bank with:[material(base_colour: (1, 0, 0)), material(base_colour: (0, 0, 1))]\n}\n";
+    let first = first_frame(src, "x.aitna", "");
+    assert_eq!(first.2, (0, 2));
+    let prims = glb_json(&first.0)["meshes"][0]["primitives"].as_array().unwrap().len();
+    assert_eq!(prims, 2, "one primitive for each material of the list");
+    assert!(there_and_back("x.aitna", src, &["{\"w\": 0.3}".into(), "{\"w\": 0.7}".into()]) > 0);
+    assert!(there_and_back("x.aitna", src, &["{\"n\": 3}".into(), "{\"n\": 6}".into()]) > 0);
+    first_frame(src, "x.aitna", "{\"n\": 3}");
+    let over = first_frame(src, "x.aitna", "{\"n\": 20000}");
+    assert_eq!(over.2, (0, 0), "a refused array reaches no realizer");
+    assert_eq!(first_frame(src, "x.aitna", "{\"n\": 3}").2, (2, 0));
+}
+
+/// The corpus, and the examples of the IDE. A corpus file here is a flat copy and
+/// finds no library, so a program that uses one makes no mesh. The copy of it in the
+/// examples holds its libraries. The last line counts the series that made a mesh.
+#[test]
+#[ignore = "each slider of the whole corpus takes minutes; run it in release with --ignored"]
+fn every_slider_there_and_back_changes_no_byte() {
+    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ide/src/examples");
+    let only = std::env::var("AITNA_SESSION_ONLY").unwrap_or_default();
+    let mut paths: Vec<std::path::PathBuf> = [corpus_dir(), examples.into()]
+        .into_iter()
+        .flat_map(|d: std::path::PathBuf| std::fs::read_dir(d).unwrap())
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "aitna"))
+        .filter(|p| only.split(',').any(|w| p.to_string_lossy().contains(w)))
+        .collect();
+    paths.sort();
+    let (mut series, mut built, mut programs) = (0, 0, 0);
+    for path in &paths {
+        let src = std::fs::read_to_string(path).unwrap();
+        let name = path.file_name().unwrap().to_string_lossy();
+        let mut all = slider_values(&src, &name);
+        if all.is_empty() {
+            // no slider: the same source again and again
+            all.push(["".into(), "".into()]);
+        }
+        let hit = all.iter().filter(|s| there_and_back(&name, &src, s) > 0).count();
+        series += all.len();
+        built += hit;
+        programs += usize::from(hit > 0);
+    }
+    eprintln!(
+        "{series} series over {} programs; {built} series over {programs} programs made a mesh",
+        paths.len()
+    );
+    assert!(built > 0);
 }

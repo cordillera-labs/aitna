@@ -41,8 +41,23 @@ fn unit(v: Vec3) -> Vec3 {
     [v[0] / n, v[1] / n, v[2] / n]
 }
 
-/// Uniform Catmull-Rom through `p` with ENDPOINT DOUBLING — a port of
-/// `pathmath.catmull_rom` (`pathmath.py:9`), the sampling `catmull [...]` uses.
+/// The two control points that the first and the last span of a `catmull` need — a
+/// port of `pathmath._catmull_net`. An OPEN list doubles its end points. A CLOSED
+/// list (its last point is its first point, and it has three or more different
+/// points) takes the neighbours across the seam, so the curve does not depend on
+/// the point where the list starts. `p` has two points or more.
+fn catmull_ends(p: &[Vec3]) -> (Vec3, Vec3) {
+    let n = p.len();
+    let far = p.iter().map(|q| dist3(p[0], *q)).fold(0.0_f64, f64::max);
+    if n > 3 && dist3(p[0], p[n - 1]) <= 1e-9 * far {
+        (p[n - 2], p[1])
+    } else {
+        (p[0], p[n - 1])
+    }
+}
+
+/// Uniform Catmull-Rom through `p`, with the ends of [`catmull_ends`] — a port of
+/// `pathmath.catmull_rom`, the sampling `catmull [...]` uses.
 ///
 /// Yields `(p.len() - 1) * spp + 1` points: `spp` samples per control segment
 /// (`t = s/spp`, so the segment's own endpoint is emitted by the NEXT segment's
@@ -63,12 +78,13 @@ pub fn catmull_rom(p: &[Vec3], spp: usize) -> Vec<Vec3> {
     if n < 2 {
         return p.to_vec();
     }
-    // `ext = [P[0]] + list(P) + [P[-1]]` — indexed rather than materialized.
+    // `ext = _catmull_net(P)` — indexed rather than materialized.
+    let (before, after) = catmull_ends(p);
     let ext = |i: usize| -> Vec3 {
         if i == 0 {
-            p[0]
+            before
         } else if i > n {
-            p[n - 1]
+            after
         } else {
             p[i - 1]
         }
@@ -101,7 +117,7 @@ pub fn catmull_rom(p: &[Vec3], spp: usize) -> Vec<Vec3> {
 /// POWER basis `c0 + c1·t + c2·t² + c3·t³` over t ∈ [0, 1], plus the span's
 /// exact endpoint (the control point it interpolates).
 ///
-/// Same endpoint doubling as [`catmull_rom`], and the coefficients are that
+/// Same ends as [`catmull_rom`] ([`catmull_ends`]), and the coefficients are that
 /// function's own terms with its `0.5` factor folded in. Folding is safe:
 /// multiplication by a power of two is exact and commutes with rounding, so the
 /// two agree bit-for-bit — `piece_coherence` pins it. Empty for < 2 points.
@@ -114,11 +130,12 @@ pub fn catmull_pieces(p: &[Vec3]) -> Vec<(Vec3, Vec3, Vec3, Vec3, Vec3)> {
     if n < 2 {
         return Vec::new();
     }
+    let (before, after) = catmull_ends(p);
     let ext = |i: usize| -> Vec3 {
         if i == 0 {
-            p[0]
+            before
         } else if i > n {
-            p[n - 1]
+            after
         } else {
             p[i - 1]
         }
@@ -337,6 +354,49 @@ mod tests {
         // Degenerate arms: < 2 control points pass through unchanged.
         assert!(catmull_rom(&[], 10).is_empty());
         assert_bits(&catmull_rom(&[[1.0, 2.0, 3.0]], 10), &[[1.0, 2.0, 3.0]], "single");
+    }
+
+    /// A CLOSED `catmull` is a smooth loop, and the curve does not depend on the point
+    /// where the list starts (AF-173). The points are CPython-minted.
+    #[allow(clippy::approx_constant)]
+    #[test]
+    fn a_closed_catmull_does_not_depend_on_its_first_point() {
+        #[rustfmt::skip]
+        let c: [Vec3; 4] = [
+            [0.1, -0.7, 0.3333333333333333],
+            [0.4487989505128276, 1.4142135623730951, -0.123456789],
+            [-2.718281828459045, 0.30000000000000004, 5.5],
+            [0.001, -0.14285714285714285, 7.3890560989306495],
+        ];
+        #[rustfmt::skip]
+        let want: [Vec3; 13] = [
+            [0.1, -0.7, 0.3333333333333333],
+            [0.32798045863238867, -0.07356902418251333, -0.5329341962541222],
+            [0.583716356210647, 0.84967933158119, -0.6659869877011348],
+            [0.4487989505128276, 1.4142135623730951, -0.123456789],
+            [-0.5644725368652601, 1.257086738988598, 1.4389512839038032],
+            [-1.9683973275194253, 0.7412457906323016, 3.676942346955755],
+            [-2.718281828459045, 0.30000000000000004, 5.5],
+            [-2.150833936987615, 0.1068836514644269, 6.737595745742315],
+            [-0.9293457558016387, -0.01163753934715156, 7.560258081476923],
+            [0.001, -0.14285714285714285, 7.3890560989306495],
+            [0.218843137274269, -0.4190449467545591, 5.455319809871987],
+            [0.14554384916419966, -0.707931163350388, 2.527719202532438],
+            [0.1, -0.7, 0.3333333333333333],
+        ];
+        for k in 0..4 {
+            let mut net: Vec<Vec3> = (0..4).map(|i| c[(i + k) % 4]).collect();
+            net.push(net[0]);
+            let turned: Vec<Vec3> = (0..13).map(|i| want[(i + 3 * k) % 12]).collect();
+            assert_bits(&catmull_rom(&net, 3), &turned, "closed net");
+            // The tangent at the end of the last piece is the tangent at the start of the first.
+            let pieces = catmull_pieces(&net);
+            let (first, last) = (pieces[0], pieces[3]);
+            for a in 0..3 {
+                let end = last.1[a] + 2.0 * last.2[a] + 3.0 * last.3[a];
+                assert!((end - first.1[a]).abs() < 1e-12, "the seam has a corner");
+            }
+        }
     }
 
     /// REGRESSION GATE for the `math.dist` / Neumaier-`_unit` fix.

@@ -53,7 +53,7 @@
  * a machine is slow:
  *   sdf     the SDF mesher ran (`sdf` calls > 0);
  *   bake    a texture raster was made (`bake` calls > 0);
- *   solar   `solar_concentrator`, the 152-part asset that plan §2 names.
+ *   solar   `solar_concentrator`, the mirror field that plan §2 names.
  * A program can be in more than one class. The corpus percentiles cover every
  * program that built or timed out, the heavy classes included.
  *
@@ -175,7 +175,7 @@ function runOne(cli, file, limitMs, scratch) {
   rmSync(`${rec}.reached`, { force: true });
   return new Promise((resolve) => {
     const t0 = performance.now();
-    const child = spawn(cli, ["export", "glb", file, "-o", glb, `--timings=${rec}`],
+    const child = spawn(cli, ["export", "glb", file, "-o", glb, "--force", `--timings=${rec}`],
       { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
     child.stderr.on("data", (d) => { stderr += d; });

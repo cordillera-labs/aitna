@@ -6,6 +6,6 @@
 strut_caps = shape {
   let top: FrameSet = ring(count: 4, radius: 0.5, at: (0, 0, 1.2))
   let bot: FrameSet = ring(count: 4, radius: 0.8, at: (0, 0, 0))
-  part thick = connect(top, bot) with strut(sphere(0.08))
-  part thin = connect(top, bot) with strut(sphere(0.05))
+  part thick = connect(top, bot) with strut(box, 0.08)
+  part thin = connect(top, bot) with strut(box, 0.05)
 }
