@@ -7,6 +7,7 @@
 //! the image).
 
 use super::*;
+use aitna_core::realize::ShapeOf;
 use aitna_core::texbake;
 
 /// Whether a part writes one vertex for each triangle CORNER (`build_glb`, "A
@@ -47,6 +48,12 @@ pub(super) struct PackSpec<'a> {
     /// For each slot, the UV set its normal map reads, if it has one.
     pub normal_set: &'a [Option<usize>],
     pub solid: &'a HashMap<String, SolidBake>,
+    /// Pack the vertices in the frame of this shape, and not at the place of the part.
+    pub shape: Option<&'a ShapeOf>,
+    /// The packed first copy of `shape`, with the same slots. Its positions, normals and
+    /// indices are those of this copy: only the last bits of a normal could differ,
+    /// because each copy computes its normals at its own place.
+    pub first: Option<&'a PackedPart>,
 }
 
 #[derive(Default)]
@@ -74,12 +81,16 @@ pub(super) fn pack_part(p: &PartOut, mesh: &Mesh, spec: &PackSpec) -> PackedPart
     // compute the same normal with a different rounding, so normals that differ
     // by less than `SAME_NORMAL` are one, and the first is kept.
     const SAME_NORMAL: f32 = 1e-4;
-    let at = |v: u32| yup(mesh.pos[v as usize]).map(|c| c as f32);
+    let positions = spec.shape.and_then(|s| s.pos.as_ref()).unwrap_or(&mesh.pos);
+    let at = |v: u32| yup(positions[v as usize]).map(|c| c as f32);
     let corner_normal = |t: usize, k: usize| -> [f32; 3] {
         // `+ 0.0` folds a negative zero, so the bytes do not depend on it
-        yup(p.normals[t][k]).map(|c| c as f32 + 0.0)
+        let n = p.normals[t][k];
+        yup(spec.shape.map_or(n, |s| share::unturn(&s.pose, n))).map(|c| c as f32 + 0.0)
     };
-    if !spec.textured {
+    if let Some(f) = spec.first {
+        (out.pos, out.normals, out.indices) = (f.pos.clone(), f.normals.clone(), f.indices.clone());
+    } else if !spec.textured {
         // per mesh vertex: the written vertices at it
         let mut seen: Vec<Vec<u32>> = vec![Vec::new(); mesh.pos.len()];
         let mut vert_of: Vec<[u32; 3]> = Vec::with_capacity(mesh.tris.len());
@@ -104,20 +115,22 @@ pub(super) fn pack_part(p: &PartOut, mesh: &Mesh, spec: &PackSpec) -> PackedPart
             .iter()
             .map(|tris| tris.iter().flat_map(|&t| vert_of[t]).collect())
             .collect();
-        return out;
-    }
-
-    let mut base = 0u32;
-    for tris in spec.by_slot {
-        for &t in tris {
-            for (k, v) in mesh.tris[t].into_iter().enumerate() {
-                out.pos.push(at(v));
-                out.normals.push(corner_normal(t, k));
+    } else {
+        let mut base = 0u32;
+        for tris in spec.by_slot {
+            for &t in tris {
+                for (k, v) in mesh.tris[t].into_iter().enumerate() {
+                    out.pos.push(at(v));
+                    out.normals.push(corner_normal(t, k));
+                }
             }
+            let end = base + 3 * tris.len() as u32;
+            out.indices.push((base..end).collect());
+            base = end;
         }
-        let end = base + 3 * tris.len() as u32;
-        out.indices.push((base..end).collect());
-        base = end;
+    }
+    if !spec.textured {
+        return out;
     }
 
     // The TEXTURE-SPACE positions every position-reading UV source below reads
@@ -126,7 +139,8 @@ pub(super) fn pack_part(p: &PartOut, mesh: &Mesh, spec: &PackSpec) -> PackedPart
     // placement below it has no layer and reads `mesh.pos` unchanged. `uv:chart`
     // and decals still read the placed positions (TECH_DEBT, "The chart fit
     // reads the placed positions").
-    let tex_space = mesh.texture_space();
+    let own = spec.shape.and_then(|s| s.texture_space(mesh));
+    let tex_space = own.or_else(|| mesh.texture_space());
     let (tex_pos, tex_tris): (&[[f64; 3]], &[[u32; 3]]) = match &tex_space {
         Some((p, t)) => (p, t),
         None => (&mesh.pos, &mesh.tris),

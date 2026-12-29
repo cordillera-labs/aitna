@@ -1,5 +1,6 @@
-//! The rest pose of the direct snapshot is that of the GLB: for each part of a rigged
-//! asset, the matrix of the manifest is the product of the nodes above the part.
+//! The rest pose of the direct snapshot is that of the GLB: each corner of each part of a
+//! rigged asset is at one place in both. The snapshot holds a part at its place, and the
+//! node of a GLB can hold the place of a copied part, so only the corners can say it.
 
 use aitna_wasm::BuildSession;
 use serde_json::Value;
@@ -36,25 +37,53 @@ fn node(n: &Value) -> M {
     m
 }
 
-fn worlds(doc: &Value, i: usize, parent: &M, out: &mut Vec<(String, M)>) {
+fn at(m: &M, p: [f32; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|r| (0..3).map(|c| m[4 * c + r] * f64::from(p[c])).sum::<f64>() + m[12 + r])
+}
+
+/// The corners of a triangle list: `pos` and `index` are the offsets in `bytes`.
+fn corners(bytes: &[u8], pos: usize, index: usize, count: usize) -> Vec<[f32; 3]> {
+    let word = |o: usize| <[u8; 4]>::try_from(&bytes[o..o + 4]).unwrap();
+    (0..count)
+        .map(|i| {
+            let v = u32::from_le_bytes(word(index + 4 * i)) as usize;
+            [0, 1, 2].map(|k| f32::from_le_bytes(word(pos + 12 * v + 4 * k)))
+        })
+        .collect()
+}
+
+/// The corners of the mesh of a node, each at its place in the world.
+fn glb_corners(doc: &Value, bin: &[u8], n: &Value, world: &M) -> Vec<[f64; 3]> {
+    let acc = |i: &Value| &doc["accessors"][i.as_u64().unwrap() as usize];
+    let off = |a: &Value| {
+        let view = &doc["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+        view["byteOffset"].as_u64().unwrap() as usize
+    };
+    let prims = &doc["meshes"][n["mesh"].as_u64().unwrap() as usize]["primitives"];
+    let of = |p: &Value| {
+        let idx = acc(&p["indices"]);
+        let count = idx["count"].as_u64().unwrap() as usize;
+        corners(bin, off(acc(&p["attributes"]["POSITION"])), off(idx), count)
+    };
+    prims.as_array().unwrap().iter().flat_map(of).map(|p| at(world, p)).collect()
+}
+
+type Placed = (String, Vec<[f64; 3]>);
+
+fn worlds(doc: &Value, bin: &[u8], i: usize, parent: &M, out: &mut Vec<Placed>) {
     let n = &doc["nodes"][i];
     let world = mul(parent, &node(n));
     if let Some(id) = n["extras"]["aitna_part_id"].as_str() {
-        out.push((id.into(), world));
+        out.push((id.into(), glb_corners(doc, bin, n, &world)));
     }
     for c in n["children"].as_array().into_iter().flatten() {
-        worlds(doc, c.as_u64().unwrap() as usize, &world, out);
+        worlds(doc, bin, c.as_u64().unwrap() as usize, &world, out);
     }
 }
 
 #[test]
 fn the_rest_pose_of_a_snapshot_is_that_of_the_glb() {
-    #[rustfmt::skip]
-    let (yup, zup): (M, M) = (
-        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-    );
-    let mut turned = 0;
+    let (mut turned, mut copied) = (0, 0);
     for name in ["gripper", "octopod_strider", "pan_tilt_camera", "telescoping_mast"] {
         let path = format!("{}/../../aitna/eval/programs/{name}.aitna", env!("CARGO_MANIFEST_DIR"));
         let src = std::fs::read_to_string(path).unwrap();
@@ -64,28 +93,46 @@ fn the_rest_pose_of_a_snapshot_is_that_of_the_glb() {
         let doc: Value = serde_json::from_slice(&glb[20..20 + len]).unwrap();
         let mut want = Vec::new();
         for r in doc["scenes"][0]["nodes"].as_array().unwrap() {
-            worlds(&doc, r.as_u64().unwrap() as usize, &IDENTITY, &mut want);
+            worlds(&doc, &glb[28 + len..], r.as_u64().unwrap() as usize, &IDENTITY, &mut want);
         }
         let Ok(three) = s.realize_three("rest", 0, "[]", true) else {
             panic!("{name}: no snapshot")
         };
+        let data = three.data();
         let manifest: Value = serde_json::from_str(&three.manifest()).unwrap();
         let parts = manifest["parts"].as_array().unwrap();
         assert_eq!(parts.len(), want.len(), "{name}");
-        for (id, m) in &want {
-            // the GLB is Y-up, and the snapshot is Z-up
-            let m = mul(&zup, &mul(m, &yup));
+        // each copy points to the positions of the first one
+        let meshes = doc["meshes"].as_array().unwrap().iter();
+        let mut own: Vec<u64> = meshes
+            .map(|m| m["primitives"][0]["attributes"]["POSITION"].as_u64().unwrap())
+            .collect();
+        own.sort_unstable();
+        own.dedup();
+        copied += want.len() - own.len();
+        for (id, want) in &want {
             let part = parts.iter().find(|p| p["id"] == *id).unwrap();
-            let mut got = [0.0; 16];
-            for (k, g) in got.iter_mut().enumerate() {
+            let mut rest = [0.0; 16];
+            for (k, g) in rest.iter_mut().enumerate() {
                 let identity = if k % 5 == 0 { 1.0 } else { 0.0 };
                 *g = part["rest"][k].as_f64().unwrap_or(identity);
             }
-            for k in 0..16 {
-                assert!((got[k] - m[k]).abs() < 1e-6, "{name} {id}: {got:?}, not {m:?}");
+            let g = &part["geometry"];
+            let mut attrs = g["attributes"].as_array().into_iter().flatten();
+            let Some(pos) = attrs.find(|a| a["name"] == "position") else {
+                panic!("{name} {id}: the caller knows no key, so each part has its buffers")
+            };
+            let n = |v: &Value| v.as_u64().unwrap() as usize;
+            let got = corners(&data, n(&pos["offset"]), n(&g["index"]), n(&g["indices"]));
+            assert_eq!(got.len(), want.len(), "{name} {id}");
+            for (p, w) in got.into_iter().zip(want) {
+                // the GLB is Y-up, and the snapshot is Z-up
+                let (p, w) = (at(&rest, p), [w[0], -w[2], w[1]]);
+                assert!((0..3).all(|k| (p[k] - w[k]).abs() < 1e-5), "{name} {id}: {p:?} {w:?}");
             }
-            turned += usize::from((0..16).any(|k| (got[k] - f64::from(k % 5 == 0)).abs() > 1e-3));
+            turned += usize::from((0..16).any(|k| (rest[k] - f64::from(k % 5 == 0)).abs() > 1e-3));
         }
     }
+    assert!(copied > 10, "the assets must have copies to test: {copied}");
     assert!(turned > 10, "the assets must have a rest pose to test: {turned}");
 }
