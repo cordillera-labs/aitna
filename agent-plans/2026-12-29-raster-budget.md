@@ -13,7 +13,7 @@ pattern, an edge that a `smoothstep` makes, or whether anybody sees the detail a
 | Model | Graphics memory, before and with the first rule | What it gained |
 |---|---|---|
 | `gauge_tick_dial` | 5 to 85 MB | nothing |
-| `scuffed_deck_plate` | 11 to 85 MB, and the file from 1.3 to 10.0 MB | nothing |
+| `scuffed_deck_plate` | 11 to 85 MB, and the file from 1.3 to 10.0 MB | nothing on its top |
 | `rusty_water_tank_v2` | 11 to 11 MB | nothing, and its rust is a blur from near |
 
 ## The rule
@@ -51,13 +51,13 @@ about 1 s of it. The memory budget bounds the time too, because both follow the 
 
 ## What it does to the corpus
 
-Of the 352 models that export, 12 differ from the state before #122 and 340 are equal byte for byte. The
+Of the 352 models that export, 17 differ from the state before #122 and 335 are equal byte for byte. The
 first rule changed 21. For the 25 models that one of the two rules changes:
 
 | | Before | First rule of #122 | This rule |
 |---|---|---|---|
-| Files | 70 MB | 100 MB | 84 MB |
-| Graphics memory | 440 MB | 1283 MB | 1059 MB |
+| Files | 70 MB | 100 MB | 104 MB |
+| Graphics memory | 440 MB | 1283 MB | 1256 MB |
 | Largest model | 69 MB | 235 MB | 107 MB |
 
 Beside the direct viewport (`viewport-compare.mjs`, the mean difference of a pixel of the model, 0 to 255, from
@@ -71,15 +71,18 @@ far and from near):
 | `chipped_fire_extinguisher` | 2.62, 2.43 | 1.35, 1.25 | 1.34, 1.25 |
 | `tread_plate` | 12.39, 17.15 | the same as before | 9.03, 12.64 |
 | `hazard_bollard` (gallery) | 6.07, 8.49 | 3.36, 4.11 | 3.36, 4.11 |
-| `stewart_platform` | 1.93, 2.76 | 1.56, 1.68 | the same as before |
-| `planetary_gearbox` | 1.49, 1.47 | 1.33, 1.08 | the same as before |
-| `scuffed_deck_plate` | 2.39, 2.08 | 2.22, 2.08 | the same as before |
+| `stewart_platform` | 1.93, 2.76 | 1.56, 1.68 | 1.55, 1.70 |
+| `planetary_gearbox` | 1.49, 1.47 | 1.33, 1.08 | 1.39, 1.39 |
+| `scuffed_deck_plate` | 2.39, 2.08 | 2.22, 2.08 | 1.76, 1.07 |
+| `pattern_coupons` | 4.05, 3.43 | 4.06, 3.43 | 4.09, 3.58 |
 | `hexapod`, `iris_hatch` | 0.04 to 0.39 | no change | no change in these two views |
 
-The gain that this rule gives up is below 1.1 of 255 from near (`stewart_platform`).
+The first rule gave the 10 MB of `scuffed_deck_plate` to its thin sides, so its picture did not change. This rule
+gives them to the top. The rust of `planetary_gearbox` stays at 1024 with a loss of 1.9. One more step costs 1.6 MB and 16 MB of
+graphics memory. The direct viewport is not the truth for the ridges of `pattern_coupons` (RESEARCH).
 
-`tread_plate` is the model that the budget of the FILE holds. Its loss is 8.1 at 1024. A raster of 4096 × 2048 takes it
-to 3.7 and costs 24 MB in the file, so it gets 2048 × 2048: a loss of 6.2, and a file of 7.7 MB for 1.9 MB.
+`tread_plate` is the model that the budget of the FILE holds. A raster of 4096 × 2048
+costs 24 MB in the file, so it gets 2048 × 2048: a loss of 24 with its polished metal, and a file of 7.7 MB for 1.9 MB.
 
 The estimate of the bytes is close: 7.7 for 7.7 MB (`tread_plate`), 1.5 for 1.3 (`chipped_fire_extinguisher`), 3.5 for 3.5
 (`pattern_coupons`). For lines that repeat it can be several times too high, because a small tile
@@ -91,15 +94,17 @@ The user ruled on 2026-12-29 that a target of a game engine has a lower default,
 limits are a column of the profile table (`Profile::textures`). `unity`, `unreal` and `godot` take `Budget::ENGINE`, and each other
 target takes `Budget::FULL`. The setting is `--texture-size`, which exists, and the export menu of the IDE has the same choice.
 
-Measured on the 15 models with the most to lose. A loss above 8 counts as clear:
+Measured on the 17 models that the rule changes. A loss above 8 counts as clear:
 
 | Limit for one file | Memory of all | Largest model | RMS loss | Materials with a clear loss |
 |---|---|---|---|---|
-| 4096 px, 128 MB (no engine) | 876 MB | 107 MB | 3.6 | 0 |
-| 2048 px, 128 MB | 705 MB | 96 MB | 4.4 | 2 |
-| **2048 px, 64 MB (engine)** | **577 MB** | **64 MB** | **5.1** | **4** |
-| 2048 px, 32 MB | 305 MB | 49 MB | 7.9 | 8 |
-| 1024 px | 273 MB | 49 MB | 8.3 | 10 |
+| 4096 px, 128 MB (no engine) | 1132 MB | 107 MB | 5.4 | 1 |
+| 2048 px, 128 MB | 876 MB | 96 MB | 6.0 | 4 |
+| **2048 px, 64 MB (engine)** | **732 MB** | **69 MB** | **6.7** | **7** |
+| 2048 px, 32 MB | 396 MB | 69 MB | 9.5 | 11 |
+| 1024 px | 332 MB | 69 MB | 10.0 | 14 |
+
+The 69 MB are the small textures of `pattern_coupons`, which no limit makes smaller than their 1024 px.
 
 **One file is enough for every quality level.** Each engine makes a lower quality from the mip levels or the import
 settings, and none makes a higher one:
