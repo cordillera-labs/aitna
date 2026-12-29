@@ -1,415 +1,162 @@
-//! The SDF trio — `weld … fillet:r`, `smoothmin`, and `offset` on a closed
-//! Solid (plan `agent-plans/2026-08-03-realizer-port.md`, Part 6 step 6;
-//! ruling Q-c).
+//! Soft forms: a tree of `smoothmin`, `weld(…, fillet:)` and solid `offset`
+//! evaluates as ONE function of space, and the kernel extracts its surface once.
 //!
-//! The reference (`aitna/bpy/realize.py`) builds each of the three as a
-//! Blender geometry-node graph over OpenVDB narrow-band grids: mesh → SDF
-//! grid, one or two grid operations, grid → mesh. This module is that
-//! pipeline on the port's own dense grid, with `fast-surface-nets`
-//! (MIT OR Apache-2.0) as the grid → mesh stage:
+//! **Sign convention.** A field is negative INSIDE the solid.
 //!
-//! * [`close`] — `weld … fillet:r` (`_sdf_close`, realize.py:1365). A
-//!   morphological CLOSING: extract the isosurface at `+r` (the dilated
-//!   solid), rebuild an SDF from that mesh, extract at `−r` (the erosion).
-//!   The re-SDF between the two extractions is the operation itself: without
-//!   it, `f − r` then `+ r` is the identity and no concave seam fills.
-//! * [`smin`] — `smoothmin(a, b, k:)` (`_sdf_smin`, realize.py:1399). Two
-//!   grids on ONE shared lattice, the per-voxel polynomial smooth-minimum
-//!   `min(da,db) − h²k/4` with `h = max(k − |da−db|, 0)/k`, gated to the
-//!   near field by `clamp((k − min)/k, 0, 1)` exactly as the reference's
-//!   node graph computes it, then one extraction at 0.
-//! * [`offset`] — `offset(x, d)` on a closed Solid (`_sdf_offset`,
-//!   realize.py:764). One grid, one extraction at the isovalue `d`.
+//! # The leaves
 //!
-//! Each op reproduces the reference's RESOLUTION choice (voxel size and band
-//! width) so the two sides sample at comparable density:
+//! A leaf gives the true signed Euclidean distance to its solid:
 //!
-//! * close:  `voxel = max(r·0.35,  diag/150)`, `band = ⌊r/voxel⌋ + 4`
-//! * smin:   `voxel = max(k·0.18,  diag/200)`, `band = ⌊3k/voxel⌋ + 8`
-//! * offset: `voxel = max(|d|·0.3, diag/160)`, `band = ⌊|d|/voxel⌋ + 4`
+//! * a box, a cylinder, a cone and a sphere have a formula;
+//! * a stretched sphere is an ellipsoid, and [`ellipsoid`] solves for the
+//!   nearest point;
+//! * each other operand is a mesh, and [`Tris`] finds its nearest triangle. This
+//!   is exact for the mesh. No grid holds a distance.
 //!
-//! `diag` is the length of the mesh's AABB diagonal — Blender's
-//! `obj.dimensions.length`.
+//! # The blend
 //!
-//! **Sign convention.** Negative INSIDE the solid, positive outside — the
-//! standard mathematical convention, stated here once. Growing a solid by
-//! `d > 0` therefore extracts the isosurface at `+d`, and shrinking extracts
-//! at `−d`; both are the single rule "extract at isovalue `d`".
+//! [`blend`] is one symmetric function of `n` distances. With `Δ` the set of
+//! weights `w_i ≥ 0`, `Σ w_i = 1`:
 //!
-//! **The sign computation is a per-column ray-cast WINDING NUMBER, not
-//! parity.** One `+z` ray per `(x, y)` sample column crosses every triangle
-//! whose projection covers the column; a crossing with the triangle normal's
-//! `z > 0` counts `+1`, `z < 0` counts `−1`, and a sample is inside when the
-//! sum of the crossings above it is positive. On a watertight manifold mesh
-//! this equals ray parity. It is chosen over parity because a `Group` value
-//! concatenates member meshes WITHOUT a boolean union, so an SDF operand can
-//! be several overlapping closed shells: the winding sum reads their union
-//! (the flood-fill sign OpenVDB's `meshToLevelSet` computes), where parity
-//! would carve holes in the overlaps. It is chosen over the generalized
-//! winding number because the corpus operands are closed and consistently
-//! wound, and a ray sum costs one projection test per triangle per column.
+//! ```text
+//! B_k(d₁ … dₙ) = min over w ∈ Δ of  Σ w_i d_i − (k/2)(1 − Σ w_i²)
+//! ```
 //!
-//! **Degenerate hits are re-cast deterministically.** A ray that hits a
-//! triangle edge or vertex exactly (a 2-D edge function evaluates to exactly
-//! `0.0`) makes the crossing count ambiguous. The column is then re-cast
-//! from a jittered `(x, y)` position, walking the fixed offset table
-//! [`JITTER`] — no randomness. If every attempt is degenerate (not observed;
-//! it needs a surface feature exactly aligned with every offset), the last
-//! attempt counts its strict crossings only. The largest jitter is
-//! `2.3e-3 · voxel`, so a sign decided by a jittered ray can misplace the
-//! surface by at most that much.
+//! For two pieces this IS `min(a, b) − h²k/4` with `h = max(k − |a−b|, 0)/k`. It
+//! has the properties that the blend needs:
 //!
-//! **Where the output sits against the ε-gate.** Ruling Q-c places the trio
-//! inside the gate with its own documented tolerance. The grid discretizes
-//! at `voxel ≈ diag/150..200` and `fast-surface-nets` places each vertex at
-//! the mean of its cell's edge crossings, so the extracted surface sits
-//! within about half a voxel of the exact isosurface — a bound of order
-//! `3e-3 · diag`, far outside `TOL_PROBE_REL = 1e-4 · diag`. Blender's
-//! output carries the same class of error in a DIFFERENT discretization, so
-//! the two sides agree to grid accuracy, not to gate accuracy. The gate run
-//! measures the per-part deltas; the tolerance the trio gets is the
-//! coordinator's ruling, not this module's.
+//! * the order of the pieces does not matter;
+//! * `B ≤ min`, because the weight 1 on the least `d_i` gives `min`;
+//! * a piece with `d_i ≥ min + k` has the weight 0, so the reach is `k`;
+//! * `B > min − k/2` for each `n`, so many pieces cannot swell without limit;
+//! * the gradient is `Σ w_i ∇d_i`, so `|∇B| ≤ 1`. [`extract`] skips empty space
+//!   with this bound.
+//!
+//! # Nested operators
+//!
+//! * A `smoothmin` directly inside a `smoothmin` of the same `k` adds its pieces to
+//!   the outer blend. With another `k` it gives its value to the outer blend.
+//! * A union without a fillet gives the least of its pieces.
+//! * `offset` and `weld(…, fillet:)` are operations on sets of points, so they need
+//!   a true distance. [`Soft::distance`] makes one where the operand has none.
 
 use crate::mat4::Vec3;
 use crate::realize::Mesh;
-use fast_surface_nets::ndshape::RuntimeShape;
-use fast_surface_nets::{surface_nets, SurfaceNetsBuffer};
 
-// ------------------------------------------------------------- small vector --
-
+fn add(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
-
+fn mul(a: Vec3, s: f64) -> Vec3 {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
 fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
-
-fn muls(a: Vec3, s: f64) -> Vec3 {
-    [a[0] * s, a[1] * s, a[2] * s]
+fn len(a: Vec3) -> f64 {
+    dot(a, a).sqrt()
 }
 
-fn len2(a: Vec3) -> f64 {
-    dot(a, a)
+/// A value and its gradient.
+type Jet = (f64, Vec3);
+
+/// An axis-aligned box.
+#[derive(Clone, Copy, Debug)]
+pub struct Bounds {
+    pub lo: Vec3,
+    pub hi: Vec3,
 }
 
-/// The mesh AABB, `None` for an empty mesh.
-fn aabb(m: &Mesh) -> Option<(Vec3, Vec3)> {
-    let mut it = m.pos.iter();
-    let first = *it.next()?;
-    let (mut lo, mut hi) = (first, first);
-    for p in it {
+impl Bounds {
+    const EMPTY: Bounds = Bounds { lo: [f64::INFINITY; 3], hi: [f64::NEG_INFINITY; 3] };
+    fn take(&mut self, p: Vec3) {
         for k in 0..3 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
+            self.lo[k] = self.lo[k].min(p[k]);
+            self.hi[k] = self.hi[k].max(p[k]);
         }
     }
-    Some((lo, hi))
-}
-
-/// The AABB diagonal length — Blender's `obj.dimensions.length`.
-fn diag_len(m: &Mesh) -> f64 {
-    match aabb(m) {
-        Some((lo, hi)) => len2(sub(hi, lo)).sqrt(),
-        None => 0.0,
+    fn join(mut self, o: Bounds) -> Bounds {
+        for k in 0..3 {
+            self.lo[k] = self.lo[k].min(o.lo[k]);
+            self.hi[k] = self.hi[k].max(o.hi[k]);
+        }
+        self
+    }
+    fn grow(self, r: f64) -> Bounds {
+        Bounds { lo: self.lo.map(|x| x - r), hi: self.hi.map(|x| x + r) }
+    }
+    fn diag(&self) -> f64 {
+        if self.lo[0] > self.hi[0] { 0.0 } else { len(sub(self.hi, self.lo)) }
+    }
+    /// The squared distance from `p` to the box, 0 inside it.
+    fn dist_sq(&self, p: Vec3) -> f64 {
+        let mut s = 0.0;
+        for k in 0..3 {
+            let e = (self.lo[k] - p[k]).max(p[k] - self.hi[k]).max(0.0);
+            s += e * e;
+        }
+        s
     }
 }
 
-/// Squared distance from point `p` to triangle `abc` (Ericson, *Real-Time
+// --------------------------------------------------------------- triangles --
+
+/// The point of the triangle `abc` that is nearest to `p` (Ericson, *Real-Time
 /// Collision Detection* §5.1.5 — closest point by Voronoi region). A
 /// zero-area triangle falls back to the nearest vertex or edge, which the
 /// region tests already cover; the final barycentric division is guarded so
-/// a degenerate denominator cannot produce a non-finite distance.
-fn tri_dist_sq(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f64 {
+/// a degenerate denominator cannot produce a non-finite point.
+fn tri_nearest(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
     let ab = sub(b, a);
     let ac = sub(c, a);
     let ap = sub(p, a);
     let d1 = dot(ab, ap);
     let d2 = dot(ac, ap);
     if d1 <= 0.0 && d2 <= 0.0 {
-        return len2(ap); // vertex a
+        return a;
     }
     let bp = sub(p, b);
     let d3 = dot(ab, bp);
     let d4 = dot(ac, bp);
     if d3 >= 0.0 && d4 <= d3 {
-        return len2(bp); // vertex b
+        return b;
     }
     let vc = d1 * d4 - d3 * d2;
     if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
         let v = d1 / (d1 - d3);
-        return len2(sub(ap, muls(ab, v))); // edge ab
+        return add(a, mul(ab, v));
     }
     let cp = sub(p, c);
     let d5 = dot(ab, cp);
     let d6 = dot(ac, cp);
     if d6 >= 0.0 && d5 <= d6 {
-        return len2(cp); // vertex c
+        return c;
     }
     let vb = d5 * d2 - d1 * d6;
     if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
         let w = d2 / (d2 - d6);
-        return len2(sub(ap, muls(ac, w))); // edge ac
+        return add(a, mul(ac, w));
     }
     let va = d3 * d6 - d5 * d4;
     if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
         let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        return len2(sub(bp, muls(sub(c, b), w))); // edge bc
+        return add(b, mul(sub(c, b), w));
     }
     let denom = va + vb + vc;
     if denom <= 0.0 || !denom.is_finite() {
         // degenerate triangle whose region tests all fell through
-        return len2(ap).min(len2(bp)).min(len2(cp));
+        let d = |q: Vec3| dot(sub(p, q), sub(p, q));
+        return [b, c].into_iter().fold(a, |x, q| if d(q) < d(x) { q } else { x });
     }
     let v = vb / denom;
     let w = vc / denom;
-    let q = [
+    [
         a[0] + ab[0] * v + ac[0] * w,
         a[1] + ab[1] * v + ac[1] * w,
         a[2] + ab[2] * v + ac[2] * w,
-    ];
-    len2(sub(p, q))
-}
-
-// -------------------------------------------------------------------- grid --
-
-/// The deterministic re-cast offsets for a degenerate ray hit, in units of
-/// one voxel. The values are arbitrary but FIXED: incommensurate fractions
-/// so no lattice-aligned feature stays degenerate across attempts.
-const JITTER: [(f64, f64); 4] = [
-    (0.0, 0.0),
-    (1.7e-5, 3.1e-5),
-    (-2.9e-4, 1.3e-4),
-    (2.3e-3, -1.9e-3),
-];
-
-/// A dense signed-distance grid on a world-axis-aligned lattice.
-///
-/// The lattice sits at integer multiples of `voxel` (the alignment an
-/// OpenVDB grid uses), so two grids built with the same voxel size share
-/// one lattice — [`smin`] depends on that. Sample `(x, y, z)` is at world
-/// `origin + (x, y, z)·voxel`; the linear index runs x-fastest, the order
-/// `ndshape::RuntimeShape` linearizes in. Values are clamped to `±cap`
-/// (`cap = band·voxel`), the dense analogue of the reference's narrow band
-/// with a positive background.
-struct Grid {
-    origin: Vec3,
-    voxel: f64,
-    dims: [u32; 3],
-    cap: f64,
-    /// Signed distance per sample, negative inside.
-    data: Vec<f64>,
-}
-
-impl Grid {
-    /// Sample the signed distance of `m` over its AABB grown by
-    /// `(band + 2)` voxels per side. The two extra voxels keep the outer
-    /// sample layer strictly outside any isovalue in `±cap`.
-    fn from_mesh(m: &Mesh, voxel: f64, band: i64) -> Grid {
-        let (lo, hi) = aabb(m).unwrap_or(([0.0; 3], [0.0; 3]));
-        Grid::from_mesh_on(m, lo, hi, voxel, band)
-    }
-
-    /// As [`Grid::from_mesh`], over an explicit AABB (shared-lattice builds).
-    fn from_mesh_on(m: &Mesh, lo: Vec3, hi: Vec3, voxel: f64, band: i64) -> Grid {
-        let cap = band as f64 * voxel;
-        let pad = cap + 2.0 * voxel;
-        let mut i0 = [0i64; 3];
-        let mut dims = [0u32; 3];
-        for k in 0..3 {
-            i0[k] = ((lo[k] - pad) / voxel).floor() as i64;
-            let i1 = ((hi[k] + pad) / voxel).ceil() as i64;
-            dims[k] = (i1 - i0[k] + 1) as u32;
-        }
-        let origin = [
-            i0[0] as f64 * voxel,
-            i0[1] as f64 * voxel,
-            i0[2] as f64 * voxel,
-        ];
-        let (nx, ny, nz) = (dims[0] as usize, dims[1] as usize, dims[2] as usize);
-        let mut g = Grid {
-            origin,
-            voxel,
-            dims,
-            cap,
-            data: vec![cap; nx * ny * nz],
-        };
-
-        let tris: Vec<[Vec3; 3]> = m
-            .tris
-            .iter()
-            .map(|t| {
-                [
-                    m.pos[t[0] as usize],
-                    m.pos[t[1] as usize],
-                    m.pos[t[2] as usize],
-                ]
-            })
-            .collect();
-
-        g.scatter_distances(&tris);
-        g.sign_by_winding(&tris);
-        g
-    }
-
-    /// The unsigned near-field: for every triangle, visit the samples inside
-    /// its AABB grown by `cap + voxel` and keep the minimum exact
-    /// point-triangle distance. A sample no triangle visits stays at the
-    /// background `cap`. Minimum is order-independent, so the pass is
-    /// deterministic in one thread with no tie-break.
-    fn scatter_distances(&mut self, tris: &[[Vec3; 3]]) {
-        let (nx, ny) = (self.dims[0] as usize, self.dims[1] as usize);
-        let reach = self.cap + self.voxel;
-        for t in tris {
-            let mut tlo = t[0];
-            let mut thi = t[0];
-            for p in &t[1..] {
-                for k in 0..3 {
-                    tlo[k] = tlo[k].min(p[k]);
-                    thi[k] = thi[k].max(p[k]);
-                }
-            }
-            let mut c0 = [0usize; 3];
-            let mut c1 = [0usize; 3];
-            for k in 0..3 {
-                let a = ((tlo[k] - reach - self.origin[k]) / self.voxel).floor() as i64;
-                let b = ((thi[k] + reach - self.origin[k]) / self.voxel).ceil() as i64;
-                c0[k] = a.clamp(0, self.dims[k] as i64 - 1) as usize;
-                c1[k] = b.clamp(0, self.dims[k] as i64 - 1) as usize;
-            }
-            for iz in c0[2]..=c1[2] {
-                let z = self.origin[2] + iz as f64 * self.voxel;
-                for iy in c0[1]..=c1[1] {
-                    let y = self.origin[1] + iy as f64 * self.voxel;
-                    let row = (iz * ny + iy) * nx;
-                    for ix in c0[0]..=c1[0] {
-                        let x = self.origin[0] + ix as f64 * self.voxel;
-                        let d2 = tri_dist_sq([x, y, z], t[0], t[1], t[2]);
-                        let slot = &mut self.data[row + ix];
-                        if d2 < *slot * *slot {
-                            *slot = d2.sqrt();
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Negate the samples inside the solid. One `+z` ray per `(x, y)`
-    /// column; the module docstring states the winding rule and the
-    /// deterministic re-cast. Triangles are binned per column by their
-    /// projected AABB (one cell of margin covers every jitter offset).
-    fn sign_by_winding(&mut self, tris: &[[Vec3; 3]]) {
-        let (nx, ny, nz) = (
-            self.dims[0] as usize,
-            self.dims[1] as usize,
-            self.dims[2] as usize,
-        );
-        // bin triangle indices per column
-        let mut cols: Vec<Vec<u32>> = vec![Vec::new(); nx * ny];
-        for (ti, t) in tris.iter().enumerate() {
-            let (mut lo, mut hi) = ((t[0][0], t[0][1]), (t[0][0], t[0][1]));
-            for p in &t[1..] {
-                lo = (lo.0.min(p[0]), lo.1.min(p[1]));
-                hi = (hi.0.max(p[0]), hi.1.max(p[1]));
-            }
-            let x0 = (((lo.0 - self.origin[0]) / self.voxel).floor() as i64 - 1)
-                .clamp(0, nx as i64 - 1) as usize;
-            let x1 = (((hi.0 - self.origin[0]) / self.voxel).ceil() as i64 + 1)
-                .clamp(0, nx as i64 - 1) as usize;
-            let y0 = (((lo.1 - self.origin[1]) / self.voxel).floor() as i64 - 1)
-                .clamp(0, ny as i64 - 1) as usize;
-            let y1 = (((hi.1 - self.origin[1]) / self.voxel).ceil() as i64 + 1)
-                .clamp(0, ny as i64 - 1) as usize;
-            for iy in y0..=y1 {
-                for ix in x0..=x1 {
-                    cols[iy * nx + ix].push(ti as u32);
-                }
-            }
-        }
-
-        let mut crossings: Vec<(f64, i32)> = Vec::new();
-        for iy in 0..ny {
-            for ix in 0..nx {
-                let bucket = &cols[iy * nx + ix];
-                if bucket.is_empty() {
-                    continue;
-                }
-                let cx = self.origin[0] + ix as f64 * self.voxel;
-                let cy = self.origin[1] + iy as f64 * self.voxel;
-                for (ji, (jx, jy)) in JITTER.iter().enumerate() {
-                    let px = cx + jx * self.voxel;
-                    let py = cy + jy * self.voxel;
-                    crossings.clear();
-                    let mut degenerate = false;
-                    for &ti in bucket {
-                        let t = &tris[ti as usize];
-                        match column_crossing(t, px, py) {
-                            Crossing::Miss => {}
-                            Crossing::Hit(z, orient) => crossings.push((z, orient)),
-                            Crossing::Degenerate => {
-                                degenerate = true;
-                                break;
-                            }
-                        }
-                    }
-                    if degenerate && ji + 1 < JITTER.len() {
-                        continue; // re-cast from the next fixed offset
-                    }
-                    // last attempt keeps its strict crossings (docstring rule)
-                    crossings.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-                    for iz in 0..nz {
-                        let z = self.origin[2] + iz as f64 * self.voxel;
-                        let w: i32 =
-                            crossings.iter().filter(|c| c.0 > z).map(|c| c.1).sum();
-                        if w > 0 {
-                            let i = (iz * ny + iy) * nx + ix;
-                            self.data[i] = -self.data[i];
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-    }
-
-    /// Extract the isosurface at `iso` with `fast-surface-nets` and map it
-    /// back to world coordinates. The result is closed (the padded outer
-    /// layers never cross any `|iso| < cap`) and oriented outward by
-    /// [`Mesh::orient_outward`]. Empty when the isosurface is empty — a
-    /// shrink that consumed the whole solid.
-    ///
-    /// The extract DROPS the per-triangle provenance layer, and it must: a
-    /// marching-cubes triangle has no source triangle behind it, only a field
-    /// value. The realizer's bottom-up stamp then claims every triangle for the
-    /// node that healed the mesh — the same answer the reference's remesh gives
-    /// (`realize.py::_stamp_prov`, "remesh drops it — those faces re-stamp to
-    /// the healing node's id").
-    fn extract(&self, iso: f64) -> Mesh {
-        let samples: Vec<f32> = self.data.iter().map(|d| (d - iso) as f32).collect();
-        let shape = RuntimeShape::<u32, 3>::new(self.dims);
-        let mut buf = SurfaceNetsBuffer::default();
-        surface_nets(
-            &samples,
-            &shape,
-            [0; 3],
-            [self.dims[0] - 1, self.dims[1] - 1, self.dims[2] - 1],
-            &mut buf,
-        );
-        let mut m = Mesh::new();
-        for p in &buf.positions {
-            m.vert([
-                self.origin[0] + p[0] as f64 * self.voxel,
-                self.origin[1] + p[1] as f64 * self.voxel,
-                self.origin[2] + p[2] as f64 * self.voxel,
-            ]);
-        }
-        for t in buf.indices.as_chunks::<3>().0 {
-            m.tris.push([t[0], t[1], t[2]]);
-        }
-        m.orient_outward();
-        m
-    }
+    ]
 }
 
 /// One column ray against one triangle.
@@ -458,249 +205,1051 @@ fn column_crossing(t: &[Vec3; 3], px: f64, py: f64) -> Crossing {
     Crossing::Miss
 }
 
-// --------------------------------------------------------------- the trio --
+// ------------------------------------------------------------------ leaves --
 
-/// `weld … fillet:r` — morphological closing by `r` (`_sdf_close`,
-/// realize.py:1365): a rolling-ball fillet of the union's concave seams,
-/// NOT a smooth-minimum. Returns a clone unchanged when `r` or the mesh
-/// extent is not positive, as the reference does.
-pub fn close(m: &Mesh, r: f64) -> Mesh {
-    let _t = crate::timings::span(crate::timings::Stage::Sdf);
-    let diag = diag_len(m);
-    if r <= 0.0 || diag <= 0.0 {
-        return m.clone();
-    }
-    let voxel = (r * 0.35).max(diag / 150.0);
-    let band = (r / voxel) as i64 + 4;
-    let dilated = Grid::from_mesh(m, voxel, band).extract(r);
-    if dilated.tris.is_empty() {
-        return dilated;
-    }
-    Grid::from_mesh(&dilated, voxel, band).extract(-r)
+/// An orthonormal frame: `axes[i]` is the local axis `i` in the space of the tree.
+/// A left-handed frame is legal, because each shape below equals its mirror image.
+#[derive(Clone, Copy, Debug)]
+pub struct Rigid {
+    pub origin: Vec3,
+    pub axes: [Vec3; 3],
 }
 
-/// `smoothmin(a, b, k:)` — the per-voxel polynomial smooth-minimum
-/// (`_sdf_smin`, realize.py:1399). The caller handles `k <= 0` (the
-/// reference joins the operands without an SDF pass).
-pub fn smin(a: &Mesh, b: &Mesh, k: f64) -> Mesh {
+impl Rigid {
+    fn local(&self, p: Vec3) -> Vec3 {
+        let d = sub(p, self.origin);
+        self.axes.map(|a| dot(a, d))
+    }
+    fn turn(&self, v: Vec3) -> Vec3 {
+        add(add(mul(self.axes[0], v[0]), mul(self.axes[1], v[1])), mul(self.axes[2], v[2]))
+    }
+}
+
+/// A shape with an exact distance, about the origin of its frame.
+#[derive(Clone, Copy, Debug)]
+pub enum Shape {
+    /// The three half sizes.
+    Box(Vec3),
+    /// A frustum about local z: the radius at `−h`, the radius at `+h`, and `h`.
+    Cone(f64, f64, f64),
+    Sphere(f64),
+    /// The three semi-axes.
+    Ellipsoid(Vec3),
+}
+
+impl Shape {
+    fn half_size(&self) -> Vec3 {
+        match *self {
+            Shape::Box(b) | Shape::Ellipsoid(b) => b,
+            Shape::Cone(a, b, h) => [a.max(b), a.max(b), h],
+            Shape::Sphere(r) => [r; 3],
+        }
+    }
+
+    fn eval(&self, p: Vec3) -> Jet {
+        match *self {
+            Shape::Sphere(r) => {
+                let l = len(p);
+                (l - r, if l > 0.0 { mul(p, 1.0 / l) } else { [0.0, 0.0, 1.0] })
+            }
+            Shape::Box(b) => {
+                let q = [p[0].abs() - b[0], p[1].abs() - b[1], p[2].abs() - b[2]];
+                let out = q.map(|x| x.max(0.0));
+                let l = len(out);
+                if l > 0.0 {
+                    let n = mul(out, 1.0 / l);
+                    return (l, [n[0].copysign(p[0]), n[1].copysign(p[1]), n[2].copysign(p[2])]);
+                }
+                let k = if q[0] >= q[1] && q[0] >= q[2] {
+                    0
+                } else if q[1] >= q[2] {
+                    1
+                } else {
+                    2
+                };
+                let mut n = [0.0; 3];
+                n[k] = 1f64.copysign(p[k]);
+                (q[k], n)
+            }
+            Shape::Cone(r0, r1, h) => {
+                // the meridian: base, wall and top, as three segments in (ρ, z)
+                let rho = (p[0] * p[0] + p[1] * p[1]).sqrt();
+                let pts = [[0.0, -h], [r0, -h], [r1, h], [0.0, h]];
+                let (mut best, mut foot) = (f64::INFINITY, [0.0; 2]);
+                for i in 0..3 {
+                    let (a, b) = (pts[i], pts[i + 1]);
+                    let (e, v) = ([b[0] - a[0], b[1] - a[1]], [rho - a[0], p[2] - a[1]]);
+                    let ee = e[0] * e[0] + e[1] * e[1];
+                    let t = if ee > 0.0 {
+                        ((v[0] * e[0] + v[1] * e[1]) / ee).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let q = [a[0] + e[0] * t, a[1] + e[1] * t];
+                    let d = (rho - q[0]).powi(2) + (p[2] - q[1]).powi(2);
+                    if d < best {
+                        (best, foot) = (d, q);
+                    }
+                }
+                let inside = p[2].abs() < h && rho * 2.0 * h < r0 * (h - p[2]) + r1 * (h + p[2]);
+                let s = if inside { -1.0 } else { 1.0 };
+                let d = best.sqrt();
+                let (gr, gz) = if d > 1e-14 {
+                    (s * (rho - foot[0]) / d, s * (p[2] - foot[1]) / d)
+                } else {
+                    // on the surface: the normal of the wall is good enough for a step of 0
+                    let l = (4.0 * h * h + (r0 - r1) * (r0 - r1)).sqrt();
+                    (2.0 * h / l, (r0 - r1) / l)
+                };
+                let (cx, cy) = if rho > 0.0 { (p[0] / rho, p[1] / rho) } else { (1.0, 0.0) };
+                (s * d, [gr * cx, gr * cy, gz])
+            }
+            Shape::Ellipsoid(e) => ellipsoid(e, p),
+        }
+    }
+}
+
+/// The signed distance from `p` to the ellipsoid with the semi-axes `e`.
+///
+/// The nearest point is `q_i = e_i² y_i / (t + e_i²)` with `y = |p|`, where `t` is
+/// the greatest root of `F(t) = Σ (e_i y_i / (t + e_i²))² − 1`. To the right of the
+/// last pole `F` is convex and it decreases, and each `t = e_i y_i − e_i²` has
+/// `F ≥ 0`. So Newton from the greatest of them goes up to the root and never
+/// passes it.
+fn ellipsoid(e: Vec3, p: Vec3) -> Jet {
+    let small = e[0].min(e[1]).min(e[2]) * 1e-9;
+    let y = p.map(|x| x.abs().max(small));
+    let mut t = f64::NEG_INFINITY;
+    for i in 0..3 {
+        t = t.max(e[i] * y[i] - e[i] * e[i]);
+    }
+    for _ in 0..64 {
+        let (mut f, mut df) = (-1.0, 0.0);
+        for i in 0..3 {
+            let s = t + e[i] * e[i];
+            let r = e[i] * y[i] / s;
+            f += r * r;
+            df += r * r / s;
+        }
+        let step = f / (2.0 * df);
+        t += step;
+        if step <= 1e-15 * (t.abs() + e[0] * e[0]) {
+            break;
+        }
+    }
+    let mut n = [0.0; 3];
+    let mut dd = 0.0;
+    for i in 0..3 {
+        let q = e[i] * e[i] * y[i] / (t + e[i] * e[i]);
+        dd += (y[i] - q) * (y[i] - q);
+        n[i] = (q / (e[i] * e[i])).copysign(p[i]);
+    }
+    let l = len(n);
+    (dd.sqrt().copysign(t), mul(n, 1.0 / l))
+}
+
+/// A closed triangle mesh with a box tree over its triangles.
+pub struct Tris {
+    tri: Vec<[Vec3; 3]>,
+    nodes: Vec<Node>,
+}
+
+struct Node {
+    b: Bounds,
+    /// A leaf holds the triangles `at .. at + n`. An inner node has `n = 0`, its
+    /// first child is the next node and `at` is its second child.
+    at: u32,
+    n: u32,
+}
+
+/// The offsets of a ray that meets an edge or a vertex exactly, as a part of the
+/// size of the mesh. They are arbitrary and fixed.
+const JITTER: [(f64, f64); 5] =
+    [(0.0, 0.0), (1.7e-9, 3.1e-9), (-2.9e-8, 1.3e-8), (2.3e-7, -1.9e-7), (-1.1e-6, -2.7e-6)];
+
+impl Tris {
+    pub fn new(m: &Mesh) -> Tris {
+        let mut tri: Vec<[Vec3; 3]> =
+            m.tris.iter().map(|t| t.map(|v| m.pos[v as usize])).collect();
+        let mut nodes = Vec::new();
+        if !tri.is_empty() {
+            Tris::build(&mut tri, 0, &mut nodes);
+        }
+        Tris { tri, nodes }
+    }
+
+    fn build(tri: &mut [[Vec3; 3]], at: usize, nodes: &mut Vec<Node>) {
+        let mut b = Bounds::EMPTY;
+        tri.iter().flatten().for_each(|p| b.take(*p));
+        let me = nodes.len();
+        nodes.push(Node { b, at: at as u32, n: tri.len() as u32 });
+        if tri.len() <= 4 {
+            return;
+        }
+        let e = sub(b.hi, b.lo);
+        let k = if e[0] >= e[1] && e[0] >= e[2] {
+            0
+        } else if e[1] >= e[2] {
+            1
+        } else {
+            2
+        };
+        let mid = tri.len() / 2;
+        let c = |t: &[Vec3; 3]| t[0][k] + t[1][k] + t[2][k];
+        tri.select_nth_unstable_by(mid, |a, b| c(a).total_cmp(&c(b)));
+        let (l, r) = tri.split_at_mut(mid);
+        Tris::build(l, at, nodes);
+        nodes[me].at = nodes.len() as u32;
+        nodes[me].n = 0;
+        Tris::build(r, at + mid, nodes);
+    }
+
+    fn bounds(&self) -> Bounds {
+        self.nodes.first().map_or(Bounds::EMPTY, |n| n.b)
+    }
+
+    fn eval(&self, p: Vec3) -> Jet {
+        if self.nodes.is_empty() {
+            return (f64::INFINITY, [0.0; 3]);
+        }
+        let mut best = (f64::INFINITY, [0.0; 3], 0usize);
+        let mut stack = [(0u32, 0.0f64); 64];
+        stack[0] = (0, self.nodes[0].b.dist_sq(p));
+        let mut top = 1;
+        while top > 0 {
+            top -= 1;
+            let (i, d) = stack[top];
+            if d >= best.0 {
+                continue;
+            }
+            let n = &self.nodes[i as usize];
+            if n.n > 0 {
+                for j in n.at as usize..(n.at + n.n) as usize {
+                    let [a, b, c] = self.tri[j];
+                    let q = tri_nearest(p, a, b, c);
+                    let v = sub(p, q);
+                    let dd = dot(v, v);
+                    if dd < best.0 {
+                        best = (dd, v, j);
+                    }
+                }
+                continue;
+            }
+            let (l, r) = (i + 1, n.at);
+            let dl = self.nodes[l as usize].b.dist_sq(p);
+            let dr = self.nodes[r as usize].b.dist_sq(p);
+            let (near, far) = if dl <= dr { ((l, dl), (r, dr)) } else { ((r, dr), (l, dl)) };
+            stack[top] = far;
+            stack[top + 1] = near;
+            top += 2;
+        }
+        let s = if self.inside(p) { -1.0 } else { 1.0 };
+        let d = best.0.sqrt();
+        let g = if d > 1e-14 {
+            mul(best.1, s / d)
+        } else {
+            let [a, b, c] = self.tri[best.2];
+            let (u, v) = (sub(b, a), sub(c, a));
+            let n = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ];
+            mul(n, 1.0 / len(n).max(1e-300))
+        };
+        (s * d, g)
+    }
+
+    /// Is `p` inside? The sum of the windings of the surfaces above `p` is positive.
+    /// It reads overlapped closed shells as their union.
+    fn inside(&self, p: Vec3) -> bool {
+        let b = self.nodes[0].b;
+        if b.dist_sq(p) > 0.0 {
+            return false;
+        }
+        let size = b.diag();
+        let mut wind = 0;
+        for (jx, jy) in JITTER {
+            let (x, y) = (p[0] + jx * size, p[1] + jy * size);
+            wind = 0;
+            let mut again = false;
+            let mut stack = [0u32; 64];
+            let mut top = 1;
+            while top > 0 && !again {
+                top -= 1;
+                let i = stack[top];
+                let n = &self.nodes[i as usize];
+                let b = &n.b;
+                if x < b.lo[0] || x > b.hi[0] || y < b.lo[1] || y > b.hi[1] || p[2] > b.hi[2] {
+                    continue;
+                }
+                if n.n == 0 {
+                    stack[top] = i + 1;
+                    stack[top + 1] = n.at;
+                    top += 2;
+                    continue;
+                }
+                for j in n.at as usize..(n.at + n.n) as usize {
+                    match column_crossing(&self.tri[j], x, y) {
+                        Crossing::Miss => {}
+                        Crossing::Hit(z, w) => wind += if z > p[2] { w } else { 0 },
+                        Crossing::Degenerate => again = true,
+                    }
+                }
+            }
+            if !again {
+                break;
+            }
+        }
+        wind > 0
+    }
+}
+
+// -------------------------------------------------------------------- tree --
+
+/// A field over space, negative inside the solid.
+pub enum Soft {
+    Shape(Rigid, Shape),
+    Tris(Tris),
+    /// The least of the pieces: the plain union.
+    Union(Vec<Child>),
+    /// [`blend`] of the pieces, with the reach `k > 0`.
+    Blend(Vec<Child>, f64),
+    /// The solid grown by the distance; a negative distance shrinks it.
+    Offset(Box<Soft>, f64),
+    /// `weld(…, fillet: r)`: the operand grown by `r` and then shrunk by `r`. The
+    /// triangles are the surface of the grown solid.
+    Close(Box<Soft>, Tris, f64),
+}
+
+/// A piece with a bound that lets the parent skip it.
+pub struct Child {
+    f: Soft,
+    b: Bounds,
+}
+
+/// `B_k` of the module docs. It sorts `v`.
+///
+/// The weights are `w_i = max(0, (τ − d_i)/k)` with `Σ w_i = 1`: the exact
+/// solution of the quadratic problem. The pieces with a weight are the first `s`
+/// of the sorted ones.
+pub fn blend(v: &mut [Jet], k: f64) -> Jet {
+    v.sort_unstable_by(|a, b| {
+        a.0.total_cmp(&b.0).then_with(|| a.1.partial_cmp(&b.1).unwrap_or(core::cmp::Ordering::Equal))
+    });
+    // the distances above the least one keep the digits of a small `k`
+    let least = v[0].0;
+    let (mut sum, mut tau) = (0.0, 0.0);
+    let mut s = 0;
+    for (i, (d, _)) in v.iter().enumerate() {
+        let d = d - least;
+        let t = (k + sum + d) / (i + 1) as f64;
+        if t <= d {
+            break;
+        }
+        (sum, tau, s) = (sum + d, t, i + 1);
+    }
+    if s == 1 {
+        return v[0];
+    }
+    let (mut val, mut sq, mut g) = (0.0, 0.0, [0.0; 3]);
+    for (d, n) in &v[..s] {
+        let d = d - least;
+        let w = (tau - d) / k;
+        val += w * d;
+        sq += w * w;
+        g = add(g, mul(*n, w));
+    }
+    (least + (val - 0.5 * k * (1.0 - sq)), g)
+}
+
+impl Child {
+    pub fn new(f: Soft) -> Child {
+        let b = f.bounds();
+        Child { f, b }
+    }
+}
+
+impl Soft {
+    /// A box that holds the solid. For each point outside it the value of the
+    /// field is at least the distance to the box.
+    pub fn bounds(&self) -> Bounds {
+        match self {
+            Soft::Shape(r, s) => {
+                let h = s.half_size();
+                let mut e = [0.0; 3];
+                for (k, x) in e.iter_mut().enumerate() {
+                    *x = (0..3).map(|i| (r.axes[i][k] * h[i]).abs()).sum();
+                }
+                Bounds { lo: sub(r.origin, e), hi: add(r.origin, e) }
+            }
+            Soft::Tris(t) => t.bounds(),
+            Soft::Union(c) => c.iter().fold(Bounds::EMPTY, |b, c| b.join(c.b)),
+            Soft::Blend(c, k) => {
+                let n = c.len().max(1) as f64;
+                c.iter().fold(Bounds::EMPTY, |b, c| b.join(c.b)).grow(0.5 * k * (1.0 - 1.0 / n))
+            }
+            Soft::Offset(f, d) => f.bounds().grow(d.max(0.0)),
+            Soft::Close(f, ..) => f.bounds(),
+        }
+    }
+
+    pub fn eval(&self, p: Vec3) -> Jet {
+        match self {
+            Soft::Shape(r, s) => {
+                let (d, g) = s.eval(r.local(p));
+                (d, r.turn(g))
+            }
+            Soft::Tris(t) => t.eval(p),
+            Soft::Union(c) => {
+                let mut best = (f64::INFINITY, [0.0; 3]);
+                for c in c {
+                    if best.0 < 0.0 || c.b.dist_sq(p) < best.0 * best.0 {
+                        let j = c.f.eval(p);
+                        if j.0 < best.0 {
+                            best = j;
+                        }
+                    }
+                }
+                best
+            }
+            Soft::Blend(c, k) => {
+                let mut near = Vec::with_capacity(c.len());
+                let mut least = f64::INFINITY;
+                for c in c {
+                    let cut = least + k;
+                    let out = c.b.dist_sq(p);
+                    if out > 0.0 && (cut <= 0.0 || out >= cut * cut) {
+                        continue;
+                    }
+                    let j = c.f.eval(p);
+                    least = least.min(j.0);
+                    near.push(j);
+                }
+                blend(&mut near, *k)
+            }
+            Soft::Offset(f, d) => {
+                let (v, g) = f.eval(p);
+                (v - d, g)
+            }
+            Soft::Close(f, t, r) => {
+                let a = f.eval(p);
+                let b = t.eval(p);
+                if a.0 <= b.0 + r { a } else { (b.0 + r, b.1) }
+            }
+        }
+    }
+
+    /// Is the value the true distance outside the solid?
+    fn exact_outside(&self) -> bool {
+        match self {
+            Soft::Shape(..) | Soft::Tris(_) => true,
+            Soft::Union(c) => c.iter().all(|c| c.f.exact_outside()),
+            Soft::Offset(f, d) => *d >= 0.0 && f.exact_outside(),
+            _ => false,
+        }
+    }
+
+    /// Is the value the true distance on both sides?
+    fn exact(&self) -> bool {
+        match self {
+            Soft::Shape(..) | Soft::Tris(_) => true,
+            // each shape is convex, and growth keeps the distance of a convex solid
+            Soft::Offset(f, d) => *d >= 0.0 && matches!(**f, Soft::Shape(..)),
+            _ => false,
+        }
+    }
+
+    /// The solid of `self` with a true distance: the distance to its surface.
+    fn distance(self) -> Soft {
+        if self.exact() { self } else { Soft::Tris(Tris::new(&extract(&self, self.voxel()))) }
+    }
+
+    /// One operand of a `smoothmin`.
+    fn piece(self) -> Soft {
+        match self {
+            Soft::Blend(..) => self,
+            Soft::Union(c) => {
+                Soft::Union(c.into_iter().map(|c| Child::new(c.f.piece())).collect())
+            }
+            s => s.distance(),
+        }
+    }
+
+    /// `smoothmin(a, b, k:)`, for `k > 0`.
+    pub fn smooth(items: Vec<Soft>, k: f64) -> Soft {
+        let mut out = Vec::new();
+        for f in items {
+            match f {
+                Soft::Blend(c, k1) if (k1 - k).abs() <= 1e-9 * k => out.extend(c),
+                f => out.push(Child::new(f.piece())),
+            }
+        }
+        Soft::Blend(out, k)
+    }
+
+    pub fn union(items: Vec<Soft>) -> Soft {
+        let mut out = Vec::new();
+        for f in items {
+            match f {
+                Soft::Union(c) => out.extend(c),
+                f => out.push(Child::new(f)),
+            }
+        }
+        if out.len() == 1 { out.pop().unwrap().f } else { Soft::Union(out) }
+    }
+
+    /// `offset(self, d)`.
+    pub fn offset(self, d: f64) -> Soft {
+        // the shapes that stay in their own class
+        if let Soft::Shape(r, s) = &self {
+            let t = match *s {
+                Shape::Sphere(a) => Some((Shape::Sphere(a + d), a + d)),
+                Shape::Box(b) if d < 0.0 => {
+                    let b = b.map(|x| x + d);
+                    Some((Shape::Box(b), b[0].min(b[1]).min(b[2])))
+                }
+                Shape::Cone(a, b, h) if d < 0.0 && a == b => {
+                    Some((Shape::Cone(a + d, b + d, h + d), (a + d).min(h + d)))
+                }
+                _ => None,
+            };
+            if let Some((t, least)) = t {
+                return if least > 0.0 { Soft::Shape(*r, t) } else { Soft::Union(Vec::new()) };
+            }
+        }
+        let ok = if d > 0.0 { self.exact_outside() } else { self.exact() };
+        Soft::Offset(Box::new(if ok { self } else { self.distance() }), d)
+    }
+
+    /// `weld(…, fillet: r)` of the union `self`.
+    pub fn close(self, r: f64) -> Soft {
+        let size = self.bounds().diag();
+        let h = (0.2 * r).max(size / 200.0);
+        let grown = if self.exact_outside() {
+            extract_at(&self, r, h)
+        } else {
+            let d = Soft::Tris(Tris::new(&extract(&self, h.min(self.voxel()))));
+            extract_at(&d, r, h)
+        };
+        Soft::Close(Box::new(self), Tris::new(&grown), r)
+    }
+
+    /// The least length of the tree that the lattice must show.
+    fn detail(&self) -> f64 {
+        match self {
+            // a shape that is thinner than a cell has no surface on the lattice
+            Soft::Shape(_, s) => {
+                let h = s.half_size();
+                0.35 * h[0].min(h[1]).min(h[2])
+            }
+            Soft::Tris(_) => f64::INFINITY,
+            Soft::Union(c) => c.iter().map(|c| c.f.detail()).fold(f64::INFINITY, f64::min),
+            Soft::Blend(c, k) => c.iter().map(|c| c.f.detail()).fold(0.18 * k, f64::min),
+            Soft::Offset(f, d) => f.detail().min(0.3 * d.abs()),
+            Soft::Close(f, _, r) => f.detail().min(0.35 * r),
+        }
+    }
+
+    /// The step of the lattice that samples this field.
+    pub fn voxel(&self) -> f64 {
+        let size = self.bounds().diag();
+        self.detail().clamp(size / 200.0, size / 60.0)
+    }
+}
+
+// -------------------------------------------------------------- extraction --
+
+/// The surface of `f`: the one extraction of a tree.
+pub fn surface(f: &Soft) -> Mesh {
     let _t = crate::timings::span(crate::timings::Stage::Sdf);
-    let diag = diag_len(a).max(diag_len(b)).max(1e-4);
-    let voxel = (k * 0.18).max(diag / 200.0);
-    let band = (3.0 * k / voxel) as i64 + 8;
-    // one lattice over the union of the two AABBs
-    let (alo, ahi) = match aabb(a) {
-        Some(bb) => bb,
-        None => return b.clone(),
+    extract(f, f.voxel())
+}
+
+/// The surface of `f`, on a lattice with the step `h`.
+pub fn extract(f: &Soft, h: f64) -> Mesh {
+    extract_at(f, 0.0, h)
+}
+
+/// The surface `f = iso`, by dual contouring.
+///
+/// 1. Find the sign at each lattice point. `|∇f| ≤ 1`, so one value at the centre
+///    of a block decides the block if it is greater than the half diagonal.
+/// 2. Find where the surface cuts each lattice edge, and read `f` and `∇f` there.
+///    That gives a tangent plane.
+/// 3. Put the vertex of a cell at the point nearest to its tangent planes
+///    ([`corner`]), which keeps a sharp edge. Then move it to the surface.
+/// 4. Make one quad around each cut edge.
+fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
+    let mut m = Mesh::new();
+    let b = f.bounds();
+    if b.lo[0] > b.hi[0] || !(h > 0.0) {
+        return m;
+    }
+    let b = b.grow(iso.max(0.0));
+    let i0 = b.lo.map(|x| (x / h).floor() as i64 - 2);
+    let n: [usize; 3] = core::array::from_fn(|k| ((b.hi[k] / h).ceil() as i64 + 3 - i0[k]) as usize);
+    let at = |i: [usize; 3]| -> Vec3 { core::array::from_fn(|k| (i0[k] + i[k] as i64) as f64 * h) };
+    let ix = |i: [usize; 3]| (i[2] * n[1] + i[1]) * n[0] + i[0];
+
+    // 1. a skipped point keeps ±∞: it has no neighbour of the other sign
+    let mut v = vec![f64::INFINITY; n[0] * n[1] * n[2]];
+    let mut todo = vec![];
+    for z in (0..n[2]).step_by(8) {
+        for y in (0..n[1]).step_by(8) {
+            for x in (0..n[0]).step_by(8) {
+                todo.push([x, y, z]);
+            }
+        }
+    }
+    for s in [8usize, 2] {
+        let mut next = vec![];
+        let half = (s - 1) as f64 * 0.5;
+        let lim = (half * 3f64.sqrt() + 1.0) * h * (1.0 + 1e-9);
+        for i in todo {
+            let c = add(at(i), [half * h; 3]);
+            let d = f.eval(c).0 - iso;
+            let to: [usize; 3] = core::array::from_fn(|k| (i[k] + s).min(n[k]));
+            let step = if s == 8 { 2 } else { 1 };
+            if d.abs() > lim && d > 0.0 {
+                continue;
+            }
+            for z in (i[2]..to[2]).step_by(step) {
+                for y in (i[1]..to[1]).step_by(step) {
+                    for x in (i[0]..to[0]).step_by(step) {
+                        if d.abs() <= lim {
+                            next.push([x, y, z]);
+                        } else {
+                            // deep inside
+                            for z in z..(z + step).min(to[2]) {
+                                for y in y..(y + step).min(to[1]) {
+                                    for x in x..(x + step).min(to[0]) {
+                                        v[ix([x, y, z])] = f64::NEG_INFINITY;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        todo = next;
+    }
+    for i in &todo {
+        v[ix(*i)] = f.eval(at(*i)).0 - iso;
+    }
+
+    // 2. the cut edges, in lattice order
+    todo.sort_unstable_by_key(|i| ix(*i));
+    let mut cell: std::collections::HashMap<[usize; 3], (u32, Vec<(Vec3, Vec3)>)> =
+        std::collections::HashMap::new();
+    let mut order: Vec<[usize; 3]> = vec![];
+    let mut cuts: Vec<([usize; 3], usize, bool)> = vec![];
+    for i in &todo {
+        let a = v[ix(*i)];
+        for k in 0..3 {
+            let mut j = *i;
+            j[k] += 1;
+            if j[k] >= n[k] {
+                continue;
+            }
+            let c = v[ix(j)];
+            if (a < 0.0) == (c < 0.0) {
+                continue;
+            }
+            let mut p = at(*i);
+            p[k] += h * a / (a - c);
+            let (d, g) = f.eval(p);
+            let gg = dot(g, g);
+            if gg > 1e-12 {
+                p = sub(p, mul(g, (d - iso) / gg));
+            }
+            cuts.push((*i, k, a < 0.0));
+            let (k1, k2) = ((k + 1) % 3, (k + 2) % 3);
+            for (o1, o2) in [(1, 1), (0, 1), (0, 0), (1, 0)] {
+                let mut c = *i;
+                c[k1] -= o1;
+                c[k2] -= o2;
+                let e = cell.entry(c).or_insert_with(|| {
+                    order.push(c);
+                    (order.len() as u32 - 1, Vec::with_capacity(4))
+                });
+                e.1.push((p, mul(g, 1.0 / gg.max(1e-24).sqrt())));
+            }
+        }
+    }
+
+    // 3. one vertex for each cell
+    for c in &order {
+        let lo = at(*c);
+        let mut p = corner(&cell[c].1, lo, h);
+        for _ in 0..3 {
+            let (d, g) = f.eval(p);
+            let d = d - iso;
+            let gg = dot(g, g);
+            if d.abs() < 1e-7 * h || gg < 1e-6 {
+                break;
+            }
+            let q = sub(p, mul(g, d / gg));
+            // stay in the cell, or two sheets of a thin part can cross
+            p = core::array::from_fn(|k| q[k].clamp(lo[k], lo[k] + h));
+        }
+        m.vert(p);
+    }
+
+    // 4. a quad around each cut edge, split along the shorter diagonal
+    for (i, k, inside) in cuts {
+        let (k1, k2) = ((k + 1) % 3, (k + 2) % 3);
+        let mut q = [(1, 1), (0, 1), (0, 0), (1, 0)].map(|(o1, o2)| {
+            let mut c = i;
+            c[k1] -= o1;
+            c[k2] -= o2;
+            cell[&c].0
+        });
+        if !inside {
+            q.reverse();
+        }
+        let d = |a: u32, b: u32| {
+            let e = sub(m.pos[a as usize], m.pos[b as usize]);
+            dot(e, e)
+        };
+        let (a, b) = if d(q[0], q[2]) <= d(q[1], q[3]) {
+            ([q[0], q[1], q[2]], [q[0], q[2], q[3]])
+        } else {
+            ([q[1], q[2], q[3]], [q[1], q[3], q[0]])
+        };
+        m.tris.push(a);
+        m.tris.push(b);
+    }
+    m
+}
+
+/// The point that is nearest to the tangent planes `(point, unit normal)` of a
+/// cell, in the least-squares sense. A small pull to the mean of the points
+/// decides the directions that no plane decides.
+fn corner(planes: &[(Vec3, Vec3)], lo: Vec3, h: f64) -> Vec3 {
+    let mean = mul(planes.iter().fold([0.0; 3], |s, p| add(s, p.0)), 1.0 / planes.len() as f64);
+    let pull = 0.01 * planes.len() as f64;
+    let mut a = [[pull, 0.0, 0.0], [0.0, pull, 0.0], [0.0, 0.0, pull]];
+    let mut r = [0.0; 3];
+    for (p, n) in planes {
+        let e = dot(*n, sub(*p, mean));
+        for i in 0..3 {
+            r[i] += n[i] * e;
+            for j in 0..3 {
+                a[i][j] += n[i] * n[j];
+            }
+        }
+    }
+    let cross = |u: Vec3, v: Vec3| {
+        [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
     };
-    let (blo, bhi) = match aabb(b) {
-        Some(bb) => bb,
-        None => return a.clone(),
-    };
-    let lo = [
-        alo[0].min(blo[0]),
-        alo[1].min(blo[1]),
-        alo[2].min(blo[2]),
-    ];
-    let hi = [
-        ahi[0].max(bhi[0]),
-        ahi[1].max(bhi[1]),
-        ahi[2].max(bhi[2]),
-    ];
-    let ga = Grid::from_mesh_on(a, lo, hi, voxel, band);
-    let mut gb = Grid::from_mesh_on(b, lo, hi, voxel, band);
-    debug_assert_eq!(ga.dims, gb.dims);
-    for (da, db_slot) in ga.data.iter().zip(gb.data.iter_mut()) {
-        let da = *da;
-        let db = *db_slot;
-        let minab = da.min(db);
-        let h = ((k - (da - db).abs()).max(0.0)) / k;
-        let corr = h * h * k * 0.25;
-        let gate = ((k - minab) / k).clamp(0.0, 1.0);
-        *db_slot = minab - corr * gate;
-    }
-    gb.extract(0.0)
+    // `a` is symmetric, so the cross products of its rows are the inverse times det
+    let c = [cross(a[1], a[2]), cross(a[2], a[0]), cross(a[0], a[1])];
+    let det = dot(a[0], c[0]);
+    let x = [dot(c[0], r) / det, dot(c[1], r) / det, dot(c[2], r) / det];
+    core::array::from_fn(|k| (mean[k] + x[k]).clamp(lo[k], lo[k] + h))
 }
 
-/// `offset(x, d)` on a closed Solid (`_sdf_offset`, realize.py:764) — grow
-/// (`d > 0`) or shrink (`d < 0`) by extracting the isosurface at `d`. The
-/// caller guards `|d| < 1e-9`; an empty result is a shrink that consumed
-/// the solid.
-pub fn offset(m: &Mesh, d: f64) -> Mesh {
-    let _t = crate::timings::span(crate::timings::Stage::Sdf);
-    let mut diag = diag_len(m);
-    if diag <= 0.0 {
-        diag = 1.0; // the reference's `or 1.0`
+/// The principal axes and half sizes of the image of the unit ball under the matrix
+/// with the columns `c`: a one-sided Jacobi rotation makes the columns orthogonal.
+pub fn principal(mut c: [Vec3; 3]) -> ([Vec3; 3], Vec3) {
+    for _ in 0..32 {
+        let mut off = 0f64;
+        for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+            let (a, b, g) = (dot(c[i], c[i]), dot(c[j], c[j]), dot(c[i], c[j]));
+            off = off.max(g.abs() / (a * b).sqrt().max(1e-300));
+            if g == 0.0 {
+                continue;
+            }
+            let z = (b - a) / (2.0 * g);
+            let t = 1f64.copysign(z) / (z.abs() + (1.0 + z * z).sqrt());
+            let cs = 1.0 / (1.0 + t * t).sqrt();
+            let (u, v) = (c[i], c[j]);
+            c[i] = sub(mul(u, cs), mul(v, cs * t));
+            c[j] = add(mul(u, cs * t), mul(v, cs));
+        }
+        if off < 1e-15 {
+            break;
+        }
     }
-    let voxel = (d.abs() * 0.3).max(diag / 160.0);
-    let band = (d.abs() / voxel) as i64 + 4;
-    Grid::from_mesh(m, voxel, band).extract(d)
+    let l = c.map(len);
+    (core::array::from_fn(|i| mul(c[i], 1.0 / l[i])), l)
 }
 
-// ------------------------------------------------------------------ tests --
+// ------------------------------------------------------------------- tests --
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::realize::{bm_box, bm_sphere};
 
-    fn volume(m: &Mesh) -> f64 {
-        m.signed_volume()
+    /// A fixed sequence of numbers in `lo..hi`.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self, lo: f64, hi: f64) -> f64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            lo + (hi - lo) * ((self.0 >> 11) as f64 / (1u64 << 53) as f64)
+        }
+        fn point(&mut self, r: f64) -> Vec3 {
+            [self.next(-r, r), self.next(-r, r), self.next(-r, r)]
+        }
     }
 
-    #[test]
-    fn grid_signs_a_cube() {
-        let m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
-        let g = Grid::from_mesh(&m, 0.25, 4);
-        // world (0,0,0) is a lattice point; it must sample negative (inside)
-        let idx = |p: f64, k: usize| ((p - g.origin[k]) / g.voxel).round() as usize;
-        let at = |x: f64, y: f64, z: f64| {
-            g.data[(idx(z, 2) * g.dims[1] as usize + idx(y, 1)) * g.dims[0] as usize
-                + idx(x, 0)]
-        };
-        assert!(at(0.0, 0.0, 0.0) < 0.0, "centre must be inside");
-        assert!((at(0.0, 0.0, 0.0) + 1.0).abs() < 1e-9, "centre depth is 1");
-        assert!((at(1.5, 0.0, 0.0) - 0.5).abs() < 1e-9, "outside face by 0.5");
+    const FLAT: Rigid = Rigid { origin: [0.0; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] };
+
+    fn ball(at: Vec3, r: f64) -> Soft {
+        Soft::Shape(Rigid { origin: at, ..FLAT }, Shape::Sphere(r))
     }
 
-    #[test]
-    fn winding_reads_overlapping_shells_as_their_union() {
-        // two overlapping unit cubes, concatenated WITHOUT a boolean union
-        let mut m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
-        m.extend(&bm_box([0.0, -1.0, -1.0], [2.0, 1.0, 1.0]));
-        let g = Grid::from_mesh(&m, 0.25, 4);
-        let idx = |p: f64, k: usize| ((p - g.origin[k]) / g.voxel).round() as usize;
-        let at = |x: f64, y: f64, z: f64| {
-            g.data[(idx(z, 2) * g.dims[1] as usize + idx(y, 1)) * g.dims[0] as usize
-                + idx(x, 0)]
-        };
-        // inside the overlap: parity would say OUTSIDE; winding says inside
-        assert!(at(0.5, 0.0, 0.0) < 0.0, "overlap must read inside");
-        // the buried wall still bounds the magnitude, not the sign
-        assert!(at(1.5, 0.0, 0.0) < 0.0, "second cube's interior is inside");
-    }
-
-    #[test]
-    fn extract_is_closed_outward_and_near_the_surface() {
-        let m = bm_sphere(1.0);
-        let g = Grid::from_mesh(&m, 0.1, 4);
-        let out = g.extract(0.0);
-        assert!(!out.tris.is_empty());
-        // outward: positive volume, close to the sampled sphere's
-        let v = volume(&out);
-        let v_in = volume(&m);
-        assert!(v > 0.0);
-        assert!((v - v_in).abs() / v_in < 0.05, "v={v} v_in={v_in}");
-        // closed: every edge shared by exactly two triangles
+    fn assert_closed(m: &Mesh) {
         let mut edges = std::collections::HashMap::new();
-        for t in &out.tris {
+        for t in &m.tris {
             for e in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                let k = (e.0.min(e.1), e.0.max(e.1));
-                *edges.entry(k).or_insert(0u32) += 1;
+                *edges.entry(e).or_insert(0i32) += 1;
             }
         }
-        assert!(edges.values().all(|&c| c == 2), "boundary edge in extract");
-    }
-
-    #[test]
-    fn offset_grows_a_sphere_by_d() {
-        let m = bm_sphere(1.0);
-        let out = offset(&m, 0.3);
-        let (lo, hi) = aabb(&out).unwrap();
-        for k in 0..3 {
-            assert!((hi[k] - 1.3).abs() < 0.05, "hi[{k}]={}", hi[k]);
-            assert!((lo[k] + 1.3).abs() < 0.05, "lo[{k}]={}", lo[k]);
-        }
-        // shrink comes back near the original
-        let back = offset(&out, -0.3);
-        let (lo2, hi2) = aabb(&back).unwrap();
-        for k in 0..3 {
-            assert!((hi2[k] - 1.0).abs() < 0.08, "hi2[{k}]={}", hi2[k]);
-            assert!((lo2[k] + 1.0).abs() < 0.08, "lo2[{k}]={}", lo2[k]);
+        for (e, n) in &edges {
+            assert_eq!(edges.get(&(e.1, e.0)), Some(n), "open edge {e:?}");
         }
     }
 
     #[test]
-    fn offset_shrink_can_consume_the_solid() {
-        let m = bm_box([-0.1, -0.1, -0.1], [0.1, 0.1, 0.1]);
-        let out = offset(&m, -0.2);
-        assert!(out.tris.is_empty());
+    fn two_pieces_give_the_polynomial_smooth_minimum() {
+        let mut r = Rng(1);
+        for _ in 0..2000 {
+            let (a, b, k) = (r.next(-1., 1.), r.next(-1., 1.), r.next(0.01, 2.));
+            let h = (k - (a - b).abs()).max(0.0) / k;
+            let want = a.min(b) - h * h * k / 4.0;
+            let got = blend(&mut [(a, [1., 0., 0.]), (b, [0., 1., 0.])], k).0;
+            assert!((got - want).abs() < 1e-14, "{a} {b} {k}: {got} {want}");
+        }
+    }
+
+    /// The laws of the blend: symmetric, `min − k/2 < B ≤ min`, the reach `k`, and a
+    /// gradient that is a mean of the gradients.
+    #[test]
+    fn the_blend_obeys_its_laws() {
+        let mut r = Rng(2);
+        for _ in 0..2000 {
+            let n = 1 + (r.next(0., 8.) as usize);
+            let k = r.next(0.01, 2.);
+            let mut v: Vec<Jet> = (0..n).map(|_| (r.next(-1., 1.), r.point(1.))).collect();
+            let least = v.iter().fold(f64::INFINITY, |a, j| a.min(j.0));
+            let (b, g) = blend(&mut v.clone(), k);
+            assert!(b <= least + 1e-15 && b > least - 0.5 * k, "{b} {least} {k}");
+            v.reverse();
+            v.rotate_left(n / 2);
+            assert_eq!(blend(&mut v.clone(), k), (b, g), "the order changed the blend");
+            v.push((least + k, [9.0; 3]));
+            let far = blend(&mut v, k);
+            assert!((far.0 - b).abs() < 1e-14 && len(sub(far.1, g)) < 1e-12, "past the reach");
+        }
+    }
+
+    /// Each shape: the distance is that to the nearest point of the surface, and the
+    /// gradient is the unit direction away from it.
+    #[test]
+    fn a_shape_gives_the_true_distance() {
+        let mut r = Rng(3);
+        for s in [
+            Shape::Sphere(0.6),
+            Shape::Box([0.5, 0.3, 0.7]),
+            Shape::Cone(0.6, 0.2, 0.5),
+            Shape::Cone(0.4, 0.0, 0.8),
+            Shape::Ellipsoid([0.9, 0.2, 0.5]),
+            Shape::Ellipsoid([0.3, 0.3, 0.8]),
+        ] {
+            for i in 0..3000 {
+                // some points on the planes and axes of symmetry
+                let mut p = r.point(1.2);
+                if i % 5 < 3 {
+                    p[i % 5] = 0.0;
+                }
+                if i % 25 == 0 {
+                    p[1] = 0.0;
+                }
+                let (d, g) = s.eval(p);
+                assert!((len(g) - 1.0).abs() < 1e-9, "{s:?} at {p:?}: gradient {g:?}");
+                // the foot point is on the surface, and nothing nearer is
+                let foot = sub(p, mul(g, d));
+                assert!(s.eval(foot).0.abs() < 1e-7, "{s:?} at {p:?}: {}", s.eval(foot).0);
+                let q = add(p, r.point(0.4));
+                assert!((s.eval(q).0 - d).abs() <= len(sub(q, p)) + 1e-9, "{s:?}: slope > 1");
+            }
+        }
     }
 
     #[test]
-    fn close_fills_a_narrow_slot_and_keeps_convex_faces() {
-        // a box with a slot narrower than the ball diameter: closing must
-        // fill the slot (the ball cannot enter it), and the outer faces —
-        // convex — must stay put to a voxel of grid drift.
-        let mut m = crate::csg::boolean(
+    fn triangles_give_the_distance_of_the_box_that_they_bound() {
+        let (t, s) = (
+            Tris::new(&bm_box([-0.5, -0.3, -0.7], [0.5, 0.3, 0.7])),
+            Shape::Box([0.5, 0.3, 0.7]),
+        );
+        let mut r = Rng(4);
+        for i in 0..3000 {
+            let mut p = r.point(1.0);
+            if i % 4 == 0 {
+                // a ray through the diagonal and the edges of the faces
+                p = [0.5 * p[0].signum(), 0.3 * p[1].signum(), p[2]];
+            }
+            let (a, b) = (t.eval(p).0, s.eval(p).0);
+            assert!((a - b).abs() < 1e-6, "{p:?}: {a} {b}");
+        }
+    }
+
+    #[test]
+    fn overlapped_shells_read_as_their_union() {
+        let mut m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        m.extend(&bm_box([0.0, -1.0, -1.0], [2.0, 1.0, 1.0]));
+        let t = Tris::new(&m);
+        assert!(t.eval([0.5, 0.0, 0.0]).0 < 0.0 && t.eval([1.5, 0.0, 0.0]).0 < 0.0);
+        assert!(t.eval([2.5, 0.0, 0.0]).0 > 0.0);
+    }
+
+    #[test]
+    fn principal_axes_give_the_image_of_the_ball() {
+        let c = [[1.0, 0.3, 0.0], [0.2, 2.0, 0.5], [0.0, -0.4, 0.7]];
+        let (a, l) = principal(c);
+        let mut r = Rng(5);
+        for _ in 0..200 {
+            let u = r.point(1.0);
+            let u = mul(u, 1.0 / len(u));
+            let p = add(add(mul(c[0], u[0]), mul(c[1], u[1])), mul(c[2], u[2]));
+            let s: f64 = (0..3).map(|i| (dot(a[i], p) / l[i]).powi(2)).sum();
+            assert!((s - 1.0).abs() < 1e-12, "{s}");
+        }
+    }
+
+    #[test]
+    fn a_surface_is_closed_and_keeps_an_edge() {
+        let f = ball([0.0; 3], 1.0);
+        let m = extract(&f, 0.05);
+        assert_closed(&m);
+        let want = 4.0 / 3.0 * std::f64::consts::PI;
+        assert!((m.signed_volume() / want - 1.0).abs() < 1e-3);
+        // a turned cube: the lattice does not see its edges, the tangent planes do
+        let t = 0.4f64;
+        let axes = [[t.cos(), t.sin(), 0.], [-t.sin(), t.cos(), 0.], [0., 0., 1.]];
+        let f = Soft::Shape(Rigid { origin: [0.1, 0.2, 0.3], axes }, Shape::Box([0.5; 3]));
+        let m = extract(&f, 0.05);
+        assert_closed(&m);
+        assert!((m.signed_volume() - 1.0).abs() < 2e-3, "{}", m.signed_volume());
+    }
+
+    /// The order of the pieces does not move a vertex, and three orders of a chain are
+    /// one solid.
+    #[test]
+    fn a_chain_of_blends_has_no_order() {
+        let at = [[0.35, 0.0, 0.0], [-0.175, 0.3031, 0.0], [-0.175, -0.3031, 0.0]];
+        let chain = |o: [usize; 3]| {
+            let ab = Soft::smooth(vec![ball(at[o[0]], 0.3), ball(at[o[1]], 0.3)], 0.3);
+            let f = Soft::smooth(vec![ab, ball(at[o[2]], 0.3)], 0.3);
+            extract(&f, 0.03)
+        };
+        let (a, b, c) = (chain([0, 1, 2]), chain([1, 2, 0]), chain([2, 0, 1]));
+        assert_closed(&a);
+        assert_eq!(a.pos, b.pos);
+        assert_eq!(a.pos, c.pos);
+    }
+
+    /// The solid of a chain does not lose volume with its length (AF-179).
+    #[test]
+    fn a_long_chain_keeps_its_volume() {
+        let mut f = ball([0.0; 3], 0.1);
+        for i in 1..10 {
+            f = Soft::smooth(vec![f, ball([0.08 * i as f64, 0.0, 0.0], 0.1)], 0.04);
+        }
+        let (a, b) = (extract(&f, f.voxel()).signed_volume(), extract(&f, 0.002).signed_volume());
+        assert!((a / b - 1.0).abs() < 3e-3, "{a} {b}");
+    }
+
+    #[test]
+    fn a_small_reach_gives_the_union() {
+        let v = |k: f64| {
+            let f = Soft::smooth(vec![ball([0.0; 3], 0.5), ball([0.6, 0.0, 0.0], 0.5)], k);
+            extract(&f, 0.02).signed_volume()
+        };
+        let u = Soft::union(vec![ball([0.0; 3], 0.5), ball([0.6, 0.0, 0.0], 0.5)]);
+        let u = extract(&u, 0.02).signed_volume();
+        assert!(v(0.2) > v(0.05) && v(0.05) > u);
+        assert!((v(1e-4) / u - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_rigid_motion_moves_the_solid() {
+        let (c, s) = (0.8, 0.6);
+        let turn = |p: Vec3| [c * p[0] - s * p[1] + 0.3, s * p[0] + c * p[1], p[2] - 0.2];
+        let mk = |go: bool| {
+            let at = |p: Vec3| if go { turn(p) } else { p };
+            let axes = if go { [[c, s, 0.], [-s, c, 0.], [0., 0., 1.]] } else { FLAT.axes };
+            let cone = Soft::Shape(Rigid { origin: at([0.0; 3]), axes }, Shape::Cone(0.3, 0.1, 0.5));
+            let sq = Soft::Shape(
+                Rigid { origin: at([0.2, 0.0, 0.3]), axes },
+                Shape::Ellipsoid([0.3, 0.1, 0.2]),
+            );
+            Soft::smooth(vec![cone, sq], 0.1)
+        };
+        let (a, b) = (mk(false), mk(true));
+        let mut r = Rng(6);
+        for _ in 0..500 {
+            let p = r.point(1.0);
+            assert!((a.eval(p).0 - b.eval(turn(p)).0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn offset_grows_and_shrinks_a_solid() {
+        let m = extract(&Soft::Tris(Tris::new(&bm_sphere(1.0))).offset(0.3), 0.05);
+        for p in &m.pos {
+            assert!((len(*p) - 1.3).abs() < 0.02, "{p:?}");
+        }
+        // a blend has no true distance, so the offset measures it again
+        let two = Soft::smooth(vec![ball([0.0; 3], 0.4), ball([0.5, 0.0, 0.0], 0.4)], 0.2);
+        let grown = extract(&two, 0.02).signed_volume();
+        let back = two.offset(0.1).distance().offset(-0.1);
+        let back = extract(&back, 0.02).signed_volume();
+        assert!((back / grown - 1.0).abs() < 0.01, "{back} {grown}");
+    }
+
+    #[test]
+    fn offset_can_consume_the_solid() {
+        let b = |s| Soft::Shape(FLAT, Shape::Box([s; 3]));
+        assert!(surface(&b(0.1).offset(-0.2)).tris.is_empty());
+        let t = Soft::Tris(Tris::new(&bm_box([-0.1; 3], [0.1; 3])));
+        assert!(surface(&t.offset(-0.2)).tris.is_empty());
+    }
+
+    /// A slot narrower than the ball fills, and the outer faces stay.
+    #[test]
+    fn a_fillet_fills_a_narrow_slot() {
+        let m = crate::csg::boolean(
             &bm_box([0.0, 0.0, 0.0], [2.0, 1.0, 1.0]),
             &bm_box([0.9, -0.1, 0.5], [1.1, 1.1, 1.1]),
             "diff",
         )
         .unwrap()
         .unwrap();
-        m.recalc_normals();
-        let v0 = volume(&m);
-        let out = close(&m, 0.2);
-        let v1 = volume(&out);
-        // the slot holds 0.2·1·0.5 = 0.1 of volume; the grid's half-voxel
-        // bias is an order smaller
-        assert!(v1 > v0 + 0.05, "closing must fill the slot: {v0} -> {v1}");
-        // probe the sign at the slot's centre on a fresh fine grid
-        let probe = Grid::from_mesh(&out, 0.02, 4);
-        let idx = |p: f64, k: usize| ((p - probe.origin[k]) / probe.voxel).round() as usize;
-        let at = |x: f64, y: f64, z: f64| {
-            probe.data[(idx(z, 2) * probe.dims[1] as usize + idx(y, 1))
-                * probe.dims[0] as usize
-                + idx(x, 0)]
-        };
-        assert!(at(1.0, 0.5, 0.75) < 0.0, "slot centre must fill: {}", at(1.0, 0.5, 0.75));
-        // a convex corner does not balloon past 1.5 voxels of drift
-        let vox = (0.2f64 * 0.35).max(6.0f64.sqrt() / 150.0);
-        let (lo, hi) = aabb(&out).unwrap();
-        for (k, l) in lo.iter().enumerate() {
-            assert!(*l > -1.5 * vox, "lo[{k}]={l}");
+        let f = Soft::Tris(Tris::new(&m)).close(0.2);
+        assert!(f.eval([1.0, 0.5, 0.75]).0 < 0.0, "the slot is empty");
+        let out = surface(&f);
+        assert_closed(&out);
+        for p in &out.pos {
+            for (k, hi) in [2.0, 1.0, 1.0].into_iter().enumerate() {
+                assert!(p[k] > -1e-6 && p[k] < hi + 1e-6, "{p:?} left the box");
+            }
         }
-        assert!((hi[0] - 2.0).abs() < 1.5 * vox, "hi[0]={}", hi[0]);
-        assert!((hi[2] - 1.0).abs() < 1.5 * vox, "hi[2]={}", hi[2]);
     }
 
+    /// The fillet of two crossed bars is an arc of the ball in each corner.
     #[test]
-    fn smin_bridges_where_a_hard_union_necks() {
-        // two touching spheres: the smooth minimum bulges the waist
-        let mut a = bm_sphere(0.5);
-        a.transform(&crate::mat4::Mat4::translate([-0.45, 0.0, 0.0]));
-        let mut b = bm_sphere(0.5);
-        b.transform(&crate::mat4::Mat4::translate([0.45, 0.0, 0.0]));
-        let hard = crate::csg::boolean(&a, &b, "union").unwrap().unwrap();
-        let out = smin(&a, &b, 0.2);
-        assert!(!out.tris.is_empty());
-        assert!(
-            volume(&out) > volume(&hard),
-            "smin must add neck volume: {} vs {}",
-            volume(&out),
-            volume(&hard)
-        );
-    }
-
-    #[test]
-    fn degenerate_column_recasts_deterministically() {
-        // a cube whose vertices sit EXACTLY on lattice points: every column
-        // through an edge hits it exactly, so the re-cast path runs. The
-        // signs must still come out watertight-consistent.
-        let m = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
-        let g1 = Grid::from_mesh(&m, 0.25, 4);
-        let g2 = Grid::from_mesh(&m, 0.25, 4);
-        assert_eq!(g1.data, g2.data, "sign pass must be deterministic");
-        // the interior lattice points must read inside despite every face,
-        // edge and vertex sitting exactly on lattice columns
-        let idx = |p: f64, k: usize| ((p - g1.origin[k]) / g1.voxel).round() as usize;
-        let at = |x: f64, y: f64, z: f64| {
-            g1.data[(idx(z, 2) * g1.dims[1] as usize + idx(y, 1)) * g1.dims[0] as usize
-                + idx(x, 0)]
-        };
-        assert!(at(0.5, 0.5, 0.5) < 0.0, "centre must be inside");
-        assert!(at(0.25, 0.25, 0.25) < 0.0, "corner-adjacent sample must be inside");
-        let out = g1.extract(0.0);
-        assert!(volume(&out) > 0.3, "cube survived extraction: vol {}", volume(&out));
+    fn a_fillet_is_the_arc_of_the_ball() {
+        let bar = |h| Soft::Shape(FLAT, Shape::Box(h));
+        let u = Soft::union(vec![bar([0.5, 0.1, 0.2]), bar([0.1, 0.5, 0.2])]);
+        let f = u.close(0.1);
+        // the ball rests at (0.2, 0.2); on the diagonal the solid ends 0.1 from it
+        let e = 0.2 - 0.1 / 2f64.sqrt();
+        assert!(f.eval([e - 2e-3, e - 2e-3, 0.0]).0 < 0.0);
+        assert!(f.eval([e + 2e-3, e + 2e-3, 0.0]).0 > 0.0);
     }
 }
