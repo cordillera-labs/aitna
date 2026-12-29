@@ -93,6 +93,15 @@ SIGN_HEADS = {"union": "∪", "difference": "∖", "intersect": "∩", "boundary
 CMP = {"<", ">", "<=", ">=", "==", "!="}
 
 
+# How the AST holds `import std "surfaces"`: the path `std:surfaces` (GRAMMAR_SPEC §3).
+STD = "std:"
+
+
+def std_path_msg(path: str) -> str:
+    """The text for `import "std:surfaces"`, the inner form of a library import."""
+    return f'write `import std "{path[len(STD):]}"` for a module of the standard library'
+
+
 def sign_forms(word: str) -> str:
     """The two forms of an operator, as each error text shows them."""
     return (f"write `{word}(a)` or `∂ a`" if word == "boundary"
@@ -316,12 +325,20 @@ class Parser:
 
     def parse_import(self) -> A.Node:
         t = self.next()  # import
-        # the path is a quoted string literal: import "lib/parts" as p
+        # the path is a quoted string literal: import "lib/parts" as p. The word `std`
+        # before it names the standard library: import std "surfaces" as sf
+        std = self.at_word("std")
+        if std:
+            self.next()
         pt = self.peek()
         if pt.kind != "STR":
             raise ParseError("import path must be a quoted string, "
                              'e.g. import "lib/parts" as p', pt.line, pt.col)
         path = self.next().val
+        if std:
+            path = STD + path
+        elif path.startswith(STD):
+            raise ParseError(std_path_msg(path), pt.line, pt.col)
         alias = ""
         if self.at_word("as"):
             self.next()

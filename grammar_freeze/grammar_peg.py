@@ -874,9 +874,11 @@ def _bare_range(toks, i):
 
 
 def p_import(toks, i):
-    if toks[i + 1].kind != 'STR':
+    std = is_word(toks[i + 1], 'std')
+    i += std
+    if toks[i + 1].kind != 'STR' or toks[i + 1].val.startswith('std:'):
         return None
-    path = toks[i + 1].val
+    path = 'std:' * std + toks[i + 1].val
     j = i + 2
     alias = None
     if is_word(toks[j], 'as') and toks[j + 1].kind == 'NAME':

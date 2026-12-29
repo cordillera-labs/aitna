@@ -78,8 +78,8 @@ pub enum ParseError {
     /// `too_deep_msg`.
     TooDeep { span: Span, kind: &'static str, depth: usize, limit: usize },
     /// A word of an operator sign that is not a correct call: `a union b`, `boundary a`,
-    /// `union(a)`. The texts are in `signcall.rs`.
-    SignWord { span: Span, message: String },
+    /// `union(a)` (the texts are in `signcall.rs`), or the inner form of a library import.
+    Refused { span: Span, message: String },
 }
 
 /// The most brackets that can be open at one token. The reference holds the same
@@ -221,7 +221,7 @@ impl ParseError {
             return ParseError::PipeAfterClause { span, key };
         }
         if let Some(message) = signcall::stray_word(toks, e.location) {
-            return ParseError::SignWord { span, message };
+            return ParseError::Refused { span, message };
         }
         if let Some(token) = juxtaposed_token(&e, toks) {
             return ParseError::Juxtaposed { span, token };
@@ -240,7 +240,7 @@ impl ParseError {
             ParseError::AppliedValue { span, .. } => *span,
             ParseError::PipeAfterClause { span, .. } => *span,
             ParseError::StrayUnit { span, .. } => *span,
-            ParseError::TooDeep { span, .. } | ParseError::SignWord { span, .. } => *span,
+            ParseError::TooDeep { span, .. } | ParseError::Refused { span, .. } => *span,
         }
     }
 
@@ -292,7 +292,7 @@ impl ParseError {
                     ),
                 }
             }
-            ParseError::SignWord { message, .. } => message.clone(),
+            ParseError::Refused { message, .. } => message.clone(),
             ParseError::TooDeep { kind, depth, limit, .. } => format!(
                 "this expression is too deep: {depth} levels of {kind}, and the limit is \
                  {limit}. Give an inner part of it a name with `let`."
@@ -323,7 +323,7 @@ impl std::fmt::Display for ParseError {
             ParseError::AppliedValue { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::PipeAfterClause { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::StrayUnit { .. } => write!(f, "parse error: {}", self.message()),
-            ParseError::TooDeep { .. } | ParseError::SignWord { .. } => write!(f, "parse error: {}", self.message()),
+            ParseError::TooDeep { .. } | ParseError::Refused { .. } => write!(f, "parse error: {}", self.message()),
         }
     }
 }
@@ -1312,8 +1312,9 @@ peg::parser! {
             / kw("once") { "once".into() }
 
         rule import_stmt() -> Stmt =
-            lo:position!() kw("import") path:str_t() alias:(kw("as") a:name_t() { a.to_string() })? hi:position!() {
-                StmtKind::Import { path: path.to_string(), alias }.spanned(span_of(spans, lo, hi))
+            lo:position!() kw("import") std:(kw("std") {})? path:str_t() alias:(kw("as") a:name_t() { a.to_string() })? hi:position!() {
+                let path = if std.is_some() { format!("{STD}{path}") } else { path.to_string() };
+                StmtKind::Import { path, alias }.spanned(span_of(spans, lo, hi))
             }
 
         // ================= dispatch =================
@@ -1561,11 +1562,29 @@ fn locate_applied_bracket(src: &str, from: u32) -> (Span, String) {
     (span, format!("'{}'", &src[span.start as usize..span.end as usize]))
 }
 
+/// How the AST holds `import std "surfaces"`: the path `std:surfaces` (GRAMMAR_SPEC §3).
+pub const STD: &str = "std:";
+
+/// The refusal of `import "std:surfaces"`, the inner form of a library import.
+fn std_path(toks: &[Tok], spans: &[(u32, u32)]) -> Option<ParseError> {
+    let i = toks.windows(2).position(
+        |w| matches!(w, [Tok::Name("import"), Tok::Str(p)] if p.starts_with(STD)),
+    )? + 1;
+    let Tok::Str(path) = toks[i] else { return None };
+    let (start, end) = spans[i];
+    let name = &path[STD.len()..];
+    let message = format!("write `import std \"{name}\"` for a module of the standard library");
+    Some(ParseError::Refused { span: Span { start, end }, message })
+}
+
 /// Parse a complete post-freeze program into its statement list.
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
     let _t = crate::timings::span(crate::timings::Stage::Parse);
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
     check_depth(&toks, &spans)?;
+    if let Some(e) = std_path(&toks, &spans) {
+        return Err(e);
+    }
     let mut stmts = aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     if let Some(from) = find_applied_value(&stmts) {
         let (span, token) = locate_applied_bracket(src, from);
@@ -1573,7 +1592,7 @@ pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
     }
     if signcall::present(&toks) {
         signcall::lower(&mut stmts)
-            .map_err(|(span, message)| ParseError::SignWord { span, message })?;
+            .map_err(|(span, message)| ParseError::Refused { span, message })?;
     }
     if src.contains("hull") || src.contains("fill") {
         crate::level::mark(&stmts);
@@ -1594,7 +1613,7 @@ pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
     }
     if signcall::present(&toks) {
         signcall::lower_one(&mut expr)
-            .map_err(|(span, message)| ParseError::SignWord { span, message })?;
+            .map_err(|(span, message)| ParseError::Refused { span, message })?;
     }
     Ok(expr)
 }

@@ -123,6 +123,7 @@ pub mod shade;
 pub mod shader;
 mod signature_table;
 mod signcall;
+mod std_library;
 mod signatures;
 pub mod solidify;
 /// Blender-free face-selector synthesis for IDE paint authoring.
