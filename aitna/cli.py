@@ -13,8 +13,8 @@ Severity tiers: error > warn > improve > style.
 - warnings and improvements are ON by default.
 - --no-improve  suppresses I-* improvement suggestions.
 - --style=RULES turns ON opt-in S-* style rules (comma-separated). Style is OFF
-  unless requested. Individual rules: bevel, smooth, namedargs, consts, annotate,
-  naming, magic. Profiles: art (=bevel,smooth), house (=namedargs,consts,annotate,
+  unless requested. Individual rules: bevel, namedargs, consts, annotate,
+  naming, magic. Profiles: art (=bevel), house (=namedargs,consts,annotate,
   naming,magic), all. e.g. --style=house  or  --style=bevel,consts  or  --style=all.
 """
 import sys
