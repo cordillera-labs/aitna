@@ -42,6 +42,9 @@ MARGIN = 4                      # `atlas::MARGIN`
 MIN_PX = 256                    # `atlas::MIN_PX`
 SUBSAMPLES = 2                  # `atlas::SUBSAMPLES`
 AUTO_MAX_PX = 1024              # `texbake::AUTO_MAX_PX`
+AUTO_HOLD = 0.25                # `texbake::AUTO_HOLD`
+EDGE_HOLD = 0.5                 # `texbake::EDGE_HOLD`
+FINE_MAX_PX = 4096              # `texbake::FINE_MAX_PX`
 TILE_PX = 256                   # `texbake::PX`
 DECAL_MARGIN = 1.25             # `finish::DECAL_MARGIN`
 CHUNK = 1 << 18                 # points per numpy evaluation
@@ -160,6 +163,9 @@ def auto_resolution(spec) -> int:
     per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
            "voronoi": 40.0}.get(spec["kind"], 28.0)
     need = max(math.ceil(spec["scale"] * per), TILE_PX)
+    fine = need * (EDGE_HOLD if spec["kind"] in ("checker", "dots", "grid") else AUTO_HOLD)
+    if fine > AUTO_MAX_PX:          # 1024 cannot hold it: a larger tile
+        return 1 << math.ceil(math.log2(int(min(fine, FINE_MAX_PX))))
     n = int(min(need, AUTO_MAX_PX))
     p = 1
     while p < n:
