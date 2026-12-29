@@ -976,14 +976,16 @@ impl PhaseMemo {
         let values: Vec<f64> = std::iter::once(new[0]).chain(new[..lanes].iter().copied()).collect();
         let (rests, branches) = crate::branch::record(lanes, || compile(&values));
         let mut rests = rests?;
-        let took = if rests.len() > 1 {
+        if lanes > 0 {
             rests.remove(0);
-            0
-        } else {
-            self.alone.insert(channel.to_string());
-            lanes
-        };
-        for ((v, r), b) in new.iter().zip(rests).zip(&branches[took..]) {
+            if rests.is_empty() {
+                // The signature outside the lanes is not complete, so the next step
+                // compiles this value again, with no lanes.
+                self.alone.insert(channel.to_string());
+                return Ok(true);
+            }
+        }
+        for ((v, r), b) in new.iter().zip(rests).zip(&branches) {
             let key = (channel.to_string(), v.to_bits());
             self.branches.insert(key.clone(), *b);
             self.rests.insert(key, r);
