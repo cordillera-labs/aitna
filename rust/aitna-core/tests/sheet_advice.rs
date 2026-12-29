@@ -66,11 +66,11 @@ fn a_sheet_on_a_face_becomes_a_decal() {
 fn a_sheet_that_a_decal_cannot_replace_gets_a_thickness() {
     let on = |at: &str| format!("attach b to:{FACE} at:{at}");
     let glass = "finish b with:material(transmission: 1)";
-    let rider = format!("part c = cube(0.1) |> move((0, 0, 0.05))\n  attach c to:(b @ center)");
+    let rider = "part c = cube(0.1) |> move((0, 0, 0.05))\n  attach c to:(b @ center)";
     for (part, seat, rest) in [
         ("part b = disc(0.3)", on("(0.95, 0.5)"), ""),   // past the edge
         ("part b = disc(0.3)", on("(0.5, 0.5)"), glass), // see-through
-        ("part b = disc(0.3)", on("(0.5, 0.5)"), &rider), // another part stands on it
+        ("part b = disc(0.3)", on("(0.5, 0.5)"), rider), // another part stands on it
         ("part b = ngon(6, 0.3)", on("(0.5, 0.5)"), ""), // no mark has this shape
         ("part b = quad(0.3, 0.1)", format!("{} roll:0.5", on("(0.5, 0.5)")), ""),
     ] {
