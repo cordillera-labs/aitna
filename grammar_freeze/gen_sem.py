@@ -682,6 +682,15 @@ BOUNDARY = [
      "E-CONSTR"),
     ("endless_shape", "leg = shape {\n  part a = cube(1)\n  part b = leg() |> move((1, 0, 0))\n}\n",
      "E-CONSTR"),
+    # AF-54: a name of a member has the type of the member
+    ("attach_named_axis_port", "leg = shape {\n  part p = cube(0.1)\n  anchor pin = axis(segment((0, 0, 0), "
+     "(0, 0, 1)))\n}\nx = shape {\n  part a = leg()\n  part q = cube(0.1)\n  let v = a.pin\n  attach q to:v\n}\n",
+     "E-DOF"),
+    # AF-60: the names in `at:` and `roll:` of an `attach` resolve, and `at:` is a pair
+    ("attach_at_center", "x = shape {\n  part b = cube(1)\n  surface top = planar(normal: (0, 0, 1)) on b\n  part q = cube(0.2)\n  attach q to:top at:center\n}\n", "E-ARG"),
+    ("attach_at_number", "x = shape {\n  part b = cube(1)\n  surface top = planar(normal: (0, 0, 1)) on b\n  part q = cube(0.2)\n  attach q to:top at:0.5\n}\n", "E-ARG"),
+    ("attach_at_unknown", "x = shape {\n  part b = cube(1)\n  surface top = planar(normal: (0, 0, 1)) on b\n  part q = cube(0.2)\n  attach q to:top at:(0.5, half)\n}\n", "E-NAME"),
+    ("attach_roll_unknown", "x = shape {\n  part b = cube(1)\n  surface top = planar(normal: (0, 0, 1)) on b\n  part q = cube(0.2)\n  attach q to:top at:(0.5, 0.5) roll:half\n}\n", "E-NAME"),
     ("vec_slot_arity_box_min", "d = box(min:(0,0), max:(1,1,1))\n", "E-ARG"),
     # STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29): `scatter`'s
     # `scale:` is documented as a (lo, hi) PAIR — a 3rd+ component used to be

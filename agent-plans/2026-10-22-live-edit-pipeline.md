@@ -345,6 +345,30 @@ over 373 programs. The other 35 programs make no mesh: 24 parser cases, 3 librar
 and 8 flat corpus copies that find no library. The IDE examples hold their libraries, so
 they cover 5 of the 8.
 
+### 2.3.3 A part in its own frame (2026-12-29, the same container, evidence only)
+
+The key of 2.3.2 held the place of a part. Now a part realizes in its own frame and the
+key holds its shape (DECISIONS, "A part is realized in its own frame"). The first frame
+build in Node, in milliseconds, medians of 3 to 9 runs in turn. Rows without a mark come
+from a prototype with the same output; the two marked rows are from the final code.
+
+| Build | Cache of 2.3.2 | Own frame |
+|---|---|---|
+| `hexapod`, first build | 1288 | 702 |
+| `planetary_gearbox`, first build | 880 | 716 |
+| `sensor_tower`, first build | 2164 | 1760 |
+| `iris_hatch`, first build | 962 | 888 |
+| `portal_harbor_crane`, first build | 714 | 619 |
+| `solar_concentrator`, first build | 681 | 629 |
+| `night_runner`, first build (final) | 1894 | 1867 |
+| `hexapod`, `ride_height` | 1084 | 362 |
+| `iris_hatch`, `housing_depth` | 495 | 228 |
+| `portal_harbor_crane`, `portal_height` | 332 | 231 |
+| `night_runner`, `body_width` (final) | 1561 | 1574 |
+
+`night_runner` has few equal shapes, so it gains nothing. Its wasm memory after three
+builds is 181 MB, and it was 188 MB.
+
 ### 2.4 Bundle size and the wasm profile (2026-10-24, `kalliope`, evidence only)
 
 The IDE wasm bundle was 1.31 MB after brotli, against the soft budget of
@@ -566,7 +590,7 @@ Each step is measured against §1 before the next one starts.
    of that input:
    - a part's mesh, keyed by the hash of its IR subtree and the realize
      settings (BUILT 2026-12-28 for the build session, with the whole input as the
-     key; DECISIONS, "The mesh cache keys a part by its whole payload");
+     key; DECISIONS, "The mesh cache keys a shape by its whole payload");
    - a material's bake, keyed by its texture tree, its charts and the bake
      size;
    - a review pair's verdict, keyed by the two parts' hashes.

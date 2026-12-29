@@ -160,6 +160,7 @@ eval__programs__fuel_depot.aitna ACCEPT
 eval__programs__galvanized_pipe.aitna ACCEPT
 eval__programs__gantry_arm.aitna ACCEPT
 eval__programs__gantry_dolly.aitna ACCEPT
+eval__programs__garden_rock_pair.aitna ACCEPT
 eval__programs__gauge_pod.aitna ACCEPT
 eval__programs__gauge_tick_dial.aitna ACCEPT
 eval__programs__gauges.aitna ACCEPT
@@ -184,6 +185,7 @@ eval__programs__harbor_searchlight.aitna ACCEPT
 eval__programs__hazard_bollard.aitna ACCEPT
 eval__programs__hazard_pad_tile.aitna ACCEPT
 eval__programs__hazard_rail.aitna ACCEPT
+eval__programs__height_adjustable_perch.aitna ACCEPT
 eval__programs__hexapod.aitna ACCEPT
 eval__programs__hologram_conduit_cube.aitna ACCEPT
 eval__programs__hull_detail_panel.aitna ACCEPT
@@ -217,6 +219,7 @@ eval__programs__lib__radar.aitna ACCEPT
 eval__programs__lib__sensor.aitna ACCEPT
 eval__programs__lib__turret.aitna ACCEPT
 eval__programs__linear_probe.aitna ACCEPT
+eval__programs__link_plate_set.aitna ACCEPT
 eval__programs__loader_arm.aitna ACCEPT
 eval__programs__loader_arm_v2.aitna ACCEPT
 eval__programs__loft_probe.aitna ACCEPT
@@ -265,6 +268,7 @@ eval__programs__radar_sentry.aitna ACCEPT
 eval__programs__radar_turret.aitna ACCEPT
 eval__programs__radial_bare_probe.aitna ACCEPT
 eval__programs__radiator_bank.aitna ACCEPT
+eval__programs__raked_trail_sign.aitna ACCEPT
 eval__programs__raw_stamp_probe.aitna ACCEPT
 eval__programs__reactor_core.aitna ACCEPT
 eval__programs__reactor_drum_label.aitna ACCEPT
@@ -279,11 +283,13 @@ eval__programs__relay_cabinet.aitna ACCEPT
 eval__programs__relay_mast_kit.aitna ACCEPT
 eval__programs__revolve_probe.aitna ACCEPT
 eval__programs__revolve_seat_probe.aitna ACCEPT
+eval__programs__ridge_tent.aitna ACCEPT
 eval__programs__ring_bare_probe.aitna ACCEPT
 eval__programs__ring_on_face_probe.aitna ACCEPT
 eval__programs__river_kayak.aitna ACCEPT
 eval__programs__rivet_field_panel.aitna ACCEPT
 eval__programs__riveted_bulkhead.aitna ACCEPT
+eval__programs__rocker_link.aitna ACCEPT
 eval__programs__rusted_oil_drum.aitna ACCEPT
 eval__programs__rusty_water_tank.aitna ACCEPT
 eval__programs__rusty_water_tank_v2.aitna ACCEPT
@@ -305,6 +311,7 @@ eval__programs__sensor_mast.aitna ACCEPT
 eval__programs__sensor_mast_array.aitna ACCEPT
 eval__programs__sensor_tower.aitna ACCEPT
 eval__programs__service_bot.aitna ACCEPT
+eval__programs__shade_sail.aitna ACCEPT
 eval__programs__shattered_boulder.aitna ACCEPT
 eval__programs__sheared_monolith.aitna ACCEPT
 eval__programs__signal_board.aitna ACCEPT

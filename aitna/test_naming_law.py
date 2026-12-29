@@ -696,23 +696,6 @@ SYNTAX = [
 ]
 
 KNOWN = [
-    Row("AF-49", "the default of a `param` reads a `let` of its shape: an instance of the "
-        "shape cannot find it", BOTH,
-        lambda s: s.root == "param:default" and s.shape in s.prog.instanced,
-        shape("  part a = pin()", PIN % "0.2"), shape("  part a = pin()", PIN % "r0")),
-    Row("AF-54", "`joint … to:` a named direction of a Frame: the Python checker refuses it",
-        PY, lambda s: s.root == "hinge:to" and len(s.path) == 1 and s.kind == "FieldAcc"
-        and s.node.name in ("normal", "up", "right"),
-        *pair(D + "  part q = cube(0.1)\n"
-              "  let f = frame(origin: (0, 0, 1), normal: (0, 1, 0))\n", "f.normal",
-              "  joint k = hinge q to:%s -> s = d")),
-    Row("AF-25-weld", "`weld(group(v))` of a named list", BOTH,
-        lambda s: s.kind == "ListLit" and s.slot == "group#0"
-        and ("weld#0" in s.path or "|>left" in s.path),
-        *pair("", "[cube(1), sphere(1)]", "  part p = weld(group(%s))")),
-    Row("AF-25", "a named list: Rust cannot evaluate a list", RS,
-        lambda s: s.kind == "ListLit" and s.slot.endswith("#0"),
-        *pair("", "[cube(1), sphere(1)]", "  part p = group(%s)")),
     Row("AF-25-of", "`of v` of a named list", BOTH,
         lambda s: s.kind == "ListLit" and s.slot.endswith(" of"),
         *pair("", "[cube(0.1), sphere(0.1)]",
@@ -791,6 +774,20 @@ HOLDS = {
               "  joint k = hinge q to:(axis(segment((0, 0, 0.36), (1, 0, 0.52)))) -> s = d"),
         shape(D + "  part q = cube(0.1)\n  joint k = hinge q to:v -> s = d",
               "let v = axis(segment((0, 0, 0.36), (1, 0, 0.52)))\n")),
+    "AF-25": pair("", "[cube(1), sphere(1)]", "  part p = group(%s)"),
+    "AF-25, a polygon": pair("", "[(0, 0), (1, 0), (0, 1)]", "  part p = polygon(%s) |> extrude(1)"),
+    "AF-25, a weld": pair("", "[cube(1), sphere(1)]", "  part p = weld(%s)"),
+    "AF-25, a weld of a group": pair("", "[cube(1), sphere(1)]", "  part p = weld(group(%s))"),
+    "AF-25, in a block": (
+        shape(TWO % "group([cube(1 + i), sphere(1)])"),
+        shape("  part p = map(count: 2) of { i: index ->\n    let v = [cube(1 + i), sphere(1)]\n"
+              "    result group(v) }")),
+    "AF-49": (shape("  part a = pin()", PIN % "0.2"), shape("  part a = pin()", PIN % "r0")),
+    "AF-49, a name of the caller": (
+        shape("  let r0 = 0.4\n  part a = pin()", PIN % "0.2"),
+        shape("  let r0 = 0.4\n  part a = pin()", PIN % "r0")),
+    "AF-54": pair(D + "  part q = cube(0.1)\n  let f = frame(origin: (0, 0, 1), normal: (0, 1, 0))\n",
+                  "f.normal", "  joint k = hinge q to:%s -> s = d"),
     "AF-43": pair("", CUT % 0.5, "  part b = sphere(1) ∩ halfspace(%s)"),
     "AF-43, two hops": (
         shape(f"  part b = sphere(1) ∩ halfspace({CUT % 0.5})"),

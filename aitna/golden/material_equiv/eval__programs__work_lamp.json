@@ -125,7 +125,7 @@
     "holder": {
       "slots": [
         {
-          "area": 0.00305092284,
+          "area": 0.00305092316,
           "area_fraction": 1.0,
           "name": "LampRubber",
           "pbr": {
@@ -145,7 +145,7 @@
           }
         }
       ],
-      "total_area": 0.00305092284
+      "total_area": 0.00305092316
     },
     "liner": {
       "slots": [

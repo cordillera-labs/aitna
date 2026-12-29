@@ -1,0 +1,24 @@
+# Flat steel rocker link. Units are metres. The plate lies in XY, from z = 0 to
+# z = plate_thickness. The big end is at the origin and the small end is on +X.
+# The link rocks about the pin hole of the big end.
+rocker_link = shape {
+  let plate_thickness: distance = 0.012
+  let big_end_radius: distance = 0.050
+  let small_end_radius: distance = 0.025
+  let pin_centre_distance: distance = 0.200     # between the centres of the two ends
+  let big_bore_radius: distance = 0.020
+  let small_bore_radius: distance = 0.010
+
+  # The convex hull of the two end discs gives the straight tangent edges.
+  let outline: Surface = hull([disc(big_end_radius), disc(small_end_radius) |> move((pin_centre_distance, 0, 0))])
+  let big_bore: Surface = disc(big_bore_radius)
+  let small_bore: Surface = disc(small_bore_radius) |> move((pin_centre_distance, 0, 0))
+
+  part link = outline ∖ big_bore ∖ small_bore |> extrude(plate_thickness)
+
+  anchor pivot_axis = axis(segment((0, 0, 0), (0, 0, plate_thickness)))
+  joint rock = hinge link to:pivot_axis -> swing: angle in -0.6..0.6 rest: 0
+
+  let steel: Material = material(base_colour:(0.55, 0.58, 0.62), metallic:1.0, roughness:0.35)
+  finish link with:steel
+}
