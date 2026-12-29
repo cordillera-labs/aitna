@@ -1,0 +1,28 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.013268541179537447,
+      "parts": [
+        "base__stem",
+        "pod__collar"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "base__plinth",
+    "base__stem",
+    "pod__body",
+    "pod__collar",
+    "pod__lens"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gimbal_lamp.aitna",
+  "shape": "gimbal_lamp",
+  "tier": "mechanism"
+}

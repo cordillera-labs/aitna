@@ -1,0 +1,36 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.027733300484251582,
+      "parts": [
+        "dish",
+        "head"
+      ],
+      "rest": 0.02420107500608145,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.04632867538272387,
+      "parts": [
+        "dish",
+        "pedestal"
+      ],
+      "rest": 0.029540122089029994,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "dish",
+    "head",
+    "pedestal"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lib/radar.aitna",
+  "shape": "scanner",
+  "tier": "mechanism"
+}

@@ -1,0 +1,20 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 54,
+  "ok": true,
+  "parts": [
+    "a_grid",
+    "b_negative",
+    "c_voronoi",
+    "d_poisson",
+    "e_default_normal",
+    "f_axis",
+    "g_collapsed",
+    "h_tie"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/panel_probe.aitna",
+  "shape": "panel_probe",
+  "tier": "mechanism"
+}

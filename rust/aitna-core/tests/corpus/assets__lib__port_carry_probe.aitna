@@ -1,0 +1,39 @@
+# Neutral rig fixture (aitna's own test asset, not a library mechanism).
+# A PORT CARRIES (opsem section 5): a member mounted on a port of an instance rides
+# the part of that instance the port sits on. One member per case; a test poses the
+# rig and requires each one to stay fixed to its host.
+link = shape {
+  param bend: angle in 0..1.5 = 0
+  part base = box((-0.05, -0.05, 0), (0.05, 0.05, 0.02))
+  part arm = box((-0.02, 0, 0.03), (0.02, 0.3, 0.05))
+  anchor foot = (planar(normal: (0, 0, -1)) on base) @ center
+  anchor pad = (planar(normal: (0, 1, 0)) on arm) @ center
+  anchor deck = planar(normal: (0, 0, 1)) on arm
+  joint swing = hinge arm to:axis(segment((-0.02, 0, 0.04), (0.02, 0, 0.04))) -> a = bend
+}
+
+port_carry_probe = shape {
+  param a: angle in 0..1.5 = 0.4
+  param b: angle in 0..1.5 = 0.3
+  param c: angle in 0..1.5 = 0.2
+  param turn: angle in 0..3 = 0.5
+  part ground = box((-1, -1, -0.05), (1, 1, 0))
+  part first = link(bend: a)
+  attach first to:((planar(normal: (0, 0, 1)) on ground) @ center) by:first.foot
+  part second = link(bend: b)  # an instance on a moving port
+  attach second to:first.pad by:second.foot
+  part third = link(bend: c)  # and one more: the chain accumulates
+  attach third to:second.pad by:third.foot
+  part plate = box((-0.03, -0.03, 0), (0.03, 0.03, 0.01))  # a plain part
+  attach plate to:third.pad
+  part button = cyl(0.01, 0.01)  # a part on that part
+  attach button to:((planar(normal: (0, 0, 1)) on plate) @ center)
+  part studs = grid(rows: 1, cols: 3, spread: (20%..80%, 50%..50%)) on (first.deck) of { cube(0.01) }  # a bank on a port
+  part head = link(bend: b)  # its own joint on a moving port
+  joint pan = spin head to:second.pad by:head.foot -> p = turn
+  part lamp = cube(0.015)  # on a port of that head
+  attach lamp to:head.pad
+  attach link(bend: c) to:(first.deck @ (0.5, 0.2)) by:foot  # an anonymous subject
+  part sign = box((-0.02, -0.02, 0), (0.02, 0.02, 0.01))  # a port that stays put
+  attach sign to:third.foot
+}

@@ -10,7 +10,10 @@ tier BELOW that, where byte-exactness is physically unavailable:
     agreement, whatever kernel the port picks.
   * A different CSG kernel triangulates the SAME solid differently by design
     (`DECISIONS.md`, "Geometry backend: a MESH kernel"). Bug-for-bug Blender
-    triangulation is a declared non-goal.
+    triangulation of a PLANAR face is a declared non-goal. The split of a
+    NON-PLANAR quad is not free: each diagonal is a different surface, so both
+    realizers use one rule (`DECISIONS.md`, "A non-planar quad splits at the
+    first corner of its loop").
 
 So the contract this file enforces is `mesh == denote(ir)` within ε, measured on
 properties of the SOLID rather than of its triangulation. The metric set is
@@ -121,8 +124,11 @@ Rules the contract fixes, each because a reader could otherwise choose wrong:
      solid, so the divergence-theorem volume is POSITIVE. A negative-determinant
      transform must be compensated by reversing the winding, not left to the
      consumer (this file does exactly that on the Blender side).
-  3. **Triangles only.** No quads, no n-gons. The realizer owns its own
-     triangulation; the metrics are triangulation-invariant by construction.
+  3. **Triangles only.** No quads, no n-gons. The realizer owns the
+     triangulation of a PLANAR face; the volume and the probe distances do not
+     depend on it. They DO depend on the diagonal of a non-planar quad, so the
+     realizer must split that quad by the shared rule (`DECISIONS.md`, "A
+     non-planar quad splits at the first corner of its loop").
   4. **f64 JSON numbers.** The Rust realizer computes in f64. Do NOT round to f32
      to "match Blender" — the f32 floor is the REFERENCE's limitation, and
      matching it would throw away precision the gate could otherwise use.
@@ -143,8 +149,8 @@ scale, so every tolerance is scale-relative and no asset needs a hand-tuned numb
 
   metric        gated  tolerance                     why this number
   -----------   -----  ---------------------------   --------------------------------
-  volume        yes    |V_ref| * 1e-4,               A retriangulation of the same
-                       floor 1e-9 * diag**3          surface changes the divergence
+  volume        yes    |V_ref| * 1e-4,               A retriangulation of a PLANAR
+                       floor 1e-9 * diag**3          face changes the divergence
                                                      integral by EXACTLY zero, so a
                                                      different kernel is not a source
                                                      of volume error. The real sources
@@ -178,7 +184,8 @@ scale, so every tolerance is scale-relative and no asset needs a hand-tuned numb
                                                      as loose as the volume tolerance:
                                                      volume absorbs seam
                                                      retriangulation, a probe distance
-                                                     does not.
+                                                     does not. The other diagonal of a
+                                                     non-planar quad moves both.
   ref_tris      NO     recorded only                 Triangulation is kernel-dependent
   ref_verts     NO     recorded only                 by ratified decision. Recorded for
                                                      review context (a golden whose
@@ -298,63 +305,23 @@ TOL_PROBE_REL = 1.0e-4          # times diag
 # pinned here by exact key so it cannot hide inside the FAIL count, and so a pin
 # that stops firing is itself reported. (rel, part, metric) -> why.
 # Expected first occupants: the SDF trio (see the docstring).
-# First occupants (2026-08-03, the P4 boolean port): the CONTACT-RETENTION
-# class. In `a ∪ b` where the operands share no volume and meet on a face of
-# positive area, Blender's f32 EXACT solver RETAINS the interior contact face
-# (two components, the wall still inside); the exact kernel dissolves it (one
-# solid). The retention is a single-precision accident, not a semantic: the
-# SAME source shape (`sensor_mast_array`'s `head`) bakes to 2 components in
-# one pose and 1 in the other, and no port-side rule reproduces both
-# (measured — a "concatenate when disjoint" law fixes one part and breaks
-# four others). The kernel's answer is the mathematically sound union, so the
-# pin excuses the reference's artifact, per metric: the integer topology on
-# all five parts, plus `probe_dist` on the two parts where a probe point
-# reads the retained interior wall itself (probe 60 of `lower_pod__pan_base`
-# sits 0.0056 above the z=1.44 contact plane — the golden records the wall's
-# distance to six figures). Volume and AABB stay gated on every one.
-_CONTACT_RETENTION = ("a ∪ b joined on a positive-area contact face with no "
-                      "shared volume — Blender's f32 EXACT solver retains the "
-                      "interior face, the exact kernel dissolves it")
-KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {
-    ("aitna/eval/programs/gondola_line.aitna", "gondola", "components"):
-        _CONTACT_RETENTION,
-    ("aitna/eval/programs/gondola_line.aitna", "gondola", "euler"):
-        _CONTACT_RETENTION,
-    ("aitna/eval/programs/hangar_lamp.aitna", "arms__0__arm_assembly",
-     "components"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/hangar_lamp.aitna", "arms__0__arm_assembly",
-     "euler"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/hangar_lamp.aitna", "arms__1__arm_assembly",
-     "components"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/hangar_lamp.aitna", "arms__1__arm_assembly",
-     "euler"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "mast",
-     "components"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "mast",
-     "euler"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "lower_pod__pan_base",
-     "components"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "lower_pod__pan_base",
-     "euler"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "lower_pod__pan_base",
-     "probe_dist"):
-        _CONTACT_RETENTION + " (probe 60 reads the retained wall)",
-    ("aitna/eval/programs/sensor_mast_array.aitna", "upper_pod__head",
-     "components"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "upper_pod__head",
-     "euler"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "upper_pod__head",
-     "probe_dist"):
-        _CONTACT_RETENTION + " (probe 12 reads the retained wall)",
-}
+# The first occupants (2026-08-03, the P4 boolean port) were the
+# CONTACT-RETENTION class: in `a ∪ b` with a positive-area contact face and no
+# shared volume, Blender's f32 EXACT solver retained the interior face. All 14
+# pins went stale 2026-10-19, when the realizer started to store each
+# primitive vertex as one f32 rounding of its f64 position: the reference now
+# dissolves those faces, as the exact kernel does.
+KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {}
 
 # Second wave (2026-08-03, the P5b bevel/merge port) — four reviewed classes,
 # each with its measured evidence in the P5b report, RESEARCH and TECH_DEBT.
 # R1/R2 are PORT-side method limits with recorded exits; R3/R4 are
 # reference-side artifacts.
-_BEV_R1 = ("round-bevel vertex patch: Blender's ADJ patch is an unpublished "
-           "parameterisation; the port reproduces the SURFACE at the measured "
-           "segments/2 density trade — TECH_DEBT has the exit")
+_BEV_R1 = ("round of a corner or an edge that is not at 90°. At 90° the facets of a ball "
+           "corner agree since 2026-12-29 (`bevel.rs::emit_blocks`). Blender stretches a "
+           "quarter circle into another angle, and the port has the exact arc, which the "
+           "spec asks for (AF-251). Never make the port follow the reference here. The "
+           "share of each part in the difference is not measured one by one")
 _BEV_R2 = ("bevel termination at a boolean seam: the reference also stops a "
            "bevel where the FACE runs out, the port only where the adjacent "
            "edge is unbeveled (2 verts of 80 on lib/turret::body) — "
@@ -366,89 +333,39 @@ _BEV_R4 = ("Bridge on a coplanar cap pair: the probe reads the flat band the "
 # R5 (the scan_pylon_cluster dish OPEN defect) is CLOSED 2026-08-05: the
 # cavity-winding fix landed on both sides (realize.py d068968 + csg.rs), the
 # goldens rebaked, and the volume/components/euler pins went stale. The
-# residual aabb/probe_dist divergence on the dish is the R1 round-bevel
-# patch, the same as this asset's head_assembly.
+# residual aabb/probe_dist divergence on the dish is R1, the same as this
+# asset's head_assembly.
 _BEVEL_WAVE = {
-    ('aitna/eval/programs/boundary_probe.aitna', 'nut_round', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/boundary_probe.aitna', 'nut_round', 'volume'): _BEV_R1,
     ('aitna/eval/programs/chalice.aitna', 'foot', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/chalice.aitna', 'foot', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/chalice.aitna', 'foot', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/debris_field.aitna', 'rocks', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/debris_field.aitna', 'rocks', 'volume'): _BEV_R1,
     ('aitna/eval/programs/dish_sensor_bowl.aitna', 'bowl', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'components'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'euler'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'genus'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'probe_dist'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'volume'): _BEV_R3,
-    ('aitna/eval/programs/hexapod.aitna', 'body', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/hexapod.aitna', 'body', 'volume'): _BEV_R1,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'components'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'euler'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'genus'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'probe_dist'): _BEV_R3,
     ('aitna/eval/programs/instrument_console.aitna', 'cabinet', 'aabb'): _BEV_R2,
-    ('aitna/eval/programs/iris_hatch.aitna', 'blade_ring', 'aabb'): _BEV_R2,
-    ('aitna/eval/programs/iris_hatch.aitna', 'blade_ring', 'components'): _BEV_R2,
-    ('aitna/eval/programs/iris_hatch.aitna', 'blade_ring', 'euler'): _BEV_R2,
-    ('aitna/eval/programs/iris_hatch.aitna', 'blade_ring', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/iris_hatch.aitna', 'blade_ring', 'volume'): _BEV_R2,
-    ('aitna/eval/programs/iris_hatch.aitna', 'housing', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/iris_hatch.aitna', 'housing', 'volume'): _BEV_R2,
     ('aitna/eval/programs/lib/turret.aitna', 'body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/lib/turret.aitna', 'body', 'volume'): _BEV_R2,
-    ('aitna/eval/programs/maintenance_gantry.aitna', 'upper__arm__boom', 'aabb'): _BEV_R1,
-    ('aitna/eval/programs/maintenance_gantry.aitna', 'upper__arm__boom', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/maintenance_gantry.aitna', 'upper__arm__boom', 'volume'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_0', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_0', 'volume'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_1', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_2', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_2', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_2', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_3', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_3', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_3', 'volume'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'volume'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_5', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_6', 'aabb'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_6', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_6', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_7', 'aabb'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_7', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_7', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_a__0__limb', 'aabb'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_a__0__limb', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_a__1__limb', 'aabb'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_a__1__limb', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_a__2__limb', 'aabb'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_a__2__limb', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_a__3__limb', 'aabb'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_a__3__limb', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__0__limb', 'aabb'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__0__limb', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__0__limb', 'volume'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__1__limb', 'aabb'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__1__limb', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__1__limb', 'volume'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__2__limb', 'aabb'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__2__limb', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__2__limb', 'volume'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__3__limb', 'aabb'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__3__limb', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__3__limb', 'volume'): _BEV_R2,
-    ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'aabb'): _BEV_R1,
-    ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'volume'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'dish__pedestal', 'components'): _BEV_R2,
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'dish__pedestal', 'euler'): _BEV_R2,
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'dish__pedestal', 'volume'): _BEV_R2,
+    # `dish__pedestal` components/euler/volume (_BEV_R2) went stale 2026-10-19
+    # with the single-rounding realizer change; the three pins are deleted.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'volume'): _BEV_R2,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', 'aabb'): _BEV_R2,
@@ -458,6 +375,21 @@ _BEVEL_WAVE = {
 }
 KNOWN_DIVERGENCES.update(_BEVEL_WAVE)
 
+# AF-215: the reference is wrong and the port is exact. Blender moves the corner of a
+# chamfer along an inner edge of a flat face that a boolean returned as triangles.
+# `bevel_cuts.rs` holds the exact corners and the exact volume.
+_AF_215 = {
+    ('aitna/eval/programs/anodized_valve_block.aitna', 'block', 'probe_dist'):
+        "AF-215: probe 43 has 0.0246771 in the port and 0.0242137 in the reference, whose "
+        "corners are up to 0.0025 from the exact places",
+    ('aitna/eval/programs/made_faces_probe.aitna', 'block', 'volume'):
+        "AF-215: the exact volume is 0.35019976. The port has 0.35019977 and the reference "
+        "0.35025652",
+    ('aitna/eval/programs/made_faces_probe.aitna', 'block', 'probe_dist'):
+        "AF-215: the same corners as its volume",
+}
+KNOWN_DIVERGENCES.update(_AF_215)
+
 # --------------------------------------------------------------------------
 # The SDF wave (2026-08-05, plan Part 6): the trio (`weld … fillet:`,
 # `smoothmin`, closed-solid `offset`) plus the weld `_join`-parity fallout.
@@ -466,36 +398,20 @@ KNOWN_DIVERGENCES.update(_BEVEL_WAVE)
 # one implicit field (reference = OpenVDB voxel remesh, port = own grid +
 # fast-surface-nets, ruling Q-c) agree in topology, not to 1e-4 in volume —
 # the measured spread is 6e-4..1e-2 relative, with sub-voxel aabb/probe
-# residuals. S5 is an OPEN reference defect kept visible in TODO, pinned so
-# FAIL 0 keeps meaning "no NEW divergence", not to close it.
+# residuals. S2, S3 and S5 are retired (see below).
 _SDF_S1 = ("SDF discretization (ruling Q-c): two isosurface extractions of "
            "one implicit field — reference OpenVDB remesh vs the port's grid "
            "+ fast-surface-nets. Volume 6e-4..1e-2 rel, aabb/probe sub-voxel")
-_SDF_S2 = ("weld concatenation through the reference's overlap-preserving "
-           "solver: the reference boolean keeps the doubled interior of a "
-           "self-overlapping `_join` operand, the port's operand is the "
-           "regularized union of the weld leaves (ruling A). weld_probe::cut "
-           "measured Δ = the cube∩cyl overlap EXACTLY. (gear_spinner_beacon's "
-           "gear was the second instance; its re-author gave every added "
-           "feature a real overlap with its host, and the divergence went "
-           "away — a tangential weld leaf is what fed the doubled interior.)")
-_SDF_S3 = ("golden wrong by construction: exact arithmetic on the stacked "
-           "slabs gives 8.20224 = the port's answer bit-for-bit; Blender's "
-           "EXACT union collapsed the exactly-coincident slab stack to "
-           "2.56224 — the coincident-face-contact class, 4th instance")
+# `_SDF_S2` (weld_probe::cut), `_SDF_S3` (tower_crane::base_static) and `_SDF_S5`
+# (conveyor_curved's cleats) left this table 2026-10-22. All three were ONE
+# reference defect: a `weld` that is a boolean operand reached the EXACT solver as a
+# self-overlapping concatenation. `realize.py` now sets `use_self` for it (RESEARCH,
+# "A `weld` that is a boolean operand needs `use_self` ..."), the goldens were
+# re-baked, and the port agrees with the reference on all three.
 _SDF_S4 = ("tangent contact: the exact kernel keeps the vane/drum shells "
            "disjoint (6 components) where Blender's f32 EXACT solver fuses "
            "them (2); volume and probes agree")
-_SDF_S5 = ("OPEN DEFECT (not a waiver of record): the reference realizes "
-           "the cleats to NOTHING (golden volume 0, components 0) — a `∖` "
-           "with a self-intersecting concatenated cutter kills the part in "
-           "Blender; the port's cleat is a closed euler-2 prism at the "
-           "exact profile volume 7.1087e-05 — TODO 'conveyor_curved cleats'")
 _SDF_WAVE = {}
-for _p in ("cleat_0", "cleat_1", "cleat_2", "cleat_3",
-           "cleat_4", "cleat_5", "cleat_6", "cleat_7"):
-    for _m in ("volume", "aabb", "components", "closed", "euler", "probe_dist"):
-        _SDF_WAVE[('aitna/eval/programs/conveyor_curved.aitna', _p, _m)] = _SDF_S5
 for _p, _ms in (
     ("blended", ("volume", "aabb", "probe_dist")),
     ("chained", ("volume", "aabb", "closed", "probe_dist")),
@@ -520,10 +436,6 @@ for _rel, _p, _ms, _r in (
      ("volume", "probe_dist"), _SDF_S1),
     ('aitna/eval/programs/weld_probe.aitna', 'piped',
      ("volume", "aabb", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/weld_probe.aitna', 'cut',
-     ("volume", "components", "euler", "probe_dist"), _SDF_S2),
-    ('aitna/eval/programs/tower_crane.aitna', 'base_static',
-     ("volume", "aabb", "closed", "euler", "probe_dist"), _SDF_S3),
     ('aitna/eval/programs/scanner_pylon.aitna', 'head',
      ("components", "closed", "euler"), _SDF_S4),
 ):
@@ -541,7 +453,7 @@ KNOWN_DIVERGENCES.update(_SDF_WAVE)
 # vertex/edge sets. Volumes agree (kerf-0 tiling exact on both sides).
 _FRC_F1 = ("two correct cell constructions: bisect_plane leaves extra "
            "construction vertices the exact clipper does not, so the "
-           "integer counts (and one sampled distance on shattered_boulder) "
+           "integer counts "
            "differ while volume and shape agree — the kerf-0 probes tile "
            "their block exactly on BOTH sides")
 _FRC_F2 = ("downstream trace of the construction difference: `cracks` "
@@ -551,7 +463,6 @@ _FRC_F2 = ("downstream trace of the construction difference: `cracks` "
 _FRACTURE_WAVE = {
     ('aitna/eval/programs/fracture_probe.aitna', 'tie_down', 'euler'): _FRC_F1,
     ('aitna/eval/programs/fracture_probe.aitna', 'tie_up', 'euler'): _FRC_F1,
-    ('aitna/eval/programs/shattered_boulder.aitna', 'fragments', 'probe_dist'): _FRC_F1,
     ('aitna/gallery/riven_monolith.aitna', 'cracks', 'volume'): _FRC_F2,
     ('aitna/gallery/riven_monolith.aitna', 'cracks', 'closed'): _FRC_F2,
     ('aitna/gallery/riven_monolith.aitna', 'cracks', 'euler'): _FRC_F2,
@@ -560,26 +471,12 @@ _FRACTURE_WAVE = {
 KNOWN_DIVERGENCES.update(_FRACTURE_WAVE)
 
 # --------------------------------------------------------------------------
-# sensor_dome (2026-08-06, the corpus zero-lint pass): the W-REVOLVE-FLAT
-# fix stood the sector profile up into XZ (`rotx(pi / 2)`) so `revolve(tau)`
-# sweeps a true hemisphere. One edge of that profile — apex (0,0,r) to
-# origin (0,0,0) — lies exactly ON the Z rotation axis, so its sweep is a
-# degenerate zero-area cap. Blender's SCREW modifier (`use_merge_vertices`)
-# merges each step's RING neighbours but does not collapse the N copies of
-# an axis-point into one vertex, leaving a small unwelded gap at the pole
-# (`closed: false`, one probe reading the gap: golden 0.0027, port 0.178).
-# The port's revolve welds the pole correctly (0 boundary edges, confirmed
-# by hand: every edge of the 1440-triangle mesh is shared by exactly 2
-# faces) — the reference is the one with the defect here, not the port.
-_REVOLVE_POLE_WELD = ("SCREW-modifier pole gap: a revolve profile edge on "
-                      "the rotation axis degenerates to a zero-area cap; "
-                      "Blender's SCREW leaves the N axis-point copies "
-                      "unwelded there, the port's revolve merges them — "
-                      "the port is the correct closed solid")
-KNOWN_DIVERGENCES.update({
-    ('aitna/eval/programs/sensor_dome.aitna', 'dome_body', 'probe_dist'):
-        _REVOLVE_POLE_WELD + " (probe 36 reads the pole gap)",
-})
+# sensor_dome (2026-08-06) carried a `dome_body probe_dist` pin here that
+# blamed a SCREW pole gap in the reference. The cause was in the PORT: its
+# revolve lathed the meridian edge ON the axis into zero-area triangles,
+# and probe 36 read them. Blender merges every point within 0.01 of the
+# axis into one vertex (RESEARCH, the SCREW on-axis merge entry);
+# `realize::bm_revolve` now does too, and the pin is gone (2026-10-20).
 
 # --------------------------------------------------------------------------
 # The pinch-gate wave (2026-08-06): `csg::gated()` stopped welding a pinch
@@ -595,7 +492,10 @@ _PINCH_W1 = ("golden wrong by construction: Blender's EXACT union collapsed "
              "= 1.963672 + 0.263316; golden aabb max.z = 15.6065817 is the "
              "apex STRUT tip — the apex cube's top at 15.72 is absent from "
              "the golden and present in the port")
-for _m in ("volume", "aabb", "closed", "euler", "probe_dist"):
+# 2026-10-22: the weld-operand fix retired the `volume`, `aabb` and `probe_dist`
+# pins. `closed` and `euler` still differ and keep the pin; the cause is not
+# re-diagnosed.
+for _m in ("closed", "euler"):
     KNOWN_DIVERGENCES[
         ('aitna/eval/programs/tower_crane.aitna', 'yellow_super', _m)
     ] = _PINCH_W1
@@ -900,8 +800,9 @@ def mesh_metrics(verts, tris, probe_box: list[float] | None = None) -> dict:
     diag = math.sqrt(sum((hi[a] - lo[a]) ** 2 for a in range(3)))
 
     # ---- volume: the divergence theorem over the triangles. A retriangulation
-    # of the same closed surface gives the identical sum, which is exactly why
-    # this is the headline metric of a kernel-agnostic differential.
+    # of a PLANAR face gives the identical sum, which is exactly why this is the
+    # headline metric of a kernel-agnostic differential. The other diagonal of a
+    # non-planar quad is another surface and gives another sum.
     vol = 0.0
     for i0, i1, i2 in tris:
         a, b, c = verts[i0], verts[i1], verts[i2]
@@ -1045,7 +946,7 @@ def selftest() -> list[str]:
             bad.append(f"{name}: expected metric {want_metric!r}, got {sorted(keys)}")
 
     case("identical", rv, rt, False)
-    # A retriangulation of the SAME solid must PASS — that is the whole premise.
+    # A retriangulation of planar faces must PASS — that is the whole premise.
     retri = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5),
              (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6),
              (0, 2, 4), (2, 6, 4), (1, 5, 3), (5, 7, 3)]

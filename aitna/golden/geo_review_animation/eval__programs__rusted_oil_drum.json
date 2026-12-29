@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "body",
+    "large_bung",
+    "small_bung"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/rusted_oil_drum.aitna",
+  "shape": "rusted_oil_drum",
+  "tier": "animation"
+}

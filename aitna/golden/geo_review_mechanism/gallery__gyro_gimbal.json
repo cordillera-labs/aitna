@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "hub",
+    "rings"
+  ],
+  "pieces": 2,
+  "rel": "aitna/gallery/gyro_gimbal.aitna",
+  "shape": "gyro_gimbal",
+  "tier": "mechanism"
+}

@@ -38,8 +38,9 @@
 //!    `IMOUNT_EXPECT`/`IUNUSED_EXPECT` pair, which gated 2 of the 20 I-codes.
 //! 5. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
 //!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG /
-//!    E-CALL / E-POLYGON-FLAT / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME /
-//!    W-RANGE / W-CONST / W-EASE). The lone E-CALL
+//!    E-CALL / E-POLYGON-FLAT / E-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME /
+//!    W-RANGE / W-CONST / W-EASE). A `CLEAN` case is a NEGATIVE: the checker
+//!    must emit no E-/W- row for it. The lone E-CALL
 //!    boundary uses the glued `a(2)` form so both front ends parse it; the
 //!    corpus's own E-CALL (`parts_drawer`) is a pre-freeze reparse the frozen
 //!    grammar removes, so it is not a corpus verdict. W-CONST / W-EASE /
@@ -110,7 +111,7 @@ fn sem_codes(name: &str, src: &str) -> Vec<String> {
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
     let mut codes: Vec<String> = sem::check(&prog)
         .into_iter()
-        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG"))
+        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE" | "E-UNBUILT"))
         .map(|d| d.code.to_string())
         .collect();
     codes.sort();
@@ -383,10 +384,10 @@ fn corpus_is_port_spelling_clean() {
 /// The `check_animate` ERROR/WARNING channel codes (E-DELIM / W-ANIM-DEAD /
 /// E-ANIM / W-DETACH) plus the timebase-sub-check hard error E-CONSTR
 /// (`period:`/`rate:` ≤ 0) are CORPUS-ABSENT: no committed asset trips them.
-/// The INFO code I-RIG is present on EXACTLY ONE asset — `iris_hatch`, whose
-/// `aperture` param hand-drives a `rotz` on a `ring`-replicated blade fan. The
+/// The INFO code I-RIG is corpus-absent too since 2026-12-28, when `iris_hatch` got a
+/// joint per blade; the unit tests of `sem.rs` hold the code. The
 /// INFO code I-ANIM-OVER (an `over lo..hi` that merely repeats the channel's
-/// declared domain) is present on EXACTLY SEVEN assets. Neither info row is in
+/// declared domain) is present on EXACTLY SIX assets. Neither info row is in
 /// `SEM_CODES`, so the E-tier multiset-parity guard cannot catch a spurious
 /// fire. Both footprints are now ALSO frozen per-asset in `I_EXPECT`; this guard
 /// is kept because it additionally pins the five HARD codes and names the reason
@@ -403,10 +404,8 @@ fn corpus_is_animate_channel_clean() {
         "eval__programs__boom_crane.aitna",
         "eval__programs__gondola_line.aitna",
         "eval__programs__instrument_console.aitna",
-        "eval__programs__iris_hatch.aitna",
         "eval__programs__radar_sentry.aitna",
         "eval__programs__strider_body.aitna",
-        "eval__programs__work_lamp.aitna",
     ];
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
@@ -421,9 +420,7 @@ fn corpus_is_animate_channel_clean() {
             .filter(|d| HARD_ANIM_CODES.contains(&d.code))
             .map(|d| d.code)
             .collect();
-        // I-RIG is expected ONLY on iris_hatch; anywhere else is a leak.
-        let stray_irig = diags.iter().any(|d| d.code == "I-RIG")
-            && name != "eval__programs__iris_hatch.aitna";
+        let stray_irig = diags.iter().any(|d| d.code == "I-RIG");
         if diags.iter().any(|d| d.code == "I-ANIM-OVER") {
             over_seen.push(name.clone());
         }
@@ -434,8 +431,7 @@ fn corpus_is_animate_channel_clean() {
     assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !dirty.is_empty() {
         panic!(
-            "{} corpus asset(s) emit a stray check_animate channel code \
-             (only iris_hatch I-RIG is expected):\n{}",
+            "{} corpus asset(s) emit a stray check_animate channel code:\n{}",
             dirty.len(),
             dirty.join("\n")
         );
@@ -445,11 +441,11 @@ fn corpus_is_animate_channel_clean() {
     over_expected.sort();
     assert_eq!(
         over_seen, over_expected,
-        "I-ANIM-OVER corpus footprint drifted from the reference's 7 assets"
+        "I-ANIM-OVER corpus footprint drifted from the reference's 6 assets"
     );
     eprintln!(
         "check_animate-channel clean over {checked} corpus assets \
-         (iris_hatch I-RIG + {} I-ANIM-OVER expected)",
+         ({} I-ANIM-OVER expected)",
         OVER_EXPECTED.len()
     );
 }
@@ -846,18 +842,26 @@ fn boundary_positives() {
                     | "E-DOF-DRIVER"
                     | "E-CAP"
                     | "E-ARG"
+                    | "E-DECODE"
+                    | "E-UNBUILT"
+                    | "E-TEX-CHANNEL"
+                    | "E-TEX-METRIC"
+                    | "W-ANIM-MATERIAL"
                     | "E-BIND"
                     | "E-CALL"
                     | "E-POLYGON-FLAT"
-                    | "W-SHADOW-HEAD"
+                    | "E-SHADOW-HEAD"
                     | "W-NAME-CONST"
                     | "W-RESULT-NAME"
                     | "W-RANGE"
                     | "W-CONST"
                     | "W-EASE"
+                    | "W-EASE-WORD"
                     | "W-FRAMESET-PART"
                     | "W-PATH-PART"
                     | "W-DOF-UNITS"
+                    | "W-BEVEL-FLAT"
+                    | "W-SEAT-TURN"
                     | "W-REVOLVE-FLAT"
                     | "I-ANIM-LCM"
                     | "W-ANIM-MULTI"
@@ -883,6 +887,7 @@ fn boundary_positives() {
                     | "E-PORT-DEFAULT"
                     | "E-PORT-MISSING"
                     | "E-PORT-SUBJECT"
+                    | "CLEAN"
             ),
             "unexpected boundary code {code:?}"
         );
@@ -892,6 +897,17 @@ fn boundary_positives() {
             .unwrap_or_else(|e| panic!("boundary fixture {name} failed to parse: {e}"));
         total += 1;
         let got: Vec<&str> = sem::check(&prog).iter().map(|d| d.code).collect();
+        // `CLEAN` is a NEGATIVE case: the reference emits no E-/W- row, and
+        // neither may the port (a rule that must NOT fire, e.g. E-SHADOW-HEAD on
+        // a part named after a head, which captures nothing).
+        if code == "CLEAN" {
+            let dirty: Vec<&&str> =
+                got.iter().filter(|c| c.starts_with("E-") || c.starts_with("W-")).collect();
+            if !dirty.is_empty() {
+                misses.push(format!("  [{name}] expected CLEAN, got {got:?}"));
+            }
+            continue;
+        }
         if !got.contains(&code) {
             misses.push(format!("  [{name}] expected {code}, got {got:?}"));
         }
@@ -919,7 +935,8 @@ fn boundary_positives() {
 #[test]
 fn module_positives() {
     // The rows `sem::check` implements — mirror `gen_sem.MODULE_CODES`.
-    const MODULE_CODES: &[&str] = &["E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG"];
+    const MODULE_CODES: &[&str] =
+        &["E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE", "E-UNBUILT"];
     let dir = manifest_dir().join("tests/sem_modules");
     let manifest = fs::read_to_string(dir.join("MANIFEST"))
         .expect("sem_modules/MANIFEST missing — run grammar_freeze/gen_sem.py");
@@ -1019,7 +1036,7 @@ fn structure_i_let_fires_on_duplicated_subexpr() {
 
 #[test]
 fn planar_csg_fires_on_equal_height_coaxial_cyls() {
-    let src = "ring = shape {\n  part b = cyl(2,1) ∖ cyl(1,1)\n}";
+    let src = "hoop = shape {\n  part b = cyl(2,1) ∖ cyl(1,1)\n}";
     assert_eq!(count_code(src, "I-PLANAR-CSG"), 1);
     // the flat-ring idiom is I-PLANAR-CSG's, never I-HOLLOW's.
     assert_eq!(count_code(src, "I-HOLLOW"), 0);
@@ -1186,15 +1203,15 @@ fn s_magic_fires_on_repeated_literal() {
 #[test]
 fn n_finish_override_fires_on_duplicate_target() {
     let src = "widget = shape {\n  \
-        let steel = material(base_color:(0.6, 0.6, 0.6), roughness:0.35)\n  \
-        let brass = material(base_color:(0.8, 0.6, 0.2), roughness:0.5)\n  \
+        let steel = material(base_colour:(0.6, 0.6, 0.6), roughness:0.35)\n  \
+        let brass = material(base_colour:(0.8, 0.6, 0.2), roughness:0.5)\n  \
         part body = cube(1)\n  \
         finish body with:steel\n  \
         finish body with:brass\n}";
     assert_eq!(count_code(src, "N-FINISH-OVERRIDE"), 1);
     // a single finish, or two finishes on DIFFERENT targets, is silent.
     let single = "widget = shape {\n  \
-        let steel = material(base_color:(0.6, 0.6, 0.6), roughness:0.35)\n  \
+        let steel = material(base_colour:(0.6, 0.6, 0.6), roughness:0.35)\n  \
         part body = cube(1)\n  \
         finish body with:steel\n}";
     assert_eq!(count_code(single, "N-FINISH-OVERRIDE"), 0);
@@ -1330,17 +1347,17 @@ fn n_singleton_array_fires_on_literal_count_one() {
 #[test]
 fn n_material_count_fires_on_overlong_list() {
     let src = "widget = shape {\n  \
-        let steel = material(base_color:(0.6, 0.6, 0.6), roughness:0.35)\n  \
-        let brass = material(base_color:(0.8, 0.6, 0.2), roughness:0.5)\n  \
-        let copper = material(base_color:(0.7, 0.4, 0.2), roughness:0.4)\n  \
+        let steel = material(base_colour:(0.6, 0.6, 0.6), roughness:0.35)\n  \
+        let brass = material(base_colour:(0.8, 0.6, 0.2), roughness:0.5)\n  \
+        let copper = material(base_colour:(0.7, 0.4, 0.2), roughness:0.4)\n  \
         part bolt = cyl(0.1, 0.2)\n  \
         part bolts = linear(bolt, count:2)\n  \
         finish bolts with:[steel, brass, copper]\n}";
     assert_eq!(count_code(src, "N-MATERIAL-COUNT"), 1);
     // an equal-length list names each element exactly — no notice.
     let equal = "widget = shape {\n  \
-        let steel = material(base_color:(0.6, 0.6, 0.6), roughness:0.35)\n  \
-        let brass = material(base_color:(0.8, 0.6, 0.2), roughness:0.5)\n  \
+        let steel = material(base_colour:(0.6, 0.6, 0.6), roughness:0.35)\n  \
+        let brass = material(base_colour:(0.8, 0.6, 0.2), roughness:0.5)\n  \
         part bolt = cyl(0.1, 0.2)\n  \
         part bolts = linear(bolt, count:2)\n  \
         finish bolts with:[steel, brass]\n}";
@@ -1397,7 +1414,7 @@ fn advisory_i_couple_fires_on_parallel_uncoupled_joints() {
 fn advisory_i_travel_fires_on_curved_slide_anchor() {
     let src = "travel_rig = shape {\n  \
         part car = box((-1,-1,-1), (1,1,1))\n  \
-        joint sl = slide car to: (arc((0,0,0), (1,1,0), (2,0,0))) -> d: distance in 0..1\n}";
+        joint sl = slide car to: (arc((0,0,0), 1, 0, pi)) -> d: distance in 0..1\n}";
     assert_eq!(count_code(src, "I-TRAVEL"), 1);
     // a straight segment rail is what a slide wants → no steer.
     let straight = "travel_rig2 = shape {\n  \

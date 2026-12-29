@@ -3,20 +3,20 @@
 # decal alpha-masked onto the host face and composited over its base material.
 # Solid discs, a box patch, a checker-patterned band, and a STACKED ring (a base
 # disc with a smaller body-coloured disc painted back over its centre).
-let steel: Material = material(base_color: (0.3, 0.33, 0.38), metallic: 0.85, roughness: 0.42)
+let steel: Material = material(base_colour: (0.3, 0.33, 0.38), metallic: 0.85, roughness: 0.42)
 
-let hazard: Material = material(base_color: (0.95, 0.72, 0.06), roughness: 0.5)
+let hazard: Material = material(base_colour: (0.95, 0.72, 0.06), roughness: 0.5)
 
-let danger: Material = material(base_color: (0.86, 0.14, 0.1), roughness: 0.5)
+let danger: Material = material(base_colour: (0.86, 0.14, 0.1), roughness: 0.5)
 
-let dark: Material = material(base_color: (0.14, 0.15, 0.18), roughness: 0.6)
+let dark: Material = material(base_colour: (0.14, 0.15, 0.18), roughness: 0.6)
 
 decal_placard = shape {
   part board = cube(2) |> scale((1, 0.12, 0.7)) |> bevel(0.04)
   surface face = planar(normal: (0, 1, 0)) on board
   # a hazard band across the top: a wide box decal carrying a checker pattern
   surface band = (quad(1.7, 0.22) on face) @ (50%, 82%)
-  finish band with:texture(pattern: checker, scale: 36, colors: [(0.95, 0.72, 0.06), (0.12, 0.12, 0.14)])
+  finish band with:texture(pattern: checker, scale: 36, colours: [(0.95, 0.72, 0.06), (0.12, 0.12, 0.14)])
   # central danger disc
   surface hot = (disc(0.26) on face) @ (50%, 44%)
   finish hot with:danger

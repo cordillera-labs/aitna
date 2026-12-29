@@ -1,0 +1,21 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "body",
+    "drawer_low",
+    "drawer_mid",
+    "drawer_top",
+    "push_handle",
+    "wheel_front_left",
+    "wheel_front_right",
+    "wheel_rear_left",
+    "wheel_rear_right"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/worn_tool_chest.aitna",
+  "shape": "worn_tool_chest",
+  "tier": "animation"
+}

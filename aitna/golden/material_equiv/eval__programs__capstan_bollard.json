@@ -6,7 +6,7 @@
     "collar": {
       "slots": [
         {
-          "area": 0.496512713,
+          "area": 0.496512994,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,13 +26,13 @@
           }
         }
       ],
-      "total_area": 0.496512713
+      "total_area": 0.496512994
     },
     "drum": {
       "slots": [
         {
-          "area": 2.61351996,
-          "area_fraction": 0.707162501,
+          "area": 2.6135199,
+          "area_fraction": 0.707162517,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -51,8 +51,8 @@
           }
         },
         {
-          "area": 1.08226419,
-          "area_fraction": 0.292837499,
+          "area": 1.08226408,
+          "area_fraction": 0.292837483,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -71,12 +71,12 @@
           }
         }
       ],
-      "total_area": 3.69578415
+      "total_area": 3.69578398
     },
     "post": {
       "slots": [
         {
-          "area": 0.454643135,
+          "area": 0.454643112,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -96,7 +96,7 @@
           }
         }
       ],
-      "total_area": 0.454643135
+      "total_area": 0.454643112
     }
   },
   "shape": "capstan_bollard"

@@ -6,8 +6,8 @@
     "pipe": {
       "slots": [
         {
-          "area": 0.303238435,
-          "area_fraction": 0.108703052,
+          "area": 0.303238436,
+          "area_fraction": 0.108703051,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 2.48636525,
-          "area_fraction": 0.891296948,
+          "area": 2.48636529,
+          "area_fraction": 0.891296949,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -52,7 +52,7 @@
           }
         }
       ],
-      "total_area": 2.78960369
+      "total_area": 2.78960373
     }
   },
   "shape": "galvanized_pipe"

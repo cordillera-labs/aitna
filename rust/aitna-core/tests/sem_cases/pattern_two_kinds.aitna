@@ -1,0 +1,1 @@
+d = pattern(wave, noise, scale:8)

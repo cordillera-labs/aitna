@@ -1,0 +1,76 @@
+# A wall-mounted fire extinguisher: domed cylinder, valve head with a squeeze lever, hose.
+# Glossy red paint, chipped to shiny bare metal in small crisp chips (a hard-thresholded
+# noise mask: bare steel only where the noise is high, so the paint dominates).
+
+# One mask drives colour, roughness and metallic. A narrow smoothstep edge makes crisp chips.
+# The high threshold keeps the chips to a small part of the surface.
+let chips: Texture = smoothstep(pattern(noise, scale:20), 0.62, 0.635)
+
+let chipped_red: Material = material(
+  base_colour: mix((0.6, 0.02, 0.015), (0.62, 0.63, 0.66), mask: chips),  # red paint, bare steel
+  roughness: 0.1 + 0.2 * chips,                                          # glossy paint, shiny metal
+  metallic: chips)                                                       # paint is dielectric
+
+let black_rubber: Material = material(base_colour:(0.02, 0.02, 0.022), metallic:0.0, roughness:0.7)
+let dark_steel: Material = material(base_colour:(0.12, 0.12, 0.13), metallic:1.0, roughness:0.45)
+let gauge_steel: Material = material(base_colour:(0.62, 0.63, 0.66), metallic:1.0, roughness:0.25)
+
+chipped_fire_extinguisher = shape {
+  param tank_radius: distance in 0.06..0.09 = 0.075
+  param body_height: distance in 0.3..0.5 = 0.38
+
+  let top_z: distance = body_height + tank_radius      # crown of the dome
+  let head_base: distance = top_z + 0.04               # underside of the valve head
+  let head_top: distance = head_base + 0.05
+  let lever_z: distance = head_top + 0.03
+  let hose_x: distance = tank_radius + 0.04
+
+  # --- tank: cylinder wall plus a hemispherical dome ---
+  let wall: Solid = cyl(radius:tank_radius, height:body_height) |> move((0, 0, body_height / 2))
+  let dome: Solid = (sphere(tank_radius) |> move((0, 0, body_height)))
+    ∩ halfspace(normal:(0, 0, 1), at:(0, 0, body_height))
+  part tank = wall ∪ dome
+
+  # --- neck and valve head ---
+  part neck = cyl(radius:0.028, height:0.05) |> move((0, 0, top_z + 0.015))
+  part head = box((-0.035, -0.03, head_base), (0.055, 0.03, head_top)) |> bevel(0.004)
+  part fixed_grip = box((-0.02, -0.012, head_top), (0.055, 0.012, head_top + 0.012)) |> bevel(0.003)
+  part gauge = cyl(radius:0.016, height:0.012) |> roty(pi / 2) |> move((-0.041, 0, head_base + 0.025))
+
+  # --- squeeze lever: built at its rest pose, hinged at the rear of the head ---
+  let lever_arm: Solid = box((-0.04, -0.011, head_top), (-0.025, 0.011, lever_z + 0.01))
+  let lever_blade: Solid = box((-0.04, -0.011, lever_z), (0.075, 0.011, lever_z + 0.01))
+  part lever = (lever_arm ∪ lever_blade) |> bevel(0.002)
+  anchor lever_pivot = axis(segment((-0.033, -0.03, lever_z + 0.005), (-0.033, 0.03, lever_z + 0.005)))
+  joint squeeze = hinge lever to:lever_pivot -> squeeze_angle: angle in 0..0.35 rest: 0
+
+  # --- hose: a swept tube from the head, hanging beside the tank, with a nozzle ---
+  let hose_rail: Path = catmull([
+    (0.055, 0, head_base + 0.025),
+    (0.09, 0, head_base + 0.015),
+    (hose_x, 0, head_base - 0.04),
+    (hose_x + 0.01, 0, 0.25),
+    (hose_x, 0, 0.16)
+  ])
+  part hose = sweep(disc(0.008)) along hose_rail
+  part nozzle = cone(0.012, 0.05, 0.006) |> rotx(pi) |> move((hose_x, 0, 0.135))
+
+  # --- wall bracket: back plate, two straps with tabs ---
+  fn strap(height: distance): Solid = {
+    let band: Solid = annulus(tank_radius, tank_radius + 0.008) |> extrude(0.03) |> move((0, 0, height))
+    let tab: Solid = box((-0.02, tank_radius - 0.005, height), (0.02, tank_radius + 0.014, height + 0.03))
+    result band ∪ tab
+  }
+  let plate: Solid = box((-0.1, tank_radius + 0.012, 0.06), (0.1, tank_radius + 0.022, body_height - 0.05))
+  part bracket = plate ∪ strap(0.08) ∪ strap(0.24)
+
+  finish tank with:chipped_red
+  finish head with:chipped_red
+  finish fixed_grip with:chipped_red
+  finish lever with:chipped_red
+  finish neck with:dark_steel
+  finish gauge with:gauge_steel
+  finish hose with:black_rubber
+  finish nozzle with:black_rubber
+  finish bracket with:dark_steel
+}

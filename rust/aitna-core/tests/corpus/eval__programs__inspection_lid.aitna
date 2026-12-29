@@ -8,9 +8,9 @@
 # but isn't an AttachStmt, so the plane misses the seated faces and the stripe
 # vanishes.
 inspection_lid = shape {
-  let steel: Material = material(base_color: (0.55, 0.57, 0.62), metallic: 0.8, roughness: 0.4)
-  let charcoal: Material = material(base_color: (0.1, 0.1, 0.12), metallic: 0.7, roughness: 0.55)
-  let hazard: Material = material(base_color: (0.98, 0.45, 0.05), roughness: 0.35)
+  let steel: Material = material(base_colour: (0.55, 0.57, 0.62), metallic: 0.8, roughness: 0.4)
+  let charcoal: Material = material(base_colour: (0.1, 0.1, 0.12), metallic: 0.7, roughness: 0.55)
+  let hazard: Material = material(base_colour: (0.98, 0.45, 0.05), roughness: 0.35)
   part housing = box((-0.3, -0.3, 0), (0.3, 0.3, 0.4))
   part lid = box((-0.26, -0.26, 0), (0.26, 0.26, 0.08))
   anchor hinge_seat = frame(origin: (0, 0, 0.44), normal: (0, 0, 1), up: (0, 1, 0))

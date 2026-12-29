@@ -44,6 +44,7 @@ SORTS = ['Solid', 'Surface', 'Path', 'Ratio', 'Angle']
 STRS = ['tex', 'lib/parts', 'albedo']
 NUMS = [0, 1, 2, 3, 8, 12, 0.5, 0.25, 1.5, 0.1, 100]
 BIN = ['+', '-', '*', '/', '∪', '∩', '∖']
+UNARY = ['neg', '∂', '°', '◌']
 CMP = ['<', '>', '<=', '>=', '==', '!=']
 CLAUSE = ['on', 'along', 'from', 'with']
 JKIND = ['hinge', 'slide', 'spin', 'travel']
@@ -101,7 +102,7 @@ def gen_operand(rng, depth):
     if k == 0:
         return gen_leaf(rng)
     if k == 1:
-        return A.Unary(op=pick(rng, ['neg', '∂']), operand=gen_operand(rng, depth - 1))
+        return A.Unary(op=pick(rng, UNARY), operand=gen_operand(rng, depth - 1))
     if k == 2:
         return gen_call(rng, depth, allow_clause=False)
     return A.Name(id=pick(rng, NAMES))
@@ -120,7 +121,7 @@ def gen_expr(rng, depth):
     if k == 4:
         return A.Range(lo=gen_expr(rng, depth - 1), hi=gen_expr(rng, depth - 1))
     if k == 5:
-        return A.Unary(op=pick(rng, ['neg', '∂']), operand=gen_expr(rng, depth - 1))
+        return A.Unary(op=pick(rng, UNARY), operand=gen_expr(rng, depth - 1))
     if k == 6:
         return A.Pipe(left=gen_expr(rng, depth - 1),
                       right=gen_call(rng, depth - 1, allow_clause=False)

@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "body",
+    "handles",
+    "lid"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/camo_supply_crate.aitna",
+  "shape": "camo_supply_crate",
+  "tier": "standard"
+}

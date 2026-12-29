@@ -1,38 +1,80 @@
 # clevis_hinge — a reusable, mechanically PLAUSIBLE pin hinge.
-# The pin is fixed in the bracket's ears (one rigid body); the tongue swings
-# on a bored knuckle with real running clearance (0.003 radial, 0.005 per
-# side), so nothing interpenetrates anywhere in the swing range. Mount it by
-# its `foot` port and drive `bend`:
+# The pin is fixed in the bracket's ears (one rigid body). The tongue swings
+# on a bored knuckle with real running clearance, so nothing interpenetrates
+# at any size or at any bend. Mount it by `foot`, build onto `pad` (the end of
+# the arm), and drive `bend`:
 #
 #     import "clevis_hinge" as ch
-#     attach ch.clevis(bend: 0.65 + sin(sway) * 0.8)
-#         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
-let steel: Material = material(name: "HingeSteel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+#     attach ch.clevis(bend: 0.65 + sin(sway) * 0.8, arm_length: 0.3)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one: the
+# sizes below are free, and the shape derives the rest (bore, knuckle, ears,
+# plate, pin length, axis height).
+# SWING. The shape derives the clear range from the sizes and holds `bend`
+# inside it: a long, thick or low arm stops before it reaches the plate or the
+# face the hinge stands on. A payload on `pad` is not in that range.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_hinge.bracket
+# with:brass`, `finish my_hinge.tongue with:brass`.
+let steel: Material = material(name: "HingeSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
-let amber: Material = material(name: "HingeAmber", base_color: (0.9, 0.55, 0.15), roughness: 0.5)
+let amber: Material = material(name: "HingeAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
 
-let slate: Material = material(name: "BenchSlate", base_color: (0.28, 0.3, 0.34), roughness: 0.65)
+let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
 clevis = shape {
   param bend: angle in -0.2..1.5 = 0.35
-  # everything round lives ON the pin axis: X-aligned, centred at z 0.07
-  fn on_pin(r: distance, l: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, 0, 0.07))
+  param pin_radius: distance in 0.008..0.04 = 0.02
+  param tongue_width: distance in 0.03..0.2 = 0.08  # along the pin
+  param arm_length: distance in 0.1..0.6 = 0.19  # from the pin axis to `pad`
+  param arm_thickness: distance in 0.008..0.06 = 0.03
+  param stock: distance in 0.01..0.04 = 0.02  # plate and ear thickness
+  param clearance: distance in 0.0015..0.006 = 0.003  # radial, bore over pin
+  # derived sizes. The knuckle keeps a wall of 0.6 pin radii around the bore,
+  # and it is never thinner than the arm it carries.
+  let bore_radius: distance = pin_radius + clearance
+  let knuckle_radius: distance = max(pin_radius * 1.6 + clearance, arm_thickness)
+  let side_gap: distance = clearance * 5 / 3  # tongue to ear, per side
+  let ear_inner: distance = tongue_width / 2 + side_gap
+  let ear_outer: distance = ear_inner + stock
+  let plate_half_x: distance = ear_outer + stock * 1.25
+  let plate_half_y: distance = knuckle_radius * 2
+  let axis_rise: distance = knuckle_radius * 10 / 7  # pin axis above the plate
+  let axis_z: distance = stock + axis_rise
+  let pin_end: distance = ear_outer + stock / 2
+  # the clear swing. The arm keeps one clearance off the obstacle. It meets
+  # three: the mounting face (the tip, `to_face`), the plate's top (the tip of
+  # a short arm, `to_plate`) and the plate's rim (the underside of a long arm,
+  # `to_rim`). Past vertical the bracket is symmetric, so one limit gives both.
+  let arm_half: distance = arm_thickness / 2 + clearance
+  let tip_radius: distance = sqrt(arm_length * arm_length + arm_half * arm_half)
+  let rim_radius: distance = sqrt(plate_half_y * plate_half_y + axis_rise * axis_rise)
+  let tip_angle: angle = atan2(arm_half, arm_length)
+  let to_face: angle = asin(min(1, axis_z / tip_radius)) - tip_angle
+  let to_plate: angle = asin(min(1, axis_rise / tip_radius)) - tip_angle
+  let to_rim: angle = atan2(axis_rise, plate_half_y) - asin(arm_half / rim_radius)
+  let dip: angle = min(to_face, max(to_plate, to_rim))
+  let held_bend: angle = min(max(bend, -dip), pi + dip)
+  # everything round lives ON the pin axis: X-aligned, centred at axis_z
+  fn on_pin(r: distance, l: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, 0, axis_z))
   # bracket: base plate + two eared cheeks + the pin, ONE rigid body (a real
   # clevis pin is fixed in its ears).
-  let plate: Solid = box((-0.09, -0.07, 0), (0.09, 0.07, 0.02))
-  let boss: Solid = on_pin(0.035, 0.02)
-  let ear_r: Solid = box((0.045, -0.035, 0.02), (0.065, 0.035, 0.07)) ∪ (boss |> move((0.055, 0, 0)))
-  let ear_l: Solid = box((-0.065, -0.035, 0.02), (-0.045, 0.035, 0.07)) ∪ (boss |> move((-0.055, 0, 0)))
-  part bracket = plate ∪ ear_l ∪ ear_r ∪ on_pin(0.02, 0.15)
-  # tongue: a knuckle bored 0.003 over the pin, fitting between the ears with
-  # 0.005 side clearance, carrying a flat arm that clears the bore.
-  let arm: Solid = box((-0.04, 0.03, 0.055), (0.04, 0.19, 0.085))
-  part tongue = on_pin(0.035, 0.08) ∪ arm ∖ on_pin(0.023, 0.1)
-  anchor pin_ax = axis(segment((-0.075, 0, 0.07), (0.075, 0, 0.07)))
+  let plate: Solid = box((-plate_half_x, -plate_half_y, 0), (plate_half_x, plate_half_y, stock))
+  let boss: Solid = on_pin(knuckle_radius, stock)
+  let ear_mid: distance = (ear_inner + ear_outer) / 2
+  let ear_r: Solid = box((ear_inner, -knuckle_radius, stock), (ear_outer, knuckle_radius, axis_z)) ∪ (boss |> move((ear_mid, 0, 0)))
+  let ear_l: Solid = box((-ear_outer, -knuckle_radius, stock), (-ear_inner, knuckle_radius, axis_z)) ∪ (boss |> move((-ear_mid, 0, 0)))
+  part bracket = plate ∪ ear_l ∪ ear_r ∪ on_pin(pin_radius, pin_end * 2)
+  # tongue: a knuckle bored over the pin, fitting between the ears, carrying a
+  # flat arm that starts inside the knuckle wall.
+  let arm_root: distance = knuckle_radius * 6 / 7
+  let arm: Solid = box((-tongue_width / 2, arm_root, axis_z - arm_thickness / 2), (tongue_width / 2, arm_length, axis_z + arm_thickness / 2))
+  part tongue = on_pin(knuckle_radius, tongue_width) ∪ arm ∖ on_pin(bore_radius, tongue_width * 1.25)
+  anchor pin_ax = axis(segment((-pin_end, 0, axis_z), (pin_end, 0, axis_z)))
   anchor foot = (planar(normal: (0, 0, -1)) on bracket) @ center
-  # domain bounded to the CLEAR range: at -0.2 the arm still clears the base
-  # plate; past 1.5 it would reach back over the ears.
-  joint swing = hinge tongue to:pin_ax -> a = bend
+  anchor pad = (planar(normal: (0, 1, 0)) on tongue) @ center
+  joint swing = hinge tongue to:pin_ax -> a = held_bend
   finish bracket with:steel
   finish tongue with:amber
 }

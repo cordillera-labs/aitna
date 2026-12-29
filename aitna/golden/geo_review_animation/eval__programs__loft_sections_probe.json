@@ -1,0 +1,60 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body",
+        "m_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "duct",
+        "m_duct"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "duct",
+          "m_duct",
+          0.02852626312665304
+        ],
+        [
+          "body",
+          "m_body",
+          0.020721423574095763
+        ]
+      ],
+      "parts": [
+        "body",
+        "duct",
+        "m_body",
+        "m_duct"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "body",
+    "bracket",
+    "duct",
+    "hoop",
+    "m_body",
+    "m_duct",
+    "mixed",
+    "morph",
+    "plinth"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/loft_sections_probe.aitna",
+  "shape": "loft_sections_probe",
+  "tier": "animation"
+}

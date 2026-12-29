@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "back_frame",
         "feet"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "back_frame",
         "ridge"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "back_frame",
         "stand"
@@ -25,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "feet",
         "front_frame"
@@ -33,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "feet",
         "stand"
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "front_frame",
         "ridge"
@@ -49,7 +49,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "front_frame",
         "stand"
@@ -57,7 +57,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "ridge",
         "stand"
@@ -65,7 +65,7 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "front_frame",
@@ -90,12 +90,12 @@
         [
           "ridge",
           "stand",
-          0.015183160259752417
+          0.015183121683110794
         ],
         [
           "front_frame",
           "feet",
-          0.00600000010618658
+          0.006000000106260595
         ],
         [
           "back_frame",
@@ -118,7 +118,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "back_frame",
         "stand"
@@ -126,7 +126,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "feet",
         "stand"
@@ -134,7 +134,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "front_frame",
         "stand"
@@ -142,7 +142,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "panel",
         "ridge"
@@ -150,7 +150,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "panel",
         "stand"
@@ -158,7 +158,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "ridge",
         "stand"

@@ -6,7 +6,7 @@
     "cage_band": {
       "slots": [
         {
-          "area": 0.66158209,
+          "area": 0.661582106,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.66158209
+      "total_area": 0.661582106
     },
     "cage_struts": {
       "slots": [
         {
-          "area": 1.67752383,
+          "area": 1.67752382,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 1.67752383
+      "total_area": 1.67752382
     },
     "orb": {
       "slots": [
@@ -85,7 +85,7 @@
     "pole_bot": {
       "slots": [
         {
-          "area": 0.0377087085,
+          "area": 0.037708707,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -109,12 +109,12 @@
           }
         }
       ],
-      "total_area": 0.0377087085
+      "total_area": 0.037708707
     },
     "pole_top": {
       "slots": [
         {
-          "area": 0.0377087085,
+          "area": 0.037708707,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -138,7 +138,7 @@
           }
         }
       ],
-      "total_area": 0.0377087085
+      "total_area": 0.037708707
     }
   },
   "shape": "reactor_core"

@@ -80,8 +80,8 @@
 
 UTF-8 text. Identifiers are unicode by class (§1.3). The operator symbols
 have ASCII twins (policy: memory `aitna-unicode-policy`): `∪`/`union`,
-`∩`/`intersect`, `∖`/`difference`, `∂`/`boundary`, `∅`/`empty`, and
-`√`/`sqrt(…)` (the twin of the prefix operator is the ordinary function
+`∩`/`intersect`, `∖`/`difference`, `∂`/`boundary`, `∅`/`empty`, `√`/`sqrt(…)`, `°`/`deg(…)`, and `◌`/`turns(…)` (the twin of the prefix
+operator `√` and of each postfix unit operator is the ordinary function
 head). The named constants `π`/`pi`, `τ`/`tau`, `ℯ`/`euler`, `φ`/`phi`,
 `ϖ`/`varpi` are **ordinary identifiers** resolved in CONSTS — they need no
 lexical special case (see §1.3, identifiers law).
@@ -162,6 +162,11 @@ EMPTY_LIT
           unconditionally, so the typed-empty rule `empty(Solid)` is
           grammatical; a user `empty` binding warns (W-SHADOW) but the word
           still reads as the literal.
+UNIT      one of:  °  ◌  — the postfix angle units, U+00B0 (degrees) and
+          U+25CC (turns). Each is exactly ONE code point.
+IMMEDIATE_UNIT
+          a UNIT GLUED to the preceding token (no whitespace and no NEWLINE
+          since it). The grammar takes only this form (§3.6).
 SYM       one of:  |>  ..  ->  <=  >=  ==  !=  ∪  ∩  ∖  ∂  ∅  √  •
                    ) ] { } , : * / + - < > = @ .
           ( and [ are NOT bare SYM: they always tokenize as the
@@ -202,6 +207,15 @@ Lexical laws:
   that literal's ratio suffix. A `%` anywhere else is a lexical error
   steering to `mod(x, n)`. There is no infix modulo. *(Decided permanent,
   2026-07-12.)*
+- **An angle unit is its own token.** `°` and `◌` are postfix operators of the
+  grammar (§3.6), not a part of the NUM token as `%` is, because a unit also
+  follows a parenthesized expression: `(1/7)◌`. A unit glues to its operand.
+  *(Ratified 2026-10-20, DECISIONS Q6.)*
+- **A stray combining mark is a lexical error.** No token takes a combining
+  mark outside an identifier. A font draws a dotted circle under a mark that
+  has no base character, so the screen can show a `◌` that the source does not
+  hold. The error message for a mark at the start of the file or after
+  whitespace says this.
 - **Labels glue, and fuse in declaration positions.** `name:` with no
   space is a LABEL; `name :` is an IDENT followed by the annotation colon.
   In **declaration positions** (`param`/`let`/`fn` params/closure params/
@@ -246,10 +260,10 @@ Lexical laws:
 
 ### 1.4 Reserved words (namespace law, decided 2026-07-12; F17 folded 2026-07-13)
 
-Two sets of words are **reserved as binding names** — declaring one (as a
+Three sets of words are **reserved as binding names** — declaring one (as a
 `value_def`, `let`, `part`/`anchor`/`surface`, `param`, `fn`, or parameter
-name) is an **E-BIND** error. Neither set is reserved as an argument *label*,
-and each keeps its role in expression/operator/clause position — where a word
+name) is an **E-BIND** error. No set is reserved as an argument *label*,
+and each of the first two keeps its role in expression/operator/clause position — where a word
 would be a bare reference it fails at name resolution with a specific steer,
 not a raw parse error.
 
@@ -271,6 +285,10 @@ animate  emboss  engrave  emit  import  where  result
    anyway, and the corpus binds none of them (sweep confirms at freeze). They
    keep their contextual clause/operator meaning unchanged.
 
+3. The words of the language that **no kernel builds yet** (`vocab.py::UNBUILT`): today
+   `superfrustum`. A use is `E-UNBUILT`. The name stays free for the construct, so a program
+   cannot take it.
+
 Everything else — operation heads (`cyl`, `hull`, `sweep`, …), constants
 (`pi`, `tau`, …), joint kinds (`hinge`, `spin`, `slide`, `travel`), the
 operator words `boundary` and `empty`, and enum words (`x`, `y`, `z`, easing
@@ -278,7 +296,21 @@ names, anim modes) — is **unreserved**. These contextual words have their
 special meaning only in the grammatical positions given below and are ordinary
 IDENTs everywhere else; a user binding shadows any unreserved word within its
 scope (declared-wins; the W-SHADOW/W-NAME-CONST/I-LABEL-NAME lints apply style
-pressure but never block).
+pressure but never block) — with one exception for operation heads, below.
+
+**A callable binding may not take a head's name** (`E-SHADOW-HEAD`, RATIFIED by
+Alex 2026-10-21). The callable binding forms are a `fn` at any scope, a file-scope
+`shape`, a `let` whose value is a fn, and a fn or closure parameter that receives
+a fn. Each is an error at its binding site when its name is an operation head
+(`vocab.OPERATOR_HEADS`, `sem.rs::OPERATOR_HEADS`). Both evaluators refuse the
+same bindings, so a call `h(…)` and a pipe `x |> h` always mean the built-in. The
+rule fires in an imported module too, where it reaches the importer as
+`E-IMPORT`. A `part`, `let` of a value, param, anchor, surface, joint, joint DOF
+or import alias is not callable: it keeps the head's name, with no diagnostic, and
+a call `h(…)` in its scope is still the built-in. This holds for `cap`/`caps`
+too: `cap … on X` is the selector beside a `part cap`. The one position where a
+bound head word is the binding is the operand of `faces from h(normal: …)` (or
+`axis:`): that operand is the NAME `h` with a face filter, for every head.
 
 Two fixed word rules stay **symbol-blind** (they fire binding or no binding —
 §3.6; both warn W-SHADOW at a binding site, and neither word is cond-3, so
@@ -291,13 +323,28 @@ both remain bindable):
   because resolving it by lookup would need the symbol-table feedback §6
   forbids.
 
+A third word rule is symbol-blind in one position (RATIFIED by Alex
+2026-10-21): an **easing-family word** (`linear`, `sine`, `quad`, … and its
+`.in`/`.out`/`.inOut` view) at an **Ease position** always names its curve. The
+Ease positions are the root of an `animate … ease:` value and, inside it, the
+base of a variant view, the Ease operand of `reverse`/`remap`/`clamp`/
+`smoothstep` (the first argument), both operands of `then`, and the subject of a
+pipe into one of the three maps. A `let` hop is not an Ease position: `ease: tame`
+reads the binding `tame`, and its value scopes as usual. A binding of an easing
+word stays legal; when one is in scope at an Ease position, `W-EASE-WORD` names
+it, because the word does not read it there. `easing.py::ease_position_words`
+and `anim.rs::ease_position_words` hold the walk.
+
 Reserved words remain derivable as `atom ::= IDENT` in **expression**
 position (only *declaring* them is reserved): `f(shape)` parses and fails
 at name resolution with the E-BIND-style steer — keeping the diagnosis
 loud and specific rather than a raw parse error.
 
 > Forward-compatibility guarantee: because heads are unreserved, adding a
-> new builtin can never break an existing program.
+> new builtin can never break a program at the PARSE. It can break one at the
+> CHECK: a `fn` or `shape` named like the new head becomes `E-SHADOW-HEAD`.
+> A release that adds a head adds it to `OPERATOR_HEADS` and sweeps the corpus
+> for a callable of that name.
 
 ### 1.5 The `x`/`y`/`z` enum positions
 
@@ -380,6 +427,28 @@ These cases are part of the lexer-equivalence corpus (§6 item 1).
 > This retires the pre-freeze heuristics entirely: statement keywords are no
 > longer parser stop-words, the `IDENT =` lookahead is gone, and whitespace
 > around `-` carries no meaning (see §3.6).
+
+### 1.7 Depth limits (AF-146, 2026-12-28)
+
+A front end refuses a program over either limit with `E-PARSE`, before it builds a
+tree. The message states the depth and the limit, and the location is the first token
+over the limit.
+
+| Limit | Value | What counts |
+|---|---|---|
+| open brackets | 64 | the `(`, `[` and `{` that are open at one token |
+| operators | 500 | the greatest operator depth of one expression |
+
+The **operator depth** of a stretch of tokens between two separators (`,` or a `NEWLINE`)
+is the number of its operators plus the depth of its deepest operand. An operator is each
+operator token of §1.3 except `:` and `=`, and each of the words `union`, `intersect`,
+`difference`, `boundary`, `of`, `on`, `along`, `from` and `with`. A bracket pair adds one
+level to its operand, plus the depth of what it holds, and each further pair on the same
+operand adds one more. So the depth is an upper bound of the depth of the tree.
+
+Every pass over a tree recurses once per level, so a front end without a limit ends with
+a stack overflow. The deepest corpus program has 12 open brackets and 24 operators.
+Both kernels must run each pass on a program AT both limits.
 
 ---
 
@@ -630,7 +699,7 @@ operand        ::= ('-' | BOUNDARY_PREFIX | '√') operand
                                                                ops are clause-free, so
                                                                roll: -0.25 / to: -a are
                                                                legal with no capture risk *)
-atom           ::= NUM | STR | IDENT | SORT
+atom           ::= NUM IMMEDIATE_UNIT? | STR | IDENT | SORT
                  | '∅' | empty_lit
                  | paren | list_lit | closure
 empty_lit      ::= EMPTY_LIT (IMMEDIATE_LPAREN SORT ')')?   (* bare `empty` = ∅ twin
@@ -638,10 +707,12 @@ empty_lit      ::= EMPTY_LIT (IMMEDIATE_LPAREN SORT ')')?   (* bare `empty` = �
                                                                = typed empty — F12,
                                                                ratified 2026-07-13 *)
 
-paren          ::= (LPAREN | IMMEDIATE_LPAREN) expr (',' expr)* ')'
+paren          ::= (LPAREN | IMMEDIATE_LPAREN) expr ')' IMMEDIATE_UNIT?
+                 | (LPAREN | IMMEDIATE_LPAREN) expr (',' expr)+ ')'
                    (* atom position takes either opener — `-(x)` and `- (x)`
                       both group; only call_args REQUIRES IMMEDIATE_LPAREN.
                       one item = grouping; two+ = a vector literal (a,b,c).
+                      Only a grouping takes a unit.
                       NO trailing comma — `(a,)` would blur the line *)
 list_lit       ::= (LBRACK | IMMEDIATE_LBRACK) (expr (',' expr)* ','?)? ']'
                                                             (* trailing comma OK;
@@ -649,6 +720,24 @@ list_lit       ::= (LBRACK | IMMEDIATE_LBRACK) (expr (',' expr)* ','?)? ']'
                                                                either — subscript
                                                                REQUIRES IMMEDIATE_LBRACK *)
 ```
+
+**The postfix angle units** (ratified 2026-10-20). `x°` denotes `deg(x)` and
+`x◌` denotes `turns(x)`: degrees and full turns, in radians. The operand is a
+NUM or a grouping. The unit is part of the `atom`, so it binds tighter than
+every other operator: `-0.25◌` is `-(0.25◌)`, `√4°` is `√(4°)`, and `2*45°` is
+`2*(45°)`. The parser rejects every other form:
+
+- A spaced unit (`0.25 ◌`, `(1/7) ◌`). The message names the glued form.
+- A unit on a name (`frac◌`). The message names `turns(frac)` and `(frac)◌`.
+- A unit on a call, a field, a subscript, a vector, a list, or a value that has
+  a unit (`45°°`).
+- A unit with no operand, and an argument list glued to a unit (`45°(3)`).
+
+A unit **inside a divisor** parses, and the checker rejects it (E-UNIT-DIV).
+`1/7◌` is the complete tree `1/(7◌)`, with a value that no author means. The rule
+covers a unit at any depth of the right operand of `/`: `1/(2 + 45°)` and
+`1/cos(30°)` are errors too. The message names `(a/b)◌`, and it names the function
+(`1/cos(deg(30))`) for a divisor that needs an angle.
 
 `at_coord` deliberately does **not** re-enter the full expression ladder: the
 coordinate after `@` is plain arithmetic, an explicit `lo..hi`, or a
@@ -872,6 +961,7 @@ implementation resolves it structurally. *(Q4 resolved: accept the scan.)*
 | at | `@` (coordinate side restricted & greedy, §3.6) | left |
 | unary | `-` `∂`/`boundary` `√` (prefix) | right |
 | postfix | `f(…)` `x[i]` `.field` clauses | left |
+| postfix unit | `°` `◌` (glued, on a NUM or a grouping) | none (one unit) |
 
 Notable (r7): **`|>` binds looser than every other infix operator** —
 `a ∪ b |> f` pipes the whole union and `a + b |> f` pipes the whole sum:
@@ -892,6 +982,7 @@ carried exactly that bug undetected). `@` still binds tighter than `|>` —
 
 - `spin` → `hinge` + cyclic DOF + auto-`loop` (§3.4).
 - `√x` → `sqrt(x)`.
+- `x°` → `deg(x)`; `x◌` → `turns(x)`.
 - Operator words → symbols (`union` → `∪`, etc.; `boundary` under the
   prefix-word rule of §3.6).
 - `empty(Sort)` → typed empty literal; bare `empty`/`∅` untyped (F12).
@@ -950,7 +1041,8 @@ precise inventory, by kind:
    drops its leading `NEWLINE*` so `block_body` owns post-`{` newlines, §3.8.)
 2. **Whitespace-significant token rules** (regular, adjacency-only) — all
    resolved **in the lexer**, so the parser sees ordinary terminals: glued
-   `%` (ratio literal), the glued LABEL colon (`name:` vs `name :`), and the
+   `%` (ratio literal), the glued angle unit (`IMMEDIATE_UNIT`: `45°`,
+   `(1/7)◌`), the glued LABEL colon (`name:` vs `name :`), and the
    glued `(`/`[` which the lexer emits as the distinct terminals
    `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK` vs `LPAREN`/`LBRACK` (§1.3,
    Category-C formalization). The grammar branches on those terminals
@@ -1188,14 +1280,15 @@ Python `parser_postfreeze`, and the shared checker by
   prefer (so the RD parser and the GLR/tree-sitter twin fail on the same input),
   and (3) safe to reject mid-edit. Examples: retired juxtaposition (`cyl 0.3
   0.2`), spaced call paren, non-associative comparison, `empty Solid` (vs
-  `empty(Solid)`), the `=` DOF default, the animate bare-domain start-set, and
-  the one-statement-per-line rule (§1.6).
+  `empty(Solid)`), the `=` DOF default, the animate bare-domain start-set,
+  the operand and the gluedness of an angle unit (`frac◌`, `0.25 ◌`), and the
+  one-statement-per-line rule (§1.6).
 
 - **CHECKER layer** — the grammar parses **permissively** and the *shared*
   checker rejects with a named code. Required when the rule is any of:
   - **error-forcing** — a generator prefers the complete parse over the error,
     so pushing it into the grammar breaks RD≡GLR (chained `..` → E-RANGE-CHAIN;
-    a reserved cond-3 word as a binding name → E-BIND);
+    an angle unit inside a divisor → E-UNIT-DIV; a reserved cond-3 word as a binding name → E-BIND);
   - **semantic** — undecidable at parse (needs name resolution, sorts, or
     evaluated coordinates): planar-weld coplanarity, DOF-unit consistency,
     name resolution, dimension-by-sort. No parser, generated or hand-written,
@@ -1215,10 +1308,10 @@ web-IDE front-end. Keeping the node and letting the checker refine it is the
 the editor's real workload.
 
 The first slice of the Rust checker (`rust/aitna-core/src/checker.rs`) owns
-exactly the four **AST-shape** CHECKER rows — the error-forcing pair
-(E-RANGE-CHAIN, E-BIND) and the recovery-sensitive pair (E-FINISH-NOWITH,
+exactly the five **AST-shape** CHECKER rows — the error-forcing three
+(E-RANGE-CHAIN, E-UNIT-DIV, E-BIND) and the recovery-sensitive pair (E-FINISH-NOWITH,
 E-RELIEF-NODEPTH) — decidable from the parse tree with no symbol table. It is a
-faithful transcription of the reference's `_walk_range_chains` / `_reserved_bind`
+faithful transcription of the reference's `_walk_range_chains` / `_walk_unit_divisors` / `_reserved_bind`
 / `check_finish` / `check_relief`, and its verdict is pinned to `check_text` over
 the corpus + BOUNDARY cases by `grammar_freeze/gen_check.py` →
 `tests/check_parity.rs`.

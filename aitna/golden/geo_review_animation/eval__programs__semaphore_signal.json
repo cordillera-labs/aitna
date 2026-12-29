@@ -1,19 +1,19 @@
 {
   "advisories": [
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "pin"
       ],
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "post",
           "pin",
-          0.01995718110305702
+          0.01995717964438724
         ]
       ],
       "parts": [

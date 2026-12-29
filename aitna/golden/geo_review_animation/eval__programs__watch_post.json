@@ -1,11 +1,13 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
+      "depth": 0.012839198280173238,
       "parts": [
         "head__housing",
         "post"
       ],
+      "rest": 0.004552006694963583,
       "suppressed": false
     }
   ],

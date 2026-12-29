@@ -32,8 +32,8 @@ iris_vent = shape {
   let blade_count: count = 6
   # THE single control: open/shut the whole iris from one shared param.
   param aperture: angle in 0..pi / 2 = 0
-  let rim_finish: Material = material(base_color: (0.5, 0.53, 0.58), metallic: 1, roughness: 0.35)
-  let blade_finish: Material = material(base_color: (0.12, 0.12, 0.14), metallic: 0.8, roughness: 0.4)
+  let rim_finish: Material = material(base_colour: (0.5, 0.53, 0.58), metallic: 1, roughness: 0.35)
+  let blade_finish: Material = material(base_colour: (0.12, 0.12, 0.14), metallic: 0.8, roughness: 0.4)
   # Rim frame: a flat annular collar, extruded to a real (re-profilable)
   # thickness rather than modelled as a thin boolean solid.
   part rim = annulus(rim_bore_radius, rim_outer_radius) |> extrude(rim_thickness)

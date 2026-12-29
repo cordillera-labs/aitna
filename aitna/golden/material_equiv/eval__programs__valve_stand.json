@@ -31,7 +31,7 @@
     "pipe": {
       "slots": [
         {
-          "area": 0.298204659,
+          "area": 0.298204654,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.298204659
+      "total_area": 0.298204654
     },
     "stem": {
       "slots": [
         {
-          "area": 0.00521505114,
+          "area": 0.00521505133,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.00521505114
+      "total_area": 0.00521505133
     },
     "wheel__hub": {
       "slots": [
         {
-          "area": 0.00813092725,
+          "area": 0.00813092651,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.00813092725
+      "total_area": 0.00813092651
     },
     "wheel__rim": {
       "slots": [
         {
-          "area": 0.0661582126,
+          "area": 0.0661582122,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.0661582126
+      "total_area": 0.0661582122
     },
     "wheel__spokes": {
       "slots": [
         {
-          "area": 0.0485600111,
+          "area": 0.0485599972,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.0485600111
+      "total_area": 0.0485599972
     }
   },
   "shape": "valve_stand"

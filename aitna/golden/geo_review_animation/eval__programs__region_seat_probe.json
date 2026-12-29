@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "plate",
         "unit__drum"
@@ -9,12 +9,12 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "unit__drum",
           "plate",
-          0.010102006760572277
+          0.010102052316191207
         ]
       ],
       "parts": [

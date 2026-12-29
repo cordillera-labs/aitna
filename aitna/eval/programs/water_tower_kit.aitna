@@ -12,7 +12,7 @@ trestle = shape {
   let brace_thickness: distance = 0.05
   let brace_depth: distance = 0.06
   # the tapering trunk: wide at the base, narrow at the top
-  let core: Solid = cone(r_base: base_radius, height: trestle_height, r_top: leg_taper_radius) |> move((0, 0, trestle_height / 2))
+  let core: Solid = cone(radius_base: base_radius, height: trestle_height, radius_top: leg_taper_radius) |> move((0, 0, trestle_height / 2))
   # two reinforcing collar bands, positioned as fractions of trestle_height
   # and sized to hug the trunk's ACTUAL taper radius at that height
   let brace_low_z: distance = trestle_height * 0.35
@@ -29,7 +29,7 @@ trestle = shape {
   # the trestle's own mount, measured off the BUILT deck — this is what the
   # kit reads to seat the tank, and it tracks trestle_height for free
   anchor top = (planar(normal: (0, 0, 1)) on deck) @ center
-  let trestle_steel: Material = material(base_color: (0.5, 0.53, 0.57), metallic: 0.85, roughness: 0.4)
+  let trestle_steel: Material = material(base_colour: (0.5, 0.53, 0.57), metallic: 0.85, roughness: 0.4)
   finish all with:trestle_steel
 }
 
@@ -41,14 +41,14 @@ water_tank = shape {
   let dome_height: distance = 0.3
   # the tank's own natural resting underside: a shallow cone tapering DOWN
   # from the full barrel radius to a small flat foot pad
-  let bottom_cone: Solid = cone(r_base: bottom_pad_radius, height: bottom_taper_height, r_top: tank_radius) |> move((0, 0, bottom_taper_height / 2))
+  let bottom_cone: Solid = cone(radius_base: bottom_pad_radius, height: bottom_taper_height, radius_top: tank_radius) |> move((0, 0, bottom_taper_height / 2))
   let barrel: Solid = cyl(tank_radius, barrel_height) |> move((0, 0, bottom_taper_height + barrel_height / 2))
   let dome: Solid = sphere(tank_radius) |> scale((1, 1, dome_height / tank_radius)) |> move((0, 0, bottom_taper_height + barrel_height))
   part body = bottom_cone ∪ barrel ∪ dome
   # the tank's own mount port, measured off its RAW bottom cone (the piece
   # that actually forms the underside), outward-facing by construction
   anchor foot = (cap(at: start) on bottom_cone) @ center
-  let tank_shell: Material = material(base_color: (0.62, 0.66, 0.7), metallic: 0.6, roughness: 0.35)
+  let tank_shell: Material = material(base_colour: (0.62, 0.66, 0.7), metallic: 0.6, roughness: 0.35)
   finish all with:tank_shell
 }
 

@@ -6,7 +6,7 @@
     "corner_bolts": {
       "slots": [
         {
-          "area": 0.0959552386,
+          "area": 0.0959552487,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.0959552386
+      "total_area": 0.0959552487
     },
     "glow_rim": {
       "slots": [

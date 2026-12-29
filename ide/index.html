@@ -36,6 +36,16 @@
           <option value="godot">Godot</option>
           <option value="blender">Blender</option>
         </select>
+        <label for="keys-value">Animation keys</label>
+        <span class="keys-control">
+          <input id="keys-value" type="number" min="1" max="2400" step="any" inputmode="decimal"
+                 aria-describedby="keys-count" title="how densely the exported clip samples the motion">
+          <select id="keys-mode" aria-label="unit of the animation keys">
+            <option value="per_second" selected>per second</option>
+            <option value="count">per clip</option>
+          </select>
+        </span>
+        <output id="keys-count" class="keys-count" for="keys-value keys-mode"></output>
         <button id="export-glb-btn" title="build and download a .glb at the profile above">model .glb</button>
         <button id="screenshot-btn" title="save a PNG of the current viewport">screenshot .png</button>
         <button id="capture-gif-btn" title="save a GIF of one full animation cycle (needs a channel)" disabled>capture .gif</button>
@@ -49,6 +59,7 @@
       <span id="pill-pieces" class="pill" hidden>—</span>
       <span id="pill-finish" class="pill warn" hidden>—</span>
       <span id="pill-relate" class="pill warn" hidden>—</span>
+      <span id="pill-review" class="pill" hidden>—</span>
       <span id="pill-source" class="pill">source: —</span>
     </div>
     <label id="lint-tier-control" class="lint-tier-control"
@@ -82,6 +93,17 @@
     <label class="mobile-target-label">GLB target
       <select id="mobile-target-select" title="target consumer profile"></select>
     </label>
+    <label class="mobile-target-label">Animation keys
+      <span class="keys-control">
+        <input id="mobile-keys-value" type="number" min="1" max="2400" step="any"
+               inputmode="decimal" aria-describedby="mobile-keys-count">
+        <select id="mobile-keys-mode" aria-label="unit of the animation keys">
+          <option value="per_second" selected>per second</option>
+          <option value="count">per clip</option>
+        </select>
+      </span>
+    </label>
+    <output id="mobile-keys-count" class="keys-count" for="mobile-keys-value mobile-keys-mode"></output>
     <button id="mobile-export-glb-btn" type="button">export .glb</button>
     <button id="mobile-screenshot-btn" type="button">screenshot .png</button>
     <button id="mobile-capture-gif-btn" type="button" disabled>capture .gif</button>
@@ -123,6 +145,8 @@
                 data-tip="Source" title="show source editor" aria-pressed="true"></button>
         <button id="mode-tree" class="editor-rail-ico" type="button"
                 data-tip="Structure" title="show structure tree" aria-pressed="false"></button>
+        <button id="mode-variants" class="editor-rail-ico" type="button"
+                data-tip="Variants" title="show model variants" aria-pressed="false"></button>
       </nav>
       <div id="editor-body">
         <nav id="editor-tabs">
@@ -131,6 +155,10 @@
         </nav>
         <div id="pane-content">
           <div id="tree-view" hidden></div>
+          <div id="variants-view" hidden>
+            <section id="variant-sheet" aria-label="variation sheet" hidden></section>
+            <div id="variant-params"></div>
+          </div>
           <div id="source-view"></div>
         </div>
       </div>
@@ -149,6 +177,11 @@
       </div>
       <div id="viewport-context" aria-live="polite">no selection · select</div>
       <div id="viewport-feedback" aria-live="polite"></div>
+      <!-- Ruling P3 (live-edit plan): while a new build runs, or after a build
+           that failed, the viewport keeps the last good render and says that
+           it is stale. It also says when the textures are a preview bake. -->
+      <div id="render-state" aria-live="polite"></div>
+      <div id="motion-state" aria-live="polite"></div>
       <div id="vtoolbar"></div>
       <aside id="controls"></aside>
     </section>

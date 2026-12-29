@@ -1,0 +1,71 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.026097952965054346,
+      "parts": [
+        "body",
+        "legs__0__thigh"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.026097952965008615,
+      "parts": [
+        "body",
+        "legs__1__thigh"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.005576059749273028,
+      "parts": [
+        "legs__0__shin_bone",
+        "legs__0__thigh"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0391671767505687,
+      "parts": [
+        "legs__1__shin",
+        "legs__1__thigh"
+      ],
+      "rest": 0.016521264706896067,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.005576059749273028,
+      "parts": [
+        "legs__1__shin_bone",
+        "legs__1__thigh"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "body",
+    "legs__0__shin",
+    "legs__0__shin_bone",
+    "legs__0__thigh",
+    "legs__1__shin",
+    "legs__1__shin_bone",
+    "legs__1__thigh",
+    "sensor"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/strider_mech.aitna",
+  "shape": "strider_mech",
+  "tier": "mechanism"
+}

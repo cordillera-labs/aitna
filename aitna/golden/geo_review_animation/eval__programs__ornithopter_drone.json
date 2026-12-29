@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "hull_body",
         "nose"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "hull_body",
         "tail_fin"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "nose",
         "sensor"
@@ -25,17 +25,17 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "hull_body",
           "nose",
-          0.029999971608617938
+          0.0299999716086184
         ],
         [
           "nose",
           "sensor",
-          0.022602374934047553
+          0.02260237540685462
         ]
       ],
       "parts": [

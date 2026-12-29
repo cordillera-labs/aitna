@@ -3,9 +3,9 @@
 dial_housing = shape {
   param pressure_reading: angle in -0.3..2.6 = 0.3
 
-  let case_material:   Material = material(base_color:(0.72,0.73,0.75), metallic:0.9,  roughness:0.35)
-  let dial_material:   Material = material(base_color:(0.94,0.93,0.89), metallic:0.0,  roughness:0.6)
-  let needle_material: Material = material(base_color:(0.78,0.05,0.05), metallic:0.2,  roughness:0.4)
+  let case_material:   Material = material(base_colour:(0.72,0.73,0.75), metallic:0.9,  roughness:0.35)
+  let dial_material:   Material = material(base_colour:(0.94,0.93,0.89), metallic:0.0,  roughness:0.6)
+  let needle_material: Material = material(base_colour:(0.78,0.05,0.05), metallic:0.2,  roughness:0.4)
 
   part housing_body = cyl(radius:0.07, height:0.025) |> bevel(0.002)
   part pivot_hub     = cyl(radius:0.008, height:0.012) |> move((0, 0, 0.0125 + 0.006))
@@ -33,7 +33,7 @@ gauge_pod = shape {
   param boiler_length: distance in 0.8..1.6   = 1.1
   param gauge_reading:  angle in -0.3..2.6    = 0.3
 
-  let boiler_material: Material = material(base_color:(0.22,0.23,0.25), metallic:0.85, roughness:0.4)
+  let boiler_material: Material = material(base_colour:(0.22,0.23,0.25), metallic:0.85, roughness:0.4)
 
   part boiler = cyl(radius:boiler_radius, height:boiler_length)
   surface boiler_wall = cylindrical(axis:(0,0,1)) on boiler

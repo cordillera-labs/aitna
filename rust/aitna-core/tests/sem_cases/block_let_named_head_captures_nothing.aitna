@@ -1,0 +1,7 @@
+fn f(h: Distance): Solid = {
+  let ring = cyl(0.1, h)
+  result ring
+}
+s = shape {
+  part b = f(0.5)
+}

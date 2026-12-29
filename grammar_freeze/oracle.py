@@ -54,6 +54,15 @@ NEGATIVES = [
     # a leading ∖ must not also make a blank line stop terminating the
     # statement first.
     ('blank line defeats cond-3', 's = shape {\n  let a: Solid = cube(1)\n\n    ∖ sphere(0.4)\n  part p = a\n}'),
+    # §3.6: a postfix angle unit glues to a NUM or to a grouping, and to nothing else
+    ('spaced unit on a number',   'd = 0.25 ◌'),
+    ('spaced unit on a grouping', 'd = (1/7) ◌'),
+    ('unit on a name',            'd = frac◌'),
+    ('unit on a call',            'd = cos(1)°'),
+    ('unit on a vector',          'd = (1, 2)°'),
+    ('two units',                 'd = 45°°'),
+    ('unit with no operand',      'd = ◌0.25'),
+    ('arguments after a unit',    'd = 45°(3)'),
 ]
 
 # TIER-2 BOUNDARY cases: the frozen grammar must ACCEPT (permissive parse) AND
@@ -68,6 +77,8 @@ BOUNDARY = [
     ('emboss needs depth:',  'foo = shape {\n  part g = cyl(1)\n  emboss g\n}', 'E-RELIEF-NODEPTH'),
     ('B1 bare range chain',  'd = 1..2..3', 'E-RANGE-CHAIN'),
     ('F17 clause-word bind', 'foo = shape {\n  let on = 5\n  part g = cyl(1)\n}', 'E-BIND'),
+    ('callable head name',   'fn cube(r: Distance): Solid = sphere(r)', 'E-SHADOW-HEAD'),
+    ('unit in a divisor',    'd = 1/7◌', 'E-UNIT-DIV'),
 ]
 
 

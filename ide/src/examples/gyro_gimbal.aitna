@@ -7,8 +7,8 @@ gyro_gimbal = shape {
   part rings = group([ring_pose, ring_pose |> rotx(pi / 2), ring_pose |> roty(pi / 2)])
   let core: Solid = sphere(0.28)
   part hub = core
-  let energy: Material = material(base_color: (0.4, 0.1, 0.02), emission: (1, 0.5, 0.1), emission_strength: 14, flow: spin, flow_width: 0.1)
-  let hub_mat: Material = material(base_color: (0.9, 0.75, 0.4), emission: (1, 0.8, 0.4), emission_strength: 3)
+  let energy: Material = material(base_colour: (0.4, 0.1, 0.02), emission: (1, 0.5, 0.1), emission_strength: 14, flow: spin, flow_width: 0.1)
+  let hub_mat: Material = material(base_colour: (0.9, 0.75, 0.4), emission: (1, 0.8, 0.4), emission_strength: 3)
   finish rings with:energy
   finish hub with:hub_mat
   animate spin loop period: 2.2

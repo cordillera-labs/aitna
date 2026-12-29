@@ -1,0 +1,20 @@
+# Six bevelled leaves in a ring, and a rim that starts where the leaves end. A leaf
+# is a 70 degree sector of radius 0.46 with a bevel of 0.012 on its edges, so the
+# bottom flat of a leaf lies inside r = 0.4545 and never reaches the rim at
+# r = 0.46. The leaf bottoms and the rim bottom lie in z = 0 and point down, but
+# their regions are apart by 0.0055 and share no area: the review must stay
+# silent. The Rust realizer leaves the bottom flat of one leaf at r = 0.46, and
+# the review fires on a sliver of 0.00012.
+# Reduction of `iris_hatch` (`blade_ring`, `rim`).
+bevel_leaf_ring = shape {
+  let rim_inner: distance = 0.46
+  let hub_radius: distance = 0.126
+  fn blade(turn: angle): Solid = {
+    let profile: Surface = sector(rim_inner, deg(0), deg(70)) ∖ disc(hub_radius)
+    let leaf: Solid = profile |> extrude(0.05) |> bevel(0.012)
+    result leaf |> rotz(turn)
+  }
+  let fan: FrameSet = ring(count: 6, radius: 0, at: (0, 0, 0))
+  part blade_ring = place(fan) of { blade(0) }
+  part rim = extrude(annulus(rim_inner, 0.54), 0.04)
+}

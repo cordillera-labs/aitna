@@ -3,9 +3,9 @@
 # six member kinds and a nested hinge chain) plus a panning head. Exercises the
 # outline mirror-instancing pattern (test_ir), pose vectors (test_rigmath), and
 # nested-hinge + instance rig parity (test_rig_parity).
-let steel: Material = material(name: "Steel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+let steel: Material = material(name: "Steel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
-let accent: Material = material(name: "Accent", base_color: (0.9, 0.5, 0.1), emission: (0.9, 0.5, 0.1), emission_strength: 3)
+let accent: Material = material(name: "Accent", base_colour: (0.9, 0.5, 0.1), emission: (0.9, 0.5, 0.1), emission_strength: 3)
 
 # one leg: a knee hinge carrying a spinning foot (2-deep chain), authored once
 # and mirrored into the body. Holds param/let/part/anchor/joint/finish.

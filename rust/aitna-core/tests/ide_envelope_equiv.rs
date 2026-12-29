@@ -46,15 +46,16 @@ fn corpus() -> PathBuf {
 /// finish-bearing asset (the material half of `geo_hash`), a rigged assembly, a
 /// coupled driver, an instanced sub-shape, and a multi-shape file (so the
 /// entry-point rule is exercised).
+/// No file here has an `import`: [`full_sweep_skips`] says why.
 const SUBSET: &[&str] = &[
     "gallery__faceted_gem.aitna",
     "gallery__gyro_gimbal.aitna",
     "gallery__spectrum_ring.aitna",
     "gallery__hazard_bollard.aitna",
-    "eval__programs__hexapod.aitna",
+    "eval__programs__octopod_strider.aitna",
     "eval__programs__gripper.aitna",
     "eval__programs__chalice.aitna",
-    "eval__programs__iris_hatch.aitna",
+    "eval__programs__iris_vent.aitna",
     "eval__programs__gear_spinner_beacon.aitna",
     "assets__lib__hinge_walker.aitna",
 ];
@@ -77,9 +78,8 @@ fn full_sweep_skips(name: &str, src: &str) -> bool {
 /// The coupled-channel assets: every one has a param that drives a joint DOF,
 /// which is the only case `/api/tracks` produces a table for.
 const TRACKS_SUBSET: &[&str] = &[
-    "eval__programs__hexapod.aitna",
+    "eval__programs__octopod_strider.aitna",
     "eval__programs__gripper.aitna",
-    "eval__programs__iris_hatch.aitna",
     "assets__lib__hinge_walker.aitna",
 ];
 
@@ -343,6 +343,7 @@ fn tracks_envelope_matches_the_service() {
             body,
             &src,
             Some(name),
+            &Default::default(),
             name,
             &prog,
             None,

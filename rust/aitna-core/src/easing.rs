@@ -32,7 +32,7 @@ pub const VARIANTS: &[&str] = &["in", "out", "inOut"];
 pub const CONSTRUCTORS: &[&str] = &["bezier", "steps", "stops"];
 
 /// The pure curve algebra (`Ease → Ease`).
-pub const ALGEBRA: &[&str] = &["reverse", "remap", "then"];
+pub const ALGEBRA: &[&str] = &["reverse", "remap", "then", "clamp", "smoothstep"];
 
 const C1: f64 = 1.70158; // back overshoot
 const C3: f64 = C1 + 1.0;
@@ -155,7 +155,9 @@ pub fn steps(n: i64) -> Ease {
     Rc::new(move |t: f64| {
         if n > 1 {
             let nf = n as f64;
-            libm::floor(t * nf).min(nf - 1.0) / (nf - 1.0)
+            let k = libm::floor(t * nf).min(nf - 1.0);
+            crate::branch::note(|| k);
+            k / (nf - 1.0)
         } else {
             1.0
         }
@@ -189,10 +191,38 @@ pub fn remap(e: Ease, lo: f64, hi: f64) -> Ease {
     Rc::new(move |t: f64| lo + (hi - lo) * e(t))
 }
 
+/// `e` with its OUTPUT held inside `[lo, hi]`: `min(max(e(t), lo), hi)`. The
+/// texture `clamp` lifted over time; `clamp(back.out, 0, 1)` removes the
+/// overshoot. `max` comes first, so `lo > hi` gives `hi` in both kernels.
+pub fn clamp(e: Ease, lo: f64, hi: f64) -> Ease {
+    Rc::new(move |t: f64| {
+        // Python's `max(v, lo)` and `min(v, hi)`, branch for branch, so the
+        // sign of a zero agrees too.
+        let v = e(t);
+        let v = if lo > v { lo } else { v };
+        if hi < v {
+            hi
+        } else {
+            v
+        }
+    })
+}
+
+/// The Hermite edge of `e`'s OUTPUT: `u²(3 − 2u)`, with
+/// `u = clamp((e(t) − lo)/(hi − lo), 0, 1)`. The caller refuses `lo == hi`.
+pub fn smoothstep(e: Ease, lo: f64, hi: f64) -> Ease {
+    Rc::new(move |t: f64| {
+        let u = ((e(t) - lo) / (hi - lo)).clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
+    })
+}
+
 /// Two curves as ONE continuous progression: `a` shapes output `0 → 0.5` over
 /// the first half of progress, `b` shapes `0.5 → 1` over the second.
 pub fn then(a: Ease, b: Ease) -> Ease {
     Rc::new(move |t: f64| {
+        // `then(reverse(a), b)` jumps at the join
+        crate::branch::note(|| (t < 0.5) as u8 as f64);
         if t < 0.5 {
             0.5 * a(2.0 * t)
         } else {

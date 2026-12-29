@@ -1,0 +1,21 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "buttons__0__cap",
+    "buttons__1__cap",
+    "buttons__2__cap",
+    "buttons__3__cap",
+    "plate",
+    "screws__0__head",
+    "screws__1__head",
+    "screws__2__head",
+    "screws__3__head"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/brushed_steel_panel.aitna",
+  "shape": "brushed_steel_panel",
+  "tier": "animation"
+}

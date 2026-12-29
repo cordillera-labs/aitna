@@ -1,0 +1,46 @@
+# A square wooden porch post with stopped chamfers and a flat square cap.
+# The post stands on z = 0. The cap sits on top of the 2.4 m post.
+
+porch_post = shape {
+  param post_height: distance in 1.8..3.0 = 2.4
+  param post_width: distance in 0.09..0.2 = 0.12
+  param stop_length: distance in 0.2..0.6 = 0.4      # square length at each end
+  param chamfer_width: distance in 0.01..0.03 = 0.02
+  param cap_overhang: distance in 0.01..0.06 = 0.03
+  param cap_thickness: distance in 0.02..0.08 = 0.04
+
+  where 2 * (stop_length + chamfer_width) < post_height
+  where 2 * chamfer_width < post_width
+
+  let blank: Solid = cube((post_width, post_width, post_height))
+
+  # The four long corners of the blank.
+  let corner_east_north: Path = (∂ (planar(normal:(1,0,0)) on blank)) ∩ (∂ (planar(normal:(0,1,0)) on blank))
+  let corner_west_north: Path = (∂ (planar(normal:(-1,0,0)) on blank)) ∩ (∂ (planar(normal:(0,1,0)) on blank))
+  let corner_west_south: Path = (∂ (planar(normal:(-1,0,0)) on blank)) ∩ (∂ (planar(normal:(0,-1,0)) on blank))
+  let corner_east_south: Path = (∂ (planar(normal:(1,0,0)) on blank)) ∩ (∂ (planar(normal:(0,-1,0)) on blank))
+
+  # A plain stop goes past each end of the cut by the cut width.
+  # Thus the cut starts that far inside, and each square end stays complete.
+  let chamfer_start = (stop_length + chamfer_width) / post_height
+  let chamfer_end = 1 - chamfer_start
+
+  part post = blank
+    |> bevel(group([corner_east_north @ chamfer_start..chamfer_end,
+                    corner_west_north @ chamfer_start..chamfer_end,
+                    corner_west_south @ chamfer_start..chamfer_end,
+                    corner_east_south @ chamfer_start..chamfer_end]),
+             radius: chamfer_width)
+    |> move((0, 0, post_height / 2))
+
+  let cap_half_width = post_width / 2 + cap_overhang
+
+  # The base of the cap is at its local origin, so it seats flush on the post.
+  part post_cap = box((-cap_half_width, -cap_half_width, 0),
+                      (cap_half_width, cap_half_width, cap_thickness))
+    |> bevel(0.006)
+  attach post_cap to:((planar(normal:(0,0,1)) on post) @ center)
+
+  let timber: Material = material(base_colour:(0.32, 0.17, 0.07), roughness:0.65)
+  finish all with:timber
+}

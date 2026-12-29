@@ -6,7 +6,7 @@
     "lip": {
       "slots": [
         {
-          "area": 1.77209507,
+          "area": 1.77209489,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 1.77209507
+      "total_area": 1.77209489
     },
     "rotor": {
       "slots": [
         {
-          "area": 1.3398502,
+          "area": 1.33985019,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 1.3398502
+      "total_area": 1.33985019
     }
   },
   "shape": "turbine_intake"

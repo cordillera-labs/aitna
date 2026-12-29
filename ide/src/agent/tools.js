@@ -13,18 +13,22 @@
  *   setSource(text)              -> { ok, diagnostics }        (applies + checks)
  *   check()                      -> { parsed, diagnostics }
  *   editSource(op, args)         -> { ok, source?, error?, … } (checker-gated)
- *   realizeSummary()             -> { parts:[{name,aabb}], advisories, … }
+ *   realizeSummary()             -> { parts:[{name,aabb}], advisories, not_run, … }
  *   outline()                    -> the parse-only structure tree
  *   probe(line, col)             -> the literal's meaning, or null
  *   applyRewrite(op, args)       -> { ok, error? }
  *   poseState()                  -> { channels, joints, dofs }
  *   setPose({channel,phase,joint,value}) -> { ok, error? }
  *   screenshot()                 -> { mediaType, base64 }
+ *   setParams(values)            -> { ok, params, error? }     (preview values)
+ *   sampleSheet({count,seed,mode,pin}) -> { ok, rows, image, … }
  *
  * Every handler answers `{ ok: true, … }` or `{ ok: false, error }`. A tool
  * NEVER throws across the loop boundary: a refusal is a result the model reads
  * and acts on, which is the whole grading signal the plan asks for.
  */
+
+import { SHEET_MODES } from "../sheet/sampler.js";
 
 /** The 18 span-exact direct-modelling rewrites (`aitna_core::rewrite`). */
 export const REWRITE_OPS = [
@@ -101,8 +105,9 @@ export const TOOL_SPECS = [
     name: "realize",
     description:
       "Build the mesh and report a SUMMARY: one row per realized part with its "
-      + "rest-pose world bounding box, plus the physical-review advisories (B-* codes: "
-      + "floating parts, z-fighting, dropped parts). Call it to verify that the form "
+      + "rest-pose world bounding box, plus the physical-review advisories (`stage` is \"review\" or \"build\": "
+      + "floating parts, z-fighting, dropped parts, parts that clash in motion). `not_run` "
+      + "names each rule that was NOT measured: do not read its silence as clean. Call it to verify that the form "
       + "you authored has the size, position and contact you intended. It never "
       + "returns raw geometry.",
     input_schema: OBJ({}),
@@ -176,6 +181,40 @@ export const TOOL_SPECS = [
       + "cannot tell you. Set the pose first if you want to see the mechanism moved.",
     input_schema: OBJ({}),
   },
+  {
+    name: "set_params",
+    description:
+      "Set PREVIEW values of the design's parameters, as the sliders in the Variants "
+      + "tab do, and rebuild the model. It never edits the source: to change a default, "
+      + "edit the source. All the values apply, or none: a value outside its declared "
+      + "domain, or a parameter that the user locked, is refused. Use it to look at one "
+      + "variant with `screenshot` or to measure it with `realize`.",
+    input_schema: OBJ({
+      values: { type: "object", description: "Parameter names and their numbers.",
+        additionalProperties: { type: "number" } },
+    }, ["values"]),
+  },
+  {
+    name: "sample_sheet",
+    description:
+      "Build a sheet of variants of the open design and return ONE image with all of "
+      + "them, plus one text row for each cell: its number, its result (built, refused by "
+      + "a `where` rule, failed) and the values that differ from the defaults. Use it to "
+      + "see whether the parameters give good forms over their whole domains, before you "
+      + "present a design. It does not change the source or the model. A sheet is a "
+      + "sample: it can find a bad region and it cannot prove that none exists.",
+    input_schema: OBJ({
+      count: { type: "integer", description: "Number of cells, 1 to 16. Default 9." },
+      seed: { type: "integer", description: "The same seed gives the same values. Default 1." },
+      mode: { type: "string", enum: SHEET_MODES,
+        description: "`random` (default): every free parameter takes a random value. "
+          + "`extremes`: one parameter at a time, at each end of its domain. "
+          + "`near`: small changes around the values of the live model." },
+      pin: { type: "object", additionalProperties: { type: "number" },
+        description: "Parameters that keep a given value in every cell. A parameter that "
+          + "the user locked is always held." },
+    }),
+  },
 ];
 
 export const TOOL_NAMES = TOOL_SPECS.map((tool) => tool.name);
@@ -248,6 +287,11 @@ export function compactRealize(summary) {
     advisories: clampList((summary.advisories || []).map((a) => ({
       code: a.code, parts: a.parts, msg: clampText(a.msg, 200),
     })), MAX_ADVISORIES),
+    // The rules that gave no answer: an empty advisory list is clean only when
+    // this list is empty too.
+    not_run: clampList((summary.not_run || []).map((n) => ({
+      code: n.code, reason: n.reason, msg: clampText(n.msg, 200),
+    })), MAX_ADVISORIES),
   };
 }
 
@@ -286,6 +330,9 @@ export function summarizeArgs(name, input) {
     case "probe": return `${args.line}:${args.col}`;
     case "set_pose":
       return args.channel ? `${args.channel} @ ${args.phase}` : `${args.joint} = ${args.value}`;
+    case "set_params":
+      return Object.entries(args.values || {}).map(([k, v]) => `${k}=${v}`).join(" ").slice(0, 80);
+    case "sample_sheet": return `${args.mode || "random"} ×${args.count ?? 9} seed ${args.seed ?? 1}`;
     case "get_source": return args.numbered === false ? "plain" : "";
     default: return "";
   }
@@ -392,6 +439,18 @@ export const TOOL_HANDLERS = {
     if (!shot?.base64) return fail(shot?.error || "the viewport produced no image");
     // The image rides as a structured block; the provider adapters lower it.
     return { ok: true, image: { mediaType: shot.mediaType || "image/png", base64: shot.base64 } };
+  },
+
+  async set_params(host, input) {
+    const reply = await host.setParams(input?.values);
+    if (!reply?.ok) return fail(reply?.error || "the values were refused");
+    return { ok: true, params: clampList(reply.params, 60) };
+  },
+
+  async sample_sheet(host, input) {
+    const reply = await host.sampleSheet(input || {});
+    if (!reply?.ok) return fail(reply?.error || "the sheet was refused");
+    return { ...reply, rows: reply.rows.map((row) => clampText(row, 600)) };
   },
 };
 

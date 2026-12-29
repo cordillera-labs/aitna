@@ -31,7 +31,7 @@
     "bolts": {
       "slots": [
         {
-          "area": 0.0776978257,
+          "area": 0.0776978444,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0776978257
+      "total_area": 0.0776978444
     },
     "fins": {
       "slots": [
         {
-          "area": 0.107999979,
+          "area": 0.108000006,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.107999979
+      "total_area": 0.108000006
     }
   },
   "shape": "vent_collar"

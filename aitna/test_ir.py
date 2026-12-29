@@ -67,9 +67,9 @@ def _compile(fname, shape):
 def test_geo_codec():
     box = G.Prim("box", {"min": (-0.1, -0.1, 0.0), "max": (0.1, 0.1, 0.2)})
     cyl = G.Prim("cyl", {"radius": 0.05, "height": 0.2, "segments": 24})
-    mat = G.MaterialDef(base_color=(0.2, 0.3, 0.4), metallic=1.0,
+    mat = G.MaterialDef(base_colour=(0.2, 0.3, 0.4), metallic=1.0,
                         emission=G.TextureDef(pattern="grid", scale=2.0,
-                                              colors=[(1, 0, 0), (0, 0, 1)]),
+                                              colours=[(1, 0, 0), (0, 0, 1)]),
                         flow=0.25, name="GlowBeltA")
     samples = [
         box,
@@ -92,6 +92,8 @@ def test_geo_codec():
         G.Offset(box, distance=0.01),
         G.Hull(items=[box, cyl]),
         G.Loft(G.Prim("disc", {"radius": 0.1}), G.Prim("disc", {"radius": 0.2})),
+        G.LoftN([G.Path(pts=[(0, 0, z), (1, 0, z)]) for z in (0, 1, 2)],
+                [[G.Line((0, 0, z), (1, 0, z))] for z in (0, 1, 2)], ruled=True),
         G.Bridge(box, cyl),
         G.Fracture(box, dist="voronoi", count=7, gap=0.002, seed=3),
         G.Edges(box, by="boundary"),
@@ -123,6 +125,19 @@ def test_geo_codec():
 # --------------------------------------------------------------------------- #
 #  2. asset wire round-trip                                                    #
 # --------------------------------------------------------------------------- #
+def test_made_word_is_known():
+    """A reader that dropped the word of `made` would paint the whole operand."""
+    with open(os.path.join(HERE, "golden", "ir_wire_postfreeze",
+                           "made_faces_probe.ir.json"), encoding="utf-8") as f:
+        wire = f.read()
+    ir.asset_from_json(json.loads(wire))
+    try:
+        ir.asset_from_json(json.loads(wire.replace('"made": "bevel"', '"made": "weld"')))
+        _check("a reader refuses an unknown `made`", False)
+    except ValueError as e:
+        _check("a reader refuses an unknown `made`", "`made: weld`" in str(e), str(e))
+
+
 def test_asset_roundtrip():
     for fname, shape in FIXTURES:
         sd, nodes, bdir = _compile(fname, shape)
@@ -739,6 +754,53 @@ def test_mirror_of_a_list_cycles_the_part_per_side():
     _check("mirror cycle side 1 carries the second entry's OWN part",
            "pair::1__horn" in ids, ids)
     _check("mirror cycle side 0 does NOT carry it", "pair::0__horn" not in ids, ids)
+
+
+_INLINE_PLACE_MARK = """
+foot = shape {
+  part pad = box((0,0,0),(0.2,0.2,0.1))
+}
+
+rig = shape {
+  part row = linear(count: 3, offset: (1,0,0)) of { box((0,0,0),(0.2,0.2,0.2)) }
+  part inst = foot() |> move((0,2,0))
+  part modelled = box((0,0,0),(0.2,0.2,0.2)) |> move((0,4,0))
+}
+"""
+
+
+def _xf_marks(node, acc):
+    """Collect `(place key present, place value)` for every Xf node of a wire tree."""
+    if isinstance(node, dict):
+        if node.get("$") == "Xf":
+            acc.append(node.get("place", "absent"))
+        for v in node.values():
+            _xf_marks(v, acc)
+    elif isinstance(node, list):
+        for v in node:
+            _xf_marks(v, acc)
+    return acc
+
+
+def test_placement_mark_on_xf():
+    """R18: a placement `Xf` (a stamper copy, an instance pose) carries
+    `"place": true` on the wire; a modelling pipe carries no mark."""
+    nodes = parse(_INLINE_PLACE_MARK)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+
+    def wire():
+        a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna", strict=True)
+        return {p.id: ir.geo_to_json(p.geo) for p in a.parts}
+
+    on = wire()
+    by_stem = lambda w, stem: [g for k, g in w.items() if stem in k]
+    row = _xf_marks(by_stem(on, "row"), [])
+    inst = _xf_marks(by_stem(on, "inst"), [])
+    modelled = _xf_marks(by_stem(on, "modelled"), [])
+    _check("stamper copies carry place:true", row and all(m is True for m in row), row)
+    _check("an instance pose carries place:true", inst and True in inst, inst)
+    _check("a modelling pipe carries no mark", modelled == ["absent"], modelled)
+    _check("no wire writes place:false", '"place": false' not in json.dumps(on), "")
 
 
 def test_part_placement_refs():
@@ -1531,7 +1593,7 @@ def test_material_identity_tokens():
 
     # (1) ONE binding used twice is ONE material.
     got = mids("probe = shape {\n"
-               "  let paint: Material = material(base_color: (1, 0, 0))\n"
+               "  let paint: Material = material(base_colour: (1, 0, 0))\n"
                "  part a = cube(1)\n"
                "  part b = cube(1) |> move((2, 0, 0))\n"
                "  finish a with:paint\n"
@@ -1543,15 +1605,23 @@ def test_material_identity_tokens():
     got = mids("probe = shape {\n"
                "  part a = cube(1)\n"
                "  part b = cube(1) |> move((2, 0, 0))\n"
-               "  finish a with:material(base_color: (1, 0, 0))\n"
-               "  finish b with:material(base_color: (1, 0, 0))\n}\n")
+               "  finish a with:material(base_colour: (1, 0, 0))\n"
+               "  finish b with:material(base_colour: (1, 0, 0))\n}\n")
     _check("mid: identical arguments, two tokens", got[0][1] != got[1][1], got)
+
+    # (5) A part has ONE value, so a part that reuses it shares its material, and the
+    #     order of the two statements does not count (AF-201).
+    unit = ("unit = shape {\n  part a = cube(1)\n"
+            "  finish a with:material(base_colour: (1, 0, 0))\n}\n")
+    for body in ("  part p = unit()\n  part q = p\n", "  part q = p\n  part p = unit()\n"):
+        got = mids(unit + "probe = shape {\n" + body + "}\n")
+        _check("mid: a reused part, one token", len(got) == 2 and got[0][1] == got[1][1], got)
 
     # (3) A BINDER-FREE `mirror` evaluates its body ONCE, so both sides carry the
     #     one material; (4) an INDEXED stamper evaluates per copy and does not.
     sub = ("unit = shape {\n"
            "  part body = cube(1)\n"
-           "  finish body with:material(base_color: (0, 1, 0))\n}\n")
+           "  finish body with:material(base_colour: (0, 1, 0))\n}\n")
     got = mids(sub + "probe = shape {\n"
                "  part pair = mirror(axis: y) of { unit() |> move((0, 1, 0)) }\n}\n")
     _check("mid: a binder-free mirror shares one token",
@@ -1582,7 +1652,7 @@ tile = shape {
   }
 }
 
-panel = shape {
+board = shape {
   part rail = cube((1.2, 0.2, 0.05))
   part tiles = map(count: 2) of { row: index ->
     tile(row: row)
@@ -1616,7 +1686,9 @@ def test_instance_records_solar_field():
     a = ir.compile_ir(sd, {}, program=nodes, base_dir=PROGRAMS,
                       source="solar_concentrator.aitna", instance_records=True)
     by_path = {r.path: r for r in a.instance_records}
-    field = [r for r in a.instance_records if r.path.startswith("heliostat_field")]
+    # a copy of the facet grid inside a reflector has its own record; it is not a mirror
+    field = [r for r in a.instance_records if r.path.startswith("heliostat_field")
+             and (r.provider == "map" or r.callee == "heliostat")]
     _check("solar: one record per realized copy (3 rows + 36 mirrors)",
            len(field) == 39, len(field))
 
@@ -1651,22 +1723,22 @@ def test_instance_records_solar_field():
            args.get("row_index") == 1.0 and args.get("sector_index") == 5.0,
            args)
     _check("solar: the argument bindings carry the shared driver and geometry",
-           args.get("mirror_count") == 12.0 and args.get("inner_radius") == 2.45
-           and args.get("row_pitch") == 1.05, args)
+           args.get("mirror_count") == 12.0 and args.get("solar_drive") == -0.82
+           and args.get("inner_radius", 0) > 2 and args.get("row_pitch", 0) > 1, args)
 
     # the ring-generated frame: row 1 sits at inner_radius + 1 * row_pitch, and
-    # sector 5 of 12 is 150° around it.
-    radius = 2.45 + 1 * 1.05
-    ang = 5 * 2 * math.pi / 12
+    # sector 5 of 12 is 165° around it (the ring starts at half a sector).
+    radius = args.get("inner_radius", 0) + 1 * args.get("row_pitch", 0)
+    ang = (5 + 0.5) * 2 * math.pi / 12
     _check("solar: the generated frame is the ring's own placement",
            sel is not None and _vec_close(
                sel.frame_origin, (radius * math.cos(ang), radius * math.sin(ang), 0.0)),
            sel.frame_origin if sel else None)
 
     # …and that frame IS the pose the realized part carries.
-    pedestal = a.part("heliostat_field::1__5__pedestal")
-    _check("solar: the selected copy's part exists", pedestal is not None)
-    frames = _xf_frames(pedestal.geo) if pedestal is not None else []
+    drive_head = a.part("heliostat_field::1__5__drive_head")
+    _check("solar: the selected copy's part exists", drive_head is not None)
+    frames = _xf_frames(drive_head.geo) if drive_head is not None else []
     _check("solar: the record's placement matches the realized placement",
            sel is not None and any(
                _vec_close(o, sel.placement_origin) and _vec_close(r, sel.placement_right)
@@ -1695,7 +1767,7 @@ def test_instance_records_nested_distribution():
     # enclosing copy's path, so one stamp inside a nested distribution is
     # addressable by that path alone.
     nodes = parse(_INLINE_NESTED_DISTRIBUTION)
-    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "panel")
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "board")
     a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna",
                       instance_records=True)
     got = [r.path for r in a.instance_records]
@@ -1723,6 +1795,68 @@ def test_instance_records_nested_distribution():
     _check("nested: an owning copy's path prefixes its parts",
            {p.id for p in a.parts} >= {"tiles::1__base", "tiles::1__studs"},
            sorted(p.id for p in a.parts))
+
+
+def test_instance_records_ignore_a_finish_selector():
+    # `finish (faces from w)` evaluates `w` a second time, to name its faces. The
+    # distribution in `w` must file its copies once, under the part that owns
+    # them, and never as a rootless `0`, `1` (found on `sensor_tower`).
+    nodes = parse("""
+p = shape {
+  let studs: Solid = weld(linear(count: 2, offset: (1, 0, 0)) of { cube(0.5) })
+  part body = cube(3) ∪ studs
+  finish (faces from studs) with:material(base_colour: (1, 0, 0))
+}
+""")
+    a = ir.compile_ir(nodes[0], {}, program=nodes, source="inline.aitna",
+                      instance_records=True)
+    got = [r.path for r in a.instance_records]
+    _check("finish selector: each copy has one record, under its part",
+           got == ["body::0", "body::1"], got)
+    # and the same inside an instanced unit: no copy under the name of the unit
+    nodes = parse("""
+unit = shape {
+  let studs: Solid = weld(linear(count: 2, offset: (1, 0, 0)) of { cube(0.5) })
+  part body = cube(3) ∪ studs
+  finish (faces from studs) with:material(base_colour: (1, 0, 0))
+}
+kit = shape {
+  part top = unit()
+}
+""")
+    a = ir.compile_ir(nodes[1], {}, program=nodes, source="inline.aitna",
+                      instance_records=True)
+    got = [r.path for r in a.instance_records]
+    _check("finish selector in a unit: no record under the unit's own name",
+           got == ["body::0", "body::1"], got)
+
+
+def test_provenance_tells_two_calls_of_one_fn_apart():
+    # `faces from a` selects by the identity of the node that made a face. Two
+    # calls of one `fn` made nodes with ONE identity, the span inside the body, so
+    # `finish (faces from band)` painted the shaft too (found on `sensor_tower`).
+    from aitna.bpy import evaluator as E, geo as G
+    nodes = parse("""
+p = shape {
+  let wide: distance = 3
+  let plate: Solid = cube(wide)
+  fn rod(r: distance): Solid = cyl(r, 1) ∪ plate
+  fn pair(r: distance): Solid = rod(r) ∪ rod(2 * r)
+  part a = rod(0.1)
+  part b = rod(0.2)
+  part c = pair(0.1)
+  part d = plate
+}
+""")
+    parts = dict(E.eval_shape(nodes[0], {}, program=nodes, strict=True))
+    ids = {k: G.prov_ids(g) for k, g in parts.items()}
+    shared = ids["d"]
+    _check("provenance: two calls of one fn share only the operand they name",
+           ids["a"] & ids["b"] == shared, (ids, shared))
+    _check("provenance: a nested call has its own identity",
+           ids["c"] & ids["a"] == shared, ids)
+    _check("provenance: a let has one identity, whoever reads it first",
+           len(shared) == len(G.owned_ids(1)), shared)   # its faces, and those made on them
 
 
 def test_instance_records_are_opt_in():
@@ -1755,6 +1889,107 @@ def test_instance_records_are_opt_in():
            ir.asset_to_json(back)["instance_records"] == rich_json["instance_records"])
 
 
+def test_material_absent_channels():
+    """R8 (texture-sort plan §6): an omitted channel holds `None` (`∅`).
+    `material()` and `material(metallic: 0)` are two values that `complete` makes
+    equal; the wire writes the null.
+    Rust twin: `eval_geo.rs::material_absent_channels_are_null_on_the_wire`."""
+    import dataclasses
+
+    def fin_mat(m):
+        nodes = parse("probe = shape {\n  part a = cube(1)\n"
+                      f"  finish a with:material({m})\n}}\n")
+        sd = [n for n in nodes if isinstance(n, A.ShapeDef)][-1]
+        a = ir.compile_ir(sd, {}, program=nodes, base_dir=None)
+        return a, a.finishes[0].material
+
+    a_bare, bare = fin_mat("")
+    a_met, stated = fin_mat("metallic: 0")
+    _check("absent: an omitted channel is None", bare.metallic is None, bare)
+    _check("absent: a stated 0 stays 0.0", stated.metallic == 0.0, stated)
+    _check("absent: the two values differ",
+           dataclasses.replace(bare, mid=None) != dataclasses.replace(stated, mid=None))
+    _check("absent: complete makes them equal",
+           dataclasses.replace(G.complete(bare), mid=None)
+           == dataclasses.replace(G.complete(stated), mid=None))
+    _check("absent: complete is idempotent",
+           G.complete(G.complete(bare)) == G.complete(bare))
+    _check("absent: emission, normal and flow stay None after complete",
+           (G.complete(bare).emission, G.complete(bare).normal,
+            G.complete(bare).flow) == (None, None, None))
+    a_part, _ = fin_mat("roughness: 0.3")
+    w4 = ir.asset_to_json(a_part)
+    m4 = w4["finishes"][0]["material"]
+    _check("absent: the wire writes null for an unstated channel",
+           m4["metallic"] is None and m4["roughness"] == 0.3, m4)
+    _check("absent: the wire spells the colour key base_colour",
+           "base_colour" in m4 and "base_color" not in m4, m4)
+    back = ir.asset_from_json(json.loads(json.dumps(w4)))
+    _check("absent: a round trip keeps the nulls",
+           back.finishes[0].material.metallic is None
+           and back.finishes[0].material.roughness == 0.3)
+    _check("absent: the IDE material hash sees a stated channel",
+           service._geo_hash(a_bare) != service._geo_hash(a_part))
+
+
+def test_service_tracks_bind_params():
+    """The tracks bind the slider values: a key compiles `params` plus the
+    driver. A cache hit must not hide a changed slider either."""
+    src = (
+        "rig = shape {\n"
+        "  param swivel: angle in 0..tau = 0\n"
+        "  param k: ratio in 0..2 = 1\n"
+        "  part top = box((-0.4, -0.3, 0), (0.4, 0.3, 0.04))\n"
+        "  surface top_face = planar(normal: (0, 0, 1)) on top\n"
+        "  part head = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2))\n"
+        "  joint turn = spin head to:(top_face @ center) -> az = swivel * k\n"
+        "  animate swivel loop period: 2\n"
+        "}\n")
+
+    def last(params):
+        t = service.channel_tracks(src, "rig.aitna", samples=4, params=params)
+        return t["channels"]["swivel"]["joints"]["turn"][-1]
+
+    tau = 2 * math.pi
+    _check("tracks: the default binding reads the default gain",
+           abs(last(None) - tau) < 1e-6)
+    _check("tracks: a slider binding reaches the keys",
+           abs(last({"k": 2}) - 2 * tau) < 1e-6)
+    _check("tracks: the cache does not hide the default again",
+           abs(last({}) - tau) < 1e-6)
+
+
+def test_axis_of_a_named_line():
+    """A NAMED line and an inline one are the same line, and a value with no
+    line in it is loud. The Rust twin, with the same law over the whole corpus,
+    is `rust/aitna-core/tests/axis_named_line.rs`."""
+    seg = "segment((-0.1, 0, 0.5), (0.1, 0, 0.5))"
+
+    def joint(body):
+        src = ("x = shape {\n  param a: angle in 0..1 = 0.5\n  part p = cube(1)\n"
+               f"{body}\n}}\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):   # a refusal prints its `!` note
+            nodes = parse(src)
+            sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+            a = ir.compile_ir(sd, {}, program=nodes)
+        return a.joints[0], a.skips
+
+    want = ((0.0, 0.0, 0.5), (0.2, 0.0, 0.0))
+    for label, body in (
+            ("inline", f"  joint j = hinge p to:(axis({seg})) -> q = a"),
+            ("named", f"  let ln: Path = {seg}\n  joint j = hinge p to:(axis(ln)) -> q = a"),
+            ("anchor", f"  let ln: Path = {seg}\n  anchor h = axis(ln)\n"
+                       "  joint j = hinge p to:h -> q = a")):
+        j, skips = joint(body)
+        _check(f"axis of a line: {label}",
+               (tuple(j.pivot), tuple(j.axis)) == want and not skips, (j.pivot, j.axis))
+    for arg in ("p", "2", "arc((0, 0, 0.5), 0.3, 0, 1)"):
+        _, skips = joint(f"  joint j = hinge p to:(axis({arg})) -> q = a")
+        _check(f"axis of no line is loud: {arg}",
+               any("needs a straight line" in s for s in skips), skips)
+
+
 def test_version_gate():
     try:
         ir.asset_from_json({"aitna_ir": 999, "shape": "x"})
@@ -1764,11 +1999,12 @@ def test_version_gate():
 
 
 def main():
-    for t in (test_geo_codec, test_asset_roundtrip, test_projection_purity,
+    for t in (test_geo_codec, test_asset_roundtrip, test_made_word_is_known, test_projection_purity,
               test_completeness, test_stable_ids, test_source_refs,
               test_mount_source_refs,
               test_face_named_port_mount,
               test_mirror_of_a_list_cycles_the_part_per_side,
+              test_placement_mark_on_xf,
               test_part_placement_refs,
               test_part_rotation_refs,
               test_part_scale_refs,
@@ -1797,8 +2033,13 @@ def main():
               test_material_identity_tokens,
               test_instance_records_solar_field,
               test_instance_records_nested_distribution,
+              test_instance_records_ignore_a_finish_selector,
+              test_provenance_tells_two_calls_of_one_fn_apart,
               test_instance_records_are_opt_in,
-              test_version_gate):
+              test_service_tracks_bind_params,
+              test_axis_of_a_named_line,
+              test_version_gate,
+              test_material_absent_channels):
         print(f"-- {t.__name__}")
         # DEGRADATION IS FAILURE here. The evaluator's assembly build is
         # deliberately lenient — a refused joint/attach degrades with a

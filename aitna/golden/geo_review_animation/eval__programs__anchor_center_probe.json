@@ -1,33 +1,26 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "drum"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
+      "code": "I-HIDDEN",
       "parts": [
         "slab"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "W-FLOAT",
       "parts": [
         "slab"
       ],
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "drum",
           "slab",
-          0.017120553846883713
+          0.01712055512183499
         ]
       ],
       "parts": [

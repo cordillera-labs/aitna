@@ -18,8 +18,8 @@ sensor_freckles = shape {
   # yaw:free lets each bump rotate randomly so they read as individual sensors.
   part bumps = scatter(count: 42, dist: poisson, seed: 7, yaw: free) on front_face of { cyl(bump_radius, bump_height) |> round(0.012) }
   # Materials
-  let dark_panel: Material = material(base_color: (0.08, 0.09, 0.1), metallic: 0.3, roughness: 0.75)
-  let sensor_bump: Material = material(base_color: (0.18, 0.22, 0.2), metallic: 0.5, roughness: 0.55)
+  let dark_panel: Material = material(base_colour: (0.08, 0.09, 0.1), metallic: 0.3, roughness: 0.75)
+  let sensor_bump: Material = material(base_colour: (0.18, 0.22, 0.2), metallic: 0.5, roughness: 0.55)
   finish backdrop with:dark_panel
   finish bumps with:sensor_bump
 }

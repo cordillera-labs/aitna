@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "antenna_mast",
         "bus"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bell_instruments",
         "thruster_bell"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bus",
         "mast_rings"
@@ -25,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bus",
         "panel_neg"
@@ -33,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bus",
         "panel_pos"
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bus",
         "sensor_pod"
@@ -49,7 +49,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bus",
         "sensor_studs"
@@ -57,7 +57,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bus",
         "strut_neg"
@@ -65,7 +65,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bus",
         "strut_pos"
@@ -73,7 +73,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "cone_vents",
         "sensor_pod"
@@ -81,7 +81,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "dish",
         "sensor_pod"
@@ -89,7 +89,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "dish",
         "sensor_studs"
@@ -97,7 +97,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "nose_cone",
         "pod_eye"
@@ -105,7 +105,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "nose_cone",
         "sensor_pod"
@@ -113,7 +113,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "nose_cone",
         "sensor_studs"
@@ -121,7 +121,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "panel_neg",
         "strut_neg"
@@ -129,7 +129,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "panel_pos",
         "strut_pos"
@@ -137,7 +137,15 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "I-SEAM",
+      "parts": [
+        "bus",
+        "dish"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "bus",
@@ -152,12 +160,12 @@
         [
           "sensor_pod",
           "nose_cone",
-          0.09452975058647212
+          0.09452974258158879
         ],
         [
           "sensor_pod",
           "dish",
-          0.08760215628014897
+          0.08760215570426665
         ],
         [
           "bus",
@@ -167,7 +175,7 @@
         [
           "pod_eye",
           "nose_cone",
-          0.04788604988111618
+          0.04788602470602767
         ],
         [
           "bus",
@@ -185,14 +193,14 @@
           0.025000005541408674
         ],
         [
-          "panel_neg",
-          "strut_neg",
-          0.019999999747413445
-        ],
-        [
           "panel_pos",
           "strut_pos",
-          0.019999999747402342
+          0.0199999997473843
+        ],
+        [
+          "panel_neg",
+          "strut_neg",
+          0.019999999747381873
         ],
         [
           "thruster_bell",
@@ -219,15 +227,7 @@
       "suppressed": false
     },
     {
-      "code": "B-SEAM",
-      "parts": [
-        "bus",
-        "dish"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "antenna_mast",
         "bus"

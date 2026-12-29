@@ -1,0 +1,72 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.14463753634262302,
+      "parts": [
+        "fuselage",
+        "manipulator_arm__fore"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.23526680080852974,
+      "parts": [
+        "fuselage",
+        "manipulator_arm__hand"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.005922190270173915,
+      "parts": [
+        "manipulator_arm__base",
+        "manipulator_arm__upper"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.044246323026323,
+      "parts": [
+        "manipulator_arm__fore",
+        "manipulator_arm__hand"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.049946545547929405,
+      "parts": [
+        "manipulator_arm__fore",
+        "manipulator_arm__upper"
+      ],
+      "rest": 0.025100324795937018,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "beacon_2__dome",
+    "beacon__dome",
+    "fuselage",
+    "manipulator_arm__base",
+    "manipulator_arm__fore",
+    "manipulator_arm__hand",
+    "manipulator_arm__upper",
+    "turret__barrel",
+    "turret__cradle"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/frigate.aitna",
+  "shape": "frigate",
+  "tier": "mechanism"
+}

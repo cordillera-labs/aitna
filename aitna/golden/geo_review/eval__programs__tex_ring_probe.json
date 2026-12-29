@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "drum",
+    "plate"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/tex_ring_probe.aitna",
+  "shape": "tex_ring_probe",
+  "tier": "standard"
+}

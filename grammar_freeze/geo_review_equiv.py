@@ -3,7 +3,7 @@
 geo_review_equiv — the GEOMETRY REVIEW differential: Blender-baked advisory
 goldens vs the Rust review pass.
 
-The build-time review (`B-*`) is the last capability the static IDE cannot reach
+The build-time review is the last capability the static IDE cannot reach
 without Blender (`TODO.md` item 3, `AUTHORING_ISSUES.md` AF-11). Each advisory
 is a CLAIM ABOUT A SOLID — "this part built nothing", "this part touches
 nothing" — so it must survive a different triangulation. That is exactly
@@ -13,7 +13,11 @@ than the geometry they were read off.
 
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py            # the matrix
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --tier animation
-    #   the SECOND rung: its own golden tree, its own baseline, four more codes
+    #   the SECOND rung: its own golden tree, its own baseline, six more codes
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --tier mechanism
+    #   the THIRD rung: `W-CLASH` over the whole DOF domain box, and nothing else
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --clash-samples 7 --tier animation
+    #   needs Blender: both kernels LIVE at another sample count (no golden)
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --verbose  # + every divergence
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --gate     # ratchet, CI contract
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --update-baseline
@@ -84,7 +88,7 @@ of that tree's `PORTED_CODES` and is listed there instead, so the report says
 what it is not measuring. `--tier animation` bakes and grades the second tree,
 where those four codes ARE the added verdicts.
 
-`B-DROP` is graded through `golden_advisories`, not through the golden's
+`E-DROP` is graded through `golden_advisories`, not through the golden's
 `advisories` list. The reference emits it from `aitna/bpy/ide_worker.py` rather
 than from `geo_review`, so the golden carries the EVIDENCE (`eval_skips`) and
 this file derives the reference's advisory set from it the same way the IDE
@@ -97,7 +101,7 @@ Compared: the set of `(code, sorted part names)` per asset, for the ported codes
 That is the advisory's whole observable claim — which rule fired, about which
 parts.
 
-`B-OVERLAP` is the one code whose advisory is not one claim. The reference emits
+`W-OVERLAP` is the one code whose advisory is not one claim. The reference emits
 a SINGLE row whose part list is the union of every interpenetrating PAIR, so the
 union would call two implementations equal that name different pairs. Both sides
 therefore carry the pair set as evidence (`pairs` in the golden,
@@ -112,7 +116,7 @@ NOT compared: the message text (prose for an author, not a verdict) and the
 advisory ORDER (a set has none).
 
 Recorded and reported in the matrix, beside the island count: the per-region
-COMPONENT COUNT of `B-FINISH-AMBIGUOUS`. The reference counts disjoint faces over
+COMPONENT COUNT of `W-FINISH-AMBIGUOUS`. The reference counts disjoint faces over
 Blender POLYGONS and the port counts them over WELDED TRIANGLES, so the two agree
 only when the weld is right. The advisory set alone grades the `> 1` predicate;
 this column grades the number itself (`component_diff`), and `component_ungraded`
@@ -122,7 +126,7 @@ Recorded but not gated per asset, and reported in the matrix: the ISLAND COUNT
 of the contact analysis. The reference splits a part into islands by mesh
 topology and the port welds by position first (`review.rs` explains why), so the
 counts can differ legitimately. They still matter, because passing the island CAP
-(600) empties the contact graph and turns every unrelated part into a `B-FLOAT`
+(600) empties the contact graph and turns every unrelated part into a `W-FLOAT`
 — so a cap disagreement is a verdict disagreement and shows up as a FAIL.
 
 
@@ -160,33 +164,44 @@ TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 # tier is exactly a whole-corpus bake of one review. A second tree therefore
 # needs no new mechanism: `--tier animation` re-points four constants and every
 # path below — bake, `--changed`, `--seed-cache`, `--gate` — works unchanged, and
-# the `standard` tree keeps grading the standard rung's own verdicts (`B-SEAT`
+# the `standard` tree keeps grading the standard rung's own verdicts (`W-SEAT`
 # asks only the ANIMATED hinges there, so the two rungs are different questions,
 # not a subset). One merged record would instead have made every consumer read a
 # tier key it does not have today.
-TIERS = ("standard", "animation")
+#
+# `mechanism` asks `W-CLASH` a third question: the poses of the whole DOF domain
+# box, at surface tolerance. Every other code answers there as it does at
+# `animation`, so this tree grades and holds `W-CLASH` alone.
+TIERS = ("standard", "animation", "mechanism")
 
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
-STANDARD_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-SEAT",
-                  "B-DROP", "B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS", "B-CARRY")
+STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-SEAT",
+                  "W-CUT-WIDE", "W-CUT-MISS",
+                  "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY",
+                  "W-DECAL-DIST-CYL")
 
-# What the animation rung ADDS. The reference runs these four from `animation`
+# What the animation rung ADDS. The reference runs these six from `animation`
 # up, so only the animation tree can grade them.
-ANIMATION_CODES = ("B-LOOSE", "B-SEAM", "B-HIDDEN", "B-OVERLAP")
+ANIMATION_CODES = ("I-LOOSE", "I-SEAM", "I-HIDDEN", "W-OVERLAP", "W-CLASH",
+                   "W-DETACH")
 
-# The codes the reference runs at a rung this port has NOT reached, per tier.
-# `B-CLASH` sweeps the declared animation path; `B-DETACH` and
-# `B-DECAL-DIST-CYL` are the remaining debts. All stay out of the graded set
-# through `PORTED_CODES` rather than being listed here. This map names the
-# opposite case: a code the port DOES implement that the tree cannot grade.
+# The port has every code of the reference. This map names a code that the port
+# implements and that the tree of one rung cannot grade.
 _UNGRADED_AT = {
     "standard": {c: "the reference runs it at the `animation` rung only; this "
                     "tree is baked at `standard` — grade it with `--tier "
                     "animation`"
                  for c in ANIMATION_CODES},
     "animation": {},
+    "mechanism": {c: "the `animation` tree grades it; the rule asks the same "
+                     "question at both rungs"
+                  for c in STANDARD_CODES + ANIMATION_CODES if c != "W-CLASH"},
 }
+for _tier in _UNGRADED_AT.values():
+    for _code in ("W-SELF-CROSS", "I-SELF-CROSS"):
+        _tier[_code] = ("a fact of the Rust kernel: its own boolean output crosses "
+                        "itself; the reference has no twin of the rule")
 
 # Set by `configure_tier` — the module default is the standard rung.
 TIER = "standard"
@@ -194,6 +209,8 @@ GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "geo_review")
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "geo_review_baseline.json")
+CLASH_PINS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "clash_divergences.json")
 PORTED_CODES = STANDARD_CODES
 
 
@@ -210,17 +227,36 @@ def configure_tier(tier: str) -> None:
     INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
     BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                  f"geo_review_baseline{suffix}.json")
-    PORTED_CODES = STANDARD_CODES + (ANIMATION_CODES if tier != "standard"
-                                     else ())
+    PORTED_CODES = {"standard": STANDARD_CODES,
+                    "animation": STANDARD_CODES + ANIMATION_CODES,
+                    "mechanism": ("W-CLASH",)}[tier]
     UNGRADED_CODES = dict(_UNGRADED_AT[tier])
-    KNOWN_DIVERGENCES = dict(_KNOWN_AT[tier])
+    KNOWN_DIVERGENCES = {**_KNOWN_AT.get(tier, {}), **clash_pins(tier)}
+
+
+def clash_pins(tier: str) -> dict:
+    """The `W-CLASH` pins of one rung, from `clash_divergences.json`:
+    `{tier: {rel: {reason: [[part, part], …]}}}`. They live in a data file,
+    because the table changes with a re-bake and not with the instrument. The contract is that of every
+    other pin: the reason is a key of `DIVERGENCE_REASONS`, and a pin that no
+    longer fires fails the gate."""
+    with open(CLASH_PINS_PATH) as fh:
+        table = json.load(fh)["pins"].get(tier, {})
+    out = {}
+    for rel, by_reason in table.items():
+        for reason, pairs in by_reason.items():
+            if reason not in DIVERGENCE_REASONS:
+                raise SystemExit(f"{CLASH_PINS_PATH}: unknown reason {reason!r}")
+            for pr in pairs:
+                out[(rel, "W-CLASH", tuple(sorted(pr)))] = reason
+    return out
 
 # The two finish codes, together. `finish_errors` on the Rust side excuses
 # exactly these and nothing else: the port declines a construct the reference
-# paints (a `tubular` selector, a relief-sugar target the wire cannot narrow, a
-# pre-join array cycle), so it has NO answer about that finish. Every geometry
+# paints (a `tubular` selector, a relief-sugar target the wire cannot narrow),
+# so it has NO answer about that finish. Every geometry
 # code still grades on such an asset, because none of them reads a finish.
-FINISH_CODES = ("B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS")
+FINISH_CODES = ("W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS")
 
 # Codes the port implements that the CURRENT tree cannot grade, and why —
 # `configure_tier` fills it per rung from `_UNGRADED_AT`.
@@ -240,6 +276,18 @@ _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s re
 # that the port does not reproduce. Delete an entry the day its reason is fixed
 # — a pin that no longer fires is itself a gate failure (`stale_known`).
 DIVERGENCE_REASONS = {
+    "clash-cap-diagonal":
+        "`W-CLASH`: the pair overlaps at rest and motion drives it deeper by about "
+        "the threshold. The depth IN MOTION is `pen`, a lower bound that reads the "
+        "midpoints of the mesh's own cap diagonals, and the two kernels triangulate "
+        "a cap differently. A dense sampling of the shared volume says that every "
+        "pinned row is a true clash, so the silent side misses it. Measured on "
+        "the first `hexapod` (`shin` in `thigh`, threshold 0.0062; replaced on "
+        "2026-12-28, so it has no pin now): the true depth goes from "
+        "0.0102 to 0.0178, the reference reads 0.0166 and the port 0.0129. On "
+        "`chain_tentacle` (threshold 0.0070) it goes from 0.0400 to 0.0541, the "
+        "port reads 0.0494 and the reference 0.0443. The exit is the true depth in "
+        "motion (TECH_DEBT, `W-CLASH` reads a lower bound in motion).",
     "tangency":
         "a ZERO-CLEARANCE contact, which the two kernels resolve differently. "
         "The parts touch exactly — no interpenetration, and no VERTEX of "
@@ -251,13 +299,13 @@ DIVERGENCE_REASONS = {
         "decimals, 0 overlapping pairs against 6. An advisory that flips on "
         "1e-7 of geometry is a fragile RULE, not a port defect.",
     # NOTHING IS PINNED UNDER THIS REASON YET. It records a measured class the
-    # animation rung's `B-OVERLAP` rows all fall into, and it waits on a
-    # ruling — see RESEARCH.md, "Every surviving B-OVERLAP row is one class".
+    # animation rung's `W-OVERLAP` rows all fall into, and it waits on a
+    # ruling — see RESEARCH.md, "Every surviving W-OVERLAP row is one class".
     # CLOSED 2026-08-18 and kept for the record: the exact order-free depth
     # measure retired every row of this class. No pin carries it. See
-    # DECISIONS, "The `B-OVERLAP` depth is an exact order-free measure".
+    # DECISIONS, "The `W-OVERLAP` depth is an exact order-free measure".
     "probe-resolution":
-        "`B-OVERLAP`'s DEPTH is a maximum over a finite probe set, and the two "
+        "`W-OVERLAP`'s DEPTH is a maximum over a finite probe set, and the two "
         "kernels cannot hold the same set. Both candidate filters admit the "
         "pair — measured, they agree on EVERY surviving row — and then one "
         "side's probes land in the intersection volume and the other side's do "
@@ -284,9 +332,9 @@ DIVERGENCE_REASONS = {
         "of a threshold, and the rule is an ALL or an ANY quantifier over "
         "features, so one feature decides the verdict. Measured: "
         "`carousel_lamp`'s bulb vertex sits 8.33e-09 from the housing's "
-        "surface and `B-HIDDEN` asks whether EVERY vertex is inside; "
+        "surface and `I-HIDDEN` asks whether EVERY vertex is inside; "
         "`cargo_crane`'s `boom` and `trolley` are a running fit at zero "
-        "clearance and `B-LOOSE` asks whether they touch at all. Neither "
+        "clearance and `I-LOOSE` asks whether they touch at all. Neither "
         "answer is wrong at its own precision, and no tolerance separates "
         "them: the clearance the author wrote IS zero.",
     "realizer":
@@ -317,7 +365,17 @@ DIVERGENCE_REASONS = {
         "coordinate coincidence (measured on `truss_probe`: box caps cancel "
         "the spurious normal component via two corners sharing local (x,z); "
         "the cyl cap and box caps at another thickness do not — RESEARCH, "
-        "the witness-sensitivity entry). Neither kernel is wrong, and neither "
+        "the witness-sensitivity entry). It also covers a STRICT comparison "
+        "at an exact design tie (measured on `block_and_tackle`, I-CARRY: "
+        "the `above` test asks block centre z > sheave centre z, and both "
+        "denote -7/5. The port computes -1.4 against -1.4 and is silent. The "
+        "reference stores the sheave z-min as f32(-1.58) = -1.5800000429153442 "
+        "and the block z-max, through the f32 `shell`, as -1.2739999294281006, "
+        "so it reads -1.399999976158142 > -1.4000000357627869 and fires). "
+        "For the I-CARRY tie neither kernel is wrong. For the W-ZFIGHT rows, "
+        "one side IS often wrong against the exact truth, and the pin does "
+        "not say which: `grammar_freeze/zfight_probes.py` grades reduced "
+        "probes against the denotation (plan section J.7). Neither "
         "answer is a thing to chase with a tolerance; the exit is the "
         "symbolic/analytic plane (the resolution-invariance plan, rider 7).",
     "region-boundary":
@@ -341,11 +399,50 @@ DIVERGENCE_REASONS = {
         "otherwise (24 verts, 44 tris, volume 0.056435999). The exit is "
         "UNIFORM f32 quantization of the realized mesh — a ratified-contract "
         "question with a deliberate corpus-wide regold (TECH_DEBT, the "
-        "mixed-precision entry), not a review-rule change.",
+        "mixed-precision entry), not a review-rule change. Measured again on "
+        "`draped_cable` (2026-10-19): the bracket-arm top and the clamp tops "
+        "both denote z = 0.92 (0.9 + 0.02 == 0.92 in f64). The reference "
+        "stores f32(0.92) = 0.9200000166893005 for both and fires; the port's "
+        "`post_left` (a union, so kernel-quantized) is at 0.9200000166893005 "
+        "and its `clamps` (a group, never in the kernel) at 0.92, so the port "
+        "keys two planes and is silent.",
+    "shared-false-negative":
+        "BOTH sides are wrong in the same way against the exact truth, so the "
+        "two agree and the pin is SILENT; it stays because the defect stays. "
+        "Measured on `truss_probe` (plan section J.7, rows 5 to 8): the end "
+        "caps of one strut span share the plane n . p = n . bot for any "
+        "thickness, so every pair z-fights. The reference keys the caps apart "
+        "by float32 witness noise, and the IR 6.0 port keys them apart because "
+        "the strut frame has no exact form (`align_z` takes an `acos`). Both "
+        "miss the pairs. The probe `grammar_freeze/zfight_probes/strut_caps` "
+        "holds the defect with a strict expected failure on each side; the "
+        "exit is Part 3. A pin of this class is NOT stale when it is silent; "
+        "it fires (as KNOWN) the day one side alone is fixed.",
+    "vertex-rounding":
+        "the IR 6.0 port is wrong and the reference is right. The matrix is "
+        "exact, but the realizer applies its f64 lowering to f64 local "
+        "vertices, so a vertex is TWO roundings, and the review reads a plane "
+        "exactly from those floats; Blender's f32 store hides the one-ulp "
+        "error by accident. Measured (plan section J.7, rows 9 and 10): on "
+        "`bench_grinder` the wheel face is x = 0.215 + 0.015 = "
+        "0.22999999999999998 against the shaft cap x = 0.23, so the port "
+        "misses a true z-fight; on `conveyor_tee` the rail face is y = "
+        "0.1525 - 0.0125 = 0.13999999999999999 against the junction cap "
+        "y = 0.14, so a sliver of positive area makes a false z-fight. The "
+        "probes `flush_spindle_wheel` and `shared_edge_rails` hold it; the "
+        "exit is Part 3 with an exact vertex lowering for the exact prims.",
+    "reference-artifact":
+        "the REFERENCE is wrong and the port is right: the reference reads "
+        "an artifact of its own mesh, not the solid. Measured on `tower_crane` "
+        "(plan section J.7.1, row 24): Blender's union of the welded stacked "
+        "slabs leaves a doubled -Z face in z = 0.28 (a seam of the stack), so "
+        "the within-part rule fires; the solid has no internal face. The probe "
+        "`welded_slab_stack` holds it; the exit is Part 0.2 (the within-part "
+        "rule must read the solid) or a reference fix, not Part 3.",
     "mesh-not-solid":
         "the advisory reads the TRIANGLE SOUP a kernel emitted rather than the "
         "solid it denotes, so two kernels that agree on the solid can disagree "
-        "here. `B-ZFIGHT` asks whether one face lies on another, which is a "
+        "here. `W-ZFIGHT` asks whether one face lies on another, which is a "
         "fact about a MESH: a boolean leaves a doubled coincident face in one "
         "kernel and not in the other. Measured on `sensor_tower`: the "
         "reference builds `sensor_low` as 124 polygons carrying ONE doubled +Z "
@@ -362,118 +459,104 @@ DIVERGENCE_REASONS = {
         "not.",
 }
 
+# A pin of a class in HELD_WHEN_SILENT records a defect BOTH sides share, so the
+# pin is silent while both stay wrong; it is not a stale pin.
+HELD_WHEN_SILENT = {"shared-false-negative"}
+
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
-    ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('a_default', 'b_cyl')):
+    # IR 6.0 (plan section J.7): rows 1 to 4 (`conveyor_straight` rollers, the
+    # three `conveyor_tee` cleat pairs) were 5.x path noise, now correct, and
+    # their pins are gone. Rows 5 to 8 (`truss_probe`) are WRONG on both sides,
+    # so they stay, as `shared-false-negative`. Rows 9 and 10 are new.
+    ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('a_default', 'b_cyl')):
+        'shared-false-negative',
+    ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('a_default', 'c_unknown')):
+        'shared-false-negative',
+    ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('b_cyl', 'd_bare')):
+        'shared-false-negative',
+    ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('c_unknown', 'd_bare')):
+        'shared-false-negative',
+    ('aitna/eval/programs/bench_grinder.aitna', 'W-ZFIGHT', ('spindle', 'wheel')):
+        'vertex-rounding',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'W-ZFIGHT', ('junction_cap', 'out_rail_a')):
+        'vertex-rounding',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'W-ZFIGHT', ('junction_cap', 'out_rail_b')):
+        'vertex-rounding',
+    ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
         'f64-exactness',
-    ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('a_default', 'c_unknown')):
+    ('aitna/eval/programs/block_and_tackle.aitna', 'W-ZFIGHT', ('hook', 'lower_block')):
         'f64-exactness',
-    ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('b_cyl', 'd_bare')):
+    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
         'f64-exactness',
-    ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('c_unknown', 'd_bare')):
+    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
         'f64-exactness',
-    ('aitna/eval/programs/align_probe.aitna', 'B-ZFIGHT', ('stud_centred', 'stud_flat')):
+    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__9__stud')):
         'f64-exactness',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-ZFIGHT', ('hook', 'lower_block')):
+    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__11__stud', 'grid_studs__8__stud')):
         'f64-exactness',
-    ('aitna/eval/programs/conveyor_straight.aitna', 'B-ZFIGHT', ('roller_far', 'roller_near')):
+    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__8__stud', 'grid_studs__9__stud')):
         'f64-exactness',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('left_cleats__2__cleat', 'left_rail_b')):
+    ('aitna/eval/programs/strider_mech.aitna', 'W-ZFIGHT', ('legs__0__shin', 'legs__0__shin_bone')):
         'f64-exactness',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('left_rail_b', 'right_cleats__6__cleat')):
+    ('aitna/eval/programs/strider_mech.aitna', 'W-ZFIGHT', ('legs__1__shin', 'legs__1__shin_bone')):
         'f64-exactness',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('right_cleats__6__cleat', 'right_rail_a')):
-        'f64-exactness',
-    ('aitna/eval/programs/harbor_crane.aitna', 'B-ZFIGHT', ('machine_room', 'tower_column')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__9__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__11__stud', 'grid_studs__8__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__8__stud', 'grid_studs__9__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/strider_mech.aitna', 'B-ZFIGHT', ('legs__0__shin', 'legs__0__shin_bone')):
-        'f64-exactness',
-    ('aitna/eval/programs/strider_mech.aitna', 'B-ZFIGHT', ('legs__1__shin', 'legs__1__shin_bone')):
-        'f64-exactness',
-    ('aitna/eval/programs/booster_tile.aitna', 'B-ZFIGHT', ('base_plate', 'border_recess')):
+    ('aitna/eval/programs/booster_tile.aitna', 'W-ZFIGHT', ('base_plate', 'border_recess')):
         'mixed-precision',
-    ('aitna/eval/programs/iris_hatch.aitna', 'B-ZFIGHT', ('blade_ring', 'rim')):
-        'region-boundary',
-    ('aitna/eval/programs/tower_crane.aitna', 'B-ZFIGHT', ('base_static',)):
-        'mesh-not-solid',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_0',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_1',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_2',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_3',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_4',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_5',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_6',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_7',)):
-        'realizer',
-    ('aitna/eval/programs/gantry_arm.aitna', 'B-FLOAT', ('rail_track',)):
-        'tangency',
-    ('aitna/eval/programs/tower_crane.aitna', 'B-FLOAT', ('base_static',)):
-        'partial',
+    # z = 0.92: reference 0.9200000166893005 on both parts; port
+    # 0.9200000166893005 on the union `post_*` and 0.92 on the group `clamps`.
+    ('aitna/eval/programs/draped_cable.aitna', 'W-ZFIGHT', ('clamps', 'post_left')):
+        'mixed-precision',
+    ('aitna/eval/programs/draped_cable.aitna', 'W-ZFIGHT', ('clamps', 'post_right')):
+        'mixed-precision',
+    # `iris_hatch` (`blade_ring`, `rim`) and `tower_crane` (`base_static`) left
+    # this table 2026-10-22: both were realizer defects, now fixed (RESEARCH, "A
+    # noise edge in a 2-D boolean"; "A `weld` that is a boolean operand ...").
+    # `gantry_arm` (`rail_track`) left it 2026-12-28: the rail stands on the ground.
 }
 
 # The rows the ANIMATION rung adds. A pin table is per RUNG, because a pin that
 # cannot be observed is a STALE pin and a stale pin reddens the gate: the four
 # animation codes have no golden row in the `standard` tree, so an animation
-# `B-OVERLAP` pin listed once for both rungs would fail the standard gate the
+# `W-OVERLAP` pin listed once for both rungs would fail the standard gate the
 # day it was written. `configure_tier` therefore hands each rung its own table.
 _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
-    # `conveyor_curved`'s cleats: the reference builds them EMPTY and the port
-    # builds them, which the asset's own eight `B-EMPTY` pins above already
-    # record. A part the reference never built cannot be buried in another.
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-HIDDEN', ('cleat_0',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-HIDDEN', ('cleat_1',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-HIDDEN', ('cleat_2',)):
-        'realizer',
-    # `tower_crane`'s `yellow_super` is a PINNED mesh divergence in
-    # `mesh_equiv`: the golden's solid stops at z = 15.6066 and the port carries
-    # the apex cube's top to 15.72, so only the port's solid reaches the beacon.
-    ('aitna/eval/programs/tower_crane.aitna', 'B-HIDDEN', ('beacon_housing',)):
-        'realizer',
+    # 2026-10-22: the `conveyor_curved` cleat pins (`W-EMPTY` in both rungs,
+    # `I-HIDDEN` here), the `tower_crane` `W-FLOAT` on `base_static` and the
+    # `tower_crane` `I-HIDDEN` on `beacon_housing` left the tables. The weld
+    # operand fix made the reference build the cleats and the full base stack.
     # `carousel_lamp`'s four shade bulbs are rotations of ONE solid whose
     # deciding vertex sits 8.33e-09 from the housing's surface. Re-measured
     # 2026-08-18 under the exact classification: all 482 vertices of each bulb
     # are STRICTLY inside (`in=482 on=0 out=0`), all four copies, so the port is
     # self-consistent and the reference's inexact parity is what differs.
-    ('aitna/eval/programs/carousel_lamp.aitna', 'B-HIDDEN', ('head__shades__0__bulb',)):
+    ('aitna/eval/programs/carousel_lamp.aitna', 'I-HIDDEN', ('head__shades__0__bulb',)):
         'near-tie',
-    ('aitna/eval/programs/carousel_lamp.aitna', 'B-HIDDEN', ('head__shades__1__bulb',)):
+    ('aitna/eval/programs/carousel_lamp.aitna', 'I-HIDDEN', ('head__shades__1__bulb',)):
         'near-tie',
-    ('aitna/eval/programs/carousel_lamp.aitna', 'B-HIDDEN', ('head__shades__2__bulb',)):
+    ('aitna/eval/programs/carousel_lamp.aitna', 'I-HIDDEN', ('head__shades__2__bulb',)):
         'near-tie',
-    ('aitna/eval/programs/carousel_lamp.aitna', 'B-HIDDEN', ('head__shades__3__bulb',)):
+    ('aitna/eval/programs/carousel_lamp.aitna', 'I-HIDDEN', ('head__shades__3__bulb',)):
         'near-tie',
     # `cargo_crane`: the reference's `part_touch` does not join `boom` and
     # `trolley` at all and the port's contact graph does — a zero-clearance
     # running fit either side of the contact tolerance.
-    ('aitna/eval/programs/cargo_crane.aitna', 'B-LOOSE', ('boom', 'trolley')):
+    ('aitna/eval/programs/cargo_crane.aitna', 'I-LOOSE', ('boom', 'trolley')):
         'near-tie',
     # `spaceship_patrol` `gun::traverse`: `_wraps_footprint`'s exact
     # `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-09 in
     # the port. RESEARCH carries the measurement.
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'B-CARRY', ('gun__base',)):
+    ('aitna/eval/programs/spaceship_patrol.aitna', 'I-CARRY', ('gun__base',)):
+        'f64-exactness',
+    # `block_and_tackle` `lower_block` on the `lower_sheave` rotor: the strict
+    # `above` test at the exact tie -7/5 against -7/5. The reference breaks it
+    # (-1.399999976158142 > -1.4000000357627869, from f32(-1.58) on the sheave
+    # z-min and the f32 `shell` on the block z-max); the port does not.
+    ('aitna/eval/programs/block_and_tackle.aitna', 'I-CARRY', ('lower_block',)):
         'f64-exactness',
 }
 
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a
-# different question, not a superset of verdicts: `B-FLOAT` reads the intensive
+# different question, not a superset of verdicts: `W-FLOAT` reads the intensive
 # relation pass from `animation` up, so a pin fitted at `standard` need not
 # reproduce there.
 _NOT_AT_ANIMATION: set[tuple[str, str, tuple[str, ...]]] = set()
@@ -821,7 +904,9 @@ def _golden_of(rec: dict) -> dict:
         "shape": rec.get("shape"),
         "tier": rec.get("tier", TIER),
         "parts": rec.get("parts", []),
-        "advisories": rec.get("advisories", []),
+        # The mechanism tree holds the codes it grades and no copy of the rest.
+        "advisories": [a for a in rec.get("advisories", [])
+                       if TIER != "mechanism" or a["code"] in PORTED_CODES],
         "islands": rec.get("islands"),
         "pieces": rec.get("pieces"),
         "eval_skips": rec.get("eval_skips", []),
@@ -841,7 +926,7 @@ def load_goldens() -> dict:
 
 # =============================================================== Rust side ==
 
-def rust_reviews(rels: list[str]) -> tuple[dict, str | None]:
+def rust_reviews(rels: list[str], extra=()) -> tuple[dict, str | None]:
     """({rel: envelope}, unavailable_reason) from `aitna review --json`.
 
     `cwd=REPO` and FILE arguments, so the envelope's `path` comes back as the
@@ -859,7 +944,8 @@ def rust_reviews(rels: list[str]) -> tuple[dict, str | None]:
         return {}, "no Rust `aitna` binary (build it: cd rust && cargo build)"
     RB.assert_fresh(binary, "geo_review_equiv")
     try:
-        out = subprocess.run([binary, "review", "--json", f"--tier={TIER}", *rels],
+        out = subprocess.run([binary, "review", "--json", f"--tier={TIER}", *extra,
+                              *rels],
                              cwd=REPO, capture_output=True, text=True,
                              check=False, timeout=1800)
     except (OSError, subprocess.TimeoutExpired) as ex:
@@ -888,7 +974,7 @@ def _parse_review_ndjson(lines) -> dict:
 def adv_rows(advisories) -> list:
     """One row per CLAIM: `(code, sorted part names)`.
 
-    Every code claims one thing about one part set, EXCEPT `B-OVERLAP`: its
+    Every code claims one thing about one part set, EXCEPT `W-OVERLAP`: its
     single advisory names the union of every interpenetrating pair, and the pair
     set is the claim. A row carrying `pairs` therefore expands into one row per
     pair. An advisory with no `pairs` column (a golden baked before it existed)
@@ -897,8 +983,8 @@ def adv_rows(advisories) -> list:
     out = []
     for a in advisories:
         pairs = a.get("pairs")
-        if a["code"] == "B-OVERLAP" and pairs:
-            out.extend(("B-OVERLAP", tuple(sorted(pr[:2]))) for pr in pairs)
+        if a["code"] == "W-OVERLAP" and pairs:
+            out.extend(("W-OVERLAP", tuple(sorted(pr[:2]))) for pr in pairs)
         else:
             out.append((a["code"], tuple(sorted(a.get("parts", [])))))
     return out
@@ -913,23 +999,23 @@ def adv_set(advisories, codes=None) -> set:
 
 
 def port_advisories(env: dict) -> list:
-    """The PORT's advisory list in the shape `adv_set` reads. `B-OVERLAP`'s pair
+    """The PORT's advisory list in the shape `adv_set` reads. `W-OVERLAP`'s pair
     set rides the envelope's own `overlap_pairs` column rather than the advisory,
     so it is folded back onto the advisory here — the mirror of
-    `golden_advisories`, which folds `eval_skips` into `B-DROP`."""
+    `golden_advisories`, which folds `eval_skips` into `E-DROP`."""
     out = []
     for a in env.get("advisories", []):
-        if a["code"] == "B-OVERLAP" and env.get("overlap_pairs") is not None:
+        if a["code"] == "W-OVERLAP" and env.get("overlap_pairs") is not None:
             a = dict(a, pairs=env["overlap_pairs"])
         out.append(a)
     return out
 
 
 def overlap_depths(advisories) -> dict:
-    """`{(part a, part b): depth}` from a side's `B-OVERLAP` pair rows."""
+    """`{(part a, part b): depth}` from a side's `W-OVERLAP` pair rows."""
     out: dict[tuple, float] = {}
     for a in advisories:
-        if a["code"] != "B-OVERLAP":
+        if a["code"] != "W-OVERLAP":
             continue
         for pr in a.get("pairs") or []:
             out[tuple(sorted(pr[:2]))] = float(pr[2])
@@ -938,7 +1024,7 @@ def overlap_depths(advisories) -> dict:
 
 def ref_components(advisories) -> dict:
     """`{finish subject: disjoint face count}` the REFERENCE measured, from its
-    `B-FINISH-AMBIGUOUS` rows.
+    `W-FINISH-AMBIGUOUS` rows.
 
     The count rides the advisory as `components` (`render.py::apply_finishes`
     records it; `tools/dump_review.py` carries it into the golden). A golden
@@ -947,7 +1033,7 @@ def ref_components(advisories) -> dict:
     """
     out: dict[str, int] = {}
     for a in advisories:
-        if a["code"] != "B-FINISH-AMBIGUOUS" or a.get("components") is None:
+        if a["code"] != "W-FINISH-AMBIGUOUS" or a.get("components") is None:
             continue
         for p in (a.get("parts") or [""]):
             out[p] = max(out.get(p, 0), int(a["components"]))
@@ -969,12 +1055,12 @@ def golden_advisories(g: dict) -> list:
     """The REFERENCE's advisory list for one asset, in the shape `adv_set`
     reads.
 
-    `B-DROP` needs this indirection. The reference does not emit it from
+    `E-DROP` needs this indirection. The reference does not emit it from
     `geo_review` at all — `aitna/bpy/ide_worker.py` appends one advisory per
     `EVAL_SKIPS` row after the review returns, keyed by `(shape, part)`. The
     golden records that same evidence in its own `eval_skips` column
     (`"{shape}.{part}: {note}"`, `tools/dump_review.py`), so the reference's
-    `B-DROP` set is DERIVED here from exactly the rows the IDE derives it from.
+    `E-DROP` set is DERIVED here from exactly the rows the IDE derives it from.
     The port reads the same evidence off `AssetIR.skips`.
     """
     out = list(g.get("advisories", []))
@@ -985,7 +1071,7 @@ def golden_advisories(g: dict) -> list:
         if part in seen:
             continue
         seen.add(part)
-        out.append({"code": "B-DROP", "parts": [part]})
+        out.append({"code": "E-DROP", "parts": [part]})
     return out
 
 
@@ -1059,12 +1145,12 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
         # The component-count column: the numeric risk the triage named. The two
         # sides count over different face units (Blender polygons against welded
         # triangles), so the COUNT is compared, not only the advisory set.
-        if "B-FINISH-AMBIGUOUS" in codes:
+        if "W-FINISH-AMBIGUOUS" in codes:
             rc = ref_components(g.get("advisories", []))
             pc = port_components(env)
             fired = {a["parts"][0] if a.get("parts") else ""
                      for a in g.get("advisories", [])
-                     if a["code"] == "B-FINISH-AMBIGUOUS"}
+                     if a["code"] == "W-FINISH-AMBIGUOUS"}
             if fired and not rc:
                 counts["component_ungraded"] += len(fired)
             for k in sorted(set(rc) & set(pc)):
@@ -1074,7 +1160,7 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
                                     f"{rc[k]} (ref) vs {pc[k]} (port)")
         port_advs = port_advisories(env)
         # The DEPTH envelope, logged and not graded — see the module docstring.
-        if "B-OVERLAP" in codes:
+        if "W-OVERLAP" in codes:
             rd = overlap_depths(g.get("advisories", []))
             pd = overlap_depths(port_advs)
             for pair in sorted(set(rd) & set(pd)):
@@ -1119,6 +1205,8 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
         # A pin that no longer fires is a gate failure, not a quiet win: the
         # reason it names has been fixed, so the entry must go.
         for key in sorted(set(KNOWN_DIVERGENCES) - seen_known):
+            if KNOWN_DIVERGENCES[key] in HELD_WHEN_SILENT:
+                continue            # both sides share the defect (see the class)
             counts["stale_known"] += 1
             findings.append(f"{key[0]}: STALE PIN {key[1]} on {list(key[2])} — "
                             f"the divergence is gone; delete the "
@@ -1128,11 +1216,41 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
         band = depth_ratios[-1]
         mid = depth_ratios[len(depth_ratios) // 2]
         findings.append(
-            f"B-OVERLAP depth envelope over {len(depth_ratios)} shared pairs: "
+            f"W-OVERLAP depth envelope over {len(depth_ratios)} shared pairs: "
             f"ratio median {mid[0]:.3f}, worst {band[0]:.3f} on "
             f"{band[1]} {list(band[2])} ({band[3]:.5f} ref vs {band[4]:.5f} port)"
             f" — logged, not graded")
     return counts, findings
+
+
+def live_clash(samples: int, only: str | None) -> int:
+    """`--clash-samples N`: both kernels LIVE at another sample count, `W-CLASH`
+    alone. The count is a PARAMETER of the contract, so the agreement must not
+    depend on the default (TODO, the `W-CLASH` ruling). Grades nothing: it prints
+    the shared rows and each side's own, with the port's rest depth, which names
+    the class of the row. Needs Blender."""
+    rels = [r for r in target_files() if only is None or only in r]
+    os.environ["AITNA_CLASH_SAMPLES"] = str(samples)
+    recs = run_bake(rels)
+    envs, unavailable = rust_reviews(rels, [f"--clash-samples={samples}"])
+    if unavailable:
+        print(unavailable, file=sys.stderr)
+        return 2
+    both = 0
+    for rel in rels:
+        ref = {tuple(a["parts"]) for a in recs.get(rel, {}).get("advisories", [])
+               if a["code"] == "W-CLASH"}
+        port = {tuple(sorted(c["parts"])): c
+                for c in envs.get(rel, {}).get("clashes", [])}
+        both += len(ref & set(port))
+        for pr in sorted(ref - set(port)):
+            print(f"  {rel}: reference only {list(pr)}")
+        for pr in sorted(set(port) - ref):
+            c = port[pr]
+            print(f"  {rel}: port only {list(pr)} depth {c['depth']:.5f}, "
+                  f"rest {c['rest']:.5f}")
+    print(f"W-CLASH at {samples} samples, tier {TIER}: {both} shared rows")
+    return 0
 
 
 def verdict(gate: bool, bad: list, stale_known: int, fail: int) -> int:
@@ -1178,8 +1296,13 @@ def main() -> int:
     ap.add_argument("--tier", default="standard", choices=list(TIERS),
                     help="which rung's golden tree to bake or grade")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--clash-samples", type=int, default=None,
+                    help="grade nothing: run W-CLASH live on both sides at this "
+                         "sample count (needs Blender)")
     a = ap.parse_args()
     configure_tier(a.tier)
+    if a.clash_samples is not None:
+        return live_clash(a.clash_samples, a.only)
 
     if a.selftest:
         from grammar_freeze import bake_cache as BC

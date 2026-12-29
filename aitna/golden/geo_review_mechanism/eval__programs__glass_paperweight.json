@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "block",
+    "pad"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/glass_paperweight.aitna",
+  "shape": "glass_paperweight",
+  "tier": "mechanism"
+}

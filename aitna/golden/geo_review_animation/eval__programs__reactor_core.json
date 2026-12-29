@@ -1,14 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "orb"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "cage_band",
         "cage_struts"
@@ -16,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "cage_struts",
         "pole_bot"
@@ -24,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "cage_struts",
         "pole_top"
@@ -32,7 +25,14 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-FLOAT",
+      "parts": [
+        "orb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "cage_band",
@@ -42,7 +42,7 @@
         [
           "cage_struts",
           "pole_bot",
-          0.02987102985409445
+          0.029871029838870754
         ],
         [
           "cage_struts",

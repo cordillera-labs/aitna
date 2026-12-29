@@ -3,9 +3,9 @@ bullseye_target = shape {
   param plate_thickness: distance in 0.006..0.02 = 0.01
   let ring_outer_radius: distance = plate_radius * 0.85
   let centre_dot_radius: distance = plate_radius * 0.3
-  let plate_steel: Material = material(base_color: (0.58, 0.6, 0.62), metallic: 0.85, roughness: 0.35)
-  let bullseye_red: Material = material(base_color: (0.82, 0.08, 0.06), roughness: 0.5)
-  let bullseye_cream: Material = material(base_color: (0.94, 0.92, 0.85), roughness: 0.5)
+  let plate_steel: Material = material(base_colour: (0.58, 0.6, 0.62), metallic: 0.85, roughness: 0.35)
+  let bullseye_red: Material = material(base_colour: (0.82, 0.08, 0.06), roughness: 0.5)
+  let bullseye_cream: Material = material(base_colour: (0.94, 0.92, 0.85), roughness: 0.5)
   # a shallow disc grown from its own base, then laid along +Y so the painted
   # face reads outward as if hung flat on a wall (back toward the wall)
   part plate = disc(plate_radius) |> extrude(plate_thickness) |> rotx(pi / 2)

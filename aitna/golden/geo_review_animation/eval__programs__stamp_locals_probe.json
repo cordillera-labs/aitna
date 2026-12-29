@@ -1,14 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "b_fn"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_lets",
         "c_map"
@@ -16,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_lets",
         "d_cycle"
@@ -24,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "c_map",
         "d_cycle"
@@ -32,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "c_map",
@@ -42,12 +35,12 @@
         [
           "a_lets",
           "c_map",
-          0.013044822903214511
+          0.013044822903214777
         ],
         [
           "a_lets",
           "d_cycle",
-          0.009978591781802638
+          0.009978590186772105
         ]
       ],
       "parts": [

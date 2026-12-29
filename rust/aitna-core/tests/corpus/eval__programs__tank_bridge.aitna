@@ -11,6 +11,6 @@ tank_bridge = shape {
   # the crossover: a wall auto-skinned between the drums → one solid spanning both
   part crossover = bridge(drum_a, drum_b)
   # a NAMED material so the export slot binds to a runtime palette by name (E7 P1)
-  let tank_steel: Material = material(name: "TankSteel", base_color: (0.5, 0.53, 0.57), metallic: 0.8, roughness: 0.4)
+  let tank_steel: Material = material(name: "TankSteel", base_colour: (0.5, 0.53, 0.57), metallic: 0.8, roughness: 0.4)
   finish crossover with:tank_steel
 }

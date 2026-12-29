@@ -6,7 +6,7 @@
     "hull_body": {
       "slots": [
         {
-          "area": 0.170509527,
+          "area": 0.170509524,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.170509527
+      "total_area": 0.170509524
     },
     "nose": {
       "slots": [
         {
-          "area": 0.037708701,
+          "area": 0.0377087011,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.037708701
+      "total_area": 0.0377087011
     },
     "sensor": {
       "slots": [
         {
-          "area": 0.00244327459,
+          "area": 0.00244327444,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -80,7 +80,7 @@
           }
         }
       ],
-      "total_area": 0.00244327459
+      "total_area": 0.00244327444
     },
     "tail_fin": {
       "slots": [
@@ -110,7 +110,7 @@
     "wing_pair__0__membrane": {
       "slots": [
         {
-          "area": 0.0989193923,
+          "area": 0.098919396,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -134,12 +134,12 @@
           }
         }
       ],
-      "total_area": 0.0989193923
+      "total_area": 0.098919396
     },
     "wing_pair__1__membrane": {
       "slots": [
         {
-          "area": 0.0989193926,
+          "area": 0.0989193964,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -163,7 +163,7 @@
           }
         }
       ],
-      "total_area": 0.0989193926
+      "total_area": 0.0989193964
     }
   },
   "shape": "ornithopter_drone"

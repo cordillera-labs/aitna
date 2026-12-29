@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "corner_bolts",
         "hatch"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "glow_rim",
         "hatch"
@@ -17,12 +17,12 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "hatch",
           "corner_bolts",
-          0.019999996110287743
+          0.02000001066220051
         ],
         [
           "hatch",

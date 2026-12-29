@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.018629613954250543,
+      "parts": [
+        "seg0",
+        "seg1"
+      ],
+      "rest": 0.009362269798066434,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.014667342573173786,
+      "parts": [
+        "seg1",
+        "seg2"
+      ],
+      "rest": 0.012576385360946624,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "root",
+    "seg0",
+    "seg1",
+    "seg2",
+    "seg3"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/tentacle_lash.aitna",
+  "shape": "tentacle_lash",
+  "tier": "mechanism"
+}

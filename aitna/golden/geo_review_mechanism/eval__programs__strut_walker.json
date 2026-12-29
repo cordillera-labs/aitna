@@ -1,0 +1,58 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.013629626063691516,
+      "parts": [
+        "body",
+        "legs__0__0__strut"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.013629653289205774,
+      "parts": [
+        "body",
+        "legs__0__1__strut"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.013629626063699662,
+      "parts": [
+        "body",
+        "legs__1__0__strut"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.013629626063691516,
+      "parts": [
+        "body",
+        "legs__1__1__strut"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "body",
+    "legs__0__0__strut",
+    "legs__0__1__strut",
+    "legs__1__0__strut",
+    "legs__1__1__strut"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/strut_walker.aitna",
+  "shape": "strut_walker",
+  "tier": "mechanism"
+}

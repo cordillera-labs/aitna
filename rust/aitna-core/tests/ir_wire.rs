@@ -120,9 +120,17 @@ fn geo_typed_roundtrip_matches_wire() {
         if original.is_null() {
             return;
         }
-        match serde_json::from_value::<Geo>(original.clone()) {
+        // a 6.0 geo payload reads through `wire6::read` and writes back
+        // through `wire6::emit`
+        let mut read = original.clone();
+        if let Err(e) = aitna_core::wire6::read(&mut read) {
+            diffs.push(format!("{label}: wire6 read failed: {e}"));
+            return;
+        }
+        match serde_json::from_value::<Geo>(read) {
             Ok(g) => {
-                let back = serde_json::to_value(&g).expect("geo serializes");
+                let mut back = serde_json::to_value(&g).expect("geo serializes");
+                aitna_core::wire6::emit(&mut back);
                 if &back != original {
                     diffs.push(format!("{label}: geo round-trip differs"));
                 }
@@ -175,6 +183,19 @@ fn geo_typed_roundtrip_covers_post_freeze_node_kinds() {
             r#"{"$": "Bridge",
                 "a": {"$": "Prim", "kind": "cyl", "params": {"h": 0.04, "r": 0.1}},
                 "b": {"$": "Prim", "kind": "cyl", "params": {"h": 0.04, "r": 0.06}}}"#,
+        ),
+        // `loft([a, b, c])` — the sections, their matched exact curves, `ruled`. An
+        // ellipse is an `Arc` whose `u` is not a unit vector.
+        (
+            "LoftN",
+            r#"{"$": "LoftN", "ruled": false,
+                "sections": [{"$": "Prim", "kind": "disc", "params": {"r": 1.0}},
+                             {"$": "Path", "pts": [[1.0, 0.0, 1.0], [-1.0, 0.0, 1.0]]},
+                             {"$": "Prim", "kind": "disc", "params": {"r": 2.0}}],
+                "curves": [[{"$": "Arc", "center": [0.0, 0.0, 0.0], "radius": 1.0, "a0": 0.0,
+                             "a1": 3.0, "u": [2.0, 0.0, 0.0], "v": [0.0, 1.0, 0.0]}],
+                           [{"$": "Line", "a": [1.0, 0.0, 1.0], "b": [-1.0, 0.0, 1.0]}],
+                           [{"$": "Line", "a": [2.0, 0.0, 2.0], "b": [-2.0, 0.0, 2.0]}]]}"#,
         ),
         // A `Bridge` with both slots empty — the dataclass defaults are `None`.
         ("Bridge/empty", r#"{"$": "Bridge", "a": null, "b": null}"#),

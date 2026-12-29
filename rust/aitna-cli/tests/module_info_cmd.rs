@@ -54,7 +54,7 @@ fn envelope_carries_exports_and_sigs() {
     // material export, to check the typed export map.
     write(
         &f,
-        "steel = material(base_color:(0.5,0.5,0.5))\n\
+        "steel = material(base_colour:(0.5,0.5,0.5))\n\
          arm = shape {\n  \
            param spin: angle in 0..tau = 0\n  \
            part hub = cyl(0.3, 0.1)\n  \
@@ -88,9 +88,9 @@ fn exports_and_sigs_are_sorted() {
     let f = dir.join("m.aitna");
     write(
         &f,
-        "zeta = material(base_color:(1,0,0))\n\
-         alpha = material(base_color:(0,1,0))\n\
-         mid = material(base_color:(0,0,1))\n",
+        "zeta = material(base_colour:(1,0,0))\n\
+         alpha = material(base_colour:(0,1,0))\n\
+         mid = material(base_colour:(0,0,1))\n",
     );
     let out = bin()
         .arg("module-info")

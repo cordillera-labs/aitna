@@ -45,6 +45,14 @@ GRAMMAR = [
      "the bare-domain start-set is a grammar rule (first token NUM/-/√); the residual `..` cannot attach"),
     ("run-on-line",       "shape s {\n part p = cube(1) part q = cube(2)\n}",
      "significant NEWLINE (logical-line rule): one statement per line; a second on the same line is a leftover"),
+    ("spaced-unit",       "d = 0.25 ◌",
+     "local; a postfix unit glues to its operand, and no other construct starts with `°` or `◌`"),
+    ("unit-on-name",      "d = frac◌",
+     "local; a unit takes a NUM or a grouping, and `frac◌` has no competing parse"),
+    ("unit-on-vector",    "d = (1, 2)°",
+     "local; a comma in the parentheses makes a vector, which is not a grouping"),
+    ("double-unit",       "d = 45°°",
+     "local; the result of a unit is not a NUM or a grouping"),
 ]
 
 # CHECKER layer: PERMISSIVE PARSE (both parsers accept) + shared-checker reject.
@@ -53,14 +61,23 @@ CHECKER = [
     ("range-chain",     "d = 1..2..3", "E-RANGE-CHAIN",
      "ERROR-FORCING: `range ::= or ('..' or)*` parses `(1..2)..3`; a generator prefers this complete "
      "parse over an error, so RD≡GLR requires permissive-parse + checker reject"),
+    ("unit-in-divisor", "d = 1/7◌", "E-UNIT-DIV",
+     "ERROR-FORCING: the operator binds tighter than `/`, so `1/(7◌)` is a complete parse; the "
+     "grammar cannot refuse it without a second copy of the operand rules"),
     ("reserved-word-bind", "foo = shape {\n  let on = 5\n  part g = cyl(1)\n}", "E-BIND",
      "a cond-3 continuation word as a binding name is layout-dependent; parse it, reject in the checker"),
+    ("unbuilt-word-bind", "foo = shape {\n  let superfrustum = 5\n  part g = cyl(1)\n}", "E-BIND",
+     "a word of the language that no kernel builds stays reserved, so that a program does not take it"),
     ("finish-no-with",  "foo = shape {\n  part g = cyl(1)\n  finish g\n}", "E-FINISH-NOWITH",
      "RECOVERY-SENSITIVE: grammar-expressible, but keep the FinishStmt (material=None) so an editor "
      "mid-edit still has the node + can complete `with:`"),
     ("emboss-no-depth", "foo = shape {\n  part g = cyl(1)\n  surface m = disc(0.1) on g @ (50%, 50%)\n  emboss m\n}",
      "E-RELIEF-NODEPTH",
      "RECOVERY-SENSITIVE: same rationale as finish; ReliefStmt keeps depth=None for the checker"),
+    ("callable-head-name", "fn cube(r: Distance): Solid = sphere(r)", "E-SHADOW-HEAD",
+     "SEMANTIC: a head name is unreserved (§1.4) — a part/let of a value may take it — so the "
+     "grammar cannot refuse the NAME; only the binding FORM decides, and for a `let` or a "
+     "parameter that form is the sort of its value (a fn), known after name resolution"),
 ]
 
 # SEMANTIC (checker layer, undecidable at parse — documented, not parser-audited;

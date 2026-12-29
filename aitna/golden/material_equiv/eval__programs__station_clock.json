@@ -6,7 +6,7 @@
     "clock_head__dial": {
       "slots": [
         {
-          "area": 0.0917266037,
+          "area": 0.0917265837,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.0917266037
+      "total_area": 0.0917265837
     },
     "clock_head__drum": {
       "slots": [
         {
-          "area": 0.134247782,
+          "area": 0.134247795,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.134247782
+      "total_area": 0.134247795
     },
     "clock_head__hand": {
       "slots": [
         {
-          "area": 0.00290551048,
+          "area": 0.00290553523,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.00290551048
+      "total_area": 0.00290553523
     },
     "clock_head__hub": {
       "slots": [
         {
-          "area": 0.00112882071,
+          "area": 0.00112882234,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.00112882071
+      "total_area": 0.00112882234
     },
     "clock_head__rim": {
       "slots": [
         {
-          "area": 0.0284395129,
+          "area": 0.0284395515,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.0284395129
+      "total_area": 0.0284395515
     },
     "pillar_post": {
       "slots": [
         {
-          "area": 0.307275786,
+          "area": 0.307275775,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.307275786
+      "total_area": 0.307275775
     }
   },
   "shape": "station_clock"

@@ -1,0 +1,28 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 22,
+  "ok": true,
+  "parts": [
+    "cluster",
+    "faces_group",
+    "neck",
+    "post",
+    "singleton",
+    "skin_call",
+    "skin_default",
+    "skin_piped",
+    "skin_piped_default",
+    "slab_a",
+    "slab_b",
+    "slab_c",
+    "tube_call",
+    "tube_default",
+    "tube_piped",
+    "tube_piped_default"
+  ],
+  "pieces": 20,
+  "rel": "aitna/eval/programs/geo_ops_probe.aitna",
+  "shape": "geo_ops_probe",
+  "tier": "mechanism"
+}

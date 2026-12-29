@@ -31,8 +31,8 @@
     "chain_body": {
       "slots": [
         {
-          "area": 0.0720079377,
-          "area_fraction": 0.82104613,
+          "area": 0.0720079422,
+          "area_fraction": 0.821046134,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -51,8 +51,8 @@
           }
         },
         {
-          "area": 0.0156947321,
-          "area_fraction": 0.17895387,
+          "area": 0.0156947327,
+          "area_fraction": 0.178953866,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -71,12 +71,12 @@
           }
         }
       ],
-      "total_area": 0.0877026698
+      "total_area": 0.0877026749
     },
     "hanger_eye": {
       "slots": [
         {
-          "area": 0.0065496629,
+          "area": 0.00654966295,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -96,7 +96,7 @@
           }
         }
       ],
-      "total_area": 0.0065496629
+      "total_area": 0.00654966295
     }
   },
   "shape": "hanging_chain"

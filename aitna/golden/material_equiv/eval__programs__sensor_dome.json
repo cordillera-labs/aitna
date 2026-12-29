@@ -6,7 +6,7 @@
     "access_panel": {
       "slots": [
         {
-          "area": 0.0952000131,
+          "area": 0.0951999873,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.0952000131
+      "total_area": 0.0951999873
     },
     "antenna_puck": {
       "slots": [
         {
-          "area": 0.0601894806,
+          "area": 0.0601894996,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0601894806
+      "total_area": 0.0601894996
     },
     "base_plate": {
       "slots": [
         {
-          "area": 1.88024924,
+          "area": 1.88024925,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 1.88024924
+      "total_area": 1.88024925
     },
     "dome_body": {
       "slots": [

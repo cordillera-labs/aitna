@@ -14,21 +14,21 @@
 # ---------------------------------------------------------------------------
 # File-level material lets (visible to all shapes in this file)
 # ---------------------------------------------------------------------------
-let mat_concrete: Material = material(base_color: (0.68, 0.65, 0.61), metallic: 0, roughness: 0.86)
+let mat_concrete: Material = material(base_colour: (0.68, 0.65, 0.61), metallic: 0, roughness: 0.86)
 
-let mat_concrete_dark: Material = material(base_color: (0.44, 0.42, 0.39), metallic: 0, roughness: 0.88)
+let mat_concrete_dark: Material = material(base_colour: (0.44, 0.42, 0.39), metallic: 0, roughness: 0.88)
 
-let mat_steel: Material = material(base_color: (0.38, 0.4, 0.45), metallic: 0.85, roughness: 0.42)
+let mat_steel: Material = material(base_colour: (0.38, 0.4, 0.45), metallic: 0.85, roughness: 0.42)
 
-let mat_pipe: Material = material(base_color: (0.3, 0.32, 0.35), metallic: 0.8, roughness: 0.5)
+let mat_pipe: Material = material(base_colour: (0.3, 0.32, 0.35), metallic: 0.8, roughness: 0.5)
 
-let mat_hazard_yellow: Material = material(base_color: (0.95, 0.82, 0.04), metallic: 0, roughness: 0.7)
+let mat_hazard_yellow: Material = material(base_colour: (0.95, 0.82, 0.04), metallic: 0, roughness: 0.7)
 
-let mat_hazard_black: Material = material(base_color: (0.06, 0.06, 0.06), metallic: 0, roughness: 0.75)
+let mat_hazard_black: Material = material(base_colour: (0.06, 0.06, 0.06), metallic: 0, roughness: 0.75)
 
-let mat_beacon_body: Material = material(base_color: (0.16, 0.16, 0.16), metallic: 0.75, roughness: 0.3)
+let mat_beacon_body: Material = material(base_colour: (0.16, 0.16, 0.16), metallic: 0.75, roughness: 0.3)
 
-let mat_beacon_lens: Material = material(base_color: (0.92, 0.12, 0.05), emission: (1, 0.14, 0.05), emission_strength: 9)
+let mat_beacon_lens: Material = material(base_colour: (0.92, 0.12, 0.05), emission: (1, 0.14, 0.05), emission_strength: 9)
 
 # ---------------------------------------------------------------------------
 # Beacon sub-shape — must be a `shape` (not a `fn`) to declare joints.

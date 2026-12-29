@@ -6,7 +6,7 @@
     "boxes": {
       "slots": [
         {
-          "area": 0.0974004503,
+          "area": 0.0974004393,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.0974004503
+      "total_area": 0.0974004393
     },
     "hull_panel": {
       "slots": [
@@ -56,7 +56,7 @@
     "ports": {
       "slots": [
         {
-          "area": 0.0273341429,
+          "area": 0.0273341458,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.0273341429
+      "total_area": 0.0273341458
     },
     "vents": {
       "slots": [
         {
-          "area": 0.05963429,
+          "area": 0.0596343034,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.05963429
+      "total_area": 0.0596343034
     }
   },
   "shape": "hull_detail_panel"

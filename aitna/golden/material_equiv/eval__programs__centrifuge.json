@@ -6,7 +6,7 @@
     "drum": {
       "slots": [
         {
-          "area": 0.673562679,
+          "area": 0.673562619,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.673562679
+      "total_area": 0.673562619
     },
     "lid": {
       "slots": [
         {
-          "area": 0.336521123,
+          "area": 0.336521161,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.336521123
+      "total_area": 0.336521161
     },
     "pedestal": {
       "slots": [
         {
-          "area": 0.934714269,
+          "area": 0.934714327,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.934714269
+      "total_area": 0.934714327
     }
   },
   "shape": "centrifuge"

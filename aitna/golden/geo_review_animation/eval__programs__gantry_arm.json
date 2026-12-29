@@ -1,10 +1,13 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "W-CLASH",
+      "depth": 0.03917302499309127,
       "parts": [
-        "rail_track"
+        "fore",
+        "upper"
       ],
+      "rest": 0.010903775814335923,
       "suppressed": false
     }
   ],

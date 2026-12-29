@@ -6,7 +6,7 @@
     "bore_pads__0__body": {
       "slots": [
         {
-          "area": 0.044480008,
+          "area": 0.0444800005,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.044480008
+      "total_area": 0.0444800005
     },
     "bore_pads__1__body": {
       "slots": [
         {
-          "area": 0.0444800057,
+          "area": 0.0444799946,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0444800057
+      "total_area": 0.0444799946
     },
     "bore_pads__2__body": {
       "slots": [
         {
-          "area": 0.0444800089,
+          "area": 0.0444800094,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.0444800089
+      "total_area": 0.0444800094
     },
     "cone_pad": {
       "slots": [
         {
-          "area": 0.0444800438,
+          "area": 0.0444799946,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0444800438
+      "total_area": 0.0444799946
     },
     "frustum_wall": {
       "slots": [
         {
-          "area": 4.81059398,
+          "area": 4.81059396,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 4.81059398
+      "total_area": 4.81059396
     },
     "vase_pad": {
       "slots": [
         {
-          "area": 0.0444799904,
+          "area": 0.0444799958,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.0444799904
+      "total_area": 0.0444799958
     },
     "wall": {
       "slots": [

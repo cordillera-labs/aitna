@@ -4,9 +4,9 @@ hull_detail_panel = shape {
   let panel_depth: distance = 1
   let panel_thickness: distance = 0.06
   # Materials
-  let armor_plate: Material = material(base_color: (0.3, 0.33, 0.36), metallic: 0.6, roughness: 0.55)
-  let detail_metal: Material = material(base_color: (0.22, 0.24, 0.27), metallic: 0.8, roughness: 0.4)
-  let port_rim: Material = material(base_color: (0.18, 0.2, 0.22), metallic: 0.9, roughness: 0.3)
+  let armor_plate: Material = material(base_colour: (0.3, 0.33, 0.36), metallic: 0.6, roughness: 0.55)
+  let detail_metal: Material = material(base_colour: (0.22, 0.24, 0.27), metallic: 0.8, roughness: 0.4)
+  let port_rim: Material = material(base_colour: (0.18, 0.2, 0.22), metallic: 0.9, roughness: 0.3)
   # The main hull hull_panel slab, centred at origin, face pointing +Z
   part hull_panel = cube((panel_width, panel_depth, panel_thickness)) |> bevel(0.008)
   # ── Detail shapes ────────────────────────────────────────────────────────

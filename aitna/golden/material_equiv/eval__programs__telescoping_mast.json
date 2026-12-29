@@ -26,7 +26,7 @@
           }
         },
         {
-          "area": 2.84926788,
+          "area": 2.84926792,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -46,7 +46,7 @@
           }
         }
       ],
-      "total_area": 2.84926788
+      "total_area": 2.84926792
     },
     "segment_0": {
       "slots": [

@@ -6,7 +6,7 @@
     "bottom_flange": {
       "slots": [
         {
-          "area": 0.317534109,
+          "area": 0.317534106,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.317534109
+      "total_area": 0.317534106
     },
     "pipe_body": {
       "slots": [
@@ -56,7 +56,7 @@
     "side_flange": {
       "slots": [
         {
-          "area": 0.317534128,
+          "area": 0.317534159,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.317534128
+      "total_area": 0.317534159
     }
   },
   "shape": "duct_elbow"

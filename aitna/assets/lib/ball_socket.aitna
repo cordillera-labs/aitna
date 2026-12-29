@@ -5,45 +5,73 @@
 # concentric DOFs are the complete articulation). The geometry is honestly
 # retained: the spherical cavity cut alone forms the cup mouth, whose radius
 # is SMALLER than the ball (it cannot escape) yet clears the stud through the
-# whole bounded tilt range — the socket's mouth IS the range limit, as in real
-# hardware. Running clearance 0.003 everywhere; nothing interpenetrates at any
-# pose. Mount by `foot`, hang payloads on `tip`, drive `turn` and `lean`:
+# whole tilt range — the socket's mouth IS the range limit, as in real
+# hardware. Mount by `foot`, build onto `pad` (the end of the stud; `tip` is
+# its older name), drive `turn` and `lean`:
 #
 #     import "ball_socket" as bs
-#     attach bs.ball_stud(turn: wobble, lean: sin(wobble) * 0.45)
-#         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
-let steel: Material = material(name: "SocketSteel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+#     attach bs.ball_stud(turn: wobble, lean: sin(wobble) * 0.45, ball_radius: 0.05)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one. The
+# cavity, the cup, the mouth and the flange follow from them.
+# TILT. The shape derives the clear tilt from the mouth and the shank, and holds
+# `lean` inside it: a thick shank in a small ball tilts less.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_joint.socket
+# with:brass`, `finish my_joint.stud with:brass`.
+let steel: Material = material(name: "SocketSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
-let amber: Material = material(name: "StudAmber", base_color: (0.9, 0.55, 0.15), roughness: 0.5)
+let amber: Material = material(name: "StudAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
 
-let slate: Material = material(name: "BenchSlate", base_color: (0.28, 0.3, 0.34), roughness: 0.65)
+let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
 ball_stud = shape {
   param turn: angle in 0..tau = 0  # swivel about the vertical
   param lean: angle in -0.5..0.5 = 0.2  # tilt off vertical, bounded by the mouth
-  # socket: base flange + tapered cup, hollowed by the ball cavity. The
-  # cavity (r 0.038) reaches past the cup top (0.022 above the ball centre),
-  # so the cut itself opens the mouth: radius 0.031 — under the ball's 0.035
-  # (retained) and over the stud's swept envelope at full lean (clears).
-  let centre: Vec3 = (0, 0, 0.06)  # the ball's centre — everything keys off it
-  let flange: Solid = cyl(0.07, 0.02) |> move((0, 0, 0.01))
-  let cup: Solid = cone(0.062, 0.062, 0.048) |> move((0, 0, 0.051))
-  let cavity: Solid = sphere(0.038) |> move(centre)
+  param ball_radius: distance in 0.025..0.08 = 0.035
+  param shank_radius: distance in 0.006..0.016 = 0.012
+  param neck_length: distance in 0.05..0.3 = 0.077  # from the ball to `pad`
+  param stock: distance in 0.01..0.04 = 0.02  # flange thickness, cup wall
+  param clearance: distance in 0.0015..0.004 = 0.003  # radial, cavity over ball
+  # derived sizes. The cup ends 11/19 of a cavity radius above the ball centre,
+  # so the cavity opens a mouth of 0.815 cavity radii: always under the ball
+  # radius, because the clearance is at most 0.16 of it.
+  let cavity_radius: distance = ball_radius + clearance
+  let mouth_rise: distance = cavity_radius * 11 / 19
+  let mouth_radius: distance = sqrt(cavity_radius * cavity_radius - mouth_rise * mouth_rise)
+  let centre_z: distance = cavity_radius + stock * 1.1
+  let cup_top: distance = cavity_radius + stock / 2
+  let cup_base: distance = cavity_radius + stock * 1.2
+  let cup_height: distance = centre_z + mouth_rise - stock
+  let pad_height: distance = shank_radius
+  let shank_length: distance = ball_radius + neck_length - pad_height
+  # the clear tilt: the rim of the mouth keeps one clearance off the shank
+  let mouth_angle: angle = atan2(mouth_radius, mouth_rise)
+  let lean_limit: angle = mouth_angle - asin((shank_radius + clearance) / cavity_radius)
+  let held_lean: angle = min(max(lean, -lean_limit), lean_limit)
+  # socket: base flange + tapered cup, hollowed by the ball cavity. The cavity
+  # reaches past the cup top, so the cut itself opens the mouth.
+  let centre: Vec3 = (0, 0, centre_z)  # the ball's centre — everything keys off it
+  let flange: Solid = cyl(cup_base + stock * 0.4, stock) |> move((0, 0, stock / 2))
+  let cup: Solid = cone(cup_base, cup_height, cup_top) |> move((0, 0, stock + cup_height / 2))
+  let cavity: Solid = sphere(cavity_radius) |> move(centre)
   part socket = flange ∪ cup ∖ cavity
-  # stud: the ball, its shank rising through the mouth, and a tip pad to
-  # build onto — one rigid body
-  let ball: Solid = sphere(0.035) |> move(centre)
-  let shank: Solid = cyl(0.012, 0.1) |> move((0, 0, 0.11))
-  let pad: Solid = cyl(0.02, 0.012) |> move((0, 0, 0.166))
-  part stud = ball ∪ shank ∪ pad
+  # stud: the ball, its shank rising through the mouth, and a pad to build
+  # onto — one rigid body
+  let ball: Solid = sphere(ball_radius) |> move(centre)
+  let shank: Solid = cyl(shank_radius, shank_length) |> move((0, 0, centre_z + shank_length / 2))
+  let pad_disc: Solid = cyl(shank_radius * 5 / 3, pad_height) |> move((0, 0, centre_z + shank_length + pad_height / 2))
+  part stud = ball ∪ shank ∪ pad_disc
   # both axes pass through the BALL CENTRE (concentric — that is the ball
   # joint): swivel is the outer DOF, tilt rides it
-  anchor swivel_ax = axis(segment((0, 0, 0.02), (0, 0, 0.1)))
-  anchor tilt_ax = axis(segment((-0.05, 0, 0.06), (0.05, 0, 0.06)))
+  anchor swivel_ax = axis(segment((0, 0, stock), (0, 0, centre_z * 2 - stock)))
+  anchor tilt_ax = axis(segment((-cup_base, 0, centre_z), (cup_base, 0, centre_z)))
   anchor foot = (planar(normal: (0, 0, -1)) on socket) @ center
+  anchor pad = (planar(normal: (0, 0, 1)) on stud) @ center
   anchor tip = (planar(normal: (0, 0, 1)) on stud) @ center
   joint swivel = hinge stud to:swivel_ax -> p = turn
-  joint tilt = hinge stud on swivel to:tilt_ax -> a = lean
+  joint tilt = hinge stud on swivel to:tilt_ax -> a = held_lean
   finish socket with:steel
   finish stud with:amber
 }

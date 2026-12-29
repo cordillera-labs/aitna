@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 7,
+  "aitna_ir_minor": 0,
   "anchors": [
     {
       "axis": [
@@ -49,12 +49,70 @@
       },
       "up": [
         0.0,
-        -0.0,
+        0.0,
         1.0
       ],
       "up_x_source_ref": null,
       "up_y_source_ref": null,
-      "up_z_source_ref": null
+      "up_z_source_ref": null,
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "origin": [
+          [
+            "rat",
+            "1/5"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "right": [
+          [
+            "rat",
+            "-1"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "up": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ]
+        ]
+      }
     }
   ],
   "channels": [],
@@ -102,23 +160,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.55,
           0.58,
           0.62
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.9,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.3,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -145,23 +203,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.82,
           0.31,
           0.11
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m1",
         "name": null,
         "normal": null,
         "roughness": 0.6,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -237,6 +295,12 @@
         "line": 101,
         "name": "swing",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
+      },
+      "x": {
+        "rest": [
+          "rat",
+          "0"
+        ]
       }
     },
     {
@@ -298,6 +362,12 @@
         "line": 103,
         "name": "tilt",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
+      },
+      "x": {
+        "rest": [
+          "rat",
+          "0"
+        ]
       }
     }
   ],
@@ -312,7 +382,10 @@
           "$": "Prim",
           "kind": "disc",
           "params": {
-            "r": 0.05
+            "r": [
+              "rat",
+              "1/20"
+            ]
           }
         },
         "rail": {
@@ -380,14 +453,32 @@
           "kind": "box",
           "params": {
             "max": [
-              0.12,
-              0.12,
-              0.05
+              [
+                "rat",
+                "3/25"
+              ],
+              [
+                "rat",
+                "3/25"
+              ],
+              [
+                "rat",
+                "1/20"
+              ]
             ],
             "min": [
-              -0.12,
-              -0.12,
-              -0.05
+              [
+                "rat",
+                "-3/25"
+              ],
+              [
+                "rat",
+                "-3/25"
+              ],
+              [
+                "rat",
+                "-1/20"
+              ]
             ]
           }
         },
@@ -411,7 +502,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "boss",
       "instance": null,
@@ -462,14 +554,32 @@
           "kind": "box",
           "params": {
             "max": [
-              0.25,
-              0.08,
-              0.06
+              [
+                "rat",
+                "1/4"
+              ],
+              [
+                "rat",
+                "2/25"
+              ],
+              [
+                "rat",
+                "3/50"
+              ]
             ],
             "min": [
-              -0.25,
-              -0.08,
-              -0.06
+              [
+                "rat",
+                "-1/4"
+              ],
+              [
+                "rat",
+                "-2/25"
+              ],
+              [
+                "rat",
+                "-3/50"
+              ]
             ]
           }
         },
@@ -493,7 +603,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm",
       "instance": null,

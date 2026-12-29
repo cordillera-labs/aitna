@@ -2,6 +2,8 @@
 //!
 //! `aitna/golden/fmath_golden.json` pins one triple per case: the function, its
 //! argument bit patterns, and the result bit pattern the `libm` crate returns.
+//! The crate has no `sinpi` or `cospi`; for those two the normative side is
+//! `aitna_core::fmath`, which builds them on the crate's `sin` and `cos`.
 //! This suite MINTS that file (the Rust side is the algorithm source) and then
 //! verifies it. `aitna/test_fmath.py` verifies the SAME file against
 //! `aitna/fmath.py`, the pure-Python port. A case that disagrees on one bit
@@ -44,6 +46,8 @@ fn apply(name: &str, args: &[String]) -> f64 {
         "acos" => libm::acos(bits(&args[0])),
         "atan" => libm::atan(bits(&args[0])),
         "atan2" => libm::atan2(bits(&args[0]), bits(&args[1])),
+        "sinpi" => aitna_core::fmath::sinpi(bits(&args[0])),
+        "cospi" => aitna_core::fmath::cospi(bits(&args[0])),
         other => panic!("golden names an unknown function `{other}`"),
     }
 }

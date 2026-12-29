@@ -1,0 +1,22 @@
+# Render-parity scene check: the rp_box_patterns layout with flat materials
+# only, plus one cylinder for a curved, smooth-shaded surface. The two
+# renders must agree here, or the comparison measures the scene and not the
+# textures.
+rp_plain = shape {
+  let red:   Material = material(base_colour: (0.7, 0.15, 0.1), metallic: 0.0, roughness: 0.5)
+  let blue:  Material = material(base_colour: (0.15, 0.3, 0.7), metallic: 0.0, roughness: 0.3)
+  let steel: Material = material(base_colour: (0.62, 0.6, 0.58), metallic: 1.0, roughness: 0.35)
+  let cream: Material = material(base_colour: (0.85, 0.8, 0.65), metallic: 0.0, roughness: 0.7)
+
+  part a = box((0.0, 0.0, 0.0), (0.3, 0.3, 0.3))
+  part b = box((0.45, 0.0, 0.0), (0.75, 0.3, 0.3))
+  part c = box((0.9, 0.0, 0.0), (1.2, 0.3, 0.3))
+  part d = box((0.0, -0.6, 0.0), (0.3, -0.3, 0.3))
+  part e = cyl(0.15, 0.3) |> move((0.6, -0.45, 0.15))
+
+  finish a with:red
+  finish b with:blue
+  finish c with:steel
+  finish d with:cream
+  finish e with:steel
+}

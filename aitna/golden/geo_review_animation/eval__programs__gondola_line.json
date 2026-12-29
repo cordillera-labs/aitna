@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CARRY",
+      "code": "I-CARRY",
       "joint": "ride",
       "parts": [
         "cable"
@@ -9,39 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
-      "parts": [
-        "gondola",
-        "pylon_left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "gondola",
-        "pylon_right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "gondola",
-        "sheave_left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "gondola",
-        "sheave_right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "cable",
         "pylon_left"
@@ -49,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "cable",
         "pylon_right"
@@ -57,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "cable",
         "sheave_left"
@@ -65,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "cable",
         "sheave_right"
@@ -73,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "footing_left",
         "pylon_left"
@@ -81,7 +49,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "footing_right",
         "pylon_right"
@@ -89,7 +57,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "pylon_left",
         "sheave_left"
@@ -97,7 +65,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "pylon_right",
         "sheave_right"
@@ -105,27 +73,67 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-CLASH",
+      "depth": 0.14000022700836384,
+      "parts": [
+        "gondola",
+        "pylon_left"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.1400001072670356,
+      "parts": [
+        "gondola",
+        "pylon_right"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.025000000909624592,
+      "parts": [
+        "gondola",
+        "sheave_left"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02500000088475754,
+      "parts": [
+        "gondola",
+        "sheave_right"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "pylon_left",
           "sheave_left",
-          0.08999991320897265
+          0.09000015121354557
         ],
         [
           "pylon_right",
           "sheave_right",
-          0.08999991320897265
+          0.09000015121354557
         ],
         [
           "pylon_left",
           "footing_left",
-          0.0750000014904996
+          0.07500000149049839
         ],
         [
           "pylon_right",
           "footing_right",
-          0.0750000014904996
+          0.07500000149049839
         ],
         [
           "pylon_left",
@@ -160,7 +168,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "footing_left",
         "pylon_left"
@@ -168,7 +176,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "footing_right",
         "pylon_right"
@@ -177,7 +185,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 9,
+  "islands": 8,
   "ok": true,
   "parts": [
     "cable",

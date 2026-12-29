@@ -1,0 +1,5 @@
+import "lib/tex_linear" as t
+w = shape {
+  part b = cube(1)
+  finish b with: material(roughness: t.rough)
+}

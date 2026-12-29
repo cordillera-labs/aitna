@@ -1,35 +1,64 @@
 # piston_ram — a reusable telescopic actuator: blind-bored sleeve + rod + eye.
-# The sleeve is REALLY hollow (a 0.027 blind bore in a 0.032 barrel — never a
-# solid the rod would sweep through), the rod runs a 0.003 radial clearance,
-# and the stroke is bounded both ways: the rod never bottoms in the bore and
-# never leaves it (min 0.03 engagement at full reach). Mount it by `foot`,
-# pin loads through the rod-end `eye`, and drive `reach`:
+# The sleeve is REALLY hollow (a blind bore in a barrel — never a solid the rod
+# would sweep through), the rod runs a real radial clearance, and the stroke is
+# bounded both ways: the rod never bottoms in the bore and never leaves it.
+# Mount it by `foot`, build onto `pad` (the top of the rod-end eye) or pin a
+# load through the eye's axis `eye_ax`, and drive `reach`:
 #
 #     import "piston_ram" as pr
-#     attach pr.strut(reach: 0.5 + sin(pump) * 0.5)
-#         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
-let steel: Material = material(name: "RamSteel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+#     attach pr.strut(reach: 0.5 + sin(pump) * 0.5, stroke_length: 0.2)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one. The
+# bore, the barrel and the rod length follow from them: the rod keeps 1.25 rod
+# radii of engagement at full reach.
+# THE EYE is one solid piece with the rod. `eye_sink` is how far it sinks into the
+# rod end, as a fraction of the eye's wall.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_ram.sleeve
+# with:brass`, `finish my_ram.piston with:brass`.
+let steel: Material = material(name: "RamSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
-let amber: Material = material(name: "RodAmber", base_color: (0.9, 0.55, 0.15), roughness: 0.5)
+let amber: Material = material(name: "RodAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
 
-let slate: Material = material(name: "BenchSlate", base_color: (0.28, 0.3, 0.34), roughness: 0.65)
+let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
 strut = shape {
-  param reach: ratio in 0..1 = 0.25
-  # sleeve: barrel + base flange, blind-bored from the top (floor at z 0.03)
-  let barrel: Solid = cyl(0.032, 0.16) |> move((0, 0, 0.08))
-  let flange: Solid = cyl(0.045, 0.02) |> move((0, 0, 0.01))
-  let bore: Solid = cyl(0.027, 0.16) |> move((0, 0, 0.11))
+  param reach: ratio in 0..1 = 0.25  # 0 = retracted, 1 = one full stroke out
+  param rod_radius: distance in 0.008..0.05 = 0.024
+  param stroke_length: distance in 0.02..0.4 = 0.08
+  param eye_bore: distance in 0.004..0.03 = 0.017  # radius of the pin hole
+  param eye_sink: ratio in 0.2..0.8 = 0.5
+  param wall: distance in 0.003..0.012 = 0.005  # barrel wall; flange and eye scale with it
+  param clearance: distance in 0.0015..0.005 = 0.003  # radial, bore over rod
+  # derived sizes, bottom to top: flange, bore floor, a cushion under the
+  # retracted rod, the stroke, the engagement that stays in the bore
+  let bore_radius: distance = rod_radius + clearance
+  let barrel_radius: distance = bore_radius + wall
+  let floor_z: distance = wall * 6
+  let rod_bottom: distance = floor_z + wall * 4
+  let barrel_height: distance = rod_bottom + stroke_length + rod_radius * 1.25
+  let rod_top: distance = barrel_height + wall * 10
+  let rod_length: distance = rod_top - rod_bottom
+  let eye_wall: distance = wall * 2.6
+  let eye_radius: distance = eye_bore + eye_wall
+  let eye_z: distance = rod_top + eye_radius - eye_wall * eye_sink
+  let held_reach: ratio = min(max(reach, 0), 1)
+  # sleeve: barrel + base flange, blind-bored from the top
+  let barrel: Solid = cyl(barrel_radius, barrel_height) |> move((0, 0, barrel_height / 2))
+  let flange: Solid = cyl(barrel_radius + eye_wall, wall * 4) |> move((0, 0, wall * 2))
+  let bore: Solid = cyl(bore_radius, barrel_height) |> move((0, 0, floor_z + barrel_height / 2))
   part sleeve = barrel ∪ flange ∖ bore
-  # piston: rod (authored retracted, z 0.05..0.21) + rod-end eye — a washer
-  # (extruded annulus) turned onto the X pin axis
-  let rod: Solid = cyl(0.024, 0.16) |> move((0, 0, 0.13))
-  let eye: Solid = annulus(0.017, 0.03) |> extrude(0.02) |> move((0, 0, -0.01)) |> roty(pi / 2) |> move((0, 0, 0.24))
+  # piston: rod (authored retracted) + rod-end eye — a washer (extruded
+  # annulus) turned onto the X pin axis
+  let rod: Solid = cyl(rod_radius, rod_length) |> move((0, 0, rod_bottom + rod_length / 2))
+  let eye: Solid = annulus(eye_bore, eye_radius) |> extrude(wall * 4) |> move((0, 0, -wall * 2)) |> roty(pi / 2) |> move((0, 0, eye_z))
   part piston = rod ∪ eye
-  anchor stroke = segment((0, 0, 0.05), (0, 0, 0.13))
+  anchor stroke = segment((0, 0, rod_bottom), (0, 0, rod_bottom + stroke_length))
   anchor foot = (planar(normal: (0, 0, -1)) on sleeve) @ center
-  anchor eye_ax = axis(segment((-0.02, 0, 0.24), (0.02, 0, 0.24)))
-  joint extend = slide piston to:stroke -> e = reach
+  anchor pad = (planar(normal: (0, 0, 1)) on piston) @ center
+  anchor eye_ax = axis(segment((-wall * 4, 0, eye_z), (wall * 4, 0, eye_z)))
+  joint extend = slide piston to:stroke -> e = held_reach
   finish sleeve with:steel
   finish piston with:amber
 }

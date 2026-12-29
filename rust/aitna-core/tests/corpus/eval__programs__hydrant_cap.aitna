@@ -12,8 +12,8 @@ hydrant_cap = shape {
   where flange_radius > cap_radius  # flange is WIDER than the cap, forms a lip
   where nut_radius < cap_radius  # nut fits centered on the cap top
   where flange_height < cap_height  # flange stays SHALLOW relative to the cap
-  let cast_iron: Material = material(base_color: (0.15, 0.15, 0.17), metallic: 0.7, roughness: 0.55)
-  let hazard_yellow: Material = material(base_color: (0.95, 0.75, 0.05), metallic: 0.1, roughness: 0.4)
+  let cast_iron: Material = material(base_colour: (0.15, 0.15, 0.17), metallic: 0.7, roughness: 0.55)
+  let hazard_yellow: Material = material(base_colour: (0.95, 0.75, 0.05), metallic: 0.1, roughness: 0.4)
   part cap_body = cyl(cap_radius, cap_height)
   part drive_nut = prism(sides: 6, radius: nut_radius, height: nut_height) |> move((0, 0, cap_height / 2 + nut_height / 2))
   # prism is centred on its own origin (spans +/- nut_height/2); shifting it up by

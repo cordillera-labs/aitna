@@ -30,8 +30,8 @@ pipe_gate_valve = shape {
   # top point, axis = the frame normal, which runs straight down the stem's middle
   joint wheel_spin = hinge wheel to:wheel_mount.normal -> turn: angle in 0..tau rest: 0
   animate turn loop period: 2.4
-  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
-  let valve_red: Material = material(base_color: (0.7, 0.08, 0.06), metallic: 0.2, roughness: 0.5)
+  let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
+  let valve_red: Material = material(base_colour: (0.7, 0.08, 0.06), metallic: 0.2, roughness: 0.5)
   finish pipe with:steel
   finish stem with:steel
   finish wheel with:valve_red

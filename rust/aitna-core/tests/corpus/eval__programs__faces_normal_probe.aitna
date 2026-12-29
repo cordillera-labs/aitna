@@ -17,9 +17,9 @@
 faces_normal_probe = shape {
   part block = cube((0.6, 0.6, 0.2))
   part post = cyl(0.1, 0.4) |> move((0, 0, 0.3))
-  let side_mat: Material = material(base_color: (0.1, 0.11, 0.14), metallic: 0.7, roughness: 0.65)
-  let top_mat: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 0.9, roughness: 0.3)
-  let base_mat: Material = material(base_color: (0.16, 0.18, 0.21), metallic: 0.4, roughness: 0.5)
+  let side_mat: Material = material(base_colour: (0.1, 0.11, 0.14), metallic: 0.7, roughness: 0.65)
+  let top_mat: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 0.9, roughness: 0.3)
+  let base_mat: Material = material(base_colour: (0.16, 0.18, 0.21), metallic: 0.4, roughness: 0.5)
   finish block with:base_mat
   # the family match: BOTH ±X walls of the block, owner `block`
   finish faces(block, normal: (1, 0, 0)) with:side_mat

@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "antenna_puck",
         "dome_body"
@@ -9,11 +9,21 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base_plate",
         "dome_body"
       ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.15557190898219678,
+      "parts": [
+        "access_panel",
+        "dome_body"
+      ],
+      "rest": 0.05215219525503578,
       "suppressed": false
     }
   ],

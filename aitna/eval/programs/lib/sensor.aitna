@@ -1,24 +1,130 @@
-# lib/sensor.aitna
-# Reusable pan/tilt sensor-head module.
-# pan_angle  : rotates the yoke left/right about the vertical axis
-# tilt_angle : tilts the barrel up/down on the yoke
-# Callers drive both joints by passing their own params as coupled DOF.
-fn sensor_head(pan_angle: angle, tilt_angle: angle): Solid = { 
-  # Small square base plate
-  let sensor_base: Solid = cube((0.18, 0.18, 0.06))
-  # Yoke: two upright side arms + a cross-bridge at the top
-  let yoke_arm: Solid = box((-0.07, -0.04, 0), (-0.01, 0.04, 0.22))
-  let yoke_right: Solid = box((0.01, -0.04, 0), (0.07, 0.04, 0.22))
-  let yoke_bridge: Solid = box((-0.07, -0.03, 0.2), (0.07, 0.03, 0.25))
-  let yoke_solid: Solid = yoke_arm ∪ yoke_right ∪ yoke_bridge
-  # Barrel: a short cylinder pointing forward (along Y)
-  let barrel_solid: Solid = cyl(radius: 0.045, height: 0.18) |> rotx(deg(90)) |> move((0, 0.09, 0.135))
-  # lay it along Y
-  # Lens cap: a small disc-cap at the front of the barrel
-  let lens_cap: Solid = cyl(radius: 0.038, height: 0.018) |> rotx(deg(90)) |> move((0, 0.18, 0.135))
-  # Barrel + lens assembled, tilt applied about the X axis at yoke height
-  let tilted_barrel: Solid = barrel_solid ∪ lens_cap |> rotx(tilt_angle)
-  # Full head (base + yoke + tilted barrel), pan applied about Z
-  let full_head: Solid = sensor_base ∪ yoke_solid ∪ tilted_barrel |> rotz(pan_angle)
-  result full_head
+# lib/sensor.aitna: a pan/tilt electro-optical sensor head, as a live rig.
+#
+# A host mounts the head by its `foot` and drives both joints with its own
+# params:
+#
+#     import "lib/sensor" as sensor_lib
+#     part head = sensor_lib.sensor_head(pan_angle: alert, tilt_angle: deg(-10))
+#     attach head to:(deck_top @ (50%, 80%)) by:foot
+#
+# Frame: the base stands on z = 0 and the optics look along +Y.
+#   pan_angle   turns the yoke about +Z; positive is counter-clockwise from above
+#   tilt_angle  turns the camera about +X in the yoke; positive looks up
+# Two parts that move against each other touch on a flat bearing face. Neither
+# enters the other, so the head has no overlap at any pose.
+
+let head_paint: Material = material(
+  base_colour: (0.62, 0.64, 0.63),
+  metallic: 0.1,
+  roughness: texture(pattern: noise, pitch: 0.05, range: (0.34, 0.5)))
+
+let head_dark: Material = material(base_colour: (0.035, 0.038, 0.043), metallic: 0.35, roughness: 0.42)
+
+let head_steel: Material = material(base_colour: (0.5, 0.52, 0.55), metallic: 1, roughness: 0.3)
+
+let head_accent: Material = material(base_colour: (0.86, 0.2, 0.025), metallic: 0, roughness: 0.42)
+
+# Coated optics: a near-black mirror with a violet or an amber cast.
+let coated_glass: Material = material(base_colour: (0.035, 0.03, 0.11), metallic: 0.85, roughness: 0.05)
+
+let thermal_glass: Material = material(base_colour: (0.32, 0.1, 0.02), metallic: 0.9, roughness: 0.08)
+
+let ready_lamp: Material = material(base_colour: (0.05, 0.9, 0.55), emission: (0.05, 1, 0.55), emission_strength: 5)
+
+sensor_head = shape {
+  param pan_angle: angle in -pi..pi = 0
+  param tilt_angle: angle in -0.7..0.7 = 0
+
+  # ── Proportions ───────────────────────────────────────────────────────────
+  let drum_top: distance = 0.12      # the pan bearing face
+  let trunnion_z: distance = 0.43    # the tilt axis
+  let body_w: distance = 0.32        # the camera body, x
+  let body_d: distance = 0.36        # the camera body, y
+  let body_h: distance = 0.25        # the camera body, z
+  let arm_inner: distance = 0.182    # the inner face of a yoke arm
+  let arm_t: distance = 0.045
+  let front_y: distance = body_d / 2
+
+  # A cylinder that grows along +Y from the plane y = `from_y`.
+  fn barrel(r: distance, reach: distance, x: distance, from_y: distance, z: distance): Solid =
+    disc(r) |> extrude(reach) |> rotx(-pi / 2) |> move((x, from_y, z))
+
+  # ── Fixed base: a bolted flange and the pan motor drum ────────────────────
+  part base = polyline([(0, 0, 0), (0.19, 0, 0), (0.19, 0, 0.018), (0.182, 0, 0.026), (0.145, 0, 0.026),
+      (0.135, 0, 0.036), (0.135, 0, 0.07), (0.127, 0, 0.076), (0.127, 0, 0.084), (0.135, 0, 0.09),
+      (0.135, 0, 0.112), (0.127, 0, drum_top), (0, 0, drum_top), (0, 0, 0)]) |> revolve(tau)
+  part base_bolts = place(ring(count: 8, radius: 0.165, at: (0, 0, 0.026))) of { ngon(6, 0.011) |> extrude(0.012) }
+
+  # ── Yoke: turntable, bridge and two arms, in one piece ────────────────────
+  let turntable: Solid = disc(0.15) |> extrude(0.028) |> bevel(0.005) |> move((0, 0, drum_top))
+  let bridge: Solid = box((-arm_inner - arm_t + 0.004, -0.078, drum_top + 0.02), (arm_inner + arm_t - 0.004, 0.078, drum_top + 0.07)) |> bevel(0.008)
+  let arm_outline: Surface = polygon([(-0.072, 0.145), (0.072, 0.145), (0.058, 0.45), (0.034, 0.49), (-0.034, 0.49), (-0.058, 0.45)])
+  # rotz then roty stands the outline up: its x runs along y, its y along z.
+  let arm: Solid = arm_outline |> extrude(arm_t) |> bevel(0.005) |> rotx(pi / 2) |> rotz(pi / 2) |> move((arm_inner, 0, 0))
+  let motor_pod: Solid = disc(0.07) |> extrude(0.05) |> bevel(0.008) |> roty(pi / 2) |> move((arm_inner + arm_t - 0.004, 0, trunnion_z))
+  let encoder_cap: Solid = disc(0.045) |> extrude(0.022) |> bevel(0.005) |> roty(-pi / 2) |> move((-arm_inner - arm_t + 0.004, 0, trunnion_z))
+  part yoke = turntable ∪ bridge ∪ arm ∪ (arm |> rotz(pi)) ∪ motor_pod ∪ encoder_cap
+
+  # ── Camera body: it tilts between the arms ────────────────────────────────
+  let shell_block: Solid = cube((body_w, body_d, body_h)) |> bevel(0.026) |> move((0, 0, trunnion_z))
+  let trunnion: Solid = cyl(0.034, 2 * arm_inner) |> roty(pi / 2) |> move((0, 0, trunnion_z))
+  # The three barrels stand on the flat of the front wall, clear of its rounded
+  # corners.
+  let day_x: distance = -0.052
+  let ir_x: distance = 0.076
+  let ir_z: distance = trunnion_z + 0.042
+  let laser_z: distance = trunnion_z - 0.052
+  let day_barrel: Solid = barrel(0.076, 0.1, day_x, front_y - 0.02, trunnion_z)
+  let ir_barrel: Solid = barrel(0.046, 0.06, ir_x, front_y - 0.02, ir_z)
+  let laser_barrel: Solid = barrel(0.028, 0.05, ir_x, front_y - 0.02, laser_z)
+  let day_bore: Solid = barrel(0.066, 0.1, day_x, front_y + 0.035, trunnion_z)
+  let ir_bore: Solid = barrel(0.038, 0.1, ir_x, front_y + 0.018, ir_z)
+  let laser_bore: Solid = barrel(0.02, 0.1, ir_x, front_y + 0.014, laser_z)
+  # Each lens sinks 1 mm into the floor of its bore. The day lens is a cap of a
+  # sphere: `cap_h` is the height at which the sphere is as wide as the bore.
+  let ball_r: distance = 0.11
+  let cap_h: distance = sqrt(ball_r * ball_r - 0.065 * 0.065)
+  let day_dome: Solid = sphere(ball_r) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, cap_h))
+  let day_lens: Solid = day_dome |> rotx(-pi / 2) |> move((day_x, front_y + 0.034 - cap_h, trunnion_z))
+  let ir_lens: Solid = barrel(0.037, 0.005, ir_x, front_y + 0.017, ir_z)
+  let laser_lens: Solid = barrel(0.019, 0.005, ir_x, front_y + 0.013, laser_z)
+
+  # A sunshield stands off the lid on four spacers.
+  let shield_z: distance = trunnion_z + body_h / 2 + 0.012
+  let shield_plate: Solid = box((-body_w / 2 - 0.008, -body_d / 2 + 0.03, shield_z), (body_w / 2 + 0.008, front_y + 0.12, shield_z + 0.008))
+  let shield_feet: Group = grid(rows: 2, cols: 2, gap: (0.2, 0.2), at: (0, 0, shield_z - 0.006)) of { cyl(0.012, 0.02) }
+  let sunshield: Solid = shield_plate ∪ weld(shield_feet)
+
+  # The cooling fins stand on the back wall.
+  let fin_row: Group = linear(count: 9, offset: (0.028, 0, 0), at: (-0.112, -body_d / 2 - 0.01, trunnion_z)) of { cube((0.007, 0.034, 0.17)) }
+  let fins: Solid = weld(fin_row)
+  let lamp: Solid = barrel(0.007, 0.012, ir_x - 0.045, front_y - 0.005, laser_z - 0.03)
+
+  let hollow_body: Solid = (shell_block ∪ trunnion ∪ day_barrel ∪ ir_barrel ∪ laser_barrel) ∖ day_bore ∖ ir_bore ∖ laser_bore
+  part camera = hollow_body ∪ day_lens ∪ ir_lens ∪ laser_lens ∪ sunshield ∪ fins ∪ lamp
+
+  # ── Seats and joints ──────────────────────────────────────────────────────
+  anchor foot = planar(normal: (0, 0, -1)) on base
+  anchor pan_axis = axis(segment((0, 0, 0), (0, 0, drum_top)))
+  anchor tilt_axis = axis(segment((-arm_inner, 0, trunnion_z), (arm_inner, 0, trunnion_z)))
+  joint pan = hinge yoke to:pan_axis -> pan_turn = pan_angle
+  joint tilt = hinge camera on pan to:tilt_axis -> tilt_turn = tilt_angle
+
+  finish base with:head_dark
+  finish base_bolts with:head_steel
+  finish yoke with:head_paint
+  finish (faces from motor_pod) with:head_dark
+  finish (faces from encoder_cap) with:head_accent
+  finish camera with:head_paint
+  finish (faces from day_barrel) with:head_dark
+  finish (faces from ir_barrel) with:head_dark
+  finish (faces from laser_barrel) with:head_dark
+  finish (faces from day_bore) with:head_dark
+  finish (faces from ir_bore) with:head_dark
+  finish (faces from laser_bore) with:head_dark
+  finish (faces from fins) with:head_dark
+  finish (faces from day_lens) with:coated_glass
+  finish (faces from ir_lens) with:thermal_glass
+  finish (faces from laser_lens) with:coated_glass
+  finish (faces from lamp) with:ready_lamp
 }

@@ -1,21 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "base"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "mast_braces"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "collar_high_ring",
         "lamp_cage"
@@ -23,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "collar_high_ring",
         "mast_posts"
@@ -31,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "collar_low_ring",
         "mast_posts"
@@ -39,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "finial",
         "lamp_core"
@@ -47,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lamp_cage",
         "lamp_core"
@@ -55,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lamp_cage",
         "mast_posts"
@@ -63,17 +49,19 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-FLOAT",
+      "parts": [
+        "mast_braces"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "lamp_cage",
           "lamp_core",
-          0.17414922585840795
-        ],
-        [
-          "mast_posts",
-          "collar_high_ring",
-          0.05000019036583766
+          0.1741497065786199
         ],
         [
           "lamp_core",
@@ -82,8 +70,13 @@
         ],
         [
           "mast_posts",
+          "collar_high_ring",
+          0.04999971305885128
+        ],
+        [
+          "mast_posts",
           "lamp_cage",
-          0.04931470660311798
+          0.04931381426505465
         ],
         [
           "collar_high_ring",

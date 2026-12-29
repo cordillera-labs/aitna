@@ -112,9 +112,9 @@ function readGlb(bytes) {
 // glue function's own `length` is the cheapest check that the bundle on disk is
 // the one this source tree describes, so it runs FIRST — every later check in
 // this file is meaningless against a stale binary.
-check("bundle version is 0.1.0", version() === "0.1.0", version());
-check("realize_glb_with_overlays takes 6 arguments (src, path, params, overlays, clips, profile)",
-  realize_glb_with_overlays.length === 6, `arity ${realize_glb_with_overlays.length}`);
+check("bundle version is 0.2.0", version() === "0.2.0", version());
+check("realize_glb_with_overlays takes 7 arguments (src, path, params, overlays, clips, profile, keys)",
+  realize_glb_with_overlays.length === 7, `arity ${realize_glb_with_overlays.length}`);
 check("the compile-loop exports are present",
   typeof check_module === "function" && typeof ir_wire === "function"
   && typeof channel_tracks === "function" && typeof probe === "function" && typeof rewrite === "function"
@@ -172,7 +172,7 @@ check("the compile-loop exports are present",
   const ir2 = JSON.parse(ir_wire(src, name, "{}", "{}"));
   check("ir_wire: the geo_hash is deterministic", ir.geo_hash === ir2.geo_hash);
 
-  const tr = JSON.parse(channel_tracks(src, name, "{}", 24));
+  const tr = JSON.parse(channel_tracks(src, name, "{}", "{}", 24));
   check("channel_tracks: the envelope is {rig_key, samples, channels}",
     ["rig_key", "samples", "channels"].every((k) => k in tr), Object.keys(tr).join(","));
   const ch = Object.values(tr.channels)[0];
@@ -207,7 +207,7 @@ check("the compile-loop exports are present",
 {
   const bad = JSON.parse(ir_wire("shape oops {", "oops.aitna", "{}", "{}"));
   check("ir_wire: a parse reject is an error envelope", typeof bad.error === "string");
-  const badT = JSON.parse(channel_tracks("shape oops {", "oops.aitna", "{}", 24));
+  const badT = JSON.parse(channel_tracks("shape oops {", "oops.aitna", "{}", "{}", 24));
   check("channel_tracks: a parse reject is an error envelope", typeof badT.error === "string");
   const badC = JSON.parse(check_module("shape oops {", "oops.aitna", "{}", ""));
   check("check_module: a parse reject keeps the envelope shape",
@@ -281,6 +281,21 @@ for (const asset of ASSETS) {
   const review = JSON.parse(out.review());
   check("parse reject → error envelope, empty glb",
     !out.glb().length && typeof review.error === "string");
+  out.free();
+}
+
+// a finish the exporter cannot apply is reported, never dropped silently: the
+// IDE reads `advisories` from this review (core-worker.js).
+{
+  const src = readFileSync(
+    join(ROOT, "aitna", "eval", "programs", "halo_ring.aitna"), "utf8");
+  const out = realize_glb(src, "halo_ring.aitna", "");
+  const review = JSON.parse(out.review());
+  const dropped = (review.advisories || []).filter((a) => a.code === "W-FINISH-DROPPED");
+  check("halo_ring: GLB ships, the `tubular` finish is reported as W-FINISH-DROPPED",
+    out.glb().length > 0 && dropped.length === 1 &&
+      dropped[0].parts[0] === "torus_body" && dropped[0].spans.length === 2,
+    JSON.stringify(dropped));
   out.free();
 }
 

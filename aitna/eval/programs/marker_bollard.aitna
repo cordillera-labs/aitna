@@ -9,9 +9,9 @@ marker_bollard = shape {
   let cap_radius: distance = post_radius * 0.85  # seats within the post's top, not overhanging
   let mark_radius: distance = cap_radius * 0.35
   let mark_height: distance = 0.006
-  let concrete: Material = material(base_color: (0.62, 0.6, 0.56), metallic: 0, roughness: 0.85)
-  let brass: Material = material(base_color: (0.75, 0.65, 0.35), metallic: 1, roughness: 0.35)
-  let paint_mark: Material = material(base_color: (0.95, 0.35, 0.05), metallic: 0, roughness: 0.5)
+  let concrete: Material = material(base_colour: (0.62, 0.6, 0.56), metallic: 0, roughness: 0.85)
+  let brass: Material = material(base_colour: (0.75, 0.65, 0.35), metallic: 1, roughness: 0.35)
+  let paint_mark: Material = material(base_colour: (0.95, 0.35, 0.05), metallic: 0, roughness: 0.5)
   # base-at-origin cylinders (disc |> extrude) so `attach` seats flush on
   # each host's top face without a hand-computed z offset
   part post = disc(post_radius) |> extrude(post_height) |> round(0.01)

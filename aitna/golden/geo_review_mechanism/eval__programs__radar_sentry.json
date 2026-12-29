@@ -1,0 +1,37 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.015724241357490287,
+      "parts": [
+        "arm",
+        "dish"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.039437841385731254,
+      "parts": [
+        "dish",
+        "turntable"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "arm",
+    "dish",
+    "pedestal",
+    "turntable"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/radar_sentry.aitna",
+  "shape": "radar_sentry",
+  "tier": "mechanism"
+}

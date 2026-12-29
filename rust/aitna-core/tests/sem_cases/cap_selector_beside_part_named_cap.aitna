@@ -1,0 +1,6 @@
+d = shape {
+  part cap = cyl(0.1, 0.05)
+  part post = cyl(0.05, 0.3)
+  surface top = cap(at: end) on post
+  finish top with: material(base_colour: (0.8, 0.1, 0.1))
+}

@@ -1,0 +1,1 @@
+d = pattern(wave, scale:8, colours:[(1,0,0),(0,0,1)])

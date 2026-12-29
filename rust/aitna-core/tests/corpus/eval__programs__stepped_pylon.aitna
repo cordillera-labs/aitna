@@ -41,6 +41,6 @@ stepped_pylon = shape {
   part tier5 = cube((tier5_width, tier5_depth, tier5_height)) |> move((0, 0, tier5_z))
   part tier6 = cube((tier6_width, tier6_depth, tier6_height)) |> move((0, 0, tier6_z))
   anchor apex = point((0, 0, tier6_z + tier6_height / 2))
-  let concrete_finish: Material = material(base_color: (0.55, 0.55, 0.53), roughness: 0.85)
+  let concrete_finish: Material = material(base_colour: (0.55, 0.55, 0.53), roughness: 0.85)
   finish all with:concrete_finish
 }

@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "lower_pod__mount",
         "mast"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "mast",
         "upper_pod__mount"
@@ -17,17 +17,17 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "mast",
           "upper_pod__mount",
-          0.039999961659759706
+          0.03999996165975958
         ],
         [
           "mast",
           "lower_pod__mount",
-          0.03999996165975958
+          0.03999996165975953
         ]
       ],
       "parts": [
@@ -38,7 +38,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "lower_pod__mount",
         "mast"
@@ -46,7 +46,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "mast",
         "upper_pod__mount"
@@ -55,7 +55,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 10,
+  "islands": 7,
   "ok": true,
   "parts": [
     "lower_pod__head",

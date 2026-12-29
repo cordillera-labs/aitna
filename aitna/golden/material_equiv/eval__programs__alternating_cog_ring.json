@@ -26,7 +26,7 @@
           }
         },
         {
-          "area": 3.90092907,
+          "area": 3.9009293,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -46,7 +46,7 @@
           }
         }
       ],
-      "total_area": 3.90092907
+      "total_area": 3.9009293
     },
     "teeth": {
       "slots": [
@@ -71,7 +71,7 @@
           }
         },
         {
-          "area": 0.373711509,
+          "area": 0.373711426,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -91,7 +91,7 @@
           }
         }
       ],
-      "total_area": 0.373711509
+      "total_area": 0.373711426
     }
   },
   "shape": "alternating_cog_ring"

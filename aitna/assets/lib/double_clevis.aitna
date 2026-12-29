@@ -3,56 +3,113 @@
 # end. This is real servo-yoke hardware — the mechanically honest hip for a
 # hexapod/octopod leg (a ball joint articulates but cannot be driven; two
 # pinned stages can). Both stages follow the clevis law: pins FIXED in their
-# forks (one rigid body), knuckles bored with running clearance (0.003
-# radial, 0.002 per side), DOF domains bounded to the clear range. The pitch
-# axis rides the yaw — the same stacked-hinge composition an arthropod hip
+# forks (one rigid body), knuckles bored with a real running clearance. The
+# pitch axis rides the yaw — the same stacked-hinge composition an arthropod hip
 # uses. Mount by `foot`, build the limb off `pad`, drive `swing`/`lift`:
 #
 #     import "double_clevis" as dc
-#     attach dc.yoke(swing: sin(gait) * 0.6, lift: cos(gait) * 0.4)
-#         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
-let steel: Material = material(name: "YokeSteel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+#     attach dc.yoke(swing: sin(gait) * 0.6, lift: cos(gait) * 0.4, limb_length: 0.2)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one: the
+# post, the lugs and the base scale with the kingpin, the ears with the
+# cross-pin.
+# MOTION. The shape derives both clear ranges and holds `swing` and `lift`
+# inside them. Pitch-down is the short one: the tongue's underside meets the tail
+# of the arm (at -0.406 rad for the default sizes).
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_yoke.tongue
+# with:brass`; the others are `frame` and `swing_arm`.
+let steel: Material = material(name: "YokeSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
-let amber: Material = material(name: "YokeAmber", base_color: (0.9, 0.55, 0.15), roughness: 0.5)
+let amber: Material = material(name: "YokeAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
 
-let slate: Material = material(name: "BenchSlate", base_color: (0.28, 0.3, 0.34), roughness: 0.65)
+let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
 yoke = shape {
   param swing: angle in -0.7..0.7 = 0.25  # yaw about the vertical kingpin
   param lift: angle in -0.5..0.5 = 0.15  # pitch about the cross-pin
-  let king_c: Vec3 = (0, 0.02, 0.066)  # kingpin axis centre (stage 1)
-  let cross_c: Vec3 = (0, 0.13, 0.108)  # cross-pin axis centre (stage 2)
+  param pin_radius: distance in 0.008..0.02 = 0.011  # kingpin; the cross-pin is 9/11 of it
+  param arm_length: distance in 0.095..0.4 = 0.11  # kingpin axis to cross-pin axis
+  param limb_length: distance in 0.05..0.4 = 0.11  # cross-pin axis to `pad`
+  param limb_width: distance in 0.012..0.06 = 0.024
+  param stock: distance in 0.012..0.03 = 0.02  # lug thickness; the arm is twice as deep
+  param clearance: distance in 0.0015..0.004 = 0.003  # radial, both bores
+  # derived sizes, stage 1 (the kingpin stage scales with `king_wall`)
+  let king_wall: distance = pin_radius * 10 / 11
+  let king_bore: distance = pin_radius + clearance
+  let king_sleeve: distance = king_bore + king_wall
+  let king_y: distance = king_wall * 2
+  let lug_half: distance = king_wall * 2
+  let base_top: distance = stock * 4 / 5
+  let lug_lo_top: distance = base_top + stock
+  let sleeve_bottom: distance = lug_lo_top + clearance * 2  # end float
+  let sleeve_height: distance = stock * 2.4
+  let lug_hi_bottom: distance = sleeve_bottom + sleeve_height + clearance * 2
+  let post_top: distance = lug_hi_bottom + stock
+  # stage 2 (scales with the cross-pin)
+  let cross_radius: distance = pin_radius * 9 / 11
+  let cross_bore: distance = cross_radius + clearance
+  let cross_sleeve: distance = cross_bore + cross_radius * 2 / 3
+  let limb_half: distance = limb_width / 2
+  let ear_inner: distance = limb_half + clearance * 2 / 3
+  let ear_outer: distance = ear_inner + cross_radius * 4 / 3
+  let ear_half: distance = cross_radius * 5 / 3  # half depth of an ear, along the arm
+  let arm_half: distance = limb_half + cross_radius * 2 / 3
+  let arm_bottom: distance = sleeve_bottom + stock / 5
+  let arm_top: distance = arm_bottom + stock * 2
+  let cross_y: distance = king_y + arm_length
+  let cross_drop: distance = cross_sleeve + clearance * 4 / 3  # cross-pin axis above the arm
+  let cross_z: distance = arm_top + cross_drop
+  let arm_tail: distance = cross_radius * 20 / 9  # the arm past the cross-pin axis
+  let limb_under: distance = cross_radius * 4 / 3  # the stub's underside below the axis
+  let limb_root: distance = cross_bore + cross_radius / 3
+  let king_c: Vec3 = (0, king_y, (base_top + post_top) / 2)  # kingpin axis centre (stage 1)
+  let cross_c: Vec3 = (0, cross_y, cross_z)  # cross-pin axis centre (stage 2)
+  # the clear yaw: the arm's side meets the front corner of the post. It stops at
+  # a quarter turn in any case.
+  let post_front: distance = king_wall * 4  # behind the kingpin axis
+  let post_reach: distance = sqrt(lug_half * lug_half + post_front * post_front)
+  let swing_limit: angle = min(pi / 2, atan2(post_front, lug_half) + pi / 2 - asin(min(1, (arm_half + clearance) / post_reach)))
+  let held_swing: angle = min(max(swing, -swing_limit), swing_limit)
+  # the clear pitch-down: the stub's underside meets the arm's tail, or its tip
+  # meets the base plate. The margin is a tenth of the clearance, because the
+  # range is short.
+  let tail_reach: distance = sqrt(arm_tail * arm_tail + cross_drop * cross_drop)
+  let to_tail: angle = atan2(cross_drop, arm_tail) - asin((limb_under + clearance / 10) / tail_reach)
+  let limb_reach: distance = sqrt(limb_length * limb_length + limb_under * limb_under)
+  let to_base: angle = asin(min(1, (cross_z - base_top - clearance) / limb_reach)) - atan2(limb_under, limb_length)
+  let held_lift: angle = min(max(lift, -min(to_tail, to_base)), pi / 2)
   # stage 1 frame: base plate + back post + two lugs + the vertical KINGPIN
   # fixed through them — one rigid body
-  let base: Solid = box((-0.07, -0.05, 0), (0.07, 0.05, 0.016))
-  let post: Solid = box((-0.02, -0.05, 0.016), (0.02, -0.02, 0.116))
-  let lug_lo: Solid = box((-0.02, -0.02, 0.016), (0.02, 0.045, 0.036))
-  let lug_hi: Solid = box((-0.02, -0.02, 0.096), (0.02, 0.045, 0.116))
-  let kingpin: Solid = cyl(0.011, 0.116) |> move(king_c)
+  let base: Solid = box((-king_wall * 7, -king_wall * 5, 0), (king_wall * 7, king_wall * 5, base_top))
+  let post: Solid = box((-lug_half, -king_wall * 5, base_top), (lug_half, king_y - post_front, post_top))
+  let lug_lo: Solid = box((-lug_half, king_y - post_front, base_top), (lug_half, king_y + king_wall * 2.5, lug_lo_top))
+  let lug_hi: Solid = box((-lug_half, king_y - post_front, lug_hi_bottom), (lug_half, king_y + king_wall * 2.5, post_top))
+  let kingpin: Solid = cyl(pin_radius, post_top) |> move(king_c)
   part frame = base ∪ post ∪ lug_lo ∪ lug_hi ∪ kingpin
   # stage 1 swing arm: a knuckle sleeve (extruded annulus) riding the kingpin
-  # between the lugs (0.006 end float, 0.003 radial clearance) carrying the
-  # arm — whose far end IS stage 2's fork: two ears with the horizontal
-  # CROSS-PIN fixed through them
-  let knuckle_y: Solid = annulus(0.014, 0.024) |> extrude(0.048) |> move((0, 0.02, 0.042))
-  let arm: Solid = box((-0.018, 0.04, 0.046), (0.018, 0.15, 0.086))
-  let ear_l: Solid = box((-0.026, 0.115, 0.086), (-0.014, 0.145, 0.13))
-  let ear_r: Solid = box((0.014, 0.115, 0.086), (0.026, 0.145, 0.13))
-  let cross_pin: Solid = cyl(0.009, 0.064) |> roty(pi / 2) |> move(cross_c)
+  # between the lugs, carrying the arm — whose far end IS stage 2's fork: two
+  # ears with the horizontal CROSS-PIN fixed through them
+  let knuckle_y: Solid = annulus(king_bore, king_sleeve) |> extrude(sleeve_height) |> move((0, king_y, sleeve_bottom))
+  let arm: Solid = box((-arm_half, king_y + king_sleeve * 5 / 6, arm_bottom), (arm_half, cross_y + arm_tail, arm_top))
+  let ear_top: distance = cross_z + cross_radius * 22 / 9
+  let ear_l: Solid = box((-ear_outer, cross_y - ear_half, arm_top), (-ear_inner, cross_y + ear_half, ear_top))
+  let ear_r: Solid = box((ear_inner, cross_y - ear_half, arm_top), (ear_outer, cross_y + ear_half, ear_top))
+  let cross_end: distance = ear_outer + cross_radius * 2 / 3
+  let cross_pin: Solid = cyl(cross_radius, cross_end * 2) |> roty(pi / 2) |> move(cross_c)
   part swing_arm = knuckle_y ∪ arm ∪ ear_l ∪ ear_r ∪ cross_pin
   # stage 2 tongue: a knuckle sleeve on the cross-pin between the ears,
-  # carrying the limb stub — narrower than the ear gap so it pitches clear,
-  # and its underside raised so the rear corner swings OVER the arm's tail
-  # at full pitch-down (the mechanism-tier sweep found the 2mm bind)
-  let knuckle_p: Solid = annulus(0.012, 0.018) |> extrude(0.024) |> move((0, 0, -0.012)) |> roty(pi / 2) |> move(cross_c)
-  let stub: Solid = box((-0.012, 0.145, 0.096), (0.012, 0.24, 0.126))
+  # carrying the limb stub — narrower than the ear gap so it pitches clear
+  let knuckle_p: Solid = annulus(cross_bore, cross_sleeve) |> extrude(limb_width) |> move((0, 0, -limb_half)) |> roty(pi / 2) |> move(cross_c)
+  let stub: Solid = box((-limb_half, cross_y + limb_root, cross_z - limb_under), (limb_half, cross_y + limb_length, cross_z + cross_radius * 2))
   part tongue = knuckle_p ∪ stub
-  anchor king_ax = axis(segment((0, 0.02, 0.02), (0, 0.02, 0.112)))
-  anchor cross_ax = axis(segment((-0.03, 0.13, 0.108), (0.03, 0.13, 0.108)))
+  anchor king_ax = axis(segment((0, king_y, base_top + stock / 5), (0, king_y, post_top - stock / 5)))
+  anchor cross_ax = axis(segment((-cross_end, cross_y, cross_z), (cross_end, cross_y, cross_z)))
   anchor foot = (planar(normal: (0, 0, -1)) on frame) @ center
   anchor pad = (planar(normal: (0, 1, 0)) on tongue) @ center
-  joint yaw = hinge swing_arm to:king_ax -> y = swing
-  joint pitch = hinge tongue on yaw to:cross_ax -> p = lift
+  joint yaw = hinge swing_arm to:king_ax -> y = held_swing
+  joint pitch = hinge tongue on yaw to:cross_ax -> p = held_lift
   finish frame with:steel
   finish swing_arm with:steel
   finish tongue with:amber

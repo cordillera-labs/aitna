@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "housing",
+    "lid"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/inspection_lid.aitna",
+  "shape": "inspection_lid",
+  "tier": "mechanism"
+}

@@ -6,7 +6,7 @@
     "emissive_ring": {
       "slots": [
         {
-          "area": 0.182534672,
+          "area": 0.182534641,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.182534672
+      "total_area": 0.182534641
     },
     "floor_plate": {
       "slots": [
@@ -56,7 +56,7 @@
     "inspection_pad": {
       "slots": [
         {
-          "area": 0.492204432,
+          "area": 0.492204471,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.492204432
+      "total_area": 0.492204471
     },
     "stripe_east": {
       "slots": [
         {
-          "area": 0.0230673995,
+          "area": 0.0230673967,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0230673995
+      "total_area": 0.0230673967
     },
     "stripe_north": {
       "slots": [
         {
-          "area": 0.0230674002,
+          "area": 0.0230673973,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.0230674002
+      "total_area": 0.0230673973
     },
     "stripe_south": {
       "slots": [
         {
-          "area": 0.0230674002,
+          "area": 0.0230673973,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 0.0230674002
+      "total_area": 0.0230673973
     },
     "stripe_west": {
       "slots": [
         {
-          "area": 0.0230673995,
+          "area": 0.0230673967,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,7 +176,7 @@
           }
         }
       ],
-      "total_area": 0.0230673995
+      "total_area": 0.0230673967
     }
   },
   "shape": "hazard_pad_tile"

@@ -53,8 +53,21 @@ python3 -m http.server --directory ide/dist --bind 0.0.0.0 8080
 # With the service, which adds Blender-backed face-paint synthesis.
 python3 -m aitna.service --port 5177 --ui ide/dist
 
-# UI development with hot reload (proxies /api to a service on 5177).
+# UI development with hot reload (Python service optional).
 cd ide && npm run dev        # http://127.0.0.1:5199
+```
+
+The dev server still proxies real `/api` calls to the optional Python
+service on port 5177, but its one startup availability probe
+(`GET /api/files`) is handled quietly when that service is absent:
+`503` means unavailable, **not** a failed WASM compile. You do **not**
+need the Python service to open, edit, render, or export ordinary models.
+When running a service on port 5177, the probe relays its real response.
+If you want to run both separately:
+
+```bash
+# From the repository root, in another terminal:
+python3 -m aitna.service --port 5177
 ```
 
 No COOP/COEP headers are needed: the wasm module is single-threaded and does not
@@ -84,6 +97,29 @@ different treatment from the static host:
 
 There is no service worker and no polling loop — see
 `agent-plans/2026-08-08-static-serverless-ide.md` §8 for the full design.
+
+### Legacy material spelling in saved examples
+
+Aitna's canonical material keyword argument is `base_colour:` (not
+`base_color:`). The nine bundled examples are compiled into the Vite
+bundle from `ide/src/examples/`, which is generated from source files in
+`aitna/gallery/` and `aitna/eval/programs/`.
+
+If the IDE displays `E-ARG: \`base_color\` is spelled \`base_colour\``:
+
+1. Check the file dropdown: **examples (read-only)** are shipped with the
+   IDE, while **my designs** are browser-local editable copies and are never
+   silently replaced by a checkout update.
+2. In the checkout, run `node ide/tools/sync-examples.mjs --check`; if it
+   reports drift, run the same command without `--check` and restart or
+   refresh the dev server. Rebuild `ide/dist` for static deployment.
+3. For older saved/imported files, use the checker diagnostic's opt-in
+   **Fix all reported base_color arguments** CodeMirror action or edit
+   `base_color:` to `base_colour:` in the source. The action uses checker
+   locations and does not silently migrate your saved work.
+
+The unit suite guards against accidentally reintroducing the old spelling
+in bundled examples and against drift from their corpus originals.
 
 ## Tests
 
@@ -138,6 +174,112 @@ file. The file dropdown lists your designs above the read-only examples.
 - **Two tabs on one design race**, because `localStorage` has no transactions.
   The IDE warns on another tab's write; it never silently reloads over yours.
 
+## Variants: visual controls for declared parameters
+
+The **Variants** activity tab in the left drawer maps the opened shape's
+independent `param` declarations to controls. It is an editor view of a
+declared parameter space, not a separate model format or a second definition
+of the shape:
+
+- `param height: distance in 0.9..1.7 = 1.35` gets a continuous slider plus
+  an exact numeric input.
+- `param ribs: count in 2..24 = 12` gets a step-1 slider with integer ticks.
+- `param teeth: count in <12, 16, 20> = 16` gets a discrete selector; an
+  explicit two-value choice set is still a selector, **not** a range.
+- Named choice expressions such as `<small, medium, large>` display their
+  authored names alongside their evaluated numeric values. Undomained
+  parameters use a numeric input without fabricated slider bounds.
+
+Both **Randomize all** and each parameter's dice button sample the same
+declared domains: continuous uniform within a finite range, uniform inclusive
+integers for count ranges, and uniform selection among explicit choices.
+An unbounded or non-varying parameter is deliberately not randomized; its dice
+button is disabled. Randomize all batches the chosen overrides into one rebuild.
+
+The Rust and Python compilers carry `choice_labels` in param metadata for
+explicit choice domains, so the IDE need not infer syntax from values or parse
+source text. Selecting a variant updates the existing `paramVals` overrides
+and triggers the normal debounced wasm compile/realize loop. These are preview
+overrides until the user explicitly commits them.
+
+The **padlock icon** on each parameter freezes its current preview value against
+manual editing, reset, and randomization. The lock is a UI exploration state,
+not a permanent declaration or a source edit; it stays in effect through
+rebuilds and tab switching within the current IDE session. Randomize all and
+Reset all skip locked parameters, while **LOCK IN** still commits preview
+changes for locked parameters.
+
+The large reticle-styled **⌖ LOCK IN** button writes all outstanding preview
+values into the corresponding source `param … = value` defaults, without
+modifying their ranges or choice sets. It is an atomic, parser-span-based Rust
+rewrite checker-gated before installation, not a regex/string replacement.
+LOCK IN has the normal source-edit and example-copy-on-write behavior.
+After commit, overrides are removed because the source itself now selects the
+previewed model. A lock need not be unlocked before committing its value.
+
+Both **Export .aitna** and **Export GLB** warn while any preview value differs
+from its source default. The warning offers three explicit outcomes:
+**LOCK IN + export**, **Export anyway**, and **Cancel**. Exporting .aitna
+anyway omits preview-only values; exporting GLB anyway includes those preview
+values in the geometry but leaves the source defaults unchanged. This prevents
+the two artifacts from silently appearing equivalent when they are not.
+
+The viewport Controls panel links to this tab rather than maintaining another,
+incorrectly continuous version of geometry parameter controls. Animated
+channels still use their existing posing controls; non-animated parameters
+that drive joints are also available in Variants.
+
+The dice buttons use fresh randomness. The seeded sampler is the variation sheet,
+below. A saved-variant gallery and constraint-aware exploration
+(`agent-plans/2026-08-18-parameter-space-sampling.md`) are not built.
+
+## The variation sheet
+
+**Explore**, at the top of the Variants tab, builds a grid of variants of the open
+design. All the cells share one camera, fitted to all the models together, so a size
+difference stays visible. The camera looks from the side that the live viewport
+shows. Each cell shows its model in the rest pose.
+
+- **Random** gives each unlocked parameter a random value from its domain.
+  **Extremes** moves one parameter at a time to each end of its domain. With more
+  parameters than cells, the sheet states how many it shows, and a new seed picks
+  others. A choice set has no order: its ends are its first and last options.
+- **The seed** is visible. The same seed and source give the same values in every
+  browser. **New sheet** takes a new seed. `src/sheet/sampler.js` holds the one
+  generator: a hash of the seed, the cell index and the parameter NAME. A new
+  parameter therefore does not change the values of the others. A unit test pins it.
+- **A locked parameter** keeps its live value in every cell. So does a parameter
+  with no finite domain. An animated channel stays at its source default.
+- **The caption** has room for two or three values: first the choice sets, then the
+  ranges that are widest in proportion. The tooltip has all of them. **⤢** widens
+  the panel and limits the picture height, so that the whole grid fits the window.
+- **A click on a cell** puts its values in the live model, as the sliders do. LOCK
+  IN then writes them to the source. A click never moves a locked parameter.
+- **≈** makes a sheet of small changes around a cell, which stays as cell 1. **✓**
+  keeps a cell in the strip below the grid, also after a new sheet. **✕** dims it.
+  These marks live until the page closes or another design opens. Nothing is saved.
+- **A cell that fails stays in the sheet with its reason**: the `where` rule that
+  refuses the values, or the diagnostic. A cell with a missing part shows its image
+  and names the part.
+- **A source edit marks the sheet as stale.** The sheet does not rebuild by itself.
+
+The build does not enforce a `where` rule: the checker folds each rule at the param
+defaults (`W-WHERE-REST`). For each cell the sheet writes the values into a private
+copy of the source, checks that copy, and then builds. The slider path does not do
+this check, so a click on a refused cell can still show a model.
+
+`src/sheet/engine.js` starts a pool of core workers (half the cores, 1 to 3) and
+one render worker, and stops them with the sheet. The live compile and build
+workers never wait behind a sheet. The render worker draws every cell on ONE
+`OffscreenCanvas` and sends images: a WebGL context for each cell would pass the
+browser's limit. It keeps the models until the sheet is complete, because a later
+variant can change the shared framing, and then releases them all. A cell has four
+times the time limit of a live build, because the cells share the machine.
+
+The agent has the same sheet: `sample_sheet` builds it in the tab and answers one
+image and one text row for each cell. `set_params` sets preview values. Neither
+tool edits the source or moves a parameter that the user locked.
+
 ## Export
 
 `export glb` builds the current design through the SAME browser realizer the
@@ -146,6 +288,12 @@ It refuses — never a stale or partial file — while a build is running, while
 the checker has an error, or before the first compile finishes; the refusal
 states which. The file name always comes from the design's own name, for both
 `.aitna` (`Ctrl-S` / the export button) and `.glb`.
+
+"Animation keys" sets how densely the exported clip samples the motion: keys per
+second of the clip (24 by default, and 24 keys at least) or an exact count per
+clip. The line under it states the count for the open design, from the core that
+writes the file. The browser remembers the choice. The live view does not read it.
+The export runs on a worker of its own, so the view stays usable during a long one.
 
 ## Share by URL
 
@@ -196,10 +344,16 @@ The set is PROVISIONAL — plan Q4 in
   `/api/glb` (the warm Blender worker). With no service it does not: the
   refusal is stated in the build pill instead.
 
-Two Web Workers run the same `src/core-worker.js`: a COMPILE worker for
-check/IR/tracks, and a BUILD worker for realize. They are separate because a
-wasm module is single-threaded — a seconds-long build sharing the compile worker
-would stall diagnostics for its whole run.
+- Final frame → wasm `review_module` runs the geometry review at the
+  selected lint tier. `pill-review` shows "review running…", and then the number
+  of checks that the core did not complete, with the reason of each. No pill means
+  a complete review.
+
+Three Web Workers run the same `src/core-worker.js`: a COMPILE worker for
+check/IR/tracks, a BUILD worker for realize, and a REVIEW worker for the geometry
+review. They are separate because a wasm module is single-threaded — a
+seconds-long build sharing the compile worker would stall diagnostics for its
+whole run. A newer build stops a review that still runs.
 - **Direct modelling**: the right-edge tool rail switches interaction modes —
   select (Q), move (W), rotate (E), scale (R); H toggles the anchor/mount
   handles, Esc deselects. Clicking geometry selects it (amber bbox + props
@@ -237,7 +391,10 @@ would stall diagnostics for its whole run.
 
 - `src/main.js` — app: editor (CodeMirror 6), viewport (three), controls.
 - `src/core-worker.js` — the wasm boundary, in a Web Worker. Two instances: the
-  compile worker and the build worker.
+  compile worker and the build worker. A variation sheet starts more, for itself.
+- `src/sheet/` — the variation sheet: `sampler.js` (pure: a seed to values),
+  `engine.js` (the workers), `render-worker.js` (the images), `panel.js` (the view)
+  and `agent.js` (the agent's tools).
 - `src/workspace.js` — the browser-storage seam for designs.
 - `src/share.js` — share-by-URL encode/decode (deflate-raw + base64url); plain
   JS over Web Streams, so it runs unchanged under node

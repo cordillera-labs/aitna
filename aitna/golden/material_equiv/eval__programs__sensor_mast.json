@@ -26,7 +26,7 @@
           }
         },
         {
-          "area": 0.070578172,
+          "area": 0.0705781728,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -46,12 +46,12 @@
           }
         }
       ],
-      "total_area": 0.070578172
+      "total_area": 0.0705781728
     },
     "pods": {
       "slots": [
         {
-          "area": 0.067524164,
+          "area": 0.0675241797,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -71,7 +71,7 @@
           }
         }
       ],
-      "total_area": 0.067524164
+      "total_area": 0.0675241797
     },
     "pole": {
       "slots": [
@@ -96,7 +96,7 @@
           }
         },
         {
-          "area": 0.532250588,
+          "area": 0.532250587,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -116,12 +116,12 @@
           }
         }
       ],
-      "total_area": 0.532250588
+      "total_area": 0.532250587
     },
     "tip": {
       "slots": [
         {
-          "area": 0.0330955404,
+          "area": 0.0330955581,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -141,7 +141,7 @@
           }
         }
       ],
-      "total_area": 0.0330955404
+      "total_area": 0.0330955581
     }
   },
   "shape": "sensor_mast"

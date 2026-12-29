@@ -1,0 +1,5 @@
+d = shape {
+  let t = texture(image: "a.png")
+  part p = cube(1)
+  finish p with: material(base_colour: mix((1, 0, 0), t, mask: smoothstep(t, 0.4, 0.6)))
+}

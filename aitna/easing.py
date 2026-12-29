@@ -27,7 +27,58 @@ VARIANTS = {"in", "out", "inOut"}
 # forward-then-back curve is `then e (reverse e)`.  The two-curve concat is
 # `then` (not `chain` — that head is reserved for the geometry chain combinator).
 CONSTRUCTORS = {"bezier", "steps", "stops"}
-ALGEBRA = {"reverse", "remap", "then"}
+ALGEBRA = {"reverse", "remap", "then", "clamp", "smoothstep"}
+
+# ----- Ease positions (RATIFIED by Alex 2026-10-21) --------------------------
+# An easing-family word at an EASE POSITION always names its curve, whatever
+# binding has the same name. The Ease positions are the root of an `animate …
+# ease:` value and, inside it, the Ease operands of the curve algebra: the base
+# of a `.in`/`.out`/`.inOut` view, the operand(s) this table lists, and the
+# subject of a pipe into one of the maps. A `let` hop is NOT an Ease position:
+# `ease: tame` reads the binding `tame`, and its value scopes as usual.
+# `anim.rs::ease_position_words` in the Rust core is the twin of this walk.
+EASE_OPERANDS = {"reverse": (0,), "remap": (0,), "clamp": (0,), "smoothstep": (0,),
+                 "then": (0, 1)}
+EASE_PIPE_HEADS = {"remap", "clamp", "smoothstep"}
+
+
+def ease_position_words(node) -> list:
+    """The `Name` nodes of `node` (an `ease:` value) that are easing-family words
+    at an Ease position. The checker types each one `Ease` and the evaluator
+    reads each one as its curve, before the scope is consulted. The walk reads
+    node class names, so this module needs no AST import."""
+    out: list = []
+
+    def walk(n):
+        kind = type(n).__name__
+        if kind == "Name":
+            if n.id in FAMILIES:
+                out.append(n)
+        elif kind == "FieldAcc":
+            if n.name in VARIANTS:
+                walk(n.base)
+        elif kind == "Call":
+            for i in EASE_OPERANDS.get(n.head, ()):
+                if i < len(n.pos):
+                    walk(n.pos[i])
+        elif kind == "Pipe":
+            r = n.right
+            head = getattr(r, "head", None) or getattr(r, "id", None)
+            if head in EASE_PIPE_HEADS:
+                walk(n.left)
+
+    if node is not None:
+        walk(node)
+    return out
+
+
+def ease_word_msg(name: str, form: str) -> str:
+    """The W-EASE-WORD message, one text for both checkers (`sem.rs` is the
+    twin): an easing word at an Ease position, with a binding of that name in
+    scope that the word does not read."""
+    return (f"`{name}` here is the easing curve `{name}`, not the {form} `{name}`: "
+            f"in `ease:` an easing word always names its curve. Rename the {form} "
+            f"(e.g. `{name}_k`) to keep the two apart.")
 
 
 # ----- the `in` form of each family on t∈[0,1] -----------------------------
@@ -158,6 +209,23 @@ def reverse(e: Ease) -> Ease:
 
 def remap(e: Ease, lo: float, hi: float) -> Ease:
     return Ease(lambda t: lo + (hi - lo) * e(t))
+
+
+def clamp(e: Ease, lo: float, hi: float) -> Ease:
+    """`e` with its OUTPUT held inside [lo, hi]: `min(max(e(t), lo), hi)`. The
+    texture `clamp` lifted over time, so `clamp(back.out, 0, 1)` removes the
+    overshoot and keeps `back.out` wherever it is already inside."""
+    return Ease(lambda t: min(max(e(t), lo), hi))
+
+
+def smoothstep(e: Ease, lo: float, hi: float) -> Ease:
+    """The Hermite edge of `e`'s OUTPUT: `u²(3 − 2u)` with
+    `u = clamp((e(t) − lo)/(hi − lo), 0, 1)`. The texture `smoothstep` lifted
+    over time. The caller refuses `lo == hi` (an edge of zero width)."""
+    def fn(t):
+        u = min(max((e(t) - lo) / (hi - lo), 0.0), 1.0)
+        return u * u * (3 - 2 * u)
+    return Ease(fn)
 
 
 def then(a: Ease, b: Ease) -> Ease:

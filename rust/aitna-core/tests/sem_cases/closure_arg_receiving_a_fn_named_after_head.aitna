@@ -1,0 +1,5 @@
+fn big(r: Distance): Solid = sphere(r)
+fn small(r: Distance): Solid = cyl(r, r)
+s = shape {
+  part a = map([big, small]) of { cube -> cube(1) }
+}

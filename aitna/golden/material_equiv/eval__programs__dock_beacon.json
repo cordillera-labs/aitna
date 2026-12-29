@@ -51,8 +51,8 @@
     "lamp_post": {
       "slots": [
         {
-          "area": 0.0630948868,
-          "area_fraction": 0.957226768,
+          "area": 0.0630948866,
+          "area_fraction": 0.957226767,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -71,8 +71,8 @@
           }
         },
         {
-          "area": 0.00281936561,
-          "area_fraction": 0.042773232,
+          "area": 0.00281936566,
+          "area_fraction": 0.0427732328,
           "name": "aitna_finish.003",
           "pbr": {
             "alpha": 1.0,
@@ -95,7 +95,7 @@
           }
         }
       ],
-      "total_area": 0.0659142524
+      "total_area": 0.0659142523
     }
   },
   "shape": "dock_beacon"

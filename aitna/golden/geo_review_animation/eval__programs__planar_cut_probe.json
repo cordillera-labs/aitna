@@ -1,14 +1,14 @@
 {
   "advisories": [
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "face_band__0__stud"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "block",
         "face_band__0__stud"
@@ -16,7 +16,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "block",
         "face_band__1__stud"
@@ -24,7 +24,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "block",
         "face_band__2__stud"
@@ -32,7 +32,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "block",
         "face_band__3__stud"
@@ -40,7 +40,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "block",
         "face_band__4__stud"
@@ -48,7 +48,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "block",
         "face_band__5__stud"
@@ -56,7 +56,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "block",
         "face_c"
@@ -64,7 +64,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "block",
         "face_edge"
@@ -72,17 +72,32 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "block",
           "face_c",
-          0.02499999855647946
+          0.024999998556521023
         ],
         [
           "block",
           "face_edge",
           0.02499999855647946
+        ],
+        [
+          "block",
+          "face_band__3__stud",
+          0.02000000338544609
+        ],
+        [
+          "block",
+          "face_band__4__stud",
+          0.020000003385435335
+        ],
+        [
+          "block",
+          "face_band__5__stud",
+          0.020000003385379477
         ],
         [
           "block",
@@ -100,24 +115,9 @@
           0.01999999974737875
         ],
         [
-          "block",
-          "face_band__4__stud",
-          0.019999980830018544
-        ],
-        [
-          "block",
-          "face_band__3__stud",
-          0.019999980829881154
-        ],
-        [
-          "block",
-          "face_band__5__stud",
-          0.019999980829879766
-        ],
-        [
           "face_band__0__stud",
           "face_edge",
-          0.004999995207471329
+          0.005000000846344869
         ]
       ],
       "parts": [

@@ -1,37 +1,15 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "bottom_flange"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "pipe_body"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
-        "side_flange"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "pipe_body",
-          "side_flange",
-          0.02000001757348939
-        ]
-      ],
-      "parts": [
-        "pipe_body",
         "side_flange"
       ],
       "suppressed": false

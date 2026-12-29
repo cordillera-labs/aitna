@@ -1,0 +1,36 @@
+# Render-parity probe: one 0.3 m cube per procedural pattern under the
+# default `uv:box`. The camera sees the +X, +Y and +Z face of every cube, so
+# the face that faces +X shows the projection split (TECH_DEBT, "A procedural
+# pattern under `uv:box` is a 3-D field in Blender and a per-face 2-D field in
+# the GLB"). The eighth cube carries a noise roughness and a noise normal on a
+# metal, for the glTF shading path.
+rp_box_patterns = shape {
+  let t_checker:  Texture = texture(pattern: checker, scale: 4)
+  let t_grid:     Texture = texture(pattern: grid, scale: 6)
+  let t_noise:    Texture = texture(pattern: noise, scale: 8, colours: [(0.55, 0.3, 0.12), (0.9, 0.8, 0.6)])
+  let t_gradient: Texture = texture(pattern: gradient, scale: 2)
+  let t_dots:     Texture = texture(pattern: dots, scale: 5, colours: [(0.1, 0.2, 0.5), (0.95, 0.85, 0.2)])
+  let t_voronoi:  Texture = texture(pattern: voronoi, scale: 7)
+  let t_wave:     Texture = texture(pattern: wave, scale: 3, colours: [(0.2, 0.5, 0.25), (0.9, 0.9, 0.85)])
+  let worn_metal: Material = material(base_colour: (0.62, 0.6, 0.58), metallic: 1.0,
+    roughness: (texture(pattern: noise, scale: 6, range: (0.2, 0.7))),
+    normal: (texture(pattern: noise, scale: 10, range: (0, 0.5))))
+
+  part p_checker  = box((0.0, 0.0, 0.0), (0.3, 0.3, 0.3))
+  part p_grid     = box((0.45, 0.0, 0.0), (0.75, 0.3, 0.3))
+  part p_noise    = box((0.9, 0.0, 0.0), (1.2, 0.3, 0.3))
+  part p_gradient = box((1.35, 0.0, 0.0), (1.65, 0.3, 0.3))
+  part p_dots     = box((0.0, -0.6, 0.0), (0.3, -0.3, 0.3))
+  part p_voronoi  = box((0.45, -0.6, 0.0), (0.75, -0.3, 0.3))
+  part p_wave     = box((0.9, -0.6, 0.0), (1.2, -0.3, 0.3))
+  part p_metal    = box((1.35, -0.6, 0.0), (1.65, -0.3, 0.3))
+
+  finish p_checker  with:t_checker
+  finish p_grid     with:t_grid
+  finish p_noise    with:t_noise
+  finish p_gradient with:t_gradient
+  finish p_dots     with:t_dots
+  finish p_voronoi  with:t_voronoi
+  finish p_wave     with:t_wave
+  finish p_metal    with:worn_metal
+}

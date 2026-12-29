@@ -18,6 +18,19 @@ use aitna_core::geo::Geo;
 use aitna_core::mat4::Mat4;
 use serde_json::Value;
 
+/// The IR as the wire carries it: the in-memory IR with its exact side
+/// records written in their fields' place (`wire6::emit`, IR 6.0).
+fn wire_json(ir: &aitna_core::ir::AssetIR) -> Value {
+    wire_value(ir)
+}
+
+/// A value as the 6.0 wire writes it (`wire6::emit` over its serde form).
+fn wire_value<T: serde::Serialize>(t: &T) -> Value {
+    let mut v = serde_json::to_value(t).unwrap();
+    aitna_core::wire6::emit(&mut v);
+    v
+}
+
 fn root() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -79,7 +92,7 @@ fn beacon_tower_part_geo_matches_golden() {
                     continue;
                 }
             };
-            let got = serde_json::to_value(&g).unwrap();
+            let got = wire_value(&g);
             match want.get(name) {
                 Some(w) if &got == w => {}
                 Some(w) => diffs.push(format!(
@@ -191,7 +204,7 @@ fn evaluator_never_produces_wrong_geo() {
         if body.iter().any(|s| matches!(&s.kind, StmtKind::Relief { .. })) {
             let wraps = env.eval_reliefs(&part_names, &src).expect("relief pass");
             for w in wraps {
-                let mesh = serde_json::to_value(&w.mesh).unwrap();
+                let mesh = wire_value(&w.mesh);
                 relief_map.entry(w.owner).or_default().push((w.op, mesh));
             }
         }
@@ -210,7 +223,7 @@ fn evaluator_never_produces_wrong_geo() {
                 match env.eval(value).and_then(|v| v.geo()) {
                     Ok(g) => {
                         handled += 1;
-                        let mut got = serde_json::to_value(&g).unwrap();
+                        let mut got = wire_value(&g);
                         // graft the part's reliefs (source order → nested Ops)
                         if let Some(ws) = relief_map.get(name) {
                             for (op, mesh) in ws {
@@ -287,7 +300,7 @@ fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
     // Provenance (`source` + all `*_source_ref`) is stripped below, so pass a
     // `None` source here — this is the PRE-FREEZE structural gate.
     let ir = compile_static("beacon_tower", body, &src, None, &std::collections::BTreeMap::new(), &prog).expect("compile");
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = wire_json(&ir);
 
     let want_stripped = strip_prov(&golden);
     let got_stripped = strip_prov(&got);
@@ -392,7 +405,7 @@ fn hazard_bollard_full_ir_matches_golden_modulo_provenance() {
     )
     .unwrap();
     let ir = compile_twin("gallery__hazard_bollard.aitna", "hazard_bollard", None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = wire_json(&ir);
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -439,7 +452,7 @@ fn anchor_probe_full_ir_matches_golden_modulo_provenance() {
     )
     .unwrap();
     let ir = compile_twin("eval__programs__anchor_probe.aitna", "anchor_probe", None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = wire_json(&ir);
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -507,7 +520,7 @@ fn joint_struct_gate(fixture: &str, shape: &str) {
     )
     .unwrap();
     let ir = compile_twin(fixture, shape, None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = wire_json(&ir);
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -1064,7 +1077,7 @@ fn revolve_probe_provenance_matches_postfreeze_golden_byte_exact() {
 }
 
 /// P2S5b LOFT ribbon: `loft_probe` — a skinned band between two OPEN profiles →
-/// `_loft_ribbon` (`_path_sample_at`→`sample_polyline`: `math.dist`=`vector_norm`
+/// `_loft_ribbon` (`loft.rs::Walk`: `math.dist`=`vector_norm`
 /// seglens + `neumaier_sum` total; lerp `pa→pb`; central finite-diff `t_u`; naive
 /// `_norm`/`_cross`). `ribbon @ (0.5,0)` → v=0 lands on profile a midpoint
 /// (0,0,0); `ribbon @ (0.5,1)` → v=1 on profile b midpoint (0.2,0,0.8). Covers the
@@ -1082,6 +1095,104 @@ fn loft_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "eval__programs__loft_probe.aitna",
         "loft_probe",
         "aitna/eval/programs/loft_probe.aitna",
+    );
+}
+/// The loft of two OPEN paths and its section correspondence (`loft.rs` ==
+/// `loft.py`, op-sem §3.4): the split points of unmatched sections and the chart
+/// walk ride the `m_*` poses, byte-exact.
+#[test]
+fn loft_sheet_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loft_sheet_probe.aitna", "loft_sheet_probe");
+}
+#[test]
+fn loft_sheet_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loft_sheet_probe.aitna",
+        "loft_sheet_probe",
+        "aitna/eval/programs/loft_sheet_probe.aitna",
+    );
+}
+
+/// `loft([a, b, c, …])` (op-sem §3.4): the matched curves of open, closed, unmatched
+/// and scaled sections, and the chart of a sheet, a solid and a cap, byte-exact.
+#[test]
+fn loft_through_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loft_through_probe.aitna", "loft_through_probe");
+}
+#[test]
+fn loft_through_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loft_through_probe.aitna",
+        "loft_through_probe",
+        "aitna/eval/programs/loft_through_probe.aitna",
+    );
+}
+
+/// The sections of a loft (op-sem §3.4): rounded and concave outlines, other vertex
+/// counts, other starts and directions, byte-exact.
+#[test]
+fn loft_sections_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loft_sections_probe.aitna", "loft_sections_probe");
+}
+#[test]
+fn loft_sections_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loft_sections_probe.aitna",
+        "loft_sections_probe",
+        "aitna/eval/programs/loft_sections_probe.aitna",
+    );
+}
+
+/// `hull` (op-sem §3.6): its operands in the order of the text, with the loose points as
+/// one `Path` at the end, byte-exact.
+#[test]
+fn hull_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__hull_probe.aitna", "hull_probe");
+}
+#[test]
+fn hull_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__hull_probe.aitna",
+        "hull_probe",
+        "aitna/eval/programs/hull_probe.aitna",
+    );
+}
+
+/// `round(r)` of a flat region: the seats on its chart, its cap and its center, byte-exact.
+#[test]
+fn region_round_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__region_round_probe.aitna", "region_round_probe");
+}
+#[test]
+fn region_round_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__region_round_probe.aitna",
+        "region_round_probe",
+        "aitna/eval/programs/region_round_probe.aitna",
+    );
+}
+
+/// The keys `Bevel.faces` and `Edges.span`, byte-exact.
+#[test]
+fn bevel_cuts_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__bevel_cuts_probe.aitna",
+        "bevel_cuts_probe",
+        "aitna/eval/programs/bevel_cuts_probe.aitna",
+    );
+}
+
+/// `faces(s, made: bevel)`: the key `made` of a provenance target, byte-exact.
+#[test]
+fn made_faces_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__made_faces_probe.aitna", "made_faces_probe");
+}
+#[test]
+fn made_faces_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__made_faces_probe.aitna",
+        "made_faces_probe",
+        "aitna/eval/programs/made_faces_probe.aitna",
     );
 }
 
@@ -1163,7 +1274,7 @@ fn tread_plate_full_ir_matches_golden_modulo_provenance() {
     )
     .unwrap();
     let ir = compile_twin("gallery__tread_plate.aitna", "tread_plate", None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = wire_json(&ir);
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -1364,8 +1475,8 @@ fn reflect_mat(side: Geo) -> aitna_core::mat4::Mat4 {
     let Geo::Xf { mat, .. } = side else {
         panic!("mirrored side is not an Xf: {side:?}")
     };
-    let Geo::Mat4 { m } = *mat else { panic!("Xf mat is not a Mat4") };
-    aitna_core::mat4::Mat4 { m: m.try_into().expect("16 entries") }
+    let Geo::Mat4 { m, .. } = *mat else { panic!("Xf mat is not a Mat4") };
+    aitna_core::mat4::Mat4::of(m.try_into().expect("16 entries"))
 }
 
 /// `mirror normal:(v)` accepts ANY plane orientation (Householder, 2026-07-28,
@@ -1699,7 +1810,7 @@ fn tex_uv_probe_provenance_matches_postfreeze_golden_byte_exact() {
 }
 
 /// GREEN — `scale` (repeat count) vs `pitch` (metric world grain, mutually
-/// exclusive) on separate textures, plus `colors:` palette + `range:` output
+/// exclusive) on separate textures, plus `colours:` palette + `range:` output
 /// remap, so every non-image TextureDef param lands on the wire. Both gates.
 #[test]
 fn tex_grain_probe_full_ir_matches_golden_modulo_provenance() {
@@ -1728,6 +1839,60 @@ fn tex_image_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "tex_image_probe",
         "aitna/eval/programs/tex_image_probe.aitna",
     );
+}
+
+/// GREEN — texture-sort step 2: the lifted `*`, `+`, `-` and `smoothstep`,
+/// `clamp`, `remap` (`TexOp` mul/add/sub and the point functions), a hard
+/// smoothstep mask on three channels, and the pipe form. Both gates.
+#[test]
+fn tex_ring_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__tex_ring_probe.aitna", "tex_ring_probe");
+}
+#[test]
+fn tex_ring_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__tex_ring_probe.aitna",
+        "tex_ring_probe",
+        "aitna/eval/programs/tex_ring_probe.aitna",
+    );
+}
+
+/// A BOUND `colours:` list reads the same as a literal one (the texture-sort
+/// plan, step 0). The `texture` arm once matched only a literal `[…]`, so
+/// `colours: tones` reached the wire as `[]` and the pattern lost both tones,
+/// while the reference evaluator kept them. The list hops through a
+/// file-level `let` and a shape-level `let` here.
+#[test]
+fn texture_reads_a_bound_colors_list() {
+    use aitna_core::compile::compile_static;
+    let src = "let tones = [(0.9, 0.2, 0.1), (0.1, 0.1, 0.12)]\n\
+               c1 = shape {\n  \
+               let local_tones = tones\n  \
+               part body = box((0, 0, 0), (1, 1, 1))\n  \
+               part lid = box((0, 0, 2), (1, 1, 3))\n  \
+               finish body with:texture(pattern: checker, scale: 4, colours: local_tones)\n  \
+               finish lid with:texture(pattern: checker, scale: 4, \
+               colours: [(0.9, 0.2, 0.1), (0.1, 0.1, 0.12)])\n}\n";
+    let prog = aitna_core::parse(src).expect("parse");
+    let body = prog
+        .iter()
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { body, .. } => Some(body),
+            _ => None,
+        })
+        .expect("shape");
+    let ir = compile_static("c1", body, src, None, &std::collections::BTreeMap::new(), &prog)
+        .expect("compile");
+    let wire = wire_json(&ir);
+    let colors: Vec<&Value> = wire["finishes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| &f["material"]["base_colour"]["colours"])
+        .collect();
+    assert_eq!(colors.len(), 2);
+    assert_eq!(colors[0], colors[1], "bound vs literal colours: {colors:?}");
+    assert_eq!(colors[0].as_array().map(Vec::len), Some(2), "{colors:?}");
 }
 
 /// GREEN — `flow` + `flow_width`, the travelling-emissive trace: SCALAR
@@ -2030,7 +2195,7 @@ fn group_surface_chart_is_ecap_with_the_map_over_faces_steer() {
     let g = Geo::Group {
         items: vec![Geo::Prim {
             kind: "quad".into(),
-            params: serde_json::json!({"w": 0.2, "h": 0.2}),
+            params: serde_json::json!({"w": 0.2, "h": 0.2}), x: None,
         }],
         rig: None,
         stamps: vec![],
@@ -3013,4 +3178,93 @@ fn seat_memo_invalidation_named_handle_agrees_with_inline() {
          }",
     );
     assert_eq!(chained[0].1, vec![0.0, 0.0, 0.8], "the pivot walks the whole chain");
+}
+
+/// `pattern(<kind>, scale|pitch)` is the colourless texture leaf with the explicit
+/// range `(0, 1)`: it evaluates to the same value as the long spelling
+/// `texture(pattern: <kind>, …, range: (0, 1))`, and to a leaf with no colours.
+#[test]
+fn pattern_head_evaluates_to_the_raw_texture_leaf() {
+    let eval_part = |expr: &str| -> Value {
+        let src = format!("t = shape {{\n  part p = {expr}\n}}\n");
+        let prog = aitna_core::parse(&src).expect("parse");
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { body, .. } => Some(body),
+                _ => None,
+            })
+            .expect("shape");
+        let mut env = Env::from_body(body);
+        let value = body
+            .iter()
+            .find_map(|st| match &st.kind {
+                StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value),
+                _ => None,
+            })
+            .expect("part");
+        let geo = env.eval(value).expect("eval").geo().expect("geo");
+        serde_json::to_value(&geo).unwrap()
+    };
+    let short = eval_part("pattern(wave, scale: 8)");
+    let long = eval_part("texture(pattern: wave, scale: 8, range: (0, 1))");
+    assert_eq!(short, long);
+    assert_eq!(short["pattern"], "wave");
+    assert_eq!(short["scale"], 8.0);
+    assert_eq!(short["range"], serde_json::json!([0.0, 1.0]));
+    assert_eq!(short["colours"], serde_json::json!([]));
+    // `pitch:` rides the same leaf; no `scale:` gives scale 1, as `texture` does.
+    let metric = eval_part("pattern(noise, pitch: 0.01)");
+    assert_eq!(metric, eval_part("texture(pattern: noise, pitch: 0.01, range: (0, 1))"));
+    assert_eq!(metric["pitch"], 0.01);
+    assert_eq!(eval_part("pattern(grid)")["scale"], 1.0);
+}
+
+/// R8 (texture-sort plan §6): an omitted material channel holds `null` (`∅`) in
+/// the compiled IR and on the wire; `geo::complete` makes `material()` equal
+/// `material(metallic: 0)`. Python twin: `test_ir.py::test_material_absent_channels`.
+#[test]
+fn material_absent_channels_are_null_on_the_wire() {
+    use aitna_core::compile::compile_static;
+    use aitna_core::geo::{complete, Geo};
+    fn compile_src(src: &str) -> aitna_core::ir::AssetIR {
+        let prog = aitna_core::parse(src).expect("parse");
+        let body = prog
+            .iter()
+            .rev()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "t" => Some(body),
+                _ => None,
+            })
+            .expect("shape");
+        compile_static("t", body, src, None, &std::collections::BTreeMap::new(), &prog)
+            .expect("compile")
+    }
+    let src = |m: &str| format!("t = shape {{\n  part a = cube(1)\n  finish a with:material({m})\n}}");
+    let bare = compile_src(&src(""));
+    let stated = compile_src(&src("metallic: 0"));
+    let mat = |ir: &aitna_core::ir::AssetIR| ir.finishes[0]["material"].clone();
+    // in memory: two different values
+    assert!(mat(&bare)["metallic"].is_null());
+    assert_eq!(mat(&stated)["metallic"], serde_json::json!(0.0));
+    // `complete` makes them equal (the identity token differs by call site)
+    let geo = |ir: &aitna_core::ir::AssetIR| -> Geo {
+        let mut v = mat(ir);
+        v["mid"] = serde_json::json!("x");
+        serde_json::from_value(v).expect("MaterialDef")
+    };
+    assert_ne!(geo(&bare), geo(&stated));
+    assert_eq!(complete(&geo(&bare)), complete(&geo(&stated)));
+    // the wire: the unstated channel is `null`, the stated one is kept, and the
+    // colour key is spelled `base_colour` (R10)
+    let partial = compile_src(&src("roughness: 0.3"));
+    let w4: serde_json::Value = serde_json::from_str(&partial.to_wire()).unwrap();
+    let m4 = &w4["finishes"][0]["material"];
+    assert!(m4["metallic"].is_null());
+    assert_eq!(m4["roughness"], serde_json::json!(0.3));
+    assert!(m4.get("base_colour").is_some() && m4.get("base_color").is_none());
+    // a round trip through the reader keeps the nulls
+    let back = aitna_core::ir::AssetIR::from_wire(&partial.to_wire()).expect("4.0 wire");
+    assert!(back.finishes[0]["material"]["metallic"].is_null());
+    assert_eq!(back.to_wire(), partial.to_wire());
 }

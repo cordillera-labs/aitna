@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bowl",
         "sensors"
@@ -9,12 +9,12 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "bowl",
           "sensors",
-          0.03530683074890908
+          0.035306845586514916
         ]
       ],
       "parts": [

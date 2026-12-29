@@ -33,7 +33,7 @@
     "sensor_bumps": {
       "slots": [
         {
-          "area": 0.171079808,
+          "area": 0.171079811,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -57,7 +57,7 @@
           }
         }
       ],
-      "total_area": 0.171079808
+      "total_area": 0.171079811
     }
   },
   "shape": "dish_sensor_bowl_v2"

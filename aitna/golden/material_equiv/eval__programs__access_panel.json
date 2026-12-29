@@ -31,7 +31,7 @@
     "hatch_cover": {
       "slots": [
         {
-          "area": 0.173600001,
+          "area": 0.173599999,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.173600001
+      "total_area": 0.173599999
     }
   },
   "shape": "access_panel"

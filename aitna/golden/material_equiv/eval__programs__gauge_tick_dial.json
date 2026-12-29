@@ -6,7 +6,7 @@
     "plate": {
       "slots": [
         {
-          "area": 1.78635526,
+          "area": 1.78635529,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -37,7 +37,7 @@
           }
         }
       ],
-      "total_area": 1.78635526
+      "total_area": 1.78635529
     }
   },
   "shape": "gauge_tick_dial"

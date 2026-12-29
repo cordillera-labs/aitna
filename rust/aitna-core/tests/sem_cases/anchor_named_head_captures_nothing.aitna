@@ -1,0 +1,4 @@
+s = shape {
+  part b = cube(1)
+  anchor clamp = frame(origin: (0, 0, 0.5), normal: (0, 0, 1), up: (0, 1, 0))
+}

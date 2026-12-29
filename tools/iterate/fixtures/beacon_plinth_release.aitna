@@ -1,0 +1,23 @@
+# The smoke model of the PUBLISHED native Aitna CLI (cli-v0.1.0). It has no base colour: that
+# release reads `base_color:` and refuses `base_colour:`, and the current CLI does the reverse
+# and refuses to export a program with an error. So both export this file. The smoke job
+# checks geometry and views, and no colour. Add the colours when no published CLI reads
+# `base_color:`.
+beacon_plinth = shape {
+  # proportions: a short, wide base plinth; a taller, narrower lamp housing
+  # seated flush and centered on the plinth's painted top face
+  let plinth_radius: distance = 0.5
+  let plinth_height: distance = 0.18
+  let housing_radius: distance = 0.16
+  let housing_height: distance = 0.55
+  let bare_metal: Material = material(metallic: 1, roughness: 0.35)
+  let safety_paint: Material = material(metallic: 0, roughness: 0.55)
+  let beacon_lens: Material = material(emission: (1, 0.25, 0.1), emission_strength: 4)
+  part plinth = disc(plinth_radius) |> extrude(plinth_height)
+  part housing = disc(housing_radius) |> extrude(housing_height)
+  surface plinth_top = planar(normal: (0, 0, 1)) on plinth
+  attach housing to:(plinth_top @ center)
+  finish all with:bare_metal
+  finish plinth_top with:safety_paint
+  finish (planar(normal: (0, 0, 1)) on housing) with:beacon_lens
+}

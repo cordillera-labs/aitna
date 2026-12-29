@@ -31,7 +31,7 @@
     "housing": {
       "slots": [
         {
-          "area": 0.292096246,
+          "area": 0.292096259,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.292096246
+      "total_area": 0.292096259
     },
     "spindle": {
       "slots": [
         {
-          "area": 0.0602701441,
+          "area": 0.0602701528,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.0602701441
+      "total_area": 0.0602701528
     },
     "wheel": {
       "slots": [
         {
-          "area": 0.124538301,
+          "area": 0.124538311,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.124538301
+      "total_area": 0.124538311
     }
   },
   "shape": "bench_grinder"

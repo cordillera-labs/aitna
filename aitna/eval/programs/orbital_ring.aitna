@@ -23,16 +23,14 @@ orbital_ring = shape {
   # Mount pods on the OUTER equator of the torus wall.
   # tubular on <solid sweep>: u = along the rail (periodic, wraps the full ring),
   # v = around the tube cross-section (v=0.5 = outer equator, farthest from centre).
-  # spread:(pitch_u, gap_v): pitch_u = 1/pod_count fills one even slot per pod around
-  # the ring; gap_v = 0 (no spread in v — pods stay on a single row).
-  # at:(0, 0.5) anchors the layout centre to the outer equator of the tube.
-  let pod_pitch: ratio = 1 / pod_count
+  # A bare `linear` fills the whole of u, so the pods stand evenly around the ring.
+  # at:(0, 0.5) puts the row on the outer equator of the tube.
   let outer_wall = tubular on ring_torus
   part ring_body = ring_torus
-  part pods = linear(count: pod_count, spread: (pod_pitch, 0), at: (0, 0.5)) on outer_wall of { pod_unit }
+  part pods = linear(count: pod_count, at: (0, 0.5)) on outer_wall of { pod_unit }
   # Materials
-  let hull_steel: Material = material(base_color: (0.4, 0.42, 0.46), metallic: 0.88, roughness: 0.32)
-  let pod_panel: Material = material(base_color: (0.52, 0.54, 0.58), metallic: 0.72, roughness: 0.44)
+  let hull_steel: Material = material(base_colour: (0.4, 0.42, 0.46), metallic: 0.88, roughness: 0.32)
+  let pod_panel: Material = material(base_colour: (0.52, 0.54, 0.58), metallic: 0.72, roughness: 0.44)
   finish ring_body with:hull_steel
   finish pods with:pod_panel
 }

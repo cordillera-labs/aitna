@@ -1,0 +1,27 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.04990100429551297,
+      "parts": [
+        "camera_body",
+        "yaw_base"
+      ],
+      "rest": 0.0399999994947591,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "camera_body",
+    "tilt_knuckle",
+    "wall_bracket",
+    "yaw_base"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/pan_tilt_camera.aitna",
+  "shape": "pan_tilt_camera",
+  "tier": "mechanism"
+}

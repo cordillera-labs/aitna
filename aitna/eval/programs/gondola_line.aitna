@@ -6,9 +6,9 @@ gondola_line = shape {
   param pylon_r: distance in 0.08..0.2 = 0.12
   where cable_sag < pylon_height - 0.3
   let half_span: distance = cable_span / 2
-  let structure_steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 0.85, roughness: 0.35)
-  let cable_steel: Material = material(base_color: (0.12, 0.12, 0.14), metallic: 0.7, roughness: 0.45)
-  let cabin_paint: Material = material(base_color: (0.78, 0.14, 0.08), metallic: 0.15, roughness: 0.4)
+  let structure_steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 0.85, roughness: 0.35)
+  let cable_steel: Material = material(base_colour: (0.12, 0.12, 0.14), metallic: 0.7, roughness: 0.45)
+  let cabin_paint: Material = material(base_colour: (0.78, 0.14, 0.08), metallic: 0.15, roughness: 0.4)
   # the strung span: control points dip toward the midpoint between the two
   # pylon tops, so the spline reads as a gentle catenary-like sag
   anchor cable_path = catmull([(-half_span, 0, pylon_height), (-half_span * 0.5, 0, pylon_height - cable_sag * 0.75), (0, 0, pylon_height - cable_sag), (half_span * 0.5, 0, pylon_height - cable_sag * 0.75), (half_span, 0, pylon_height)])

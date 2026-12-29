@@ -23,7 +23,7 @@ declared.
 no subscripting", 2026-08-12). The argument FOR subscripting was stability: a
 meaning-based selector has tie and degeneracy cases where it silently picks a
 different face. The counter-argument that won is that those cases are LOUD
-(`B-FINISH-EMPTY` / `B-FINISH-AMBIGUOUS`) where an ordinal's are silent. This plan
+(`W-FINISH-EMPTY` / `W-FINISH-AMBIGUOUS`) where an ordinal's are silent. This plan
 closes the remaining half of that argument: today the advisories speak only about
 the geometry as built at `param_values`, so a selector that is unambiguous at
 defaults and ambiguous at `angle = 0.4` reports nothing.
@@ -34,9 +34,9 @@ defaults and ambiguous at `angle = 0.4` reports nothing.
 
 `aitna/bpy/render.py` (`:1335-1370`) emits two advisories while applying finishes:
 
-- **`B-FINISH-AMBIGUOUS`** — a `planar` finish matched N disjoint faces, not one:
+- **`W-FINISH-AMBIGUOUS`** — a `planar` finish matched N disjoint faces, not one:
   "the normal names a whole family here; narrow it".
-- **`B-FINISH-EMPTY`** — matched no faces: "a normal that matches no face is usually
+- **`W-FINISH-EMPTY`** — matched no faces: "a normal that matches no face is usually
   OFF-AXIS (e.g. `(1,1,0)` on a box)".
 
 Both run ONCE, against the mesh built at the current `AssetIR.param_values`. The
@@ -170,7 +170,7 @@ differential discipline otherwise refuses.
 ### D6 — severity and tier
 
 A warning (`W-*`) or a geometry advisory (`B-*`)? The existing siblings are `B-*`
-and are produced by the realizer, which argues for `B-SELECT-UNSTABLE`. Open: whether
+and are produced by the realizer, which argues for `W-SELECT-UNSTABLE`. Open: whether
 it fires in the `intensive` tier only, and whether an author can accept a finding in
 source (an `# aitna-ignore` for a deliberately family-wide selector).
 
@@ -179,7 +179,7 @@ source (an `# aitna-ignore` for a deliberately family-wide selector).
 Before this can gate anything it must be measured over the corpus: how many existing
 selectors are unstable across their own declared domains? An instrument that fires on
 half the corpus is a redesign, not a finding. Recommend measuring FIRST, publishing
-the count in this file, and only then choosing severity — the same order the B-CARRY
+the count in this file, and only then choosing severity — the same order the I-CARRY
 work used (661 pairs measured, then the rule chosen).
 
 ---

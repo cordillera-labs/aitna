@@ -1,15 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
-      "parts": [
-        "arms__0__arm_assembly",
-        "arms__1__arm_assembly"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base",
         "post"
@@ -18,7 +10,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 6,
+  "islands": 4,
   "ok": true,
   "parts": [
     "arms__0__arm_assembly",

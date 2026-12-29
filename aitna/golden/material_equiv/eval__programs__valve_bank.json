@@ -6,7 +6,7 @@
     "pipe": {
       "slots": [
         {
-          "area": 0.99435257,
+          "area": 0.994352587,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.99435257
+      "total_area": 0.994352587
     },
     "valve_first__bar": {
       "slots": [
         {
-          "area": 0.0113599965,
+          "area": 0.011360006,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0113599965
+      "total_area": 0.011360006
     },
     "valve_first__body": {
       "slots": [
         {
-          "area": 0.0489254653,
+          "area": 0.0489254668,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.0489254653
+      "total_area": 0.0489254668
     },
     "valve_first__boss": {
       "slots": [
         {
-          "area": 0.0250811946,
+          "area": 0.0250811937,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0250811946
+      "total_area": 0.0250811937
     },
     "valve_first__stem": {
       "slots": [
         {
-          "area": 0.0046694168,
+          "area": 0.00466941704,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.0046694168
+      "total_area": 0.00466941704
     },
     "valve_second__bar": {
       "slots": [
@@ -156,7 +156,7 @@
     "valve_second__body": {
       "slots": [
         {
-          "area": 0.0489254633,
+          "area": 0.0489254637,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 0.0489254633
+      "total_area": 0.0489254637
     },
     "valve_second__boss": {
       "slots": [
         {
-          "area": 0.0250811943,
+          "area": 0.025081194,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,12 +201,12 @@
           }
         }
       ],
-      "total_area": 0.0250811943
+      "total_area": 0.025081194
     },
     "valve_second__stem": {
       "slots": [
         {
-          "area": 0.00466941702,
+          "area": 0.00466941708,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -226,12 +226,12 @@
           }
         }
       ],
-      "total_area": 0.00466941702
+      "total_area": 0.00466941708
     },
     "valve_third__bar": {
       "slots": [
         {
-          "area": 0.0113599943,
+          "area": 0.0113600039,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -251,12 +251,12 @@
           }
         }
       ],
-      "total_area": 0.0113599943
+      "total_area": 0.0113600039
     },
     "valve_third__body": {
       "slots": [
         {
-          "area": 0.0489254654,
+          "area": 0.0489254672,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -276,12 +276,12 @@
           }
         }
       ],
-      "total_area": 0.0489254654
+      "total_area": 0.0489254672
     },
     "valve_third__boss": {
       "slots": [
         {
-          "area": 0.0250811946,
+          "area": 0.0250811937,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -301,12 +301,12 @@
           }
         }
       ],
-      "total_area": 0.0250811946
+      "total_area": 0.0250811937
     },
     "valve_third__stem": {
       "slots": [
         {
-          "area": 0.0046694168,
+          "area": 0.00466941704,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -326,7 +326,7 @@
           }
         }
       ],
-      "total_area": 0.0046694168
+      "total_area": 0.00466941704
     }
   },
   "shape": "valve_bank"

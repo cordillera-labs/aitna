@@ -6,7 +6,7 @@
     "cabinet": {
       "slots": [
         {
-          "area": 2.56999996,
+          "area": 2.5700001,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -26,13 +26,13 @@
           }
         }
       ],
-      "total_area": 2.56999996
+      "total_area": 2.5700001
     },
     "gauge": {
       "slots": [
         {
-          "area": 0.0271906902,
-          "area_fraction": 0.827747873,
+          "area": 0.0271906893,
+          "area_fraction": 0.827747867,
           "name": "aitna_finish.004",
           "pbr": {
             "alpha": 1.0,
@@ -51,8 +51,8 @@
           }
         },
         {
-          "area": 0.00565831018,
-          "area_fraction": 0.172252127,
+          "area": 0.00565831024,
+          "area_fraction": 0.172252133,
           "name": "aitna_finish.005",
           "pbr": {
             "alpha": 1.0,
@@ -75,12 +75,12 @@
           }
         }
       ],
-      "total_area": 0.0328490003
+      "total_area": 0.0328489995
     },
     "hero_key": {
       "slots": [
         {
-          "area": 0.0325173979,
+          "area": 0.0325174018,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -100,12 +100,12 @@
           }
         }
       ],
-      "total_area": 0.0325173979
+      "total_area": 0.0325174018
     },
     "key_grid_bottom": {
       "slots": [
         {
-          "area": 0.106396286,
+          "area": 0.106396268,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -125,12 +125,12 @@
           }
         }
       ],
-      "total_area": 0.106396286
+      "total_area": 0.106396268
     },
     "key_grid_top_right": {
       "slots": [
         {
-          "area": 0.0638377655,
+          "area": 0.0638377546,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -150,12 +150,12 @@
           }
         }
       ],
-      "total_area": 0.0638377655
+      "total_area": 0.0638377546
     },
     "panel_body": {
       "slots": [
         {
-          "area": 0.959999968,
+          "area": 0.959999976,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -175,7 +175,7 @@
           }
         }
       ],
-      "total_area": 0.959999968
+      "total_area": 0.959999976
     }
   },
   "shape": "instrument_console"

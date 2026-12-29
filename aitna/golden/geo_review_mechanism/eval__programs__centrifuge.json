@@ -1,0 +1,36 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.13700560381424542,
+      "parts": [
+        "drum",
+        "lid"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.050000001769515634,
+      "parts": [
+        "lid",
+        "pedestal"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "drum",
+    "lid",
+    "pedestal"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/centrifuge.aitna",
+  "shape": "centrifuge",
+  "tier": "mechanism"
+}

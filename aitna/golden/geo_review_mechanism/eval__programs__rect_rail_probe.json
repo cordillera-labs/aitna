@@ -1,0 +1,25 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.010000003511667663,
+      "parts": [
+        "cleat",
+        "slug"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "cleat",
+    "slug"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/rect_rail_probe.aitna",
+  "shape": "rect_rail_probe",
+  "tier": "mechanism"
+}

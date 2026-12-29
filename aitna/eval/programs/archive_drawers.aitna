@@ -60,9 +60,9 @@ archive_drawers = shape {
   attach handle_bottom to:((planar(normal: (0, 1, 0)) on drawer_bottom) @ center)
   attach handle_middle to:((planar(normal: (0, 1, 0)) on drawer_middle) @ center)
   attach handle_top to:((planar(normal: (0, 1, 0)) on drawer_top) @ center)
-  let carcass_finish: Material = material(base_color: (0.32, 0.21, 0.13), metallic: 0, roughness: 0.6)
-  let drawer_finish: Material = material(base_color: (0.44, 0.29, 0.16), metallic: 0, roughness: 0.5)
-  let pull_finish: Material = material(base_color: (0.75, 0.72, 0.68), metallic: 0.85, roughness: 0.3)
+  let carcass_finish: Material = material(base_colour: (0.32, 0.21, 0.13), metallic: 0, roughness: 0.6)
+  let drawer_finish: Material = material(base_colour: (0.44, 0.29, 0.16), metallic: 0, roughness: 0.5)
+  let pull_finish: Material = material(base_colour: (0.75, 0.72, 0.68), metallic: 0.85, roughness: 0.3)
   finish all with:carcass_finish
   finish drawer_bottom with:drawer_finish
   finish drawer_middle with:drawer_finish

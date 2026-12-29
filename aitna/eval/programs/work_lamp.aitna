@@ -1,46 +1,137 @@
-# Articulated work lamp: weighted base, lower arm, upper arm, lamp head.
-# Shoulder has 2 DOF (pan left/right + tilt up/down) from one shared pivot frame.
-# Elbow bends in one axis. Head tilts. All four joints are drivable.
-# A single `pose` param drives the whole linkage in a natural sweep.
+# work_lamp — a balanced-arm desk lamp, at real size (metres).
+# The chain is base → turret (pan) → lower arm (tilt) → upper arm (elbow) → head.
+# Every pivot is a real one: a pin fixed in two ears, and a bored knuckle that
+# turns on it with a running clearance. The counterweight behind the elbow holds
+# the head up, so the lamp needs no spring.
+# `pose` drives the three arm joints together, from folded low (0) to raised (1),
+# and the head keeps its aim on the desk. `swivel` turns the turret. The two axes of the
+# shoulder cross in one point.
+# The parts are drawn at zero DOF: both arms straight up, the shade mouth up.
+let enamel: Material = material(name: "LampEnamel", base_colour: (0.02, 0.105, 0.1), roughness: 0.28)
+
+let steel: Material = material(name: "LampSteel", base_colour: (0.62, 0.64, 0.67), metallic: 1, roughness: texture(pattern: noise, pitch: 0.012, range: (0.2, 0.36)))
+
+let brass: Material = material(name: "LampBrass", base_colour: (0.78, 0.5, 0.18), metallic: 1, roughness: 0.27)
+
+let rubber: Material = material(name: "LampRubber", base_colour: (0.018, 0.018, 0.02), roughness: 0.8)
+
+let reflector_white: Material = material(name: "LampReflector", base_colour: (0.85, 0.83, 0.78), roughness: 0.5)
+
+let glow: Material = material(name: "LampGlow", base_colour: (1, 0.86, 0.6), emission: (1, 0.74, 0.4), emission_strength: 5)
+
+# a cylinder along Y, the direction of every pin in this file
+fn on_y(r: distance, l: distance, z: distance): Solid = cyl(r, l) |> rotx(pi / 2) |> move((0, 0, z))
+
 work_lamp = shape {
-  # Master pose driver: 0 = lamp folded low, 1 = fully extended upright
-  param pose: ratio in 0..1 = 0.5
-  # Derived angles from pose so the whole lamp moves together naturally
-  let shoulder_pan_angle: angle = (pose - 0.5) * 0.8  # ±0.4 rad side sweep
-  let shoulder_tilt_angle: angle = pose * 1.2  # 0 to ~69° forward lift
-  let elbow_bend_angle: angle = (1 - pose) * 1.8 + 0.2  # folds back when pose=0
-  let head_tilt_angle: angle = pose * 0.9 - 0.3  # tips forward at full reach
-  # ── Geometry ──────────────────────────────────────────────────────────────
-  # Heavy weighted base: a short wide cylinder with a shallow dome cap
-  let base_disc: Solid = cyl(radius: 0.32, height: 0.08) |> bevel(0.02)
-  let base_dome: Solid = sphere(0.32) |> move((0, 0, 0.08))
-  part base = base_disc ∪ base_dome
-  # Lower arm: a slim rectangular bar, modelled from local origin upward
-  part lower_arm = box((-0.025, -0.025, 0), (0.025, 0.025, 0.52)) |> bevel(0.012)
-  # Upper arm: slightly shorter and thinner
-  part upper_arm = box((-0.02, -0.02, 0), (0.02, 0.02, 0.44)) |> bevel(0.01)
-  # Lamp head: a squat truncated cone (a reflector hood) with a flat front face
-  let hood: Solid = cone(r_base: 0.12, height: 0.14, r_top: 0.06) |> rotz(deg(180))
-  let socket: Solid = cyl(radius: 0.04, height: 0.06) |> move((0, 0, -0.06))
-  part head = hood ∪ socket
-  # ── Anchors ───────────────────────────────────────────────────────────────
-  # Shoulder pivot: sits at the top of the base dome (z=0.08+~0.32 blends;
-  # place the pivot at z=0.10 where the dome meets the arm socket).
-  # Pan axis is vertical (Z); tilt axis is lateral (X).
-  let shoulder_frame: Frame = pivot((0, 0, 0.12), about: (0, 0, 1))
-  # Elbow: top of the lower arm at z=0.52
-  anchor elbow_axis = axis(segment((-0.06, 0, 0.52), (0.06, 0, 0.52)))
-  # Head pivot: top of the upper arm at z=0.44, lateral axis
-  anchor head_axis = axis(segment((-0.05, 0, 0.44), (0.05, 0, 0.44)))
-  # ── Joints ────────────────────────────────────────────────────────────────
-  # 2-DOF shoulder: pan and tilt share the same pivot origin.
-  # The tilt joint is nested `on` the pan joint so pan carries the whole arm.
-  joint shoulder_pan = hinge lower_arm to:shoulder_frame.normal -> pan_angle = shoulder_pan_angle
-  joint shoulder_tilt = hinge lower_arm on shoulder_pan to:pivot((0, 0, 0.12), about: (1, 0, 0)) -> tilt_angle = shoulder_tilt_angle
-  # Elbow: upper_arm rides shoulder_tilt so it follows the lower arm
-  joint elbow_joint = hinge upper_arm on shoulder_tilt to:elbow_axis -> bend_angle = elbow_bend_angle
-  # Head tilt: head rides elbow_joint so it follows the whole chain
-  joint head_tilt = hinge head on elbow_joint to:head_axis -> tilt = head_tilt_angle
-  # Animate pose to show the full sweep
-  animate pose over 0..1 pingpong period: 4 ease: sine.inOut
+  param pose: ratio in 0..1 = 0.5  # 0 = folded low, 1 = raised
+  param swivel: angle in -1.2..1.2 = 0  # pan of the turret
+  param lower_length: distance in 0.3..0.42 = 0.36  # shoulder pin to elbow pin
+  param upper_length: distance in 0.36..0.46 = 0.4  # elbow pin to head pin
+  param shade_radius: distance in 0.065..0.09 = 0.078
+  # the pose. `lean` and `reach` are the angles of the two arms from the vertical,
+  # and `aim` is the angle of the shade: straight down is pi.
+  let lean: angle = -0.8 + pose * 0.65
+  let reach: angle = 1.7 - pose * 0.95
+  let aim: angle = 2.75
+  let shoulder_z: distance = 0.098
+  let elbow_z: distance = shoulder_z + lower_length
+  let head_z: distance = elbow_z + upper_length
+  let clearance: distance = 0.0008  # radial, knuckle bore over pin
+  let pin_radius: distance = 0.0055
+  let small_pin: distance = 0.0044
+
+  # base: a cast iron weight on a rubber ring. A bored neck holds the turret, and a
+  # fluted dimmer knob stands on the slope
+  let puck: Solid = disc(0.097) |> extrude(0.0165) |> round(0.0045) |> move((0, 0, 0.003))
+  let dome: Solid = loft([disc(0.0915) |> move((0, 0, 0.016)), disc(0.082) |> move((0, 0, 0.022)), disc(0.062) |> move((0, 0, 0.028)), disc(0.0375) |> move((0, 0, 0.0342)), disc(0.026) |> move((0, 0, 0.04))])
+  let neck: Solid = cyl(0.0225, 0.0145) |> bevel(0.0015) |> move((0, 0, 0.03725))
+  let flutes: Solid = weld(place(ring(count: 14, radius: 0.0132)) of { cyl(0.0014, 0.05) })
+  let knob: Solid = (cyl(0.0125, 0.022) |> bevel(0.0012)) ∖ flutes |> align(frame(origin: (0.03, 0.053, 0.0325), normal: (0.13, 0.23, 1)))
+  # the cord leaves the back of the weight and curls to its plug
+  let cord_path: Path = catmull([(-0.09, 0, 0.0105), (-0.125, 0.002, 0.0075), (-0.165, -0.02, 0.0035), (-0.175, -0.07, 0.0035), (-0.135, -0.115, 0.0035), (-0.075, -0.125, 0.0035), (-0.03, -0.14, 0.0035)])
+  let plug: Solid = cube((0.034, 0.024, 0.018)) |> bevel(0.003) |> rotz(-0.25) |> move((-0.018, -0.144, 0.0092))
+  let plug_pin: Solid = cyl(0.002, 0.03) |> roty(pi / 2)
+  let plug_pins: Solid = (plug_pin |> move((0.012, 0.006, 0))) ∪ (plug_pin |> move((0.012, -0.006, 0))) |> rotz(-0.25) |> move((-0.004, -0.1475, 0.0092))
+  let cord: Solid = (sweep(disc(0.003)) along cord_path) ∪ plug
+  let foot_ring: Solid = annulus(0.07, 0.088) |> extrude(0.006)
+  part base = puck ∪ foot_ring ∪ dome ∪ neck ∪ knob ∪ cord ∪ plug_pins ∖ (cyl(0.0112, 0.05) |> move((0, 0, 0.037)))
+
+  # turret: a spindle in the neck, a flange that rests on it, and the shoulder ears
+  let ear_y: distance = 0.0325
+  fn ears(y: distance, t: distance, r: distance, z: distance): Solid = (on_y(r, t, z) |> move((0, y, 0))) ∪ (on_y(r, t, z) |> move((0, -y, 0)))
+  let spindle: Solid = cyl(0.0104, 0.034) |> move((0, 0, 0.0335))
+  let flange: Solid = disc(0.0205) |> extrude(0.004) |> move((0, 0, 0.0445))
+  let saddle: Solid = box((-0.013, -0.0365, 0.0475), (0.013, 0.0365, 0.0555)) |> bevel(0.0015)
+  let cheeks: Solid = box((-0.011, 0.0285, 0.05), (0.011, 0.0365, shoulder_z)) ∪ box((-0.011, -0.0365, 0.05), (0.011, -0.0285, shoulder_z))
+  part turret = spindle ∪ flange ∪ saddle ∪ cheeks ∪ ears(ear_y, 0.008, 0.016, shoulder_z) ∪ on_y(pin_radius, 0.077, shoulder_z)
+
+  # lower arm: a wide knuckle, two rods, and an ear on each rod that holds the elbow pin
+  let rod_y: distance = 0.022
+  fn rods(y: distance, r: distance, z0: distance, z1: distance): Solid = (cyl(r, z1 - z0) |> move((0, y, (z0 + z1) / 2))) ∪ (cyl(r, z1 - z0) |> move((0, -y, (z0 + z1) / 2)))
+  let lower_hub: Solid = on_y(0.0155, 0.0545, shoulder_z)
+  let lower_brace: Solid = on_y(0.0042, 0.044, shoulder_z + lower_length * 0.5)
+  part lower_arm = lower_hub ∪ rods(rod_y, 0.0055, shoulder_z + 0.01, elbow_z - 0.008) ∪ lower_brace ∪ ears(rod_y, 0.008, 0.0145, elbow_z) ∪ on_y(pin_radius, 0.056, elbow_z) ∖ on_y(pin_radius + clearance, 0.07, shoulder_z)
+
+  # upper arm: it runs through its knuckle to the counterweight behind the elbow
+  let upper_y: distance = 0.0105
+  let tail: distance = 0.112
+  let upper_hub: Solid = on_y(0.0145, 0.034, elbow_z)
+  let upper_brace: Solid = on_y(0.0036, 0.021, elbow_z + upper_length * 0.5)
+  let upper_rods: Solid = rods(upper_y, 0.0046, elbow_z - tail, elbow_z - 0.008) ∪ rods(upper_y, 0.0046, elbow_z + 0.008, head_z - 0.006)
+  let counterweight: Solid = cyl(0.0265, 0.046) |> bevel(0.003) |> move((0, 0, elbow_z - tail - 0.012))
+  part upper_arm = counterweight ∪ upper_hub ∪ upper_rods ∪ upper_brace ∪ ears(upper_y, 0.0065, 0.0115, head_z) ∪ on_y(small_pin, 0.03, head_z) ∖ on_y(pin_radius + clearance, 0.05, elbow_z)
+
+  # head: a knuckle on the pin, a turned body and three cooling fins
+  let knuckle: Solid = on_y(0.012, 0.0125, 0) ∪ box((-0.0075, -0.00625, 0), (0.0075, 0.00625, 0.03))
+  let collar: Solid = cone(radius_base: 0.012, height: 0.01, radius_top: 0.019) |> move((0, 0, 0.023))
+  let body: Solid = cyl(0.019, 0.029) |> move((0, 0, 0.0415))
+  let fins: Solid = weld(linear(count: 3, offset: (0, 0, 0.007)) of { cyl(0.0235, 0.003) }) |> move((0, 0, 0.034))
+  part head = knuckle ∪ collar ∪ body ∪ fins ∖ on_y(small_pin + clearance, 0.03, 0) |> move((0, 0, head_z))
+  anchor crown = (planar(normal: (0, 0, 1)) on head) @ center
+  # the shade, drawn from its roof at z = 0 and seated on the head: one smooth bell
+  # through six sections, hollowed by a smaller bell that leaves a roof
+  let pitch_z: distance = 0.0248
+  fn ring_at(k: scale, r: distance, z0: distance): Surface = disc(r) |> move((0, 0, z0 + pitch_z * k))
+  let mouth_z: distance = pitch_z * 4
+  let r1: distance = shade_radius * 0.6
+  let r2: distance = shade_radius * 0.81
+  let r3: distance = shade_radius * 0.93
+  fn bell(d: distance, z0: distance): Solid = loft([ring_at(0, 0.027 - d, z0), ring_at(1, r1 - d, z0), ring_at(2, r2 - d, z0), ring_at(3, r3 - d, z0), ring_at(4, shade_radius - d, z0), ring_at(5, shade_radius * 1.05 - d, z0)])
+  let below_mouth: Solid = halfspace(normal: (0, 0, -1), at: (0, 0, mouth_z))
+  let rim: Solid = sweep(disc(0.0022)) along (circle(shade_radius - 0.0008) |> move((0, 0, mouth_z)))
+  part shade = (bell(0, 0) ∩ below_mouth) ∖ bell(0.0016, 0.0016) ∪ rim
+  # the white liner is open at both ends, and the lamp holder passes through it
+  part liner = (bell(0.0026, 0.0022) ∩ below_mouth) ∖ bell(0.0036, 0.002)
+  part holder = disc(0.0125) |> extrude(0.0264) |> move((0, 0, 0.0016))
+  let glass: Solid = sphere(0.0245)
+  let glass_neck: Solid = cone(radius_base: 0.0115, height: 0.022, radius_top: 0.02)
+  part bulb = (glass |> move((0, 0, 0.03))) ∪ (glass_neck |> move((0, 0, 0.011)))
+  attach shade to:crown
+  attach liner to:crown
+  attach holder to:crown
+  attach bulb to:((planar(normal: (0, 0, 1)) on holder) @ center)
+
+  # joints. The two shoulder axes cross at (0, 0, shoulder_z)
+  let shoulder: Frame = pivot((0, 0, shoulder_z), about: (0, 0, 1))
+  joint shoulder_pan = hinge turret to:shoulder.normal -> pan_angle = swivel
+  joint shoulder_tilt = hinge lower_arm on shoulder_pan to:(axis(segment((0, -0.03, shoulder_z), (0, 0.03, shoulder_z)))) -> tilt_angle = lean
+  joint elbow_joint = hinge upper_arm on shoulder_tilt to:(axis(segment((0, -0.03, elbow_z), (0, 0.03, elbow_z)))) -> bend_angle = reach - lean
+  joint head_tilt = hinge head on elbow_joint to:(axis(segment((0, -0.03, head_z), (0, 0.03, head_z)))) -> tilt = aim - reach
+
+  finish head with:brass
+  finish shade with:enamel
+  finish liner with:reflector_white
+  finish holder with:rubber
+  finish bulb with:glow
+  finish base with:enamel
+  finish (faces from foot_ring) with:rubber
+  finish (faces from cord) with:rubber
+  finish (faces from plug_pins) with:brass
+  finish (faces from knob) with:brass
+  finish turret with:steel
+  finish lower_arm with:steel
+  finish upper_arm with:steel
+  finish (faces from counterweight) with:enamel
+  animate pose pingpong period: 4 ease: sine.inOut
+  animate swivel over -0.5..0.5 pingpong period: 8 ease: sine.inOut
 }

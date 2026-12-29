@@ -1,0 +1,35 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "core"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "bent",
+    "canopy",
+    "cap_pin",
+    "core",
+    "drop",
+    "duct",
+    "hood",
+    "m_canopy",
+    "m_hood",
+    "m_vase",
+    "nose",
+    "panel",
+    "squashed",
+    "stepped",
+    "vase"
+  ],
+  "pieces": 11,
+  "rel": "aitna/eval/programs/loft_through_probe.aitna",
+  "shape": "loft_through_probe",
+  "tier": "standard"
+}

@@ -1,7 +1,7 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 6,
+  "islands": 4,
   "ok": true,
   "parts": [
     "arms__0__arm_assembly",

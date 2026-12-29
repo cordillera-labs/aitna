@@ -2,9 +2,9 @@
 # cab unit (cab body + boom) that spins as one rigid piece about the point
 # where it meets the pillar. Kit pattern: each unit measures its own mount
 # off its own built geometry, the composite shape only mates the two ports.
-let steel_gray: Material = material(base_color: (0.5, 0.52, 0.55), metallic: 0.8, roughness: 0.35)
+let steel_gray: Material = material(base_colour: (0.5, 0.52, 0.55), metallic: 0.8, roughness: 0.35)
 
-let hazard_yellow: Material = material(base_color: (0.85, 0.65, 0.08), metallic: 0.2, roughness: 0.45)
+let hazard_yellow: Material = material(base_colour: (0.85, 0.65, 0.08), metallic: 0.2, roughness: 0.45)
 
 pillar = shape {
   param pillar_height: distance in 1..6 = 3.2

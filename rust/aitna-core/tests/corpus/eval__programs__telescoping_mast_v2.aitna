@@ -64,6 +64,6 @@ telescoping_mast = shape {
   joint raise_3 = slide segment_3 on raise_2 to:rail_3 -> s = extend
   joint raise_4 = slide segment_4 on raise_3 to:rail_4 -> s = extend
   animate extend pingpong period: 6 ease: sine.inOut
-  let mast_finish: Material = material(base_color: (0.62, 0.65, 0.68), metallic: 0.85, roughness: 0.35)
+  let mast_finish: Material = material(base_colour: (0.62, 0.65, 0.68), metallic: 0.85, roughness: 0.35)
   finish all with:mast_finish
 }

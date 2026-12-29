@@ -31,7 +31,7 @@
     "base__stem": {
       "slots": [
         {
-          "area": 0.0974496115,
+          "area": 0.0974495978,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.0974496115
+      "total_area": 0.0974495978
     },
     "pod__body": {
       "slots": [
@@ -81,7 +81,7 @@
     "pod__collar": {
       "slots": [
         {
-          "area": 0.0313598984,
+          "area": 0.0313598979,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0313598984
+      "total_area": 0.0313598979
     },
     "pod__lens": {
       "slots": [
         {
-          "area": 0.0362188293,
+          "area": 0.0362188301,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.0362188293
+      "total_area": 0.0362188301
     }
   },
   "shape": "gimbal_lamp"

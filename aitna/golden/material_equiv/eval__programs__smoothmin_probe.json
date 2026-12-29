@@ -31,7 +31,7 @@
     "chained": {
       "slots": [
         {
-          "area": 1.03633594,
+          "area": 1.03633596,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 1.03633594
+      "total_area": 1.03633596
     },
     "default_k": {
       "slots": [
         {
-          "area": 0.75752728,
+          "area": 0.757527329,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.75752728
+      "total_area": 0.757527329
     },
     "piped": {
       "slots": [
         {
-          "area": 0.931098847,
+          "area": 0.931098837,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.931098847
+      "total_area": 0.931098837
     },
     "zero_k": {
       "slots": [
         {
-          "area": 0.757609954,
+          "area": 0.757609906,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.757609954
+      "total_area": 0.757609906
     }
   },
   "shape": "smoothmin_probe"

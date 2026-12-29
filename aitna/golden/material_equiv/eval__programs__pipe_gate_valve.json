@@ -31,7 +31,7 @@
     "stem": {
       "slots": [
         {
-          "area": 0.0225979431,
+          "area": 0.022597944,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0225979431
+      "total_area": 0.022597944
     },
     "wheel": {
       "slots": [
         {
-          "area": 0.148187639,
+          "area": 0.148187635,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.148187639
+      "total_area": 0.148187635
     }
   },
   "shape": "pipe_gate_valve"

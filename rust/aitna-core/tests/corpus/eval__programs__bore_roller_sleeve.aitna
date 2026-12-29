@@ -23,9 +23,9 @@ bore_roller_sleeve = shape {
   # spread:(0..1, 0.45..0.55) fills the full circumference and pins the axial band.
   part rollers = linear(count: 12) on (bore_wall @ (0..1, 0.45..0.55)) of { cyl(roller_radius, roller_length) }
   # Materials
-  let brushed_steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
-  let dark_steel: Material = material(base_color: (0.3, 0.32, 0.36), metallic: 1, roughness: 0.45)
-  let roller_steel: Material = material(base_color: (0.7, 0.68, 0.6), metallic: 1, roughness: 0.25)
+  let brushed_steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
+  let dark_steel: Material = material(base_colour: (0.3, 0.32, 0.36), metallic: 1, roughness: 0.45)
+  let roller_steel: Material = material(base_colour: (0.7, 0.68, 0.6), metallic: 1, roughness: 0.25)
   finish sleeve with:brushed_steel
   finish (cylindrical(axis: (0, 0, 1), facing: inward) on sleeve) with:dark_steel
   finish rollers with:roller_steel

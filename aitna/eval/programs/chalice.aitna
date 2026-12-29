@@ -27,7 +27,7 @@ chalice = shape {
   let cup_base_z: distance = stem_base_z + stem_height
   # ── parts ──────────────────────────────────────────────────────────────────
   # Foot: solid frustum — broad at the base, narrowing to foot_top_r
-  part foot = cone(r_base: foot_radius, height: foot_height, r_top: foot_top_r) |> move((0, 0, foot_mid_z)) |> round(0.01)
+  part foot = cone(radius_base: foot_radius, height: foot_height, radius_top: foot_top_r) |> move((0, 0, foot_mid_z)) |> round(0.01)
   # Stem: slender solid cylinder rising from foot top to cup base
   part stem = cyl(radius: stem_radius, height: stem_height) |> move((0, 0, stem_mid_z))
   # Cup: thin-walled hollow bowl, open at the top.
@@ -46,7 +46,7 @@ chalice = shape {
   # repeat start to close the loop
   part cup = cup_profile |> revolve(tau) |> move((0, 0, cup_base_z))
   # ── materials ──────────────────────────────────────────────────────────────
-  let ceremony_gold: Material = material(base_color: (0.78, 0.57, 0.18), metallic: 1, roughness: 0.14)
+  let ceremony_gold: Material = material(base_colour: (0.78, 0.57, 0.18), metallic: 1, roughness: 0.14)
   finish all with:ceremony_gold
   # ── anchors ────────────────────────────────────────────────────────────────
   anchor base_point = point((0, 0, 0))

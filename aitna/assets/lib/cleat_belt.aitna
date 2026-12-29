@@ -1,0 +1,83 @@
+# cleat_belt — a curved conveyor: cleats that circulate along an arc rail.
+# Extracted from `belt_curve`. Each cleat is its own rigid piece with its own
+# joint about the arc's centre, so a row of them follows the curve (one long rigid
+# piece would cut it as a chord). A cleat is a bored collar with a paddle on top; it runs on
+# the rail with a real clearance, and it returns to the start when it reaches the
+# end. Mount by `foot`, drive `drive` (0..1 = one pass of the belt). `pad` is the
+# top of the lead cleat's paddle:
+#
+#     import "cleat_belt" as cb
+#     attach cb.belt(drive: run, cleats: 8, bend_radius: 0.6)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one.
+# MATERIALS. Finish the parts of an instance: `finish my_belt.rail with:brass`.
+let steel: Material = material(name: "BeltSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let amber: Material = material(name: "BeltAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+# one cleat, authored at the middle of the arc; it turns about the arc's centre
+cleat = shape {
+  param turn: angle in -2.3..2.3 = 0
+  param bend_radius: distance in 0.25..1 = 0.4
+  param rail_z: distance in 0.01..0.5 = 0.08
+  param bore_radius: distance in 0.01..0.05 = 0.02
+  param collar_radius: distance in 0.012..0.06 = 0.028
+  param thickness: distance in 0.004..0.02 = 0.01
+  param paddle_height: distance in 0.01..0.1 = 0.03
+  fn on_track(r: distance, l: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, bend_radius, rail_z))
+  let paddle: Solid = box((-thickness / 2, bend_radius - collar_radius, rail_z + collar_radius * 0.8), (thickness / 2, bend_radius + collar_radius, rail_z + collar_radius + paddle_height))
+  part collar = on_track(collar_radius, thickness) ∪ paddle ∖ on_track(bore_radius, thickness * 1.25)
+  anchor centre_ax = axis(segment((0, 0, 0), (0, 0, rail_z)))
+  anchor pad = (planar(normal: (0, 0, 1)) on collar) @ center
+  joint ride = hinge collar to:centre_ax -> a = turn
+  finish collar with:amber
+}
+
+belt = shape {
+  param drive: ratio in 0..1 = 0
+  param cleats: count in 2..8 = 6
+  param bend_radius: distance in 0.25..1 = 0.4
+  param arc_angle: angle in 1.2..4.5 = 1.8
+  param rail_radius: distance in 0.008..0.02 = 0.014
+  param paddle_height: distance in 0.01..0.1 = 0.03
+  param lift: distance in 0.01..0.2 = 0.03  # daylight under a cleat
+  param stock: distance in 0.008..0.03 = 0.014  # base thickness
+  param clearance: distance in 0.0015..0.004 = 0.003  # radial, bore over rail
+  let thickness: distance = rail_radius * 0.7
+  # the bore allows for the bend of the rail inside a cleat: the bow of the arc,
+  # and the sag of the 24 straight segments a backend realizes it with
+  let bow: distance = thickness * thickness / (bend_radius * 8)
+  let sag: distance = bend_radius * (1 - cos(arc_angle / 48))
+  let bore_radius: distance = rail_radius + bow + sag + clearance
+  let collar_radius: distance = bore_radius + rail_radius * 0.5
+  let rail_z: distance = stock + lift + collar_radius
+  let post_radius: distance = rail_radius * 1.5
+  let post_top: distance = rail_z + post_radius
+  let start_angle: angle = pi / 2 - arc_angle / 2
+  let end_angle: angle = pi / 2 + arc_angle / 2
+  let stop_angle: angle = asin((thickness / 2 + post_radius + clearance * 2) / bend_radius)
+  let half_sweep: angle = arc_angle / 2 - stop_angle
+  # the turn of a cleat at phase `p` of the belt: it wraps from post to post. `drive` is an argument on purpose: a joint finds its driver in the
+  # expression that feeds it, not inside a `fn` body.
+  fn along_rail(p: ratio): angle = (mod(p, 1) * 2 - 1) * half_sweep
+  let curve: Path = arc((0, 0, rail_z), bend_radius, start_angle, end_angle)
+  fn post(where_on: angle): Solid = cyl(post_radius, post_top) |> move((bend_radius * cos(where_on), bend_radius * sin(where_on), post_top / 2))
+  let past: angle = post_radius * 2 / bend_radius
+  let bed: Solid = sweep(quad(collar_radius * 2, stock)) along (arc((0, 0, stock / 2), bend_radius, start_angle - past, end_angle + past))
+  part rail = bed ∪ post(start_angle) ∪ post(end_angle) ∪ (sweep(disc(rail_radius)) along curve)
+  part lead = cleat(turn: along_rail(drive), bend_radius: bend_radius, rail_z: rail_z, bore_radius: bore_radius, collar_radius: collar_radius, thickness: thickness, paddle_height: paddle_height)
+  part row = map(count: cleats - 1) of { i: index -> cleat(turn: along_rail(drive + (i + 1) / cleats), bend_radius: bend_radius, rail_z: rail_z, bore_radius: bore_radius, collar_radius: collar_radius, thickness: thickness, paddle_height: paddle_height) }
+  anchor foot = (planar(normal: (0, 0, -1)) on rail) @ center
+  anchor pad = lead.pad
+  finish rail with:steel
+}
+
+# showcase demo: the belt running on a bench
+cleat_belt = shape {
+  param run: ratio in 0..1 = 0
+  part bench = box((-0.5, -0.3, -0.02), (0.5, 0.35, 0))
+  attach belt(drive: run) to:((planar(normal: (0, 0, 1)) on bench) @ center) by:foot
+  finish bench with:steel
+  animate run loop period: 4
+}

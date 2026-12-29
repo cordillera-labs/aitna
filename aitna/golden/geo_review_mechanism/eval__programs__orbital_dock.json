@@ -1,0 +1,350 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.08732562187499239,
+      "parts": [
+        "dock_pylon_2__boom",
+        "wings__0__sail"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0300000438831136,
+      "parts": [
+        "dock_pylon_2__boom",
+        "wings__1__sail"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02994453623384765,
+      "parts": [
+        "dock_pylon_2__brace_a",
+        "wings__0__sail"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.030000033211766062,
+      "parts": [
+        "dock_pylon_2__brace_a",
+        "wings__1__sail"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.030000031756531303,
+      "parts": [
+        "dock_pylon_2__brace_b",
+        "wings__0__sail"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03000004291298524,
+      "parts": [
+        "dock_pylon_2__brace_b",
+        "wings__1__sail"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.04999999536667053,
+      "parts": [
+        "dock_pylon_2__collar",
+        "wings__0__sail"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.030000054554521642,
+      "parts": [
+        "dock_pylon_2__collar",
+        "wings__1__sail"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.08590073435745339,
+      "parts": [
+        "dock_pylon__boom",
+        "tram"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.004755242631712941,
+      "parts": [
+        "dock_pylon__brace_a",
+        "tram"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.004757578006314427,
+      "parts": [
+        "dock_pylon__brace_b",
+        "tram"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.49357236139718913,
+      "parts": [
+        "spine",
+        "wings__0__sail"
+      ],
+      "rest": 0.10081217448114076,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.398957682539826,
+      "parts": [
+        "spine",
+        "wings__0__spar"
+      ],
+      "rest": 0.19268491547399738,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.48794914622200336,
+      "parts": [
+        "spine",
+        "wings__1__sail"
+      ],
+      "rest": 0.10081189663628741,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.3989577216408458,
+      "parts": [
+        "spine",
+        "wings__1__spar"
+      ],
+      "rest": 0.19268491547399796,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.002271807535327195,
+      "parts": [
+        "spoke_x",
+        "tram"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.04974201036638294,
+      "parts": [
+        "spoke_x",
+        "wings__0__sail"
+      ],
+      "rest": 0.01537182458894226,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.048510108239275845,
+      "parts": [
+        "spoke_x",
+        "wings__1__sail"
+      ],
+      "rest": 0.015371828368076627,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03492498040734817,
+      "parts": [
+        "wings__0__sail",
+        "wings__0__spar"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.04435205576224075,
+      "parts": [
+        "wings__0__sail",
+        "wings__0__yoke"
+      ],
+      "rest": 0.025404806944790786,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03248477170662847,
+      "parts": [
+        "wings__0__sail",
+        "wings__1__spar"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.029999992396105794,
+      "parts": [
+        "wings__0__sail",
+        "wings__1__yoke"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.05799991560636917,
+      "parts": [
+        "wings__0__spar",
+        "wings__0__yoke"
+      ],
+      "rest": 0.03436722947001794,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03248467296276396,
+      "parts": [
+        "wings__0__spar",
+        "wings__1__sail"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.029999971608858426,
+      "parts": [
+        "wings__0__yoke",
+        "wings__1__sail"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03492498040734817,
+      "parts": [
+        "wings__1__sail",
+        "wings__1__spar"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.04436129409972845,
+      "parts": [
+        "wings__1__sail",
+        "wings__1__yoke"
+      ],
+      "rest": 0.025404806944790786,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.059264455589049685,
+      "parts": [
+        "wings__1__spar",
+        "wings__1__yoke"
+      ],
+      "rest": 0.03436722947001794,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 60,
+  "ok": true,
+  "parts": [
+    "band_a",
+    "band_b",
+    "collars",
+    "dock_clamp__jaw",
+    "dock_clamp__shoe",
+    "dock_pylon_2__boom",
+    "dock_pylon_2__brace_a",
+    "dock_pylon_2__brace_b",
+    "dock_pylon_2__collar",
+    "dock_pylon_2__stripe",
+    "dock_pylon_2__tip_plate",
+    "dock_pylon_3__boom",
+    "dock_pylon_3__brace_a",
+    "dock_pylon_3__brace_b",
+    "dock_pylon_3__collar",
+    "dock_pylon_3__stripe",
+    "dock_pylon_3__tip_plate",
+    "dock_pylon__boom",
+    "dock_pylon__brace_a",
+    "dock_pylon__brace_b",
+    "dock_pylon__collar",
+    "dock_pylon__stripe",
+    "dock_pylon__tip_plate",
+    "habitat",
+    "horn",
+    "mast_pylon__boom",
+    "mast_pylon__brace_a",
+    "mast_pylon__brace_b",
+    "mast_pylon__collar",
+    "mast_pylon__stripe",
+    "mast_pylon__tip_plate",
+    "pad_ring__0__bulb",
+    "pad_ring__0__stem",
+    "pad_ring__1__drum",
+    "pad_ring__1__ring_lens",
+    "pad_ring__2__bulb",
+    "pad_ring__2__stem",
+    "pad_ring__3__drum",
+    "pad_ring__3__ring_lens",
+    "pad_ring__4__bulb",
+    "pad_ring__4__stem",
+    "pad_ring__5__drum",
+    "pad_ring__5__ring_lens",
+    "radar_head__dish",
+    "radar_head__hub",
+    "radar_head__mast",
+    "spine",
+    "spoke_x",
+    "spoke_y",
+    "tram",
+    "whips",
+    "wings__0__sail",
+    "wings__0__spar",
+    "wings__0__yoke",
+    "wings__1__sail",
+    "wings__1__spar",
+    "wings__1__yoke"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/orbital_dock.aitna",
+  "shape": "orbital_dock",
+  "tier": "mechanism"
+}

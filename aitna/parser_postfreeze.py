@@ -14,9 +14,11 @@ scaffolding, now spent — proven at the time by `migrate_check` (AST) and
 cutover this file becomes `aitna/parser.py`.
 """
 from __future__ import annotations
+import sys
 from typing import List
 from .lexer_postfreeze import Tok, lex
 from . import ast as A
+from . import level
 from . import vocab
 
 
@@ -36,6 +38,48 @@ STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "emboss", "engrave"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
+
+
+def pipe_after_clause_msg(key: str) -> str:
+    """The E-PARSE text for a `|>` right after a clause value (`ease: e |> f(…)`).
+    A clause value is ONE postfix term, so the statement ends before the pipe;
+    the message names the two spellings that parse. `parser.rs` (the
+    `PipeAfterClause` error) holds the same text."""
+    eg = (" — e.g. `ease: (back.out |> clamp(0, 1))` or `ease: clamp(back.out, 0, 1)`"
+          if key == "ease" else "")
+    return (f"unexpected '|>' after the `{key}:` value — a clause value is one term, and "
+            f"the statement ends before the pipe. Put the pipe in parentheses, "
+            f"`{key}: (v |> f(…))`, or write the call, `{key}: f(v, …)`{eg}.")
+
+
+def applied_value_msg(bracket: str) -> str:
+    """The E-PARSE text for an argument list glued to a value (`(a/b)(1, 2)`)."""
+    return (f"unexpected {bracket!r}: a value can't take an argument list — "
+            f"arguments belong in the head's own parentheses, `head(a, b)`.")
+
+
+def unit_glue_msg(op: str, operand: str) -> str:
+    """The E-PARSE text for a spaced unit operator (`0.25 ◌`)."""
+    return (f"`{op}` must be glued to its operand — write `{operand}{op}`, with no space.")
+
+
+def unit_operand_msg(op: str, name: str = "") -> str:
+    """The E-PARSE text for a unit operator on an operand it does not take
+    (`frac◌`, `f(x)°`, `45°°`)."""
+    what = f"the name `{name}`" if name else "this operand"
+    x = name or "x"
+    return (f"`{op}` takes a number or a parenthesized expression, not {what} — write "
+            f"`{vocab.UNIT_OPS[op]}({x})` or `({x}){op}`.")
+
+
+def unit_no_operand_msg(op: str) -> str:
+    """The E-PARSE text for a unit operator with nothing before it."""
+    return (f"`{op}` has no operand — a unit operator follows its number or its "
+            f"parenthesized expression, `0.25{op}` or `(1/7){op}`.")
+
+
+# `parser.rs` (`ParseError::StrayUnit`) holds the same three unit texts.
+
 # (No head registry: ANY Name head may take juxtaposed args — primitives,
 #  combinators, and user fns alike. A head with no args collapses back to a bare
 #  Name in parse_app. Greedy juxtaposition + keyword delimiters do the rest.)
@@ -55,6 +99,7 @@ class Parser:
         self.i = 0
         self._block_depth = 0   # >0 while inside a {} block body → `result` is the
                                 # result keyword there (and only there)
+        self._in_coord = False  # while parsing the coordinate of an `@`
         self._no_juxt = 0       # >0 while parsing a RANGE-domain expr (`animate … over
                                 # <dom>`): a bare Name head must NOT gather juxtaposed
                                 # args, so a trailing mode word / keyarg (`over dom loop`,
@@ -313,6 +358,9 @@ class Parser:
             elif pk.kind == "KEYARG" and pk.val in ANIM_KEYARGS:
                 key = self.next().val
                 val = self.parse_postfix_or_block()
+                if self.at_sym("|>"):
+                    raise ParseError(pipe_after_clause_msg(key),
+                                     self.peek().line, self.peek().col)
                 if key == "period":
                     period = val
                 elif key == "rate":
@@ -654,7 +702,11 @@ class Parser:
 
     # ===================== expressions =====================
     def parse_expr(self) -> A.Node:
-        return self.parse_range()
+        outer, self._in_coord = self._in_coord, False
+        try:
+            return self.parse_range()
+        finally:
+            self._in_coord = outer
 
     def parse_range(self) -> A.Node:
         # `..` is left-associative and PERMISSIVE (B1): `a..b..c` parses as
@@ -759,7 +811,8 @@ class Parser:
             return True
         return False
 
-    def parse_app(self) -> A.Node:
+    def parse_app(self, at: bool = True) -> A.Node:
+        """`at` is False for the operand of `∂`: `∂ p @ t` is `(∂ p) @ t` (GRAMMAR_SPEC §3.6)."""
         head = self.parse_postfix()
         # POST-FREEZE: application is parenthesised — parse_postfix has already
         # consumed the whole call (`head(a, b)`). All that can follow a head is a
@@ -783,7 +836,7 @@ class Parser:
         else:
             node = head
         # postfix @ coord (evaluation) binds after application
-        while self.at_sym("@"):
+        while at and self.at_sym("@") and not self._in_coord:
             self.next()
             coord = self.parse_at_coord()
             node = self._finish(A.At(node.line, node.col, base=node, coord=coord))
@@ -853,10 +906,7 @@ class Parser:
                 t.line, t.col)
         if (t.kind == "SYM" and t.val in ("(", "[") and not t.ws
                 and not isinstance(node, self._CALLABLE_NODE)):
-            raise ParseError(
-                f"unexpected {t.val!r}: a value can't take an argument list — "
-                f"arguments belong in the head's own parentheses, `head(a, b)`.",
-                t.line, t.col)
+            raise ParseError(applied_value_msg(t.val), t.line, t.col)
 
     def _gather_clauses(self, call: A.Call):
         """POST-FREEZE clause attachment for a parenthesised call head. Same
@@ -870,7 +920,7 @@ class Parser:
                 if self.at_sym("{"):
                     call.blocks[t.val] = self.parse_closure()
                 else:
-                    call.clause_expr[t.val] = self.parse_app()
+                    call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
                 self.next()
@@ -879,7 +929,7 @@ class Parser:
                         "`with { … }` is no longer a body block — use `of { … }`. "
                         "`with` now only names an APPLIED RESOURCE: `finish <r> with:<m>`, "
                         "`connect a b with <strut>`.", t.line, t.col)
-                call.clause_expr[t.val] = self.parse_app()
+                call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val == "on":
                 self.next()
@@ -900,7 +950,7 @@ class Parser:
                 if self.at_sym("{"):
                     call.blocks[t.val] = self.parse_closure()
                 else:
-                    call.clause_expr[t.val] = self.parse_app()
+                    call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
                 self.next()
@@ -909,7 +959,7 @@ class Parser:
                         "`with { … }` is no longer a body block — use `of { … }`. "
                         "`with` now only names an APPLIED RESOURCE: `finish <r> with:<m>`, "
                         "`connect a b with <strut>`.", t.line, t.col)
-                call.clause_expr[t.val] = self.parse_app()
+                call.clause_expr[t.val] = self.parse_postfix()
                 continue
             # `on <host>` — the detail/surface host (a bare value, no arg gathering)
             if t.kind == "IDENT" and t.val == "on":
@@ -993,8 +1043,14 @@ class Parser:
         return self.parse_postfix()
 
     def parse_at_coord(self) -> A.Node:
-        # a coordinate: number, (u,v), or range lo..hi or (a..b, c..d)
-        return self.parse_range()
+        # a coordinate: number, (u,v), or range lo..hi or (a..b, c..d). It ends at the
+        # next `@`: `S @ A @ B` is `(S @ A) @ B` (§3.6, `unary ('@' at_coord)*`).
+        # `parse_expr` opens the operator again inside brackets.
+        outer, self._in_coord = self._in_coord, True
+        try:
+            return self.parse_range()
+        finally:
+            self._in_coord = outer
 
     def parse_postfix(self) -> A.Node:
         node = self.parse_atom()
@@ -1023,6 +1079,30 @@ class Parser:
                 node = self._finish(A.FieldAcc(node.line, node.col, base=node, name=nm))
             else:
                 break
+        if self.at_sym(*vocab.UNIT_OPS):
+            # `parse_atom` took a glued unit after a NUM or a `(expr)`, so the
+            # operand here is another form.
+            u = self.peek()
+            raise ParseError(
+                unit_operand_msg(u.val, node.id if isinstance(node, A.Name) else ""),
+                u.line, u.col)
+        return node
+
+    def _unit_suffix(self, node: A.Node, t: Tok, shown: str) -> A.Node:
+        """The postfix unit operator (GRAMMAR_SPEC §3.6): `°` or `◌` GLUED to a NUM
+        or to a parenthesized expression. `t` is the first token of the operand and
+        `shown` is the operand as the error text writes it. The result is a value,
+        so it takes no second unit and no argument list."""
+        u = self.peek()
+        if not self.at_sym(*vocab.UNIT_OPS):
+            return node
+        if u.ws:
+            raise ParseError(unit_glue_msg(u.val, shown), u.line, u.col)
+        self.next()
+        node = self._finish(A.Unary(t.line, t.col, op=u.val, operand=node))
+        p = self.peek()
+        if self.at_sym("(") and not p.ws:
+            raise ParseError(applied_value_msg(p.val), p.line, p.col)
         return node
 
     def _empty_lit(self, t) -> A.Node:
@@ -1042,8 +1122,10 @@ class Parser:
         if t.kind == "NUM":
             self.next()
             if t.val.endswith("%"):     # `20%` → ratio literal 0.2 (sorts as Ratio)
-                return self._finish(A.Num(t.line, t.col, val=float(t.val[:-1]) / 100.0, ratio=True))
-            return self._finish(A.Num(t.line, t.col, val=float(t.val)))
+                num = self._finish(A.Num(t.line, t.col, val=float(t.val[:-1]) / 100.0, ratio=True, text=t.val))
+            else:
+                num = self._finish(A.Num(t.line, t.col, val=float(t.val), text=t.val))
+            return self._unit_suffix(num, t, t.val)
         if t.kind == "STR":
             self.next()
             return self._finish(A.Str(t.line, t.col, val=t.val))
@@ -1054,7 +1136,7 @@ class Parser:
             return self._finish(A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix()))
         if t.kind == "SYM" and t.val in ("∂",):
             self.next()
-            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))
+            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app(at=False)))
         if t.kind == "SYM" and t.val == "∅":
             self.next()
             return self._empty_lit(t)
@@ -1070,7 +1152,7 @@ class Parser:
             return self._finish(A.Unary(t.line, t.col, op="√", operand=operand))
         if t.kind == "IDENT" and t.val == "boundary":
             self.next()
-            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))
+            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app(at=False)))
         if t.kind == "IDENT" and t.val == "empty":
             self.next()
             return self._empty_lit(t)
@@ -1090,6 +1172,8 @@ class Parser:
                 f"expected — there is nothing for it to label. Write '{t.val}' for the "
                 f"bare value, or place the `{t.val}: <value>` named argument after a "
                 f"call head (e.g. `ring {t.val}:6`).", t.line, t.col)
+        if self.at_sym(*vocab.UNIT_OPS):
+            raise ParseError(unit_no_operand_msg(t.val), t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}'", t.line, t.col)
 
     def parse_paren(self) -> A.Node:
@@ -1101,7 +1185,7 @@ class Parser:
                 self.next(); items.append(self.parse_expr())
         self.expect_sym(")")
         if len(items) == 1:
-            return items[0]            # grouping
+            return self._unit_suffix(items[0], t, "(…)")   # grouping
         return self._finish(A.VecLit(t.line, t.col, items=items))
 
     def parse_list(self) -> A.ListLit:
@@ -1177,5 +1261,75 @@ class Parser:
         return False
 
 
+# The two limits on the depth of one expression. `parser.rs` (`MAX_BRACKETS`,
+# `MAX_OPERATORS`) holds the same values. The deepest corpus program has 12 open
+# brackets and 24 operators. Every pass over a tree recurses once per level, so
+# without a limit a deep source ended the Rust process with a stack overflow, and
+# an abort in the browser ends the wasm instance.
+MAX_BRACKETS = 64
+MAX_OPERATORS = 500
+# A tree at both limits needs about 12 Python frames per bracket and 6 per operator.
+_RECURSION_LIMIT = 10000
+_DEEP_WORDS = {"union", "difference", "intersect", "boundary",
+               "of", "on", "along", "from", "with"}
+
+
+def too_deep_msg(kind: str, depth: int, limit: int) -> str:
+    """The text for an expression over a depth limit. `parser.rs` holds the same."""
+    return (f"this expression is too deep: {depth} levels of {kind}, and the limit is "
+            f"{limit}. Give an inner part of it a name with `let`.")
+
+
+def _check_depth(toks):
+    """Refuse a program with too many open brackets, or with an expression that is
+    too many operators deep, before the parser recurses into it.
+
+    The operator depth is an upper bound of the depth of the tree: the operators and
+    clause words between two separators (`,` or a statement end), plus the deepest
+    operand among them, plus the same count for each bracket pair around it. A bracket
+    pair is one level, and so is each further pair on one operand (`f(a)(b)`)."""
+    # per open bracket: operators, pairs on this operand, deepest operand, deepest part
+    levels = [[0, 0, 0, 0]]
+    outside = 0               # the operators of the levels around the innermost one
+    brackets, operators = (0, None), (0, None)      # (depth, first token over the limit)
+    for t in toks:
+        top = levels[-1]
+        if t.kind == "NEWLINE" or (t.kind == "SYM" and t.val == ","):
+            levels[-1] = [0, 0, 0, max(top[3], top[0] + top[2])]
+            continue
+        if t.kind == "SYM" and t.val in (")", "]", "}"):
+            if len(levels) > 1:
+                levels.pop()
+                part = max(top[3], top[0] + top[2])
+                top = levels[-1]
+                outside -= top[0] + top[1]
+                top[2] = max(top[2], top[1] + part)
+        elif t.kind == "SYM" and t.val in ("(", "[", "{"):
+            top[1] += 1
+            outside += top[0] + top[1]
+            top = [0, 0, 0, 0]
+            levels.append(top)
+        elif (t.val in _DEEP_WORDS if t.kind == "IDENT"
+              else t.kind == "SYM" and t.val not in (":", "=")):
+            top[0] += 1
+            if t.val != ".":      # a field access stays on its operand
+                top[1] = 0
+        d = len(levels) - 1
+        brackets = (max(brackets[0], d),
+                    brackets[1] or (t if d > MAX_BRACKETS else None))
+        d = outside + top[0] + max(top[1], top[2])
+        operators = (max(operators[0], d),
+                     operators[1] or (t if d > MAX_OPERATORS else None))
+    for kind, (depth, t), limit in (("brackets", brackets, MAX_BRACKETS),
+                                    ("operators", operators, MAX_OPERATORS)):
+        if t is not None:
+            raise ParseError(too_deep_msg(kind, depth, limit), t.line, t.col)
+
+
 def parse(src: str) -> List[A.Node]:
-    return Parser(lex(src)).parse_program()
+    toks = lex(src)
+    _check_depth(toks)
+    if sys.getrecursionlimit() < _RECURSION_LIMIT:
+        sys.setrecursionlimit(_RECURSION_LIMIT)      # for this pass and the later ones
+    stmts = Parser(toks).parse_program()
+    return level.mark(stmts) if "hull" in src or "fill" in src else stmts

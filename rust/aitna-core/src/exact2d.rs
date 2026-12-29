@@ -1,5 +1,5 @@
 //! Exact coplanarity and the exact coincident region — the shared kernel of
-//! `B-ZFIGHT`, ported from `aitna/coplanar.py`.
+//! `W-ZFIGHT`, ported from `aitna/coplanar.py`.
 //!
 //! Read `aitna/coplanar.py`'s module docstring first: it is the normative
 //! description of BOTH kernels, and every function here is named after its
@@ -8,7 +8,7 @@
 //! * a face's plane is the CANONICAL exact integer tuple `(A, B, C, D)` with
 //!   `gcd = 1` and `(A, B, C)` a positive multiple of the winding normal, so
 //!   two faces are coplanar AND co-facing exactly when their keys are equal
-//!   (DECISIONS, "B-ZFIGHT coplanarity is an exact predicate; the rounded key
+//!   (DECISIONS, "W-ZFIGHT coplanarity is an exact predicate; the rounded key
 //!   is a filter" — grouping on the exact key is the limit of a filter that
 //!   cannot hide a pair, so the rounded key survives only in the message);
 //! * the coincident region is never BUILT and needs no polygon boolean: every
@@ -17,7 +17,7 @@
 //!   erases its triangulation;
 //! * the probes are the canonical vertical slab decomposition of that region —
 //!   a function of the region alone, so both kernels probe the same points
-//!   (DECISIONS, "B-ZFIGHT exposure reads the exact coincident region, not one
+//!   (DECISIONS, "W-ZFIGHT exposure reads the exact coincident region, not one
 //!   probe per face").
 //!
 //! # Why this crate carries its own big integer
@@ -1011,6 +1011,12 @@ fn boundary_edges(tris: &[[P2; 3]]) -> Vec<Edge> {
 /// A candidate abscissa that came from an interior edge of either kernel's
 /// triangulation passes the linear test and is dropped, which is the whole
 /// canonicality argument.
+///
+/// With both neighbours empty, `x` is a breakpoint exactly when `sx` is NOT
+/// empty: the closed meet has a lower-dimensional piece at `x` (a vertical
+/// shared edge, or a touching point). The piece has no area, but a slab whose
+/// mid-abscissa is `x` would read its interval as a trapezoid. Marking `x`
+/// splits only an EMPTY slab, so no probe and no area of a real region moves.
 fn is_breakpoint(
     sx: &[Span],
     left: &[Span],
@@ -1020,7 +1026,7 @@ fn is_breakpoint(
     rm: Option<&Rat>,
 ) -> bool {
     if left.is_empty() && right.is_empty() {
-        return false;
+        return !sx.is_empty(); // a zero-area piece of the meet at x
     }
     if left.len() != right.len() || sx.len() != left.len() {
         return true;
@@ -1156,11 +1162,7 @@ pub fn coincident_region(
         let right = if i < secs.len() { &secs[i] } else { &empty };
         let lm = if i > 0 { Some(&mids[i - 1]) } else { None };
         let rm = if i < mids.len() { Some(&mids[i]) } else { None };
-        let sx = if left.is_empty() && right.is_empty() {
-            Vec::new()
-        } else {
-            section(&pa, &pb, &fa, &fb, &ba, &bb, x, bracket(x))
-        };
+        let sx = section(&pa, &pb, &fa, &fb, &ba, &bb, x, bracket(x));
         if is_breakpoint(&sx, left, right, x, lm, rm) {
             breaks.push(x.clone());
         }

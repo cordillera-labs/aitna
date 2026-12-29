@@ -6,8 +6,8 @@
     "body": {
       "slots": [
         {
-          "area": 1.10519127,
-          "area_fraction": 0.295328388,
+          "area": 1.10519133,
+          "area_fraction": 0.295328387,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 2.63705402,
-          "area_fraction": 0.704671612,
+          "area": 2.63705417,
+          "area_fraction": 0.704671613,
           "name": "aitna_decal",
           "pbr": {
             "alpha": 1.0,
@@ -46,7 +46,7 @@
           }
         }
       ],
-      "total_area": 3.74224529
+      "total_area": 3.7422455
     }
   },
   "shape": "reactor_drum_label"

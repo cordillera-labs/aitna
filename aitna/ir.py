@@ -22,12 +22,15 @@ Pure Python, no bpy: importable in any runtime (CLI, tests, a web service).
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import ast as A
+from . import exactnum as _XN
+from . import vocab
 from .bpy import geo as G
 
 # The frame-basis selectors (`_ev_FieldAcc`, evaluator.py): each names ONE axis of
@@ -55,8 +58,45 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # silently sits at the shape origin instead of on its rail. That is exactly the
 # "must reject, not mis-render" case the v2 note below records, so the reader
 # must reject on the major.
-IR_MAJOR = 3
-IR_MINOR = 2   # 3.2: additive — a SOLITARY relief's `MeshData` carries per-face
+# v4 (texture-sort plan §8, R16; DECISIONS "IR 4.0 is ONE release commit"): five
+# incompatible changes ship together as the first 4.0 emission. (1) R10: the
+# MaterialDef key `base_color` is `base_colour` and the TextureDef key `colors` is
+# `colours`, the same words as the source keys. (2) A new node `TexOp`
+# (`{"$": "TexOp", "op": "mix", "args": [a, b, m]}`) carries a composed texture.
+# (3) An image TextureDef carries `decode` (`srgb` | `linear`, R15) and `filter`
+# (`linear` | `nearest`, R6). (4) A MaterialDef channel the author did not state
+# is `null` (`∅`, plan §6); a consumer fills it with `geo.complete`. (5) An `Xf`
+# that PLACES its child (an instance pose, an attach seat, a stamper copy)
+# carries `"place": true` (R13, R18). MAJOR because a 3.x reader would read none
+# of them correctly: it would drop a `TexOp` channel, ignore a decode, misread a
+# `null` channel, and texture a placed copy in the wrong space. It must reject,
+# not mis-render. `migrate_wire` upgrades a 3.x wire to 4.0 on request.
+# v5 (texture-sort plan step 2, §8 "After 4.0"): `TexOp` gains six operations —
+# `mul`, `add` and `sub` (the lifted `*`, `+`, `-`, args [a, b]) and
+# `smoothstep`, `clamp` and `remap` (args [t, lo, hi]). A 4.0 reader REFUSES a
+# `TexOp` whose `op` it does not know, so a 4.0 reader cannot accept any minor
+# that holds one: a new operation takes a new major (`aitna_asset_ir.md`,
+# "Texture and material values"). No other field changes, so a 4.0 wire IS a
+# 5.0 wire under a new header, and `migrate_wire` upgrades 3.x and 4.x alike.
+# v6 (`W-ZFIGHT` Part 2, the exact value layer; DECISIONS "The value layer is
+# EXACT; a float is a lowering"): an exact value is a tagged expression over the
+# closed node set of opsem §7.1. A `Mat4` writes its CHAIN of factors (`x`) in
+# place of its entries (`m`), a prim's params, an extrude's height and a
+# revolve's angle write their exact values, `param_values` writes a rational
+# string, and a joint or an anchor carries its exact record `x` beside its
+# lowering (ruling Q16). MAJOR because `Xf` changes meaning: a 5.x reader would
+# read no matrix. A 5.x wire IS valid 6.0 content (every number is an INEXACT
+# f64 and a `Mat4` keeps `m`), so `migrate_wire` changes only its header.
+# v7 (`loft([a, b, c])`; DECISIONS "A loft through three or more sections is
+# smooth"): a new geo node `LoftN` holds the sections of such a loft, their matched
+# exact curves and `ruled`. MAJOR because a 6.x reader cannot draw the node. No other
+# field changes, so a 6.0 wire IS a 7.0 wire under a new header.
+IR_MAJOR = 7
+IR_MINOR = 0   # 7.0: BREAKING — the node `LoftN` above.
+#              6.0: BREAKING — the exact value layer above.
+#              5.0: BREAKING — the six `TexOp` operations above.
+#              4.0: BREAKING — the five texture-sort changes above (R16).
+#              3.2: additive — a SOLITARY relief's `MeshData` carries per-face
 #              `spans`, and a relief-sugar finish TARGET carries the relief
 #              statement's span in the same field. The identity the opsem §3.9
 #              names now rides the wire (`spec/aitna_asset_ir.md` § "Relief
@@ -195,6 +235,10 @@ class JointNode:
     path_pieces: Optional[List[Any]] = None
     source_ref: Optional[SourceRef] = None
     mount_source_ref: Optional[SourceRef] = None
+    # IR 6.0 (`W-ZFIGHT` Part 2): the EXACT pivot, axis and rest, beside their
+    # lowering in `pivot` / `axis` / `rest` (ruling Q16). The exact members
+    # only; None when none is exact. The wire writes it as `x` on 6.0 only.
+    x: Optional[dict] = None
 
 
 @dataclass
@@ -237,6 +281,9 @@ class AnchorNode:
     axis_end_y_source_ref: Optional[SourceRef] = None
     axis_end_z_source_ref: Optional[SourceRef] = None
     source_ref: Optional[SourceRef] = None
+    # IR 6.0: the EXACT origin / axis / up / right of an `axis` or `frame`
+    # anchor, beside their lowering (ruling Q16). The wire writes `x` on 6.0.
+    x: Optional[dict] = None
 
 
 @dataclass
@@ -375,8 +422,18 @@ def geo_to_json(v: Any) -> Any:
     type in "$". Unknown object types raise — no silent junk on the wire."""
     if v is None or isinstance(v, (bool, int, float, str)):
         return v
+    if type(v) is _XN.Exact:
+        # an exact value at a position the wire does not carry exact (IR 6.0
+        # switch ON): its lowering. The exact positions are below.
+        return float(v)
     if isinstance(v, G.Mat4):
+        if v.ops is not None:
+            # IR 6.0: an exact matrix is its CHAIN of factors; each consumer
+            # lowers it (plan Part 2, changes 3 to 5)
+            return {"$": "Mat4", "x": [_XN.factor_wire(f) for f in v.ops]}
         return {"$": "Mat4", "m": [float(x) for x in v.m]}
+    # An unstated MaterialDef channel holds `None` (`∅`), and the wire writes the
+    # `null` (texture-sort plan §6). A consumer reads it through `G.complete`.
     if dataclasses.is_dataclass(v) and type(v).__name__ in _GEO_TYPES:
         out = {"$": type(v).__name__}
         for f in dataclasses.fields(v):
@@ -386,7 +443,15 @@ def geo_to_json(v: Any) -> Any:
             # carries the piece dataclasses through this same tagged encoder).
             if f.metadata.get("wire") is False:
                 continue
+            # a field marked `wire: "nondefault"` is written only when it differs
+            # from its default (the `Xf.place` mark: a modelling transform writes
+            # no mark).
+            if f.metadata.get("wire") == "nondefault" and getattr(v, f.name) == f.default:
+                continue
             out[f.name] = geo_to_json(getattr(v, f.name))
+        xr = getattr(v, "x", None)
+        if xr and isinstance(v, _EXACT_FIELDS):
+            _write_exact(v, xr, out)
         return out
     if isinstance(v, dict):
         return {str(k): geo_to_json(x) for k, x in v.items()}
@@ -397,29 +462,113 @@ def geo_to_json(v: Any) -> Any:
     raise TypeError(f"geo_to_json: unencodable {type(v).__name__}: {v!r}")
 
 
+# The geo nodes that carry exact fields on the IR 6.0 wire (`W-ZFIGHT` Part 2):
+# a prim's params, an extrude's height and a revolve's angle. Each holds its
+# lowering in the field and its exact value in `x`; the 6.0 wire writes the
+# exact value in the field's place. A `Mat4` carries its chain (above).
+_EXACT_FIELDS = (G.Prim, G.Extrude, G.Revolve)
+_ANGLE_PARAMS = {("sector", "a0"), ("sector", "a1")}
+
+
+def _write_exact(v, xr: dict, out: dict):
+    if isinstance(v, G.Prim):
+        params = dict(out["params"])
+        for k, e in xr.items():
+            params[k] = _XN.param_wire_value(e, angle=(v.kind, k) in _ANGLE_PARAMS)
+        out["params"] = params
+    elif isinstance(v, G.Extrude):
+        out["height"] = _XN.to_wire(xr["height"])
+    elif isinstance(v, G.Revolve):
+        out["angle"] = _XN.angle_wire(xr["angle"])
+
+
+def _read_exact(obj, raw: dict):
+    """Lower the exact fields of a 6.0 node read from `raw`, keeping the exact
+    values in `obj.x`."""
+    if isinstance(obj, G.Prim):
+        params, xr = {}, {}
+        for k, val in (raw.get("params") or {}).items():
+            low, ex = _XN.param_from_wire(val)
+            params[k] = low if ex is not None else geo_from_json(val)
+            if ex is not None:
+                xr[k] = ex
+        if xr:
+            obj.params, obj.x = params, xr
+    elif isinstance(obj, (G.Extrude, G.Revolve)):
+        name = "height" if isinstance(obj, G.Extrude) else "angle"
+        val = raw.get(name)
+        if _XN.is_wire_exact(val):
+            e = _XN.from_wire(val)
+            setattr(obj, name, float(e))
+            obj.x = {name: e}
+
+
+def _mat_from_chain(chain) -> "G.Mat4":
+    """The exact `Mat4` of a 6.0 chain: the product of its factors, in order,
+    lowered once (each consumer's lowering; plan Part 2, change 5)."""
+    out = G.Mat4()
+    for n in chain:
+        f = _XN.factor_from_wire(n)
+        k = f[0]
+        if k == "translate":
+            m = G.Mat4.translate(f[1])
+        elif k == "scale":
+            m = G.Mat4.scale(f[1])
+        elif k == "rot":
+            m = G.Mat4.rot(f[1], _XN.TAU * _XN.Exact.rat(f[2]))
+        elif k == "axis_angle":
+            m = G.Mat4.axis_angle(f[1], _XN.TAU * _XN.Exact.rat(f[2]))
+        else:
+            e = f[1] + (_XN.ZERO, _XN.ZERO, _XN.ZERO, _XN.ONE)
+            m = G.Mat4._exact(e, (f,))
+        if m.x is None:
+            raise ValueError(f"geo_from_json: a Mat4 factor {n!r} is not exact")
+        out = out @ m
+    if out.x is None:
+        raise ValueError("geo_from_json: a Mat4 chain left the exact scope")
+    return out
+
+
+
+
 def geo_from_json(v: Any) -> Any:
     """Decode geo_to_json output. Numeric arrays become tuples (Vec and friends);
-    other arrays stay lists. Unknown "$" tags raise; unknown FIELDS on a known tag
-    are ignored (forward compatibility within a wire version)."""
+    other arrays stay lists. Unknown "$" tags raise, and so does a `TexOp` whose
+    `op` is not in `G.TEX_OPS` (texture-sort plan §13: a loud refusal that names
+    the operation, never a fallback render). Unknown FIELDS on a known tag are
+    ignored (forward compatibility within a wire version)."""
     if v is None or isinstance(v, (bool, int, float, str)):
         return v
     if isinstance(v, dict):
         tag = v.get("$")
         if tag == "Mat4":
+            if "x" in v:
+                return _mat_from_chain(v["x"])
             return G.Mat4(list(v["m"]))
         if tag is not None:
             cls = _GEO_TYPES.get(tag)
             if cls is None:
                 raise ValueError(f"geo_from_json: unknown node tag {tag!r}")
+            if tag == "TexOp" and v.get("op") not in G.TEX_OPS:
+                raise ValueError(
+                    f"geo_from_json: unknown texture operation {v.get('op')!r} "
+                    f"(this reader knows {', '.join(G.TEX_OPS)})")
+            if tag == "Bevel" and v.get("faces") not in (None, "flat"):
+                raise ValueError(f"geo_from_json: this reader does not know `faces: "
+                                 f"{v['faces']}` of a Bevel")
             names = {f.name for f in dataclasses.fields(cls)}
             kw = {k: geo_from_json(x) for k, x in v.items() if k in names}
             obj = cls(**kw)
+            if isinstance(obj, G.TexOp):
+                obj.args = list(obj.args)           # three numbers decode as a tuple
             if isinstance(obj, G.Finish) and isinstance(obj.target, list):
                 obj.target = tuple(obj.target)      # target is a tagged tuple by contract
+            if isinstance(obj, _EXACT_FIELDS):
+                _read_exact(obj, v)
             return obj
         return {k: geo_from_json(x) for k, x in v.items()}
     if isinstance(v, list):
-        if v and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v):
+        if v and all(isinstance(x, _XN.NUM_TYPES) and not isinstance(x, bool) for x in v):
             return tuple(v)
         return [geo_from_json(x) for x in v]
     raise ValueError(f"geo_from_json: unexpected {type(v).__name__}")
@@ -755,10 +904,14 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             val = env.eval(st.expr)
         except Exception:
             continue
+        vx = E.tup_x(val) if E.exact_anchor_expr(env.follow(st.expr)[0]) else None
+        fx = E.frame_x(val)
         if isinstance(val, tuple) and len(val) == 3 and val and val[0] == "axis":
             direct_anchors.append(AnchorNode(
                 id=st.name, kind="axis",
-                origin=_vec(val[1]), axis=_vec(val[2]),
+                origin=_vec(_XN.lower(vx[0]) if vx else val[1]),
+                axis=_vec(_XN.lower(vx[1]) if vx else val[2]),
+                x={"origin": vx[0], "axis": vx[1]} if vx else None,
                 axis_start_x_source_ref=(axis_start_refs or [None, None, None])[0],
                 axis_start_y_source_ref=(axis_start_refs or [None, None, None])[1],
                 axis_start_z_source_ref=(axis_start_refs or [None, None, None])[2],
@@ -772,6 +925,8 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 id=st.name, kind="frame",
                 origin=_vec(val[1]), axis=_vec(val[2]),
                 up=_vec(val[3]), right=_vec(val[4]),
+                x=({"origin": fx[0], "axis": fx[1], "up": fx[2], "right": fx[3]}
+                   if fx else None),
                 origin_x_source_ref=(origin_refs or [None, None, None])[0],
                 origin_y_source_ref=(origin_refs or [None, None, None])[1],
                 origin_z_source_ref=(origin_refs or [None, None, None])[2],
@@ -784,7 +939,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 source_ref=anchor_src.get(st.name),
             ))
         elif isinstance(val, tuple) and len(val) == 3 \
-                and all(isinstance(c, (int, float)) for c in val):
+                and all(isinstance(c, _XN.NUM_TYPES) for c in val):
             direct_anchors.append(AnchorNode(
                 id=st.name, kind="point",
                 origin=_vec(val),
@@ -979,30 +1134,31 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
     part_stmt = {st.name: st for st in sd.body if isinstance(st, A.PartStmt)}
 
     def _resolved_instance_expr(expr):
-        cur = expr
+        """`(node, scope)`: the sub-shape call behind the pipes and the `let` names
+        of a part expression, and the scope that its arguments evaluate in."""
+        cur, scope = expr, E.Scope(env, 0)
         seen = set()
         while True:
             if isinstance(cur, A.Pipe):
                 cur = cur.left
                 continue
-            if isinstance(cur, A.Name):
-                if cur.id in seen:
-                    return cur
+            if isinstance(cur, A.Name) and cur.id not in seen:
                 seen.add(cur.id)
-                resolved, _ = _resolve_name_expr_ref(cur.id)
-                nxt = resolved or (let_stmt.get(cur.id).expr
-                                   if isinstance(let_stmt.get(cur.id), A.LetStmt) else None)
-                if nxt is None:
-                    return cur
-                cur = nxt
-                continue
-            return cur
+                nxt = _resolve_name_expr_ref(cur.id)[0] if scope.env is env else None
+                if nxt is None and env.outer is not None:       # a file-level `let`
+                    st = env.outer.defs.get(cur.id)
+                    if isinstance(st, A.LetStmt):
+                        nxt, scope = st.expr, E.Scope(env.outer, 0)
+                if nxt is not None:
+                    cur = nxt
+                    continue
+            return cur, scope
 
     def _instance_asset(root_name: str):
         st = part_stmt.get(root_name)
         if st is None:
             return None
-        expr = _resolved_instance_expr(st.expr)
+        expr, scope = _resolved_instance_expr(st.expr)
         resolved = env._resolved_subshape_call(expr) if expr is not None else None
         if resolved is None:
             return None
@@ -1021,7 +1177,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 ae = pos[i]
             if ae is None:
                 ae = pst.default
-            bind[pst.name] = env.eval(ae) if ae is not None else 0.0
+            bind[pst.name] = scope.eval(ae) if ae is not None else 0.0
         return compile_ir(sub, bind, program=prog, base_dir=bdir, source=src_path or source,
                           source_root=source_root)
 
@@ -1082,6 +1238,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 axis_end_y_source_ref=local.axis_end_y_source_ref,
                 axis_end_z_source_ref=local.axis_end_z_source_ref,
                 source_ref=local.source_ref,
+                x=local.x,
             ))
 
     parts = []
@@ -1222,6 +1379,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
                 source_ref=local.source_ref,
                 mount_source_ref=local.mount_source_ref,
+                x=j.get("x"),
             ))
             continue
         st = joint_stmt.get(j["name"])
@@ -1366,6 +1524,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
             source_ref=_local_ref(j["name"], joint_src) or _local_ref(j["name"], part_src),
             mount_source_ref=mount_ref,
+            x=j.get("x"),
         ))
 
     drivers: Dict[str, List[str]] = {}
@@ -1486,6 +1645,76 @@ def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
 # ---------------------------------------------------------------------------
 #  Wire format
 # ---------------------------------------------------------------------------
+# The migration to the current wire (texture-sort plan §13). A 3.x wire names the
+# R10 keys with their old spelling, and its image leaves carry no decode: the 3.x
+# wire could carry an image only when its decode was the one its slot implies. A
+# 4.x wire needs only the new header (5.0 added operations and changed no field).
+# The Rust twin is `AssetIR::migrate`.
+_RENAMED_WIRE_KEYS = {"MaterialDef": ("base_color", "base_colour"),
+                      "TextureDef": ("colors", "colours")}
+# The decode each MaterialDef channel implies for an image leaf: a colour slot
+# reads sRGB, a scalar slot reads linear.
+_SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
+                "metallic": "linear", "roughness": "linear", "normal": "linear"}
+
+
+def migrate_wire(data: dict) -> dict:
+    """A 3.x to 6.x wire `data`, upgraded to the current wire (7.0). A new
+    dict; `data` is not changed. A 4.x, 5.x or 6.x wire gets the new header and
+    nothing else: 5.0 only added `TexOp` operations, a 5.x wire is valid
+    6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), and 7.0 only
+    added the node `LoftN`. A 3.x wire takes the 4.0 changes first:
+
+    - The header becomes the current one.
+    - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
+      `TextureDef.colors` becomes `colours`.
+    - Each `TextureDef` gets `filter: "linear"` (the only filter 3.x could carry)
+      and `decode`: for an image leaf, the decode its MaterialDef channel implies
+      (`base_colour`/`emission` → `srgb`, a scalar channel → `linear`; an image
+      outside a channel takes the R15 default `srgb`); for a pattern leaf, `null`.
+    - The material channels stay COMPLETED: a 3.x wire wrote every channel, and a
+      completed material is a valid 4.0 material. The migration cannot know
+      which channels the author left unstated, so it writes no `null`.
+    - No `Xf` gets a `place` mark. 3.x did not record placement, so the migration
+      cannot recover it: a migrated file reads every transform as modelling, as
+      the 3.x reader did (the grain of a placed copy follows the world, not the
+      copy; R13).
+
+    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x to 6.x wire at
+    the header (R16); migration is an explicit call. A wire that is not 3.x to 6.x
+    raises."""
+    major = data.get("aitna_ir")
+    if major not in (3, 4, 5, 6) or isinstance(major, bool):
+        raise ValueError(f"migrate_wire: wire major {major!r}; "
+                         f"this migration reads 3.x to 6.x only")
+    if major in (4, 5, 6):
+        out = copy.deepcopy(data)
+        out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
+        return out
+
+    def walk(v, chan=None):
+        if isinstance(v, list):
+            return [walk(x, chan) for x in v]
+        if not isinstance(v, dict):
+            return v
+        tag = v.get("$")
+        out = {}
+        for k, x in v.items():
+            if tag in _RENAMED_WIRE_KEYS and k == _RENAMED_WIRE_KEYS[tag][0]:
+                k = _RENAMED_WIRE_KEYS[tag][1]
+            out[k] = walk(x, k if tag == "MaterialDef" else None)
+        if tag == "TextureDef":
+            image = out.get("image")
+            out["decode"] = (_SLOT_DECODE.get(chan, "srgb")
+                             if isinstance(image, str) and image else None)
+            out["filter"] = "linear"
+        return out
+
+    out = walk(data)
+    out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
+    return out
+
+
 def asset_to_json(ir: AssetIR) -> dict:
     """The versioned JSON wire form. Everything geo_to_json can carry, plus the
     asset envelope. Deterministic for a given compile (no timestamps, no ids
@@ -1498,6 +1727,12 @@ def asset_to_json(ir: AssetIR) -> dict:
     def rec(x):
         d = {}
         for f in dataclasses.fields(x):
+            if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
+                # the exact record: on the 6.0 wire only, and only when it is
+                # exact (ruling Q16)
+                if x.x:
+                    d["x"] = _exact_record_wire(x.x)
+                continue
             d[f.name] = wire(getattr(x, f.name))
         return d
 
@@ -1506,7 +1741,8 @@ def asset_to_json(ir: AssetIR) -> dict:
         "aitna_ir_minor": IR_MINOR,
         "shape": ir.shape,
         "source": ir.source,
-        "param_values": {k: float(v) for k, v in ir.param_values.items()},
+        # IR 6.0: an exact parameter value is a rational STRING (ruling Q9)
+        "param_values": {k: _XN.param_wire(v) for k, v in ir.param_values.items()},
         "params": geo_to_json(ir.params),
         "channels": [rec(c) for c in ir.channels],
         "drivers": {k: list(v) for k, v in sorted(ir.drivers.items())},
@@ -1593,11 +1829,34 @@ def _instance_record_from_json(d: dict) -> InstanceRecord:
     )
 
 
+# The exact record of a joint or an anchor on the 6.0 wire (ruling Q16): an
+# object whose members are an exact scalar (`rest`) or a list of three exact
+# expressions (`pivot`, `axis`, `origin`, `up`, `right`).
+_EXACT_RECORD_SCALARS = ("rest",)
+
+
+def _exact_record_wire(xr: dict) -> dict:
+    return {k: (_XN.to_wire(v) if k in _EXACT_RECORD_SCALARS
+                else [_XN.to_wire(c) for c in v])
+            for k, v in sorted(xr.items())}
+
+
+def _exact_record_from_wire(v) -> dict:
+    if not isinstance(v, dict):
+        raise ValueError(f"asset_from_json: an exact record is an object, got {v!r}")
+    return {k: (_XN.from_wire(e) if k in _EXACT_RECORD_SCALARS
+                else tuple(_XN.from_wire(c) for c in e))
+            for k, e in v.items()}
+
+
 def _rec_from(cls, d: dict):
     names = {f.name for f in dataclasses.fields(cls)}
     vals = {}
     for k, v in d.items():
         if k not in names:
+            continue
+        if k == "x" and cls in (JointNode, AnchorNode):
+            vals[k] = _exact_record_from_wire(v) if v is not None else None
             continue
         if k in ("source_ref", "mount_source_ref", "placement_source_ref",
                  "origin_x_source_ref", "origin_y_source_ref", "origin_z_source_ref",
@@ -1631,13 +1890,22 @@ def _rec_from(cls, d: dict):
 
 def asset_from_json(data: dict) -> AssetIR:
     major = data.get("aitna_ir")
-    if major != IR_MAJOR:
+    speaks = IR_MAJOR
+    if major != speaks or isinstance(major, bool):
+        hint = (f" — `migrate_wire` upgrades a {major}.x wire"
+                if major in (3, 4, 5, 6) else "")
         raise ValueError(
             f"asset_from_json: wire major {major!r}, this reader speaks aitna_ir "
-            f"{IR_MAJOR}.x (a different major is a breaking change)")
+            f"{speaks}.x (a different major is a breaking change){hint}")
     # MINOR is forward-compatible: a higher wire minor just carries additive
     # optional fields this reader may not use — accepted, unknown keys ignored by
     # the decoders below. (No check needed; documented for the contract.)
+    for f in data.get("finishes", []):
+        # a reader that dropped the word would paint the whole operand
+        sel = f["target"][2] if len(f.get("target", ())) > 2 else None
+        made = sel.get("made") if isinstance(sel, dict) else None
+        if made is not None and made not in vocab.MADE_BY:
+            raise ValueError(f"asset_from_json: this reader does not know `made: {made}`")
 
     def fix_joint(j: JointNode) -> JointNode:
         if isinstance(j.drivers, list):

@@ -20,8 +20,87 @@ use serde_json::Value;
 
 /// Default cut count for a `Bevel` whose wire omits `segments` (pre-2.1 IR):
 /// a single flat chamfer, matching the `bevel` op default.
+/// What the cuts of a `Bevel` are, when they are not samples of an arc. A reader refuses
+/// another word.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CutFaces {
+    /// Each cut is a flat face with sharp edges.
+    Flat,
+}
+
 fn bevel_segments_default() -> i64 {
     1
+}
+
+/// The default of one material channel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MatDefault {
+    /// A colour channel: a linear rgb triple.
+    Vec3([f64; 3]),
+    /// A scalar channel.
+    Num(f64),
+    /// The channel has no default: `complete` leaves `null` as it is.
+    Absent,
+}
+
+/// The channel defaults of a material, in ONE table (texture-sort plan §6, R8).
+/// A channel the author omits holds `null` (`∅`); [`complete`] replaces each
+/// `null` channel with its entry here. `emission`, `normal` and `flow` have no
+/// default: "no emission", "no normal map", "no travelling band". The Python twin
+/// is `geo.MATERIAL_DEFAULTS`. `name` and `mid` are not channels.
+pub const MATERIAL_DEFAULTS: [(&str, MatDefault); 11] = [
+    ("base_colour", MatDefault::Vec3([0.72, 0.55, 0.40])),
+    ("metallic", MatDefault::Num(0.0)),
+    ("roughness", MatDefault::Num(0.5)),
+    ("emission", MatDefault::Absent),
+    ("emission_strength", MatDefault::Num(1.0)),
+    ("transmission", MatDefault::Num(0.0)),
+    ("ior", MatDefault::Num(1.45)),
+    ("alpha", MatDefault::Num(1.0)),
+    ("normal", MatDefault::Absent),
+    ("flow", MatDefault::Absent),
+    ("flow_width", MatDefault::Num(0.18)),
+];
+
+/// [`complete`] on the JSON form of a material: every `null` or missing channel
+/// of the object `m` takes its [`MATERIAL_DEFAULTS`] entry. A value that is not
+/// an object passes through. The consumers that read a material as JSON call
+/// this once at their entry.
+pub fn complete_json(m: &Value) -> Value {
+    let mut out = m.clone();
+    if let Some(obj) = out.as_object_mut() {
+        complete_object(obj);
+    }
+    out
+}
+
+/// [`complete_json`] in place on the object `obj`. The 3.x → 4.0 migration
+/// test completes each fresh `MaterialDef` with it before the comparison.
+pub fn complete_object(obj: &mut serde_json::Map<String, Value>) {
+    for (key, default) in MATERIAL_DEFAULTS {
+        let filled = match default {
+            MatDefault::Vec3(v) => serde_json::json!([v[0], v[1], v[2]]),
+            MatDefault::Num(x) => serde_json::json!(x),
+            MatDefault::Absent => continue,
+        };
+        if obj.get(key).is_none_or(Value::is_null) {
+            obj.insert(key.to_string(), filled);
+        }
+    }
+}
+
+/// A copy of the material `m` with every `null` channel replaced by its
+/// [`MATERIAL_DEFAULTS`] entry. `name` and `mid` are not channels and pass
+/// through. A node that is not a `MaterialDef` is returned unchanged. `complete`
+/// is idempotent, and `complete(material())` equals
+/// `complete(material(metallic: 0))`.
+pub fn complete(m: &Geo) -> Geo {
+    if !matches!(m, Geo::MaterialDef { .. }) {
+        return m.clone();
+    }
+    let filled = complete_json(&serde_json::to_value(m).expect("a Geo node serializes"));
+    serde_json::from_value(filled).expect("a completed MaterialDef deserializes")
 }
 
 /// One exact piece of a `Path`'s curve — the port of `geo.py`'s `Line` / `Arc`
@@ -82,23 +161,145 @@ pub(crate) fn line_pieces(pts: &[[f64; 3]]) -> Vec<Piece> {
         .collect()
 }
 
+/// The exact curve behind the sampled points of one `Path` of a part. The wire
+/// leaves `Path.pieces` out, so the compiler keeps the pair beside the part's
+/// `geo` (`PartNode::curves`), and the realizer finds the pieces by the points.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Curve {
+    pub pts: Vec<[f64; 3]>,
+    pub pieces: Vec<Piece>,
+}
+
+impl Geo {
+    /// The nodes that this node's GEOMETRY reads, in field order.
+    pub fn children_mut(&mut self) -> Vec<&mut Geo> {
+        match self {
+            Geo::Xf { child, .. }
+            | Geo::Offset { child, .. }
+            | Geo::Fracture { child, .. }
+            | Geo::Shell { child, .. }
+            | Geo::Fill { child }
+            | Geo::Section { solid: child, .. }
+            | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
+            Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
+                items.iter_mut().collect()
+            }
+            Geo::LoftN { sections, .. } => sections.iter_mut().collect(),
+            Geo::Smin { a, b, .. }
+            | Geo::Op { a, b, .. }
+            | Geo::Loft { a, b }
+            | Geo::Bridge { a, b } => a.as_deref_mut().into_iter().chain(b.as_deref_mut()).collect(),
+            Geo::Bevel { child, sel, .. } => {
+                child.as_deref_mut().into_iter().chain(sel.as_deref_mut()).collect()
+            }
+            Geo::Edges { child, other, .. } => {
+                child.as_deref_mut().into_iter().chain(other.as_deref_mut()).collect()
+            }
+            Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
+                profile.as_deref_mut().into_iter().collect()
+            }
+            Geo::Sweep { profile, rail } => {
+                profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The copies that a stamped value holds: the items of its groups
+    /// (`evaluator.py::_copies`).
+    pub fn copies(&self) -> usize {
+        match self {
+            Geo::Group { items, .. } => items.iter().map(Geo::copies).sum(),
+            Geo::Xf { child: Some(c), .. } => c.copies(),
+            _ => 1,
+        }
+    }
+
+    /// The CURVED paths of this value, for `PartNode::curves`. A path whose
+    /// pieces are all lines is the polyline its points state, so it is left out.
+    pub fn curves(&mut self) -> Vec<Curve> {
+        let mut out: Vec<Curve> = Vec::new();
+        let mut stack = vec![self];
+        while let Some(g) = stack.pop() {
+            if let Geo::Path { pts, pieces, .. } = g {
+                if pieces.iter().all(|p| matches!(p, Piece::Line { .. })) {
+                    continue;
+                }
+                let sampled = crate::curve::sample_pieces(pieces);
+                let same = serde_json::from_value::<Vec<[f64; 3]>>(pts.clone())
+                    .is_ok_and(|p| p == sampled);
+                if same && !out.iter().any(|c| c.pts == sampled) {
+                    out.push(Curve { pts: sampled, pieces: pieces.clone() });
+                }
+                continue;
+            }
+            stack.extend(g.children_mut());
+        }
+        out
+    }
+}
+
+/// [`Geo::copies`] of a wire `geo` payload.
+pub fn wire_copies(v: &Value) -> usize {
+    match v.get("$").and_then(Value::as_str) {
+        Some("Group") => {
+            v.get("items").and_then(Value::as_array).map_or(0, |a| a.iter().map(wire_copies).sum())
+        }
+        Some("Xf") => v.get("child").map_or(1, wire_copies),
+        _ => 1,
+    }
+}
+
+/// `skip_serializing_if` for a `bool` that is never written when false.
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// A node in the symbolic geometry tree. The `$` tag is the reference geo type
 /// name (`Prim`, `Xf`, …), so the JSON matches `geo_to_json` exactly.
+/// The EXACT ends of a `segment(a, b)` value, `None` when an end is INEXACT. A
+/// segment keeps them through a name, a `fn` and an argument, so
+/// `axis(line(0.1))` is as exact as `axis(segment(…))`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SegEnds(pub Option<[[crate::exactnum::Exact; 3]; 2]>);
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "$")]
+// `MaterialDef` holds eleven nullable channels as `Value`; a `Box` per field would
+// touch every pattern that destructures the node, for a node the tree holds once
+// per material.
+#[allow(clippy::large_enum_variant)]
 pub enum Geo {
-    /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially).
-    Mat4 { m: Vec<f64> },
+    /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially). `x` is
+    /// its exact form (`W-ZFIGHT` Part 2): `m` is then
+    /// its lowering, and the 6.0 wire writes the chain in its place
+    /// ([`crate::wire6`]).
+    Mat4 {
+        m: Vec<f64>,
+        #[serde(rename = "$x", default, skip_serializing_if = "Option::is_none", with = "crate::wire6::xmat_serde")]
+        x: Option<std::rc::Rc<crate::mat4::XMat>>,
+    },
 
     /// A parametric primitive (box/cyl/cone/sphere/prism/disc/…). `params` is an
-    /// open scalar/vector dict.
-    Prim { kind: String, params: Value },
+    /// open scalar/vector dict. `x` holds the 6.0 wire form of each EXACT param
+    ///; `params` holds its lowering.
+    Prim {
+        kind: String,
+        params: Value,
+        #[serde(rename = "$x", default, skip_serializing_if = "Option::is_none")]
+        x: Option<Value>,
+    },
 
-    /// An affine transform applied to a child subtree.
+    /// An affine transform applied to a child subtree. `place` is true when the
+    /// transform PLACES the child (an instance pose, an `attach` seat, a stamper
+    /// copy) and false for a modelling transform (R18). A false mark is never
+    /// written (IR 4.0).
     Xf {
         mat: Box<Geo>,
         #[serde(default)]
         child: Option<Box<Geo>>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        place: bool,
     },
 
     /// A group VALUE (`geo.py:269`): the raw-geo body of a combinator (`mirror`/
@@ -131,6 +332,15 @@ pub enum Geo {
         #[serde(default)]
         items: Vec<Geo>,
         fillet: f64,
+    },
+
+    /// `hull([a, b, …])` (`geo.py::Hull`): the convex hull of the points of all items.
+    /// The loose points of the call are ONE `Path` at the end of `items`. The result is a
+    /// solid, or a flat region when all points lie in one plane; the evaluator refuses a
+    /// flat set that the checker typed as a solid (op-sem §3.6).
+    Hull {
+        #[serde(default)]
+        items: Vec<Geo>,
     },
 
     /// `smoothmin a b k:` / `a |> smoothmin b k:` (`geo.py:286`) — the binary
@@ -167,6 +377,10 @@ pub enum Geo {
         sel: Option<Box<Geo>>,
         #[serde(default = "bevel_segments_default")]
         segments: i64,
+        /// A `bevel` with more than one cut: each cut is a flat face with sharp edges,
+        /// and not a sample of an arc. Absent for a `round` and for one cut (IR 7.0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        faces: Option<CutFaces>,
     },
 
     /// A boolean (`union` / `diff` / `intersect`).
@@ -178,11 +392,14 @@ pub enum Geo {
         b: Option<Box<Geo>>,
     },
 
-    /// A linear extrude of a planar profile.
+    /// A linear extrude of a planar profile. `x` is the 6.0 wire form of an
+    /// EXACT height.
     Extrude {
         #[serde(default)]
         profile: Option<Box<Geo>>,
         height: f64,
+        #[serde(rename = "$x", default, skip_serializing_if = "Option::is_none")]
+        x: Option<Value>,
     },
 
     /// A sampled polyline (a sweep rail / map target) and, since phase D2, the
@@ -193,6 +410,10 @@ pub enum Geo {
         pts: Value,
         #[serde(skip)]
         pieces: Vec<Piece>,
+        /// Set when the value is a `segment(a, b)`, the reference's tagged
+        /// `("segment", a, b)` tuple. Value-layer only, as `pieces` is.
+        #[serde(skip)]
+        seg: Option<std::rc::Rc<SegEnds>>,
     },
 
     /// A profile swept along a rail path.
@@ -212,6 +433,9 @@ pub enum Geo {
         profile: Option<Box<Geo>>,
         angle: f64,
         axis: String,
+        /// The 6.0 wire form of an EXACT angle, in turns.
+        #[serde(rename = "$x", default, skip_serializing_if = "Option::is_none")]
+        x: Option<Value>,
     },
 
     /// A loft/skin between two profiles (`geo.py:330` — `a`/`b`). Two OPEN
@@ -222,6 +446,18 @@ pub enum Geo {
         a: Option<Box<Geo>>,
         #[serde(default)]
         b: Option<Box<Geo>>,
+    },
+
+    /// `loft([a, b, c, …])` (`geo.py::LoftN`, IR 7.0): ONE surface through three
+    /// or more sections. `curves` holds the exact pieces of each section in the
+    /// frame of this node, matched: every list has the same length, and piece `j`
+    /// of one section goes with piece `j` of the next one, each by its own
+    /// parameter. An `Arc` here can have a `u` and a `v` that are neither unit nor
+    /// perpendicular (an ellipse).
+    LoftN {
+        sections: Vec<Geo>,
+        curves: Vec<Vec<Piece>>,
+        ruled: bool,
     },
 
     /// A zero-DOF auto-face loft between two built SOLIDS (`geo.py:339` — `a`/`b`):
@@ -253,6 +489,11 @@ pub enum Geo {
         other: Option<Box<Geo>>,
         #[serde(default)]
         index: Option<i64>,
+        /// `edge @ lo..hi`: the part of each path between two fractions of its length,
+        /// from the end that is first in x, then in y, then in z. Absent when the source
+        /// has no range (IR 7.0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        span: Option<[f64; 2]>,
     },
 
     /// Destructively split ONE solid into a Group of fragment solids — the 3-D
@@ -292,20 +533,35 @@ pub enum Geo {
         spans: Value,
     },
 
-    /// A backend-agnostic PBR material. Channels that may hold either a colour
-    /// or a texture ride as `Value`.
+    /// A backend-agnostic PBR material. A channel the author did not state holds
+    /// `null` (`∅`, texture-sort plan §6); [`complete`] fills it from
+    /// [`MATERIAL_DEFAULTS`]. A channel that may hold a number, a colour or a
+    /// texture rides as `Value`. A completed material (every channel present)
+    /// and an uncompleted one (unstated channels `null`) both deserialize.
     MaterialDef {
-        base_color: Value,
+        #[serde(default)]
+        base_colour: Value,
+        #[serde(default)]
         metallic: Value,
+        #[serde(default)]
         roughness: Value,
+        #[serde(default)]
         emission: Value,
-        emission_strength: f64,
-        transmission: f64,
-        ior: f64,
-        alpha: f64,
+        #[serde(default)]
+        emission_strength: Value,
+        #[serde(default)]
+        transmission: Value,
+        #[serde(default)]
+        ior: Value,
+        #[serde(default)]
+        alpha: Value,
+        #[serde(default)]
         normal: Value,
+        #[serde(default)]
         flow: Value,
-        flow_width: f64,
+        #[serde(default)]
+        flow_width: Value,
+        #[serde(default)]
         name: Value,
         /// The material IDENTITY TOKEN. The evaluator mints it once, when it
         /// builds this node, and every clone carries it. Two finishes share ONE
@@ -319,8 +575,8 @@ pub enum Geo {
 
     /// An image- or procedure-backed map a material channel can carry
     /// (`_call_texture` → `G.TextureDef`). `image` XOR `pattern` names the source;
-    /// `colors`/`scale`/`range`/`pitch` tune it. Rides a channel `Value` (a
-    /// `MaterialDef` base_color / roughness / … may hold this instead of a scalar).
+    /// `colours`/`scale`/`range`/`pitch` tune it. Rides a channel `Value` (a
+    /// `MaterialDef` base_colour / roughness / … may hold this instead of a scalar).
     TextureDef {
         #[serde(default)]
         image: Value,
@@ -328,11 +584,35 @@ pub enum Geo {
         pattern: Value,
         scale: f64,
         #[serde(default)]
-        colors: Vec<Value>,
+        colours: Vec<Value>,
         #[serde(default)]
         range: Value,
         #[serde(default)]
         pitch: Value,
+        /// IMAGE leaves only (texture-sort plan §2.6; `null` on a pattern leaf).
+        /// The ELABORATED decode, `"srgb"` or `"linear"` (R15). An IR 4.0
+        /// wire field.
+        #[serde(default)]
+        decode: Value,
+        /// The reconstruction between samples, `"linear"` or `"nearest"` (R6).
+        /// An IR 4.0 wire field, like `decode`.
+        #[serde(default = "default_filter")]
+        filter: String,
+    },
+
+    /// An operation on textures (texture-sort plan §8, R16): `mix(a, b, mask: m)`
+    /// is `TexOp { op: "mix", args: [a, b, m] }`; `a * b`, `a + b` and `a - b`
+    /// are `TexOp { op: "mul" | "add" | "sub", args: [a, b] }`; `smoothstep(t,
+    /// lo, hi)`, `clamp(t, lo, hi)` and `remap(t, lo, hi)` are `TexOp { op:
+    /// <head>, args: [t, lo, hi] }`. Each texture arg is a `TextureDef`, a
+    /// `TexOp`, a number (a constant scalar) or a 3-array (a constant colour);
+    /// `lo` and `hi` are numbers.
+    /// An IR wire node; a reader refuses an `op` that is not in [`TEX_OPS`]. Rides a channel `Value` like `TextureDef`. The Python twin
+    /// is `geo.TexOp`.
+    TexOp {
+        op: String,
+        #[serde(default)]
+        args: Vec<Value>,
     },
 
     /// One `finish <target> with:<material>` binding. `target` is a tagged tuple
@@ -380,6 +660,22 @@ pub enum Geo {
         side: String,
     },
 
+    /// `fill(path)` — the flat region that a closed path bounds (`geo.py::Fill`).
+    Fill {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+    },
+
+    /// `section(solid, plane)` — the flat region where a plane cuts a solid
+    /// (`geo.py::Section`). `point: null` is the centre of the solid's bounds.
+    Section {
+        #[serde(default)]
+        solid: Option<Box<Geo>>,
+        #[serde(default)]
+        point: Option<[f64; 3]>,
+        normal: [f64; 3],
+    },
+
     /// `faces X` / `faces from X` — a solid's faces as mountable Surfaces, in a
     /// canonical order (`geo.py:375` — `child`/`index`/`normal`/`cut`). Like
     /// `SurfaceSel` this is a surface VALUE consumed by `@`/`on`, never realized as
@@ -397,4 +693,49 @@ pub enum Geo {
         #[serde(default)]
         cut: Value,
     },
+}
+
+/// The size bound of a composed texture (plan §8.3): the evaluator refuses a
+/// `TexOp` tree deeper than the first or with more nodes than the second. The
+/// Python twin is `geo.TEXTURE_TREE_MAX_DEPTH` / `TEXTURE_TREE_MAX_NODES`.
+pub const TEXTURE_TREE_MAX_DEPTH: usize = 16;
+pub const TEXTURE_TREE_MAX_NODES: usize = 256;
+
+/// The texture operations this IR knows (texture-sort plan §8, §13). A reader
+/// refuses a `TexOp` whose `op` is not in this set, loudly and by name, so a
+/// new operation never renders as a fallback, and so a new operation takes a
+/// new IR major. `mix` is IR 4.0; the ring operations and the three point
+/// functions of step 2 are IR 5.0. The Python twin is `geo.TEX_OPS`.
+pub const TEX_OPS: &[&str] = &["mix", "mul", "add", "sub", "smoothstep", "clamp", "remap"];
+
+/// The source spelling of a texture operation, for a message
+/// (`geo.TEX_OP_HEAD`).
+pub fn tex_op_head(op: &str) -> &str {
+    match op {
+        "mul" => "*",
+        "add" => "+",
+        "sub" => "-",
+        other => other,
+    }
+}
+
+/// `(depth, nodes)` of a texture tree in JSON form. A leaf, a constant and an op
+/// each count one node; a leaf has depth 1. The Python twin is `geo.tex_tree_size`.
+pub fn tex_tree_size(v: &Value) -> (usize, usize) {
+    let is_op = v.get("$").and_then(Value::as_str) == Some("TexOp");
+    let Some(args) = v.get("args").and_then(Value::as_array).filter(|_| is_op) else {
+        return (1, 1);
+    };
+    let (mut depth, mut nodes) = (0, 1);
+    for a in args {
+        let (d, n) = tex_tree_size(a);
+        depth = depth.max(d);
+        nodes += n;
+    }
+    (1 + depth, nodes)
+}
+
+/// The serde default of `TextureDef::filter`: bilinear reconstruction (R6).
+fn default_filter() -> String {
+    "linear".to_string()
 }

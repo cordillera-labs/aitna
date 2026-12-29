@@ -7,11 +7,11 @@ reactor_lid = shape {
   param wheel_tube_radius: distance in 0.025..0.045 = 0.03
   where vessel_radius > vessel_height
   where wheel_major_radius < vessel_radius
-  let hull_steel: Material = material(base_color: (0.52, 0.55, 0.59), metallic: 1, roughness: 0.35)
+  let hull_steel: Material = material(base_colour: (0.52, 0.55, 0.59), metallic: 1, roughness: 0.35)
   let hazard_tex: Texture = texture(pattern: checker, scale: 6)
-  let hazard_coat: Material = material(base_color: hazard_tex, roughness: 0.55)
-  let stem_metal: Material = material(base_color: (0.3, 0.32, 0.35), metallic: 0.85, roughness: 0.3)
-  let wheel_metal: Material = material(base_color: (0.72, 0.1, 0.08), metallic: 0.55, roughness: 0.4)
+  let hazard_coat: Material = material(base_colour: hazard_tex, roughness: 0.55)
+  let stem_metal: Material = material(base_colour: (0.3, 0.32, 0.35), metallic: 0.85, roughness: 0.3)
+  let wheel_metal: Material = material(base_colour: (0.72, 0.1, 0.08), metallic: 0.55, roughness: 0.4)
   # squat vessel, standing on its flat bottom end
   part vessel = cyl(vessel_radius, vessel_height) |> move((0, 0, vessel_height / 2)) |> bevel(0.015)
   surface vessel_top = planar(normal: (0, 0, 1)) on vessel

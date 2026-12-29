@@ -15,8 +15,8 @@
 # normal (0,0,1). `finish wall` -> tubular caps [((0,0,0),(0,0,−1)), ((0,0.2,0.8),
 # …)], facing outward, rail the 3 polyline points.
 region_finish_probe = shape {
-  let steel: Material = material(name: "Steel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
-  let brass: Material = material(name: "Brass", base_color: (0.8, 0.6, 0.2), metallic: 1, roughness: 0.4)
+  let steel: Material = material(name: "Steel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+  let brass: Material = material(name: "Brass", base_colour: (0.8, 0.6, 0.2), metallic: 1, roughness: 0.4)
 
   # a PLANAR face finish -> {kind:planarplane, point, normal}
   part slab = box((-0.4, -0.3, 0), (0.4, 0.3, 0.2))

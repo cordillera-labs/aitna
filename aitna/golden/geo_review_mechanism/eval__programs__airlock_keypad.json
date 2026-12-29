@@ -1,0 +1,106 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.018713763295960553,
+      "parts": [
+        "door_panel",
+        "keys__11__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.008130618493910889,
+      "parts": [
+        "door_panel",
+        "keys__2__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.00942752901673047,
+      "parts": [
+        "door_panel",
+        "keys__3__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01871376329590753,
+      "parts": [
+        "door_panel",
+        "keys__4__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.003105620509289018,
+      "parts": [
+        "door_panel",
+        "keys__6__pad"
+      ],
+      "rest": 1.9848352303733265e-06,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.016261236987698883,
+      "parts": [
+        "door_panel",
+        "keys__7__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0162612369877471,
+      "parts": [
+        "door_panel",
+        "keys__8__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0031056207776822917,
+      "parts": [
+        "door_panel",
+        "keys__9__pad"
+      ],
+      "rest": 2.367831555317447e-06,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "door_panel",
+    "keys__0__pad",
+    "keys__10__pad",
+    "keys__11__pad",
+    "keys__1__pad",
+    "keys__2__pad",
+    "keys__3__pad",
+    "keys__4__pad",
+    "keys__5__pad",
+    "keys__6__pad",
+    "keys__7__pad",
+    "keys__8__pad",
+    "keys__9__pad"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/airlock_keypad.aitna",
+  "shape": "airlock_keypad",
+  "tier": "mechanism"
+}

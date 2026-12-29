@@ -19,7 +19,7 @@
 #            record with one analytic footprint PER ANCHOR, on a CYLINDER WALL
 #            (the conformed / arc-length host, which also carries the wall axis).
 dist_mark_probe = shape {
-  let enamel: Material = material(base_color: (0.8, 0.2, 0.1))
+  let enamel: Material = material(base_colour: (0.8, 0.2, 0.1))
   part plate = box((-0.3, -0.15, 0), (0.3, 0.15, 0.02))
   surface plate_top = planar(normal: (0, 0, 1)) on plate
   surface rivets = grid(rows: 2, cols: 3, spread: (0.2..0.8, 0.25..0.75)) on plate_top of { disc(0.012) }

@@ -1,0 +1,21 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 21,
+  "ok": true,
+  "parts": [
+    "cut",
+    "fillet_zero",
+    "filleted",
+    "fused",
+    "grouped",
+    "loose",
+    "mixed",
+    "piped",
+    "ring_fold"
+  ],
+  "pieces": 16,
+  "rel": "aitna/eval/programs/weld_probe.aitna",
+  "shape": "weld_probe",
+  "tier": "mechanism"
+}

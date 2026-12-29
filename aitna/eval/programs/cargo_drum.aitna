@@ -21,9 +21,9 @@ cargo_drum = shape {
   # raised circular lid boss on the flat top, fused
   surface lid_boss_face = (disc(boss_radius) on drum_top) @ center
   emboss lid_boss_face depth:boss_depth
-  let drum_paint: Material = material(base_color: (0.45, 0.47, 0.5), metallic: 0.5, roughness: 0.45)
-  let signal_paint: Material = material(base_color: (0.95, 0.25, 0.02), roughness: 0.35)
-  let slot_paint: Material = material(base_color: (0.03, 0.03, 0.03), roughness: 0.7)
+  let drum_paint: Material = material(base_colour: (0.45, 0.47, 0.5), metallic: 0.5, roughness: 0.45)
+  let signal_paint: Material = material(base_colour: (0.95, 0.25, 0.02), roughness: 0.35)
+  let slot_paint: Material = material(base_colour: (0.03, 0.03, 0.03), roughness: 0.7)
   finish all with:drum_paint
   finish badge_face with:signal_paint
   finish slot_face with:slot_paint

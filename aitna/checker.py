@@ -15,7 +15,9 @@ from . import relation_resolution
 from . import vocab
 from . import modules as _modules
 from . import easing as _easing
+from . import texdecode as _texdecode
 from . import pathmath
+from . import exactnum as _XN
 from .lexer_postfreeze import LexError
 from .parser_postfreeze import ParseError
 from .parser_postfreeze import parse
@@ -25,6 +27,7 @@ from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
                     FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, is_shape)
+import functools
 import math as _math
 from . import fmath as _fmath
 from . import units as _units
@@ -39,7 +42,8 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
-        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT"}
+        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT",
+        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
 # continue a statement across a newline (clause words) or are word-operator
@@ -54,32 +58,17 @@ _STAMP_HEADS = vocab.STAMP_HEADS
 
 # heads whose positional args (or topology labels) GENERATE geometry — a value
 # feeding one of these is baked at build time, so it can't be a runtime channel.
-_GEOM_PRIM_HEADS = {
-    "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace",
-    "disc", "quad", "square", "ngon", "polygon", "plane", "sector", "circle",
-    "rect", "polyline", "catmull", "arc", "elbow",
-    "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill",
-    "hull", "skin", "panel", "inset", "section", "fracture",
-}
+_GEOM_PRIM_HEADS = vocab.GEOM_PRIM_HEADS
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
-# Built-in operator / combinator / selector heads a user CALLS (`hull […]`, `x |> sweep …`,
-# `planar on s …`). A binding whose NAME equals one shadows that head — the name then reads
-# as a call to it — so it earns W-SHADOW-HEAD. (Constant names are the sibling W-NAME-CONST.)
-_OPERATOR_HEADS = (
-    _GEOM_PRIM_HEADS
-    | set(vocab.COMBINATOR_PARAMS) | set(vocab.PIPE_OP_PARAMS)
-    | set(vocab.SURFACE_SELECTORS)
-    | {
-        "cap", "caps",                                              # end-cap selector
-        "union", "intersect", "difference", "weld", "smoothmin",   # booleans
-        "mirror", "bevel", "round", "offset", "hull",              # solid ops
-        "faces", "edges",                                          # geometry selectors
-        "connect", "chain", "map", "place", "scatter",             # combinators
-        "move", "rotate", "rotx", "roty", "rotz", "scale",         # transforms
-        "segment", "annulus",                                      # anchor/profile ctors
-    }
-)
+# Built-in operator / combinator / selector heads a user CALLS (`hull([…])`, `x |>
+# sweep(…)`, `planar(…) on s`). A CALLABLE binding named after one is E-SHADOW-HEAD
+# (`_shadow_head`). The set lives in vocab.py, so the evaluator refuses the same
+# names. (Constant names are the sibling W-NAME-CONST.)
+_OPERATOR_HEADS = vocab.OPERATOR_HEADS
+# The DECLARATION forms that are callable: a call `name(…)` runs a `fn` and
+# instances a `shape`. Every other declaration form is not callable.
+_CALLABLE_KINDS = {"fn", "shape"}
 
 # statement type → the word used in a binding-name shadow message ("part 'hull' …")
 _STMT_KIND = {
@@ -109,22 +98,8 @@ _REPLICATOR_HEADS = set(vocab.STAMP_HEADS) | {"mirror"}
 # has no positional domain at all.
 _BODY_SORTS = {SOLID, SURFACE, PATH}
 
-# Core solid primitives: fixed arity (min, max args) + ordered parameter names, so
-# the checker can take args POSITIONALLY (`cyl 0.3 1`) or by COLON-NAMED arg
-# (`cyl radius:0.3 height:1`) — compactness or clarity, author's choice. Bare
-# space-form labels are NOT named here (the parser keeps them positional), so the
-# reserved-label gotcha can't fire; named args must use the colon form.
-# names + arity DERIVED from the single source vocab.PRIM_PARAMS (with its `?`
-# optionality), so the checker, the evaluator, and the arity all agree by construction.
-_PRIM_ARITY = {k: vocab.prim_arity(k) for k in vocab.PRIM_PARAMS}
-# param NAMES single-sourced in vocab (the evaluator's `_call_*` read the SAME table),
-# so the checker can't bless a named arg the evaluator can't find. _PRIM_SIG is just
-# checker-side hint TEXT (no drift risk).
+# parameter names of a primitive, from the signature table
 _PRIM_PARAMS = {k: vocab.prim_names(k) for k in vocab.PRIM_PARAMS}
-_PRIM_SIG = {"cube": "cube size | cube (x,y,z)", "box": "box min max",
-             "cyl": "cyl radius height",
-             "cone": "cone r_base height [r_top]",
-             "prism": "prism sides radius height", "sphere": "sphere radius"}
 # Expected SORT class per primitive arg slot, so a scalar in a corner slot (`box 0.5 0.4`
 # — the `box w d h` mistake) or a vector in a radius slot (`sphere (1,2,3)`) is a real
 # E-SORT, not a value the evaluator silently coerces (_v3 broadcasts a scalar to (s,s,s),
@@ -138,7 +113,7 @@ _PRIM_ARG_SORT = {
     "cube":   {"size": "num|vec"},
     "box":    {"min": "vec", "max": "vec"},
     "cyl":    {"radius": "num", "height": "num"},
-    "cone":   {"r_base": "num", "height": "num", "r_top": "num"},
+    "cone":   {"radius_base": "num", "height": "num", "radius_top": "num"},
     "prism":  {"sides": "num", "radius": "num", "height": "num"},
 }
 
@@ -147,12 +122,12 @@ _PRIM_ARG_SORT = {
 # next to colon-named calls (`cyl radius:…`), so I-LABEL-NAME nudges a rename.
 _ARG_LABELS = {"radius", "height", "width", "depth", "size", "count", "sides",
                "rows", "cols", "gap", "offset", "step", "seed", "start",
-               "r_base", "r_top", "inner", "outer", "min", "max",
+               "radius_base", "radius_top", "inner", "outer", "min", "max",
                "at", "normal", "up", "origin", "fillet", "axis", "roll", "face_out",
                "segments", "cuts"}
 
 import re as _re
-_CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/S-/B-… tier prefixes
+_CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/N-/S- severity prefixes
 _DIRECTIVE_RE = _re.compile(r"aitna-ignore(-next|-file)?\b\s*:?\s*(.*)")
 
 
@@ -193,7 +168,7 @@ def scan_suppressions(src: str) -> _Suppressions:
             continue
         kind = m.group(1) or ""                  # '', '-next', '-file'
         # Codes bind only up to the NEXT comment marker, so a rationale appended
-        # after the directive ("# aitna-ignore: I-LET  # unlike B-ZFIGHT, this
+        # after the directive ("# aitna-ignore: I-LET  # unlike W-ZFIGHT, this
         # one is fine") can't silently enlist the codes it merely mentions.
         codes = set(_CODE_RE.findall(
             _re.split(r"#|--", m.group(2))[0]))
@@ -300,18 +275,34 @@ PARAM_KINDS = set(PARAM_KIND_SORT)
 # ---- appearance (§ materials) ----
 # `material` channels: COLOR channels accept a Vec (rgb in 0..1) OR a Texture;
 # UNIT channels are a number in [0,1]; ior/emission_strength are non-negative.
-MATERIAL_COLOR_CHANS = {"base_color", "emission"}
+MATERIAL_COLOR_CHANS = {"base_colour", "emission"}
 # unit ratios in [0,1]; roughness/metallic ALSO accept a Texture (grayscale drives the
 # channel over the chart — a worn/patchy PBR surface), transmission/alpha/flow scalar-only.
 MATERIAL_SCALAR_TEX_CHANS = {"metallic", "roughness"}
 MATERIAL_UNIT_CHANS = {"transmission", "alpha", "flow"} | MATERIAL_SCALAR_TEX_CHANS
 MATERIAL_SCALAR_CHANS = {"emission_strength", "ior", "flow_width"}
 MATERIAL_TEX_CHANS = {"normal"}           # texture-only channels (normal map)
-MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
-                  | MATERIAL_SCALAR_CHANS | MATERIAL_TEX_CHANS)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
 TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"}
-TEXTURE_CHANS = {"image", "pattern", "scale", "colors", "range", "pitch"}
+# the enum words of an image leaf's `decode:` and `filter:` keys (texture-sort
+# plan §2.6, R6 / R15) — read literally, like `pattern:`'s value
+# Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet is
+# internal: no message prints it. Absent payload facet = UNRESOLVED. `TexTree`
+# marks a value composed by an operation (`mix`).
+TEX_SCALAR, TEX_COLOUR, TEX_TREE = "TexScalar", "TexColour", "TexTree"
+# The named heads that compose textures (plan §2.0). `*`, `+` and `-` compose
+# them too, as infix operators. The Rust twin is `sem::TEX_OP_HEADS`.
+TEX_OP_HEADS = ("mix", "smoothstep", "clamp", "remap")
+# The `E-SORT` hint for a constant field of a texture map: the spelling that
+# computes the value, or the construct that owns a value that varies.
+_CONST_FIELD_HINT = {
+    "smoothstep": "A param that varies has its own domain; an animated value "
+                  "takes an Ease (`sine`).",
+    "clamp": "Write `min(max(x, lo), hi)` for a number.",
+    "remap": "Write `lo + (hi - lo) * x` for a number.",
+}
+TEXTURE_DECODES = ("srgb", "linear")
+TEXTURE_FILTERS = ("linear", "nearest")
 # `chart` = the surface's OWN parameterization (geometry-following UVs baked from
 # the region's flat/cylinder chart at realize; seam-correct wrap on the periodic
 # axis of a wall). `box`/`triplanar`/`generated` are world-space projections.
@@ -336,6 +327,7 @@ POSITIONAL_OK = {
     "disc", "quad", "square", "ngon", "plane", "circle", "rect", "annulus", "sector",
     "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment", "pivot",
     "deg", "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "min", "max",
+    "turns",
 }
 # field-access boundary-edge roles on constructed open Surfaces (sweep/loft/revolve);
 # typed as Paths — which physical edge is the backend's job, like `planar on …` (§10).
@@ -354,8 +346,11 @@ DISTRIBUTIVE_UNARY = {"bevel", "round", "offset", "extrude", "thicken", "shell",
 # raise — §4.2); the rest (extrude/thicken/revolve/shell) raise/fold and drop rig.
 RIG_PRESERVING_UNARY = {"bevel", "round", "offset", "double_sided"}
 # bevel/round corner-treatment policy: enum keys whose bare-word value is a literal
-POLICY_ENUM_KEYS = {"corner", "cap", "ends", "facing"}
+POLICY_ENUM_KEYS = {"corner", "cap", "ends", "facing", "made"}
 # special `@` coords on a Solid (centre / axis anchors) — keywords, not references
+# What `axis(…)` cannot read a line off. A Point/Frame stays off the list: a
+# `point(…)` infers as a Frame and is a legal direction (eval refuses the rest).
+_AXIS_ARG_REFUSED = {SOLID, SURFACE, GROUP, FRAMESET} | NUMERIC
 SOLID_AT_COORDS = {"center", "centre", "centroid", "axis"}
 # opt-in style profiles (bundles of rules)
 STYLE_PROFILES = {
@@ -428,6 +423,16 @@ class Checker:
         # top-level let name -> defining expr, so a bound range (`let dom = 0..π/2`)
         # referenced from a domain position resolves its endpoints (§3.6).
         self._top_lets: Dict[str, A.Node] = {}
+        # top-level fn name -> its statement, and one {name: stmt/expr} frame per open
+        # block for block-local fns and lets — read by the E-SHADOW-HEAD value rules
+        # (`_fn_stmt`, `_fn_valued`), which need a fn's parameters and a let's value.
+        self._top_fns: Dict[str, A.FnStmt] = {}
+        self._block_fns: List[Dict[str, A.FnStmt]] = []
+        self._block_lets: List[Dict[str, A.Node]] = []
+        # ids of the easing-word `Name` nodes at an Ease position of the `ease:`
+        # value being checked (`_easing.ease_position_words`); `_inf_Name` types
+        # each one `Ease` before it consults the scope.
+        self._ease_words: set = set()
 
     # -- diagnostics --
     def err(self, code, msg, node):
@@ -460,15 +465,13 @@ class Checker:
         host = e.clause_expr.get("on")
         if host is None:
             return
-        # resolve the host's head (following one let/surface binding hop) and whether
+        # resolve the host's head (through its let/surface names) and whether
         # it is a `faces from X` PROVENANCE selector — that is a Group(Surface), but a
         # mount on it selects the single provenance face (a halfspace cut face charts
         # analytically; a general cutter E-CAPs at build with a steer), so it passes
         # the Surface gate (§10).
-        hcall = host if isinstance(host, A.Call) else None
-        if hcall is None and isinstance(host, A.Name) and self._sd is not None:
-            _rhs = refgraph.defmap(self._sd).get(host.id)
-            hcall = _rhs if isinstance(_rhs, A.Call) else None
+        rhs = refgraph.follow(host, refgraph.defmap(self._sd) if self._sd else {})
+        hcall = rhs if isinstance(rhs, A.Call) else None
         hd = hcall.head if hcall is not None else None
         is_faces_prov = (hcall is not None and hd == "faces"
                          and hcall.clause_expr.get("from") is not None)
@@ -481,15 +484,9 @@ class Checker:
         if ht.has(CLOSED):
             self.err("E-CAP", "a closed shell (`∂ solid`) has no single chart — select "
                      "one face to mount on (§3.8)", e)
-        # (polar gap/spread rejection now lives in _inf_Call via COMBINATOR_PARAMS)
-        # statically-decidable charted/metric cases keyed off the host's head word —
-        # following one `let`/`surface` binding hop (`surface f = conical on …` then
-        # `grid … on f`) so the selector is seen even when it is named.
-        hd = host.head if isinstance(host, A.Call) else None
-        if hd is None and isinstance(host, A.Name) and self._sd is not None:
-            rhs = refgraph.defmap(self._sd).get(host.id)
-            if isinstance(rhs, A.Call):
-                hd = rhs.head
+        # (the gate in _inf_Call refuses polar gap/spread)
+        # statically-decidable charted/metric cases keyed off the host's head word
+        # (`hd`, so `surface f = conical on …` then `grid … on f` is seen too).
         _hk = vocab.prim_kind(hd) if hd else None
         if _hk is not None and vocab.is_flat_surface_kind(_hk) \
                 and not vocab.is_chartable_flat_kind(_hk):    # annulus (holed) / sector
@@ -569,21 +566,29 @@ class Checker:
             bodies = ofx.items
         # classify by the FIRST entry: a legible flat profile → a distributed mark;
         # opaque (→ runtime) or a legible Solid (→ seat bank) defers to the seat path.
-        first = bodies[0]
+        def bare(n):                       # `profile |> round(r)` is still a profile
+            while isinstance(n, A.Pipe) and isinstance(n.right, A.Call) \
+                    and n.right.head == "round":
+                n = n.left
+            return n
+        first = bare(bodies[0])
         head0 = vocab.prim_kind(first.head) if isinstance(first, A.Call) else None
         if head0 is None or not vocab.is_flat_surface_kind(head0):
             return None
         # every entry must then be a `disc`/`quad` profile — mixed KINDS are allowed
         # (the runtime carries each mark's own footprint), only non-profiles error.
         for body in bodies:
+            full, body = body, bare(body)
             head = vocab.prim_kind(body.head) if isinstance(body, A.Call) else None
+            if full is not body:
+                head = f"rounded {head}"
             if isinstance(body, A.Call) and "on" in body.clause_expr:
                 self.err("E-CAP", "a mark inside `<layout> on S of {…}` already has its "
                          "own `on <face>` — drop it; the layout hosts it in S's chart "
                          "(§3.9)", e)
             elif head not in ("disc", "quad"):
                 self.err("E-CAP", f"a distributed charted mark takes `disc`/`quad` "
-                         f"profiles for now (an {head} mark is a planned extension) "
+                         f"profiles for now ({head} marks are a planned extension) "
                          f"(§3.9)", e)
         if isinstance(blk, A.Closure):
             self._check_mark_closure_binder(blk, e)
@@ -660,10 +665,25 @@ class Checker:
                     if isinstance(x, A.Node):
                         self._walk_range_chains(x)
 
+    def _walk_unit_divisors(self, n, in_divisor: bool = False):
+        # E-UNIT-DIV: a postfix unit operator (`°`, `◌`) anywhere inside the right
+        # operand of `/`. `1/7◌` parses as `1/(7◌)`, a valid tree with a value no
+        # author means, so the rule is the checker's (GRAMMAR_SPEC §9.1). One
+        # diagnostic per operator, anchored on it.
+        if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS and in_divisor:
+            self.err("E-UNIT-DIV", vocab.unit_divisor_msg(n.op), n)
+        if isinstance(n, A.Bin) and n.op == "/":
+            self._walk_unit_divisors(n.left, in_divisor)
+            self._walk_unit_divisors(n.right, True)
+            return
+        for c in refgraph.child_nodes(n):
+            self._walk_unit_divisors(c, in_divisor)
+
     def run(self, stmts: List[A.Node]) -> CheckResult:
         res = CheckResult(self.name, parsed=True)
         for st in stmts:
             self._walk_range_chains(st)
+            self._walk_unit_divisors(st)
         # pre-bind top-level fns/lets/imports so order doesn't matter
         for st in stmts:
             # Every FILE-SCOPE binding runs the SAME shadow battery a shape-body
@@ -685,6 +705,7 @@ class Checker:
             elif isinstance(st, A.FnStmt):
                 self._flag_binding_shadows(st.name, st, "fn")
                 self.bind(st.name, "fn", self.ann_type(st.ret))
+                self._top_fns[st.name] = st
             elif isinstance(st, A.LetStmt):
                 self._flag_binding_shadows(st.name, st, "let")
                 self.bind(st.name, "let", ANY)
@@ -714,6 +735,7 @@ class Checker:
             elif isinstance(st, A.FnStmt):
                 self.check_fn(st)
             elif isinstance(st, A.LetStmt):
+                self._let_fn_shadow(st)
                 ty = self.infer(st.expr)
                 self.check_let_ann(st, ty)
                 self.scopes[0][st.name] = ("let", self._mint_let_sort(st, ty))
@@ -729,6 +751,12 @@ class Checker:
                 b = self.scopes[0].get(st.name)
                 if b is not None:
                     self.export_types[st.name] = b[1]
+        # the decode elaboration (texture-sort plan §2.6, R15): one pure pass per file
+        elab = _texdecode.elaborate(
+            stmts, {a: _texdecode.of_module(m) for a, m in self.module_defs.items()},
+            path=self.name)
+        for code, msg, node in elab.diagnostics:
+            self.err(code, msg, node)
         res.diagnostics = self.diags
         return res
 
@@ -846,6 +874,21 @@ class Checker:
         elif want in NUMERIC and ty.sort not in NUMERIC and ty.sort not in ("Any", EMPTY):
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
+        elif want in (TEXTURE, MATERIAL) and not self._appearance_ann_ok(want, ty):
+            self.err("E-SORT",
+                     f"'{st.name}' annotated {st.ann} but RHS is {ty.sort}", st)
+
+    @staticmethod
+    def _appearance_ann_ok(want: str, ty: Type) -> bool:
+        """The values a `Texture` or `Material` annotation admits (the texture-sort
+        plan, step 0; before it the checker did not test these two rows, so
+        `let w: Texture = cube(1)` checked clean). A Texture row also admits a
+        number and a Vec: the plan lifts a constant to `Texture{Const, P}`, so a
+        refusal here would only be withdrawn at step 2. A Material row admits
+        only a Material."""
+        if ty.sort in ("Any", EMPTY, want):
+            return True
+        return want == TEXTURE and (ty.sort in NUMERIC or ty.sort == VEC)
 
     def _mint_let_sort(self, st: A.LetStmt, ty: Type) -> Type:
         """A `let x: <numeric-kind> = …` annotation MINTS the declared numeric sort
@@ -904,9 +947,18 @@ class Checker:
     # reasons about a builtin the program never calls. Keeping it as one predicate is
     # the point: it used to be an ad-hoc `lookup(h) is None` guard on `cap` alone, and
     # every other head-keyed rule silently disagreed with the evaluator.
+    # Two binding forms would capture a head in call position: a `fn` (the call
+    # runs it) and a file-scope `shape` (the call instances it — the evaluator
+    # resolves a shape call before every other head, `call()` →
+    # `_resolved_subshape_call`). Since 2026-10-21 both are E-SHADOW-HEAD when the
+    # name is an operation head, and both evaluators refuse them; this predicate
+    # still decides the typing after the refusal, and the shadowing of a NON-head
+    # word (`fn sin`). A `part`/`let`/param/anchor is not callable.
     def _head_shadowed(self, name: str) -> bool:
         b = self.lookup(name)
-        if b is not None and b[0] == "fn":
+        if b is not None and b[0] in ("fn", "shape"):
+            return True
+        if b is None and name in self.shape_defs:
             return True
         # AST fallback: the static passes (`check_instances`, `_first_geom_use`, the
         # `_subject_*` port scans) walk a shape body directly, so don't depend on
@@ -925,12 +977,96 @@ class Checker:
         return h in _GEOM_PRIM_HEADS and not self._head_shadowed(h)
 
     def _shadow_head(self, name, node, kind):
-        # W-SHADOW-HEAD: shadows a built-in operator / combinator / selector head.
-        if name in _OPERATOR_HEADS:
-            self.err("W-SHADOW-HEAD",
-                     f"{kind} '{name}' shadows the built-in `{name}` operator — the "
-                     f"declaration wins in scope, so `{name}` reads as a call to that "
-                     f"head here. Rename it to what it is (e.g. `body`, `chassis`).", node)
+        # E-SHADOW-HEAD (RATIFIED by Alex, 2026-10-21): a CALLABLE binding may not
+        # take the name of a built-in head. The declaration forms are a `fn` (a call
+        # runs it) and a file-scope `shape` (a call instances it). The value forms —
+        # a `let` whose value is a fn, a parameter that receives one — are refused
+        # where the value is known (`_let_fn_shadow`, `_fn_arg_shadow`). A
+        # `part`/`let`/param/anchor is not callable: a call `name(…)` beside it is
+        # still the built-in, so it keeps the name with no diagnostic (DECISIONS.md).
+        if name in _OPERATOR_HEADS and kind in _CALLABLE_KINDS:
+            self.err("E-SHADOW-HEAD", vocab.shadow_head_msg(kind, name), node)
+
+    def _fn_valued(self, x, seen=None) -> bool:
+        """Is `x` a fn VALUE — a name bound to a `fn`, or to a `let` whose value is
+        one (transitively)? The Python evaluator binds such a value as a `FnVal`, so
+        a call through the name runs the fn (`_maybe_fn`)."""
+        if not isinstance(x, A.Name):
+            return False
+        seen = set() if seen is None else seen
+        if x.id in seen:
+            return False
+        seen.add(x.id)
+        b = self.lookup(x.id)
+        if b is None:
+            return False
+        if b[0] == "fn":
+            return True
+        if b[0] != "let":
+            return False
+        for frame in reversed(self._block_lets):
+            if x.id in frame:
+                return self._fn_valued(frame[x.id], seen)
+        ex = self._resolve_let_expr(x.id)
+        return ex is not None and self._fn_valued(ex, seen)
+
+    def _let_fn_shadow(self, st: A.LetStmt, kind: str = "let"):
+        """E-SHADOW-HEAD on a `let <head> = <fn>`: the let holds a fn, so it is
+        callable (`let cube = big` makes `cube(1)` run `big` in the evaluator)."""
+        if st.name in _OPERATOR_HEADS and self._fn_valued(st.expr):
+            self.err("E-SHADOW-HEAD", vocab.shadow_head_msg(kind, st.name), st)
+
+    def _fn_stmt(self, name):
+        """The `fn` statement a call `name(…)` resolves to: a block-local fn first,
+        then the current shape body, then file scope."""
+        for frame in reversed(self._block_fns):
+            if name in frame:
+                return frame[name]
+        if self._sd is not None:
+            for s in self._sd.body:
+                if isinstance(s, A.FnStmt) and s.name == name:
+                    return s
+        return self._top_fns.get(name)
+
+    def _closure_arg_shadow(self, e: A.Call, blk: A.Closure):
+        """E-SHADOW-HEAD on a closure binder named after a head that receives a fn
+        value: `map([big, small]) of { cube -> cube(1) }` binds each list element,
+        so the binder is callable. A list literal (or a `let` of one) is the one
+        provider whose elements can be fn values."""
+        if e.head != "map" or not e.pos or not blk.params:
+            return
+        pn = blk.params[0][0]
+        if pn not in _OPERATOR_HEADS:
+            return
+        dom = e.pos[0]
+        if isinstance(dom, A.Name):
+            b = self.lookup(dom.id)
+            dom = self._resolve_let_expr(dom.id) if b is not None and b[0] == "let" else None
+        if isinstance(dom, A.ListLit) and any(self._fn_valued(it) for it in dom.items):
+            self.err("E-SHADOW-HEAD", vocab.shadow_head_msg("closure arg", pn), blk)
+
+    def _fn_arg_shadow(self, e: A.Call, h: str):
+        """E-SHADOW-HEAD on a fn PARAMETER named after a head that receives a fn
+        value: inside the body the parameter is then callable. Arguments match the
+        evaluator's `call_fn` — a named argument first, else the positional slot."""
+        st = self._fn_stmt(h)
+        if st is None:
+            return
+        for i, (pn, _ann) in enumerate(st.params):
+            if pn not in _OPERATOR_HEADS:
+                continue
+            a = e.named.get(pn) if pn in e.named else (e.pos[i] if i < len(e.pos) else None)
+            if a is not None and self._fn_valued(a):
+                self.err("E-SHADOW-HEAD", vocab.shadow_head_msg("fn arg", pn), e)
+
+    def _check_fn_args(self, e: A.Call, h: str):
+        """E-ARG for an argument of a user `fn` that has no parameter (AF-114)."""
+        st = self._fn_stmt(h)
+        if st is not None:
+            msg = vocab.fn_args_error(h, [p for p, _ann in st.params], len(e.pos), e.named,
+                                      words=list(e.clause_expr) + list(e.blocks))
+            if msg is not None:
+                self.err("E-ARG", msg, e)
 
     def _shadow_const(self, name, node, kind):
         # W-NAME-CONST: shadows a built-in constant (pi, tau, …, true/false).
@@ -966,6 +1102,10 @@ class Checker:
         # E-BIND (F17): a cond-3 continuation word bound as a name. HARD, and it
         # fires even in libraries — a reserved word is unbindable everywhere, not
         # a stylistic shadow.
+        if name in vocab.UNBUILT:
+            self.err("E-BIND",
+                     f"{kind} '{name}' is a reserved word of the language, for a "
+                     f"construct that is not built yet. Rename it (name what it is).", node)
         if name in _RESERVED_BIND:
             self.err("E-BIND",
                      f"{kind} '{name}' is a reserved clause word — it continues a "
@@ -974,16 +1114,18 @@ class Checker:
 
     def _flag_binding_shadows(self, name, node, kind):
         """Every binding-name shadow lint for one declared `name` (`kind` labels it in
-        the message). The HARD reserved-word check fires always; the SHADOW lints are
-        SKIPPED for imported modules (`self.library`): a library's names aren't the
-        author's to rename, and a warning on code you didn't write is just confusing —
-        so those stop at the import boundary."""
+        the message). The HARD checks fire always — the reserved word (E-BIND) and the
+        callable head name (E-SHADOW-HEAD), so a library `fn cube` reaches its
+        importer as E-IMPORT. The SHADOW lints are SKIPPED for imported modules
+        (`self.library`): a library's names aren't the author's to rename, and a
+        warning on code you didn't write is just confusing — so those stop at the
+        import boundary."""
         if not name:
             return
         self._reserved_bind(name, node, kind)
+        self._shadow_head(name, node, kind)
         if self.library:
             return
-        self._shadow_head(name, node, kind)
         self._shadow_const(name, node, kind)
         self._shadow_result(name, node)
         self.flag_label_name(name, node)
@@ -1059,6 +1201,7 @@ class Checker:
         self.check_where_rest(sd)
         self.check_dof_units(sd)
         self.check_travel_seg(sd)
+        self.check_seat_turn(sd)
         self.check_style(sd)
         self.pop()
 
@@ -1648,7 +1791,8 @@ class Checker:
          "sweep", "loft", "bridge", "hull", "section", "fill", "faces", "edges", "double_sided",
          "union", "intersect", "difference", "weld", "smoothmin",
          "mirror", "panel", "inset", "fracture", "connect", "scale",
-         "point", "segment", "axis", "pivot", "group", "material", "texture", "finish"}
+         "point", "segment", "axis", "pivot", "group", "material", "texture", "pattern", "mix",
+         "smoothstep", "clamp", "remap", "finish"}
         | vocab.STAMP_HEADS | vocab.RIGID_HEADS | vocab.PATH_HEADS | set(vocab.SCALAR_FNS))
 
     @staticmethod
@@ -1857,6 +2001,9 @@ class Checker:
             return n.id
         if isinstance(n, A.Unary) and n.op == "neg":
             return "-" + self._render(n.operand)
+        if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS:
+            x = self._render(n.operand)
+            return (x if isinstance(n.operand, A.Num) else f"({x})") + n.op
         if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
             return f"{self._render(n.left)} {n.op} {self._render(n.right)}"
         if isinstance(n, A.FieldAcc):
@@ -2363,7 +2510,7 @@ class Checker:
         d = _math.hypot(off[0], off[1])
         if certain and d > 1e-9:
             # full turn? (no explicit angle, or a literal `tau` / 6.28…)
-            ang = e.pos[1] if len(e.pos) > 1 else None
+            ang = e.pos[1] if len(e.pos) > 1 else e.named.get("angle")
             full = (ang is None
                     or (isinstance(ang, A.Name) and ang.id == "tau")
                     or (isinstance(ang, A.Num) and abs(ang.val - 2 * _math.pi) < 1e-2))
@@ -2399,6 +2546,7 @@ class Checker:
                 self.err("E-CONSTR",
                          f"`where` must be a boolean predicate, got {ty.sort} (§11)", st)
         elif isinstance(st, A.LetStmt):
+            self._let_fn_shadow(st)
             ty = self.infer(st.expr)
             self.check_let_ann(st, ty)
             self.scopes[-1][st.name] = ("let", self._mint_let_sort(st, ty))
@@ -2504,7 +2652,20 @@ class Checker:
                 self.err("E-CONSTR",
                          f"animate '{st.name}': {label}: must be positive", node)
         if st.ease is not None:
-            ety = self.infer(st.ease)
+            # An easing word at an Ease position names its curve, not a binding
+            # of the same name (RATIFIED by Alex 2026-10-21; `easing.py`). When a
+            # binding of that name is in scope, the word does NOT read it, so
+            # W-EASE-WORD names the binding the author cannot reach here.
+            words = _easing.ease_position_words(st.ease)
+            for w in words:
+                b = self.lookup(w.id)
+                if b is not None:
+                    self.err("W-EASE-WORD", _easing.ease_word_msg(w.id, b[0]), w)
+            self._ease_words = {id(w) for w in words}
+            try:
+                ety = self.infer(st.ease)
+            finally:
+                self._ease_words = set()
             if ety.sort not in ("Any", EASE):
                 self.err("E-SORT",
                          f"animate '{st.name}': ease: must be an Ease curve "
@@ -2664,6 +2825,7 @@ class Checker:
                      f"argument. Drive a transform with it, or leave it an "
                      f"un-animated build `param` (set at build only).", st)
             return
+        self._check_anim_texture(sd, st, tainted)
         # Past E-ANIM the channel only drives rigid transforms — but it's a PARAM,
         # so NO joint carries it: it's HAND-ROLLED articulation, animated by
         # rebuilding the mesh per frame. When the param drives transforms on a
@@ -2759,7 +2921,8 @@ class Checker:
                 if s.dof_name:
                     joint_chan.add(s.dof_name)
                 if s.dof_expr is not None:
-                    coupled |= refgraph.ref_closure(sd, s.dof_expr)
+                    coupled |= refgraph.ref_closure(sd, s.dof_expr, None,
+                                                    refgraph.fnmap(sd))
         geom = []
         for s in sd.body:
             if not isinstance(s, A.AnimateStmt):
@@ -2779,27 +2942,49 @@ class Checker:
                      f"about anchors): the rig animates them all at once.",
                      geom[1][1])
 
-    def _scalar_folder(self, sd: A.ShapeDef):
+    def _infer_lone_list(self, e, h):
+        """Infer the operands of `e`; a list beside another operand is E-ARG (`LONE_LIST`)."""
+        sorts = [self.infer(p).sort for p in e.pos]
+        if h in vocab.LONE_LIST and len(sorts) > 1 and GROUP in sorts:
+            self.err("E-ARG", vocab.lone_list_error(h), e)
+
+    def _scalar_folder(self, sd: A.ShapeDef, exact: bool = False):
         """Best-effort literal folder at the shape's REST environment (param
         defaults + `let` values + constants), over arithmetic / comparisons /
         the scalar math fns.  Returns fold(node, seen) -> value | None.
         Shared by W-WHERE-REST and the static-geometry lints (I-TRAVEL-SEG) —
-        one notion of "what the checker can read off the source"."""
+        one notion of "what the checker can read off the source".
+
+        `exact=True` folds on the VALUE LAYER (`W-ZFIGHT` Part 2): a literal
+        is the exact value of its text, a constant is `exactnum.const`, and
+        arithmetic, comparisons and the math fns are the evaluator's
+        (`exactnum.MATH1` / `MATH2`), so the lint decides a tie as the
+        evaluator does. W-WHERE-REST asks for it; the static-geometry lints
+        stay f64."""
+        const = self._const_x if exact else self._const
         env = {}
         for st in sd.body:
             if isinstance(st, A.ParamStmt):
-                v = self._const(st.default)
+                v = const(st.default)
                 if v is not None:
                     env[st.name] = v
         lets = {st.name: st.expr for st in sd.body if isinstance(st, A.LetStmt)}
 
+        def num(v):
+            # a comparison result under arithmetic is the integer 1 / 0
+            return _XN.Exact.rat(int(v)) if exact and isinstance(v, bool) else v
+
         def fold(n, seen):
             if isinstance(n, A.Num):
-                return n.val
+                return self._lit_x(n) if exact else n.val
             if isinstance(n, A.Name):
                 if n.id in env:
                     return env[n.id]
                 if n.id in CONSTS:
+                    if exact:
+                        x = _XN.const(n.id)
+                        if x is not None:
+                            return x
                     return CONSTS[n.id]
                 b = vocab.BOOLS.get(n.id)
                 if b is not None:
@@ -2809,11 +2994,16 @@ class Checker:
                 return None
             if isinstance(n, A.Unary) and n.op == "neg":
                 x = fold(n.operand, seen)
-                return None if x is None else -x
+                return None if x is None else -num(x)
+            if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS:
+                x = fold(n.operand, seen)
+                fn1 = (_XN.MATH1 if exact else vocab.MATH1)[vocab.UNIT_OPS[n.op]]
+                return None if x is None else fn1(num(x))
             if isinstance(n, A.Bin):
                 a, b = fold(n.left, seen), fold(n.right, seen)
                 if a is None or b is None or isinstance(a, bool) != isinstance(b, bool):
                     return None
+                a, b = num(a), num(b)
                 try:
                     return {
                         "+": lambda: a + b, "-": lambda: a - b,
@@ -2825,16 +3015,18 @@ class Checker:
                 except (KeyError, ZeroDivisionError):
                     return None
             if isinstance(n, A.Call) and not n.named and not n.blocks:
-                fn1 = vocab.MATH1.get(n.head)
-                fn2 = vocab.MATH2.get(n.head)
+                fn1 = (_XN.MATH1 if exact else vocab.MATH1).get(n.head)
+                fn2 = (_XN.MATH2 if exact else vocab.MATH2).get(n.head)
                 args = [fold(a, seen) for a in n.pos]
                 if any(a is None for a in args):
                     return None
+                args = [num(a) for a in args]
                 try:
                     if fn1 is not None and len(args) == 1:
                         return fn1(args[0])
-                    if fn2 is not None and len(args) == 2:
-                        return fn2(args[0], args[1])
+                    if fn2 is not None and (len(args) == 2 or n.head in ("min", "max")
+                                            and len(args) > 2):
+                        return functools.reduce(fn2, args)     # `min` and `max` read them all
                 except (ValueError, ZeroDivisionError):
                     return None
             return None
@@ -2928,8 +3120,8 @@ class Checker:
                     return None
                 return ((-r, -r, -ht / 2), (r, r, ht / 2))
             if h == "cone":
-                r0, ht = parg(0, "r_base"), parg(1, "height")
-                r1 = parg(2, "r_top")
+                r0, ht = parg(0, "radius_base"), parg(1, "height")
+                r1 = parg(2, "radius_top")
                 if r0 is None or ht is None:
                     return None
                 r = max(r0, r1 or 0.0)
@@ -2950,8 +3142,8 @@ class Checker:
                     return None
                 return ((-r, -r, 0.0), (r, r, 0.0))
             if h in ("quad", "rect"):
-                w = parg(0, "w")
-                ht = parg(1, "h")
+                w = parg(0, "width")
+                ht = parg(1, "height")
                 if w is None:
                     return None
                 ht = w if ht is None else ht
@@ -3073,6 +3265,40 @@ class Checker:
                      f"corners (end rollers) are wrap points and don't count — "
                      f"rigid pieces pivot there legitimately.", st)
 
+    def check_seat_turn(self, sd: A.ShapeDef):
+        """W-SEAT-TURN — a joint seats its part on a `pivot`/`frame` that has no `up:`, and
+        the default turns the part by a quarter turn (AF-138). A bare joint to a Frame is a
+        mount: the part takes the axes of the frame. With the normal +Z the author expects no
+        turn, but the default `up` is +X, so the +X of the part points to -Y. Not fired where
+        no seat is made (`on`, `by:`, `travel`, one axis of a frame) or for another normal,
+        where a turn is the purpose."""
+        fold = self._scalar_folder(sd)
+        lets = {st.name: st.expr
+                for st in sd.body if isinstance(st, (A.LetStmt, A.AnchorStmt))}
+        for st in sd.body:
+            if not isinstance(st, A.JointStmt) or st.jkind == "travel" \
+                    or st.on is not None or st.by is not None:
+                continue
+            f, seen = st.to, set()
+            while isinstance(f, A.Name) and f.id in lets and f.id not in seen:
+                seen.add(f.id)
+                f = lets[f.id]
+            if not isinstance(f, A.Call) or f.head not in ("pivot", "frame") \
+                    or "up" in f.named or f.clause_expr:
+                continue
+            n = f.named.get("about") if f.head == "pivot" else None
+            n = n if n is not None else f.named.get("normal")
+            v = (0.0, 0.0, 1.0) if n is None and f.head == "pivot" \
+                else self._fold_v3(fold, n)
+            if v is None or v[0] != 0.0 or v[1] != 0.0 or v[2] <= 0.0:
+                continue
+            self.err("W-SEAT-TURN",
+                     f"joint '{st.name}' seats its part on a `{f.head}` with no `up:`. The "
+                     "default turns the part by -90° about +Z: its +X points to -Y. To keep the "
+                     "part as it is built, write `frame(origin: …, normal: (0, 0, 1), "
+                     "up: (0, 1, 0))`, or turn about a line, `to: axis(…)`. To keep the turn, "
+                     "write `up: (1, 0, 0)`", st)
+
     def check_where_rest(self, sd: A.ShapeDef):
         """W-WHERE-REST — a `where` constraint that is FALSE at the shape's own
         rest values.  `where` is the asset's design-space declaration
@@ -3084,7 +3310,7 @@ class Checker:
         comparisons / the scalar math fns); a predicate that folds to False is
         almost certainly an authoring bug.  Non-foldable predicates (free
         geometry values, future measured-extent queries) are skipped."""
-        fold = self._scalar_folder(sd)
+        fold = self._scalar_folder(sd, exact=True)
         for st in sd.body:
             if not isinstance(st, A.WhereStmt):
                 continue
@@ -3207,6 +3433,74 @@ class Checker:
                 if any(self._refs_any(g, tainted) for g in geom):
                     return call.head
         return None
+
+    def _check_anim_texture(self, sd: A.ShapeDef, st: A.AnimateStmt, tainted: set):
+        """W-ANIM-MATERIAL — the animated param reaches an argument of a
+        `texture(...)` leaf. No realizer animates a texture leaf: Blender does not
+        keyframe one, and the GLB writer animates only emission, emission strength
+        and the flow offset. Before this lint the channel checked clean and every
+        realizer froze the leaf at the param's default (the texture-sort plan,
+        step 0 and §7). The code is the one the realize review already uses for a
+        material channel it does not export, so one name covers one fact."""
+        roots = []
+        for s in sd.body:
+            if isinstance(s, A.LetStmt):
+                roots.append(s.expr)
+            elif isinstance(s, (A.FinishStmt, A.ReliefStmt)) and s.material is not None:
+                roots.append(s.material)
+        heads = ("texture", "pattern") + TEX_OP_HEADS
+
+        def fire(what):
+            self.err("W-ANIM-MATERIAL",
+                     f"animate '{st.name}' reaches {what} — "
+                     f"no realizer animates a texture, so every export "
+                     f"freezes it at the param's default. Drive an "
+                     f"animatable channel (emission, emission_strength, "
+                     f"flow) or a transform instead, or leave the texture "
+                     f"static.", st)
+
+        for root in roots:
+            for call in self._walk_calls(root):
+                if call.head not in heads:
+                    continue
+                args = list(call.pos) + list(call.named.values())
+                if any(self._refs_any(a, tainted) for a in args):
+                    fire(f"a `{call.head}(...)` "
+                         f"{'leaf' if call.head == 'texture' else 'texture'}")
+                    return
+        # The lifted `*`, `+`, `-` (plan step 2): `k * t` with an animated `k` and
+        # a texture `t`. A side is a texture when it holds a texture head, or names
+        # a `let` of this body that does (the closure over the `let`s).
+        lets = {s.name: s.expr for s in sd.body if isinstance(s, A.LetStmt)}
+        texnames: set = set()
+        changed = True
+        while changed:
+            changed = False
+            for name, ex in lets.items():
+                if name not in texnames and (
+                        any(c.head in heads for c in self._walk_calls(ex))
+                        or self._refs_any(ex, texnames)):
+                    texnames.add(name)
+                    changed = True
+
+        def texish(n):
+            return (any(c.head in heads for c in self._walk_calls(n))
+                    or self._refs_any(n, texnames))
+
+        def bins(n):
+            if n is None:
+                return
+            if isinstance(n, A.Bin):
+                yield n
+            for c in self._child_nodes(n):
+                yield from bins(c)
+
+        for root in roots:
+            for b in bins(root):
+                if (b.op in ("+", "-", "*") and (texish(b.left) or texish(b.right))
+                        and self._refs_any(b, tainted)):
+                    fire(f"a texture `{b.op}`")
+                    return
 
     def _stmts_taint(self, stmts, seed: set) -> set:
         """Closure of `seed` over the `let`s of one block/body (like _taint_set,
@@ -3649,6 +3943,140 @@ class Checker:
         name/expr whose inferred sort is Range (a bound range, §3.6)?"""
         return isinstance(it, A.Range) or self.infer(it).sort == RANGE
 
+    @staticmethod
+    def _lit_x(n):
+        """The exact value of a numeric literal (`exactnum.lit`); a synthesized
+        node with no text is its f64 `val`."""
+        if n.text is None:
+            return n.val
+        return _XN.lit(n.text, n.ratio)
+
+    def _const_x(self, n):
+        """`_const` on the value layer (the exact `where` fold): the same
+        nodes, with exact literals, constants and arithmetic."""
+        if n is None:
+            return None
+        if isinstance(n, A.Num):
+            return self._lit_x(n)
+        if isinstance(n, A.Name):
+            if n.id in CONSTS:
+                x = _XN.const(n.id)
+                return CONSTS[n.id] if x is None else x
+            return vocab.BOOLS.get(n.id)
+        if isinstance(n, A.Unary) and n.op == "neg":
+            x = self._const_x(n.operand)
+            return None if x is None else -x
+        if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
+            a, b = self._const_x(n.left), self._const_x(n.right)
+            if a is None or b is None:
+                return None
+            if n.op == "/" and not b:
+                return None
+            try:
+                return {"+": lambda: a + b, "-": lambda: a - b,
+                        "*": lambda: a * b, "/": lambda: a / b}[n.op]()
+            except ZeroDivisionError:
+                return None
+        return None
+
+    def _check_region_round(self, e):
+        """E-CAP for a `round(r)` of a flat region that has no exact outline, where the
+        source shows it. `loft.round_region` decides every other case at build time."""
+        n, scaled = e.pos[0] if e.pos else None, False
+        for _ in range(32):
+            if isinstance(n, A.Name):
+                n = self._resolve_let_expr(n.id)
+            elif isinstance(n, A.Pipe) and isinstance(n.right, A.Call) \
+                    and n.right.head in ("move", "rotx", "roty", "rotz", "rotate", "scale"):
+                scaled = scaled or n.right.head == "scale"
+                n = n.left
+            else:
+                break
+        if isinstance(n, A.Call) and n.head == "hull":
+            self.err("E-CAP", "`round` of a `hull` has no exact outline. Round the shapes "
+                     "inside the hull (§3.4)", e)
+            return
+        if isinstance(n, A.Bin) and n.op in ("∪", "∩") \
+                or isinstance(n, A.Call) and n.head == "weld":
+            self.err("E-CAP", "`round` of a union or an intersection of regions has no exact "
+                     "outline. Round each region before the boolean (§3.4)", e)
+            return
+        if not isinstance(n, A.Call):
+            return
+        if n.head == "sector":
+            self.err("E-CAP", "`round` of a `sector` has no exact outline: an arc meets "
+                     "another edge at a corner. Only a corner between two straight edges "
+                     "has an exact fillet (§3.4)", e)
+            return
+        radius = [*e.pos[1:], *(e.named[k] for k in ("radius", "fillet") if k in e.named)]
+        size = [self._const(p) for p in (*n.pos, *n.named.values())]
+        if n.head not in ("quad", "square", "plane") or scaled or not radius \
+                or n.head == "plane" and set(n.named) - {"size"}:
+            return
+        r = self._const(radius[0])
+        if r is not None and size and None not in size \
+                and 2.0 * r > min(size) * (1.0 + 1e-9):
+            self.err("E-CAP", "`round` does not fit this region: two corners need more than "
+                     "the whole length of the edge between them. Use a smaller radius "
+                     "(§3.4)", e)
+
+    def _written(self, n, anchors: bool = False):
+        """The expression behind a chain of `let` names (and `anchor` names)."""
+        for _ in range(32):
+            if not isinstance(n, A.Name):
+                break
+            d = next((f[n.id] for f in reversed(self._block_lets) if n.id in f), None)
+            if d is None:
+                d = self._resolve_let_expr(n.id)
+            if d is None and anchors and self._sd is not None:
+                d = next((s.expr for s in self._sd.body
+                          if isinstance(s, A.AnchorStmt) and s.name == n.id), None)
+            if d is None:
+                break
+            n = d
+        return n
+
+    def _unbounded(self, n, depth: int = 0) -> bool:
+        """Does the text show a solid that a `halfspace` does not bound?"""
+        n = self._written(n)
+        if depth > 32:
+            return False
+        if isinstance(n, A.Pipe):
+            return self._unbounded(n.left, depth + 1)
+        if isinstance(n, A.Bin):
+            a = self._unbounded(n.left, depth + 1)
+            b = n.op != "∖" and self._unbounded(n.right, depth + 1)
+            return (a and b) if n.op == "∩" else (a or b)
+        if isinstance(n, A.ListLit):
+            return any(self._unbounded(x, depth + 1) for x in n.items)
+        return isinstance(n, A.Call) and (
+            n.head == "halfspace" or n.head in ("field", "mesh", "weld")
+            and any(self._unbounded(x, depth + 1) for x in n.pos))
+
+    def _check_hull_operand(self, n):
+        """Infer the operand of a `hull`, and refuse a value that has no points (§3.6)."""
+        if isinstance(n, A.ListLit):
+            for it in n.items:
+                self._check_hull_operand(it)
+            return
+        t = self.infer(n)
+        while t.sort == GROUP and t.elem is not None:
+            t = t.elem
+        if t.sort in (SOLID, SURFACE) and self._unbounded(n) \
+                or t.sort == SOLID and t.has(FIELD) and t.has(FACES) and not t.has(EDGES):
+            self.err("E-CAP", "`hull` needs a bounded solid, and a `halfspace` has no end. Cut a "
+                     "solid with it first: `hull(s ∩ halfspace(…))` (§3.6)", n)
+        elif t.sort == SURFACE and (t.has(INCIDENT) or t.has(CHARTED)):
+            self.err("E-CAP", "`hull` needs a shape with points of its own, and this is a place on "
+                     "a solid. Use the solid, or a flat shape at that place (§3.6)", n)
+        elif t.sort not in (SOLID, SURFACE, PATH, POINT, VEC, GROUP, "Any", EMPTY):
+            p = self._written(n, anchors=True)
+            # a `fn` under the name `hull` is E-SHADOW-HEAD, and its argument is no operand
+            if not (isinstance(p, A.Call) and p.head == "point") \
+                    and not self._fn_valued(A.Name(0, 0, id="hull")):
+                self.err("E-SORT", "`hull` takes solids, flat regions, paths and points, in one "
+                         f"list — got {t.sort} (§3.6)", n)
+
     def _const(self, n):
         """Best-effort constant fold of a literal numeric expr; None if not constant."""
         if n is None:
@@ -3730,13 +4158,13 @@ class Checker:
                           "rect", "elbow", "path")
     _SURF_ANCHOR_HEADS = ("planar", "cylindrical", "spherical", "tubular")
 
-    def _anchor_decl_sort(self, expr):
+    def _anchor_decl_sort(self, expr, dm):
         """Best-effort syntactic SORT of an anchor declaration's expr — the
         port's kind as its interface. None = opaque (the checker stays silent,
-        eval is the truth)."""
-        e = expr
+        eval is the truth). `dm` holds the bindings of the shape that declares it."""
+        e = refgraph.follow(expr, dm)
         while isinstance(e, A.Pipe):     # ports ride pipes; transforms keep sort
-            e = e.left
+            e = refgraph.follow(e.left, dm)
         if isinstance(e, A.At):          # sampling a chart/path → a placement
             return FRAME
         if isinstance(e, A.Call):
@@ -3772,7 +4200,7 @@ class Checker:
                     a = next((s for s in sd2.body if isinstance(s, A.AnchorStmt)
                               and s.name == nm), None)
                     if a is not None:
-                        srt = self._anchor_decl_sort(a.expr)
+                        srt = self._anchor_decl_sort(a.expr, refgraph.defmap(sd2))
                         if srt in (AXIS, PATH):
                             return T(srt, FRAMED)
                         if srt is not None:
@@ -4218,10 +4646,11 @@ class Checker:
             return None
         a = next((s for s in sd.body if isinstance(s, A.AnchorStmt)
                   and s.name == port), None)
-        if a is None or not isinstance(a.expr, A.Call):
+        expr = refgraph.follow(a.expr, refgraph.defmap(sd)) if a is not None else None
+        if not isinstance(expr, A.Call):
             return None
         return {"frame": "frame", "pivot": "frame",
-                "axis": "axis", "point": "point"}.get(a.expr.head)
+                "axis": "axis", "point": "point"}.get(expr.head)
 
     def _module_shape_def(self, alias: str, member: str):
         """The ShapeDef an import alias exports under `member`, or None."""
@@ -4728,6 +5157,8 @@ class Checker:
     def _inf_Name(self, e: A.Name) -> Type:
         if e.id in ("x", "y", "z"):
             return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
+        if id(e) in self._ease_words:
+            return T(EASE)     # an easing word at an Ease position: the curve
         b = self.lookup(e.id)
         if b is not None:      # a DECLARED name shadows built-in constants —
             return b[1]        # same order as Env.lookup (W-NAME-CONST warns)
@@ -4751,7 +5182,7 @@ class Checker:
         # they're reserved constructors, not values — guide instead of "unresolved".
         if e.id == "material":
             self.err("E-ARG", "material needs at least one channel, e.g. "
-                     "`material base_color:(0.6,0.6,0.65) roughness:0.4`", e)
+                     "`material base_colour:(0.6,0.6,0.65) roughness:0.4`", e)
             return T(MATERIAL)
         if e.id == "texture":
             self.err("E-ARG", "texture needs a source, e.g. "
@@ -4806,8 +5237,12 @@ class Checker:
 
     def _inf_Unary(self, e: A.Unary) -> Type:
         if e.op == "neg":
-            return self.infer(e.operand)
+            t = self.infer(e.operand)
+            appearance = self._appearance_arith("-", t, ANY, e, unary=True)
+            return t if appearance is None else appearance
         if e.op == "∂":
+            if isinstance(e.operand, A.VecLit):       # `boundary(a, b)`
+                self.err("E-ARG", vocab.signature_error("boundary", len(e.operand.items)), e)
             t = self.infer(e.operand)
             if t.sort == SOLID:
                 # the solid's own boundary surface — incident by definition
@@ -4825,6 +5260,12 @@ class Checker:
                     return T(EMPTY)
                 return T(POINT)
             return ANY
+        if e.op in vocab.UNIT_OPS:
+            # the sort rule of the function the operator denotes (`deg`, `turns`)
+            t = self.infer(e.operand)
+            if t.sort not in (SCALAR, "Any", EMPTY, *NUMERIC):
+                self.err("E-SORT", f"`{e.op}` takes scalar args, got {t.sort}", e)
+            return T(SCALAR)
         return ANY
 
     def _inf_FieldAcc(self, e: A.FieldAcc) -> Type:
@@ -5046,17 +5487,26 @@ class Checker:
         # result expression whose type is the block's type. Parser guarantees
         # only LetStmt/FnStmt appear in stmts (no emittable nodes).
         self.push()
-        for st in e.stmts:
-            self._flag_binding_shadows(getattr(st, "name", None), st,
-                                       _STMT_KIND.get(type(st).__name__, "let"))
-            if isinstance(st, A.LetStmt):
-                ty = self.infer(st.expr)
-                self.check_let_ann(st, ty)
-                self.scopes[-1][st.name] = ("let", self._mint_let_sort(st, ty))
-            elif isinstance(st, A.FnStmt):
-                self.bind(st.name, "fn", self.ann_type(st.ret) if st.ret else ANY)
-                self.check_fn(st)
-        rty = self.infer(e.result)
+        self._block_fns.append({})
+        self._block_lets.append({})
+        try:
+            for st in e.stmts:
+                self._flag_binding_shadows(getattr(st, "name", None), st,
+                                           _STMT_KIND.get(type(st).__name__, "let"))
+                if isinstance(st, A.LetStmt):
+                    self._let_fn_shadow(st)
+                    ty = self.infer(st.expr)
+                    self.check_let_ann(st, ty)
+                    self.scopes[-1][st.name] = ("let", self._mint_let_sort(st, ty))
+                    self._block_lets[-1][st.name] = st.expr
+                elif isinstance(st, A.FnStmt):
+                    self.bind(st.name, "fn", self.ann_type(st.ret) if st.ret else ANY)
+                    self._block_fns[-1][st.name] = st
+                    self.check_fn(st)
+            rty = self.infer(e.result)
+        finally:
+            self._block_lets.pop()
+            self._block_fns.pop()
         self.pop()
         return rty
 
@@ -5134,6 +5584,9 @@ class Checker:
             lr, rr = lt.sort == RANGE, rt.sort == RANGE
             if lr or rr:
                 return self._inf_range_arith(e, lt, rt, lr, rr)
+            appearance = self._appearance_arith(e.op, lt, rt, e)
+            if appearance is not None:
+                return appearance
             # arithmetic over numerics — KIND ARITHMETIC (opsem §3.8 "DOF units
             # by sort", generalized to every numeric-kind binary op —
             # DECISIONS.md 2026-07-29, single-sourced through
@@ -5187,6 +5640,12 @@ class Checker:
                     other = rt if lv else lt
                     if _permissive(other):
                         return T(VEC)
+                    if other.sort == POINT:
+                        self.err("E-SORT",
+                                 f"'{e.op}' has no {lt.sort} {e.op} {rt.sort} form — a "
+                                 f"point is the same tuple as a vector, so annotate the "
+                                 f"value `Vec` to compute with it (§3.3)", e)
+                        return T(VEC)
                     self.err("E-SORT",
                              f"'{e.op}' has no Vec {e.op} Scalar form — add a Vec, "
                              f"e.g. `v {e.op} (d, d, d)` if a uniform shift is meant "
@@ -5221,6 +5680,95 @@ class Checker:
                 return T(_units.kind_join(e.op, lt.sort, rt.sort))
             return T(SCALAR)
         return ANY
+
+    @staticmethod
+    def _tex_payload_of(t: Type):
+        """(ok, payload) of one texture operand of a known type. A
+        Texture gives its payload facet (None = unresolved); a number lifts to a
+        constant Scalar; a tuple lifts to an unresolved constant (plan §2.5).
+        `Any` is permissive and unresolved. Any other sort is not ok."""
+        if t.sort == TEXTURE:
+            return True, (TEX_SCALAR if TEX_SCALAR in t.facets
+                          else TEX_COLOUR if TEX_COLOUR in t.facets else None)
+        if t.sort in NUMERIC:
+            return True, TEX_SCALAR
+        if t.sort in (VEC, "Any"):
+            return True, None
+        return False, None
+
+    @staticmethod
+    def _tex_sum_payload(a, b):
+        """The payload of `a + b`, `a - b` and of the two ends of `mix`, for two
+        payloads that do not conflict (plan §2.5). Equal payloads keep it. A
+        Colour fixes an unresolved partner as Colour. A Scalar does NOT fix an
+        unresolved partner: the sum stays unresolved, because the grey embedding
+        `g` is linear, so the slot can still read it either way."""
+        if a == b:
+            return a
+        if TEX_COLOUR in (a, b):
+            return TEX_COLOUR
+        return None
+
+    def _appearance_arith(self, op: str, lt: Type, rt: Type, node,
+                          unary: bool = False) -> Type | None:
+        """`+ - * /` (and unary `-`) with a Texture or Material operand.
+
+        Texture (plan §2.3, §2.5, ruling R5; step 2): `*`, `+` and `-` are the
+        lifted ring operations. `*` needs one RESOLVED Scalar factor (the module
+        action of a scalar field on a payload); a Colour × Colour product waits
+        for the `Colour` sort, and an unresolved factor (an image, a tuple) has
+        no scalar reading of its own here. `+` and `-` need two payloads that
+        agree. `/` and unary `-` are not texture operations. Material: no
+        operator is defined. A refusal returns the appearance operand's own
+        sort, so a channel that reads the result does not cascade."""
+        lx, rx = lt.sort in (TEXTURE, MATERIAL), rt.sort in (TEXTURE, MATERIAL)
+        if not (lx or rx):
+            return None
+        sort = lt.sort if lx else rt.sort
+        if sort == MATERIAL:
+            self.err("E-SORT",
+                     f"'{op}' isn't defined on a Material — a material is a record "
+                     f"of channels, not a number; set each channel in one `material(...)`",
+                     node)
+            return T(sort)
+        if unary:
+            self.err("E-SORT", "unary `-` isn't defined on a Texture — write "
+                     "`-1 * t` for the negated field, or `remap(t, 1, 0)` to "
+                     "invert a [0,1] mask", node)
+            return T(TEXTURE)
+        if op == "/":
+            self.err("E-SORT", "'/' isn't defined on a Texture — multiply by the "
+                     "reciprocal instead: `0.5 * t`", node)
+            return T(TEXTURE)
+        (lok, lp), (rok, rp) = self._tex_payload_of(lt), self._tex_payload_of(rt)
+        if not (lok and rok):
+            other = rt.sort if not rok else lt.sort
+            self.err("E-SORT", f"'{op}' combines a Texture with {other} — a texture "
+                     f"operand is a Texture, a number or a colour (r,g,b)", node)
+            return T(TEXTURE)
+        if op == "*":
+            if lp == TEX_SCALAR:
+                res = rp
+            elif rp == TEX_SCALAR:
+                res = lp
+            else:
+                self.err("E-SORT",
+                         "'*' on textures needs one SCALAR factor — a number, a "
+                         "colourless pattern, `pattern(…)`, or a scalar texture. A "
+                         "colour times a colour (a tint) is not defined yet, and an "
+                         "image or a colour tuple has no scalar reading here: to "
+                         "scale a colour by an image, write "
+                         "`mix((0, 0, 0), colour, mask: image)`", node)
+                return T(TEXTURE, TEX_TREE)
+        else:
+            if lp and rp and lp != rp:
+                self.err("E-SORT",
+                         f"'{op}' on textures needs two operands of one payload: one "
+                         f"is a colour and one a scalar; write the scalar as a grey "
+                         f"colour (g, g, g)", node)
+                return T(TEXTURE, TEX_TREE)
+            res = self._tex_sum_payload(lp, rp)
+        return T(TEXTURE, TEX_TREE, *([res] if res else []))
 
     def _inf_range_arith(self, e: A.Bin, lt: Type, rt: Type, lr: bool, rr: bool) -> Type:
         """`+ - * /` where at least one operand is a Range (§3.6). Endpoint-wise:
@@ -5288,6 +5836,26 @@ class Checker:
                      f"'{opname}' needs a Planar Surface — a curved patch has no shared plane "
                      f"for 2-D CSG (§9.5)", node)
 
+    def _inf_shape_call(self, e: A.Call, h: str) -> Type:
+        """A call to a local `shape` INSTANCES it, optionally binding its DOF/params
+        per instance: leg(hip: f(driver, i)) — the per-instance (tier-2) form."""
+        drivable = self.shape_sigs.get(h, set())
+        for k, v in e.named.items():
+            if k not in drivable:
+                self.err("E-NAME",
+                         f"'{k}' is not a param/DOF of shape '{h}' "
+                         f"(drivable: {', '.join(sorted(drivable)) or 'none'})", e)
+            self.infer(v)
+        sd = self.shape_defs.get(h)
+        if sd is not None:
+            names = [s.name for s in sd.body if isinstance(s, A.ParamStmt)]
+            msg = vocab.fn_args_error(h, names, len(e.pos), [k for k in e.named if k in names],
+                                      "shape", list(e.clause_expr) + list(e.blocks))
+            if msg is not None:
+                self.err("E-ARG", msg, e)
+        for p in e.pos: self.infer(p)
+        return group_of(ANY)
+
     def _inf_Pipe(self, e: A.Pipe) -> Type:
         # a |> f(args)  ==  f(a, args) — inject left as first positional
         right = e.right
@@ -5307,13 +5875,9 @@ class Checker:
     # ---- the big one ----
     # ---- appearance constructors (§ materials) ------------------------------
     def _inf_material(self, e: A.Call) -> Type:
-        """`material base_color:(r,g,b) metallic:_ roughness:_ …` → Material.
+        """`material base_colour:(r,g,b) metallic:_ roughness:_ …` → Material.
         All channels are colon-named & optional; a color channel takes a Vec (rgb in
         0..1) or a Texture; unit channels are numbers in [0,1]."""
-        if e.pos:
-            self.err("E-ARG", "material takes only named channels "
-                     "(e.g. `material base_color:(r,g,b) roughness:0.4`), not positional "
-                     "values", e)
         for k, v in e.named.items():
             if k == "name":
                 # a stable palette/export name (a string), not a shading channel; it
@@ -5322,11 +5886,11 @@ class Checker:
                     self.err("E-SORT", "material 'name' must be a string, e.g. "
                              "name:\"steel\"", v)
                 continue
-            if k not in MATERIAL_CHANS:
-                self.err("E-ARG", f"material has no channel '{k}' "
-                         f"(channels: {', '.join(sorted(MATERIAL_CHANS))})", v)
-                continue
             vt = self.infer(v)
+            if k in ("normal", "emission") and TEX_TREE in vt.facets:
+                self.err("E-TEX-CHANNEL",
+                         f"a composed texture on `{k}:` is not realized yet; step 1 "
+                         f"realizes base_colour, roughness and metallic", v)
             if k in MATERIAL_COLOR_CHANS:
                 if vt.sort not in (VEC, TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a colour (r,g,b) or a "
@@ -5357,13 +5921,6 @@ class Checker:
     def _inf_texture(self, e: A.Call) -> Type:
         """`texture image:"path.png"` (image map) OR `texture pattern:checker scale:8`
         (procedural) → Texture. Exactly one source is required."""
-        if e.pos:
-            self.err("E-ARG", "texture takes only named channels "
-                     "(`texture image:\"…\"` or `texture pattern:checker scale:8`)", e)
-        for k in e.named:
-            if k not in TEXTURE_CHANS:
-                self.err("E-ARG", f"texture has no channel '{k}' "
-                         f"(channels: {', '.join(sorted(TEXTURE_CHANS))})", e.named[k])
         img, pat = e.named.get("image"), e.named.get("pattern")
         if img is None and pat is None:
             self.err("E-ARG", "texture needs a source: `image:\"path\"` or "
@@ -5412,26 +5969,180 @@ class Checker:
             else:
                 self.err("E-SORT", "texture pattern: must be a bare name "
                          f"({', '.join(sorted(TEXTURE_PATTERNS))})", pat)
-        if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
-            self.err("E-SORT", "texture scale: must be a number", e.named["scale"])
-        if "pitch" in e.named:
-            pv = e.named["pitch"]
-            if self.infer(pv).sort not in NUMERIC | {"Any"}:
-                self.err("E-SORT", "texture pitch: must be a length in meters "
-                         "(one band/cell/dot every `pitch` meters)", pv)
-            elif isinstance(pv, A.Num) and pv.val <= 0:
-                self.err("E-ARG", "texture pitch: must be positive — it is the metric "
-                         "repeat length (e.g. `pitch:0.01` = one repeat per cm)", pv)
-            if "scale" in e.named:
-                self.err("E-ARG", "texture: give scale: (repeats across the region) OR "
-                         "pitch: (metric repeat in meters — material grain), not both", e)
+        self._check_tex_scale_pitch(e, "texture")
+        self._check_tex_image_keys(e, img is not None and pat is None)
         if "range" in e.named:
             rv = e.named["range"]
             if not (isinstance(rv, A.VecLit) and len(rv.items) == 2):
                 self.err("E-ARG", "texture range: must be a 2-tuple (lo,hi) remapping the "
                          "pattern's [0,1] output — e.g. `roughness:(texture pattern:noise "
                          "range:(0.35,0.6))`", rv)
-        return T(TEXTURE)
+        if img is not None:
+            return T(TEXTURE)
+        return T(TEXTURE, TEX_COLOUR if "colours" in e.named else TEX_SCALAR)
+
+    def _check_tex_image_keys(self, e: A.Call, image_leaf: bool) -> None:
+        """`decode:` and `filter:` of `texture(image: …)`: enum words read
+        literally, on an image leaf only."""
+        for key, words in (("decode", TEXTURE_DECODES), ("filter", TEXTURE_FILTERS)):
+            v = e.named.get(key)
+            if v is None:
+                continue
+            if not image_leaf:
+                self.err("E-ARG", "`decode:`/`filter:` apply to an image leaf — "
+                         "`texture(image: …)`, not a pattern", v)
+            elif not (isinstance(v, A.Name) and v.id in words):
+                self.err("E-ARG", f"texture {key}: must be `{words[0]}` or "
+                         f"`{words[1]}`", v)
+
+    def _check_tex_scale_pitch(self, e: A.Call, head: str) -> None:
+        """The `scale:` / `pitch:` rules shared by `texture(...)` and `pattern(...)`."""
+        if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
+            self.err("E-SORT", f"{head} scale: must be a number", e.named["scale"])
+        if "pitch" in e.named:
+            pv = e.named["pitch"]
+            if self.infer(pv).sort not in NUMERIC | {"Any"}:
+                self.err("E-SORT", f"{head} pitch: must be a length in meters "
+                         "(one band/cell/dot every `pitch` meters)", pv)
+            elif isinstance(pv, A.Num) and pv.val <= 0:
+                self.err("E-ARG", f"{head} pitch: must be positive — it is the metric "
+                         "repeat length (e.g. `pitch:0.01` = one repeat per cm)", pv)
+            if "scale" in e.named:
+                self.err("E-ARG", f"{head}: give scale: (repeats across the region) OR "
+                         "pitch: (metric repeat in meters — material grain), not both", e)
+
+    def _inf_pattern(self, e: A.Call) -> Type:
+        """`pattern(wave, scale: 8)` — the RAW [0,1] value of a procedural pattern,
+        for use as a mask → Texture. One positional kind word; `scale:` OR `pitch:`
+        only. A coloured or ranged pattern is `texture(pattern: …, colours: …)`."""
+        if isinstance(e.pos[0], A.Name):
+            # the kind is an ENUM word, read literally — never resolved as a binding.
+            if e.pos[0].id not in TEXTURE_PATTERNS:
+                self.err("E-ARG", f"unknown pattern '{e.pos[0].id}' "
+                         f"(one of {', '.join(sorted(TEXTURE_PATTERNS))})", e.pos[0])
+        else:
+            self.err("E-SORT", "pattern kind must be a bare name "
+                     f"({', '.join(sorted(TEXTURE_PATTERNS))})", e.pos[0])
+        self._check_tex_scale_pitch(e, "pattern")
+        return T(TEXTURE, TEX_SCALAR)
+
+    def _tex_arg_payload(self, v: A.Node):
+        """(ok, payload) of one `mix` argument. A Texture gives its payload facet
+        (None = unresolved); a number lifts to a constant Scalar; a tuple lifts to
+        an unresolved constant. Any other sort is not ok."""
+        return self._tex_payload_of(self.infer(v))
+
+    def _inf_mix(self, e: A.Call) -> Type:
+        """`mix(a, b, mask: m)` — the lerp of two textures by a scalar field
+        (texture-sort plan §2.0, §2.5). Two positional arguments and `mask:`."""
+        if "mask" not in e.named:
+            self.err("E-ARG", "mix takes exactly two positional values and `mask:` — "
+                     "`mix(a, b, mask: m)`", e)
+        used = list(e.pos) + list(e.named.values())
+        ends = []
+        for v in e.pos[:2]:
+            ok, pay = self._tex_arg_payload(v)
+            if not ok:
+                self.err("E-SORT", "mix takes textures, numbers or colours (r,g,b)", v)
+            ends.append(pay)
+        for v in used[2:]:
+            if v is not e.named.get("mask"):
+                self.infer(v)
+        m = e.named.get("mask")
+        if m is not None:
+            ok, pay = self._tex_arg_payload(m)
+            if not ok:
+                self.err("E-SORT", "mix takes textures, numbers or colours (r,g,b)", m)
+            elif pay == TEX_COLOUR:
+                self.err("E-SORT", "the mask of mix must be a scalar field — a pattern "
+                         "without colours:, pattern(…), an image, or a number; an "
+                         "operation never converts a coloured texture", m)
+        res = None
+        if len(ends) == 2:
+            a, b = ends
+            if a and b and a != b:
+                self.err("E-SORT", "mix a and b must have the same payload: one is a "
+                         "colour and one a scalar; write the scalar as a grey colour "
+                         "(g, g, g)", e)
+                res = a
+            else:
+                res = self._tex_sum_payload(a, b)
+        return T(TEXTURE, TEX_TREE, *([res] if res else []))
+
+    def _inf_tex_fn(self, e: A.Call, t0: Type | None = None) -> Type:
+        """`smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` and `remap(t, lo, hi)` —
+        the point-by-point functions of plan §2.0 (step 2). The field comes
+        first, so `t |> smoothstep(lo, hi)` reads left to right; `lo` and `hi`
+        are numbers. `smoothstep` and `clamp` demand a Scalar field: an
+        unresolved field reads as its luminance, and a Colour field is E-SORT
+        (rule 1 of §2.5). `remap` keeps the payload of its field. `t0` is the
+        type of the field when the caller already inferred it (the `remap`
+        dispatch between Ease and Texture)."""
+        h = e.head
+        ft = t0 if t0 is not None else self.infer(e.pos[0])
+        # a number or an (r,g,b) colour is ONE value, not a field: the map of it
+        # is a constant (FIELD FIRST, DECISIONS 2026-10-21). Refused below, after
+        # the bounds, so the GLSL order earns only its own message.
+        const = ft.sort in NUMERIC or ft.sort == VEC
+        ok, pay = self._tex_payload_of(ft)
+        if not ok:
+            self.err("E-SORT", f"the field of {h} must be a texture", e.pos[0])
+        elif pay == TEX_COLOUR and h != "remap":
+            self.err("E-SORT", f"the field of {h} must be a scalar field — a pattern "
+                     f"without colours:, pattern(…), an image, or a number; an "
+                     f"operation never converts a coloured texture", e.pos[0])
+        order = False
+        for v in e.pos[1:3]:
+            vt = self.infer(v)
+            if vt.sort == TEXTURE:
+                order = True
+                self.err("E-SORT", f"{h} takes the field FIRST and then two numbers — "
+                         f"`{h}(t, lo, hi)`; `lo` and `hi` are numbers, not textures", v)
+            elif vt.sort not in NUMERIC and vt.sort != "Any":
+                self.err("E-SORT", f"`lo` and `hi` of {h} must be numbers, got "
+                         f"{vt.sort}", v)
+        if const and not order:
+            self.err("E-SORT", f"the field of {h} must be a texture — a number or a "
+                     f"colour (r,g,b) is one value, so {h} of it is a constant. "
+                     f"{_CONST_FIELD_HINT[h]}", e.pos[0])
+        def lit(v):     # a literal or a negated literal, not a constant fold
+            if isinstance(v, A.Num):
+                return v.val
+            if (isinstance(v, A.Unary) and v.op == "neg"
+                    and isinstance(v.operand, A.Num)):
+                return -v.operand.val
+            return None
+        if (h == "smoothstep" and lit(e.pos[1]) is not None
+                and lit(e.pos[1]) == lit(e.pos[2])):
+            self.err("E-ARG", "smoothstep needs lo ≠ hi — an edge of zero width "
+                     "has no ramp", e)
+        if h == "remap":
+            return T(TEXTURE, TEX_TREE, *([pay] if pay else []))
+        return T(TEXTURE, TEX_TREE, TEX_SCALAR)
+
+    def _inf_ease_map(self, e: A.Call) -> T:
+        """`remap | clamp | smoothstep (e, lo, hi)` with an Ease first: the
+        scalar map lifted over time (opsem §9). The caller already inferred
+        `e`. `lo` and `hi` are numbers; `smoothstep` with literal `lo == hi` is
+        E-ARG, as for a texture. The Rust twin is `sem.rs::infer_ease_map`."""
+        h = e.head
+        for v in e.pos[1:3]:
+            vt = self.infer(v)
+            if vt.sort not in NUMERIC and vt.sort != "Any":
+                self.err("E-SORT", f"`lo` and `hi` of {h} must be numbers, got "
+                         f"{vt.sort}", v)
+        def lit(v):     # a literal or a negated literal, not a constant fold
+            if isinstance(v, A.Num):
+                return v.val
+            if (isinstance(v, A.Unary) and v.op == "neg"
+                    and isinstance(v.operand, A.Num)):
+                return -v.operand.val
+            return None
+        if (h == "smoothstep" and lit(e.pos[1]) is not None
+                and lit(e.pos[1]) == lit(e.pos[2])):
+            self.err("E-ARG", "smoothstep needs lo ≠ hi — an edge of zero width "
+                     "has no ramp", e)
+        return T(EASE)
 
     def check_finish(self, st: A.FinishStmt):
         """`finish <region> with:<material> [uv:box|triplanar|generated]` binds a
@@ -5453,7 +6164,7 @@ class Checker:
                          f"(Solid/Surface), got {tt.sort} — you can't finish a "
                          f"{tt.sort.lower()}", st.target)
         # `with:` takes a Material/Texture, OR a LIST of them (sugar: a bare texture
-        # finishes as a plain material with it as base_color). A list CYCLES per element
+        # finishes as a plain material with it as base_colour). A list CYCLES per element
         # over an array part (`finish buttons with:[steel, brass]`).
         if isinstance(st.material, A.ListLit):
             for m in st.material.items:
@@ -5471,13 +6182,75 @@ class Checker:
         if st.uv and st.uv not in UV_MODES:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
+        self._check_pitch_mapping(st)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
         # static error: a RAISED mark (some emboss/engrave targets it) paints its
         # relief faces through boolean provenance; an UN-RAISED mark paints a flush
         # painted DECAL — its analytic footprint alpha-masked onto the host face
         # over the chart UVs. The metric-host requirement (flat face / cylinder
         # wall) is enforced at build, where the chart is known (a non-metric host
-        # drops with a B-* skip, the same as relief) — not statically here.
+        # drops with a skip, the same as relief) — not statically here.
+
+    # A chart a SurfaceSel head always builds without a metric scale: its chart
+    # units are angles (`chart.py`: `metric=False` for conical and spherical).
+    _NONMETRIC_CHART_HEADS = ("conical", "spherical")
+
+    def _check_pitch_mapping(self, st: A.FinishStmt):
+        """E-TEX-METRIC (texture-sort plan §2.4): a `pitch:` leaf repeats per
+        metre, so it needs a METRIC mapping. `uv:chart` on a conical or a
+        spherical surface has none, and the checker refuses it at the finish.
+        The walk follows `let` names, `material(...)`, `mix(...)` and lists; a
+        leaf reached another way (a fn result) is not seen."""
+        if st.uv != "chart" or st.material is None:
+            return
+        head = self._chart_head(st.target, 0)
+        if head not in self._NONMETRIC_CHART_HEADS:
+            return
+        leaf = self._pitch_leaf(st.material, 0)
+        if leaf is not None:
+            self.err("E-TEX-METRIC",
+                     f"the `pitch:` texture at line {leaf.line} repeats per metre, but "
+                     f"`uv:chart` on a {head} surface has no metric scale (its chart "
+                     f"units are angles). Use `scale:` on that texture, or a metric "
+                     f"mapping such as `uv:box`", st)
+
+    def _chart_head(self, e, depth: int):
+        if depth > 16:
+            return None
+        if isinstance(e, A.Name):
+            r = self._resolve_let_expr(e.id)
+            return None if r is None else self._chart_head(r, depth + 1)
+        if isinstance(e, A.Call) and "on" in e.clause_expr:
+            return e.head
+        return None
+
+    def _pitch_leaf(self, e, depth: int):
+        if e is None or depth > 32:
+            return None
+        if isinstance(e, A.Name):
+            r = self._resolve_let_expr(e.id)
+            return None if r is None else self._pitch_leaf(r, depth + 1)
+        if isinstance(e, A.ListLit):
+            for it in e.items:
+                hit = self._pitch_leaf(it, depth + 1)
+                if hit is not None:
+                    return hit
+            return None
+        if isinstance(e, A.Call):
+            if e.head in ("texture", "pattern"):
+                return e if "pitch" in e.named else None
+            if e.head in ("material",) + TEX_OP_HEADS:
+                for a in list(e.pos) + list(e.named.values()):
+                    hit = self._pitch_leaf(a, depth + 1)
+                    if hit is not None:
+                        return hit
+        if isinstance(e, A.Bin) and e.op in ("+", "-", "*"):
+            # the lifted ring operations (plan step 2) hold a texture tree too
+            for a in (e.left, e.right):
+                hit = self._pitch_leaf(a, depth + 1)
+                if hit is not None:
+                    return hit
+        return None
 
     # ---- charted-mark relief (`emboss`/`engrave`, §3.9) ----------------------
     def _charted_binding(self, name: str) -> Optional[A.Node]:
@@ -5487,24 +6260,9 @@ class Checker:
         defmap so statement order doesn't matter."""
         if self._sd is None:
             return None
-        rhs = refgraph.defmap(self._sd).get(name)
-        node = rhs
-        if isinstance(node, A.At):
-            node = node.base
-        if isinstance(node, A.Call) and "on" in node.clause_expr:
-            if vocab.prim_kind(node.head) in ("disc", "quad"):
-                return rhs                       # single mark
-            if node.head in ("grid", "linear", "ring", "radial"):
-                blk = node.blocks.get("of")
-                if isinstance(blk, A.Closure) and isinstance(blk.body, A.Call) \
-                        and vocab.prim_kind(blk.body.head) in ("disc", "quad"):
-                    return rhs                   # distributed mark (`of { profile }`)
-                ofx = node.clause_expr.get("of")
-                if isinstance(ofx, A.ListLit) and ofx.items \
-                        and isinstance(ofx.items[0], A.Call) \
-                        and vocab.prim_kind(ofx.items[0].head) in ("disc", "quad"):
-                    return rhs                   # distributed mark cycle (`of [profiles]`)
-        return None
+        dm = refgraph.defmap(self._sd)
+        rhs = dm.get(name)
+        return rhs if refgraph.mark_call(rhs, dm) is not None else None
 
     def check_relief(self, st: A.ReliefStmt):
         """`emboss <mark> depth:<d> [with:<m>]` / `engrave …` raises/recesses a
@@ -5659,27 +6417,38 @@ class Checker:
         # fn, which is how a VALID file reached a raw backend TypeError. Stated once
         # here rather than per-head (it used to be an ad-hoc `lookup(h) is None`
         # guard on `cap` alone, because `cap` is a common name — but so is `segment`).
-        # W-SHADOW-HEAD supplies the style pressure; the resolution never blocks.
-        if self._head_shadowed(h):
+        # Since 2026-10-21 a callable named after a head is E-SHADOW-HEAD at its
+        # binding, and both evaluators refuse it. This resolution stays so that
+        # the rest of the check types the program as written: one refusal at the
+        # binding, not a cascade of sort errors at each call.
+        # A local `shape` of the same name: the call INSTANCES it (the evaluator's
+        # `call()` resolves `_resolved_subshape_call` before every head). A PIPE does
+        # not: `apply_transform` never instances a shape, so `x |> h` keeps the head.
+        _bound = self.lookup(h)
+        if (_bound is not None and _bound[0] == "shape"
+                and h in self.shape_defs and not getattr(e, "_piped", False)):
+            return self._inf_shape_call(e, h)
+        if self._head_shadowed(h) and (_bound is None or _bound[0] != "shape"):
+            self._fn_arg_shadow(e, h)
+            self._check_fn_args(e, h)
             for p in e.pos:
                 self.infer(p)
             self._infer_named(e)
-            _bound = self.lookup(h)
             return _bound[1] if _bound is not None else ANY
-        # Frame-combinator named args are a closed set (vocab.COMBINATOR_PARAMS) — a
-        # typo'd `name:` is otherwise silently dropped by the evaluator. Validate in
-        # all modes (bare + `on S`), with the polar gap/spread hint kept.
-        _cparams = vocab.combinator_params(h)
-        if _cparams is not None:
-            for k in e.named:
-                if k not in _cparams:
-                    if h in ("ring", "radial") and k in ("gap", "spread"):
-                        self.err("E-ARG", f"`{h}` spaces by `radius`+`count`, not "
-                                 f"`{k}` (§3.8)", e)
-                    else:
-                        allowed = ", ".join(_cparams) or "none (positional only)"
-                        self.err("E-ARG", f"`{h}` has no argument `{k}:` "
-                                 f"(takes: {allowed})", e)
+        # THE GATE: what the signature of a built-in head does not list is E-ARG (vocab.SIGNATURES).
+        # A group is mapped by a second call on the same node.
+        sig = vocab.SIGNATURES.get(h)
+        if sig is not None \
+                and not (e.pos and id(e.pos[0]) in self._elem_override):
+            msg = vocab.signature_error(h, len(e.pos), e.named, e.clause_expr, e.blocks) \
+                or vocab.word_error(h, [(k, v.id if isinstance(v, A.Name) else None)
+                                        for k, v in e.named.items()])
+            if msg is not None:
+                self.err("E-ARG", msg, e)
+                for p in e.pos:   # one refusal; a bare word can be an enum (`pattern(noise)`)
+                    if not isinstance(p, A.Name):
+                        self.infer(p)
+                return ANY
         # The stamping family's `by:` seat selector (§C) takes a BARE port name:
         # the port resolves per copy in the STAMPED shape, so an inline selector
         # (evaluated once, in the outer scope) cannot name it. Same contract as
@@ -5721,6 +6490,14 @@ class Checker:
                 self.err("E-ARG", f"`{h}` takes its body under `of`, never `with` — "
                          f"`with` names an APPLIED RESOURCE (a material, a "
                          f"connector). Write `{h}(…) of {{ … }}`", _wb)
+        # A constant count over the limit. The evaluator refuses a computed one.
+        _counts = [self._const(e.pos[slot] if slot is not None and slot < len(e.pos)
+                               else e.named[k] if k in e.named else A.Num(0, 0, val=dflt))
+                   for k, slot, dflt in vocab.COPY_COUNTS.get(h, ())]
+        if _counts and None not in _counts:
+            _over = vocab.copies_over(h, _counts)
+            if _over:
+                self.err("E-ARG", _over, e)
         # A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         # third axis for gap's z component to price, so a literal 3+-tuple
         # `gap:` is refused loudly rather than silently truncated (`_frames_grid`
@@ -5933,15 +6710,6 @@ class Checker:
             if isinstance(_scnode, A.VecLit) and len(_scnode.items) > 2:
                 self.err("E-ARG", "scatter `scale:` is a (lo, hi) pair — got "
                          f"{len(_scnode.items)} components", _scnode)
-        # Named-only face/solid pipe ops read every knob by name, so a POSITIONAL
-        # arg (past the piped subject) is silently dropped — `panel 0.2` looks
-        # like it sets depth but doesn't. Flag it; only the subject is positional.
-        if h in vocab.PIPE_OP_PARAMS and len(e.pos) > 1:
-            allowed = ", ".join(vocab.PIPE_OP_PARAMS[h])
-            self.err("E-ARG", f"`{h}` takes its settings by NAME (e.g. `depth:0.04`) "
-                     f"— the positional value after the subject is dropped silently. "
-                     f"Name it: `{h} depth:…` (takes: {allowed})", e)
-
         # evaluate named args / clauses for name resolution
         def parg(i):
             return self.infer(e.pos[i]) if i < len(e.pos) else ANY
@@ -5971,8 +6739,6 @@ class Checker:
 
         # Ease constructors + pure curve algebra (§9) — the value sort Ease.
         if h == "bezier":
-            if len(e.pos) != 4:
-                self.err("E-ARG", "bezier(x1, y1, x2, y2) takes 4 numbers", e)
             for p in e.pos:
                 pt = self.infer(p)
                 if pt.sort != "Any" and pt.sort not in NUMERIC:
@@ -5985,11 +6751,26 @@ class Checker:
                              f"[0,1] — control-point time should be monotonic", e.pos[ix])
             return T(EASE)
         if h in ("steps", "stops"):
-            if h == "steps" and len(e.pos) != 1:
-                self.err("E-ARG", "steps(n) takes one count", e)
-            for p in e.pos:
-                self.infer(p)
+            self._infer_lone_list(e, h)
             return T(EASE)
+        if h in ("remap", "clamp", "smoothstep") and e.pos:
+            # each map is one meaning on two sorts (plan §2.7, DECISIONS
+            # 2026-10-21): a scalar map lifted over time (an Ease) or over the
+            # surface (a texture). The sort of the first argument selects the
+            # lift. An unknown (`Any`) first argument (a `fn` parameter) selects
+            # neither, so the result is `Any` too.
+            t0 = self.infer(e.pos[0])
+            if t0.sort not in (EASE, "Any"):
+                return self._inf_tex_fn(e, t0)
+            if t0.sort == "Any":
+                for p in e.pos[1:]:
+                    self.infer(p)
+                for v in e.named.values():
+                    self.infer(v)
+                return ANY
+            return self._inf_ease_map(e)
+        if h in ("smoothstep", "clamp"):
+            return self._inf_tex_fn(e)
         if h in ("reverse", "remap", "then"):
             for ix, p in enumerate(e.pos):
                 pt = self.infer(p)
@@ -6008,17 +6789,21 @@ class Checker:
             return self._inf_material(e)
         if h == "texture":
             return self._inf_texture(e)
+        if h == "pattern":
+            return self._inf_pattern(e)
+        if h == "mix":
+            return self._inf_mix(e)
 
         # primitives
         if h in ("cube", "box", "cyl", "cone", "prism"):
-            self._check_prim_args(e, h)
             self._check_prim_arg_sorts(e, h)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SOLID, FIELD, FACES, EDGES)
+        if h in vocab.UNBUILT:
+            self.err("E-UNBUILT", vocab.unbuilt_error(h), e)
         if h in ("sphere", "superfrustum"):
             if h == "sphere":
-                self._check_prim_args(e, h)
                 self._check_prim_arg_sorts(e, h)
                 self._infer_named(e)
             for p in e.pos: self.infer(p)
@@ -6077,17 +6862,8 @@ class Checker:
                                      f"{h} points must be (x,y,z) vectors, got "
                                      f"{st.sort} (`{h} [(x,y,z), …]`)", it)
             if h == "elbow":
-                # `elbow` shares the `fillet:` rounded-seam radius with `weld`
-                # (`k:` is the deprecated alias → I-FILLET, not a typo). Whitelist
-                # its named args so a mistyped knob is caught, not silently dropped
-                # by the evaluator. Order matters: `k:` yields I-FILLET (accepted
-                # below), an unknown key yields E-ARG.
+                # `k:` is the deprecated alias of `fillet:` (I-FILLET)
                 self._suggest_fillet(e, "elbow")
-                for k in e.named:
-                    if k not in ("from", "via", "to", "fillet", "k"):
-                        self.err("E-ARG",
-                                 f"`elbow` has no argument `{k}:` "
-                                 f"(takes: from, via, to, fillet)", e)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(PATH, FRAMED)
@@ -6104,7 +6880,17 @@ class Checker:
             for p in e.pos: self.infer(p)
             return T(PATH, FRAMED)
         if h == "axis":
-            for p in e.pos: self.infer(p)
+            ts = [self.infer(p) for p in e.pos]
+            if ts and ts[0] is not None:
+                arg = e.pos[0]
+                if isinstance(arg, A.Name):
+                    arg = self._resolve_let_expr(arg.id) or arg
+                bad = ("a curve" if self._curved_path_anchor(arg)
+                       else ts[0].sort if ts[0].sort in _AXIS_ARG_REFUSED else None)
+                if bad:
+                    self.err("E-SORT",
+                             f"axis(…) needs a straight line — a `segment(a, b)` or a "
+                             f"direction `(x, y, z)` — got {bad} (§10)", e)
             return T(AXIS, FRAMED)
         if h == "path":
             # `path(<axis>)` — the EXPLICIT Axis→Path coercion (D7): an axis is
@@ -6130,19 +6916,8 @@ class Checker:
                 self.err("E-CAP", "a charted mark is placed by its chart anchor "
                          "(`@ (u%,v%)`), not by a transform — it rides the host "
                          "face (§3.9)", e)
+            self._check_transform_subject(e, h, t)
             if h in self._REV_ROT:
-                bad = sorted((set(e.named) - {"about"})
-                             | set(e.clause_expr) | set(e.blocks))
-                if bad:
-                    self.err("E-SORT",
-                             f"'{h}' takes no named args (got {', '.join(bad)}:) — "
-                             f"the one named arg a rotation takes is the pivot: "
-                             f"`about: origin` · `about: center` · `about: (x,y,z)`", e)
-                for k, v in e.named.items():
-                    if k != "about":
-                        self.infer(v)
-                for v in e.clause_expr.values():
-                    self.infer(v)
                 ab = e.named.get("about")
                 if ab is not None and not (
                         isinstance(ab, A.Name)
@@ -6154,10 +6929,6 @@ class Checker:
                                  f"point expression `(x,y,z)`; got {abt.sort}. To pivot "
                                  f"about a Frame's origin along its normal, write "
                                  f"`rotate(angle, <frame>)` instead (§3.2)", ab)
-            else:
-                self._no_named(e, h, "transforms are positional: "
-                              "move (x,y,z) · rotx/roty/rotz angle · rotate angle (x,y,z) · "
-                              "align (<frame>)")
             # C2 (§3.8, ratified DECISIONS.md 2026-07-29): rotx/roty/rotz/rotate's
             # FIRST positional arg is the rotation angle — the spec fixes its
             # kind (an Angle, radians). A Distance/Length/Ratio-sorted leaf has
@@ -6183,17 +6954,6 @@ class Checker:
                              f"or `part @ center`) — it orients to the frame's normal AND "
                              f"translates onto it, without parenting; got {at.sort}. For a "
                              f"plain translate use `move`; to also make it a CHILD use `attach`.", e)
-            # arity from vocab.TRANSFORM_SIG (the SAME source the evaluator extracts
-            # from) — e.pos[0] is the piped subject, so the arg count is len-1. Catches
-            # the silent-wrong class: `rotate a x y` (incomplete axis) or `move 1 2 3`
-            # (3 scalars where a vector is wanted) used to read only pos[1]/pos[0].
-            arities = vocab.transform_arities(h)
-            if arities is not None and (len(e.pos) - 1) not in arities:
-                hint = ("an angle and an axis VECTOR: `rotate a (x,y,z)` (use "
-                        "rotx/roty/rotz for an axis-aligned turn)" if h == "rotate" else
-                        f"{sorted(arities)[0]} arg(s): `{h} "
-                        + ("(x,y,z)`" if h in ("move", "scale") else "angle`"))
-                self.err("E-ARG", f"`{h}` takes {hint} (got {len(e.pos) - 1})", e)
             # `rotate(a, F, about: p)` states two pivots — the Frame already
             # carries one (its origin). Refuse the conflict here, statically.
             _axis_is_frame = (h == "rotate" and len(argts) > 1
@@ -6227,26 +6987,12 @@ class Checker:
             return t
         if h == "scale":
             t = parg(0)
-            self._no_named(e, h, "scale is positional: scale (x,y,z)")
+            self._check_transform_subject(e, h, t)
             uniform = self._scale_uniform(e)
             for p in e.pos[1:]: self.infer(p)
             return t if uniform else t.drop(FIELD)
         if h == "deg" or h in SCALAR_FNS:
             argts = [self.infer(p) for p in e.pos]
-            # arity derived from the SAME source the evaluator dispatches from
-            # (vocab.MATH1 = 1-arg, vocab.MATH2 = 2+: atan2/min/max) — so the checker's
-            # arg-count rule can't drift from the actual callables.
-            n = len(e.pos)
-            if h in vocab.MATH1 and n != 1:
-                self.err("E-ARG", f"`{h}` takes 1 scalar arg, got {n}", e)
-            elif h in vocab.MATH2 and n < 2:
-                hint = (" — a space makes `(a,b)` ONE vector arg; write it glued: "
-                        f"`{h}(a,b)`") if n == 1 else ""
-                self.err("E-ARG", f"`{h}` takes 2+ scalar args, got {n}{hint}", e)
-            elif h in getattr(vocab, "MATHV", {}):
-                lo, hi = vocab.MATHV[h][1], vocab.MATHV[h][2]
-                if not (lo <= n <= hi):
-                    self.err("E-ARG", f"`{h}` takes {lo}–{hi} scalar args, got {n}", e)
             for pt in argts:
                 if pt.sort not in (SCALAR, "Any", EMPTY, *NUMERIC):
                     self.err("E-SORT", f"`{h}` takes scalar args, got {pt.sort}", e)
@@ -6260,7 +7006,8 @@ class Checker:
             t = parg(0)
             sel = parg(1) if len(e.pos) > 1 else None
             for p in e.pos[1:]: self.infer(p)
-            self._infer_named_policy(e)   # radius:, corner:mitre|round|sphere, taper:
+            self._infer_named(e)
+            self._check_one_size(e, sel)
             selective = sel is not None and sel.sort in (PATH, GROUP)
             if sel is not None and sel.sort not in (PATH, GROUP, SCALAR, "Any", EMPTY, *NUMERIC):
                 self.err("E-SORT",
@@ -6271,6 +7018,13 @@ class Checker:
                          "bevel's edge selector must be a solid edge — from `edges`/`∂`/`∩` "
                          "of a Solid or its faces. A free Path (`catmull …`) or a standalone "
                          "Surface's rim isn't on the solid, so there's no edge to bevel (§10)", e)
+            if t.sort == SURFACE and t.has(PLANAR) and not selective:
+                # a bevel cuts the edges of a solid, and a region has none (ruled 2026-12-28)
+                self.err("W-BEVEL-FLAT",
+                         "`bevel` of a flat region has no effect: it cuts the edges of a "
+                         "Solid. For the corners of a flat shape use `|> round(r)`; for the "
+                         "edges of the solid put `bevel` after `extrude` (§3.3)", e)
+                return t
             if t.sort == SOLID and not t.has(EDGES) and t.sort != "Any" and not selective:
                 self.err("E-CAP",
                          "bevel needs Edges (a smoothed/field solid has none) — or pass "
@@ -6281,6 +7035,7 @@ class Checker:
         if h == "extrude":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            self._infer_named(e)
             if t.has(CHARTED):
                 self.err("E-CAP", "a charted mark raises into relief with "
                          "`emboss <mark> depth:…` (or `engrave`), not `extrude` "
@@ -6301,6 +7056,7 @@ class Checker:
         if h == "thicken":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            self._infer_named(e)
             if t.sort not in (SURFACE, "Any", EMPTY):
                 self.err("E-SORT", f"thicken needs a Surface, got {t.sort} (§9.5)"
                          f"{self._sibling_hint(e.pos[0] if e.pos else None, 'Surface')}", e)
@@ -6311,6 +7067,7 @@ class Checker:
             # sheet solid thickness, `offset` makes a parallel second wall.
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            self._infer_named(e)
             if t.sort == SURFACE:
                 self.err("E-SORT",
                          f"shell hollows a Solid into an even-thickness wall; a Surface "
@@ -6329,7 +7086,8 @@ class Checker:
             t = parg(0)
             sel = parg(1) if len(e.pos) > 1 else None
             for p in e.pos[1:]: self.infer(p)
-            self._infer_named_policy(e)   # radius:, corner:/taper: policy (selective form)
+            self._infer_named(e)
+            self._check_one_size(e, sel)
             # selective `round <edge-selector> radius:r` rounds just those edges
             # (the selector is a Path/Group from ∂/∩/edges); result row unchanged.
             if sel is not None and sel.sort not in (PATH, GROUP, SCALAR, "Any", EMPTY, *NUMERIC):
@@ -6352,12 +7110,15 @@ class Checker:
             elif t.sort not in (SOLID, SURFACE, "Any", EMPTY):
                 self.err("E-SORT",
                          f"{h} needs a Solid or Surface, got {t.sort} (§5)", e)
+            elif h == "round" and t.sort == SURFACE:
+                self._check_region_round(e)
             return t
         if h == "revolve":
             t = parg(0)
             if e.pos:
                 self._lint_revolve_flat(e)
             for p in e.pos[1:]: self.infer(p)
+            self._infer_named(e)
             # dimension-raising by SORT, not closedness (the r14 law: Path outline →
             # Surface shell, Surface fill → Solid; want a solid of revolution →
             # revolve the filled region). Closedness only decides SIDEDNESS: an open
@@ -6376,25 +7137,44 @@ class Checker:
             # is a separate chart concern; keeping it off avoids a check-pass/build gap.)
             return T(SOLID, FIELD, EDGES)
         if h == "loft":
-            a, b = parg(0), parg(1)
+            secs = (e.pos[0].items if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit)
+                    else None)
+            for msg in vocab.loft_arg_errors(
+                    len(e.pos), None if secs is None else len(secs), e.named):
+                self.err("E-ARG", msg, e)
+            secs = e.pos if secs is None else secs
+            ts = [self.infer(p) for p in secs]
+            self._infer_named(e)
+            ok = (PATH, SURFACE, GROUP, "Any", EMPTY)
+            bad = len(secs) < 2 or (secs is e.pos and len(secs) != 2)
+            if not bad:
+                for i, (x, p) in enumerate(zip(ts, secs)):
+                    # a list types as a Group, but a list is no profile
+                    if x.sort not in ok or isinstance(p, A.ListLit):
+                        bad = True
+                        nm = vocab.ordinal(i)
+                        self.err("E-SORT",
+                                 f"loft needs profiles that are each a Path or a flat "
+                                 f"Surface (got {'a list' if x.sort == GROUP else x.sort} "
+                                 f"as the {nm} profile); to join two "
+                                 f"built solids use bridge", e)
             # TOPOLOGY must agree (you bridge like loops): both open chains or both
             # closed loops. A closed loop is a Surface region OR a closed Path; an open
             # chain is an open Path. Mixing them is ill-posed → E-CAP.
             def is_open(x):
                 return x.sort == PATH and not x.has(CLOSED)
-            a_open, b_open = is_open(a), is_open(b)
-            unknown = a.sort in ("Any", EMPTY) or b.sort in ("Any", EMPTY)
-            if not unknown and a_open != b_open:
+            known = [x for x in ts if x.sort not in ("Any", EMPTY)]
+            if not bad and len({is_open(x) for x in known}) > 1:
                 self.err("E-CAP",
-                         "loft profiles must agree topologically: both open Paths or "
-                         "both closed loops (a Surface or a closed Path) — can't loft a "
+                         "loft profiles must agree topologically: all open Paths or "
+                         "all closed loops (a Surface or a closed Path) — can't loft a "
                          "closed loop to an open curve (§9.4)", e)
                 return T(SURFACE, ONESIDED, EDGES)
-            # RESULT sort by SORT, not closedness: two filled Surface regions → a capped
+            # RESULT sort by SORT, not closedness: filled Surface regions only → a capped
             # Solid; any Path outline (open or closed) → a Surface (ruled band / tube
             # shell — no caps). Want a solid loft? loft filled `disc`s, not `circle`s.
-            if a.sort == SURFACE and b.sort == SURFACE:
-                # two filled profiles → a capped solid with bevel-able/selectable EDGES
+            if len(ts) >= 2 and all(x.sort == SURFACE for x in ts):
+                # filled profiles only → a capped solid with bevel-able/selectable EDGES
                 # (the realizer bevels/rounds a loft and sweeps its `edges`). FACES
                 # withheld (loft's face-mount chart isn't implemented → would check-pass
                 # then build-E-CAP); bevel/round/edges need only EDGES.
@@ -6448,10 +7228,12 @@ class Checker:
             return T(SOLID, FIELD, SPINE)
         if h == "fill":
             t = parg(0)
-            if t.sort == PATH and not (t.has(CLOSED) and t.has(PLANAR)):
-                self.err("E-CAP", "fill of a Path needs Closed+Planar (§9.5)", e)
-                return T(SURFACE, PLANAR, ONESIDED, EDGES)
             if t.sort == PATH:
+                # the text can show an open path, and an edge of a solid is one; the
+                # build refuses the others
+                if getattr(e.pos[0], "open_path", False) \
+                        or t.has(INCIDENT) and not t.has(CLOSED):
+                    self.err("E-CAP", vocab.FILL_OPEN, e)
                 return T(SURFACE, PLANAR, ONESIDED, EDGES)
             if t.sort == SURFACE:
                 if not t.has(CLOSED):
@@ -6465,6 +7247,13 @@ class Checker:
             # operand X contributed to a boolean — parameter-robust, keys on the
             # named operand, not geometry. The faces may be non-Planar.
             src = e.clause_expr.get("from")
+            # `made:` names an op. It rides `faces(s, made: …)`, or the operand of
+            # `faces from X(made: …)`, as `normal:` does.
+            if isinstance(src, A.Call) and "made" in src.named:
+                by = src.named["made"]
+                bad = vocab.word_error(h, [("made", by.id if isinstance(by, A.Name) else None)])
+                if bad:
+                    self.err("E-ARG", bad, e)
             if src is not None:
                 # provenance keys on the operand's IDENTITY, so `from X` must NAME the
                 # operand (a `let`/part) — a `.member`, or `<name>` optionally carrying
@@ -6483,15 +7272,31 @@ class Checker:
                              "cutter`) then `faces from cutter`. An inline expression is a "
                              "different object than the one the boolean used, so it selects "
                              "nothing (§10)", e)
-                st = self.infer(src)
+                # `faces from X(normal: …)` / `(axis: …)`: the filter rides the
+                # operand call, and the operand is the NAME `X` — the evaluator's
+                # `_finish_target` peels the call to `A.Name(X)`. So a bound `X`
+                # is that binding even when `X` is also a head (`let cap`, `part
+                # scale`): resolving the builtin head here refused a program the
+                # evaluators build (RESEARCH, the `faces from` operand entry).
+                if (isinstance(src, A.Call)
+                        and not {"normal", "axis", "made"}.isdisjoint(src.named)
+                        and self.lookup(src.head) is not None):
+                    st = self.infer(A.Name(src.line, src.col, id=src.head))
+                    for v in list(src.pos) + [v for k, v in src.named.items() if k != "made"]:
+                        self.infer(v)
+                else:
+                    st = self.infer(src)
                 if st.sort not in (SOLID, "Any", EMPTY):
                     self.err("E-SORT",
                              "`faces from X` needs X a Solid — the operand whose "
                              "contributed faces you want (§10)", e)
-                self._infer_named(e)   # normal:/axis: predicate filter on the set
+                # normal:/axis: predicate filter on the set. Not `_infer_named`: it
+                # re-infers the `from` clause, the operand read above.
+                for v in e.named.values():
+                    self.infer(v)
                 return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))
             t = parg(0)
-            self._infer_named(e)   # `faces s normal:(…)` — filtered face family (§10)
+            self._infer_named_policy(e)   # `faces s normal:(…)` — filtered face family (§10)
             if t.sort == SOLID and not t.has(FACES):
                 self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none) (§9.5)", e)
             return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))
@@ -6516,10 +7321,6 @@ class Checker:
             # sync (vocab.SURFACE_SELECTORS).
             host = e.clause_expr.get("on")
             self._infer_named_policy(e)   # axis: / center: (+ `facing:inward|outward` enum)
-            fc = e.named.get("facing")
-            if isinstance(fc, A.Name) and fc.id not in ("inward", "outward"):
-                self.err("E-ARG", f"`{h} … facing:{fc.id}` — facing is `inward` or `outward` "
-                         "(the inner bore wall vs the outer wall of a hollow host) (§3.8)", e)
             for p in e.pos: self.infer(p)
             what = "the wall of a swept tube" if h == "tubular" else "a curved face of a Solid"
             if host is not None:
@@ -6541,7 +7342,14 @@ class Checker:
             t = parg(0)
             return T(SOLID, FIELD)
         if h == "hull":
-            t = parg(0)
+            # the convex hull of a set of points (§3.6)
+            for msg in vocab.hull_arg_errors(e.named):
+                self.err("E-ARG", msg, e)
+            if e.pos:
+                for p in e.pos:
+                    self._check_hull_operand(p)
+                if getattr(e.pos[0], "in_plane", False):      # the text decides (`level.py`)
+                    return T(SURFACE, PLANAR, ONESIDED, EDGES)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "weld":
             # ∪-FOLD into one shape — over a Group OR loose operands (`weld a b`,
@@ -6599,10 +7407,16 @@ class Checker:
             for p in e.pos: self.infer(p)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)
 
-        if h in ("cap", "caps") and self.lookup(h) is None:
-            # (`self.lookup(h) is None` mirrors the evaluator's `_maybe_fn` guard: a
-            # user `fn cap(…)` / `let cap = …` shadows the selector — `cap` is a common
-            # name — so a bound `cap` is a call, resolved below, not this selector.)
+        if h in ("cap", "caps"):
+            # The evaluator's rule: a `cap(…)` call is the selector whatever
+            # `cap` is bound to — a `part`/`let` is not callable. Only a user
+            # `fn cap(…)` replaces it, and that returned above through
+            # DECLARED-WINS. A host-less `cap(…)` is the selector without a host,
+            # which both evaluators refuse. The one place a bound `cap` is the
+            # binding is the operand of `faces from cap(normal: …)`, and the
+            # `faces` branch reads that operand as a name for every head. (A
+            # guard on the binding made the checker refuse `cap(at: end) on x`
+            # in a shape with a `part cap` — RESEARCH.)
             # `cap on X at:start|end` / `caps X` — the flat END cap(s) of a profile-
             # along-an-axis solid (loft / open-rail sweep / sector revolve / extrude),
             # named by CONSTRUCTION order, not a geometric normal. Serves mount AND
@@ -6649,6 +7463,7 @@ class Checker:
             return T(SURFACE, PLANAR, ONESIDED, EDGES, INCIDENT)
         if h == "skin":
             for p in e.pos: self.infer(p)
+            self.err("E-NAME", vocab.SKIN_RETIRED, e)
             return T(SURFACE)
         if h == "mate":
             self._infer_named(e)
@@ -6770,16 +7585,24 @@ class Checker:
             for p in e.pos: self.infer(p)
             wexpr = e.clause_expr.get("with")
             if wexpr is not None:
+                w = wexpr
+                if isinstance(w, A.Name):
+                    w = self._resolve_let_expr(w.id) or w
+                if isinstance(w, A.Call) and w.head != "strut":
+                    self.err("E-ARG", vocab.WITH_STRUT, e)
                 self.infer(wexpr)
             elem = self._block_elem(e)
             if elem.sort == "Any":
                 elem = T(SOLID, FIELD, FACES, EDGES)
             return group_of(elem, UNIFORM)
         if h == "strut":
-            # first positional is a cross-section style word (box/cyl), not a var
-            for p in e.pos:
-                if not isinstance(p, A.Name):
-                    self.infer(p)
+            # the first positional is a profile WORD (box/cyl), so it is never resolved
+            msg = vocab.strut_error(e.pos[0])
+            if msg is not None:
+                self.err("E-ARG", msg, e)
+            for p in e.pos[1:]:
+                self.infer(p)
+            self._infer_named(e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "mirror":
             self._infer_named(e)
@@ -6848,31 +7671,21 @@ class Checker:
         b = self.lookup(h)
         if b is not None:
             if b[0] == "fn":
+                self._check_fn_args(e, h)
                 for p in e.pos: self.infer(p)
                 self._infer_named(e)
                 return b[1]
             if b[0] == "shape":
-                # instancing a sub-shape, optionally binding its DOF/params per
-                # instance: leg(hip: f(driver, i)) — the per-instance (tier-2) form
-                drivable = self.shape_sigs.get(h, set())
-                for k, v in e.named.items():
-                    if k not in drivable:
-                        self.err("E-NAME",
-                                 f"'{k}' is not a param/DOF of shape '{h}' "
-                                 f"(drivable: {', '.join(sorted(drivable)) or 'none'})", e)
-                    self.infer(v)
-                for p in e.pos: self.infer(p)
-                return group_of(ANY)
+                return self._inf_shape_call(e, h)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
-            if e.pos:
-                # a non-callable binding applied to POSITIONAL arguments: the
-                # evaluator has no head for it — a guaranteed silent part
-                # drop. The classic trigger is UNSPACED subtraction: after an
+            if e.pos or e.named or e.clause_expr or e.blocks:
+                # a non-callable binding applied to arguments: the evaluator has
+                # no head for it — a guaranteed silent part drop. The classic trigger is UNSPACED subtraction: after an
                 # identifier `-x` reads as a juxtaposed (negative) call
                 # argument, so `height-wall` parses as `height (-wall)`.
-                # (Named-only forms stay: a selector clause like `faces from
-                # notch axis:(0,0,1)` nests the filter arg under the name.)
+                # (`faces from notch(axis: …)` nests the filter under the name;
+                # the `faces` branch reads that operand and does not come here.)
                 neg = (len(e.pos) == 1 and isinstance(e.pos[0], A.Unary)
                        and e.pos[0].op in ("-", "neg"))
                 hint = (f" Unspaced subtraction parses as a call — `{h}-x` "
@@ -6897,53 +7710,10 @@ class Checker:
         for p in e.pos: self.infer(p)
         return ANY
 
-    def _check_prim_args(self, e: A.Call, h: str):
-        """E-ARG — a core solid primitive takes its args positionally OR by
-        colon-named arg, but: every named arg must be a real parameter, no slot
-        may be filled twice, and the total count must match the signature."""
-        lo, hi = _PRIM_ARITY[h]
-        params = _PRIM_PARAMS[h]
-        named = set(e.named)
-        clauses = sorted(set(e.clause_expr) | set(e.blocks))
-        if clauses:
-            if clauses[0] == "on":
-                # seat-sugar steering lint (§6.3): a Solid with an `on <face>` clause
-                # is the not-yet-built `X on S @ (u,v)` seat sugar — a Solid SEATS on a
-                # frame, it doesn't embed like a 2-D mark. Steer to the canonical mount.
-                self.err("E-ARG", f"'{h}' is a solid — it can't embed on a face like a "
-                         f"2-D mark. To SEAT it, `attach <part> to:(<face> @ (u,v))` "
-                         f"(or `<hinge/slide> <part> to:…` to also articulate) (§3.8, §10).", e)
-            else:
-                self.err("E-ARG", f"'{h}' ({_PRIM_SIG[h]}) takes no clauses "
-                         f"(got {clauses[0]}).", e)
-            return
-        unknown = sorted(named - set(params))
-        if unknown:
-            self.err("E-ARG",
-                     f"'{h}' has no argument '{unknown[0]}' ({_PRIM_SIG[h]}; named "
-                     f"args: {', '.join(params)}).", e)
-            return
-        # a positional fills params[0..len(pos)-1]; a named arg for one of those
-        # double-fills that slot.
-        dup = sorted(n for i, n in enumerate(params) if i < len(e.pos) and n in named)
-        if dup:
-            self.err("E-ARG",
-                     f"'{h}': '{dup[0]}' is given both positionally and by name "
-                     f"({_PRIM_SIG[h]}).", e)
-            return
-        total = len(e.pos) + len(named)
-        if not (lo <= total <= hi):
-            want = f"{lo}" if lo == hi else f"{lo}–{hi}"
-            self.err("E-ARG",
-                     f"'{h}' needs {want} arg(s) ({_PRIM_SIG[h]}); got {total}.", e)
-
-    def _no_named(self, e: A.Call, head: str, hint: str):
-        bad = sorted(set(e.named) | set(e.clause_expr) | set(e.blocks))
-        if bad:
-            self.err("E-SORT",
-                     f"'{head}' takes no named args (got {', '.join(bad)}:) — {hint}", e)
-        # still resolve the values so nested names are checked
-        self._infer_named(e)
+    def _check_transform_subject(self, e: A.Call, h: str, t: T):
+        if t.sort in (VEC, POINT) or t.sort in NUMERIC:
+            noun = "a number" if t.sort in NUMERIC else f"a {t.sort}"
+            self.err("E-SORT", vocab.transform_subject_error(h, noun), e)
 
     def _infer_named(self, e: A.Call):
         for v in e.named.values():
@@ -6958,6 +7728,11 @@ class Checker:
         if sel.sort == GROUP:
             return sel.elem is None or sel.elem.sort in ("Any", EMPTY) or sel.elem.has(INCIDENT)
         return True
+
+    def _check_one_size(self, e: A.Call, second):
+        # the second operand of `bevel` and `round` is a size or an edge selector
+        if second is not None and second.sort in NUMERIC and {"radius", "fillet"} & set(e.named):
+            self.err("E-ARG", vocab.two_sizes(e.head), e)
 
     def _suggest_fillet(self, e: A.Call, head: str):
         # `k:` is a deprecated alias for the rounded-seam radius; the canonical name
@@ -7011,10 +7786,26 @@ class Checker:
             return False
         return True   # scalar uniform scale
 
+    def _is_instance(self, n) -> bool:
+        """Is `n` an instance of a shape, also through pipes, `let` names and a wrapper fn?"""
+        for _ in range(32):
+            got = self._written(n)
+            while isinstance(got, A.Pipe):
+                got = got.left
+            if got is n:
+                break
+            n = got
+        ref = instancing.resolve_shape_call(n, self._lookup_local_fn, self._lookup_import_fn)
+        if ref is None:
+            return False
+        alias, name = ref[0]
+        return name in self.shape_defs if alias is None else self._infer_quiet(n).sort == GROUP
+
     def _block_elem(self, e: A.Call) -> Type:
         blk = e.blocks.get("of")
         if blk is not None:
             if isinstance(blk, A.Closure):
+                self._closure_arg_shadow(e, blk)
                 ov = self._map_faces_edges_elem(e)
                 if ov is not None:
                     self._closure_elem_override[id(blk)] = ov
@@ -7041,6 +7832,9 @@ class Checker:
             # `of [a, b, …]` cycle — the ELEMENT sort is the entries' (each stamped per
             # copy), NOT `group_of(list)`; infer every entry so their args validate.
             ts = [self.infer(it) for it in wexpr.items]
+            if (any(t.sort in (SOLID, SURFACE, PATH) for t in ts)
+                    and any(self._is_instance(it) for it in wexpr.items)):
+                self.err("E-SORT", vocab.MIXED_CYCLE, wexpr)
             return ts[0] if ts else ANY
         if wexpr is not None:
             return self.infer(wexpr)

@@ -17,7 +17,7 @@ cylinder_unit = shape {
   # centerline of the bore, inset from the cap and the mouth; recomputed
   # from body_len every build, so it always runs true down the middle
   anchor bore = axis(segment((0, 0, cap_thick + clearance), (0, 0, body_len - clearance)))
-  let steel: Material = material(base_color: (0.5, 0.53, 0.57), metallic: 1, roughness: 0.35)
+  let steel: Material = material(base_colour: (0.5, 0.53, 0.57), metallic: 1, roughness: 0.35)
   finish body with:steel
 }
 
@@ -30,8 +30,8 @@ rod_collar_unit = shape {
   part rod = cyl(rod_r, rod_len) |> move((0, 0, collar_len + rod_len / 2))
   # this unit's own glide line, base (collar foot) to tip (rod end)
   anchor spine = axis(segment((0, 0, 0), (0, 0, collar_len + rod_len)))
-  let steel: Material = material(base_color: (0.45, 0.47, 0.5), metallic: 1, roughness: 0.4)
-  let chrome: Material = material(base_color: (0.8, 0.82, 0.85), metallic: 1, roughness: 0.06)
+  let steel: Material = material(base_colour: (0.45, 0.47, 0.5), metallic: 1, roughness: 0.4)
+  let chrome: Material = material(base_colour: (0.8, 0.82, 0.85), metallic: 1, roughness: 0.06)
   finish collar with:steel
   finish rod with:chrome
 }

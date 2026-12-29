@@ -331,7 +331,7 @@
     "ring_studs__0__stud": {
       "slots": [
         {
-          "area": 0.0679999957,
+          "area": 0.0679999965,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -351,12 +351,12 @@
           }
         }
       ],
-      "total_area": 0.0679999957
+      "total_area": 0.0679999965
     },
     "ring_studs__1__stud": {
       "slots": [
         {
-          "area": 0.0679999972,
+          "area": 0.0679999947,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -376,12 +376,12 @@
           }
         }
       ],
-      "total_area": 0.0679999972
+      "total_area": 0.0679999947
     },
     "ring_studs__2__stud": {
       "slots": [
         {
-          "area": 0.0679999973,
+          "area": 0.0679999937,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -401,12 +401,12 @@
           }
         }
       ],
-      "total_area": 0.0679999973
+      "total_area": 0.0679999937
     },
     "ring_studs__3__stud": {
       "slots": [
         {
-          "area": 0.0679999957,
+          "area": 0.0679999965,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -426,12 +426,12 @@
           }
         }
       ],
-      "total_area": 0.0679999957
+      "total_area": 0.0679999965
     },
     "ring_studs__4__stud": {
       "slots": [
         {
-          "area": 0.0679999972,
+          "area": 0.0679999947,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -451,12 +451,12 @@
           }
         }
       ],
-      "total_area": 0.0679999972
+      "total_area": 0.0679999947
     },
     "ring_studs__5__stud": {
       "slots": [
         {
-          "area": 0.0679999973,
+          "area": 0.0679999937,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -476,7 +476,7 @@
           }
         }
       ],
-      "total_area": 0.0679999973
+      "total_area": 0.0679999937
     }
   },
   "shape": "sphere_grid_probe"

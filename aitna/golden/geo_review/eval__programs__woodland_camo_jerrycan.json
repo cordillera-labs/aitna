@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "body",
+    "cap",
+    "handle",
+    "neck"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/woodland_camo_jerrycan.aitna",
+  "shape": "woodland_camo_jerrycan",
+  "tier": "standard"
+}

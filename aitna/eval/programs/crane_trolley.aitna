@@ -50,6 +50,6 @@ crane_trolley = shape {
 
   joint carriage = slide hoist_unit to:travel_rail -> trolley_pos: ratio in 0..1 rest: 0.5
 
-  let steel: Material = material(base_color:(0.5, 0.53, 0.58), metallic:1.0, roughness:0.35)
+  let steel: Material = material(base_colour:(0.5, 0.53, 0.58), metallic:1.0, roughness:0.35)
   finish all with:steel
 }

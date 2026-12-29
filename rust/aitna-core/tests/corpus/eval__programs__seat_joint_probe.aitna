@@ -92,8 +92,8 @@ seat_joint_probe = shape {
   surface arm_top = planar(normal: (0, 0, 1)) on arm
   # authored in arm's OWN (pre-seat) frame — this is what rides the seat
   anchor pin = frame(origin: (0.2, 0, 0), normal: (0, 1, 0))
-  let paint: Material = material(base_color: (0.82, 0.31, 0.11), metallic: 0.2, roughness: 0.6)
-  let plating: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 0.9, roughness: 0.3)
+  let paint: Material = material(base_colour: (0.82, 0.31, 0.11), metallic: 0.2, roughness: 0.6)
+  let plating: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 0.9, roughness: 0.3)
   # the mount seat. INLINE selectors on both sides (never the `surface`
   # handles above): a handle memoizes its host on first use, which would pin
   # the pre-bake chart into every later read and destroy the 0.11-vs-0.55

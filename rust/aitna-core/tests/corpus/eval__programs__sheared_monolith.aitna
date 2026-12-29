@@ -13,6 +13,6 @@ sheared_monolith = shape {
   let raw_block: Solid = box((-body_width / 2, -body_depth / 2, 0), (body_width / 2, body_depth / 2, raw_block_height))
   let shear_plane: Solid = halfspace(normal: (sin(shear_tilt), 0, -cos(shear_tilt)), at: (0, 0, cut_center_height))
   part slab = raw_block ∩ shear_plane
-  let stone: Material = material(base_color: (0.42, 0.4, 0.38), roughness: 0.85)
+  let stone: Material = material(base_colour: (0.42, 0.4, 0.38), roughness: 0.85)
   finish slab with:stone
 }

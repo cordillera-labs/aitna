@@ -16,9 +16,9 @@ cobble_tile = shape {
   # seed:7 is a discrete build knob; vary it for a different arrangement.
   part cobbles = scatter(count: 110, dist: poisson, scale: (0.8, 1.15), yaw: free, seed: 7) on (planar(normal: (0, 0, 1)) on base) of { cobble }
   # Stone material: grey, slightly rough, non-metallic.
-  let stone: Material = material(base_color: (0.42, 0.4, 0.38), roughness: 0.82, metallic: 0)
+  let stone: Material = material(base_colour: (0.42, 0.4, 0.38), roughness: 0.82, metallic: 0)
   # Slightly darker grout / base slab to read as gaps between stones.
-  let grout: Material = material(base_color: (0.28, 0.27, 0.26), roughness: 0.9, metallic: 0)
+  let grout: Material = material(base_colour: (0.28, 0.27, 0.26), roughness: 0.9, metallic: 0)
   finish base with:grout
   finish cobbles with:stone
 }

@@ -1,0 +1,1 @@
+d = loft(map(count:3) of { i -> disc(1) })

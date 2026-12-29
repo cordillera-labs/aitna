@@ -347,6 +347,19 @@ impl Regions {
             .unwrap_or(crate::realize::PROV_UNSET)
     }
 
+    /// The source triangle (an index into `m`) of the first triangle of region
+    /// `rid` that carries the region's [`Regions::dominant_prov`] id. A rebuilt
+    /// face copies its provenance id AND its texture map from this triangle.
+    /// `None` for a region with no triangle.
+    pub fn dominant_src(&self, m: &Mesh, rid: usize) -> Option<usize> {
+        let dom = self.dominant_prov(m, rid);
+        self.regions[rid]
+            .tris
+            .iter()
+            .map(|&ti| self.src[ti as usize] as usize)
+            .find(|&s| m.prov_of(s) == dom)
+    }
+
     /// Chain each region's boundary directed edges into cycles.
     ///
     /// A directed edge `a → b` of a member triangle is INTERIOR to the region

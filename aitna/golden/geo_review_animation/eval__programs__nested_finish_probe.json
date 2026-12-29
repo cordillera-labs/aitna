@@ -1,14 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "wings__0__stud__dome"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "arm__plate",
         "arm__rib"
@@ -16,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "arm__plate",
         "arm__stud__shaft"
@@ -24,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "arm__plate",
         "wings__1__plate"
@@ -32,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "arm__plate",
         "wings__1__rib"
@@ -40,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "arm__plate",
         "wings__1__stud__shaft"
@@ -48,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "arm__rib",
         "wings__1__plate"
@@ -56,7 +49,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "arm__rib",
         "wings__1__rib"
@@ -64,7 +57,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "arm__stud__dome",
         "wings__1__stud__dome"
@@ -72,7 +65,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "arm__stud__shaft",
         "deck"
@@ -80,7 +73,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "arm__stud__shaft",
         "wings__1__plate"
@@ -88,7 +81,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "deck",
         "wings__0__stud__shaft"
@@ -96,7 +89,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "deck",
         "wings__1__stud__shaft"
@@ -104,7 +97,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wings__0__plate",
         "wings__0__rib"
@@ -112,7 +105,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wings__0__plate",
         "wings__0__stud__shaft"
@@ -120,7 +113,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wings__1__plate",
         "wings__1__rib"
@@ -128,7 +121,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wings__1__plate",
         "wings__1__stud__shaft"
@@ -136,62 +129,93 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "I-SEAM",
+      "parts": [
+        "arm__plate",
+        "deck"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "deck",
+        "wings__0__plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "deck",
+        "wings__1__plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "wings__0__stud__dome"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "deck",
           "arm__stud__shaft",
-          0.01999999974759108
+          0.019999999747450915
         ],
         [
           "deck",
           "wings__0__stud__shaft",
-          0.01999999974754667
+          0.01999999974738569
         ],
         [
           "deck",
           "wings__1__stud__shaft",
-          0.01999999974752308
+          0.019999999747380138
         ],
         [
           "arm__rib",
           "wings__1__rib",
-          0.01999999610939965
+          0.01999999974737875
         ],
         [
           "arm__plate",
           "wings__1__stud__shaft",
-          0.015580177766863245
-        ],
-        [
-          "arm__plate",
-          "wings__1__plate",
-          0.015000000356283153
+          0.015580180159498322
         ],
         [
           "arm__stud__dome",
           "wings__1__stud__dome",
-          0.015000000356238281
+          0.015000000356240132
+        ],
+        [
+          "arm__plate",
+          "wings__1__plate",
+          0.01499999890113184
         ],
         [
           "arm__plate",
           "arm__stud__shaft",
-          0.01499999308034569
+          0.014999998901113337
         ],
         [
           "wings__0__plate",
           "wings__0__stud__shaft",
-          0.014999993080308681
+          0.014999998901046724
         ],
         [
           "wings__1__plate",
           "wings__1__stud__shaft",
-          0.014999993080280926
+          0.014999998901041173
         ],
         [
           "arm__stud__shaft",
           "wings__1__plate",
-          0.010000005330659634
+          0.01000000533065894
         ]
       ],
       "parts": [
@@ -210,31 +234,7 @@
       "suppressed": false
     },
     {
-      "code": "B-SEAM",
-      "parts": [
-        "arm__plate",
-        "deck"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "deck",
-        "wings__0__plate"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "deck",
-        "wings__1__plate"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "arm__plate",
         "wings__1__plate"
@@ -242,7 +242,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "arm__rib",
         "wings__1__rib"
@@ -250,7 +250,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "arm__stud__dome",
         "wings__1__stud__dome"

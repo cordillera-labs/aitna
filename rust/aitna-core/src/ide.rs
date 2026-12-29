@@ -18,7 +18,6 @@
 //! reproduce `service.py::_geo_hash` byte for byte, down to CPython's
 //! `json.dumps` presentation ([`crate::pyjson::dumps_compact`]).
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::ast::{Stmt, StmtKind};
@@ -42,7 +41,12 @@ pub fn geo_hash(ir: &AssetIR) -> String {
         .map(|p| serde_json::json!([p.id, p.geo]))
         .collect();
     let mats: Vec<serde_json::Value> = ir.finishes.clone();
-    format!("{}{}", h24(&serde_json::Value::Array(geo)), h24(&serde_json::Value::Array(mats)))
+    // hash the 6.0 WIRE form (`ir.geo_to_json`): the exact side records stand
+    // in their fields' place
+    let (mut geo, mut mats) = (serde_json::Value::Array(geo), serde_json::Value::Array(mats));
+    crate::wire6::emit(&mut geo);
+    crate::wire6::emit(&mut mats);
+    format!("{}{}", h24(&geo), h24(&mats))
 }
 
 fn h24(v: &serde_json::Value) -> String {
@@ -81,7 +85,7 @@ pub fn structured_drops(skips: &[String], source: &str) -> Vec<Drop> {
                 None => head,
             };
             Drop {
-                line: decl_line(part, &lines),
+                line: decl_line(part, &lines).unwrap_or(1),
                 part: part.to_string(),
                 message: if msg.is_empty() { s.clone() } else { msg.to_string() },
             }
@@ -89,28 +93,34 @@ pub fn structured_drops(skips: &[String], source: &str) -> Vec<Drop> {
         .collect()
 }
 
+/// The line that declares `part` in `source`, or `None` when no line does (a part of an
+/// imported shape).
+pub fn part_line(part: &str, source: &str) -> Option<usize> {
+    decl_line(part, &source.split('\n').collect::<Vec<_>>())
+}
+
 /// The source line a drop marks. An `attach@N` drop stamps its own line. A
 /// labelled drop names the STATEMENT it belongs to: `attach foo` marks the
 /// `attach` line (where the failure is), a bare `foo` marks its declaration.
-fn decl_line(part: &str, lines: &[&str]) -> usize {
+fn decl_line(part: &str, lines: &[&str]) -> Option<usize> {
     if let Some(rest) = part.strip_prefix("attach@") {
-        return rest.parse::<usize>().unwrap_or(1);
+        return rest.parse::<usize>().ok();
     }
     let want_attach = part.starts_with("attach ");
-    let Some(name) = part.split_whitespace().next_back() else { return 1 };
+    let name = part.split_whitespace().next_back()?;
     for (i, ln) in lines.iter().enumerate() {
         let toks: Vec<&str> = ln.split_whitespace().collect();
         if toks.len() < 2 || toks[1].trim_end_matches(['=', '(', ':']) != name {
             continue;
         }
         if want_attach && toks[0] == "attach" {
-            return i + 1;
+            return Some(i + 1);
         }
         if !want_attach && (toks[0] == "part" || toks[0] == "joint") {
-            return i + 1;
+            return Some(i + 1);
         }
     }
-    1
+    None
 }
 
 /// The ENTRY-POINT shape of a program (`service.py::_pick_shape` /
@@ -158,17 +168,28 @@ pub fn ir_envelope(
     src: &str,
     path: &str,
     want_shape: Option<&str>,
-    params: &BTreeMap<String, f64>,
+    params: &crate::compile::Params,
     program: &[Stmt],
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
 ) -> Result<serde_json::Value, String> {
     let (name, body) = pick_shape(program, path, want_shape)?;
-    let ir = crate::compile::compile_static_in_with_resolver(
+    let ir = crate::compile::compile_static_with_params(
         name, body, src, Some(path), params, program, base_dir, resolver,
     )?;
-    let asset = serde_json::to_value(&ir).map_err(|e| e.to_string())?;
-    let hash = geo_hash(&ir);
+    ir_envelope_of(&ir, name, src)
+}
+
+/// The `/api/ir` envelope of an IR that the caller compiled: the second half
+/// of [`ir_envelope`]. `name` is the entry shape, and `src` is the buffer that
+/// the drops point into. The IDE's build session compiles once for each edit
+/// and reads this envelope, the tracks and the realize from that one compile
+/// (live-edit plan, step 2).
+pub fn ir_envelope_of(ir: &AssetIR, name: &str, src: &str) -> Result<serde_json::Value, String> {
+    let mut asset = serde_json::to_value(ir).map_err(|e| e.to_string())?;
+    // the 6.0 wire form, as the service writes it (`ir.asset_to_json`)
+    crate::wire6::emit(&mut asset);
+    let hash = geo_hash(ir);
     let drops = structured_drops(&ir.skips, src);
     Ok(serde_json::json!({
         "asset": asset,
@@ -190,7 +211,7 @@ pub fn instance_records_envelope(
     src: &str,
     path: &str,
     want_shape: Option<&str>,
-    params: &BTreeMap<String, f64>,
+    params: &crate::compile::Params,
     program: &[Stmt],
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,

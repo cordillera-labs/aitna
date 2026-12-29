@@ -1,0 +1,20 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 49,
+  "ok": true,
+  "parts": [
+    "bare",
+    "diced",
+    "floored",
+    "fractional",
+    "shards",
+    "shards_poisson",
+    "tie_down",
+    "tie_up"
+  ],
+  "pieces": 22,
+  "rel": "aitna/eval/programs/fracture_probe.aitna",
+  "shape": "fracture_probe",
+  "tier": "mechanism"
+}

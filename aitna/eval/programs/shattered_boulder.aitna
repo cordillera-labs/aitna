@@ -1,6 +1,6 @@
 # shattered_boulder: a chunky rock fractured into ~12 irregular angular chunks
 # with thin gaps between fragments, like a boulder cracked by an impact.
-let rock_material: Material = material(base_color: (0.35, 0.32, 0.28), metallic: 0, roughness: 0.85)
+let rock_material: Material = material(base_colour: (0.35, 0.32, 0.28), metallic: 0, roughness: 0.85)
 
 shattered_boulder = shape {
   # Base rock shape: a rounded cube, slightly squashed on Z to feel heavy

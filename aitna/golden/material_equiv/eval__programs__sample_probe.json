@@ -31,7 +31,7 @@
     "chip": {
       "slots": [
         {
-          "area": 0.124656853,
+          "area": 0.124656851,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.124656853
+      "total_area": 0.124656851
     },
     "end_cap": {
       "slots": [
         {
-          "area": 0.498627412,
+          "area": 0.498627423,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.498627412
+      "total_area": 0.498627423
     }
   },
   "shape": "sample_probe"

@@ -1,0 +1,800 @@
+//! The bake UNWRAP: one material's triangles, over every part that carries it,
+//! laid out in one raster so that no two surface points share a texel
+//! (composed-surface-appearance plan §10.1).
+//!
+//! # Why a unique unwrap
+//!
+//! A procedural leaf under `uv:box` reads the texture-space POSITION (the
+//! SOLID reading, ruling S1). A tile baked once per material cannot hold a
+//! field of position: two faces that the box projection maps onto one square
+//! would show one texel for two different points. That is the mirrored patch
+//! the measurement found on a cylinder wall (`tools/render_parity_REPORT.md`).
+//! So each texel of an atlas belongs to ONE triangle, and the bake evaluates
+//! the tree at that texel's own surface point.
+//!
+//! # The method
+//!
+//! `aitna/bpy/bake.py` is the twin of every step, on the Blender mesh.
+//!
+//! 1. **Groups.** A triangle's group is its part and the dominant axis of its
+//!    normal, with the sign: six groups per part, the groups of
+//!    [`crate::texbake::box_uv`] with `+` and `−` apart.
+//! 2. **Projection.** A group projects on the plane of its axis, in metres of
+//!    the placed mesh: `±X` reads `(y, z)`, `±Y` reads `(x, z)`, `±Z` reads
+//!    `(x, y)`.
+//! 3. **Charts, and the fold.** A group of a non-convex part can FOLD: two of
+//!    its triangles overlap in its plane (the inner and outer floor of a `U`
+//!    profile). The unwrap detects each fold with a separating-axis test and
+//!    opens a new chart for the triangle that overlaps, so the fold never
+//!    shares a texel. [`Atlas::folds`] counts them.
+//! 4. **Packing.** Each chart takes a rectangle of `extent · density · λ`
+//!    texels plus a margin of [`MARGIN`] texels on each side, in shelves by
+//!    height. `density` is the texel density each part asks for; `λ` is the
+//!    largest scale at which every chart fits in the atlas.
+//! 5. **Raster.** Each texel whose centre lies in a triangle takes that
+//!    triangle; the bake evaluates the tree at the texel's surface point
+//!    (2 × 2 sub-samples below 1024 texels, as [`crate::texbake::bake`]).
+//! 6. **Dilation.** Each margin ring takes the mean of its baked neighbours,
+//!    [`MARGIN`] rings deep, so a filtered or mipmapped read near a chart edge
+//!    reads the field and not the background. The rest of the atlas takes the
+//!    mean of the baked texels.
+//!
+//! # The coordinate convention
+//!
+//! [`Atlas::corner_uv`] is in glTF's convention: `u` runs right and `v` runs
+//! DOWN the image, and `(u, v) = (x / N, y / N)` for the pixel coordinate
+//! `(x, y)` with `(0, 0)` at the top-left corner of the first texel. Row `j` of
+//! the [`crate::texbake::Image`] is the texel row whose centre is at
+//! `y = j + ½`. So the writer stores `corner_uv` as it is, with no `1 − v`,
+//! and a texel holds the field at the surface point that samples it.
+
+// The per-axis loops index two or three arrays at once; an iterator form
+// would hide which axis each line reads.
+#![allow(clippy::needless_range_loop)]
+
+use crate::texbake::{self, Image};
+use std::collections::{BTreeMap, HashMap};
+
+/// The texel margin around each chart, on each side.
+pub const MARGIN: u32 = 4;
+
+/// The smallest automatic atlas.
+pub const MIN_PX: u32 = 256;
+
+/// The sub-samples per texel axis of a bake: 2 × 2 at every atlas size. A hard
+/// mask (a narrow `smoothstep`) aliases at one sample per texel, and two
+/// realizers whose texel centres differ alias differently.
+pub const SUBSAMPLES: u32 = 2;
+
+/// One triangle of the material.
+#[derive(Clone, Debug)]
+pub struct Tri {
+    /// The index of the part, in the caller's order (the key of `density`).
+    pub part: usize,
+    /// The corners in the PLACED frame of the realized mesh: the unwrap lays
+    /// these out.
+    pub pos: [[f64; 3]; 3],
+    /// The corners in TEXTURE space (R13, R18): the field reads these.
+    pub tex: [[f64; 3]; 3],
+    /// The corners' image coordinate (column, row from the top, as a fraction)
+    /// for an image leaf: the projection of the finish's mode.
+    pub uv: [[f64; 2]; 3],
+}
+
+/// The layout of one material's atlas. See the module documentation.
+#[derive(Clone, Debug)]
+pub struct Atlas {
+    /// The atlas is `size × size` texels.
+    pub size: u32,
+    /// Per triangle, per corner: the atlas coordinate (glTF convention).
+    pub corner_uv: Vec<[[f64; 2]; 3]>,
+    /// The number of charts.
+    pub charts: usize,
+    /// The factor `λ` on the texel density the trees asked for. At `λ ≥ 1` the
+    /// atlas holds the whole ask. Below 1 the atlas size cap shrank every chart
+    /// by this factor, and a fine grain bakes soft by the same factor.
+    pub scale: f64,
+    /// The number of triangles that overlapped their group in its plane and
+    /// took a new chart.
+    pub folds: usize,
+    /// Per texel, the triangle whose interior holds the texel centre.
+    cover: Vec<u32>,
+}
+
+const NONE: u32 = u32::MAX;
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// The group of a triangle: its dominant normal axis and the sign of the
+/// normal on it. The tie order is that of `texbake::box_project`.
+fn group_of(t: &Tri) -> (u8, bool) {
+    let n = cross(sub(t.pos[1], t.pos[0]), sub(t.pos[2], t.pos[0]));
+    let axis = if n[0].abs() >= n[1].abs() && n[0].abs() >= n[2].abs() {
+        0
+    } else if n[1].abs() >= n[2].abs() {
+        1
+    } else {
+        2
+    };
+    (axis, n[axis as usize] >= 0.0)
+}
+
+fn project(p: [f64; 3], axis: u8) -> [f64; 2] {
+    match axis {
+        0 => [p[1], p[2]],
+        1 => [p[0], p[2]],
+        _ => [p[0], p[1]],
+    }
+}
+
+fn area2(t: &[[f64; 2]; 3]) -> f64 {
+    (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1])
+}
+
+/// True when the interiors of the 2-D triangles `a` and `b` overlap by more
+/// than `eps` along every edge normal (the separating-axis test). Two triangles
+/// that share an edge or a corner do not overlap.
+fn overlaps(a: &[[f64; 2]; 3], b: &[[f64; 2]; 3], eps: f64) -> bool {
+    for tri in [a, b] {
+        for k in 0..3 {
+            let (p, q) = (tri[k], tri[(k + 1) % 3]);
+            let n = [q[1] - p[1], p[0] - q[0]];
+            let len = (n[0] * n[0] + n[1] * n[1]).sqrt();
+            if len == 0.0 {
+                continue;
+            }
+            let span = |t: &[[f64; 2]; 3]| {
+                let mut lo = f64::INFINITY;
+                let mut hi = f64::NEG_INFINITY;
+                for c in t {
+                    let d = (c[0] * n[0] + c[1] * n[1]) / len;
+                    lo = lo.min(d);
+                    hi = hi.max(d);
+                }
+                (lo, hi)
+            };
+            let (alo, ahi) = span(a);
+            let (blo, bhi) = span(b);
+            if ahi <= blo + eps || bhi <= alo + eps {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+struct Chart {
+    part: usize,
+    tris: Vec<usize>,
+    lo: [f64; 2],
+    hi: [f64; 2],
+    /// A coarse grid over the group's extent: cell → the chart's triangles
+    /// that touch it, for the overlap test.
+    cells: HashMap<(i64, i64), Vec<usize>>,
+}
+
+/// One shelf placement of every chart at the scale `lam`, or `None` when the
+/// charts do not fit in `n × n` texels. Returns the texel origin of each chart.
+fn pack(charts: &[Chart], density: &[f64], lam: f64, n: u32) -> Option<Vec<(u32, u32)>> {
+    let m = 2 * MARGIN;
+    let dims: Vec<(u32, u32)> = charts
+        .iter()
+        .map(|c| {
+            let k = density[c.part] * lam;
+            let w = ((c.hi[0] - c.lo[0]) * k).ceil().max(1.0);
+            let h = ((c.hi[1] - c.lo[1]) * k).ceil().max(1.0);
+            if w > f64::from(n) || h > f64::from(n) {
+                (n + 1, n + 1)
+            } else {
+                (w as u32 + m, h as u32 + m)
+            }
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..charts.len()).collect();
+    order.sort_by(|&a, &b| dims[b].1.cmp(&dims[a].1).then(a.cmp(&b)));
+    let mut at = vec![(0u32, 0u32); charts.len()];
+    let (mut x, mut y, mut shelf) = (0u32, 0u32, 0u32);
+    for i in order {
+        let (w, h) = dims[i];
+        if w > n {
+            return None;
+        }
+        if x + w > n {
+            y += shelf;
+            x = 0;
+            shelf = 0;
+        }
+        at[i] = (x, y);
+        x += w;
+        shelf = shelf.max(h);
+    }
+    (y + shelf <= n).then_some(at)
+}
+
+impl Atlas {
+    /// Lay out `tris`. `density[p]` is the texel density (texels per metre)
+    /// that part `p` asks for. `fixed` sets the atlas size; else the size is
+    /// the power of two that holds every chart at its density, between
+    /// [`MIN_PX`] and `max_px`.
+    pub fn layout(tris: &[Tri], density: &[f64], fixed: Option<u32>, max_px: u32) -> Atlas {
+        // 1–3. groups and charts, in a fixed order.
+        let mut groups: BTreeMap<(usize, u8, bool), Vec<usize>> = BTreeMap::new();
+        for (i, t) in tris.iter().enumerate() {
+            let (axis, pos) = group_of(t);
+            groups.entry((t.part, axis, pos)).or_default().push(i);
+        }
+        let mut flat: Vec<[[f64; 2]; 3]> = vec![[[0.0; 2]; 3]; tris.len()];
+        let mut charts: Vec<Chart> = Vec::new();
+        let mut folds = 0usize;
+        for ((part, axis, _), ids) in &groups {
+            let mut glo = [f64::INFINITY; 2];
+            let mut ghi = [f64::NEG_INFINITY; 2];
+            for &i in ids {
+                for k in 0..3 {
+                    let q = project(tris[i].pos[k], *axis);
+                    flat[i][k] = q;
+                    for a in 0..2 {
+                        glo[a] = glo[a].min(q[a]);
+                        ghi[a] = ghi[a].max(q[a]);
+                    }
+                }
+            }
+            let ext = (ghi[0] - glo[0]).max(ghi[1] - glo[1]).max(1e-12);
+            let eps = 1e-9 * ext;
+            let g = ((ids.len() as f64).sqrt().ceil()).clamp(1.0, 128.0);
+            let cell = ext / g;
+            let cells_of = |t: &[[f64; 2]; 3]| {
+                let mut lo = [f64::INFINITY; 2];
+                let mut hi = [f64::NEG_INFINITY; 2];
+                for c in t {
+                    for a in 0..2 {
+                        lo[a] = lo[a].min(c[a]);
+                        hi[a] = hi[a].max(c[a]);
+                    }
+                }
+                let ix = |v: f64, a: usize| ((v - glo[a]) / cell).floor() as i64;
+                let mut out = Vec::new();
+                for cx in ix(lo[0], 0)..=ix(hi[0], 0) {
+                    for cy in ix(lo[1], 1)..=ix(hi[1], 1) {
+                        out.push((cx, cy));
+                    }
+                }
+                out
+            };
+            let first = charts.len();
+            for &i in ids {
+                let t = flat[i];
+                let degenerate = area2(&t).abs() <= 1e-24 * ext * ext;
+                let cs = cells_of(&t);
+                let mut home = None;
+                for (ci, c) in charts.iter().enumerate().skip(first) {
+                    let clash = !degenerate
+                        && cs.iter().any(|cell| {
+                            c.cells
+                                .get(cell)
+                                .is_some_and(|v| v.iter().any(|&j| overlaps(&t, &flat[j], eps)))
+                        });
+                    if !clash {
+                        home = Some(ci);
+                        break;
+                    }
+                }
+                let ci = match home {
+                    Some(ci) => ci,
+                    None => {
+                        if charts.len() > first {
+                            folds += 1;
+                        }
+                        charts.push(Chart {
+                            part: *part,
+                            tris: Vec::new(),
+                            lo: [f64::INFINITY; 2],
+                            hi: [f64::NEG_INFINITY; 2],
+                            cells: HashMap::new(),
+                        });
+                        charts.len() - 1
+                    }
+                };
+                let c = &mut charts[ci];
+                c.tris.push(i);
+                for q in t {
+                    for a in 0..2 {
+                        c.lo[a] = c.lo[a].min(q[a]);
+                        c.hi[a] = c.hi[a].max(q[a]);
+                    }
+                }
+                for cell in cs {
+                    c.cells.entry(cell).or_default().push(i);
+                }
+            }
+        }
+
+        // 4. the size and the scale.
+        let n = fixed.unwrap_or_else(|| {
+            let area: f64 = charts
+                .iter()
+                .map(|c| {
+                    let k = density[c.part];
+                    ((c.hi[0] - c.lo[0]) * k + f64::from(2 * MARGIN))
+                        * ((c.hi[1] - c.lo[1]) * k + f64::from(2 * MARGIN))
+                })
+                .sum();
+            let side = (area.sqrt() * 1.25).ceil().min(f64::from(max_px)) as u32;
+            side.max(1)
+                .next_power_of_two()
+                .clamp(MIN_PX, max_px.max(MIN_PX))
+        });
+        let mut hi = 1.0f64;
+        let mut tries = 0;
+        while pack(&charts, density, hi, n).is_some() && tries < 64 {
+            hi *= 2.0;
+            tries += 1;
+        }
+        let mut lo = 0.0f64;
+        for _ in 0..48 {
+            let mid = 0.5 * (lo + hi);
+            if pack(&charts, density, mid, n).is_some() {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let lam = lo;
+        let at = pack(&charts, density, lam, n).unwrap_or_else(|| vec![(0, 0); charts.len()]);
+
+        // 5. the corner coordinates and the coverage.
+        let mut corner_px: Vec<[[f64; 2]; 3]> = vec![[[0.0; 2]; 3]; tris.len()];
+        for (c, &(ox, oy)) in charts.iter().zip(&at) {
+            let k = density[c.part] * lam;
+            for &i in &c.tris {
+                for kk in 0..3 {
+                    let q = flat[i][kk];
+                    corner_px[i][kk] = [
+                        f64::from(ox + MARGIN) + (q[0] - c.lo[0]) * k,
+                        f64::from(oy + MARGIN) + (q[1] - c.lo[1]) * k,
+                    ];
+                }
+            }
+        }
+        let nn = n as usize;
+        let mut cover = vec![NONE; nn * nn];
+        for (i, t) in corner_px.iter().enumerate() {
+            let a = area2(t);
+            if a.abs() <= 1e-18 {
+                continue;
+            }
+            let (mut x0, mut y0, mut x1, mut y1) = (
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            );
+            for c in t {
+                x0 = x0.min(c[0]);
+                y0 = y0.min(c[1]);
+                x1 = x1.max(c[0]);
+                y1 = y1.max(c[1]);
+            }
+            let i0 = ((x0 - 0.5).floor().max(0.0)) as usize;
+            let j0 = ((y0 - 0.5).floor().max(0.0)) as usize;
+            let i1 = ((x1 - 0.5).ceil().min(f64::from(n - 1))) as usize;
+            let j1 = ((y1 - 0.5).ceil().min(f64::from(n - 1))) as usize;
+            for j in j0..=j1 {
+                for ii in i0..=i1 {
+                    let p = [ii as f64 + 0.5, j as f64 + 0.5];
+                    let l = bary(t, a, p);
+                    if l.iter().all(|&v| v >= -1e-9) && cover[j * nn + ii] == NONE {
+                        cover[j * nn + ii] = i as u32;
+                    }
+                }
+            }
+        }
+        let corner_uv = corner_px
+            .iter()
+            .map(|t| t.map(|c| [c[0] / f64::from(n), c[1] / f64::from(n)]))
+            .collect();
+        Atlas {
+            size: n,
+            corner_uv,
+            charts: charts.len(),
+            scale: lam,
+            folds,
+            cover,
+        }
+    }
+
+    /// The pixel corners of triangle `i`.
+    fn corner_px(&self, i: usize) -> [[f64; 2]; 3] {
+        let n = f64::from(self.size);
+        self.corner_uv[i].map(|c| [c[0] * n, c[1] * n])
+    }
+
+    /// Bake one field over the atlas: `f(tri, p_tex, uv)` at each texel's own
+    /// surface point. The result is LINEAR, one triple per texel, dilated.
+    pub fn bake_linear(
+        &self,
+        tris: &[Tri],
+        f: impl Fn(&Tri, [f64; 3], [f64; 2]) -> [f64; 3],
+    ) -> Vec<[f64; 3]> {
+        let n = self.size as usize;
+        let ss = SUBSAMPLES;
+        let mut out = vec![[0.0f64; 3]; n * n];
+        let mut set = vec![false; n * n];
+        let mut cache: Option<(usize, [[f64; 2]; 3], f64)> = None;
+        for j in 0..n {
+            for i in 0..n {
+                let t = self.cover[j * n + i];
+                if t == NONE {
+                    continue;
+                }
+                let t = t as usize;
+                let (px, a) = match cache {
+                    Some((k, px, a)) if k == t => (px, a),
+                    _ => {
+                        let px = self.corner_px(t);
+                        let a = area2(&px);
+                        cache = Some((t, px, a));
+                        (px, a)
+                    }
+                };
+                let tri = &tris[t];
+                let mut acc = [0.0f64; 3];
+                for sj in 0..ss {
+                    for si in 0..ss {
+                        let p = [
+                            i as f64 + (si as f64 + 0.5) / ss as f64,
+                            j as f64 + (sj as f64 + 0.5) / ss as f64,
+                        ];
+                        let l = bary(&px, a, p);
+                        let c = f(tri, interp3(&tri.tex, l), interp2(&tri.uv, l));
+                        for k in 0..3 {
+                            acc[k] += c[k];
+                        }
+                    }
+                }
+                let w = (ss * ss) as f64;
+                out[j * n + i] = [acc[0] / w, acc[1] / w, acc[2] / w];
+                set[j * n + i] = true;
+            }
+        }
+        dilate(&mut out, &mut set, n);
+        out
+    }
+
+    /// The tangent-space NORMAL map of a height field `h(tri, p_tex, uv)` over
+    /// the atlas: glTF RGB per texel. The tangent is `+u`; the bitangent is
+    /// the direction of `−v` (up the image), as a glTF importer builds it.
+    ///
+    /// The slope is per METRE of the placed surface ([`texbake::BUMP_RELIEF_M`]):
+    /// at each texel the two central differences of `h` run over a step of
+    /// ½ texel each way, and each divides by the length in metres of that step
+    /// in the placed frame (`Tri::pos`). So the slope depends on neither the
+    /// atlas size nor the size of the part.
+    pub fn bake_normal(
+        &self,
+        tris: &[Tri],
+        h: impl Fn(&Tri, [f64; 3], [f64; 2]) -> f64,
+    ) -> Image {
+        let n = self.size as usize;
+        let mut slope = vec![[0.0f64; 3]; n * n];
+        let mut set = vec![false; n * n];
+        for j in 0..n {
+            for i in 0..n {
+                let t = self.cover[j * n + i];
+                if t == NONE {
+                    continue;
+                }
+                let t = t as usize;
+                let tri = &tris[t];
+                let px = self.corner_px(t);
+                let a = area2(&px);
+                let p = [i as f64 + 0.5, j as f64 + 0.5];
+                let at = |q: [f64; 2]| {
+                    let l = bary(&px, a, q);
+                    (
+                        interp3(&tri.tex, l),
+                        interp2(&tri.uv, l),
+                        interp3(&tri.pos, l),
+                    )
+                };
+                let e = 0.5;
+                let d = |dq: [f64; 2]| {
+                    let (p1, u1, w1) = at([p[0] + dq[0], p[1] + dq[1]]);
+                    let (p0, u0, w0) = at([p[0] - dq[0], p[1] - dq[1]]);
+                    let dh = h(tri, p1, u1) - h(tri, p0, u0);
+                    let mut len2 = 0.0;
+                    for k in 0..3 {
+                        len2 += (w1[k] - w0[k]) * (w1[k] - w0[k]);
+                    }
+                    if len2 > 1e-24 {
+                        texbake::slope_of(dh, len2.sqrt())
+                    } else {
+                        0.0
+                    }
+                };
+                let du = d([e, 0.0]);
+                let dv_up = -d([0.0, e]);
+                slope[j * n + i] = [du, dv_up, 0.0];
+                set[j * n + i] = true;
+            }
+        }
+        dilate(&mut slope, &mut set, n);
+        let mut rgb = Vec::with_capacity(n * n * 3);
+        for s in &slope {
+            rgb.extend_from_slice(&texbake::normal_rgb(s[0], s[1]));
+        }
+        Image {
+            w: self.size,
+            h: self.size,
+            rgb,
+        }
+    }
+}
+
+/// The barycentric coordinates of `p` in the 2-D triangle `t` of signed
+/// doubled area `a`.
+fn bary(t: &[[f64; 2]; 3], a: f64, p: [f64; 2]) -> [f64; 3] {
+    let e =
+        |u: [f64; 2], v: [f64; 2]| (v[0] - u[0]) * (p[1] - u[1]) - (p[0] - u[0]) * (v[1] - u[1]);
+    [e(t[1], t[2]) / a, e(t[2], t[0]) / a, e(t[0], t[1]) / a]
+}
+
+fn interp3(c: &[[f64; 3]; 3], l: [f64; 3]) -> [f64; 3] {
+    [
+        l[0] * c[0][0] + l[1] * c[1][0] + l[2] * c[2][0],
+        l[0] * c[0][1] + l[1] * c[1][1] + l[2] * c[2][1],
+        l[0] * c[0][2] + l[1] * c[1][2] + l[2] * c[2][2],
+    ]
+}
+
+fn interp2(c: &[[f64; 2]; 3], l: [f64; 3]) -> [f64; 2] {
+    [
+        l[0] * c[0][0] + l[1] * c[1][0] + l[2] * c[2][0],
+        l[0] * c[0][1] + l[1] * c[1][1] + l[2] * c[2][1],
+    ]
+}
+
+/// Fill the texels no triangle covers: [`MARGIN`] rings of the mean of their
+/// set 8-neighbours, then the mean of every set texel.
+fn dilate(v: &mut [[f64; 3]], set: &mut [bool], n: usize) {
+    for _ in 0..MARGIN {
+        let mut add: Vec<(usize, [f64; 3])> = Vec::new();
+        for j in 0..n {
+            for i in 0..n {
+                if set[j * n + i] {
+                    continue;
+                }
+                let mut acc = [0.0; 3];
+                let mut w = 0.0;
+                for dj in -1i64..=1 {
+                    for di in -1i64..=1 {
+                        let (x, y) = (i as i64 + di, j as i64 + dj);
+                        if x < 0 || y < 0 || x >= n as i64 || y >= n as i64 {
+                            continue;
+                        }
+                        let k = y as usize * n + x as usize;
+                        if set[k] {
+                            for c in 0..3 {
+                                acc[c] += v[k][c];
+                            }
+                            w += 1.0;
+                        }
+                    }
+                }
+                if w > 0.0 {
+                    add.push((j * n + i, [acc[0] / w, acc[1] / w, acc[2] / w]));
+                }
+            }
+        }
+        if add.is_empty() {
+            break;
+        }
+        for (k, c) in add {
+            v[k] = c;
+            set[k] = true;
+        }
+    }
+    let (mut acc, mut w) = ([0.0; 3], 0.0);
+    for (k, s) in set.iter().enumerate() {
+        if *s {
+            for c in 0..3 {
+                acc[c] += v[k][c];
+            }
+            w += 1.0;
+        }
+    }
+    let mean = if w > 0.0 {
+        [acc[0] / w, acc[1] / w, acc[2] / w]
+    } else {
+        [0.0; 3]
+    };
+    for (k, s) in set.iter().enumerate() {
+        if !*s {
+            v[k] = mean;
+        }
+    }
+}
+
+/// A linear raster as an 8-bit [`Image`]: sRGB for a colour slot, linear for
+/// a data slot.
+pub fn encode(lin: &[[f64; 3]], size: u32, color: bool) -> Image {
+    let mut rgb = Vec::with_capacity(lin.len() * 3);
+    for c in lin {
+        for v in c {
+            rgb.push(if color {
+                texbake::srgb(*v)
+            } else {
+                (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+            });
+        }
+    }
+    Image {
+        w: size,
+        h: size,
+        rgb,
+    }
+}
+
+/// The texel density (texels per metre) a tree asks for on a part whose
+/// texture-space bounding box has span `span`: the largest of each leaf's
+/// [`texbake::auto_resolution`] spread over one repeat, and at least
+/// [`MIN_PX`] over the part's longest axis. An image leaf asks for its width
+/// over the part's shortest axis (one image per region).
+pub fn density(node: &texbake::TexNode, span: [f64; 3]) -> f64 {
+    let pos: Vec<f64> = span.iter().copied().filter(|s| *s > 1e-12).collect();
+    let longest = pos.iter().copied().fold(0.0f64, f64::max).max(1e-6);
+    let shortest = pos.iter().copied().fold(f64::INFINITY, f64::min);
+    let shortest = if shortest.is_finite() {
+        shortest
+    } else {
+        longest
+    };
+    let mut d = f64::from(MIN_PX) / longest;
+    walk(node, &mut |n| match n {
+        texbake::TexNode::Leaf(spec) => {
+            let per = match spec.kind {
+                texbake::Kind::Noise | texbake::Kind::Wave => 48.0,
+                texbake::Kind::Grid | texbake::Kind::Dots | texbake::Kind::Voronoi => 40.0,
+                _ => 28.0,
+            };
+            let repeat = if spec.metric {
+                1.0 / spec.scale.max(1e-12)
+            } else {
+                shortest / spec.scale.max(1e-12)
+            };
+            d = d.max(per / repeat.max(1e-9));
+        }
+        texbake::TexNode::Image(g, _) => {
+            d = d.max(f64::from(g.w.max(g.h)) / shortest.max(1e-9));
+        }
+        _ => {}
+    });
+    d
+}
+
+fn walk(n: &texbake::TexNode, f: &mut impl FnMut(&texbake::TexNode)) {
+    f(n);
+    for c in n.children() {
+        walk(c, f);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn quad(part: usize, o: [f64; 3], u: [f64; 3], v: [f64; 3]) -> Vec<Tri> {
+        let p = |a: f64, b: f64| {
+            [
+                o[0] + a * u[0] + b * v[0],
+                o[1] + a * u[1] + b * v[1],
+                o[2] + a * u[2] + b * v[2],
+            ]
+        };
+        let (a, b, c, d) = (p(0.0, 0.0), p(1.0, 0.0), p(1.0, 1.0), p(0.0, 1.0));
+        [[a, b, c], [a, c, d]]
+            .into_iter()
+            .map(|pos| Tri {
+                part,
+                pos,
+                tex: pos,
+                uv: [[0.0; 2]; 3],
+            })
+            .collect()
+    }
+
+    #[test]
+    fn opposite_faces_take_different_charts_and_no_texel_is_shared() {
+        // the +Z and the −Z face of a unit cube project on one square.
+        let mut tris = quad(0, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        tris.extend(quad(0, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]));
+        let at = Atlas::layout(&tris, &[64.0], None, 1024);
+        assert_eq!(at.charts, 2, "+Z and -Z are two groups");
+        assert_eq!(at.folds, 0);
+        let top: Vec<f64> = at.corner_uv[..2].iter().flatten().map(|c| c[0]).collect();
+        let bot: Vec<f64> = at.corner_uv[2..].iter().flatten().map(|c| c[0]).collect();
+        let (tmax, bmin) = (
+            top.iter().copied().fold(f64::MIN, f64::max),
+            bot.iter().copied().fold(f64::MAX, f64::min),
+        );
+        let (bmax, tmin) = (
+            bot.iter().copied().fold(f64::MIN, f64::max),
+            top.iter().copied().fold(f64::MAX, f64::min),
+        );
+        assert!(tmax <= bmin || bmax <= tmin, "the two charts sit apart");
+    }
+
+    #[test]
+    fn a_fold_opens_a_new_chart() {
+        // two +Z faces of one part, one above the other: a `U` profile's floors.
+        let mut tris = quad(0, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        tris.extend(quad(0, [0.2, 0.2, 0.5], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]));
+        let at = Atlas::layout(&tris, &[64.0], None, 1024);
+        assert_eq!(at.charts, 2);
+        assert_eq!(at.folds, 1, "the upper floor overlaps the lower one");
+        // every texel belongs to at most one triangle, by construction; the
+        // two floors cover disjoint texels.
+        let mut seen = std::collections::HashSet::new();
+        for &c in &at.cover {
+            if c != NONE {
+                seen.insert(c);
+            }
+        }
+        assert_eq!(seen.len(), 4, "all four triangles own texels");
+    }
+
+    #[test]
+    fn a_bake_holds_the_field_at_the_point_that_samples_it() {
+        let tris = quad(0, [0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let at = Atlas::layout(&tris, &[100.0], Some(256), 1024);
+        let lin = at.bake_linear(&tris, |_, p, _| [p[0], p[1], 0.0]);
+        // the texel under the first corner of the first triangle (0, 0, 0)
+        // holds about (0, 0); the one under the far corner holds about (2, 1).
+        let n = at.size as usize;
+        let read = |uv: [f64; 2]| {
+            let (i, j) = ((uv[0] * n as f64) as usize, (uv[1] * n as f64) as usize);
+            lin[j.min(n - 1) * n + i.min(n - 1)]
+        };
+        let a = read(at.corner_uv[0][0]);
+        let c = read(at.corner_uv[0][2]);
+        assert!(a[0] < 0.05 && a[1] < 0.05, "{a:?}");
+        assert!(
+            (c[0] - 2.0).abs() < 0.05 && (c[1] - 1.0).abs() < 0.05,
+            "{c:?}"
+        );
+    }
+
+    #[test]
+    fn the_normal_slope_is_per_metre_whatever_the_atlas_and_the_part() {
+        // A height ramp of 1 per metre along X on a quad of 2 m and on a quad
+        // of 0.2 m, each at two atlas sizes: one slope everywhere,
+        // `BUMP_RELIEF_M · 1`. The old gain read the slope per bbox unit.
+        let want = texbake::normal_rgb(texbake::BUMP_RELIEF_M * 1.0, 0.0);
+        let mut seen = Vec::new();
+        for (len, size) in [(2.0, 256), (2.0, 512), (0.2, 256), (0.2, 512)] {
+            let tris = quad(0, [0.0, 0.0, 0.0], [len, 0.0, 0.0], [0.0, len, 0.0]);
+            let at = Atlas::layout(&tris, &[100.0], Some(size), 1024);
+            let img = at.bake_normal(&tris, |_, p, _| p[0]);
+            let i = ((at.size / 2) * at.size + at.size / 2) as usize * 3;
+            seen.push([img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]);
+        }
+        for s in &seen {
+            for k in 0..3 {
+                assert!(
+                    (i32::from(s[k]) - i32::from(want[k])).abs() <= 1,
+                    "{seen:?} vs {want:?}"
+                );
+            }
+        }
+    }
+}

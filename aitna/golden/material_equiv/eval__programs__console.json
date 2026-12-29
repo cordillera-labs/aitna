@@ -6,7 +6,7 @@
     "anim_indicator": {
       "slots": [
         {
-          "area": 0.017880568,
+          "area": 0.0178805806,
           "area_fraction": 1.0,
           "name": "aitna_finish.008",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.017880568
+      "total_area": 0.0178805806
     },
     "base_plinth": {
       "slots": [
@@ -56,8 +56,8 @@
     "button_bank": {
       "slots": [
         {
-          "area": 0.067531836,
-          "area_fraction": 0.333333337,
+          "area": 0.0675318342,
+          "area_fraction": 0.333333333,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -80,8 +80,8 @@
           }
         },
         {
-          "area": 0.0675318338,
-          "area_fraction": 0.333333326,
+          "area": 0.0675318344,
+          "area_fraction": 0.333333334,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -104,8 +104,8 @@
           }
         },
         {
-          "area": 0.067531836,
-          "area_fraction": 0.333333337,
+          "area": 0.0675318341,
+          "area_fraction": 0.333333332,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -128,7 +128,7 @@
           }
         }
       ],
-      "total_area": 0.202595506
+      "total_area": 0.202595503
     },
     "console_body": {
       "slots": [
@@ -183,7 +183,7 @@
     "dial_ring": {
       "slots": [
         {
-          "area": 0.107981489,
+          "area": 0.1079815,
           "area_fraction": 1.0,
           "name": "aitna_finish.008",
           "pbr": {
@@ -203,7 +203,7 @@
           }
         }
       ],
-      "total_area": 0.107981489
+      "total_area": 0.1079815
     },
     "display_bezel": {
       "slots": [
@@ -262,8 +262,8 @@
     "indicator_row": {
       "slots": [
         {
-          "area": 0.0118612258,
-          "area_fraction": 0.499994498,
+          "area": 0.011861223,
+          "area_fraction": 0.49999447,
           "name": "aitna_finish.003",
           "pbr": {
             "alpha": 1.0,
@@ -286,8 +286,8 @@
           }
         },
         {
-          "area": 0.0118614869,
-          "area_fraction": 0.500005502,
+          "area": 0.0118614853,
+          "area_fraction": 0.50000553,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -310,12 +310,12 @@
           }
         }
       ],
-      "total_area": 0.0237227127
+      "total_area": 0.0237227083
     },
     "instrument_drum": {
       "slots": [
         {
-          "area": 0.368924068,
+          "area": 0.36892407,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -335,7 +335,7 @@
           }
         }
       ],
-      "total_area": 0.368924068
+      "total_area": 0.36892407
     },
     "left_panel": {
       "slots": [
@@ -390,7 +390,7 @@
     "warning_base": {
       "slots": [
         {
-          "area": 0.0175588457,
+          "area": 0.0175588467,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -410,12 +410,12 @@
           }
         }
       ],
-      "total_area": 0.0175588457
+      "total_area": 0.0175588467
     },
     "warning_dome": {
       "slots": [
         {
-          "area": 0.025243021,
+          "area": 0.0252430213,
           "area_fraction": 1.0,
           "name": "aitna_finish.009",
           "pbr": {
@@ -439,7 +439,7 @@
           }
         }
       ],
-      "total_area": 0.025243021
+      "total_area": 0.0252430213
     }
   },
   "shape": "console"

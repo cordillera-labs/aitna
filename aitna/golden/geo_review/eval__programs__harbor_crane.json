@@ -1,7 +1,15 @@
 {
   "advisories": [
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
+      "parts": [
+        "machine_room",
+        "tower_column"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-ZFIGHT",
       "parts": [
         "spreader_body",
         "spreader_side_a"
@@ -9,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "spreader_body",
         "spreader_side_b"
@@ -17,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "spreader_body",
         "spreader_side_c"
@@ -25,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "spreader_side_a",
         "spreader_side_b"
@@ -33,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "spreader_side_a",
         "spreader_side_c"
@@ -41,7 +49,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "tie_back",
         "tie_front"

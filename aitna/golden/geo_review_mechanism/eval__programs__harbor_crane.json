@@ -1,0 +1,295 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.09603548241110632,
+      "parts": [
+        "counter_jib",
+        "spreader_side_c"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.40000057294931424,
+      "parts": [
+        "hoist_cable_port",
+        "machine_room"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.05999994321777607,
+      "parts": [
+        "hoist_cable_port",
+        "spreader_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.09999990577065018,
+      "parts": [
+        "hoist_cable_port",
+        "tower_column"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.05999994321957033,
+      "parts": [
+        "hoist_cable_stbd",
+        "spreader_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.13359262800595606,
+      "parts": [
+        "jib_boom",
+        "spreader_side_b"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.13359260753790048,
+      "parts": [
+        "jib_boom",
+        "spreader_side_c"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.4000005729492376,
+      "parts": [
+        "machine_room",
+        "trolley_car"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.28000068019460755,
+      "parts": [
+        "machine_room",
+        "trolley_wheels"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.11000013516699549,
+      "parts": [
+        "machine_room",
+        "twistlock_bl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.11000013516699549,
+      "parts": [
+        "machine_room",
+        "twistlock_fl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.13755130677568014,
+      "parts": [
+        "mast_arm",
+        "spreader_side_c"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.300245886137254,
+      "parts": [
+        "spreader_body",
+        "tower_column"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.05982971191418126,
+      "parts": [
+        "spreader_body",
+        "twistlock_bl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.059829711916081434,
+      "parts": [
+        "spreader_body",
+        "twistlock_br"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.059829711914069925,
+      "parts": [
+        "spreader_body",
+        "twistlock_fl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0598297119159701,
+      "parts": [
+        "spreader_body",
+        "twistlock_fr"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.027650971868524426,
+      "parts": [
+        "spreader_side_a",
+        "tower_column"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.07499980901657084,
+      "parts": [
+        "spreader_side_b",
+        "tie_front"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.060706138723204725,
+      "parts": [
+        "spreader_side_c",
+        "tie_front"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.30024588612665193,
+      "parts": [
+        "spreader_side_c",
+        "tower_column"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.20000004433096963,
+      "parts": [
+        "tower_column",
+        "trolley_car"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.025000095200384792,
+      "parts": [
+        "tower_column",
+        "trolley_wheels"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.026983340860618245,
+      "parts": [
+        "tower_column",
+        "twistlock_bl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02698331389597629,
+      "parts": [
+        "tower_column",
+        "twistlock_fl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 32,
+  "ok": true,
+  "parts": [
+    "counter_jib",
+    "counterweight",
+    "hoist_cable_port",
+    "hoist_cable_stbd",
+    "jib_boom",
+    "leg_bl",
+    "leg_br",
+    "leg_fl",
+    "leg_fr",
+    "machine_room",
+    "mast_arm",
+    "rail_back",
+    "rail_front",
+    "rail_left",
+    "rail_right",
+    "spreader_body",
+    "spreader_side_a",
+    "spreader_side_b",
+    "spreader_side_c",
+    "tie_back",
+    "tie_front",
+    "tower_column",
+    "trolley_car",
+    "trolley_wheels",
+    "twistlock_bl",
+    "twistlock_br",
+    "twistlock_fl",
+    "twistlock_fr",
+    "wheel_bl",
+    "wheel_br",
+    "wheel_fl",
+    "wheel_fr"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/harbor_crane.aitna",
+  "shape": "harbor_crane",
+  "tier": "mechanism"
+}

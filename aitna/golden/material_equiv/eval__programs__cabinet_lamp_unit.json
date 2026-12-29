@@ -31,7 +31,7 @@
     "inspection_lamp__base_plate": {
       "slots": [
         {
-          "area": 0.0266399795,
+          "area": 0.026639992,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0266399795
+      "total_area": 0.026639992
     },
     "inspection_lamp__lamp_head": {
       "slots": [
         {
-          "area": 0.0208561779,
+          "area": 0.0208561817,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -80,12 +80,12 @@
           }
         }
       ],
-      "total_area": 0.0208561779
+      "total_area": 0.0208561817
     },
     "inspection_lamp__stalk": {
       "slots": [
         {
-          "area": 0.0114504171,
+          "area": 0.0114504095,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -105,7 +105,7 @@
           }
         }
       ],
-      "total_area": 0.0114504171
+      "total_area": 0.0114504095
     }
   },
   "shape": "cabinet_lamp_unit"

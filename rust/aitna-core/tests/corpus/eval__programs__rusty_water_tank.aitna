@@ -1,0 +1,34 @@
+# A squat cylindrical water tank on four short legs. Pale green paint
+# with hard-edged rust patches over about a third of the surface.
+# Rust is rough and dull; paint is smooth.
+
+# Hard-edged mask: 0 on paint, 1 on rust. The narrow smoothstep on the
+# noise field gives clear edges. The high threshold keeps rust near a third.
+let rust_mask: Texture = smoothstep(pattern(noise, scale:5), 0.54, 0.56)
+
+let green_paint: Material = material(
+  base_colour: mix((0.50, 0.72, 0.52), (0.30, 0.12, 0.05), mask: rust_mask),
+  roughness: 0.12 + 0.78 * rust_mask,
+  metallic: 0.0)
+
+rusty_water_tank = shape {
+  param tank_radius: distance in 0.4..0.9 = 0.6
+  param tank_height: distance in 0.4..1.0 = 0.7
+  param leg_height: distance in 0.15..0.4 = 0.28
+
+  let leg_radius: distance = 0.06
+  let leg_overlap: distance = 0.03
+
+  part body = cyl(radius: tank_radius, height: tank_height)
+    |> bevel(0.02)
+    |> move((0, 0, leg_height - leg_overlap + tank_height / 2))
+
+  part hatch = cyl(radius: tank_radius * 0.25, height: 0.06)
+    |> move((0, 0, leg_height - leg_overlap + tank_height + 0.03))
+
+  let leg: Solid = cyl(radius: leg_radius, height: leg_height)
+
+  part legs = place(ring(count: 4, radius: tank_radius * 0.72, at: (0, 0, leg_height / 2))) of { leg }
+
+  finish all with: green_paint
+}

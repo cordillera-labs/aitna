@@ -1,0 +1,28 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.018034457296869,
+      "parts": [
+        "head__yoke",
+        "mast__pole"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "head__barrel",
+    "head__housing",
+    "head__yoke",
+    "mast__base",
+    "mast__pole"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/pan_tilt_sentry.aitna",
+  "shape": "pan_tilt_sentry",
+  "tier": "mechanism"
+}

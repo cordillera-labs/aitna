@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 2, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 7, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -107,7 +107,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   decision at review time.
 
   Version history: **2.0** `finishes` carries every finish painting the
-  assembly. **2.1** geo `Bevel` nodes carry a `segments` field. **2.2**
+  assembly. **2.1** geo `Bevel` nodes carry a `segments` field. A `Bevel` with
+  `segments` above 1 and no `sel` on a flat region is `round(r)` of that region: a reader
+  takes the exact outline of `aitna_operational_semantics.md` §3.4, and it does not read
+  the cut count. **2.2**
   `AnchorNode` gains the region payload (`kind="region"` + the `region_*`
   fields below). **3.0** `JointNode.path` — a sampled polyline — is REMOVED and
   `JointNode.path_pieces` — the travel rail's exact curve — takes its place
@@ -118,11 +121,81 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `MaterialDef` carries `mid`, the material identity token — see
   "Material identity" below. **3.2** a solitary relief's `MeshData` carries
   per-face `spans`, and a relief-sugar finish target's stub carries the relief
-  statement's span in the same field — see "Relief identity" below.
+  statement's span in the same field — see "Relief identity" below. **4.0**
+  the texture-sort release (R16): five incompatible changes in one major — the
+  R10 `colour` keys, the `TexOp` node, the image leaf's `decode`/`filter`,
+  nullable material channels, and the `Xf.place` mark. MAJOR because a 3.x
+  reader would drop a composed channel, ignore a decode, misread a `null`
+  channel, and texture a placed copy in the wrong space: each is a mis-render,
+  so the reader must reject on the major. See "Texture and material values"
+  below, which also gives the explicit 3.x → 4.0 migration. **5.0** the
+  texture-sort step 2: `TexOp` gains six operations (`mul`, `add`, `sub`,
+  `smoothstep`, `clamp`, `remap`). MAJOR because a 4.0 reader refuses a `TexOp`
+  whose `op` it does not know, so it cannot accept any minor that holds one (the
+  rule in item 2 below). No field changes: a 4.0 wire is a 5.0 wire under a new
+  header. **6.0** the exact value layer (`W-ZFIGHT` Part 2; normative text in
+  `aitna_operational_semantics.md` §7.1): an exact value is a tagged
+  expression over a closed node set (`rat`, `turns`, `pi`, `sqrt`, `cospi`,
+  `sinpi`, `add`, `mul`, `neg`, `inv`). A `Mat4` writes its CHAIN of factors
+  (`{"$": "Mat4", "x": [...]}`) in place of `m`; a prim's params, an
+  extrude's height and a revolve's angle write their exact values;
+  `param_values` writes a rational string; a joint and an `axis` / `frame`
+  anchor carry an exact record `x` BESIDE their lowered fields (ruling Q16).
+  MAJOR because `Xf` changes meaning: a 5.x reader would read no matrix. A 5.x
+  wire is valid 6.0 content, so `migrate_wire` changes only its header. **7.0**
+  the geo node `LoftN` (`loft([a, b, c, …])`, see "A loft through three or more
+  sections" below). MAJOR because a 6.x reader cannot draw the node. No field
+  changes: a 6.0 wire is a 7.0 wire under a new header. 7.0 also has the
+  optional key `made` in a provenance target (see "A made face" below), and
+  the optional keys `Bevel.faces` and `Edges.span` (see "Flat cuts" below). They
+  join 7.0 because no release holds 7.0 yet: incompatible changes gather in
+  one major before it ships. The major closes with the CLI release 0.2.0, so a
+  later key of this kind needs 8.0.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
-  discovers them by introspection); `Mat4` serializes as
-  `{"$": "Mat4", "m": [16 floats]}`.
+  discovers them by introspection); an INEXACT `Mat4` serializes as
+  `{"$": "Mat4", "m": [16 floats]}` and an exact one as its chain
+  `{"$": "Mat4", "x": [factor, ...]}` (6.0; a reader multiplies the factors
+  exactly and lowers each entry once).
+- **A convex hull.** `hull([a, b, …])` is `{"$": "Hull", "items": [<geo>, ...]}`. The items
+  keep the order of the text, and a `Group` gives its items. The loose points of the call are
+  ONE `Path` at the end of `items`; it has no pieces, because it is no curve. The result is a
+  solid, or a flat region when all points lie in one plane (operational semantics §3.6). The
+  Python codec of wire 7.0 writes this node already, so it is no wire change. The Rust reader
+  refused it before 2026-12-28.
+
+ **A made face** (wire 7.0). The target of `finish (faces from X(made: bevel))` is
+  `{"kind": "provenance", "geo": <X>, "made": "bevel"}`. `made` is `"bevel"` or
+  `"round"`: the target is only the faces that this op made on the edges of X
+  (op-sem §10). The key is absent when the source has no `made:`. A reader refuses
+  another word, because a reader that dropped it would paint all of X.
+- **Flat cuts** (wire 7.0). `Bevel.faces: "flat"` says that each of the `segments` cuts
+  is a flat face with sharp edges (`bevel(r, segments: n)`, `n` above 1). Without
+  it, `segments` above 1 is a `round`: samples of an arc. `Edges.span: [lo, hi]` is
+  `edge @ lo..hi`, a part of each selected path by its length, from the end that is
+  first in x, then in y, then in z (op-sem §5). `Bevel.sel` is an `Edges` node, or a
+  `Group` of them: one cut of all of them. Each key is absent when the source
+  does not use it, and a reader refuses another word for `faces`.
+- **A loft through three or more sections** (wire 7.0). `loft([a, b, c, …])` is
+
+  ```json
+  {"$": "LoftN", "sections": [<geo>, ...], "curves": [[<piece>, ...], ...], "ruled": false}
+  ```
+
+  - `curves` holds the exact pieces of each section (`Line`, `Arc`, `QuadBez`,
+    `Cubic`) in the frame of this node. Every list has the SAME length, and piece
+    `j` of one section goes with piece `j` of the next one, each by its own
+    parameter. This is the matched form, after the split at arc-length fractions,
+    so a reader needs no arc length. With the formula of
+    `aitna_operational_semantics.md` §3.4 it is the whole surface.
+  - An `Arc` in `curves` can be an ellipse: `p(θ) = center + radius·(cos θ·u +
+    sin θ·v)` holds, but `u` and `v` need not be unit or perpendicular.
+  - `sections` holds the authored profiles. A reader needs them for two facts: the
+    loft is a capped solid when no section is a `Path` (under its `Xf`s), and the
+    end caps are the first and the last one.
+  - `ruled` is true for straight walls between two sections.
+
+  Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.
   Sets (e.g. rig driver sets) encode as *sorted* arrays and stay lists on
@@ -259,6 +332,96 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   paints the LAST finish over every mark (`RESEARCH.md`, "A `finish` on a raised
   mark carries no identity on the IR wire"). The id function is
   `geo.py::prov_id` / `select.rs::prov_id_of_span`.
+- **Texture and material values** (wire 4.0). The texture-sort release
+  (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md` §8, ruling R16)
+  makes five incompatible changes in ONE major. A 3.x reader refuses a 4.0 wire
+  at the header, and a 4.0 reader refuses a 3.x wire at the header. Wire 5.0
+  (the plan's step 2) adds the operations of item 2 and changes nothing else.
+
+  1. **The `colour` keys (R10).** The `MaterialDef` channel is `base_colour`
+     (3.x: `base_color`), and the `TextureDef` field is `colours` (3.x:
+     `colors`). The wire word is the source word, so `material(base_colour: …)`
+     and `texture(…, colours: […])` write the keys of the same name.
+  2. **`TexOp`, the composed texture.** A material channel may hold an
+     operation node instead of a leaf:
+
+     ```json
+     {"$": "TexOp", "op": "mix", "args": [<a>, <b>, <m>]}
+     ```
+
+     `mix(a, b, mask: m)` writes its three operands in that order. Each
+     argument is a `TextureDef`, a `TexOp`, a number (a constant scalar) or a
+     3-element array (a constant colour). The wire is a TREE: a mask that two
+     channels share appears once in each channel. The operations
+     (`geo.TEX_OPS`, `geo::TEX_OPS`):
+
+     | `op` | `args` | source | since |
+     |---|---|---|---|
+     | `mix` | `[a, b, m]` | `mix(a, b, mask: m)` | 4.0 |
+     | `mul` | `[a, b]` | `a * b` | 5.0 |
+     | `add` | `[a, b]` | `a + b` | 5.0 |
+     | `sub` | `[a, b]` | `a - b` | 5.0 |
+     | `smoothstep` | `[t, lo, hi]` | `smoothstep(t, lo, hi)` | 5.0 |
+     | `clamp` | `[t, lo, hi]` | `clamp(t, lo, hi)` | 5.0 |
+     | `remap` | `[t, lo, hi]` | `remap(t, lo, hi)` | 5.0 |
+
+     `lo` and `hi` are numbers. The writer folds no constant: every number of
+     the source expression is its own value node, so `0.5 * (0.4 * t)` is two
+     `mul` nodes, never one with `0.2`. The per-sample meaning of each `op` is
+     operational semantics § appearance ("The ring operations and the point
+     functions"); `texbake::sample_node` and `grammar_freeze/texture_equiv.py`
+     implement it. A reader REFUSES a `TexOp` whose `op` it does not know, and
+     the refusal names the op; it never renders a fallback (`ir.geo_from_json`,
+     `AssetIR::from_wire`). A new operation therefore takes a new major.
+  3. **`decode` and `filter` on a `TextureDef`.** Both fields are always
+     written. `decode` is the ELABORATED decode of an image leaf: `"srgb"` or
+     `"linear"`, stated by the author or inferred from the leaf's uses in its
+     file (R15); it is `null` on a pattern leaf. `filter` is the reconstruction
+     between samples, `"linear"` (the default) or `"nearest"` (R6). A
+     consumer reads the image values through `decode` and reconstructs between
+     samples through `filter`, whatever slot the leaf feeds. A consumer whose
+     slot reads bytes one fixed way (a glTF texture slot) reports a leaf whose
+     `decode` differs from that reading (`W-TEX-DECODE`).
+  4. **Nullable material channels.** A `MaterialDef` channel the author did not
+     state is `null` (the value `∅`, plan §6). `material()` and
+     `material(metallic: 0)` are two different values on the wire. A consumer
+     that needs a number reads the material through `complete`
+     (`geo.complete`, `geo::complete_json`), which replaces each `null` channel
+     with its entry in the one defaults table (`geo.MATERIAL_DEFAULTS`,
+     `geo::MATERIAL_DEFAULTS`). `emission`, `normal` and `flow` have no
+     default and stay `null`. A completed material is also a valid 4.0
+     material.
+  5. **The placement mark `Xf.place`.** An `Xf` that PLACES its child (an
+     instance pose, an `attach` seat, a stamper copy) carries `"place": true`.
+     A modelling transform (a `|> move` pipe inside a part's definition)
+     carries no `place` key; the wire never writes `"place": false`. A
+     realizer maps a texture through the texture-space position
+     `p_tex = M_tex·p`, where `M_tex` composes only the UNMARKED transforms:
+     a placement carries the grain with the copy (R13), and a modelling
+     transform does not (R18).
+
+  **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate`) upgrades
+  a 3.x to 6.x wire to the current wire on an explicit call. A 4.x, 5.x or 6.x
+  wire takes the new header and nothing else: 5.0 only added operations, a 5.x
+  wire is valid 6.0 content, and 7.0 only added the node `LoftN`.
+  For a 3.x wire it writes the current header,
+  renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
+  `decode`: the decode its channel implies for an image leaf (`base_colour`
+  and `emission` read `srgb`, a scalar channel reads `linear`; an image
+  outside a channel takes the R15 default `srgb`), and `null` for a pattern
+  leaf. A 3.x wire could carry an image only when its decode was the one its
+  slot implies, so this recovers the decode exactly. The materials stay
+  completed, because a 3.x wire wrote every channel and does not record which
+  ones the author stated. No `Xf` gets a `place` mark, because 3.x did not
+  record placement: a migrated file reads every transform as modelling, as a
+  3.x reader did. The migration test (`aitna/test_ir_wire.py::_test_migration`,
+  `rust/aitna-core/tests/wire_migration.rs`) holds three frozen 3.x fixtures
+  in `aitna/golden/ir_wire_3x_fixtures/`. Each migrated fixture must equal the
+  fresh compile of the same asset after two removals: every `place` mark,
+  and every `null` of an unstated channel (the 4.0 material is completed).
+  It also holds two frozen 4.0 fixtures in `aitna/golden/ir_wire_4x_fixtures/`;
+  each migrated 4.0 fixture must EQUAL the fresh 5.0 compile. The 6.0 fixtures in
+  `aitna/golden/ir_wire_6x_fixtures/` must EQUAL the fresh compile.
 - **Seat hosts.** A seat places one part on a host part. `PartNode.attach_parent`
   names the host of the seat that survives relation resolution. The recorder does
   not depend on the statement that produced the seat. Three producers exist:
@@ -274,8 +437,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   copy's root part (a part with no internal seat) carries it as `attach_parent`.
   When the evidence names zero or several parts, the compiler records nothing.
   A surviving `attach` or seating joint on the same part wins over the site host.
-  The site host is a record only: it does not change joint parentage, part
-  ownership, or geometry.
+  The site host does not change geometry. It changes joint parentage and part
+  ownership in one case: the evidence is a port that a joint inside an instance
+  moves (operational semantics section 5, "A port carries").
 - **Floats** are written at full precision (round-trip fidelity beats
   prettiness). Consumers must not compare floats textually.
 
@@ -351,6 +515,15 @@ datum lives, and the field-by-field table are in
   fan-out (what `build_manifest` pioneered); pose sampling stays a pure
   function of these (the pose-function extraction is the next Phase-1/2
   slice). Baked clips remain an export-time product (GLB `--clip`).
+  An export with no `--clip` list has the clip `loop`. When a channel is `once`, all `once`
+  channels go into a second clip, `once`, which ends with the longest of them. glTF 2.0 does not
+  define loops, so that animation has `extras: {"aitna_playback": "once"}`: the player starts it
+  together with `loop`, does not repeat it, and holds its last pose. A `--clip` whose channels are
+  all `once` has the same mark. A `--clip` that mixes the two kinds gets a note and no mark.
+  For a target that reads material channels, the same rule makes the clips `material` and
+  `material_once`. A material property that both kinds drive is in both clips. The two exporters
+  (`aitna export glb` and `aitna/bpy/export.py`) write the same mark; `export.py` has no
+  material clips.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,
   not nested documents; parts/joints arrive pre-harvested and namespaced. If a
   future editor needs the unexpanded tree it reads the AST, not this IR.

@@ -10,17 +10,17 @@
 # surface, the inner kerb, the flat-lying stripes and the upright marker lights
 # all seat correctly off the same arc — nothing floats or points sideways.
 # ───────────────────────────── Materials (file-level, shared with sub-shapes) ──
-let mat_track: Material = material(base_color: (0.1, 0.1, 0.12), roughness: 0.75, metallic: 0.05)
+let mat_track: Material = material(base_colour: (0.1, 0.1, 0.12), roughness: 0.75, metallic: 0.05)
 
-let mat_kerb_body: Material = material(base_color: (0.82, 0.82, 0.84), roughness: 0.65)
+let mat_kerb_body: Material = material(base_colour: (0.82, 0.82, 0.84), roughness: 0.65)
 
-let mat_kerb_red: Material = material(base_color: (0.88, 0.07, 0.07), roughness: 0.6)
+let mat_kerb_red: Material = material(base_colour: (0.88, 0.07, 0.07), roughness: 0.6)
 
-let mat_kerb_white: Material = material(base_color: (0.94, 0.94, 0.94), roughness: 0.6)
+let mat_kerb_white: Material = material(base_colour: (0.94, 0.94, 0.94), roughness: 0.6)
 
-let mat_housing: Material = material(base_color: (0.28, 0.3, 0.34), metallic: 0.75, roughness: 0.35)
+let mat_housing: Material = material(base_colour: (0.28, 0.3, 0.34), metallic: 0.75, roughness: 0.35)
 
-let mat_glow: Material = material(base_color: (0.3, 0.85, 1), emission: (0.3, 0.85, 1), emission_strength: 9)
+let mat_glow: Material = material(base_colour: (0.3, 0.85, 1), emission: (0.3, 0.85, 1), emission_strength: 9)
 
 # ─────────────────────────── Sub-shape: one marker light ─────────────────────
 # A stubby post (axis +Z) with a end_cap slot. A bright emissive lens slides up into

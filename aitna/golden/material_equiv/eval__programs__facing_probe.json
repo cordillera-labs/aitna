@@ -6,7 +6,7 @@
     "bore_pins": {
       "slots": [
         {
-          "area": 0.0602271351,
+          "area": 0.0602271248,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.0602271351
+      "total_area": 0.0602271248
     },
     "default_studs": {
       "slots": [
         {
-          "area": 0.090340688,
+          "area": 0.0903406931,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.090340688
+      "total_area": 0.0903406931
     },
     "inner_studs": {
       "slots": [
         {
-          "area": 0.0903406952,
+          "area": 0.0903406924,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.0903406952
+      "total_area": 0.0903406924
     },
     "outer_studs": {
       "slots": [
         {
-          "area": 0.0903406932,
+          "area": 0.0903406911,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.0903406932
+      "total_area": 0.0903406911
     },
     "wall": {
       "slots": [

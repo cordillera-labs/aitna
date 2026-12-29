@@ -6,7 +6,7 @@
     "antenna_mast": {
       "slots": [
         {
-          "area": 0.0823995431,
+          "area": 0.0823995396,
           "area_fraction": 1.0,
           "name": "aitna_finish.004",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.0823995431
+      "total_area": 0.0823995396
     },
     "bell_instruments": {
       "slots": [
         {
-          "area": 0.0178560179,
+          "area": 0.0178559808,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.0178560179
+      "total_area": 0.0178559808
     },
     "bus": {
       "slots": [
@@ -81,7 +81,7 @@
     "cone_vents": {
       "slots": [
         {
-          "area": 0.0293999892,
+          "area": 0.0294000124,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0293999892
+      "total_area": 0.0294000124
     },
     "dish": {
       "slots": [
         {
-          "area": 0.101497174,
+          "area": 0.101497166,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.101497174
+      "total_area": 0.101497166
     },
     "mast_rings": {
       "slots": [
         {
-          "area": 0.0198806003,
+          "area": 0.0198805983,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 0.0198806003
+      "total_area": 0.0198805983
     },
     "nose_cone": {
       "slots": [
         {
-          "area": 0.375292222,
+          "area": 0.375292231,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 0.375292222
+      "total_area": 0.375292231
     },
     "panel_neg": {
       "slots": [
         {
-          "area": 0.562724158,
+          "area": 0.562724123,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -201,12 +201,12 @@
           }
         }
       ],
-      "total_area": 0.562724158
+      "total_area": 0.562724123
     },
     "panel_pos": {
       "slots": [
         {
-          "area": 0.562724158,
+          "area": 0.562724123,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -226,12 +226,12 @@
           }
         }
       ],
-      "total_area": 0.562724158
+      "total_area": 0.562724123
     },
     "pod_eye": {
       "slots": [
         {
-          "area": 0.0250932925,
+          "area": 0.0250932953,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -255,12 +255,12 @@
           }
         }
       ],
-      "total_area": 0.0250932925
+      "total_area": 0.0250932953
     },
     "sensor_pod": {
       "slots": [
         {
-          "area": 0.603339217,
+          "area": 0.603339225,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -280,12 +280,12 @@
           }
         }
       ],
-      "total_area": 0.603339217
+      "total_area": 0.603339225
     },
     "sensor_studs": {
       "slots": [
         {
-          "area": 0.0718262904,
+          "area": 0.0718263027,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -305,12 +305,12 @@
           }
         }
       ],
-      "total_area": 0.0718262904
+      "total_area": 0.0718263027
     },
     "solar_cells_neg": {
       "slots": [
         {
-          "area": 0.302079816,
+          "area": 0.302080024,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -330,12 +330,12 @@
           }
         }
       ],
-      "total_area": 0.302079816
+      "total_area": 0.302080024
     },
     "solar_cells_pos": {
       "slots": [
         {
-          "area": 0.302079816,
+          "area": 0.302080024,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -355,12 +355,12 @@
           }
         }
       ],
-      "total_area": 0.302079816
+      "total_area": 0.302080024
     },
     "strut_neg": {
       "slots": [
         {
-          "area": 0.023505519,
+          "area": 0.023505517,
           "area_fraction": 1.0,
           "name": "aitna_finish.004",
           "pbr": {
@@ -380,12 +380,12 @@
           }
         }
       ],
-      "total_area": 0.023505519
+      "total_area": 0.023505517
     },
     "strut_pos": {
       "slots": [
         {
-          "area": 0.023505519,
+          "area": 0.023505517,
           "area_fraction": 1.0,
           "name": "aitna_finish.004",
           "pbr": {
@@ -405,12 +405,12 @@
           }
         }
       ],
-      "total_area": 0.023505519
+      "total_area": 0.023505517
     },
     "thruster_bell": {
       "slots": [
         {
-          "area": 0.692701143,
+          "area": 0.69270122,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -430,7 +430,7 @@
           }
         }
       ],
-      "total_area": 0.692701143
+      "total_area": 0.69270122
     }
   },
   "shape": "probe"

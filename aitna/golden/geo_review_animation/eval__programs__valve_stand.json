@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base",
         "pipe"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "pipe",
         "stem"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "stem",
         "wheel__hub"
@@ -25,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "stem",
         "wheel__spokes"
@@ -33,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel__hub",
         "wheel__spokes"
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel__rim",
         "wheel__spokes"
@@ -49,22 +49,22 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "wheel__hub",
           "wheel__spokes",
-          0.011575205353077643
+          0.01157520533834527
         ],
         [
           "stem",
           "wheel__spokes",
-          0.008000001354142909
+          0.008000001354142923
         ],
         [
           "stem",
           "wheel__hub",
-          0.00668563732855575
+          0.006685640321370203
         ]
       ],
       "parts": [

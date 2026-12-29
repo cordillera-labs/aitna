@@ -17,6 +17,12 @@ fn corpus(name: &str) -> String {
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
+/// These tests read the file at one known count. The default of an export follows
+/// the length of the clip (`aitna-cli/tests/export_glb_cmd.rs`).
+fn keys() -> Option<String> {
+    Some(r#"{"count": 24}"#.into())
+}
+
 /// A parsed GLB: the glTF JSON chunk plus the binary chunk.
 struct Glb {
     doc: Value,
@@ -76,13 +82,57 @@ fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
         }
         let idx_count = idx["count"].as_u64().unwrap() as usize;
         assert!(idx_count.is_multiple_of(3), "triangle indices come in triples");
+        // A vertex is written once for each different NORMAL at it, so the file
+        // holds more vertices than the mesh. The mesh vertices are the distinct
+        // positions: the split may repeat a position and never move one.
+        let view = &doc["bufferViews"][pos["bufferView"].as_u64().unwrap() as usize];
+        let off = view["byteOffset"].as_u64().unwrap() as usize;
+        let count = pos["count"].as_u64().unwrap() as usize;
+        let nrm = &doc["accessors"][prim["attributes"]["NORMAL"].as_u64().unwrap() as usize];
+        assert_eq!(nrm["count"], pos["count"], "one normal per vertex");
+        let distinct: std::collections::HashSet<&[u8]> =
+            g.bin[off..off + 12 * count].as_chunks::<12>().0.iter().map(|c| &c[..]).collect();
         out.push((
             n["name"].as_str().unwrap().to_string(),
-            pos["count"].as_u64().unwrap() as usize,
+            distinct.len(),
             idx_count / 3,
         ));
     }
     out
+}
+
+/// `(name, vertices, distinct f32 positions, triangles)` of each part that the core
+/// realizes for the last shape of `src`.
+fn core_parts(src: &str) -> Vec<(String, usize, usize, usize)> {
+    use aitna_core::ast::StmtKind;
+    let prog = aitna_core::parse(src).expect("parse");
+    let (name, body) = prog
+        .iter()
+        .rev()
+        .find_map(|st| match &st.kind {
+            StmtKind::Shape { name, body, .. } => Some((name.clone(), body.clone())),
+            _ => None,
+        })
+        .unwrap();
+    let ir = aitna_core::compile::compile_static_in(
+        &name,
+        &body,
+        src,
+        None,
+        &Default::default(),
+        &prog,
+        None,
+    )
+    .expect("compile");
+    ir.parts
+        .iter()
+        .filter_map(|p| {
+            let m = aitna_core::realize::realize_part(&p.geo, &p.curves).expect("realize")?;
+            let distinct: std::collections::HashSet<[u32; 3]> =
+                m.pos.iter().map(|p| p.map(|c| (c as f32 + 0.0).to_bits())).collect();
+            Some((p.id.clone(), m.pos.len(), distinct.len(), m.tris.len()))
+        })
+        .collect()
 }
 
 /// The first MESH's POSITION accessor's raw f32 triples, back in Z-up
@@ -107,7 +157,7 @@ fn first_positions_zup(g: &Glb) -> Vec<[f32; 3]> {
 
 fn realize(name: &str) -> (Glb, Value) {
     let src = corpus(name);
-    let out = aitna_wasm::realize_glb(&src, name, "", None, None);
+    let out = aitna_wasm::realize_glb(&src, name, "", None, None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -128,10 +178,17 @@ fn weld_probe_parts_match_cli() {
         ("mixed", 682, 1348),
         ("cut", 200, 396),
     ];
-    let got = glb_parts(&glb);
+    // The pins count MESH vertices. `mixed` holds two parts that touch, so 96 of its
+    // vertices have the position of another one, and the file alone cannot tell such a
+    // pair from one vertex with two normals. So the pins check the mesh of the core,
+    // and the file must hold the same positions and triangles.
+    let mesh = core_parts(&corpus("eval__programs__weld_probe.aitna"));
     let got_ref: Vec<(&str, usize, usize)> =
-        got.iter().map(|(n, v, t)| (n.as_str(), *v, *t)).collect();
+        mesh.iter().map(|(n, v, _, t)| (n.as_str(), *v, *t)).collect();
     assert_eq!(got_ref, want);
+    let of_mesh: Vec<(String, usize, usize)> =
+        mesh.into_iter().map(|(n, _, d, t)| (n, d, t)).collect();
+    assert_eq!(glb_parts(&glb), of_mesh);
     // every review row realized: `tris` present, no `error`.
     for p in review["parts"].as_array().unwrap() {
         assert!(p.get("error").is_none(), "unexpected error: {p}");
@@ -154,6 +211,105 @@ fn smoothmin_probe_parts_match_cli() {
     let got_ref: Vec<(&str, usize, usize)> =
         got.iter().map(|(n, v, t)| (n.as_str(), *v, *t)).collect();
     assert_eq!(got_ref, want);
+}
+
+/// A vertex is written once for each normal at it: a ball does not split, a
+/// cylinder splits at its two rims, and a box splits at every edge. The mesh that
+/// the review measures does not split at all.
+#[test]
+fn a_vertex_splits_only_at_a_sharp_edge() {
+    let src = "s = shape {\n  part ball = sphere(0.2)\n  part can = cyl(0.1, 0.3) |> move((1, 0, 0))\n  part crate_ = cube(0.2) |> move((2, 0, 0))\n}\n";
+    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None, keys());
+    let glb = parse_glb(&out.glb());
+    let written: Vec<u64> = glb.doc["meshes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            let at = &m["primitives"][0]["attributes"];
+            assert!(at["TANGENT"].is_null(), "no normal map, no tangent");
+            glb.doc["accessors"][at["POSITION"].as_u64().unwrap() as usize]["count"]
+                .as_u64()
+                .unwrap()
+        })
+        .collect();
+    let mesh: Vec<(String, usize, usize)> = glb_parts(&glb);
+    let mesh: Vec<usize> = mesh.iter().map(|m| m.1).collect();
+    assert_eq!(mesh, [482, 96, 8]);
+    assert_eq!(written, [482, 192, 24]);
+}
+
+/// `NORMAL` lies in the frame of the mesh and the node carries the pose. So on a
+/// posed joint the node's rotation takes it to the world normal of the ball. A
+/// `scale` is in the mesh, and there the normal is the one of the ellipsoid.
+#[test]
+fn a_posed_and_a_scaled_part_have_the_right_world_normals() {
+    let src = "s = shape {\n  param r: angle in 0..2 = 0.8\n  part ball = sphere(0.2) |> move((0.5, 0, 0))\n  part egg = sphere(0.2) |> scale((1, 2, 0.5)) |> move((2, 0, 0))\n  joint turn = hinge ball to:axis(segment((0, 0, 0), (0, 1, 0))) -> yaw = r\n}\n";
+    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None, keys());
+    let g = parse_glb(&out.glb());
+    let nodes = g.doc["nodes"].as_array().unwrap();
+    let arr = |v: &Value, d: &[f32]| -> Vec<f32> {
+        v.as_array().map_or(d.to_vec(), |a| a.iter().map(|x| x.as_f64().unwrap() as f32).collect())
+    };
+    let turn = |q: &[f32], p: [f32; 3]| -> [f32; 3] {
+        let c = |a: [f32; 3], b: [f32; 3]| {
+            [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+        };
+        let u = [q[0], q[1], q[2]];
+        let t = c(u, p).map(|x| 2.0 * x);
+        let s = c(u, t);
+        [0, 1, 2].map(|k| p[k] + q[3] * t[k] + s[k])
+    };
+    // node -> the chain of its parents, the root last
+    let chain = |mut i: usize| {
+        let mut out = vec![i];
+        while let Some(p) = nodes.iter().position(|n| {
+            n["children"].as_array().is_some_and(|c| c.iter().any(|x| x == i as u64))
+        }) {
+            out.push(p);
+            i = p;
+        }
+        out
+    };
+    let mut turned = 0;
+    for (i, n) in nodes.iter().enumerate() {
+        let Some(mi) = n["mesh"].as_u64() else { continue };
+        let at = &g.doc["meshes"][mi as usize]["primitives"][0]["attributes"];
+        let (mut p, mut nn): (Vec<[f32; 3]>, Vec<[f32; 3]>) = {
+            let v = |k: &str| {
+                let a = read_f32(&g, at[k].as_u64().unwrap() as usize);
+                a.as_chunks::<3>().0.to_vec()
+            };
+            (v("POSITION"), v("NORMAL"))
+        };
+        for j in chain(i) {
+            let t = arr(&nodes[j]["translation"], &[0.0; 3]);
+            let q = arr(&nodes[j]["rotation"], &[0.0, 0.0, 0.0, 1.0]);
+            assert!(nodes[j]["scale"].is_null() && nodes[j]["matrix"].is_null());
+            turned += usize::from(q[3].abs() < 0.99);
+            p.iter_mut().for_each(|x| {
+                let y = turn(&q, *x);
+                *x = [0, 1, 2].map(|k| y[k] + t[k]);
+            });
+            nn.iter_mut().for_each(|x| *x = turn(&q, *x));
+        }
+        // Y-up: Aitna (x, y, z) is (x, z, -y)
+        let egg = n["name"] == "egg";
+        let c = if egg { [2.0, 0.0, 0.0] } else { [0.5 * 0.8f32.cos(), -0.5 * 0.8f32.sin(), 0.0] };
+        let w = if egg { [1.0, 4.0, 0.25] } else { [1.0; 3] }; // 1 / axis² of (1, 0.5, 2)
+        let (mut most, mut other) = (0.0f32, 0.0f32);
+        for (p, n) in p.iter().zip(&nn) {
+            let err = |c: [f32; 3]| {
+                let d = [0, 1, 2].map(|k| (p[k] - c[k]) * w[k]);
+                let l = d.iter().map(|x| x * x).sum::<f32>().sqrt();
+                (0..3).map(|k| (d[k] / l - n[k]).abs()).fold(0.0, f32::max)
+            };
+            most = most.max(err(c));
+            other = other.max(err([c[0], -c[1], c[2]]));
+        }
+        assert!(most.min(other) < 1e-4, "{}: {most} {other}", n["name"]);
+    }
+    assert!(turned > 0, "no node carries the pose");
 }
 
 /// cap_probe, a plain prim/cap asset: 10 parts of 8 verts / 12 tris each, and
@@ -212,12 +368,12 @@ fn fracture_probe_carries_skip_reasons() {
 /// `error` and an EMPTY glb — never an exception.
 #[test]
 fn whole_asset_failures_are_envelopes() {
-    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None);
+    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None, keys());
     assert!(out.glb().is_empty());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("parse:"));
 
-    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "", None, None);
+    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "", None, None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].as_str().unwrap().contains("no top-level shape"));
 }
@@ -228,7 +384,7 @@ fn whole_asset_failures_are_envelopes() {
 fn params_bind_and_entry_follows_stem() {
     let src = "sized = shape {\n  param w: distance in 0.05..1 = 0.2\n  part body = cube((w, 0.1, 0.1))\n}\nother = shape {\n  part body = cube(0.05)\n}\n";
     // stem picks `sized` even though `other` is last.
-    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}", None, None);
+    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}", None, None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert_eq!(review["shape"], "sized");
     let glb = parse_glb(&out.glb());
@@ -236,7 +392,7 @@ fn params_bind_and_entry_follows_stem() {
     let max_x = pos.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
     assert!((max_x - 0.25).abs() < 1e-6, "param w=0.5 → half-extent 0.25, got {max_x}");
     // bad params JSON is an envelope too — the entry never throws.
-    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json", None, None);
+    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json", None, None, keys());
     assert!(bad.glb().is_empty());
     let review: Value = serde_json::from_str(&bad.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("params:"));
@@ -424,7 +580,7 @@ fn realize_clips(name: &str, clips: &[(&str, &[&str])]) -> (Glb, Value) {
         .iter()
         .map(|(n, cs)| serde_json::json!({ "name": n, "channels": cs }))
         .collect();
-    let out = aitna_wasm::realize_glb(&src, name, "", Some(serde_json::json!(spec).to_string()), None);
+    let out = aitna_wasm::realize_glb(&src, name, "", Some(serde_json::json!(spec).to_string()), None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -471,12 +627,11 @@ fn glb_animations(g: &Glb) -> Vec<(String, Vec<AnimRow>)> {
 #[test]
 fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../aitna/eval/programs/solar_concentrator.aitna");
+        .join("../../ide/src/examples/solar_concentrator.aitna"); // its imports are inlined
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let out = aitna_wasm::realize_glb(
-        &src, "solar_concentrator.aitna", "", None, None,
-    );
+        &src, "solar_concentrator.aitna", "", None, None, keys());
     let glb = parse_glb(&out.glb());
     let animation = &glb.doc["animations"][0];
     let mut rotation_tracks = 0;
@@ -496,12 +651,13 @@ fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
         ];
         let sampler = &animation["samplers"][channel["sampler"].as_u64().unwrap() as usize];
         let values = read_f32(&glb, sampler["output"].as_u64().unwrap() as usize);
-        for key in values.chunks_exact(4) {
+        for key in values.as_chunks::<4>().0 {
             let dot = (0..4).map(|i| previous[i] * key[i]).sum::<f32>();
             worst = worst.min(dot);
             previous.copy_from_slice(key);
         }
     }
+    // 36 heliostats of two hinges. The three rams slide, so they turn no node.
     assert_eq!(rotation_tracks, 72);
     assert!(worst >= -1e-6, "opposite quaternion keys remain (min dot {worst})");
 }
@@ -634,14 +790,14 @@ fn a_clip_loops_over_its_own_members_timebase() {
 /// Realize one corpus asset for one target profile.
 fn realize_for(name: &str, target: &str) -> (Glb, Value) {
     let src = corpus(name);
-    let out = aitna_wasm::realize_glb(&src, name, "", None, Some(target.to_string()));
+    let out = aitna_wasm::realize_glb(&src, name, "", None, Some(target.to_string()), keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
 
 /// Realize a test-local source for one target profile.
 fn realize_src(src: &str, name: &str, target: Option<&str>) -> (Glb, Value) {
-    let out = aitna_wasm::realize_glb(src, name, "", None, target.map(str::to_string));
+    let out = aitna_wasm::realize_glb(src, name, "", None, target.map(str::to_string), keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -723,19 +879,44 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// Two calls must produce them: no profile argument at all (every call site
 /// written before the parameter existed, the IDE smoke test included) and an
 /// explicit `generic`.
+///
+/// Re-pinned once, deliberately: the texture-bake export work (PR #7) declares
+/// `magFilter: LINEAR` and `minFilter: LINEAR_MIPMAP_LINEAR` on every sampler.
+/// For the two textured assets below that adds 68 bytes of sampler JSON and
+/// nothing else — the binary chunk is byte-identical to the previous pin.
+/// `weld_probe` has no texture and kept its pin then.
+///
+/// Re-pinned a second time, deliberately, at the IR 6.0 release (`W-ZFIGHT`
+/// Part 2): `weld_probe`'s geometry carries the LOWERING of exact values, and
+/// 9 of its values round once where the 5.x path rounded at each step (at most
+/// 1.8e-16; the plan's §J.6). The byte length is unchanged; the two textured
+/// assets keep their pins.
+///
+/// Re-pinned a third time, deliberately, for the shared split of a non-planar
+/// quad (DECISIONS, "A non-planar quad splits at the first corner of its
+/// loop"): `hologram_conduit_cube` sweeps a `disc`, and its wall quads now split
+/// on the diagonal that Blender takes. The JSON chunk and the byte length are
+/// unchanged; only POSITION and TEXCOORD_0 values move, with their triangles.
+///
+/// Re-pinned a fourth time, deliberately, for the shading normals (DECISIONS, "The
+/// shading normal is the normal of the denoted surface"). Each primitive gains a
+/// NORMAL accessor. `weld_probe` has an indexed layout, so it also writes a vertex
+/// again at a sharp edge: 44 656 vertices for 42 052. The two textured assets
+/// already wrote one vertex per triangle corner. Read through the indices, every
+/// triangle corner has the POSITION and the TEXCOORD_0 bytes of the previous pin.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 1_518_688, 0xc387_addd_d8f5_063b),
-        ("eval__programs__hologram_conduit_cube.aitna", 113_112, 0x403c_79ae_c13b_a437),
-        ("eval__programs__tex_flow_probe.aitna", 5_168, 0xc956_91a4_ceaf_bda0),
+        ("eval__programs__weld_probe.aitna", 2_087_104, 0x29be_65a5_df3c_e759),
+        ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
+        ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
-        let none = aitna_wasm::realize_glb(&src, asset, "", None, None).glb();
+        let none = aitna_wasm::realize_glb(&src, asset, "", None, None, keys()).glb();
         let generic =
-            aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into())).glb();
+            aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into()), keys()).glb();
         assert_eq!(digest(&none), digest(&generic), "{asset}: no target == generic");
         assert_eq!(digest(&none), (*len, *hash), "{asset}: the generic bytes moved");
     }
@@ -792,23 +973,25 @@ fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
         .copied()
         .expect("a shape to realize");
     let resolver = aitna_core::modules::Resolver::default();
-    let params = std::collections::BTreeMap::new();
-    let ir = aitna_core::compile::compile_static_in_with_resolver(
+    let params = aitna_core::compile::Params::new();
+    let ir = aitna_core::compile::compile_static_with_params(
         name, body, src, Some(path), &params, &prog, None, &resolver,
     )
     .expect("the fixture compiles");
-    aitna_core::anim::bake_material_clip(
+    aitna_core::anim::bake_material_clips(
         name,
         body,
         src,
         Some(path),
+        &params,
         &prog,
         None,
         &resolver,
         &ir,
-        aitna_core::anim::DEFAULT_KEYS,
+        aitna_core::anim::PREVIEW_KEYS,
     )
     .expect("the material bake succeeds")
+    .pop()
     .expect("the fixture animates a material")
 }
 
@@ -950,6 +1133,49 @@ fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
     assert!(notes.iter().all(|a| a["code"] != "W-ANIM-MATERIAL"), "{notes:?}");
 }
 
+/// The `once` channels of a material are in their own clip, which says so (AF-174).
+#[test]
+fn a_once_material_channel_gets_a_clip_that_says_so() {
+    let src = |modes: [&str; 2]| {
+        format!(
+            "s = shape {{
+  param warm: ratio in 0..1 = 0
+  param pulse: ratio in 0..1 = 0
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((1, 0, 0))
+  finish a with:material(emission: (1, 0.3, 0.1), emission_strength: 1 + 4 * warm)
+  finish b with:material(emission: (0.1, 0.3, 1), emission_strength: 1 + 4 * pulse)
+  animate warm {} period: 3
+  animate pulse {} period: 2
+}}
+",
+            modes[0], modes[1]
+        )
+    };
+    let run = |modes| realize_src(&src(modes), "s.aitna", Some("babylon"));
+    let (glb, review) = run(["once", "pingpong"]);
+    let clips: Vec<(&str, bool)> = glb.doc["animations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["name"].as_str().unwrap(), a["extras"]["aitna_playback"] == "once"))
+        .collect();
+    assert_eq!(clips, [("material", false), ("material_once", true)]);
+    assert_profile_conformant(&glb.doc, "babylon");
+    let one = pointer_channels(&glb, "material_once");
+    assert_eq!(one.len(), 1, "the lamp that repeats is not in this clip");
+    assert_eq!((one[0].1[0], *one[0].1.last().unwrap()), (1.0, 5.0));
+    assert_eq!(review["target"]["material_once_clip"]["duration"], 3.0);
+    assert_eq!(review["target"]["material_clip"]["duration"], 2.0);
+    let marked = |r: &serde_json::Value| {
+        r["advisories"].as_array().into_iter().flatten().any(|a| a["code"] == "I-ANIM-ONCE")
+    };
+    assert!(marked(&review), "{review}");
+    let (glb, review) = run(["loop", "pingpong"]);
+    assert_eq!(glb.doc["animations"].as_array().unwrap().len(), 1);
+    assert!(!marked(&review));
+}
+
 /// Godot 4.4 imports pointer channels but fails to resolve a UV-offset one
 /// (issue #104728), so the flow band takes NO channel there. The profile says
 /// `pointer_uv: false`; the writer obeys it and falls back to what `generic`
@@ -964,8 +1190,8 @@ fn godot_refuses_the_uv_pointer_track_it_cannot_import() {
     // …down to the BYTES: a pass that mints no channel must leave no orphan
     // time axis in the BIN chunk either.
     let src = corpus(asset);
-    let g = aitna_wasm::realize_glb(&src, asset, "", None, Some("godot".into())).glb();
-    let gen = aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into())).glb();
+    let g = aitna_wasm::realize_glb(&src, asset, "", None, Some("godot".into()), keys()).glb();
+    let gen = aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into()), keys()).glb();
     assert_eq!(
         digest(&g),
         digest(&gen),
@@ -1027,7 +1253,7 @@ fn generic_leaves_an_emissive_pulse_static_and_says_so() {
 /// caller asked for and say nothing.
 #[test]
 fn an_unknown_profile_is_refused_with_the_list() {
-    let out = aitna_wasm::realize_glb(BEACON, "beacon.aitna", "", None, Some("threejs".into()));
+    let out = aitna_wasm::realize_glb(BEACON, "beacon.aitna", "", None, Some("threejs".into()), keys());
     assert!(out.glb().is_empty());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     let msg = review["error"].as_str().expect("a top-level error");
@@ -1055,4 +1281,887 @@ fn every_profile_stays_inside_its_own_capability_row() {
             "{p}: the flow record must ship on every target"
         );
     }
+}
+
+// --------------------------------------------------------------------------- //
+//  `uv:generated` and `uv:triplanar` (TECH_DEBT: "have no realizer")           //
+// --------------------------------------------------------------------------- //
+
+/// A 2×2 PNG as a data URI, so an image leaf loads without a file on disk.
+const PX: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k\
+                  AAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC";
+
+fn uv_modes_src(texture: &str) -> String {
+    format!(
+        "uvm = shape {{\n  \
+         let paint: Material = material(base_colour: {texture})\n  \
+         part a = box((0, 0, 0), (0.1, 0.1, 0.1))\n  \
+         part b = box((0.2, 0, 0), (0.3, 0.1, 0.1))\n  \
+         part c = box((0.4, 0, 0), (0.5, 0.1, 0.1))\n  \
+         finish a with:paint uv:box\n  \
+         finish b with:paint uv:generated\n  \
+         finish c with:paint uv:triplanar\n}}\n"
+    )
+}
+
+/// An IMAGE material splits by projection: box, generated and triplanar are
+/// three slots, and the triplanar one reports the blend it loses.
+#[test]
+fn an_image_material_splits_by_projection_and_reports_the_lost_blend() {
+    let (glb, review) = realize_src(&uv_modes_src(&format!("texture(image: \"{PX}\")")), "uvm", None);
+    let names: Vec<&str> = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["name"].as_str())
+        .filter(|n| *n != "aitna_default")
+        .collect();
+    assert_eq!(names.len(), 3, "one slot per projection: {names:?}");
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    assert!(notes.iter().any(|a| a["code"] == "W-UV-TRIPLANAR"), "{notes:?}");
+}
+
+/// A PROCEDURAL material samples one 3-D field in every mode, so the three
+/// finishes share one slot and nothing is lost.
+#[test]
+fn a_procedural_material_keeps_one_slot_in_every_projection() {
+    let (glb, review) =
+        realize_src(&uv_modes_src("texture(pattern: checker, scale: 4)"), "uvm", None);
+    let names: Vec<&str> = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["name"].as_str())
+        .filter(|n| *n != "aitna_default")
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    assert!(notes.iter().all(|a| a["code"] != "W-UV-TRIPLANAR"), "{notes:?}");
+}
+
+// --------------------------------------------------------------------------- //
+//  `pitch:` is METRIC in the GLB (TECH_DEBT: "`pitch:` on a box projection")    //
+// --------------------------------------------------------------------------- //
+
+/// A 1 m and a 2 m part share one `pitch:` material. The SOLID bake reads
+/// metres (composed-surface-appearance plan §5.4), so on BOTH parts each texel
+/// holds the field one cell every 0.1 m: the texel under each triangle's centroid
+/// is the field at that centroid, on any part size.
+#[test]
+fn a_pitch_grain_repeats_per_metre_on_parts_of_any_size() {
+    let src = "pm = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, pitch: 0.1))\n  \
+               part small = box((0, 0, 0), (1, 1, 1))\n  \
+               part large = box((3, 0, 0), (5, 2, 2))\n  \
+               finish small with:grain\n  \
+               finish large with:grain\n}\n";
+    let (glb, _) = realize_src(src, "pm", None);
+    let mat = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| !m["pbrMetallicRoughness"]["metallicRoughnessTexture"].is_null())
+        .expect("a textured material")
+        .clone();
+    let pbr = &mat["pbrMetallicRoughness"];
+    assert!(pbr["metallicRoughnessTexture"]["texCoord"].is_null(), "one atlas, TEXCOORD_0");
+    let t = pbr["metallicRoughnessTexture"]["index"].as_u64().unwrap() as usize;
+    let tree = serde_json::json!({"$": "TextureDef", "pattern": "checker", "pitch": 0.1,
+                                  "colours": []});
+    for part in ["small", "large"] {
+        let mut hits = 0;
+        for (p, uv) in centroids(&glb, part) {
+            // a centroid within 4 mm of a cell edge is a mixed texel
+            let near_edge = p.iter().any(|c| {
+                let f = (c / 0.1 + 0.5).rem_euclid(1.0);
+                !(0.04..=0.96).contains(&f)
+            });
+            if near_edge {
+                continue;
+            }
+            let want = (aitna_core::texbake::luminance(solid_value(&tree, p, [0.0; 3], [1.0; 3]))
+                * 255.0
+                + 0.5) as u8;
+            let got = texel(&glb, t, uv)[1];
+            assert!((want as i32 - got as i32).abs() <= 2, "{part} at {p:?}: {got} vs {want}");
+            hits += 1;
+        }
+        assert!(hits > 0, "{part}: no centroid away from a cell edge");
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  The image leaf's `filter:` and `decode:` (texture-sort plan §2.6, R6, R15)   //
+// --------------------------------------------------------------------------- //
+
+fn image_leaf_src(channel: &str, keys: &str) -> String {
+    format!(
+        "il = shape {{\n  \
+         part a = box((0, 0, 0), (0.1, 0.1, 0.1))\n  \
+         finish a with:material({channel}: texture(image: \"{PX}\"{keys}))\n}}\n"
+    )
+}
+
+fn sampler_of(glb: &Glb, texture: usize) -> Value {
+    let s = glb.doc["textures"][texture]["sampler"].as_u64().unwrap() as usize;
+    glb.doc["samplers"][s].clone()
+}
+
+fn advisory_codes(review: &Value) -> Vec<String> {
+    review["advisories"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| a["code"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// `filter: nearest` writes a NEAREST magnification sampler; the default leaf
+/// keeps the two LINEAR samplers and nothing else, so existing bytes hold.
+#[test]
+fn a_nearest_image_leaf_writes_a_nearest_sampler() {
+    let (glb, _) = realize_src(&image_leaf_src("base_colour", ", filter: nearest"), "il", None);
+    assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 4);
+    assert_eq!(sampler_of(&glb, 0)["magFilter"], 9728);
+    let (glb, _) = realize_src(&image_leaf_src("base_colour", ""), "il", None);
+    assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 2);
+    assert_eq!(sampler_of(&glb, 0)["magFilter"], 9729);
+}
+
+/// The packed metallic-roughness texture and the normal map take the leaf's
+/// filter too.
+#[test]
+fn a_nearest_filter_reaches_the_packed_and_normal_textures() {
+    let (glb, _) = realize_src(&image_leaf_src("roughness", ", filter: nearest"), "il", None);
+    let t = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|m| m["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"].as_u64())
+        .expect("a packed texture") as usize;
+    assert_eq!(sampler_of(&glb, t)["magFilter"], 9728);
+    let (glb, _) = realize_src(&image_leaf_src("normal", ", filter: nearest"), "il", None);
+    let t = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|m| m["normalTexture"]["index"].as_u64())
+        .expect("a normal texture") as usize;
+    assert_eq!(sampler_of(&glb, t)["magFilter"], 9728);
+}
+
+/// A decode that differs from the slot's glTF reading is reported; the bytes
+/// stay. A decode that agrees reports nothing.
+#[test]
+fn a_decode_off_the_gltf_slot_reports_w_tex_decode() {
+    let (_, review) = realize_src(&image_leaf_src("roughness", ", decode: srgb"), "il", None);
+    assert!(advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()), "{review}");
+    let (_, review) = realize_src(&image_leaf_src("base_colour", ", decode: linear"), "il", None);
+    assert!(advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()), "{review}");
+    for (chan, keys) in [("roughness", ""), ("base_colour", ""), ("base_colour", ", decode: srgb")] {
+        let (_, review) = realize_src(&image_leaf_src(chan, keys), "il", None);
+        assert!(
+            !advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()),
+            "{chan} {keys}: {review}"
+        );
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  Composed textures: `mix` (texture-sort plan step 1, §8.1)                    //
+// --------------------------------------------------------------------------- //
+
+/// The decoded RGB pixels of one `textures[]` entry: `(width, height, rgb)`.
+fn texture_pixels(glb: &Glb, texture: usize) -> (u32, u32, Vec<u8>) {
+    let img = glb.doc["textures"][texture]["source"].as_u64().unwrap() as usize;
+    let view = glb.doc["images"][img]["bufferView"].as_u64().unwrap() as usize;
+    let v = &glb.doc["bufferViews"][view];
+    let off = v["byteOffset"].as_u64().unwrap() as usize;
+    let len = v["byteLength"].as_u64().unwrap() as usize;
+    let d = aitna_core::png::decode_rgb8(&glb.bin[off..off + len]).expect("a PNG");
+    (d.w, d.h, d.rgb)
+}
+
+/// The one material that is not the neutral default.
+fn the_material(glb: &Glb) -> Value {
+    glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] != "aitna_default")
+        .expect("an authored material")
+        .clone()
+}
+
+/// A fresh directory under the system temp dir, for a path image leaf.
+fn temp_dir(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("aitna_tree_{tag}_{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Realize a source that reads files: the native entry resolves a path image
+/// against the directory of `path`.
+fn realize_native(src: &str, path: &std::path::Path) -> (Glb, Value) {
+    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, None, None);
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    (parse_glb(&out.glb()), review)
+}
+
+const WORN: &str = "mx = shape {\n  \
+    let wear: Texture = pattern(wave, scale: 4)\n  \
+    let worn: Material = material(\
+      base_colour: mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: wear),\n    \
+      roughness: mix(0.2, 0.8, mask: wear), metallic: mix(1.0, 0.0, mask: wear))\n  \
+    part a = box((0, 0, 0), (1, 1, 1))\n  \
+    finish a with:worn\n}\n";
+
+/// A `mix` on `base_colour:` writes a baseColorTexture whose pixels are the
+/// tree sampler's bake of the recorded tree, with a white factor.
+#[test]
+fn a_mix_on_base_color_bakes_through_the_tree_sampler() {
+    let (glb, _) = realize_src(WORN, "mx", None);
+    let mat = the_material(&glb);
+    assert_eq!(
+        mat["pbrMetallicRoughness"]["baseColorFactor"],
+        serde_json::json!([1.0, 1.0, 1.0, 1.0])
+    );
+    let tree = &mat["extras"]["aitna_texture"]["base_color"];
+    assert_eq!(tree["$"], "TexOp", "the record is the tree: {tree}");
+    assert_eq!(tree["op"], "mix");
+    let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        .as_u64()
+        .unwrap() as usize;
+    // a SOLID bake: the texel under each triangle's centroid holds the tree
+    // at that centroid (the unit box is its own texture-space bbox).
+    for (p, uv) in centroids(&glb, "a") {
+        let c = solid_value(tree, p, [0.0; 3], [1.0; 3]);
+        let want = c.map(aitna_core::texbake::srgb);
+        close_u8(texel(&glb, t, uv), want, 3, "the base colour at a centroid");
+    }
+}
+
+/// One mask on `roughness:` and `metallic:` gives G and B transitions at the
+/// same texels: both channels read back the same mask value at every texel.
+#[test]
+fn one_mask_on_roughness_and_metallic_lines_up_in_g_and_b() {
+    let (glb, _) = realize_src(WORN, "mx", None);
+    let mat = the_material(&glb);
+    let pbr = &mat["pbrMetallicRoughness"];
+    assert_eq!(pbr["roughnessFactor"], 1.0);
+    assert_eq!(pbr["metallicFactor"], 1.0);
+    let t = pbr["metallicRoughnessTexture"]["index"].as_u64().unwrap() as usize;
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    let mut spread = (f64::MAX, f64::MIN);
+    for px in rgb.chunks(3) {
+        // G = 0.2 + 0.6·m and B = 1 − m, each rounded to a code value.
+        let m_g = (px[1] as f64 / 255.0 - 0.2) / 0.6;
+        let m_b = 1.0 - px[2] as f64 / 255.0;
+        assert!(
+            (m_g - m_b).abs() < 2.0 / 255.0 / 0.6,
+            "G {} B {}",
+            px[1],
+            px[2]
+        );
+        spread = (spread.0.min(m_b), spread.1.max(m_b));
+    }
+    assert!(spread.1 - spread.0 > 0.5, "the mask varies: {spread:?}");
+}
+
+/// A tree with no leaf is the same everywhere, so it writes a factor and no
+/// texture: the colour on base colour, the luminance on a scalar channel.
+#[test]
+fn a_constant_tree_writes_a_factor() {
+    let src = "cst = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: 0.5), \
+               roughness: mix(0.2, 0.8, mask: 0.5))\n}\n";
+    let (glb, _) = realize_src(src, "cst", None);
+    let pbr = the_material(&glb)["pbrMetallicRoughness"].clone();
+    assert_eq!(
+        pbr["baseColorFactor"],
+        serde_json::json!([0.5, 0.0, 0.5, 1.0])
+    );
+    assert!(pbr["baseColorTexture"].is_null(), "{pbr}");
+    assert!(
+        (pbr["roughnessFactor"].as_f64().unwrap() - 0.5).abs() < 1e-12,
+        "{pbr}"
+    );
+    assert!(pbr["metallicRoughnessTexture"].is_null(), "{pbr}");
+}
+
+/// An inline PNG image leaf inside a tree bakes through the sampler.
+#[test]
+fn a_png_image_leaf_in_a_tree_bakes() {
+    let src = format!(
+        "im = shape {{\n  \
+         part a = box((0, 0, 0), (1, 1, 1))\n  \
+         finish a with:material(base_colour: mix((1, 0, 0), (0, 0, 1), \
+         mask: texture(image: \"{PX}\", decode: linear)))\n}}\n"
+    );
+    let (glb, review) = realize_src(&src, "im", None);
+    assert!(
+        !advisory_codes(&review).contains(&"W-TEX-TREE".to_string()),
+        "{review}"
+    );
+    let mat = the_material(&glb);
+    let tree = &mat["extras"]["aitna_texture"]["base_color"];
+    assert!(
+        tree["args"][2]["digest"].is_null(),
+        "a data URI needs no digest: {tree}"
+    );
+    let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        .as_u64()
+        .unwrap() as usize;
+    let (w, _, rgb) = texture_pixels(&glb, t);
+    let node = aitna_core::texbake::node_from_value(tree, None).unwrap();
+    assert_eq!(rgb, aitna_core::texbake::bake_node(&node, w, true).rgb);
+}
+
+/// The JPEG of a 4 × 4 image of one grey, from the `image` crate.
+fn grey_jpeg(v: u8) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(4, 4, image::Rgb([v, v, v]));
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 100)
+        .encode_image(&img)
+        .unwrap();
+    out
+}
+
+/// The wasm realizer injects its JPEG decoder, so a JPEG leaf inside a tree
+/// bakes as a PNG leaf does and reports nothing.
+#[test]
+fn a_jpeg_image_leaf_in_a_tree_bakes() {
+    let dir = temp_dir("jpeg");
+    std::fs::write(dir.join("grey.jpg"), grey_jpeg(255)).unwrap();
+    let src = "jp = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(roughness: mix(0.2, 0.8, \
+               mask: texture(image: \"grey.jpg\", decode: linear)))\n}\n";
+    let (glb, review) = realize_native(src, &dir.join("jp.aitna"));
+    assert!(
+        !advisory_codes(&review).contains(&"W-TEX-TREE".to_string()),
+        "{review}"
+    );
+    let pbr = the_material(&glb)["pbrMetallicRoughness"].clone();
+    let t = pbr["metallicRoughnessTexture"]["index"].as_u64().unwrap() as usize;
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    // A white mask: roughness 0.8 everywhere, within the JPEG error.
+    assert!(
+        rgb.chunks(3).all(|p| (p[1] as i32 - 204).abs() <= 2),
+        "{:?}",
+        &rgb[..6]
+    );
+}
+
+/// A path image that does not load is `W-TEX-TREE`, and the channel shows the
+/// loud missing-texture marker, never a flat colour.
+#[test]
+fn a_missing_image_in_a_tree_reports_w_tex_tree_and_shows_the_marker() {
+    let dir = temp_dir("missing");
+    let src = "ms = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(base_colour: mix((1, 1, 1), (0, 0, 0), \
+               mask: texture(image: \"no_such.png\")))\n}\n";
+    let (glb, review) = realize_native(src, &dir.join("ms.aitna"));
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    let note = notes
+        .iter()
+        .find(|a| a["code"] == "W-TEX-TREE")
+        .unwrap_or_else(|| panic!("W-TEX-TREE: {review}"));
+    assert!(
+        note["message"].as_str().unwrap().contains("no_such.png"),
+        "{note}"
+    );
+    let mat = the_material(&glb);
+    let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        .as_u64()
+        .unwrap() as usize;
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    // The marker's checker reaches the raster through the mask's luminance.
+    let first = &rgb[0..3];
+    assert!(rgb.chunks(3).any(|p| p != first), "the marker is not flat");
+}
+
+/// `alpha:` is the fourth number of `baseColorFactor`, and `transmission:` rides
+/// `KHR_materials_transmission`, for every target (AF-121). Glass was opaque: the
+/// fourth number was 1 and the transmission had no effect.
+#[test]
+fn glass_reaches_the_glb_for_every_target() {
+    let dir = temp_dir("glass");
+    let export = |material: &str, target: &str| {
+        let src = format!(
+            "g = shape {{\n  param t: ratio in 0..1 = 0\n  part pane = cube(1)\n  \
+             finish pane with: material(base_colour: (0.7, 0.8, 0.9), {material})\n  \
+             animate t loop period: 2\n}}\n"
+        );
+        let path = dir.join("g.aitna");
+        let target = Some(target.to_string());
+        let out = aitna_wasm::realize_glb_native(&src, path.to_str().unwrap(), "", None, target, None, None);
+        parse_glb(&out.glb())
+    };
+    for target in aitna_core::profile::names() {
+        let pane = the_material(&export("alpha: 0.2", target));
+        assert_eq!(pane["alphaMode"], "BLEND", "{target}");
+        let factor = &pane["pbrMetallicRoughness"]["baseColorFactor"];
+        assert_eq!(factor, &serde_json::json!([0.7, 0.8, 0.9, 0.2]), "{target}");
+        assert!(pane["extensions"].is_null(), "{target}: {pane}");
+
+        // a driven emission strength keeps the glass extensions beside its own
+        let glb = export(
+            "transmission: 0.9, ior: 1.45, emission: (1, 0, 0), emission_strength: 1 + t",
+            target,
+        );
+        let gem = the_material(&glb);
+        assert!(gem["alphaMode"].is_null(), "{target}: transmission is not coverage");
+        let ext = &gem["extensions"];
+        assert_eq!(ext["KHR_materials_transmission"]["transmissionFactor"], 0.9, "{target}");
+        assert_eq!(ext["KHR_materials_ior"]["ior"], 1.45, "{target}");
+        let used = glb.doc["extensionsUsed"].to_string();
+        assert!(used.contains("KHR_materials_transmission"), "{target}: {used}");
+        assert!(used.contains("KHR_materials_ior"), "{target}: {used}");
+    }
+    let plain = export("roughness: 0.5", "generic");
+    assert!(plain.doc["extensionsUsed"].is_null());
+    assert_eq!(the_material(&plain)["pbrMetallicRoughness"]["baseColorFactor"][3], 1.0);
+}
+
+/// A plain image that is missing, is not an image, or is damaged is
+/// `W-TEX-IMAGE` with the path in the message, and the channel shows the
+/// marker. The export was silent, and it wrote a flat colour or the damaged
+/// bytes.
+#[test]
+fn a_plain_image_that_does_not_load_reports_w_tex_image() {
+    let dir = temp_dir("plain_image");
+    std::fs::write(dir.join("text.png"), "not an image").unwrap();
+    std::fs::write(dir.join("cut.png"), b"\x89PNG\r\n\x1a\ncut").unwrap();
+    for (file, why) in [
+        ("no_such.png", "does not exist"),
+        ("text.png", "is not a PNG or a JPEG"),
+        ("cut.png", "is damaged"),
+    ] {
+        for channel in ["base_colour", "roughness", "normal"] {
+            let src = format!(
+                "ms = shape {{\n  part a = box((0, 0, 0), (1, 1, 1))\n  \
+                 finish a with:material({channel}: texture(image: \"{file}\"))\n}}\n"
+            );
+            let (glb, review) = realize_native(&src, &dir.join("ms.aitna"));
+            let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+            let note = notes
+                .iter()
+                .find(|a| a["code"] == "W-TEX-IMAGE")
+                .unwrap_or_else(|| panic!("{file} on {channel}: {review}"));
+            let msg = note["message"].as_str().unwrap();
+            assert!(msg.contains(file) && msg.contains(why), "{note}");
+            if channel == "base_colour" {
+                let mat = the_material(&glb);
+                let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+                    .as_u64()
+                    .unwrap() as usize;
+                let (_, _, rgb) = texture_pixels(&glb, t);
+                assert!(rgb.chunks(3).any(|p| p == [255, 0, 255]), "{file}: magenta");
+            }
+        }
+    }
+}
+
+/// A palette PNG of 1 bit is an image as each other is (AF-222): the file goes into the
+/// GLB as it is, and a composed texture reads its texels. So does an image over the
+/// limit of the core's decoder, which only a composed texture needs.
+#[test]
+fn a_plain_image_goes_into_the_glb_as_it_is() {
+    let dir = temp_dir("as_it_is");
+    let packed = include_bytes!("../../aitna-core/tests/png_fixtures/palette1.png").to_vec();
+    let wide = aitna_core::png::encode_rgb8(4097, 1, &[9; 4097 * 3]);
+    let export = |bytes: &[u8], value: &str| {
+        std::fs::write(dir.join("im.png"), bytes).unwrap();
+        let src = format!(
+            "im = shape {{\n  part a = quad(4, 4)\n  finish a with:material(base_colour: {value})\n}}\n"
+        );
+        let (glb, review) = realize_native(&src, &dir.join("im.aitna"));
+        let t = the_material(&glb)["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64();
+        (glb, review["advisories"].to_string(), t.unwrap() as usize)
+    };
+    for bytes in [&packed, &wide] {
+        let (glb, notes, t) = export(bytes, "texture(image: \"im.png\", pitch: 1)");
+        assert!(!notes.contains("W-TEX"), "{notes}");
+        let i = glb.doc["textures"][t]["source"].as_u64().unwrap() as usize;
+        let v = glb.doc["images"][i]["bufferView"].as_u64().unwrap() as usize;
+        let at = glb.doc["bufferViews"][v]["byteOffset"].as_u64().unwrap_or(0) as usize;
+        assert!(glb.bin[at..].starts_with(bytes), "the file itself");
+    }
+    let tree = "mix((1, 1, 1), texture(image: \"im.png\"), mask: 1)";
+    let (glb, notes, t) = export(&packed, tree);
+    assert!(!notes.contains("W-TEX"), "{notes}");
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    assert!(!rgb.chunks(3).any(|p| p == [255, 0, 255]), "the marker");
+    let (_, notes, _) = export(&wide, tree);
+    assert!(notes.contains("W-TEX-TREE") && notes.contains("over the 4096x4096 limit"), "{notes}");
+}
+
+/// An image that does not load speaks in every slot, for each format (AF-222).
+#[test]
+fn a_broken_image_speaks_beside_a_pattern_and_in_a_tree() {
+    let dir = temp_dir("speaks");
+    std::fs::write(dir.join("cut.png"), b"\x89PNG\r\n\x1a\ncut").unwrap();
+    std::fs::write(dir.join("cut.jpg"), b"\xff\xd8\xff\xe0cut").unwrap();
+    std::fs::write(dir.join("pic.webp"), b"RIFF\0\0\0\0WEBPVP8 ").unwrap();
+    for file in ["cut.png", "cut.jpg", "pic.webp", "no_such.png"] {
+        let image = format!("texture(image: \"{file}\")");
+        for channels in [
+            format!("base_colour: {image}"),
+            format!("base_colour: {image}, roughness: texture(pattern: noise, scale: 4)"),
+            format!("base_colour: mix((1, 1, 1), {image}, mask: 0.5)"),
+            format!("base_colour: mix((1, 1, 1), {image}, mask: texture(pattern: noise, scale: 4))"),
+        ] {
+            let src = format!(
+                "sp = shape {{\n  part a = box((0, 0, 0), (1, 1, 1))\n  \
+                 finish a with:material({channels})\n}}\n"
+            );
+            let (_, review) = realize_native(&src, &dir.join("sp.aitna"));
+            let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+            assert!(
+                notes.iter().any(|n| n["code"].as_str().unwrap().starts_with("W-TEX-")
+                    && n["message"].as_str().unwrap().contains(file)),
+                "{channels}: {review}"
+            );
+        }
+    }
+}
+
+/// The extras record of a tree holds the tree, and a path leaf carries the
+/// content digest of the bytes the bake read (plan §8.1).
+#[test]
+fn the_extras_record_holds_the_tree_and_a_digest_for_a_path_leaf() {
+    let dir = temp_dir("digest");
+    let png = aitna_core::png::encode_rgb8(
+        2,
+        2,
+        &[0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0],
+    );
+    std::fs::write(dir.join("mask.png"), &png).unwrap();
+    let src = "dg = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(base_colour: mix((1, 0, 0), (0, 0, 1), \
+               mask: texture(image: \"mask.png\", decode: linear)))\n}\n";
+    let (glb, review) = realize_native(src, &dir.join("dg.aitna"));
+    assert!(advisory_codes(&review).is_empty(), "{review}");
+    let tree = the_material(&glb)["extras"]["aitna_texture"]["base_color"].clone();
+    assert_eq!(tree["$"], "TexOp");
+    let leaf = &tree["args"][2];
+    assert_eq!(leaf["image"], "mask.png");
+    let hex: String = aitna_core::hash::sha256(&png)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(leaf["digest"], format!("sha256:{hex}"));
+}
+
+/// A `pitch:` leaf inside a tree under `uv:box` bakes per metre on the SOLID
+/// atlas, so the review does not report `W-TEX-UNITS`; a leaf alone does not
+/// either.
+#[test]
+fn a_pitch_leaf_in_a_solid_tree_is_metric_and_not_reported() {
+    for src in [
+        "pt = shape {\n  \
+         part a = box((0, 0, 0), (1, 1, 1))\n  \
+         finish a with:material(roughness: mix(0.2, 0.8, \
+         mask: pattern(checker, pitch: 0.1)))\n}\n",
+        "pt = shape {\n  \
+         part a = box((0, 0, 0), (1, 1, 1))\n  \
+         finish a with:material(roughness: texture(pattern: checker, pitch: 0.1))\n}\n",
+    ] {
+        let (_, review) = realize_src(src, "pt", None);
+        assert!(
+            !advisory_codes(&review).contains(&"W-TEX-UNITS".to_string()),
+            "{review}"
+        );
+        assert!(review["texture_bake"]["atlases"].is_array(), "{review}");
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  The texture-space position (texture-sort plan §2.4, §12.1, R13, R18)        //
+// --------------------------------------------------------------------------- //
+
+/// One part's accessor `attr` (`TEXCOORD_0`, `POSITION`, …), found by the part
+/// node's name. An instance part carries a namespaced name, so the match also
+/// takes the name's first segment.
+fn part_attr(glb: &Glb, part: &str, attr: &str) -> Vec<f32> {
+    let node = glb.doc["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| {
+            n["mesh"].is_u64()
+                && n["name"].as_str().is_some_and(|s| {
+                    s == part
+                        || s.starts_with(&format!("{part}::"))
+                        || s.starts_with(&format!("{part}__"))
+                })
+        })
+        .unwrap_or_else(|| panic!("no part node {part}: {}", glb.doc["nodes"]));
+    let mesh = &glb.doc["meshes"][node["mesh"].as_u64().unwrap() as usize];
+    let acc = mesh["primitives"][0]["attributes"][attr]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{part}: no {attr}")) as usize;
+    read_f32(glb, acc)
+}
+
+/// The span of every `stride`-th value from `offset`.
+fn span(v: &[f32], stride: usize, offset: usize) -> f32 {
+    let it = || v.iter().skip(offset).step_by(stride).copied();
+    it().fold(f32::MIN, f32::max) - it().fold(f32::MAX, f32::min)
+}
+
+
+/// One triangle of a part as the GLB writes it: the centroid in Aitna's Z-up
+/// object space and the centroid of its `TEXCOORD_0`.
+fn centroids(glb: &Glb, part: &str) -> Vec<([f64; 3], [f64; 2])> {
+    let pos = part_attr(glb, part, "POSITION");
+    let uv = part_attr(glb, part, "TEXCOORD_0");
+    (0..pos.len() / 9)
+        .map(|t| {
+            let mut p = [0.0f64; 3];
+            let mut u = [0.0f64; 2];
+            for k in 0..3 {
+                let c = 3 * t + k;
+                // glTF Y-up back to Z-up: (x, y, z) -> (x, -z, y)
+                let (x, y, z) = (pos[3 * c] as f64, pos[3 * c + 1] as f64, pos[3 * c + 2] as f64);
+                p[0] += x / 3.0;
+                p[1] += -z / 3.0;
+                p[2] += y / 3.0;
+                u[0] += uv[2 * c] as f64 / 3.0;
+                u[1] += uv[2 * c + 1] as f64 / 3.0;
+            }
+            (p, u)
+        })
+        .collect()
+}
+
+/// The texel of texture `t` under the glTF coordinate `uv` (nearest).
+fn texel(glb: &Glb, t: usize, uv: [f64; 2]) -> [u8; 3] {
+    let (w, h, rgb) = texture_pixels(glb, t);
+    let i = ((uv[0] * w as f64) as usize).min(w as usize - 1);
+    let j = ((uv[1] * h as f64) as usize).min(h as usize - 1);
+    let o = (j * w as usize + i) * 3;
+    [rgb[o], rgb[o + 1], rgb[o + 2]]
+}
+
+/// The SOLID field of `tree` at the point `p` of a part whose texture-space
+/// bounding box is `lo` + `span`, as the bake reads it.
+fn solid_value(tree: &Value, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64; 3] {
+    let node = aitna_core::texbake::node_from_value(tree, None).unwrap();
+    aitna_core::texbake::sample_node_at(
+        &node,
+        &aitna_core::texbake::Sample {
+            uv: [0.0; 2],
+            puv: [0.0; 2],
+            solid: Some(aitna_core::texbake::SolidAt { p, lo, span }),
+        },
+    )
+}
+
+fn close_u8(a: [u8; 3], b: [u8; 3], tol: i32, what: &str) {
+    for k in 0..3 {
+        assert!(
+            (a[k] as i32 - b[k] as i32).abs() <= tol,
+            "{what}: {a:?} vs {b:?}"
+        );
+    }
+}
+
+/// The packed metallic-roughness texture of the one authored material.
+fn mr_texture(glb: &Glb) -> usize {
+    the_material(glb)["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]
+        .as_u64()
+        .expect("a packed texture") as usize
+}
+
+/// One sub-shape instanced at scale 1 and at scale 2. The instance pose is a
+/// placement, so both copies read the same texture-space positions (R13): the
+/// texel under each triangle's centroid holds the same value on both copies,
+/// and on the scale-2 copy that value covers twice the surface.
+#[test]
+fn a_scale_two_instance_shows_twice_the_grain() {
+    let src = "blk = shape {\n  \
+               part body = box((0, 0, 0), (1, 1, 1))\n}\n\n\
+               sc = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: noise, pitch: 0.3))\n  \
+               part one = blk()\n  \
+               part two = blk() |> scale(2) |> move((3, 0, 0))\n  \
+               finish one with:grain\n  \
+               finish two with:grain\n}\n";
+    let (glb, _) = realize_src(src, "sc", None);
+    let t = mr_texture(&glb);
+    let (a, b) = (centroids(&glb, "one"), centroids(&glb, "two"));
+    assert_eq!(a.len(), b.len());
+    for ((pa, ua), (pb, ub)) in a.iter().zip(&b) {
+        for k in 0..3 {
+            let want = 2.0 * pa[k] + if k == 0 { 3.0 } else { 0.0 };
+            assert!((pb[k] - want).abs() < 1e-5, "the copy is placed at scale 2");
+        }
+        close_u8(texel(&glb, t, *ua), texel(&glb, t, *ub), 3, "the same grain point");
+    }
+    let p2 = part_attr(&glb, "two", "POSITION");
+    assert!((span(&p2, 3, 0) - 2.0).abs() < 1e-5, "the copy is placed at scale 2");
+}
+
+/// A MODELLING scale inside the part's definition makes new geometry in the
+/// same frame: the field keeps its metric size along the longer face (R13), so
+/// each texel holds the `pitch:` field at its own point.
+#[test]
+fn a_modelling_scale_keeps_the_grain_size() {
+    let src = "ms = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, pitch: 0.1))\n  \
+               part long = cube(1) |> scale((2, 1, 1))\n  \
+               finish long with:grain\n}\n";
+    let (glb, _) = realize_src(src, "ms", None);
+    let t = mr_texture(&glb);
+    let tree = serde_json::json!({"$": "TextureDef", "pattern": "checker", "pitch": 0.1,
+                                  "colours": []});
+    let mut hits = 0;
+    for (p, uv) in centroids(&glb, "long") {
+        let near_edge = p.iter().any(|c| {
+            let f = (c / 0.1 + 0.5).rem_euclid(1.0);
+            !(0.04..=0.96).contains(&f)
+        });
+        if near_edge {
+            continue;
+        }
+        let want = (aitna_core::texbake::luminance(solid_value(&tree, p, [0.0; 3], [1.0; 3]))
+            * 255.0
+            + 0.5) as u8;
+        let got = texel(&glb, t, uv)[1];
+        assert!((want as i32 - got as i32).abs() <= 2, "{p:?}: {got} vs {want}");
+        hits += 1;
+    }
+    assert!(hits > 0);
+}
+
+/// A stamped `linear` row is one mesh, but each copy reads its own texture
+/// space, so all three copies show the same grain: the texel under each
+/// triangle's centroid is the same on every copy.
+#[test]
+fn every_copy_of_a_stamped_row_gets_the_same_grain() {
+    let src = "rw = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: noise, scale: 4))\n  \
+               part row = linear(count:3, offset:(2, 0, 0)) of { box((0, 0, 0), (1, 0.5, 0.25)) }\n  \
+               finish row with:grain\n}\n";
+    let (glb, _) = realize_src(src, "rw", None);
+    let t = mr_texture(&glb);
+    let c = centroids(&glb, "row");
+    assert_eq!(c.len() % 3, 0);
+    let n = c.len() / 3;
+    for i in 0..n {
+        let v0 = texel(&glb, t, c[i].1);
+        close_u8(v0, texel(&glb, t, c[n + i].1), 3, "copy 0 vs copy 1");
+        close_u8(v0, texel(&glb, t, c[2 * n + i].1), 3, "copy 0 vs copy 2");
+    }
+    // the grain varies over a copy, so equal texels are not a flat raster.
+    let vals: Vec<u8> = (0..n).map(|i| texel(&glb, t, c[i].1)[1]).collect();
+    assert!(vals.iter().max() > vals.iter().min(), "{vals:?}");
+}
+
+/// A `mirror` copy shows the mirror image of the original's grain: the texel
+/// under a reflected triangle's centroid equals the original's.
+#[test]
+fn a_mirror_copy_shows_the_mirror_image_grain() {
+    let src = "mr = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: noise, scale: 4))\n  \
+               part pair = mirror(axis:x) of { box((0.5, 0, 0), (1.5, 0.3, 0.2)) }\n  \
+               finish pair with:grain\n}\n";
+    let (glb, _) = realize_src(src, "mr", None);
+    let t = mr_texture(&glb);
+    let c = centroids(&glb, "pair");
+    let mut mirrored = 0;
+    for (p, uv) in &c {
+        if p[0] > 0.0 {
+            continue;
+        }
+        let want = [-p[0], p[1], p[2]];
+        let (_, ou) = c
+            .iter()
+            .find(|(q, _)| (0..3).all(|k| (q[k] - want[k]).abs() < 1e-5))
+            .expect("every mirrored triangle has an original");
+        close_u8(texel(&glb, t, *uv), texel(&glb, t, *ou), 3, "a reflected centroid");
+        mirrored += 1;
+    }
+    assert_eq!(mirrored, 12, "the reflected box has 12 triangles");
+}
+
+/// The stage record (`RealizeOut::timings`) is a measurement beside the output:
+/// two builds give the same GLB bytes and the same review text, and the record
+/// names every stage in pipeline order. `weld_probe` has a filleted weld, so
+/// the SDF mesher runs inside a realize.
+#[test]
+fn timings_ride_beside_the_output_and_change_none_of_it() {
+    let src = corpus("eval__programs__weld_probe.aitna");
+    let a = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None, keys());
+    let b = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None, keys());
+    assert_eq!(a.glb(), b.glb());
+    assert_eq!(a.review(), b.review());
+    assert!(
+        !a.review().contains("timings"),
+        "the review carries no timing"
+    );
+    let t: Value = serde_json::from_str(&a.timings()).unwrap();
+    assert_eq!(t["aitna_timings"], 1);
+    let stages = t["stages"].as_array().unwrap();
+    let names: Vec<&str> = stages
+        .iter()
+        .map(|s| s["stage"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "parse",
+            "check",
+            "evaluate",
+            "realize",
+            "sdf",
+            "finish",
+            "bake",
+            "animate",
+            "glb_write",
+            "review"
+        ]
+    );
+    let calls = |name: &str| {
+        stages.iter().find(|s| s["stage"] == name).unwrap()["calls"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!(calls("parse"), 1);
+    assert_eq!(calls("check"), 0, "the GLB export does not run the checker");
+    assert!(calls("realize") >= 9, "one realize per part");
+    assert!(
+        calls("sdf") >= 1,
+        "the filleted weld meshes through the SDF path"
+    );
+    assert_eq!(calls("glb_write"), 1);
+    // A refused build still carries a record.
+    let bad = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None, keys());
+    let t: Value = serde_json::from_str(&bad.timings()).unwrap();
+    assert_eq!(t["aitna_timings"], 1);
+}
+
+/// A part that the COMPILE drops never becomes a part of the IR, and the review names it as
+/// lost, one time. `aitna export glb` refuses this program before the build, because the
+/// checker reports E-CALL. A caller that does not run the checker still sees the loss.
+#[test]
+fn a_part_that_the_compile_drops_is_in_the_review() {
+    let src = corpus("eval__programs__parts_drawer.aitna");
+    let out = aitna_wasm::realize_glb_native(&src, "parts_drawer.aitna", "", None, None, None, None);
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    let lost: Vec<&str> = review["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p.get("error").is_some())
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(lost.len(), 1, "{review}");
+    assert!(lost[0].contains("carcass"), "{lost:?}");
 }

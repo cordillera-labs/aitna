@@ -5,9 +5,9 @@ reactor_lid_v2 = shape {
   param stem_height: distance in 0.08..0.22 = 0.14
   param wheel_radius: distance in 0.15..0.35 = 0.24
   param wheel_tube_radius: distance in 0.02..0.05 = 0.028
-  let hazard_coat: Material = material(base_color: (0.95, 0.55, 0.05), roughness: 0.55)
-  let hull_steel: Material = material(base_color: (0.52, 0.55, 0.58), metallic: 1, roughness: 0.35)
-  let wheel_finish: Material = material(base_color: (0.75, 0.76, 0.78), metallic: 0.9, roughness: 0.25)
+  let hazard_coat: Material = material(base_colour: (0.95, 0.55, 0.05), roughness: 0.55)
+  let hull_steel: Material = material(base_colour: (0.52, 0.55, 0.58), metallic: 1, roughness: 0.35)
+  let wheel_finish: Material = material(base_colour: (0.75, 0.76, 0.78), metallic: 0.9, roughness: 0.25)
   # squat vessel standing on its flat bottom end (base at z=0, top at z=vessel_height)
   part vessel = cyl(vessel_radius, vessel_height) |> move((0, 0, vessel_height / 2))
   surface vessel_top = planar(normal: (0, 0, 1)) on vessel

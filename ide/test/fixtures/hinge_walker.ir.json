@@ -1,6 +1,6 @@
 {
- "aitna_ir": 3,
- "aitna_ir_minor": 2,
+ "aitna_ir": 7,
+ "aitna_ir_minor": 0,
  "anchors": [
   {
    "axis": [
@@ -46,7 +46,37 @@
    "up": null,
    "up_x_source_ref": null,
    "up_y_source_ref": null,
-   "up_z_source_ref": null
+   "up_z_source_ref": null,
+   "x": {
+    "axis": [
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "3/25"
+     ]
+    ],
+    "origin": [
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "1/10"
+     ],
+     [
+      "rat",
+      "18/25"
+     ]
+    ]
+   }
   }
  ],
  "channels": [
@@ -240,23 +270,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m0",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -270,23 +300,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m0",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -300,8 +330,8 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.9,
      0.5,
      0.1
@@ -313,14 +343,14 @@
     ],
     "emission_strength": 3.0,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
-    "metallic": 0.0,
+    "flow_width": null,
+    "ior": null,
+    "metallic": null,
     "mid": "m1",
     "name": "Accent",
     "normal": null,
-    "roughness": 0.5,
-    "transmission": 0.0
+    "roughness": null,
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -334,23 +364,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m2",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -364,23 +394,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m2",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -394,8 +424,8 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.9,
      0.5,
      0.1
@@ -407,14 +437,14 @@
     ],
     "emission_strength": 3.0,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
-    "metallic": 0.0,
+    "flow_width": null,
+    "ior": null,
+    "metallic": null,
     "mid": "m3",
     "name": "Accent",
     "normal": null,
-    "roughness": 0.5,
-    "transmission": 0.0
+    "roughness": null,
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -428,23 +458,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m4",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": 0,
    "target": [
@@ -458,23 +488,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m4",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": 0,
    "target": [
@@ -488,8 +518,8 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.9,
      0.5,
      0.1
@@ -501,14 +531,14 @@
     ],
     "emission_strength": 3.0,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
-    "metallic": 0.0,
+    "flow_width": null,
+    "ior": null,
+    "metallic": null,
     "mid": "m5",
     "name": "Accent",
     "normal": null,
-    "roughness": 0.5,
-    "transmission": 0.0
+    "roughness": null,
+    "transmission": null
    },
    "specificity": 0,
    "target": [
@@ -593,6 +623,40 @@
     "line": 40,
     "name": "pan",
     "path": "aitna/assets/lib/hinge_walker.aitna"
+   },
+   "x": {
+    "axis": [
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "3/25"
+     ]
+    ],
+    "pivot": [
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "1/10"
+     ],
+     [
+      "rat",
+      "18/25"
+     ]
+    ],
+    "rest": [
+     "rat",
+     "0"
+    ]
    }
   },
   {
@@ -651,6 +715,40 @@
     "line": 41,
     "name": "pan_lock",
     "path": "aitna/assets/lib/hinge_walker.aitna"
+   },
+   "x": {
+    "axis": [
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "3/25"
+     ]
+    ],
+    "pivot": [
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "1/10"
+     ],
+     [
+      "rat",
+      "18/25"
+     ]
+    ],
+    "rest": [
+     "rat",
+     "0"
+    ]
    }
   },
   {
@@ -703,6 +801,36 @@
     "line": 35,
     "name": "legs",
     "path": "aitna/assets/lib/hinge_walker.aitna"
+   },
+   "x": {
+    "axis": [
+     [
+      "rat",
+      "1/10"
+     ],
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "0"
+     ]
+    ],
+    "pivot": [
+     [
+      "rat",
+      "4/25"
+     ],
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "33/100"
+     ]
+    ]
    }
   },
   {
@@ -758,13 +886,47 @@
     "line": 35,
     "name": "legs",
     "path": "aitna/assets/lib/hinge_walker.aitna"
+   },
+   "x": {
+    "axis": [
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "1/10"
+     ],
+     [
+      "rat",
+      "0"
+     ]
+    ],
+    "pivot": [
+     [
+      "rat",
+      "4/25"
+     ],
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "1/20"
+     ]
+    ],
+    "rest": [
+     "rat",
+     "0"
+    ]
    }
   },
   {
    "axis": [
     0.1,
-    -0.0,
-    -0.0
+    0.0,
+    0.0
    ],
    "cyclic": false,
    "dof": "legs::1__a",
@@ -810,13 +972,47 @@
     "line": 35,
     "name": "legs",
     "path": "aitna/assets/lib/hinge_walker.aitna"
+   },
+   "x": {
+    "axis": [
+     [
+      "rat",
+      "1/10"
+     ],
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "0"
+     ]
+    ],
+    "pivot": [
+     [
+      "rat",
+      "-4/25"
+     ],
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "33/100"
+     ]
+    ],
+    "rest": [
+     "rat",
+     "0"
+    ]
    }
   },
   {
    "axis": [
-    -0.0,
+    0.0,
     -0.1,
-    -0.0
+    0.0
    ],
    "cyclic": true,
    "dof": "legs::1__r",
@@ -865,6 +1061,40 @@
     "line": 35,
     "name": "legs",
     "path": "aitna/assets/lib/hinge_walker.aitna"
+   },
+   "x": {
+    "axis": [
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "-1/10"
+     ],
+     [
+      "rat",
+      "0"
+     ]
+    ],
+    "pivot": [
+     [
+      "rat",
+      "-4/25"
+     ],
+     [
+      "rat",
+      "0"
+     ],
+     [
+      "rat",
+      "1/20"
+     ]
+    ],
+    "rest": [
+     "rat",
+     "0"
+    ]
    }
   }
  ],
@@ -905,36 +1135,53 @@
      "kind": "box",
      "params": {
       "max": [
-       0.12,
-       0.15,
-       0.06
+       [
+        "rat",
+        "3/25"
+       ],
+       [
+        "rat",
+        "3/20"
+       ],
+       [
+        "rat",
+        "3/50"
+       ]
       ],
       "min": [
-       -0.12,
-       -0.15,
-       -0.06
+       [
+        "rat",
+        "-3/25"
+       ],
+       [
+        "rat",
+        "-3/20"
+       ],
+       [
+        "rat",
+        "-3/50"
+       ]
       ]
      }
     },
     "mat": {
      "$": "Mat4",
-     "m": [
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.5,
-      0.0,
-      0.0,
-      0.0,
-      1.0
+     "x": [
+      [
+       "translate",
+       [
+        "rat",
+        "0"
+       ],
+       [
+        "rat",
+        "0"
+       ],
+       [
+        "rat",
+        "1/2"
+       ]
+      ]
      ]
     }
    },
@@ -1003,82 +1250,83 @@
        "kind": "box",
        "params": {
         "max": [
-         0.03,
-         0.03,
-         0.03
+         [
+          "rat",
+          "3/100"
+         ],
+         [
+          "rat",
+          "3/100"
+         ],
+         [
+          "rat",
+          "3/100"
+         ]
         ],
         "min": [
-         -0.03,
-         -0.03,
-         -0.03
+         [
+          "rat",
+          "-3/100"
+         ],
+         [
+          "rat",
+          "-3/100"
+         ],
+         [
+          "rat",
+          "-3/100"
+         ]
         ]
        }
       },
       "mat": {
        "$": "Mat4",
-       "m": [
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.33,
-        0.0,
-        0.0,
-        0.0,
-        1.0
+       "x": [
+        [
+         "translate",
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "33/100"
+         ]
+        ]
        ]
       }
      },
      "mat": {
       "$": "Mat4",
-      "m": [
-       1.0,
-       0.0,
-       0.0,
-       0.16,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0
+      "x": [
+       [
+        "translate",
+        [
+         "rat",
+         "4/25"
+        ],
+        [
+         "rat",
+         "0"
+        ],
+        [
+         "rat",
+         "0"
+        ]
+       ]
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
-     "m": [
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ]
-    }
+     "x": []
+    },
+    "place": true
    },
    "id": "legs::0__hip",
    "instance": "legs",
@@ -1135,104 +1383,104 @@
         "kind": "box",
         "params": {
          "max": [
-          0.02,
-          0.02,
-          0.11
+          [
+           "rat",
+           "1/50"
+          ],
+          [
+           "rat",
+           "1/50"
+          ],
+          [
+           "rat",
+           "11/100"
+          ]
          ],
          "min": [
-          -0.02,
-          -0.02,
-          -0.11
+          [
+           "rat",
+           "-1/50"
+          ],
+          [
+           "rat",
+           "-1/50"
+          ],
+          [
+           "rat",
+           "-11/100"
+          ]
          ]
         }
        },
        "mat": {
         "$": "Mat4",
-        "m": [
-         1.0,
-         0.0,
-         0.0,
-         0.0,
-         0.0,
-         1.0,
-         0.0,
-         0.0,
-         0.0,
-         0.0,
-         1.0,
-         0.22,
-         0.0,
-         0.0,
-         0.0,
-         1.0
+        "x": [
+         [
+          "translate",
+          [
+           "rat",
+           "0"
+          ],
+          [
+           "rat",
+           "0"
+          ],
+          [
+           "rat",
+           "11/50"
+          ]
+         ]
         ]
        }
       },
       "mat": {
        "$": "Mat4",
-       "m": [
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        -0.18,
-        0.0,
-        0.0,
-        0.0,
-        1.0
+       "x": [
+        [
+         "translate",
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "-9/50"
+         ]
+        ]
        ]
       }
      },
      "mat": {
       "$": "Mat4",
-      "m": [
-       1.0,
-       0.0,
-       0.0,
-       0.16,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0
+      "x": [
+       [
+        "translate",
+        [
+         "rat",
+         "4/25"
+        ],
+        [
+         "rat",
+         "0"
+        ],
+        [
+         "rat",
+         "0"
+        ]
+       ]
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
-     "m": [
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ]
-    }
+     "x": []
+    },
+    "place": true
    },
    "id": "legs::0__shin",
    "instance": "legs",
@@ -1286,75 +1534,64 @@
        "$": "Prim",
        "kind": "cyl",
        "params": {
-        "h": 0.03,
-        "r": 0.05
+        "h": [
+         "rat",
+         "3/100"
+        ],
+        "r": [
+         "rat",
+         "1/20"
+        ]
        }
       },
       "mat": {
        "$": "Mat4",
-       "m": [
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.03,
-        0.0,
-        0.0,
-        0.0,
-        1.0
+       "x": [
+        [
+         "translate",
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "3/100"
+         ]
+        ]
        ]
       }
      },
      "mat": {
       "$": "Mat4",
-      "m": [
-       1.0,
-       0.0,
-       0.0,
-       0.16,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0
+      "x": [
+       [
+        "translate",
+        [
+         "rat",
+         "4/25"
+        ],
+        [
+         "rat",
+         "0"
+        ],
+        [
+         "rat",
+         "0"
+        ]
+       ]
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
-     "m": [
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ]
-    }
+     "x": []
+    },
+    "place": true
    },
    "id": "legs::0__foot",
    "instance": "legs",
@@ -1409,82 +1646,99 @@
        "kind": "box",
        "params": {
         "max": [
-         0.03,
-         0.03,
-         0.03
+         [
+          "rat",
+          "3/100"
+         ],
+         [
+          "rat",
+          "3/100"
+         ],
+         [
+          "rat",
+          "3/100"
+         ]
         ],
         "min": [
-         -0.03,
-         -0.03,
-         -0.03
+         [
+          "rat",
+          "-3/100"
+         ],
+         [
+          "rat",
+          "-3/100"
+         ],
+         [
+          "rat",
+          "-3/100"
+         ]
         ]
        }
       },
       "mat": {
        "$": "Mat4",
-       "m": [
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.33,
-        0.0,
-        0.0,
-        0.0,
-        1.0
+       "x": [
+        [
+         "translate",
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "33/100"
+         ]
+        ]
        ]
       }
      },
      "mat": {
       "$": "Mat4",
-      "m": [
-       1.0,
-       0.0,
-       0.0,
-       0.16,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0
+      "x": [
+       [
+        "translate",
+        [
+         "rat",
+         "4/25"
+        ],
+        [
+         "rat",
+         "0"
+        ],
+        [
+         "rat",
+         "0"
+        ]
+       ]
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
-     "m": [
-      -1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0
+     "x": [
+      [
+       "scale",
+       [
+        "rat",
+        "-1"
+       ],
+       [
+        "rat",
+        "1"
+       ],
+       [
+        "rat",
+        "1"
+       ]
+      ]
      ]
-    }
+    },
+    "place": true
    },
    "id": "legs::1__hip",
    "instance": "legs",
@@ -1541,104 +1795,120 @@
         "kind": "box",
         "params": {
          "max": [
-          0.02,
-          0.02,
-          0.11
+          [
+           "rat",
+           "1/50"
+          ],
+          [
+           "rat",
+           "1/50"
+          ],
+          [
+           "rat",
+           "11/100"
+          ]
          ],
          "min": [
-          -0.02,
-          -0.02,
-          -0.11
+          [
+           "rat",
+           "-1/50"
+          ],
+          [
+           "rat",
+           "-1/50"
+          ],
+          [
+           "rat",
+           "-11/100"
+          ]
          ]
         }
        },
        "mat": {
         "$": "Mat4",
-        "m": [
-         1.0,
-         0.0,
-         0.0,
-         0.0,
-         0.0,
-         1.0,
-         0.0,
-         0.0,
-         0.0,
-         0.0,
-         1.0,
-         0.22,
-         0.0,
-         0.0,
-         0.0,
-         1.0
+        "x": [
+         [
+          "translate",
+          [
+           "rat",
+           "0"
+          ],
+          [
+           "rat",
+           "0"
+          ],
+          [
+           "rat",
+           "11/50"
+          ]
+         ]
         ]
        }
       },
       "mat": {
        "$": "Mat4",
-       "m": [
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        -0.18,
-        0.0,
-        0.0,
-        0.0,
-        1.0
+       "x": [
+        [
+         "translate",
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "-9/50"
+         ]
+        ]
        ]
       }
      },
      "mat": {
       "$": "Mat4",
-      "m": [
-       1.0,
-       0.0,
-       0.0,
-       0.16,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0
+      "x": [
+       [
+        "translate",
+        [
+         "rat",
+         "4/25"
+        ],
+        [
+         "rat",
+         "0"
+        ],
+        [
+         "rat",
+         "0"
+        ]
+       ]
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
-     "m": [
-      -1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0
+     "x": [
+      [
+       "scale",
+       [
+        "rat",
+        "-1"
+       ],
+       [
+        "rat",
+        "1"
+       ],
+       [
+        "rat",
+        "1"
+       ]
+      ]
      ]
-    }
+    },
+    "place": true
    },
    "id": "legs::1__shin",
    "instance": "legs",
@@ -1692,75 +1962,80 @@
        "$": "Prim",
        "kind": "cyl",
        "params": {
-        "h": 0.03,
-        "r": 0.05
+        "h": [
+         "rat",
+         "3/100"
+        ],
+        "r": [
+         "rat",
+         "1/20"
+        ]
        }
       },
       "mat": {
        "$": "Mat4",
-       "m": [
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        0.03,
-        0.0,
-        0.0,
-        0.0,
-        1.0
+       "x": [
+        [
+         "translate",
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "0"
+         ],
+         [
+          "rat",
+          "3/100"
+         ]
+        ]
        ]
       }
      },
      "mat": {
       "$": "Mat4",
-      "m": [
-       1.0,
-       0.0,
-       0.0,
-       0.16,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0,
-       0.0,
-       0.0,
-       0.0,
-       0.0,
-       1.0
+      "x": [
+       [
+        "translate",
+        [
+         "rat",
+         "4/25"
+        ],
+        [
+         "rat",
+         "0"
+        ],
+        [
+         "rat",
+         "0"
+        ]
+       ]
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
-     "m": [
-      -1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0
+     "x": [
+      [
+       "scale",
+       [
+        "rat",
+        "-1"
+       ],
+       [
+        "rat",
+        "1"
+       ],
+       [
+        "rat",
+        "1"
+       ]
+      ]
      ]
-    }
+    },
+    "place": true
    },
    "id": "legs::1__foot",
    "instance": "legs",
@@ -1810,29 +2085,34 @@
      "$": "Prim",
      "kind": "cyl",
      "params": {
-      "h": 0.16,
-      "r": 0.014
+      "h": [
+       "rat",
+       "4/25"
+      ],
+      "r": [
+       "rat",
+       "7/500"
+      ]
      }
     },
     "mat": {
      "$": "Mat4",
-     "m": [
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.1,
-      0.0,
-      0.0,
-      1.0,
-      0.62,
-      0.0,
-      0.0,
-      0.0,
-      1.0
+     "x": [
+      [
+       "translate",
+       [
+        "rat",
+        "0"
+       ],
+       [
+        "rat",
+        "1/10"
+       ],
+       [
+        "rat",
+        "31/50"
+       ]
+      ]
      ]
     }
    },
@@ -1897,36 +2177,53 @@
      "kind": "box",
      "params": {
       "max": [
-       0.04,
-       0.03,
-       0.025
+       [
+        "rat",
+        "1/25"
+       ],
+       [
+        "rat",
+        "3/100"
+       ],
+       [
+        "rat",
+        "1/40"
+       ]
       ],
       "min": [
-       -0.04,
-       -0.03,
-       -0.025
+       [
+        "rat",
+        "-1/25"
+       ],
+       [
+        "rat",
+        "-3/100"
+       ],
+       [
+        "rat",
+        "-1/40"
+       ]
       ]
      }
     },
     "mat": {
      "$": "Mat4",
-     "m": [
-      1.0,
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-      0.0,
-      0.1,
-      0.0,
-      0.0,
-      1.0,
-      0.72,
-      0.0,
-      0.0,
-      0.0,
-      1.0
+     "x": [
+      [
+       "translate",
+       [
+        "rat",
+        "0"
+       ],
+       [
+        "rat",
+        "1/10"
+       ],
+       [
+        "rat",
+        "18/25"
+       ]
+      ]
      ]
     }
    },

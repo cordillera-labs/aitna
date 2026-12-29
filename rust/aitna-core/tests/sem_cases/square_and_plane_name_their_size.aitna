@@ -1,0 +1,4 @@
+s = shape {
+  part a = square(size: 2) |> extrude(0.1)
+  part b = plane(size: 2) |> move((0, 0, 1)) |> extrude(0.1)
+}

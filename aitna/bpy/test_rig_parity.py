@@ -52,6 +52,10 @@ FIXTURES = [
     (os.path.join(CORPUS, "maintenance_gantry.aitna"), "maintenance_gantry"),
     #   3 levels: maintenance_gantry → upper_assembly → arm_module →
     #   service_cage, each with its own joint (`slew`, `lift`, `flap_pivot`).
+    # a member that rides a joint INSIDE another instance (opsem section 5, "A port
+    # carries"): its joint parent can come later in the joint list
+    ("port_carry_probe.aitna", "port_carry_probe"),
+    ("mechanism_chain.aitna", "mechanism_chain"),
 ]
 
 FAILS = []
@@ -233,11 +237,12 @@ def test_solar_quaternion_continuity():
     rig = R.build_rig(proxies, joints, part_owner)
     joint_keyed, coupled, material, geom = RD.resolve_channels(
         sd, rig, "drive", nodes, bdir)
-    if joint_keyed or material or geom or len(coupled) != 1:
+    # the clock also sets the glow of the receiver, so it is a material channel too
+    if joint_keyed or [n for n, _ in material] != ["drive"] or geom or len(coupled) != 1:
         check("solar quaternion continuity fixture resolves", False,
               f"joint={joint_keyed} coupled={coupled} material={material} geom={geom}")
         return
-    targets = coupled[0][2]
+    targets = coupled[0][2]      # 36 heliostats of two hinges, and three rams
     rest = {name: rig[name]["empty"].rotation_quaternion.copy()
             for name in targets}
     RD.drive_rig(sd, rig, joint_keyed, coupled, 24, nodes, bdir)
@@ -252,7 +257,7 @@ def test_solar_quaternion_continuity():
             worst = min(worst, previous.dot(q))
             previous = q
     check(f"solar quaternion keys stay in one hemisphere ({len(targets)} joints, "
-          f"min dot {worst:.6f})", len(targets) == 72 and worst >= -1e-7)
+          f"min dot {worst:.6f})", len(targets) == 75 and worst >= -1e-7)
 
 
 # --------------------------------------------------------------------------- #
@@ -269,7 +274,7 @@ def test_solar_quaternion_continuity():
 NESTED_MAT_ONLY = """
 glow_pod = shape {
   param blink: ratio in 0..1 = 0
-  let lamp: Material = material(base_color: (blink, 0.1, 0.1), metallic: 0, roughness: 0.6)
+  let lamp: Material = material(base_colour: (blink, 0.1, 0.1), metallic: 0, roughness: 0.6)
   part dome = sphere(0.2)
   finish dome with:lamp
   animate blink loop period: 1.2

@@ -15,6 +15,6 @@ tuned_silo = shape {
   # equator meets the drum's top face flush (same radius, same center height)
   # for a continuous silo silhouette.
   part end_cap = (sphere(body_radius) |> move((0, 0, dome_center_z))) ∩ halfspace(plane(normal: (0, 0, 1), at: (0, 0, dome_center_z)))
-  let hull_steel: Material = material(base_color: (0.62, 0.64, 0.67), metallic: 0.85, roughness: 0.35)
+  let hull_steel: Material = material(base_colour: (0.62, 0.64, 0.67), metallic: 0.85, roughness: 0.35)
   finish all with:hull_steel
 }

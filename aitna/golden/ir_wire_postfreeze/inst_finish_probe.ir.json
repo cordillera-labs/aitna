@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 7,
+  "aitna_ir_minor": 0,
   "anchors": [
     {
       "axis": [
@@ -46,7 +46,37 @@
       "up": null,
       "up_x_source_ref": null,
       "up_y_source_ref": null,
-      "up_z_source_ref": null
+      "up_z_source_ref": null,
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/10"
+          ]
+        ],
+        "origin": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/20"
+          ]
+        ]
+      }
     }
   ],
   "channels": [],
@@ -98,23 +128,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.6,
           0.63,
           0.68
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 1.0,
         "mid": "m0",
         "name": "Steel",
         "normal": null,
         "roughness": 0.35,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -128,8 +158,8 @@
       "cycle": [
         {
           "$": "MaterialDef",
-          "alpha": 1.0,
-          "base_color": [
+          "alpha": null,
+          "base_colour": [
             0.9,
             0.5,
             0.1
@@ -141,40 +171,40 @@
           ],
           "emission_strength": 3.0,
           "flow": null,
-          "flow_width": 0.18,
-          "ior": 1.45,
-          "metallic": 0.0,
+          "flow_width": null,
+          "ior": null,
+          "metallic": null,
           "mid": "m1",
           "name": null,
           "normal": null,
-          "roughness": 0.5,
-          "transmission": 0.0
+          "roughness": null,
+          "transmission": null
         },
         {
           "$": "MaterialDef",
-          "alpha": 1.0,
-          "base_color": [
+          "alpha": null,
+          "base_colour": [
             0.6,
             0.63,
             0.68
           ],
           "emission": null,
-          "emission_strength": 1.0,
+          "emission_strength": null,
           "flow": null,
-          "flow_width": 0.18,
-          "ior": 1.45,
+          "flow_width": null,
+          "ior": null,
           "metallic": 1.0,
           "mid": "m0",
           "name": "Steel",
           "normal": null,
           "roughness": 0.35,
-          "transmission": 0.0
+          "transmission": null
         }
       ],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.9,
           0.5,
           0.1
@@ -186,14 +216,14 @@
         ],
         "emission_strength": 3.0,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m1",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -281,6 +311,40 @@
         "line": 8,
         "name": "turn",
         "path": "aitna/eval/programs/inst_finish_probe.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/10"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/10"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
       }
     }
   ],
@@ -303,14 +367,32 @@
         "kind": "box",
         "params": {
           "max": [
-            0.3,
-            0.3,
-            0.025
+            [
+              "rat",
+              "3/10"
+            ],
+            [
+              "rat",
+              "3/10"
+            ],
+            [
+              "rat",
+              "1/40"
+            ]
           ],
           "min": [
-            -0.3,
-            -0.3,
-            -0.025
+            [
+              "rat",
+              "-3/10"
+            ],
+            [
+              "rat",
+              "-3/10"
+            ],
+            [
+              "rat",
+              "-1/40"
+            ]
           ]
         }
       },
@@ -362,31 +444,37 @@
           "$": "Prim",
           "kind": "cyl",
           "params": {
-            "h": 0.05,
-            "r": 0.1
+            "h": [
+              "rat",
+              "1/20"
+            ],
+            "r": [
+              "rat",
+              "1/10"
+            ]
           }
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.05,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/20"
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "rotor::hub",
       "instance": "rotor",
@@ -439,60 +527,77 @@
             "kind": "box",
             "params": {
               "max": [
-                0.02,
-                0.15,
-                0.04
+                [
+                  "rat",
+                  "1/50"
+                ],
+                [
+                  "rat",
+                  "3/20"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
               ],
               "min": [
-                -0.02,
-                -0.15,
-                0.0
+                [
+                  "rat",
+                  "-1/50"
+                ],
+                [
+                  "rat",
+                  "-3/20"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.05,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "1/20"
+                ]
+              ]
             ]
           }
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.05,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/20"
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "rotor::vane",
       "instance": "rotor",

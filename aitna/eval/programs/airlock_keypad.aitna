@@ -9,12 +9,12 @@ key = shape {
 airlock_keypad = shape {
   param panel_size: distance in 0.4..0.8 = 0.6
   param panel_thickness: distance in 0.03..0.06 = 0.04
-  let steel: Material = material(base_color: (0.58, 0.6, 0.63), metallic: 0.85, roughness: 0.35)
+  let steel: Material = material(base_colour: (0.58, 0.6, 0.63), metallic: 0.85, roughness: 0.35)
   # three lit button faces, cycled per grid copy (the keypad's colour code)
-  let key_red: Material = material(base_color: (0.86, 0.28, 0.3), metallic: 0.15, roughness: 0.3)
-  let key_amber: Material = material(base_color: (0.92, 0.72, 0.26), metallic: 0.15, roughness: 0.3)
-  let key_green: Material = material(base_color: (0.36, 0.78, 0.46), metallic: 0.15, roughness: 0.3)
-  let viewport_glass: Material = material(base_color: (0.25, 0.55, 0.65), roughness: 0.05, transmission: 0.85, ior: 1.45, alpha: 0.35)
+  let key_red: Material = material(base_colour: (0.86, 0.28, 0.3), metallic: 0.15, roughness: 0.3)
+  let key_amber: Material = material(base_colour: (0.92, 0.72, 0.26), metallic: 0.15, roughness: 0.3)
+  let key_green: Material = material(base_colour: (0.36, 0.78, 0.46), metallic: 0.15, roughness: 0.3)
+  let viewport_glass: Material = material(base_colour: (0.25, 0.55, 0.65), roughness: 0.05, transmission: 0.85, ior: 1.45, alpha: 0.35)
   part door_panel = cube((panel_size, panel_size, panel_thickness)) |> bevel(0.008)
   surface panel_face = planar(normal: (0, 0, 1)) on door_panel
   surface keypad_zone = panel_face @ (0.68..0.95, 0.08..0.92)  # tall narrow strip, right side

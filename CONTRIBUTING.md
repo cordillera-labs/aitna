@@ -27,7 +27,7 @@ The language core is **stdlib-only** — no third-party packages, nothing to ins
 python3 -m aitna.tests --no-geo   # THE standard Python gate: run_tests +
                                   # test_eval + test_ir + test_ir_wire +
                                   # import_guard + test_arrange + rigmath +
-                                  # library_compat, one exit code
+                                  # signatures + naming_law + library_compat, one exit code
 python3 -m aitna.tests            # the full matrix — adds the two Blender
                                   # suites (test_geo, test_rig_parity)
 ```
@@ -41,6 +41,7 @@ python3 -m aitna.test_rigmath     # pure rig math + the golden pose vectors only
 python3 -m aitna.test_ir_wire     # IR wire-format golden conformance only
 python3 -m aitna.test_ir          # canonical IR laws + IDE edit/rewrite only
 python3 -m aitna.test_fmath       # fmath == the libm crate, bit for bit
+python3 -m aitna.test_naming_law  # a `let` does not change the result (--rust, --full)
 ```
 
 Both front ends compute their transcendentals with ONE algorithm: the `libm`
@@ -81,6 +82,15 @@ headless. It is optional — the parser, checker, IR, and rig math do not need i
 blender --background --python aitna/bpy/test_geo.py
 python3 -m aitna.bpy.transpile FILE.aitna --res 640
 ```
+
+A Linux container with no Blender installs one from PyPI and the Ubuntu archive:
+
+```bash
+bash tools/blender/install.sh   # root, Python 3.13; Blender 5.2.2, about 1 GB
+```
+
+The command it installs runs background scripts only, and it renders with no
+GPU (RESEARCH, "Blender runs in a container that cannot download Blender").
 
 The ε **mesh** differential grades the Rust realizer against Blender-baked METRIC
 goldens. The gate itself needs NO Blender — only the bake does, which is why the
@@ -140,6 +150,8 @@ The editor lives in `ide/` (see [ide/README.md](ide/README.md)):
 cd ide && npm install
 npm test      # pose-conformance: the JS port vs the Python reference
 npm run smoke # end-to-end browser smoke (needs chromium)
+rust/aitna-wasm/build-wasm.sh   # builds the wasm bundle, then runs the size ratchet
+                                # (AITNA_WASM_SIZE_UPDATE=1 records a new size)
 ```
 
 ## Three rules worth knowing before you send a patch
@@ -210,8 +222,8 @@ Every step below exists because skipping it has silently cost us coverage:
    matching `sem_parity::corpus_matches_*_expect` sweep will fail. All three
    compare UNFILTERED in both directions, so an unrecorded row is a failure
    whether Rust emits it or not. Re-run `gen_sem.py` rather than hand-editing a
-   manifest; prefer renaming a local (e.g. away from an operator head, which
-   trips `W-SHADOW-HEAD`) over freezing an avoidable diagnostic.
+   manifest; prefer renaming a local (e.g. away from a constant name, which
+   trips `W-NAME-CONST`) over freezing an avoidable diagnostic.
 4b. **Audit the whole surface, not just the frozen tiers**:
    `PYTHONPATH=. AITNA_RUST_BIN=rust/target/release/aitna python3
    grammar_freeze/diag_surface.py` compares EVERY diagnostic code, counted, over
@@ -259,13 +271,58 @@ a **stale Rust binary** (older than `rust/**`; rebuild, or set
 `AITNA_ALLOW_STALE_BIN=1` deliberately), and a **new `*source_ref` key name** that
 would be excused as provenance without anyone having looked at it.
 
+## The `generative` baseline (random programs)
+
+`grammar_freeze/generative.py` generates 2,000 programs from fixed seeds, exports each
+one with the Rust CLI, and compares the IR of the two kernels. It needs no Blender and
+about one minute in release. The rule is **accepted means built**: a program that the
+checkers accept builds, or the kernel refuses the geometry with a reason that `REFUSALS`
+lists.
+
+    export PYTHONPATH=. AITNA_RUST_BIN=rust/target/release/aitna
+    python3 -m grammar_freeze.generative --gate        # the ratchet, CI contract
+    python3 -m grammar_freeze.generative --seed 14     # one program and its findings
+
+`generative_baseline.json` lists the SEEDS of each known gap. Movement is red in either
+direction. A new failing seed is a regression: repair it. A seed that builds now is an
+improvement: record it with `--update-baseline`, in the commit that earned it. That
+command refuses to add a failing seed. An edit of the generator changes the programs, so
+the old pins stop applying; `--allow-growth` records new ones, and the commit message
+must say why.
+
+A comparison of the kernels cannot find a defect that both have, so
+`python3 -m grammar_freeze.generative_laws` checks laws in each kernel by itself:
+
+- **Motion.** A move by `d` moves the result by `d`, and a turn turns it, for each sort
+  that a transform accepts.
+- **Pieces.** `x @ 0..1` gives the result of `x`, `(p @ a..b) @ t` is a frame of `p`, and a
+  piece of `x` goes where `x` goes.
+- **Built model** (`generative_mesh_laws.py`, Rust only). After each operator that has a
+  selector, a direction or a side, a motion, a mirror and a scale of the result move the
+  geometry and the paint, and the operator did something.
+
+`KNOWN` in that file lists the laws that do not hold yet, each with its issue. An entry
+that holds again is red.
+
+Two generators write the programs. `aitna/fuzz.py` (even seeds) holds templates, and
+`aitna/fuzz_sorts.py` (odd seeds) has one function for each sort, in the current spelling.
+A NEW WORD goes into `aitna/vocab.py`, and then `python3 -m aitna.fuzz --coverage` is red
+until a generator writes it: `COVERAGE_OPS` is derived from the vocabulary. Syntax with no
+word of its own has a row in `_COVERAGE_FORMS`.
+
+The nightly workflow runs seeds that the baseline does not hold, and it is
+red for each finding whose key the baseline does not list.
+
 ## The `mesh_equiv` baseline and its tolerances (the ε tier)
 
 `ir_equiv` gates the port byte-exact up to the IR wire. Below the wire,
 byte-exactness is physically unavailable: Blender stores mesh coordinates in
 single precision, and a different CSG kernel triangulates the same solid
 differently by design (`DECISIONS.md`, "Geometry backend: a MESH kernel"). So
-`grammar_freeze/mesh_equiv.py` measures the SOLID, not its triangulation.
+`grammar_freeze/mesh_equiv.py` measures the SOLID, not its triangulation. This
+holds for planar faces. Each diagonal of a NON-PLANAR quad is a different surface,
+so the two realizers share one split rule, and `aitna/golden/quad_split.json` pins
+it (`DECISIONS.md`, "A non-planar quad splits at the first corner of its loop").
 
 * **The unit is a PART.** PASS / SKIP / FAIL count parts; ref-fail, partial and
   no-golden count assets.

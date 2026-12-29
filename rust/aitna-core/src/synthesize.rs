@@ -296,7 +296,8 @@ pub fn synthesize_asset(
     };
     let mut sorted = dims;
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    if sorted[2] > 1e-6 && sorted[0] < 0.25 * sorted[2] {
+    let geo = serde_json::from_value::<Geo>(node.geo.clone());
+    if let (true, Ok(geo)) = (sorted[2] > 1e-6 && sorted[0] < 0.25 * sorted[2], &geo) {
         for (name, front) in [("front", true), ("back", false)] {
             add(
                 &mut out,
@@ -304,12 +305,12 @@ pub fn synthesize_asset(
                 format!("{part}.{name}"),
                 "side",
                 false,
-                select::side(&mesh, front),
+                select::side(&mesh, geo, front),
                 &mesh,
             );
         }
     }
-    if let Ok(geo) = serde_json::from_value::<Geo>(node.geo.clone()) {
+    if let Ok(geo) = geo {
         if let Some(kind) = prim_kind(&geo) {
             let head = match kind {
                 "cyl" | "prism" => Some("cylindrical"),
@@ -431,7 +432,7 @@ pub fn synthesize_source(
     point: Vec3,
     normal: Option<Vec3>,
     shape: Option<&str>,
-    params: &std::collections::BTreeMap<String, f64>,
+    params: &crate::compile::Params,
     base_dir: Option<&std::path::Path>,
     resolver: &crate::modules::Resolver,
 ) -> Result<(Vec<Candidate>, String), String> {
@@ -451,7 +452,7 @@ pub fn synthesize_source(
         })
         .cloned()
         .collect();
-    let asset = crate::compile::compile_static_in_with_resolver(
+    let asset = crate::compile::compile_static_with_params(
         shape_name,
         &geometry_body,
         source,
@@ -476,7 +477,7 @@ pub fn synthesize_source(
     let mut out = synthesize_asset(&asset, part, point, Some(snapped))?;
     let mut env = crate::eval::Env::from_body_with_params(
         &geometry_body,
-        params.clone().into_iter().collect(),
+        params.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
     );
     env.add_file_lets(&program);
     let mut isolable = Vec::new();

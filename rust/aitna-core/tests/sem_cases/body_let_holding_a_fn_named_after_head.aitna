@@ -1,0 +1,5 @@
+s = shape {
+  fn big(r: Distance): Solid = sphere(r)
+  let hull = big
+  part p = hull(1)
+}

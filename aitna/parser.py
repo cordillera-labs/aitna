@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import List
 from .lexer import Tok, lex
 from . import ast as A
+from . import level
 from . import vocab
 
 
@@ -923,8 +924,8 @@ class Parser:
         if t.kind == "NUM":
             self.next()
             if t.val.endswith("%"):     # `20%` → ratio literal 0.2 (sorts as Ratio)
-                return self._finish(A.Num(t.line, t.col, val=float(t.val[:-1]) / 100.0, ratio=True))
-            return self._finish(A.Num(t.line, t.col, val=float(t.val)))
+                return self._finish(A.Num(t.line, t.col, val=float(t.val[:-1]) / 100.0, ratio=True, text=t.val))
+            return self._finish(A.Num(t.line, t.col, val=float(t.val), text=t.val))
         if t.kind == "STR":
             self.next()
             return self._finish(A.Str(t.line, t.col, val=t.val))
@@ -1067,4 +1068,5 @@ class Parser:
 
 
 def parse(src: str) -> List[A.Node]:
-    return Parser(lex(src)).parse_program()
+    stmts = Parser(lex(src)).parse_program()
+    return level.mark(stmts) if "hull" in src or "fill" in src else stmts

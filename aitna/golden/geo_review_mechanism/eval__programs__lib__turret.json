@@ -1,0 +1,26 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.001604827951026977,
+      "parts": [
+        "base",
+        "guns"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "base",
+    "body",
+    "guns"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lib/turret.aitna",
+  "shape": "cannon",
+  "tier": "mechanism"
+}

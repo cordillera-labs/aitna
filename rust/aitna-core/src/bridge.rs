@@ -60,7 +60,7 @@ fn copy_without(out: &mut Mesh, r: &Regions, src: &Mesh, skip: usize) -> Vec<u32
         if r.of_tri[i] as usize == skip {
             continue;
         }
-        out.push_tri([t[0] + base, t[1] + base, t[2] + base], r.prov_of(src, i));
+        out.push_tri_from([t[0] + base, t[1] + base, t[2] + base], src, r.src[i] as usize);
     }
     r.regions[skip].loops.first().map_or(Vec::new(), |lp| {
         lp.iter().map(|&v| v + base).collect()
@@ -73,7 +73,10 @@ pub fn bridge(a: &Mesh, b: &Mesh) -> Mesh {
     let rb = region::merge(b);
     let (ua, ub) = (usable(&ra), usable(&rb));
     let mut out = Mesh::new();
+    out.field.extend(&a.field);
+    out.field.extend(&b.field);
     if ua.is_empty() || ub.is_empty() {
+        out.field = Default::default();
         out.extend(a);
         out.extend(b);
         out.recalc_normals();
@@ -94,8 +97,11 @@ pub fn bridge(a: &Mesh, b: &Mesh) -> Mesh {
     }
     let la = copy_without(&mut out, &ra, a, best.1);
     let lb = copy_without(&mut out, &rb, b, best.2);
+    let first = out.tris.len();
     stitch(&mut out, &la, &lb);
     out.recalc_normals();
+    // the band joins two loops of mesh vertices, and their curves are not known
+    crate::shade::crease(&mut out, first);
     out
 }
 

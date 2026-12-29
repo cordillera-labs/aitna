@@ -3,10 +3,17 @@
 #
 #   rust/aitna-wasm/build-wasm.sh [OUT_DIR]     (default: ide/src/wasm)
 #
-# Steps: cargo (wasm32-unknown-unknown, release) → wasm-bindgen (ES-module
+# Steps: cargo (wasm32-unknown-unknown, profile
+# `wasm-release`) → wasm-bindgen (ES-module
 # glue) → wasm-opt -Oz (binaryen). Prints the raw / optimized / brotli sizes
-# at the end — the realizer-port plan's ruling Q-f sets a SOFT 1 MB budget on
-# the brotli number.
+# at the end, then runs the size ratchet (check-wasm-size.py). The ratchet
+# compares the brotli size with wasm-size-baseline.json and fails on growth
+# over its margin. AITNA_WASM_SIZE_UPDATE=1 rewrites the baseline.
+#
+# Environment: AITNA_WASM_PROFILE names the cargo profile (default
+# `wasm-release`, defined in rust/Cargo.toml). CARGO_TARGET_DIR moves the cargo
+# output. Both exist so that a benchmark can build several variants side by
+# side.
 #
 # Requirements: the `wasm32-unknown-unknown` rustup target, plus a
 # `wasm-bindgen` CLI whose version matches the `wasm-bindgen` crate version in
@@ -17,7 +24,9 @@ set -eu
 here=$(dirname "$0")
 root=$(cd "$here/../.." && pwd)
 out=${1:-"$root/ide/src/wasm"}
-target_dir="$root/rust/target/wasm32-unknown-unknown/release"
+profile=${AITNA_WASM_PROFILE:-wasm-release}
+# Cargo names the output directory after the profile (`dev` is the exception).
+target_dir="${CARGO_TARGET_DIR:-$root/rust/target}/wasm32-unknown-unknown/$profile"
 
 if ! rustup target list --installed | grep -q '^wasm32-unknown-unknown$'; then
     echo "error: rustup target wasm32-unknown-unknown is not installed" >&2
@@ -33,7 +42,8 @@ if ! command -v wasm-bindgen >/dev/null 2>&1; then
 fi
 
 cd "$root/rust"
-cargo build -p aitna-wasm --target wasm32-unknown-unknown --release
+cargo build -p aitna-wasm --target wasm32-unknown-unknown \
+    --profile "$profile"
 
 wasm-bindgen "$target_dir/aitna_wasm.wasm" --target web --out-dir "$out"
 raw=$(wc -c < "$out/aitna_wasm_bg.wasm")
@@ -57,4 +67,14 @@ else
     br="(brotli not installed)"
 fi
 
-echo "aitna_wasm_bg.wasm: raw $raw B, wasm-opt $opt B, brotli $br B (soft budget 1048576 B)"
+echo "aitna_wasm_bg.wasm: raw $raw B, wasm-opt $opt B, brotli $br B"
+
+# The ratchet. The script skips with a message when brotli is absent or when
+# wasm-opt did not run. It fails the build on growth over the margin.
+if [ -n "${opt_ver:-}" ] && [ "$opt_ver" -ge 116 ]; then
+    optimized=1
+else
+    optimized=0
+fi
+AITNA_WASM_OPTIMIZED=$optimized python3 "$root/rust/aitna-wasm/check-wasm-size.py" \
+    "$out/aitna_wasm_bg.wasm"

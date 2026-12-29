@@ -18,7 +18,7 @@ inlined = shape {
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
   surface top = planar(normal: (0, 0, 1)) on slab
   surface badge = (disc(0.4) on top) @ center
-  finish slab with:material(base_color: (0.2, 0.4, 0.5))
+  finish slab with:material(base_colour: (0.2, 0.4, 0.5))
   finish badge with:texture(image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")
 }
 """
@@ -31,7 +31,7 @@ reused = shape {
   surface top = planar(normal: (0, 0, 1)) on slab
   surface a = (disc(0.3) on top) @ (30%, 50%)
   surface b = (disc(0.3) on top) @ (70%, 50%)
-  finish slab with:material(base_color: (0.2, 0.4, 0.5))
+  finish slab with:material(base_colour: (0.2, 0.4, 0.5))
   finish a with:texture(image: logo)  # a String binding, defined once …
   finish b with:texture(image: logo)  # … reused (order-independent: could be at file end)
 }
@@ -45,8 +45,8 @@ studded = shape {
   surface studs = grid(rows: 2, cols: 5, gap: 0.3) on top of { disc(0.1) }  # a field of pips
   surface badges = linear(count: 3, gap: 0.5) on top of { quad(0.2, 0.2) }  # a row of decals
   emboss studs depth:0.03
-  finish slab with:material(base_color: (0.3, 0.32, 0.36))
-  finish badges with:material(base_color: (0.9, 0.2, 0.1))
+  finish slab with:material(base_colour: (0.3, 0.32, 0.36))
+  finish badges with:material(base_colour: (0.9, 0.2, 0.1))
 }
 """
 
@@ -65,7 +65,7 @@ badge = shape {
   part post = cyl(0.3, 1.2)
   surface top = planar(normal: (0, 0, 1)) on post
   surface mark = (disc(0.1) on top) @ (50%, 50%)
-  finish mark with:material(base_color: (1, 0, 0))  # un-raised → a flush painted decal (§3.9)
+  finish mark with:material(base_colour: (1, 0, 0))  # un-raised → a flush painted decal (§3.9)
 }
 """
 
@@ -76,7 +76,7 @@ plate = shape {
   surface a = (disc(0.2) on top) @ (30%, 30%)
   surface b = (quad(0.3, 0.2) on top) @ (70%, 60%)
   emboss a depth:0.02  # raised: paints its relief faces
-  finish a with:material(base_color: (0.9, 0.7, 0.1))
+  finish a with:material(base_colour: (0.9, 0.7, 0.1))
   finish b with:texture(pattern: checker, scale: 8)  # un-raised: a flush decal
 }
 """
@@ -93,7 +93,7 @@ lamp = shape {
   part shade = cone(0.25, 0.4)
   anchor bulb = point((0, 0, arm_length))
   surface metal = group([base, arms])
-  surface exterior = skin(shade)
+  surface exterior = conical on shade
 }
 """
 
@@ -316,7 +316,7 @@ shapes = shape {
   part a = cyl(0.3, 1)  # positional (compact)
   part b = cyl(radius: 0.3, height: 1) |> move((1, 0, 0))  # colon-named (clear)
   part c = cyl(r, 1) |> move((2, 0, 0))  # variable `r`, positional
-  part d = cone(r_base: 0.5, height: 1.2, r_top: 0.2) |> move((3, 0, 0))  # named, any order
+  part d = cone(radius_base: 0.5, height: 1.2, radius_top: 0.2) |> move((3, 0, 0))  # named, any order
   part e = box(min: (-0.1, -0.1, 0), max: (0.1, 0.1, 0.4)) |> move((4, 0, 0))
 }
 """
@@ -332,9 +332,9 @@ detailed = shape {
 """
 
 POS["material_cycle"] = """
-panel = shape {
-  let steel: Material = material(base_color: (0.6, 0.62, 0.66), metallic: 1)
-  let amber: Material = material(base_color: (0.9, 0.6, 0.1))
+console = shape {
+  let steel: Material = material(base_colour: (0.6, 0.62, 0.66), metallic: 1)
+  let amber: Material = material(base_colour: (0.9, 0.6, 0.1))
   part pods = place(ring(count: 8, radius: 1)) of { cyl(0.18, 0.4) }
   finish pods with:[steel, amber]
 }
@@ -399,12 +399,12 @@ asset = shape {
   part hull = cube(1) |> double_sided(front: outer, back: inner)
   part canopy = sphere(0.4)
   part strip = cyl(0.5, 0.1)
-  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
-  let glass: Material = material(base_color: (0.3, 0.5, 0.7), roughness: 0.05, transmission: 0.9, ior: 1.45, alpha: 0.4)
-  let glow: Material = material(base_color: (0.9, 0.4, 0.1), emission: (1, 0.4, 0.1), emission_strength: 6)
+  let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
+  let glass: Material = material(base_colour: (0.3, 0.5, 0.7), roughness: 0.05, transmission: 0.9, ior: 1.45, alpha: 0.4)
+  let glow: Material = material(base_colour: (0.9, 0.4, 0.1), emission: (1, 0.4, 0.1), emission_strength: 6)
   let grid: Texture = texture(pattern: checker, scale: 8)
   let rust: Texture = texture(image: "textures/rust.png")
-  let painted: Material = material(base_color: rust, roughness: 0.6, normal: grid)
+  let painted: Material = material(base_colour: rust, roughness: 0.6, normal: grid)
   finish hull with:steel
   finish canopy with:glass uv:box
   finish strip with:glow
@@ -427,7 +427,19 @@ POS["channel_texture"] = """
 asset = shape {
   part plate = box((-1, -1, -0.1), (1, 1, 0.1))
   # roughness/metallic driven by a grayscale texture; range remaps its [0,1] output
-  let worn: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: texture(pattern: noise, scale: 9, range: (0.3, 0.65)), normal: texture(pattern: noise, scale: 22))
+  let worn: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: texture(pattern: noise, scale: 9, range: (0.3, 0.65)), normal: texture(pattern: noise, scale: 22))
+  finish (planar(normal: (0, 0, 1)) on plate) with:worn uv:chart
+}
+"""
+
+POS["pattern_raw_field_head"] = """
+asset = shape {
+  part plate = box((-1, -1, -0.1), (1, 1, 0.1))
+  # `pattern(kind, scale:|pitch:)` is the raw [0,1] field, a Texture like `texture(...)`
+  let mask: Texture = pattern(wave, scale: 8)
+  let grain: Texture = pattern(noise, pitch: 0.01)
+  let bare: Texture = pattern(checker)
+  let worn: Material = material(base_colour: (0.55, 0.58, 0.62), roughness: pattern(noise, scale: 9), normal: pattern(wave, pitch: 0.006))
   finish (planar(normal: (0, 0, 1)) on plate) with:worn uv:chart
 }
 """
@@ -435,17 +447,17 @@ asset = shape {
 POS["pattern_vocabulary"] = """
 asset = shape {
   part plate = box((-1, -1, -0.1), (1, 1, 0.1))
-  # every procedural pattern word; colors:[base, accent] two-tones any of them
-  let a: Texture = texture(pattern: checker, scale: 6, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
-  let b: Texture = texture(pattern: grid, scale: 6, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
-  let c: Texture = texture(pattern: dots, scale: 8, colors: [(0.85, 0.82, 0.74), (0.92, 0.45, 0.12)])
-  let d: Texture = texture(pattern: voronoi, scale: 7, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
-  let e2: Texture = texture(pattern: wave, scale: 9, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  # every procedural pattern word; colours:[base, accent] two-tones any of them
+  let a: Texture = texture(pattern: checker, scale: 6, colours: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  let b: Texture = texture(pattern: grid, scale: 6, colours: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  let c: Texture = texture(pattern: dots, scale: 8, colours: [(0.85, 0.82, 0.74), (0.92, 0.45, 0.12)])
+  let d: Texture = texture(pattern: voronoi, scale: 7, colours: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  let e2: Texture = texture(pattern: wave, scale: 9, colours: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
   # surface texture on metal: the pattern drives roughness + normal; on normal:
   # the range remap is the bump amplitude. pitch: = METRIC repeat (material grain,
   # one band/cell every N meters, same physical size on every part)
-  let brushed: Material = material(base_color: (0.62, 0.64, 0.68), metallic: 1, roughness: texture(pattern: wave, pitch: 0.006, range: (0.22, 0.4)), normal: texture(pattern: wave, pitch: 0.006, range: (0, 1)))
-  let cast: Material = material(base_color: (0.42, 0.43, 0.46), metallic: 0.85, roughness: 0.55, normal: texture(pattern: voronoi, pitch: 0.01, range: (0, 2.2)))
+  let brushed: Material = material(base_colour: (0.62, 0.64, 0.68), metallic: 1, roughness: texture(pattern: wave, pitch: 0.006, range: (0.22, 0.4)), normal: texture(pattern: wave, pitch: 0.006, range: (0, 1)))
+  let cast: Material = material(base_colour: (0.42, 0.43, 0.46), metallic: 0.85, roughness: 0.55, normal: texture(pattern: voronoi, pitch: 0.01, range: (0, 2.2)))
   finish plate with:cast
   finish (planar(normal: (0, 0, 1)) on plate) with:brushed
 }
@@ -456,7 +468,7 @@ asset = shape {
   part hull = cube(1)
   part lamp = sphere(0.3)
   # a stable palette/export NAME (E7 P1) — a string channel, not a shading channel
-  let frost: Material = material(name: "FrostWhite", base_color: (0.8, 0.85, 0.9), roughness: 0.4)
+  let frost: Material = material(name: "FrostWhite", base_colour: (0.8, 0.85, 0.9), roughness: 0.4)
   let amber: Material = material(name: "AmberGlow", emission: (1, 0.6, 0.1), emission_strength: 4)
   finish hull with:frost
   finish lamp with:amber
@@ -517,7 +529,7 @@ ribbon = shape {
 """
 
 POS["mount_grid_on_disc"] = """
-panel = shape {
+console = shape {
   # a Cartesian grid mounted on a flat face; spread = normalized pitch
   part pads = grid(rows: 2, cols: 3, spread: (0.4, 0.4)) on disc(1) of { sphere(0.05) }
 }
@@ -545,7 +557,7 @@ dial = shape {
 """
 
 POS["attach_to_face_center_keyword"] = """
-box = shape {
+lidbox = shape {
   part plate = cube((1, 1, 0.1))
   part cover = box((-0.2, -0.1, 0), (0.2, 0.1, 0.05))
   # `face @ center` is the chart-centre seat, same Frame as `@ (0.5,0.5)`
@@ -630,6 +642,23 @@ membrane = shape {
 }
 """
 
+# a list of filled sections is a Solid, and one Path outline makes it a Surface
+POS["loft_through_sections"] = """
+craft = shape {
+  let a: Path = catmull([(0, 0, 1), (1, 0, 1.2), (2, 0, 1)])
+  let b: Path = catmull([(0, 1, 1), (1, 1, 1.4), (2, 1, 1)])
+  let c: Path = catmull([(0, 2, 1), (1, 2, 1.2), (2, 2, 1)])
+  let deck: Surface = loft([a, b, c])
+  part panel = deck |> thicken(0.02)
+  let body: Solid = loft([disc(0.5), disc(0.6) |> move((0, 0, 1)), disc(0.3) |> move((0, 0, 2))])
+  part vase = body |> bevel(0.01)
+  let tube: Surface = loft([circle(0.5), disc(0.6) |> move((0, 0, 1)), circle(0.3) |> move((0, 0, 2))], ruled: true)
+  part shell_part = tube |> thicken(0.01)
+  part pair = loft([disc(0.2), disc(0.1) |> move((0, 0, 1))], ruled: false)
+  part piped = [disc(0.2), disc(0.1) |> move((0, 0, 1)), disc(0.2) |> move((0, 0, 2))] |> loft()
+}
+"""
+
 POS["revolve_open_surface"] = """
 lathe = shape {
   # an OPEN Path generatrix revolves to a Surface of revolution (a lathed shell)
@@ -678,7 +707,7 @@ fancy = shape {
   let body: Solid = box((0, 0, 0), (1, 1, 2))
   # directional edge family → selective chamfer with corner/taper policy
   let verticals = edges(body, direction: (0, 0, 1))
-  part b = body |> bevel(verticals, radius: 0.03, corner: mitre, taper: 0.1)
+  part b = body |> bevel(verticals, radius: 0.03, segments: 3)
   # face family filter, and a provenance set narrowed by axis
   let caps = faces(body, normal: (0, 0, 1))
   let notch: Solid = cyl(0.2, 0.5) |> move((0.5, 0.5, 1.5))
@@ -696,12 +725,13 @@ rigging = shape {
   let left: Path = ribbon.left_rail
   let right: Path = ribbon.right_rail
   part deck = ribbon |> thicken(0.02)
-  # @ center derives a parameter-robust anchor to disambiguate a sphere cap
+  # @ center derives a parameter-robust anchor
   let blk: Solid = cube(2)
   let ball: Solid = sphere(0.6) |> move((1, 0, 0))
   let dome: Solid = blk ∩ ball
-  let cap: Surface = spherical(center: ball @ center) on dome
+  let cap: Surface = spherical on dome
   part p = dome
+  part dot = sphere(0.05) |> move(ball @ center)
 }
 """
 
@@ -752,8 +782,8 @@ gizmo = shape {
   result body |> bevel(0.01)
 }
   # brace-less fn still valid (single expression, no result keyword)
-  fn cap(r: distance): Surface = disc(r)
-  part lid = cap(0.5) |> extrude(0.05)
+  fn lid_disc(r: distance): Surface = disc(r)
+  part lid = lid_disc(0.5) |> extrude(0.05)
   # `result` is reserved ONLY inside a {} body — a free identifier elsewhere
   let result: angle = tau / 4
   part spun = cube(1) |> rotz(result)
@@ -843,7 +873,7 @@ bore = shape {
   # mount host and a material target (the selector is single-sourced).
   part pipe = annulus(0.4, 0.6) |> extrude(1)
   part ribs = grid(rows: 2, cols: 6, spread: (0.3, 0.3)) on (cylindrical(facing: inward) on (annulus(0.4, 0.6) |> extrude(1))) of { box((-0.02, -0.02, 0), (0.02, 0.02, 0.1)) }
-  let glow: Material = material(base_color: (0.1, 0.8, 1), emission: (0.1, 0.8, 1), emission_strength: 6)
+  let glow: Material = material(base_colour: (0.1, 0.8, 1), emission: (0.1, 0.8, 1), emission_strength: 6)
   finish (cylindrical(facing: inward) on pipe) with:glow
 }
 """
@@ -960,6 +990,29 @@ plate = shape {
 }
 """)
 
+# `axis(…)` reads a rotation line. A value with no line in it used to give the
+# default axis (+Z through the origin) with no diagnostic.
+for _what, _pre, _arg in (("a solid", "", "p"), ("a number", "", "2"),
+                          ("a named curve", "  let rim: Path = arc((0, 0, 0.5), 0.3, 0, 1)\n", "rim")):
+    NEG[f"E-SORT axis of {_what}"] = ("E-SORT", f"""
+x = shape {{
+  param a: angle in 0..1 = 0.5
+  part p = cube(1)
+{_pre}  joint j = hinge p to:(axis({_arg})) -> q = a
+}}
+""")
+
+POS["axis of a named segment and of a direction"] = """
+x = shape {
+  param a: angle in 0..1 = 0.5
+  part p = cube(1)
+  part r = cube(0.2) |> move((2, 0, 0))
+  let ln: Path = segment((-0.1, 0, 0.5), (0.1, 0, 0.5))
+  joint j = hinge p to:(axis(ln)) -> q = a
+  joint k = hinge r to:(axis((0, 1, 0))) -> s = a
+}
+"""
+
 NEG["E-CAP anchor port on a closed shell (W1: no boundary to seat by)"] = ("E-CAP", """
 w = shape {
   part ball = sphere(0.5)
@@ -981,7 +1034,7 @@ asset = shape {
 }
 """)
 
-NEG["r7 loose pipe: unparenthesized piped operand fails LOUD"] = ("E-SORT", """
+NEG["r7 loose pipe: unparenthesized piped operand fails LOUD"] = ("E-ARG", """
 asset = shape {
   part p = cube(0.3) |> move((0, 0, 1)) ∪ sphere(0.2)
 }
@@ -1127,6 +1180,31 @@ asset = shape {
 }
 """
 
+NEG["E-ARG only `sweep` follows a path: `linear … along p of {…}`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = linear(count: 5) along p of { cube(0.02) }
+}""")
+NEG["E-ARG only `sweep` follows a path: `linear … along (p @ a..b) of {…}`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = linear(count: 5) along (p @ 0.2..0.8) of { cube(0.02) }
+}""")
+NEG["E-ARG only `sweep` follows a path: `grid … of {…} along p`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = grid(rows: 2, cols: 2) of { cube(0.02) } along p
+}""")
+NEG["E-ARG only `sweep` follows a path: `mirror … along p`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = mirror(axis: x) along p of { cube(0.02) }
+}""")
+NEG["E-ARG only `sweep` follows a path: `extrude … along p`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = extrude(disc(0.1), 0.2) along p
+}""")
 NEG["E-ARG map refuses an `on S` clause"] = ("E-ARG", """
 asset = shape {
   part slab = box((-1, -1, -0.12), (1, 1, 0.12))
@@ -1140,12 +1218,12 @@ asset = shape {
   part body = cube(1)
   part lamp = sphere(0.3) |> move((0, 0, 0.9))
   surface top = planar(normal: (0, 0, 1)) on body
-  let base: Material = material(base_color: (0.3, 0.3, 0.32), roughness: 0.6)
-  let glow: Material = material(base_color: (1, 0.5, 0.1), emission: (1, 0.5, 0.1), emission_strength: 5)
+  let base: Material = material(base_colour: (0.3, 0.3, 0.32), roughness: 0.6)
+  let glow: Material = material(base_colour: (1, 0.5, 0.1), emission: (1, 0.5, 0.1), emission_strength: 5)
   let grid: Texture = texture(pattern: checker, scale: 8)
   finish all with:base  # shape-wide base coat
   finish lamp with:glow  # whole-part override
-  finish body with:grid  # a bare Texture finishes as sugar (base_color)
+  finish body with:grid  # a bare Texture finishes as sugar (base_colour)
   finish top with:base  # finish a `surface` binding by name
 }
 """
@@ -1405,7 +1483,7 @@ asset = shape {
 # `cap … at:` picks the end by CONSTRUCTION — start/end (or 0/1), never a computed value.
 NEG["E-ARG cap at: is start/end, not a free word"] = ("E-ARG", """
 asset = shape {
-  let red: Material = material(base_color: (0.8, 0.2, 0.2))
+  let red: Material = material(base_colour: (0.8, 0.2, 0.2))
   part tube = sweep(disc(0.05)) along catmull([(0, 0, 0), (0.3, 0, 0.2), (0.6, 0, 0)])
   finish (cap(at: middle) on tube) with:red
 }
@@ -1413,10 +1491,10 @@ asset = shape {
 
 # `cap on <solid> at:start|end` (+ `caps <solid>`) — end cap(s) of the profile-along-
 # an-axis family, named by construction; host validated as a Solid, no FACES facet
-# needed (loft/sweep withhold it — the gap `cap` closes). A user `fn cap(…)` shadows it.
+# needed (loft/sweep withhold it — the gap `cap` closes). A user `fn cap(…)` is E-SHADOW-HEAD.
 POS["cap_selector_family"] = """
 rig = shape {
-  let red: Material = material(base_color: (0.8, 0.2, 0.2))
+  let red: Material = material(base_colour: (0.8, 0.2, 0.2))
   part tube = sweep(disc(0.06)) along catmull([(0, 0, 0), (0.2, 0, 0.25), (0.5, 0, 0.25)])
   part body = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
   part wedge = revolve(disc(0.06) |> rotx(pi / 2) |> move((0.35, 0, 0)), pi * 0.5)
@@ -1427,6 +1505,58 @@ rig = shape {
   finish (cap(at: 0) on post) with:red
   attach m to:((cap(at: end) on tube) @ center)
   part m = cube(0.02)
+}
+"""
+
+# A `part cap` does not capture the `cap` selector: with a host, `cap … on X` IS
+# the selector (the evaluator's `_finish_target` rule), on the part named `cap`
+# and on another part. The old guard on the binding made both E-SORT.
+# A local `shape` named after a head is E-SHADOW-HEAD (RATIFIED by Alex 2026-10-21):
+# a call `cube(k: …)` must mean the built-in. The checker still types the call
+# as the instance (DECLARED-WINS), so the refusal is the ONE error — no E-ARG
+# on `k:` cascades from it.
+NEG["E-SHADOW-HEAD a shape named cube"] = ("E-SHADOW-HEAD", """
+cube = shape {
+  param k: ratio in 0..1 = 0.5
+  part s = sphere(0.1 + k)
+}
+rig = shape {
+  part a = cube(k: 0.25)
+}
+""")
+
+# `faces from X(normal: …)`: the operand is the NAME X with a face filter, for
+# every head word — the evaluator peels the call to the name. A `let cube`
+# used to make the checker type the builtin `cube` and refuse `normal:`.
+POS["faces_from_a_let_named_after_a_head"] = """
+rig = shape {
+  let cube: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))
+  part a = sphere(1) ∪ cube
+  finish (faces from cube(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))
+}
+"""
+
+# `made:` selects the faces that an op made on an edge (AF-136)
+POS["faces_made_by_a_bevel"] = """
+rig = shape {
+  let raw: Solid = cube(1)
+  part a = (raw ∖ cyl(0.2, 3)) |> bevel(0.05)
+  let red: Material = material(base_colour: (0.8, 0.2, 0.2))
+  let rims = faces from raw(made: bevel)
+  finish (faces(a, made: bevel)) with:red
+  finish (faces(a, normal: (0, 0, 1), made: bevel)) with:red
+  finish (faces from raw(normal: (0, 0, 1), made: round)) with:red
+  finish rims with:red
+}
+"""
+
+POS["cap_selector_with_a_part_named_cap"] = """
+rig = shape {
+  let red: Material = material(base_colour: (0.8, 0.2, 0.2))
+  part cap = cyl(0.1, 0.05)
+  part post = disc(0.05) |> extrude(0.4)
+  finish (cap(at: end) on cap) with:red
+  finish (cap(at: end) on post) with:red
 }
 """
 
@@ -1455,6 +1585,21 @@ asset = shape {
 }
 """)
 
+NEG["E-ARG scale without its factor"] = ("E-ARG", """
+b = shape {
+  part a = cube(1) |> scale()
+}
+""")
+NEG["E-ARG scale with three scalars for a VECTOR"] = ("E-ARG", """
+b = shape {
+  part a = cube(1) |> scale(1, 2, 3)
+}
+""")
+NEG["E-ARG extrude without its height"] = ("E-ARG", """
+b = shape {
+  part a = disc(1) |> extrude()
+}
+""")
 NEG["E-ARG rotate with a bare-scalar axis (dropped form)"] = ("E-ARG", """
 asset = shape {
   part p = cube(1) |> rotate(0.5, 0, 0, 1)
@@ -1521,7 +1666,7 @@ asset = shape {
 NEG["E-SORT material color not a vec"] = ("E-SORT", """
 asset = shape {
   part h = cube(1)
-  let m: Material = material(base_color: 0.5)
+  let m: Material = material(base_colour: 0.5)
   finish h with:m
 }
 """)
@@ -1551,7 +1696,79 @@ NEG["E-ARG texture needs a source"] = ("E-ARG", """
 asset = shape {
   part h = cube(1)
   let t: Texture = texture(scale: 4)
-  let m: Material = material(base_color: t)
+  let m: Material = material(base_colour: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern takes no colours"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(wave, scale: 8, colours: [(1, 0, 0), (0, 0, 1)])
+  let m: Material = material(base_colour: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern takes no range"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(wave, scale: 8, range: (0.2, 0.4))
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern needs a kind"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(scale: 8)
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern takes one kind"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(wave, noise, scale: 8)
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG unknown pattern kind"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(swirl, scale: 8)
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-SORT pattern kind must be a name"] = ("E-SORT", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(8, scale: 8)
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern scale and pitch together"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(noise, scale: 8, pitch: 0.01)
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern pitch must be positive"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(noise, pitch: 0)
+  let m: Material = material(roughness: t)
   finish h with:m
 }
 """)
@@ -1643,12 +1860,92 @@ thing = shape {
 }
 """)
 
+# The postfix angle units (GRAMMAR_SPEC §3.6). A unit glues to a number or to a
+# grouping; every other operand is E-PARSE. A unit inside a divisor parses, and
+# the checker refuses it.
+for _why, _expr, _code in [
+    ("a space before the operator (number)", "0.25 ◌", "E-PARSE"),
+    ("a space before the operator (grouping)", "(1/7) ◌", "E-PARSE"),
+    ("a name operand", "frac◌", "E-PARSE"),
+    ("a call operand", "cos(1)°", "E-PARSE"),
+    ("a field operand", "(1).x°", "E-PARSE"),
+    ("a vector operand", "(1, 2)◌", "E-PARSE"),
+    ("a second unit", "45°°", "E-PARSE"),
+    ("no operand", "◌0.25", "E-PARSE"),
+    ("an argument list after the unit", "45°(3)", "E-PARSE"),
+    ("a combining mark", "0.25 \u0301", "E-PARSE"),
+    ("a divisor", "1/7◌", "E-UNIT-DIV"),
+    ("a parenthesized divisor", "1/(7◌)", "E-UNIT-DIV"),
+    ("a deeper divisor", "1/(2 + 3*45°)", "E-UNIT-DIV"),
+    ("a call inside a divisor", "1/cos(30°)", "E-UNIT-DIV"),
+    ("a solid operand", "(cube(1))°", "E-SORT"),
+]:
+    NEG[f"{_code} angle unit: {_why}"] = (_code, f"""
+thing = shape {{
+  let frac = 0.2
+  let q = {_expr}
+  part slab = cube(1) |> rotz(q)
+}}
+""")
+
+POS["angle units: every legal operand, and a part named turns"] = """
+thing = shape {
+  param open: angle in 0°..90° = 45°
+  param turns: ratio in 0..1 = 0.5
+  let frac = 1/7
+  let a = -0.25◌ + (1/7)◌ + turns(frac) + (frac)◌ + 25%◌ + √4°
+  let b = 90°/2 + (30° + 15°)/3
+  part slab = cube(1) |> rotz(a + b) |> move((0, 0, turns)) |> rotx(open)
+}
+"""
+
+# The depth limits of the parser (AF-146) and the count limit of an array (AF-145).
+# The `parser.rs` test holds the exact depths. A `POS` case at the limits proves that
+# every checker pass takes such a tree.
+_DEEP = "thing = shape {{\n  part slab = cube({})\n}}\n"
+NEG["E-PARSE more than 64 open brackets"] = (
+    "E-PARSE", _DEEP.format("abs(" * 63 + "1" + ")" * 63))
+NEG["E-PARSE more than 500 operators"] = ("E-PARSE", _DEEP.format("1" + " + 0" * 499))
+POS["an expression at both depth limits"] = _DEEP.format(
+    "abs(" * 62 + "1" + ")" * 62 + " + 0" * 436)
+for _why, _layout in [("grid", "grid(rows: 101, cols: 100, gap: 1)"),
+                      ("positional grid", "grid(100000, 100000)"),
+                      ("ring", "ring(count: 10001, radius: 1)"),
+                      ("folded linear", "linear(count: 10 * 1001, offset: (1, 0, 0))")]:
+    NEG[f"E-ARG more than 10000 copies: {_why}"] = ("E-ARG", f"""
+thing = shape {{
+  part a = {_layout} of {{ cube(0.1) }}
+}}
+""")
+NEG["E-ARG a list beside a value: stops"] = ("E-ARG", """
+let v = [0, 1]
+let e = stops(v, 0.5)
+""")
+POS["an array at the copy limit"] = """
+thing = shape {
+  part a = grid(rows: 100, cols: 100, gap: 1) of { cube(0.1) }
+}
+"""
+
 # F17: a cond-3 continuation word (clause word / word-operator alias) bound as a
 # name is reserved → E-BIND. Fires at any binding site, top-level or nested.
 NEG["E-BIND clause word as binding name"] = ("E-BIND", """
 thing = shape {
   let on = 0.5
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+}
+""")
+
+NEG["E-BIND a word that is not built yet as binding name"] = ("E-BIND", """
+thing = shape {
+  let superfrustum = 0.5
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+}
+""")
+
+NEG["E-UNBUILT a word that no kernel builds"] = ("E-UNBUILT", """
+thing = shape {
+  part body = superfrustum(1)
 }
 """)
 
@@ -1951,9 +2248,15 @@ thing = shape {
 }
 """)
 
+NEG["E-NAME skin is retired, and the message names loft"] = ("E-NAME", """
+thing = shape {
+  part p = skin([circle(0.4), circle(0.2) |> move((0, 0, 0.5))])
+}
+""")
+
 NEG["E-CAP curved surface CSG"] = ("E-CAP", """
 thing = shape {
-  part p = skin(cone(0.25, 0.4)) ∖ disc(0.2)
+  part p = loft(circle(0.25), circle(0.1) |> move((0, 0, 0.4))) ∖ disc(0.2)
 }
 """)
 
@@ -1965,7 +2268,7 @@ thing = shape {
 
 NEG["E-CAP round a curved surface"] = ("E-CAP", """
 thing = shape {
-  part p = skin(cone(0.25, 0.4)) |> round(0.05)
+  part p = loft(circle(0.25), circle(0.1) |> move((0, 0, 0.4))) |> round(0.05)
 }
 """)
 
@@ -1976,6 +2279,54 @@ thing = shape {
 }
 """)
 
+NEG["E-CAP round of a boolean of regions"] = ("E-CAP", """
+g = shape {
+  let plate: Surface = quad(1) ∪ disc(0.6)
+  part p = plate |> move((1, 0, 0)) |> round(0.1) |> extrude(0.1)
+}
+""")
+NEG["E-CAP round of a sector"] = ("E-CAP", """
+g = shape {
+  part p = sector(0.4, 0, 2) |> round(0.05) |> extrude(0.1)
+}
+""")
+NEG["E-CAP round that does not fit a quad"] = ("E-CAP", """
+g = shape {
+  part p = quad(1, 0.3) |> round(0.16) |> extrude(0.1)
+}
+""")
+NEG["E-CAP a rounded profile in a distributed mark"] = ("E-CAP", """
+g = shape {
+  part base = cube((2, 2, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on base
+  surface m = grid(rows: 1, cols: 2) on top of { quad(0.4, 0.2) |> round(0.05) }
+  emboss m depth: 0.02
+}
+""")
+POS["the fewest and the most operands"] = """
+g = shape {
+  let s: Solid = cube(1)
+  part a = s |> shell |> round |> bevel(0.01)
+  part f = quad(1) |> extrude(0.1)
+  part h = sector(radius: 1, a0: 0, a1: 1) |> extrude(0.1)
+  part i = sweep(disc(radius: 0.1)) along arc((0, 0, 0), radius: 1, a0: 0, a1: 1)
+  part j = ngon(sides: 6, radius: 1) |> extrude(0.1)
+  part b = thicken(quad(1)) |> offset(0.01)
+  part c = group([s, s |> move((2, 0, 0))])
+  part d = sweep(disc(0.02)) along (edges from s)
+  part e = grid(rows: 1, cols: 2, gap: 2) of { quad(1) } |> extrude(0.1)
+}
+"""
+POS["round of a flat region"] = """
+g = shape {
+  part a = quad(1, 0.3) |> round(0.15) |> extrude(0.1)
+  part f = round(quad(1, 0.3), 0.15) |> extrude(0.1)
+  part b = quad(1, 0.3) |> scale(2) |> round(0.3) |> extrude(0.1)
+  part c = (quad(1) |> round(0.1)) ∖ disc(0.2) |> extrude(0.1)
+  part d = annulus(0.1, 0.2) |> round(0.5) |> extrude(0.1)
+  part e = polygon([(0, 0), (1, 0), (0, 1)]) |> round(0.1) |> extrude(0.1)
+}
+"""
 NEG["E-CAP rounded weld needs Field elements"] = ("E-CAP", """
 thing = shape {
   let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
@@ -2027,6 +2378,26 @@ thing = shape {
 }
 """)
 
+for _w, _e in (("a count on a round", "round(0.05, segments: 3)"),
+               ("cuts on a round", "round(0.05, cuts: 3)"),
+               ("a taper on a bevel", "bevel(0.05, taper: 0.1)"),
+               ("a taper on a round", "round(0.05, taper: 0.1)"),
+               ("a mitre on a round", "round(0.05, corner: mitre)"),
+               ("a corner that no kernel makes", "bevel(0.05, corner: sphere)")):
+    NEG["E-ARG " + _w] = ("E-ARG", f"g = shape {{\n  part p = cube(1) |> {_e}\n}}\n")
+NEG["E-ARG made: takes the name of an op"] = ("E-ARG", """
+rig = shape {
+  part a = cube(1) |> bevel(0.05)
+  finish (faces(a, made: chamfer)) with: material(base_colour: (1, 0, 0))
+}
+""")
+NEG["E-ARG made: on a provenance operand"] = ("E-ARG", """
+rig = shape {
+  let raw: Solid = cube(1)
+  part a = raw |> bevel(0.05)
+  finish (faces from raw(made: weld)) with: material(base_colour: (1, 0, 0))
+}
+""")
 NEG["E-SORT faces from a non-solid"] = ("E-SORT", """
 thing = shape {
   part p = faces from disc(0.5)
@@ -2052,6 +2423,62 @@ NEG["E-CAP loft mismatched open + closed profiles"] = ("E-CAP", """
 thing = shape {
   let arc_prof: Path = catmull([(0, 0, 0), (0.5, 0, 0.3), (1, 0, 0)])
   part p = loft(circle(0.5), arc_prof)
+}
+""")
+
+# `loft` takes two profiles by position, or ONE list of sections, and `ruled:`. A
+# third profile used to be dropped with no message.
+NEG["E-ARG loft with a third profile"] = ("E-ARG", """
+thing = shape {
+  part p = loft(disc(0.5), disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6)))
+}
+""")
+
+NEG["E-ARG loft with a third profile in pipe position"] = ("E-ARG", """
+thing = shape {
+  part p = disc(0.5) |> loft(disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6)))
+}
+""")
+
+NEG["E-ARG loft with a list of one section"] = ("E-ARG", """
+thing = shape {
+  part p = loft([disc(0.5)])
+}
+""")
+
+NEG["E-ARG loft with a computed list"] = ("E-ARG", """
+thing = shape {
+  part p = loft(map(count: 3) of { i -> disc(0.5) |> move((0, 0, i)) })
+}
+""")
+
+NEG["E-ARG loft with a number for ruled"] = ("E-ARG", """
+thing = shape {
+  part p = loft([disc(0.5), disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6))], ruled: 3)
+}
+""")
+
+NEG["E-CAP loft with one open section in a list"] = ("E-CAP", """
+thing = shape {
+  part p = loft([circle(0.5), circle(0.4) |> move((0, 0, 1)), arc((0, 0, 2), 0.5, 0, 1)])
+}
+""")
+
+NEG["E-SORT loft with a Solid in the list"] = ("E-SORT", """
+thing = shape {
+  part p = loft([disc(0.5), cube(0.4), disc(0.2) |> move((0, 0, 0.6))])
+}
+""")
+
+NEG["E-ARG loft with an unknown named argument"] = ("E-ARG", """
+thing = shape {
+  part p = loft(disc(0.5), disc(0.4) |> move((0, 0, 0.3)), smooth: true)
+}
+""")
+
+NEG["E-SORT loft with a Solid as a profile"] = ("E-SORT", """
+thing = shape {
+  part p = loft(cube(0.5), disc(0.4) |> move((0, 0, 0.6)))
 }
 """)
 
@@ -2502,7 +2929,31 @@ t = shape {
 }
 """)
 
-NEG["E-SORT rotation still refuses named args other than about:"] = ("E-SORT", """
+NEG["E-ARG strut takes the profile box or cyl"] = ("E-ARG", """
+t = shape {
+  let a = ring(count: 3, radius: 1)
+  part p = connect(a, a) with strut(sphere(0.05))
+}
+""")
+
+for _nm, _spec in (("a cyl", "cyl(0.02, 0.06)"), ("a box", "box(0.1)"), ("a name", "v"),
+                   ("a number", "0.1")):
+    NEG[f"E-ARG strut takes a word, not {_nm}"] = ("E-ARG", f"""
+t = shape {{
+  let a = ring(count: 3, radius: 1)
+  let v = cyl(0.02, 0.06)
+  part p = connect(a, a) with strut({_spec})
+}}
+""")
+
+NEG["E-ARG connect takes a strut"] = ("E-ARG", """
+t = shape {
+  let a = ring(count: 3, radius: 1)
+  part p = connect(a, a) with cyl(0.05, 1)
+}
+""")
+
+NEG["E-ARG rotation refuses named args other than about:"] = ("E-ARG", """
 t = shape {
   part p = cube(0.2) |> rotz(0.3, pivot: (1, 0, 0))
 }
@@ -2557,7 +3008,7 @@ beacon = shape {
 # a finish CYCLE whose entries reference an animated param is a valid material channel
 # too (button instrument panel — each lamp pulses on its own phase).
 POS["material_cycle_anim"] = """
-panel = shape {
+console = shape {
   param wave: ratio in 0..1 = 0
   let tile = cube(0.2)
   part bank = radial(count: 4, radius: 0.6) of { tile }
@@ -2567,45 +3018,255 @@ panel = shape {
 """
 # a FLAT XY prim (disc/quad/ngon/flat polygon) revolved directly about +Z lathes a flat
 # washer — steer to a polyline/catmull generatrix in the XZ plane.
+LINT["the default up of a pivot turns the part"] = ("W-SEAT-TURN", """
+g = shape {
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  joint j = hinge a to:pivot((0, 0, 0.2)) -> q: angle in 0..1 rest: 0
+}
+""")
+LINT["a named frame with no up turns the part"] = ("W-SEAT-TURN", """
+g = shape {
+  let root: Frame = frame(origin: (0, 0, 0.2), normal: (0, 0, 1))
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  joint j = hinge a to:root -> q: angle in 0..1 rest: 0
+}
+""")
+LINT["bevel of a flat region has no effect"] = ("W-BEVEL-FLAT", """
+g = shape {
+  part p = quad(1) |> bevel(0.1) |> extrude(0.1)
+}
+""")
+LINT["bevel of a flat section of a loft has no effect"] = ("W-BEVEL-FLAT", """
+g = shape {
+  part p = loft([quad(1) |> bevel(0.1), disc(0.5) |> move((0, 0, 1)), quad(1) |> move((0, 0, 2))])
+}
+""")
 LINT["flat prim revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
 washer = shape {
   part w = disc(0.5) |> revolve(tau)
 }
 """)
 LINT["annulus revolved about Z is the soup landmine (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
-ring = shape {
+hoop = shape {
   part r = annulus(0.07, 0.32) |> revolve(3.43)
 }
 """)
-LINT["part named after a combinator head shadows it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+for _nm, _call in (
+        ("group", "group(cube(1), cube(2))"),
+        ("bridge", "bridge(cube(1), cube(1) |> move((3, 0, 0)), cube(1))"),
+        ("smoothmin", "smoothmin(cube(1), sphere(1), sphere(2), k: 0.1)"),
+        ("smoothmin without operands", "smoothmin()"),
+        ("bridge with one operand", "bridge(cube(1))"),
+        ("thicken without operands", "thicken()"),
+        ("section", "section(cube(1), plane(normal: (0, 0, 1)), cube(1))"),
+        ("faces", "faces(cube(1), cube(1))[0]"),
+        ("fill", "fill(circle(1), circle(2))"),
+        ("sweep", "sweep(disc(0.1), disc(1)) along segment((0, 0, 0), (0, 0, 1))"),
+        ("double_sided", "quad(1) |> double_sided(quad(1))"),
+        ("extrude", "quad(1) |> extrude(1, 2)"),
+        ("thicken", "quad(1) |> thicken(0.1, 0.2)"),
+        ("shell", "cube(1) |> shell(0.1, 0.2)"),
+        ("offset", "cube(1) |> offset(0.1, 0.2)"),
+        ("revolve", "revolve(polyline([(1, 0, 0), (1, 0, 1)]), pi, 2)"),
+        ("round", "cube(1) |> round(0.1, 0.2)"),
+        ("bevel", "cube(1) |> bevel(0.1, 0.2)"),
+        ("disc", "disc(1, 2)"),
+        ("disc without a radius", "disc()"),
+        ("disc with its radius twice", "disc(1, radius: 2)"),
+        ("quad", "quad(1, 2, 3)"),
+        ("square", "square(1, 2)"),
+        ("ngon", "ngon(5, 1, 2)"),
+        ("polygon", "polygon([(0, 0), (1, 0), (0, 1)], 2)"),
+        ("annulus", "annulus(1, 2, 3)"),
+        ("sector", "sector(1, 0, 1, 2)"),
+        ("circle", "circle(1, 2) |> extrude(1)"),
+        ("rect", "rect(1, 2, 3) |> extrude(1)"),
+        ("segment", "sweep(disc(0.1)) along segment((0, 0, 0), (0, 0, 1), (1, 1, 1))"),
+        ("arc", "sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, 1, 2)"),
+        ("elbow", "sweep(disc(0.1)) along elbow((0, 0, 0), (1, 0, 0), (1, 1, 0))"),
+        ("boundary", "sweep(disc(0.1)) along boundary(quad(1), quad(2))")):
+    NEG[f"a wrong number of operands is E-ARG: {_nm}"] = (
+        "E-ARG", "asset = shape {\n  part a = " + _call + "\n}\n")
+# `hull` (op-sem §3.6). `extrude` takes a flat region and refuses a solid, so it reads the
+# sort that the text gives. The same table is in `tests/hull_op.rs`.
+_HULL = "asset = shape {{\n  param w: distance in 0..2 = 1\n" \
+    "  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n  part a = hull({}){}\n}}\n"
+for _nm, _call in (
+        ("moved in the plane", "[disc(1), disc(1) |> move((w, 0, 0))]"),
+        ("one level above zero", "[disc(1) |> move((0, 0, 0.5)), disc(1) |> move((w, 0, 1 - 0.5))]"),
+        ("a level below zero", "[disc(1) |> move((0, 0, -0.5)), (1, w, -0.5)]"),
+        ("turned and scaled", "[disc(w), quad(1) |> rotz(0.3) |> scale(w)]"),
+        ("2-D points", "[(0, 0), (1, 0), (0, w)]"),
+        ("a closed path", "circle(1)"),
+        ("a weld", "weld([disc(1), disc(1) |> move((1, 0, 0))])"),
+        ("a radial", "radial(6, w) of { disc(0.1) }"),
+        ("a map", "map(4) of { i: index -> disc(0.1) |> move((i, 0, 0)) }"),
+        ("a linear", "linear(4, (w, 0, 0)) of { disc(0.1) }"),
+        ("an arc", "[disc(1), arc((0, 0, 0), 2, 0, 1)]"),
+        ("a mirror by position", "mirror(x) of { disc(0.1) |> move((1, 0, 0)) }"),
+        ("operands by name", "[plane(size: 1), arc(center: (0, 0, 0), radius: 2, a0: 0, a1: 1)]"),
+        ("a hull", "hull([disc(1), disc(1) |> move((1, 0, 0))])"),
+        ("a name", "ends")):
+    POS[f"a flat hull: {_nm}"] = _HULL.format(_call, " |> extrude(0.1)")
+for _nm, _call in (
+        ("a param is the height", "[disc(1), disc(1) |> move((0, 0, w))]"),
+        ("two levels", "[disc(1), disc(1) |> move((0, 0, 1))]"),
+        ("a tilt", "[disc(1), disc(1) |> rotx(0.4)]"),
+        ("a solid in the list", "[disc(1), cube(1)]"),
+        ("a point off the plane", "[(0, 0, 0), (1, 0, 0), (0, 1, w)]"),
+        ("a column", "linear(4, (0, 0, w)) of { disc(0.1) }")):
+    POS[f"a solid hull: {_nm}"] = _HULL.format(_call, "")
+    NEG[f"a solid hull: {_nm}"] = ("E-SORT", _HULL.format(_call, " |> extrude(0.1)"))
+for _nm, _code, _call in (
+        ("a number", "E-SORT", "[cube(1), 3]"),
+        ("a frame", "E-SORT", "frame(origin: (0, 0, 1), normal: (0, 0, 1))"),
+        ("a frame set", "E-SORT", "ring(5, 1)"),
+        ("a halfspace", "E-CAP", "halfspace(normal: (0, 0, 1))"),
+        ("two halfspaces", "E-CAP", "halfspace(normal: (0, 0, 1)) ∩ halfspace(normal: (1, 0, 0))"),
+        ("a face of a solid", "E-CAP", "planar(normal: (0, 0, 1)) on cube(1)")):
+    NEG[f"hull of {_nm}"] = (_code, _HULL.format(_call, ""))
+POS["a hull of bounded, pointed and path operands"] = _HULL.format(
+    "[cube(1) ∩ halfspace(normal: (0, 0, 1)), circle(1), point(0, 0, 2), group([(1, 2, 3)])]", "")
+for _nm, _call in (("loose", "ends, disc(1)"), ("in a pipe", "disc(1)) |> hull((1, 0)")):
+    POS[f"a hull of operands {_nm} is flat"] = _HULL.format(_call, " |> extrude(0.1)")
+# `flat:` states the sort, where the text does not show it
+for _nm, _call in (("a param is the height", "disc(1) |> move((0, 0, w)), (3, 0, w), flat: true"),
+                   ("a tilt", "[disc(w) |> rotx(1), (3, 0, 0)], flat: true"),
+                   ("in a pipe", "disc(w)) |> hull((3, 0, w), flat: true")):
+    POS[f"a hull stated flat: {_nm}"] = _HULL.format(_call, " |> extrude(0.1)")
+NEG["a hull stated solid"] = ("E-SORT", _HULL.format("disc(1), flat: false", " |> extrude(0.1)"))
+NEG["`flat:` of a hull is a word"] = ("E-ARG", _HULL.format("disc(1), flat: 1", ""))
+NEG["a hull has no other argument"] = ("E-ARG", _HULL.format("disc(1), ruled: true", ""))
+NEG["a hull of nothing is E-ARG"] = ("E-ARG", _HULL.format("", ""))
+NEG["a hull checks each loose operand"] = ("E-SORT", _HULL.format("cube(1), 3", ""))
+# `fill` takes a closed path in one plane (op-sem §3.4). The text can show an open one.
+_FILL = "asset = shape {{\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n" \
+    "  part p = {} |> extrude(0.1)\n}}\n"
+for _nm, _call in (
+        ("a closed catmull", "fill(catmull([a, (0, 1, 0), (-1, 0, 0), a]))"),
+        ("a turned polyline", "(polyline([a, (0, 1, 0), (-1, 0, 0), (1, 0, 0)]) |> rotx(1)) |> fill"),
+        ("the rim of a disc", "fill(∂ (disc(1)))"), ("a whole arc", "fill(arc((0, 0, 0), 1, 0, tau))"),
+        ("ends that a param sets", "fill(polyline([a, (0, 1, 0), (1, w, 0)]))")):
+    POS[f"fill of {_nm}"] = _FILL.format(_call)
+for _nm, _call in (
+        ("an open polyline", "fill(polyline([a, (0, 1, 0), (-1, 0, 0)]))"),
+        ("a moved open catmull", "(catmull([a, (0, 1, 0), (-1, 0, 0)]) |> move(a)) |> fill"),
+        ("a segment", "fill(segment(a, (0, 0, 0)))"), ("a part of a circle", "fill(arc((0, 0, 0), 1, 0, 3))")):
+    NEG[f"fill of {_nm}"] = ("E-CAP", _FILL.format(_call))
+NEG["a shape named after a head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+hull = shape {
+  part s = sphere(0.2)
+}
 asset = shape {
-  part hull = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
+  part a = hull()
+}
+""")
+NEG["a block-local fn named after a head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+asset = shape {
+  fn stack(h: distance): Solid = {
+  fn ring(r: distance): Solid = cyl(r, h)
+  result ring(0.1)
+}
+  part b = stack(0.5)
 }
 """)
 
-LINT["fn named after the segment anchor ctor shadows it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+NEG["fn named after the segment anchor ctor is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 asset = shape {
   fn segment(r: distance, h: distance): Solid = cyl(r, h)
   part stage = segment(0.3, 0.8)
 }
 """)
-
-LINT["shadow head as a fn param is caught (recursive W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+# The VALUE forms of a callable: a `let` whose value is a fn, and a parameter
+# that receives one. The Python evaluator calls through either (`_maybe_fn`
+# reads a `FnVal`), so each is callable and refused like a `fn` declaration.
+NEG["a file-scope let that holds a fn is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn big(r: distance): Solid = sphere(r)
+let cube = big
 asset = shape {
-  fn f(hull: distance): Solid = cyl(hull, 0.2)
-  part b = f(0.3)
+  part p = cube(1)
+}
+""")
+NEG["a shape-body let that holds a fn is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+asset = shape {
+  fn big(r: distance): Solid = sphere(r)
+  let hull = big
+  part p = hull(1)
+}
+""")
+NEG["a let that holds a fn through another let is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn big(r: distance): Solid = sphere(r)
+let maker = big
+let cube = maker
+asset = shape {
+  part p = sphere(0.1)
+}
+""")
+NEG["a block-local let that holds a fn is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn big(r: distance): Solid = sphere(r)
+fn mk(): Solid = {
+  let cube = big
+  result cube(1)
+}
+asset = shape {
+  part a = mk()
+}
+""")
+NEG["a fn parameter that receives a fn is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn big(r: distance): Solid = sphere(r)
+fn apply(cube: Solid): Solid = cube(1)
+asset = shape {
+  part a = apply(big)
+}
+""")
+NEG["a closure binder that receives a fn is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn big(r: distance): Solid = sphere(r)
+fn small(r: distance): Solid = cyl(r, r)
+asset = shape {
+  part a = map([big, small]) of { cube -> cube(1) }
+}
+""")
+NEG["a file-scope fn piped as a transform head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn move(a: Solid, v: Vec3): Solid = a
+asset = shape {
+  part b = cube(1) |> move((0, 0, 1))
+}
+""")
+# Easing words in an Ease position (RATIFIED by Alex, 2026-10-21): the word is the
+# curve, whatever binding has that name. W-EASE-WORD names the binding that the
+# word does not read; the program still checks (the curve is an Ease).
+LINT["an easing word in ease: beside a let of its name (W-EASE-WORD)"] = ("W-EASE-WORD", """
+let quad = 0.3
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  animate k loop period: 2 ease: quad.out
+}
+""")
+LINT["an easing word piped in ease: beside an anchor of its name (W-EASE-WORD)"] = ("W-EASE-WORD", """
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  anchor back = planar(normal: (0, 0, -1)) on p
+  animate k loop period: 2 ease: (back.out |> clamp(0, 1))
+}
+""")
+LINT["an Ease let named after a family is not read in ease: (W-EASE-WORD)"] = ("W-EASE-WORD", """
+let sine: Ease = bezier(0.1, 0, 0.2, 1)
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  animate k loop period: 2 ease: then(sine, linear)
+}
+""")
+NEG["E-PARSE a pipe after the ease: value"] = ("E-PARSE", """
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  animate k loop period: 2 ease: back.out |> clamp(0, 1)
 }
 """)
 
-LINT["shadow head in a block-local let is caught (recursive W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
-asset = shape {
-  fn stack(h: distance): Solid = { 
-  let ring = cyl(0.1, h)
-  result ring
-}
-  part b = stack(0.5)
-}
-""")
 
 LINT["param shadowing a built-in constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
 t = shape {
@@ -2672,6 +3333,13 @@ scanner = shape {
   part head = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2)) |> rotx(tilt) |> rotz(spin)
 }
 """)
+LINT["where false by the third number of max (W-WHERE-REST)"] = ("W-WHERE-REST", """
+thing = shape {
+  param w: length in 0..1 = 0.5
+  where max(0.1, 0.2, w) < 0.4
+  part a = cube(w)
+}
+""")
 LINT["where constraint false at rest defaults (W-WHERE-REST)"] = ("W-WHERE-REST", """
 squat_tank = shape {
   param body_w: distance in 0.1..1 = 0.8
@@ -2701,7 +3369,7 @@ lever = shape {
 }
 """)
 LINT["bare ring part renders nothing (W-FRAMESET-PART)"] = ("W-FRAMESET-PART", """
-panel = shape {
+console = shape {
   part windows = ring(count: 6, radius: 1)
 }
 """)
@@ -3140,7 +3808,7 @@ t = shape {
 
 NOTICE = {}
 NOTICE["duplicate finish target (N-FINISH-OVERRIDE)"] = ("N-FINISH-OVERRIDE", """
-panel = shape {
+console = shape {
   part p = cube(1)
   let a: Material = material(roughness: 0.3)
   let b: Material = material(roughness: 0.6)
@@ -3149,7 +3817,7 @@ panel = shape {
 }
 """)
 NOTICE["array of one (N-SINGLETON-ARRAY)"] = ("N-SINGLETON-ARRAY", """
-panel = shape {
+console = shape {
   part p = linear(count: 1, offset: (0.2, 0, 0)) of { cube(0.2) }
 }
 """)
@@ -3162,7 +3830,7 @@ tube = shape {
 }
 """)
 NOTICE["material list longer than array (N-MATERIAL-COUNT)"] = ("N-MATERIAL-COUNT", """
-panel = shape {
+console = shape {
   let a: Material = material(roughness: 0.3)
   part buttons = linear(count: 3, offset: (0.25, 0, 0)) of { cube(0.18) }
   finish buttons with:[a, a, a, a]
@@ -3203,6 +3871,11 @@ wallface = shape {
 NO_IMPROVE["I-HOLLOW an off-centre contained cut stays silent even with literal box corners"] = ("I-HOLLOW", """
 wallface = shape {
   part panel = box((-1, -0.5, 0), (1, 0.5, 1)) ∖ box((0.2, -0.3, 0.2), (0.6, 0.3, 0.6))
+}
+""")
+NO_IMPROVE["I-HOLLOW the third number of max makes a through-cut"] = ("I-HOLLOW", """
+wallface = shape {
+  part panel = box((-1, -1, -1), (1, 1, 1)) ∖ box((-0.5, -0.5, -0.5), (0.5, 0.5, max(0.1, 0.2, 3)))
 }
 """)
 NO_IMPROVE["about: silences I-PIVOT (any value)"] = ("I-PIVOT", """
@@ -3617,7 +4290,73 @@ t = shape {
 }
 """)
 
-NO_LINT["a descriptive part name does not trip W-SHADOW-HEAD"] = ("W-SHADOW-HEAD", """
+# E-SHADOW-HEAD refuses a CALLABLE binding named after a head (RATIFIED by Alex,
+# 2026-10-21). A part, let, anchor or fn arg is not callable: a call `h(…)` beside
+# it is still the built-in, so the name stays legal and clean (the NO_LINT cases).
+NO_LINT["a part named after a combinator head captures nothing"] = ("E-SHADOW-HEAD", """
+asset = shape {
+  part hull = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
+  part keel = hull([cube(0.1), sphere(0.05) |> move((0, 0, 0.2))])
+}
+""")
+NO_LINT["a part named cap keeps the cap selector"] = ("E-SHADOW-HEAD", """
+asset = shape {
+  part cap = cyl(0.1, 0.05)
+  finish (cap(at: end) on cap) with: material(base_colour: (0.8, 0.1, 0.1))
+}
+""")
+NO_LINT["an anchor named clamp captures nothing"] = ("E-SHADOW-HEAD", """
+asset = shape {
+  part arm = cube(0.2)
+  anchor clamp = frame(origin: (0, 0, 0.1), normal: (0, 0, 1), up: (0, 1, 0))
+}
+""")
+NO_LINT["a fn param named after a head captures nothing"] = ("E-SHADOW-HEAD", """
+asset = shape {
+  fn f(hull: distance): Solid = cyl(hull, 0.2)
+  part b = f(0.3)
+}
+""")
+
+NO_LINT["a block-local let named after a head captures nothing"] = ("E-SHADOW-HEAD", """
+asset = shape {
+  fn stack(h: distance): Solid = { 
+  let ring = cyl(0.1, h)
+  result ring
+}
+  part b = stack(0.5)
+}
+""")
+
+NO_LINT["a let of a number named after a head is not callable"] = ("E-SHADOW-HEAD", """
+let inset = 0.2
+asset = shape {
+  part b = cube(1) |> move((0, 0, inset))
+}
+""")
+NO_LINT["a fn parameter named after a head that receives a number"] = ("E-SHADOW-HEAD", """
+fn post(scale: distance): Solid = cyl(0.1, 0.4) |> scale(scale)
+asset = shape {
+  part b = post(2)
+}
+""")
+NO_LINT["a non-easing name in ease: reads the binding"] = ("W-EASE-WORD", """
+let tame: Ease = back.out |> clamp(0, 1)
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  animate k loop period: 2 ease: tame
+}
+""")
+NO_LINT["an easing-named anchor that ease: never reads"] = ("W-EASE-WORD", """
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  anchor back = planar(normal: (0, 0, -1)) on p
+  animate k loop period: 2 ease: sine.inOut
+}
+""")
+NO_LINT["a descriptive part name does not trip E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 asset = shape {
   part body = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
 }
@@ -3663,6 +4402,28 @@ drawer = shape {
   animate open once
 }
 """)
+# An animated param that reaches a `texture(...)` leaf: no realizer animates a
+# texture, so before this lint the channel checked clean and every export froze
+# the leaf at the param's default (the texture-sort plan, step 0 and §7).
+LINT["animated param inside a texture leaf (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+plate = shape {
+  param grain: scale in 2..12 = 4
+  animate grain period: 2
+  let worn = texture(pattern: noise, scale: grain)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: worn)
+}
+""")
+# emission_strength IS an animatable channel (the GLB pointer lowering, the
+# rig manifest), so an animated param there is not this lint.
+NO_LINT["animated emission strength is not a texture leaf (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+beacon = shape {
+  param glow: scale in 0..4 = 1
+  animate glow period: 1
+  part lamp = sphere(0.1)
+  finish lamp with:material(emission: (1, 0.2, 0.1), emission_strength: glow, roughness: texture(pattern: noise, scale: 8))
+}
+""")
 # a declared period silences the advisory — the whole point is to steer an
 # author to state one.
 NO_LINT["a declared period silences the advisory (W-ANIM-PERIOD)"] = ("W-ANIM-PERIOD", """
@@ -3682,13 +4443,34 @@ hatch = shape {
   animate a loop
 }
 """)
+NO_LINT["an up, an axis, one axis of a frame, a stacked joint and a tilted normal are no silent turn"] = (
+    "W-SEAT-TURN", """
+g = shape {
+  let root: Frame = pivot((0, 0, 0.2))
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  part b = box((0, 1, 0), (1, 1.1, 0.1))
+  part c = box((0, 2, 0), (1, 2.1, 0.1))
+  part d = box((0, 3, 0), (1, 3.1, 0.1))
+  part e = box((0, 4, 0), (1, 4.1, 0.1))
+  joint ja = hinge a to:frame(origin: (0, 0, 0.2), normal: (0, 0, 1), up: (0, 1, 0)) -> qa: angle in 0..1 rest: 0
+  joint jb = hinge b to:axis((0, 0, 1)) -> qb: angle in 0..1 rest: 0
+  joint jc = hinge c to:root.normal -> qc: angle in 0..1 rest: 0
+  joint jd = hinge d on ja to:root -> qd: angle in 0..1 rest: 0
+  joint je = hinge e to:pivot((0, 0, 0), about: (0, 1, 0)) -> qe: angle in 0..1 rest: 0
+}
+""")
+NO_LINT["bevel after extrude cuts the solid"] = ("W-BEVEL-FLAT", """
+g = shape {
+  part p = quad(1) |> extrude(0.1) |> bevel(0.01)
+}
+""")
 NO_LINT["off-axis flat revolve is a real band, not the flat-washer warning"] = ("W-REVOLVE-FLAT", """
 halo = shape {
   part h = disc(0.2) |> move((0.6, 0, 0)) |> revolve(tau)
 }
 """)
 NO_LINT["tipped off-axis revolve is a true ring — no band improvement to offer"] = ("I-REVOLVE-BAND", """
-ring = shape {
+hoop = shape {
   part r = quad(0.2, 0.4) |> rotx(pi / 2) |> move((0.6, 0, 0)) |> revolve(tau)
 }
 """)
@@ -4129,7 +4911,7 @@ bollard = shape {
   surface slot = (quad(0.2, 0.05) on cap_top) @ (50%, 25%)
   emboss medal depth:0.03
   engrave slot depth:0.01
-  finish medal with:material(base_color: (0.9, 0.2, 0.1))
+  finish medal with:material(base_colour: (0.9, 0.2, 0.1))
 }
 """
 
@@ -4138,7 +4920,7 @@ drum = shape {
   part body = cyl(0.4, 0.8)
   surface wall = cylindrical on body
   surface badge = (quad(0.25, 0.18) on wall) @ center
-  emboss badge depth:0.02 with:material(base_color: (0.9, 0.7, 0.1))
+  emboss badge depth:0.02 with:material(base_colour: (0.9, 0.7, 0.1))
 }
 """
 
@@ -4147,7 +4929,7 @@ drum = shape {
 POS["finish with with: present"] = """
 thing = shape {
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
-  finish slab with:material(base_color: (0.2, 0.4, 0.5))
+  finish slab with:material(base_colour: (0.2, 0.4, 0.5))
 }
 """
 
@@ -4183,7 +4965,7 @@ post = shape {
   surface medal = (disc(0.1) on top) @ center
   emboss medal depth:0.03
   surface nose_top = cap(at: end) on nose
-  finish nose_top with:material(base_color: (0.8, 0.6, 0.2))
+  finish nose_top with:material(base_colour: (0.8, 0.6, 0.2))
 }
 """
 
@@ -4580,7 +5362,7 @@ bad = shape {
 NEG["E-BIND faces from an inline operand must be named"] = ("E-BIND", """
 bad = shape {
   part w = box((-0.5, -0.5, 0), (0.5, 0.5, 0.6)) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0.4))
-  finish (faces from halfspace(normal: (0, 0, 1), at: (0, 0, 0.4))) with:material(base_color: (0.5, 0.5, 0.5))
+  finish (faces from halfspace(normal: (0, 0, 1), at: (0, 0, 0.4))) with:material(base_colour: (0.5, 0.5, 0.5))
 }
 """)
 # an explicit literal z:0 on a polygon point stays LEGAL (and clean) — writing it
@@ -4696,6 +5478,538 @@ bad = shape {
 }
 """)
 
+# The texture-sort plan, step 0 closed the hole where `0.5 * t` fell through to
+# the numeric case and checked as a Scalar (the evaluator dropped `t`). Step 2
+# (ruling R5) fills it: `*`, `+` and `-` are the lifted ring operations. `/` and
+# a unary `-` stay E-SORT, and a Material has no operator at all.
+POS["a scalar times a Texture (the lifted ring product, step 2)"] = """
+ok = shape {
+  let t: Texture = texture(pattern: noise, scale: 8)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: 0.5 * t)
+}
+"""
+NEG["E-TEX-CHANNEL Texture + Texture on normal (a composed tree)"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  let a = texture(pattern: noise, scale: 8)
+  let b = texture(pattern: wave, scale: 3)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(normal: a + b)
+}
+""")
+NEG["E-SORT a negated Texture (unary minus is not a texture operation)"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: -texture(pattern: noise, scale: 8))
+}
+""")
+NEG["E-SORT a Texture divided by a number"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: texture(pattern: noise, scale: 8) / 2)
+}
+""")
+NEG["E-SORT a Texture annotation over a Solid"] = ("E-SORT", """
+bad = shape {
+  let w: Texture = cube(1)
+  part body = box((0, 0, 0), (1, 1, 1))
+}
+""")
+NEG["E-SORT a Material annotation over a Texture"] = ("E-SORT", """
+bad = shape {
+  let m: Material = texture(pattern: noise, scale: 8)
+  part body = box((0, 0, 0), (1, 1, 1))
+}
+""")
+# The image leaf's `decode:` and `filter:` keys, and the decode elaboration
+# (texture-sort plan §2.6, R6 and R15).
+POS["image leaf: decode and filter keys"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(
+    base_colour: texture(image: "a.png", decode: srgb, filter: nearest),
+    roughness: texture(image: "r.png", decode: linear, filter: linear))
+}
+"""
+POS["image leaf: one named image, both uses, decode stated"] = """
+ok = shape {
+  let t = texture(image: "a.png", decode: linear)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: t, roughness: t)
+}
+"""
+POS["image leaf: a scalar use needs no stated decode"] = """
+ok = shape {
+  let r = texture(image: "r.png")
+  let alias = r
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: alias)
+}
+"""
+NEG["E-DECODE one image at base_colour and roughness, no decode"] = ("E-DECODE", """
+bad = shape {
+  let t = texture(image: "a.png")
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: t, roughness: t)
+}
+""")
+NEG["E-DECODE the mixed use reaches through an alias"] = ("E-DECODE", """
+bad = shape {
+  let t = texture(image: "a.png")
+  let u = t
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: t, normal: u)
+}
+""")
+NEG["E-DECODE a bare-texture finish is a colour use"] = ("E-DECODE", """
+bad = shape {
+  let t = texture(image: "a.png")
+  part body = box((0, 0, 0), (1, 1, 1))
+  part lid = box((2, 0, 0), (3, 1, 1))
+  finish body with:t
+  finish lid with:material(metallic: t)
+}
+""")
+NEG["E-DECODE an image used as a mix mask and at base_colour"] = ("E-DECODE", """
+bad = shape {
+  let t = texture(image: "a.png")
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: t), roughness: 0.4)
+  part lid = box((2, 0, 0), (3, 1, 1))
+  finish lid with:material(base_colour: t)
+}
+""")
+NEG["E-ARG texture decode not srgb or linear"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:texture(image: "a.png", decode: bogus)
+}
+""")
+NEG["E-ARG texture decode must be a bare word"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:texture(image: "a.png", decode: 1)
+}
+""")
+NEG["E-ARG texture filter not linear or nearest"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:texture(image: "a.png", filter: cubic)
+}
+""")
+NEG["E-ARG decode on a pattern leaf"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:texture(pattern: noise, decode: srgb)
+}
+""")
+NEG["E-ARG filter on a pattern leaf"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:texture(pattern: noise, filter: nearest)
+}
+""")
+NEG["E-ARG decode on pattern()"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: pattern(noise, scale: 4, decode: linear))
+}
+""")
+# A Texture annotation admits a number and a Vec: the plan lifts a constant to
+# `Texture{Const, P}` at step 2, so refusing it now would be withdrawn then.
+POS["Texture annotation over a constant (the later constant lift)"] = """
+ok = shape {
+  let k: Texture = 0.5
+  let c: Texture = (0.8, 0.2, 0.1)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: c, roughness: k)
+}
+"""
+
+# `mix(a, b, mask: m)` (texture-sort plan step 1): checker rules.
+POS["mix colours by a raw-field mask at base_colour"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8)))
+}
+"""
+POS["mix on roughness (the slot law converts)"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8)))
+}
+"""
+POS["mix of numbers on metallic, annotated Texture"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  let w: Texture = mix(0.2, 0.9, mask: pattern(noise, scale: 4))
+  finish body with:material(metallic: w)
+}
+"""
+POS["mix as a bare-texture finish"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:mix(texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)]), (0, 1, 0), mask: 0.5)
+}
+"""
+NEG["E-SORT mix a and b differ in payload"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  let m: Texture = mix(texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)]), 0.5, mask: pattern(wave, scale: 8))
+  finish body with:material(base_colour: m)
+}
+""")
+NEG["E-SORT mix mask is a coloured texture"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  let m: Texture = mix((1, 0, 0), (0, 0, 1), mask: texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)]))
+  finish body with:material(base_colour: m)
+}
+""")
+NEG["E-SORT mix takes a solid"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  let m: Texture = mix(cube(1), 0.5, mask: 0.5)
+  finish body with:material(base_colour: m)
+}
+""")
+NEG["E-TEX-CHANNEL mix on normal"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))
+}
+""")
+NEG["E-TEX-CHANNEL mix on emission, through a let"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  let m = mix((1, 0, 0), (0, 0, 1), mask: 0.5)
+  finish body with:material(emission: m)
+}
+""")
+POS["a scalar times a mix result (step 2)"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: 0.5 * mix(0.2, 0.9, mask: pattern(noise, scale: 4)))
+}
+"""
+
+# Step 2 of the texture-sort plan (§2.0, §2.5, R5): the lifted `*`, `+`, `-` and
+# the point functions `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)`, `remap(t, lo,
+# hi)`. The payload rules: `*` needs one resolved Scalar factor; `+`/`-` need
+# one payload; `smoothstep`/`clamp` demand a Scalar field; `remap` keeps the
+# payload; `lo` and `hi` are numbers.
+POS["ring operations and point functions on the three realized slots"] = """
+ok = shape {
+  let n: Texture = pattern(noise, scale: 4)
+  let hard: Texture = smoothstep(n, 0.45, 0.55)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(
+    base_colour: mix((0.75, 0.05, 0.04), (0.5, 0.52, 0.55), mask: hard),
+    roughness: 0.2 + 0.5 * hard,
+    metallic: clamp(remap(n, -0.5, 1.5), 0, 1))
+}
+"""
+POS["a scalar field scales a colour field; colours add"] = """
+ok = shape {
+  let c = texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)])
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: pattern(wave, scale: 6) * c + (0.1, 0.1, 0.1) - c * 0.2)
+}
+"""
+POS["a colour tuple times a scalar field; remap keeps a colour"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: remap((0.8, 0.2, 0.1) * pattern(noise, scale: 3), 0.1, 0.9))
+}
+"""
+POS["an image plus a number stays unresolved (the slot reads it)"] = """
+ok = shape {
+  let r = texture(image: "r.png")
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: r + 0.1, base_colour: (0.5, 0.5, 0.5))
+}
+"""
+POS["smoothstep of an image reads its luminance"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(texture(image: "m.png"), 0.3, 0.7))
+}
+"""
+POS["the texture heads take the field by a pipe"] = """
+ok = shape {
+  let n = pattern(noise, scale: 4)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: n |> smoothstep(0.4, 0.6) |> remap(0.2, 0.8))
+}
+"""
+POS["a bare finish with a composed texture"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with: (0.5 * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+"""
+POS["an Ease remap still checks as an Ease"] = """
+ok = shape {
+  param k: ratio in 0..1 = 0
+  animate k period: 2 ease: remap(bezier(0.4, 0, 0.2, 1), 0, 1)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
+}
+"""
+POS["clamp of an Ease is an Ease (the map lifted over time)"] = """
+ok = shape {
+  param k: ratio in 0..1 = 0
+  animate k period: 2 ease: clamp(back.out, 0, 1)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
+}
+"""
+POS["smoothstep of a bound Ease, and the pipe form on an Ease"] = """
+ok = shape {
+  param k: ratio in 0..1 = 0
+  param j: ratio in 0..1 = 0
+  let soft: Ease = smoothstep(elastic.out, 0.2, 0.8)
+  let tame: Ease = back.out |> clamp(0, 1)
+  animate k period: 2 ease: soft
+  animate j period: 2 ease: tame
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, j, 0))
+}
+"""
+NEG["E-ARG smoothstep of an Ease with lo = hi"] = ("E-ARG", """
+bad = shape {
+  param k: ratio in 0..1 = 0
+  animate k period: 2 ease: smoothstep(sine, 0.5, 0.5)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
+}
+""")
+NEG["E-ARG clamp of an Ease without its bounds"] = ("E-ARG", """
+bad = shape {
+  param k: ratio in 0..1 = 0
+  animate k period: 2 ease: clamp(back.out, 0)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
+}
+""")
+NEG["E-SORT a bound of clamp on an Ease that is not a number"] = ("E-SORT", """
+bad = shape {
+  param k: ratio in 0..1 = 0
+  animate k period: 2 ease: clamp(back.out, 0, sine)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
+}
+""")
+NEG["E-SORT a colour field times a colour field"] = ("E-SORT", """
+bad = shape {
+  let c = texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)])
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: c * c)
+}
+""")
+NEG["E-SORT a colour tuple times a colour field (a tint)"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: (0.9, 0.5, 0.5) * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+""")
+NEG["E-SORT an image times a colour field"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: texture(image: "m.png") * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+""")
+NEG["E-SORT a number plus a colour field"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: 0.1 + texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+""")
+NEG["E-SORT a Texture times a Solid"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: pattern(noise, scale: 4) * cube(1))
+}
+""")
+NEG["E-SORT smoothstep of a colour field"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0.4, 0.6))
+}
+""")
+NEG["E-SORT clamp of a colour field"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: clamp(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0, 1))
+}
+""")
+NEG["E-SORT smoothstep in the GLSL order (the field last)"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(0.4, 0.6, pattern(noise, scale: 4)))
+}
+""")
+NEG["E-SORT a bound of remap that is not a number"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: remap(pattern(noise, scale: 4), 0, cube(1)))
+}
+""")
+NEG["E-ARG smoothstep with a zero-width edge"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(pattern(noise, scale: 4), 0.5, 0.5))
+}
+""")
+NEG["E-ARG clamp with two arguments"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: clamp(pattern(noise, scale: 4), 0.5))
+}
+""")
+NEG["E-ARG remap with a named argument"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: remap(pattern(noise, scale: 4), 0, 1, lo: 0))
+}
+""")
+NEG["E-TEX-CHANNEL smoothstep on emission"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(emission: smoothstep(pattern(noise, scale: 4), 0.4, 0.6))
+}
+""")
+NEG["E-TEX-METRIC pitch inside a product, spherical chart"] = ("E-TEX-METRIC", """
+d = shape {
+  part b = sphere(1)
+  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart
+}
+""")
+NEG["E-DECODE an image as a smoothstep field and as a base colour"] = ("E-DECODE", """
+d = shape {
+  let t = texture(image: "a.png")
+  part p = cube(1)
+  finish p with: material(base_colour: t, roughness: 0.4)
+  part q = cube(1)
+  finish q with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: smoothstep(t, 0.4, 0.6)))
+}
+""")
+NEG["E-DECODE an image through a product at two slot kinds"] = ("E-DECODE", """
+d = shape {
+  let t = texture(image: "a.png")
+  part p = cube(1)
+  finish p with: material(base_colour: 0.8 * t, roughness: t + 0.1)
+}
+""")
+LINT["animated factor on a texture (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+plate = shape {
+  param k: ratio in 0..1 = 0.5
+  animate k period: 2
+  let n = pattern(noise, scale: 4)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: k * n)
+}
+""")
+LINT["animated smoothstep edge (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+plate = shape {
+  param k: ratio in 0..1 = 0.5
+  animate k period: 2
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(pattern(noise, scale: 4), k, 0.9))
+}
+""")
+NEG["a fn named clamp is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+plate = shape {
+  fn clamp(a: Distance, b: Distance) = a + b
+  part body = box((0, 0, 0), (1, 1, 1))
+}
+""")
+# FIELD FIRST (DECISIONS 2026-10-21): a number or a colour is one value, not a field
+NEG["E-SORT remap of a number"] = ("E-SORT", """
+plate = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: remap(0.5, 0.2, 0.8))
+}
+""")
+NEG["E-SORT clamp of a colour"] = ("E-SORT", """
+plate = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: clamp((0.2, 0.4, 0.6), 0, 0.5))
+}
+""")
+NEG["E-SORT smoothstep of a number"] = ("E-SORT", """
+plate = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(0.5, 0.4, 0.6))
+}
+""")
+NEG["a fn named smoothstep is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+plate = shape {
+  fn smoothstep(a: Distance, b: Distance) = a + b
+  part body = box((0, 0, 0), (1, 1, 1))
+}
+""")
+NEG["E-ARG mix without mask"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: mix(0.2, 0.9))
+}
+""")
+NEG["E-ARG mix with a third positional"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: mix(0.2, 0.9, 0.5, mask: 0.5))
+}
+""")
+LINT["animated param inside a mix mask (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+plate = shape {
+  param k: ratio in 0..1 = 0.5
+  animate k period: 2
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: mix(0.2, 0.9, mask: k))
+}
+""")
+NEG["E-TEX-METRIC pitch under uv:chart on a spherical surface"] = ("E-TEX-METRIC", """
+let m = material(roughness: texture(pattern: noise, pitch: 0.01))
+d = shape {
+  part b = sphere(1)
+  finish (spherical() on b) with: m uv:chart
+}
+""")
+NEG["E-TEX-METRIC pitch inside a mix mask, conical chart through a let"] = ("E-TEX-METRIC", """
+d = shape {
+  part c = cone(1, 0.5, 2)
+  let s = conical() on c
+  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart
+}
+""")
+# R10 (texture-sort plan §2.8): the `colour` key rename is a hard switch with no
+# alias. The checker refuses each old key and names the one-edit fix.
+NEG["E-ARG material base_color is the old key"] = ("E-ARG", """
+d = shape {
+  part b = cube(1)
+  finish b with: material(base_color: (1, 0, 0))
+}
+""")
+NEG["E-ARG texture colors is the old key"] = ("E-ARG", """
+d = shape {
+  part b = cube(1)
+  finish b with: material(base_colour: texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)]))
+}
+""")
+POS["pitch under uv:chart on a cylinder is metric"] = """
+d = shape {
+  part b = cyl(0.5, 2)
+  finish (cylindrical(axis: (0, 0, 1)) on b) with: material(roughness: texture(pattern: noise, pitch: 0.01)) uv:chart
+}
+"""
+POS["scale under uv:chart on a sphere is fine"] = """
+d = shape {
+  part b = sphere(1)
+  finish (spherical() on b) with: material(roughness: texture(pattern: noise, scale: 4)) uv:chart
+}
+"""
+NEG["fn named mix is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+plate = shape {
+  fn mix(a: distance, b: distance) = a + b
+  part body = box((0, 0, 0), (1, 1, 1))
+}
+""")
+
 # A region port carries extent but no motion axis (ratified 2026-08-01,
 # DECISIONS.md) — `@ center` MINTS the pivot frame explicitly, the recommended
 # route for a joint that wants to rotate about a face's centre. In-shape form.
@@ -4799,6 +6113,36 @@ widget = shape {
         r = check_file(miss)
         want("missing file -> E-IMPORT",
              "E-IMPORT" in {x.code for x in r.errors}, r.report())
+
+        # ---- the cross-file decode guard (texture-sort plan §2.6, R15) ----
+        def decode_codes(lib_src, user_src):
+            with open(os.path.join(d, "lib", "texlib.aitna"), "w") as f:
+                f.write(lib_src)
+            up = os.path.join(d, "texuser.aitna")
+            with open(up, "w") as f:
+                f.write(user_src)
+            return [x for x in check_file(up).diagnostics if x.code == "E-DECODE"]
+
+        user_scalar = ('import "lib/texlib" as t\n'
+                       "w = shape {\n  part b = cube(1)\n"
+                       "  finish b with:material(roughness: t.rough)\n}\n")
+        user_colour = user_scalar.replace("roughness", "base_colour")
+        got = decode_codes('rough = texture(image: "r.png")\n', user_scalar)
+        want("decode guard: a scalar use of a defaulted library image is E-DECODE",
+             len(got) == 1 and "decode: linear" in got[0].msg and "texlib.aitna" in got[0].msg
+             and got[0].line == 4, [str(x) for x in got])
+        got = decode_codes('rough = texture(image: "r.png", decode: linear)\n', user_scalar)
+        want("decode guard: a stated library decode is clean", not got, [str(x) for x in got])
+        got = decode_codes('rough = texture(image: "r.png")\n', user_colour)
+        want("decode guard: a colour use of a defaulted image is clean", not got,
+             [str(x) for x in got])
+        got = decode_codes('let rough = texture(image: "r.png")\n'
+                           "m = material(roughness: rough)\n", user_scalar)
+        want("decode guard: a library that uses the image as a scalar infers linear", not got,
+             [str(x) for x in got])
+        got = decode_codes('let r0 = texture(image: "r.png")\nlet rough = r0\n', user_scalar)
+        want("decode guard: the guard follows an alias chain in the library", len(got) == 1,
+             [str(x) for x in got])
 
         # ---- anchor export across imports (anchor plan step 6) ----
         with open(os.path.join(d, "lib", "pylon.aitna"), "w") as f:
@@ -5632,6 +6976,14 @@ h = shape {
 """, "place"),
         ("stray % points to glued ratio", "h = shape { part p = cube (20 % 3, 1, 1) }", "GLUE"),
         ("stray % points to mod() for modulo", "h = shape { part p = cube (20 % 3, 1, 1) }", "mod(x, n)"),
+        ("old key base_color names base_colour",
+         "h = shape {\n  part p = cube(1)\n  finish p with: material(base_color: (1, 0, 0))\n}\n",
+         "`base_color` is spelled `base_colour`"),
+        ("Point + Vec names the Point",
+         "fn up(a: Point): Solid = cube(0.1) |> move(a + (0, 0, 1))\n", "no Point + Vec form"),
+        ("old key colors names colours",
+         "h = shape {\n  part p = cube(1)\n  finish p with: texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)])\n}\n",
+         "`colors` is spelled `colours`"),
     ]
     for label, src, needle in _hint_cases:
         r = check_text(src, label)
@@ -5708,12 +7060,16 @@ h = shape {
                            if d.code.startswith(("W-", "E-"))})
         _tail = "s = shape {\n  part p = sphere(0.1)\n}"
         _sh_cases = [
-            ("let cube = 0.2\n" + _tail,            ["W-SHADOW-HEAD"]),
-            ("fn cube(r: distance): Solid = sphere(r)\n" + _tail, ["W-SHADOW-HEAD"]),
-            ("cube = shape {\n  part p = sphere(0.1)\n}", ["W-SHADOW-HEAD"]),
+            # a `let` is not callable: it captures no head, so it stays clean
+            # (E-SHADOW-HEAD refuses a callable only — RATIFIED by Alex, 2026-10-21)
+            ("let cube = 0.2\n" + _tail,            []),
+            ("fn cube(r: distance): Solid = sphere(r)\n" + _tail, ["E-SHADOW-HEAD"]),
+            ("cube = shape {\n  part p = sphere(0.1)\n}", ["E-SHADOW-HEAD"]),
             ("let tau = 0.2\n" + _tail,             ["W-NAME-CONST"]),
             # the same names inside a shape body already warned — parity, not drift
-            ("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}", ["W-SHADOW-HEAD"]),
+            ("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}", []),
+            ("s = shape {\n  fn cube(r: distance): Solid = sphere(r)\n  part p = cube(0.1)\n}",
+             ["E-SHADOW-HEAD"]),
             # a name that shadows nothing stays clean at BOTH scopes
             ("let wall = 0.2\n" + _tail,            []),
         ]
@@ -5728,6 +7084,56 @@ h = shape {
     except Exception as _e:
         nfail += 1
         fails.append(("file-scope shadow battery", repr(_e)))
+
+    # E-SHADOW-HEAD (RATIFIED by Alex, 2026-10-21) — the checks a NEG table row
+    # cannot state: a library callable reaches its importer as E-IMPORT; the head
+    # set is one set in both kernels; the `|>`-after-a-clause parse hint names
+    # both spellings that parse.
+    try:
+        from .checker import check_file as _cf_sh, check_text as _ct_sh2
+        import re as _re_sh
+        from . import vocab as _vocab_sh
+        _sh2 = []
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "lib"))
+            with open(os.path.join(d, "lib", "kit.aitna"), "w") as f:
+                f.write("fn cube(r: distance): Solid = sphere(r)\n")
+            main = os.path.join(d, "main.aitna")
+            with open(main, "w") as f:
+                f.write('import "lib/kit" as kit\ns = shape {\n  part p = kit.cube(0.1)\n}\n')
+            r = _cf_sh(main)
+            imp = [x for x in r.diagnostics if x.code == "E-IMPORT"]
+            _sh2.append(("a library fn named after a head is E-IMPORT in the importer",
+                         bool(imp) and "E-SHADOW-HEAD" in imp[0].msg,
+                         [(x.code, x.msg[:70]) for x in r.diagnostics]))
+        rs_src = open(os.path.join(os.path.dirname(__file__), "..", "rust", "aitna-core",
+                                   "src", "sem.rs")).read()
+        blk = rs_src[rs_src.index("pub(crate) const OPERATOR_HEADS"):]
+        rs_heads = _re_sh.findall(r'"([^"]+)"', blk[:blk.index("];")])
+        _sh2.append(("sem.rs OPERATOR_HEADS is vocab.OPERATOR_HEADS, sorted",
+                     set(rs_heads) == set(_vocab_sh.OPERATOR_HEADS) and rs_heads == sorted(rs_heads),
+                     sorted(set(rs_heads) ^ set(_vocab_sh.OPERATOR_HEADS))))
+        anim = ("s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n"
+                "  animate k loop period: 2 ease: back.out |> clamp(0, 1)\n}\n")
+        r = _ct_sh2(anim, "t")
+        msg = next((x.msg for x in r.diagnostics if x.code == "E-PARSE"), "")
+        _sh2.append(("a pipe after `ease:` names both spellings that parse",
+                     "`ease: (back.out |> clamp(0, 1))`" in msg
+                     and "`ease: clamp(back.out, 0, 1)`" in msg, msg))
+        for fixed in ("ease: (back.out |> clamp(0, 1))", "ease: clamp(back.out, 0, 1)"):
+            r = _ct_sh2(anim.replace("ease: back.out |> clamp(0, 1)", fixed), "t")
+            _sh2.append((f"`{fixed}` checks clean",
+                         not [x for x in r.diagnostics if x.code[:2] in ("E-", "W-")],
+                         [x.code for x in r.diagnostics]))
+        for label, good, rep in _sh2:
+            if good:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"E-SHADOW-HEAD {label}", repr(rep)))
+    except Exception as _e:
+        nfail += 1
+        fails.append(("E-SHADOW-HEAD battery", repr(_e)))
 
     # AF-29 (2026-08-17): a SEAT subject must name a PART. Both sites used to
     # test the AST node kind alone, so `attach n …` / `hinge n …` on a `let`
@@ -5874,7 +7280,7 @@ h = shape {
             ("group([cube(0.1), cube(0.1)])", []),                # Group
             # a non-geometric value does not
             ("0.5", ["E-SORT"]),                                  # Scalar
-            ("material(base_color:(1,0,0))", ["E-SORT"]),         # Material
+            ("material(base_colour:(1,0,0))", ["E-SORT"]),         # Material
             ("true", ["E-SORT"]),                                 # Bool
             # the recursion: a Group is geometric only when its ELEMENT is.
             ("map(count: 2) of { i: index -> cube(0.1) |> move((i*0.3,0,0)) }", []),

@@ -13,6 +13,11 @@ Design threads too large for a single entry in `DECISIONS.md` / `DEFERRED.md` /
   reasoning (the rejected alternatives, the red-team passes, the file:line
   evidence) that a `DECISIONS.md`/`DEFERRED.md` one-liner doesn't have room
   for. Move a plan here once its build steps are shipped; don't delete it.
+- **`superseded/`** holds plans that another plan REPLACED before they were
+  built. They are retained for the same reason, as the record of the request
+  and the reasoning it started. Each one opens with a SUPERSEDED notice that
+  names its replacement and where the two differ. Do not implement from a file
+  here; follow the notice to the live plan.
 
 ## Filename convention
 

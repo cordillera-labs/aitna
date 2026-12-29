@@ -52,7 +52,9 @@ it. Ratified 2026-07-22 (execution ordering in `ROADMAP.md` Phase 3):
   manifold-GUARANTEED triangle booleans — exactly `Op(diff/union)` + relief, and a
   strict upgrade over Blender for the web target (watertight output; robust on the
   co-planar / near-degenerate inputs that hung the reference — RESEARCH.md's 1e-7
-  off-line weld). We are NOT bug-for-bug matching Blender's triangulation; the ε-gate
+  off-line weld). We are NOT bug-for-bug matching Blender's triangulation of planar
+  faces (a non-planar quad has one shared split, see "A non-planar quad splits at the
+  first corner of its loop"); the ε-gate
   matches the intended SOLID (volume / topology / sampled surface-distance). That is
   WHY the byte-exact→ε boundary sits precisely at mesh baking.
 - **B-Rep/NURBS kernels (Truck, Fornjot) = REJECTED for the port.** Adopting one
@@ -286,8 +288,8 @@ The stability argument runs the OTHER way from the intuition that motivated the
 exception. An ordinal is the less stable representation, because its failure is
 SILENT: bevel an edge, add a hole or change a `count`, and `[3]` names a different
 feature with no diagnostic possible — index 3 always exists. A meaning-based
-selector fails LOUDLY at the same moment, and says what to do: `B-FINISH-EMPTY`
-("a normal that matches no face is usually OFF-AXIS…") and `B-FINISH-AMBIGUOUS`
+selector fails LOUDLY at the same moment, and says what to do: `W-FINISH-EMPTY`
+("a normal that matches no face is usually OFF-AXIS…") and `W-FINISH-AMBIGUOUS`
 ("the normal names a whole family here; narrow it"). Ties and degeneracies are an
 AUTHORSHIP problem with a diagnostic attached, not a representation problem.
 
@@ -1354,22 +1356,22 @@ modulo the rewritten line's own provenance columns, no second asset trips
 `E-POLYGON-FLAT`, and the diagnostic never fires on a 2-tuple or a
 literal-zero 3-tuple (both front ends, live-probed).
 
-## `B-SELECT-EMPTY` — one build-time code for any selector that matches nothing (2026-07-31)
+## `W-SELECT-EMPTY` — one build-time code for any selector that matches nothing (2026-07-31)
 
 A selector that resolves to the empty set is one author error. Today it has four
 outcomes, measured 2026-07-31:
 
 | consumer | selector matches nothing | the author gets |
 |---|---|---|
-| `finish` on a region | `B-FINISH-EMPTY` | a build advisory, and the IDE shows it |
+| `finish` on a region | `W-FINISH-EMPTY` | a build advisory, and the IDE shows it |
 | `finish` on a part / subpart | — | a `print()` at three sites, invisible to the IDE |
 | `bevel` / `round` with `edges` | — | nothing; the unmodified solid |
 | `emboss` / `attach` on an unchartable face | `E-CAP` | the statement is dropped |
 
-Ratified (Alex): **`B-SELECT-EMPTY` is the name, and it covers geometry and
+Ratified (Alex): **`W-SELECT-EMPTY` is the name, and it covers geometry and
 finishes alike.** A miss is a fact about the selector, not about what consumes it.
 
-The existing code already agrees. `B-FINISH-EMPTY` branches on the SELECTOR kind
+The existing code already agrees. `W-FINISH-EMPTY` branches on the SELECTOR kind
 (`normal` / `planarplane` / `provenance`) and writes its hints about selectors: an
 off-axis normal, a provenance operand that is fully carved away. Only the code name
 and the phrase "painted nothing" are consumer-shaped. So this renames a diagnostic
@@ -1391,10 +1393,10 @@ so that is a refusal. One analysis and one code; the severity follows the cost.
 `aitna/bpy/render.py` (the emit site and `FINISH_MISS`), `aitna/bpy/evaluator.py`
 (3 comments), `aitna/bpy/ide_worker.py`, `aitna/bpy/test_geo.py` (5 fixtures),
 `ide/src/main.js`, `spec/aitna_cheatsheet.md`, `spec/aitna_operational_semantics.md`,
-and one comment in `rust/aitna-core/src/compile.rs`. `B-FINISH-AMBIGUOUS` is a
+and one comment in `rust/aitna-core/src/compile.rs`. `W-FINISH-AMBIGUOUS` is a
 different condition and is unaffected.
 
-`FINISH_MISS` also carries `B-DECAL-DIST-CYL`, which is an unsupported-feature
+`FINISH_MISS` also carries `W-DECAL-DIST-CYL`, which is an unsupported-feature
 notice and not a selector miss. The channel wants a name that is not `FINISH_MISS`
 once it carries a general code.
 
@@ -1585,11 +1587,11 @@ Three reasons, and the third is general:
 2. An authored part that should seat by its base can put its origin there, which is
    what a port already does.
 3. **Prefer the default whose failure mode is observable.** Origin-at-frame fails
-   toward overlap, and `B-OVERLAP` already detects and grades it by depth. Base
+   toward overlap, and `W-OVERLAP` already detects and grades it by depth. Base
    seating fails toward a hairline gap on a curved host, and the lint that would
-   catch it is `B-SEAM` — which SKIPS already-attached pairs by design, because
+   catch it is `I-SEAM` — which SKIPS already-attached pairs by design, because
    attachment is supposed to guarantee contact. Making base seating the default
-   would break that guarantee and then require `B-SEAM` to make a tolerance
+   would break that guarantee and then require `I-SEAM` to make a tolerance
    judgment on exactly the pairs it currently trusts. Overlap needs no such
    judgment: volumes either interpenetrate or they do not, and the depth is a
    number.
@@ -1621,7 +1623,7 @@ writing it.** Without them it is silent rather than wrong.
 
 The curvature matrix falls out of the definition rather than being its own rule.
 Two rows deserve naming: **flat on concave is inset 0** (no placement of a flat
-face inside a bore touches everywhere, so the rim buries and `B-OVERLAP` reports
+face inside a bore touches everywhere, so the rim buries and `W-OVERLAP` reports
 the depth), and **convex on concave with matching radii is conforming** — `g ≡ 0`,
 which the definition gives without knowing it is a special case.
 
@@ -1630,7 +1632,7 @@ mounted part's transform and that transform rides the IR wire. An inset sampled
 from a mesh is a function of tessellation, not of the source: two backends at
 different resolutions would emit different wires from identical source. So the law
 applies where the inset is ANALYTIC and falls back to origin-at-frame elsewhere —
-the line `B-DECAL-DIST-CYL` already draws.
+the line `W-DECAL-DIST-CYL` already draws.
 
 Two sub-questions stay open in the plan's §F and neither reopens the law: §F.9
 (exactly which hosts are analytic — a property of the host primitive, not of the
@@ -1676,7 +1678,7 @@ language does NOT solve geodesics numerically.
 |---|---|---|---|
 | developable | `planar`, `cylindrical`, `conical`, sweep / ribbon | unroll, then Euclidean — exact | none |
 | spherical | `spherical` | great-circle distance; cells bounded by great-circle arcs — exact | none |
-| general | general `revolve`, `loft`, swept tube | chart-space — approximate | `B-REGION-APPROX` |
+| general | general `revolve`, `loft`, swept tube | chart-space — approximate | `I-REGION-APPROX` |
 
 **The sphere is not the hard case.** It is not developable, but its geodesics are
 great circles, so distance is closed-form and a spherical Voronoi diagram is an
@@ -1851,7 +1853,7 @@ to a layout would silently change a shape's parameter surface — against the
 language's guarantee that DOF come only from explicit `param`s (§3.8, §12).
 
 **The real gap was the relation edge, not the lifting.** `place` poses N copies and
-registers no `attach_parent` edge, so `B-LOOSE` fires on correctly seated geometry.
+registers no `attach_parent` edge, so `I-LOOSE` fires on correctly seated geometry.
 `AUTHORING_ISSUES.md` AF-2 measured the cost on a real asset: an author rewrote a
 bolt bank from `grid … on` to a hand-centred bank plus an explicit `attach` purely
 to satisfy the linter, and "the exported geometry is byte-identical". When the fix
@@ -2211,25 +2213,25 @@ the window; the arms; the `Line` closed forms; the selection and tie rules.
 The `Arc` path adds a `u = tan(θ/2)` substitution with a branch split at odd
 multiples of `π` — spelled normatively in §5.4.
 
-## §F.1 closed: the depth law declines WITH a `B-SEAT-APPROX` advisory (RATIFIED 2026-08-02)
+## §F.1 closed: the depth law declines WITH an `I-SEAT-APPROX` advisory (RATIFIED 2026-08-02)
 
 **Decision.** When the depth law declines to compute an inset for an attach
 that names a seating face, the seat still falls back to origin-at-frame (§E,
-unchanged) — and the build now emits a `B-SEAT-APPROX` advisory naming the
-CAUSE. The advisory is Blender-lint tier (`B-*`), like `B-LOOSE`/`B-ZFIGHT`:
+unchanged) — and the build now emits an `I-SEAT-APPROX` advisory naming the
+CAUSE. The advisory is Blender-lint tier (`B-*`), like `I-LOOSE`/`W-ZFIGHT`:
 geometry stays valid whichever way it goes. A bare frame attach with no face
 port takes no inset and no lint — the law was never asked for depth there.
 
 *Amended 2026-08-13:* the clause "no Rust port, no gate" was true of the whole
 `B-*` ladder when this was ratified, and is no longer. `TODO.md` item 3 ports
-the ladder so a static IDE can review without Blender, and `B-SEAT-APPROX` went
-with `B-ZFIGHT` in that port (`rust/aitna-core/src/review.rs`, graded by
+the ladder so a static IDE can review without Blender, and `I-SEAT-APPROX` went
+with `W-ZFIGHT` in that port (`rust/aitna-core/src/review.rs`, graded by
 `grammar_freeze/geo_review_equiv.py`). Nothing about the DECISION changes —
 degrade with a lint, not silently — only where the lint is computed.
 
 **Why now.** §A0.9 set the precedent (degrade-with-a-lint over silent
 degradation), and §D was the odd one out: it degraded silently, leaving
-`B-OVERLAP` to fire on the SYMPTOM with no way to say "this host has no
+`W-OVERLAP` to fire on the SYMPTOM with no way to say "this host has no
 analytic inset". The lint became shippable when the declined set became small
 and nameable — tier 2 (step 8), then exact root isolation, then the Cauchy Arc
 rule each shrank it. Every remaining decline is one actionable sentence:
@@ -2403,7 +2405,11 @@ miters and termination fall out of the exact boolean. The SDF route is
 rejected FOR BEVEL specifically (voxel count at corpus radii; destroys the
 flat faces `faces normal:` selection needs).
 
-**Residual risk, carried knowingly:** one-author crate (0.9.2), 340
+**Upgraded to 0.10.0 on 2026-12-28.** 0.9.2 folded each face that had two or more
+holes (RESEARCH, "`manifold-rust` before 0.10.0 folds a face that has two or more
+holes"). 0.10.0 is the first release with the fix, so it is the smallest step.
+
+**Residual risk, carried knowingly:** one-author crate (adopted at 0.9.2), 340
 downloads; upstream `test_cpp_perturb3` is a known open divergence. The
 bit-parity claim is now verified by our own measurement rather than the
 crate's README, which is the risk posture the plan required.
@@ -2516,7 +2522,7 @@ today, taken on purpose.
 
 **A constant channel still gets its keys.** Blender's glTF exporter runs with
 `export_optimize_animation_size=True`, which DROPS a property whose sampled
-values never change. This writer always emits `DEFAULT_KEYS + 1` keys per
+values never change. This writer always emits each key of the clip per
 animated property and reports `W-ANIM-DEAD` beside the file instead. Two
 reasons. Blender's "is this constant" epsilon is an undocumented internal
 that drifts between versions, so a port has nothing to reproduce. And the
@@ -2759,9 +2765,9 @@ The test on any proposed lint: can a correct, intended asset reach zero
 warnings without contorting? If not, the lint is mis-tiered or the
 language is missing a declaration.
 
-## B-CARRY and the bearing: silence on a body of revolution, and on a declared host (RATIFIED 2026-08-07)
+## I-CARRY and the bearing: silence on a body of revolution, and on a declared host (RATIFIED 2026-08-07)
 
-`B-CARRY` says "this part is seated on a rotor and the rig does not carry it".
+`I-CARRY` says "this part is seated on a rotor and the rig does not carry it".
 A BEARING breaks that reading: a fixed part passes through, or stands on, a
 rotating one, and the stator must NOT ride the rotor. The remedy the message
 prints (`attach lamp to:(… on optic …)`) is then wrong. `AUTHORING_ISSUES.md`
@@ -2782,7 +2788,7 @@ another joint further along the same axis is a LINK, not a bearing
 (`_carries_a_chain`) — it holds that joint's sub-chain still, and the sub-chain
 turns about its own axis, which the rotor's motion does move.
 
-**C — an explicit mount already answers the question.** `B-CARRY` asks who
+**C — an explicit mount already answers the question.** `I-CARRY` asks who
 carries this part. When the author named a host — `attach`, a `by:` port, a
 `let`-hosted or stamped host (`render.py::_explicit_hosts`) — the question has an
 answer and the advisory does not ask again.
@@ -2800,7 +2806,7 @@ way.
 **Why not the z-span fraction we first proposed.** The first form of A was "the
 candidate straddles the axis AND its z-overlap with the rotor exceeds a large
 fraction of the rotor's z-extent". The corpus refutes it. The z-overlap ratio of
-every `B-CARRY` hit, measured before the change: the AF-12 lamp 1.00, but the
+every `I-CARRY` hit, measured before the change: the AF-12 lamp 1.00, but the
 crane's beacon 0.0032 / −0.0033 / 0.0224 (its lens does not even touch — see the
 `eps` entry in `RESEARCH.md`). Hits the fix must KEEP sit at 1.00 as well —
 `radar_sentry` arm (a genuine broken rotor chain), `drawer_cabinet` carcass,
@@ -2809,7 +2815,7 @@ sits at 0.00. The two false positives sit at opposite ends of that axis and the
 hits to keep sit on top of both, so no fraction separates them. A ratio tuned to
 clear the crane silences four working hits.
 
-**Why not silence-only, and why both parts.** A `-- aitna-ignore B-CARRY`
+**Why not silence-only, and why both parts.** A `-- aitna-ignore I-CARRY`
 comment on the pair is AF-3's suppression-scope gap in a second instance, and it
 buries a legitimate arrangement under a directive an author must repeat. A
 bearing is a recognisable geometric shape and a declared host is a recognisable
@@ -2822,14 +2828,14 @@ positive that looks the same: a coaxial part that SHOULD ride the rotor and does
 not. `DEFERRED.md` ("A coaxial stator that should ride the rotor") holds the open
 question and the shape a note for it would take.
 
-## B-CARRY reads contact exactly, at zero DOF, and does not name the host as the rider (RATIFIED 2026-08-08)
+## I-CARRY reads contact exactly, at zero DOF, and does not name the host as the rider (RATIFIED 2026-08-08)
 
-`B-CARRY` asks "is this part seated on a rotor the rig does not carry?". Before
+`I-CARRY` asks "is this part seated on a rotor the rig does not carry?". Before
 this change it answered with `eps = max(0.02, (tmx.z − tmn.z) · 0.5)` — a contact
 tolerance scaled by the ROTOR's own height — and it read the scene at each
 joint's authored `rest:`. A measurement over all 661 (joint, candidate) pairs in
 the 293-file corpus graded every firing from its source (`RESEARCH.md`, the two
-`B-CARRY` entries). With the AF-12 exemptions in place the advisory reported 5
+`I-CARRY` entries). With the AF-12 exemptions in place the advisory reported 5
 true positives against 16 false ones at the animation tier. Three calls follow.
 
 **A — contact is an EXACT comparison of two faces.** `realize.py::_carry_contact`
@@ -2879,7 +2885,7 @@ Both conditions carry their weight. Containment is proper because a part seated
 on a rotor of exactly its own footprint — a box on a box — is the true positive
 the rule exists for. The underside condition separates "the rotor is nested in
 the candidate" from "a wide part rests on a small rotor": a table top on a
-turntable contains that turntable's footprint too, and B-CARRY must still fire on
+turntable contains that turntable's footprint too, and I-CARRY must still fire on
 it. At exact flushness the advisory fires, which is the safe side and the pose
 `attach` produces. `CARRY_WIDE_TOP` and its ablation twin pin that boundary.
 
@@ -2907,13 +2913,13 @@ shape as C and out of its reach: the candidate is the host, but it does NOT
 contain the rotor's footprint. `drawer_cabinet`'s drawer front stands proud of
 its carcass, `gondola_line`'s gondola hangs below its cable, `hanging_chain`'s
 chain swings clear of its eye. A bbox containment test cannot see those.
-`TECH_DEBT.md` ("B-CARRY still reads two hosts as riders") holds the residual
+`TECH_DEBT.md` ("I-CARRY still reads two hosts as riders") holds the residual
 and the shape of the next step. Five of the seven went silent on 2026-08-13 —
-see "B-CARRY reads the rotor's solid, not its box".
+see "I-CARRY reads the rotor's solid, not its box".
 
-## B-CARRY reads the rotor's solid, not its box (RATIFIED 2026-08-13)
+## I-CARRY reads the rotor's solid, not its box (RATIFIED 2026-08-13)
 
-`B-CARRY` asks "is this part seated on a rotor the rig does not carry?". The
+`I-CARRY` asks "is this part seated on a rotor the rig does not carry?". The
 orientation guard that answers "no, the candidate is the HOST" was a BOX test:
 `realize.py::_wraps_footprint` asks whether the candidate's XY footprint
 properly contains the rotor's. Seven false positives survived it, and every one
@@ -2959,7 +2965,7 @@ at n = 9, 14 and 22 the worst case is still a true-positive maximum of 0.0260
 against a false-positive minimum of 0.2647. The threshold is READ OFF that gap;
 it is not fitted to the false positives, which is what killed the 2026-08-08
 scale-relative ratio (`RESEARCH.md`, "A scale-relative contact ratio does not
-separate B-CARRY's populations").
+separate I-CARRY's populations").
 
 **What it silences.** Five of the seven: `archive_drawers` slide_bottom ←
 `carcass`, `block_and_tackle` upper_wheel_spin ← `upper_block`, `coolant_loop`
@@ -2971,7 +2977,7 @@ reports 5 true positives against 2 false ones at the animation tier.
 something this change must not invent. `gondola_line` ride ← `cable` is a RAIL
 relation that no containment measure sees (`vol_frac` 0.0057). `hanging_chain`
 chain_sway ← `hanger_eye` is a pair of interlinked rings whose volume, vertex
-and area fractions are all 0.0000. `TECH_DEBT.md` ("B-CARRY still reads two
+and area fractions are all 0.0000. `TECH_DEBT.md` ("I-CARRY still reads two
 hosts as riders") holds both, with the exact clause the first one wants and the
 reason no constant ships for the second.
 
@@ -3298,7 +3304,7 @@ reach the evaluator's freeze path from source any more, so that path is
 DEFENSIVE-only (TECH_DEBT.md records the stale baked goldens the retirement
 leaves for the next Blender bake wave).
 
-## B-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter
+## W-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter
 
 Ratified 2026-08-13, IMPLEMENTED the same day (`aitna/coplanar.py`,
 `rust/aitna-core/src/exact2d.rs`, both read by
@@ -3340,7 +3346,7 @@ The neighbor-bucket probe the ruling asks for has nothing left to do.
 the two kernels against one committed fixture,
 `grammar_freeze/coplanar_cases.json`.
 
-## B-ZFIGHT exposure reads the exact coincident region, not one probe per face
+## W-ZFIGHT exposure reads the exact coincident region, not one probe per face
 
 Ratified 2026-08-13, IMPLEMENTED the same day
 (`aitna/coplanar.py::coincident_region` and its port
@@ -3401,7 +3407,7 @@ advisory names it.
 so both kernels apply it to the same canonical sequence; no corpus region comes
 near it.
 
-**The measured consequence is a LARGE drop in the corpus `B-ZFIGHT` count, and
+**The measured consequence is a LARGE drop in the corpus `W-ZFIGHT` count, and
 every advisory it removes was a false positive.** The retired bounding-box test
 matched two faces that meet along a LINE. Measured on `conveyor_tee`:
 `base_slab`'s `−X` face spans `y ∈ [−0.5, 0.5]`, `z ∈ [0, 0.06]` and
@@ -3453,7 +3459,8 @@ differential against upstream C++ Manifold v3.5.2 settled it: crossing-freedom
 is not part of EITHER kernel's contract (RESEARCH, "The boolean kernels
 guarantee topological validity, NOT crossing-freedom"). So the gate is right
 and the kernel is right; the input class is what must change. `check_operand`
-stays exactly as it is, on every operand.
+stays exactly as it is, on every operand. **AMENDED 2026-12-28:** see "The kernel's
+own output skips the crossing test".
 
 **The recognition is in the GROUP's frame, and every test is exact.** Each
 leaf must be an `Xf` chain over a `Geo::Extrude`, every matrix in the chain
@@ -3630,7 +3637,7 @@ vertices at the plate's MID plane, `z = 0.62` (measured: `polygons[16] =
 [2, 13, 12, 0]`, area 0.0, normal `(0, 0, 1)`, both vertex pairs coincident). The
 real top face is at `z = 0.6375`, and `0.0175 < dtol = 0.02 · 0.92 = 0.0184`, so
 `_polys_on_plane` took the ring of ghosts AND the top face. They share no vertex,
-so `_face_components` answered 2 and `B-FINISH-AMBIGUOUS` fired on all 36
+so `_face_components` answered 2 and `W-FINISH-AMBIGUOUS` fired on all 36
 reflector copies — which was the whole of that code's corpus evidence. The Rust
 port refused the zero-area triangles and answered 1. RESEARCH.md's zero-area
 entry holds the full measurement; its open question is settled here.
@@ -3660,7 +3667,7 @@ selector rule changed.
 
 ---
 
-## The B-OVERLAP probe set is a function of the surface, not of the vertex order (RATIFIED 2026-08-15)
+## The W-OVERLAP probe set is a function of the surface, not of the vertex order (RATIFIED 2026-08-15)
 
 **The ruling.** `render.py::_surface_probes` keeps EVERY vertex of the mesh and
 tops the set up to the budget with area-weighted low-discrepancy points inside
@@ -3738,7 +3745,7 @@ world BVH it already built for the candidate filter. A distance and the
 component of an offset along a unit normal are invariant under a rigid map, so
 the depth is the same number — but the parity ray is NOT direction-invariant at
 a grazing face, so the two kernels must cast the same one. World `+Z` on both
-sides is that ray. `B-CLASH` keeps its per-pair rest frame, because its parts
+sides is that ray. `W-CLASH` keeps its per-pair rest frame, because its parts
 move per sample; the walk then casts that frame's `+Z`.
 
 **Why the gate and not a tolerance on the offset.** "The offset must be nearly
@@ -3765,12 +3772,12 @@ parts pose correctly; the REVIEW read the direct set, so it graded a rig it had
 not built. The two lists differ on any asset whose rig lives in an instanced
 shape, and they moved two shipped codes in opposite directions:
 
-* `B-SEAT` never asked about an instanced pivot. On `chain_probe` the reference
+* `W-SEAT` never asked about an instanced pivot. On `chain_probe` the reference
   emitted no advisory at all, because its direct joint list is empty, while the
   hinge `spine::N__flex` seats at the anchor segment's midpoint `(0.5, 0, 0)`.
   Same class: `chain_tentacle`, `mirror_scan_rig`, `frigate`, `mining_crawler`.
-* `B-SEAM` graded parts the rig articulates. `B-SEAM` exempts an articulated
-  part, because the rig governs its pose and `B-CARRY`/`B-DETACH` cover it. On
+* `I-SEAM` graded parts the rig articulates. `I-SEAM` exempts an articulated
+  part, because the rig governs its pose and `I-CARRY`/`W-DETACH` cover it. On
   `hexapod` the `thigh` hinge lives in the instanced `leg` shape, so the
   reference graded `body` against `legs__N__thigh` and fired on a part its own
   rig moves.
@@ -3779,10 +3786,10 @@ shape, and they moved two shipped codes in opposite directions:
 that list to `AssetIR.joints`, which is what the Rust port reads. The review, the
 IR and the port therefore name one joint set, and a joint that poses a part is a
 joint the review can see. Nothing new is computed: `geo_review` already builds
-the same graph for `B-SEAM`'s `attach_parent`.
+the same graph for `I-SEAM`'s `attach_parent`.
 
 **Scope.** The standard rung still filters that list to the ANIMATED channels
-before `B-SEAT` and `B-CARRY` read it. Widening the source widens what the
+before `W-SEAT` and `I-CARRY` read it. Widening the source widens what the
 filter can select from; it does not change the filter.
 
 ---
@@ -3822,7 +3829,7 @@ rotor's solid sample inside the candidate's hull; `CARRY_INSIDE_FRAC` is 0.1.
 | `p3_thick` | the same shim at 1.1e-4 | 0.0000 | 0.0000 | 0.0000 |
 | `p4_taper` | a cover rising 0.5 mm over 0.28 m | 0.2564 | 0.0000 | 0.0000 |
 
-`B-CARRY` was SILENCED on `p1_shim` and `p4_taper` and now fires on both, which
+`I-CARRY` was SILENCED on `p1_shim` and `p4_taper` and now fires on both, which
 is the port's answer. A dished lid that rises half a millimetre over a quarter
 metre is ordinary authored geometry, so the defect is not reachable only by a
 pathological input.
@@ -3850,9 +3857,9 @@ exit is the same halfspace treatment applied per convex piece, not here.
 
 ---
 
-## The `B-OVERLAP` candidate filter has two clauses — a surface crossing OR containment (RATIFIED by Alex 2026-08-15)
+## The `W-OVERLAP` candidate filter has two clauses — a surface crossing OR containment (RATIFIED by Alex 2026-08-15)
 
-**The ruling.** A part pair is a `B-OVERLAP` candidate when the two world
+**The ruling.** A part pair is a `W-OVERLAP` candidate when the two world
 surfaces INTERSECT, or when an ISLAND of one part lies inside the other's solid.
 The second clause is new, it is SYMMETRIC, and both kernels compute it the same
 way — `render.py::overlap_pairs` and `review.rs::overlap_pairs`, clause for
@@ -3915,32 +3922,32 @@ what makes a scan safe where a single-vertex test is not.
   measures depth ~0 and falls below `eps`. This is the docstring's own law:
   `attach` is the composition primitive, and counting contact would make it
   lint-dirty by construction.
-* **A buried part fires `B-OVERLAP` and `B-HIDDEN` together.** That is correct
-  and intended. `B-OVERLAP`'s docstring claims buried parts ("a part buried
-  inside another"), and the two codes name different remedies: `B-HIDDEN` says
-  the part is not visible, `B-OVERLAP` says the volumes are not physical.
+* **A buried part fires `W-OVERLAP` and `I-HIDDEN` together.** That is correct
+  and intended. `W-OVERLAP`'s docstring claims buried parts ("a part buried
+  inside another"), and the two codes name different remedies: `I-HIDDEN` says
+  the part is not visible, `W-OVERLAP` says the volumes are not physical.
 
-**What moved.** The reference gained **46 `B-OVERLAP` pair rows across 19
+**What moved.** The reference gained **46 `W-OVERLAP` pair rows across 19
 assets** on the animation golden tree, and lost none. Every one is a part
 embedded in another — studs in a plate, dials in a panel, a lens in a housing, a
-chip in a body. The `standard` tree did not move at all: `B-OVERLAP` does not
+chip in a body. The `standard` tree did not move at all: `W-OVERLAP` does not
 run below the animation rung. The animation grading went 20 FAIL to 19 FAIL.
 
 **What this does NOT close.** The animation rung still carries no baseline. Its
 survivors are a DIFFERENT question, and the measurement that describes them is
-RESEARCH.md, "Every surviving `B-OVERLAP` row is ONE class".
+RESEARCH.md, "Every surviving `W-OVERLAP` row is ONE class".
 
-**Where the contract lives.** `spec/` does not state `B-OVERLAP`'s predicate. It
+**Where the contract lives.** `spec/` does not state `W-OVERLAP`'s predicate. It
 names the code twice as an observable consequence — `aitna_operational_semantics.md`
 §5 "Seat inset" and `aitna_cheatsheet.md`'s seating note both say a rim buried in
-a bore makes `B-OVERLAP` report the depth. Both sentences stay true: the second
+a bore makes `W-OVERLAP` report the depth. Both sentences stay true: the second
 clause only WIDENS what fires, and it never removes a pair the first clause
 admits. **This entry owns the predicate**; the two `spec/` sentences own the
 consequence.
 
 ---
 
-## `B-HIDDEN` reads the OPEN interior — every vertex STRICTLY in (RATIFIED by Alex 2026-08-18)
+## `I-HIDDEN` reads the OPEN interior — every vertex STRICTLY in (RATIFIED by Alex 2026-08-18)
 
 **The ruling.** A part is hidden when EVERY vertex of it lies STRICTLY inside
 another solid. A vertex exactly ON the host's surface does NOT count as inside.
@@ -3956,7 +3963,7 @@ rationals — so `On` is one answer, not two.
 **Why a boundary vertex is not a burial.** Two parts that share a face put every
 vertex of that face exactly on the host's surface. The part is not invisible:
 one of its faces is the host's face, and whatever is outside that face sees it.
-`B-ZFIGHT` is the code that describes exactly this arrangement, and it tests
+`W-ZFIGHT` is the code that describes exactly this arrangement, and it tests
 exposure explicitly — it fires only when the shared region's outward side is
 AIR.
 
@@ -3966,13 +3973,13 @@ and all three start at `x = 0.0`, so four vertices of each inner section lie
 exactly on the outer section's minimum-`x` face. The reference emitted BOTH:
 
 ```
-boom_crane    B-HIDDEN [boom_section_b]  B-HIDDEN [boom_section_c]
-              B-ZFIGHT [boom_section_a, boom_section_b]   (+2 more)
+boom_crane    I-HIDDEN [boom_section_b]  I-HIDDEN [boom_section_c]
+              W-ZFIGHT [boom_section_a, boom_section_b]   (+2 more)
 ```
 
 The part cannot be both invisible and shimmering. `tilted_mount` and `map_probe`
 carry the SAME shape — a box sunk flush into a bigger box — and the reference
-gives them `B-ZFIGHT` alone. What separated `boom_crane` from them was not a
+gives them `W-ZFIGHT` alone. What separated `boom_crane` from them was not a
 rule: `_all_inside` cast the object's local `+Z`, `boom_crane`'s shared face is
 VERTICAL so the ray never crossed the sheet it started on, and the count came
 out odd. The reference's boundary answer was a by-product of the shared face's
@@ -3987,14 +3994,14 @@ because `boom_crane`'s `boom_section_b` (4 in, 4 on) and `tilted_mount`'s `face`
 "An axis-aligned parity ray needs an EXACT tie-break", holds that measurement.
 
 **What moved, measured on the re-baked animation tree (298 assets).** The
-reference lost `boom_crane`'s two `B-HIDDEN` rows and NOTHING else: `new 0,
+reference lost `boom_crane`'s two `I-HIDDEN` rows and NOTHING else: `new 0,
 changed 2`, and the second changed asset (`raw_stamp_probe`) moved only in
-`B-OVERLAP`'s ungraded depth EVIDENCE, by one part in 1e9, with its row set and
-its pair set identical. `B-ZFIGHT` still names all three `boom_crane` pairs
+`W-OVERLAP`'s ungraded depth EVIDENCE, by one part in 1e9, with its row set and
+its pair set identical. `W-ZFIGHT` still names all three `boom_crane` pairs
 (`boom_section_a`+`b`, `a`+`c`, `b`+`c`), which is the advisory the arrangement
 earns. The animation rung went **19 FAIL to 18 FAIL** and the `standard` tree is
 BYTE-IDENTICAL (`new 0, changed 0`; 281 pass, 0 fail, `GATE: on baseline`) —
-`B-HIDDEN` does not run below the animation rung.
+`I-HIDDEN` does not run below the animation rung.
 
 The port already read the open interior by accident of its exact parity walk;
 this ruling makes it the stated law on both kernels and makes it independent of
@@ -4008,9 +4015,9 @@ LAZILY for the same reason: `tri_soup` fills Blender's own triangulation cache,
 and a mesh triangulated at a different point in the pass moves `_probe_depth`'s
 evidence numbers by an ULP.
 
-## The `B-OVERLAP` depth is an EXACT, ORDER-FREE measure — the verdict keeps `depth > eps` (RATIFIED by Alex 2026-08-18)
+## The `W-OVERLAP` depth is an EXACT, ORDER-FREE measure — the verdict keeps `depth > eps` (RATIFIED by Alex 2026-08-18)
 
-**The ruling.** `B-OVERLAP` still fires on `depth > eps`. What changes is how the
+**The ruling.** `W-OVERLAP` still fires on `depth > eps`. What changes is how the
 depth is computed: it becomes an exact function of the two welded meshes, with no
 probe set and no sampling. `render.py::_overlap_depth` and
 `review.rs::overlap_depth` are the one definition, on both kernels.
@@ -4051,7 +4058,7 @@ verdict CONTINUOUS in the geometry, and continuity is what makes it portable.
 1. **ORDER-FREE.** `C` is a function of the vertex and triangle SETS of the two
    meshes: every vertex is read, and a midpoint is named by the geometry of its
    own edge. There is no probe PLACEMENT for two kernels to disagree about. The
-   witness is the class this retires — RESEARCH, "Every surviving `B-OVERLAP` row
+   witness is the class this retires — RESEARCH, "Every surviving `W-OVERLAP` row
    is ONE class": 43 rows of the 2026-08-15 tree where one kernel's probes landed
    in the intersection volume and the other's did not, so one depth was a real
    number and the other exactly 0. **Every row of that class is now closed.**
@@ -4083,7 +4090,8 @@ verdict CONTINUOUS in the geometry, and continuity is what makes it portable.
 interior of `Y` sits inside `Y`'s own box, so a candidate outside that box is
 outside `Y` whatever a parity walk says. A walk cast from a point that lies on a
 degenerate incidence answers arbitrarily, and both kernels were bitten by it.
-Measured on `sensor_tower`: `mid_ring` is `annulus(0.28, 0.55)` and `shaft` is
+Measured on the former `sensor_tower` (replaced 2026-12-28): `mid_ring` is
+`annulus(0.28, 0.55)` and `shaft` is
 `prism(8, 0.28, 4.2)`, so the shaft's vertical edges run EXACTLY along the
 annulus's inner wall. The `+Z` ray grazes that wall, Blender's `ray_cast` walk
 called a point 1.62 BELOW the ring inside it, and the reference reported a depth
@@ -4096,7 +4104,7 @@ belongs to the measure and not to one kernel's ray, and it closed both rows.
 inside interval `d(·, ∂Y)` is the lower envelope of one convex function per
 triangle of `Y`, so its maximizer sits at a breakpoint of that envelope.
 Enumerating those breakpoints exactly costs a per-triangle-PAIR solve — `O(|Y|²)`
-per edge — and `B-CLASH` inherits the measure once per swept sample. The midpoint
+per edge — and `W-CLASH` inherits the measure once per swept sample. The midpoint
 is the interval's own canonical point: exact, order-free, and it reads the same
 interior distance the maximizer would to within the interval's own curvature. On
 the case the term exists for — a bar through a plate — the deepest point of a
@@ -4111,10 +4119,10 @@ the edge. Without it the reference does not finish `solar_concentrator`.
 
 **What moved, measured on the re-baked animation tree (298 assets).** With the
 measure alone, before the relation exemption: the rung went **18 FAIL to 12
-FAIL** and the unpinned divergent rows went **57 to 25**. Every `B-OVERLAP` row
+FAIL** and the unpinned divergent rows went **57 to 25**. Every `W-OVERLAP` row
 of the `gauges`, `gondola_line`, `harbor_crane`, `mining_crawler`,
 `nested_finish_probe`, `orbital_dock`, `pan_tilt_sentry`, `pile_driver` and
-`truss_probe` group left. The `standard` tree is BYTE-IDENTICAL: `B-OVERLAP` does
+`truss_probe` group left. The `standard` tree is BYTE-IDENTICAL: `W-OVERLAP` does
 not run below the animation rung, and the re-bake reports `new 0, changed 0`.
 
 **What still cannot agree to the last digit.** The reference's edge set comes
@@ -4129,10 +4137,10 @@ about twice its former wall time, which the ruling accepts: the bake is offline
 and committed. The port pays it inside `review`, where the release gate
 (`geo_review_equiv_gate`) runs both rungs in 224 s.
 
-## `B-OVERLAP` asks UNRELATED pairs only (RATIFIED by Alex 2026-08-18)
+## `W-OVERLAP` asks UNRELATED pairs only (RATIFIED by Alex 2026-08-18)
 
-**The ruling.** `B-OVERLAP` skips a pair when either part is articulated, or when
-the two share an attach component. That is `B-LOOSE`'s own exemption set, read
+**The ruling.** `W-OVERLAP` skips a pair when either part is articulated, or when
+the two share an attach component. That is `I-LOOSE`'s own exemption set, read
 off the ONE relation map `logical_relations` / `_logical_relations` builds — the
 map that already carries the group-level attach edge.
 
@@ -4140,8 +4148,8 @@ map that already carries the group-level attach edge.
 bottom seated on a curved host sinks by the sagitta (opsem §5), which is ~0.0101
 on `seat_inset_probe`'s own numbers — twenty times that pair's `eps`. So a
 related pair's contact discipline belongs to the seating law, not to this rule.
-`attach` is the composition primitive, and `B-OVERLAP` must not make it
-lint-dirty by construction. A future `B-OVERSEAT` can compare the MEASURED
+`attach` is the composition primitive, and `W-OVERLAP` must not make it
+lint-dirty by construction. A future `I-OVERSEAT` can compare the MEASURED
 penetration against the PRESCRIBED inset, which the IR knows exactly; DEFERRED
 carries it.
 
@@ -4185,11 +4193,11 @@ reach and hold, or the advisories carry no information.
   gate on which rules RUN — and do not become a severity.
 - Every B-code must be auditable against the bar: for each rule, name the
   correct model that could trigger it, and either exempt that model
-  structurally (as `B-OVERLAP`'s relation exemption does) or demote the rule
-  below the warning bar. `B-CLASH` is the first rule designed under this test:
+  structurally (as `W-OVERLAP`'s relation exemption does) or demote the rule
+  below the warning bar. `W-CLASH` is the first rule designed under this test:
   a correctly seated travelling carriage must stay silent, so its baseline is
   the depth CHANGE over rest, and the constant seat-inset depth belongs to
-  `B-OVERSEAT` (TODO, "Next work").
+  `I-OVERSEAT` (TODO, "Next work").
 - A budget skip is not a pass. When a refusal ceiling skips a measurement,
   the skip is announced on the command line and carried as a structured field
   in the JSON return, so "not measured" never reads as "clean".
@@ -4208,11 +4216,11 @@ info, improvement, style). The stage that produced the finding, and the tier
 that enables it, are METADATA on the advisory record and in the JSON return —
 not part of the name.
 
-**The witness that forced it.** `W-DETACH` and `B-DETACH` are ONE defect — a
+**The witness that forced it.** `W-DETACH` and `W-DETACH` are ONE defect — a
 mount that slides off its body — caught twice: the checker proves it
 symbolically, the review measures it geometrically. They merge into one code
 with a stage field. The defect is the invariant; the detector is
-implementation detail — the same portability law the `B-OVERLAP` arc
+implementation detail — the same portability law the `W-OVERLAP` arc
 established across kernels ("the verdict must be continuous in the geometry"),
 applied across stages.
 
@@ -4230,3 +4238,1523 @@ applied across stages.
   `W-CLASH`. It lands pre-launch, while the names are pinned only in private
   goldens, the differential, the two kernels and the IDE — a deliberate
   re-bake now, a breaking contract change forever after.
+
+## A texture expression rides the IR wire as a NEW node tag, under a MAJOR bump (RATIFIED by Alex 2026-10-18)
+
+A composed texture needs a wire node that a `TextureDef` leaf cannot hold. Two
+encodings were open. The first adds optional fields to the existing
+`TextureDef` tag under a minor bump. The second adds a new tag under a major
+bump.
+
+The first is rejected because of how the readers treat unknown data. Both
+`geo_from_json` (`aitna/ir.py`) and the Rust serde codec ignore an unknown
+FIELD on a known tag and refuse an unknown TAG. So a 3.x reader given the
+optional-field form would render the first leaf and drop the composition with
+no diagnostic. That is a misleading fallback that reports success.
+
+A new tag under a minor bump is also rejected, because it breaks the minor
+contract that a reader accepts any minor. So the texture-expression node is a
+new tag, and the IR goes from 3.x to 4.0. A 3.x reader then refuses the file at
+the header. Every wire golden re-golds for the header, as a reviewed change.
+
+This ruling covers the encoding only. The texture sort itself is unratified:
+[agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md).
+
+## `Colour` is an ordinary sort; `*` lifts to textures; material absence is `∅` (RATIFIED by Alex 2026-10-18)
+
+Three rulings on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md)).
+They set direction for its design. They do not ratify the plan.
+
+- **`Colour` is an ordinary sort, minted by context; `UV` stays in the closure
+  block.** This amends the 2026-08-02 direction in `DEFERRED.md` ("Channel-vector
+  sorts"), which kept both in the block. A `UV` coordinate exists only where
+  something abstracts over it, so the block is its only binding site. A
+  `Colour` needs no block: the sort itself keeps the Hadamard product off
+  spatial `Vec`, which was the reason for the restriction. The spatial-`Vec`
+  refusal ("Vector arithmetic: the documented table is the language") does not
+  change. The sort name is spelled `Colour`.
+- **The point-by-point ring product on textures is spelled `*`.** An operator
+  that dispatches on sort keeps one meaning across sorts, which is a purpose of
+  a sorted algebra. This is not the pun the vector decision refused: that pun
+  gave `*` two meanings (scale and Hadamard) on the SAME sort.
+- **Material absence is the existing bottom value `∅`, per channel, not a new
+  sort.** An omitted channel holds `∅`, and each operation states what stands
+  in for it: the default for realization and full `mix`, the base channel for
+  `layer`. `∅` is already the identity of `∪` and absorbs under `∩`, so an
+  operation-specific law for `∅` has precedent. The plan's §6 holds the laws.
+
+## The `colour` spelling is the language's one spelling; luminance is the `Y` of the working space (RATIFIED by Alex 2026-10-18)
+
+Two more rulings on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md),
+§2.8 and §2.9).
+
+- **The keys take the `colour` spelling.** `base_color:` becomes
+  `base_colour:`, and `colors:` becomes `colours:`, so the keys agree with the
+  `Colour` sort. The language is experimental, so a hard rename is acceptable.
+  Accepting both spellings is rejected, because it makes two words for one
+  meaning. An old key is `E-ARG` with the exact replacement, because an
+  authoring agent's prior favours the American spelling and the refusal must
+  make the repair one edit. The wire field names rename under IR 4.0 too.
+- **A colour on a scalar slot reduces by luminance, and luminance is defined by
+  the working space.** All `Colour` arithmetic happens in one scene-linear,
+  unbounded working space, a spec constant (today linear Rec. 709 / D65).
+  Luminance is the `Y` row of that space's RGB → XYZ matrix; for today's space
+  that is `0.2126 r + 0.7152 g + 0.0722 b`. A future working space changes the
+  weights and keeps the meaning. Leaves carry an input transform and realizers
+  an output transform, so HDR and wide-gamut inputs are extensions at the two
+  ends, not changes to the algebra. Only an output transform to a bounded
+  encoding clamps.
+
+## A texture has ONE 2-D domain, `pitch:` is a frequency unit, and a slot converts both ways (RATIFIED by Alex 2026-10-18)
+
+Two rulings on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md),
+§2.4 and §2.5).
+
+- **One domain.** Every non-constant texture is a function of the 2-D surface
+  coordinate that the finish's mapping supplies. `pitch:` states a leaf's
+  repeat frequency per metre and `scale:` per region; they are two units on
+  one coordinate, as `texbake.rs` already computes them (`s = scale` or
+  `1 / pitch`). The plan's first draft treated them as two domains and refused
+  to mix them. That refusal is withdrawn. The one refusal left is at the
+  finish: a `pitch:` leaf needs a mapping with a constant factor from region
+  units to metres, which `uv:box` and a metric chart have and a non-metric
+  chart does not. A solid (3-D) texture is a different domain and is parked in
+  `DEFERRED.md`.
+- **The slot converts; an operation argument does not.** At a material slot, a
+  colour on a scalar slot reduces by luminance, and a scalar on a colour slot
+  embeds as grey. Both are linear, so the order of reduction and mixing does
+  not change the result. Both occur in the corpus today. `E-SORT` stays for a
+  value with no conversion. An operation argument with the wrong resolved
+  payload is `E-SORT`, because a non-linear operation over a converted value
+  would make the order matter.
+
+## `Texture` is a sort: a field over one 2-D surface coordinate, mapped once at the finish (RATIFIED by Alex 2026-10-18)
+
+Ruling R2 on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md)).
+The plan's §2.0 table is the ratified statement. In summary:
+
+- A texture denotes a function `t : D → P`. `D` is the 2-D surface coordinate
+  that the finish's mapping supplies, or `Const`. `P` is `Scalar` or `Colour`.
+  The checker carries `D` and `P` as internal facets on `Texture`, so the
+  annotation grammar does not change.
+- The finish applies its mapping ONCE, to the root of each channel's
+  expression. A blended mapping (triplanar) commutes only with operations that
+  are affine with constant coefficients, so a mapping inside the expression
+  would make a mask's meaning depend on the `uv:` mode.
+- The operations lift point by point. `mix` uses only the module structure and
+  is basis-free, so it is legal on every payload; a colour-by-colour product
+  waits for the `Colour` sort.
+- `colors:` and `range:` are instances of the algebra (`mix` and `remap`), as
+  the `texbake.rs` pattern contract already computes them.
+
+The earlier rulings of the same day (IR 4.0, the `Colour` sort, lifted `*`,
+`∅` channels, working-space luminance, the `colour` keys, one domain, the slot
+law) are parts of this sort.
+
+## An image's reconstruction filter is denotation; minification is export (RATIFIED by Alex 2026-10-18)
+
+Ruling R6 on the texture-sort plan (§2.6). An image leaf is a grid of samples,
+so it needs a rule for the value between samples. Two filters were confused in
+the question "can the filter be an export setting":
+
+- **Reconstruction** (nearest, linear, cubic) defines the function between the
+  pixels. It is a per-leaf property with default `linear`. It cannot be an
+  export setting, because it changes the meaning. A discrete mask under
+  `linear` gains values the data does not hold, and a non-linear operation
+  such as `smoothstep` turns a filter difference into a shape difference. An
+  export setting would then give one source different shapes per export, which
+  the rule "a quality profile is never a source semantic change" forbids.
+- **Minification** (mipmaps, trilinear, anisotropic) and the bake resolution
+  decide how well a realizer approximates that function. They are export
+  settings with the target profiles. A filter the target cannot store (glTF has
+  no cubic magnification) lowers by a higher-resolution bake and is reported.
+
+## A texture follows the part's object space (RATIFIED by Alex 2026-10-18)
+
+Ruling R13 on the texture-sort plan (§2.4). The mapping, and the metres a
+`pitch:` leaf counts in, are measured in the part's object space: the frame the
+part is defined in.
+
+- A PLACEMENT transform (an instance, a stamper copy, a joint pose) moves that
+  frame, so it carries the grain with the geometry. A copy at twice the scale
+  shows twice the grain; a `mirror` copy shows mirrored grain.
+- A MODELLING operation inside the part's definition (`|> scale`, a boolean)
+  makes new geometry in the same frame and leaves the grain alone, as a longer
+  cut from the same stock would.
+
+The alternative, measuring in scene space, was rejected: an instance's
+appearance would then depend on where it sits, and an animated joint would make
+its part's texture move across the surface, which would also force a bake per
+pose against E-ANIM.
+
+## `range:` remaps the pattern's [0,1] value; the grey defaults are a default range (RATIFIED by Alex 2026-10-18)
+
+Ruling R14 on the texture-sort plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §2.7). The cheatsheet says
+`range:(lo,hi)` remaps the pattern's [0,1] output. All three implementations
+apply it after the grey defaults instead, for `checker`, `grid`, `dots`,
+`voronoi` and `wave` with no colours, so an authored `(0.22, 0.4)` gives about
+0.25 to 0.36, inverted. The cheatsheet's meaning wins, because authors wrote
+their ranges against it.
+
+The grey defaults become a DEFAULT RANGE: `(0.75, 0.18)` for those five
+patterns and `(0, 1)` for `noise` and `gradient`. `mix(0.75, 0.18, p)` equals
+`remap(p, 0.75, 0.18)`, so a colourless leaf with no `range:` keeps its exact
+look, and only leaves that state a `range:` change. Step 0 of the plan fixes
+the code and re-baselines those assets as one reviewed change.
+
+## An image leaf owns its decode; the checker infers it per file (RATIFIED by Alex 2026-10-18)
+
+Ruling R15 on the texture-sort plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §2.6). The plan's first draft let
+the slot choose the decode, so one named image denoted two functions (byte 128
+reads ≈ 0.216 through sRGB and ≈ 0.502 as data). Decoding is not linear, so no
+later law could repair that. The PR #9 design review found it.
+
+The decode (`srgb` or `linear`) is a property of the leaf. When the author does
+not state it, the checker infers it from the leaf's uses in its own file: all
+colour uses give `srgb`, all scalar uses give `linear`, and mixed uses are an
+error that names the setting. An image with no use in its own file defaults to
+`srgb`. A scalar use of such a DEFAULTED leaf in an importing file is an error
+that names the setting at the library (amended 2026-10-19, after the second PR
+#9 review round: as a warning, moving a working `linear` image into a library
+would change its pixels with only a `W-`).
+The inference is per file so that a library's value never changes meaning with
+its importer. The alternative, `srgb` everywhere plus a lint on every scalar
+use, was rejected because it forces a declaration on every roughness map.
+
+## IR 4.0 is ONE release commit (RATIFIED by Alex 2026-10-19)
+
+Ruling R16 on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §8).
+`spec/aitna_asset_ir.md` says a reader accepts any minor of its own major. So
+once a 4.0 reader exists, a later incompatible change under 4.x would be
+misread silently: an unknown `TexOp` refused, a new `decode` field ignored, a
+`null` channel misread. That is the failure the major bump exists to prevent.
+
+So every incompatible wire change of the texture thread ships in one commit,
+the first 4.0 emission: the `colour` key rename, the `TexOp` node, the image
+leaf's `decode` and `filter` fields, and nullable material channels. Both
+producers emit 3.x until that commit; earlier work stays behind a development
+switch that is off by default, and the wire goldens re-gold once, in that
+commit. After 4.0, a later incompatible addition takes a new major, unless a
+must-understand header list (plan R17, open) is ratified first.
+
+The alternatives were separate majors per release, or unpublished intermediate
+revisions with a compatibility matrix. One boundary is simpler, and it gives a
+porter one contract to implement.
+
+## A placement transform carries a mark; the mapping reads the texture-space position (RATIFIED by Alex 2026-10-19)
+
+Ruling R18 on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §12.1).
+R13 needs a realizer to tell a placement transform from a modelling
+transform. The step 1 survey found that the IR writes both as the same `Xf`,
+and both realizers bake both into the vertices before the mapping reads them.
+
+The evaluators mark each `Xf` they make for a placement (the instance pose,
+the attach seat, the stamper copy) with `"place": true` on the wire. A
+realizer walks the geometry with two matrices: `M`, the full transform, and
+`M_tex`, which skips every marked `Xf`. Each vertex gets its position `M·p`
+and a texture-space position `p_tex = M_tex·p`. Every mapping (the box
+projection, the chart fit, the metric extent `E`) reads `p_tex`. The mark
+ships in the 4.0 release commit (R16), so the wire goldens re-gold once.
+
+The alternative, a separate placement node, was rejected: it changes the
+geometry tree that every consumer walks, and the mark is a one-field addition
+that a reader which ignores it renders as before.
+
+## The step 1 spellings, the explicit `∅`, and the 4.0 build order (RATIFIED by Alex 2026-10-19)
+
+From the texture-sort plan, §0:
+- An image leaf states its decode as `decode: srgb` or `decode: linear`, and
+  its reconstruction filter as `filter: linear` (the default) or
+  `filter: nearest`.
+- The raw pattern field is `pattern(<kind>, scale: …)` or
+  `pattern(<kind>, pitch: …)`. It denotes the pattern's raw `[0,1]` value.
+- An author omits a material channel to get `∅`. No source spelling for `∅`
+  exists until a consumer needs one (R8).
+- The five 4.0 wire changes land behind a development switch that is off by
+  default. The release commit turns it on and re-golds the wire goldens, as a
+  separate commit for review.
+
+Each spelling may change in review; the rename then is a codemod.
+
+## `W-ZFIGHT` answers with an exact gap from the denotation and a visibility model from a render target (DIRECTION RATIFIED by Alex 2026-10-19)
+
+The question `W-ZFIGHT` answers is "will this model show z-fight artifacts in
+the renderer I target". The answer has two owners. The denotation owns the
+gap: how far apart two co-facing surfaces are. The render target owns the
+threshold: the smallest separation it resolves at a view distance, including
+the precision of the exported positions. The rule before this decision decided
+coincidence on realized mesh floats and had no consumer model. Failure 1
+(`test_geo.py`, `ZF_DECAL`, fixed by #13) and failure 2 (the radial seeds)
+show that no rule that reads only the mesh can answer the question.
+
+The decision: the exact layer computes the gap from each face's GENERATING
+plane. That is the prim's face plane, mapped by the placing operations, and
+the exact layer never fits a plane to vertices. Each comparison ends EQUAL,
+APART with a proved interval, or UNDECIDED with a stated bound. The exact
+layer reads no tolerance. A render target, a separate input from the GLB
+consumer profile, supplies the visibility model. The advisory reports the gap
+and the view distance beyond which the target stops resolving it. A face with
+no generating plane carries inexact provenance and is reported as a
+mesh-level comparison.
+
+Not decided here: the number type, the exact value chain, plane provenance
+through booleans, the render-target input, and the advisory text. Each is a
+Part of `agent-plans/2026-10-19-zfight-visibility-precision.md` and is
+ratified on its own. Until Part 5 ships, the interim rule ("W-ZFIGHT
+coplanarity is an exact predicate") stays in force.
+
+**Ruled with it: the within-part rule does not change until it is designed
+(Alex, 2026-10-19).** The plan's Part 0.2 (positive in-plane overlap area
+inside one part) was measured on the corpus. It catches the radial fixtures
+(40/40) and finds real overlaps today's identity test misses (`kerb_stripes`,
+`orbital_ring`, `studded_plate`, `console`'s lenses). It also fires on boolean
+residue with overlap areas from `1e-33` to `2.3e-8`, which only a tolerance
+could separate from real overlap, and it costs about 23 times more over the
+corpus. So the rule is BLOCKED until it is designed to meet the goal of a
+useful authoring lint. The four radial `test_geo.py` seeds stay red until then.
+
+## The value layer is EXACT; a float is a lowering (DIRECTION RATIFIED by Alex 2026-10-20)
+
+A numeric value in the language is its exact design value: a rational, an
+element of the number field of the `W-ZFIGHT` plan's algebraic tier, or an
+explicitly INEXACT value where no exact form exists (a sample, a solve, a
+quantity read from a realized mesh). The evaluator computes with exact values.
+A float appears only when a backend LOWERS the denotation: the realizer, the
+GLB writer, the renderer. Every lowering rounds the same exact value once, so
+two kernels that lower the same denotation store the same float.
+
+**Why.** The denotation is renderer-agnostic. A float is a property of one
+consumer's arithmetic, not of the form the program denotes, so a value layer
+that computes in f64 puts a backend's rounding inside the denotation. The same
+principle is ratified for curves ("The language denotes the EXACT curve —
+sampling is a realizer act"); this entry applies it to every number. It is the
+long-term direction of the language.
+
+**Chosen over** (`agent-plans/2026-10-19-zfight-visibility-precision.md`,
+Part 2, Q10): an exact SHADOW beside an f64 value layer, which keeps the
+kernels' f64 path noise and can only REPORT a discrete operation that decides
+differently from the design value; folding exact values from the AST at review
+time, which is a third interpreter that cannot see through instancing; and a
+separate exact evaluator, which doubles the evaluators in each kernel.
+
+**Consequences, each measured or ratified on its own.** A discrete operation
+(`floor`, `round`, a count, a comparison, `where`) decides on the exact value,
+so a program whose f64 arithmetic decided differently changes meaning; the
+corpus count of such ties is measured before implementation. Lowering from
+exact values changes the bits of most goldens once, as one deliberate regold.
+The cost of exact evaluation is measured before implementation. The first
+scope is the algebraic tier (literals, constants, field arithmetic, transform
+parameters, prim sizes, ring and radial steps); everything else is an explicit
+INEXACT value until it moves into an exact tier.
+
+## Rulings on the exact value layer and the `W-ZFIGHT` inputs (RATIFIED by Alex 2026-10-20)
+
+These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision.md`
+(§F). The plan keeps the evidence; this entry keeps the rulings.
+
+- **Q7, a tie in the migration.** A program whose f64 arithmetic decided
+  differently from the exact value changes meaning. The regold commit lists
+  each such change. No advisory reports it. **Why:** the corpus has no
+  language-level tie, its three internal ties each move toward the documented
+  intent (§J.4), and the repo has no outside authors yet. An advisory would
+  keep the f64 decision path alive in both kernels, which is the path the
+  exact value layer removes.
+- **Q12, inexact by design.** A computation over realized mesh data (a loop
+  per vertex or per triangle, such as the relief arrangement) is a LOWERING.
+  It computes in floats and decides exactly on those floats, as §C.6 already
+  does. Where a decision inside it has a documented intent (the equal-area
+  "ties go to the later span" rule), that decision uses a float filter in
+  front of an exact predicate. **Why:** the line follows "a float is a
+  lowering", and §J.4 puts 9.4× of the rational cost inside such loops.
+- **Q9, `param_values`.** A parameter value crosses the API as a rational
+  STRING, the same encoding as the IR wire's `rat` node. This change is part
+  of the plan's Part 2, not a later change. **Why:** a JSON number is an f64,
+  so a slider value of `0.1` would otherwise need a rule to recover the
+  author's decimal.
+- **Q9, frames.** A frame read from a realized mesh is INEXACT. A frame that
+  the IR names by an exact reference stays exact: an `@` anchor on a prim face,
+  for example, resolves from the exact prim parameters and the exact `Xf`
+  chain, not from the mesh.
+- **Q9, an undecidable discrete operation.** When a discrete operation gets a
+  constructive value it cannot decide (a value above the degree ceiling, or a
+  constructive value within `p` of the decision point), it decides on the f64
+  lowering of that value, as it does for an INEXACT operand.
+- **Q2, the constants.** The evaluation precision is `p = 2⁻⁶⁴`, absolute. The
+  degree ceiling is 512, provisional. The depth cap on a constructive tree is a
+  normative node count, the same in both kernels; Part 1 sets its value. With
+  no render target, the review reports a pair that fires on at least one
+  built-in target, and names that target. **Why:** with `p = 2⁻⁶⁴` the
+  validation `near < 2p · 2ᵇ` refuses no realistic target. A value above the
+  ceiling goes to the constructive tier, which still proves `APART`, so the
+  ceiling changes the precision of a message, not its verdict. The report floor
+  then comes from the target table and is not a free constant. The
+  measurements that can revise the ceiling are parked in DEFERRED.
+- **Q3, the render target is a setting of the IDE and the CLI, never source.**
+  The denotation is renderer-agnostic, so no source names a renderer. **An
+  export records the settings that made it:** the render target, the export
+  profile and the other export settings go into the export file as metadata
+  (in a GLB, the `extras` of `asset`). A format with no metadata field carries
+  them in a comment. The built-in targets and the default maximum view
+  distance stay open.
+- **Q4, intentional coplanarity is IMPLICIT in the authoring constructs.** An
+  author does not declare an intentional coplanar layer. The constructs that
+  imply coplanar geometry already carry the author's intent, and the compiler
+  resolves each one to a correct output:
+  - a mount seats by the seating-depth law, so the seated part does not lie
+    coplanar with its host;
+  - `emboss` and `engrave` raise or sink a relief by an authored depth;
+  - a flush decal is painted into the host's material, in source order, and
+    has no geometry of its own (operational semantics §3.9).
+
+  `W-ZFIGHT` therefore reports coplanarity that NO construct explains: two
+  parts that the author placed into one plane by hand. Where a construct
+  implies an order but its realization still leaves co-facing coplanar faces,
+  that is a defect of the compiler, and the construct's own advisory reports
+  it (for example `I-SEAT-APPROX` when the depth law declines). **Why:** a
+  declaration would make the author restate an intent that the construct
+  already states. A hidden offset is the ambiguous authoring §A reports.
+
+**Second round (Alex, 2026-10-20).**
+
+- **Q3, the rest.** The built-in targets are NAMED consumers: Unreal, Unity,
+  Blender (EEVEE and Cycles), Maya (the viewport and Arnold), and the web.
+  **Why:** an author knows which engine renders the asset, not its depth
+  format. A consumer whose defaults differ by pipeline gets one target per
+  pipeline. Each target's parameters are measured or read from the consumer's
+  documentation, with the source recorded. The default maximum view distance
+  is the distance where the asset's extent covers less than one pixel, from the
+  target's resolution and field of view: past it, no z-fight is visible.
+- **Q8, `θ_max`.** No free constant. A nearly parallel pair with an overlap
+  diameter `L` at angle `θ` is a candidate only if `L · sin θ ≤ Δ_T(z_max)`.
+  With no target, the built-in targets give the bound.
+- **Q9, the rest.** The exact layer reads the rest pose. The library IR carries
+  the exact `Xf` chain. A constructive tree keeps its construction order, with
+  no normalization beyond the algebraic tier: IR Invariant 4 needs
+  determinism, not a canonical form, and equality of constructive values is
+  not decidable anyway.
+- **Q5, curved coincident walls.** Parked in DEFERRED; the trigger is a corpus
+  count of equal-radius coaxial walls above zero.
+- **Q6, angle units.** `turns(q)` is ratified as the ASCII twin of `deg`.
+  **The `◌` suffix (U+25CC) is ratified too** (Alex: the two probe rounds of
+  §G.1 and §G.2 measured it enough). `°` and `◌` are glued POSTFIX unit
+  operators: the operand is a `NUM` or a parenthesized expression; they bind
+  tighter than every binary operator and prefix `-`; a unit operator in a
+  divisor is an error (`1/7◌`, with the message suggesting `(1/7)◌`); a name
+  operand is refused (`frac◌`); the lexer takes one suffix code point. The
+  canonical exact value is turns: `q°` is `q/360` turns. **Why `◌`:** a whole
+  circle with nothing marked reads as one full turn, it shows no direction
+  (a `mirror` cannot make it wrong), it is a base character that never
+  combines with the character before it, and `turns(q)` covers an
+  environment whose font lacks it. BUILT 2026-12-27: GRAMMAR_SPEC §1.3, §3.6,
+  §4, §6 and §9.1, the three parsers, both checkers and both evaluators, and
+  `cospi`/`sinpi` in the `fmath` golden. **The divisor error is the checker's
+  (`E-UNIT-DIV`), not the grammar's:** `1/7◌` is the complete tree `1/(7◌)`, so
+  a refusal in the grammar is error-forcing (GRAMMAR_SPEC §9.1). It covers a
+  unit at ANY depth of the right operand of `/`, a call argument included
+  (`1/cos(30°)`), because the ruling says "anywhere in a divisor". The function
+  spelling (`1/cos(deg(30))`) stays legal, and the message names it. The
+  `aitna-eval` round on the full cheatsheet (the plan's §G.2) is still to do.
+- **Q11, the within-part rule: the direction only.** First, overlaps between
+  the instances of one instancing operator, decided from the exact instance
+  transforms; later, pairs from distinct generating planes. Boolean residue
+  shares its operand's plane, so neither step needs a tolerance. Part 0.2
+  stays BLOCKED until the rule is designed.
+- **Part 3, plane provenance: the direction only.** Rust carries a plane id
+  per triangle through the kernel if the kernel keeps a reference from each
+  output triangle to its input triangle. Blender tests each output face against
+  the candidate planes within the stated realizer error. Otherwise the face is
+  INEXACT, and the review says so.
+- **The uniform f32 quantization ruling** is deferred to Part 2: the review
+  reads exact planes, so the final mesh precision touches only the in-plane
+  region residue. Re-measure the `mixed-precision` class first.
+- **The Rust comparison gap** closes in Part 2: a comparison is a discrete
+  operation on an exact value, and `eval_bin` evaluates it as the reference
+  does.
+
+## The exact value layer's wire form and its frames (RULED by Alex 2026-10-21)
+
+These rule the three questions the `W-ZFIGHT` Part 2 build opened
+(`agent-plans/2026-10-19-zfight-visibility-precision.md` §F, Q13 to Q15).
+
+- **Q13, an inexact value on the 6.0 wire is a bare JSON number.** The
+  `inexact` node leaves the closed node set. **Why:** no exact expression can
+  hold an inexact leaf (an operation with an inexact operand is inexact), so a
+  tagged `["inexact", f]` would stand only where a bare number already says the
+  same. A reader tells the two apart by the JSON type: a number is an f64, a
+  list headed by a node name is exact.
+- **Q14, one canonical form: a value is written in its smallest field.** Before
+  a producer writes an irrational value, it reduces each coefficient to the
+  smallest field of the family that holds it, so equal values write equal
+  bytes whatever field they were computed in. **Why:** the 6.0 wire must not
+  depend on the construction path of a value, and Part 5 needs the same
+  reduction to hash a plane.
+- **Q15, a frame the IR names exactly stays exact.** First the stamp `Frame`
+  binder (its matrix is exact already), then `@` on a prim face (the exact
+  bounds of the prim through the exact `Xf` chain). **Why:** ruling Q9 says so,
+  and the rotation-pivot law ("byte-identical to the manual spelling") then
+  holds on the 6.0 wire, not on the lowering only.
+- **Q16 (RULED by Alex 2026-10-22), a joint's exact pivot, axis and rest go
+  BESIDE the f64 fields,** in a record `x`, and the fields hold the lowering.
+  The same rule holds for an `axis` or `frame` anchor node. **Why:** the
+  lowering is unique (correctly rounded), so every rig consumer, the IDE's
+  JavaScript pose port among them, reads one f64 and needs no exact reader.
+  The consumers that need the exact value (the review, a later `W-ZFIGHT`
+  Part) read the record. It is the pattern the `Xf` already uses: the exact
+  chain beside one rounded matrix. The cost is the bytes of the record.
+
+## The texture maps take a FIELD first; a constant is refused (RATIFIED by Alex 2026-10-21)
+
+`smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` and `remap(t, lo, hi)` are scalar
+maps lifted point by point over a field. The first argument is the field, and
+the result has its sort. A number or an `(r, g, b)` colour in first position is
+`E-SORT` in both checkers (`_inf_tex_fn`, `infer_tex_fn`), and both evaluators
+raise the same refusal (`_tex_fn`, `tex_head`).
+
+- **Why the constant is refused.** The map of one value is a constant, so the
+  call does no work. A number that varies already has a construct that owns
+  its variation: a `param` declares its domain (a `remap` over a param is a
+  linked-parameter problem, one driver for several values), and an animated
+  value takes an Ease. The scalar spellings stay available: `min(max(x, lo),
+  hi)` and `lo + (hi - lo) * x`.
+- **Why the field stays first.** Every surveyed tool puts the value first for
+  `clamp` and for remap (`fit` in VEX, Map Range in Blender, Remap in Unity and
+  Unreal). For `smoothstep`, the shading languages put the edges first (GLSL,
+  HLSL, OSL, Metal, WGSL, VEX `smooth`, Godot); Blender's Map Range in Smooth
+  Step mode puts the value first. One rule for the three maps, the Ease
+  `remap(e, lo, hi)` and the pipe form `t |> smoothstep(lo, hi)` outweighs the
+  habit for one function.
+- **What the refusal buys.** With a constant refused, the GLSL order
+  `smoothstep(0.4, 0.6, t)` is an error for every `t`: a number first is
+  `E-SORT`, and a texture in a bound is `E-SORT`. Accepting numbers would let an
+  all-number GLSL-order call check clean with the wrong value.
+- **The same lift over time (shipped 2026-10-21).** `clamp(e, lo, hi)` and
+  `smoothstep(e, lo, hi)` on an Ease join `remap(e, lo, hi)`: the sort of the
+  first argument selects the lift in both checkers (`_inf_ease_map`,
+  `infer_ease_map`), and the curves are `easing.clamp` / `easing.smoothstep` in
+  both kernels. An Ease crosses the wire as a label (`ChannelRec.ease`), and
+  every consumer samples the curve before the wire, so the IR does not change.
+  Opsem §9.2 holds the denotation.
+
+## `W-SHADOW-HEAD` fires on a capture, not on a name match (RATIFIED by Alex 2026-10-21)
+
+> **Superseded in part the same day** by "A callable binding may not take a
+> head's name" (below). The part that stands: a NON-callable binding named after
+> a head captures nothing and gets no diagnostic. The part that goes: a callable
+> binding no longer captures the head with a warning. It is `E-SHADOW-HEAD`, and
+> `W-SHADOW-HEAD` no longer exists.
+
+The lint fires on a binding exactly when the binding captures an operation head
+(`checker.py::_shadow_head`, `sem.rs::flag_binding_shadows`). Two forms capture:
+a `fn` (a call `h(…)` runs it) and a file-scope `shape` (a call `h(…)` instances
+it). The message names which, identically in both kernels.
+
+- **Why only these two.** In call position only a callable binding can replace
+  the built-in. Both evaluators try a shape call first and a user `fn` next
+  (`call()` → `_resolved_subshape_call`, `_maybe_fn`). A `part`, `let`, param,
+  anchor or fn argument is not callable, so `hull(…)` beside `part hull` is
+  still the built-in. The old message, "`hull` reads as a call to that head",
+  was false for these forms.
+- **What it cost.** Three of ten r49/r50 assets renamed a `part cap` for no
+  effect, and `beam_scanner` and `gantry_dolly` warned on `anchor clamp`. The
+  rename also hid a real resolution defect (RESEARCH, the `part cap` entry).
+  The corpus `W_EXPECT` drops seven rows, all non-captures; no corpus asset has a
+  `fn` or `shape` named after a head.
+- **Not covered.** A value binding named after an easing family (`let linear`,
+  `let quad`) captures the bare easing word (`ease: linear`) in both kernels.
+  That is a capture of a value, not of a head, and no lint names it yet
+  (RESEARCH, the capture survey entry). Resolved by the entry below: the
+  easing word is symbol-blind in an Ease position.
+
+## A callable binding may not take a head's name (RATIFIED by Alex 2026-10-21)
+
+A CALLABLE binding named after an operation head is `E-SHADOW-HEAD`, an error at
+its binding site in both checkers (`checker.py::_shadow_head` and its value twins,
+`sem.rs::flag_binding_shadows` and twins). Both evaluators refuse the same
+bindings with the same message (`vocab.shadow_head_msg`, `sem::shadow_head_msg`).
+This SUPERSEDES the declared-wins-for-callables part of the `W-SHADOW-HEAD`
+entry above. A non-callable binding keeps a head's name with no diagnostic, as
+that entry ruled. The head set is `vocab.OPERATOR_HEADS` = `sem.rs::OPERATOR_HEADS`
+(`run_tests.py` compares them; Rust lacked `chain` until this change).
+
+- **Why.** The capture survey (RESEARCH, "Which binding captures a head") found
+  that every checker/evaluator split it left open exists only because a `fn` or
+  `shape` can take a head's name: a pipe runs the built-in while a call runs the
+  fn; a finish target reads the selector while a mount runs `fn cap`; a fn passed
+  as a value runs in one evaluator and not the other; a Rust stamp ignores `fn
+  ring`. No corpus asset and no `aitna/assets/lib` module has a callable named
+  after a head (swept before the change), so the rule removes the splits and
+  costs no program.
+- **The callable forms.** A `fn` at any scope and a file-scope `shape` (the
+  declarations); a `let` whose value is a fn, directly or through another `let`;
+  a fn parameter that receives a fn at a call; a `map` closure binder over a list
+  literal of fns (the values). The Python evaluator calls through each one
+  (`_maybe_fn` reads a `FnVal`). A library callable is refused in the library,
+  and the importer sees `E-IMPORT`: the rule is HARD, so it does not stop at the
+  import boundary as the warnings do.
+- **The evaluators.** `evaluator.py::_refuse_callable_head` and
+  `eval.rs::refuse_callable_head` raise `E-SHADOW-HEAD: <message>`. The Python
+  evaluator refuses a `fn`/`shape` declaration when it builds a scope
+  (`Env.__init__`, `_ev_Block`), a fn value when a `let` or a parameter takes it
+  (`_resolve_def`, `call_fn`), and a binder holding one at a call or a pipe
+  (`_maybe_fn`, `apply_transform`). The Rust compile refuses a declaration before
+  any part evaluates (`refuse_callable_decls`), and `eval_call`,
+  `apply_transform` and `call_user_fn` refuse at a use
+  (`refuse_callable_shadow`). The Rust evaluator has no fn value, so it reads the
+  syntax (`Env::fn_valued`). One form keeps another refusal there: a list of fn
+  names does not evaluate at all (`cannot evaluate List`), so the closure-binder
+  form fails before a binder exists. The Rust `maybe_fn(name).is_none()` guard on the
+  `grid`/`linear`/`ring`/`radial` stamp path is deleted: no user fn can have
+  those names now.
+- **Kept.** The checker's DECLARED-WINS typing of a call (`_head_shadowed`)
+  stays: after the refusal, the check types the program as written, so one error
+  at the binding does not cascade into sort errors at each call. The evaluators'
+  `_maybe_fn`-before-builtins order stays, because a fn named after a NON-head
+  word (`fn sin`) still shadows it.
+- **The forward-compatibility cost.** A new head can now break a program that has
+  a fn of that name, at the check (GRAMMAR_SPEC §1.4 says so). A release that
+  adds a head sweeps the corpus for a callable of the name.
+
+### Easing words are symbol-blind in an Ease position (RATIFIED by Alex 2026-10-21)
+
+An easing-family word at an Ease position names its curve whatever binding has
+its name: the root of an `ease:` value and, inside it, the base of a variant
+view, the Ease operand(s) of `reverse`/`remap`/`clamp`/`smoothstep`/`then`, and
+the subject of a pipe into one of the maps (`easing.py::ease_position_words`,
+`anim.rs::ease_position_words`). Before, `let quad = 0.3` made `ease: quad.out`
+an `E-SORT` in both checkers and an absent ease in the Python evaluator.
+
+- **A `let` hop is not an Ease position.** `ease: tame` reads `tame`, and
+  `tame`'s value scopes as usual. So the rule is local to the `ease:` syntax, and
+  `clamp(linear, …)` in a material channel still reads a texture named `linear`.
+  The Rust evaluator read the family first through EVERY hop
+  (`anim::eval_ease`); it now does so at an Ease position only
+  (`eval_ease_at`), and reads a binding first below a hop, as the reference does.
+- **The binding gets a warning only where it loses.** `W-EASE-WORD` fires at an
+  easing word in an Ease position when a binding of that name is in scope: the
+  binding exists and the word does not read it. A binding of an easing name that
+  no `ease:` reads (`gauge_pod`'s `anchor back`) gets nothing — a warning at
+  every such binding would flag names that have no conflict. The binding-site
+  form (warn on every `let quad`) was rejected for that reason.
+- **The pipe hint.** `ease: back.out |> clamp(0, 1)` stays `E-PARSE` (a clause
+  value is one operand), and both parsers name the two spellings that parse:
+  `ease: (back.out |> clamp(0, 1))` and `ease: clamp(back.out, 0, 1)`
+  (`parser_postfreeze.pipe_after_clause_msg`, `parser.rs::PipeAfterClause`).
+
+## Composed surface appearance: a channel reads the surface sample (RATIFIED by Alex 2026-10-21)
+
+The render-parity measurement (`tools/render_parity_REPORT.md`) found that 12 of
+14 textured assets render visibly different in the Blender reference and in the
+GLB. The causes are the projection (Blender's 3-D `Generated` coordinate against
+`texbake::box_project`) and the pattern function (Blender's nodes against
+`texbake::sample`). The bake size makes no visible difference at 4× zoom. Alex
+ruled S1–S11 of `agent-plans/2026-10-21-composed-surface-appearance.md` (§13)
+as proposed. The plan holds the reasons; this entry is the record.
+
+- **S1.** A procedural leaf takes its coordinate from the finish. Under
+  `uv:box`, `generated` and `triplanar` it is SOLID: a function of object-space
+  position. Under `uv:chart` and on a decal it is 2-D.
+- **S2 (amends R2 of the texture-sort plan).** A channel is a function of the
+  surface SAMPLE `σ(x) = (pos, uv, n, g₁, …)`. Each leaf reads one view, and the
+  finish supplies the sample once, at the root. The domain facet is the set of
+  views a tree reads.
+- **S3.** A leaf may name its own coordinate with `uv:`, including `uv:solid`.
+- **S4.** A solid leaf takes `frame:` (a `Frame`). A directional pattern varies
+  along the frame's normal. The default frame has normal `+X`, so today's
+  direction does not change.
+- **S5.** Three tiers: kernels on the wire, each with ONE Aitna-owned normative
+  definition (not Blender's GPL code); a library in Aitna source; author code.
+- **S6.** A standard library under a language-owned import root, versioned with
+  the language, with a sample golden per entry. A blind-author eval round on
+  Sonnet sets the parameter names before they freeze.
+- **S7.** Geometry fields of classes G0 (pointwise), G1 (differential) and G2
+  (feature distance) now: per part, at the rest pose, from the denoted edges,
+  each with a length scale. G3 (visibility) waits for an asset.
+- **S8.** Material `mix` and `layer` ship now (R7 and milestone L). Every
+  channel mixes linearly, `ior` included.
+- **S9.** The new wire constructs join IR 6.0 with `W-ZFIGHT` Part 2 if Part 2
+  is not yet released when they are ready; otherwise they take the next major.
+- **S10.** The GLB bakes per part on a unique unwrap. The Blender reference
+  bakes the same raster. Procedural zoom in Blender is a later, optional port.
+- **S11.** The pointful block reads every view of the sample. Its spelling is a
+  separate ruling (texture-sort plan step 3).
+
+## A sheet winds to its FRONT, and a sheet op grows along the front (RATIFIED by Alex 2026-10-21)
+
+The front of a revolved open sheet is `∂p₁ × ∂p₂` (op-sem §3.4), where `p₁` is the
+sweep angle, right-hand about +Z, and `p₂` is the meridian parameter. Both
+realizers now wind an open lathe that way: `θ̂ × ∂meridian`, whatever the sign of
+the angle. An upward meridian faces outward. A downward meridian faces inward.
+A CLOSED lathe is a solid and winds outward (RESEARCH, "A revolved solid winds
+OUTWARD").
+
+- **A sheet op grows along the front.** `thicken`, `extrude` of a sheet, `offset`
+  of a curved sheet and `shell` of a sheet move the surface along the front
+  normal by the signed value. A positive value grows to the front. A negative
+  value grows to the back. The author who wants inward growth writes a negative
+  value. The sign belongs to the source, not to the winding of one backend.
+- **Why not keep the SCREW winding.** The SCREW winding is the opposite of the
+  spec front for a positive angle. A rule that holds in the spec and fails in the
+  realizer is a defect in the realizer. A sheet op then grows to a different side
+  in the two backends of a port that follows the spec, which the differential
+  would not catch.
+- **The cost.** A thickened open lathe that grew inward before the change grows
+  outward now. Three corpus assets and four `thicken` calls carried the old side:
+  `revolve_seat_probe` (two), `facing_probe` and `dish_sensor_bowl_v2`. Each source
+  now writes the negative value, so the asset keeps its shape (TECH_DEBT
+  and the commit that regolds them hold the table).
+
+## The live-edit pipeline target and order (RATIFIED by Alex 2026-10-22)
+
+Alex ruled P1–P5 of `agent-plans/2026-10-22-live-edit-pipeline.md` (§8). The
+plan holds the reasons.
+
+- **P1 (amended).** The target is a new render less than 1 s after an edit, at
+  the 95th percentile of the corpus, in the IDE's wasm build, timed from the
+  END of the edit debounce to the first frame of the new mesh. The debounce is
+  UX timing, outside the target. The reference machine is the self-hosted
+  runner `phobos` (`zebes` is the alternative). Heavy classes (SDF meshing,
+  large bakes) get their own stated budgets.
+- **P2.** Analysis runs beside the render on ONE exact arithmetic. The
+  lowering rounds each exact value once; there is no second float arithmetic.
+- **P3.** A blocking defect found after the render started: the live preview
+  keeps the last good render and marks it stale; a file export is withheld.
+- **P4.** Parallelism uses a pool of workers first; wasm threads only where the
+  host can set cross-origin isolation headers.
+- **P5.** The order: instrument and ratchet, cheap wins, caches at the stage
+  boundaries, the worker pool, the heavy kernels, then query-based
+  incremental compilation only if the target is still missed. A cached or
+  parallel build equals a clean serial build bit for bit.
+
+## Rulings on `W-ZFIGHT` Part 3, plane provenance (RATIFIED by Alex 2026-10-22)
+
+Alex approved the recommendations of Q17 to Q25 in
+`agent-plans/2026-10-19-zfight-visibility-precision.md` (§F, design in §K).
+The plan holds the reasons.
+
+- **Q17.** A kernel coplanar face that holds two exact planes gets one MERGED
+  record of candidate planes, and the review resolves each triangle against
+  them. The face is not split, so the kernel output does not change.
+- **Q18.** The side facets of `cyl`, `cone`, `sphere` and a full `revolve`
+  carry exact planes in `Q(ζ_N)` of the segment count, flagged as facets.
+  Different tessellations stay parked with Q5.
+- **Q19.** The realizer lowers each RATIONAL leaf vertex once from its exact
+  value first; the cost of irrational vertices is measured before they follow.
+- **Q20.** The in-plane region is decided exactly for exact leaf polygons.
+  Elsewhere an overlap narrower than the stated realizer error (Q24) does not
+  fire and is reported as mesh-level.
+- **Q21.** The Blender reference stamps the plane at the leaf (`aitna_plane`)
+  and verifies it at review time.
+- **Q22.** The `align_z` near-vertical snap is a defect: it is made exact in
+  both kernels, with its own regold, before strut cap planes are built.
+- **Q23.** The second sheet of an `extrude` or `shell` gets its own plane
+  record; `prov` does not change.
+- **Q24.** The stated realizer error is, in Rust, the kernel export tolerance
+  plus one f32 step, and in Blender, the `_clean_coincident` weld radius plus
+  one f32 step.
+- **Q25.** The slice that carries planes through the kernel lands with or after
+  the Part 0.2 exposure test, so a sealed cavity does not become a Rust false
+  positive.
+
+## A clip bakes under the build's current param values (RATIFIED by Alex 2026-10-24)
+
+Alex ruled it a defect that the animation keys ignored the IDE's slider values
+(PR #42). The rule is in `spec/aitna_operational_semantics.md` §9.3: a baked
+clip, a tracks table and a material clip bind the build's current param
+values, then the channel at the key value. The channel wins over a build value
+for the same name. A build that states no value, such as the CLI, binds the
+defaults. The reason: the clip must describe the design that the build
+realizes. A slider value that does not reach the keys makes the exported
+animation belong to a different design than the one on screen.
+
+## The fixed wasm budget is replaced by a size ratchet (RATIFIED by Alex 2026-10-25)
+
+Ruling Q-f of the realizer port set a soft budget of 1 MiB brotli for the IDE wasm bundle. The bundle sits at 1,241,766 B, and the first frame under 1 s at p95 has priority over the download size. A budget that is always exceeded guards nothing. The ratchet replaces it: `rust/aitna-wasm/wasm-size-baseline.json` holds the measured size, and `check-wasm-size.py` fails a build that grows by more than the larger of 1 % and 8 KiB. The same tree gives the same bytes, so the margin only has to absorb honest change, and a growth is then a reviewed number in the PR diff. A change of toolchain makes the sizes not comparable, so the check warns and does not fail.
+
+## A non-planar quad splits at the first corner of its loop (RATIFIED by Alex, 2026-12-28)
+
+A quad whose corners are not coplanar has no surface of its own. Each of its two
+diagonals gives a different one. The Blender reference and the Rust realizer did
+not always choose the same diagonal, so one program had two shapes. On an early
+`night_runner` the volume of one part differed by 1.35e-4 relative, and a surface
+distance by 1.6 mm.
+
+**The rule, for both realizers.** The quad `[p0, p1, p2, p3]` splits on `p0–p2`.
+If that diagonal folds the quad back on itself, it splits on `p1–p3`. "Folds" is
+`(p1−p0)×(p2−p0) · (p3−p0)×(p2−p0) > 0`. The code is `realize.rs::quad_folds` and
+`realize.py::_quad_folds`.
+
+**Why this rule.** It is the rule that Blender already applies, in its tessellator
+and in its EXACT boolean (RESEARCH, "Blender splits a quad at the first corner of
+its loop"). Thus Rust moves to Blender, and the reference surfaces stay.
+
+- It compares no lengths. A rule that takes the shorter diagonal must decide
+  equal lengths, and each symmetric twisted loft has them. There f32 and f64
+  noise would select the surface.
+- The fold test can only flip on noise when the two normals are perpendicular.
+  The nearest quad of the corpus has a cosine of 0.0038 between them, out of
+  67 454 non-planar quads. A quad with three collinear corners also gives a dot
+  product near zero, but it is planar, so both splits give the same surface.
+- A reversal that keeps the first corner keeps the diagonal. So a mirrored part
+  has the mirrored surface.
+- A concave planar quad folds on its outside diagonal, so it needs no other case.
+
+**The cost: the loop is part of the contract.** A loop that starts one corner later
+gives the other surface. Two constructors make non-planar quads, and each states
+its loop:
+
+- `sweep`: the wall quad is `[a[p], a[q], b[q], b[p]]`, with `p → q` along the
+  profile loop. `_profile_loops` / `profile_loops` fix the direction of that loop.
+  A prim walks its vertex indexes down for `disc`, `ngon` and the inner rim of an
+  `annulus`, and up for the rest. Any other region follows its face winding.
+- `loft`: the band quad is the one of `bmesh.ops.bridge_loops`, `[b, b_next,
+  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk. The
+  sheet between two OPEN paths does not use that operator. Its quad is
+  `[a, a_next, b_next, b]` in both realizers, whatever the direction of the loft.
+
+**A boolean must keep the diagonal.** The EXACT solver removes the diagonal of a
+quad that it cuts. `realize.py::_split_twisted` makes that diagonal an edge of the
+operand first.
+
+**What we did not do.** Blender could emit triangles by the old Rust rule, or both
+sides could take a new geometric rule. Both change the reference surfaces. We
+measured the smallest such change, one winding-based direction for all profile
+loops: it moved the metrics of parts in 36 assets. The rule above moved two.
+
+`aitna/golden/quad_split.json` pins the rule. `rust/aitna-core/tests/quad_split.rs`
+and `aitna/bpy/test_geo.py` read it.
+
+## A loft through three or more sections is smooth; `ruled: true` is the straight one (2026-12-28)
+
+Ruled by Alex. The design, its evidence and its build order are in
+[agent-plans/2026-12-28-smooth-loft-and-surface-regions.md](agent-plans/2026-12-28-smooth-loft-and-surface-regions.md).
+Step 3, `loft([…])`, is built (IR 7.0; op-sem §3.4).
+
+- **`loft([a, b, c])` denotes one smooth surface through its sections.** At each
+  fixed section parameter, the points of the sections are the control points of a
+  `catmull`. `loft([a, b])` equals `loft(a, b)`, which stays ruled.
+- **Why smooth is the default.** Open CASCADE, CadQuery and build123d smooth a loft
+  by default and call the other choice `ruled`. An author who knows one of them
+  reads our form correctly.
+- **Why not a chain of two-section lofts.** The author must then choose a strip
+  count, and an authored count is denotation, so no resolution setting refines it.
+- **`skin` retires.** No corpus file uses it, and glTF uses the word for bone
+  deformation.
+- **The spacing is uniform**, as in `catmull`. Sections with equal piece counts pair
+  piece by piece. The compiler first splits other sections at the arc-length
+  fractions of each other's joints, so that every backend, a shader included,
+  evaluates a closed form and needs no arc-length table.
+- **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
+  agree along their shared line with no continuity constraint.
+
+The paragraphs below record choices made while step 3 was built. Alex has not ruled
+on them.
+
+- **The wire carries the matched curves.** `LoftN.curves` holds the exact pieces after
+  the split, in the frame of the node. The evaluator is the compiler of ruling P1, so a
+  reader of the wire needs no arc length. `Path.pieces` is not on the wire, and only
+  points could not say that a section is a curve.
+- **The front of a closed tube is profile × ruling**, as for a sheet (plan §3.3). A
+  solid faces outward.
+- **`ruled:` takes the word `true` or `false`.** A computed value would let a parameter
+  change the topology of the edges.
+
+## The sections of a loft: rounded regions, any polygon, and an automatic start (2026-12-28)
+
+Ruled by Alex: a loft supports rounded rectangles and arbitrary polygons as sections, and
+sections with different starts line up automatically, if that does not change the model too
+much. The rule is op-sem §3.4, "Closed sections line up". The wire does not change:
+`LoftN.curves` carries the selected start and direction.
+
+The choices below fulfil the ruling. Alex has not ruled on them one by one.
+
+- **A whole circle always lines up.** A turned circle is the same curve, so its start is no
+  intent of the author. `disc |> rotz(a)` beside a square gives one result for all `a`. An
+  earlier form kept a circle that started up to 45° away, with a twist, and the wall jumped
+  at 45°. No corpus asset and no golden depended on that window (measured 2026-12-28).
+- **A section with corners keeps a small turn.** It moves only when the earlier test refused
+  the list, so a deliberate twist stays. A section that turns through the limit of that test
+  changes its corner there.
+- **The misfit is an integral over exact curves**, so no sample count can change the
+  start. For a whole circle the best start has a closed form. The other option was the
+  quarters of the circle, and a square then keeps up to 45° of twist.
+- **A section with corners starts at a corner.** Two outlines with the same number of
+  corners then join corner to corner. The start is one of a finite set, so it changes at a
+  tie. A rectangle that turns through half a corner step has two best starts, and no rule
+  without memory avoids that.
+- **The first section with a corner is the anchor**, and not the first section. A circle
+  has no start of its own, so it adapts to its neighbours. The anchor keeps `u = 0` where
+  the author put it.
+- **`round(r)` of a region is an arc of radius `r`.** The `round` of a SOLID starts `r`
+  from the edge (the setback) at every angle. The two agree at 90° and differ at other angles.
+  A radius is what a 2-D fillet means in a CAD program.
+- **`bevel` of a region has no effect**, so a loft takes the outline without it (the ruling
+  "A `bevel` of a flat region is a warning" below). A `polygon` states a cut corner.
+- **A boolean of regions stays `E-CAP`.** An exact outline needs the exact intersection of
+  lines, arcs and cubics, and a rule for a result of two pieces.
+- **`loft(a, b)` reads the rounded outline too**, so that the two forms agree. The realizer
+  still aligns its two rings on their samples.
+
+## `hull` takes any set of points, and the text decides if it is flat (2026-12-28)
+
+**Status: RATIFIED (Alex, 2026-12-28).** Alex ruled that the rule for the sort is right, and
+that `flat: true` must exist. The details of `flat:` below are choices of the
+implementation. Alex asked for `hull` in the Rust kernel and over simple shapes: "It's
+the convex hull of a set of points, and any object which is defined as simply a set of points
+[...] you should be able to compute a hull." The normative text is op-sem §3.6.
+
+- **Both forms work (RULED by Alex 2026-12-28):** "both forms of hull syntax should work."
+  `hull(a, b)` is `hull([a, b])`, as `weld` takes loose operands or a group.
+- **The rule for the sort.** `hull` gives a flat region when the program text shows that every
+  item lies in one plane `z = c`, and a solid in every other case. The text shows it when each
+  z is a number. So two discs side by side are a slot, and `extrude` takes it. Two discs at two
+  heights are a cylinder. A height that is a `param` always makes a solid.
+- **Why not the rule of `weld`.** `weld` and the 2-D booleans type all flat operands as a flat
+  region, and the build refuses operands in different planes. That rule would refuse two discs
+  at two heights, which is the first thing an author expects of `hull`.
+- **Why the text, and not the values.** The sort must be known at check time. A sort that
+  followed the values would change when a param reaches 0. A param never changes the sort here.
+- **The build refuses the rest.** A flat point set that has the sort `Solid` is an error, and so
+  are points on one line. Before, Blender gave a mesh with volume 0, or nothing at all.
+- **What the rule does not see.** A flat region that comes in through a `Surface` parameter of a
+  `fn`, an imported `fn`, or a tilted plane has no level, so its hull is a solid. The author
+  writes `flat: true` there, or draws the slot in z = 0 and then moves the hull.
+- **`flat:` states the sort.** `flat: true` gives a flat region in any plane, and the build
+  refuses points that are not in one plane. `flat: false` gives a solid. The value is a word and
+  not an expression, as in `ruled:` of `loft`, so a param never changes the sort. A solid and a
+  `section` are refused with `flat: true` (DEFERRED, "`flat: true` of a `section`").
+- **The front does not depend on the order of the items.** It has a positive z, as a `disc` has.
+  A vertical plane has no such side, so the sign comes from y, and then from x.
+- **One reader.** `aitna/level.py` and `rust/aitna-core/src/level.rs` read the text once, after
+  the parse, and mark the operand. The checker reads the mark for the sort, and the evaluator
+  reads it for the error. The evaluator does not know the types of the checker.
+- **The kernel.** Rust uses `aitna-core/src/hull.rs`, the hull of `I-CARRY`, and not the hull of
+  `manifold-rust`. It keeps the input points bit for bit, its answer does not depend on their
+  order, and the browser bundle holds it already. The new step joins its triangles into planar
+  facets. Blender uses `bmesh.ops.convex_hull`.
+- **Shading.** The angle rule of 28° holds for a hull with a curved solid, a curved outline or
+  a curved path (see "The shading normal is the normal of the denoted surface"). A hull of
+  polygons and points has flat facets.
+- **The wire does not change.** The Python codec of wire 7.0 writes the node `Hull` already. The
+  loose points of a call are one `Path`.
+
+## A geometry head refuses a wrong number of operands (2026-12-28)
+
+Alex approved the fix of `hull(a, b)` (AF-94), so that no argument is ignored in silence. (He ruled
+later that `hull(a, b)` is legal; see the entry above.) This change
+applies the same rule to the geometry heads of `vocab.OPERANDS` (AF-96) and to the flat primitives and
+paths (AF-97). Alex has not ruled on those one
+by one.
+
+The table `vocab.SIGNATURES` replaces `OPERANDS` ("Nothing is ignored", below).
+
+- **One table** gives the fewest operands, the most, and the legal form that the message shows. The
+  checker and the build raise one text, in both kernels.
+- **The subject of a pipe is an operand**, because `x |> f(a)` is `f(x, a)`.
+- **A named parameter is an operand** of a primitive or a path: `disc(1, radius: 2)` has two.
+- **An optional value stays optional**: `thicken(s)`, `shell(s)`, `offset(s)`, `round(s)`,
+  `revolve(p)` and `section(s)` keep their defaults. So `lo` counts operands and not settings.
+
+## A `bevel` of a flat region is a warning, and the region stays (2026-12-28)
+
+Ruled by Alex: a bevel of a flat shape "might just warn that it's doing nothing, and then maybe
+recommend a round" (AF-95).
+
+- **`W-BEVEL-FLAT` in both checkers, and no error.** The type and the value of the region do not
+  change, so the program builds. The message recommends `round(r)` for the corners of the region,
+  and `bevel` after `extrude` for the edges of the solid.
+- **Before, the type became `Solid`.** So `quad(1) |> bevel(0.1) |> extrude(0.1)` and a `loft` of
+  such a region were `E-SORT`, and a part with it was accepted in silence.
+- **A cut count changes nothing.** `bevel(0.1, segments: 3)` of a region also has no effect.
+
+`round(x, r)` and `bevel(x, r)` now build. The checker accepted the call form, because it reads
+`x |> f(…)` as `f(x, …)`, and `offset(x, d)` always built. The same rule now holds for `move`,
+`scale`, `rotx`/`roty`/`rotz`, `rotate` and `align`, which had the same defect.
+
+## `round(r)` of a flat region is one exact outline for every reader (2026-12-28)
+
+Ruled by Alex: `round` works everywhere on a flat shape (AF-90). The rule is op-sem §3.4,
+"Rounded corners of a flat region". Alex has not ruled on the choices below one by one.
+
+- **No exact outline is `E-CAP`.** Before, both kernels kept the sharp corners in silence.
+  No corpus asset used `round` on a region (450 shapes measured), so no result is lost.
+- **The wire does not change.** The `Bevel` node stays, and each reader asks `loft.rounded`
+  for the outline. A lowering to a `polygon` of samples was the other option. It loses the
+  arcs, so the walls get facets and a finer mesh has nothing to refine.
+- **A region with no corner is its own result.** `disc |> round(r)` is that disc, and it can
+  still be a charted mark. A second `round` finds no corner.
+- **The chart takes the box of the rounded outline**, with the axes of the sharp region. A
+  `quad` keeps its chart. The box of an `ngon` or a `polygon` can become smaller.
+- **A region less holes rounds each contour.** The hole must be inside, and no contour can
+  touch another one. The evaluator lowers it to a boolean of rounded regions. Every other
+  boolean stays `E-CAP`: its corners are intersections of arcs, and an author who rounds each
+  region first states which corners get the arc.
+- **The proof of "touches no other contour" is a bound** on sampled outlines. So a gap below
+  the sampling error (about 2e-3 of an arc radius) is refused, and never accepted by mistake.
+- **A distributed charted mark refuses a rounded profile.** Its footprint is a `disc` or a
+  `quad` (§3.9), and a rigid flat seat in its place would be a different thing.
+
+## The shading normal is the normal of the denoted surface (2026-12-28)
+
+**Status: RATIFIED by Alex 2026-12-28.** The table of the
+constructors is in
+[agent-plans/2026-12-28-smooth-normals.md](agent-plans/2026-12-28-smooth-normals.md) §2.
+
+**The rule.** A realized mesh samples a surface. The shading normal at a corner of a
+face is the unit normal of the surface that the program describes, at that corner, on
+the piece of the surface that the face samples. It points to the side the face winds
+to. A face of a flat piece has its own geometric normal.
+
+**One definition.** `aitna-core/src/shade.rs` holds it, and `aitna/bpy/shade.py` is the
+twin. The GLB `NORMAL`, the IDE and Blender read it. The planned `facing(…)` and
+curvature fields (composed-surface-appearance plan §7) must read it as well. They are
+not built.
+
+**Smooth is a recorded fact, and sharp is the default.** A constructor records the
+exact normals of the curved surface it samples. A face with no record is flat. So
+`prism(32, …)` keeps 32 flat sides, and `cyl` is round at every segment count. The
+author chooses facets with `prism`, `ngon`, `polygon`, `polyline` and `chamfer`.
+
+**Why not a crease angle.** An angle cutoff reads the mesh and not the program. It
+cannot tell a fine `prism` from a coarse `cyl`, it blends a shallow chamfer into the
+faces beside it, and its answer changes with the resolution. The angle rule remains
+only where an op destroys the source surface: the voxel remesh of `weld fillet:`,
+`smoothmin` and a solid `offset`, the relief meshes, the band of a `bridge`, and a
+`hull` of curved solids. The cutoff there is 28°, so a regular 12-gon stays sharp.
+
+**Why the record is a set of facets and not a normal per vertex.** The boolean kernel
+merges coplanar faces by face id, so a new id for each facet changes the mesh. This
+work moves no vertex. A piece of a cut face still lies in the facet it came from, and
+`shade::corner_normals` finds it there by position.
+
+**A row of lofts is a row of bands.** `map(…) of { i -> loft(ring(i), ring(i + 1)) }`
+denotes ruled bands that meet at an edge, and a `polyline` ring has corners. Both stay
+sharp. The smooth-loft plan of the same date states the same: "a normal from the
+denotation is correctly faceted". The body of the NIGHT RUNNER car is such a row, so
+it stays faceted until it uses `loft([a, b, c])` with smooth sections.
+
+**What the wire does not say.** `Path.pts` does not say whether the points sample a
+curve or are the corners of a polyline. The compiler hands the exact pieces to the
+realizer in memory (`PartNode::curves`). The IR wire format does not change.
+
+## The mechanism library: port names, derived sizes, a held motion (2026-12-28)
+
+**The port names are `foot` and `pad`** (ruled by Alex). `foot` is the end that
+stays put, `pad` is the end that moves. Every mechanism in `aitna/assets/lib` has
+both, so `attach next to:last.pad by:next.foot` joins any two of them. A mechanism
+adds a port only where it needs one. An older port name stays as a second name
+for the same place.
+
+**What you attach to a port rides it** (ruled by Alex, 2026-12-28). A mounting point
+on a mobile part is the point of a port: the author attaches to it and does not think
+about the motion again. The spec said the opposite, because it was written before an
+instance exposed its anchors. The recorded parent stays the instance, so no wire
+record changed; only the joint that carries the member is resolved through the port.
+A port that names no single part belongs to the instance as a whole.
+
+**A joint on a whole assembly carries the joints inside it** (ruled by Alex,
+2026-12-28). It is the same expectation: what is fixed to a moving thing moves with it.
+
+**The ram's eye and its rod are one solid piece** (ruled by Alex, 2026-12-28). The
+default eye used to touch the rod along a line.
+
+The paragraphs below record choices made while the library was built. Alex has not
+ruled on them.
+
+**A mechanism derives, it does not refuse.** Its sizes are `param`s with a
+domain, and every combination inside the domains is a valid mechanism: the bore,
+the walls, the ears and the stroke are `let`s over those sizes. The alternative
+was a `where` per relation. It fails, because a `where` is folded at the shape's
+own defaults only and does not reach a caller (AUTHORING_ISSUES AF-31).
+
+**The shape holds its own motion.** The clear range is a `let` over the sizes, and
+the joint reads the motion parameter clamped into it. The declared domain stays
+the range of the default sizes. The clear range counts the mechanism and the face
+it stands on. It does not count a payload on `pad`, which the shape cannot see.
+
+**A hold may shorten a declared domain.** The declared domains did not change, and
+two of them reach poses where the original parts collided. `double_clevis` now holds
+`lift` at -0.406 (declared -0.5, a 1.5 mm bind). `u_joint` holds `rock` at 0.395 and
+`sway` at 0.45, and gives less `rock` to a large `sway` (declared 0.5 for both, a
+2.1 mm clash). The demos stay inside the new ranges.
+
+**A constant-radius track is a hinge.** `rail_carriage` and `cleat_belt` turn their
+blocks about the arc's centre. An instance with a `travel` joint breaks when it is
+moved or attached (AF-39).
+
+**A material is a composition-site `finish`**, not a parameter: `finish
+my_hinge.tongue with:brass`. The part names are therefore part of the interface.
+The language has no parameter of sort `Material` (AF-33).
+
+**The three fixtures stay as they are.** `hinge_walker`, `rail_carrier` and
+`belt_curve` feed the wire goldens, so `walker_leg`, `two_joint_arm`,
+`rail_carriage` and `cleat_belt` are new files with real pins, bores and stops, and
+not edits of the fixtures.
+
+## The front of a `loft` sheet is profile × ruling (2026-12-28)
+
+Ruled by Alex. Op-sem §3.4 stated `(p₁, p₂)` = (ruling, profile) for `loft`, so the
+front was `(b − a) × T_profile`. Both realizers and both charts build the opposite
+side, `T_profile × (b − a)`. The spec now states the side that the code builds.
+
+- **Example.** `loft(segment((0,0,0), (1,0,0)), segment((0,1,0), (1,1,0)))` has its
+  front on +Z. `thicken(0.1)` puts the material at `z` in `0..0.1`, in both kernels.
+- **Why the spec changes and not the code.** Two independent backends agree, and
+  authored `thicken`, `extrude` and mounted marks depend on that side. The other
+  repair turns each of them inside out.
+- **Scope.** The rule is for a loft of two open Paths. A closed tube has no ruled
+  front yet; RESEARCH records how the two realizers differ there.
+
+## An exact number is cheaper, not different: literals once, small operands on the stack (2026-12-28)
+
+The Rust evaluator spent about half of its time on exact numbers. Four changes
+in `aitna-core` remove most of that cost. No value, exact form or wire byte
+changes, and the Python reference does not change.
+
+- **`Env::literal` keeps the value of each literal text**, one slot for each
+  unit (none, `°`, `◌`). It is a table in the `Env`, not a field of the AST
+  node: a cell in `ExprKind::Num` holds an `Rc`, changes the derived traits of
+  the AST, and touches each of its readers.
+- **`rat_to_f64` is one f64 division when both integers fit 53 bits.** Both are
+  then exact in an f64, and IEEE 754 defines the quotient as the correctly
+  rounded value of the real `n / d`, ties to even. That is the definition of
+  the lowering. The exact zero returns `+0.0` before the division.
+- **`+ - * /` and the comparison use `i128` when all four parts fit an `i64`.**
+  `canonical` gives the form of `BigRational::new`. A wider operand takes the
+  bigint path.
+- **`squarefree_split` divides on machine words** when the cofactor fits 64 bits.
+
+An inline small rational inside `Exact` was not taken. `Exact::Q` and
+`as_rational` expose a `&BigRational`, so the form of the type would change for
+each reader. The profile of the car puts less than a tenth of the remaining
+instructions in the allocations that it would remove.
+
+## A repeated `fn` call is kept only where its key is complete (2026-12-28)
+
+A program that models a surface as a `fn` calls it for the same point many
+times: 86 % of the 474,000 calls of one car repeat. `aitna-core/src/fn_memo.rs`
+keeps the result of a call inside one `Env`. Its module docs give the key and the
+invalidation rule. The choice was to narrow what it keeps, so that each rule is
+short and complete:
+
+- **It keeps scalar and tuple calls of pure bodies alone.** The body is an
+  allow-list: arithmetic, comparisons, tuples, `let` blocks, the scalar builtins
+  and other such `fn`s. A body of this kind has no branch, so the names it reads
+  are known from its text, and a kept call can note the same dependencies
+  (`Env::note_dep`) as an evaluated one. A `fn` that gives geometry or a
+  material is evaluated each time, because the call can mint a `mid`, file a
+  note or file an instance record.
+- **The key holds values, not a claim that a scope is lexical.** `Env::lookup`
+  walks the caller's frames, so a free name can resolve to a caller's local. The
+  key holds that value, or the fact that no frame binds the name.
+- **A block that declares a `fn` turns the memo off** while it is in scope,
+  because the declaration can shadow the callee of an inner call.
+- **`seat`, `unseat`, `invalidate_moved_memos` and `memo_restore` drop the kept
+  calls that read a free name.** An epoch in the key would keep dead entries.
+- **The kept entries of a thread hold at most 24 MiB**, by estimate. A full memo
+  starts again; it does not rank its entries.
+
+The memo is a cache of the Rust evaluator and no part of the language. The
+Python reference does not have it. `AITNA_FN_MEMO=off` turns it off in the CLI,
+and `AITNA_FN_MEMO=verify` evaluates each kept call again and panics on a
+difference.
+
+## `W-CLASH` in the Rust core: what the port fixes about the contract (2026-12-28)
+
+Alex approved the port, and approved it BEFORE the code rename. The three rulings
+of 2026-08-19 (TODO, "`W-CLASH`") hold. The port had to choose the details below.
+Alex ruled on items 2, 3 and 5 on 2026-12-28. The normative text is the module note
+of `rust/aitna-core/src/review/clash.rs`.
+
+1. **The order changed.** "A diagnostic code names a DEFECT CLASS" puts the rename
+   before the clash rule. The port came first, with the old prefix, and the rename
+   swept the code with the others (2026-12-28).
+2. **The baseline is the TRUE rest depth (RATIFIED).** The ruling says that the
+   baseline is the depth change over rest. `overlap_depth` reads vertices and chord
+   midpoints, so it is a lower bound, and the bound moves when a mesh only turns.
+   The difference of two lower bounds reported 72 pairs of `solar_concentrator` at
+   `mechanism`, where most forks keep one depth. With the true rest depth, 4 remain.
+   The baseline is therefore the supremum, by branch and bound (`rest_depth`). The
+   depth in motion stays the lower bound.
+3. **The sample count shares no factor with a cycle count (RATIFIED).** A channel
+   that runs `c` cycles in the shared loop is read at `n / gcd(n, c)` phases. Both
+   kernels take the least count from 12 up that shares no factor with any `c`
+   (`fair_count`). It costs one more pose on 15 corpus assets. `harbor_crane` goes
+   from 9 pairs to 20, because 12 samples held its spreader still.
+4. **The ceiling counts contact triangles**, 250 000 at `animation` and 400 000 at
+   `mechanism`: about twice the heaviest corpus asset. A clock would give two
+   answers on two machines. Only the Rust core has a ceiling: it runs in a browser.
+5. **The browser runs the review (RATIFIED, with the 9 % larger bundle).** It ran
+   none before, at any tier. A worker of its own runs it after the final frame, so
+   no build and no check waits for it.
+
+**A review states what it did not measure.** `Review::not_run` holds one row for
+each rule that the tier asks for, that has a subject, and that gave no complete
+answer: `no-source`, `budget`, `no-domain` or `error`.
+The CLI prints each row on stderr and sends it in the JSON, and the IDE shows it.
+A rule with no subject gives no row, so an empty list means a complete review.
+
+## `W-DETACH`: shared VOLUME is the evidence of a joint, and exactly one part moves (2026-12-28)
+
+## A pose of the clash sweep has its own meshes (2026-12-28)
+
+**Ruled:** a false collision warning is not acceptable. A fix must not hide a real one. So
+when a param feeds the geometry AND a joint, `W-CLASH` builds the parts again at each pose
+(AF-64). It does not leave the param out of the sweep.
+
+The sweep moved the joint to the new size and kept the meshes of the default size. A car
+that travels `turn * reach` then went through a wall that the program puts at `reach`.
+
+THE BASELINE IS IN THE SAME MODEL. A pose of the domain box is compared with the sizes held
+and the other drivers at rest. A seat that gets deeper with the size is therefore silent. A
+param that is a size and the only motion of a pair has no such rest, and a declared
+animation is motion. There the baseline has the new meshes at the DOFs of the review, so a
+stroke that stretches a hose still clashes. The contract is in `review/clash.rs`.
+
+THE COST is counted per shape of a part, not per pose. Over the 328 corpus and library files
+the mechanism review took the same time (260 s and 261 s of one core). The harbor crane is
+the one file that got slower, from 10.5 s to 17 s: with AF-36 its sizes are swept for the
+first time, and 2546 part shapes are built. No limit on the number of sizes is set. An asset
+with a slow part whose size also drives a joint would need one, and the review must then
+name what it left out in `not_run`.
+
+## The keys of an exported clip follow its length (2026-12-28)
+
+**Ruled:** the author can set the number of keyframes, in the command line and in the IDE.
+
+`rigmath::clip_keys` is the one rule, and `aitna/rigmath.py::clip_keys` is its twin. An
+export takes 24 keys for each second of a clip, and 24 at least. `--keys-per-second N`
+changes the rate and keeps the minimum. `--keys N` is an exact count for each clip. The two
+together are refused. The wasm exporter takes the same option as JSON, and the Blender
+exporter has the same flags. A clip has 2400 keys at most (100 s at the default rate), and
+`W-ANIM-KEYS` names a clip that the limit cuts. The key that closes the loop comes on top,
+and so do the keys of the jumps (next entry).
+
+A RATE ALSO KEEPS EACH TURN BELOW 30° (2026-12-28). A player turns the short way, so above
+180° between two keys it turns backward, and an eased turn is wrong well before that. The
+bake multiplies the keys of a clip until no joint turns more than 30° between two of them.
+Three corpus conveyors, `block_and_tackle` and `solar_concentrator` need it. An exact count
+stays as the author gave it.
+
+A RATE GOES UP TO THE GRID when that costs a quarter more at most. The grid is the least
+count with a key on each extreme of each channel: a `pingpong` with `c` cycles turns at
+`(2k + 1) / 2c` of the loop. An exact count is never changed.
+
+THE LIVE VIEW KEEPS 24. A build session bakes `PREVIEW_KEYS` for a clip of any length, with
+no search for a jump: the search held the motion of `solar_concentrator` back. The session, and
+the view plays the channel tables. The export and the staged preview run on a worker of
+their own, so a long export does not hold an edit.
+
+What the default costs, over the 88 corpus and gallery assets with a clip: the files grow
+from 35.8 MB to 37.5 MB in total, the median clip goes from 24 to 72 keys, and the harbor
+crane from 24 to 576. The time hardly grows, because one compile gives the rests at all the
+keys (#83): the crane exports in 4.6 s at 24 keys per second, 4.4 s at 12 and 5.9 s at 60.
+
+WHY 24 AND NOT 12. Over 80 assets with a continuous motion, against 60 keys per second, the
+largest error is 0.70 % of the size of the asset at 24, 1.36 % at 12 and 2.45 % at 8 (median
+0.003 %, 0.013 % and 0.031 %). The time and the size give no reason to take less.
+
+## A jump in an exported clip is two keys (2026-12-28)
+
+**Ruled:** at a jump of a channel the clip has one key with the value before and one with
+the value after, as close in time as f32 key times permit. The rule reads the denotation and
+no threshold on the sampled motion (AF-112).
+
+- **The end of a loop.** The closing key has the value at the END of the domain, not the one
+  at its start. Where both are one pose (a full turn) nothing changes. Where they differ the
+  player jumps at the loop point, which is what `loop` says.
+- **Inside a clip** a jump can be in three places only: a `loop` that starts its next cycle, a
+  function that changes its branch, and a corner of a `travel` rail. `branch.rs` notes the
+  branch that each `mod`, `floor`, `ceil`, `tan`, `atan2`, comparison and stepped ease takes.
+  Where two neighbour keys have different notes, `anim.rs::find_jumps` cuts the stretch
+  between them down to neighbouring f64 moments and compares the poses there. A continuous
+  motion has one pose at that distance, whatever its speed.
+- **A rail corner** counts from 30° up. A smaller one is a facet of a sampled curve, and a
+  line through it is nearer to the curve.
+- `hash` and `rand` are noise, so they note nothing.
+- **The live view of the IDE** poses a coupled joint from a table of 24 samples. After the
+  build, when the author is idle, `Motion::jump_step` puts two more samples into the table at
+  each jump. It stops at 1/2²⁰ of the domain and not at neighbouring f64 values: a sample of a
+  table is always a true one, so nothing depends on the last bits. One step takes 0.5 s at
+  most on the corpus, and a newer edit waits for one step. Until the search ends (3 s at most
+  on the corpus) the joint slides across one sample.
+
+The largest error of the twelve assets that change, in % of their size, against a clip with 240 keys per
+second: `belt_curve` 91 to 2.3, `cleat_belt` 51 to 0, `orbital_dock` 41 to 0.04,
+`conveyor_straight` 41 to 0, `gantry_dolly` 40 to 0.005, `block_and_tackle` 79 to 0.8,
+`planetary_gearbox` 15 to 0, `conveyor_tee` 15 to 0, `hexapod` 10 to 0.008, `conveyor_curved`
+7.7 to 0.9, `solar_concentrator` 0.39 to 0.06 (from the 30° rule), `radar_sentry` 0.004 to 0.
+The other 97 of 109 animated assets export the same bytes. The search costs under 1.5 s for
+each asset but `block_and_tackle`, which goes from 0.1 s to 3 s: 13 links on one rail.
+
+## The kernel's own output skips the crossing test, and a review rule reports it (RATIFIED by Alex 2026-12-28)
+
+This amends "A same-slab extrusion group composes in 2-D", which kept
+`csg::check_operand` strict on every operand.
+
+- **The exemption.** An operand that the CSG kernel itself made skips the crossing
+  test. It still must be closed, consistently wound, and not zero-thickness. Every
+  other operand passes the full gate. `Mesh::kernel_mark` holds a fingerprint of the
+  positions and the triangles, so an edit after the boolean ends the exemption.
+- **The result is checked.** `csg::boolean` proves that each result is closed. The
+  next boolean did that before, and a last step has no next boolean.
+- **The evidence.** With `manifold-rust` 0.10.0, 31 of 120 random weld chains were
+  refused. Without the test all 120 gave a closed result, and the volume agreed to
+  1e-5 for two orders of the union. The strict ruling rested on 0.9.2, which also
+  folded each face with two holes.
+- **It is not silent.** Alex asked for a report with the depth or the volume. The
+  review states the depth, an upper bound on the volume, and the number of triangle
+  pairs. The depth is the least move that undoes the crossing.
+- **Two severities (the implementer's choice, not ruled).** A crossing deeper than
+  1e-6 of the part's box diagonal is `W-SELF-CROSS`. A shallower one is rounding, which
+  a correct model can receive, so it is `I-SELF-CROSS` ("Zero errors and warnings is an
+  achievable state"). Six corpus parts have one, and all six are rounding: at most
+  4.6e-8 deep.
+- **Only a review measures it (2026-12-28).** `csg::to_kernel` runs `csg::crossing` on
+  a kernel output inside `csg::measuring` alone, and `review::realize_parts` is its one
+  caller. A build gives the same mesh without the test, for three reasons. `crossing`
+  reads the operand by shared reference and returns a value, so it changes no input of
+  the boolean. The value goes to the thread-local `ADMITTED` and to nothing else, so it
+  refuses no operand. `ADMITTED` has one reader, `realize_parts`, which clears it before
+  each part, so no value of an earlier build reaches a review. The closed test on each
+  operand and the full gate on every other operand stay. MEASURED: the realize of
+  `sensor_tower` went from 1573 ms to 822 ms (native). The rows of the corpus all come
+  from finished parts, so a unit test holds the case of a crossing that only an operand
+  has.
+
+## The mesh cache keys a part by its whole payload (2026-12-28)
+
+The build session of the IDE keeps the realized mesh of a part from one edit to the
+next (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
+
+- **The key is the input, not a hash of it.** `realize_part` reads the part's `geo` and
+  its exact `curves`. The key holds the text of both, and a hit compares all of it. So
+  the cache needs no invalidation, and a hit is the mesh that a new realize gives.
+  The mesh holds its record of array copies (`Mesh::copies`), so the paint of a material
+  list reads the same record after a hit. The copy limit refuses the program in the
+  evaluator, before a part exists, so it puts nothing in the store.
+- **The key holds the outer placement.** The realizer moves the operands of a boolean
+  before it cuts them, and the kernel reads f32 positions. The same shape at another
+  placement can get other low bits and other triangles. So two equal parts of one asset
+  are two entries, and the cache speeds up an edit and not a first build. To share them,
+  the realizer must cut in the frame of the part, which changes the output bytes of
+  every build. That is a separate decision.
+- **Two limits.** An entry leaves when the last 2 builds did not use it, which serves an
+  edit and its undo. The store holds at most 128 MB, and an entry larger than that is not
+  stored. The memory of a wasm instance never shrinks.
+- **Only the session reads it.** The one-call entries, the CLI and the review realize each
+  part. The review measures each boolean as it runs, so a hit would hide a crossing.
+
+## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28)
+
+A facet count that an author writes is a form, not a detail level. An author can want a
+bevel of exactly three flat cuts, as on a gem.
+
+- `bevel(r)` is one flat cut. `bevel(r, segments: 3)` is three flat faces with sharp
+  edges. No quality setting changes the count.
+- `round(r)` is the exact arc. The export chooses its facets.
+- `round(r, segments: n)` is an error that names `bevel`. An arc with three faces
+  contradicts itself.
+
+WHY: today a `bevel` with more than one segment is shaded smooth, so the count means a
+rough arc in one reading and flat faces in the other. This keeps the rider of 2026-08-15
+that an authored count is denotation. No program in `aitna/` writes a count.
+
+BUILT 2026-12-28 for `bevel` and `round`; the detail options of the export are not built. On the wire a
+`Bevel` with more than one flat cut has `faces: "flat"` (IR 7.0). The flat faces of a `bevel` meet
+in a mitre, and the arcs of a `round` meet in a ball. No argument chooses the corner.
+
+**An export with no option keeps today's detail.** A lower detail and a higher detail are
+both options. The merge of meshes is a separate option, off by default, and it combines
+materials with equal values. The plan is
+[agent-plans/2026-12-28-engine-ready-export.md](agent-plans/2026-12-28-engine-ready-export.md).
+
+## The severity of each `B-` code (RATIFIED by Alex 2026-12-28)
+
+The table is in
+[agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md).
+`W-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
+plane of the scene. BUILT 2026-12-28.
+
+- **The stage is metadata.** Each record of the JSON has `stage`: `check`, `build` or
+  `review`. The IDE reads it, not the prefix. The names `W-DETACH`, `I-CARRY` and
+  `E-DROP` each have two sources now.
+- **The ground is the lowest point of the scene, plus the contact tolerance** (the
+  implementer's choice). Many assets do not have their base at `z = 0`: that reading
+  left 56 assets with a `W-FLOAT`, and the lowest point left 46 of 77.
+- **`W-FLOAT` stays a warning.** Of the 46, 25 are probes that lay out loose pieces.
+  The other 21 have a part that touches nothing and stands on nothing.
+- **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
+
+## A side of a slab belongs to its sheet, and not to the world axes (2026-12-28)
+
+**Status: a fix of a defect (AF-171, AF-81). The spec already defined the front of a sheet.** Alex
+has not ruled on the details.
+
+- **The rule** is op-sem §3.4, "`.front` and `.back` of a slab". Each kernel realizes the sheet with
+  the transforms of the slab, and compares each face with the sheet at the nearest point.
+- **Why not a mark on each face.** A solidify can mark its faces, but a boolean kernel makes new
+  ones. The nearest point works after a cut and after a `bevel`.
+- **What changed.** No committed asset of `main` used `.front` in a `finish`, so no golden moves. A
+  curved panel now gets paint on its whole side. A side can also change its name there: the front of
+  a loft follows the order of its sections.
+
+## A closed `catmull` is a smooth loop (RATIFIED by Alex 2026-12-29)
+
+**Status: BUILT, both kernels.** The law is in op-sem §3.7.1. A list whose last point is its first
+point takes its tangents across the seam (AF-173).
+
+WHY: the author writes one closed curve, and the text has no mark that asks for a corner. The old
+rule put a corner of 60° or more at the point where the list started. So two lists of the same loop
+gave two shapes, and the author could not see why. A `polyline` still gives a corner.
+
+COST: every closed `catmull` moves. The corpus has two, `catmull_elbow_probe` and `conveyor_curved`,
+and Alex saw both before the ruling.
+The frozen polyline of the D4 migration stays frozen: `travel_path_closed_catmull_deltas.json` pins
+the 18 points of one loop that the law moves.
+
+## A moved layout lands where the author put it (RATIFIED by the user, 2026-12-28)
+
+`F |> M` poses each frame of the `FrameSet` `F` as `(M · pos, linear(M) @ rot)`. Each
+reader (`place`, `connect`, a frame binder) sees one move. Before, `place` of a moved ring
+moved it twice in both kernels, and `connect` in one (AF-61).
+
+WHY a law and not only a comparison: the two kernels had the same defect, so no
+comparison of them could find it. `grammar_freeze/generative_laws.py` checks
+`C(X |> M) = M · C(X)` in each kernel by itself.
+
+## A program with an E- code is not exported (RATIFIED by the user, 2026-12-29)
+
+`aitna export glb` runs the checker first. With one or more errors it prints each one as
+`file:line:col: CODE message`, writes no file, leaves an older output file as it is, and
+returns 1. `--json` puts the same rows in `errors`. Warnings do not stop an export, and
+`--allow-partial` does not permit an error: that option is for a lost part. The IDE and the
+Blender exporter (`aitna/bpy/export.py`) refuse in the same way.
+
+WHY: `grid(rows: 4, cols: 4, spacing: (0.5, 0.8))` has no argument `spacing:`. The export
+ignored the word, wrote a wrong model and returned 0. `compile` and `realize` stay without
+the gate: the conformance suites read a wire from programs that the checker refuses.
+
+## An export that loses a part is an ERROR (RATIFIED by the user, 2026-12-28)
+
+`aitna export glb` writes no file and returns a nonzero status when a part that the source
+declares cannot be written. It names the part, the line and the reason.
+`--allow-partial` permits the other parts, and then each lost part is a warning. The IDE
+refuses the same export, shows the same rows, and has one button for the partial file.
+
+- **∅ is not a loss.** A part that a parameter turns off denotes `∅`, and the author chose
+  that (`night_runner` and `portal_harbor_crane` have eleven such parts). A boolean that
+  leaves no material of two real operands IS a loss.
+- **A part that is a curve is a loss** (the implementer's reading): a file of meshes cannot
+  hold it.
+- **A seat that failed is a warning, `W-SEAT-DROPPED`** (the implementer's reading). The
+  part is in the file, at the place where it was built.
+
+WHY: the export printed nothing and returned 0, so an incomplete model looked finished.
+Two committed assets lose a part: `parts_drawer`, which RESEARCH keeps broken on purpose,
+and `edges_probe`, which declares six curves as parts.
+
+## A bevel belongs to its operand, and `made:` selects it (RULED by Alex 2026-12-28)
+
+A `bevel` after a boolean makes faces that lie on no operand. Rust gave them to nobody, so they kept
+the finish of the part. Blender gave each one to the face on one side of the edge, and the side
+changed with the pose of the part and with the order of the operands (AF-136).
+
+- **The default.** The faces that a `bevel` or a `round` makes belong to the operand whose edge they
+  replace, so `faces from X` includes them. "By default I would assume the cut faces get the same
+  texture and you use a cut selector if you want them different."
+- **Between two operands the FIRST one wins**: the left side of a boolean, the first item of a
+  `weld`. A corner takes the first operand around its vertex. The order of the source is the one
+  order that a pose, a param and a kernel do not change.
+- **The selector is `made:`**, with the words `bevel` and `round`: `faces(s, made: bevel)`,
+  `faces from raw(made: bevel)`. It combines with `normal:`. Another word is `E-ARG`, and a filter
+  that matches no face is `W-FINISH-EMPTY`.
+- **How it is stored.** A new face has the id `made_id(owner, op)`, one number that names both. The
+  provenance layer keeps one number per face through a boolean, so no second layer is necessary.
+  `faces from X` matches the ids of X and the ids made on them.
+- **The wire.** A provenance target gets the optional key `made`, in IR 7.0 and not in a new major. A
+  reader that ignores it paints the whole operand, which is a wrong render, so the rule asks for a
+  major. But no release holds 7.0: the last one, `cli-v0.1.0` of 2026-10-18, is older than IR 4.0.
+  Incompatible changes gather in one major before it ships, as for 4.0. The major closes with the CLI
+  release 0.2.0, so a later key of this kind needs 8.0. A reader refuses an unknown word.
+- **Not covered.** The seam of `weld(fillet:)` and the blend of `smoothmin` come from a remesh, which
+  drops the operands. `made:` has no word for them.
+
+No corpus asset changed: the finishes of all 334 files have the same areas as before.
+
+## Nothing is ignored: one table of arguments, and full words for sizes (RATIFIED by Alex 2026-12-28)
+
+Alex: "Silent ignore is awful [...] should be rejecting bad unknown keywords." This replaces the
+table of AF-96, which counted operands only.
+
+- **One table, `vocab.SIGNATURES`.** A row gives the operands, the options, the clauses and the legal
+  form of one built-in head. `gen_signatures.py` writes the Rust twin. A head with no row is an error
+  in a test, so a new head cannot start as silent.
+- **One gate, before the branch of the head**, in both checkers and both builds. An unknown name, a
+  surplus operand, an unknown clause, or one value given twice is `E-ARG`. The message gives the
+  legal names and the nearest one.
+- **The same rule for a user `fn` and a `shape`**, by name and by position (AF-114). A `let` or a
+  `part` that gets arguments is `E-CALL`, also when all of them have names.
+- **The rule has a test.** For each row, a generated test makes the wrong calls, as a call and
+  through a pipe. For each listed name it makes two calls that differ in that name alone, and the
+  results must differ. So the table cannot list a name that no kernel reads.
+- **`x |> f(a)` IS `f(x, a)`, for every head.** The builds had a second list of heads for the pipe. In
+  it `a |> weld(b)` lost `b`, and `p |> sweep() along r` lost the sweep.
+- **`corner:` and `taper:` of `bevel` and `round` are gone.** The spec listed them since the first
+  version, and no kernel ever read them. A bevel has one corner form, the one that the realizers
+  build. To accept a word and build the same shape is the defect that this ruling forbids. If a
+  second corner form comes, the name comes back with it.
+- **`min` and `max` read every argument** (AF-100). Alex: "The max issue is severe and should be fixed
+  before 0.2." They take two or more numbers. The constant folds of the checkers read them all too,
+  so a lint and the build decide on one value.
+- **A list is the only operand of `stops` and `skin`.** `stops([0, 1], 0.5)` lost the `0.5`.
+- **One value has one name in a call.** `edges(direction:, normal:)`, `mirror(axis:, normal:)` and
+  `pivot(about:, normal:)` used one of the two and dropped the other. `planar` takes `normal:` only.
+
+**The names of sizes are full words.** Alex: "The size name changes are approved. And both forms of
+hull syntax should work."
+
+- `quad` and `rect` take `width:` and `height:`, not `w:` and `h:`. `cone` takes `radius_base:` and
+  `radius_top:`, not `r_base:` and `r_top:`. An old name is `E-ARG`, and the message gives the new one.
+- New names: `extrude(height:)`, `thicken(thickness:)`, `shell(thickness:)`, `offset(distance:)`,
+  `revolve(angle:)`. The position stays legal. Both at once is `E-ARG`.
+- The wire keeps its own parameter names (`w`, `r0`), so the IR does not change.
+- `hull(a, b, …)` is legal beside `hull([a, b])`, as `weld` has both forms.
+- `size_rename.py` renames a source file and keeps its lines.
+
+**A `strut` is a profile and a thickness.** Ruled by Alex on AF-153: "yes to both, [...] strut uses
+the thickness".
+
+- `strut(box, t)` and `strut(cyl, t)` build a member of the thickness `t`. The cheatsheet had this form,
+  and both kernels ignored `t`.
+- A profile other than `box` or `cyl` is `E-ARG`. It was a box, without a message.
+- A call as the profile is `E-ARG`, and the message names `strut(cyl, <thickness>)`. Alex: "yes, make
+  the strut form an error". `strut(cyl(r, t))` used `t` and dropped `r`.
+- The profile is a word, as it is written. So `let v = cyl(r, t)` and `strut(v)` is `E-ARG` too.
+
+## An export stops at an image that does not load (RATIFIED by Alex 2026-12-29)
+
+Alex: "Yes, the glb export command should stop with an error when an image can't be loaded. Maybe
+it could get a force option to export it without the broken image. [...] But you're not going to do
+that by accident. And even with force, it would still give a big warning."
+
+This replaces the part of AF-142 that made the export warn and return 0.
+
+- **`aitna export glb`** lists every image that the model uses and that does not load, with the
+  reason and each part and channel. It returns a non-zero exit code, and it does not touch the
+  output file. This covers a channel, a decal and an image inside a composed texture.
+- **`--force`** writes the file and prints the list as a large warning. The missing-texture marker
+  stays in place of the image. A channel holds a texture or a plain value and not both, so there is
+  no plain value to use. A `normal:` channel is left out.
+- Each option covers its own fault. `--force` does not permit a lost part, `--allow-partial` does
+  not permit a broken image, and neither permits an error in the source. A program with both
+  faults lists both.
+- **The IDE** shows the same list before the download, and "Export anyway" is its `--force`.
+- `check` and `review` keep `W-TEX-IMAGE` as a warning: they write no file.
+- `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
+  them needs `--force`.

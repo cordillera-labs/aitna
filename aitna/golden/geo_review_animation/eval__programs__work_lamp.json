@@ -1,40 +1,20 @@
 {
-  "advisories": [
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base",
-        "head"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "base",
-        "upper_arm"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "lower_arm",
-        "upper_arm"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
-  "islands": 4,
+  "islands": 9,
   "ok": true,
   "parts": [
     "base",
+    "bulb",
     "head",
+    "holder",
+    "liner",
     "lower_arm",
+    "shade",
+    "turret",
     "upper_arm"
   ],
-  "pieces": 2,
+  "pieces": 1,
   "rel": "aitna/eval/programs/work_lamp.aitna",
   "shape": "work_lamp",
   "tier": "animation"

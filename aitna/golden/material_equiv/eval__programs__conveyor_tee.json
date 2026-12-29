@@ -31,7 +31,7 @@
     "junction_cap": {
       "slots": [
         {
-          "area": 0.201599994,
+          "area": 0.201600002,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.201599994
+      "total_area": 0.201600002
     },
     "left_cleats__0__cleat": {
       "slots": [
@@ -81,7 +81,7 @@
     "left_cleats__1__cleat": {
       "slots": [
         {
-          "area": 0.035799993,
+          "area": 0.0357999982,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.035799993
+      "total_area": 0.0357999982
     },
     "left_cleats__2__cleat": {
       "slots": [
@@ -131,7 +131,7 @@
     "left_cleats__3__cleat": {
       "slots": [
         {
-          "area": 0.0357999944,
+          "area": 0.0357999965,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.0357999944
+      "total_area": 0.0357999965
     },
     "left_cleats__4__cleat": {
       "slots": [
@@ -181,7 +181,7 @@
     "left_cleats__5__cleat": {
       "slots": [
         {
-          "area": 0.0358000032,
+          "area": 0.0358000077,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,7 +201,7 @@
           }
         }
       ],
-      "total_area": 0.0358000032
+      "total_area": 0.0358000077
     },
     "left_cleats__6__cleat": {
       "slots": [
@@ -231,7 +231,7 @@
     "left_cleats__7__cleat": {
       "slots": [
         {
-          "area": 0.0358000166,
+          "area": 0.0358000218,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -251,12 +251,12 @@
           }
         }
       ],
-      "total_area": 0.0358000166
+      "total_area": 0.0358000218
     },
     "left_rail_a": {
       "slots": [
         {
-          "area": 0.0669999693,
+          "area": 0.0670000085,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -276,12 +276,12 @@
           }
         }
       ],
-      "total_area": 0.0669999693
+      "total_area": 0.0670000085
     },
     "left_rail_b": {
       "slots": [
         {
-          "area": 0.067000001,
+          "area": 0.0670000011,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -301,7 +301,7 @@
           }
         }
       ],
-      "total_area": 0.067000001
+      "total_area": 0.0670000011
     },
     "out_cleats__0__cleat": {
       "slots": [
@@ -331,7 +331,7 @@
     "out_cleats__1__cleat": {
       "slots": [
         {
-          "area": 0.0358000038,
+          "area": 0.0358000081,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -351,7 +351,7 @@
           }
         }
       ],
-      "total_area": 0.0358000038
+      "total_area": 0.0358000081
     },
     "out_cleats__2__cleat": {
       "slots": [
@@ -381,7 +381,7 @@
     "out_cleats__3__cleat": {
       "slots": [
         {
-          "area": 0.0358,
+          "area": 0.03580001,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -401,7 +401,7 @@
           }
         }
       ],
-      "total_area": 0.0358
+      "total_area": 0.03580001
     },
     "out_cleats__4__cleat": {
       "slots": [
@@ -431,7 +431,7 @@
     "out_cleats__5__cleat": {
       "slots": [
         {
-          "area": 0.0358000055,
+          "area": 0.0358000075,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -451,7 +451,7 @@
           }
         }
       ],
-      "total_area": 0.0358000055
+      "total_area": 0.0358000075
     },
     "out_cleats__6__cleat": {
       "slots": [
@@ -481,7 +481,7 @@
     "out_cleats__7__cleat": {
       "slots": [
         {
-          "area": 0.0358000018,
+          "area": 0.0358000076,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -501,12 +501,12 @@
           }
         }
       ],
-      "total_area": 0.0358000018
+      "total_area": 0.0358000076
     },
     "out_rail_a": {
       "slots": [
         {
-          "area": 0.132000002,
+          "area": 0.132000016,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -526,12 +526,12 @@
           }
         }
       ],
-      "total_area": 0.132000002
+      "total_area": 0.132000016
     },
     "out_rail_b": {
       "slots": [
         {
-          "area": 0.132000002,
+          "area": 0.132000016,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -551,7 +551,7 @@
           }
         }
       ],
-      "total_area": 0.132000002
+      "total_area": 0.132000016
     },
     "right_cleats__0__cleat": {
       "slots": [
@@ -581,7 +581,7 @@
     "right_cleats__1__cleat": {
       "slots": [
         {
-          "area": 0.0358000085,
+          "area": 0.0358000127,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -601,7 +601,7 @@
           }
         }
       ],
-      "total_area": 0.0358000085
+      "total_area": 0.0358000127
     },
     "right_cleats__2__cleat": {
       "slots": [
@@ -631,7 +631,7 @@
     "right_cleats__3__cleat": {
       "slots": [
         {
-          "area": 0.0357999957,
+          "area": 0.0357999992,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -651,7 +651,7 @@
           }
         }
       ],
-      "total_area": 0.0357999957
+      "total_area": 0.0357999992
     },
     "right_cleats__4__cleat": {
       "slots": [
@@ -681,7 +681,7 @@
     "right_cleats__5__cleat": {
       "slots": [
         {
-          "area": 0.0358000023,
+          "area": 0.0358000064,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -701,7 +701,7 @@
           }
         }
       ],
-      "total_area": 0.0358000023
+      "total_area": 0.0358000064
     },
     "right_cleats__6__cleat": {
       "slots": [
@@ -731,7 +731,7 @@
     "right_cleats__7__cleat": {
       "slots": [
         {
-          "area": 0.0358000004,
+          "area": 0.0358000072,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -751,12 +751,12 @@
           }
         }
       ],
-      "total_area": 0.0358000004
+      "total_area": 0.0358000072
     },
     "right_rail_a": {
       "slots": [
         {
-          "area": 0.067000001,
+          "area": 0.0670000011,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -776,12 +776,12 @@
           }
         }
       ],
-      "total_area": 0.067000001
+      "total_area": 0.0670000011
     },
     "right_rail_b": {
       "slots": [
         {
-          "area": 0.0669999693,
+          "area": 0.0670000085,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -801,7 +801,7 @@
           }
         }
       ],
-      "total_area": 0.0669999693
+      "total_area": 0.0670000085
     }
   },
   "shape": "conveyor_tee"

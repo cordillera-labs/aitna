@@ -31,7 +31,7 @@
     "tower_a__base_ring": {
       "slots": [
         {
-          "area": 12.9392034,
+          "area": 12.9392033,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 12.9392034
+      "total_area": 12.9392033
     },
     "tower_a__beacon_top__housing": {
       "slots": [
         {
-          "area": 0.498627965,
+          "area": 0.498627422,
           "area_fraction": 1.0,
           "name": "aitna_finish.008",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.498627965
+      "total_area": 0.498627422
     },
     "tower_a__beacon_top__lens": {
       "slots": [
         {
-          "area": 0.280478101,
+          "area": 0.280478,
           "area_fraction": 1.0,
           "name": "aitna_finish.009",
           "pbr": {
@@ -105,12 +105,12 @@
           }
         }
       ],
-      "total_area": 0.280478101
+      "total_area": 0.280478
     },
     "tower_a__beacon_top__stalk": {
       "slots": [
         {
-          "area": 0.162552141,
+          "area": 0.162552085,
           "area_fraction": 1.0,
           "name": "aitna_finish.008",
           "pbr": {
@@ -130,12 +130,12 @@
           }
         }
       ],
-      "total_area": 0.162552141
+      "total_area": 0.162552085
     },
     "tower_a__chimney": {
       "slots": [
         {
-          "area": 113.424923,
+          "area": 113.424922,
           "area_fraction": 1.0,
           "name": "aitna_finish.004",
           "pbr": {
@@ -155,12 +155,12 @@
           }
         }
       ],
-      "total_area": 113.424923
+      "total_area": 113.424922
     },
     "tower_a__crown_lip": {
       "slots": [
         {
-          "area": 4.61206839,
+          "area": 4.612068,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -180,13 +180,13 @@
           }
         }
       ],
-      "total_area": 4.61206839
+      "total_area": 4.612068
     },
     "tower_a__hazard_collar": {
       "slots": [
         {
-          "area": 6.44841101,
-          "area_fraction": 0.500000032,
+          "area": 6.44841174,
+          "area_fraction": 0.500000005,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -205,8 +205,8 @@
           }
         },
         {
-          "area": 6.44841019,
-          "area_fraction": 0.499999968,
+          "area": 6.44841161,
+          "area_fraction": 0.499999995,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -225,12 +225,12 @@
           }
         }
       ],
-      "total_area": 12.8968212
+      "total_area": 12.8968233
     },
     "tower_a__pipe_band_a": {
       "slots": [
         {
-          "area": 2.51951716,
+          "area": 2.5195174,
           "area_fraction": 1.0,
           "name": "aitna_finish.007",
           "pbr": {
@@ -250,12 +250,12 @@
           }
         }
       ],
-      "total_area": 2.51951716
+      "total_area": 2.5195174
     },
     "tower_a__pipe_band_b": {
       "slots": [
         {
-          "area": 2.09786188,
+          "area": 2.09786173,
           "area_fraction": 1.0,
           "name": "aitna_finish.007",
           "pbr": {
@@ -275,12 +275,12 @@
           }
         }
       ],
-      "total_area": 2.09786188
+      "total_area": 2.09786173
     },
     "tower_a__pipe_band_c": {
       "slots": [
         {
-          "area": 2.15623799,
+          "area": 2.15623783,
           "area_fraction": 1.0,
           "name": "aitna_finish.007",
           "pbr": {
@@ -300,12 +300,12 @@
           }
         }
       ],
-      "total_area": 2.15623799
+      "total_area": 2.15623783
     },
     "tower_a__walkway_high": {
       "slots": [
         {
-          "area": 7.72077345,
+          "area": 7.7207727,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -325,12 +325,12 @@
           }
         }
       ],
-      "total_area": 7.72077345
+      "total_area": 7.7207727
     },
     "tower_a__walkway_low": {
       "slots": [
         {
-          "area": 7.84356649,
+          "area": 7.84356661,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -350,12 +350,12 @@
           }
         }
       ],
-      "total_area": 7.84356649
+      "total_area": 7.84356661
     },
     "tower_a__walkway_mid": {
       "slots": [
         {
-          "area": 6.99360621,
+          "area": 6.99360566,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -375,7 +375,7 @@
           }
         }
       ],
-      "total_area": 6.99360621
+      "total_area": 6.99360566
     },
     "tower_b__base_ring": {
       "slots": [
@@ -405,7 +405,7 @@
     "tower_b__beacon_top__housing": {
       "slots": [
         {
-          "area": 0.498627423,
+          "area": 0.498627428,
           "area_fraction": 1.0,
           "name": "aitna_finish.014",
           "pbr": {
@@ -425,12 +425,12 @@
           }
         }
       ],
-      "total_area": 0.498627423
+      "total_area": 0.498627428
     },
     "tower_b__beacon_top__lens": {
       "slots": [
         {
-          "area": 0.280478,
+          "area": 0.280477912,
           "area_fraction": 1.0,
           "name": "aitna_finish.015",
           "pbr": {
@@ -454,12 +454,12 @@
           }
         }
       ],
-      "total_area": 0.280478
+      "total_area": 0.280477912
     },
     "tower_b__beacon_top__stalk": {
       "slots": [
         {
-          "area": 0.16255256,
+          "area": 0.162552296,
           "area_fraction": 1.0,
           "name": "aitna_finish.014",
           "pbr": {
@@ -479,12 +479,12 @@
           }
         }
       ],
-      "total_area": 0.16255256
+      "total_area": 0.162552296
     },
     "tower_b__chimney": {
       "slots": [
         {
-          "area": 81.7306417,
+          "area": 81.7306422,
           "area_fraction": 1.0,
           "name": "aitna_finish.010",
           "pbr": {
@@ -504,12 +504,12 @@
           }
         }
       ],
-      "total_area": 81.7306417
+      "total_area": 81.7306422
     },
     "tower_b__crown_lip": {
       "slots": [
         {
-          "area": 3.89701806,
+          "area": 3.89701786,
           "area_fraction": 1.0,
           "name": "aitna_finish.011",
           "pbr": {
@@ -529,13 +529,13 @@
           }
         }
       ],
-      "total_area": 3.89701806
+      "total_area": 3.89701786
     },
     "tower_b__hazard_collar": {
       "slots": [
         {
-          "area": 5.66825496,
-          "area_fraction": 0.499999994,
+          "area": 5.66825457,
+          "area_fraction": 0.499999995,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -554,8 +554,8 @@
           }
         },
         {
-          "area": 5.6682551,
-          "area_fraction": 0.500000006,
+          "area": 5.66825468,
+          "area_fraction": 0.500000005,
           "name": "aitna_finish.003",
           "pbr": {
             "alpha": 1.0,
@@ -574,12 +574,12 @@
           }
         }
       ],
-      "total_area": 11.3365101
+      "total_area": 11.3365093
     },
     "tower_b__pipe_band_a": {
       "slots": [
         {
-          "area": 2.12643047,
+          "area": 2.12643022,
           "area_fraction": 1.0,
           "name": "aitna_finish.013",
           "pbr": {
@@ -599,12 +599,12 @@
           }
         }
       ],
-      "total_area": 2.12643047
+      "total_area": 2.12643022
     },
     "tower_b__pipe_band_b": {
       "slots": [
         {
-          "area": 1.77224059,
+          "area": 1.77224014,
           "area_fraction": 1.0,
           "name": "aitna_finish.013",
           "pbr": {
@@ -624,12 +624,12 @@
           }
         }
       ],
-      "total_area": 1.77224059
+      "total_area": 1.77224014
     },
     "tower_b__pipe_band_c": {
       "slots": [
         {
-          "area": 1.82127616,
+          "area": 1.82127598,
           "area_fraction": 1.0,
           "name": "aitna_finish.013",
           "pbr": {
@@ -649,12 +649,12 @@
           }
         }
       ],
-      "total_area": 1.82127616
+      "total_area": 1.82127598
     },
     "tower_b__walkway_high": {
       "slots": [
         {
-          "area": 6.83653345,
+          "area": 6.83653303,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -674,12 +674,12 @@
           }
         }
       ],
-      "total_area": 6.83653345
+      "total_area": 6.83653303
     },
     "tower_b__walkway_low": {
       "slots": [
         {
-          "area": 6.93968131,
+          "area": 6.93967994,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -699,12 +699,12 @@
           }
         }
       ],
-      "total_area": 6.93968131
+      "total_area": 6.93967994
     },
     "tower_b__walkway_mid": {
       "slots": [
         {
-          "area": 6.22571473,
+          "area": 6.22571344,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -724,7 +724,7 @@
           }
         }
       ],
-      "total_area": 6.22571473
+      "total_area": 6.22571344
     }
   },
   "shape": "cooling_towers"

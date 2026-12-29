@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 7,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [
     {
@@ -146,8 +146,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -159,14 +159,14 @@
         ],
         "emission_strength": 4.1,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -180,8 +180,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -193,14 +193,14 @@
         ],
         "emission_strength": 5.1773658676541086,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m1",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -214,8 +214,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -227,14 +227,14 @@
         ],
         "emission_strength": 6.124784909883601,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m2",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -248,8 +248,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -261,14 +261,14 @@
         ],
         "emission_strength": 6.827983878778161,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m3",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -282,8 +282,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -295,14 +295,14 @@
         ],
         "emission_strength": 7.202146207938962,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -316,8 +316,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -329,14 +329,14 @@
         ],
         "emission_strength": 7.202142189503816,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m5",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -350,8 +350,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -363,14 +363,14 @@
         ],
         "emission_strength": 6.827972308157547,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m6",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -384,8 +384,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -397,14 +397,14 @@
         ],
         "emission_strength": 6.124767182671592,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m7",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -418,8 +418,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -429,16 +429,16 @@
           0.7,
           1.0
         ],
-        "emission_strength": 5.177344122023997,
+        "emission_strength": 5.177344122023995,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m8",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -452,8 +452,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -465,14 +465,14 @@
         ],
         "emission_strength": 4.099976858807849,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m9",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -486,8 +486,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -499,14 +499,14 @@
         ],
         "emission_strength": 3.0226123867739236,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m10",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -520,8 +520,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -531,16 +531,16 @@
           0.7,
           1.0
         ],
-        "emission_strength": 2.0751973630136655,
+        "emission_strength": 2.075197363013666,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m11",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -554,8 +554,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -567,14 +567,14 @@
         ],
         "emission_strength": 1.3720045507484548,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m12",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -588,8 +588,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -601,14 +601,14 @@
         ],
         "emission_strength": 0.9978497737933122,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m13",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -622,8 +622,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -635,14 +635,14 @@
         ],
         "emission_strength": 0.9978618290987536,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m14",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -656,8 +656,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -669,14 +669,14 @@
         ],
         "emission_strength": 1.372039262610294,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m15",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -690,8 +690,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -701,16 +701,16 @@
           0.7,
           1.0
         ],
-        "emission_strength": 2.0752505446496916,
+        "emission_strength": 2.075250544649694,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m16",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -724,8 +724,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.35,
           0.85
@@ -737,14 +737,14 @@
         ],
         "emission_strength": 3.022677623664261,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.3,
         "mid": "m17",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -758,23 +758,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.06,
           0.07,
           0.09
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.8,
         "mid": "m18",
         "name": null,
         "normal": null,
         "roughness": 0.5,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -821,29 +821,34 @@
           "$": "Prim",
           "kind": "cyl",
           "params": {
-            "h": 0.16,
-            "r": 0.7
+            "h": [
+              "rat",
+              "4/25"
+            ],
+            "r": [
+              "rat",
+              "7/10"
+            ]
           }
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.08,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "2/25"
+              ]
+            ]
           ]
         }
       },
@@ -910,60 +915,88 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.1,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "scale",
+                [
+                  "rat",
+                  "1"
+                ],
+                [
+                  "rat",
+                  "1"
+                ],
+                [
+                  "rat",
+                  "11/10"
+                ]
+              ]
             ]
           }
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            2.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::0__stem",
       "instance": "bars",
@@ -1016,14 +1049,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -1040,7 +1091,7 @@
               0.0,
               0.0,
               0.0,
-              1.3770369373967708,
+              1.377036937396771,
               0.0,
               0.0,
               0.0,
@@ -1051,25 +1102,90 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            0.9396926207859084,
-            -0.3420201433256687,
-            0.0,
-            1.8793852415718169,
-            0.3420201433256687,
-            0.9396926207859084,
-            0.0,
-            0.6840402866513374,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "1/18"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::1__stem",
       "instance": "bars",
@@ -1122,14 +1238,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -1146,7 +1280,7 @@
               0.0,
               0.0,
               0.0,
-              1.6206589768272117,
+              1.620658976827212,
               0.0,
               0.0,
               0.0,
@@ -1157,25 +1291,124 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            0.766044443118978,
-            -0.6427876096865393,
-            0.0,
-            1.532088886237956,
-            0.6427876096865393,
-            0.766044443118978,
-            0.0,
-            1.2855752193730785,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "1/9"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::2__stem",
       "instance": "bars",
@@ -1228,14 +1461,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -1263,25 +1514,46 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            0.5000000000000001,
-            -0.8660254037844386,
-            0.0,
-            1.0000000000000002,
-            0.8660254037844386,
-            0.5000000000000001,
-            0.0,
-            1.7320508075688772,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "mul",
+                [
+                  "rat",
+                  "1"
+                ],
+                [
+                  "sqrt",
+                  [
+                    "rat",
+                    "3"
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "1/6"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::3__stem",
       "instance": "bars",
@@ -1334,14 +1606,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -1369,25 +1659,124 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            0.17364817766693041,
-            -0.984807753012208,
-            0.0,
-            0.34729635533386083,
-            0.984807753012208,
-            0.17364817766693041,
-            0.0,
-            1.969615506024416,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "2/9"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::4__stem",
       "instance": "bars",
@@ -1440,14 +1829,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -1475,25 +1882,124 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            -0.1736481776669303,
-            -0.984807753012208,
-            0.0,
-            -0.3472963553338606,
-            0.984807753012208,
-            -0.1736481776669303,
-            0.0,
-            1.969615506024416,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "5/18"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::5__stem",
       "instance": "bars",
@@ -1546,14 +2052,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -1581,25 +2105,46 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            -0.4999999999999998,
-            -0.8660254037844387,
-            0.0,
-            -0.9999999999999996,
-            0.8660254037844387,
-            -0.4999999999999998,
-            0.0,
-            1.7320508075688774,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "mul",
+                [
+                  "rat",
+                  "1"
+                ],
+                [
+                  "sqrt",
+                  [
+                    "rat",
+                    "3"
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "1/3"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::6__stem",
       "instance": "bars",
@@ -1652,14 +2197,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -1687,25 +2250,124 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            -0.7660444431189779,
-            -0.6427876096865395,
-            0.0,
-            -1.5320888862379558,
-            0.6427876096865395,
-            -0.7660444431189779,
-            0.0,
-            1.285575219373079,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "7/18"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::7__stem",
       "instance": "bars",
@@ -1758,14 +2420,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -1782,7 +2462,7 @@
               0.0,
               0.0,
               0.0,
-              1.3770313456633134,
+              1.3770313456633132,
               0.0,
               0.0,
               0.0,
@@ -1793,25 +2473,90 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            -0.9396926207859083,
-            -0.3420201433256689,
-            0.0,
-            -1.8793852415718166,
-            0.3420201433256689,
-            -0.9396926207859083,
-            0.0,
-            0.6840402866513378,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "4/9"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::8__stem",
       "instance": "bars",
@@ -1864,14 +2609,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -1899,25 +2662,36 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            -1.0,
-            -1.2246467991473532e-16,
-            0.0,
-            -2.0,
-            1.2246467991473532e-16,
-            -1.0,
-            0.0,
-            2.4492935982947064e-16,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "-2"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "1/2"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::9__stem",
       "instance": "bars",
@@ -1970,14 +2744,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -2005,25 +2797,90 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            -0.9396926207859084,
-            0.34202014332566866,
-            0.0,
-            -1.8793852415718169,
-            -0.34202014332566866,
-            -0.9396926207859084,
-            0.0,
-            -0.6840402866513373,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "5/9"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::10__stem",
       "instance": "bars",
@@ -2076,14 +2933,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -2100,7 +2975,7 @@
               0.0,
               0.0,
               0.0,
-              0.5793364647749426,
+              0.5793364647749428,
               0.0,
               0.0,
               0.0,
@@ -2111,25 +2986,124 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            -0.7660444431189783,
-            0.6427876096865389,
-            0.0,
-            -1.5320888862379567,
-            -0.6427876096865389,
-            -0.7660444431189783,
-            0.0,
-            -1.2855752193730778,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "11/18"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::11__stem",
       "instance": "bars",
@@ -2182,14 +3156,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -2217,25 +3209,46 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            -0.5000000000000004,
-            0.8660254037844385,
-            0.0,
-            -1.0000000000000009,
-            -0.8660254037844385,
-            -0.5000000000000004,
-            0.0,
-            -1.732050807568877,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "mul",
+                [
+                  "rat",
+                  "-1"
+                ],
+                [
+                  "sqrt",
+                  [
+                    "rat",
+                    "3"
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "2/3"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::12__stem",
       "instance": "bars",
@@ -2288,14 +3301,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -2323,25 +3354,124 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            -0.17364817766693033,
-            0.984807753012208,
-            0.0,
-            -0.34729635533386066,
-            -0.984807753012208,
-            -0.17364817766693033,
-            0.0,
-            -1.969615506024416,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "13/18"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::13__stem",
       "instance": "bars",
@@ -2394,14 +3524,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -2429,25 +3577,124 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            0.17364817766692997,
-            0.9848077530122081,
-            0.0,
-            0.34729635533385994,
-            -0.9848077530122081,
-            0.17364817766692997,
-            0.0,
-            -1.9696155060244163,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "7/9"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::14__stem",
       "instance": "bars",
@@ -2500,14 +3747,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -2535,25 +3800,46 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            0.49999999999999933,
-            0.866025403784439,
-            0.0,
-            0.9999999999999987,
-            -0.866025403784439,
-            0.49999999999999933,
-            0.0,
-            -1.732050807568878,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "mul",
+                [
+                  "rat",
+                  "-1"
+                ],
+                [
+                  "sqrt",
+                  [
+                    "rat",
+                    "3"
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "5/6"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::15__stem",
       "instance": "bars",
@@ -2606,14 +3892,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -2630,7 +3934,7 @@
               0.0,
               0.0,
               0.0,
-              0.5793501400527779,
+              0.5793501400527784,
               0.0,
               0.0,
               0.0,
@@ -2641,25 +3945,124 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            0.7660444431189778,
-            0.6427876096865396,
-            0.0,
-            1.5320888862379556,
-            -0.6427876096865396,
-            0.7660444431189778,
-            0.0,
-            -1.2855752193730792,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "8/9"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::16__stem",
       "instance": "bars",
@@ -2712,14 +4115,32 @@
             "kind": "box",
             "params": {
               "max": [
-                0.14,
-                0.14,
-                1.0
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
               ],
               "min": [
-                -0.14,
-                -0.14,
-                0.0
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             }
           },
@@ -2747,25 +4168,90 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            0.9396926207859084,
-            0.3420201433256686,
-            0.0,
-            1.8793852415718169,
-            -0.3420201433256686,
-            0.9396926207859084,
-            0.0,
-            -0.6840402866513372,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "17/18"
+                ]
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "bars::17__stem",
       "instance": "bars",

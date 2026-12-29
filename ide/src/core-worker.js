@@ -1,12 +1,20 @@
 // Web Worker: the whole Aitna core, off the main thread.
 //
-// The IDE runs TWO instances of this file (see `main.js`):
+// The IDE runs THREE instances of this file (see `main.js`):
 //
-//   * the COMPILE worker — `check`, `ir`, `tracks`. Every keystroke lands here,
-//     so it must never wait behind anything.
-//   * the BUILD worker — `realize`. One build can run for seconds on a heavy
-//     sweep or boolean asset, and a wasm module is single-threaded, so a build
-//     sharing the compile worker would stall diagnostics for its whole run.
+//   * the COMPILE worker — `check` (and `ir`, `tracks` when the bundle has no
+//     build session). Every keystroke lands here, so it must never wait
+//     behind anything.
+//   * the BUILD worker — the build session (`session_*`, below): one compile
+//     for each edit gives the IR, the tracks and the realize stages. One build
+//     can run for seconds on a heavy sweep or boolean asset, and a wasm module
+//     is single-threaded, so a build sharing the compile worker would stall
+//     diagnostics for its whole run.
+//
+//   * the REVIEW worker — the geometry review (`review`). It starts after the
+//     final frame of a build, realizes every part again and can run for
+//     seconds, so it must delay neither the diagnostics nor the next build.
+//     Its worker spawns with the first review.
 //
 // One module worker per (re)spawn, `type: "module"` so it can `import` the
 // wasm-bindgen ES-module bundle (rust/aitna-wasm/build-wasm.sh → ide/src/wasm/).
@@ -18,14 +26,42 @@
 //   op "realize"  { source, path, params, overlays, target }
 //   op "check"    { source, path, overlays, styles }
 //   op "ir"       { source, path, params, overlays }
-//   op "tracks"   { source, path, overlays, samples }
+//   op "tracks"   { source, path, params, overlays, samples }
+//   op "review"   { source, path, params, overlays, tier } — the
+//                 `aitna review --json` envelope: `advisories`, and `not_run`,
+//                 the rules this core did not complete
 //   op "probe"    { source, line, col }
 //   op "rewrite"  { source, rewriteOp, body }
 //   op "edit"     { source, editOp, body, path, overlays }
 //   op "synthesize" { source, path, part, point, normal, shape, params, overlays }
 //   op "outline"  { source }
 //   op "instance_records" { source, path, params, overlays }
+//   op "clip_keys" { duration, grid, keys } — the key count of an export
 //   op "version"  {}
+//
+//   The BUILD SESSION ops (the build worker; see `sessionOp` below):
+//   op "supersede"       { gen }   — a newer build started; drop older ones
+//   op "session_open"    { gen, source, path, params, overlays } — compile
+//                        once, answer the `ir` envelope
+//   op "session_motion_step" { gen } — make some of the joint rests that the
+//                        tracks and the clip read, at most one compile;
+//                        answers `{ more }`
+//   op "session_jump_step" { gen } — search the tracks for the jumps of the
+//                        joints, at most one compile; `value.more` as above.
+//                        `session_tracks` then has two samples at each jump
+//   op "session_tracks"  { gen, samples } — the `tracks` envelope
+//   op "session_realize" { gen, stage: "rest" | "mesh" | "preview" | "full",
+//                        target, size }
+//   op "session_bake_begin"  { gen, target } — plan the STAGED full bake;
+//                        answers `{ steps }`
+//   op "session_bake_step"   { gen, index } — bake the rasters of material `index`
+//   op "session_bake_finish" { gen, target } — the realize reply of the full GLB
+//   op "session_close"   { gen }
+//   A session op of a generation older than the newest one seen answers
+//   `{ id, ok: false, stale: true, error: "stale build" }`.
+//
+//   `params` values are JSON numbers (INEXACT) or rational strings ("1/10",
+//   exact; `aitna_core::compile::params_from_json`).
 //
 //   `overlays` is `{ "<path>": "<source>", … }` — the workspace map (see
 //   `getOverlays()` in main.js). wasm has no filesystem, so this map IS the
@@ -36,8 +72,14 @@
 //   omitted or empty means `generic`, the core-glTF floor.
 //
 // Message out (always exactly one reply per request `id`):
-//   realize: { id, ok: true, buf: ArrayBuffer /* transferred */, review }
+//   realize: { id, ok: true, buf: ArrayBuffer /* transferred */, review, timings, final }
+//            (`final` is false for a session preview: never export it)
 //   others:  { id, ok: true, value: <the parsed envelope> }
+//
+//   `timings` (realize) and `value.timings` (check, ir, tracks) are the core's
+//   stage record (`aitna_core::timings`): `{ total_ms, unstaged_ms,
+//   stages: [{ stage, ms, calls }], spans: [{ stage, label, ms, self_ms }] }`.
+//   They are a measurement; nothing in the IDE's output reads them.
 //   failure: { id, ok: false, error: "<reason>" }
 //
 // Never throws back across the boundary: every failure — module load, malformed
@@ -57,7 +99,7 @@ function ensureInit() {
   return initPromise;
 }
 
-function realize(mod, { source, path, params, overlays, target }) {
+function realize(mod, { source, path, params, overlays, target, keys }) {
   const out = mod.realize_glb_with_overlays(
     source,
     path,
@@ -65,15 +107,29 @@ function realize(mod, { source, path, params, overlays, target }) {
     JSON.stringify(overlays || {}),
     undefined,             // clips_json — the IDE builds the whole-asset loop
     target || "generic",
+    keys ? JSON.stringify(keys) : undefined,
   );
+  return realizeReply(out);
+}
+
+// The reply for one `RealizeOut` (the one-call realize or a session stage).
+// `final` is `false` for a PREVIEW of the build session (the untextured mesh
+// or the small preview bake): the IDE shows it and never exports it.
+function realizeReply(out) {
   const review = JSON.parse(out.review());
   const glb = out.glb();
+  // An older bundle has no `timings` accessor; the record is then absent.
+  let timings = null;
+  if (typeof out.timings === "function") {
+    try { timings = JSON.parse(out.timings()); } catch { timings = null; }
+  }
+  const final = typeof out.is_final === "function" ? out.is_final() : true;
   out.free();
   if (review.error || !glb.length) {
     return { ok: false, error: review.error || "the realizer produced no mesh" };
   }
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
-    code: "B-SKIP", msg: p.error, parts: [p.name],
+    code: "E-DROP", stage: "build", msg: p.error, parts: [p.name], line: p.line || 0,
   }));
   // The realizer's OWN advisories — the `W-ANIM-*` set (`aitna-wasm/src/realize.rs`)
   // that says which declared channels the exported clip does not carry. This
@@ -85,6 +141,7 @@ function realize(mod, { source, path, params, overlays, target }) {
   for (const a of review.advisories || []) {
     advisories.push({
       code: a.code,
+      stage: a.stage,
       msg: a.message || a.msg || "",
       parts: Array.isArray(a.parts) ? a.parts : [],
       channel: a.channel || "",
@@ -93,6 +150,8 @@ function realize(mod, { source, path, params, overlays, target }) {
   return {
     ok: true,
     buf: glb.buffer,
+    timings,
+    final,
     // `target` carries the TARGET CONSUMER PROFILE the realizer actually used
     // (`aitna_core::profile`) — the IDE's export path states which profile
     // built the file from THIS, not from the dropdown's live value, so the
@@ -103,14 +162,147 @@ function realize(mod, { source, path, params, overlays, target }) {
     // channels has NO node clip, so this field is absent — that absence is the
     // fact the staged preview reports.
     review: {
-      parts: review.parts.length,
+      parts: review.parts.filter((p) => !p.error).length,      // the parts in the file
       advisories,
       target: review.target || null,
       animation: review.animation || null,
+      // What a first frame leaves out (`BuildSession::realize_rest`).
+      omits: review.omits || [],
+      // Each image that does not load, with the parts and channels that use it.
+      failedImages: review.failed_images || [],
     },
     transfer: [glb.buffer],
   };
 }
+
+// ---- the build session (live-edit plan, step 2) -----------------------------
+// ONE `BuildSession` (rust/aitna-wasm/src/realize/session.rs) per build: it
+// compiles the source once, and the IR, the tracks and every realize stage
+// read that one compile. The main thread numbers each build with a
+// GENERATION; a session op names the generation it belongs to.
+//
+// `latestGen` is the newest generation this worker has seen. A message of an
+// older generation is STALE: the worker drops it without running it and
+// answers `{ ok: false, stale: true }`. The worker reads its messages one at a
+// time, so it checks the generation between stages: a stage that already runs
+// runs to its end, and the next stage of a stale build does not start. The
+// worker is never terminated for this — a respawn loads the wasm again, which
+// is slow.
+let session = null;        // { gen, s: BuildSession }
+let latestGen = 0;
+
+function noteGeneration(gen) {
+  if (typeof gen !== "number") return;
+  if (gen > latestGen) latestGen = gen;
+  if (session && session.gen < latestGen) {
+    session.s.free();
+    session = null;
+  }
+}
+
+// The session of generation `gen`, or null when that build is stale or has
+// no session (a respawned worker holds none).
+function sessionOf(gen) {
+  return session && session.gen === gen ? session.s : null;
+}
+
+const STALE = { ok: false, stale: true, error: "stale build" };
+
+// The sum of stage records (`aitna_core::timings`): the bake steps of a
+// staged full bake and the finish read as one record, like the one-call
+// realize. Spans keep their order, the steps first.
+function mergeTimings(finish, steps) {
+  const stages = new Map();
+  for (const rec of [...steps, finish]) {
+    for (const st of rec.stages || []) {
+      const have = stages.get(st.stage) || { stage: st.stage, ms: 0, calls: 0 };
+      have.ms += st.ms;
+      have.calls += st.calls;
+      stages.set(st.stage, have);
+    }
+  }
+  const sum = (k) => [...steps, finish].reduce((a, r) => a + (r[k] || 0), 0);
+  return {
+    ...finish,
+    total_ms: sum("total_ms"),
+    unstaged_ms: sum("unstaged_ms"),
+    stages: [...stages.values()],
+    spans: [...steps, finish].flatMap((r) => r.spans || []),
+    joint_rests: {
+      shared: [...steps, finish].reduce((a, r) => a + (r.joint_rests?.shared || 0), 0),
+      alone: [...steps, finish].reduce((a, r) => a + (r.joint_rests?.alone || 0), 0),
+    },
+  };
+}
+
+// One session op. Returns the reply body, or `{ json }` for an envelope that
+// the common path below parses.
+function sessionOp(mod, msg) {
+  const { op, gen } = msg;
+  noteGeneration(gen);
+  if (op === "supersede") return { ok: true, value: { gen: latestGen } };
+  if (gen < latestGen) return STALE;
+  if (op === "session_open") {
+    if (session) { session.s.free(); session = null; }
+    const s = new mod.BuildSession(msg.source, msg.path, JSON.stringify(msg.params || {}),
+      JSON.stringify(msg.overlays || {}));
+    session = { gen, s };
+    return { json: s.ir_wire() };
+  }
+  const s = sessionOf(gen);
+  if (op === "session_close") {
+    if (s) { s.free(); session = null; }
+    return { ok: true, value: {} };
+  }
+  if (!s) return STALE;
+  // The motion (the tracks and the clip) is STAGED as the full bake below is: one
+  // message for each compile, so a newer edit waits for at most one.
+  if (op === "session_motion_step") {
+    const t = s.motion_step();
+    if (t) (session.motionTimings ||= []).push(JSON.parse(t));
+    return { ok: true, value: { more: !!t } };
+  }
+  if (op === "session_jump_step") return { ok: true, value: { more: !!s.jump_step?.() } };
+  if (op === "session_tracks") {
+    const value = JSON.parse(s.channel_tracks(msg.samples || 0));
+    if (value.error) return { ok: false, error: value.error };
+    if (value.timings) value.timings = mergeTimings(value.timings, session.motionTimings || []);
+    return { ok: true, value };
+  }
+  // The STAGED full bake (live-edit plan, step 2 follow-up): `begin` plans it
+  // and returns the stage count, each `step` bakes ONE material, and `finish`
+  // writes the GLB, whose bytes equal those of `session_realize` "full". Each
+  // op is a message of its own, so the generation check above runs between
+  // two materials: a newer edit waits for at most one material bake.
+  if (op === "session_bake_begin") {
+    session.bakeTimings = [];
+    return { ok: true, value: { steps: s.bake_begin(msg.target || "generic") } };
+  }
+  if (op === "session_bake_step") {
+    const t = s.bake_step(msg.index);
+    if (t) (session.bakeTimings ||= []).push(JSON.parse(t));
+    return { ok: true, value: {} };
+  }
+  if (op === "session_bake_finish") {
+    const reply = realizeReply(s.bake_finish(msg.target || "generic"));
+    if (reply.ok && reply.timings) {
+      reply.timings = mergeTimings(reply.timings, session.bakeTimings || []);
+    }
+    return reply;
+  }
+  if (op === "session_realize") {
+    const target = msg.target || "generic";
+    const out = msg.stage === "rest" ? s.realize_rest(target)
+      : msg.stage === "mesh" ? s.realize_mesh(target)
+      : msg.stage === "preview" ? s.realize_preview(target, msg.size)
+      : s.realize_full(target);
+    return realizeReply(out);
+  }
+  return { ok: false, error: `unknown op ${op}` };
+}
+
+const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_jump_step", "session_tracks",
+  "session_realize", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 self.onmessage = async (ev) => {
   const msg = ev.data || {};
@@ -124,15 +316,27 @@ self.onmessage = async (ev) => {
       return;
     }
     let json;
-    if (op === "check") {
+    if (SESSION_OPS.has(op)) {
+      const r = sessionOp(mod, msg);
+      if (!("json" in r)) {
+        const { transfer, ...body } = r;
+        self.postMessage({ id, ...body }, transfer || []);
+        return;
+      }
+      json = r.json;
+    } else if (op === "check") {
       json = mod.check_module(msg.source, msg.path, JSON.stringify(msg.overlays || {}),
         msg.styles || "");
     } else if (op === "ir") {
       json = mod.ir_wire(msg.source, msg.path, JSON.stringify(msg.params || {}),
         JSON.stringify(msg.overlays || {}));
     } else if (op === "tracks") {
-      json = mod.channel_tracks(msg.source, msg.path, JSON.stringify(msg.overlays || {}),
+      json = mod.channel_tracks(msg.source, msg.path, JSON.stringify(msg.params || {}),
+        JSON.stringify(msg.overlays || {}),
         msg.samples || 0);
+    } else if (op === "review") {
+      json = mod.review_module(msg.source, msg.path, JSON.stringify(msg.params || {}),
+        JSON.stringify(msg.overlays || {}), msg.tier || "standard");
     } else if (op === "outline") {
       // Parse-only, so it takes the source alone: the reference handler
       // (`service.py::_outline`) ignores the `path` the IDE used to send.
@@ -155,9 +359,14 @@ self.onmessage = async (ev) => {
       json = mod.synthesize(msg.source, msg.path, msg.part, JSON.stringify(msg.point),
         JSON.stringify(msg.normal || null), msg.shape || "", JSON.stringify(msg.params || {}),
         JSON.stringify(msg.overlays || {}));
+    } else if (op === "clip_keys") {
+      const count = mod.clip_keys(msg.duration, msg.grid, JSON.stringify(msg.keys));
+      self.postMessage({ id, ok: true, value: { count } });
+      return;
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
-        realize_arity: mod.realize_glb_with_overlays.length } });
+        realize_arity: mod.realize_glb_with_overlays.length,
+        session: typeof mod.BuildSession?.prototype?.realize_rest === "function" } });
       return;
     } else {
       self.postMessage({ id, ok: false, error: `unknown op ${op}` });

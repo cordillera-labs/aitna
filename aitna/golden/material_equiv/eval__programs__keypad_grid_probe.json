@@ -31,7 +31,7 @@
     "keys__0__pad": {
       "slots": [
         {
-          "area": 0.00202399858,
+          "area": 0.00202400009,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.00202399858
+      "total_area": 0.00202400009
     },
     "keys__1__pad": {
       "slots": [
         {
-          "area": 0.00202400015,
+          "area": 0.00202400114,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.00202400015
+      "total_area": 0.00202400114
     },
     "keys__2__pad": {
       "slots": [
         {
-          "area": 0.00202399858,
+          "area": 0.00202400009,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.00202399858
+      "total_area": 0.00202400009
     },
     "keys__3__pad": {
       "slots": [
         {
-          "area": 0.00202400015,
+          "area": 0.00202400114,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.00202400015
+      "total_area": 0.00202400114
     }
   },
   "shape": "keypad_grid_probe"

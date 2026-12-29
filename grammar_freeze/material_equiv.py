@@ -722,6 +722,13 @@ def _texture_info(sock, depth: int = 0) -> dict:
     node = sock.links[0].from_node
     idn = node.bl_idname
 
+    if getattr(node, "label", "").startswith("aitna_tex_"):
+        # a composed texture (`render.py::_tex_tree_color_socket`, TEX_TREE_PREFIX):
+        # every operation node carries the prefix. No one-leaf summary: the kind
+        # `finish.rs::channel` writes for every `TexOp`. It is read BEFORE the
+        # MULTIPLY_ADD and MapRange arms, which a `remap` or `smoothstep` node
+        # would otherwise match as a leaf's `range:` or as `dots`.
+        return {"kind": "tree", "scale": None, "colors": None}
     if idn == "ShaderNodeVectorMath" and getattr(node, "operation", "") == "MULTIPLY_ADD":
         d = list(node.inputs[1].default_value)[0]
         lo = list(node.inputs[2].default_value)[0]
@@ -745,6 +752,12 @@ def _texture_info(sock, depth: int = 0) -> dict:
             inner["colors"] = [[round(x, 6) for x in list(a.default_value)[:3]],
                                [round(x, 6) for x in list(b.default_value)[:3]]]
         return inner
+    if idn == "ShaderNodeTexImage" and getattr(node, "label", "") == "aitna_bake" \
+            and "aitna_texture" in node:
+        # a BAKED procedural channel (`aitna/bpy/bake.py`): the image holds
+        # Aitna's own field, and the node carries the record of its recipe
+        # (`render.py::_tex_record`, the twin of `finish.rs::tex_info`).
+        return json.loads(node["aitna_texture"])
     if idn == "ShaderNodeTexImage":
         img = node.image
         path = getattr(img, "filepath_raw", None) or getattr(img, "filepath", None)

@@ -6,7 +6,7 @@
     "searchlight_head__housing": {
       "slots": [
         {
-          "area": 0.76807749,
+          "area": 0.768077381,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.76807749
+      "total_area": 0.768077381
     },
     "searchlight_head__lamp": {
       "slots": [
         {
-          "area": 0.138532048,
+          "area": 0.138532072,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -55,12 +55,12 @@
           }
         }
       ],
-      "total_area": 0.138532048
+      "total_area": 0.138532072
     },
     "searchlight_head__visor": {
       "slots": [
         {
-          "area": 0.397568115,
+          "area": 0.397568053,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -80,7 +80,7 @@
           }
         }
       ],
-      "total_area": 0.397568115
+      "total_area": 0.397568053
     },
     "wall": {
       "slots": [

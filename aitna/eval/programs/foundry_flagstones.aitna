@@ -9,8 +9,8 @@ foundry_flagstones = shape {
   # gap: is the groove width; depth: is how far each stone sits below the slab top
   part stones = slab |> (panel(dist: voronoi, count: 18, gap: 0.012, depth: 0.006, seed: 7) on (planar(normal: (0, 0, 1)) on slab))
   # Materials
-  let slab_concrete: Material = material(base_color: (0.22, 0.21, 0.2), roughness: 0.85, metallic: 0)
-  let stone_surface: Material = material(base_color: (0.3, 0.28, 0.25), roughness: 0.8, metallic: 0)
+  let slab_concrete: Material = material(base_colour: (0.22, 0.21, 0.2), roughness: 0.85, metallic: 0)
+  let stone_surface: Material = material(base_colour: (0.3, 0.28, 0.25), roughness: 0.8, metallic: 0)
   finish slab with:slab_concrete
   finish stones with:stone_surface
 }

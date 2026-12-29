@@ -1,7 +1,17 @@
 {
   "advisories": [
     {
-      "code": "B-SEAT",
+      "code": "W-CLASH",
+      "depth": 0.04990100429551297,
+      "parts": [
+        "camera_body",
+        "yaw_base"
+      ],
+      "rest": 0.0399999994947591,
+      "suppressed": false
+    },
+    {
+      "code": "W-SEAT",
       "parts": [
         "tilt_knuckle"
       ],

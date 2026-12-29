@@ -3,7 +3,7 @@ suppression. Covers the tricky parse/eval edge cases:
 
     python -m aitna.bpy.test_eval
 
-Geometry/realize rules (B-CARRY/B-ZFIGHT/B-HIDDEN) need Blender — see test_geo.py.
+Geometry/realize rules (I-CARRY/W-ZFIGHT/I-HIDDEN) need Blender — see test_geo.py.
 """
 import glob
 import math
@@ -76,6 +76,21 @@ def test_parser():
        and isinstance(arg.operand, A.Call) and arg.operand.head == "deg",
        type(arg).__name__)
 
+    # the postfix angle units bind tighter than every prefix and infix operator
+    n = _part('t = shape {\n  part p = cube(1) |> rotz(-0.25◌)\n}').expr.right.pos[0]
+    ok("parse: -0.25◌ is -(0.25◌)",
+       isinstance(n, A.Unary) and n.op == "neg" and isinstance(n.operand, A.Unary)
+       and n.operand.op == "◌" and isinstance(n.operand.operand, A.Num), repr(n))
+    m = _part('t = shape {\n  part p = cube(1) |> rotz(2*45°)\n}').expr.right.pos[0]
+    ok("parse: 2*45° is 2*(45°)",
+       isinstance(m, A.Bin) and m.op == "*" and isinstance(m.right, A.Unary) and m.right.op == "°",
+       repr(m))
+    g = _part('t = shape {\n  part p = cube(1) |> rotz((1/7)◌)\n}').expr.right.pos[0]
+    ok("parse: (1/7)◌ takes the quotient, and its span covers the parentheses",
+       isinstance(g, A.Unary) and g.op == "◌" and isinstance(g.operand, A.Bin)
+       and (g.col, g.end_col) == (g.operand.col - 1, g.operand.end_col + 2),
+       f"{g!r} {g.col}..{g.end_col}")
+
     # boolean word operators are infix, mapped to the canonical symbols
     for word, sym in (("union", "∪"), ("intersect", "∩"), ("difference", "∖")):
         b = _part(f"t = shape {{ part p = sphere(1) {word} cube(1) }}").expr
@@ -116,6 +131,22 @@ def test_eval():
     dx = box.params["max"][0] - box.params["min"][0]
     ok("eval: subtraction value", abs(dx - 0.6) < 1e-9, f"dx={dx}")
 
+    # the angle units carry an exact turn, as `deg` does
+    ang = {p[0]: p[1] for p in E.eval_shape(_shape(
+        't = shape {\n  let s = (1/7)◌\n'
+        '  part seven = cube(1) |> rotz(s + s + s + s + s + s + s)\n'
+        '  part quarter = cube(1) |> rotz(0.25◌)\n'
+        '  part d45 = cube(1) |> rotz(45°)\n  part f45 = cube(1) |> rotz(deg(45))\n'
+        '  part g7 = cube(1) |> rotz((1/7)◌)\n  part f7 = cube(1) |> rotz(turns(1/7))\n}'), {})}
+    ok("eval: seven steps of (1/7)◌ close exactly",
+       list(ang["seven"].mat.m) == [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+       str(ang["seven"].mat.m))
+    ok("eval: 0.25◌ is the exact quarter rotation",
+       list(ang["quarter"].mat.m) == [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+       str(ang["quarter"].mat.m))
+    ok("eval: 45° is deg(45)", ang["d45"].mat.ops == ang["f45"].mat.ops)
+    ok("eval: (1/7)◌ is turns(1/7)", ang["g7"].mat.ops == ang["f7"].mat.ops)
+
     # cone r_base height [r_top]: r_top is optional & TRAILING — `cone 0.3 0.5`
     # (pointed) and `cone 0.3 0.5 0.1` (frustum) share base+height, differ only by
     # the appended tip radius. Named args resolve in any order.
@@ -124,7 +155,7 @@ def test_eval():
     c3 = E.eval_shape(_shape('t = shape {\n  part p = cone(0.3, 0.5, 0.1)\n}'), {})[0][1]
     ok("eval: cone 3-arg trailing r_top",
        c3.params["r0"] == 0.3 and c3.params["h"] == 0.5 and c3.params["r1"] == 0.1)
-    cn = E.eval_shape(_shape('t = shape {\n  part p = cone(r_top: 0.1, height: 0.5, r_base: 0.3)\n}'), {})[0][1]
+    cn = E.eval_shape(_shape('t = shape {\n  part p = cone(radius_top: 0.1, height: 0.5, radius_base: 0.3)\n}'), {})[0][1]
     ok("eval: cone named any order", cn.params == c3.params)
 
     # polygon = explicit point list (its own prim, NOT aliased to ngon); points
@@ -200,12 +231,12 @@ def test_suppressions():
     ok("sup: ignore-next hits next line", sup.covers("I-MOUNT", 4))
     ok("sup: ignore-next not on its own line", not sup.covers("I-MOUNT", 3))
 
-    f = scan_suppressions("-- aitna-ignore-file: B-ZFIGHT\npart a = cube 1\n")
-    ok("sup: file scope any line", f.covers("B-ZFIGHT", 99))
+    f = scan_suppressions("-- aitna-ignore-file: W-ZFIGHT\npart a = cube 1\n")
+    ok("sup: file scope any line", f.covers("W-ZFIGHT", 99))
     ok("sup: file scope only its code", not f.covers("I-CARRY", 99))
 
     allc = scan_suppressions("part a = cube 1  -- aitna-ignore\n")
-    ok("sup: no codes ⇒ all", allc.covers("I-CARRY", 1) and allc.covers("B-ZFIGHT", 1))
+    ok("sup: no codes ⇒ all", allc.covers("I-CARRY", 1) and allc.covers("W-ZFIGHT", 1))
 
 
 def test_rig_tree():
@@ -963,7 +994,7 @@ def test_chain_combinator():
     # fixed offset) and each copy's root joint is auto-wired to RIDE the previous
     # copy's leaf, the cross-copy `on`-link `place` deliberately omits.
     src = """
-segment = shape {
+vertebra = shape {
   param bend: angle in -1..1 = 0
   let pf: Frame = pivot((0, 0, 0), about: (1, 0, 0))
   part link = cyl(0.08, 0.5) |> move((0, 0, 0.25))
@@ -973,7 +1004,7 @@ segment = shape {
 tentacle = shape {
   param phase: angle in 0..tau = 0
   fn gait(p: angle): angle = sin(p) * 0.5
-  part arm = chain(count: 4) of { i: index -> segment(bend: gait(phase - i * 0.6)) }
+  part arm = chain(count: 4) of { i: index -> vertebra(bend: gait(phase - i * 0.6)) }
 }
 """
     nodes = parse(src)
@@ -983,6 +1014,11 @@ tentacle = shape {
        names == [f"arm__{i}__link" for i in range(4)], str(names))
     joints, _ = E.eval_rig(sd, {}, program=nodes)
     jby = {j["name"]: j for j in joints}
+    unit = ("bead = shape {\n  part ball = sphere(0.1)\n"
+            "  finish ball with: material(base_colour: (1, 0, 0))\n}\n")
+    asm = parse(unit + "x = shape {\n  part p = chain(count: 2) of { bead() }\n}\n")
+    graph = E._assembly_graph_with_instances(asm[-1], {}, program=asm)
+    ok("chain: each link keeps its finish (AF-232)", len(graph.assembly_finishes) == 2)
     ok("chain: copy 0 rides the world (root parent None)",
        jby["arm::0__flex"]["parent"] is None, str(jby["arm::0__flex"]["parent"]))
     ok("chain: each copy's flex rides the previous copy's (cross-copy `on`-link)",
@@ -1547,6 +1583,94 @@ t = shape {
        abs(d3 - 0.82) < 1e-9, str(d3))
 
 
+def test_callable_shadow_refused():
+    # E-SHADOW-HEAD at evaluation (RATIFIED by Alex, 2026-10-21): the evaluator
+    # refuses a CALLABLE binding named after a head with the checker's message,
+    # so no path picks the binding or the builtin by resolution order. Before
+    # this, `fn move` lost to the builtin in a pipe (`_xf_move` ran first), and
+    # `let cube = big` ran the fn only once the let had been read once.
+    tail = "s = shape {\n  part p = sphere(0.1)\n}\n"
+    cases = {
+        "fn": "fn cube(r: distance): Solid = sphere(r)\n" + tail,
+        "shape": "cube = shape {\n  part p = sphere(0.1)\n}\n" + tail,
+        "shape-body fn in a pipe":
+            "s = shape {\n  fn move(a: Solid, v: Vec3): Solid = a\n"
+            "  part b = cube(1) |> move((0, 0, 1))\n}\n",
+        "block fn": "fn mk(): Solid = {\n  fn cube(s: Distance): Solid = sphere(s)\n"
+                    "  result cube(1)\n}\ns = shape {\n  part a = mk()\n}\n",
+        "let of a fn": "fn big(r: distance): Solid = sphere(r)\nlet cube = big\n"
+                       "s = shape {\n  part p = cube(1)\n}\n",
+        "fn arg of a fn": "fn big(r: distance): Solid = sphere(r)\n"
+                          "fn apply(cube: Solid): Solid = cube(1)\n"
+                          "s = shape {\n  part a = apply(big)\n}\n",
+        "closure arg of a fn": "fn big(r: distance): Solid = sphere(r)\n"
+                               "fn small(r: distance): Solid = cyl(r, r)\n"
+                               "s = shape {\n  part a = map([big, small]) of { cube -> cube(1) }\n}\n",
+    }
+    for label, src in cases.items():
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "s")
+        try:
+            E.eval_shape(sd, {}, program=nodes, strict=True)
+            msg = ""
+        except E.EvalError as ex:
+            msg = str(ex)
+        ok(f"callable shadow: {label} is refused (E-SHADOW-HEAD)",
+           msg.startswith("E-SHADOW-HEAD: ") and "takes the name of the built-in" in msg,
+           msg or "evaluated")
+    # a NON-callable binding keeps the head name, and the call is the builtin
+    src = "s = shape {\n  part cap = cyl(0.1, 0.05)\n  let inset = 0.2\n" \
+          "  part q = cube(1) |> move((0, 0, inset))\n}\n"
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    parts = E.eval_shape(sd, {}, program=nodes, strict=True)
+    ok("callable shadow: a part and a let named after heads evaluate",
+       [p[0] for p in parts] == ["cap", "q"], str([p[0] for p in parts]))
+
+
+def test_ease_word_is_the_curve():
+    # An easing word at an Ease position is its curve, whatever binding has the
+    # name (RATIFIED by Alex, 2026-10-21). A `let quad = 0.3` used to replace
+    # `quad` in `ease: quad.out`, so the channel lost its ease. A `let` hop is not
+    # an Ease position: `ease: tame` reads the binding `tame`.
+    from .. import easing as _ez
+    head = "let quad = 0.3\nlet tame: Ease = back.out |> clamp(0, 1)\n" \
+           "s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n" \
+           "  animate k loop period: 2 ease: EASE\n}\n"
+    want = {
+        "quad.out": _ez.family("quad", "out"),
+        "quad": _ez.family("quad"),
+        "(quad |> clamp(0, 0.4))": _ez.clamp(_ez.family("quad"), 0, 0.4),
+        "clamp(quad.in, 0, 0.4)": _ez.clamp(_ez.family("quad", "in"), 0, 0.4),
+        "then(quad, sine)": _ez.then(_ez.family("quad"), _ez.family("sine")),
+        "tame": _ez.clamp(_ez.family("back", "out"), 0, 1),
+    }
+    for spelling, curve in want.items():
+        nodes = parse(head.replace("EASE", spelling))
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        got = E.shape_animations(sd, nodes, None)[0].get("ease")
+        same = got is not None and all(abs(got(t) - curve(t)) < 1e-12
+                                       for t in (0.1, 0.3, 0.5, 0.7, 0.9))
+        ok(f"ease word: `ease: {spelling}` is the curve beside `let quad`", same,
+           "no ease" if got is None else str([got(t) for t in (0.3, 0.7)]))
+    # the let hop: `tame`'s value `quad` scopes as usual, so it reads `let quad`
+    # (`anim.rs::an_easing_word_is_the_curve_only_at_an_ease_position` is the twin)
+    src = ("let quad: Ease = bezier(0.1, 0, 0.2, 1)\nlet tame: Ease = quad\n"
+           "s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n"
+           "  animate k loop period: 2 ease: tame\n}\n")
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    got = E.shape_animations(sd, nodes, None)[0].get("ease")
+    bez = _ez.bezier(0.1, 0, 0.2, 1)
+    ok("ease word: a let hop reads the binding (`ease: tame` over `let quad`)",
+       got is not None and all(abs(got(t) - bez(t)) < 1e-12 for t in (0.2, 0.5, 0.8)))
+    # `stops` reads ONE list or its values one by one, and no value is dropped
+    env = E.Env(parse("s = shape {\n  part p = cube(1)\n}\n")[0], {})
+    for call in ("stops([0, 1, 0.5])", "stops(0, 1, 0.5)"):
+        e = env.eval(parse(f"v = {call}")[0].expr)
+        ok(f"{call} reads its third value", (e(0.5), e(1.0)) == (1.0, 0.5))
+
+
 def test_animate_domain_preserved():
     # A bare `animate` (no explicit range) must NOT wipe out the param's declared
     # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
@@ -1613,6 +1737,38 @@ h = shape {
     ok("ease: reverse flips", abs(ez.reverse(ez.family("quad", "in"))(0.0) - 1.0) < 1e-9)
     ok("ease: remap rescales output",
        abs(ez.remap(ez.family("linear"), 2, 4)(0.5) - 3.0) < 1e-9)
+    # `clamp` and `smoothstep` on an Ease: the texture maps lifted over time
+    # (DECISIONS 2026-10-21). Evaluated from source, the call and the pipe form.
+    # The pinned numbers are the Rust twin's too (`anim.rs`,
+    # `clamp_and_smoothstep_of_an_ease_match_the_reference`).
+    csrc = """
+h = shape {
+  param a: ratio in 0..1 = 0
+  param b: ratio in 0..1 = 0
+  param c: ratio in 0..1 = 0
+  let tame: Ease = back.out |> clamp(0, 1)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((a, b, c))
+  animate a once period: 2 ease: clamp(back.out, 0, 1)
+  animate b once period: 2 ease: tame
+  animate c once period: 2 ease: smoothstep(sine, 0.2, 0.8)
+}
+"""
+    cn = parse(csrc)
+    csd = next(n for n in cn if isinstance(n, A.ShapeDef))
+    ce = {x["name"]: x.get("ease") for x in E.shape_animations(csd, cn, None)}
+    bo = ez.family("back", "out")
+    ts = [i / 20 for i in range(21)]
+    ok("ease: clamp(back.out, 0, 1) never exceeds 1",
+       all(ce["a"](t) <= 1.0 for t in ts) and max(bo(t) for t in ts) > 1.05)
+    ok("ease: clamp(back.out, 0, 1) is back.out where back.out is inside",
+       all(ce["a"](t) == bo(t) for t in ts if 0.0 <= bo(t) <= 1.0))
+    ok("ease: the pipe form of clamp is the call form",
+       all(ce["b"](t) == ce["a"](t) for t in ts))
+    pins = [(0.1, 0.40882797999999987, 0.0), (0.3, 0.9071322600000001, 0.0003087241547401307),
+            (0.5, None, 0.4999999999999998), (0.6, 1.0, 0.8521178897424413), (0.9, 1.0, 1.0)]
+    ok("ease: clamp and smoothstep samples match the pinned values",
+       all((cv is None or ce["a"](t) == cv) and ce["c"](t) == sv for t, cv, sv in pins),
+       str([(ce["a"](t), ce["c"](t)) for t, _, _ in pins]))
     # `then` is CONTINUOUS: a over first output half, b over second; meets at 0.5,
     # endpoints 0 and 1 (no midpoint jump).
     ch = ez.then(ez.family("sine", "in"), ez.family("sine", "out"))
@@ -2103,7 +2259,7 @@ t = shape {
   let cutter = halfspace(normal: (0, 0.5, -1), at: (0, 0, 0.35))
   part body = box((-0.6, -0.35, 0), (0.6, 0.35, 0.6)) ∩ cutter
   surface slant = faces from cutter
-  finish slant with:material(base_color: (0.8, 0.3, 0.1))
+  finish slant with:material(base_colour: (0.8, 0.3, 0.1))
 }
 """), {})
     ok("faces from <halfspace> also FINISHES (same selector, both uses)", len(fins) == 1,
@@ -4398,6 +4554,27 @@ carrier = shape {
        str((jmap["payload::open"].get("drivers"),
             E.assembly_drivers(sd, {"drive": 0.3}, program=nodes))))
 
+    # A driver that is read inside a `fn` body (AF-36; the Rust twin is
+    # `rust/aitna-core/tests/fn_drivers.rs`).
+    belt = parse("""
+cleat = shape {
+  param station: ratio in 0..1 = 0
+  part p = cube(0.1)
+  joint j = hinge p to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> q = station
+}
+belt = shape {
+  param drive: ratio in 0..1 = 0
+  param n: ratio in 0..1 = 0
+  fn along_rail(n: index): ratio = mod(drive + n / 6, 1)
+  fn half(n: index): ratio = along_rail(n) * 0.5
+  part lead = cleat(station: along_rail(1))
+  part arm = cube(0.1) |> move((1, 0, 0))
+  joint own = hinge arm to:(axis(segment((1, 0, 0), (2, 0, 0)))) -> a = half(2)
+}
+""")
+    got = {k: sorted(v) for k, v in E.assembly_drivers(belt[-1], {}, program=belt).items()}
+    ok("driver in a fn body reaches the joint", got == {"drive": ["lead::j", "own"]}, str(got))
+
     # Imported fn wrappers should preserve the same rig + driver semantics.
     import tempfile
     with tempfile.TemporaryDirectory() as td:
@@ -4837,7 +5014,7 @@ def test_selector_single_source():
     ok("selectors: the test covers every registry entry",
        set(hosts) == set(V.SURFACE_SELECTORS), str(set(V.SURFACE_SELECTORS)))
     for name, (decl, sel) in hosts.items():
-        src = (f"t = shape {{ let m: Material = material(base_color:(0.5,0.5,0.5))\n"
+        src = (f"t = shape {{ let m: Material = material(base_colour:(0.5,0.5,0.5))\n"
                f" {decl}\n finish ({sel}) with:m }}")
         sd = _shape(src)
         env = E.Env(sd, {})
@@ -5108,6 +5285,588 @@ t = shape {
        str([type(g).__name__ for _, g in crail + rrail]))
 
 
+def test_loft_correspondence():
+    """Op-sem §3.4, "Which points of two loft sections correspond". `loft.py` is the
+    ONE correspondence, and `loft.rs` holds the same cases."""
+    from . import loft as L
+    I = G.Mat4()
+    sec = lambda pts: (L.lines(pts), I)                          # noqa: E731
+
+    # equal piece counts: piece j goes with piece j, whatever the lengths are
+    a = [(0.0, 0.0, 0.0), (0.1, 0.3, 0.0), (1.0, 0.0, 0.0)]
+    b = [(0.0, 0.0, 1.0), (0.9, 0.3, 1.0), (1.0, 0.0, 1.0)]
+    ok("loft: equal piece counts pair joint to joint",
+       L.sheet_pairs(sec(a), sec(b)) == list(zip(a, b)))
+
+    # unequal counts: each section splits at the arc-length fractions of the other
+    one = [(0.0, 0.0, 1.0), (4.0, 0.0, 1.0)]
+    three = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (1.0, 3.0, 0.0)]
+    got = L.sheet_pairs(sec(three), sec(one))
+    ok("loft: a line splits at the joints of a 3-piece section",
+       got == list(zip(three, [(0.0, 0.0, 1.0), (1.0, 0.0, 1.0), (2.0, 0.0, 1.0),
+                               (4.0, 0.0, 1.0)])), repr(got))
+    two = [(0.0, 0.0, 1.0), (2.0, 0.0, 1.0), (4.0, 0.0, 1.0)]    # its joint is at 1/2
+    ok("loft: a joint at the same fraction is ONE joint",
+       len(L.sheet_pairs(sec(three), sec(two))) == 4)
+    both = [(0.0, 0.0, 1.0), (3.0, 0.0, 1.0), (4.0, 0.0, 1.0)]   # its joint is at 3/4
+    got = L.sheet_pairs(sec(three), sec(both))
+    ok("loft: unmatched sections keep the joints of both",
+       len(got) == 5 and set(three) <= {p for p, _ in got}
+       and set(both) <= {q for _, q in got}, repr(got))
+
+    # a curved piece keeps its own samples, and a cubic splits by arc length
+    arc = ([G.Arc((0.0, 0.0, 0.0), 1.0, 0.0, math.pi)], I)
+    got = L.sheet_pairs(sec(one), arc)
+    ok("loft: a line against an arc takes the 24 samples of the arc",
+       len(got) == 25 and _close(got[12][1], (0, 1, 0)) and _close(got[12][0], (2, 0, 1)))
+    cub = E.Env(_shape('t = shape {\n  let p: Path = catmull([(0,0,0),(1,1,0),(3,0,0)])\n}'), {})
+    path = cub.eval(_shape('t = shape {\n  let p: Path = catmull([(0,0,0),(1,1,0),(3,0,0)])\n}').body[0].expr)
+    got = L.sheet_pairs((path.pieces, I), sec(both + [(5.0, 0.0, 1.0)]))
+    want = _C.path_sample_at((path.pieces, I), 3.0 / 5.0)[0]
+    ok("loft: the split point on a cubic is its exact arc-length point",
+       min(math.dist(p, want) for p, _ in got) < 1e-12)
+    # a curved piece under a non-uniform scale has no exact read: it is measured on
+    # its samples, and the split still keeps every joint
+    sq = G.Mat4([2.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0])
+    got = L.sheet_pairs((arc[0], sq), sec(two))
+    ok("loft: an ellipse arc splits at its middle for a joint at 1/2",
+       any(_close(p, (0, 1, 0)) and _close(q, (2, 0, 1)) for p, q in got), repr(got[11:14]))
+
+    # the chart's point IS the interpolation inside one pair of pairs
+    pairs = L.sheet_pairs(sec(a), sec(b))
+    pa, pb = L.Walk(pairs).at(0.5)
+    f = (pa[0] - a[1][0]) / (a[2][0] - a[1][0])
+    ok("loft: the chart reads both sections at ONE own parameter",
+       _close(pb, tuple(b[1][k] + (b[2][k] - b[1][k]) * f for k in range(3))), repr((pa, pb)))
+
+    # closed sections: the chart exists only where the realized wall pairs sample i
+    # with sample i
+    ring = lambda r, z, k=0: [(r * math.cos(2 * math.pi * (i + k) / 8),     # noqa: E731
+                               r * math.sin(2 * math.pi * (i + k) / 8), z) for i in range(8)]
+    shut = lambda p: p + [p[0]]                                  # noqa: E731
+    ok("loft: two aligned rings pair", L.ring_pairs(shut(ring(1, 0)), shut(ring(0.5, 1))) is not None)
+    ok("loft: a turned ring has no pairing",
+       L.ring_pairs(shut(ring(1, 0)), shut(ring(0.5, 1, k=2))) is None)
+    ok("loft: a reversed ring has no pairing",
+       L.ring_pairs(shut(ring(1, 0)), shut(ring(0.5, 1)[::-1])) is None)
+    ok("loft: rings of unequal counts have no pairing",
+       L.ring_pairs(shut(ring(1, 0)), [(1.0, 0, 1), (0, 1.0, 1), (-1.0, 0, 1), (1.0, 0, 1)]) is None)
+
+    # topology
+    pt = [(0.0, 0.0, 1.0), (0.0, 0.0, 1.0)]
+    ok("loft: a point fits an open and a closed section",
+       L.topology(one, pt) == "open" and L.topology(shut(ring(1, 0)), pt) == "closed")
+    for nm, x, y, msg in (("open against closed", one, shut(ring(1, 0)), "topologically"),
+                          ("two points", pt, pt, "collapse to a point")):
+        try:
+            L.topology(x, y)
+            ok(f"loft: {nm} is refused", False)
+        except ValueError as exc:
+            ok(f"loft: {nm} is refused", msg in str(exc), str(exc))
+
+    # the evaluator never drops a third profile, even with no checker in front
+    for nm, call in (("a third profile", "loft(disc(1), disc(2), disc(3))"),
+                     ("a piped third profile", "disc(1) |> loft(disc(2), disc(3))"),
+                     ("a list of one", "loft([disc(1)])"),
+                     ("a named argument", "loft(disc(1), disc(2), smooth: true)")):
+        node = _shape("t = shape {\n  let p = " + call + "\n}")
+        try:
+            E.Env(node, {}).eval(node.body[0].expr)
+            ok(f"loft: the evaluator refuses {nm}", False)
+        except E.EvalError as exc:
+            ok(f"loft: the evaluator refuses {nm}", "E-ARG" in str(exc), str(exc))
+
+
+def _loft_value(call):
+    node = _shape("t = shape {\n  let p = " + call + "\n}")
+    return E.Env(node, {}).eval(node.body[0].expr)
+
+
+def test_loft_through():
+    """`loft([a, b, c, …])` against closed forms (op-sem §3.4, "A loft through three or
+    more sections"; the acceptance of step 3 of the smooth-loft plan)."""
+    from . import loft as L
+    from . import geo as G
+    from . import curve as C
+    from .. import pathmath as P
+    from .. import ir as IR
+
+    # a list of two IS the two-profile loft, with or without `ruled:`
+    pair = _loft_value("loft(disc(1), disc(2) |> move((0, 0, 1)))")
+    for tail in ("", ", ruled: true", ", ruled: false"):
+        ok(f"loft through: loft([a, b]{tail}) equals loft(a, b)",
+           IR.geo_to_json(_loft_value(f"loft([disc(1), disc(2) |> move((0, 0, 1))]{tail})"))
+           == IR.geo_to_json(pair))
+
+    # the surface passes through each section, and at a fixed section parameter the
+    # points of the sections are the control points of a `catmull`
+    ribs = ["catmull([(%s, -1, 0), (%s, -0.4, %s), (%s, 0.5, 0.3), (%s, 1, 0)])" % (x, x, h, x, x)
+            for x, h in ((0, 0.2), (0.4, 0.7), (1, 0.5), (1.3, 0.1))]
+    g = _loft_value("loft([" + ", ".join(ribs) + "])")
+    n = len(g.curves)
+    ok("loft through: matched sections keep their pieces",
+       [len(c) for c in g.curves] == [3] * 4
+       and all(a == b for a, b in zip(g.curves[1], _loft_value(ribs[1]).pieces)))
+    worst = 0.0
+    for j in range(3):
+        for t in (0.0, 0.13, 0.5, 1.0):
+            ctrl = [C.piece_point(c[j], t) for c in g.curves]
+            want = P.catmull_rom(ctrl, 10)
+            for i in range(n - 1):
+                ok_i = L.blend(ctrl, i, 0.0, False) == ctrl[i] and \
+                    L.blend(ctrl, i, 1.0, False) == ctrl[i + 1]
+                worst = max([worst, 0.0 if ok_i else 1.0]
+                            + [math.dist(L.blend(ctrl, i, k / 10, False), want[10 * i + k])
+                               for k in range(10)])
+    ok("loft through: the sections are the control points of a catmull", worst < 1e-15, str(worst))
+
+    # C¹ across a section when smooth; one straight wall on each side when ruled
+    ctrl = [C.piece_point(c[1], 0.3) for c in g.curves]
+    ok("loft through: the ruling direction is continuous at a section",
+       _close(L.blend_deriv(ctrl, 0, 1.0, False), L.blend_deriv(ctrl, 1, 0.0, False), 1e-12))
+    ok("loft through: `ruled: true` is linear between two sections",
+       _close(L.blend(ctrl, 1, 0.25, True),
+              tuple(0.75 * ctrl[1][k] + 0.25 * ctrl[2][k] for k in range(3)), 1e-15))
+    # the derivative IS the derivative
+    h, d = 1e-6, L.blend_deriv(ctrl, 1, 0.4, False)
+    fd = tuple((L.blend(ctrl, 1, 0.4 + h, False)[k] - L.blend(ctrl, 1, 0.4 - h, False)[k]) / (2 * h)
+               for k in range(3))
+    ok("loft through: the derivative matches a central difference", _close(d, fd, 1e-8), repr((d, fd)))
+
+    # a stack of circles: the exact solid has the radius R(x) and the height Z(x), two
+    # scalar catmulls, so V = π ∫ R² dZ. The mesh converges to it, by the square of the step.
+    rs, zs = [0.4, 0.6, 0.3, 0.5], [0.0, 0.5, 1.0, 1.4]
+    stack = ", ".join(f"disc({r}) |> move((0, 0, {z}))" for r, z in zip(rs, zs))
+    v = _loft_value(f"loft([{stack}])")
+    RZ = lambda i, s: L.blend([(r, z, 0.0) for r, z in zip(rs, zs)], i, s, False)      # noqa: E731
+    dRZ = lambda i, s: L.blend_deriv([(r, z, 0.0) for r, z in zip(rs, zs)], i, s, False)  # noqa: E731
+    m = 2000                                       # Simpson; the integrand has degree 8
+    exact = math.pi * sum((1 if k in (0, m) else 4 if k % 2 else 2) * RZ(i, k / m)[0] ** 2
+                          * dRZ(i, k / m)[1] for i in range(3) for k in range(m + 1)) / (3 * m)
+
+    def volume(curves, ruled, k):
+        verts, faces, _, _ = L.skin(curves, ruled, True, lambda pc: 24 * k, 5 * k)
+        det = lambda a, b, c: (a[0] * (b[1] * c[2] - b[2] * c[1])                       # noqa: E731
+                               - a[1] * (b[0] * c[2] - b[2] * c[0])
+                               + a[2] * (b[0] * c[1] - b[1] * c[0]))
+        return sum(det(verts[f[0]], verts[a], verts[b])
+                   for f in faces for a, b in zip(f[1:], f[2:])) / 6
+    errs = [abs(volume(v.curves, False, k) - exact) for k in (1, 2, 4)]
+    ok("loft through: a stack of circles converges to its exact solid",
+       errs[0] < 0.02 and all(3.8 < a / b < 4.2 for a, b in zip(errs, errs[1:])), repr(errs))
+    r = _loft_value(f"loft([{stack}], ruled: true)")
+    frusta = sum(math.pi * (z1 - z0) * (a * a + a * b + b * b) / 3
+                 for a, b, z0, z1 in zip(rs, rs[1:], zs, zs[1:]))
+    errs = [abs(volume(r.curves, True, k) - frusta) for k in (1, 2, 4)]
+    ok("loft through: the ruled stack converges to its frusta",
+       all(3.8 < a / b < 4.2 for a, b in zip(errs, errs[1:])), repr(errs))
+    down = _loft_value(f"loft([{', '.join(reversed(stack.split(', disc')))}])".replace("[(", "[disc(")
+                       .replace(", (", ", disc("))
+    ok("loft through: a solid that goes down also faces outward",
+       volume(down.curves, False, 1) > 0 and L.skin(down.curves, False, True)[3])
+    # its box holds the bulge that the sections do not reach: half way between two equal
+    # sections of 0.6 with neighbours of 0.4, a catmull is at (9 * 1.2 - 0.8) / 16 = 0.625
+    bulge = _loft_value("loft([disc(0.4), disc(0.6) |> move((0, 0, 1)), "
+                        "disc(0.6) |> move((0, 0, 2)), disc(0.4) |> move((0, 0, 3))])")
+    lo, hi = E.Env(_shape("t = shape {}"), {})._geo_aabb(bulge)
+    ok("loft through: the box is that of the surface",
+       abs(hi[0] - 0.625) < 1e-12 and (lo[2], hi[2]) == (0.0, 3.0), repr((lo, hi)))
+
+    # the chart reads the exact surface: a point of the stack at (u, v), with its normal
+    ch = E._chart.surface_chart(E.Env(_shape("t = shape {}"), {}), v)
+    o, nrm, tu, tv = ch.sample(0.125, 0.5)         # x = 1.5: half way in the middle span
+    (R, Z, _), (dR, dZ, _) = RZ(1, 0.5), dRZ(1, 0.5)
+    c = math.sqrt(0.5)
+    q = math.hypot(dR, dZ)
+    ok("loft through: a chart point is on the exact surface",
+       _close(o, (R * c, R * c, Z), 1e-12), repr(o))
+    ok("loft through: the chart normal is the exact normal",
+       _close(nrm, (dZ / q * c, dZ / q * c, -dR / q), 1e-12), repr(nrm))
+
+    # the matched sections of unequal piece counts: each joint of one is a joint of all
+    s = _loft_value("loft([polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 3, 0)]), "
+                    "segment((0, 0, 1), (4, 0, 1)), arc((0, 0, 2), 1, 0, pi)])")
+    ok("loft through: a line takes the joints of a 3-piece section",
+       [pc.a[0] for pc in s.curves[1]] == [0.0, 1.0, 2.0] and s.curves[1][-1].b == (4.0, 0.0, 1.0),
+       repr(s.curves[1]))
+    ok("loft through: an arc splits into arcs of its own circle",
+       [type(pc).__name__ for pc in s.curves[2]] == ["Arc"] * 3
+       and _close((s.curves[2][0].a1, s.curves[2][1].a1, s.curves[2][2].a1),
+                  (math.pi / 4, math.pi / 2, math.pi), 1e-15), repr(s.curves[2]))
+    # a sub-piece is the same curve: compare it with the whole one
+    cub = _loft_value(ribs[1]).pieces[1]
+    quad = G.QuadBez((0.0, 0.0, 0.0), (1.0, 2.0, 0.0), (3.0, 0.0, 1.0))
+    for pc in (cub, quad):
+        sub = L._sub_piece(pc, 0.2, 0.7)
+        ok(f"loft through: a part of a {type(pc).__name__} is the same curve",
+           all(_close(C.piece_point(sub, x), C.piece_point(pc, 0.2 + 0.5 * x), 1e-15)
+               for x in (0.0, 0.3, 0.8, 1.0)))
+    # an arc under a non-uniform scale is an exact ellipse
+    e = _loft_value("loft([arc((0, 0, 0), 1, 0, pi) |> scale((2, 1, 1)), arc((0, 0, 1), 1, 0, pi), "
+                    "arc((0, 0, 2), 1, 0, pi)])").curves[0]
+    ok("loft through: a scaled arc stays exact",
+       all(abs((p[0] / 2) ** 2 + p[1] ** 2 - 1) < 1e-15
+           for p in (C.piece_point(e[0], x / 7) for x in range(8))) and len(e) == 1, repr(e))
+    # §3 property 4: for matched sections, a transform of the surface is the loft of the
+    # transformed sections
+    mat = G.Mat4.translate((1, 2, 3)) @ G.Mat4.scale((2, 0.5, 1.5)) @ G.Mat4.rot("z", 0.7)
+    secs = [_loft_value(x) for x in ribs]
+    moved = L.matched([(x.pieces, mat) for x in secs])
+    worst = max(math.dist(L.Through(moved, False).at(0.0, w)[0],
+                          mat.xform_point(L.Through(g.curves, False).at(0.0, w)[0]))
+                for w in (0.0, 0.2, 0.55, 1.0))
+    ok("loft through: matched sections are affine-invariant", worst < 1e-14, str(worst))
+
+    # what no surface joins
+    for nm, call, msg in (
+            ("a region with a hole",
+             "loft([annulus(1, 2), annulus(1, 2) |> move((0, 0, 1)), disc(1)])",
+             "the first `loft` profile is a region with a hole"),
+            ("a boolean of regions",
+             "loft([disc(1), quad(1) ∪ disc(0.6), disc(1)])",
+             "the second `loft` profile has no exact outline"),
+            ("a radius that is too large",
+             "loft([disc(1), quad(1, 0.3) |> round(0.2), disc(1)])", "does not fit"),
+            ("a rounded corner on an arc",
+             "loft([disc(1), sector(1, 0, 2) |> round(0.1), disc(1)])", "an arc or a curve meets"),
+            ("three points", "loft([circle(0), circle(0), circle(0)])", "collapses to a point"),
+            ("an open and a closed section",
+             "loft([circle(1), circle(1), segment((0, 0, 0), (1, 0, 0))])", "topologically")):
+        try:
+            _loft_value(call)
+            ok(f"loft through: {nm} is refused", False)
+        except E.EvalError as exc:
+            ok(f"loft through: {nm} is refused", msg in str(exc) and "E-CAP" in str(exc), str(exc))
+    tw = _loft_value("loft([quad(1), quad(1) |> rotz(0.5) |> move((0, 0, 1)), "
+                     "quad(1) |> rotz(1) |> move((0, 0, 2))])").curves
+    own = G.Mat4.translate((0, 0, 2)) @ G.Mat4.rot("z", 1.0)
+    ok("loft through: a deliberate small turn stays",
+       _close(tw[2][0].a, own.xform_point((-0.5, -0.5, 0)), 1e-15))
+    # `@ center` of a solid is its centroid, and not a point of its wall
+    fr = _loft_value("loft([disc(1), disc(1) |> move((0, 0, 1)), disc(1) |> move((0, 0, 2))]) @ center")
+    ok("loft through: the center of a solid is its centroid", _close(fr[1], (0, 0, 1), 1e-12), repr(fr))
+
+
+def test_loft_sections():
+    """The sections of `loft([a, b, c, …])` and their alignment (op-sem §3.4, "A section"
+    and "Closed sections line up"), against closed forms."""
+    from . import loft as L
+    from . import geo as G
+    from . import curve as C
+    from .. import ir as IR
+
+    def sec(e):
+        return L.section(_loft_value(e))
+
+    def curves(*e):
+        return _loft_value("loft([" + ", ".join(
+            f"{x} |> move((0, 0, {i}))" for i, x in enumerate(e)) + "])").curves
+
+    def flat(cs):                                     # the start of each matched piece
+        return [[tuple(C.piece_point(pc, 0.0)[:2]) for pc in c] for c in cs]
+
+    # a rounded rectangle is four lines and four arcs; the first arc is cut in two at the
+    # start of the outline. Its length and its area have closed forms.
+    w, h, r = 1.0, 0.6, 0.15
+    pieces, _ = sec(f"quad({w}, {h}) |> round({r})")
+    ok("loft sections: a rounded rectangle is lines and arcs",
+       [type(p).__name__ for p in pieces] == ["Arc", "Line"] * 4 + ["Arc"])
+    ok("loft sections: the length of a rounded rectangle",
+       abs(sum(C.piece_length(p) for p in pieces) - (2 * (w + h) - 8 * r + 2 * math.pi * r)) < 1e-14)
+    ends = [(C.piece_point(a, 1.0), C.piece_point(b, 0.0), C.piece_deriv(a, 1.0), C.piece_deriv(b, 0.0))
+            for a, b in zip(pieces, pieces[1:] + pieces[:1])]
+    ok("loft sections: the outline is closed and has one tangent at each joint",
+       all(math.dist(p, q) < 1e-15 and
+           math.dist([x / math.hypot(*d) for x in d], [x / math.hypot(*e) for x in e]) < 1e-15
+           for p, q, d, e in ends))
+    ok("loft sections: the outline starts where the corner was",
+       _close(C.piece_point(pieces[0], 0.0),
+              (-w / 2 + r * (1 - math.sqrt(0.5)), -h / 2 + r * (1 - math.sqrt(0.5)), 0), 1e-15))
+    # a corner of 60 degrees starts its arc r·tan(60°) from the corner, and a reflex
+    # corner has its arc on the other side
+    tri, _ = sec("ngon(3, 1) |> round(0.1)")
+    ok("loft sections: the setback is r·tan(turn / 2)",
+       abs(math.dist(C.piece_point(tri[0], 1.0), (1, 0, 0)) - 0.1 * math.tan(math.pi / 3)) < 1e-14)
+    ell = "polygon([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)])"
+    inner = [p for p in sec(ell + " |> round(0.2)")[0] if isinstance(p, G.Arc)
+             and math.dist(p.center, (1.2, 1.2, 0)) < 1e-15]
+    ok("loft sections: a reflex corner", len(inner) == 1 and inner[0].radius == 0.2)
+    ok("loft sections: a scale before `round` keeps the arc round",
+       all(p.radius == 0.1 and abs(math.hypot(*p.u) - 1) < 1e-15
+           for p in sec("quad(0.5) |> scale((2, 1, 1)) |> round(0.1)")[0] if isinstance(p, G.Arc)))
+    ok("loft sections: a joint with no turn, and an edge of no length, get no arc",
+       len(sec("polygon([(0, 0), (1, 0), (1, 0), (2, 0), (2, 1), (0, 1)]) |> round(0.1)")[0]) == 10)
+    ok("loft sections: arcs that take a whole edge fit",
+       len(sec("quad(1, 0.4) |> round(0.2)")[0]) == 9)
+    ok("loft sections: `round(0)` keeps the corners",
+       all(C.piece_length(p) == 0 for p in sec("quad(1) |> round(0)")[0][::2]))
+    ok("loft sections: a disc has no corner to round",
+       IR.geo_to_json(_loft_value("loft([disc(1) |> round(0.1), disc(1), disc(1)])"))["curves"]
+       == IR.geo_to_json(_loft_value("loft([disc(1), disc(1), disc(1)])"))["curves"])
+
+    # a square, a circle, a square: the circle starts at 225 degrees, by the closed form,
+    # and that is the duct with the circle turned by hand
+    duct = curves("quad(0.6)", "disc(0.3)", "quad(0.4)")
+    hand = curves("quad(0.6)", "disc(0.3) |> rotz(-3 * tau / 8)", "quad(0.4)")
+    ok("loft sections: a duct with no turn by hand is the duct with one",
+       all(_close(C.piece_point(p, t), C.piece_point(q, t), 1e-15)
+           for a, b in zip(duct, hand) for p, q in zip(a, b) for t in (0, 0.3, 1)))
+    s = 0.3 * math.sqrt(0.5)
+    ok("loft sections: each corner of the duct is a quarter of the circle",
+       all(math.dist(p, q) < 1e-15
+           for p, q in zip(flat(duct)[1], [(-s, -s), (s, -s), (s, s), (-s, s)])))
+    # the start of the circle is a closed form: turn the squares, and it turns with them
+    for a in (0.0, 0.1, 0.7, 1.2, -3.0):
+        c = curves(f"quad(0.6) |> rotz({a})", "disc(0.3)", f"quad(0.4) |> rotz({a})")
+        p, want = flat(c)[1][0], a - 3 * math.pi / 4
+        ok(f"loft sections: the circle follows a square turned by {a}",
+           _close(p, (0.3 * math.cos(want), 0.3 * math.sin(want)), 1e-14), repr(p))
+    # a turned circle is the same curve: one result for every turn, and no window
+    one = None
+    worst = 0.0
+    for k in range(73):
+        a = math.radians(-180 + 5 * k)
+        th = L.Through(curves("quad(0.6)", f"disc(0.3) |> rotz({a})", "quad(0.4)"), False)
+        now = [th.at(u, v)[0] for u in (0.0, 0.1, 0.45, 0.8) for v in (0.25, 0.5, 0.75)]
+        one = one or now
+        worst = max(worst, max(math.dist(p, q) for p, q in zip(now, one)))
+    ok("loft sections: a turn of the circle changes nothing", worst < 1e-14, repr(worst))
+    # sections with corners that agree start to start stay, and the circle fits them
+    c = curves("quad(0.6)", "disc(0.3)", "quad(0.4) |> rotz(0.5)")
+    ok("loft sections: a small turn of a square beside a circle stays",
+       _close(flat(c)[2][0], (0.2 * math.sqrt(2) * math.cos(0.5 - 3 * math.pi / 4),
+                              0.2 * math.sqrt(2) * math.sin(0.5 - 3 * math.pi / 4)), 1e-15))
+    # `_phase` is the least of `_misfit` over the start of the circle
+    p = L.section(_loft_value(ell))
+    q = L._phase(p, sec("disc(0.7)"))
+    cost = lambda d: L._misfit(p, (q[0], G.Mat4.rot("z", d)), math.inf)             # noqa: E731
+    ok("loft sections: the start of the circle is the best one",
+       all(cost(0.0) < cost(d) for d in (-0.05, 0.05, 1.0, 3.0)))
+
+    # a corner goes to a corner, and the direction turns when the author drew the other one
+    cw = "polygon([(0, 2), (1, 2), (1, 1), (2, 1), (2, 0), (0, 0)])"
+    want = flat(curves(ell, ell, ell))
+    ok("loft sections: a clockwise outline lines up", flat(curves(ell, cw, ell)) == want)
+    ok("loft sections: the first section with a corner stays",
+       flat(curves(cw, ell, ell))[0] == [(0, 2), (1, 2), (1, 1), (2, 1), (2, 0), (0, 0)])
+    ok("loft sections: another first vertex lines up", flat(curves(
+        ell, "polygon([(1, 1), (1, 2), (0, 2), (0, 0), (2, 0), (2, 1)])", ell)) == want)
+    soft = curves(f"{ell} |> round(0.1)", f"{cw} |> round(0.3)", f"{ell} |> round(0)")
+    ok("loft sections: a rounded corner goes to a rounded corner",
+       all(isinstance(c[i], G.Arc) == (i % 2 == 0) for c in soft for i in range(13))
+       and math.dist(C.piece_point(soft[2][0], 0.0)[:2], (0, 0)) < 1e-15)
+    # a tie: a square at exactly half a step from its neighbour. The present start wins,
+    # else the first start in the order of the author's points.
+    eighth = "quad(1) |> rotz(tau / 8)"
+    ok("loft sections: a tie keeps the present start",
+       _close(flat(curves("quad(1)", eighth, eighth))[1][0], (0, -math.sqrt(0.5)), 1e-15))
+    got = flat(curves("quad(1)", "quad(1) |> rotz(5 * tau / 8)", "quad(1) |> rotz(5 * tau / 8)"))
+    ok("loft sections: a tie takes the first start in the author's order",
+       _close(got[1][0], (-math.sqrt(0.5), 0), 1e-14), repr(got[1][0]))
+    # all circles: the first one stays, and one that faces down changes its direction
+    c = curves("disc(1)", "disc(1) |> rotx(pi)", "disc(1) |> rotz(2)")
+    ok("loft sections: circles follow the first one",
+       all(_close(C.piece_point(a[0], t)[:2], C.piece_point(c[0][0], t)[:2], 1e-15)
+           for a in c for t in (0, 0.2, 0.6)))
+    ok("loft sections: a point between two sections is passed over",
+       _close(flat(curves("quad(0.6)", "disc(0)", "disc(0.3)"))[0][0], (-0.3, -0.3), 1e-15))
+    # the rule does not read a sample count, and it moves with the parameters: no point of
+    # the wall jumps while the middle of a hexagon crosses the duct
+    worst, last = 0.0, None
+    for k in range(41):
+        th = L.Through(curves("quad(1, 0.7)", f"ngon(6, 0.4) |> move(({k / 40 - 0.5}, {k / 200}, 0))",
+                              "disc(0.3)"), False)
+        now = [th.at(u, v)[0] for u in (0.1, 0.45, 0.8) for v in (0.25, 0.5, 0.75, 1.0)]
+        worst = max([worst] + [math.dist(a, b) for a, b in zip(now, last or now)])
+        last = now
+    ok("loft sections: the wall does not jump with a parameter", worst < 0.06, repr(worst))
+
+    # `loft(a, b)` of rounded regions reads the same outline; its IR does not change
+    pair = "quad(1, 0.6) |> round(0.1), quad(0.5) |> round(0.2) |> move((0, 0, 1))"
+    ok("loft sections: a list of two IS the pair",
+       IR.geo_to_json(_loft_value(f"loft([{pair}])")) == IR.geo_to_json(_loft_value(f"loft({pair})")))
+    a = L.rounded(_loft_value("quad(1, 0.6) |> round(0.1)"))
+    ok("loft sections: the pair reads the exact outline", a is not None and len(a[0]) == 9
+       and L.rounded(_loft_value("quad(1)")) is None)
+
+
+def test_hull():
+    """`hull` (op-sem §3.6): its operands on the wire, its bounds, and the errors that only
+    the build can see. The twin is `tests/hull_op.rs`; `test_geo.py` measures the meshes."""
+    from . import geo as G
+    from . import hull as H
+    from . import loft as L
+
+    env = E.Env(_shape("t = shape {}"), {})
+    h = _loft_value("hull([(1, 2), cube(1), [point(0, 0, 3)], group([(4, 5, 6), disc(1)]), "
+                    "segment((0, 0, 0), (0, 0, 7))])")
+    ok("hull: the operands in the order of the text, and the loose points as one path",
+       [type(i).__name__ for i in h.items] == ["Prim", "Prim", "Path", "Path"]
+       and h.items[-1].pts == [(1.0, 2.0, 0.0), (0.0, 0.0, 3.0), (4.0, 5.0, 6.0)], repr(h.items))
+    ok("hull: its box is the box of its points",
+       env._geo_aabb(h) == ((-1, -1, -0.5), (4, 5, 7)), repr(env._geo_aabb(h)))
+    for e, dim in (("hull([disc(1), disc(1) |> move((1, 0, 0))])", 2),
+                   ("[disc(1), disc(1) |> move((1, 0, 0))] |> hull()", 2),
+                   ("hull(quad(1) |> round(0.2)) |> rotx(1)", 2), ("hull(annulus(0.2, 1))", 2),
+                   ("hull(disc(1) |> rotx(1), (3, 0, 0), flat: true)", 2),
+                   ("hull([disc(1) ∖ disc(0.5), (0, 0, 0.001)])", 3)):
+        v = _loft_value(e)
+        ok(f"hull: {e} spans {dim}", H.span(H.flat_points(v))[0] == dim and L.is_region(v) == (dim == 2))
+    for e, text in (("hull([disc(1), disc(1) |> move((1, 0, w))])", H.FLAT_SOLID),
+                    ("hull([disc(1) |> rotx(1), circle(2) |> rotx(1)])", H.FLAT_SOLID),
+                    ("hull([(0, 0, 0), (1, 1, 1), (2, 2, 2)])", H.NO_AREA),
+                    ("hull((1, 2, 3))", H.NO_AREA), ("hull([])", H.NO_AREA),
+                    ("hull(disc(1), flat: false)", H.FLAT_SOLID),
+                    ("hull(disc(1), (0, 0, 1), flat: true)", H.NOT_FLAT),
+                    ("disc(1) |> hull((0, 0, 1), flat: true)", H.NOT_FLAT),
+                    ("hull(disc(1), cube(1), flat: true)", H.NOT_SEEN),
+                    ("hull(disc(1), flat: 1)",
+                     "E-ARG: `flat:` of a `hull` is the word `true` or `false`"),
+                    ("hull([cube(1), 3])", H.OPERAND), ("hull(ring(5, 1))", H.OPERAND),
+                    ("hull(planar(normal: (0, 0, 1)) on cube(1))", H.OPERAND),
+                    ("hull([disc(1), quad(1)]) |> round(0.1)", L.NO_ROUND)):
+        src = "t = shape {\n  param w: distance in 0..1 = 0\n  part p = " + e + "\n}"
+        try:
+            sd = _shape(src)
+            E.Env(sd, {}).eval(sd.body[-1].expr)
+            ok(f"hull: {e} is refused", False)
+        except E.EvalError as exc:
+            ok(f"hull: {e} is refused", str(exc) == text, str(exc))
+
+
+def test_fill():
+    """`fill` takes a closed path in one plane (op-sem §3.4)."""
+    from .. import vocab as V
+    ring = "[(1, 0, 0), (0, 1, 0), (-1, 0, 0), (1, 0, 0)]"
+    for e in (f"fill(catmull({ring}))", f"polyline({ring}) |> fill", "fill(∂ (disc(1)))",
+              f"fill(polyline({ring}) |> rotx(1))", "circle(1) |> fill"):
+        ok(f"fill: {e}", type(_loft_value(e)).__name__ == "Fill")
+    for e, text in (("polyline([(1, 0, 0), (0, 1, 0), (1, 0.1, 0)])", V.FILL_OPEN),
+                    ("segment((0, 0, 0), (1, 0, 0))", V.FILL_OPEN),
+                    ("polyline([(1, 0, 0), (0, 1, 0), (-1, 0, 1), (0, -1, 0), (1, 0, 0)])", V.FILL_BENT)):
+        try:
+            _loft_value(f"fill({e})")
+            ok(f"fill: {e} is refused", False)
+        except E.EvalError as exc:
+            ok(f"fill: {e} is refused", str(exc) == f"E-CAP: {text}", str(exc))
+
+
+def test_region_round():
+    """`round(r)` of a flat region: the readers in the evaluator (op-sem §3.4, "Rounded
+    corners"). `test_geo.py` measures the meshes."""
+    from . import geo as G
+    from . import loft as L
+    from .. import ir as IR
+
+    env = E.Env(_shape("t = shape {}"), {})
+
+    def close(a, b, tol=1e-15):
+        return all(abs(x - y) <= tol for x, y in zip(a, b))
+
+    # a region with no corner is its own result, and a second `round` finds no corner
+    ok("region round: a disc has no corner",
+       _loft_value("disc(1) |> round(0.1)") == _loft_value("disc(1)"))
+    ok("region round: an annulus has no corner",
+       _loft_value("annulus(1, 2) |> round(0.1)") == _loft_value("annulus(1, 2)"))
+    q = _loft_value("quad(1, 0.6) |> round(0.1)")
+    ok("region round: a rounded region has no corner",
+       _loft_value("quad(1, 0.6) |> round(0.1) |> round(0.2)") == q)
+    many = _loft_value("grid(rows: 1, cols: 2, gap: 2) of { quad(1, 0.6) } |> round(0.1)")
+    ok("region round: a group rounds each region",
+       isinstance(many, G.Group) and len(many.items) == 2
+       and all(L.rounded(g) is not None for g in many.items))
+
+    # the box is that of the outline: a hexagon loses r / cos(30°) − r at two corners
+    lo, hi = env._geo_aabb(q)
+    ok("region round: the box of a quad stays", close(lo + hi, (-0.5, -0.3, 0, 0.5, 0.3, 0)))
+    x = env._geo_aabb_x(q)
+    ok("region round: the box of a quad stays exact", x is not None
+       and close([float(v) for v in x[0] + x[1]], (-0.5, -0.3, 0, 0.5, 0.3, 0), 0.0))
+    six = _loft_value("ngon(6, 0.5) |> round(0.1)")
+    reach = 0.5 - (0.1 / math.cos(math.pi / 6) - 0.1)
+    lo, hi = env._geo_aabb(six)
+    ok("region round: the box of a hexagon is that of its arcs",
+       close(lo + hi, (-reach, -0.5 * math.sqrt(0.75), 0, reach, 0.5 * math.sqrt(0.75), 0)),
+       repr((lo, hi)))
+    # the chart spans the same box, and it does not hold the corners that are cut away
+    ch = E._chart.surface_chart(env, _loft_value("ngon(6, 0.5) |> round(0.1) |> move((1, 0, 0))"))
+    ok("region round: the chart ends at the arc", close(ch.sample(1.0, 0.5)[0], (1 + reach, 0, 0))
+       and abs(ch.E_u - 2 * reach) < 1e-15, repr(ch.sample(1.0, 0.5)[0]))
+    ch = E._chart.surface_chart(env, q)
+    ok("region round: the chart does not hold a cut corner",
+       not ch.contains(0.99, 0.99) and ch.contains(0.95, 0.9) and ch.contains(0.99, 0.5))
+    ok("region round: `@ center` is a seat with the normal of the face",
+       _loft_value("(quad(1, 0.6) |> round(0.1)) @ center")[2] == (0.0, 0.0, 1.0))
+    # the rim is the exact outline, of length 2(w + h) − 8r + 2πr
+    ok("region round: the rim has its exact length",
+       abs(env._path_length(q, env._geo_path_pts(q)) - (3.2 - 0.8 + 0.2 * math.pi)) < 1e-14)
+
+    # `bevel` of a region has no effect (ruled 2026-12-28), and `f(x, …)` is `x |> f(…)`
+    for e in ("quad(1) |> bevel(0.1)", "quad(1) |> bevel(0.1, segments: 3)", "bevel(quad(1), 0.1)"):
+        ok(f"region round: {e} is the region", _loft_value(e) == _loft_value("quad(1)"))
+    for call, pipe in (("round(quad(1), 0.1)", "quad(1) |> round(0.1)"),
+                       ("bevel(cube(1), 0.1, segments: 2)", "cube(1) |> bevel(0.1, segments: 2)"),
+                       ("bevel(cube(1), 0.1)", "cube(1) |> bevel(0.1)"),
+                       ("move(cube(1), (1, 0, 0))", "cube(1) |> move((1, 0, 0))"),
+                       ("scale(cube(1), 2)", "cube(1) |> scale(2)"),
+                       ("rotate(cube(1), 1, (0, 0, 1))", "cube(1) |> rotate(1, (0, 0, 1))"),
+                       ("rotz(cube(1), 1, about: center)", "cube(1) |> rotz(1, about: center)")):
+        ok(f"the call form {call}",
+           IR.geo_to_json(_loft_value(call)) == IR.geo_to_json(_loft_value(pipe)))
+    for e, form in (("group(cube(1), cube(2))", "group([a, b])"),
+                    ("bridge(cube(1))", "bridge(a, b)"), ("smoothmin()", "smoothmin(a, b, k: 0.1)"),
+                    ("cube(1) |> round(0.1, 0.2)", "round(0.02)"),
+                    ("sweep(disc(1), disc(1)) along segment((0, 0, 0), (0, 0, 1))", "along r")):
+        try:
+            _loft_value(e)
+            ok(f"operands: {e} is refused", False)
+        except E.EvalError as exc:
+            ok(f"operands: {e} is refused", "E-ARG" in str(exc) and form in str(exc), str(exc))
+    want = IR.geo_to_json(_loft_value("hull([cube(1), sphere(0.4), disc(1)])"))
+    for e in ("hull(cube(1), sphere(0.4), disc(1))", "hull([cube(1), sphere(0.4)], disc(1))",
+              "cube(1) |> hull(sphere(0.4), disc(1))", "[cube(1), sphere(0.4)] |> hull(disc(1))"):
+        ok(f"hull: {e} is the list form", IR.geo_to_json(_loft_value(e)) == want)
+    try:
+        _loft_value("hull()")
+        ok("hull: no operand is refused", False)
+    except E.EvalError as exc:
+        ok("hull: no operand is refused", "E-ARG" in str(exc) and "hull([a, b])" in str(exc))
+
+    # a region less holes: each contour is rounded, after the transforms above it
+    for nm, src, want in (
+            ("a hole", "(quad(1) ∖ quad(0.4)) |> round(0.1)",
+             "(quad(1) |> round(0.1)) ∖ (quad(0.4) |> round(0.1))"),
+            ("a moved boolean", "(quad(1) ∖ disc(0.2)) |> move((1, 0, 0)) |> round(0.1)",
+             "(quad(1) |> move((1, 0, 0)) |> round(0.1)) ∖ (disc(0.2) |> move((1, 0, 0)))"),
+            ("two holes", "(quad(1) ∖ disc(0.1) ∖ (quad(0.2) |> move((0.3, 0, 0)))) |> round(0.05)",
+             "(quad(1) |> round(0.05)) ∖ disc(0.1) ∖ (quad(0.2) |> move((0.3, 0, 0)) |> round(0.05))"),
+            ("a weld of holes",
+             "(quad(1) ∖ weld(disc(0.1), disc(0.1) |> move((0.3, 0, 0)))) |> round(0.1)",
+             "(quad(1) |> round(0.1)) ∖ weld(disc(0.1), disc(0.1) |> move((0.3, 0, 0)))")):
+        ok(f"region round: {nm}", IR.geo_to_json(_loft_value(src)) == IR.geo_to_json(_loft_value(want)))
+
+    # no exact outline: refused, and never a sharp corner in silence
+    for nm, src, msg in (
+            ("a union", "(quad(1) ∪ disc(0.6)) |> round(0.1)", "boolean of regions"),
+            ("a notch", "(quad(1) ∖ disc(0.6)) |> round(0.1)", "boolean of regions"),
+            ("a hole that `round` would open",
+             "(quad(1) ∖ (disc(0.02) |> move((0.47, 0.47, 0)))) |> round(0.2)", "boolean of regions"),
+            ("two holes that touch",
+             "(quad(1) ∖ disc(0.2) ∖ quad(0.3, 0.1)) |> round(0.01)", "boolean of regions"),
+            ("a weld", "weld(quad(1), disc(0.6)) |> round(0.1)", "boolean of regions"),
+            ("a sector", "sector(1, 0, 2) |> round(0.1)", "an arc or a curve meets"),
+            ("a radius that is too large", "quad(1, 0.3) |> round(0.16)", "does not fit"),
+            ("a negative radius", "quad(1) |> round(-0.1)", "no exact outline"),
+            ("an offset region", "quad(1) |> offset(0.1) |> round(0.1)", "no exact outline"),
+            ("a profile of `loft(a, b)`", "loft(sector(1, 0, 2) |> round(0.1), disc(1))",
+             "an arc or a curve meets")):
+        try:
+            _loft_value(src)
+            ok(f"region round: {nm} is refused", False)
+        except E.EvalError as exc:
+            ok(f"region round: {nm} is refused", msg in str(exc) and "E-CAP" in str(exc), str(exc))
+
+
 # ---------------------------------------------------------------------------
 #  Curve identity — `Path.pieces` and their coherence with `Path.pts`
 # ---------------------------------------------------------------------------
@@ -5123,6 +5882,7 @@ t = shape {
 
 from . import curve as _C             # noqa: E402
 from .curve import sample_pieces      # noqa: E402  (the canonical sampler)
+from . import chart as CH             # noqa: E402
 
 
 def _bits(pts):
@@ -5276,6 +6036,81 @@ r = shape {
        f"{j['axis']} vs {(-fmath.sin(th), fmath.cos(th))}")
 
 
+def _exact_wall(net, spp=400):
+    """The frame of a tube along the EXACT closed `catmull` through `net`, with no use of
+    the chart or the realizer: tangents from the derivative of the pieces, the smallest
+    turn from step to step, and the turn that is left at the seam spread by arc length.
+    Returns `u -> (point, section x, section y)`."""
+    from .. import pathmath as _pm
+    pts, tan = [], []
+    for c0, c1, c2, c3, _end in _pm.catmull_pieces(net + net[:1]):
+        for s in range(spp):
+            t = s / spp
+            pts.append(tuple(c0[k] + c1[k] * t + c2[k] * t * t + c3[k] * t ** 3
+                             for k in range(3)))
+            tan.append(CH._norm(tuple(c1[k] + 2 * c2[k] * t + 3 * c3[k] * t * t
+                                      for k in range(3))))
+    n = len(pts)
+    xs = [CH._norm(CH._cross((0, 0, 1), tan[0]))]
+    for i in [*range(1, n), 0]:
+        x = xs[-1]
+        xs.append(CH._norm(CH._sub(x, CH._mul(tan[i], CH._dot(x, tan[i])))))
+    left = math.atan2(CH._dot(CH._cross(xs[-1], xs[0]), tan[0]), CH._dot(xs[-1], xs[0]))
+    acc = [0.0]
+    for i in range(n):
+        acc.append(acc[-1] + math.dist(pts[i], pts[(i + 1) % n]))
+
+    def at(u):
+        i = min(range(n), key=lambda j: abs(acc[j] / acc[-1] - u % 1.0))
+        a, y = left * acc[i] / acc[-1], CH._cross(tan[i], xs[i])
+        x = CH._add(CH._mul(xs[i], math.cos(a)), CH._mul(y, math.sin(a)))
+        return pts[i], x, CH._cross(tan[i], x)
+    return at
+
+
+def test_closed_tube_mounts():
+    """A mount on a closed sweep lies on the exact surface of the tube, before, at and
+    after the seam (AF-177). The wall of the bar has 10 steps for each span, so the
+    limits are the error of that sampling: the mount was up to 23 degrees off."""
+    def wall(rail):
+        sd = _shape("t = shape { let s: Solid = sweep(quad(0.12, 0.12)) along (" + rail + ") }")
+        ev = E.Env(sd, {})
+        return CH._sweep_tube_chart(ev, ev.eval(sd.body[0].expr))
+
+    def off(got, want):
+        return math.degrees(math.acos(max(-1.0, min(1.0, CH._dot(got, want)))))
+
+    # a ring in one plane: the exact wall is known in closed form
+    ring, worst = wall("circle(1)"), 0.0
+    for u in (0.0, 1 / 48, 47 / 48, 0.5):
+        a = 2 * math.pi * u
+        radial = (math.cos(a), math.sin(a), 0.0)
+        for v, n in ((0.125, (0, 0, -1)), (0.375, CH._mul(radial, -1)),
+                     (0.625, (0, 0, 1)), (0.875, radial)):
+            o, got = ring.sample(u, v)[:2]
+            on = CH._add(radial, CH._mul(n, 0.06))
+            worst = max(worst, off(got, n), 1000 * math.dist(o, on))
+    ok("closed tube: a mount on a ring is on the exact wall, at the seam too",
+       worst < 1e-3, f"off by {worst}")
+
+    tilted = [(0.6, 0, 0.1), (0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0),
+              (0.05, -0.5, -0.15)]
+    for name, net in (("flat", [(x, y, 0.0) for x, y, _z in tilted]), ("tilted", tilted)):
+        ch, exact = wall(f"catmull({net + net[:1]})"), _exact_wall(net)
+        for u in (0.99, 0.998, 0.0, 0.002, 0.01, 0.25, 0.5, 0.75):
+            p, x, y = exact(u)
+            for v, n in ((0.125, CH._mul(y, -1)), (0.375, x), (0.625, y), (0.875, CH._mul(x, -1))):
+                o, got = ch.sample(u, v)[:2]
+                deg = off(got, n)
+                mm = 1000 * abs(CH._dot(CH._sub(o, p), n) - 0.06)
+                if deg > 4.0 or mm > 1.5:
+                    ok(f"closed tube: {name} loop, u={u} v={v}", False, f"{deg} deg, {mm} mm")
+        ok(f"closed tube: a mount on a {name} loop is on the exact wall", True)
+    seam = max(off(ch.sample(0.0, v)[1], n) for v, n in ((0.125, CH._mul(exact(0)[2], -1)),
+                                                         (0.375, exact(0)[1])))
+    ok("closed tube: the mount at the seam of a tilted loop", seam < 0.5, f"{seam} deg")
+
+
 def test_path_pieces():
     """THE COHERENCE INVARIANT. For every minting constructor, `pts` is EXACTLY
     the sampling of `pieces` at today's normative constants — bit-equal, not
@@ -5316,6 +6151,20 @@ def test_path_pieces():
     poly = _path("polyline([(0,0,0), (1,0,0), (1,2,0.5), (-1,2,0)])")
     ok("pieces: polyline is one line per span", len(poly.pieces) == 3, str(poly.pieces))
     coherent("polyline (exact)", poly, 1)
+
+    # a CLOSED catmull is a smooth loop: the point where the list starts does not
+    # change the curve (AF-173). Each span reads only its own four points, so the
+    # samples are the same bits, turned.
+    net = ["(0,0,0)", "(1,0.5,0)", "(2,-0.5,0.25)", "(0.3,-1.7,0.1)"]
+    loops = [_path(f"catmull([{', '.join(net[k:] + net[:k] + [net[k]])}])") for k in range(4)]
+    ring = list(loops[0].pts[:-1])
+    ok("pieces: a closed catmull does not depend on its first point",
+       all(_bits(lp.pts) == _bits(ring[10 * k:] + ring[:10 * k] + [ring[10 * k % 40]])
+           for k, lp in enumerate(loops)))
+    coherent("a closed catmull", loops[1], 10)
+    there = _path("catmull([(0,0,0), (1,0,0), (0,0,0)])")
+    ok("pieces: a catmull there and back has two different points — it is not a loop",
+       there.pieces[0].c1 == (0.5, 0.0, 0.0), str(there.pieces[0]))
 
     cat = _path("catmull([(0,0,0), (1,0.5,0), (2,-0.5,0.25), (3,0,0)])")
     ok("pieces: catmull is one cubic per span",
@@ -5604,8 +6453,6 @@ def test_signature_single_source():
     ok("sig: evaluator PRIM_PARAMS is the vocab table", E.PRIM_PARAMS is vocab.PRIM_PARAMS)
     ok("sig: checker prim names derive from vocab",
        all(C._PRIM_PARAMS[k] == vocab.prim_names(k) for k in vocab.PRIM_PARAMS))
-    ok("sig: checker prim arity derives from vocab",
-       all(C._PRIM_ARITY[k] == vocab.prim_arity(k) for k in vocab.PRIM_PARAMS))
 
     def valid_and_builds(label, src):
         r = check_text(src)
@@ -5621,7 +6468,7 @@ def test_signature_single_source():
     for k, call in {
         "cube": "cube(size:1)", "box": "box(min:(0,0,0), max:(1,1,1))",
         "cyl": "cyl(radius:0.3, height:1)",
-        "cone": "cone(r_base:0.5, height:1, r_top:0.2)",
+        "cone": "cone(radius_base:0.5, height:1, radius_top:0.2)",
         "prism": "prism(sides:6, radius:0.5, height:1)", "sphere": "sphere(radius:0.5)",
     }.items():
         valid_and_builds(f"prim {k}", f"t = shape {{ part p = {call} }}")
@@ -5658,7 +6505,7 @@ def test_signature_single_source():
 def test_material_name():
     # `material name:"…"` (E7 P1) sets MaterialDef.name — the stable palette/export
     # handle — and it survives eval through a finish; a nameless material is name=None.
-    src = ('t = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3)\n  let steel: Material = material(name: "FrostWhite", base_color: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_color: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
+    src = ('t = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3)\n  let steel: Material = material(name: "FrostWhite", base_colour: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_colour: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
     fins = E.eval_materials(_shape(src), {}, program=parse(src), base_dir=None)
     by = {f.target: f.material for f in fins}
     steel, plain = by.get(("part", "hull")), by.get(("part", "lamp"))
@@ -6041,7 +6888,7 @@ plate = shape {
   part pad = plate()
   attach pad to:(cylindrical(facing:inward) on tube) at:(0.5, 0.5) by:sole
 """)[0]
-    ok("flat on a CONCAVE bore insets 0 — the rim buries (B-OVERLAP reports it)",
+    ok("flat on a CONCAVE bore insets 0 — the rim buries (W-OVERLAP reports it)",
        x == 0.38, f"x={x!r}")
 
     p = seat("""
@@ -6273,7 +7120,7 @@ def test_seat_inset_tier2():
        mint([G.Line((-0.1, 0.0, 0.0), (0.4, 0.0, 0.9))])[0] is None)
     ok("tier 2 gate: the test is EXACT — a coefficient y of -0.0 still passes",
        mint([G.Line((0.5, -0.0, 0.0), (0.34, -0.0, 0.9))])[0] is not None)
-    ok("tier 2 gate: a declined mint names the B-SEAT-APPROX reason",
+    ok("tier 2 gate: a declined mint names the I-SEAT-APPROX reason",
        mint([G.Line((0.5, 0.001, 0.0), (0.34, 0.001, 0.9))])[1] == _C._REVOLVE_SEAT_DECLINE)
 
     # ---- end to end: the corpus fixture -----------------------------------
@@ -6310,7 +7157,7 @@ def test_seat_inset_tier2():
 
 
 def test_seat_approx_lint():
-    """B-SEAT-APPROX (DECISIONS.md "§F.1 closed"): the depth law still falls
+    """I-SEAT-APPROX (DECISIONS.md "§F.1 closed"): the depth law still falls
     back to origin-at-frame (§E) on a decline, but now NAMES why — a
     `{"part", "reason"}` row on `graph.seat_declines` (evaluator.py), the SAME
     graph object that carries `assembly_finishes` (RESEARCH.md, the
@@ -6330,7 +7177,7 @@ def test_seat_approx_lint():
         "along (arc((0,0,0), radius:0.6, a0:0, a1:3.0))\n"
         "  attach pad to:ribbon at:(0.3, 0.5) by:(planar(normal:(0,0,-1)) on pad)\n"
         "}")
-    ok("B-SEAT-APPROX: an untiered host names the generic decline",
+    ok("I-SEAT-APPROX: an untiered host names the generic decline",
        len(got) == 1 and got[0]["part"] == "pad"
        and got[0]["reason"] == "the host kind has no analytic inset yet", repr(got))
 
@@ -6346,7 +7193,7 @@ def test_seat_approx_lint():
         "  part pad = box((-0.4,-0.6,-0.005),(0.4,0.6,0.005))\n"
         "  attach pad to:vase at:(0.0, 0.5) by:(planar(normal:(0,0,-1)) on pad)\n"
         "}")
-    ok("B-SEAT-APPROX: a gate-failing revolve window names the gate reason",
+    ok("I-SEAT-APPROX: a gate-failing revolve window names the gate reason",
        len(got) == 1 and got[0]["part"] == "pad"
        and "convex-monotone gate" in got[0]["reason"], repr(got))
 
@@ -6359,7 +7206,7 @@ def test_seat_approx_lint():
         "  part pad = box((-0.02,-0.02,-0.005),(0.02,0.02,0.005))\n"
         "  attach pad to:wall at:(0.3,0.5)\n"
         "}")
-    ok("B-SEAT-APPROX: a bare frame attach (no seating face) records nothing",
+    ok("I-SEAT-APPROX: a bare frame attach (no seating face) records nothing",
        got == [], repr(got))
 
     # (d) a cylinder-host seat that computes a REAL inset records NOTHING — a
@@ -6371,7 +7218,7 @@ def test_seat_approx_lint():
         "  part pad = box((-0.02,-0.02,-0.005),(0.02,0.02,0.005))\n"
         "  attach pad to:wall at:(0.25,0.5) by:(planar(normal:(0,0,-1)) on pad)\n"
         "}")
-    ok("B-SEAT-APPROX: a cylinder-host computed inset records nothing",
+    ok("I-SEAT-APPROX: a cylinder-host computed inset records nothing",
        got == [], repr(got))
 
 
@@ -6488,6 +7335,250 @@ asm = shape {
         seat = (g.mat.m[3], g.mat.m[7], g.mat.m[11])
         ok(f"region port / {name}: the seat across the instance, inset included",
            seat == want, f"{seat!r} want {want!r}")
+
+
+def test_pattern_head():
+    """`pattern(kind, scale:|pitch:)` is the RAW pattern field: the same value as
+    `texture(pattern: kind, …, range: (0, 1))`, with no colours (plan §2.7)."""
+    def leaf(expr):
+        return E.eval_shape(_shape(f"t = shape {{\n  part p = {expr}\n}}"), {})[0][1]
+
+    short = leaf("pattern(wave, scale: 8)")
+    long = leaf("texture(pattern: wave, scale: 8, range: (0, 1))")
+    ok("pattern head: same value as texture range (0, 1)", short == long,
+       f"{short!r} vs {long!r}")
+    ok("pattern head: raw leaf fields",
+       short.pattern == "wave" and short.scale == 8.0 and short.colours == []
+       and short.range == (0.0, 1.0) and short.pitch is None and short.image is None)
+    metric = leaf("pattern(noise, pitch: 0.01)")
+    ok("pattern head: pitch rides the leaf",
+       metric == leaf("texture(pattern: noise, pitch: 0.01, range: (0, 1))")
+       and metric.pitch == 0.01)
+    ok("pattern head: no scale gives scale 1", leaf("pattern(grid)").scale == 1.0)
+
+
+def test_texture_decode():
+    """The image leaf's decode is ELABORATED per file (`aitna/texdecode.py`,
+    texture-sort plan §2.6, R15) and its filter is read literally (R6)."""
+    import tempfile
+
+    def fins(src, d="."):
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        E.eval_assembly(sd, {}, nodes, d)
+        return list(E.EVAL_FINISHES)
+
+    def shape(finish_body, lets=""):
+        return ("w = shape {\n" + lets + "  part p = cube(1)\n"
+                "  finish p with:" + finish_body + "\n}\n")
+
+    m = fins(shape('material(roughness: texture(image: "r.png"))'))[0].material
+    ok("decode: an image only at roughness infers linear",
+       m.roughness.decode == "linear" and m.roughness.filter == "linear", repr(m.roughness))
+    m = fins(shape('material(base_colour: texture(image: "a.png"))'))[0].material
+    ok("decode: an image only at base_colour infers srgb", m.base_colour.decode == "srgb")
+    m = fins(shape('texture(image: "a.png")'))[0].material
+    ok("decode: a bare-texture finish is a colour use", m.base_colour.decode == "srgb")
+    m = fins(shape('material(roughness: t)', '  let t = texture(image: "r.png")\n'))[0].material
+    ok("decode: a named image follows its binding", m.roughness.decode == "linear")
+    m = fins(shape('material(roughness: texture(image: "r.png", decode: srgb, '
+                   'filter: nearest))'))[0].material
+    ok("decode: a stated decode wins over the slot", m.roughness.decode == "srgb")
+    ok("filter: nearest rides the leaf", m.roughness.filter == "nearest")
+    m = fins(shape('material(base_colour: t, roughness: t)',
+                   '  let t = texture(image: "a.png", decode: linear)\n'))[0].material
+    ok("decode: one stated image at both slots keeps one decode",
+       m.base_colour.decode == "linear" and m.roughness.decode == "linear")
+    m = fins(shape('material(roughness: texture(pattern: noise, scale: 4))'))[0].material
+    ok("decode: a pattern leaf keeps None", m.roughness.decode is None)
+
+    # an image bound at file scope and not used there: defaulted srgb
+    nodes = parse('let k = texture(image: "k.png")\n'
+                  'w = shape {\n  part p = cube(1)\n}\n')
+    el = _texdecode_of(nodes)
+    ok("decode: an unused image defaults to srgb",
+       [(v.decode, v.how) for v in el.leaves.values()] == [("srgb", "defaulted")])
+
+    # a library image is decoded by the library's own file, not the importer's use
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "lib"))
+        with open(os.path.join(d, "lib", "tex.aitna"), "w") as f:
+            f.write('let rough = texture(image: "r.png", decode: linear)\n'
+                    'let col = texture(image: "c.png")\n'
+                    'let used = texture(image: "u.png")\n'
+                    "m = material(roughness: used)\n")
+        src = ('import "lib/tex" as t\n'
+               "w = shape {\n  part p = cube(1)\n"
+               "  finish p with:material(roughness: t.rough, base_colour: t.col)\n}\n")
+        mat = fins(src, d)[0].material
+        ok("decode: a stated library decode crosses the import",
+           mat.roughness.decode == "linear")
+        ok("decode: a defaulted library image used as colour stays srgb",
+           mat.base_colour.decode == "srgb")
+        src = ('import "lib/tex" as t\n'
+               "w = shape {\n  part p = cube(1)\n"
+               "  finish p with:material(base_colour: t.used)\n}\n")
+        ok("decode: a library image inferred linear keeps it for a colour importer",
+           fins(src, d)[0].material.base_colour.decode == "linear")
+
+
+def _texdecode_of(nodes):
+    from .. import texdecode
+    return texdecode.elaborate(nodes)
+
+
+def test_mix_head():
+    """`mix(a, b, mask: m)` evaluates to `TexOp("mix", [a, b, m])` (plan §8, R16)."""
+    def leaf(expr):
+        return E.eval_shape(_shape(f"t = shape {{\n  part p = {expr}\n}}"), {},
+                            strict=True)[0][1]
+
+    t = leaf("mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8))")
+    ok("mix head: a TexOp named mix with three args",
+       isinstance(t, G.TexOp) and t.op == "mix" and len(t.args) == 3, f"{t!r}")
+    ok("mix head: a tuple is a 3-tuple of floats, the mask is the leaf",
+       t.args[0] == (1.0, 0.0, 0.0) and t.args[1] == (0.0, 0.0, 1.0)
+       and all(isinstance(c, float) for c in t.args[0])
+       and isinstance(t.args[2], G.TextureDef) and t.args[2].pattern == "wave")
+    n = leaf("mix(texture(pattern: noise, scale: 3), 0.5, mask: 1)")
+    ok("mix head: a number is a float, in order",
+       isinstance(n.args[0], G.TextureDef) and n.args[1] == 0.5
+       and isinstance(n.args[1], float) and n.args[2] == 1.0
+       and isinstance(n.args[2], float))
+    nested = leaf("mix(mix(0.1, 0.2, mask: 0.3), 0.4, mask: 0.5)")
+    ok("mix head: nests", isinstance(nested.args[0], G.TexOp))
+
+    def chain(k):
+        e = "pattern(wave, scale: 8)"
+        for _ in range(k):
+            e = f"mix({e}, 0.5, mask: 0.5)"
+        return e
+    raised = False
+    try:
+        leaf(chain(17))
+    except E.EvalError as ex:
+        raised = "depth" in str(ex) and "16" in str(ex) and "256" in str(ex)
+    ok("mix head: a 17-deep chain is refused, naming both limits", raised)
+    ok("mix head: a 15-deep chain is accepted", isinstance(leaf(chain(15)), G.TexOp))
+    e = "0.5"
+    for _ in range(9):          # 9 doublings of the node count pass 256 nodes
+        e = f"mix({e}, {e}, mask: 0.5)"
+    raised = False
+    try:
+        leaf(e)
+    except E.EvalError as ex:
+        raised = "nodes" in str(ex)
+    ok("mix head: a tree of over 256 nodes is refused", raised)
+
+
+def test_ring_ops():
+    """Step 2 (plan §2.0, R5): `*`, `+`, `-` on a texture are `TexOp("mul" |
+    "add" | "sub", [a, b])`; `smoothstep`, `clamp`, `remap` are `TexOp(<head>,
+    [t, lo, hi])`. Every constant stays a plain value node: nothing folds."""
+    def leaf(expr, pre=""):
+        return E.eval_shape(_shape(f"t = shape {{\n{pre}  part p = {expr}\n}}"), {},
+                            strict=True)[0][1]
+
+    n = "pattern(noise, scale: 4)"
+    t = leaf(f"0.5 * {n}")
+    ok("ring ops: a number times a texture is mul [0.5, leaf]",
+       isinstance(t, G.TexOp) and t.op == "mul" and t.args[0] == 0.5
+       and isinstance(t.args[0], float) and isinstance(t.args[1], G.TextureDef), f"{t!r}")
+    t = leaf(f"0.2 + 0.5 * {n} - (0.1, 0.1, 0.1)")
+    ok("ring ops: + and - nest left to right, a tuple stays a tuple",
+       t.op == "sub" and t.args[1] == (0.1, 0.1, 0.1) and t.args[0].op == "add"
+       and t.args[0].args[0] == 0.2 and t.args[0].args[1].op == "mul", f"{t!r}")
+    t = leaf(f"(0.5 * 0.4) * {n}")
+    ok("ring ops: a pure number expression is the numeric layer's value",
+       t.op == "mul" and t.args[0] == 0.5 * 0.4)
+    t = leaf(f"0.5 * (0.4 * {n})")
+    ok("ring ops: two constant factors stay two nodes (no fold)",
+       t.op == "mul" and t.args[0] == 0.5 and t.args[1].op == "mul"
+       and t.args[1].args[0] == 0.4)
+    for head in ("smoothstep", "clamp", "remap"):
+        t = leaf(f"{head}({n}, 0.25, 0.75)")
+        ok(f"ring ops: {head} is TexOp({head}, [t, lo, hi])",
+           t.op == head and isinstance(t.args[0], G.TextureDef)
+           and t.args[1:] == [0.25, 0.75], f"{t!r}")
+    for head, field in (("remap", "0.5"), ("clamp", "(0.2, 0.4, 0.6)"),
+                        ("smoothstep", "0.5")):
+        raised = ""
+        try:
+            leaf(f"{head}({field}, 0, 0.4)")
+        except E.EvalError as ex:
+            raised = str(ex)
+        ok(f"ring ops: {head} of a constant {field} is refused (field first)",
+           raised == f"E-SORT: the field of {head} must be a texture", raised)
+    t = leaf(f"{n} |> smoothstep(0.4, 0.6) |> remap(0.2, 0.8)")
+    ok("ring ops: a pipe inserts the field first",
+       t.op == "remap" and t.args[0].op == "smoothstep"
+       and isinstance(t.args[0].args[0], G.TextureDef), f"{t!r}")
+    raised = ""
+    try:
+        leaf(f"smoothstep({n}, k, 0.5)", pre="  param k: ratio in 0..1 = 0.5\n")
+    except E.EvalError as ex:
+        raised = str(ex)
+    ok("ring ops: smoothstep with lo == hi at evaluation is refused",
+       "lo ≠ hi" in raised, raised)
+    e = n
+    for _ in range(16):
+        e = f"(0.5 * {e})"
+    raised = ""
+    try:
+        leaf(e)
+    except E.EvalError as ex:
+        raised = str(ex)
+    ok("ring ops: the size bound names the operator", raised.startswith("*:"), raised)
+
+
+def test_copy_limit():
+    # A computed count over the limit drops the part with the count in the message, and
+    # no frame exists before the refusal (AF-145). `tests/copy_limit.rs` holds the same
+    # table for the Rust kernel.
+    def result(layout):
+        src = f"""unit = shape {{ part u = cube(0.1)
+  part w = cube(0.1) |> move((1, 0, 0)) }}
+t = shape {{
+  let n = 100000
+  part base = cube(1)
+  part a = {layout}
+}}"""
+        prog = parse(src)
+        sd = next(x for x in prog if getattr(x, "name", "") == "t")
+        before = len(E.EVAL_SKIPS)
+        parts = dict(E.eval_shape(sd, {}, program=prog))
+        skips = [m for _, name, m in E.EVAL_SKIPS[before:] if name == "a"]
+        del E.EVAL_SKIPS[before:]
+        return ("a" in parts), skips
+
+    over = "`{}` makes {} copies, and the limit is 10000 for one array"
+    nested = ("`{}` makes more than 10000 copies with the arrays inside it, and the limit "
+              "is 10000 for one array")
+    for layout, msg in [
+        ("grid(rows: n, cols: n, gap: 1) of { cube(0.1) }", over.format("grid", 10 ** 10)),
+        ("grid(rows: n * n, cols: n * n) of { cube(0.1) }",
+         over.format("grid", "more than 10^15")),
+        ("linear(count: n, offset: (1, 0, 0)) of { unit() }", over.format("linear", n := 100000)),
+        ("ring(count: n, radius: 1) of { cube(0.1) }", over.format("ring", n)),
+        ("map(count: n) of { cube(0.1) }", over.format("map", n)),
+        ("chain(count: n) of { unit() }", over.format("chain", n)),
+        ("grid(rows: n, cols: 1) on (planar(normal: (0, 0, 1)) on base) of { cube(0.1) }",
+         over.format("grid", n)),
+        ("linear(count: n) on (planar(normal: (0, 0, 1)) on base) of { cube(0.1) }",
+         over.format("linear", n)),
+        ("cube(1) |> panel(rows: n, cols: 1, gap: 0.000001)", over.format("panel", n)),
+        ("cube(1) |> fracture(nx: n)", over.format("fracture", n)),
+        ("linear(count: 101, offset: (0, 1, 0)) of { "
+         "(linear(count: 100, offset: (1, 0, 0)) of { cube(0.1) }) |> move((0, 0, 1)) }",
+         nested.format("linear")),
+        ("linear(count: 5001, offset: (1, 0, 0)) of { unit() }", nested.format("linear")),
+    ]:
+        made, skips = result(layout)
+        ok(f"copy limit: {layout[:40]}", not made and skips == [f"EvalError: E-ARG: {msg}"],
+           f"{made} {skips}")
+    made, skips = result("linear(count: 100, offset: (0, 1, 0)) of { "
+                         "linear(count: 100, offset: (1, 0, 0)) of { cube(0.1) } }")
+    ok("copy limit: 10000 nested copies are legal", made and not skips, f"{skips}")
 
 
 def test_rotation_pivot_about():
@@ -6642,6 +7733,13 @@ CASES = (
     test_selector_single_source,
     test_shape_wrapper_rig_resolution,
     test_path_constructors,
+    test_loft_correspondence,
+    test_loft_through,
+    test_loft_sections,
+    test_hull,
+    test_fill,
+    test_region_round,
+    test_closed_tube_mounts,
     test_path_pieces,
     test_exact_curve,
     test_sector_rim,
@@ -6660,12 +7758,19 @@ CASES = (
     test_revolve_flat_fold,
     test_dof_units_by_sort,
     test_const_shadowing_flip,
+    test_callable_shadow_refused,
+    test_ease_word_is_the_curve,
     test_mirror_normal_guard,
     test_mirror_oblique_householder,
     test_mirror_at,
     test_mirror_oblique_rig,
     test_chart_coord_nonfinite,
+    test_copy_limit,
     test_rotation_pivot_about,
+    test_pattern_head,
+    test_texture_decode,
+    test_mix_head,
+    test_ring_ops,
 )
 
 

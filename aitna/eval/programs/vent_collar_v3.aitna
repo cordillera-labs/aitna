@@ -16,9 +16,9 @@ vent_collar_v3 = shape {
   let fin_depth: Distance = 0.038
   let fin_count: count = 18
   # Materials
-  let collar_steel: Material = material(base_color: (0.52, 0.55, 0.6), metallic: 1, roughness: 0.35)
-  let bolt_steel: Material = material(base_color: (0.4, 0.42, 0.46), metallic: 1, roughness: 0.25)
-  let fin_steel: Material = material(base_color: (0.48, 0.52, 0.56), metallic: 1, roughness: 0.4)
+  let collar_steel: Material = material(base_colour: (0.52, 0.55, 0.6), metallic: 1, roughness: 0.35)
+  let bolt_steel: Material = material(base_colour: (0.4, 0.42, 0.46), metallic: 1, roughness: 0.25)
+  let fin_steel: Material = material(base_colour: (0.48, 0.52, 0.56), metallic: 1, roughness: 0.4)
   # The collar band: extruded annulus (flat ring → solid band)
   part collar_band = annulus(collar_inner_r, collar_outer_r) |> extrude(collar_height)
   # Bolt heads: hex prisms mounted on the cylindrical outer wall.

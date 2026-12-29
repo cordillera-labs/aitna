@@ -3,7 +3,7 @@
 # travel DOF on the curved path. In-shape instancing, so every member carries
 # source provenance. Fixture for test_ir (source refs), test_rigmath (pose
 # vectors), test_rig_parity (travel on a curved path).
-let steel: Material = material(name: "Steel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+let steel: Material = material(name: "Steel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
 belt_curve = shape {
   param drive: ratio in 0..1 = 0

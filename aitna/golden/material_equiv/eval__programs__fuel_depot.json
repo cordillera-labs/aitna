@@ -6,7 +6,7 @@
     "cradles": {
       "slots": [
         {
-          "area": 0.718870521,
+          "area": 0.718870637,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.718870521
+      "total_area": 0.718870637
     },
     "nozzle": {
       "slots": [
         {
-          "area": 0.0772978585,
+          "area": 0.0772978538,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0772978585
+      "total_area": 0.0772978538
     },
     "pipe_elbow": {
       "slots": [
         {
-          "area": 0.094924689,
+          "area": 0.094924688,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.094924689
+      "total_area": 0.094924688
     },
     "riser": {
       "slots": [
         {
-          "area": 0.288308643,
+          "area": 0.288308642,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.288308643
+      "total_area": 0.288308642
     },
     "skid": {
       "slots": [
@@ -131,7 +131,7 @@
     "straps": {
       "slots": [
         {
-          "area": 1.30381884,
+          "area": 1.3038188,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 1.30381884
+      "total_area": 1.3038188
     },
     "tank_left": {
       "slots": [
         {
-          "area": 1.3992137,
+          "area": 1.39941076,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 1.3992137
+      "total_area": 1.39941076
     },
     "tank_right": {
       "slots": [
         {
-          "area": 1.3994108,
+          "area": 1.39941076,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,12 +201,12 @@
           }
         }
       ],
-      "total_area": 1.3994108
+      "total_area": 1.39941076
     },
     "valve": {
       "slots": [
         {
-          "area": 0.242896341,
+          "area": 0.242896329,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -226,7 +226,7 @@
           }
         }
       ],
-      "total_area": 0.242896341
+      "total_area": 0.242896329
     }
   },
   "shape": "fuel_depot"

@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 7,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -96,23 +96,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -126,23 +126,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -156,23 +156,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -186,23 +186,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.3,
           0.3,
           0.32
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.7,
         "mid": "m1",
         "name": null,
         "normal": null,
         "roughness": 0.45,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -216,23 +216,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.95,
           0.85,
           0.2
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m2",
         "name": null,
         "normal": null,
         "roughness": 0.3,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -246,23 +246,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.9,
           0.2,
           0.1
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m3",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -276,23 +276,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -306,23 +306,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -336,23 +336,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -366,23 +366,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.3,
           0.3,
           0.32
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.7,
         "mid": "m5",
         "name": null,
         "normal": null,
         "roughness": 0.45,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -396,23 +396,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.95,
           0.85,
           0.2
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m6",
         "name": null,
         "normal": null,
         "roughness": 0.3,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -426,23 +426,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.9,
           0.2,
           0.1
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m7",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -456,23 +456,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -486,23 +486,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -516,23 +516,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -546,23 +546,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.3,
           0.3,
           0.32
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.7,
         "mid": "m5",
         "name": null,
         "normal": null,
         "roughness": 0.45,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -576,23 +576,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.95,
           0.85,
           0.2
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m6",
         "name": null,
         "normal": null,
         "roughness": 0.3,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -606,23 +606,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.9,
           0.2,
           0.1
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m7",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -636,23 +636,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.1,
           0.12
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m8",
         "name": null,
         "normal": null,
         "roughness": 0.8,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -712,14 +712,32 @@
         "kind": "box",
         "params": {
           "max": [
-            0.35,
-            0.15,
-            0.02
+            [
+              "rat",
+              "7/20"
+            ],
+            [
+              "rat",
+              "3/20"
+            ],
+            [
+              "rat",
+              "1/50"
+            ]
           ],
           "min": [
-            -0.35,
-            -0.15,
-            -0.02
+            [
+              "rat",
+              "-7/20"
+            ],
+            [
+              "rat",
+              "-3/20"
+            ],
+            [
+              "rat",
+              "-1/50"
+            ]
           ]
         }
       },
@@ -772,38 +790,56 @@
           "kind": "box",
           "params": {
             "max": [
-              0.22,
-              0.06,
-              0.015
+              [
+                "rat",
+                "11/50"
+              ],
+              [
+                "rat",
+                "3/50"
+              ],
+              [
+                "rat",
+                "3/200"
+              ]
             ],
             "min": [
-              -0.22,
-              -0.06,
-              -0.015
+              [
+                "rat",
+                "-11/50"
+              ],
+              [
+                "rat",
+                "-3/50"
+              ],
+              [
+                "rat",
+                "-3/200"
+              ]
             ]
           }
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.1,
-            0.0,
-            0.0,
-            1.0,
-            0.04,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "1/25"
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm::plate",
       "instance": "arm",
@@ -856,60 +892,77 @@
             "kind": "box",
             "params": {
               "max": [
-                0.02,
-                0.05,
-                0.045
+                [
+                  "rat",
+                  "1/50"
+                ],
+                [
+                  "rat",
+                  "1/20"
+                ],
+                [
+                  "rat",
+                  "9/200"
+                ]
               ],
               "min": [
-                -0.02,
-                -0.05,
-                -0.045
+                [
+                  "rat",
+                  "-1/50"
+                ],
+                [
+                  "rat",
+                  "-1/20"
+                ],
+                [
+                  "rat",
+                  "-9/200"
+                ]
               ]
             }
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.06,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "3/50"
+                ]
+              ]
             ]
           }
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.1,
-            0.0,
-            0.0,
-            1.0,
-            0.04,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "1/25"
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm::rib",
       "instance": "arm",
@@ -975,75 +1028,80 @@
               "$": "Prim",
               "kind": "cyl",
               "params": {
-                "h": 0.03,
-                "r": 0.05
+                "h": [
+                  "rat",
+                  "3/100"
+                ],
+                "r": [
+                  "rat",
+                  "1/20"
+                ]
               }
             },
             "mat": {
               "$": "Mat4",
-              "m": [
-                1.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                0.16,
-                0.0,
-                0.0,
-                0.0,
-                1.0
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "4/25"
+                  ]
+                ]
               ]
             }
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.16,
-              0.0,
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.015,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "4/25"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "3/200"
+                ]
+              ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.1,
-            0.0,
-            0.0,
-            1.0,
-            0.04,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "1/25"
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm::stud__dome",
       "instance": "arm",
@@ -1107,53 +1165,59 @@
             "$": "Prim",
             "kind": "cyl",
             "params": {
-              "h": 0.16,
-              "r": 0.02
+              "h": [
+                "rat",
+                "4/25"
+              ],
+              "r": [
+                "rat",
+                "1/50"
+              ]
             }
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.16,
-              0.0,
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.015,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "4/25"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "3/200"
+                ]
+              ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.1,
-            0.0,
-            0.0,
-            1.0,
-            0.04,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "1/25"
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm::stud__shaft",
       "instance": "arm",
@@ -1218,60 +1282,62 @@
             "kind": "box",
             "params": {
               "max": [
-                0.15,
-                0.06,
-                0.015
+                [
+                  "rat",
+                  "3/20"
+                ],
+                [
+                  "rat",
+                  "3/50"
+                ],
+                [
+                  "rat",
+                  "3/200"
+                ]
               ],
               "min": [
-                -0.15,
-                -0.06,
-                -0.015
+                [
+                  "rat",
+                  "-3/20"
+                ],
+                [
+                  "rat",
+                  "-3/50"
+                ],
+                [
+                  "rat",
+                  "-3/200"
+                ]
               ]
             }
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              -0.12,
-              0.0,
-              0.0,
-              1.0,
-              0.04,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
-          ]
-        }
+          "x": []
+        },
+        "place": true
       },
       "id": "wings::0__plate",
       "instance": "wings",
@@ -1326,82 +1392,83 @@
               "kind": "box",
               "params": {
                 "max": [
-                  0.02,
-                  0.05,
-                  0.045
+                  [
+                    "rat",
+                    "1/50"
+                  ],
+                  [
+                    "rat",
+                    "1/20"
+                  ],
+                  [
+                    "rat",
+                    "9/200"
+                  ]
                 ],
                 "min": [
-                  -0.02,
-                  -0.05,
-                  -0.045
+                  [
+                    "rat",
+                    "-1/50"
+                  ],
+                  [
+                    "rat",
+                    "-1/20"
+                  ],
+                  [
+                    "rat",
+                    "-9/200"
+                  ]
                 ]
               }
             },
             "mat": {
               "$": "Mat4",
-              "m": [
-                1.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                0.06,
-                0.0,
-                0.0,
-                0.0,
-                1.0
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/50"
+                  ]
+                ]
               ]
             }
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              -0.12,
-              0.0,
-              0.0,
-              1.0,
-              0.04,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
-          ]
-        }
+          "x": []
+        },
+        "place": true
       },
       "id": "wings::0__rib",
       "instance": "wings",
@@ -1457,97 +1524,86 @@
                 "$": "Prim",
                 "kind": "cyl",
                 "params": {
-                  "h": 0.03,
-                  "r": 0.05
+                  "h": [
+                    "rat",
+                    "3/100"
+                  ],
+                  "r": [
+                    "rat",
+                    "1/20"
+                  ]
                 }
               },
               "mat": {
                 "$": "Mat4",
-                "m": [
-                  1.0,
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0,
-                  1.0,
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0,
-                  1.0,
-                  0.16,
-                  0.0,
-                  0.0,
-                  0.0,
-                  1.0
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "4/25"
+                    ]
+                  ]
                 ]
               }
             },
             "mat": {
               "$": "Mat4",
-              "m": [
-                1.0,
-                0.0,
-                0.0,
-                0.09,
-                0.0,
-                1.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                0.015,
-                0.0,
-                0.0,
-                0.0,
-                1.0
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "9/100"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/200"
+                  ]
+                ]
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              -0.12,
-              0.0,
-              0.0,
-              1.0,
-              0.04,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
-          ]
-        }
+          "x": []
+        },
+        "place": true
       },
       "id": "wings::0__stud__dome",
       "instance": "wings",
@@ -1601,75 +1657,65 @@
               "$": "Prim",
               "kind": "cyl",
               "params": {
-                "h": 0.16,
-                "r": 0.02
+                "h": [
+                  "rat",
+                  "4/25"
+                ],
+                "r": [
+                  "rat",
+                  "1/50"
+                ]
               }
             },
             "mat": {
               "$": "Mat4",
-              "m": [
-                1.0,
-                0.0,
-                0.0,
-                0.09,
-                0.0,
-                1.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                0.015,
-                0.0,
-                0.0,
-                0.0,
-                1.0
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "9/100"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/200"
+                  ]
+                ]
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              -0.12,
-              0.0,
-              0.0,
-              1.0,
-              0.04,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
-          ]
-        }
+          "x": []
+        },
+        "place": true
       },
       "id": "wings::0__stud__shaft",
       "instance": "wings",
@@ -1722,60 +1768,78 @@
             "kind": "box",
             "params": {
               "max": [
-                0.15,
-                0.06,
-                0.015
+                [
+                  "rat",
+                  "3/20"
+                ],
+                [
+                  "rat",
+                  "3/50"
+                ],
+                [
+                  "rat",
+                  "3/200"
+                ]
               ],
               "min": [
-                -0.15,
-                -0.06,
-                -0.015
+                [
+                  "rat",
+                  "-3/20"
+                ],
+                [
+                  "rat",
+                  "-3/50"
+                ],
+                [
+                  "rat",
+                  "-3/200"
+                ]
               ]
             }
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              -0.12,
-              0.0,
-              0.0,
-              1.0,
-              0.04,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            -1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "scale",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "rat",
+                "1"
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::1__plate",
       "instance": "wings",
@@ -1830,82 +1894,99 @@
               "kind": "box",
               "params": {
                 "max": [
-                  0.02,
-                  0.05,
-                  0.045
+                  [
+                    "rat",
+                    "1/50"
+                  ],
+                  [
+                    "rat",
+                    "1/20"
+                  ],
+                  [
+                    "rat",
+                    "9/200"
+                  ]
                 ],
                 "min": [
-                  -0.02,
-                  -0.05,
-                  -0.045
+                  [
+                    "rat",
+                    "-1/50"
+                  ],
+                  [
+                    "rat",
+                    "-1/20"
+                  ],
+                  [
+                    "rat",
+                    "-9/200"
+                  ]
                 ]
               }
             },
             "mat": {
               "$": "Mat4",
-              "m": [
-                1.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                0.06,
-                0.0,
-                0.0,
-                0.0,
-                1.0
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/50"
+                  ]
+                ]
               ]
             }
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              -0.12,
-              0.0,
-              0.0,
-              1.0,
-              0.04,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            -1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "scale",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "rat",
+                "1"
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::1__rib",
       "instance": "wings",
@@ -1961,97 +2042,102 @@
                 "$": "Prim",
                 "kind": "cyl",
                 "params": {
-                  "h": 0.03,
-                  "r": 0.05
+                  "h": [
+                    "rat",
+                    "3/100"
+                  ],
+                  "r": [
+                    "rat",
+                    "1/20"
+                  ]
                 }
               },
               "mat": {
                 "$": "Mat4",
-                "m": [
-                  1.0,
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0,
-                  1.0,
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0,
-                  1.0,
-                  0.16,
-                  0.0,
-                  0.0,
-                  0.0,
-                  1.0
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "4/25"
+                    ]
+                  ]
                 ]
               }
             },
             "mat": {
               "$": "Mat4",
-              "m": [
-                1.0,
-                0.0,
-                0.0,
-                0.09,
-                0.0,
-                1.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                0.015,
-                0.0,
-                0.0,
-                0.0,
-                1.0
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "9/100"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/200"
+                  ]
+                ]
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              -0.12,
-              0.0,
-              0.0,
-              1.0,
-              0.04,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            -1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "scale",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "rat",
+                "1"
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::1__stud__dome",
       "instance": "wings",
@@ -2105,75 +2191,81 @@
               "$": "Prim",
               "kind": "cyl",
               "params": {
-                "h": 0.16,
-                "r": 0.02
+                "h": [
+                  "rat",
+                  "4/25"
+                ],
+                "r": [
+                  "rat",
+                  "1/50"
+                ]
               }
             },
             "mat": {
               "$": "Mat4",
-              "m": [
-                1.0,
-                0.0,
-                0.0,
-                0.09,
-                0.0,
-                1.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                0.015,
-                0.0,
-                0.0,
-                0.0,
-                1.0
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "9/100"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/200"
+                  ]
+                ]
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              -0.12,
-              0.0,
-              0.0,
-              1.0,
-              0.04,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            -1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "scale",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "rat",
+                "1"
+              ]
+            ]
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::1__stud__shaft",
       "instance": "wings",

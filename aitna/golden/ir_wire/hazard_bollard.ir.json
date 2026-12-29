@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 7,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -11,24 +11,26 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.28,
           0.3,
           0.33
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.9,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "noise",
           "pitch": null,
@@ -38,7 +40,7 @@
           ],
           "scale": 70.0
         },
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -52,10 +54,10 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": {
+        "alpha": null,
+        "base_colour": {
           "$": "TextureDef",
-          "colors": [
+          "colours": [
             [
               0.95,
               0.75,
@@ -67,6 +69,8 @@
               0.06
             ]
           ],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "checker",
           "pitch": null,
@@ -74,16 +78,16 @@
           "scale": 100.0
         },
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m1",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -107,8 +111,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.95,
           0.55,
           0.1
@@ -120,14 +124,14 @@
         ],
         "emission_strength": 5.0,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m2",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -169,8 +173,14 @@
             "$": "Prim",
             "kind": "cyl",
             "params": {
-              "h": 0.9,
-              "r": 0.34
+              "h": [
+                "rat",
+                "9/10"
+              ],
+              "r": [
+                "rat",
+                "17/50"
+              ]
             }
           },
           "segments": 1,
@@ -179,23 +189,22 @@
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.45,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "9/20"
+              ]
+            ]
           ]
         }
       },
@@ -249,50 +258,51 @@
             "$": "Prim",
             "kind": "sphere",
             "params": {
-              "r": 0.28900000000000003
+              "r": [
+                "rat",
+                "289/1000"
+              ]
             }
           },
           "mat": {
             "$": "Mat4",
-            "m": [
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              0.5,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              1.0
+            "x": [
+              [
+                "scale",
+                [
+                  "rat",
+                  "1"
+                ],
+                [
+                  "rat",
+                  "1"
+                ],
+                [
+                  "rat",
+                  "1/2"
+                ]
+              ]
             ]
           }
         },
         "mat": {
           "$": "Mat4",
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.9,
-            0.0,
-            0.0,
-            0.0,
-            1.0
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "9/10"
+              ]
+            ]
           ]
         }
       },

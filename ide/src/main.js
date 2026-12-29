@@ -38,7 +38,14 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
-import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
+import { legacyMaterialArgEdits } from "./legacy-material-args.js";
+import {
+  describeVariant, pendingVariantValues, renderVariants, sampleVariant,
+} from "./variants.js";
+import { createSheetPanel } from "./sheet/panel.js";
+import { sampleSheet } from "./sheet/agent.js";
+import { refuseValues, variantAccepts } from "./sheet/sampler.js";
+import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
@@ -98,13 +105,6 @@ async function detectService() {
   } catch {
     serviceUp = false;
   }
-  // Confirmed absent, not merely not-yet-answered: drop a persisted
-  // animation/mechanism choice back to the one tier this build can grade.
-  if (!serviceUp && lintTier !== "standard") {
-    lintTier = "standard";
-    localStorage.setItem(LINT_TIER_KEY, lintTier);
-    syncLintTierControls();
-  }
   applyServiceState();
   // The structure tree is NO LONGER service-gated: `outline` is a wasm export
   // (plan Part 9), so the pane and its toggle work on a static page. The docs
@@ -136,7 +136,6 @@ function applyServiceState() {
     el.title = serviceUp ? (el.dataset.baseTitle || el.title || "")
       : `${el.dataset.needsService} needs the aitna service — this page is static`;
   }
-  applyLintTierAvailability();
 }
 
 let scenePath = null;
@@ -144,14 +143,123 @@ let curPath = null;
 let asset = null;          // canonical IR (wire JSON)
 let owner = {};            // part id -> joint id
 let tracks = null;         // /api/tracks result
+// The MOTION of the design on screen: the table that poses its coupled joints
+// (`tracks`). It arrives after the first frame. While it is `pending`, a playing
+// channel that waits for it holds its phase, so the motion starts at the pose on
+// screen. `held` says the same of a motion that a failed build stopped: the last
+// good model has no table, and none is on its way. `done` settles when nothing is
+// pending.
+const motion = { pending: false, held: false, done: Promise.resolve() };
 let rotationalDofs = new Set(); // hinge/spin ids that interpolate modulo one turn
 let geoHash = null;
 let renderedGeoHash = null; // hash of the mesh currently mounted in the viewport
+let renderedFinal = true;   // false while that mesh is a progressive-render preview
 let paramVals = {};        // geometry-param slider overrides
 let dofOverrides = {};     // joint-slider overrides (joint id -> dof)
 const channels = new Map(); // name -> {playing, phase, meta, period, row}
 let building = false;
 let buildCount = 0;        // overlapping stale builds must not clear this early
+
+// ---- the build session (live-edit plan §4 step 2) --------------------------
+// With a bundle that has `BuildSession`, one recompile compiles the asset ONCE
+// in the build worker, and the IR, the tracks and the realize read that one
+// compile (`core-worker.js`, `sessionOp`). `buildGen` numbers the builds: each
+// recompile takes the next generation, and the worker drops a request of an
+// older generation.
+let sessionSupported = false;
+let buildGen = 0;
+const sessionCall = (msg) => callWorker(buildClient, msg);
+
+// Ruling P3: the viewport keeps the last good render while a new build runs,
+// and after a build that failed, and marks it STALE (`#render-state`). It
+// also says when the textures on screen are a preview stage of the
+// progressive render. `renderState` is what `__ideTest.renderState` reads.
+const renderState = { stale: false, failed: false, preview: false };
+function setRenderState({ stale = false, failed = false, preview = false } = {}) {
+  Object.assign(renderState, { stale, failed, preview });
+  const el = document.getElementById("render-state");
+  if (!el) return;
+  el.className = "";
+  if (stale) {
+    el.textContent = failed ? "stale · showing the last good render" : "stale · rebuilding…";
+    el.classList.add("show", "stale");
+    if (failed) el.classList.add("failed");
+  } else if (preview) {
+    el.textContent = "preview textures · the full bake follows";
+    el.classList.add("show");
+  } else {
+    el.textContent = "";
+  }
+}
+
+// Say that the motion is on its way (`#motion-state`). A background rebuild is no
+// edit, so it is `quiet`.
+function setMotionPending(pending, { quiet = false, held = false } = {}) {
+  Object.assign(motion, { pending, held });
+  const el = document.getElementById("motion-state");
+  if (!el) return;
+  const show = pending && !quiet;
+  el.textContent = show ? "motion is on its way…" : "";
+  el.classList.toggle("show", show);
+}
+
+
+// ---- pipeline timings (live-edit plan §4 step 1, ruling P1) ----------------
+// One record per `recompile`: the time from its START (the end of the edit
+// debounce) to the first frame that draws the new mesh — the P1 metric — with
+// the split the core reports for each worker call (`aitna_core::timings`).
+// A measurement only: nothing that the IDE shows or exports reads it.
+//
+// `pipelineFrame` is the record that waits for its frame. `tick` closes it
+// right after the `renderer.render` call that first draws the new model, so
+// the number covers the GL command submit, not the compositor's present.
+const PIPELINE_HISTORY = 50;
+const pipelineHistory = [];
+let pipelineFrame = null;
+// The record whose motion waits for its frame: `motion_ms` is the time to the first
+// frame that poses the coupled joints from the table of this build.
+let motionFrame = null;
+
+// `background` marks a rebuild that no edit started (a geometry channel at
+// 8 Hz, a GIF frame); the P1 metric reads the foreground records only.
+function beginPipelineRecord(path, background = false) {
+  return { path, background, start: performance.now(), calls: {}, core: {}, marks: {} };
+}
+
+// The time since the record started, under a name: the phase boundaries that
+// the worker calls do not cover.
+function markPipeline(rec, name) {
+  if (rec) rec.marks[name] = performance.now() - rec.start;
+}
+
+// Time one worker call into the record, and keep the core's stage record from
+// the reply (`value.timings` for an envelope, `timings` for a realize).
+async function timedCall(rec, name, call) {
+  markPipeline(rec, `${name}_start`);
+  const t = performance.now();
+  const r = await call();
+  if (rec) {
+    rec.calls[name] = performance.now() - t;
+    markPipeline(rec, `${name}_end`);
+    const core = r?.timings || r?.value?.timings;
+    if (core) rec.core[name] = core;
+  }
+  return r;
+}
+
+// `first_frame_ms` is the P1 metric: the first frame that draws the new mesh.
+// `full_frame_ms` is the frame that draws the full-quality GLB; a progressive
+// build that a newer one stopped after a preview frame has none. A record
+// that drew a frame keeps the outcome "frame" whatever stopped it later.
+function closePipelineRecord(rec, outcome) {
+  if (rec.outcome) return;
+  rec.outcome = rec.first_frame_ms != null ? "frame" : outcome;
+  if (rec.outcome !== outcome) rec.full_stop = outcome;
+  rec.total_ms = performance.now() - rec.start;
+  if (rec.outcome === "frame" && rec.first_frame_ms == null) rec.first_frame_ms = rec.total_ms;
+  pipelineHistory.push(rec);
+  if (pipelineHistory.length > PIPELINE_HISTORY) pipelineHistory.shift();
+}
 let dirty = false;
 let selectedTarget = null;
 let previewDelta = null;
@@ -185,6 +293,7 @@ const targetHighlightTheme = EditorView.baseTheme({
 });
 
 let suppress = false;
+let sheetPanel = null;     // the variation sheet (`sheet/panel.js`), set at boot
 const editor = new EditorView({
   parent: $("source-view"),
   state: EditorState.create({
@@ -210,16 +319,19 @@ const editor = new EditorView({
           if (sharedUntrusted) { sharedUntrusted = false; buildClient.timeoutMs = WASM_WORKER_TIMEOUT_MS; }
           scheduleCompile();
         }
+        if (u.docChanged) sheetPanel?.sourceChanged();
         if (u.selectionSet && !suppressSourcePick) syncSelectionFromEditor();
       }),
     ],
   }),
 });
 
-let compileTimer = null;
+let compileTimer = null;   // set while a debounced recompile waits to start
+let lastEditAt = 0;        // the time of the last edit (`waitForIdle`)
 function scheduleCompile() {
   clearTimeout(compileTimer);
-  compileTimer = setTimeout(recompile, 400);
+  lastEditAt = performance.now();
+  compileTimer = setTimeout(() => { compileTimer = null; recompile(); }, 400);
 }
 
 function replaceEditorSource(source) {
@@ -1033,6 +1145,7 @@ async function openSharedDesign(payload) {
   const path = SHARE_PREFIX + name;
   sharedBuffer = { path, name, source: payload.src };
   scenePath = path;
+  sheetPanel?.reset();
   curPath = path;
   bufferSources.set(path, payload.src);
   dirty = false;
@@ -1123,6 +1236,7 @@ function hideUpdateBanner() {
 async function openFile(path, { skipStash = false } = {}) {
   if (!skipStash) stashCurrentBuffer();
   scenePath = path;
+  sheetPanel?.reset();
   hideSharedBanner();   // leaving the shared buffer for any other design
   // Opening an example or a shared link must NOT change the design a
   // returning visitor lands back on (plan §6.7, point 4) — both are
@@ -1185,6 +1299,7 @@ async function autosave() {
 // name.
 async function forkTransient() {
   const source = currentSource();
+  const pathBeforeFork = curPath;
   const wasShared = isShared(curPath);
   const name = await ws.freeName(displayName(curPath));
   try {
@@ -1199,6 +1314,12 @@ async function forkTransient() {
   dirtyPaths.delete(name);
   curPath = name;
   if (wasScene) scenePath = name;
+  // The user locked controls on the transient example/share before promoting
+  // it to a writable design; retain those locks under the new design key.
+  if (variantLocksByDesign.has(pathBeforeFork)) {
+    variantLocksByDesign.set(name, variantLocksByDesign.get(pathBeforeFork));
+    variantLocksByDesign.delete(pathBeforeFork);
+  }
   dirty = false;
   if (wasShared) { sharedBuffer = null; hideSharedBanner(); }
   await ws.lastFile(name);
@@ -1209,11 +1330,146 @@ async function forkTransient() {
   pill("pill-check", `forked to ${name}`, "ok");
 }
 
+// Preview overrides are real in the viewport, but source defaults are not
+// changed until LOCK IN. Warn before either artifact leaves the IDE, offering
+// one explicit opportunity to commit, export anyway, or cancel.
+let previewExportModal = null;
+function showPreviewExportWarning(format, proceed) {
+  const count = Object.keys(pendingVariants()).length;
+  if (!count) return proceed();
+  if (!previewExportModal) {
+    const bg = document.createElement("div");
+    bg.id = "preview-export-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="preview-export-title">
+        <div class="pp-modal-title" id="preview-export-title">Uncommitted variant preview</div>
+        <p class="preview-export-description"></p>
+        <div class="pp-modal-actions">
+          <button type="button" class="preview-export-cancel">Cancel</button>
+          <button type="button" class="preview-export-anyway">Export anyway</button>
+          <button type="button" class="preview-export-commit">⌖ LOCK IN + export</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    previewExportModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => {
+      if (event.target === bg) hideModal(bg);
+    });
+  }
+  const bg = previewExportModal;
+  const description = bg.querySelector(".preview-export-description");
+  description.textContent = `${count} parameter${count === 1 ? "" : "s"} differ from the authored defaults. `
+    + (format === "source"
+      ? "Exporting .aitna without LOCK IN will omit these preview values."
+      : "The GLB will use these preview values, but the Aitna source defaults will not reproduce it.");
+  const cancel = bg.querySelector(".preview-export-cancel");
+  const anyway = bg.querySelector(".preview-export-anyway");
+  const commit = bg.querySelector(".preview-export-commit");
+  cancel.onclick = () => hideModal(bg);
+  anyway.onclick = () => { hideModal(bg); proceed(); };
+  commit.onclick = async () => {
+    cancel.disabled = true;
+    anyway.disabled = true;
+    commit.disabled = true;
+    const ok = await lockInVariantDefaults();
+    cancel.disabled = false;
+    anyway.disabled = false;
+    commit.disabled = false;
+    if (ok) { hideModal(bg); proceed(); }
+  };
+  showModal(bg, commit);
+}
+
+// An image that does not load must not reach a file by accident: `aitna export glb` stops,
+// and the IDE asks. "Export anyway" is the `--force` of the command.
+let imageExportModal = null;
+function showImageExportWarning(failed, proceed) {
+  if (!imageExportModal) {
+    const bg = document.createElement("div");
+    bg.id = "image-export-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="image-export-title">
+        <div class="pp-modal-title" id="image-export-title"></div>
+        <pre class="image-export-list"></pre>
+        <p class="preview-export-description">The file would show the missing-texture marker
+          in place of these images.</p>
+        <div class="pp-modal-actions">
+          <button type="button" class="image-export-cancel">Cancel</button>
+          <button type="button" class="image-export-anyway">Export anyway</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    imageExportModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => {
+      if (event.target === bg) hideModal(bg);
+    });
+  }
+  const bg = imageExportModal;
+  bg.querySelector(".pp-modal-title").textContent =
+    `${failed.length} image${failed.length === 1 ? "" : "s"} did not load`;
+  bg.querySelector(".image-export-list").textContent = failed.map((f) => [f.message,
+    ...f.used_by.map((u) => `    ${u.channel} of part ${u.part}`)].join("\n")).join("\n");
+  const cancel = bg.querySelector(".image-export-cancel");
+  cancel.onclick = () => hideModal(bg);
+  bg.querySelector(".image-export-anyway").onclick = () => { hideModal(bg); proceed(); };
+  showModal(bg, cancel);
+}
+
+// The parts that the build could not write. `aitna export glb` fails for them and names
+// each one; here the file is refused in the same way, and the button is the explicit
+// `--allow-partial`.
+const lostParts = (review) => (review?.advisories || []).filter((a) => a.code === "E-DROP");
+let lostPartsModal = null;
+function showLostParts(lost, rest, proceed) {
+  if (!lostPartsModal) {
+    const bg = document.createElement("div");
+    bg.id = "lost-parts-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="lost-parts-title">
+        <div class="pp-modal-title" id="lost-parts-title">The export would lose a part</div>
+        <ul class="lost-parts-list"></ul>
+        <div class="pp-modal-actions">
+          <button type="button" class="lost-parts-cancel">Cancel</button>
+          <button type="button" class="lost-parts-anyway"></button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    lostPartsModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => { if (event.target === bg) hideModal(bg); });
+  }
+  const bg = lostPartsModal;
+  bg.querySelector(".lost-parts-list").replaceChildren(...lost.map((a) => {
+    const row = document.createElement("li");
+    row.textContent = `${a.parts[0]}${a.line ? ` (line ${a.line})` : ""}: ${a.msg}`;
+    return row;
+  }));
+  const cancel = bg.querySelector(".lost-parts-cancel");
+  const anyway = bg.querySelector(".lost-parts-anyway");
+  anyway.hidden = rest <= 0;
+  anyway.textContent = `Export the other ${rest} part${rest === 1 ? "" : "s"}`;
+  cancel.onclick = () => hideModal(bg);
+  anyway.onclick = () => { hideModal(bg); proceed(); };
+  showModal(bg, cancel);
+}
+
 // Ctrl-S / the save button: export the buffer as a `.aitna` file. Autosave
 // already persisted it, so this is the DURABLE copy — the only one that
 // survives the user clearing site data.
-function exportSource() {
+function exportSource({ skipPreviewWarning = false } = {}) {
   if (!curPath) return;
+  if (!skipPreviewWarning && Object.keys(pendingVariants()).length) {
+    showPreviewExportWarning("source", () => exportSource({ skipPreviewWarning: true }));
+    return;
+  }
   const name = displayName(curPath);
   const url = URL.createObjectURL(new Blob([currentSource()], { type: "text/plain" }));
   const a = document.createElement("a");
@@ -1223,40 +1479,82 @@ function exportSource() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Why the checker forbids an export, or null. `aitna export glb` refuses a program with an
+// error, and so does the IDE. The code pane can hold an imported file while the scene stays
+// on the design that imports it, so the design itself is checked too.
+async function exportCheckError(source, path, overlays) {
+  if (!lastCheck || !lastCheck.parsed
+      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    return "fix the checker errors first";
+  }
+  if ((scenePath || curPath) === curPath) return null;
+  const r = await coreCheck(source, path, overlays);
+  if (!r.ok) return `checker: ${r.error}`;
+  const bad = r.value.diagnostics.find((d) => d.severity === "error");
+  if (!bad && r.value.parsed) return null;
+  return `${displayName(scenePath)}: ${bad ? `${bad.code} ${bad.msg}` : "it does not parse"}`;
+}
+
 // The "export glb" button: build the current design in the browser realizer
 // at the TARGET CONSUMER PROFILE the visitor picked (`exportTarget`,
 // `#target-select`) and download the bytes. Refuses PLAINLY rather than
 // writing a stale or partial file — no fallback exists once this refuses,
 // because a static page has no server to retry against (plan Part 6).
-async function exportGlb() {
+let exporting = false;
+async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = {}) {
   if (!curPath) return;
+  if (!skipPreviewWarning && Object.keys(pendingVariants()).length) {
+    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true, allowPartial }));
+    return;
+  }
   if (wasmDisabled) {
     pill("pill-build", "glb export refused: the browser realizer is disabled (?server-glb)", "err");
     return;
   }
+  if (exporting) return;
   if (building) {
     pill("pill-build", "glb export refused: a build is already running — wait for it to finish", "err");
     return;
   }
-  if (!lastCheck || !lastCheck.parsed
-      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
-    pill("pill-build", "glb export refused: fix the checker errors first", "err");
+  const source = getSourceForPath(scenePath || curPath);
+  const overlays = getOverlays();
+  const path = corePath(scenePath || curPath);
+  exporting = true;
+  const refused = await exportCheckError(source, path, overlays).finally(() => { exporting = false; });
+  if (refused) {
+    pill("pill-build", `glb export refused: ${refused}`.slice(0, 160), "err");
     return;
   }
   if (!asset) {
     pill("pill-build", "glb export refused: no compiled model yet", "err");
     return;
   }
-  const source = getSourceForPath(scenePath || curPath);
-  const overlays = getOverlays();
-  const path = corePath(scenePath || curPath);
   pill("pill-build", "exporting glb…", "busy");
-  const r = await wasmRealize(source, path, overlays);
+  exporting = true;
+  const r = await exportRealize(source, path, overlays).finally(() => { exporting = false; });
   if (!r || r.failed) {
     pill("pill-build",
       `glb export refused: ${r?.reason || "the realizer refused this build"}`.slice(0, 90), "err");
     return;
   }
+  const lost = lostParts(r.review);
+  if (lost.length && !allowPartial) {
+    pill("pill-build", `glb export refused: ${lost.length} part${lost.length > 1 ? "s" : ""} lost`, "err");
+    showLostParts(lost, r.review.parts,
+      () => exportGlb({ skipPreviewWarning: true, allowPartial: true }));
+    return;
+  }
+  const failed = r.review?.failedImages || [];
+  if (failed.length) {
+    pill("pill-build", `glb not exported: ${failed.length} image(s) did not load`, "err");
+    showImageExportWarning(failed, () => downloadGlb(r));
+    return;
+  }
+  downloadGlb(r);
+}
+
+// Write the bytes of one export build to a file.
+function downloadGlb(r) {
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
   // review — not just echoed from the dropdown — so a race between the
   // dropdown and an in-flight build can never mislabel the file.
@@ -1268,7 +1566,11 @@ async function exportGlb() {
   a.download = `${stem}.glb`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  pill("pill-build", `exported ${stem}.glb (${profile})`, "ok");
+  // the file holds one key more, which closes the loop
+  const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
+  const lost = r.review?.failedImages?.length;
+  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`
+    + (lost ? ` WITHOUT ${lost} image(s)` : ""), lost ? "warn" : "ok");
 }
 
 // ------------------------------------------------------- image capture -----
@@ -1541,6 +1843,7 @@ const GIF_GEOMETRY_BUDGET_MS = 45_000;
 // show the visitor unchanged.
 async function gifBytes(view = captureView()) {
   if (!channels.size) return { ok: false, reason: "no animation channel" };
+  await motion.done;             // a cycle of a rig that has no table yet stands still
   const names = [...channels.keys()];
   const saved = names.map((n) => {
     const st = channels.get(n);
@@ -1758,10 +2061,13 @@ const SEV = { error: "error", lint: "warning", warn: "warning",
 // applied together — a silently-dropped part is now VISIBLE in the gutter.
 let checkDiags = [];
 let dropDiags = [];
-let buildDiags = [];      // contiguity advisories (B-FLOAT) from the last GLB build
+let buildDiags = [];      // contiguity advisories (W-FLOAT) from the last GLB build
 function applyDiags() {
+  // The drop and build markers belong to the source of the LAST build. A shorter
+  // source leaves some of them past its end, and CodeMirror throws on those.
+  const end = editor.state.doc.length;
   editor.dispatch(setDiagnostics(editor.state,
-    [...checkDiags, ...dropDiags, ...buildDiags]));
+    [...checkDiags, ...dropDiags, ...buildDiags].filter((d) => d.to <= end)));
 }
 // a contiguity advisory {code, msg, parts:[name]} → a warning marker on the part's
 // declaration line (its source_ref), so a floating part is underlined where it's
@@ -1775,7 +2081,7 @@ function advisoryToCM(adv) {
   const r = refToRange(ref);
   if (!r) return null;
   const line = editor.state.doc.lineAt(r.from);      // whole-line underline (like dropToCM)
-  const severity = adv.code === "B-DROP" ? "error" : "warning";  // a dropped part is an error
+  const severity = adv.code.startsWith("E-") ? "error" : adv.code.startsWith("I-") ? "info" : "warning";
   return { from: line.from, to: line.to, severity,
            message: `${adv.code}: ${advMsg(adv)}` };
 }
@@ -1804,6 +2110,8 @@ let lastCheck = null;
 function renderCheckDiags({ background = false } = {}) {
   if (!lastCheck) return;
   const doc = editor.state.doc;
+  const checkedSource = doc.toString();
+  const legacyFixes = legacyMaterialArgEdits(checkedSource, lastCheck.diagnostics);
   const min = LEVEL_MIN[diagLevel];
   const diags = [];
   let warns = 0;
@@ -1813,7 +2121,20 @@ function renderCheckDiags({ background = false } = {}) {
     if ((SEV_RANK[sev] || 1) < min) continue;         // below the chosen level → not marked
     const line = doc.line(Math.max(1, Math.min(doc.lines, d.line || 1)));
     const from = Math.min(line.from + Math.max(0, (d.col || 1) - 1), line.to);
-    diags.push({ from, to: line.to, severity: sev, message: `${d.code}: ${d.msg}` });
+    const isLegacyColour = d.code === "E-ARG"
+      && /base_color.*base_colour/.test(d.msg || "");
+    const actions = isLegacyColour && legacyFixes.length ? [{
+      name: "Fix all reported base_color arguments",
+      apply(view) {
+        // A tooltip can outlive the diagnostic if the buffer changed.
+        if (view.state.doc.toString() !== checkedSource) return;
+        view.dispatch({ changes: legacyFixes });
+      },
+    }] : undefined;
+    diags.push({
+      from, to: line.to, severity: sev, message: `${d.code}: ${d.msg}`,
+      ...(actions ? { actions } : {}),
+    });
   }
   checkDiags = diags;
   applyDiags();
@@ -1848,17 +2169,51 @@ function cycleDiagLevel() {
   renderCheckDiags();
 }
 
+// The foreground recompiles in flight (`flushGeometryChannel` waits for them).
+let foregroundBuilds = 0;
+
 async function recompile({ background = false } = {}) {
+  const pipe = beginPipelineRecord(scenePath || curPath, background);
+  if (!background) foregroundBuilds++;
+  try {
+    await recompileTimed(pipe, { background });
+  } finally {
+    if (!background) foregroundBuilds--;
+    // A build that stopped (an edit, a checker error) makes no motion, and neither
+    // does the build that it replaced. A newer build says itself what is pending.
+    if (motion.pending && pipe.gen === buildGen) setMotionPending(false, { held: !tracks });
+    // A recompile that drew no new mesh closes here; one that did closes in
+    // `tick`, on the frame that draws it. A progressive build that drew a
+    // preview and then stopped closes here with that first frame.
+    pipe.build_done = true;
+    if (pipelineFrame !== pipe && !pipe.outcome) closePipelineRecord(pipe, pipe.stop || "no-build");
+  }
+}
+
+async function recompileTimed(pipe, { background = false } = {}) {
+  // The generation of this build (live-edit plan §4 step 2). A newer
+  // recompile takes the next one, and every stage below checks that this
+  // build is still the newest before it starts: a stale build stops at the
+  // next stage boundary. The build worker learns the generation too, so a
+  // request of an older build that is still in its queue does not run.
+  const gen = ++buildGen;
+  pipe.gen = gen;
+  if (sessionSupported && buildClient.worker) sessionCall({ op: "supersede", gen });
+  // Ruling P3: until the new render arrives, the viewport keeps the last good
+  // render and marks it stale. A background rebuild (a geometry channel, a
+  // GIF frame) is no edit, so it does not mark the render.
+  if (!background) setRenderState({ stale: true });
   // Persist first: an edited example may fork into the workspace, changing
   // its path. Wait for that transition before taking the compile snapshot.
   await autosave();
+  markPipeline(pipe, "autosave_end");
   // Worker replies can arrive after the visitor selected another design (or
   // typed newer source). Never let an old compile repaint the new selection.
   const editorPath = curPath;
   const rootPath = scenePath || curPath;
   const generation = docGen;
   const stillCurrent = () => editorPath === curPath
-    && rootPath === (scenePath || curPath) && generation === docGen;
+    && rootPath === (scenePath || curPath) && generation === docGen && gen === buildGen;
   const editorSource = currentSource();
   const sceneSource = getSourceForPath(rootPath);
   const overlays = getOverlays();
@@ -1870,29 +2225,54 @@ async function recompile({ background = false } = {}) {
     pill("pill-check", "loading compiler…", "busy");
     return;
   }
-  const cr = await coreCheck(editorSource, corePath(editorPath), overlays, styleLintOn ? "all" : "");
-  if (!stillCurrent()) return;
+  const cr = await timedCall(pipe, "check",
+    () => coreCheck(editorSource, corePath(editorPath), overlays, styleLintOn ? "all" : ""));
+  if (!stillCurrent()) { pipe.stop = "stale"; return; }
   if (!cr.ok) {
     pill("pill-check", `checker: ${cr.error}`.slice(0, 60), "err");
+    setRenderState({ stale: true, failed: true });
     return;
   }
   const check = cr.value;
   lastCheck = check;
   renderCheckDiags({ background });
   const errs = check.diagnostics.filter((d) => d.severity === "error").length;
-  if (!check.parsed || errs) return;      // keep the last good model
+  if (!check.parsed || errs) {
+    // Keep the last good model, marked stale (ruling P3).
+    pipe.stop = "check-error";
+    setRenderState({ stale: true, failed: true });
+    return;
+  }
 
   {
-    const rr = await coreIr(sceneSource, corePath(rootPath), params, overlays);
-    if (!stillCurrent()) return;
+    // The session compiles once in the build worker; without one, the IR and
+    // the tracks are separate compiles in the compile worker.
+    const session = sessionSupported && buildClient.worker ? gen : null;
+    const rr = await timedCall(pipe, "ir", () => (session
+      ? sessionCall({ op: "session_open", gen: session, source: sceneSource,
+        path: corePath(rootPath), params, overlays })
+      : coreIr(sceneSource, corePath(rootPath), params, overlays)));
+    if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; return; }
     if (!rr.ok) {
       pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
+      setRenderState({ stale: true, failed: true });
       return;
     }
     const ir = rr.value;
-    await refreshTracks(sceneSource, overlays, rootPath);
-    if (!stillCurrent()) return;
+    // The first frame does not wait for the motion. The old table stays while the
+    // new one is made when the rig did not change: it still names these joints and
+    // drives them over the same domains, so the motion goes on through an edit.
+    // Otherwise the model stands at its rest pose until the new table arrives.
+    const oldRig = tracks && asset ? rigShape(asset) : null;
     asset = ir.asset;
+    const driven = Object.keys(asset.drivers || {}).length > 0;
+    const newRig = oldRig !== rigShape(asset);
+    if (newRig) tracks = null;
+    setMotionPending(driven, { quiet: background });
+    const loadMotion = () => {
+      motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent);
+      return motion.done;
+    };
     rotationalDofs = new Set(asset.joints
       .filter((joint) => !["slide", "travel"].includes(joint.kind))
       .map((joint) => joint.id));
@@ -1907,12 +2287,28 @@ async function recompile({ background = false } = {}) {
                                           .map((p) => [flat(p.id), p.owner]));
     rebuildAnchorOverlays();
     rebuildMountOverlays();
-    buildControls();
+    buildControls({ rewind: newRig });
     refreshOutline(sceneSource);
-    if (ir.geo_hash !== geoHash) {
+    // Without a session the table comes from the compile worker, beside the build.
+    const beside = session ? null : loadMotion();
+    // Rebuild when the hash moved, and also when the viewport does not show
+    // the full-quality mesh of this hash: a cancelled build can leave an
+    // older mesh, or a preview of this one, on screen.
+    if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal) {
       geoHash = ir.geo_hash;
-      await rebuildMeshes(sceneSource, overlays, rootPath, { background });
+      await rebuildMeshes(sceneSource, overlays, rootPath,
+        { background, pipe, session, isCurrent: stillCurrent, hash: ir.geo_hash, loadMotion });
+    } else {
+      pipe.stop = "geometry-unchanged";
+      if (!background) setRenderState({});
+      if (session) {
+        await loadMotion();
+      }
     }
+    await beside;
+    // Not awaited: the build is complete, and only a jump of a joint gets better.
+    if (session && driven && !background) refineTracks(session, stillCurrent);
+    else if (session && pipe.stop === "geometry-unchanged") sessionCall({ op: "session_close", gen: session });
   }
 }
 
@@ -1940,13 +2336,54 @@ function editorPathForSourcePath(path) {
 const sourceRefIsInCurrentBuffer = (ref) =>
   !!ref && editorPathForSourcePath(ref.path) === curPath;
 
-async function refreshTracks(source, overlays, rootPath = scenePath || curPath) {
-  const r = await coreTracks(source, corePath(rootPath), overlays);
-  if (rootPath !== (scenePath || curPath)) return false;
+// What a table of tracks reads of an asset: its joints, their domains and their
+// rests, and the channels that drive them. Two assets with one value here can show
+// one table.
+const rigShape = (a) => JSON.stringify([a.drivers,
+  a.joints.map((j) => [j.id, j.kind, j.dof, j.rest, j.domain, j.parent]),
+  a.channels.map((c) => [c.name, c.domain, c.mode])]);
+
+// The table of the coupled joints. `session` is the generation of the build session
+// that holds this compile (`recompileTimed`), or null for the one-call request to
+// the compile worker. A session makes the table in steps of one compile, so a newer
+// build waits for one step at most.
+async function refreshTracks(source, overlays, rootPath = scenePath || curPath, pipe = null,
+                             session = null, params = {}, isCurrent = () => true) {
+  const stale = { ok: false, stale: true };
+  const inSteps = async () => {
+    for (;;) {
+      if (!isCurrent()) return stale;
+      const step = await sessionCall({ op: "session_motion_step", gen: session });
+      if (!step.ok) return step;
+      if (!step.value.more) return sessionCall({ op: "session_tracks", gen: session, samples: 24 });
+    }
+  };
+  const r = await timedCall(pipe, "tracks", () => (session
+    ? inSteps() : coreTracks(source, corePath(rootPath), params, overlays)));
+  // A newer build replaces this table, and says itself what is pending.
+  if (r.stale || !isCurrent() || rootPath !== (scenePath || curPath)) return false;
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
   tracks = r.ok ? r.value : null;
+  syncKeyControls();
+  if (r.ok && pipe && motion.pending) motionFrame = pipe;
+  setMotionPending(false);
   return true;
+}
+
+// Give the table two samples where a joint jumps (a `mod` that starts again). Without
+// them the joint slides back across one sample. The search can need many compiles, so it
+// is the last work of a build: it waits until the author is idle, and it stops between two
+// compiles when a newer build starts.
+async function refineTracks(session, isCurrent) {
+  if (!(await waitForIdle(isCurrent))) return;
+  for (let more = true; more;) {
+    const step = await sessionCall({ op: "session_jump_step", gen: session });
+    if (!step.ok || !isCurrent()) return;
+    ({ more } = step.value);
+  }
+  const r = await sessionCall({ op: "session_tracks", gen: session, samples: 24 });
+  if (r.ok && isCurrent()) tracks = r.value;
 }
 
 const flat = (id) => id.replaceAll("::", "__");
@@ -2338,9 +2775,11 @@ function updateHoverAnnotation() {
   } else if (p.named === "radius") {
     p0 = c.clone();
     p1 = c.clone().addScaledVector(AXES[0], Math.abs(v));
-  } else if (p.named === "height") {
-    p0 = c.clone().addScaledVector(AXES[2], -Math.abs(v) / 2);
-    p1 = c.clone().addScaledVector(AXES[2], Math.abs(v) / 2);
+  } else if (p.named === "width" || p.named === "height") {
+    // the height of a flat `quad` or `rect` is along Y
+    const a = AXES[p.named === "width" ? 0 : ["quad", "rect"].includes(p.head) ? 1 : 2];
+    p0 = c.clone().addScaledVector(a, -Math.abs(v) / 2);
+    p1 = c.clone().addScaledVector(a, Math.abs(v) / 2);
   }
   const color = annotColor(p);
   dimLine.material.color.setHex(color);
@@ -3099,13 +3538,92 @@ function openNameModal(cand, mat) {
 
 // -------- build review: piece-count stat + ALL build-time diagnostics --------
 // Rides the GLB build as X-Aitna-Review ({parts, pieces, advisories}). advisories is
-// the full standard-tier geo_review B-* set (B-FINISH-EMPTY/-AMBIGUOUS, B-EMPTY,
-// B-CARRY, B-ZFIGHT, B-FLOAT) plus B-DROP (a part the build silently dropped at eval —
+// the full standard-tier set of the geometry review (W-FINISH-EMPTY/-AMBIGUOUS, W-EMPTY,
+// I-CARRY, W-ZFIGHT, W-FLOAT) plus E-DROP (a part the build silently dropped at eval —
 // worse than a lint: a whole part vanishes while the static check stays green). Each
 // becomes an inline marker on its part's line; the header pills summarize by kind.
 // The last build's review envelope, kept so the agent panel's `realize` tool can
 // report the physical-review advisories without forcing a second build.
 let lastReview = null;
+
+// The geometry review of the Rust core, for the model on screen:
+//   null                          — no core review belongs to this model (the
+//                                   service reviewed it, or no final frame yet)
+//   { state: "running" }          — the review worker has it
+//   { state: "failed", reason }   — it gave no answer: NOTHING was measured
+//   { state: "done", tier, advisories, not_run } — the answer
+// Only `done` with an empty `not_run` lets a short advisory list read as clean.
+let coreReviewState = null;
+let buildReview = null;              // the realizer's own envelope, kept to merge
+let coreReviewDone = Promise.resolve();   // settles when the newest review does
+let coreReviewSeq = 0;
+
+function showReview() {
+  const core = coreReviewState?.state === "done" ? coreReviewState : null;
+  applyReview(!buildReview ? null : {
+    ...buildReview,
+    advisories: [...(buildReview.advisories || []), ...(core?.advisories || [])],
+    not_run: core?.not_run || buildReview.not_run || [],
+  });
+  const el = $("pill-review");
+  if (!el) return;
+  const st = coreReviewState;
+  const missed = lastReview?.not_run || [];
+  el.hidden = !st ? !missed.length : (st.state === "done" && !missed.length);
+  if (el.hidden) { el.textContent = "—"; el.title = ""; return; }
+  if (st?.state === "running") {
+    el.className = "pill busy";
+    el.textContent = "review running…";
+    el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review is running`;
+  } else if (st?.state === "failed") {
+    el.className = "pill warn";
+    el.textContent = "⚠ review not run";
+    el.title = `the geometry review gave no answer, so nothing was measured: ${st.reason}`;
+  } else {
+    el.className = "pill warn";
+    el.textContent = `⚠ ${missed.length} check${missed.length > 1 ? "s" : ""} incomplete`;
+    el.title = missed.map((n) => `${n.code} (${n.reason}): ${n.msg}`).join("\n\n");
+  }
+}
+
+// Take a new realizer review. A FOREGROUND frame is a new model, so the core
+// review of the model before it goes away. A background rebuild (a geometry
+// channel that plays) shows the same design in another pose and keeps it.
+function takeBuildReview(src, { background = false } = {}) {
+  try { buildReview = typeof src === "string" ? (src ? JSON.parse(src) : null) : (src || null); }
+  catch { buildReview = null; }
+  if (!background) dropCoreReview();
+  showReview();
+}
+
+function dropCoreReview() {
+  coreReviewSeq += 1;
+  // A review of an older model still runs: stop it, nobody reads its answer.
+  if (reviewClient.pending.size) respawnClient(reviewClient);
+  coreReviewState = null;
+}
+
+// Review the model on screen with the Rust core. Never awaited by a build.
+//
+// `coreReviewSeq` alone decides whether the answer is stale: it moves when a
+// foreground frame replaces the model. The build generation does not serve here.
+// A geometry channel that plays starts a background build for each frame, and
+// those builds would drop every answer.
+function runCoreReview(source, path, params, overlays, tier) {
+  dropCoreReview();
+  if (!reviewClient.worker) spawnClient(reviewClient);
+  const seq = coreReviewSeq;
+  reviewClient.timeoutMs = buildClient.timeoutMs;    // a shared design keeps its tight budget
+  coreReviewState = { state: "running" };
+  showReview();
+  coreReviewDone = coreReview(source, path, params, overlays, tier).then((r) => {
+    if (seq !== coreReviewSeq) return;
+    coreReviewState = r.ok
+      ? { state: "done", tier, advisories: r.value.advisories || [], not_run: r.value.not_run || [] }
+      : { state: "failed", reason: r.error || "no answer" };
+    showReview();
+  });
+}
 
 // An advisory reaches this file from two writers with two spellings of the same
 // field: a per-part build error uses `msg`, the realizer's own `W-ANIM-*` set
@@ -3119,13 +3637,13 @@ function applyReview(src) {
   catch { rev = null; }
   lastReview = rev;
   const all = (rev && rev.advisories) || [];
-  // The B-* tier grades the MESH; the W-ANIM-* tier grades what the exported
-  // CLIP carries. The header pills and the inline markers speak about parts, so
-  // they take the B-* tier alone. The staged preview reports the W-ANIM-* tier,
+  // The review grades the MESH. A row of the `build` stage grades what the export carries, except E-DROP. The header pills and the inline markers speak about parts, so they
+  // take the review alone. An I-* row is a suggestion: it gets a marker and no pill. The staged preview reports the W-ANIM-* tier,
   // where a channel — not a part — is the subject.
-  const advs = all.filter((a) => !a.code.startsWith("W-"));
-  const finishAdvs = advs.filter((a) => a.code.startsWith("B-FINISH"));
-  const otherAdvs = advs.filter((a) => !a.code.startsWith("B-FINISH"));
+  const marked = all.filter((a) => a.stage !== "build" || a.code === "E-DROP");
+  const advs = marked.filter((a) => !a.code.startsWith("I-"));
+  const finishAdvs = advs.filter((a) => a.code.startsWith("W-FINISH"));
+  const otherAdvs = advs.filter((a) => !a.code.startsWith("W-FINISH"));
 
   const pe = $("pill-pieces");
   if (pe) {
@@ -3156,8 +3674,8 @@ function applyReview(src) {
   if (re) {
     if (!otherAdvs.length) { re.hidden = true; re.title = ""; }
     else {
-      const drops = otherAdvs.filter((a) => a.code === "B-DROP").length;
-      const floats = otherAdvs.filter((a) => a.code === "B-FLOAT").length;
+      const drops = otherAdvs.filter((a) => a.code === "E-DROP").length;
+      const floats = otherAdvs.filter((a) => a.code === "W-FLOAT").length;
       const rest = otherAdvs.length - drops - floats;
       const bits = [];
       if (drops) bits.push(`${drops} dropped`);
@@ -3171,7 +3689,7 @@ function applyReview(src) {
   }
 
   // inline editor markers for EVERY advisory, on its part's declaration line
-  buildDiags = advs.map(advisoryToCM).filter(Boolean);
+  buildDiags = marked.map(advisoryToCM).filter(Boolean);
   applyDiags();
 }
 
@@ -3374,10 +3892,22 @@ function rebuildMountOverlays() {
 // requested inside it); until it is ready — or whenever it can't take a build
 // — /api/glb serves exactly as before. `?server-glb` pins the server path
 // outright.
-// TWO workers over the SAME module (`core-worker.js`):
+// THREE workers over the SAME module (`core-worker.js`):
 //
-//   compileWorker — check / ir / tracks. Every keystroke lands here.
-//   buildWorker   — realize. One build runs for seconds on a heavy asset.
+//   compileWorker — check (and ir / tracks for a bundle with no build
+//                   session). Every keystroke lands here.
+//   buildWorker   — the build session: ONE compile for each edit, which gives
+//                   the ir, the tracks and every realize stage (live-edit plan
+//                   §4 step 2). One build runs for seconds on a heavy asset.
+//
+//   reviewWorker  — the geometry review of the final frame. It runs for
+//                   seconds on a heavy rig at the `mechanism` tier, so it has
+//                   a thread of its own and no build or check waits for it.
+//
+// The ir and the tracks moved to the build worker so that one compile serves
+// all three: a wasm instance cannot share its memory with the other worker.
+// A build stops at its next stage boundary when a newer build starts, so the
+// ir of a new edit waits for at most one stage of an older build.
 //
 // They are separate because a wasm module is single-threaded: a build sharing
 // the compile worker would stall diagnostics for its whole run, and the compile
@@ -3405,6 +3935,14 @@ function makeWorkerClient(name, timeoutMs) {
 // answered in a few seconds is wedged, and the editor must say so.
 const compileClient = makeWorkerClient("compile", 15000);
 const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS);
+// The geometry review. It spawns with the first review, and a review that a
+// newer build made stale is stopped by a respawn: it holds no session, so the
+// only cost is one more module load.
+const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
+// The export. It spawns with the first export, so a long clip at a high key count
+// never holds the worker of the live view.
+const EXPORT_TIMEOUT_MS = 180_000;
+const exportClient = makeWorkerClient("export", EXPORT_TIMEOUT_MS);
 
 function spawnClient(c) {
   c.gen += 1;
@@ -3428,11 +3966,11 @@ function spawnClient(c) {
 // Kill the worker (if any), fail every request still waiting on it, then spawn
 // a fresh one. `gen` guards against a reply from the OLD worker racing in after
 // the respawn and resolving the wrong pending entry.
-function respawnClient(c) {
+function respawnClient(c, reason = `${c.name} worker restarted`) {
   if (c.worker) { try { c.worker.terminate(); } catch { /* already dead */ } }
   for (const pending of c.pending.values()) {
     clearTimeout(pending.timer);
-    pending.resolve({ ok: false, error: `${c.name} worker restarted` });
+    pending.resolve({ ok: false, error: reason });
   }
   c.pending.clear();
   if (!wasmDisabled || c !== buildClient) spawnClient(c);
@@ -3448,7 +3986,8 @@ function callWorker(c, msg, transfer) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       console.warn(`aitna ${c.name} worker timed out after ${c.timeoutMs}ms — respawning`);
-      respawnClient(c);        // resolves this (and every other pending) request
+      // resolves this (and every other pending) request
+      respawnClient(c, `the ${c.name} took more than ${c.timeoutMs / 1000} s and was stopped`);
     }, c.timeoutMs);
     c.pending.set(id, { gen, timer, resolve });
     try {
@@ -3465,12 +4004,14 @@ const coreCheck = (source, path, overlays, styles = "") =>
   callWorker(compileClient, { op: "check", source, path, overlays, styles });
 const coreIr = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "ir", source, path, params, overlays });
-const coreTracks = (source, path, overlays) =>
-  callWorker(compileClient, { op: "tracks", source, path, overlays, samples: 24 });
+const coreTracks = (source, path, params, overlays) =>
+  callWorker(compileClient, { op: "tracks", source, path, params, overlays, samples: 24 });
 const coreOutline = (source) =>
   callWorker(compileClient, { op: "outline", source });
 const coreInstanceRecords = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "instance_records", source, path, params, overlays });
+const coreReview = (source, path, params, overlays, tier) =>
+  callWorker(reviewClient, { op: "review", source, path, params, overlays, tier });
 const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
@@ -3527,6 +4068,64 @@ function synthesizeViaCore(body) {
 // parameter, so a server-built GLB is always `generic`.
 const TARGET_KEY = "aitna-ide-target";
 let exportTarget = "generic";
+
+// The KEY option of an export, in the words of the core: `{ per_second: N }` or
+// `{ count: N }` (the CLI's `--keys-per-second` and `--keys`). It never reaches the
+// live view, which bakes 24 keys for a clip of any length.
+const KEYS_KEY = "aitna-ide-export-keys";
+const PREVIEW_KEYS = { preview: true };
+const KEY_MODES = ["per_second", "count"];
+let exportKeys = { per_second: 24 };
+try {
+  const saved = JSON.parse(localStorage.getItem(KEYS_KEY));
+  const mode = KEY_MODES.find((m) => Number.isFinite(saved?.[m]));
+  if (mode) exportKeys = { [mode]: saved[mode] };
+} catch { /* the default stands */ }
+
+// Show the option in both controls, and the count that it gives the open design.
+// The core counts. A jump and a fast turn add keys, and only the bake sees those: the
+// review of the export states the count that the file holds.
+let keyCountReq = 0;
+async function syncKeyControls() {
+  const mode = KEY_MODES.find((m) => m in exportKeys);
+  for (const prefix of ["", "mobile-"]) {
+    const value = $(`${prefix}keys-value`);
+    const select = $(`${prefix}keys-mode`);
+    if (value && document.activeElement !== value) value.value = String(exportKeys[mode] ?? "");
+    if (select) select.value = mode;
+  }
+  const req = ++keyCountReq;
+  const clip = tracks?.clip;
+  let text = "";
+  let refused = false;
+  if (clip) {
+    const r = await callWorker(compileClient, {
+      op: "clip_keys", duration: clip.duration, grid: clip.grid, keys: exportKeys,
+    });
+    if (req !== keyCountReq) return;
+    refused = !r.ok;
+    text = r.ok ? `${r.value.count} keys in ${+clip.duration.toFixed(2)} s` : r.error;
+    if (r.ok && r.value.count < clip.duration * (exportKeys.per_second || 0) - 1) {
+      text += " (the limit)";
+    }
+  } else if (asset) {
+    text = "no joint moves in this design";
+  }
+  for (const id of ["keys-count", "mobile-keys-count"]) {
+    const out = $(id);
+    if (!out) continue;
+    out.textContent = text;
+    out.classList.toggle("err", refused);
+  }
+}
+
+function setExportKeys(mode, value) {
+  exportKeys = { [mode]: value };
+  // A value that the core refuses stays on screen with its reason, and it is not
+  // the one to remember.
+  if (Number.isFinite(value) && value > 0) localStorage.setItem(KEYS_KEY, JSON.stringify(exportKeys));
+  return syncKeyControls();
+}
 const LINT_TIER_KEY = "aitna-ide-lint-tier";
 const LINT_TIERS = ["standard", "animation", "mechanism"];
 const LINT_TIER_LABEL = {
@@ -3543,41 +4142,12 @@ let lintTier = LINT_TIERS.includes(localStorage.getItem(LINT_TIER_KEY))
 const STYLE_LINT_KEY = "aitna-ide-style-lint";
 let styleLintOn = localStorage.getItem(STYLE_LINT_KEY) === "1";
 
-// The animation/mechanical tiers grade swept geometry — the Blender-only
-// analysis behind `/api/glb`'s `lint_tier` — and a static page has no
-// Blender to call. Parity audit gap 2 (agent-plans/2026-08-14-
-// agent-connected-ide.md, Part A row 2): a serverless build DISABLES the
-// two ungradable tiers instead of letting the visitor pick one and then
-// showing a permanently degraded "needs the analysis service" pill. This
-// only touches the CONTROLS; `detectService` is the one place that forces
-// the persisted tier back to "standard", once service absence is confirmed
-// rather than assumed (the default `serviceUp = false` before the first
-// probe answers must not clobber a service-backed visitor's saved tier).
-function applyLintTierAvailability() {
-  const disable = !serviceUp;
-  for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
-    const select = $(id);
-    if (!select) continue;
-    for (const opt of select.options) {
-      if (opt.value === "standard") continue;
-      opt.disabled = disable;
-      opt.title = disable
-        ? "needs the aitna service — this page is static and cannot grade swept-geometry checks"
-        : "";
-    }
-  }
-  for (const id of ["lint-tier-control", "mobile-lint-tier-control"]) {
-    const label = $(id);
-    if (!label) continue;
-    label.title = disable
-      ? "standard review only — animation and mechanical checks need the aitna service, "
-        + "which this static page does not have"
-      : "choose how strongly Aitna checks the model's physical behaviour";
-  }
-}
-
+// Every tier runs in the browser: the review worker runs the Rust core's
+// geometry review after the final frame of a build (`runCoreReview`). A rule
+// that the tier asks for and the core did not complete arrives in the `not_run`
+// field, and `pill-review` shows it. So the selector offers all three tiers with
+// or without a service.
 function syncLintTierControls() {
-  applyLintTierAvailability();
   for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
     const select = $(id);
     if (select) select.value = lintTier;
@@ -3606,7 +4176,7 @@ async function setLintTier(tier) {
   syncLintTierControls();
   // Reviews from a weaker tier must not remain on screen under a stronger
   // selector. The next build replaces them with findings from the chosen rung.
-  applyReview(null);
+  takeBuildReview(null);
   if (!asset || !(scenePath || curPath)) return;
   await rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
 }
@@ -3632,7 +4202,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.1.0", realizeArity: 6 };
+const WASM_EXPECT = { version: "0.2.0", realizeArity: 7 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -3651,6 +4221,11 @@ async function loadCore() {
     return;
   }
   const { version, realize_arity: arity } = r.value;
+  // An older bundle has no `BuildSession`; the recompile then makes the three
+  // one-call requests (`ir`, `tracks`, `realize`) as it did before.
+  // `?no-session` pins the one-call path, so a test can compare the two.
+  sessionSupported = !!r.value.session && !wasmDisabled
+    && !new URLSearchParams(location.search).has("no-session");
   if (version !== WASM_EXPECT.version || arity !== WASM_EXPECT.realizeArity) {
     const msg = `stale wasm bundle: version ${version} / realize arity ${arity}, `
       + `expected ${WASM_EXPECT.version} / ${WASM_EXPECT.realizeArity}`;
@@ -3666,7 +4241,7 @@ async function loadCore() {
 // not be made — no worker yet, an unresolved import (the overlay map served no
 // source for it — wasm has no filesystem to fall back to), a top-level error
 // (parse/compile reject), a timeout, or a throw. Per-part SKIPs are NOT a
-// failure: they become B-SKIP advisories so a refused part is visible.
+// failure: they become E-DROP advisories so a refused part is visible.
 //
 // `reason` carries the refusal text. With no service there is no fallback, so
 // the caller must SHOW it: a build that quietly does not happen is worse than
@@ -3674,23 +4249,111 @@ async function loadCore() {
 // `target` names the consumer profile to lower for. It defaults to the
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
-async function wasmRealize(source, path, overlays, target = exportTarget) {
+async function wasmRealize(source, path, overlays, target = exportTarget,
+                           { keys = PREVIEW_KEYS, client = buildClient } = {}) {
   if (wasmDisabled) return null;
-  const r = await callWorker(buildClient, {
-    op: "realize", source, path, params: paramVals, overlays, target,
+  if (!client.worker) spawnClient(client);
+  const r = await callWorker(client, {
+    op: "realize", source, path, params: paramVals, overlays, target, keys,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
-  return { buf: r.buf, review: r.review };
+  return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
+// The build that an EXPORT writes: the key option of the visitor, on a worker of its
+// own. The staged preview shows this file too.
+const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
+  wasmRealize(source, path, overlays, target, { keys, client: exportClient });
+
+// One realize stage of the build session of generation `gen`: "mesh" (the
+// untextured preview, or the full GLB when nothing needs a raster),
+// "preview" (every raster at `size` px) or "full". The answer reads like
+// `wasmRealize`'s, plus `final` (false for a preview) and `stale`.
+async function sessionRealize(gen, stage, target = exportTarget, size = undefined) {
+  const r = await sessionCall({ op: "session_realize", gen, stage, target, size });
+  if (r.stale) return { failed: true, stale: true, reason: "stale build" };
+  if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
+  return { buf: r.buf, review: r.review, timings: r.timings || null, final: r.final !== false };
+}
+
+// The full stage as a STAGED bake (live-edit plan, step 2 follow-up): one worker
+// message for each material, so the worker checks the generation between two
+// materials. A newer edit then waits for at most ONE material bake, not for
+// the whole full bake. The material order is the order of the GLB writer.
+// `isCurrent` is the staleness test of the caller. The answer reads like
+// `sessionRealize`'s, and its bytes are those of `sessionRealize(…, "full")`.
+async function sessionBakeFull(gen, isCurrent, target = exportTarget) {
+  const stale = { failed: true, stale: true, reason: "stale build" };
+  const begun = await sessionCall({ op: "session_bake_begin", gen, target });
+  if (begun.stale) return stale;
+  if (!begun.ok) return { failed: true, reason: begun.error || "the realizer refused this build" };
+  for (let index = 0; index < begun.value.steps; index++) {
+    if (!isCurrent()) return stale;
+    const r = await sessionCall({ op: "session_bake_step", gen, index });
+    if (r.stale) return stale;
+    if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
+  }
+  if (!isCurrent()) return stale;
+  const r = await sessionCall({ op: "session_bake_finish", gen, target });
+  if (r.stale) return stale;
+  if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
+  return { buf: r.buf, review: r.review, timings: r.timings || null, final: r.final !== false };
+}
+
+// ---- the progressive render (live-edit plan §4 step 2) ---------------------
+// A foreground build with a session shows the new mesh as soon as realize
+// finishes, starts its motion, then refines it in two more stages:
+//
+//   1. "rest"    — the rest pose. Every texture channel is left out, so each slot
+//                  shows its scalar PBR factors, and no clip is made. This frame
+//                  is the P1 metric. An asset with no raster is complete here.
+//      The motion comes next (`refreshTracks`): the table that poses the coupled
+//      joints. It changes no mesh.
+//   2. "preview" — every raster baked at PREVIEW_BAKE_PX.
+//   3. "full"    — the automatic bake size: the bytes of a clean build. It
+//                  starts when the author is idle (`waitForIdle`).
+//
+// A newer build stops this one at the next stage boundary. A file export
+// never reads these stages: `exportGlb` makes its own full build.
+//
+// PREVIEW_BAKE_PX is 256: `texbake::PX`, the smallest raster the automatic
+// rule (`texbake::auto_resolution`) ever chooses, so a tile bake at its
+// automatic size is often already 256 and costs the same in the preview.
+// The cost falls on the per-texel atlas, whose texel count falls by up to
+// 16× from its 1024 cap. The render-parity measurement
+// (`tools/render_parity_REPORT.md`, finding 2) found the bake size at the
+// noise floor of that set-up (ꟻLIP ≤ 0.021, also at 4× zoom), so the preview
+// costs little in what an author sees, and the full bake replaces it.
+const PREVIEW_BAKE_PX = 256;
+// "Idle": no edit for one debounce period and no recompile waiting to start.
+const IDLE_MS = 400;
+
+// Wait until the author is idle. Returns false as soon as `isCurrent` says
+// that this build is stale.
+async function waitForIdle(isCurrent) {
+  for (;;) {
+    if (!isCurrent()) return false;
+    if (compileTimer == null && performance.now() - lastEditAt >= IDLE_MS) return true;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+// `session` is the generation of the build session that holds this build's
+// compile (`recompileTimed`), or null: a rebuild with no recompile in front of
+// it (a lint-tier change) makes a one-call realize. `isCurrent` is the
+// caller's staleness test, checked at each stage boundary; `hash` is the
+// geometry hash of the IR this build realizes.
 async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPath,
-                             { background = false } = {}) {
+                             { background = false, pipe = null, session = null,
+                               isCurrent = () => true, hash = geoHash,
+                               loadMotion = null } = {}) {
   buildCount++;
   building = true;
   const want = expectedPath;
   const requestedLintTier = lintTier;
   const requestIsCurrent = () => want === (scenePath || curPath)
-    && requestedLintTier === lintTier;
+    && requestedLintTier === lintTier && isCurrent();
+  const stale = () => { if (pipe) pipe.stop = "stale"; };
   if (!requestIsCurrent()) {
     buildCount--;
     building = buildCount > 0;
@@ -3700,20 +4363,29 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   try {
     let buf;
     let review;
+    let final = true;
     const needsPhysicalService = requestedLintTier !== "standard";
-    // Animation/mechanical reviews use Blender's swept geometry analysis. If
-    // the service is absent, still realize the model locally and say that the
-    // selected physical claim could not be checked.
-    const local = (!needsPhysicalService || !serviceUp)
-      ? await wasmRealize(source, corePath(want), overlays) : null;
-    const physicalReviewUnavailable = needsPhysicalService && !serviceUp;
-    if (!requestIsCurrent()) return;                  // file or review tier changed — stale
+    // With a service, an animation/mechanical review is Blender's. Without one,
+    // the Rust core reviews the local model (`runCoreReview`, below).
+    const useLocal = !needsPhysicalService || !serviceUp;
+    const progressive = useLocal && !!session && !background;
+    const local = useLocal
+      ? await timedCall(pipe, "realize", () => (session
+        ? sessionRealize(session, progressive ? "rest" : "full")
+        : wasmRealize(source, corePath(want), overlays)))
+      : null;
+    if (!requestIsCurrent() || local?.stale) { stale(); return; }  // a newer build replaces it
     if (local && !local.failed) {
       ({ buf, review } = local);
+      // The rest frame shows the model as the final GLB does when it has no texture
+      // to leave out. The clip is not on screen.
+      final = progressive ? !review.omits.includes("textures") : local.final !== false;
     } else if (!serviceUp) {
       // No server to fall back to. State the refusal instead of leaving the
       // last good mesh on screen with no explanation.
       pill("pill-build", `build: ${local?.reason || "no realizer"}`.slice(0, 60), "err");
+      if (!background) setRenderState({ stale: true, failed: true });
+      if (pipe) { pipe.stop = "build-failed"; pipe.reason = local?.reason || "no realizer"; }
       return;
     } else {
       const r = await api("glb", {
@@ -3727,91 +4399,54 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       if (!requestIsCurrent()) return;
       if ((r.headers.get("Content-Type") || "").includes("json")) {
         pill("pill-build", "up to date", "ok");   // unchanged short-circuit
-        applyReview(r.headers.get("X-Aitna-Review"));
+        if (!background) setRenderState({});
+        takeBuildReview(r.headers.get("X-Aitna-Review"), { background });
         return;
       }
       buf = await r.arrayBuffer();
       review = r.headers.get("X-Aitna-Review");
     }
-    if (!requestIsCurrent()) return;
-    const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
-    // re-root every mesh flat under modelRoot: geometry is dof-0 world-baked,
-    // node transforms are the Blender rest rig — we own matrices instead.
-    const old = modelRoot;
-    modelRoot = new THREE.Group();
-    partMeshes.clear();
-    const knownIds = new Set(asset ? asset.parts.map((p) => p.id) : []);
-    const known = new Set(asset ? asset.parts.map((p) => flat(p.id)) : []);
-    // the glTF exporter bakes its +Y-up conversion into the VERTEX data;
-    // the pose engine (and aitna) are Z-up — rotate each geometry back once,
-    // then geometry is dof-0 world coords and pose matrices apply directly.
-    const yupToZup = YUP_TO_ZUP;
-    // GLTFLoader may create one BufferGeometry per material primitive while
-    // sharing the same POSITION/NORMAL attribute buffers between them. Keying
-    // this guard by the geometry object then rotates a multi-finish part once
-    // per material (two slots = 180° instead of 90°), which tears a posed part
-    // away from its rig pivot. Deduplicate on the shared position buffer.
-    //
-    // Each primitive still owns its own cached bounding box/sphere, however.
-    // Recompute those for EVERY geometry after the shared positions move;
-    // otherwise Three's frustum test uses the untouched Y-up bounds for the
-    // later material primitives and an isolated finish can blink as the camera
-    // zooms even though its triangles are still in the right place.
-    const converted = new Set();
-    gltf.scene.updateMatrixWorld(true);
-    gltf.scene.traverse((o) => {
-      if (!o.isMesh) return;
-      let n = o;
-      let partId = null;
-      let name = null;
-      while (n && !(partId || name)) {
-        const cid = typeof n.userData?.aitna_part_id === "string" ? n.userData.aitna_part_id : null;
-        const cflat = typeof n.userData?.aitna_part_flat === "string" ? n.userData.aitna_part_flat : null;
-        if (cid && knownIds.has(cid)) {
-          partId = cid;
-          name = flat(cid);
-          break;
-        }
-        if (cflat && known.has(cflat)) name = cflat;
-        const cand = n.name.replace(/\.\d+$/, "");
-        if (known.has(cand)) name = cand;
-        n = n.parent;
+    if (!requestIsCurrent()) { stale(); return; }
+    const show = { pipe, background, hash };
+    // The core reviews the FINAL frame of a local foreground build. A preview
+    // frame has the same geometry, and an edit often replaces it.
+    const reviewFinal = () => {
+      if (local && !background) {
+        runCoreReview(source, corePath(want), paramVals, overlays, requestedLintTier);
       }
-      if (!partId && name) {
-        const part = asset?.parts?.find((p) => flat(p.id) === name);
-        partId = part?.id || null;
-      }
-      const positionBuffer = o.geometry.getAttribute("position")?.array || o.geometry;
-      if (!converted.has(positionBuffer)) {
-        o.geometry.applyMatrix4(yupToZup);
-        converted.add(positionBuffer);
-      }
-      o.geometry.computeBoundingBox();
-      o.geometry.computeBoundingSphere();
-      const m = new THREE.Mesh(o.geometry, o.material);
-      m.matrixAutoUpdate = false;
-      m.userData.partId = partId;
-      m.userData.partName = name;
-      modelRoot.add(m);
-      if (name) {
-        if (!partMeshes.has(name)) partMeshes.set(name, []);
-        partMeshes.get(name).push(m);
-      }
-    });
-    scene.remove(old);
-    disposeGroup(old);
-    scene.add(modelRoot);
-    renderedGeoHash = geoHash;
-    // The implementation/cache backend is not useful author-facing state.
-    // A stable, plain-language confirmation is.
-    if (!background) {
-      pill("pill-build", physicalReviewUnavailable
-        ? `model ready · ${LINT_TIER_LABEL[requestedLintTier]} review needs the analysis service`
-        : "model ready", physicalReviewUnavailable ? "warn" : "ok");
+    };
+    await showModel(buf, review, { ...show, final, stage: "mesh" });
+    if (final) reviewFinal();
+    if (loadMotion && session) await loadMotion();
+    if (!progressive) return;
+    if (!requestIsCurrent()) { stale(); return; }
+    if (final) {
+      // The advisories on the clip (`W-ANIM-*`) and its facts come with the GLB that
+      // holds it. The model on screen is complete, so nothing is drawn again.
+      if (!review.omits.includes("motion")) return;
+      const clip = await timedCall(pipe, "realize_clip", () => sessionRealize(session, "mesh"));
+      if (!requestIsCurrent() || clip.stale) { stale(); return; }
+      if (!clip.failed) takeBuildReview(clip.review, { background: true });
+      return;
     }
-    pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
-    applyReview(review);
-    if (!fitted) { fitCamera(); fitted = true; }
+
+    const pv = await timedCall(pipe, "realize_preview",
+      () => sessionRealize(session, "preview", exportTarget, PREVIEW_BAKE_PX));
+    if (!requestIsCurrent() || pv.stale) { stale(); return; }
+    if (!pv.failed) await showModel(pv.buf, pv.review, { ...show, final: false, stage: "preview" });
+
+    if (!(await waitForIdle(requestIsCurrent))) { stale(); return; }
+    const full = await timedCall(pipe, "realize_full",
+      () => sessionBakeFull(session, requestIsCurrent));
+    if (!requestIsCurrent() || full.stale) { stale(); return; }
+    if (full.failed) {
+      pill("pill-build", `build: ${full.reason}`.slice(0, 60), "err");
+      setRenderState({ stale: true, failed: true });
+      if (pipe) { pipe.stop = "build-failed"; pipe.reason = full.reason; }
+      return;
+    }
+    await showModel(full.buf, full.review, { ...show, final: true, stage: "full" });
+    reviewFinal();
   } catch (e) {
     // Animation rebuilds are quiet only while successful; a realizer failure
     // still needs to interrupt the user visibly.
@@ -3822,6 +4457,106 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   }
 }
 
+// Load one GLB and swap it into the viewport. `final` is false for a preview
+// stage of the progressive render; `stage` names the stage in the pipeline
+// record ("mesh" is the first frame, which the P1 metric reads).
+async function showModel(buf, review, { pipe, background, hash, final, stage }) {
+  const loadStart = performance.now();
+  const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
+  const parseMs = performance.now() - loadStart;
+  // re-root every mesh flat under modelRoot: geometry is dof-0 world-baked,
+  // node transforms are the Blender rest rig — we own matrices instead.
+  const old = modelRoot;
+  modelRoot = new THREE.Group();
+  partMeshes.clear();
+  const knownIds = new Set(asset ? asset.parts.map((p) => p.id) : []);
+  const known = new Set(asset ? asset.parts.map((p) => flat(p.id)) : []);
+  // the glTF exporter bakes its +Y-up conversion into the VERTEX data;
+  // the pose engine (and aitna) are Z-up — rotate each geometry back once,
+  // then geometry is dof-0 world coords and pose matrices apply directly.
+  const yupToZup = YUP_TO_ZUP;
+  // GLTFLoader may create one BufferGeometry per material primitive while
+  // sharing the same POSITION/NORMAL attribute buffers between them. Keying
+  // this guard by the geometry object then rotates a multi-finish part once
+  // per material (two slots = 180° instead of 90°), which tears a posed part
+  // away from its rig pivot. Deduplicate on the shared position buffer.
+  //
+  // Each primitive still owns its own cached bounding box/sphere, however.
+  // Recompute those for EVERY geometry after the shared positions move;
+  // otherwise Three's frustum test uses the untouched Y-up bounds for the
+  // later material primitives and an isolated finish can blink as the camera
+  // zooms even though its triangles are still in the right place.
+  const converted = new Set();
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    let n = o;
+    let partId = null;
+    let name = null;
+    while (n && !(partId || name)) {
+      const cid = typeof n.userData?.aitna_part_id === "string" ? n.userData.aitna_part_id : null;
+      const cflat = typeof n.userData?.aitna_part_flat === "string" ? n.userData.aitna_part_flat : null;
+      if (cid && knownIds.has(cid)) {
+        partId = cid;
+        name = flat(cid);
+        break;
+      }
+      if (cflat && known.has(cflat)) name = cflat;
+      const cand = n.name.replace(/\.\d+$/, "");
+      if (known.has(cand)) name = cand;
+      n = n.parent;
+    }
+    if (!partId && name) {
+      const part = asset?.parts?.find((p) => flat(p.id) === name);
+      partId = part?.id || null;
+    }
+    const positionBuffer = o.geometry.getAttribute("position")?.array || o.geometry;
+    if (!converted.has(positionBuffer)) {
+      o.geometry.applyMatrix4(yupToZup);
+      converted.add(positionBuffer);
+    }
+    o.geometry.computeBoundingBox();
+    o.geometry.computeBoundingSphere();
+    const m = new THREE.Mesh(o.geometry, o.material);
+    m.matrixAutoUpdate = false;
+    m.userData.partId = partId;
+    m.userData.partName = name;
+    modelRoot.add(m);
+    if (name) {
+      if (!partMeshes.has(name)) partMeshes.set(name, []);
+      partMeshes.get(name).push(m);
+    }
+  });
+  scene.remove(old);
+  disposeGroup(old);
+  scene.add(modelRoot);
+  renderedGeoHash = hash;
+  renderedFinal = final;
+  if (pipe) {
+    // The first swap keeps the names the P1 split reads; a later stage of the
+    // progressive render records under its own names.
+    const sfx = stage === "mesh" ? "" : `_${stage}`;
+    pipe.calls[`gltf_parse${sfx}`] = parseMs;
+    pipe.calls[`scene_swap${sfx}`] = performance.now() - loadStart - parseMs;
+    pipe.glb_bytes = buf.byteLength;
+    pipe.frame_final = final;
+    // A newer record that still waits for its frame supersedes this one.
+    if (pipelineFrame && pipelineFrame !== pipe) closePipelineRecord(pipelineFrame, "superseded");
+    markPipeline(pipe, `scene_swap${sfx}_end`);
+    pipelineFrame = pipe;
+  }
+  // The implementation/cache backend is not useful author-facing state.
+  // A stable, plain-language confirmation is.
+  if (!background) {
+    pill("pill-build", final ? "model ready" : "model ready · preview textures", "ok");
+  }
+  setRenderState({ preview: !final });
+  pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
+  takeBuildReview(review, { background });
+  if (!fitted) { fitCamera(); fitted = true; }
+  modelSphere = sphereOf(modelRoot);
+}
+
 function disposeGroup(g) {
   g.traverse((o) => {
     if (o.isMesh) {
@@ -3830,6 +4565,33 @@ function disposeGroup(g) {
         .forEach((m) => m?.dispose());
     }
   });
+}
+
+// The sphere round the model, for the clip planes. A swap of the scene sets it;
+// `null` is an empty model.
+let modelSphere = null;
+
+function sphereOf(root) {
+  const box = new THREE.Box3().setFromObject(root);
+  return box.isEmpty() ? null : box.getBoundingSphere(new THREE.Sphere());
+}
+
+// The clip planes follow the camera on each frame, because one fixed pair cannot
+// serve a 5 mm screw and a racetrack of 1.3 km. With `far` at 100 the IDE showed a
+// black view of every model of more than about 65 m.
+// - `far` is behind the model from every camera position.
+// - `near` is a fixed part of the orbit distance, so the depth buffer keeps its
+//   precision on a large model and a zoom still reaches a small detail.
+// A model that a camera sees from 0.1 m to 2 m keeps the planes 0.01 and 100.
+function followClipPlanes(cam, target, sphere) {
+  const orbit = cam.position.distanceTo(target);
+  const near = Math.max(Math.min(0.01, orbit / 10), orbit / 200);
+  const reach = sphere ? cam.position.distanceTo(sphere.center) + sphere.radius : 0;
+  const far = Math.max(100, reach * 1.05);
+  if (near === cam.near && far === cam.far) return;
+  cam.near = near;
+  cam.far = far;
+  cam.updateProjectionMatrix();
 }
 
 function fitCamera() {
@@ -3986,8 +4748,10 @@ function fitStagedCamera() {
   const s = box.getSize(new THREE.Vector3()).length();
   staged.controls.target.copy(c);
   staged.camera.position.copy(c).add(new THREE.Vector3(0.95, -1.15, 0.55).multiplyScalar(s));
-  staged.camera.updateProjectionMatrix();
   staged.controls.update();
+  staged.sphere = box.getBoundingSphere(new THREE.Sphere());
+  // A capture can render before the next tick.
+  followClipPlanes(staged.camera, staged.controls.target, staged.sphere);
 }
 
 // A `GLTFLoader.parse` of the export bytes allocates fresh GPU resources every
@@ -4094,7 +4858,7 @@ async function enterStaged() {
   pill("pill-build", "staging the export…", "busy");
   try {
     const source = getSourceForPath(scenePath || curPath);
-    const r = await wasmRealize(source, corePath(scenePath || curPath), getOverlays(),
+    const r = await exportRealize(source, corePath(scenePath || curPath), getOverlays(),
       STAGED_PROFILE);
     if (!r || r.failed) {
       pill("pill-build", `staged preview refused: ${r?.reason || "the realizer refused"}`.slice(0, 90), "err");
@@ -4197,6 +4961,228 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
   });
   row.append(label, input, val);
   return { row, input, val };
+}
+
+// The Variants tab and viewport share the same parameter overrides and worker
+// pipeline. Small padlocks freeze the GUI value during exploration; the
+// prominent LOCK IN operation separately writes preview values into source.
+let variantCompileTimer = null;
+let variantCommitting = false;
+const variantLocksByDesign = new Map();
+function variantLockSet() {
+  const key = scenePath || curPath || "";
+  if (!variantLocksByDesign.has(key)) variantLocksByDesign.set(key, new Set());
+  return variantLocksByDesign.get(key);
+}
+function pendingVariants() {
+  return pendingVariantValues(variantParams(), paramVals);
+}
+function toggleVariantLock(name) {
+  if (variantCommitting || !Object.prototype.hasOwnProperty.call(variantParams(), name)) return;
+  const locks = variantLockSet();
+  if (locks.has(name)) locks.delete(name);
+  else locks.add(name);
+  renderVariantPane();
+}
+function variantParams() {
+  if (!asset) return {};
+  // A non-animated param may also drive a joint: it is still authored
+  // variance, and the usual rebuild/pose pipeline evaluates that binding.
+  // Animated params stay with the channel controller, whose tick owns them.
+  const channelNames = new Set(asset.channels.map((ch) => ch.name));
+  return Object.fromEntries(Object.entries(asset.params || {})
+    .filter(([name]) => !channelNames.has(name)));
+}
+function scheduleVariantCompile() {
+  clearTimeout(variantCompileTimer);
+  variantCompileTimer = setTimeout(() => { variantCompileTimer = null; recompile(); }, 300);
+}
+function changeVariantParam(name, value) {
+  const params = variantParams();
+  if (variantCommitting || variantLockSet().has(name)
+      || !Object.prototype.hasOwnProperty.call(params, name)) return;
+  const sourceDefault = describeVariant(name, params[name]).defaultValue;
+  if (value === sourceDefault) delete paramVals[name];
+  else paramVals[name] = value;
+  // Update the preview warning and LOCK IN state without destroying a
+  // slider while the pointer is dragging it. Recompile refreshes the full UI.
+  refreshVariantPreviewStatus();
+  sheetPanel?.refresh();
+  scheduleVariantCompile();
+}
+function refreshVariantPreviewStatus() {
+  const pending = pendingVariants();
+  const count = Object.keys(pending).length;
+  const note = document.querySelector("#variants-view .variant-pending-note, #variants-view .variant-saved-note");
+  const button = document.querySelector("#variants-view .variant-lock-in");
+  const sub = button?.querySelector(".variant-lock-in-count");
+  if (note) {
+    note.className = count ? "variant-pending-note" : "variant-saved-note";
+    note.textContent = count
+      ? `${count} preview change${count === 1 ? "" : "s"} not in source defaults`
+      : "Preview matches source defaults";
+  }
+  if (button) {
+    button.disabled = variantCommitting || count === 0;
+    button.title = count ? "Write preview values into Aitna source defaults"
+      : "No uncommitted preview values";
+  }
+  if (sub) sub.textContent = count
+    ? `${count} DEFAULT${count === 1 ? "" : "S"}` : "SOURCE IS CURRENT";
+  for (const name of Object.keys(variantParams())) {
+    const item = [...document.querySelectorAll("#variants-view .variant-item")]
+      .find((node) => node.dataset.param === name);
+    if (!item) continue;
+    item.classList.toggle("has-preview", Object.prototype.hasOwnProperty.call(pending, name));
+    const reset = item.querySelector(".variant-reset");
+    if (reset) reset.disabled = variantCommitting || variantLockSet().has(name)
+      || !Object.prototype.hasOwnProperty.call(paramVals, name);
+  }
+  const resetAll = document.querySelector("#variants-view .variant-reset-all");
+  if (resetAll) resetAll.disabled = variantCommitting ||
+    !Object.keys(variantParams()).some((name) => !variantLockSet().has(name)
+      && Object.prototype.hasOwnProperty.call(paramVals, name));
+}
+// Treat one click on Randomize all as ONE parameter batch and ONE rebuild.
+function randomizeVariantParams(names) {
+  const params = variantParams();
+  let sampled = 0;
+  if (variantCommitting) return;
+  const locks = variantLockSet();
+  for (const name of names) {
+    if (locks.has(name) || !Object.prototype.hasOwnProperty.call(params, name)) continue;
+    const value = sampleVariant(describeVariant(name, params[name], paramVals));
+    if (value === null) continue; // no declared bounded domain
+    paramVals[name] = value;
+    sampled++;
+  }
+  if (sampled) {
+    renderVariantPane();
+    scheduleVariantCompile();
+  }
+}
+function randomizeVariantParam(name) {
+  randomizeVariantParams([name]);
+}
+function randomizeAllVariantParams() {
+  randomizeVariantParams(Object.keys(variantParams()));
+}
+function resetVariantParam(name) {
+  if (variantCommitting || variantLockSet().has(name)) return;
+  delete paramVals[name];
+  renderVariantPane();
+  scheduleVariantCompile();
+}
+function resetAllVariantParams() {
+  if (variantCommitting) return;
+  for (const name of Object.keys(variantParams())) {
+    if (!variantLockSet().has(name)) delete paramVals[name];
+  }
+  renderVariantPane();
+  scheduleVariantCompile();
+}
+// Put one sheet cell in the live model: every unlocked parameter takes the
+// cell's value, in ONE batch and ONE rebuild. Answers the locked parameters that
+// differ from the cell, or null when the model cannot change now.
+function applyVariantOverrides(overrides) {
+  if (variantCommitting || !asset) return null;
+  const heldBack = [];
+  for (const [name, meta] of Object.entries(variantParams())) {
+    const value = overrides[name];
+    if (value === paramVals[name]) continue;
+    if (variantLockSet().has(name)) { heldBack.push(name); continue; }
+    const variant = describeVariant(name, meta);
+    if (value === undefined || value === variant.defaultValue) delete paramVals[name];
+    else if (variantAccepts(variant, value)) paramVals[name] = value;
+  }
+  renderVariantPane();
+  scheduleVariantCompile();
+  return heldBack;
+}
+async function lockInVariantDefaults() {
+  if (variantCommitting) return false;
+  const values = pendingVariants();
+  if (!Object.keys(values).length) return true;
+  const root = scenePath || curPath;
+  const source = getSourceForPath(root);
+  const shape = asset?.shape;
+  if (!source || !shape || !compileClient.worker || !lastCheck?.parsed
+      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    pill("pill-check", "LOCK IN refused: valid compiled source required", "err");
+    return false;
+  }
+  const docVersion = docGen;
+  const isCurrent = () => root === (scenePath || curPath)
+    && source === getSourceForPath(root) && docVersion === docGen
+    && Object.entries(values).every(([name, value]) => paramVals[name] === value);
+  variantCommitting = true;
+  clearTimeout(variantCompileTimer);
+  variantCompileTimer = null;
+  renderVariantPane();
+  try {
+    const result = await coreRewrite(source, "rewrite_param_defaults", { shape, values });
+    if (!result.ok) throw new Error(result.error || "source rewrite refused");
+    if (!isCurrent()) throw new Error("source or preview changed during LOCK IN");
+    const nextSource = result.value?.source;
+    if (typeof nextSource !== "string" || nextSource === source)
+      throw new Error("rewrite returned no source change");
+    const overlays = { ...getOverlays(), [corePath(root)]: nextSource };
+    const checked = await coreCheck(nextSource, corePath(root), overlays);
+    if (!isCurrent()) throw new Error("source or preview changed during LOCK IN");
+    if (!checked.ok || !checked.value?.parsed
+        || checked.value.diagnostics.some((d) => d.severity === "error")) {
+      throw new Error("new defaults failed checker validation");
+    }
+    for (const name of Object.keys(values)) delete paramVals[name];
+    // A bundled example can have its code pane navigated into an imported
+    // sibling while its scene remains active. The ordinary autosave forks
+    // only the *current* example buffer. Bring the source scene into that
+    // buffer first so LOCK IN never claims success on an unsaved example edit.
+    if (isExample(root) && curPath !== root) {
+      stashCurrentBuffer();
+      await loadEditorBuffer(root, source, { markDirty: dirtyPaths.has(root) });
+    }
+    // Applying the checked rewrite runs one ordinary rebuild and autosave,
+    // including the examples' existing copy-on-write behavior.
+    await applyRewriteResponse({ path: root, source: nextSource });
+    pill("pill-check", `LOCKED IN ${Object.keys(values).length} source defaults`, "ok");
+    return true;
+  } catch (error) {
+    pill("pill-check", `LOCK IN refused: ${error.message}`.slice(0, 100), "err");
+    return false;
+  } finally {
+    variantCommitting = false;
+    renderVariantPane();
+  }
+}
+// Playback of a geometry channel recompiles several times each second, and each
+// recompile calls `buildControls`. The pane is a pure function of the inputs in
+// its key, so an equal pane stays in the document: a rebuild between
+// pointer-down and pointer-up loses the click. `paramVals` also holds the
+// animated values, which the pane does not show, so the key omits them.
+let variantPaneKey = null;
+function renderVariantPane() {
+  sheetPanel?.refresh();
+  const container = $("variant-params");
+  if (!container) return;
+  const params = variantParams();
+  const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
+  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting]);
+  if (key === variantPaneKey && container.childElementCount) return;
+  variantPaneKey = key;
+  renderVariants(container, params, paramVals, {
+    onChange: changeVariantParam,
+    onReset: resetVariantParam,
+    onResetAll: resetAllVariantParams,
+    onRandom: randomizeVariantParam,
+    onRandomAll: randomizeAllVariantParams,
+    onToggleLock: toggleVariantLock,
+    onLockIn: lockInVariantDefaults,
+    onShowSource: () => {
+      setPaneView("source", true);
+      if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
+    },
+  }, { lockedNames: variantLockSet(), busy: variantCommitting });
 }
 
 const fmtVec = (v) => Array.isArray(v)
@@ -4400,8 +5386,18 @@ async function renderInstanceInspector(container, partId, gen) {
   for (const rec of chain) container.appendChild(renderInstanceRecord(rec));
 }
 
-function buildControls() {
+// The value of the param or the joint that a channel drives, at the pose on screen
+// before the channel moves it.
+function channelRest(name, joint) {
+  if (joint) return jointById(joint)?.rest ?? 0;
+  return Number(paramVals[name] ?? asset.params[name]?.default ?? 0);
+}
+
+// `rewind` starts each playing channel of a coupled joint at the rest pose again: the
+// table of the old rig is gone, so that pose is on screen.
+function buildControls({ rewind = false } = {}) {
   controlsGen++;
+  renderVariantPane();
   const box = $("controls");
   box.innerHTML = "";
   if (!asset) { syncCaptureButtons(); return; }
@@ -4418,7 +5414,6 @@ function buildControls() {
   mobileHead.appendChild(mobileClose);
   box.appendChild(mobileHead);
   const chanNames = new Set(asset.channels.map((c) => c.name));
-  const driverNames = new Set(Object.keys(asset.drivers));
   const directTargets = new Map();          // channel name -> joint id
   for (const j of asset.joints) {
     directTargets.set(j.id, j.id);
@@ -4440,9 +5435,12 @@ function buildControls() {
       mode: ch.mode || "",
     };
     const period = ch.period || 1.6;
-    const st = { playing: prev.get(ch.name)?.playing ?? true,
-                 phase: prev.get(ch.name)?.phase ?? 0, meta, period,
-                 direct: directTargets.get(ch.name) || null, name: ch.name };
+    const old = prev.get(ch.name);
+    const direct = directTargets.get(ch.name) || null;
+    const playing = old?.playing ?? true;
+    const restart = !old || (rewind && playing && !direct && asset.drivers?.[ch.name]);
+    const st = { playing, meta, period, direct, name: ch.name,
+                 phase: restart ? phaseOfValue(meta, channelRest(ch.name, direct)) : old.phase };
     const { row, input, val } = slider(ch.name, 0, 1, st.phase, (v) => {
       st.phase = v; st.playing = false; play.classList.remove("on");
       play.textContent = "▶";
@@ -4464,7 +5462,7 @@ function buildControls() {
 
   // ---- geometry params -------------------------------------------------
   const geoParams = Object.entries(asset.params)
-    .filter(([n]) => !chanNames.has(n) && !driverNames.has(n));
+    .filter(([n]) => !chanNames.has(n));
   if (selectedTarget?.kind === "mount" && selectedTarget.source_ref) {
     const joint = jointById(selectedTarget.joint_id);
     const ref = selectedTarget.source_ref;
@@ -4536,21 +5534,18 @@ function buildControls() {
     renderInstanceInspector(instBox, selectedTarget.id, controlsGen);
   }
   if (geoParams.length) {
-    const h = document.createElement("h3");
-    h.textContent = "params · rebuild";
-    box.appendChild(h);
-    for (const [name, meta] of geoParams) {
-      const dom = Array.isArray(meta.domain) && meta.domain.length === 2
-        ? meta.domain : [0, meta.kind === "angle" ? Math.PI * 2 : 1];
-      let t = null;
-      const { row } = slider(name, dom[0], dom[1],
-                             paramVals[name] ?? meta.default ?? dom[0], (v) => {
-        paramVals[name] = v;
-        clearTimeout(t);
-        t = setTimeout(recompile, 300);
-      });
-      box.appendChild(row);
-    }
+    const row = document.createElement("div");
+    row.className = "ctl-row";
+    const button = document.createElement("button");
+    button.textContent = `Variants (${geoParams.length})`;
+    button.title = "Edit typed, declared geometry parameters in the left drawer";
+    button.onclick = () => {
+      // A hidden editor pane cannot show the tab in mobile model-only mode.
+      if (controlsMedia.matches && layout.mobileView === "model") setMobileView("split");
+      setPaneView("variants", true);
+    };
+    row.appendChild(button);
+    box.appendChild(row);
   }
 
   // ---- instances -------------------------------------------------------
@@ -4673,8 +5668,15 @@ let geometryChannelPending = false;
 let geometryChannelBuilding = false;
 let lastGeometryChannelBuild = 0;
 
+// A channel that drives a joint is not one of them while its table is on its way.
 function isGeometryChannel(st) {
-  return !st.direct && !tracks?.channels?.[st.name];
+  if (st.direct || tracks?.channels?.[st.name]) return false;
+  return !awaitsMotion(st);
+}
+
+function awaitsMotion(st) {
+  return (motion.pending || motion.held) && !st.direct && !!asset?.drivers?.[st.name]
+    && !tracks?.channels?.[st.name];
 }
 
 function queueGeometryChannel(st, value, immediate = false) {
@@ -4703,7 +5705,10 @@ async function flushGeometryChannel() {
   if (!lastCheck?.parsed || lastCheck.diagnostics.some((d) => d.severity === "error")) {
     return;
   }
-  if (building) {
+  // A foreground recompile (an edit) runs first. A background rebuild takes
+  // a newer build generation, so it would cancel that edit's build; it waits
+  // instead. The edit cancels a background rebuild, never the reverse.
+  if (building || foregroundBuilds > 0) {
     geometryChannelTimer = setTimeout(flushGeometryChannel, GEOMETRY_CHANNEL_INTERVAL_MS);
     return;
   }
@@ -4723,6 +5728,7 @@ async function flushGeometryChannel() {
 let last = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
+  if (pipelineFrame && !stagedOn) markPipeline(pipelineFrame, "frame_tick_start");
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   // The staged preview owns the frame while it is on: its own scene, its own
@@ -4730,16 +5736,18 @@ function tick(now) {
   // scene stays resident and untouched, so leaving the mode costs no rebuild.
   if (stagedOn && staged) {
     staged.controls.update();
+    followClipPlanes(staged.camera, staged.controls.target, staged.sphere);
     staged.mixer?.update(dt);
     renderer.render(staged.scene, staged.camera);
     return;
   }
   controls3d.update();
+  followClipPlanes(camera, controls3d.target, modelSphere);
 
   if (asset) {
     const dofs = {};
     for (const st of channels.values()) {
-      if (st.playing) {
+      if (st.playing && !awaitsMotion(st)) {
         st.phase = (st.phase + dt / st.period) % 1;
         st.input.value = st.phase;
         st.val.textContent = (st.phase * 100).toFixed(0) + "%";
@@ -4899,7 +5907,23 @@ function tick(now) {
   }
   gizmoHelper.visible = transform.enabled && gizmoAnchor.visible;
   updateHoverAnnotation();
+  if (pipelineFrame) markPipeline(pipelineFrame, "render_start");
   renderer.render(scene, camera);
+  if (pipelineFrame) {
+    // The first frame of a record is the P1 metric. A progressive build keeps
+    // its record open until the frame of the full-quality GLB (or until the
+    // build stops), and that frame is the second number.
+    const rec = pipelineFrame;
+    pipelineFrame = null;
+    const t = performance.now() - rec.start;
+    if (rec.first_frame_ms == null) rec.first_frame_ms = t;
+    if (rec.frame_final) rec.full_frame_ms = t;
+    if (rec.frame_final || rec.build_done) closePipelineRecord(rec, "frame");
+  }
+  if (motionFrame) {
+    motionFrame.motion_ms = performance.now() - motionFrame.start;
+    motionFrame = null;
+  }
 }
 
 // ------------------------------------------------------------ side pane -----
@@ -4930,6 +5954,10 @@ const EDITOR_TAB_META = {
   tree: {
     label: "Structure",
     icon: SVG('<circle cx="4" cy="3" r="1.5"/><circle cx="11.5" cy="7.5" r="1.5"/><circle cx="4" cy="13" r="1.5"/><path d="M4 4.5v7M5.5 7.5H10"/>'),
+  },
+  variants: {
+    label: "Variants",
+    icon: SVG('<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>'),
   },
 };
 const SIDE_KEY = "aitna-ide-side";
@@ -5054,7 +6082,7 @@ try {
     if (s.editorW > 0) layout.editorW = s.editorW;
     if (s.sideW > 0) layout.sideW = s.sideW;
     layout.editorHidden = !!s.editorHidden;
-    if (["source", "tree"].includes(s.editorTab)) layout.editorTab = s.editorTab;
+    if (["source", "tree", "variants"].includes(s.editorTab)) layout.editorTab = s.editorTab;
   }
 } catch { /* ignore malformed layout */ }
 
@@ -5067,7 +6095,7 @@ function applyLayout() {
   L.classList.toggle("editor-hidden", layout.editorHidden);
   L.classList.toggle("mobile-model", layout.mobileView === "model");
   L.classList.toggle("mobile-code", layout.mobileView === "code");
-  for (const tab of ["source", "tree"]) {
+  for (const tab of ["source", "tree", "variants"]) {
     const button = $(`mode-${tab}`);
     const active = !layout.editorHidden && layout.editorTab === tab;
     button?.classList.toggle("on", active);
@@ -5189,6 +6217,7 @@ const agentHost = {
   async realizeSummary() {
     await recompile();
     if (!asset) return { ok: false, error: "the design did not compile — run check first" };
+    await coreReviewDone;
     const whole = new THREE.Box3();
     const parts = [];
     for (const [name, meshes] of partMeshes) {
@@ -5212,6 +6241,10 @@ const agentHost = {
       bounds: whole.isEmpty() ? null
         : [whole.min.x, whole.min.y, whole.min.z, whole.max.x, whole.max.y, whole.max.z],
       advisories: lastReview?.advisories || [],
+      // The rules that gave no answer. The agent must not read them as clean.
+      not_run: coreReviewState?.state === "failed"
+        ? [{ code: "*", reason: "error", msg: coreReviewState.reason }]
+        : lastReview?.not_run || [],
     };
   },
 
@@ -5259,6 +6292,27 @@ const agentHost = {
     return { ok: false, error: "give either a channel with a phase, or a joint with a value" };
   },
 
+  // The preview values, on the sliders' own path: no source edit, and a lock of
+  // the user holds. All the values apply, or none.
+  async setParams(values) {
+    const model = sheetHost.model();
+    if (!model.ok) return { ok: false, error: model.reason };
+    const refusal = refuseValues(model.params, model.locked, paramVals, values);
+    if (refusal) return { ok: false, error: refusal };
+    if (applyVariantOverrides({ ...paramVals, ...values }) === null)
+      return { ok: false, error: "the model cannot change now" };
+    clearTimeout(variantCompileTimer);
+    variantCompileTimer = null;
+    await recompile();
+    if (renderState.failed) return { ok: false, error: `the values are set, but the model did not build: ${$("pill-build").textContent}` };
+    return { ok: true, params: Object.entries(variantParams()).map(([name, meta]) => {
+      const { value, defaultValue } = describeVariant(name, meta, paramVals);
+      return { name, value, default: defaultValue, locked: variantLockSet().has(name) };
+    }) };
+  },
+
+  sampleSheet: (input) => sampleSheet(sheetPanel, sheetHost.model(), input),
+
   // The parity screenshot path (Part A gap 3), returned as a base64 image block
   // rather than a download.
   async screenshot() {
@@ -5280,12 +6334,94 @@ const agentPanel = installAgentPanel({
   }),
 });
 
+// ------------------------------------------------- the variation sheet -----
+// The sheet (`src/sheet/`) builds from a SNAPSHOT of the open design in its own
+// workers. This host is its only door to the live model.
+const SHEET_PANE_FRACTION = 0.6;
+let paneWidthBeforeSheet = null;
+const sheetHost = {
+  model() {
+    const failed = !lastCheck?.parsed || lastCheck.diagnostics.some((d) => d.severity === "error");
+    const reason = !sessionSupported ? "The sheet needs the browser realizer."
+      : !asset ? "The design is not compiled yet."
+      : failed ? "Fix the checker errors first." : "";
+    return { ok: !reason, reason, params: variantParams(), overrides: paramVals,
+      locked: variantLockSet(), busy: variantCommitting };
+  },
+  snapshot() {
+    const root = scenePath || curPath;
+    const eye = camera.position.clone().sub(controls3d.target);
+    return {
+      job: { source: getSourceForPath(root), path: corePath(root), overlays: getOverlays(),
+        shape: asset.shape, target: STAGED_PROFILE },
+      direction: eye.toArray(),            // the sheet looks from the visitor's own side
+      // The budget of one cell. The cells share the machine with each other and
+      // with the live build, so a cell takes longer than the same live build. The
+      // base is tighter for an unvetted shared design.
+      timeoutMs: buildClient.timeoutMs * 4,
+    };
+  },
+  sourceIsCurrent(job) {
+    const root = scenePath || curPath;
+    return getSourceForPath(root) === job.source
+      && (curPath === root || currentSource() === job.overlays[corePath(curPath)]);
+  },
+  apply: applyVariantOverrides,
+  toggleWide() {
+    const full = $("layout").clientWidth;
+    const wide = Math.min(full * SHEET_PANE_FRACTION, full - 440);
+    if (layout.editorW < wide - 1) {
+      paneWidthBeforeSheet = layout.editorW;
+      layout.editorW = wide;
+    } else layout.editorW = Math.min(paneWidthBeforeSheet ?? 480, wide);
+    applyLayout();
+    persistLayout();
+  },
+};
+sheetPanel = createSheetPanel($("variant-sheet"), sheetHost);
+
 // ------------------------------------------------------------ boot ---------
 sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
   openFile,
+  // Show another file in the code pane and keep the scene, as a click on a part of an
+  // imported file does.
+  showInCodePane: (path, source) => {
+    stashCurrentBuffer();
+    return loadEditorBuffer(path, source);
+  },
   recompile,
+  // The pipeline timing records, newest last (see `beginPipelineRecord`).
+  pipelineTimings: () => pipelineHistory.slice(),
+  // True while a build (a foreground one or a geometry-channel one) runs.
+  isBuilding: () => building || geometryChannelBuilding,
+  // Ruling P3's render state (`setRenderState`) and whether the viewport
+  // shows the full-quality mesh.
+  renderState: () => ({ ...renderState, renderedFinal, buildGen }),
+  // One build session of the current source, outside the recompile: the
+  // bytes of `stages` ("mesh", "preview", "full", "staged") in that order, so a test
+  // can compare them with `exportGlbBytesTest`. Returns `{ ok, stages: [{
+  // stage, final, bytes }] }`.
+  async sessionBytesTest(stages = ["mesh", "preview", "full"], target = exportTarget) {
+    if (!sessionSupported) return { ok: false, reason: "no build session in this bundle" };
+    const gen = ++buildGen;
+    const source = getSourceForPath(scenePath || curPath);
+    const opened = await sessionCall({ op: "session_open", gen, source,
+      path: corePath(scenePath || curPath), params: { ...paramVals }, overlays: getOverlays() });
+    if (!opened.ok) return { ok: false, reason: opened.error };
+    const out = [];
+    for (const stage of stages) {
+      // "staged" is the full stage as a staged bake (`sessionBakeFull`).
+      const r = stage === "staged"
+        ? await sessionBakeFull(gen, () => true, target)
+        : await sessionRealize(gen, stage, target, PREVIEW_BAKE_PX);
+      if (r.failed) return { ok: false, reason: r.reason, stale: !!r.stale };
+      out.push({ stage, final: r.final, bytes: Array.from(new Uint8Array(r.buf)) });
+    }
+    await sessionCall({ op: "session_close", gen });
+    return { ok: true, stages: out };
+  },
   autosave,
   newDesign,
   exportSource,
@@ -5315,24 +6451,29 @@ window.__ideTest = {
   // The GLB export path (plan Part 6), WITHOUT triggering a browser download —
   // returns the bytes and the profile the realizer actually used, so a
   // headless smoke can assert against them directly.
-  async exportGlbBytesTest() {
+  // `{ bytes: true }` adds the bytes themselves, as an array of numbers.
+  // `{ keys }` replaces the key option of the visitor.
+  async exportGlbBytesTest({ bytes = false, allowPartial = false, keys = exportKeys } = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
-    if (!lastCheck || !lastCheck.parsed
-        || lastCheck.diagnostics.some((d) => d.severity === "error")) {
-      return { ok: false, reason: "fix the checker errors first" };
-    }
-    if (!asset) return { ok: false, reason: "no compiled model yet" };
     const source = getSourceForPath(scenePath || curPath);
     const overlays = getOverlays();
     const path = corePath(scenePath || curPath);
-    const r = await wasmRealize(source, path, overlays);
+    const refused = await exportCheckError(source, path, overlays);
+    if (refused) return { ok: false, reason: refused };
+    if (!asset) return { ok: false, reason: "no compiled model yet" };
+    const r = await exportRealize(source, path, overlays, exportTarget, keys);
     if (!r || r.failed) return { ok: false, reason: r?.reason || "the realizer refused this build" };
+    const lost = lostParts(r.review);
+    if (lost.length && !allowPartial)
+      return { ok: false, reason: "a part is lost", lost: lost.map((a) => ({ part: a.parts[0], line: a.line, msg: a.msg })) };
     return {
       ok: true,
       byteLength: r.buf.byteLength,
+      animation: r.review?.animation || null,
       profile: r.review?.target?.profile || exportTarget,
       filename: `${displayName(curPath).replace(/\.aitna$/i, "")}.glb`,
+      ...(bytes ? { bytes: Array.from(new Uint8Array(r.buf)) } : {}),
     };
   },
   // The share-link round trip (plan Part 7), driven the way the button does:
@@ -5364,6 +6505,17 @@ window.__ideTest = {
   },
   // Drive one joint DOF, exactly as its slider does.
   setDof(id, value) { dofOverrides[id] = value; return true; },
+  // Set one geometry slider and rebuild, as the slider does after its
+  // debounce. The rebuild runs before the call returns.
+  async setParamTest(name, value) {
+    paramVals[name] = value;
+    await recompile();
+    return true;
+  },
+  // The tracks table of the last build (`/api/tracks`).
+  tracksTest: () => tracks,
+  motionState: () => ({ pending: motion.pending,
+    badge: document.getElementById("motion-state")?.textContent || "" }),
   // Scrub a channel deterministically for animation regressions. Production
   // uses the same `st.phase` in the render loop; this only avoids synthesizing
   // pointer events in a headless browser.
@@ -5489,6 +6641,9 @@ window.__ideTest = {
     pillSource: $("pill-source")?.textContent || "",
     pillCheck: $("pill-check")?.textContent || "",
     pillBuild: $("pill-build")?.textContent || "",
+    pillReview: $("pill-review")?.hidden ? "" : $("pill-review")?.textContent || "",
+    review: lastReview,
+    coreReview: coreReviewState,
     examples: EXAMPLES.map((e) => e.name),
     isShared: isShared(curPath),
     sharedBannerVisible: !$("shared-banner")?.hidden,
@@ -5627,6 +6782,7 @@ window.__ideTest = {
   // The agent panel's tool host, so a headless smoke can drive the SAME surface
   // the model drives — without a provider credential.
   agentHost,
+  sheetState: () => sheetPanel.state(),
   agentPanelState: () => (agentPanel ? {
     settings: agentPanel.getSettings(), budget: agentPanel.getBudget(),
     webmcp: agentPanel.webmcp, turns: agentPanel.getMessages().length,
@@ -5753,7 +6909,7 @@ const treeExpanded = new Map();     // node key -> bool (persists re-renders)
 const treeRows = [];                // [{el, kind, name, root}] for sel sync
 
 function setPaneView(which, on) {
-  if (!["source", "tree"].includes(which)) return;
+  if (!["source", "tree", "variants"].includes(which)) return;
   const activeAndOpen = layout.editorTab === which && !layout.editorHidden;
   if (on === false || (on === undefined && activeAndOpen)) {
     layout.editorHidden = true;
@@ -5767,18 +6923,20 @@ function setPaneView(which, on) {
 }
 
 function applyEditorTabDom() {
-  const source = layout.editorTab === "source";
-  $("source-view").hidden = !source;
-  $("tree-view").hidden = source;
-  $("tree-view").classList.toggle("solo", !source);
-  $("editor-tab-title").textContent = source ? "source" : "structure";
-  for (const tab of ["source", "tree"]) {
-    const button = $(`mode-${tab}`);
-    const active = !layout.editorHidden && layout.editorTab === tab;
+  const tab = layout.editorTab;
+  $("source-view").hidden = tab !== "source";
+  $("tree-view").hidden = tab !== "tree";
+  $("tree-view").classList.toggle("solo", tab === "tree");
+  $("variants-view").hidden = tab !== "variants";
+  $("editor-tab-title").textContent = tab === "tree" ? "structure" : tab;
+  for (const name of ["source", "tree", "variants"]) {
+    const button = $(`mode-${name}`);
+    const active = !layout.editorHidden && tab === name;
     button.classList.toggle("on", active);
     button.setAttribute("aria-pressed", String(active));
   }
-  if (!source) renderOutline();
+  if (tab === "tree") renderOutline();
+  if (tab === "variants") renderVariantPane();
 }
 
 // The structure tree is `/api/outline`, parse-only but span-driven, and not
@@ -5983,9 +7141,22 @@ function highlightOutlineSelection() {
 
 $("mode-source").onclick = () => setPaneView("source");
 $("mode-tree").onclick = () => setPaneView("tree");
+$("mode-variants").onclick = () => setPaneView("variants");
 applyEditorTabDom();
 
 buildToolbar();
+// Android's long-press callout must not seize the IDE's draggable UI.
+// Confine suppression to non-editable controls on phone-sized layouts;
+// CodeMirror, fields, selectors, and ordinary desktop context menus retain
+// their native selection/copy interactions.
+for (const id of ["view-pane", "tree-view", "editor-rail",
+                  "editor-tabs", "mobile-view-modes", "variants-view"]) {
+  $(id)?.addEventListener("contextmenu", (event) => {
+    if (!window.matchMedia("(max-width: 700px)").matches) return;
+    if (event.target.closest("input, textarea, select, [contenteditable='true'], .cm-editor")) return;
+    event.preventDefault();
+  });
+}
 window.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const t = e.target;
@@ -6042,7 +7213,9 @@ requestAnimationFrame(tick);
   await openStartFile();
 })().catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
 detectService();
-(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => { loadCore(); });
+// The timeout is necessary: a machine that draws the viewport slowly (a software
+// renderer) has no idle period, and without it the compiler never loads.
+(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => { loadCore(); }, { timeout: 1000 });
 $("save-btn").onclick = exportSource;
 updateSaveButton();
 $("export-glb-btn").onclick = exportGlb;
@@ -6102,6 +7275,17 @@ ws.onExternalChange((path) => {
     rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
   };
 })();
+
+for (const prefix of ["", "mobile-"]) {
+  const value = $(`${prefix}keys-value`);
+  const mode = $(`${prefix}keys-mode`);
+  if (!value || !mode) continue;
+  value.oninput = () => setExportKeys(mode.value, value.valueAsNumber);
+  value.onblur = () => syncKeyControls();
+  // The number of the other unit has no use here: 24 per second, or 24 in all.
+  mode.onchange = () => setExportKeys(mode.value, 24);
+}
+syncKeyControls();
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
@@ -6275,15 +7459,36 @@ transform.addEventListener("change", () => {
     previewDelta = { x: delta.x, y: delta.y, z: delta.z };
   }
 });
+// Only a short, completed primary tap selects a model object. Mobile
+// browsers cancel pointers when gestures change (or a second finger arrives);
+// an abandoned start must never select a part on a later pointerup.
 canvas.addEventListener("pointerdown", (e) => {
-  clickStart = { x: e.clientX, y: e.clientY };
+  if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+  clickStart = {
+    id: e.pointerId,
+    x: e.clientX, y: e.clientY,
+    moved: false,
+    // Fingers are less precise than a mouse; a small orbit gesture is not a
+    // request to pick a different part.
+    threshold2: e.pointerType === "touch" ? 100 : 25,
+  };
 });
-canvas.addEventListener("pointerup", (e) => {
-  if (!clickStart) return;
+canvas.addEventListener("pointermove", (e) => {
+  if (!clickStart || e.pointerId !== clickStart.id) return;
   const dx = e.clientX - clickStart.x;
   const dy = e.clientY - clickStart.y;
+  if (dx * dx + dy * dy > clickStart.threshold2) clickStart.moved = true;
+});
+canvas.addEventListener("pointercancel", (e) => {
+  if (clickStart?.id === e.pointerId) clickStart = null;
+});
+canvas.addEventListener("pointerup", (e) => {
+  if (!clickStart || e.pointerId !== clickStart.id) return;
+  const { moved, x, y, threshold2 } = clickStart;
   clickStart = null;
-  if ((dx * dx + dy * dy) > 25) return;   // orbit drag, not a pick
+  const dx = e.clientX - x;
+  const dy = e.clientY - y;
+  if (moved || (dx * dx + dy * dy) > threshold2) return; // orbit drag, not a pick
   if (stagedOn) return;                   // the staged scene is not selectable
   if (gizmoMode === "paint") { paintPick(e.clientX, e.clientY); return; }
   // pointer on (or just released from) the gizmo — not a scene pick

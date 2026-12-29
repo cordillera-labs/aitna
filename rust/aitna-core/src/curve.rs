@@ -62,7 +62,7 @@ pub const CLOSED_EPS: f64 = 1e-9;
 /// Derived, not transcribed. Every value is a closed form over integer
 /// literals and `sqrt`, and IEEE-754 `sqrt` is correctly rounded, so Python
 /// and Rust compute bit-identical constants from the same expressions.
-fn gl5() -> ([f64; 5], [f64; 5]) {
+pub(crate) fn gl5() -> ([f64; 5], [f64; 5]) {
     let inner = (5.0_f64 - 2.0 * (10.0_f64 / 7.0).sqrt()).sqrt() / 3.0;
     let outer = (5.0_f64 + 2.0 * (10.0_f64 / 7.0).sqrt()).sqrt() / 3.0;
     let w_inner = (322.0_f64 + 13.0 * 70.0_f64.sqrt()) / 900.0;
@@ -1146,14 +1146,12 @@ mod tests {
         // Non-uniform scale: rejected.
         assert!(similarity_scale(&Mat4::scale([1.0, 2.0, 1.0])).is_none());
         // Shear: rejected.
-        let shear = Mat4 {
-            m: [
+        let shear = Mat4::of([
                 1.0, 1.0, 0.0, 0.0, //
                 0.0, 1.0, 0.0, 0.0, //
                 0.0, 0.0, 1.0, 0.0, //
                 0.0, 0.0, 0.0, 1.0,
-            ],
-        };
+            ]);
         assert!(similarity_scale(&shear).is_none());
     }
 
@@ -1170,7 +1168,7 @@ mod tests {
             u: [1.0, 0.0, 0.0],
             v: [0.0, 1.0, 0.0],
         };
-        assert!(exact_read(Some((vec![arc], nonuniform))).is_none());
+        assert!(exact_read(Some((vec![arc], nonuniform.clone()))).is_none());
 
         let line = Piece::Line {
             a: [0.0, 0.0, 0.0],

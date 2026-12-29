@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CARRY",
+      "code": "I-CARRY",
       "joint": "ride",
       "parts": [
         "cable"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "footing_left",
         "pylon_left"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "footing_right",
         "pylon_right"
@@ -26,7 +26,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 9,
+  "islands": 8,
   "ok": true,
   "parts": [
     "cable",

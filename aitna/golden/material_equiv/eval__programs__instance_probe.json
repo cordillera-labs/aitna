@@ -31,7 +31,7 @@
     "rotor__hub": {
       "slots": [
         {
-          "area": 0.0940460783,
+          "area": 0.0940460785,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.0940460783
+      "total_area": 0.0940460785
     },
     "rotor__vane": {
       "slots": [

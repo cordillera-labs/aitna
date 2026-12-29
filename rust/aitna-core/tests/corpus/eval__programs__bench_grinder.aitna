@@ -15,9 +15,9 @@ bench_grinder = shape {
   let housing_center_z: distance = base_height + housing_radius
   let spindle_span: distance = housing_length + 2 * shaft_protrusion
   let wheel_x: distance = housing_length / 2 + shaft_protrusion - wheel_thickness / 2
-  let cast_iron: Material = material(base_color: (0.16, 0.16, 0.17), metallic: 0.6, roughness: 0.55)
-  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
-  let abrasive: Material = material(base_color: (0.62, 0.42, 0.4), metallic: 0, roughness: 0.85)
+  let cast_iron: Material = material(base_colour: (0.16, 0.16, 0.17), metallic: 0.6, roughness: 0.55)
+  let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
+  let abrasive: Material = material(base_colour: (0.62, 0.42, 0.4), metallic: 0, roughness: 0.85)
   # squat pedestal, grounded (base of the box sits at z=0)
   part base = box((-base_width / 2, -base_depth / 2, 0), (base_width / 2, base_depth / 2, base_height)) |> bevel(0.012)
   # motor housing, laid along +X, resting on the pedestal top

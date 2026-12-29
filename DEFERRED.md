@@ -578,8 +578,7 @@ The existing gates measure adjacent-but-different things:
 
 None answers "which language surface has no example at all". Wanted: a tester
 that walks the corpus ASTs and reports coverage against the vocabulary's own
-single-source tables — `PRIM_PARAMS`, `TRANSFORM_SIG`, `COMBINATOR_PARAMS`,
-`PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, `STAMP_HEADS`, `MATH1`/`MATH2`/`MATHV`,
+single-source tables — `SIGNATURES` (all arguments), `SURFACE_SELECTORS`, `STAMP_HEADS`, `MATH1`/`MATH2`/`MATHV`,
 statement kinds, clause words, joint kinds, anim modes, easing names — at the
 granularity that would have caught this one:
 
@@ -680,7 +679,7 @@ direction and tier; it is a nice-to-have against the current work order, not a
 priority. `agent-plans/2026-08-12-selector-stability-sweep.md` holds the survey, the
 report format, seven open decisions and the risks.
 
-The gap it would close: `B-FINISH-EMPTY` / `B-FINISH-AMBIGUOUS` speak only about the
+The gap it would close: `W-FINISH-EMPTY` / `W-FINISH-AMBIGUOUS` speak only about the
 geometry built at DEFAULT parameters, so a selector that is unambiguous at defaults
 and ambiguous at one end of a slider reports nothing. Cost is one geometry rebuild
 per parameter sample, which is why it is an intensive-tier instrument rather than a
@@ -833,6 +832,162 @@ silently) — a channel-sort design should settle both in one motion.
 the procedural-texture closure block is drafted), or a second real request for
 component-wise vector math.
 
+**Triggered 2026-10-18.** The PR #8 texture-composition request started the
+design work. The design is in
+[agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md).
+Its §4 amends the direction above: `UV` enters scope only in the closure
+block, but `Colour` is an ordinary sort minted by context, because the sort
+alone keeps the Hadamard product off spatial `Vec`.
+**Amended 2026-10-18 (R1, Alex):** `UV` stays block-only; `Colour` is an
+ordinary sort minted by context. DECISIONS holds the ruling. The direction
+above stands except for that one change.
+
+## Input colour spaces on an image leaf, and a change of working space (HDR, wide gamut)
+
+The texture-sort plan (§2.9) separates the working space, the input transform
+at each leaf, and the output transform in each realizer. It builds only the
+cases that exist today: 8-bit sRGB images in, linear Rec. 709 / D65 as the
+working space, sRGB 8-bit or linear data out. Two extension points are named
+and not built: an input colour-space key on an image leaf (linear EXR, HDR,
+Display P3), and a change of the working space itself (ACEScg, Rec. 2020).
+Luminance stays "the `Y` of the working space" under either, so neither
+changes a source meaning, and grey masks read the same under any D65 space.
+
+**Trigger:** the first asset that needs an HDR or wide-gamut image, or an
+export target that stores float colour.
+
+## Milestone L: sparse material `layer` — tracked, with entry criteria
+
+PR #8 asked for masked material layering as an ergonomic goal. The texture-sort
+plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §6 and §12) defines `layer(base, patch, mask:)` as per-channel
+`mix` with one mask, where an unstated patch channel (`∅`) takes the base
+channel. It is deferred, not dropped.
+
+**Entry criteria, all three:** the `∅` channel change has shipped in both
+frontends with IR 4.0; steps 1 and 2 of the plan have shipped; and a real
+asset or an eval round shows per-channel `mix` to be measurably worse to
+author (for example one mask repeated across four or more channels of one
+material, or an author-feedback report).
+
+**Acceptance:** `layer(base, material(roughness: 0.3), mask: m)` leaves base
+colour, alpha, normal and ior unchanged in both frontends, and blends only
+roughness.
+
+**Criteria met 2026-10-21.** The first two shipped with IR 4.0 and IR 5.0.
+The weathered-bollard example repeats one mask over three channels, twice.
+The plan `agent-plans/2026-10-21-composed-surface-appearance.md` (§9, ruling
+S8) schedules `layer` with material `mix`.
+
+## Solid textures (`ℝ³ → P`): procedural 3-D patterns and voxel grids
+
+The texture-sort plan (§2.4) defines one texture domain: the 2-D surface
+coordinate that a finish's mapping supplies. A SOLID texture is a function of
+object-space position instead. Its mapping is the embedding of the surface in
+space, so the plan's mapping law holds for it, and it has no seams or stretch on
+a curved surface. Its sampled leaf is a voxel grid with a fixed 3-D
+reconstruction filter, as an image is the sampled leaf of the 2-D domain. A
+procedural 3-D pattern is the exact function, not a voxel grid.
+
+It is parked because nothing needs it yet, and because glTF has no 3-D
+textures: every realizer would bake it to a 2-D raster per surface. The Blender
+reference already samples `pitch:` patterns as 3-D Object-space fields. That is
+realizer debt under the plan, not this feature.
+
+**On the roadmap (Alex, 2026-10-18).** Deferred for now, but kept on the
+roadmap (the texture-sort plan §12 and `TODO.md`) as a primary example of
+composition. An author declares the stock — one block of wood with an origin,
+an orientation and a scale — and carves the geometry from it. Every face,
+along any curve, then shows grain that agrees with every other face, with no
+per-face authoring.
+
+**The motivating case is wood grain (Alex, 2026-10-18).** Growth rings are
+concentric cylinders about the trunk axis, plus noise, so wood is a field over
+space with a closed form, and no voxel grid is needed. A curved or carved
+surface cuts through the rings and shows the correct figure: arches on a
+flat-sawn face, rings on an end. Two faces that meet at an edge agree along it,
+because both sample one field. No 2-D mapping gives that agreement. Stone and
+marble are the same case.
+
+Two consequences for the design, recorded so the work does not re-derive them:
+
+- **Solid textures agree with CSG.** A `difference` exposes interior faces. A
+  2-D texture on a cut face has no relation to the outer faces; a solid texture
+  shows the interior of the same field. Appearance then denotes what the part
+  is MADE of, not paint on its faces.
+- **The field needs a placement.** The grain axis is a frame relative to the
+  part, and the field rides the part's object space, so a moved or instanced
+  part keeps its grain. The existing `Frame` sort is the candidate for the
+  placement; no spelling is proposed.
+
+The 2-D bake for glTF still needs a mapping, but each texel samples the field
+at its true surface position, so the field, not the mapping, keeps the grain
+continuous.
+
+**Trigger:** the first wood, stone or marble asset on a curved or carved
+surface, or a consumer that reads a field over space (an SDF backend, a volume
+renderer).
+
+**Reopened 2026-10-21.** The render-parity measurement showed that the 2-D box
+projection draws mirrored patches and seams on the corpus's curved parts, and
+that the Blender reference already draws a solid field. The plan
+`agent-plans/2026-10-21-composed-surface-appearance.md` proposes a solid
+reading for a procedural leaf under `uv:box`, with a stock `Frame` (the
+wood-grain placement this entry asks for). It is unratified.
+
+## A bake to unique UVs: the lowering for appearance glTF cannot express
+
+glTF 2.0 (GLB is its binary container, the same schema) samples a texture
+through a UV set and nothing else. Three things in the language are not a
+lookup through one UV set, so no core glTF consumer can show them without a
+custom shader:
+
+- `uv:triplanar` on an image: a BLEND of three axis projections. Today the
+  writer emits the box unwrap and reports `W-UV-TRIPLANAR` (TECH_DEBT).
+- A solid texture (the entry above): a field over object space.
+- The scene-budget atlas (texture-sort plan §8.2): many materials merged into
+  one texture.
+
+One lowering serves all three. Give each part a UNIQUE UV unwrap, where no two
+surface points share a texel (charts packed into an atlas, as a lightmap
+unwrap is). Then evaluate the appearance at each texel's true surface position
+and normal: the blended triplanar sample, the solid field, or the merged
+material. Write the result to that part's atlas texture. The consumer then
+reads an ordinary texture through an ordinary UV set.
+
+What it costs, recorded so the work starts from it:
+
+- A chart-packing unwrap with a texel margin (no mip bleed across charts).
+  The existing `chart.rs` metric charts cover flat faces and cylinder walls;
+  a general mesh needs a segmenting unwrap.
+- One texture per part (or per atlas page), not one per material. A shared
+  tiling texture becomes a per-part raster, so texture memory grows with the
+  surface area; the bake resolution must follow the texel density, and a
+  `pitch:` grain fine enough to alias needs a minimum density or a filtered
+  bake.
+- The bake belongs to the target lowering, keyed per TARGET CONSUMER
+  PROFILE: a profile whose consumer runs a triplanar shader keeps the cheap
+  box unwrap plus a record in `extras`; every other profile takes the bake.
+- The cache key of §8.3 grows the unwrap's parameters.
+
+**Trigger:** the first export where a triplanar image or a solid texture must
+look right in a core glTF viewer, or the scene-budget atlas (§8.2) starting,
+whichever is first.
+
+**Reopened 2026-10-21** with the solid-texture plan
+(`agent-plans/2026-10-21-composed-surface-appearance.md`, §10.1). Its first
+unwrap is the six box groups packed apart in one atlas.
+
+## `flat: true` of a `section` — parked (2026-12-28)
+
+`hull(section(s, p), flat: true)` is a build error, although a section is flat. The evaluator
+tests that the points lie in one plane, and only the mesh knows the points of a section. The
+wire node `Hull` does not say that the author stated a flat hull, so the realizer cannot make the
+test in its place.
+
+**Exit:** put the statement on the wire node, and let both realizers refuse points that are not
+in one plane. **Trigger:** an author needs the hull of a section, or another wire change opens
+the node.
+
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
 Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that
@@ -849,22 +1004,26 @@ kernel over the closed solid between each pair of consecutive section rings.
 That does NOT work today. At the bend that provokes the fold, the rail turns
 about 52° per sampled step on `buoy_cleats`, so ring `i` and ring `i+1` cross
 each other and the SLAB is itself an illegal operand. The slab must therefore
-be the CONVEX HULL of the two rings, and neither backend has a robust hull
-the kernel can consume (`Geo::Hull` in the Blender reference is Blender's own,
-and it is not ported). Blender's boolean would have to fold the identical
-slabs for the reference to agree, so the two sides move together or not at all.
+be the CONVEX HULL of the two rings. Blender's boolean would have to fold the
+identical slabs for the reference to agree, so the two sides move together or not
+at all.
 
 Cost if it lands: every self-crossing sweep changes shape, so every metric
 golden that covers one re-bakes, and the refusal becomes dead code.
 
-**Trigger:** a robust convex hull enters `aitna-core` (the `Geo::Hull` port is
-the natural carrier), or an authored asset genuinely wants a tube fatter than
-its bend and the refusal blocks it.
+**The hull exists since 2026-12-28:** `Geo::Hull` in both kernels, on
+`aitna-core/src/hull.rs` and `bmesh.ops.convex_hull`. So this half of the old trigger
+is met, and the construction is possible. It is still not free of meaning: a hull fills
+the concavity of a section (an I-beam), and a section that turns between two samples is
+no hull of its ends (`agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md` §4.1).
+
+**Trigger:** an authored asset genuinely wants a tube fatter than its bend and the
+refusal blocks it.
 
 
-## A coaxial stator that SHOULD ride the rotor — the residual `B-CARRY` case
+## A coaxial stator that SHOULD ride the rotor — the residual `I-CARRY` case
 
-`DECISIONS.md` "B-CARRY and the bearing" silences `B-CARRY` on a body of
+`DECISIONS.md` "I-CARRY and the bearing" silences `I-CARRY` on a body of
 revolution that stands on a rotor's own axis, and on a part whose host the author
 named. Both silences hide one true case: a coaxial part that OUGHT to ride the
 rotor and does not, because the author forgot the `on <joint>` chain. It has the
@@ -892,23 +1051,164 @@ silence hid, or the animation-carry keyword lands
 (`agent-plans/2026-06-30-animation-carry-unification.md`) and gives the
 declaration a natural spelling.
 
-## `B-OVERSEAT` — measured penetration against the PRESCRIBED seat inset
+## `I-OVERSEAT` — measured penetration against the PRESCRIBED seat inset
 
-`B-OVERLAP` asks about parts the author never related. A related pair is a
+`W-OVERLAP` asks about parts the author never related. A related pair is a
 different question: the seat law (opsem §5) PRESCRIBES how deep a part sinks
 into its host — a flat bottom on a cylinder wall sinks by the sagitta, 0.0101
 on `seat_inset_probe`'s own numbers — so measured penetration on such a pair is
 not a defect by itself. What would be a defect is penetration that does not
 MATCH the prescribed inset, and the IR knows the prescribed number exactly.
 
-`B-OVERSEAT` is that rule: compare the measured penetration of an attached or
+`I-OVERSEAT` is that rule: compare the measured penetration of an attached or
 jointed pair against the inset the seat computed, and report the difference.
 It needs no new geometry — the depth measure and the seat inset both exist.
 
-**The trigger HAS FIRED (2026-08-18).** It waited on `B-OVERLAP` gaining the
+**The trigger HAS FIRED (2026-08-18).** It waited on `W-OVERLAP` gaining the
 relation exemption, which is what leaves related pairs unasked. That exemption
 landed on both kernels the same day, graded on its own re-bake: DECISIONS,
-"`B-OVERLAP` asks UNRELATED pairs only". It removed 13 rows from the animation
+"`W-OVERLAP` asks UNRELATED pairs only". It removed 13 rows from the animation
 tree and halved the rule's traffic corpus-wide, 903 shared pairs to 451. So a
 related pair's contact discipline now has NO rule at all, and this entry names
 the gap rather than waiting on one. It is unscheduled work, not a parked idea.
+
+---
+
+## Continuous-time animation interference (`W-CLASH`, `W-DETACH`) — PARKED, with a sound first step
+
+**What the rules do today.** `render.py::clash_advisories` samples the declared
+animation at 12 poses on the shared timebase. In `reachable` mode it poses each
+DOF's extremes, plus a deterministic low-discrepancy sample of the joint box.
+`detach_advisories` uses 8 samples. Each pose's penetration measure is exact and
+order-free (DECISIONS, the `overlap_depth` ruling), but TIME is sampled. A
+"no clash" verdict therefore means "no clash at the sampled poses".
+
+**The known gap: tunnelling.** A thin part can pass through another between two
+samples, and no sample sees it.
+
+**Step 1, when the trigger fires: a proved motion bound.** This needs no exact
+arithmetic. Bound how far any vertex moves between two samples: the maximum
+angular speed of each rotating joint times the vertex's distance from the axis,
+plus the maximum travel speed, composed down the rig. Refine the sampling until
+that bound is less than the pair's clearance at the sample. A "no clash" verdict
+then becomes a proof over the whole range, not a statement about samples.
+
+**Out of scope: an exact continuous-time decision.** The exact question is
+whether some `t` in the range gives penetration. A hinge angle `θ(t)` brings
+`cos θ(t)` and `sin θ(t)`, a curved rail brings its own functions of `t`, and
+easing brings more. The contact condition is then an equation that mixes
+polynomials, trigonometry and possibly `exp` in one variable. For `exp`, the
+decidability of the real exponential field is known only under Schanuel's
+conjecture (Macintyre–Wilkie). With unrestricted `sin`, related questions are
+undecidable (Richardson's theorem). A sound search is available instead:
+interval arithmetic or Taylor models over `t`, with branch-and-bound. It
+terminates everywhere except at grazing contact, where the depth is exactly
+zero. Step 1 makes that machinery unnecessary until a case needs a contact TIME,
+not only a yes or no.
+
+**The direction of the undecided case.** If a sound search is ever built, its
+undecided case is grazing contact. For `W-CLASH` that is legal contact, such as a
+carriage that slides on its rail, so the undecided case stays SILENT. This is
+the opposite of `W-ZFIGHT`, where an undecided comparison FIRES
+(`agent-plans/2026-10-19-zfight-visibility-precision.md` §C.2). Each rule with a
+three-outcome verdict must state which way its undecided case falls.
+
+**Trigger:** an animation rule needs a proved "no clash" result (for example the
+`reachable` mechanism tier, or an export profile that promises interference-free
+motion), OR a tunnelling miss is reported on a real asset.
+
+---
+
+## `W-ZFIGHT` per LoD level — PARKED (Part 6 of the visibility-precision plan)
+
+LoD does not change a consumer's depth buffer; it changes the MESH, and
+decimation can create or remove coincident faces. A level drawn far away is
+also drawn where depth resolution is coarsest. So the review would run once per
+exported LoD level, each with the view-distance band the level is drawn in,
+and the inversion of
+`agent-plans/2026-10-19-zfight-visibility-precision.md` §C.3 reads that band.
+Nothing exports LoD levels today, so nothing can be checked.
+
+**Trigger:** Aitna exports LoD levels (a GLB profile or a CLI option that writes
+more than one mesh resolution per part).
+
+
+## The measurements that can revise the `W-ZFIGHT` constants — PARKED, with triggers
+
+The constants are ruled (DECISIONS, "Rulings on the exact value layer and the
+`W-ZFIGHT` inputs", Q2): `p = 2⁻⁶⁴`, a degree ceiling of 512 (provisional),
+and a node cap of 256 (Part 1 set 1024; Alex ruled 256 on 2026-10-20, PR #19). Neither measurement below blocks Part
+2, because a value above the ceiling still gets a correct verdict from the
+constructive tier.
+
+**MEASURED 2026-10-20 by Part 1, on a proxy** (plan §J.5): the comparisons per
+ceiling are 250 at 64, 128, 256 and 512 alike, every one for a transcendental
+leaf and none for the degree (no pair exceeds field degree 12). The
+constructive cost per pair is 1.5 ms median, 46 ms maximum in Python and
+0.8 ms median, 14 ms maximum in Rust. The crate question closed: neither crate
+passed (§J.5). On these numbers the ceiling of 512 is not in question, and the
+entry STAYS PARKED only because the measurement read proxy trees (angles
+recovered from f64, 1 093 prims under unshadowed frames not seen).
+
+- **Re-run `tools/measure_exact.py` on the exact value chain** (the count per
+  ceiling, the cost, and the node counts behind `NODE_CAP`). Trigger: Part 2
+  lands.
+
+A second trigger revisits the ceiling at once: a corpus asset whose field
+degree exceeds 512.
+
+## `W-ZFIGHT` on curved coincident walls (cylinders, cones, spheres) — PARKED
+
+Two coaxial cylinder walls of equal radius z-fight as two coplanar faces do.
+The exact layer of `agent-plans/2026-10-19-zfight-visibility-precision.md`
+applies to a cylinder's axis and radius, but the plan designs planes only
+(Q5, parked by Alex 2026-10-20). **Trigger:** a corpus count of equal-radius
+coaxial walls, or of other coincident surfaces of revolution, above zero.
+Count it when Part 3 gives faces their generating surface.
+
+## An exact frame for `@ (u, v)` on a prim face — PARKED until charts are exact
+
+Ruling Q15 (DECISIONS, "The exact value layer's wire form and its frames")
+asks for two exact frames: the stamp `Frame` binder first, then `@` on a prim
+face. The first half is built (plan
+`agent-plans/2026-10-19-zfight-visibility-precision.md`, §E Part 2). The
+second half is not: `surf @ (u, v)` samples a CHART (`aitna/bpy/chart.py`,
+`rust/aitna-core/src/chart.rs`), and a chart computes in f64 in the first
+scope of the exact value layer (spec §7.1). An exact `@ (u, v)` frame needs
+an exact chart in both kernels, at least for the planar faces of an exact
+prim, where the chart is affine in `(u, v)`. That is a change of scope, not a
+missing step, so it waits.
+
+**Trigger:** the first of these.
+
+- A plan Part or a ruling moves the charts into an exact tier (an exact
+  `planar` chart of an exact prim first), for example the
+  resolution-invariant denotation plan
+  (`agent-plans/2026-08-01-resolution-invariant-denotation.md`).
+- A `W-ZFIGHT` verdict, or a switch-ON versus switch-OFF tie in the corpus,
+  that depends on a frame sampled by `@ (u, v)`. The Part 2 build met one
+  such case on a chart coordinate (`orbital_ring`, plan §J.6), and the first
+  scope lowers it.
+
+---
+
+## `superfrustum`, a smooth primitive with few parameters — RESERVED, not built
+
+RULED 2026-12-28. `superfrustum` is a reserved word: a use is `E-UNBUILT` in both checkers,
+and a binding of the name is `E-BIND`. It names a superquadric frustum with the parameters
+size, roundness, taper, bulge, bend and hollow, from the SuperFrusta paper (Ganeshan et al.,
+2025). No kernel builds it. Until then, `cone`, `loft([...])` and `hull` make the shape.
+
+**Trigger:** an asset or a tool that needs one smooth primitive with few parameters.
+
+---
+
+## A layout over shapes and plain geometry in one list — REFUSED, not built
+
+RULED 2026-12-29 (AF-231). `ring(…) of [link(), cube(0.1)]`, with `link` a shape, is `E-SORT`.
+Each member of a shape is a part with a name (`p::0__bar`), and a plain copy has none.
+
+**Open question:** the part name of a plain copy, `p::1__…`. It is wire data, and a `finish` and a
+joint would name it.
+
+**Trigger:** an asset that cannot put the plain geometry in a shape of its own.

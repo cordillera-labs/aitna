@@ -9,7 +9,7 @@ warning_placard = shape {
   param edge_chamfer: distance in 0.001..0.006 = 0.002
   # the warning-triangle artwork, hoisted so the big blob lives in one place
   let icon_data: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAnklEQVR42mNgGAVDHXw9q/GfEv1M1LCcEkcwDXQIMlEr6MkNhaEZArh8S04oDL0QIORLUkOBhVyXy7u/wRB7uFOEtiFArO9ICQUmaltOqvqhkQjJLWSI0Tf4Q4DS2o6Q/sEdApT6nhhzmGhtOSHzBjwKGOnhe2TAbXyDcXDXBbT0PTbzB1c2pLXvsdlDdhogJ77xhgC9fD9Q9o0CnAAAs0FaedlyboIAAAAASUVORK5CYII="
-  let dark_steel: Material = material(base_color: (0.12, 0.13, 0.15), metallic: 0.85, roughness: 0.45)
+  let dark_steel: Material = material(base_colour: (0.12, 0.13, 0.15), metallic: 0.85, roughness: 0.45)
   let plate_icon_size: distance = plate_size * icon_coverage
   # box(min,max) so the plate's BACK sits flush at z=0 (a mountable base)
   part plate = box((-plate_size / 2, -plate_size / 2, 0), (plate_size / 2, plate_size / 2, plate_thickness)) |> round(edge_chamfer)

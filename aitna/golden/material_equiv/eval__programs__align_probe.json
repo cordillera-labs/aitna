@@ -31,7 +31,7 @@
     "stud_centred": {
       "slots": [
         {
-          "area": 0.0401621712,
+          "area": 0.040162173,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0401621712
+      "total_area": 0.040162173
     },
     "stud_chained": {
       "slots": [
         {
-          "area": 0.040162179,
+          "area": 0.0401621798,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.040162179
+      "total_area": 0.0401621798
     },
     "stud_flat": {
       "slots": [
         {
-          "area": 0.0401621712,
+          "area": 0.040162173,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0401621712
+      "total_area": 0.040162173
     },
     "stud_neg": {
       "slots": [
         {
-          "area": 0.0401621735,
+          "area": 0.0401621758,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.0401621735
+      "total_area": 0.0401621758
     },
     "stud_sampled": {
       "slots": [
         {
-          "area": 0.0401621712,
+          "area": 0.0401621741,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 0.0401621712
+      "total_area": 0.0401621741
     },
     "stud_side": {
       "slots": [
         {
-          "area": 0.0401621805,
+          "area": 0.0401621748,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,7 +176,7 @@
           }
         }
       ],
-      "total_area": 0.0401621805
+      "total_area": 0.0401621748
     }
   },
   "shape": "align_probe"

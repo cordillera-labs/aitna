@@ -1,0 +1,19 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "g__0__bar",
+    "g__1__bar",
+    "g__2__bar",
+    "g__3__bar",
+    "row__0__bar",
+    "row__1__bar",
+    "row__2__bar"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/bare_at_probe.aitna",
+  "shape": "bare_at_probe",
+  "tier": "mechanism"
+}
