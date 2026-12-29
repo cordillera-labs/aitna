@@ -765,6 +765,10 @@ pub const AUTO_MAX_PX: u32 = 1024;
 /// holds less gives way to a larger one, of at most [`FINE_MAX_PX`].
 pub const AUTO_HOLD: f64 = 0.25;
 
+/// The same share for a pattern with hard edges (`dots`, `grid`, `checker`): 20 texels
+/// for one repeat of a dot.
+pub const EDGE_HOLD: f64 = 0.5;
+
 /// The largest side of an automatic raster of a fine pattern.
 pub const FINE_MAX_PX: u32 = 4096;
 
@@ -821,7 +825,7 @@ pub fn auto_resolution(spec: &TexSpec) -> u32 {
         Kind::Checker | Kind::Gradient | Kind::MissingTexture => 28.0,
     };
     let need = (spec.scale * per_repeat).ceil().max(PX as f64);
-    let fine = need * AUTO_HOLD;
+    let fine = need * crate::atlas::hold(&TexNode::Leaf(spec.clone()));
     if fine > f64::from(AUTO_MAX_PX) {
         return (fine.min(f64::from(FINE_MAX_ROWS)) as u32).next_power_of_two();
     }
@@ -2532,6 +2536,9 @@ mod tests {
         assert_eq!(auto_resolution(&s), 2048);
         s.scale = 1000.0;
         assert_eq!(auto_resolution(&s), FINE_MAX_ROWS);
+        s.kind = Kind::Dots;
+        s.scale = 60.0; // an edge needs more texels than a smooth field
+        assert_eq!(auto_resolution(&s), 2048);
         s.kind = Kind::Checker;
         s.scale = 5.0;
         assert_eq!(auto_resolution(&s), 256);
