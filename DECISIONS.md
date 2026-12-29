@@ -95,6 +95,9 @@ freeze the contract and guard its two seams instead:
 
 ### E-ANIM is the load-bearing invariant that makes a browser renderer feasible
 
+> **Amended 2026-12-29:** a rule of the GLB target, not of the language. See "The checker
+> takes a target; GLB is the default and the primary one".
+
 Animated params may feed ONLY rigid transforms / material channels — meshes NEVER
 rebuild during animation. Consequence: static meshes + a rig manifest wire over
 once, and the client drives joints with ZERO Blender round-trips; only a
@@ -103,6 +106,9 @@ run client-side. (The frame law is now a pure pose function `aitna/rigmath.py`,
 consumed by realize/render and JS-ported for the client — no longer Blender-defined.)
 
 ### Animation lowers to node-TRS + morph weights; per-frame rebuild is offline-only
+
+> **Amended 2026-12-29:** a rule of the GLB target, not of the language. See "The checker
+> takes a target; GLB is the default and the primary one".
 
 The canonical animation IR is what a game engine runs: node-TRS channels
 (translation/rotation/scale) + skinning + morph-target weights + parent edges. The
@@ -5429,3 +5435,31 @@ plane of the scene. BUILT 2026-12-28.
 - **`W-FLOAT` stays a warning.** Of the 46, 25 are probes that lay out loose pieces.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
+
+## The checker takes a target; GLB is the default and the primary one (DIRECTION RATIFIED by Alex 2026-12-29, NOT BUILT)
+
+The exact pose function defines an animation: a shape at a pose, and a pose at a time. A GLB
+is a lowering of it. "GLB export lowers per TARGET CONSUMER PROFILE" already says this for
+materials. This entry extends it to motion, and it amends the two entries on `E-ANIM` and on
+node-TRS under "Architecture".
+
+**GLB stays the primary target.** Game engines read it. So the checker takes a target, and it
+still refuses a program that the target cannot carry.
+
+- **Two kinds of error** (brief §3.4). An *intrinsic* error is wrong for each target, such as
+  a distance plus a colour. A *target* error is right as a meaning, and the target cannot
+  carry it, such as a count of parts that changes with the time in a GLB.
+- **`E-ANIM` on a geometry argument is a target error of GLB.** So is `W-ANIM-MULTI` for the
+  target that has the limit.
+
+The details below are the implementer's proposal. Alex has not ruled on them.
+
+- **With no target, the checker uses GLB.** Each program and each message stays as it is
+  today, and no author learns about a limit at the export.
+- **The word is `--target`**, as in `aitna export glb --target PROFILE`. The IDE has the same
+  choice.
+- **A target error names the target** and the nearest form that the target carries.
+- **An accepted program must have a kernel that builds it.** A target with no realizer is not
+  in the list. So the rule moves only when a first target can show an animated dimension.
+- **GLB can grow.** A dimension that keeps the topology can become a scale channel or morph
+  targets, with a measured error. Then GLB accepts it. A change of topology stays refused.

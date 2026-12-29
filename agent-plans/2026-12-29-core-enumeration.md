@@ -153,7 +153,8 @@ trajectory are good parts, and the core has a place for each.
 
 ## 5. Order of repair
 
-1. Move `E-ANIM` and `W-ANIM-MULTI` to a target error, with no change for a GLB today.
+1. Give the checker a target, with GLB as the default. `E-ANIM` and `W-ANIM-MULTI` become
+   target errors, and nothing changes for a GLB (DECISIONS 2026-12-29).
 2. Give each channel one rule: it takes each field of its value type. A target that cannot
    write it reports that.
 3. Name heights as distances (`bump:` in metres), and keep `normal:` for a normal map.
@@ -169,8 +170,8 @@ These ratified texts disagree with the rule that a GLB is only a target:
 
 | Text | What it says | Proposal |
 |---|---|---|
-| DECISIONS, "Animation lowers to node-TRS + morph weights" | "The runtime target (GLB → three/threlte) is the definition" | the pose function is the definition, and the GLB is a lowering with a measured error |
-| DECISIONS, "E-ANIM is the load-bearing invariant" | an animated value may feed only transforms and materials | keep it as the rule of the GLB profile |
+| DECISIONS, "Animation lowers to node-TRS + morph weights" | "The runtime target (GLB → three/threlte) is the definition" | RULED 2026-12-29: the pose function is the definition, and the GLB is a lowering |
+| DECISIONS, "E-ANIM is the load-bearing invariant" | an animated value may feed only transforms and materials | RULED 2026-12-29: a rule of the GLB target, which is the default |
 | DECISIONS, "Geometry backend" (2026-07-22) | "Aitna's geometry MEANING is mesh-boolean, fixed by the reference" | later rulings (2026-08-01, 2026-10-20) replace it; mark it |
 | The brief, §14 | time and material values are outside the denotation | op-sem §9 and the `Material` sort replace it; mark it |
 | Rewrites, §3 | a blend is not associative | keep, and add the symmetric blend of `n` |
