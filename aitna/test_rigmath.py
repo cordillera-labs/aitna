@@ -273,8 +273,20 @@ def test_golden():
            "the golden against out-of-date joint metadata; REGOLD=1 to sync")
 
 
+def test_clip_keys():
+    """The Rust twin is `rigmath.rs`, `the_keys_of_a_clip_follow_its_length`."""
+    k = rigmath.clip_keys
+    top = rigmath.MAX_KEYS
+    got = [k(0.5), k(1.6), k(24.0), k(1.6, 2), k(1.6, 10), k(1.6, 100), k(1e4), k(1e4, 7),
+           k(2.0, 2, 60.0), k(60.0, 2, count=7), k(1.0, count=0)]
+    _check("clip keys follow the length of the clip",
+           got == [24, 39, 576, 40, 40, 39, top, top, 120, 7, 1], str(got))
+    got = (rigmath.key_grid([(1, True), (3, False), (2, True)]), rigmath.key_grid([]))
+    _check("the key grid holds each extreme", got == (12, 1), str(got))
+
+
 def main():
-    for t in (test_units, test_moving_parent_law, test_golden):
+    for t in (test_units, test_clip_keys, test_moving_parent_law, test_golden):
         print(f"-- {t.__name__}")
         t()
     n = len(_FAILS)

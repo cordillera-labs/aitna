@@ -491,7 +491,7 @@ impl Mesh {
     }
 
     /// The fingerprint of the positions and the triangles (FNV-1a).
-    fn fingerprint(&self) -> u64 {
+    pub(crate) fn fingerprint(&self) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325u64;
         let mut put = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23);
         self.pos.iter().flatten().for_each(|c| put(c.to_bits()));
