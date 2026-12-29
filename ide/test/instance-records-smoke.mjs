@@ -71,17 +71,17 @@ check("ir_wire: default compile omits instance_records",
   !("instance_records" in (irEnv.asset || {})));
 
 // (a) the innermost-prefix match resolves a generated sub-part id
-// (`heliostat_field::<row>__<sector>__pedestal`) to its owning copy record.
-const pedestal = (irEnv.asset?.parts || []).find(
-  (p) => p.id.startsWith("heliostat_field::") && p.id.endsWith("__pedestal"));
-check("ir_wire: a heliostat_field pedestal part exists", !!pedestal, "no pedestal part found");
-if (pedestal) {
-  const chain = instanceChain(records, pedestal.id);
-  check(`path law: ${pedestal.id} resolves to an owning record`, chain.length > 0);
+// (`heliostat_field::<row>__<sector>__drive_head`) to its owning copy record.
+const driveHead = (irEnv.asset?.parts || []).find(
+  (p) => p.id.startsWith("heliostat_field::") && p.id.endsWith("__drive_head"));
+check("ir_wire: a heliostat_field drive_head part exists", !!driveHead, "no drive_head part found");
+if (driveHead) {
+  const chain = instanceChain(records, driveHead.id);
+  check(`path law: ${driveHead.id} resolves to an owning record`, chain.length > 0);
   if (chain.length) {
     const innermost = chain[0];
-    check(`path law: the innermost record's path is a proper prefix of ${pedestal.id}`,
-      pedestal.id.startsWith(innermost.path + "__"),
+    check(`path law: the innermost record's path is a proper prefix of ${driveHead.id}`,
+      driveHead.id.startsWith(innermost.path + "__"),
       `innermost.path=${innermost.path}`);
     check("path law: the chain is innermost-first (strictly non-increasing path length)",
       chain.every((r, i) => i === 0 || r.path.length < chain[i - 1].path.length));

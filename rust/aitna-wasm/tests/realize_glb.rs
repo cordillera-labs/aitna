@@ -621,7 +621,7 @@ fn glb_animations(g: &Glb) -> Vec<(String, Vec<AnimRow>)> {
 #[test]
 fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../aitna/eval/programs/solar_concentrator.aitna");
+        .join("../../ide/src/examples/solar_concentrator.aitna"); // its imports are inlined
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let out = aitna_wasm::realize_glb(
@@ -652,6 +652,7 @@ fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
             previous.copy_from_slice(key);
         }
     }
+    // 36 heliostats of two hinges. The three rams slide, so they turn no node.
     assert_eq!(rotation_tracks, 72);
     assert!(worst >= -1e-6, "opposite quaternion keys remain (min dot {worst})");
 }
