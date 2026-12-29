@@ -975,7 +975,7 @@ BOUNDARY = [
     ("group_two_args", "d = group(cube(1), cube(2))\n", "E-ARG"),
     ("extrude_two_heights", "d = quad(1) |> extrude(1, 2)\n", "E-ARG"),
     ("bridge_one_arg", "d = bridge(cube(1))\n", "E-ARG"),
-    ("boundary_two_args", "d = boundary(quad(1), quad(2))\n", "E-ARG"),
+    ("boundary_two_args", "d = ∂ (quad(1), quad(2))\n", "E-ARG"),
     # W-CONST (a param pinned to a single value isn't a search variable — steer
     # to `let`). Both domain shapes: a one-element choice set, and a continuous
     # range whose bounds resolve equal. Param-statement only (a joint DOF domain

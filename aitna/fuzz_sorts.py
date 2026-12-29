@@ -149,7 +149,7 @@ def region(r, d=1) -> str:
     if d and k < 0.12:
         return f"hull([{region(r, 0)}, {region(r, 0)} |> move(({lit(r, 0.3, 0.8)}, 0, 0))], flat: true)"
     if d and k < 0.24:
-        return f"({region(r, 0)} {r.choice(['∪', '∖', 'union', 'difference'])} {region(r, 0)})"
+        return boolean(region(r, 0), r.choice(["∪", "∖", "union", "difference"]), region(r, 0))
     if k < 0.36 and base.startswith(("quad", "square", "plane", "polygon")):
         return f"({base} |> round({lit(r, 0.03, 0.08)}))"
     return base
@@ -199,12 +199,18 @@ def eased(r) -> str:
     return f"({host} |> {op}({edge}, radius: {w}))"
 
 
+def boolean(a: str, op: str, b: str) -> str:
+    """One boolean, with its sign or in its call form."""
+    return f"{op}({a}, {b})" if op.isascii() else f"({a} {op} {b})"
+
+
 def solid(r, d=2) -> str:
     if d <= 0:
         return prim(r)
     return r.choice([
         lambda: prim(r),
-        lambda: f"({solid(r, d - 1)} {r.choice(['∪', '∖', '∩', 'union', 'difference', 'intersect'])} {solid(r, d - 1)})",
+        lambda: boolean(solid(r, d - 1), r.choice(["∪", "∖", "∩", "union", "difference", "intersect"]),
+                        solid(r, d - 1)),
         lambda: f"weld([{solid(r, 0)}, {solid(r, 0)} |> move({vec(r)})], fillet: {lit(r, 0.08, 0.15)})",
         lambda: f"hull([{solid(r, 0)}, {solid(r, 0)}{pose(r)}, ({lit(r, 0.5, 1)}, 0, 0.5)])",
         lambda: loft_n(r),

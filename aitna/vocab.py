@@ -388,6 +388,84 @@ def nearest_name(name, names):
     return best if best and _lev(name, best) <= max(1, len(name) // 3) else None
 
 
+# Words that an author calls and that the language spells another way. Rust twin:
+# `signatures.rs::NAME_ALIASES`; `name_hints.json` holds both to one text.
+# A boolean has a call form and a sign, and the hint shows both.
+_MINUS, _PLUS, _BOTH = (f"`{word}(a, b)` or `a {sign} b`" for word, sign in
+                        (("difference", "∖"), ("union", "∪"), ("intersect", "∩")))
+BOOL_HEADS = {"union", "difference", "intersect"}    # the parser lowers these call heads
+NAME_ALIASES = {
+    "smin": "`smoothmin`", "chamfer": "`bevel`", "fillet": "`round`", "cylinder": "`cyl`",
+    "rectangle": "`quad` (filled) or `rect` (outline)",
+    "circ": "`disc` (filled) or `circle` (outline)", "rot": "`rotate`",
+    "translate": "`move`", "tube": "`annulus(inner, outer) |> extrude(height)`",
+    "torus": "`sweep(disc(r)) along (circle(R))`",
+    "subtract": _MINUS, "minus": _MINUS, "sub": _MINUS,
+    "add": _PLUS, "combine": _PLUS, "intersection": _BOTH,
+}
+
+
+def _is_typo(name, k):
+    """Is `name` a slip of the pen for `k`? It has the first letter of `k` (`ground` is not
+    `round`), or its first two letters changed places. Its one extra letter is a doubled one or
+    a plural `s` (`clone` is not `cone`). A short word is close to many others (`tube`, `cube`),
+    so it can have no wrong letter. Two names that differ in a digit are two names."""
+    if [c for c in name if c.isdigit()] != [c for c in k if c.isdigit()]:
+        return False
+    n = len(name)
+    at = [i for i, (x, y) in enumerate(zip(name, k)) if x != y]
+    if n == len(k) and len(at) == 2 and at[1] == at[0] + 1 \
+            and name[at[0]:at[1] + 1] == k[at[0]:at[1] + 1][::-1]:
+        return n >= 4                                   # two neighbours changed places
+    if name[0] != k[0]:
+        return False
+    d = _lev(name, k)
+    if d == 1 and n > len(k):
+        i = next((i for i, (x, y) in enumerate(zip(name, k)) if x != y), len(k))
+        return n >= 5 and (name[i] == name[i - 1] or (i == len(k) and name[i] == "s"))
+    if n < 6:
+        return n == 5 and d == 1 and len(k) != n
+    return d <= (2 if n >= 8 else 1)
+
+
+def name_hint(name, call, scope, modules, elsewhere=False, operands=None):
+    """The end of an E-NAME text: what the author most likely wanted, or "". `call` says that
+    the name is called. `scope` maps each name in scope to "it can be called", and `modules`
+    maps each import alias to such a map of its exports. `elsewhere` says that the name exists
+    in a place that this one cannot read. The first match wins: a word with another spelling, a
+    member of an import, (the standard library, when it has a root), the ONE name that is a
+    slip of the pen away. `operands` holds the two names that the call has, or None: a boolean
+    is then shown with them. A wrong hint is worse than none, so two such names give none."""
+    if name == "e":
+        return (" — Euler's constant is `euler` / `ℯ` (bare `e` is a free author name; "
+                "declare it if you meant a variable)")
+    if call and name in NAME_ALIASES:
+        new = NAME_ALIASES[name]
+        if new not in (_MINUS, _PLUS, _BOTH):
+            return f" — did you mean {new}?"
+        if operands:
+            a, b = operands
+            new = new.replace("(a, b)", f"({a}, {b})").replace("`a ", f"`{a} ").replace(" b`", f" {b}`")
+        return f" — write {new}"
+    heads = set(SIGNATURES) | SCALAR_FNS | BOOL_HEADS
+    if name in heads:
+        return "" if call else f" — `{name}` is a function: write `{name}(…)`"
+    owners = sorted(m for m, exports in modules.items() if name in exports)
+    if owners:
+        return (f" — `{name}` is in {' and '.join(f'`{m}`' for m in owners)}; write "
+                f"{' or '.join(f'`{m}.{name}`' for m in owners)}")
+    if elsewhere:
+        return ""
+    near = {f"`{k}`" for k, f in scope.items() if f == call and _is_typo(name, k)}
+    near |= {f"`{k}`" for k in (heads if call else CONSTS) if _is_typo(name, k)}
+    if call:
+        near |= {new for k, new in NAME_ALIASES.items()          # `chamber` is no `chamfer`
+                 if _is_typo(name, k) and (len(k) != len(name) or sorted(k) == sorted(name))}
+    near |= {f"`{m}.{k}`" for m, exports in modules.items() for k, f in exports.items()
+             if f == call and _is_typo(name, k)}
+    return f" — did you mean {near.pop()}?" if len(near) == 1 else ""
+
+
 def signature_error(head, npos, named=(), clauses=(), blocks=()):
     """The E-ARG text for a call that its signature does not allow, or None. `npos` counts the
     positional operands, with the subject of a pipe. The checkers and the builds all raise this

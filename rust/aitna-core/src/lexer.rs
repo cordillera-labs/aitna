@@ -275,10 +275,6 @@ fn is_clause_word(w: &str) -> bool {
     )
 }
 
-fn is_word_op(w: &str) -> bool {
-    matches!(w, "union" | "intersect" | "difference")
-}
-
 fn is_trail_op(op: Op) -> bool {
     use Op::*;
     matches!(
@@ -309,7 +305,7 @@ fn is_lead(t: &Tok) -> bool {
     match t {
         Tok::Label(_) => true,
         Tok::Op { op, .. } => is_lead_op(*op),
-        Tok::Name(w) => is_clause_word(w) || is_word_op(w),
+        Tok::Name(w) => is_clause_word(w),
         _ => false,
     }
 }

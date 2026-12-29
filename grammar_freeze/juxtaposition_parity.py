@@ -127,7 +127,7 @@ EXCLUSIONS = [
      "t = shape { surface sh = planar(normal: (0,0,1)) on base }"),
     ("clause word `from` after a Name head",
      "t = shape { part grid = faces from peg }"),
-    ("boolean word alias `union`",
+    ("the retired infix word `union`",
      "t = shape { part p = cube(1) union sphere(1) }"),
     ("missing-newline run-on, next stmt is a shape-body keyword",
      "t = shape {\n  part p = cube(1)\n  part q = sphere(1) part r = cyl(1,1)\n}"),

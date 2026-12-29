@@ -180,6 +180,27 @@ pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
     ("tubular", "facing", &["inward", "outward"]),
 ];
 
+/// `vocab.NAME_ALIASES`: a called word, and what the language writes for it.
+#[rustfmt::skip]
+pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
+    ("add", "`union(a, b)` or `a ∪ b`"),
+    ("chamfer", "`bevel`"),
+    ("circ", "`disc` (filled) or `circle` (outline)"),
+    ("combine", "`union(a, b)` or `a ∪ b`"),
+    ("cylinder", "`cyl`"),
+    ("fillet", "`round`"),
+    ("intersection", "`intersect(a, b)` or `a ∩ b`"),
+    ("minus", "`difference(a, b)` or `a ∖ b`"),
+    ("rectangle", "`quad` (filled) or `rect` (outline)"),
+    ("rot", "`rotate`"),
+    ("smin", "`smoothmin`"),
+    ("sub", "`difference(a, b)` or `a ∖ b`"),
+    ("subtract", "`difference(a, b)` or `a ∖ b`"),
+    ("torus", "`sweep(disc(r)) along (circle(R))`"),
+    ("translate", "`move`"),
+    ("tube", "`annulus(inner, outer) |> extrude(height)`"),
+];
+
 /// `vocab.KEEPS_THE_MESH`, sorted.
 #[rustfmt::skip]
 pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "field", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
@@ -196,3 +217,11 @@ pub(crate) static COUNT_OPERANDS: &[(&str, usize)] = &[
     ("radial", 1),
     ("ring", 1),
 ];
+
+/// The names of `vocab.SCALAR_FNS`.
+#[rustfmt::skip]
+pub(crate) static SCALAR_FNS: &[&str] = &["abs", "acos", "asin", "atan", "atan2", "ceil", "cos", "deg", "floor", "hash", "max", "min", "mod", "rand", "sin", "sqrt", "tan", "turns"];
+
+/// The names of `vocab.CONSTS`.
+#[rustfmt::skip]
+pub(crate) static CONST_NAMES: &[&str] = &["euler", "phi", "pi", "plastic", "supergolden", "tau", "varpi", "π", "τ", "φ", "ϖ", "ℯ"];
