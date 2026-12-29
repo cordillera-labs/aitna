@@ -1107,6 +1107,29 @@ fn assemble(
                         metres",
         }));
     }
+    // AF-294. By texel length, the caller has the length that the raster holds, and says it.
+    if !matches!(texture_size, aitna_core::texbake::TexRes::Texel(_)) {
+        let mut coarse: Vec<(&str, f64)> = report
+            .atlases
+            .iter()
+            .filter_map(|a| Some((a["material"].as_str()?, a["density_held"].as_f64()?)))
+            .filter(|(_, held)| *held < aitna_core::atlas::COARSE_HELD)
+            .collect();
+        coarse.sort_by(|a, b| a.0.cmp(b.0));
+        for (material, held) in coarse {
+            notes.push(serde_json::json!({
+                // the name is provisional: the user has not chosen it
+                "code": "W-TEX-DENSITY",
+                "channel": material,
+                "message": format!(
+                    "the raster of material `{material}` holds {:.1} % of the texels that its \
+                     finest pattern needs, so that pattern is lost or shows false stripes. For \
+                     more detail, export with --texel-size, for example --texel-size 0.2mm",
+                    held * 100.0
+                ),
+            }));
+        }
+    }
     let mut tree_notes = report.tree_notes.clone();
     tree_notes.sort();
     tree_notes.dedup();
