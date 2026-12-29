@@ -5565,6 +5565,33 @@ can hold a length that no matrix scales (`round`, `shell`).
   the rounding of the move gave that cone a volume, and the boolean accepted it. The
   boolean now refuses it at each place, as it did at the origin.
 
+## Copies of a part share their vertices in the GLB (2026-12-29)
+
+Equal parts write their vertices one time (AF-113). The first copy writes them in the frame
+of the shape, each later copy points to the same accessors, and the node of each part holds
+its place (`rust/aitna-wasm/src/realize/share.rs`).
+
+- **The rule reads the source.** Two parts are copies when `ShapeOf::key` is equal, the key
+  of the section above. The bytes cannot say it: two placed copies differ in their last
+  bits. A tolerance is not necessary, because the IR states numbers exactly.
+- **Each part keeps its node, its name and its materials.** A tool finds a part by these.
+  Copies whose materials differ, also by the name only, share the accessors and have two
+  mesh entries. A merge of equal materials is a separate option.
+- **A UV set and the tangents are shared only when they are equal.** Each copy computes its
+  own, in the frame of the shape, and the writer compares them with those of the first copy.
+  So no rule must say which projection reads the shape alone. A rule did, and it missed that
+  two copies can have two `uv:` words. A chart and a decal read the placed positions, and a
+  solid atlas has a region for each part, so there a copy writes its own.
+- **A part with no equal is written as before,** in place, with the same bytes.
+- **The node is the only source of the place.** Any glTF reader gets the part from the node
+  transforms, and no extra repeats it. The IDE poses parts itself and reads geometry in
+  world coordinates at dof 0, so it moves the vertices of a copy when it loads the file. It
+  gets the place from the node and the pivot of the owning joint.
+- **A mirrored copy is another shape.** Its mesh is written mirrored, so no node has a
+  negative scale. Two mirrored copies at two places do not share.
+- **What it does not do.** Each part is still one draw call. Copies INSIDE one part (an array
+  in a `part`) stay one mesh, because a mesh of core glTF has no copies in it.
+
 ## The mesh cache keys a shape by its whole payload (2026-12-29)
 
 The build session of the IDE keeps the realized mesh of a shape from one edit to the next
@@ -6067,3 +6094,16 @@ settings. So game engine export probably wants a configurable texture resolution
 - The default numbers, the name of the option, and one command that writes more than one quality level
   are open. An engine makes the smaller levels from the largest one itself, so the plan must say what
   a second level in the file set gives that the engine does not.
+
+## A copy of a shape with a `travel` joint moves as one piece (RATIFIED by Alex 2026-12-29)
+
+An instance that is moved, turned or attached takes its track AND the part that rides on it, once. The
+part stays on its own track, and the param of each copy still drives it. Before, the pose counted
+twice for the riding part (AF-39). The wire changes for such a part, so the change is part of IR 8.0.
+
+## A flush seat gets an inset only if a measurement shows flicker (RATIFIED by Alex 2026-12-29)
+
+Alex: "inset only if there's real flicker. Since Blender does it, it might be worth considering if
+it's a best practice." The seating-depth law leaves a flat face on a flat host exactly in contact. The
+Blender backend then lifts the part by 5e-4 of the host (`realize.apply_seat_lift`, which is our code
+and not a feature of Blender), and the Rust exporter does not. The measurement decides which of the two stays.
