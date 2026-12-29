@@ -1322,8 +1322,10 @@ const FIT: f64 = 0.95;
 /// The place of the lattice, in steps. A symmetric form is usually around an axis of the frame
 /// or on a round number. A lattice there has edges in the plane where two equal pieces meet,
 /// and points on flat faces. Rounding then chooses the normal or the side, and the result of
-/// two kernels differs by 0.04 of a step, and by more after a second extraction.
-const SHIFT: Vec3 = [0.137, 0.291, 0.419];
+/// two kernels differs by 0.04 of a step, and by more after a second extraction. The shift is
+/// much more than float32 rounding and much less than a step: a lattice that is nearly aligned
+/// with a form still shows its sharp rims and its narrow slots.
+const SHIFT: Vec3 = [0.0041, 0.0087, 0.0126];
 /// The sheet of an edge that the surface does not cut.
 const NONE: usize = 12;
 

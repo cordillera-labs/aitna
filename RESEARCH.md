@@ -7305,7 +7305,9 @@ Two defects had this one symptom, and each hid the other:
   and for a cone. The root search stops nearer than that.
 - **The lattice was as symmetric as the form.** Lattice points at whole multiples of the step lie in the planes
   `x = ±y` of a form around `z`, and on flat faces at round numbers. In such a plane two equal pieces are equally
-  near, and rounding chooses the normal. `sdf.rs::SHIFT` moves the lattice by a fixed part of a step.
+  near, and rounding chooses the normal. `sdf.rs::SHIFT` moves the lattice by about 0.01 of a step. Keep it small: a
+  shift of 0.1 to 0.4 of a step also breaks the ties, but it cut 0.8 of a step off the 56° rim of a cone, and it
+  made a fillet 1 % too full. A round form on a round lattice gets those two right only because they are aligned.
 
 With both, `coral` moves by 1e-7 at the top for a change of 1e-7. A mesh that is measured from another extracted mesh (a
 `weld(…, fillet:)`, an operand of a blend) amplifies each such choice, so look at its FIRST stage.

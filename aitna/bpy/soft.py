@@ -541,7 +541,7 @@ def _eval(f, p):
 
 
 _NONE = np.zeros((0, 3)), np.zeros((0, 3), int)
-_SHIFT = np.array([0.137, 0.291, 0.419])        # `sdf.rs::SHIFT`
+_SHIFT = np.array([0.0041, 0.0087, 0.0126])        # `sdf.rs::SHIFT`
 
 
 def extract(f, h, iso=0.0, safe=True):
