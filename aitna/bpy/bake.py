@@ -237,11 +237,11 @@ def _new_image(name, n, colour):
 
 
 def _write_image(img, rgb_top_first):
-    """Write an (n, n, 3) linear array, row 0 the TOP row, into `img`."""
-    n = rgb_top_first.shape[0]
-    if tuple(img.size) != (n, n):
-        img.scale(n, n)
-    rgba = np.ones((n, n, 4), dtype=np.float32)
+    """Write a (rows, columns, 3) linear array, row 0 the TOP row, into `img`."""
+    h, w = rgb_top_first.shape[:2]
+    if tuple(img.size) != (w, h):
+        img.scale(w, h)
+    rgba = np.ones((h, w, 4), dtype=np.float32)
     rgba[:, :, :3] = rgb_top_first[::-1]                 # Blender stores the bottom row first
     img.pixels.foreach_set(rgba.ravel())
     img.update()
