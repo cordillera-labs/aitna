@@ -65,6 +65,8 @@ ease_smoothstep_zero_width.aitna E-ARG
 ease_word_beside_let_of_its_name.aitna W-EASE-WORD
 ease_word_in_then_beside_ease_let.aitna W-EASE-WORD
 ease_word_piped_beside_anchor_of_its_name.aitna W-EASE-WORD
+endless_fn.aitna E-CONSTR
+endless_shape.aitna E-CONSTR
 extrude_call_missing_height.aitna E-ARG
 extrude_missing_height.aitna E-ARG
 extrude_nonplanar_surface.aitna E-CAP
@@ -151,6 +153,7 @@ material_positional.aitna E-ARG
 material_unknown_chan.aitna E-ARG
 math1_arity.aitna E-ARG
 math2_arity.aitna E-ARG
+mesh_is_not_built.aitna E-UNBUILT
 mix_anim_mask.aitna W-ANIM-MATERIAL
 mix_coloured_mask.aitna E-SORT
 mix_divided.aitna E-SORT
@@ -179,6 +182,8 @@ pattern_range.aitna E-ARG
 pattern_scale_and_pitch.aitna E-ARG
 pattern_two_kinds.aitna E-ARG
 pattern_unknown_kind.aitna E-ARG
+phase_is_a_colour.aitna E-SORT
+phase_of_a_noise.aitna E-ARG
 pipe_op_positional.aitna E-ARG
 pitch_in_mix_on_conical_chart.aitna E-TEX-METRIC
 pitch_on_spherical_chart.aitna E-TEX-METRIC
@@ -210,6 +215,7 @@ relief_depth_nonpositive.aitna E-CONSTR
 relief_host_surface_shell.aitna E-CAP
 revolve_flat_disc.aitna W-REVOLVE-FLAT
 revolve_flat_sector.aitna W-REVOLVE-FLAT
+rings_with_a_phase_field.aitna CLEAN
 rotz_distance_angle_arg.aitna E-SORT
 round_curved_surface.aitna E-CAP
 scale_missing_factor.aitna E-ARG
@@ -229,6 +235,8 @@ smoothstep_shadow_head.aitna E-SHADOW-HEAD
 square_and_plane_name_their_size.aitna CLEAN
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
+stretch_is_zero.aitna E-ARG
+stretch_under_a_chart.aitna E-ARG
 strut_of_a_call.aitna E-ARG
 strut_of_a_named_call.aitna E-ARG
 strut_profile.aitna E-ARG

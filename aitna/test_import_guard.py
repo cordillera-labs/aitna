@@ -121,12 +121,23 @@ def test_import_root_confines():
                "resolution rejected with no active import_root")
 
 
+def test_std_library():
+    """The Rust crate holds the library of today, and both kernels hold the same cases."""
+    from grammar_freeze import gen_std
+    _check("std: the copies in the Rust crate are current", not gen_std.stale(),
+           f"run grammar_freeze/gen_std.py: {gen_std.stale()}")
+    for name, src in modules.std_library().items():
+        r = check_text(src, name, base_dir=modules.STD_ROOT)
+        _check(f"std: `{name}` passes the checker", r.valid, r.report())
+
+
 def main(argv=None):
     global _fails
     _fails = 0
     test_overlay_never_hits_disk()
     test_only_modules_opens_imports()
     test_import_root_confines()
+    test_std_library()
     print(f"import guard: {'ALL PASS' if not _fails else f'{_fails} FAILED'}")
     return 1 if _fails else 0
 

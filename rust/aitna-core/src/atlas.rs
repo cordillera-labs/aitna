@@ -663,7 +663,7 @@ pub fn density(node: &texbake::TexNode, span: [f64; 3]) -> f64 {
     walk(node, &mut |n| match n {
         texbake::TexNode::Leaf(spec) => {
             let per = match spec.kind {
-                texbake::Kind::Noise | texbake::Kind::Wave => 48.0,
+                texbake::Kind::Noise | texbake::Kind::Wave | texbake::Kind::Rings => 48.0,
                 texbake::Kind::Grid | texbake::Kind::Dots | texbake::Kind::Voronoi => 40.0,
                 _ => 28.0,
             };
@@ -672,7 +672,7 @@ pub fn density(node: &texbake::TexNode, span: [f64; 3]) -> f64 {
             } else {
                 shortest / spec.scale.max(1e-12)
             };
-            d = d.max(per / repeat.max(1e-9));
+            d = d.max(per / (repeat * spec.stretch.min(1.0)).max(1e-9));
         }
         texbake::TexNode::Image(g, _) => {
             d = d.max(f64::from(g.w.max(g.h)) / shortest.max(1e-9));

@@ -300,6 +300,16 @@ BOUNDARY = [
      "  finish b with: texture(pattern: wave, pitch: 0.1, frame: b @ center)\n}\n", "CLEAN"),
     ("frame_is_a_tuple", "d = shape {\n  part b = cube(1)\n"
      "  finish b with: texture(pattern: wave, frame: (0, 0, 1))\n}\n", "E-SORT"),
+    ("rings_with_a_phase_field", "d = shape {\n  part b = cube(1)\n  finish b with: material(roughness: pattern(rings, "
+     "pitch: 0.1, stretch: 2, phase: 0.5 * pattern(noise, scale: 4)))\n}\n", "CLEAN"),
+    ("phase_of_a_noise", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(pattern: noise, phase: 0.5)\n}\n", "E-ARG"),
+    ("phase_is_a_colour", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(pattern: wave, phase: (1, 0, 0))\n}\n", "E-SORT"),
+    ("stretch_is_zero", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(pattern: noise, stretch: 0)\n}\n", "E-ARG"),
+    ("stretch_under_a_chart", "let t = pattern(noise, pitch: 0.1, stretch: 4)\n"
+     "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
     ("frame_under_a_chart", "let t = pattern(wave, pitch: 0.1, frame: frame(normal: (0, 0, 1)))\n"
      "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
     ("frame_of_an_image", "d = shape {\n  part b = cube(1)\n"
@@ -683,6 +693,11 @@ BOUNDARY = [
     # tuple at a slot `_PRIM_ARG_SORT`/`prim_arg_spec` types as a 3-vector
     # (box min:/max:, cube size:) must be EXACTLY 3 components — `_v3`/
     # `.v3()` no longer pads/truncates a short/long tuple.
+    # AF-118: a `fn` or a shape that needs its own value each time has no end.
+    ("endless_fn", "fn f(n: Scalar): Scalar = g(n) + 1\nfn g(n: Scalar): Scalar = f(n: n - 1)\n",
+     "E-CONSTR"),
+    ("endless_shape", "leg = shape {\n  part a = cube(1)\n  part b = leg() |> move((1, 0, 0))\n}\n",
+     "E-CONSTR"),
     ("vec_slot_arity_box_min", "d = box(min:(0,0), max:(1,1,1))\n", "E-ARG"),
     # STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29): `scatter`'s
     # `scale:` is documented as a (lo, hi) PAIR — a 3rd+ component used to be
@@ -937,6 +952,7 @@ BOUNDARY = [
      "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
     # a reserved head with no realizer says so
     ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
+    ("mesh_is_not_built", "s = shape {\n  part a = mesh(sphere(1))\n}\n", "E-UNBUILT"),
     # a bare vector is a position or a direction, so a transform of it has no one meaning
     ("a_transform_of_a_point",
      "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"
@@ -982,7 +998,7 @@ BOUNDARY = [
     ("group_two_args", "d = group(cube(1), cube(2))\n", "E-ARG"),
     ("extrude_two_heights", "d = quad(1) |> extrude(1, 2)\n", "E-ARG"),
     ("bridge_one_arg", "d = bridge(cube(1))\n", "E-ARG"),
-    ("boundary_two_args", "d = boundary(quad(1), quad(2))\n", "E-ARG"),
+    ("boundary_two_args", "d = ∂ (quad(1), quad(2))\n", "E-ARG"),
     # W-CONST (a param pinned to a single value isn't a search variable — steer
     # to `let`). Both domain shapes: a one-element choice set, and a continuous
     # range whose bounds resolve equal. Param-statement only (a joint DOF domain

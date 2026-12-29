@@ -58,7 +58,6 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("map", Signature { operands: &["?"], options: &["count", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`map(count: 3) of { i -> … }`", either: &[] }),
     ("material", Signature { operands: &[], options: &["name", "base_colour", "metallic", "roughness", "emission", "emission_strength", "transmission", "ior", "alpha", "normal", "flow", "flow_width"], clauses: &[], blocks: &[], form: "`material(base_colour: (1, 0, 0))`", either: &[] }),
     ("max", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `max(a, b)`", either: &[] }),
-    ("mesh", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE solid: `mesh(s)`", either: &[] }),
     ("min", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `min(a, b)`", either: &[] }),
     ("mirror", Signature { operands: &["axis?"], options: &["normal", "at", "by"], clauses: &["of"], blocks: &["of"], form: "`mirror(axis: x) of { … }`", either: &[&["axis", "normal"]] }),
     ("mix", Signature { operands: &["", ""], options: &["mask"], clauses: &[], blocks: &[], form: "`mix(a, b, mask: m)`", either: &[] }),
@@ -68,7 +67,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("offset", Signature { operands: &["", "distance?"], options: &[], clauses: &[], blocks: &[], form: "a shape and one distance: `s |> offset(0.02)`", either: &[] }),
     ("panel", Signature { operands: &[""], options: &["rows", "cols", "gap", "depth", "dist", "count", "seed"], clauses: &["on"], blocks: &[], form: "`s |> panel(rows: 2, cols: 3) on (planar on s)`", either: &[] }),
     ("path", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE axis: `path(a)`", either: &[] }),
-    ("pattern", Signature { operands: &[""], options: &["scale", "pitch", "frame"], clauses: &[], blocks: &[], form: "`pattern(noise, scale: 4)`", either: &[&["scale", "pitch"]] }),
+    ("pattern", Signature { operands: &[""], options: &["scale", "pitch", "frame", "stretch", "phase"], clauses: &[], blocks: &[], form: "`pattern(noise, scale: 4)`", either: &[&["scale", "pitch"]] }),
     ("pivot", Signature { operands: &["origin?"], options: &["about", "normal"], clauses: &[], blocks: &[], form: "`pivot(p, about: v)`", either: &[&["about", "normal"]] }),
     ("place", Signature { operands: &[""], options: &["by"], clauses: &["on", "of"], blocks: &["of"], form: "`place(frames) of { … }`", either: &[] }),
     ("planar", Signature { operands: &[], options: &["normal", "facing"], clauses: &["on"], blocks: &[], form: "`planar(normal: (0, 0, 1)) on s`", either: &[] }),
@@ -108,7 +107,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("strut", Signature { operands: &["", "thickness?"], options: &[], clauses: &[], blocks: &[], form: "a profile and a thickness: `strut(box, 0.1)`", either: &[] }),
     ("sweep", Signature { operands: &["profile"], options: &[], clauses: &["along"], blocks: &[], form: "ONE profile: `sweep(p) along r`", either: &[] }),
     ("tan", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `tan(x)`", either: &[] }),
-    ("texture", Signature { operands: &[], options: &["image", "pattern", "colours", "scale", "pitch", "range", "frame", "decode", "filter"], clauses: &[], blocks: &[], form: "`texture(pattern: checker)`", either: &[&["image", "pattern"], &["scale", "pitch"]] }),
+    ("texture", Signature { operands: &[], options: &["image", "pattern", "colours", "scale", "pitch", "range", "frame", "stretch", "phase", "decode", "filter"], clauses: &[], blocks: &[], form: "`texture(pattern: checker)`", either: &[&["image", "pattern"], &["scale", "pitch"]] }),
     ("then", Signature { operands: &["", ""], options: &[], clauses: &[], blocks: &[], form: "two curves: `then(a, b)`", either: &[] }),
     ("thicken", Signature { operands: &["", "thickness?"], options: &[], clauses: &[], blocks: &[], form: "a surface and one thickness: `s |> thicken(0.04)`", either: &[] }),
     ("tubular", Signature { operands: &[], options: &["facing"], clauses: &["on"], blocks: &[], form: "`tubular on s`", either: &[] }),
@@ -180,3 +179,49 @@ pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
     ("spherical", "facing", &["inward", "outward"]),
     ("tubular", "facing", &["inward", "outward"]),
 ];
+
+/// `vocab.NAME_ALIASES`: a called word, and what the language writes for it.
+#[rustfmt::skip]
+pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
+    ("add", "`union(a, b)` or `a ∪ b`"),
+    ("chamfer", "`bevel`"),
+    ("circ", "`disc` (filled) or `circle` (outline)"),
+    ("combine", "`union(a, b)` or `a ∪ b`"),
+    ("cylinder", "`cyl`"),
+    ("fillet", "`round`"),
+    ("intersection", "`intersect(a, b)` or `a ∩ b`"),
+    ("minus", "`difference(a, b)` or `a ∖ b`"),
+    ("rectangle", "`quad` (filled) or `rect` (outline)"),
+    ("rot", "`rotate`"),
+    ("smin", "`smoothmin`"),
+    ("sub", "`difference(a, b)` or `a ∖ b`"),
+    ("subtract", "`difference(a, b)` or `a ∖ b`"),
+    ("torus", "`sweep(disc(r)) along (circle(R))`"),
+    ("translate", "`move`"),
+    ("tube", "`annulus(inner, outer) |> extrude(height)`"),
+];
+
+/// `vocab.KEEPS_THE_MESH`, sorted.
+#[rustfmt::skip]
+pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "field", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
+
+/// `vocab.TOPOLOGY_ARGS`, sorted.
+#[rustfmt::skip]
+pub(crate) static TOPOLOGY_ARGS: &[&str] = &["cols", "count", "density", "rows", "seed", "sides"];
+
+/// `vocab.COUNT_OPERANDS`: (head, how many of its first operands are counts).
+pub(crate) static COUNT_OPERANDS: &[(&str, usize)] = &[
+    ("grid", 2),
+    ("linear", 1),
+    ("map", 1),
+    ("radial", 1),
+    ("ring", 1),
+];
+
+/// The names of `vocab.SCALAR_FNS`.
+#[rustfmt::skip]
+pub(crate) static SCALAR_FNS: &[&str] = &["abs", "acos", "asin", "atan", "atan2", "ceil", "cos", "deg", "floor", "hash", "max", "min", "mod", "rand", "sin", "sqrt", "tan", "turns"];
+
+/// The names of `vocab.CONSTS`.
+#[rustfmt::skip]
+pub(crate) static CONST_NAMES: &[&str] = &["euler", "phi", "pi", "plastic", "supergolden", "tau", "varpi", "π", "τ", "φ", "ϖ", "ℯ"];

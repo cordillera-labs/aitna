@@ -723,7 +723,7 @@ it explicitly or apply `f` before grouping.
 ### 3.6 Coercions (explicit representation swap)
 
 ```
-mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
+mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)        E-UNBUILT
 field : Solid          → Solid{Field}           (DROP Faces,Edges)
 hull  : Group | value… → Solid{Field,Faces,Edges}   (one or more operands)
                        | Surface{Planar,OneSided,Edges}   (the text shows one plane, or `flat: true`)
@@ -1160,6 +1160,14 @@ the arrays inside a copy count too. The checker refuses a constant count over th
 with `E-ARG`. A computed count is refused before a frame exists, with the same text.
 `panel` and `fracture` have the same limit on their pieces, at evaluation only.
 
+**The limit on nested definitions (AF-118).** An evaluation is inside at most 256 definitions
+at one time. A `let`, a `param`, a `part`, the body of a `fn` and an instance each count as one.
+One more is `E-CONSTR`, and the part that asks for it is lost. A kernel that has too little
+memory for large expressions inside these definitions refuses with `E-CONSTR` too. It must not
+end the process. The checker refuses a `fn` or a shape that needs its own value each time,
+directly or through another one (`E-CONSTR`). A use under a closure or an `of` can run zero
+times, so `map(count: min(n, 1)) of { i -> tree(n - 1) }` is legal and ends.
+
 **`by:<port>` — the stamping family's seat selector (§C of the seating decisions).**
 `place`, `grid`, `linear`, `ring`, `radial`, `scatter` and `map` take a named argument
 `by:` that names a PORT (`anchor <port> = …`) declared on the stamped thing. Copy `i`
@@ -1306,9 +1314,17 @@ default frame. `F` is a `Frame` in the object space of the part, with origin `c`
 `q_i = a_i·(p − c)·k`. With `scale: s`, `q_i = s·(a_i·(p − lo) − m_i) / w_i`, where
 `m_i = Σ_k min(a_ik·span_k, 0)` and `w_i = Σ_k |a_ik·span_k|` give the extent along `a_i` of
 the bounding box, and `q_i = s/2` where `w_i ≤ 10⁻¹²`. So `c` has no effect with `scale:`.
-`frame:` on an image leaf is `E-ARG`, and so is a finish with `uv:chart` whose material
-reaches such a leaf: both read a 2-D coordinate. A value of another sort is `E-SORT`.
+`stretch: h` with `h > 0` then divides the coordinate along the normal, `q_z := q_z / h`, so
+the field is `h` times longer along `n̂`. It takes the default frame when no `frame:` stands.
+`frame:` or `stretch:` on an image leaf is `E-ARG`, and so is a finish with `uv:chart` whose
+material reaches such a leaf: both read a 2-D coordinate. A value of another sort is `E-SORT`.
 (`texbake::framed_coord`, `texfield.framed_coord`.)
+
+*The phase of a banded leaf.* `phase: f` on a `wave` or a `rings` leaf `l` is the operation
+`phase(l, f)`. At a sample `σ` it adds the scalar `φ = L(f(σ))` to the number of bands before
+the kernel takes its fraction, so `φ = 1` is one whole band and gives `l` again. `f` is a scalar
+field or a number, and it reads the same sample as `l`. A coloured field is `E-SORT`, and
+`phase:` on another pattern or on an image is `E-ARG`.
 
 *The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = 1 / max(d, 10⁻⁶)`:
 one repeat every `d` metres. With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
@@ -1349,7 +1365,8 @@ coordinate.
 | `dots` | `mix(base, accent, 1 − smoothstep(0.26, 0.34, F1(q', 0.35)))` |
 | `voronoi` | `mix(base, accent, clamp(F1(q', 1), 0, 1))` |
 | `noise` | `fbm(q')` |
-| `wave` | `mix(base, accent, band(q_z · 10 / π²))` |
+| `wave` | `mix(base, accent, band(q_z · 10 / π² + φ))` |
+| `rings` | `frac(√(q_x² + q_y²) + φ)` |
 | `gradient` | `clamp(q_z, 0, 1)` |
 
 The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `1 / pitch`):
@@ -1361,15 +1378,16 @@ The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `1 / pitch`
 | `dots` | `mix(base, accent, 1 − smoothstep(0.26, 0.34, F1₂(s·(x, y), 0.35)))` |
 | `voronoi` | `mix(base, accent, clamp(F1₂(s·(x, y), 1), 0, 1))` |
 | `noise` | `clamp(½ + ½ · Σₒ₌₀³ 2⁻ᵒ N₂(2ᵒ s·(x, y)) / 1.875, 0, 1)` |
-| `wave` | `mix(base, accent, ½ + ½ sin(20 s x / π))` |
+| `wave` | `mix(base, accent, ½ + ½ sin(20 s x / π + 2πφ))` |
+| `rings` | `frac(s·√((x − ½)² + (y − ½)²) + φ)` |
 | `gradient` | `clamp(s x, 0, 1)` |
 
 `F1₂` and `N₂` are the 2-D forms: the nine cells around `⌊·⌋` and the hash `hash2`, and a
 gradient of angle `2π·r` at each corner (`texbake::perlin`, `texbake::voronoi_f1`). A
 `pitch:` leaf on a periodic 2-D mapping bakes a seamless tile (`texbake::metric_tile`).
 
-The colour rules are the same in both readings. `noise` and `gradient` with fewer than two
-`colours:` give the grey `(f, f, f)`, and with two give `mix(base, accent, f)`. The other
+The colour rules are the same in both readings. `noise`, `gradient` and `rings` with fewer
+than two `colours:` give the grey `(f, f, f)`, and with two give `mix(base, accent, f)`. The other
 five kinds take `base` and `accent` from `colours:`, and with fewer than two the grey ends
 `(0.75, 0.75, 0.75)` and `(0.18, 0.18, 0.18)`. `range: (lo, hi)` remaps the field once at
 the leaf output, `lo + (hi − lo)·c` per component; with no `colours:` on the five two-tone
@@ -1388,7 +1406,7 @@ closes at `u = 1` and can pass `v = 1`. So the repeat must have no seam. For `no
 `voronoi` and `dots` the realizer takes `n = max(1, ⌊scale + ½⌋)` cells per unit, sets
 `scale = n` and wraps the lattice index modulo `n`. For `wave` it takes
 `c = max(1, ⌊scale·10/π² + ½⌋)` whole cycles and sets `scale = c·π²/10`.
-`checker`, `grid` and `gradient` keep the author's count: an odd `checker` count puts two
+`checker`, `grid`, `rings` and `gradient` keep the author's count: an odd `checker` count puts two
 like squares side by side at the wrap. A `pitch:` leaf keeps its metric tile.
 (`texbake::TexSpec::for_chart`, `texfield.for_chart`.) A wall taller than its
 circumference repeats the cell every circumference, with no seam.
@@ -1413,7 +1431,8 @@ other reader of a face normal (a projection, a selector, a seat) reads the geome
 normal of the face. Under a transform the shading normal follows the covector law of
 §3.2.1.
 
-*The strip.* A tree whose leaves are all `wave` leaves with one `pitch:` p is a function
+*The strip.* A tree whose leaves are all `wave` leaves with one `pitch:` p, and no `frame:`,
+`stretch:` or `phase:`, is a function
 of `t = x·10/(π²·p)` alone, where `x` is the texture-space X (the wave kernel above). An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
@@ -1680,6 +1699,7 @@ nothing else, and nothing transitive.
 
 ```
 import "P" as a            -- bind module-alias `a`
+import std "M" as a        -- the same, for the module `M` of the standard library
 ```
 
 - **Resolution.** `P` is a path RELATIVE to the importing file's directory; a
@@ -1687,6 +1707,12 @@ import "P" as a            -- bind module-alias `a`
   recursively resolves ITS imports. The load is memoised by absolute path (a
   diamond loads once) and guarded by the active resolution chain (a cycle is
   rejected, not diverged).
+- **The standard library** (S6). `M` is the NAME of a module, and not a path. The library is
+  versioned with the language and ships in each kernel, so the import gives the same module
+  from each file and under each import root. With no `as`, the alias is `M`. The path of the
+  module in a `source_ref` is `/@std/M.aitna`. A library module imports a sibling by its name.
+  A name that the library does not have is `E-IMPORT`, and the text lists the modules. An
+  `E-NAME` for a name that the library exports gives the import line and the full name.
 - **Member access.** `a.m` is well-typed iff `m ∈ exports(P)`; its type is the
   exported binding's type (`fn` → its arrow, `shape` → instanceable `Group`,
   `let` → its value sort). `a.m` may be CALLED both with parens (`a.m(x,y)`) and
@@ -2789,8 +2815,8 @@ E-NAME       unresolved name / use-before-decl across the dep graph
 E-BIND       bare assignment, or wrong binding form for the value, or a
              reserved word as the name (GRAMMAR_SPEC §1.4)
 E-UNBUILT    a word of the language that no kernel builds yet. The message names
-             the spelling to use now. Today the only one is `superfrustum`
-             (DEFERRED).
+             the spelling to use now. Today: `superfrustum`
+             (DEFERRED) and `mesh`.
 E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
@@ -3067,6 +3093,8 @@ is the one missing shaper; `period:`/`rate:` is the one missing timebase.
 
 ```
 E-SORT       ease: arg (or an Ease combinator operand) is not an Ease
+E-ANIM       an animated value goes into a mesh: an argument of a head that makes a shape,
+             by name or by position (`vocab.builds_mesh`), or a count of parts on each head
 E-ANIM       period: and rate: given together (mutually exclusive)
 E-CONSTR     period:/rate: literal ≤ 0
 W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not error

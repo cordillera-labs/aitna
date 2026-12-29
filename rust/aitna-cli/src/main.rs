@@ -104,7 +104,28 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
+/// The stack of the thread that runs a command. The compiler descends once for each nested
+/// definition and expression, and the main thread has 8 MiB. The system gives the pages
+/// when they are used.
+const STACK: usize = 256 << 20;
+
 fn main() -> ExitCode {
+    let work = || {
+        aitna_core::eval::set_stack_budget(STACK - (STACK >> 2));
+        run()
+    };
+    let thread = std::thread::Builder::new().stack_size(STACK).spawn(work);
+    match thread.map(|t| t.join()) {
+        Ok(Ok(code)) => code,
+        Ok(Err(_)) => ExitCode::from(101), // it panicked, and the message is on stderr
+        Err(e) => {
+            eprintln!("aitna: no thread for the command: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> ExitCode {
     // A debug switch of the evaluator (`aitna_core::fn_memo`): the output is the
     // same in each mode, and `verify` panics where a kept result is wrong.
     match std::env::var("AITNA_FN_MEMO").as_deref() {
@@ -140,7 +161,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "-h" | "--help" | "help" => {
-            usage();
+            let _ = usage();
             ExitCode::SUCCESS
         }
         other => {
@@ -700,7 +721,7 @@ fn cmd_textures(args: &[String]) -> ExitCode {
 /// (`texbake::sample_node_at`). A case with `"chart": true` draws each leaf as a
 /// `uv:chart` tile does (`texbake::TexNode::for_chart`). The output is ONE JSON line,
 /// `{"aitna_texture_trees": 1, "bump_relief_m", "cases": [{"name", "values",
-/// "w", "h", "rgb", "notes"}]}`. `values` holds `sample_node` at each point, as exact `f64`s.
+/// "w", "h", "rgb", "notes", "reads"}]}`. `reads` is `TexNode::reads`. `values` holds `sample_node` at each point, as exact `f64`s.
 /// `rgb` is `bake_node` at `px`, base64. A tree the builder refuses carries
 /// `"error"` and no values. `grammar_freeze/texture_equiv.py` is the reader.
 fn cmd_texture_trees(file: &Path) -> ExitCode {
@@ -785,7 +806,11 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
             .get("color")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(true);
-        let mut rec = serde_json::json!({"name": name, "values": values, "notes": notes});
+        let reads = node.reads(solid.is_some());
+        let mut rec = serde_json::json!({
+            "name": name, "values": values, "notes": notes,
+            "reads": {"chart": reads.chart, "space": reads.space},
+        });
         if px > 0 {
             let img = texbake::bake_node(&node, px.min(1024), color);
             rec["w"] = serde_json::json!(img.w);
@@ -949,7 +974,7 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
                         rec["kind"] = serde_json::json!("image");
                     }
                     Some(spec) => {
-                        let img = texbake::bake(&spec, texbake::PX, color);
+                        let img = texbake::bake_node(&spec.clone().into(), texbake::PX, color);
                         rec["kind"] = serde_json::json!(spec.kind.name());
                         rec["w"] = serde_json::json!(img.w);
                         rec["h"] = serde_json::json!(img.h);

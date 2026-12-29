@@ -204,6 +204,9 @@ fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
     if let Some(f) = t.get("frame").filter(|f| !f.is_null()) {
         out["frame"] = f.clone();
     }
+    if let Some(s) = t.get("stretch").and_then(Value::as_f64).filter(|s| *s != 1.0) {
+        out["stretch"] = json!(s);
+    }
     out
 }
 
@@ -256,7 +259,7 @@ fn leaf_info(t: &Value, base_dir: Option<&Path>) -> Value {
             // `scale:` means bands-across-the-region like every other pattern.
             "wave" => json!({"kind": "wave", "scale": s / std::f64::consts::PI,
                              "colors": two_tone}),
-            "noise" => json!({"kind": "noise", "scale": s,
+            "noise" | "rings" => json!({"kind": pat, "scale": s,
                               "colors": if colors.len() >= 2 { two_tone } else { Value::Null }}),
             // gradient rides the mapping node, so it has no Scale of its own;
             // an unrecognised pattern name lands here too, as it does in the
@@ -982,13 +985,13 @@ pub(crate) fn resolve(
             if !holds_subtree(part_geo, &g) {
                 return Ok(Vec::new());
             }
-            let geo: Geo = serde_json::from_value(g)
-                .map_err(|e| format!("a provenance target this port cannot read: {e}"))?;
-            // `made: bevel` keeps the faces that a bevel made on the operand
-            let ids = match sel.get("made").and_then(Value::as_str) {
-                Some(by) => select::made_ids(&geo, by),
-                None => select::prov_ids(&geo),
+            let decode = |v: Value| -> Result<Geo, String> {
+                serde_json::from_value(v)
+                    .map_err(|e| format!("a provenance target this port cannot read: {e}"))
             };
+            // `made: bevel` keeps the faces that a bevel made on the operand
+            let made = sel.get("made").and_then(Value::as_str);
+            let ids = select::target_ids(&decode(part_geo.clone())?, &decode(g)?, made);
             let hit = select::with_ids(mesh, &ids);
             if hit.is_empty() && select::has_unclaimed(mesh) {
                 // The reference falls back to a proximity probe here. This port

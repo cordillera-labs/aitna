@@ -137,7 +137,7 @@ pub struct RelationAnalysis {
 /// Python `getattr(s, "name", None)`. `ImportStmt` carries an `alias`, not a
 /// `name`, so it contributes nothing (kept faithful: an import does not reserve
 /// a minted subject name).
-fn declared_name(st: &Stmt) -> Option<&str> {
+pub(crate) fn declared_name(st: &Stmt) -> Option<&str> {
     match &st.kind {
         StmtKind::Let { name, .. }
         | StmtKind::Fn { name, .. }

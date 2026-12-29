@@ -133,3 +133,8 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
   the same machinery — brushed (wave), cast (voronoi), shot-peened (dots), machined
   (noise) metal. The `range:` upper bound on `normal:` is the bump amplitude; smooth
   patterns need a larger swing than stepped ones. Needs `AITNA_SHADED=1`.
+
+## A whole environment
+
+`speedway`, a racetrack in one file, is in [`aitna/environments`](../environments/README.md). It is too
+large for the comparison gates that read this folder.

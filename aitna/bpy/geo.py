@@ -749,6 +749,9 @@ class TextureDef:
     # reads, `(origin, normal, up)` in the part's object space, unit and orthogonal.
     # `None` is the default frame, and the wire then holds no key.
     frame: Optional[Tuple[Vec, Vec, Vec]] = field(default=None, metadata={"wire": "nondefault"})
+    # PATTERN leaves only: a SOLID leaf is this many times longer along the normal of
+    # its frame. 1 is no stretch, and the wire then holds no key.
+    stretch: float = field(default=1.0, metadata={"wire": "nondefault"})
 
 
 # The size bound of a composed texture (plan §8.3). The evaluator refuses a
@@ -762,14 +765,15 @@ TEXTURE_TREE_MAX_NODES = 256
 # operation never renders as a fallback, and so a new operation takes a new IR
 # major. `mix` is IR 4.0; the ring operations and the three point functions of
 # step 2 are IR 5.0. The Rust twin is `geo::TEX_OPS`.
-TEX_OPS = ("mix", "mul", "add", "sub", "smoothstep", "clamp", "remap")
+TEX_OPS = ("mix", "mul", "add", "sub", "smoothstep", "clamp", "remap", "phase")
 # The source spelling of each operation, for a message.
 TEX_OP_HEAD = {"mix": "mix", "mul": "*", "add": "+", "sub": "-",
-               "smoothstep": "smoothstep", "clamp": "clamp", "remap": "remap"}
+               "smoothstep": "smoothstep", "clamp": "clamp", "remap": "remap", "phase": "phase:"}
 # The argument count of each operation on the wire: `mix` [a, b, m]; the infix
-# operations [a, b]; the point functions [t, lo, hi].
+# operations [a, b]; the point functions [t, lo, hi]; `phase` [leaf, field], which moves
+# the bands of a `wave` or a `rings` leaf by the field, 1 for one whole band.
 TEX_OP_ARITY = {"mix": 3, "mul": 2, "add": 2, "sub": 2,
-                "smoothstep": 3, "clamp": 3, "remap": 3}
+                "smoothstep": 3, "clamp": 3, "remap": 3, "phase": 2}
 
 
 @dataclass
@@ -894,8 +898,8 @@ class Finish:
 # kinds (Frame/SurfaceSel/…) are tagged too — harmless; realize only stamps the
 # ones that actually produce faces.
 GEO_TYPES = (Prim, Xf, Bevel, Op, Rig, Group, Weld, Smin, Extrude, Revolve, Path,
-             Sweep, Shell, Offset, Hull, Loft, Bridge, Fracture, Edges, Fill, Skin,
-             Faces, Section, SurfaceSel, SubSurf, SideRef, Frame, FrameSet, MeshData)
+             Sweep, Shell, Offset, Hull, Loft, LoftN, Bridge, Fracture, Edges, Fill,
+             Skin, Faces, Section, SurfaceSel, SubSurf, SideRef, Frame, FrameSet, MeshData)
 
 
 def prov_id(span) -> int:

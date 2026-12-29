@@ -69,6 +69,7 @@ import { basename, dirname, join, relative } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { workspaceFiles } from "./inline-imports.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
@@ -242,24 +243,6 @@ async function waitForServer(host, ms = 20_000) {
   throw new Error(`the static server did not start on ${host}`);
 }
 
-// Every relative `import "x" as y` of a program that the flat browser
-// workspace can hold: a sibling in the same directory. `lib/x` cannot be
-// expressed in the flat store (`workspace.js`, `safeName`), so a program that
-// imports one is reported as `skipped`.
-function importsOf(file, seen = new Map()) {
-  const src = readFileSync(join(ROOT, file), "utf8");
-  for (const m of src.matchAll(/^\s*import\s+"([^"]+)"/gm)) {
-    const spec = m[1];
-    if (spec.includes("/")) return null;
-    const dep = join(dirname(file), `${spec}.aitna`);
-    if (seen.has(dep)) continue;
-    if (!existsSync(join(ROOT, dep))) return null;
-    seen.set(dep, readFileSync(join(ROOT, dep), "utf8"));
-    if (!importsOf(dep, seen)) return null;
-  }
-  return seen;
-}
-
 async function runBrowser(opt) {
   const dist = join(ROOT, "ide", "dist", "index.html");
   if (!existsSync(dist)) throw new Error("no ide/dist: run `npm run build` in ide/ first");
@@ -298,15 +281,16 @@ async function runBrowser(opt) {
     await freshPage();
     const files = corpus(opt.only);
     for (const [i, file] of files.entries()) {
-      const deps = importsOf(file);
-      if (!deps) {
+      let seeds;
+      try {
+        seeds = workspaceFiles(join(ROOT, file));
+      } catch (e) {
         programs.push({ path: file, status: "skipped", ms: null,
-          error: "imports a file that the flat browser workspace cannot hold" });
+          error: `the flat browser workspace cannot hold it: ${e.message}` });
         progress(i, files.length, file, "skipped", null);
         continue;
       }
       const name = basename(file);
-      const seeds = [...[...deps].map(([p, s]) => [basename(p), s]), [name, readFileSync(join(ROOT, file), "utf8")]];
       let rec = null;
       try {
         rec = await page.evaluate(async ({ seeds, name, limitMs }) => {

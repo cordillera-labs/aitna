@@ -9,6 +9,7 @@ the let-graph is acyclic, so a cycle here is a bug, not user error).
 """
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
+import contextlib
 import copy
 import math
 from fractions import Fraction
@@ -115,6 +116,15 @@ class XTup(tuple):
         out = XTup(t)
         out.x = x
         return out
+
+
+def _seg_path(v):
+    """A `segment` as the FIELD of a geo node: the `Path` of its two ends. A segment is a
+    bare tuple as a value, so an axis or a rail can read its ends, and the wire carries
+    each field of a geo node as a geo node (AF-282). Any other value comes back as it is."""
+    if isinstance(v, tuple) and len(v) == 3 and v[0] == "segment":
+        return G.Path([v[1], v[2]], pieces=[G.Line(v[1], v[2])])
+    return v
 
 
 def tup_x(v):
@@ -354,6 +364,44 @@ class Scope:
             self.env.locals = full
 
 
+_NESTED = [0]       # the definitions that the evaluation is inside (`vocab.MAX_NESTED`)
+_INSTANCES = [0]    # the instances among them
+
+
+class _TooNested(BaseException):
+    """An instance is over the limit. The evaluation of a sub-shape drops a part that
+    fails and goes on with the next pass over the same shape. For a shape that holds itself
+    that is three passes at each level, so this error goes through to the first instance."""
+
+
+@contextlib.contextmanager
+def _nested():
+    """One more definition around the evaluation (`eval.rs::nested`)."""
+    if _NESTED[0] >= _vocab.MAX_NESTED:
+        raise EvalError(_vocab.TOO_NESTED)
+    _NESTED[0] += 1
+    try:
+        yield
+    finally:
+        _NESTED[0] -= 1
+
+
+@contextlib.contextmanager
+def _nested_instance():
+    if _NESTED[0] >= _vocab.MAX_NESTED:
+        raise _TooNested(_vocab.TOO_NESTED)
+    _INSTANCES[0] += 1
+    try:
+        with _nested():
+            yield
+    except _TooNested as e:
+        if _INSTANCES[0] == 1:
+            raise EvalError(str(e)) from None
+        raise
+    finally:
+        _INSTANCES[0] -= 1
+
+
 class Env:
     """A shape's evaluation environment: top-level defs + a stack of local scopes
     (fn-call frames, closure bodies, block locals)."""
@@ -551,6 +599,12 @@ class Env:
     def _resolve_def(self, name: str):
         if name in self._resolving:
             raise EvalError(f"cyclic definition '{name}'")
+        if isinstance(self.defs[name], A.FnStmt):     # it evaluates nothing
+            return self._resolve_def_in(name)
+        with _nested():
+            return self._resolve_def_in(name)
+
+    def _resolve_def_in(self, name: str):
         st = self.defs[name]
         self._resolving.add(name)
         self._dep_stack.append(set())
@@ -1165,7 +1219,8 @@ class Env:
         outer = _CALL_SITE[0]
         _CALL_SITE[0] = (G.prov_id((n.line, n.col, n.end_line, n.end_col) + outer),)
         try:
-            return env.eval(fn.stmt.body)
+            with _nested():
+                return env.eval(fn.stmt.body)
         finally:
             _CALL_SITE[0] = outer
             env.pop()
@@ -1407,9 +1462,26 @@ class Env:
             fv = n.named.get("filter")
             if isinstance(fv, A.Name) and fv.id in ("linear", "nearest"):
                 filt = fv.id
-        return G.TextureDef(image=image, pattern=pattern, scale=scale,
-                            colours=colors, range=rng, pitch=pitch,
-                            decode=decode, filter=filt, frame=self._leaf_frame(n))
+        return self._phased(n, G.TextureDef(
+            image=image, pattern=pattern, scale=scale, colours=colors, range=rng, pitch=pitch,
+            decode=decode, filter=filt, frame=self._leaf_frame(n), stretch=self._leaf_stretch(n)))
+
+    def _phased(self, n: A.Call, leaf):
+        """`phase: f` of a leaf is the operation `TexOp("phase", [leaf, f])`."""
+        if "phase" not in n.named:
+            return leaf
+        f = self._tex_arg(self.eval(n.named["phase"]))
+        if isinstance(f, tuple):
+            raise EvalError(f"E-SORT: `{n.head} phase:` is a scalar field or a number")
+        return self._tex_op("phase", [leaf, f])
+
+    def _leaf_stretch(self, n: A.Call):
+        if "stretch" not in n.named:
+            return 1.0
+        s = float(self.eval(n.named["stretch"]))
+        if not (s > 0.0 and math.isfinite(s)):
+            raise EvalError(f"`{n.head} stretch:` must be more than 0")
+        return s
 
     def _leaf_frame(self, n: A.Call):
         """`frame:` of a pattern leaf: `(origin, normal, up)` as floats, or None."""
@@ -1429,8 +1501,9 @@ class Env:
         kind = n.pos[0].id
         scale = float(self.eval(n.named["scale"])) if "scale" in n.named else 1.0
         pitch = float(self.eval(n.named["pitch"])) if "pitch" in n.named else None
-        return G.TextureDef(pattern=kind, scale=scale, pitch=pitch,
-                            colours=[], range=(0.0, 1.0), frame=self._leaf_frame(n))
+        return self._phased(n, G.TextureDef(
+            pattern=kind, scale=scale, pitch=pitch, colours=[], range=(0.0, 1.0),
+            frame=self._leaf_frame(n), stretch=self._leaf_stretch(n)))
 
     def _call_mix(self, n: A.Call):
         # `mix(a, b, mask: m)` → `TexOp("mix", [a, b, m])`. A number arg is a float
@@ -2610,7 +2683,7 @@ class Env:
         return _pathmath.catmull_rom(P, spp)
 
     def _call_sweep(self, n: A.Call):
-        prof = self._parg(n, 0, "profile")
+        prof = _seg_path(self._parg(n, 0, "profile"))
         rail = self.eval(n.clause_expr["along"])
         if isinstance(rail, G.Edges):
             # edges as a rail: a multi-path edge value sweeps EACH assembled path (M2 —
@@ -3285,6 +3358,7 @@ class Env:
     @staticmethod
     def _extrude(prof, h):
         """`G.Extrude` with the height lowered; an exact height rides in `x`."""
+        prof = _seg_path(prof)
         if type(h) is XN.Exact:
             return G.Extrude(prof, float(h), x={"height": h})
         return G.Extrude(prof, h)
@@ -3292,6 +3366,7 @@ class Env:
     @staticmethod
     def _revolve(prof, angle):
         """`G.Revolve` with the angle lowered; an exact angle rides in `x`."""
+        prof = _seg_path(prof)
         if type(angle) is XN.Exact:
             return G.Revolve(prof, float(angle), x={"angle": angle})
         return G.Revolve(prof, angle)
@@ -3427,12 +3502,9 @@ class Env:
     def _loft_through(self, n: A.Call, secs: list):
         """`loft([a, b, c, …])`. A list of two IS `loft(a, b)`."""
         self._check_loft_args(n, 1, len(secs))
+        secs = [_seg_path(s) for s in secs]
         if len(secs) == 2:
             return G.Loft(secs[0], secs[1])
-        # a `segment` is a bare tuple; the wire carries every section as a geo node
-        secs = [G.Path([s[1], s[2]], pieces=[G.Line(s[1], s[2])])
-                if isinstance(s, tuple) and len(s) == 3 and s[0] == "segment" else s
-                for s in secs]
         try:
             curves = _loft.matched([_loft.section(s) for s in secs])
         except ValueError as exc:
@@ -3446,7 +3518,7 @@ class Env:
         if len(n.pos) == 1 and isinstance(getattr(n.pos[0], "value", None), list):
             return self._loft_through(n, n.pos[0].value)      # `[a, b, c] |> loft()`
         self._check_loft_args(n, len(n.pos))
-        return G.Loft(self.eval(n.pos[0]), self.eval(n.pos[1]))
+        return G.Loft(_seg_path(self.eval(n.pos[0])), _seg_path(self.eval(n.pos[1])))
 
     def _call_bridge(self, n: A.Call):
         return G.Bridge(self.eval(n.pos[0]), self.eval(n.pos[1]))
@@ -3944,6 +4016,11 @@ class Env:
 
     def _eval_subshape_value(self, sub: A.ShapeDef, prog, bdir,
                              named, pos, site=None) -> G.Group:
+        with _nested_instance():
+            return self._eval_subshape_value_in(sub, prog, bdir, named, pos, site)
+
+    def _eval_subshape_value_in(self, sub: A.ShapeDef, prog, bdir,
+                                named, pos, site=None) -> G.Group:
         """Evaluate a sub-shape (local or imported) to a Group{rig}: its parts +
         resolved rig, with the instance's args bound.  Args evaluate in the CURRENT
         scope (so a `of { i -> leg(phase: drive + i*…) }` index is in scope, and a

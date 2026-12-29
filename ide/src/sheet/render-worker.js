@@ -12,7 +12,8 @@
  * the sheet is complete and draws the older cells again when the framing moves.
  *
  * In:   { op: "init", width, height, direction: [x, y, z] }
- *       { op: "add", index, buf }      GLB bytes of one cell
+ *       { op: "add", index, buf }      GLB bytes of one cell, or
+ *       { op: "add", index, three }    its direct snapshot (`three-target.js`)
  *       { op: "finish" }               no more cells will come
  * Out:  { op: "image", index, bitmap }
  *       { op: "error", index, error }  this cell's GLB did not load
@@ -21,6 +22,8 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { release, studio } from "../studio.js";
+import { DirectScene } from "../three-target.js";
 
 const FOV = 28;             // a long lens: variants compare better with less perspective
 const MARGIN = 1.1;
@@ -35,35 +38,6 @@ let framing = 0;            // increases each time the union grows
 let parsing = 0;
 let finishing = false;
 let timer = null;
-
-// The studio that metal reflects: a dim room, a large softbox above the camera's
-// left and a cool strip behind. It is a small computed texture. The stock
-// `RoomEnvironment` costs a scene render and a blur of a 256-pixel cube, which
-// took most of the time to the first cell on a machine with no GPU.
-function studio() {
-  const w = 128, h = 64;
-  const data = new Float32Array(w * h * 4);
-  const box = new THREE.Vector3(0.7, -1.2, 1.6).normalize();
-  const strip = new THREE.Vector3(-1, 1, 0.5).normalize();
-  const dir = new THREE.Vector3();
-  for (let j = 0; j < h; j++) {
-    const lat = ((j + 0.5) / h - 0.5) * Math.PI;
-    for (let i = 0; i < w; i++) {
-      const lon = ((i + 0.5) / w - 0.5) * 2 * Math.PI;
-      dir.set(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon));
-      const room = 0.22 + 0.5 * THREE.MathUtils.smoothstep(dir.z, -0.3, 1);
-      const soft = 3 * THREE.MathUtils.smoothstep(dir.dot(box), 0.8, 0.92);
-      const cool = 2.5 * THREE.MathUtils.smoothstep(dir.dot(strip), 0.82, 0.95);
-      data.set([room + soft + cool * 0.6, room * 1.04 + soft + cool * 0.8,
-        room * 1.12 + soft * 0.97 + cool, 1], (j * w + i) * 4);
-    }
-  }
-  const texture = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType,
-    THREE.EquirectangularReflectionMapping);
-  texture.minFilter = texture.magFilter = THREE.LinearFilter;
-  texture.needsUpdate = true;
-  return texture;
-}
 
 function init({ width, height, direction: dir }) {
   if (dir) direction.set(...dir).normalize();
@@ -194,21 +168,6 @@ function draw(index) {
   self.postMessage({ op: "image", index, bitmap }, [bitmap]);
 }
 
-function release(root) {
-  root.traverse((o) => {
-    if (!o.isMesh) return;
-    o.geometry?.dispose();
-    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      for (const value of Object.values(m || {})) {
-        if (!value?.isTexture) continue;
-        value.source?.data?.close?.();    // the ImageBitmap behind the texture
-        value.dispose();
-      }
-      m?.dispose();
-    }
-  });
-}
-
 // Draw ONE cell for each turn of the event loop, so a cell that arrives is not
 // kept waiting behind the older cells that only need the new framing.
 function schedule() {
@@ -235,15 +194,39 @@ function step() {
   }
 }
 
-async function add({ index, buf }) {
+// The model of a GLB. The file is Y-up; one rotation on the root gives Aitna's Z-up frame
+// and leaves the node hierarchy, so the model stands in its rest pose.
+async function fromGlb(buf) {
+  const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
+  const root = new THREE.Group();
+  root.rotation.x = Math.PI / 2;
+  root.add(gltf.scene);
+  return root;
+}
+
+// The model of a snapshot. It is Z-up, and each part names its place in the rest pose.
+async function fromSnapshot(three) {
+  const { root } = await new DirectScene().build(three);
+  const { renderer, camera, scene } = stage;
+  let refused = "";
+  renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+    refused = gl.getShaderInfoLog(fragment) || "the driver refused a pattern";
+  };
+  await renderer.compileAsync(root, camera, scene);
+  root.traverse((o) => {
+    for (const m of [o.material].flat()) {
+      if (m) renderer.properties.get(m).currentProgram?.getUniforms();
+    }
+  });
+  renderer.debug.onShaderError = null;
+  if (refused) { release(root); throw new Error(refused); }
+  return root;
+}
+
+async function add({ index, buf, three }) {
   parsing++;
   try {
-    const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
-    // The file is Y-up; one rotation on the root gives Aitna's Z-up frame and
-    // leaves the node hierarchy, so the model stands in its rest pose.
-    const root = new THREE.Group();
-    root.rotation.x = Math.PI / 2;
-    root.add(gltf.scene);
+    const root = await (three ? fromSnapshot(three) : fromGlb(buf));
     root.updateMatrixWorld(true);
     root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
     const box = new THREE.Box3().setFromObject(root);
