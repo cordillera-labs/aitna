@@ -4310,6 +4310,25 @@ board = shape {
         FAIL.append(f"cycle survives transform: raised {type(exc).__name__}: {exc}")
 
 
+def test_tube_chart_frames():
+    """The chart of a tube uses the frames of its wall, also round the seam of a
+    closed rail that is not in one plane (AF-177)."""
+    from mathutils import Vector
+    from aitna import pathmath
+    from aitna.bpy import chart as C
+    from aitna.bpy import realize as R
+    net = [(0.6, 0, 0.1), (0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0),
+           (0.05, -0.5, -0.15)]
+    for name, rail, closed in (("closed", pathmath.catmull_rom(net + net[:1]), True),
+                               ("open", pathmath.catmull_rom(net), False)):
+        wall = R._section_frames([Vector(p) for p in (rail[:-1] if closed else rail)], closed)
+        wall += wall[:1] if closed else []
+        off = max((Vector(c[k]) - w[k]).length for c, w in zip(C._section_frames(rail), wall)
+                  for k in (1, 2))
+        (PASS if off < 1e-5 else FAIL).append(
+            f"tube chart: the frames of the wall on a {name} rail (off by {off:.2g})")
+
+
 def test_periodic_mount_wraps():
     # A `linear` array centered on its anchor runs u∈[-x,+x]; on a PERIODIC tube chart
     # (a torus wall) the negative-u frames must WRAP around the seam, not pile up at
@@ -6511,6 +6530,7 @@ def main():
     test_material_channel_anim()
     test_material_cycle_anim()
     test_cycle_survives_transform()
+    test_tube_chart_frames()
     test_periodic_mount_wraps()
     test_surf_at_mount()
     test_mount_on_extruded_band()

@@ -1163,7 +1163,7 @@ fn angle_between(a: Vec3, b: Vec3) -> f64 {
 
 /// Per-rail-point parallel-transport frames `(origin, u, v)`
 /// (`realize.py::_section_frames`), including the closed-rail holonomy unwind.
-fn section_frames(pts: &[Vec3], closed: bool) -> Vec<(Vec3, Vec3, Vec3)> {
+pub(crate) fn section_frames(pts: &[Vec3], closed: bool) -> Vec<(Vec3, Vec3, Vec3)> {
     let tangents = rail_tangents(pts, closed);
     let t0 = tangents[0];
     let reference = if t0[2].abs() < 0.9 {

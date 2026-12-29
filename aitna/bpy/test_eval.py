@@ -5853,6 +5853,7 @@ def test_region_round():
 
 from . import curve as _C             # noqa: E402
 from .curve import sample_pieces      # noqa: E402  (the canonical sampler)
+from . import chart as CH             # noqa: E402
 
 
 def _bits(pts):
@@ -6004,6 +6005,81 @@ r = shape {
     ok("exact: travel @ 0.3 on a circle takes EXACTLY the tangent (−sin θ, cos θ)",
        j["axis"][0] == -fmath.sin(th) and j["axis"][1] == fmath.cos(th),
        f"{j['axis']} vs {(-fmath.sin(th), fmath.cos(th))}")
+
+
+def _exact_wall(net, spp=400):
+    """The frame of a tube along the EXACT closed `catmull` through `net`, with no use of
+    the chart or the realizer: tangents from the derivative of the pieces, the smallest
+    turn from step to step, and the turn that is left at the seam spread by arc length.
+    Returns `u -> (point, section x, section y)`."""
+    from .. import pathmath as _pm
+    pts, tan = [], []
+    for c0, c1, c2, c3, _end in _pm.catmull_pieces(net + net[:1]):
+        for s in range(spp):
+            t = s / spp
+            pts.append(tuple(c0[k] + c1[k] * t + c2[k] * t * t + c3[k] * t ** 3
+                             for k in range(3)))
+            tan.append(CH._norm(tuple(c1[k] + 2 * c2[k] * t + 3 * c3[k] * t * t
+                                      for k in range(3))))
+    n = len(pts)
+    xs = [CH._norm(CH._cross((0, 0, 1), tan[0]))]
+    for i in [*range(1, n), 0]:
+        x = xs[-1]
+        xs.append(CH._norm(CH._sub(x, CH._mul(tan[i], CH._dot(x, tan[i])))))
+    left = math.atan2(CH._dot(CH._cross(xs[-1], xs[0]), tan[0]), CH._dot(xs[-1], xs[0]))
+    acc = [0.0]
+    for i in range(n):
+        acc.append(acc[-1] + math.dist(pts[i], pts[(i + 1) % n]))
+
+    def at(u):
+        i = min(range(n), key=lambda j: abs(acc[j] / acc[-1] - u % 1.0))
+        a, y = left * acc[i] / acc[-1], CH._cross(tan[i], xs[i])
+        x = CH._add(CH._mul(xs[i], math.cos(a)), CH._mul(y, math.sin(a)))
+        return pts[i], x, CH._cross(tan[i], x)
+    return at
+
+
+def test_closed_tube_mounts():
+    """A mount on a closed sweep lies on the exact surface of the tube, before, at and
+    after the seam (AF-177). The wall of the bar has 10 steps for each span, so the
+    limits are the error of that sampling: the mount was up to 23 degrees off."""
+    def wall(rail):
+        sd = _shape("t = shape { let s: Solid = sweep(quad(0.12, 0.12)) along (" + rail + ") }")
+        ev = E.Env(sd, {})
+        return CH._sweep_tube_chart(ev, ev.eval(sd.body[0].expr))
+
+    def off(got, want):
+        return math.degrees(math.acos(max(-1.0, min(1.0, CH._dot(got, want)))))
+
+    # a ring in one plane: the exact wall is known in closed form
+    ring, worst = wall("circle(1)"), 0.0
+    for u in (0.0, 1 / 48, 47 / 48, 0.5):
+        a = 2 * math.pi * u
+        radial = (math.cos(a), math.sin(a), 0.0)
+        for v, n in ((0.125, (0, 0, -1)), (0.375, CH._mul(radial, -1)),
+                     (0.625, (0, 0, 1)), (0.875, radial)):
+            o, got = ring.sample(u, v)[:2]
+            on = CH._add(radial, CH._mul(n, 0.06))
+            worst = max(worst, off(got, n), 1000 * math.dist(o, on))
+    ok("closed tube: a mount on a ring is on the exact wall, at the seam too",
+       worst < 1e-3, f"off by {worst}")
+
+    tilted = [(0.6, 0, 0.1), (0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0),
+              (0.05, -0.5, -0.15)]
+    for name, net in (("flat", [(x, y, 0.0) for x, y, _z in tilted]), ("tilted", tilted)):
+        ch, exact = wall(f"catmull({net + net[:1]})"), _exact_wall(net)
+        for u in (0.99, 0.998, 0.0, 0.002, 0.01, 0.25, 0.5, 0.75):
+            p, x, y = exact(u)
+            for v, n in ((0.125, CH._mul(y, -1)), (0.375, x), (0.625, y), (0.875, CH._mul(x, -1))):
+                o, got = ch.sample(u, v)[:2]
+                deg = off(got, n)
+                mm = 1000 * abs(CH._dot(CH._sub(o, p), n) - 0.06)
+                if deg > 4.0 or mm > 1.5:
+                    ok(f"closed tube: {name} loop, u={u} v={v}", False, f"{deg} deg, {mm} mm")
+        ok(f"closed tube: a mount on a {name} loop is on the exact wall", True)
+    seam = max(off(ch.sample(0.0, v)[1], n) for v, n in ((0.125, CH._mul(exact(0)[2], -1)),
+                                                         (0.375, exact(0)[1])))
+    ok("closed tube: the mount at the seam of a tilted loop", seam < 0.5, f"{seam} deg")
 
 
 def test_path_pieces():
@@ -7636,6 +7712,7 @@ CASES = (
     test_hull,
     test_fill,
     test_region_round,
+    test_closed_tube_mounts,
     test_path_pieces,
     test_exact_curve,
     test_sector_rim,

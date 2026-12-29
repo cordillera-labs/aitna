@@ -4009,11 +4009,30 @@ these records. Rust was right. The probe now runs in `instance_records.suspended
 
 **Kind:** wrong placement, silent, both kernels · found with AF-173 (2026-12-29)
 
-**STATUS — OPEN, untriaged.** The realizer turns the section along a closed rail with
+**STATUS — FIXED, both kernels (2026-12-29).** The law is in op-sem §3.7.1, "The frames of a sweep". The
+chart has the closed branch of the realizer, and the tests grade it against the exact surface. The text
+below is the state before the fix. One of 24 pads of `inner_track_ring` moves 14 mm, and five of 16 pods
+of `orbital_ring` move 1 mm to 5 mm.
+
+The realizer turns the section along a closed rail with
 `_section_frames(pts, closed)`: the tangent at the seam reads both neighbours, and the twist that a
 loop out of one plane collects is spread along the rail. The chart of the same tube
 (`chart._section_frames`, `chart.rs::section_frames`) knows no closed rail. MEASURED, chart against
 realizer: on a circle or a flat loop, only the frame at the seam is wrong, by 4° to 6°. On a tilted
 loop of five points, the error grows along the rail to 23°. A round tube hides most of it. On a
-square section, a stud leaves the face. **Proposed fix.** Give the chart the same closed branch. Two
-corpus assets mount on a closed tube and can move: `orbital_ring` and `inner_track_ring`.
+square section, a stud leaves the face.
+
+## AF-178 — two ring assets do not show what their text says
+
+**Kind:** wrong assets, silent · found with AF-177 (2026-12-29)
+
+**STATUS — OPEN.** Both files are valid, and no review rule fires.
+- `orbital_ring`: 16 pods "around the ring" stand in one clump on 1/16 of it. `spread: (pod_pitch, 0)`
+  was a pitch for each axis in r14. When a charted `linear` got one axis (`b7fd150`), it became the RANGE
+  from `pod_pitch` to 0. That commit missed this file. Fix: remove `spread:`, since a bare `linear` fills
+  the ring.
+- `inner_track_ring`: the pads "on the inward-facing wall" are on the outside. Its text says that `v = 0.5`
+  is the inner equator, but op-sem §3.8 says that `v = 0` is. Fix: `at: (0.5, 0)` on the whole wall.
+
+**Proposed rule.** A range that runs down to 0, `spread: (a, 0)`, is almost always the old spelling. The
+checker can steer to `spread: a`.

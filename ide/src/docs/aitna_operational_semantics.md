@@ -934,6 +934,15 @@ who wants a corner writes a `polyline`. A `[a, b, a]` list has two different poi
 is not a loop. The sections of a `loft([…])` stay an open list, because that body has two
 end caps (§3.4). Implementations: `pathmath._catmull_net`, `pathmath::catmull_ends`.
 
+**The frames of a sweep.** A `sweep` carries its section along the rail in one list of
+frames: the first frame has its X on `ẑ × t` (`x̂ × t` on a steep rail), and each next frame
+is the last one after the smallest turn that brings its tangent to the next tangent. On a
+CLOSED rail the tangent at the seam reads both neighbours, and the turn that is left after
+one round is spread along the rail by arc length. So the last frame is the first one.
+**A mount on the wall reads the same frames as the wall**: its point and its normal are on
+the surface that the sweep makes, at the seam too. Implementations: `_section_frames` in
+`realize.py` and `chart.py`, `section_frames` in `realize.rs` and `chart.rs`.
+
 **Baking a transform into the pieces.** A curve reaches the WIRE in world space
 (`JointNode.path_pieces`), so the carried transform is applied to the pieces at
 emission rather than at read time. Every kind is closed under a SIMILARITY: a
@@ -1026,7 +1035,7 @@ surface's own construction, so two backends agree. There are **two chart sources
 | planar cut face | `faces from <halfspace>` (§10) — the single flat face `A ∩\|∖ halfspace` produced | plane clipped to the host AABB's 12 edges: crossing-polygon centroid + extent in the `axis_basis` tangent frame; outward `n̂` sign-corrected for `∩` (−N) vs `∖` (+N) | **metric `gap`** |
 | cylinder wall | `cylindrical on solid` | angle × axis; `E_u=2πr` const | **metric `gap`** |
 | ribbon (generalized cyl.) | `sweep (open profile) along rail`, `loft (open)(open)`, `loft [open, …]` | rail arc-len × profile param; `n̂=∂p₁×∂p₂` | **metric `gap`** if rail arc-len + rigid profile (else `spread`; `gap`⇒`E-CAP` at realize) |
-| swept tube / torus wall | `sweep (closed section) along rail` (mount directly), `tubular on <sweep>` | rail arc-len (`u`) × section-loop perimeter (`v`, **periodic**); radial-outward `n̂`; `v`-seam at 0 = the INNER equator (toward the rail's centre of curvature), `v=0.5` = OUTER | **`spread` only** (doubly-curved); `gap`⇒`E-CAP`. `facing:inward` picks a HOLLOW (`annulus`) section's inner wall |
+| swept tube / torus wall | `sweep (closed section) along rail` (mount directly), `tubular on <sweep>` | rail arc-len (`u`) × section-loop perimeter (`v`, **periodic**); radial-outward `n̂`; the section turns along the rail as the wall does, also round the seam of a closed rail; `v`-seam at 0 = the INNER equator (toward the rail's centre of curvature), `v=0.5` = OUTER | **`spread` only** (doubly-curved); `gap`⇒`E-CAP`. `facing:inward` picks a HOLLOW (`annulus`) section's inner wall |
 | non-convex flat | non-convex `polygon`, `fill` of a wavy loop | bbox chart, bbox-center anchor | metric `gap` + region-aware `W-LAYOUT` |
 | cone wall | `conical on solid` | angle × slant; `E_u=2πr(v)` varies | **`spread` only** (static); `gap`⇒`E-CAP` |
 | surface of revolution | `revolve (open profile) θ` (barrel / ogive shell) | angle × meridian arc-len | metric iff straight meridian (else `spread`; `gap`⇒`E-CAP` at realize) |
