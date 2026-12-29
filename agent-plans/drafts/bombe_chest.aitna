@@ -17,8 +17,18 @@ fn wood(trunk: Frame, year: Scalar, light: Vec, dark: Vec, gloss: Scalar): Mater
 let walnut: Frame = frame(origin: (0, -0.3, 0.42), normal: (1, 0.03, 0.05))
 let kingwood: Material = wood(walnut, 0.011, (0.27, 0.095, 0.036), (0.06, 0.014, 0.008), 0.22)
 let upright: Material = wood(frame(origin: (0.3, -0.2, 0), normal: (0, 0.06, 1)), 0.009, (0.27, 0.095, 0.036), (0.06, 0.014, 0.008), 0.22)
-let oak: Material = wood(frame(origin: (0, 0.1, 0.1), normal: (0.05, 1, 0)), 0.007, (0.56, 0.37, 0.19), (0.38, 0.22, 0.1), 0.55)
-let lining: Material = wood(frame(origin: (0.1, 0, 0.3), normal: (1, 0.05, 0)), 0.007, (0.33, 0.18, 0.075), (0.19, 0.095, 0.04), 0.55)
+# A pale wood: an even ground, narrow growth lines, and fine dark pores that gather at the
+# start of each year. `pores` is 0.9 for oak, 0.4 for ash and 0.05 for maple or poplar.
+fn pale(trunk: Frame, year: Scalar, light: Vec, dark: Vec, ring_tone: Scalar, pores: Scalar): Material = pale_of(light, dark, ring_tone, pores, trunk,
+  pattern(rings, pitch: year, frame: trunk, phase: remap(pattern(noise, pitch: 0.11, stretch: 5, frame: trunk), -1, 1)
+    + 0.5 * pattern(noise, pitch: 0.03, stretch: 14, frame: trunk)))
+# the pale wood whose years are `age`
+fn pale_of(light: Vec, dark: Vec, ring_tone: Scalar, pores: Scalar, trunk: Frame, age: Texture): Material = material(roughness: 0.55,
+  base_colour: mix(light, dark, mask: clamp(ring_tone * smoothstep(age, 0.0, 1)
+      + pores * smoothstep(pattern(noise, pitch: 0.0012, stretch: 130, frame: trunk), 0.5, 0.64) * (1 - 0.85 * smoothstep(age, 0.12, 0.45)), 0, 1))
+    * remap(pattern(noise, pitch: 0.15, stretch: 4, frame: trunk), 0.92, 1.08))
+let oak: Material = pale(frame(origin: (0, 0.1, 0.1), normal: (0.05, 1, 0)), 0.008, (0.5, 0.33, 0.165), (0.17, 0.08, 0.025), 0.32, 0.9)
+let lining: Material = pale(frame(origin: (0.1, 0.1, 0.1), normal: (1, 0.05, 0)), 0.008, (0.4, 0.24, 0.11), (0.13, 0.06, 0.02), 0.32, 0.9)
 let brass: Material = material(base_colour: (0.86, 0.58, 0.22), metallic: 1.0, roughness: 0.24)
 # veins: the crests of slanted bands that a noise moves by many bands
 fn vein(gap: Scalar, lean: Vec, lo: Scalar): Texture = smoothstep(pattern(wave, pitch: gap, frame: frame(normal: lean),
@@ -73,7 +83,9 @@ drawer = shape {
   fn joined(inner: Scalar, outer: Scalar): Solid = tenons ∩ (box((-outer, -1, 0), (outer, 0, 1)) ∖ box((-inner, -2, -1), (inner, 1, 2)))
   # the sockets have 0.2 mm of room beside the boards
   let sockets: Solid = joined(0.3858, 0.4)
-  part cheeks = joined(0.386, 0.3975) ∖ bottom
+  # two parts: one texture for both would hold the empty space between them
+  part left = joined(0.386, 0.3975) ∖ bottom ∖ box((0, -2, 0), (1, 1, 2))
+  part right = joined(0.386, 0.3975) ∖ bottom ∖ box((-1, -2, 0), (0, 1, 2))
   part front = blank ∖ sockets
   part back = box((-0.398, -0.042, low + 0.002), (0.398, -0.03, high - 0.012)) ∖ sockets
   part floor = bottom
@@ -84,7 +96,8 @@ drawer = shape {
   part bail = layer(s, 0.007, 0.013) ∩ weld(bow |> move((0.25, 0, 0)), bow |> move((-0.25, 0, 0))) ∩ box((-0.4, -1, low), (0.4, 0, mid + 0.012))
   part shield = layer(s, -0.001, 0.004) ∩ ((pin(0.02, 0, mid + 0.012) ∪ pin(0.013, 0, mid - 0.012)) ∖ pin(0.0045, 0, mid + 0.012) ∖ box((-0.0022, -1, mid - 0.012), (0.0022, 0, mid + 0.012)))
   finish front with: kingwood
-  finish cheeks with: oak
+  finish left with: oak
+  finish right with: oak
   finish back with: lining
   finish floor with: lining
   finish line with: brass
