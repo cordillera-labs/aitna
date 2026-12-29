@@ -515,6 +515,17 @@ def solid_coord(o, spec, p, lo, span):
 DEFAULT_FRAME = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
 
 
+def rates(spec):
+    """`texbake::TexSpec::rates`: how fast the solid reading of a leaf changes along each
+    axis of the texture space; 0 is an axis with no pattern."""
+    _, z, y = spec.get("frame") or DEFAULT_FRAME
+    x = (y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0])
+    long = 1.0 / spec.get("stretch", 1.0)
+    own = {"wave": (0.0, 0.0, long), "rings": (1.0, 1.0, 0.0)}.get(spec["kind"], (1.0, 1.0, long))
+    out = [math.sqrt(sum((own[i] * a[k]) ** 2 for i, a in enumerate((x, y, z)))) for k in range(3)]
+    return [r if r > 1e-6 else 0.0 for r in out]       # the rounding of a right angle
+
+
 def framed_coord(o, spec, p, lo, span):
     """`solid_coord` of a leaf with a `frame:` (`texbake::framed_coord`): the frame
     has the origin `c`, and the axes `a` = (y × z, y, z) with z its normal and y its
