@@ -1617,9 +1617,9 @@ grades the pure-math tier (member sets, per-clip timebase, rest-hold matrices,
 the two files' KEY VALUES. Three known differences make that comparison
 non-trivial rather than merely unwritten:
 
-- Blender keys `max(2, round(T · fps))` frames over `[1/fps, T]`; this writer
-  keys `DEFAULT_KEYS + 1` over `[0, T]`. The curves agree; the sample points
-  do not, so a comparator must resample.
+- Blender keys `n` frames over `[T/n, T]`; this writer keys `n + 1` over
+  `[0, T]`, with the same `n` (`clip_keys`) for one clip. The curves agree; the
+  sample points do not, so a comparator must resample.
 - Blender's `export_optimize_animation_size` DROPS every rest-hold track as
   constant, so the Blender file does not carry the cross-fade contract its own
   `bake_clips` docstring states. This writer keeps them (R2, always emit).
@@ -2903,3 +2903,16 @@ kernels. Op-sem §3.4 says that `@ center` of a Solid is its centroid. Both eval
 call each `Loft` a surface value, and read the middle of its chart. A loft through three
 or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
 `is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.
+
+## Two places do not have the keys at a jump (2026-12-28)
+
+The Rust GLB export writes two keys at a jump of a channel (DECISIONS, "A jump in an exported
+clip is two keys"). Two other places do not:
+
+* **`aitna/bpy/export.py`.** The glTF exporter of Blender samples whole frames at one rate, so
+  a jump inside a clip still slides across one frame. Its clip has no closing key, so the
+  loop point is not wrong. It has no 30° rule either. **Exit:** give the scene one frame for
+  each moment of the timeline, and write the real times into the GLB after the export.
+* **The live view of the IDE.** It draws a line between the samples of the channel tables,
+  so a jump slides across one sample. The staged preview and the export are right.
+  **Exit:** put the jumps beside the tables (`ChannelTracks::browser_json`).

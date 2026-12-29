@@ -2928,7 +2928,8 @@ class Checker:
                 if s.dof_name:
                     joint_chan.add(s.dof_name)
                 if s.dof_expr is not None:
-                    coupled |= refgraph.ref_closure(sd, s.dof_expr)
+                    coupled |= refgraph.ref_closure(sd, s.dof_expr, None,
+                                                    refgraph.fnmap(sd))
         geom = []
         for s in sd.body:
             if not isinstance(s, A.AnimateStmt):
