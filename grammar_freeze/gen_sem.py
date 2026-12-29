@@ -244,9 +244,9 @@ BOUNDARY = [
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: remap(pattern(noise, scale: 4), 0, 1, lo: 0))\n}\n",
      "E-ARG"),
-    ("tex_add_on_normal",
+    ("tex_add_on_emission",
      "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(normal: pattern(noise, scale: 4) + pattern(wave, scale: 3))\n}\n",
+     "  finish p with: material(emission: pattern(noise, scale: 4) + pattern(wave, scale: 3))\n}\n",
      "E-TEX-CHANNEL"),
     ("tex_smoothstep_on_emission",
      "d = shape {\n  part p = cube(1)\n"

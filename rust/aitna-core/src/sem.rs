@@ -10069,10 +10069,10 @@ impl Sem {
                 continue;
             }
             let vt = self.infer(v);
-            if (k == "normal" || k == "emission") && vt.facets.contains(TEX_TREE) {
+            if k == "emission" && vt.facets.contains(TEX_TREE) {
                 self.err(
                     "E-TEX-CHANNEL",
-                    format!("a composed texture on `{k}:` is not realized yet; step 1 realizes base_colour, roughness and metallic"),
+                    format!("a composed texture on `{k}:` is not realized yet; base_colour, roughness, metallic and normal take one"),
                 );
             }
             if MATERIAL_COLOR_CHANS.contains(&k.as_str()) {
@@ -16999,6 +16999,7 @@ mod tests {
             "base_colour: remap(c, 0.2, 0.8)",
             "roughness: t |> smoothstep(0.4, 0.6)",
             "base_colour: mix(c, (0, 0, 0), mask: smoothstep(t, 0.45, 0.55))",
+            "normal: 0.5 * t + 0.25 * t",
         ];
         for chan in clean {
             assert!(codes(&shape(chan)).is_empty(), "{chan}: {:?}", codes(&shape(chan)));
@@ -17013,7 +17014,7 @@ mod tests {
             ("roughness: smoothstep(0.4, 0.6, t)", "E-SORT"),
             ("roughness: smoothstep(t, 0.5, 0.5)", "E-ARG"),
             ("roughness: clamp(t, 0.5)", "E-ARG"),
-            ("normal: t + t", "E-TEX-CHANNEL"),
+            ("emission: t + t", "E-TEX-CHANNEL"),
         ];
         for (chan, code) in refused {
             assert_eq!(codes(&shape(chan)), vec![code], "{chan}");

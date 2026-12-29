@@ -684,12 +684,14 @@ def _tex_tree_scalar_socket(nt, t, bdir, uv_mode="box", uv_name=None):
 
 
 def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None, decal=None):
-    """A TextureDef in the `normal` channel → a Bump node driving the BSDF Normal
+    """A texture in the `normal` channel, a leaf or a composed one → a Bump node driving the BSDF Normal
     (height from the texture's luminance; a cheap tangentless bump, no baked normal
     map needed). A procedural height is a baked image (`_baked_socket`). Silently
     skips if the texture can't be built."""
     if BK.has_pattern(tex):
         col = _baked_socket(nt, tex, "height", uv_mode, bdir, uv_name, decal, "normal")
+    elif isinstance(tex, G.TexOp):
+        col = _tex_tree_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")
     else:
         col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")  # data
     if col is None:
@@ -748,12 +750,11 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
     `decal` is that mark's footprint (`hw`, `hh`) for a baked procedural leaf."""
     mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
     is_tex = _is_tex(mdef.base_colour)
-    # The checker refuses a composed texture on `normal:` and `emission:`
-    # (E-TEX-CHANNEL); a tree that reaches them anyway is refused here, loudly.
-    for chan in ("normal", "emission"):
-        if isinstance(getattr(mdef, chan, None), G.TexOp):
-            raise ValueError(f"a composed texture on `{chan}:` has no Blender graph yet "
-                             f"(E-TEX-CHANNEL)")
+    # The checker refuses a composed texture on `emission:` (E-TEX-CHANNEL); a tree
+    # that reaches it anyway is refused here, loudly.
+    if isinstance(getattr(mdef, "emission", None), G.TexOp):
+        raise ValueError("a composed texture on `emission:` has no Blender graph yet "
+                         "(E-TEX-CHANNEL)")
     keyed = []
     if bsdf is not None:
         if is_tex:
@@ -792,7 +793,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
                         nt.links.new(s, tgt)
             else:
                 keyed.append(_set_input(bsdf, sock_names, val))
-        if isinstance(getattr(mdef, "normal", None), G.TextureDef) and frame is None:
+        if _is_tex(getattr(mdef, "normal", None)) and frame is None:
             _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode, uv_name, decal)
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
