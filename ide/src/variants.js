@@ -261,6 +261,12 @@ export function renderVariants(container, params, overrides, callbacks, options 
   reset.addEventListener("click", callbacks.onResetAll);
   head.append(reset);
   container.append(head);
+  if (options.designs) {
+    const designs = element("p", "variant-designs", options.designs);
+    designs.title = "Each combination of the choices, switches and whole numbers is one design. "
+      + "Two combinations can look the same.";
+    container.append(designs);
+  }
   container.append(element("p", "variant-intro",
     "Explore and randomize parameters. Use LOCK IN to save preview values as source defaults."));
 
