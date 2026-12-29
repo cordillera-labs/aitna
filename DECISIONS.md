@@ -2522,7 +2522,7 @@ today, taken on purpose.
 
 **A constant channel still gets its keys.** Blender's glTF exporter runs with
 `export_optimize_animation_size=True`, which DROPS a property whose sampled
-values never change. This writer always emits `DEFAULT_KEYS + 1` keys per
+values never change. This writer always emits each key of the clip per
 animated property and reports `W-ANIM-DEAD` beside the file instead. Two
 reasons. Blender's "is this constant" epsilon is an undocumented internal
 that drifts between versions, so a port has nothing to reproduce. And the
@@ -5151,6 +5151,8 @@ applies the same rule to the geometry heads of `vocab.OPERANDS` (AF-96) and to t
 paths (AF-97). Alex has not ruled on those one
 by one.
 
+The table `vocab.SIGNATURES` replaces `OPERANDS` ("Nothing is ignored", below).
+
 - **One table** gives the fewest operands, the most, and the legal form that the message shows. The
   checker and the build raise one text, in both kernels.
 - **The subject of a pipe is an operand**, because `x |> f(a)` is `f(x, a)`.
@@ -5399,19 +5401,90 @@ A rule with no subject gives no row, so an empty list means a complete review.
 
 ## `W-DETACH`: shared VOLUME is the evidence of a joint, and exactly one part moves (2026-12-28)
 
-Alex asked for the rule in the Rust core. The Python rule asked `BVHTree.overlap`
-whether two parts are joined. That test runs on f32 and answers a flush contact
-arbitrarily, so no second kernel can reproduce it. Both kernels now read measures
-that they already share: a pair is joined when it interpenetrates at rest by
-`W-OVERLAP`'s measure and threshold, and it is apart when `W-FLOAT`'s contact test
-finds nothing. The contract is the module note of `review/detach.rs`.
+## A pose of the clash sweep has its own meshes (2026-12-28)
 
-- **Flush contact is not a joint (RATIFIED by Alex 2026-12-28).** A lift that stands
-  on the floor leaves it by design, and a correct model must reach zero warnings. The
-  seat law supports the test: it gives a seated part a specific depth in its host.
-- **The rule belongs to the tier.** Python ran it only for `--geo-check intensive`,
-  the old name of `animation`, and only when no joint moved. It now runs at both
-  motion tiers, for every geometry channel.
+**Ruled:** a false collision warning is not acceptable. A fix must not hide a real one. So
+when a param feeds the geometry AND a joint, `W-CLASH` builds the parts again at each pose
+(AF-64). It does not leave the param out of the sweep.
+
+The sweep moved the joint to the new size and kept the meshes of the default size. A car
+that travels `turn * reach` then went through a wall that the program puts at `reach`.
+
+THE BASELINE IS IN THE SAME MODEL. A pose of the domain box is compared with the sizes held
+and the other drivers at rest. A seat that gets deeper with the size is therefore silent. A
+param that is a size and the only motion of a pair has no such rest, and a declared
+animation is motion. There the baseline has the new meshes at the DOFs of the review, so a
+stroke that stretches a hose still clashes. The contract is in `review/clash.rs`.
+
+THE COST is counted per shape of a part, not per pose. Over the 328 corpus and library files
+the mechanism review took the same time (260 s and 261 s of one core). The harbor crane is
+the one file that got slower, from 10.5 s to 17 s: with AF-36 its sizes are swept for the
+first time, and 2546 part shapes are built. No limit on the number of sizes is set. An asset
+with a slow part whose size also drives a joint would need one, and the review must then
+name what it left out in `not_run`.
+
+## The keys of an exported clip follow its length (2026-12-28)
+
+**Ruled:** the author can set the number of keyframes, in the command line and in the IDE.
+
+`rigmath::clip_keys` is the one rule, and `aitna/rigmath.py::clip_keys` is its twin. An
+export takes 24 keys for each second of a clip, and 24 at least. `--keys-per-second N`
+changes the rate and keeps the minimum. `--keys N` is an exact count for each clip. The two
+together are refused. The wasm exporter takes the same option as JSON, and the Blender
+exporter has the same flags. A clip has 2400 keys at most (100 s at the default rate), and
+`W-ANIM-KEYS` names a clip that the limit cuts. The key that closes the loop comes on top,
+and so do the keys of the jumps (next entry).
+
+A RATE ALSO KEEPS EACH TURN BELOW 30° (2026-12-28). A player turns the short way, so above
+180° between two keys it turns backward, and an eased turn is wrong well before that. The
+bake multiplies the keys of a clip until no joint turns more than 30° between two of them.
+Three corpus conveyors, `block_and_tackle` and `solar_concentrator` need it. An exact count
+stays as the author gave it.
+
+A RATE GOES UP TO THE GRID when that costs a quarter more at most. The grid is the least
+count with a key on each extreme of each channel: a `pingpong` with `c` cycles turns at
+`(2k + 1) / 2c` of the loop. An exact count is never changed.
+
+THE LIVE VIEW KEEPS 24. A build session bakes `PREVIEW_KEYS` for a clip of any length, with
+no search for a jump: the search held the motion of `solar_concentrator` back. The session, and
+the view plays the channel tables. The export and the staged preview run on a worker of
+their own, so a long export does not hold an edit.
+
+What the default costs, over the 88 corpus and gallery assets with a clip: the files grow
+from 35.8 MB to 37.5 MB in total, the median clip goes from 24 to 72 keys, and the harbor
+crane from 24 to 576. The time hardly grows, because one compile gives the rests at all the
+keys (#83): the crane exports in 4.6 s at 24 keys per second, 4.4 s at 12 and 5.9 s at 60.
+
+WHY 24 AND NOT 12. Over 80 assets with a continuous motion, against 60 keys per second, the
+largest error is 0.70 % of the size of the asset at 24, 1.36 % at 12 and 2.45 % at 8 (median
+0.003 %, 0.013 % and 0.031 %). The time and the size give no reason to take less.
+
+## A jump in an exported clip is two keys (2026-12-28)
+
+**Ruled:** at a jump of a channel the clip has one key with the value before and one with
+the value after, as close in time as f32 key times permit. The rule reads the denotation and
+no threshold on the sampled motion (AF-112).
+
+- **The end of a loop.** The closing key has the value at the END of the domain, not the one
+  at its start. Where both are one pose (a full turn) nothing changes. Where they differ the
+  player jumps at the loop point, which is what `loop` says.
+- **Inside a clip** a jump can be in three places only: a `loop` that starts its next cycle, a
+  function that changes its branch, and a corner of a `travel` rail. `branch.rs` notes the
+  branch that each `mod`, `floor`, `ceil`, `tan`, `atan2`, comparison and stepped ease takes.
+  Where two neighbour keys have different notes, `anim.rs::find_jumps` cuts the stretch
+  between them down to neighbouring f64 moments and compares the poses there. A continuous
+  motion has one pose at that distance, whatever its speed.
+- **A rail corner** counts from 30° up. A smaller one is a facet of a sampled curve, and a
+  line through it is nearer to the curve.
+- `hash` and `rand` are noise, so they note nothing.
+
+The largest error of the twelve assets that change, in % of their size, against a clip with 240 keys per
+second: `belt_curve` 91 to 2.3, `cleat_belt` 51 to 0, `orbital_dock` 41 to 0.04,
+`conveyor_straight` 41 to 0, `gantry_dolly` 40 to 0.005, `block_and_tackle` 79 to 0.8,
+`planetary_gearbox` 15 to 0, `conveyor_tee` 15 to 0, `hexapod` 10 to 0.008, `conveyor_curved`
+7.7 to 0.9, `solar_concentrator` 0.39 to 0.06 (from the 30° rule), `radar_sentry` 0.004 to 0.
+The other 97 of 109 animated assets export the same bytes. The search costs under 1.5 s for
+each asset but `block_and_tackle`, which goes from 0.1 s to 3 s: 13 links on one rail.
 
 ## The kernel's own output skips the crossing test, and a review rule reports it (RATIFIED by Alex 2026-12-28)
 
@@ -5471,7 +5544,7 @@ next (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
 - **Only the session reads it.** The one-call entries, the CLI and the review realize each
   part. The review measures each boolean as it runs, so a hit would hide a crossing.
 
-## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28, NOT BUILT)
+## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28)
 
 A facet count that an author writes is a form, not a detail level. An author can want a
 bevel of exactly three flat cuts, as on a gem.
@@ -5485,6 +5558,10 @@ bevel of exactly three flat cuts, as on a gem.
 WHY: today a `bevel` with more than one segment is shaded smooth, so the count means a
 rough arc in one reading and flat faces in the other. This keeps the rider of 2026-08-15
 that an authored count is denotation. No program in `aitna/` writes a count.
+
+BUILT 2026-12-28 for `bevel` and `round`; the detail options of the export are not built. On the wire a
+`Bevel` with more than one flat cut has `faces: "flat"` (IR 7.0). The flat faces of a `bevel` meet
+in a mitre, and the arcs of a `round` meet in a ball. No argument chooses the corner.
 
 **An export with no option keeps today's detail.** A lower detail and a higher detail are
 both options. The merge of meshes is a separate option, off by default, and it combines
@@ -5507,3 +5584,81 @@ plane of the scene. BUILT 2026-12-28.
 - **`W-FLOAT` stays a warning.** Of the 46, 25 are probes that lay out loose pieces.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
+
+## A bevel belongs to its operand, and `made:` selects it (RULED by Alex 2026-12-28)
+
+A `bevel` after a boolean makes faces that lie on no operand. Rust gave them to nobody, so they kept
+the finish of the part. Blender gave each one to the face on one side of the edge, and the side
+changed with the pose of the part and with the order of the operands (AF-136).
+
+- **The default.** The faces that a `bevel` or a `round` makes belong to the operand whose edge they
+  replace, so `faces from X` includes them. "By default I would assume the cut faces get the same
+  texture and you use a cut selector if you want them different."
+- **Between two operands the FIRST one wins**: the left side of a boolean, the first item of a
+  `weld`. A corner takes the first operand around its vertex. The order of the source is the one
+  order that a pose, a param and a kernel do not change.
+- **The selector is `made:`**, with the words `bevel` and `round`: `faces(s, made: bevel)`,
+  `faces from raw(made: bevel)`. It combines with `normal:`. Another word is `E-ARG`, and a filter
+  that matches no face is `W-FINISH-EMPTY`.
+- **How it is stored.** A new face has the id `made_id(owner, op)`, one number that names both. The
+  provenance layer keeps one number per face through a boolean, so no second layer is necessary.
+  `faces from X` matches the ids of X and the ids made on them.
+- **The wire.** A provenance target gets the optional key `made`, in IR 7.0 and not in a new major. A
+  reader that ignores it paints the whole operand, which is a wrong render, so the rule asks for a
+  major. But no release holds 7.0: the last one, `cli-v0.1.0` of 2026-10-18, is older than IR 4.0.
+  Incompatible changes gather in one major before it ships, as for 4.0. The major closes with the CLI
+  release 0.2.0, so a later key of this kind needs 8.0. A reader refuses an unknown word.
+- **Not covered.** The seam of `weld(fillet:)` and the blend of `smoothmin` come from a remesh, which
+  drops the operands. `made:` has no word for them.
+
+No corpus asset changed: the finishes of all 334 files have the same areas as before.
+
+## Nothing is ignored: one table of arguments, and full words for sizes (RATIFIED by Alex 2026-12-28)
+
+Alex: "Silent ignore is awful [...] should be rejecting bad unknown keywords." This replaces the
+table of AF-96, which counted operands only.
+
+- **One table, `vocab.SIGNATURES`.** A row gives the operands, the options, the clauses and the legal
+  form of one built-in head. `gen_signatures.py` writes the Rust twin. A head with no row is an error
+  in a test, so a new head cannot start as silent.
+- **One gate, before the branch of the head**, in both checkers and both builds. An unknown name, a
+  surplus operand, an unknown clause, or one value given twice is `E-ARG`. The message gives the
+  legal names and the nearest one.
+- **The same rule for a user `fn` and a `shape`**, by name and by position (AF-114). A `let` or a
+  `part` that gets arguments is `E-CALL`, also when all of them have names.
+- **The rule has a test.** For each row, a generated test makes the wrong calls, as a call and
+  through a pipe. For each listed name it makes two calls that differ in that name alone, and the
+  results must differ. So the table cannot list a name that no kernel reads.
+- **`x |> f(a)` IS `f(x, a)`, for every head.** The builds had a second list of heads for the pipe. In
+  it `a |> weld(b)` lost `b`, and `p |> sweep() along r` lost the sweep.
+- **`corner:` and `taper:` of `bevel` and `round` are gone.** The spec listed them since the first
+  version, and no kernel ever read them. A bevel has one corner form, the one that the realizers
+  build. To accept a word and build the same shape is the defect that this ruling forbids. If a
+  second corner form comes, the name comes back with it.
+- **`min` and `max` read every argument** (AF-100). Alex: "The max issue is severe and should be fixed
+  before 0.2." They take two or more numbers. The constant folds of the checkers read them all too,
+  so a lint and the build decide on one value.
+- **A list is the only operand of `stops` and `skin`.** `stops([0, 1], 0.5)` lost the `0.5`.
+- **One value has one name in a call.** `edges(direction:, normal:)`, `mirror(axis:, normal:)` and
+  `pivot(about:, normal:)` used one of the two and dropped the other. `planar` takes `normal:` only.
+
+**The names of sizes are full words.** Alex: "The size name changes are approved. And both forms of
+hull syntax should work."
+
+- `quad` and `rect` take `width:` and `height:`, not `w:` and `h:`. `cone` takes `radius_base:` and
+  `radius_top:`, not `r_base:` and `r_top:`. An old name is `E-ARG`, and the message gives the new one.
+- New names: `extrude(height:)`, `thicken(thickness:)`, `shell(thickness:)`, `offset(distance:)`,
+  `revolve(angle:)`. The position stays legal. Both at once is `E-ARG`.
+- The wire keeps its own parameter names (`w`, `r0`), so the IR does not change.
+- `hull(a, b, …)` is legal beside `hull([a, b])`, as `weld` has both forms.
+- `size_rename.py` renames a source file and keeps its lines.
+
+**A `strut` is a profile and a thickness.** Ruled by Alex on AF-153: "yes to both, [...] strut uses
+the thickness".
+
+- `strut(box, t)` and `strut(cyl, t)` build a member of the thickness `t`. The cheatsheet had this form,
+  and both kernels ignored `t`.
+- A profile other than `box` or `cyl` is `E-ARG`. It was a box, without a message.
+- A call as the profile is `E-ARG`, and the message names `strut(cyl, <thickness>)`. Alex: "yes, make
+  the strut form an error". `strut(cyl(r, t))` used `t` and dropped `r`.
+- The profile is a word, as it is written. So `let v = cyl(r, t)` and `strut(v)` is `E-ARG` too.

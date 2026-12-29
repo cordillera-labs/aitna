@@ -1,0 +1,39 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "sill"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "drum",
+    "gem",
+    "post",
+    "rail",
+    "sill"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/bevel_cuts_probe.aitna",
+  "shape": "bevel_cuts_probe",
+  "tier": "animation"
+}

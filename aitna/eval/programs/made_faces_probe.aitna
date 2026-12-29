@@ -1,0 +1,26 @@
+# The faces that a `bevel` or a `round` makes (op-sem §10). They belong to the operand whose
+# edge they replace, and to the FIRST one between two operands. `made:` selects them alone.
+#
+#   block   `faces from body` has its chamfers and the rim of the bore; the top rim of the
+#           boss is `faces from boss(made: bevel)`, and its seam with the body stays red.
+#   lens    the same with `round`, and `made:` on the part itself.
+#   tile    `made:` together with `normal:`: the chamfer of one edge.
+made_faces_probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.1, 0.1))
+  let green: Material = material(base_colour: (0.1, 0.7, 0.1))
+  let steel: Material = material(base_colour: (0.6, 0.62, 0.65), metallic: 1)
+  let body: Solid = cube((1, 0.8, 0.4))
+  let boss: Solid = cyl(0.25, 0.5) |> move((0, 0, 0.3))
+  let bore: Solid = cyl(0.12, 3)
+  part block = ((body ∪ boss) ∖ bore) |> bevel(0.03)
+  part lens = ((cube((0.6, 0.6, 0.3)) ∪ cyl(0.2, 0.6)) |> round(0.04)) |> move((1.2, 0, 0))
+  part tile = cube((0.6, 0.6, 0.2)) |> bevel(0.05) |> move((2.2, 0, 0))
+  surface rims = faces(lens, made: round)
+  finish block with: green
+  finish (faces from body) with: red
+  finish (faces from boss(made: bevel)) with: steel
+  finish lens with: green
+  finish rims with: steel
+  finish tile with: green
+  finish (faces(tile, normal: (0, -1, 1), made: bevel)) with: steel
+}

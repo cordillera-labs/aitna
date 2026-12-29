@@ -1,0 +1,36 @@
+# A heavy rectangular clear-glass paperweight with gem-cut edges, on a thin dark felt pad.
+# Units are metres.
+
+glass_paperweight = shape {
+  param glass_width:  distance in 0.08..0.14    = 0.11
+  param glass_depth:  distance in 0.055..0.09   = 0.072
+  param glass_height: distance in 0.025..0.045  = 0.034
+  # The width of the cut across each edge of the glass.
+  param cut_width:    distance in 0.003..0.008  = 0.006
+  param pad_thickness: distance in 0.001..0.004 = 0.002
+  # The distance from the side of the glass to the side of the pad.
+  param pad_inset:    distance in 0.008..0.012  = 0.009
+
+  where cut_width < pad_inset
+
+  let clear_glass: Material = material(base_colour: (0.93, 0.97, 0.96), metallic: 0.0,
+    roughness: 0.02, transmission: 0.97, ior: 1.52)
+  let dark_felt: Material = material(base_colour: (0.018, 0.02, 0.026), metallic: 0.0, roughness: 1.0,
+    normal: (texture(pattern: noise, pitch: 0.0008, range: (0, 0.15))))
+
+  part pad = box(
+    (-(glass_width / 2 - pad_inset), -(glass_depth / 2 - pad_inset), 0),
+    (glass_width / 2 - pad_inset, glass_depth / 2 - pad_inset, pad_thickness))
+
+  # The base of the block is at its local origin, so that `attach` seats it flush.
+  # `segments: 3` makes exactly three flat facets, with sharp lines, across every edge.
+  part block = box(
+      (-glass_width / 2, -glass_depth / 2, 0),
+      (glass_width / 2, glass_depth / 2, glass_height))
+    |> bevel(cut_width, segments: 3)
+
+  attach block to:(planar(normal: (0, 0, 1)) on pad) at:(0.5, 0.5)
+
+  finish pad with: dark_felt
+  finish block with: clear_glass
+}

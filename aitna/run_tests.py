@@ -316,7 +316,7 @@ shapes = shape {
   part a = cyl(0.3, 1)  # positional (compact)
   part b = cyl(radius: 0.3, height: 1) |> move((1, 0, 0))  # colon-named (clear)
   part c = cyl(r, 1) |> move((2, 0, 0))  # variable `r`, positional
-  part d = cone(r_base: 0.5, height: 1.2, r_top: 0.2) |> move((3, 0, 0))  # named, any order
+  part d = cone(radius_base: 0.5, height: 1.2, radius_top: 0.2) |> move((3, 0, 0))  # named, any order
   part e = box(min: (-0.1, -0.1, 0), max: (0.1, 0.1, 0.4)) |> move((4, 0, 0))
 }
 """
@@ -707,7 +707,7 @@ fancy = shape {
   let body: Solid = box((0, 0, 0), (1, 1, 2))
   # directional edge family → selective chamfer with corner/taper policy
   let verticals = edges(body, direction: (0, 0, 1))
-  part b = body |> bevel(verticals, radius: 0.03, corner: mitre, taper: 0.1)
+  part b = body |> bevel(verticals, radius: 0.03, segments: 3)
   # face family filter, and a provenance set narrowed by axis
   let caps = faces(body, normal: (0, 0, 1))
   let notch: Solid = cyl(0.2, 0.5) |> move((0.5, 0.5, 1.5))
@@ -725,12 +725,13 @@ rigging = shape {
   let left: Path = ribbon.left_rail
   let right: Path = ribbon.right_rail
   part deck = ribbon |> thicken(0.02)
-  # @ center derives a parameter-robust anchor to disambiguate a sphere cap
+  # @ center derives a parameter-robust anchor
   let blk: Solid = cube(2)
   let ball: Solid = sphere(0.6) |> move((1, 0, 0))
   let dome: Solid = blk ∩ ball
-  let cap: Surface = spherical(center: ball @ center) on dome
+  let cap: Surface = spherical on dome
   part p = dome
+  part dot = sphere(0.05) |> move(ball @ center)
 }
 """
 
@@ -1033,7 +1034,7 @@ asset = shape {
 }
 """)
 
-NEG["r7 loose pipe: unparenthesized piped operand fails LOUD"] = ("E-SORT", """
+NEG["r7 loose pipe: unparenthesized piped operand fails LOUD"] = ("E-ARG", """
 asset = shape {
   part p = cube(0.3) |> move((0, 0, 1)) ∪ sphere(0.2)
 }
@@ -1179,6 +1180,31 @@ asset = shape {
 }
 """
 
+NEG["E-ARG only `sweep` follows a path: `linear … along p of {…}`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = linear(count: 5) along p of { cube(0.02) }
+}""")
+NEG["E-ARG only `sweep` follows a path: `linear … along (p @ a..b) of {…}`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = linear(count: 5) along (p @ 0.2..0.8) of { cube(0.02) }
+}""")
+NEG["E-ARG only `sweep` follows a path: `grid … of {…} along p`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = grid(rows: 2, cols: 2) of { cube(0.02) } along p
+}""")
+NEG["E-ARG only `sweep` follows a path: `mirror … along p`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = mirror(axis: x) along p of { cube(0.02) }
+}""")
+NEG["E-ARG only `sweep` follows a path: `extrude … along p`"] = ("E-ARG", """
+asset = shape {
+  let p: Path = segment((0, 0, 0), (1, 0, 0))
+  part a = extrude(disc(0.1), 0.2) along p
+}""")
 NEG["E-ARG map refuses an `on S` clause"] = ("E-ARG", """
 asset = shape {
   part slab = box((-1, -1, -0.12), (1, 1, 0.12))
@@ -1507,6 +1533,20 @@ rig = shape {
   let cube: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))
   part a = sphere(1) ∪ cube
   finish (faces from cube(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))
+}
+"""
+
+# `made:` selects the faces that an op made on an edge (AF-136)
+POS["faces_made_by_a_bevel"] = """
+rig = shape {
+  let raw: Solid = cube(1)
+  part a = (raw ∖ cyl(0.2, 3)) |> bevel(0.05)
+  let red: Material = material(base_colour: (0.8, 0.2, 0.2))
+  let rims = faces from raw(made: bevel)
+  finish (faces(a, made: bevel)) with:red
+  finish (faces(a, normal: (0, 0, 1), made: bevel)) with:red
+  finish (faces from raw(normal: (0, 0, 1), made: round)) with:red
+  finish rims with:red
 }
 """
 
@@ -1876,6 +1916,10 @@ for _why, _layout in [("grid", "grid(rows: 101, cols: 100, gap: 1)"),
 thing = shape {{
   part a = {_layout} of {{ cube(0.1) }}
 }}
+""")
+NEG["E-ARG a list beside a value: stops"] = ("E-ARG", """
+let v = [0, 1]
+let e = stops(v, 0.5)
 """)
 POS["an array at the copy limit"] = """
 thing = shape {
@@ -2315,6 +2359,26 @@ thing = shape {
 }
 """)
 
+for _w, _e in (("a count on a round", "round(0.05, segments: 3)"),
+               ("cuts on a round", "round(0.05, cuts: 3)"),
+               ("a taper on a bevel", "bevel(0.05, taper: 0.1)"),
+               ("a taper on a round", "round(0.05, taper: 0.1)"),
+               ("a mitre on a round", "round(0.05, corner: mitre)"),
+               ("a corner that no kernel makes", "bevel(0.05, corner: sphere)")):
+    NEG["E-ARG " + _w] = ("E-ARG", f"g = shape {{\n  part p = cube(1) |> {_e}\n}}\n")
+NEG["E-ARG made: takes the name of an op"] = ("E-ARG", """
+rig = shape {
+  part a = cube(1) |> bevel(0.05)
+  finish (faces(a, made: chamfer)) with: material(base_colour: (1, 0, 0))
+}
+""")
+NEG["E-ARG made: on a provenance operand"] = ("E-ARG", """
+rig = shape {
+  let raw: Solid = cube(1)
+  part a = raw |> bevel(0.05)
+  finish (faces from raw(made: weld)) with: material(base_colour: (1, 0, 0))
+}
+""")
 NEG["E-SORT faces from a non-solid"] = ("E-SORT", """
 thing = shape {
   part p = faces from disc(0.5)
@@ -2846,7 +2910,31 @@ t = shape {
 }
 """)
 
-NEG["E-SORT rotation still refuses named args other than about:"] = ("E-SORT", """
+NEG["E-ARG strut takes the profile box or cyl"] = ("E-ARG", """
+t = shape {
+  let a = ring(count: 3, radius: 1)
+  part p = connect(a, a) with strut(sphere(0.05))
+}
+""")
+
+for _nm, _spec in (("a cyl", "cyl(0.02, 0.06)"), ("a box", "box(0.1)"), ("a name", "v"),
+                   ("a number", "0.1")):
+    NEG[f"E-ARG strut takes a word, not {_nm}"] = ("E-ARG", f"""
+t = shape {{
+  let a = ring(count: 3, radius: 1)
+  let v = cyl(0.02, 0.06)
+  part p = connect(a, a) with strut({_spec})
+}}
+""")
+
+NEG["E-ARG connect takes a strut"] = ("E-ARG", """
+t = shape {
+  let a = ring(count: 3, radius: 1)
+  part p = connect(a, a) with cyl(0.05, 1)
+}
+""")
+
+NEG["E-ARG rotation refuses named args other than about:"] = ("E-ARG", """
 t = shape {
   part p = cube(0.2) |> rotz(0.3, pivot: (1, 0, 0))
 }
@@ -2911,6 +2999,19 @@ console = shape {
 """
 # a FLAT XY prim (disc/quad/ngon/flat polygon) revolved directly about +Z lathes a flat
 # washer — steer to a polyline/catmull generatrix in the XZ plane.
+LINT["the default up of a pivot turns the part"] = ("W-SEAT-TURN", """
+g = shape {
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  joint j = hinge a to:pivot((0, 0, 0.2)) -> q: angle in 0..1 rest: 0
+}
+""")
+LINT["a named frame with no up turns the part"] = ("W-SEAT-TURN", """
+g = shape {
+  let root: Frame = frame(origin: (0, 0, 0.2), normal: (0, 0, 1))
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  joint j = hinge a to:root -> q: angle in 0..1 rest: 0
+}
+""")
 LINT["bevel of a flat region has no effect"] = ("W-BEVEL-FLAT", """
 g = shape {
   part p = quad(1) |> bevel(0.1) |> extrude(0.1)
@@ -2983,6 +3084,8 @@ for _nm, _call in (
         ("a map", "map(4) of { i: index -> disc(0.1) |> move((i, 0, 0)) }"),
         ("a linear", "linear(4, (w, 0, 0)) of { disc(0.1) }"),
         ("an arc", "[disc(1), arc((0, 0, 0), 2, 0, 1)]"),
+        ("a mirror by position", "mirror(x) of { disc(0.1) |> move((1, 0, 0)) }"),
+        ("operands by name", "[plane(size: 1), arc(center: (0, 0, 0), radius: 2, a0: 0, a1: 1)]"),
         ("a hull", "hull([disc(1), disc(1) |> move((1, 0, 0))])"),
         ("a name", "ends")):
     POS[f"a flat hull: {_nm}"] = _HULL.format(_call, " |> extrude(0.1)")
@@ -3195,6 +3298,13 @@ scanner = shape {
   animate spin loop
   animate tilt pingpong
   part head = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2)) |> rotx(tilt) |> rotz(spin)
+}
+""")
+LINT["where false by the third number of max (W-WHERE-REST)"] = ("W-WHERE-REST", """
+thing = shape {
+  param w: length in 0..1 = 0.5
+  where max(0.1, 0.2, w) < 0.4
+  part a = cube(w)
 }
 """)
 LINT["where constraint false at rest defaults (W-WHERE-REST)"] = ("W-WHERE-REST", """
@@ -3728,6 +3838,11 @@ wallface = shape {
 NO_IMPROVE["I-HOLLOW an off-centre contained cut stays silent even with literal box corners"] = ("I-HOLLOW", """
 wallface = shape {
   part panel = box((-1, -0.5, 0), (1, 0.5, 1)) ∖ box((0.2, -0.3, 0.2), (0.6, 0.3, 0.6))
+}
+""")
+NO_IMPROVE["I-HOLLOW the third number of max makes a through-cut"] = ("I-HOLLOW", """
+wallface = shape {
+  part panel = box((-1, -1, -1), (1, 1, 1)) ∖ box((-0.5, -0.5, -0.5), (0.5, 0.5, max(0.1, 0.2, 3)))
 }
 """)
 NO_IMPROVE["about: silences I-PIVOT (any value)"] = ("I-PIVOT", """
@@ -4293,6 +4408,22 @@ hatch = shape {
   anchor hinge_axis = axis(segment((0, 0, 0), (0, 0, 0.6)))
   joint swing = hinge door to:hinge_axis -> a: angle in 0..1.2 rest: 0
   animate a loop
+}
+""")
+NO_LINT["an up, an axis, one axis of a frame, a stacked joint and a tilted normal are no silent turn"] = (
+    "W-SEAT-TURN", """
+g = shape {
+  let root: Frame = pivot((0, 0, 0.2))
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  part b = box((0, 1, 0), (1, 1.1, 0.1))
+  part c = box((0, 2, 0), (1, 2.1, 0.1))
+  part d = box((0, 3, 0), (1, 3.1, 0.1))
+  part e = box((0, 4, 0), (1, 4.1, 0.1))
+  joint ja = hinge a to:frame(origin: (0, 0, 0.2), normal: (0, 0, 1), up: (0, 1, 0)) -> qa: angle in 0..1 rest: 0
+  joint jb = hinge b to:axis((0, 0, 1)) -> qb: angle in 0..1 rest: 0
+  joint jc = hinge c to:root.normal -> qc: angle in 0..1 rest: 0
+  joint jd = hinge d on ja to:root -> qd: angle in 0..1 rest: 0
+  joint je = hinge e to:pivot((0, 0, 0), about: (0, 1, 0)) -> qe: angle in 0..1 rest: 0
 }
 """)
 NO_LINT["bevel after extrude cuts the solid"] = ("W-BEVEL-FLAT", """

@@ -31,7 +31,7 @@
     "cobbles": {
       "slots": [
         {
-          "area": 2.8482518,
+          "area": 2.84726943,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 2.8482518
+      "total_area": 2.84726943
     }
   },
   "shape": "cobble_tile"

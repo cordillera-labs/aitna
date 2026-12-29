@@ -1,0 +1,40 @@
+# A small desk with one handle-less drawer. Metres, Z-up, the front of the desk faces -Y.
+# The drawer front has a finger pull: the middle third of its top front edge is rounded.
+
+let oak: Material = material(base_colour: (0.36, 0.19, 0.08), roughness: 0.55)
+let pine: Material = material(base_colour: (0.55, 0.36, 0.18), roughness: 0.7)
+
+desk_drawer_front = shape {
+  param pull_radius: distance in 0.008..0.02 = 0.016
+  param drawer_travel: distance in 0.15..0.32 = 0.3
+
+  # Fixed carcass
+  part top = box((-0.6, -0.3, 0.72), (0.6, 0.3, 0.75)) |> bevel(0.002)
+  part end_panels = mirror(axis: x) of { box((0.55, -0.27, 0), (0.58, 0.27, 0.72)) }
+  part back_panel = box((-0.55, 0.23, 0.35), (0.55, 0.25, 0.72))
+
+  # Drawer hangers: a cheek under the top, with a ledge that carries the drawer side
+  let cheek: Solid = box((0.283, -0.26, 0.597), (0.301, 0.18, 0.72))
+  let ledge: Solid = box((0.258, -0.26, 0.597), (0.29, 0.18, 0.607))
+  part hangers = mirror(axis: x) of { cheek ∪ ledge }
+
+  # Drawer front: the top edge stays 25 mm below the desk top, to give room for fingers
+  let front_board: Solid = box((-0.305, -0.29, 0.595), (0.305, -0.268, 0.695))
+  let pulled_front: Solid = front_board |> round(((∂ (planar(normal: (0, 0, 1)) on front_board)) ∩ (∂ (planar(normal: (0, -1, 0)) on front_board))) @ (1/3)..(2/3), radius: pull_radius)
+
+  # Drawer tray behind the front, built in the closed position
+  let tray_left: Solid = box((-0.27, -0.27, 0.607), (-0.258, 0.15, 0.672))
+  let tray_right: Solid = box((0.258, -0.27, 0.607), (0.27, 0.15, 0.672))
+  let tray_floor: Solid = box((-0.27, -0.27, 0.607), (0.27, 0.15, 0.615))
+  let tray_back: Solid = box((-0.27, 0.138, 0.607), (0.27, 0.15, 0.672))
+
+  part drawer = pulled_front ∪ tray_left ∪ tray_right ∪ tray_floor ∪ tray_back
+
+  anchor drawer_rail = segment((0, 0, 0), (0, -drawer_travel, 0))
+  joint drawer_slide = slide drawer to:drawer_rail -> pull: ratio in 0..1 rest: 0
+  animate drawer_slide pingpong period: 4 ease: sine.inOut
+
+  finish all with: oak
+  finish drawer with: pine
+  finish (faces from pulled_front) with: oak
+}

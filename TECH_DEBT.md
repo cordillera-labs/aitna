@@ -89,22 +89,19 @@ coerce exactly three positional scalars to `(x, y, z)`; the lone-arg form
 (`point((x,y,z))` / `point(pos)`) is unchanged. Locked by `eval_geo`'s
 `flat_point_args_coerce_like_the_tuple_form` + `anchor_probe` (which now authors the
 flat form, so the whole differential covers it byte-exact). Other flat counts
-(`point(0,0)`, `point(0,0,1,2)`) still fall to the lone-arg `_v3` path — no NEW
-silent trap introduced, but not validated either (the checker does not arity-check
-`point` at all).
+(`point(0,0)`, `point(0,0,1,2)`) are `E-ARG` since 2026-12-28 (`vocab.SIGNATURES`).
 
 **Still debt:**
 - Q1 is unimplemented for every OTHER vector head (`move`, `scale`, `cube`, …) —
   they require the explicit tuple (they `E-ARG` on the flat form).
-- The checker accepts any `point` arity clean; ideally it validates "1 vector or 3
-  scalars" and rejects `point(0, 0)` loudly (with matching Rust `sem::check`).
 
 **Exit — SEQUENCED (agreed 2026-07-24). The general fix splits in two with different
 timing/risk; do NOT do it as one corpus-wide pass, and there is NO forcing function
 (`point`'s silent trap is closed; every other head fails loud), so this is
 schedule-when-convenient.**
 
-1. **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
+1. **DONE 2026-12-28: `vocab.SIGNATURES` is that table (DECISIONS, "Nothing is ignored").**
+   **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
    S3 retirements settle so it doesn't collide with in-flight gate retargets).**
    Consolidate the scattered per-head arity/sort checks into ONE table-driven
    validator keyed on the SAME param spec the evaluator reads (`vocab.PRIM_PARAMS` /
@@ -1377,32 +1374,19 @@ and its readers, or move `Piece` out of the serde tier. Until then the Cargo.tom
 claim that the default build proves the front end stands alone is false, and
 `cargo test` cannot catch it (the self dev-dependency unifies the feature in).
 
-## The round's vertex patch reproduces Blender's SURFACE, not its parameterisation (2026-08-03)
+## The facets of a ball corner are fitted to Blender, not derived (2026-08-03, 2026-12-29)
 
-`bevel.rs` builds a `round`'s corner as a patch on the sphere of radius `w`
-about the vertex incentre. That surface is MEASURED, exactly: every one of the
-19 vertices of Blender 5.2's corner patch on a size-2 cube at width 0.2 and
-segments 4 is exactly 0.2 from `(0.8, 0.8, 0.8)`.
+Where all the edges of a corner are round, both kernels put facets on one ball of radius `w`. Each vertex of both
+is on that ball (`bevel_cuts.rs` holds it for 2 to 9 steps). Two choices of the facets do not enclose one volume, so
+the choice has a measured cost. Until 2026-12-29 the port used a fan, and about 18 corpus parts were outside the
+tolerances. `bevel.rs::emit_blocks` now has the count of facets of Blender, in the same blocks, and one constant,
+`PULL` = 0.48, for the place of the inner lines. It is FITTED to measured vertices. The volume of a corner agrees to
+3e-4 of `w³`, and a vertex is up to 0.02 `w` from the one of Blender, along the ball.
 
-What the port does NOT reproduce is Blender's ADJ parameterisation of that
-patch — three `3x3` blocks meeting at the sphere point in the mean direction,
-12 quads in all. Two inscribed polygonisations of one spherical cap do not
-enclose the same volume, so the choice of density is a measured trade: a
-`segments`-deep concentric fan lands 1.6e-4 relative OVER the reference's
-7.787069096552, and a `segments/2`-deep one 5.0e-5 UNDER it. The port ships
-`segments/2`, which is Blender's own block depth.
+**Cost:** ten entries of `KNOWN_DIVERGENCES` went. A round with a large `w` for the size of its part can still pass
+1e-4 in volume.
 
-**Cost:** about 18 corpus parts sit just outside the ε gate's volume and
-sampled-distance tolerances — 1e-5 to 5e-4 relative in volume, up to 3e-3
-absolute in a probe distance. `agent-plans/2026-08-03-realizer-port.md`
-Part 6 step 5 lists them by name.
-
-**Exit:** recover the ADJ block parameterisation from measurement. The
-boundary and the centre are already known exactly; what is missing is the rule
-for each block's interior points. A Coons patch on the direction sphere and a
-normalised mean of the four neighbours both land ~1e-3 off the measured
-`(0.878455, 0.878455, 0.966402)`, so the rule is neither. Until it is
-recovered, the residual is a reviewed number, not a hidden one.
+**Exit:** none is needed while each vertex is on the ball. Do not fit further constants.
 
 ## A chamfer on a BOOLEAN result drifts from the reference (2026-08-03)
 
@@ -1617,9 +1601,9 @@ grades the pure-math tier (member sets, per-clip timebase, rest-hold matrices,
 the two files' KEY VALUES. Three known differences make that comparison
 non-trivial rather than merely unwritten:
 
-- Blender keys `max(2, round(T · fps))` frames over `[1/fps, T]`; this writer
-  keys `DEFAULT_KEYS + 1` over `[0, T]`. The curves agree; the sample points
-  do not, so a comparator must resample.
+- Blender keys `n` frames over `[T/n, T]`; this writer keys `n + 1` over
+  `[0, T]`, with the same `n` (`clip_keys`) for one clip. The curves agree; the
+  sample points do not, so a comparator must resample.
 - Blender's `export_optimize_animation_size` DROPS every rest-hold track as
   constant, so the Blender file does not carry the cross-fade contract its own
   `bake_clips` docstring states. This writer keeps them (R2, always emit).
@@ -2903,3 +2887,16 @@ kernels. Op-sem §3.4 says that `@ center` of a Solid is its centroid. Both eval
 call each `Loft` a surface value, and read the middle of its chart. A loft through three
 or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
 `is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.
+
+## Two places do not have the keys at a jump (2026-12-28)
+
+The Rust GLB export writes two keys at a jump of a channel (DECISIONS, "A jump in an exported
+clip is two keys"). Two other places do not:
+
+* **`aitna/bpy/export.py`.** The glTF exporter of Blender samples whole frames at one rate, so
+  a jump inside a clip still slides across one frame. Its clip has no closing key, so the
+  loop point is not wrong. It has no 30° rule either. **Exit:** give the scene one frame for
+  each moment of the timeline, and write the real times into the GLB after the export.
+* **The live view of the IDE.** It draws a line between the samples of the channel tables,
+  so a jump slides across one sample. The staged preview and the export are right.
+  **Exit:** put the jumps beside the tables (`ChannelTracks::browser_json`).

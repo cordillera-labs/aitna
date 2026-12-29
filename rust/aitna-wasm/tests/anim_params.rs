@@ -48,7 +48,7 @@ fn tracks_one_call(src: &str, params: &str) -> Value {
 }
 
 fn glb(src: &str, params: &str) -> Vec<u8> {
-    let out = aitna_wasm::realize_glb_with_overlays(src, PATH, params, "{}", None, None);
+    let out = aitna_wasm::realize_glb_with_overlays(src, PATH, params, "{}", None, None, Some(r#"{"count": 24}"#.into()));
     assert!(out.is_final(), "{}", out.review());
     out.glb()
 }

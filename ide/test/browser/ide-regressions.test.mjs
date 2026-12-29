@@ -957,3 +957,49 @@ test("a geometry-channel gif records real motion, not one repeated frame",
     assert.equal(shot.cap.ok, true, shot.cap.reason);
     assert.equal(shot.restored, true, "the capture left the viewport resized");
   });
+
+// ------------------------------------------------- the key option (AF-67) --
+test("the export states its key count, obeys it, and remembers it", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+  const count = () => page.locator("#keys-count").textContent();
+  const shown = async (re) => {
+    await page.waitForFunction((src) => new RegExp(src)
+      .test(document.getElementById("keys-count").textContent), re.source);
+    return Number((await count()).match(/^\d+/)?.[0]);
+  };
+  const file = () => page.evaluate(async () => {
+    for (;;) {                                   // the first build can still run
+      const r = await window.__ideTest.exportGlbBytesTest();
+      if (r.ok || !/already running/.test(r.reason)) return r;
+      await new Promise((done) => setTimeout(done, 200));
+    }
+  });
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+
+  // the default: 24 for each second, and the number on screen is the file's
+  const auto = await shown(/^\d+ keys in [\d.]+ s$/);
+  const first = await file();
+  assert.equal(first.animation.keys, auto + 1, "the file holds the stated keys and the seam");
+  assert.ok(auto >= Math.ceil(first.animation.duration * 24), `${auto} keys`);
+
+  await page.locator("#keys-value").fill("60");
+  const dense = await shown(new RegExp(`^(?!${auto} )\\d+ keys`));
+  assert.equal((await file()).animation.keys, dense + 1);
+
+  await page.locator("#keys-mode").selectOption("count");
+  await page.locator("#keys-value").fill("37");
+  assert.equal(await shown(/^37 keys/), 37);
+  assert.equal((await file()).animation.keys, 38);
+
+  // the core refuses the value, in the control and in the export
+  await page.locator("#keys-value").fill("1");
+  await page.waitForFunction(() => document.getElementById("keys-count").classList.contains("err"));
+  assert.equal((await file()).ok, false);
+
+  await page.locator("#keys-value").fill("37");
+  await shown(/^37 keys/);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("keys-mode").value === "count"
+    && document.getElementById("keys-value").value === "37");
+});

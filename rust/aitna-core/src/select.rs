@@ -169,9 +169,12 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
         Geo::Weld { fillet, .. } => h.f64(*fillet),
         Geo::Smin { k, .. } => h.f64(*k),
         Geo::Offset { distance, .. } => h.f64(*distance),
-        Geo::Bevel { width, segments, .. } => {
+        Geo::Bevel { width, segments, faces, .. } => {
             h.f64(*width);
             h.u64(*segments as u64);
+            if faces.is_some() {
+                h.byte(1);
+            }
         }
         Geo::Op { op, .. } => h.str(op),
         Geo::Extrude { height, .. } => h.f64(*height),
@@ -182,7 +185,10 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             h.f64(*angle);
             h.str(axis);
         }
-        Geo::Edges { by, vec, index, .. } => {
+        Geo::Edges { by, vec, index, span, .. } => {
+            for x in span.iter().flatten() {
+                h.f64(*x);
+            }
             h.str(by);
             for x in vec.iter().flatten() {
                 h.f64(*x);
@@ -377,18 +383,79 @@ pub fn prov_id_of_span(span: &Value) -> u32 {
     banded(h as u64)
 }
 
-/// Every provenance id under `g`, the node itself included — the forward match
-/// set for `faces from <that subtree>` (the reference's `geo.py::prov_ids`).
-pub fn prov_ids(g: &Geo) -> HashSet<u32> {
-    let mut out = HashSet::new();
-    fn walk(g: &Geo, out: &mut HashSet<u32>) {
-        out.insert(prov_id(g));
+/// The words of `made:`, the ops that make faces on the edges of a solid
+/// (`vocab.py::MADE_BY`).
+pub const MADE_BY: [&str; 2] = ["bevel", "round"];
+
+/// The id of a face that the op `by` made on an edge of the faces with id `owner`.
+/// It names both, so a boolean carries the answer to "whose face" and "made by
+/// what" in the one id that the kernel keeps.
+pub fn made_id(owner: u32, by: &str) -> u32 {
+    let mut h = Fnv::new();
+    h.u64(owner as u64);
+    h.str(by);
+    banded(h.0)
+}
+
+/// The id of each node of `g` in PREORDER, so the ids of operand `a` of `a ∪ b`
+/// come before those of `b`, and the items of a `weld` keep their order.
+fn ordered_ids(g: &Geo) -> Vec<u32> {
+    fn walk(g: &Geo, out: &mut Vec<u32>) {
+        out.push(prov_id(g));
         for c in children(g) {
             walk(c, out);
         }
     }
+    let mut out = Vec::new();
     walk(g, &mut out);
     out
+}
+
+/// Every provenance id under `g`, the node itself included — the forward match
+/// set for `faces from <that subtree>` (the reference's `geo.py::prov_ids`). The
+/// faces that a `bevel` or a `round` made on an operand belong to that operand.
+pub fn prov_ids(g: &Geo) -> HashSet<u32> {
+    ordered_ids(g)
+        .into_iter()
+        .flat_map(|id| [id, made_id(id, MADE_BY[0]), made_id(id, MADE_BY[1])])
+        .collect()
+}
+
+/// The match set for `faces from <that subtree>(made: by)`.
+pub fn made_ids(g: &Geo, by: &str) -> HashSet<u32> {
+    ordered_ids(g).into_iter().map(|id| made_id(id, by)).collect()
+}
+
+/// Which operand owns a face that an op makes between two faces: the FIRST one in
+/// the order of the source (AF-136).
+pub struct Owners {
+    by: &'static str,
+    /// id of a face of the child → its place in the source, and the id that owns it
+    rank: std::collections::HashMap<u32, (usize, u32)>,
+}
+
+impl Owners {
+    /// The owners among the faces of `child`, for the op `by`.
+    pub fn new(child: &Geo, by: &'static str) -> Owners {
+        let mut rank = std::collections::HashMap::new();
+        for (k, id) in ordered_ids(child).into_iter().enumerate() {
+            rank.entry(id).or_insert((k, id));
+            for b in MADE_BY {
+                rank.entry(made_id(id, b)).or_insert((k, id));
+            }
+        }
+        Owners { by, rank }
+    }
+
+    /// The id for a face that the op makes between faces with the ids `around`.
+    pub fn made(&self, around: impl IntoIterator<Item = u32>) -> u32 {
+        around
+            .into_iter()
+            .filter(|&id| id != PROV_UNSET)
+            .map(|id| self.rank.get(&id).copied().unwrap_or((usize::MAX, id)))
+            .min()
+            .map_or(PROV_UNSET, |(_, id)| made_id(id, self.by))
+    }
 }
 
 // --------------------------------------------------------------------------- //
@@ -486,7 +553,11 @@ pub fn has_unclaimed(m: &Mesh) -> bool {
 /// cannot answer, the answer is EMPTY, and [`has_unclaimed`] reports whether the
 /// emptiness is a real one.
 pub fn faces_from(m: &Mesh, g: &Geo) -> Vec<usize> {
-    let ids = prov_ids(g);
+    with_ids(m, &prov_ids(g))
+}
+
+/// The triangles whose provenance id is in `ids`.
+pub fn with_ids(m: &Mesh, ids: &HashSet<u32>) -> Vec<usize> {
     (0..m.tris.len())
         .filter(|&i| ids.contains(&m.prov_of(i)))
         .collect()
@@ -700,7 +771,8 @@ mod tests {
         assert!(ids.contains(&prov_id(&u)));
         assert!(ids.contains(&prov_id(&a)));
         assert!(ids.contains(&prov_id(&c)));
-        assert_eq!(ids.len(), 3);
+        // the id of the node, and one for the faces that a bevel or a round makes on it
+        assert_eq!(ids.len(), 3 * (1 + MADE_BY.len()));
     }
 
     #[test]

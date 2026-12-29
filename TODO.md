@@ -63,7 +63,7 @@ give one result, in each kernel. It found sixteen sites that broke the law (AF-4
 AF-55). Fourteen are fixed: each kernel has one resolver from a name to its expression
 and scope (`Env::follow`, `Scope.follow`). What is left waits on a ruling: AF-49 (the
 default of a `param` that reads a `let`), AF-54 (the sort of a named `frame.normal` or
-port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is open too.
+port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is fixed.
 AF-56 to AF-60 came from the same session. AF-56 to AF-59 are fixed, with AF-38 (branch
 `fix/rust-kernel-defects`); AF-60, `at:center`, is open. AF-61 (`connect` of a
 moved FrameSet) came from the fix, and it needs a ruling.
@@ -74,7 +74,7 @@ Step 3 of the smooth-loft plan: one smooth surface through N sections, `ruled: t
 IR 7.0 (#74). On `feat/loft-sections`: rounded regions and any polygon are sections, and
 closed sections line up automatically (both ruled 2026-12-28; plan §11). `round(r)`
 of a flat region is one exact outline for every reader (`feat/region-round`, AF-90). AF-92,
-AF-98, AF-99, AF-151 and AF-152 wait for triage. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
+AF-99, AF-151 and AF-152 wait for triage. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
 (step 6), the car (step 7).
 
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
