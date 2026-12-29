@@ -46,6 +46,7 @@ import { createSheetPanel } from "./sheet/panel.js";
 import { sampleSheet } from "./sheet/agent.js";
 import { refuseValues, variantAccepts } from "./sheet/sampler.js";
 import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
+import { countDesigns, designText, importsOf } from "./design-count.js";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
@@ -5289,6 +5290,26 @@ async function lockInVariantDefaults() {
 // its key, so an equal pane stays in the document: a rebuild between
 // pointer-down and pointer-up loses the click. `paramVals` also holds the
 // animated values, which the pane does not show, so the key omits them.
+/** The programs that a program imports, at any depth, from the workspace. */
+function importedSources(source) {
+  const files = getOverlays();
+  const seen = new Map();
+  const visit = (text) => {
+    for (const path of importsOf(text)) {
+      const name = path.replace(/\.aitna$/, "").split("/").pop();
+      const file = Object.keys(files).find((key) => key.replace(/\.aitna$/, "").split("/").pop() === name);
+      if (!file || seen.has(file)) continue;
+      seen.set(file, files[file]);
+      visit(files[file]);
+    }
+  };
+  visit(source);
+  return [...seen.values()];
+}
+function designsLine(params) {
+  const source = getSourceForPath(scenePath || curPath);
+  return designText(countDesigns(params, source, importedSources(source)));
+}
 let variantPaneKey = null;
 function renderVariantPane() {
   sheetPanel?.refresh();
@@ -5296,7 +5317,8 @@ function renderVariantPane() {
   if (!container) return;
   const params = variantParams();
   const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
-  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting]);
+  const designs = designsLine(params);
+  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting, designs]);
   if (key === variantPaneKey && container.childElementCount) return;
   variantPaneKey = key;
   renderVariants(container, params, paramVals, {
@@ -5311,7 +5333,7 @@ function renderVariantPane() {
       setPaneView("source", true);
       if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
     },
-  }, { lockedNames: variantLockSet(), busy: variantCommitting });
+  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs });
 }
 
 const fmtVec = (v) => Array.isArray(v)

@@ -229,6 +229,12 @@ incorrectly continuous version of geometry parameter controls. Animated
 channels still use their existing posing controls; non-animated parameters
 that drive joints are also available in Variants.
 
+The line below the title says how many designs the file holds: "138,240 designs, with 13 sliders
+on each one". It multiplies the choices, the switches and the whole-number ranges of the shape. A
+continuous parameter is named and not counted. With a `where` in the file or in an import the line
+says "Up to", and a parameter that only a joint reads is a pose, so it is left out. The number counts
+settings: two of them can look the same.
+
 The dice buttons use fresh randomness. The seeded sampler is the variation sheet,
 below. A saved-variant gallery and constraint-aware exploration
 (`agent-plans/2026-08-18-parameter-space-sampling.md`) are not built.

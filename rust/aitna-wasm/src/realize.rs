@@ -2040,7 +2040,7 @@ fn strip_groups(
 const SOLID_CHANNELS: [&str; 5] = ["base_colour", "roughness", "metallic", "normal", "emission"];
 
 /// The trees of a slot's textured channels, when the slot is SOLID (see
-/// [`SolidBake`]); `None` otherwise. A tree whose build fails, or that has an image
+/// [`SolidBake`]); `None` otherwise. A `chart` or a `tile` slot is never SOLID. A tree whose build fails, or that has an image
 /// that does not load, is left out: the channel then takes the tile path, which
 /// reports it (`W-TEX-TREE`, `W-TEX-IMAGE`). The marker of a broken image is a
 /// pattern, so it must not make the slot SOLID (AF-222).
@@ -2049,7 +2049,7 @@ fn solid_trees(
     base_dir: Option<&Path>,
 ) -> Option<Vec<(&'static str, aitna_core::texbake::TexNode)>> {
     use aitna_core::texbake;
-    if slot.uv_mode == "chart" || !slot.decal.is_empty() || slot.flow.is_some() {
+    if matches!(slot.uv_mode, "chart" | "tile") || !slot.decal.is_empty() || slot.flow.is_some() {
         return None;
     }
     let mut out = Vec::new();
