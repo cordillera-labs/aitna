@@ -95,6 +95,9 @@ freeze the contract and guard its two seams instead:
 
 ### E-ANIM is the load-bearing invariant that makes a browser renderer feasible
 
+> **Amended 2026-12-29:** a rule of the GLB target, not of the language. See "The checker
+> takes a target; GLB is the default and the primary one".
+
 Animated params may feed ONLY rigid transforms / material channels — meshes NEVER
 rebuild during animation. Consequence: static meshes + a rig manifest wire over
 once, and the client drives joints with ZERO Blender round-trips; only a
@@ -103,6 +106,9 @@ run client-side. (The frame law is now a pure pose function `aitna/rigmath.py`,
 consumed by realize/render and JS-ported for the client — no longer Blender-defined.)
 
 ### Animation lowers to node-TRS + morph weights; per-frame rebuild is offline-only
+
+> **Amended 2026-12-29:** a rule of the GLB target, not of the language. See "The checker
+> takes a target; GLB is the default and the primary one".
 
 The canonical animation IR is what a game engine runs: node-TRS channels
 (translation/rotation/scale) + skinning + morph-target weights + parent edges. The
@@ -5600,6 +5606,158 @@ plane of the scene. BUILT 2026-12-28.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
 
+## The checker takes a target; GLB is the default and the primary one (DIRECTION RATIFIED by Alex 2026-12-29, NOT BUILT)
+
+The exact pose function defines an animation: a shape at a pose, and a pose at a time. A GLB
+is a lowering of it. "GLB export lowers per TARGET CONSUMER PROFILE" already says this for
+materials. This entry extends it to motion, and it amends the two entries on `E-ANIM` and on
+node-TRS under "Architecture".
+
+**GLB stays the primary target.** Game engines read it. So the checker takes a target, and it
+still refuses a program that the target cannot carry.
+
+- **Two kinds of error** (brief §3.4). An *intrinsic* error is wrong for each target, such as
+  a distance plus a colour. A *target* error is right as a meaning, and the target cannot
+  carry it, such as a count of parts that changes with the time in a GLB.
+- **`E-ANIM` on a geometry argument is a target error of GLB.** So is `W-ANIM-MULTI` for the
+  target that has the limit.
+
+The details below are the implementer's proposal. Alex has not ruled on them.
+
+- **With no target, the checker uses GLB.** Each program and each message stays as it is
+  today, and no author learns about a limit at the export.
+- **The word is `--target`**, as in `aitna export glb --target PROFILE`. The IDE has the same
+  choice.
+- **A target error names the target** and the nearest form that the target carries.
+- **An accepted program must have a kernel that builds it.** A target with no realizer is not
+  in the list. So the rule moves only when a first target can show an animated dimension.
+- **GLB can grow.** A dimension that keeps the topology can become a scale channel or morph
+  targets, with a measured error. Then GLB accepts it. A change of topology stays refused.
+
+## A shape that only a simulation can give is out of scope (2026-12-29, Alex)
+
+A crumpled can or a heap of cloth depends on its history: the forces, their order and the
+contacts. Alex ruled that this is the work of a physics engine and not of a modeling language.
+A program denotes a form, and such a form has no statement shorter than the run that made it.
+
+A form with a stated law stays in scope: a catenary, a taut or an elastic thread, a membrane
+between bones. The program states the constraint, and the form follows from it
+([filament plan](agent-plans/2026-08-14-filament-connectors.md),
+[soft-tissue plan](agent-plans/2026-08-14-soft-tissue-envelopes.md), both not ratified).
+
+Aitna can still give a physics engine what it needs, for example the rest length and the
+attachment points of a cable. The engine then does the simulation.
+
+## A mark accepts any flat shape (RATIFIED by Alex, 2026-12-29)
+
+An inlay and an engraving accept any flat shape: a curved outline, a shape with holes, and a
+group of shapes, and not only a polygon. The question comes from Part F of the
+[symmetry plan](agent-plans/2026-07-26-path-layout-and-frieze.md), which owns the design and the
+error for a mark that does not fit its host. Target: 0.3. Today such a mark gives `E-SORT` or
+`E-CAP`. The marquetry of the furniture showcase needs this.
+
+## The direct viewport is the default, and an export is as sharp (RATIFIED by the user, 2026-12-29)
+
+The user: "Direct preview looks better and runs faster, so I think we should make it as a default. And
+exports should get bigger textures for finer patterns. It would be silly for the preview to look better
+than exports."
+
+- The IDE shows the direct Three.js viewport (PR #52) by default. The viewport of the GLB stays as a
+  choice, because it shows the file as an engine gets it.
+- The size of a texture atlas in an export follows the finest pattern on it. This is the default, and not
+  only an option. The largest size and the cost for each asset are not ruled; the measurement comes first.
+
+## A composed texture on `normal:`, and the first brushed steel (RATIFIED by the user, 2026-12-29)
+
+The user: "Version B looks good enough to be the first material. Combined textures are acceptable, and
+it's perfectly reasonable to me. Like, that's the whole reason that we are unifying the field algebra,
+because doing a composed field is very straightforward and useful."
+
+- `normal:` accepts a composed texture, and reads it as the height of a bump.
+- Version B of the brushed steel is the first material of the standard library. Other metals follow.
+- The grade of that steel is the bar for the others. The user said that the brass "looks really low res
+  in comparison to that steel now".
+- The names in the library still wait for the blind eval that S6 asks for.
+
+## Nested blends share one reach: rule C (RATIFIED by the user, 2026-12-29)
+
+The user: "The new shapes on the blending work look good. The blends should use the smooth version
+without the jump, option C."
+
+- The reach that two nested calls of `smoothmin` share blends all their pieces as one. Only the rest of
+  the larger reach belongs to its own call. So the form is continuous in each `k`. The formula, the laws
+  and the times are in `agent-plans/2026-12-29-soft-form-one-field.md` §4 on `feat/rust-motion-clash`.
+- The new meshes of the four changed corpus files are approved, so their goldens may be baked again.
+- Open: if `weld(…, fillet:)` takes each solid, as `smoothmin` does now. The user judges from pictures.
+- `superfrustum` stays reserved (DEFERRED).
+
+## The sweep of a point is a path, and `helix` is a library function (RATIFIED by Alex, 2026-12-29)
+
+`sweep` of a point along a rail denotes a path, by the same law of scale and twist as any other
+profile. The language gets no `helix` or `screw` operator. A `helix` is common enough to have a
+name, so a library module defines it in Aitna from that sweep, and an author imports it, as for
+`pinwheel` and `flower`. The law and its limits are in
+[the field plan](agent-plans/2026-12-29-field-sort.md), "The scale of a sweep is a field on its
+path". It is built with the scale and the twist, after 0.2.0; the spelling waits for the blind eval.
+
+## The standard library ships finished materials (RATIFIED by Alex, 2026-12-29)
+
+The library of S6 holds complete PBR materials and not only pattern functions: brushed steel,
+concrete, wood and others, each with its colour, roughness, metallic and bump channels set. Alex
+set the bar: they must look very good, at the grade of a 4K asset. A material is a function where
+that reaches the bar. An image is allowed where it does not. The file format of an image is open:
+it is whatever the game engines read well. A large image need not be in the binary.
+
+What this record does not settle is in TODO.md, "Finished materials in the standard library".
+
+## Instancing and lossy compression are export options, and the target decides (RATIFIED by Alex, 2026-12-29)
+
+An export can write equal copies once (`EXT_mesh_gpu_instancing`) and can compress the geometry
+with loss. Both are off by default. A named export target
+([the target plan](agent-plans/2026-08-06-target-consumer-profiles.md)) knows what its engine
+reads, so a target for an engine that does not read one of them has it off.
+
+Three rules follow from "no silent wrong model":
+
+- An option that the named target does not support is an error, and the message names both.
+- An instanced file lists the extension as REQUIRED. If the file lists it as used, a reader that
+  does not know it draws one copy of a crowd and reports nothing.
+- Lossy compression takes a bound on the error in metres. The defaults of the usual tools moved
+  points of the racetrack by 12 to 94 mm.
+
+The merge of equal vertices is not an option: it is exact, and each export has it.
+
+### A boolean has a call form: `union(a, b)`, `difference(a, b)`, `intersect(a, b)` (2026-12-29)
+
+RATIFIED by the user on 2026-12-29: "Yes, function style should be accepted as well." The sign
+(`a ∖ b`) stays the canonical form in the docs and in the output of the rewrites.
+
+**The infix words retire in the same change** (RATIFIED by the user on 2026-12-29). `a union b`,
+`a difference b`, `a intersect b` and the prefix word `boundary a` become errors. Each error
+shows the two forms that stay: "write `union(a, b)` or `a ∪ b`", "write `boundary(a)` or `∂ a`".
+
+The call form has no meaning of its own. The parser lowers it to the same tree as the sign, so
+the wire is equal byte for byte:
+
+- `union(a, b, c)` is `a ∪ b ∪ c`, `intersect(a, b, c)` is `a ∩ b ∩ c`, and `difference(a, b, c)`
+  is `a ∖ b ∖ c`. The fold goes from the left.
+- It accepts each sort that the sign accepts, and it gives the same errors.
+- It takes two or more positional arguments. One argument, or a named argument, is an error.
+- The pipe puts its left side first, as for each head: `body |> difference(hole)` is `body ∖ hole`.
+
+Why: other languages write a boolean in this way, so authors and agents try it, and it can mean
+one thing only. It was an error before, so no program changes its meaning.
+
+Why the infix words go: each sign then has one written twin, and that twin is a function, as
+`sqrt`, `deg` and `turns` are. `a union b intersect c` binds the `intersect` first, and nothing in
+the text shows it. The 741 `.aitna` sources held 715 boolean signs and one infix word
+(`desk_fan.aitna`).
+
+**The four words are free as the names of values** (RATIFIED by the user on 2026-12-29). The spec
+reserves a word only when it continues a line, and these words no longer do. So
+`param union = 0.02` is legal. A shape, `fn` or other callable with such a name stays an error
+(`E-SHADOW-HEAD`), because it would hide the function.
+
 ## A side of a slab belongs to its sheet, and not to the world axes (2026-12-28)
 
 **Status: a fix of a defect (AF-171, AF-81). The spec already defined the front of a sheet.** Alex
@@ -5767,3 +5925,35 @@ This replaces the part of AF-142 that made the export warn and return 0.
 - `check` and `review` keep `W-TEX-IMAGE` as a warning: they write no file.
 - `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
   them needs `--force`.
+
+## Definitions nest at most 256 deep, and a `fn` with no end is an error (2026-12-29)
+
+**Status: a fix of a crash (AF-118).** Alex has not ruled on the number.
+
+- **Why a count and not the stack.** Two kernels must accept the same programs, and their stacks
+  differ. 256 is six times the depth of the deepest corpus program, and each kernel can hold it.
+- **Why the checker refuses only a use on every path.** The language has no conditional, but a
+  stamp can make zero copies. So `map(count: min(n, 1)) of { i -> tree(n - 1) }` ends, and it stays
+  legal. A use outside a closure and an `of` runs each time, and such a program has no value.
+
+## `W-LEAN`: a load on a rail that is turned the wrong way about its direction of motion (RATIFIED by Alex 2026-12-29)
+
+Alex approved the name, on the condition that the rule is not specific to the racetrack where the
+defect was seen. It is a rule about a path and the rotation of what moves along it.
+
+- **The subject** is the load of each `travel` and `slide` joint. The rule knows no vehicle, no
+  wheel and no road. A tray that slides on a tilted deck gives the same row.
+- **The verdict** is the correction and not the depth: the load cuts the surface, and one narrow
+  interval of turns about the direction of motion makes it fit. RESEARCH, "The depth at rest does
+  not find a vehicle that leans the wrong way", holds the measurement.
+- **It is a `W-`,** because no correct model of the corpus gets it.
+- **Not covered:** a wrong turn about the two other axes, and a load that cuts nothing.
+
+The contract is the module note of `rust/aitna-core/src/review/lean.rs`.
+
+## The `standard` tier names the overlap that it does not measure (RATIFIED by Alex 2026-12-29)
+
+`W-OVERLAP` runs from the `animation` tier up. When two unrelated parts meet, a review at `standard`
+has a `not_run` row for it, with the reason `tier`. Without the row, a report with no finding reads
+as "no part goes through another part". The row is on about 3 of 10 corpus models, and the IDE then
+shows "1 check incomplete" at its default tier. Alex accepts that.

@@ -168,6 +168,13 @@ pub(super) struct Plan {
     sizes: Vec<AssetIR>,
 }
 
+impl Plan {
+    /// The poses that keep the meshes of the review, each with its label.
+    pub(super) fn same_meshes(&self) -> impl Iterator<Item = (&HashMap<String, f64>, &str)> {
+        self.poses.iter().filter(|p| p.size == 0).map(|p| (&p.dofs, p.label.as_str()))
+    }
+}
+
 // ----------------------------------------------------------- the pose plan --
 
 /// A channel that moves a joint. `joint` is the joint it keys directly, and
@@ -434,7 +441,7 @@ struct Job {
 const MOVED_PER_UNIT: u64 = 256;
 
 /// The eight corners of a part's box, moved, and boxed again.
-fn moved_box(s: &Island, m: &Mat4) -> (Vec3, Vec3) {
+pub(super) fn moved_box(s: &Island, m: &Mat4) -> (Vec3, Vec3) {
     let corners: [Vec3; 8] = std::array::from_fn(|i| {
         m.xform_point(std::array::from_fn(|d| if i >> d & 1 == 0 { s.lo[d] } else { s.hi[d] }))
     });
@@ -443,7 +450,7 @@ fn moved_box(s: &Island, m: &Mat4) -> (Vec3, Vec3) {
 
 /// Can the two boxes hold a point that is deeper than `floor` in both solids?
 /// Such a point lies at least `floor` inside each face of the box around it.
-fn boxes_allow(alo: Vec3, ahi: Vec3, blo: Vec3, bhi: Vec3, floor: f64) -> bool {
+pub(super) fn boxes_allow(alo: Vec3, ahi: Vec3, blo: Vec3, bhi: Vec3, floor: f64) -> bool {
     (0..3).all(|d| alo[d] + floor <= bhi[d] && blo[d] + floor <= ahi[d])
 }
 
@@ -473,7 +480,7 @@ pub(super) fn winds(s: &Island, p: Vec3) -> bool {
 /// `max(floor, D)` of the module note, with `a` moved by `rel` into `b`'s frame.
 /// `confirm` accepts a witness only when [`winds`] agrees. Adds its cost to
 /// `work`.
-fn depth(
+pub(super) fn depth(
     a: &Island,
     b: &Island,
     rel: &Mat4,

@@ -892,8 +892,8 @@ class Finish:
 # kinds (Frame/SurfaceSel/…) are tagged too — harmless; realize only stamps the
 # ones that actually produce faces.
 GEO_TYPES = (Prim, Xf, Bevel, Op, Rig, Group, Weld, Smin, Extrude, Revolve, Path,
-             Sweep, Shell, Offset, Hull, Loft, Bridge, Fracture, Edges, Fill, Skin,
-             Faces, Section, SurfaceSel, SubSurf, SideRef, Frame, FrameSet, MeshData)
+             Sweep, Shell, Offset, Hull, Loft, LoftN, Bridge, Fracture, Edges, Fill,
+             Skin, Faces, Section, SurfaceSel, SubSurf, SideRef, Frame, FrameSet, MeshData)
 
 
 def prov_id(span) -> int:

@@ -16,6 +16,7 @@
 //! plain attribute, never serialized), so this evaluator reproduces them
 //! byte-for-byte — no modulo. Only available with the `serde` feature.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -437,6 +438,11 @@ pub struct MidScope {
 }
 
 impl MidScope {
+    /// How many scopes are open: 0 outside a compile.
+    pub(crate) fn depth() -> usize {
+        MID_DEPTH.with(|d| d.get())
+    }
+
     /// Push `src` as the current `mid` source and take the scope.
     pub fn enter(src: &str) -> MidScope {
         Self::push(src, None)
@@ -553,12 +559,77 @@ const ONE_EDGE: &str = "`@ lo..hi` takes a part of an EDGE of a solid, one time 
 /// Is `err` the refusal of an argument that a site cannot read? The reference raises
 /// each of these with the same text, so the compile drops the part and records a skip
 /// row, as the reference does.
-pub(crate) fn is_argument_refusal(err: &str) -> bool {
-    err.contains("`strut` takes the word ")
+pub fn is_argument_refusal(err: &str) -> bool {
+    err.contains(crate::vocab::TOO_NESTED)
+        || err.contains(crate::vocab::TOO_LARGE)
+        || err.contains("`strut` takes the word ")
         || err.contains(WITH_STRUT)
         || err == AXIS_ARG_MSG
         || err.contains("(…) needs a plane — ")
         || err.contains(": `on` needs a face selector, ")
+}
+
+thread_local! {
+    /// The definitions that the evaluation is inside.
+    static NESTED: Cell<usize> = const { Cell::new(0) };
+    /// The calls of [`Env::eval`] that are open, and the lowest address that the stack may
+    /// reach. The first call sets the address.
+    static STACK: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+    static STACK_BUDGET: Cell<usize> = const { Cell::new(6 << 20) };
+}
+
+/// How many bytes of stack an evaluation on this thread may use. The default is 6 MiB, for
+/// the 8 MiB of a main thread. In wasm the budget is the stack of the module.
+pub fn set_stack_budget(bytes: usize) {
+    STACK_BUDGET.set(bytes);
+}
+
+/// One level of a thread-local count. It ends with the value.
+pub(crate) struct Level(fn());
+
+impl Drop for Level {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
+/// One more definition around the evaluation: at most [`crate::vocab::MAX_NESTED`]
+/// (`evaluator.py::_nested`). A kept result of a `fn` ([`fn_memo`]) opens no level, so this
+/// kernel can accept a chain that the reference refuses.
+pub(crate) fn nested() -> Result<Level, String> {
+    let n = NESTED.get();
+    if n >= crate::vocab::MAX_NESTED {
+        return Err(crate::vocab::TOO_NESTED.into());
+    }
+    NESTED.set(n + 1);
+    Ok(Level(|| NESTED.set(NESTED.get() - 1)))
+}
+
+/// One more open call of [`Env::eval`], or of a walk that goes through the bodies of the
+/// `fn`s. The count of the definitions does not bound the
+/// stack: a definition can hold a large expression. A stack overflow ends the process, and
+/// in the browser it ends the compiler, so this refuses before it.
+#[inline]
+pub(crate) fn stack_level() -> Result<Level, String> {
+    /// The engine of a browser keeps a second stack, of about 1 MB, that no address
+    /// shows. In Chromium 750 calls that each hold a built-in ended it. One expression at
+    /// the limit of the parser needs 500.
+    const MOST_IN_WASM: usize = 600;
+    let mark = 0u8;
+    let here = std::hint::black_box(&mark) as *const u8 as usize;
+    let (open, mut low) = STACK.get();
+    if open == 0 {
+        // the stack of a wasm module starts at address 0
+        low = if cfg!(target_arch = "wasm32") { 1 << 20 } else { here.saturating_sub(STACK_BUDGET.get()) };
+    }
+    if here < low || (cfg!(target_arch = "wasm32") && open >= MOST_IN_WASM) {
+        return Err(crate::vocab::TOO_LARGE.into());
+    }
+    STACK.set((open + 1, low));
+    Ok(Level(|| {
+        let (open, low) = STACK.get();
+        STACK.set((open - 1, low));
+    }))
 }
 
 /// The scope that an expression is written in: what its names resolve in.
@@ -1259,6 +1330,7 @@ impl<'a> Env<'a> {
     /// Resolve a `param` to its default value (the reference `_resolve_def` for a
     /// `ParamStmt`: the binding wins, else the default, else 0).
     fn resolve_param(&mut self, name: &str) -> Result<Val, String> {
+        let _in = nested()?;
         let default = *self.params.get(name).unwrap();
         let v = match default {
             Some(e) => self.eval_in(Scope::Locals(0), e)?,
@@ -1410,6 +1482,7 @@ impl<'a> Env<'a> {
 
     /// The body half of [`Env::call_user_fn`]: `args` in declaration order.
     fn call_body(&mut self, decl: &FnDecl, args: Vec<Val>) -> Result<Val, String> {
+        let _in = nested()?;
         let saved = decl.file.then(|| {
             self.file_depth += 1;
             (
@@ -1667,6 +1740,7 @@ impl<'a> Env<'a> {
         if self.resolving.contains(&key) {
             return Err(format!("cyclic definition '{name}'"));
         }
+        let _in = nested()?;
         let expr = *self.defs_file.get(name).unwrap();
         self.resolving.push(key);
         let out = self.eval_in(Scope::Locals(0), expr);
@@ -1680,6 +1754,7 @@ impl<'a> Env<'a> {
         if self.resolving.iter().any(|n| n == name) {
             return Err(format!("cyclic definition '{name}'"));
         }
+        let _in = nested()?;
         let expr = *self.defs.get(name).unwrap();
         // A `part` statement is evaluated from TWO sites: the compile's own part
         // pass, and here, on demand, when another expression names it. An
@@ -1708,6 +1783,7 @@ impl<'a> Env<'a> {
 
     /// Evaluate an expression.
     pub fn eval(&mut self, e: &Expr) -> Result<Val, String> {
+        let _in = stack_level()?;
         match &e.kind {
             ExprKind::Num(s) => Ok(Val::Num(self.literal(s, LitUnit::Plain)?)),
             ExprKind::Str(s) => Ok(Val::Str(s.clone())),
@@ -5071,23 +5147,10 @@ impl<'a> Env<'a> {
             // a straight 2-point spine. Both endpoints are read POSITIONALLY through
             // `_v3` (no named fallback), so this must NOT go through `parg`.
             //
-            // MODELING NOTE (a deliberate, bounded divergence). The reference value is
-            // the bare tuple `("segment", a, b)`, NOT a geo node; every consumer
-            // reaches it through `_geo_path_pts` (`evaluator.py:1422`), which returns
-            // `[a, b]` — the same answer `G.Path([a, b])` gives. So a `Path` is
-            // behaviourally identical at every ported consumer: `_call_sweep` converts
-            // a non-`G.Path` rail to exactly `G.Path(_geo_path_pts(rail))`, and
-            // `chart::profile_width` computes `|last − first|` for a Path, which is the
-            // reference's `_len(b − a)` segment branch verbatim.
-            //
-            // Where it differs: `geo_to_json` writes the reference tuple as the BARE
-            // ARRAY `["segment", [ax,ay,az], [bx,by,bz]]`, which serde's internally
-            // tagged `Geo` cannot produce. That spelling can only reach the wire
-            // through `Sweep.profile` or a section of a `Loft` (a segment is never a
-            // part on its own), and no corpus asset does it — the reference wires of all three `segment` users
-            // contain zero `"segment"` literals. A future `part x = sweep (segment …)
-            // along …` WOULD diverge here (`{"$":"Path",…}` for `["segment",…]`); that
-            // needs those fields widened to a raw `Value`, not another `Geo` variant.
+            // The reference value is the bare tuple `("segment", a, b)`, so an axis or a
+            // rail can read its two ends. Where a segment becomes the FIELD of a geo node
+            // (a section, a profile), the reference writes `Path([a, b])`, which is the
+            // form here (`evaluator.py`, `_seg_path`; AF-282).
             "segment" => {
                 let a = self.eval(arg(pos, 0, "segment")?)?.v3x()?;
                 let b = self.eval(arg(pos, 1, "segment")?)?.v3x()?;
@@ -5095,6 +5158,17 @@ impl<'a> Env<'a> {
                 let f3 = |p: &[Num; 3]| [p[0].f(), p[1].f(), p[2].f()];
                 Ok(segment_val(f3(&a), f3(&b), ends.map(|(a, b)| [a, b])))
             }
+            // `path(<axis>)` (`_call_path`): the line of an axis as a path to travel along,
+            // from `pivot - dir/2` to `pivot + dir/2`. A segment is a path already.
+            "path" => match self.eval(arg(pos, 0, "path")?)? {
+                Val::Axis { origin: o, dir: d } => Ok(segment_val(
+                    std::array::from_fn(|k| o[k] - d[k] / 2.0),
+                    std::array::from_fn(|k| o[k] + d[k] / 2.0),
+                    None,
+                )),
+                Val::Geo(g) if matches!(*g, Geo::Path { seg: Some(_), .. }) => Ok(Val::Geo(g)),
+                _ => Err("`path` takes an axis: `path(axis(…))`".into()),
+            },
             // `axis(<segment>|<vec>)` (`_call_axis`, evaluator.py:1129) — a rotation
             // line. A `segment` argument gives the CHORD's midpoint and direction;
             // any other argument gives a bare direction through the world origin
@@ -6329,7 +6403,7 @@ fn const_val(name: &str) -> Option<f64> {
     Some(match name {
         "pi" | "π" => PI,
         "tau" | "τ" => 2.0 * PI,
-        "phi" | "φ" => 1.618_033_988_749_895,
+        "phi" | "φ" => std::f64::consts::GOLDEN_RATIO,
         "euler" | "ℯ" => std::f64::consts::E,
         "plastic" => 1.324_717_957_244_746,
         "supergolden" => 1.465_571_231_876_768,
@@ -6974,6 +7048,14 @@ fn apply_mat(subj: Val, mat: Mat4) -> Val {
 /// an `attach` seat or an instance pose, false for a modelling pipe.
 fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
     match subj {
+        // a segment is its two ends, so it rides the transform end by end, as the
+        // reference's tagged tuple does (AF-193)
+        Val::Geo(g) if matches!(*g, Geo::Path { seg: Some(_), .. }) => {
+            match chart::geo_path_pts(&g).as_deref() {
+                Some([a, b]) => segment_val(mat.xform_point(*a), mat.xform_point(*b), None),
+                _ => Val::Geo(g),
+            }
+        }
         Val::Geo(g) => Val::Geo(Box::new(Geo::Xf {
             mat: Box::new(Geo::Mat4 { m: mat.m.to_vec(), x: mat.x.clone() }),
             child: Some(g),
