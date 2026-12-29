@@ -337,8 +337,13 @@ parts. **The memory of the wasm instance:** `sensor_tower` 31 MB before and 39 M
 cache; `night_runner` 88 MB before and 181 MB after a series of `wheelbase` values, where
 it holds three builds. The store itself holds 9.8 MB for `sensor_tower`, and 42.9, 85.8
 and 118.4 MB for one, two and three builds of `night_runner`. Three full builds are about
-129 MB, so the cap of 128 MB drops the oldest entries there. The proof: 716 slider series (a, b, a, b) over the 356 programs of
-the corpus, where each build equals a build with an empty cache.
+129 MB, so the cap of 128 MB drops the oldest entries there.
+
+The proof: 805 slider series (a, b, a, b) over 338 programs of the corpus and of the IDE
+examples, where each build equals a build with an empty cache. The test drives 840 series
+over 373 programs. The other 35 programs make no mesh: 24 parser cases, 3 library modules
+and 8 flat corpus copies that find no library. The IDE examples hold their libraries, so
+they cover 5 of the 8.
 
 ### 2.4 Bundle size and the wasm profile (2026-10-24, `kalliope`, evidence only)
 

@@ -481,9 +481,11 @@ fn clean_frame(src: &str, name: &str, params: &str) -> (Vec<u8>, String, (u64, u
 }
 
 /// Drive a slider there and back. Each build equals a clean build, and the build
-/// that comes back realizes nothing: a key that misses an input fails here.
-fn there_and_back(name: &str, src: &str, series: &[String; 2]) {
+/// that comes back realizes nothing: a key that misses an input fails here. The
+/// result is the number of hits, which is 0 when the program makes no mesh.
+fn there_and_back(name: &str, src: &str, series: &[String; 2]) -> u64 {
     let mut n = 0;
+    let mut parts = 0;
     for (i, params) in [&series[0], &series[1], &series[0], &series[1]].into_iter().enumerate() {
         let (glb, review, (hits, misses)) = first_frame(src, name, params);
         let clean = clean_frame(src, name, params);
@@ -493,9 +495,11 @@ fn there_and_back(name: &str, src: &str, series: &[String; 2]) {
         if i > 1 {
             assert_eq!(misses, 0, "{name} {params}, build {i}: a value of before is a hit");
         }
+        parts += hits + misses;
         n += hits;
     }
-    assert!(n > 0 || clean_frame(src, name, "").2 == (0, 0), "{name}: no hit at all");
+    assert!(n > 0 || parts == 0, "{name}: no hit at all");
+    n
 }
 
 /// The two ends of the domain of each numeric param, from the IR envelope.
@@ -518,7 +522,7 @@ fn slider_values(src: &str, name: &str) -> Vec<[String; 2]> {
 fn the_mesh_cache_changes_no_byte() {
     let src = "x = shape {\n  param w: distance in 0.05..1 = 0.2\n  \
                part post = cyl(0.05, 1) ∖ cube(0.06)\n  part body = cube((w, 0.1, 0.1))\n}\n";
-    there_and_back("x.aitna", src, &["{\"w\": 0.3}".into(), "{\"w\": 0.7}".into()]);
+    assert!(there_and_back("x.aitna", src, &["{\"w\": 0.3}".into(), "{\"w\": 0.7}".into()]) > 0);
     let a = first_frame(src, "x.aitna", "{\"w\": 0.3}");
     assert_eq!(a.2, (2, 0));
     assert_eq!(first_frame(src, "x.aitna", "{\"w\": 0.4}").2, (1, 1), "the post is a hit");
@@ -530,7 +534,7 @@ fn the_mesh_cache_changes_no_byte() {
         let sliders = slider_values(&src, name);
         assert!(!sliders.is_empty(), "{name}: the fixture has a slider");
         for series in sliders.iter().take(3) {
-            there_and_back(name, &src, series);
+            assert!(there_and_back(name, &src, series) > 0, "{name}: the fixture builds");
         }
     }
 }
@@ -548,35 +552,47 @@ fn a_cached_array_keeps_the_materials_of_its_copies() {
     assert_eq!(first.2, (0, 2));
     let prims = glb_json(&first.0)["meshes"][0]["primitives"].as_array().unwrap().len();
     assert_eq!(prims, 2, "one primitive for each material of the list");
-    there_and_back("x.aitna", src, &["{\"w\": 0.3}".into(), "{\"w\": 0.7}".into()]);
-    there_and_back("x.aitna", src, &["{\"n\": 3}".into(), "{\"n\": 6}".into()]);
+    assert!(there_and_back("x.aitna", src, &["{\"w\": 0.3}".into(), "{\"w\": 0.7}".into()]) > 0);
+    assert!(there_and_back("x.aitna", src, &["{\"n\": 3}".into(), "{\"n\": 6}".into()]) > 0);
     first_frame(src, "x.aitna", "{\"n\": 3}");
     let over = first_frame(src, "x.aitna", "{\"n\": 20000}");
     assert_eq!(over.2, (0, 0), "a refused array reaches no realizer");
     assert_eq!(first_frame(src, "x.aitna", "{\"n\": 3}").2, (2, 0));
 }
 
+/// The corpus, and the examples of the IDE. A corpus file here is a flat copy and
+/// finds no library, so a program that uses one makes no mesh. The copy of it in the
+/// examples holds its libraries. The last line counts the series that made a mesh.
 #[test]
 #[ignore = "each slider of the whole corpus takes minutes; run it in release with --ignored"]
 fn every_slider_there_and_back_changes_no_byte() {
-    let mut names: Vec<String> = std::fs::read_dir(corpus_dir())
-        .unwrap()
-        .filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().to_string()))
-        .filter(|n| n.ends_with(".aitna"))
+    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ide/src/examples");
+    let only = std::env::var("AITNA_SESSION_ONLY").unwrap_or_default();
+    let mut paths: Vec<std::path::PathBuf> = [corpus_dir(), examples.into()]
+        .into_iter()
+        .flat_map(|d: std::path::PathBuf| std::fs::read_dir(d).unwrap())
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "aitna"))
+        .filter(|p| only.split(',').any(|w| p.to_string_lossy().contains(w)))
         .collect();
-    names.sort();
-    let mut n = 0;
-    for name in &names {
-        let src = corpus(name);
-        let mut all = slider_values(&src, name);
+    paths.sort();
+    let (mut series, mut built, mut programs) = (0, 0, 0);
+    for path in &paths {
+        let src = std::fs::read_to_string(path).unwrap();
+        let name = path.file_name().unwrap().to_string_lossy();
+        let mut all = slider_values(&src, &name);
         if all.is_empty() {
             // no slider: the same source again and again
             all.push(["".into(), "".into()]);
         }
-        for series in &all {
-            there_and_back(name, &src, series);
-            n += 1;
-        }
+        let hit = all.iter().filter(|s| there_and_back(&name, &src, s) > 0).count();
+        series += all.len();
+        built += hit;
+        programs += usize::from(hit > 0);
     }
-    eprintln!("{n} series over {} programs", names.len());
+    eprintln!(
+        "{series} series over {} programs; {built} series over {programs} programs made a mesh",
+        paths.len()
+    );
+    assert!(built > 0);
 }
