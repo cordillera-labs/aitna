@@ -1793,7 +1793,7 @@ class Checker:
                         for sd in self.shape_defs.values() for st in sd.body)
         two = len(pos) == 2 and all(isinstance(p, A.Name) for p in pos)
         return vocab.name_hint(name, call, scope, modules, elsewhere,
-                               [p.id for p in pos] if two else None)
+                               [p.id for p in pos] if two else None, _modules.std_index())
 
     def suggest_finish_override(self, sd: A.ShapeDef):
         """N-FINISH-OVERRIDE (notice): two `finish` statements with the IDENTICAL

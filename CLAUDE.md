@@ -89,6 +89,8 @@ python3 -m aitna.test_naming_law  # "a name does not change the result", a seede
 python3 -m aitna.test_naming_law --full          # every site, ~4 min
 python3 -m aitna.test_naming_law --rust --full   # ~35 s, release AITNA_RUST_BIN
 
+python3 grammar_freeze/gen_std.py   # after a change to `aitna/std/`, the standard library:
+                                  # the Rust crate holds a copy of each module
 python3 grammar_freeze/gen_signatures.py   # after a change to `vocab.SIGNATURES`, the
                                   # one table of the arguments of the built-in heads:
                                   # it writes the Rust twin and the cases of
