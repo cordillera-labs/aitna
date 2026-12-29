@@ -1722,6 +1722,70 @@ fn a_plain_image_that_does_not_load_reports_w_tex_image() {
     }
 }
 
+/// A palette PNG of 1 bit is an image as each other is (AF-222): the file goes into the
+/// GLB as it is, and a composed texture reads its texels. So does an image over the
+/// limit of the core's decoder, which only a composed texture needs.
+#[test]
+fn a_plain_image_goes_into_the_glb_as_it_is() {
+    let dir = temp_dir("as_it_is");
+    let packed = include_bytes!("../../aitna-core/tests/png_fixtures/palette1.png").to_vec();
+    let wide = aitna_core::png::encode_rgb8(4097, 1, &[9; 4097 * 3]);
+    let export = |bytes: &[u8], value: &str| {
+        std::fs::write(dir.join("im.png"), bytes).unwrap();
+        let src = format!(
+            "im = shape {{\n  part a = quad(4, 4)\n  finish a with:material(base_colour: {value})\n}}\n"
+        );
+        let (glb, review) = realize_native(&src, &dir.join("im.aitna"));
+        let t = the_material(&glb)["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64();
+        (glb, review["advisories"].to_string(), t.unwrap() as usize)
+    };
+    for bytes in [&packed, &wide] {
+        let (glb, notes, t) = export(bytes, "texture(image: \"im.png\", pitch: 1)");
+        assert!(!notes.contains("W-TEX"), "{notes}");
+        let i = glb.doc["textures"][t]["source"].as_u64().unwrap() as usize;
+        let v = glb.doc["images"][i]["bufferView"].as_u64().unwrap() as usize;
+        let at = glb.doc["bufferViews"][v]["byteOffset"].as_u64().unwrap_or(0) as usize;
+        assert!(glb.bin[at..].starts_with(bytes), "the file itself");
+    }
+    let tree = "mix((1, 1, 1), texture(image: \"im.png\"), mask: 1)";
+    let (glb, notes, t) = export(&packed, tree);
+    assert!(!notes.contains("W-TEX"), "{notes}");
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    assert!(!rgb.chunks(3).any(|p| p == [255, 0, 255]), "the marker");
+    let (_, notes, _) = export(&wide, tree);
+    assert!(notes.contains("W-TEX-TREE") && notes.contains("over the 4096x4096 limit"), "{notes}");
+}
+
+/// An image that does not load speaks in every slot, for each format (AF-222).
+#[test]
+fn a_broken_image_speaks_beside_a_pattern_and_in_a_tree() {
+    let dir = temp_dir("speaks");
+    std::fs::write(dir.join("cut.png"), b"\x89PNG\r\n\x1a\ncut").unwrap();
+    std::fs::write(dir.join("cut.jpg"), b"\xff\xd8\xff\xe0cut").unwrap();
+    std::fs::write(dir.join("pic.webp"), b"RIFF\0\0\0\0WEBPVP8 ").unwrap();
+    for file in ["cut.png", "cut.jpg", "pic.webp", "no_such.png"] {
+        let image = format!("texture(image: \"{file}\")");
+        for channels in [
+            format!("base_colour: {image}"),
+            format!("base_colour: {image}, roughness: texture(pattern: noise, scale: 4)"),
+            format!("base_colour: mix((1, 1, 1), {image}, mask: 0.5)"),
+            format!("base_colour: mix((1, 1, 1), {image}, mask: texture(pattern: noise, scale: 4))"),
+        ] {
+            let src = format!(
+                "sp = shape {{\n  part a = box((0, 0, 0), (1, 1, 1))\n  \
+                 finish a with:material({channels})\n}}\n"
+            );
+            let (_, review) = realize_native(&src, &dir.join("sp.aitna"));
+            let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+            assert!(
+                notes.iter().any(|n| n["code"].as_str().unwrap().starts_with("W-TEX-")
+                    && n["message"].as_str().unwrap().contains(file)),
+                "{channels}: {review}"
+            );
+        }
+    }
+}
+
 /// The extras record of a tree holds the tree, and a path leaf carries the
 /// content digest of the bytes the bake read (plan §8.1).
 #[test]
