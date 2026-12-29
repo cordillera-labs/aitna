@@ -6461,9 +6461,7 @@ and a very small `k` goes to it.
 
 **Kind:** an argument with no effect, silent, both kernels · found with AF-244 (2026-12-29)
 
-**STATUS — OPEN, untriaged.** Op-sem §3.6 says that `k:` is a kept alias of `fillet:` on a `weld`, and
-`vocab.SIGNATURES` lists it. `weld([cube(1), sphere(0.6)], k: 0.1)` compiles to `Weld{fillet: 0.0}`, a weld with no
-fillet. The signature cases did not see it, because `gen_signatures.HEADS` has no value pair for that name.
-
-**Proposed fix.** Retire the alias with `E-ARG` and the hint "write `fillet:`", or read it in both evaluators. No
-committed asset uses it.
+**STATUS — FIXED (2026-12-29).** `k:` on `weld`, `fuse` and `elbow` is `E-ARG`: "`k` is spelled `fillet`"
+(`vocab.RENAMED_ARGS`). No evaluator read the name, so `weld(…, k: 0.1)` had sharp seams and `elbow(…, k: 0.3)` had a
+sharp corner. The checkers gave only the note `I-FILLET`, which is retired. The signature cases did not see it, because
+`gen_signatures.HEADS` had `None` for that name. No committed asset used it.
