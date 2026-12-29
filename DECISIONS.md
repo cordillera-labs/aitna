@@ -361,6 +361,21 @@ Sites: `checker.py::_inf_Call` + `sem.rs` (the gate), `parser_postfreeze.py:867`
 `_infer_quiet`/`infer_quiet` so the question does not double-report the node's own
 errors. Discharges AUTHORING_ISSUES AF-18 and AF-19.
 
+## The editor ships as a hosted web page and an installed desktop application (RATIFIED 2026-12-29)
+
+One code base, two distributions. The hosted page needs no installation. The desktop application is
+a Tauri build that a person installs, and it opens like any other program. **No user starts a web
+server.** `vite` stays a tool for people who work on the editor.
+
+- The desktop application may use what the shell gives: files in a normal folder, the native
+  compiler, and an agent that runs on the same machine. The editor works without each of these.
+- The branching history of a design ("the edit tree") is in the open editor, in both distributions.
+
+WHY: a local application that first asks for a terminal is not a local application. The design is
+Part E of `agent-plans/2026-08-14-agent-connected-ide.md`. Open question, to measure first: Tauri
+uses the web view of the system, and the Linux one (WebKitGTK) is reported to have no WebGL 2 on an
+`OffscreenCanvas`, which `ide/src/sheet/render-worker.js` needs.
+
 ## Naming & vocabulary
 
 ### Joint kinds are hardware-mechanism NOUNS: `hinge` / `slide` / `travel`
