@@ -5615,8 +5615,10 @@ the arc at 90° only.
 
 **Kind:** weak error message · found while the user proposed the library hint (2026-12-29)
 
-**STATUS — steps 1, 2 and 4 are BUILT in both checkers (2026-12-29). Step 3, the standard library, is
-OPEN: it waits for the import root.** The rule is `vocab.name_hint`, and its Rust twin is
+**STATUS — all four steps are BUILT in both checkers (2026-12-29).** The library has an import root
+(`import std "M"`, op-sem §4.1) and no module yet, so step 3 gives a hint with the first module. No
+index is stored: a checker reads the exports from the sources when a name is unknown. Other words for
+an export (`coil` for `helix`) are not built; they need the first entries. The rule is `vocab.name_hint`, and its Rust twin is
 `signatures.rs::name_hint`. `tests/name_hints.json` holds both to one text. The text below is the state
 before the fix.
 
@@ -6175,3 +6177,31 @@ uses `segment` there, so the IR gate is green. A small form of the speedway foun
 parts differed, and only in this. The speedway uses `polyline` of two points now, which is a `Path` in both kernels.
 
 **Proposed fix.** Choose one form, and add the line above to the corpus.
+---
+
+## AF-257 — a `bevel` of a whole part gets narrower and says nothing
+
+**Kind:** a silent change of size (measured in Rust; Blender has the same limit) · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The message waits on Alex.
+
+```aitna
+t = shape { part p = bevel(sphere(1) ∩ box((-0.4, -2, 0.3), (0.4, 0, 0.9)), radius: 0.03) }
+```
+
+The cut is about 0.005 wide, and `radius: 0.01` gives the same part, to the last digit of the volume. `aitna
+check` and `aitna review` give no row.
+
+**Why.** One limit holds for all edges of the part (`bevel.rs`, "the clamp"), as in Blender: the shortest
+piece of any edge sets it. A plane that cuts a curved solid leaves some very short pieces. The rule
+"nothing is ignored in silence" does not hold here.
+
+**Proposal.** `W-CUT-NARROW`, a warning of the review when the limit takes more than 5 % of the width:
+
+> part 'p' has a `bevel` of width 0.03, and it gets 0.005: the edge at (-0.4, -0.86, 0.32) is only 0.007 long.
+> All edges of one cut share the smallest width. Make the cut smaller, or name the edges to cut.
+
+The name of the edge comes first when a selector gives one. A later step is a limit for each edge, or no
+limit from a piece that continues a longer edge.
+
+**Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.

@@ -8,14 +8,18 @@ use aitna_core::realize::{realize_value, Mesh};
 use aitna_core::shade::corner_normals;
 
 fn build(part: &str) -> Result<Mesh, String> {
-    let src = format!(
+    build_program(&format!(
         "t = shape {{\n  let post: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))\n  \
          surface top = planar(normal: (0, 0, 1)) on post\n  \
          surface front = planar(normal: (0, -1, 0)) on post\n  let span = 0.1..0.7\n  part p = {part}\n}}\n"
-    );
-    let prog = aitna_core::parse(&src).expect("the source parses");
-    let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
-    let ir = compile_static("t", body, &src, None, &BTreeMap::new(), &prog)?;
+    ))
+}
+
+/// The first part of the last shape of `src`.
+fn build_program(src: &str) -> Result<Mesh, String> {
+    let prog = aitna_core::parse(src).expect("the source parses");
+    let StmtKind::Shape { body, .. } = &prog[prog.len() - 1].kind else { panic!("a shape") };
+    let ir = compile_static("t", body, src, None, &BTreeMap::new(), &prog)?;
     Ok(realize_value(&ir.parts[0].geo)?.expect("a solid"))
 }
 
@@ -245,4 +249,57 @@ fn a_chamfer_beside_a_boss_and_a_bore_has_the_exact_volume() {
     let got = build("((cube((1, 0.8, 0.4)) ∪ (cyl(0.25, 0.5) |> move((0, 0, 0.3)))) ∖ cyl(0.12, 3)) |> bevel(0.03)");
     let got = got.unwrap().signed_volume();
     assert!((got - want).abs() < 3e-8, "volume {got}, want {want}");
+}
+
+/// A box cuts a plate from a lofted block, and the cut leaves points inside straight edges.
+/// The mitre at such a point was rounding noise, and it put a point 0.6 m outside.
+#[test]
+fn a_bevel_of_a_cut_from_a_lofted_block_stays_in_it() {
+    for (low, high) in [(0.27, 0.4), (0.27, 0.44), (0.27, 0.3), (0.28, 0.44)] {
+        let m = build_program(&format!(
+            "fn sec(w: Scalar, d: Scalar, bow: Scalar): Surface = fill(catmull([
+  (-w / 2, 0, 0), (-w / 2 - 0.004, -d * 0.45, 0), (-w / 2 + 0.008, -d + 0.05, 0), (-w / 2 + 0.05, -d + 0.004, 0),
+  (-w * 0.32, -d - bow * 0.1, 0), (-w * 0.17, -d - bow * 0.7, 0), (0, -d - bow, 0), (w * 0.17, -d - bow * 0.7, 0),
+  (w * 0.32, -d - bow * 0.1, 0), (w / 2 - 0.05, -d + 0.004, 0), (w / 2 - 0.008, -d + 0.05, 0), (w / 2 + 0.004, -d * 0.45, 0),
+  (w / 2, 0, 0), (w * 0.25, 0.03, 0), (-w * 0.25, 0.03, 0), (-w / 2, 0, 0)]))
+t = shape {{
+  let block: Solid = loft([sec(0.978, 0.394, 0.03) |> move((0, 0, 0.15)), sec(1.062, 0.45, 0.035) |> move((0, 0, 0.325)),
+    sec(1.176, 0.518, 0.045) |> move((0, 0, 0.5)), sec(1.2, 0.524, 0.045) |> move((0, 0, 0.675)),
+    sec(1.084, 0.46, 0.035) |> move((0, 0, 0.85))]) ∖ box((-1, 0, 0), (1, 1, 1))
+  part p = bevel((block ∖ (block |> move((0, 0.022, 0)))) ∩ box((-0.398, -1, {low}), (0.398, -0.3, {high})), radius: 0.003)
+}}
+"
+        ))
+        .unwrap();
+        for q in &m.pos {
+            let inside = q[0].abs() < 0.3981 && q[1] > -0.58 && q[1] < -0.4 && q[2] > low - 1e-4 && q[2] < high + 1e-4;
+            assert!(inside, "a corner of the bevel at {q:?}");
+        }
+    }
+}
+
+/// The law of the class: a cut at the edges of a convex solid takes material away, so no point
+/// of the result is outside the solid. The solid is a ball in a box, so the test is exact.
+#[test]
+fn a_cut_of_a_convex_solid_stays_in_it() {
+    let mut out = Vec::new();
+    for x in [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5] {
+        for (low, high) in [(0.1, 0.6), (0.2, 0.7), (0.15, 0.55), (0.3, 0.9)] {
+            for cut in ["bevel", "round"] {
+                for r in [0.003, 0.01] {
+                    let src = format!("(sphere(1) ∩ box((-{x}, -2, {low}), ({x}, 0, {high}))) |> {cut}({r})");
+                    let m = build(&src).unwrap();
+                    let far = |q: &[f64; 3]| {
+                        let ball = q.iter().map(|c| c * c).sum::<f64>().sqrt() - 1.0;
+                        [ball, q[0].abs() - x, q[1], low - q[2], q[2] - high].into_iter().fold(f64::MIN, f64::max)
+                    };
+                    let worst = m.pos.iter().map(far).fold(f64::MIN, f64::max);
+                    if worst > 1e-6 {
+                        out.push(format!("{worst:.6} {src}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(out.is_empty(), "{} cuts leave the solid:\n{}", out.len(), out.join("\n"));
 }
