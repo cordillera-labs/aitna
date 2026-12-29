@@ -32,7 +32,7 @@ use crate::mat4::{DirLaw, Mat4};
 // drives `cyclic` (`evaluator.py:4709`).
 use crate::vecnorm::dist3;
 use crate::seat;
-use crate::{relations, sem, units};
+use crate::{relations, sem, units, vocab};
 use crate::eval::{Env, Lanes, Scope, Val};
 use crate::exactnum::{self as XN, Num};
 use crate::ir::{AnchorNode, AssetIR, PartNode, RestLane};
@@ -1546,6 +1546,14 @@ fn compile_shape<'a>(
         ));
     }
 
+    // The names that a value of this shape reads.
+    let mut value_reads: HashSet<String> = HashSet::new();
+    for st in body {
+        if let StmtKind::Let { value, .. } | StmtKind::Named { value, .. } = &st.kind {
+            sem::refd_names(value, &mut value_reads);
+        }
+    }
+
     for (st_idx, st) in body.iter().enumerate() {
         match &st.kind {
             StmtKind::Let { .. } => {}   // bindings resolve on demand
@@ -1593,6 +1601,17 @@ fn compile_shape<'a>(
                 };
                 if let Some(h) = harvest {
                     carriers.retain(|c| *c != st_idx);
+                    // The value that `weld(p)` and `group([p, …])` read: the posed
+                    // geometry of the members. Only a name that is read pays for it.
+                    let items = if value_reads.contains(name) {
+                        h.parts
+                            .iter()
+                            .map(|p| serde_json::from_value(p.geo.clone()))
+                            .collect::<Result<Vec<Geo>, _>>()
+                            .map_err(|e| e.to_string())?
+                    } else {
+                        Vec::new()
+                    };
                     parts.extend(h.parts);
                     h_joints.extend(h.joints);
                     h_anchors.extend(h.anchors);
@@ -1611,13 +1630,13 @@ fn compile_shape<'a>(
                     // (`env.cache[st.name] = val`, `evaluator.py:4090`), so a later
                     // expression that names the part reads a `G.Group`. This port
                     // carries a harvested instance structurally, not as a value —
-                    // bind the empty `Group` that stands for it, so a selector on the
+                    // bind the `Group` that stands for it, so a selector on the
                     // name reaches the reference's INSTANCE diagnostic
                     // (`chart.py:993`) rather than failing to evaluate the name.
                     env.seat(
                         name,
                         Val::Geo(Box::new(Geo::Group {
-                            items: Vec::new(),
+                            items,
                             rig: None,
                             stamps: Vec::new(),
                         })),
@@ -6602,6 +6621,40 @@ impl<'a> StampScope<'a> {
         })
     }
 
+    /// The value of the PART `name` of this shape, unless a name of a block hides it.
+    fn part_of(&self, name: &str, at: Scope) -> Option<&'a Expr> {
+        let Scope::Locals(n) = at else { return None };
+        let hidden = self.levels[..n / 2].iter().any(|(binders, locals)| {
+            binders.iter().any(|(b, _)| b == name)
+                || locals.iter().any(|s| match &s.kind {
+                    StmtKind::Let { name: n, .. } | StmtKind::Fn { name: n, .. } => n == name,
+                    _ => false,
+                })
+        });
+        if hidden {
+            return None;
+        }
+        self.body.iter().find_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name: n, value } if n == name => Some(value),
+            _ => None,
+        })
+    }
+
+    /// [`StampScope::follow`], through the name of a part too. The last return is the
+    /// part whose value the expression reuses. A part has ONE value, so every use of
+    /// its name has the materials of that part ([`InstanceRef::reuses`]).
+    fn follow_parts(&self, e: &'a Expr, at: Scope) -> (&'a Expr, Scope, Option<&'a str>) {
+        let (mut e, mut at) = self.follow(e, at);
+        let mut reuses = None;
+        for _ in 0..64 {
+            let ExprKind::Name(id) = &e.kind else { break };
+            let Some(value) = self.part_of(id, at) else { break };
+            reuses = Some(id.as_str());
+            (e, at) = self.follow(value, Scope::Locals(0));
+        }
+        (e, at, reuses)
+    }
+
     /// [`Env::follow`] over the `let`s alone, before the environment has them.
     fn follow(&self, e: &'a Expr, at: Scope) -> (&'a Expr, Scope) {
         let (mut e, mut at) = (e, at);
@@ -6665,6 +6718,9 @@ struct InstanceRef<'a> {
     transforms: Vec<(&'a Expr, Scope)>,
     /// The file the sub-shape is authored in — see [`ShapeHome`].
     home: ShapeHome<'a>,
+    /// The part whose value this is (`part q = p`). Its `mid` scope is that of the
+    /// part, so `p` and `q` share their materials, as one value does.
+    reuses: Option<&'a str>,
 }
 
 /// The shape body of a top-level sibling `ShapeDef` named `name`.
@@ -6717,10 +6773,12 @@ fn instance_of<'a>(
     imports: &'a Imports<'a>,
 ) -> Option<InstanceRef<'a>> {
     let mut transforms = Vec::new();
-    let (mut cur, mut at) = scope.follow(value, at);
+    let (mut cur, mut at, mut reuses) = scope.follow_parts(value, at);
     while let ExprKind::Pipe(l, r) = &cur.kind {
         transforms.push((r.as_ref(), at));
-        (cur, at) = scope.follow(l, at);
+        let deeper;
+        (cur, at, deeper) = scope.follow_parts(l, at);
+        reuses = deeper.or(reuses);
     }
     transforms.reverse(); // eval order: innermost (nearest the base) first
     if let ExprKind::Call { head, pos, named } = &cur.kind {
@@ -6735,6 +6793,7 @@ fn instance_of<'a>(
                     at,
                 transforms,
                     home,
+                    reuses,
                 });
             }
         }
@@ -6750,6 +6809,7 @@ fn instance_of<'a>(
                 at,
                 transforms,
                 home: sub_home,
+                reuses,
             });
         }
     }
@@ -6767,6 +6827,7 @@ fn instance_of<'a>(
                 at,
                 transforms,
                 home,
+                reuses,
             });
         }
     }
@@ -6781,6 +6842,7 @@ fn instance_of<'a>(
             at,
                 transforms,
             home: sub_home,
+            reuses,
         });
     }
     None
@@ -6925,6 +6987,13 @@ struct HarvestCopy {
     /// enclosing levels) — `_distribute_attach` conjugates the base seat through
     /// it. `None` for a direct, un-stamped instance.
     stamp: Option<Mat4>,
+}
+
+impl HarvestCopy {
+    /// The copies in this copy ([`crate::geo::wire_copies`]).
+    fn copies(&self) -> usize {
+        self.parts.iter().map(|p| crate::geo::wire_copies(&p.geo)).sum()
+    }
 }
 
 /// The per-copy inputs `_distribute_attach` (`evaluator.py:1379`) reads off a
@@ -7676,7 +7745,7 @@ fn harvest_instance(
         parent_body,
         Some(&outer_extra),
         None,
-        &prefix,
+        &format!("{}::", inst.reuses.unwrap_or(st_name)),
         ask,
     )?;
     // An ANONYMOUS mount subject (`spin searchlight_head to:… by:foot`, `slide
@@ -7695,6 +7764,22 @@ fn harvest_instance(
             j.mount = None;
             j.extra = combinator_joint_extra(Value::Null);
         }
+    }
+    // `part q = p` names no call, so `_instance_asset` finds none either: the members
+    // take the metadata of the part statement and its ports are no anchor nodes, as
+    // the members of a stamp do ([`harvest_combinator`]). `by:` and `to:` read the
+    // ports from `Harvest::ports`.
+    if inst.reuses.is_some() {
+        let jextra =
+            combinator_joint_extra(cls.part_src.get(st_name).cloned().unwrap_or(Value::Null));
+        for p in &mut c.parts {
+            p.extra = outer_extra.clone();
+        }
+        for j in &mut c.joints {
+            j.extra = jextra.clone();
+            j.mount = None;
+        }
+        c.anchors.clear();
     }
     let block = make_block(st_name, &c.parts, &c.joints, c.owners.clone(), c.seats.clone());
     Ok(Harvest {
@@ -7735,6 +7820,8 @@ struct CombinatorRef<'a> {
     /// takes `elems[i % len]` — `_stamp_cycle` (`evaluator.py:2826`), the same
     /// cycling law as a material cycle.
     elems: Vec<&'a Expr>,
+    /// The part whose value this is — see [`InstanceRef::reuses`].
+    reuses: Option<&'a str>,
 }
 
 impl<'a> CombinatorRef<'a> {
@@ -7770,7 +7857,7 @@ fn combinator_of<'a>(
     home: ShapeHome<'a>,
     imports: &'a Imports<'a>,
 ) -> Option<CombinatorRef<'a>> {
-    let (value, at) = scope.follow(value, at);
+    let (value, at, reuses) = scope.follow_parts(value, at);
     let ExprKind::Clause { word, head, arg } = &value.kind else {
         return None;
     };
@@ -7847,7 +7934,7 @@ fn combinator_of<'a>(
     }) {
         return None;
     }
-    Some(CombinatorRef { head, at, scope: inner, index_name, params: binders, elems })
+    Some(CombinatorRef { head, at, scope: inner, index_name, params: binders, elems, reuses })
 }
 
 /// The frame-generating call inside a `place (<frames>)`.
@@ -7921,6 +8008,7 @@ pub(crate) fn combinator_stamps_ctx(
 /// is positional slot 0 / `count:`; `offset` is slot 1 / `offset:` (default origin).
 fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_argx(head, 0, "count", Num::int(0), env)?.round_i64();
+    vocab::check_copies("linear", &[count])?;
     let offset = call_arg_v3x(head, 1, "offset", env)?;
     // Bare `at:` (TODO decision 1, DECISIONS.md 2026-07-29) — a full 3-AXIS
     // world-space recentre, matching bare ring/radial's `at:` (`radial_stamps`
@@ -7957,6 +8045,7 @@ fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// the origin; the body varies by the closure's copy index only).
 fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_argx(head, 0, "count", Num::int(0), env)?.round_i64();
+    vocab::check_copies("map", &[count])?;
     // `Frame((0, 0, 0), Mat4()).mat()`: exact
     let z = Num::int(0);
     let m = Mat4::translate_n(&[z.clone(), z.clone(), z]).matmul(&Mat4::ident());
@@ -7971,6 +8060,7 @@ fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let rows = call_argx(head, 0, "rows", Num::int(1), env)?.round_i64();
     let cols = call_argx(head, 1, "cols", Num::int(1), env)?.round_i64();
+    vocab::check_copies("grid", &[rows, cols])?;
     // gap: `_parg(2,"gap",1.0)` then `_v3` — a scalar broadcasts to `(g,g,0)`, a
     // short tuple fills to 3 with 0.0; grid reads `(gx, gy) = gap[:2]`.
     let gap = grid_gapx(head, env)?;
@@ -8149,6 +8239,7 @@ fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mut Env) -> R
 /// (`_frames_ring` + `Frame.mat` = `translate(pos) @ rot_z(th)`, face_out).
 fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_argx(frame, 0, "count", Num::int(0), env)?.round_i64();
+    vocab::check_copies(call_head_name(frame).unwrap_or("ring"), &[count])?;
     // an omitted radius or start is the exact 0
     let radius = call_argx(frame, 1, "radius", Num::int(0), env)?;
     let start = call_argx(frame, usize::MAX, "start", Num::int(0), env)?;
@@ -8467,6 +8558,7 @@ fn chart_layout_grid(
     }
     let rows = call_arg(comb, 0, "rows", 1.0, env)?.round_ties_even() as i64;
     let cols = call_arg(comb, 1, "cols", 1.0, env)?.round_ties_even() as i64;
+    vocab::check_copies("grid", &[rows, cols])?;
     let (su, sv) = match named_expr(comb, "gap").or_else(|| named_expr(comb, "spread")) {
         Some(e) => split2_axis(e, env)?,
         None => (None, None),
@@ -8485,15 +8577,17 @@ fn chart_layout_grid(
 /// The combinator `count:` (`_count`): named `count` wins, else the first
 /// positional arg.
 fn chart_count(comb: &Expr, env: &mut Env) -> Result<i64, String> {
-    if let Some(e) = named_expr(comb, "count") {
-        return Ok(val_num(env.eval(e)?)?.round_ties_even() as i64);
-    }
-    if let ExprKind::Call { pos, .. } = &comb.kind {
-        if let Some(p) = pos.first() {
-            return Ok(val_num(env.eval(p)?)?.round_ties_even() as i64);
-        }
-    }
-    Err(format!("'{}' needs a count", call_head_name(comb).unwrap_or("linear")))
+    let head = call_head_name(comb).unwrap_or("linear");
+    let first = match &comb.kind {
+        ExprKind::Call { pos, .. } => pos.first(),
+        _ => None,
+    };
+    let Some(e) = named_expr(comb, "count").or(first) else {
+        return Err(format!("'{head}' needs a count"));
+    };
+    let count = val_num(env.eval(e)?)?.round_ties_even() as i64;
+    vocab::check_copies(head, &[count])?;
+    Ok(count)
 }
 
 /// `_chart_layout` LINEAR branch → a single row of (u, av, θ=0) coords. Spacing
@@ -8916,6 +9010,8 @@ pub(crate) fn record_provider(
 fn harvest_comb_level(
     st_name: &str,
     prefix: &str,
+    // The `mid` scope of this level: `prefix`, or that of the part it reuses.
+    mid_prefix: &str,
     comb: &CombinatorRef,
     enclosing: &[Mat4],
     home: ShapeHome<'_>,
@@ -8935,8 +9031,18 @@ fn harvest_comb_level(
     let by_port = stamp_by_port(comb.head)?;
     let mut seat_ctx: Option<StampSeatCtx> = None;
     let stamps = combinator_stamps_ctx(comb.head, parent_env, skips, &mut seat_ctx)?;
+    let head = call_head_name(comb.head).unwrap_or("place");
+    let (mut total, mut seen) = (0, out.len());
+    // count what the last copy added, before the next one starts
+    let mut count_new = |out: &[HarvestCopy]| {
+        total += out[seen..].iter().map(HarvestCopy::copies).sum::<usize>();
+        seen = out.len();
+        vocab::check_nested_copies(head, total)
+    };
     for (idx, stamp) in stamps.iter().enumerate() {
+        count_new(out)?;
         let level_prefix = format!("{prefix}{idx}__");
+        let level_mid = format!("{mid_prefix}{idx}__");
         let mut mats = vec![stamp.clone()];
         mats.extend_from_slice(enclosing);
         // The instance record for this copy. Two `mirror` rules ride here:
@@ -8980,6 +9086,7 @@ fn harvest_comb_level(
                 harvest_comb_level(
                     st_name,
                     &level_prefix,
+                    &inner.reuses.map_or_else(|| level_mid.clone(), |p| format!("{p}::")),
                     &inner,
                     &mats,
                     home,
@@ -9023,10 +9130,11 @@ fn harvest_comb_level(
             // stamper — and a `mirror` WITH a binder — evaluates per copy
             // (`_stamp_frames`). So the shared case scopes to the BLOCK and the
             // per-copy case to the copy.
-            if call_head_name(comb.head) == Some("mirror") && comb.index_name.is_none() {
-                prefix
-            } else {
-                &level_prefix
+            // A copy of a PART has the materials of that part.
+            &match inst.reuses {
+                Some(p) => format!("{p}::"),
+                None if is_mirror && comb.index_name.is_none() => mid_prefix.to_string(),
+                None => level_mid,
             },
             ask,
         )?;
@@ -9038,7 +9146,7 @@ fn harvest_comb_level(
         crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
         out.push(copy);
     }
-    Ok(())
+    count_new(out)
 }
 
 /// A chart-free combinator part `st_name = mirror(axis:…) of { i -> sub(...) |> … }`:
@@ -9067,6 +9175,7 @@ fn harvest_combinator(
         harvest_comb_level(
             st_name,
             &format!("{st_name}::"),
+            &format!("{}::", comb.reuses.unwrap_or(st_name)),
             comb,
             &[],
             home,
@@ -9249,6 +9358,8 @@ fn harvest_chain(
     let inst = instance_of(comb.body_at(0), &comb.scope, comb.scope.here(), home, imports)
         .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
     let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round_ties_even() as i64;
+    vocab::check_copies("chain", &[count])?;
+    let mut total = 0;
     let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
     let mut parts = Vec::new();
     let mut joints = Vec::new();
@@ -9292,7 +9403,10 @@ fn harvest_chain(
             None,
             // `chain` is a sequential fold: the reference evaluates the body per
             // copy (`_stamp_frames`), so each copy takes its own scope.
-            &prefix,
+            &match (inst.reuses, comb.reuses) {
+                (Some(p), _) => format!("{p}::"),
+                (None, p) => format!("{}::{idx}__", p.unwrap_or(st_name)),
+            },
             ask,
         )?;
         StampScope::close(parent_env);
@@ -9309,6 +9423,8 @@ fn harvest_chain(
         }
         prev_leaf = leaf;
         crate::instance_records::set_placement(crate::instance_records::frame_axes(&stamp));
+        total += c.copies();
+        vocab::check_nested_copies("chain", total)?;
         parts.extend(c.parts);
         joints.extend(c.joints);
         finishes.extend(c.finishes);
@@ -9398,6 +9514,81 @@ mod tests {
         )
         .expect("an overlay-resolved import compiles");
         assert_eq!(ir.parts.len(), 1, "the imported `tank` instance yields one part");
+    }
+
+    /// AF-200: a part has one value, so `part q = p` over an instanced `p` has the
+    /// members of `p`, the pose of its own pipes and the materials of `p`. The rows
+    /// are those of the Python reference.
+    #[test]
+    fn a_part_that_reuses_an_instanced_part_has_its_members() {
+        const UNIT: &str = "m = shape {\n  part a = cube(0.1)\n  \
+            part b = cube(0.1) |> move((0, 0, 1))\n  \
+            finish a with: material(base_colour: (1, 0, 0))\n  \
+            anchor foot = frame(origin: (0, 0, -0.05), normal: (0, 0, -1))\n}\n";
+        let ir = |body: &str| {
+            let src = format!("{UNIT}x = shape {{\n{body}\n}}\n");
+            let prog = crate::parser::parse(&src).expect("parses");
+            let super::StmtKind::Shape { body, .. } = &prog[1].kind else { panic!("a shape") };
+            super::compile_static_in(
+                "x",
+                body,
+                &src,
+                None,
+                &std::collections::BTreeMap::new(),
+                &prog,
+                None,
+            )
+            .expect("compiles")
+        };
+        let rows = |body: &str| {
+            let ir = ir(body);
+            let parts: Vec<String> = ir.parts.iter().map(|p| p.id.clone()).collect();
+            let mids: Vec<String> = ir
+                .finishes
+                .iter()
+                .map(|f| f["material"]["mid"].as_str().expect("a mid").to_string())
+                .collect();
+            (parts.join(" "), mids.join(" "), ir.anchors.len())
+        };
+        let row = |parts: &str, mids: &str| (parts.to_string(), mids.to_string(), 1);
+        const P: &str = "  part p = m()\n";
+        for q in [
+            "part q = p",
+            "part q = p |> move((1, 0, 0))",
+            "let v = p\n  part q = v |> move((1, 0, 0))",
+            "part r = p\n  part q = r",
+        ] {
+            let got = rows(&format!("{P}  {q}"));
+            let three = q.contains("part r");
+            let want = if three {
+                row("p::a p::b r::a r::b q::a q::b", "m0 m0 m0")
+            } else {
+                row("p::a p::b q::a q::b", "m0 m0")
+            };
+            assert_eq!(got, want, "{q}");
+        }
+        for (head, mids) in [
+            ("mirror(axis: x) of { p }", "m0 m0 m0"),
+            ("linear(count: 2, offset: (1, 0, 0)) of { p }", "m0 m0 m0"),
+            // a call beside the name is a unit of its own
+            ("linear(count: 2, offset: (1, 0, 0)) of [p, m()]", "m0 m0 m1"),
+        ] {
+            let want = row("p::a p::b q::0__a q::0__b q::1__a q::1__b", mids);
+            assert_eq!(rows(&format!("{P}  part q = {head}")), want, "{head}");
+        }
+        // the stamped part keeps one material for each copy, and its reuse has the same
+        let (_, mids, _) =
+            rows("  part p = linear(count: 2, offset: (1, 0, 0)) of { m() }\n  part q = p");
+        assert_eq!(mids, "m0 m1 m0 m1");
+        // a name of the block hides the part
+        let (parts, _, _) = rows(&format!("{P}  part q = mirror(axis: x) of {{ p: index -> cube(p + 1) }}"));
+        assert_eq!(parts, "p::a p::b q");
+        // a fold reads the geometry of the part
+        for q in ["weld(p)", "group([p, cube(0.2)])"] {
+            let ir = ir(&format!("{P}  part q = {q}"));
+            let n = ir.parts[2].geo.to_string().matches("\"kind\":\"box\"").count();
+            assert_eq!(n, if q.starts_with("weld") { 2 } else { 3 }, "{q}");
+        }
     }
 
     /// The degenerate-float errors (÷0, √neg, mod 0) must DEGRADE a part into a

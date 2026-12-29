@@ -127,7 +127,7 @@ fn aabb_xform(mat: &Mat4, bb: Option<Aabb>) -> Option<Aabb> {
 }
 
 /// A `Geo::Mat4` node → a `Mat4` (identity if malformed).
-fn as_mat4(node: &Geo) -> Mat4 {
+pub(crate) fn as_mat4(node: &Geo) -> Mat4 {
     if let Geo::Mat4 { m, .. } = node {
         if m.len() == 16 {
             let mut arr = [0.0f64; 16];
@@ -203,7 +203,8 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
         // stamp, a `mirror` body, an `|> panel` result): without it a `planar on
         // <that part>` finish/mount finds no measurable extent and silently
         // degrades to the world-normal family match.
-        Geo::Group { items, .. } | Geo::Weld { items, .. } => {
+        // the bounds of a convex hull are the bounds of its points
+        Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
             let mut bb = None;
             for it in items {
                 bb = aabb_union(bb, geo_aabb(it));
@@ -433,7 +434,7 @@ pub fn geo_aabb_x(geo: &Geo) -> Option<XAabb> {
             }
             Some(bb)
         }
-        Geo::Group { items, .. } | Geo::Weld { items, .. } => {
+        Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
             let mut out = geo_aabb_x(items.first()?)?;
             for it in &items[1..] {
                 out = xunion(&out, &geo_aabb_x(it)?)?;

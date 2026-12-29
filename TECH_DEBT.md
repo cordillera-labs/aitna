@@ -24,7 +24,7 @@ now writes a negative value on the same line: `revolve_seat_probe` (`wall`,
 `revolve` single-sided" is closed for every corpus lathe, closed and open. The
 paragraph "`aitna export glb` does not refuse" is closed as a warning: the
 export reports `W-FINISH-DROPPED` on stderr and in the review `advisories`. The
-pre-join array cycle itself is still not ported.
+array cycle itself is ported since AF-143.
 
 ---
 
@@ -1557,7 +1557,7 @@ for the contract and RESEARCH.md for the one landmine the port hit on the way.
 The material gate's identity class went to ZERO: no `slot names/order` failure
 remains, PASS 1404 → 1460.
 
-## `finish.rs` REFUSES four constructs rather than approximating them (2026-08-06)
+## `finish.rs` REFUSES three constructs rather than approximating them (2026-08-06)
 
 Each one makes the owning part report an error, so `aitna materials --json`
 records "no answer" and the differential SKIPs it instead of grading a wrong
@@ -1569,25 +1569,12 @@ one. None is a silent gap.
   image. 8 corpus files.
 * **a `tubular` selector** — the wall of a swept tube needs the bore/outer split
   by distance to the rail centreline. 2 corpus finishes.
-* **a pre-join array cycle** — `finish <plain array> with:[m0, m1, …]` paints
-  each COPY before the copies merge into one mesh (`realize.py::
-  _realize_group_cycled`), and the port has no pre-join stage. 9 corpus files —
-  `gear_spinner_beacon`'s `gallery_lamps` joined them on 2026-08-07, which is why
-  the material baseline moved SKIP 10 → 11.
 * **a relief-sugar finish that resolves to the WHOLE part** — see the provenance
   entry above; the port refuses when the answer claims nearly every triangle,
   because a relief raises MARKS on a host and never re-surfaces it.
 
-**Exit:** the decal and the tubular selector are ordinary port work. The pre-join
-cycle needs the realizer to keep an array's copies apart long enough to paint
-them, which is a realizer change, not a finish one.
-
-**`aitna export glb` does not refuse (found 2026-10-21).** The refusal above
-holds for `aitna materials`. The GLB writer exports the part anyway, with
-`aitna_default`, and exits 0 with no message. `hazard_bollard`'s
-`finish bands with:[hazard_yellow, hazard_black]` on a `map` part renders white
-in the GLB for this reason (`tools/render_parity_REPORT.md`, item 5). Until the
-pre-join cycle is ported, the export must at least report the dropped finish.
+**Exit:** the decal and the tubular selector are ordinary port work. The array
+cycle left this list with AF-143: `Mesh::copies` records the triangles of each copy.
 
 ## The GLB writes SCALAR PBR only; a procedural pattern rides in `extras` (2026-08-06)
 

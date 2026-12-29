@@ -200,11 +200,11 @@ fn invalid_texture_size_is_rejected_before_any_output() {
 /// reason and the source line of the `finish` statement.
 #[test]
 fn export_reports_a_finish_it_could_not_apply() {
-    let out = output("hazard_bollard");
+    let out = output("halo_ring");
     let _ = std::fs::remove_file(&out);
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
         .args(["export", "glb"])
-        .arg(asset("hazard_bollard.aitna"))
+        .arg(asset("halo_ring.aitna"))
         .args(["--output"])
         .arg(&out)
         .arg("--json")
@@ -220,9 +220,9 @@ fn export_reports_a_finish_it_could_not_apply() {
         stderr.contains("warning W-FINISH-DROPPED"),
         "stderr: {stderr}"
     );
-    assert!(stderr.contains("`bands`"), "stderr: {stderr}");
+    assert!(stderr.contains("`torus_body`"), "stderr: {stderr}");
     assert!(
-        stderr.contains("hazard_bollard.aitna:"),
+        stderr.contains("halo_ring.aitna:"),
         "stderr names the span: {stderr}"
     );
     let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
@@ -233,7 +233,7 @@ fn export_reports_a_finish_it_could_not_apply() {
         .filter(|a| a["code"] == "W-FINISH-DROPPED")
         .collect();
     assert_eq!(dropped.len(), 1, "{report:?}");
-    assert_eq!(dropped[0]["parts"], serde_json::json!(["bands"]));
+    assert_eq!(dropped[0]["parts"], serde_json::json!(["torus_body"]));
     assert!(dropped[0]["spans"][0]["line"]
         .as_u64()
         .is_some_and(|l| l > 0));

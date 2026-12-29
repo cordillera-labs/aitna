@@ -10,6 +10,13 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — `hull` over any set of points (`feat/hull`)
+
+`hull` is in the Rust kernel, and it takes solids, flat regions, paths and points (AF-170,
+op-sem §3.6). The rule that decides between a flat region and a solid is ratified, and
+`flat: true` states a flat hull where the text does not show it (DECISIONS, "`hull` takes any
+set of points"). `hull(a, b)` and `hull([a, b])` are one form (ruled).
+
 ## 2026-12-28 — QUEUED: wood grain, then furniture (composed-surface plan, steps 6, 9, 10)
 
 A solid pattern already runs through a cut (cheatsheet, "CUTS"). Wood needs three more
