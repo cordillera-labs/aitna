@@ -383,3 +383,14 @@ fn the_session_has_a_table_for_each_part_that_moves() {
     // nothing scales along x, so the node stays at the origin of the file
     assert_eq!(p["frame"][0], serde_json::json!([0.0, 0.0, 0.0]));
 }
+
+/// A `travel` that a param drives has another place on its rail at each value. That is the
+/// motion of the joint, and the file has it.
+#[test]
+fn a_coupled_travel_is_no_loss() {
+    let body = "part base = cube(0.05)\n  part car = cube(0.1)\n  \
+        let rail: Path = rect(1, 0.6)\n  joint ride = travel car to:rail -> u = q";
+    let g = export(&shape(body), "", None);
+    assert!(g.notes("W-ANIM-GEOM").is_empty(), "{:?}", g.notes("W-ANIM-GEOM"));
+    assert_eq!(g.paths(), ["rotation", "translation"]);
+}

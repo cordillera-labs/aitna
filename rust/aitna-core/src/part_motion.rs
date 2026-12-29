@@ -116,8 +116,12 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
     }
     let same_rig = rest.joints.len() == ir.joints.len()
         && rest.joints.iter().zip(&ir.joints).all(|(a, b)| {
-            (&a.id, &a.kind, &a.parent, &a.pivot, &a.axis, &a.path_pieces)
-                == (&b.id, &b.kind, &b.parent, &b.pivot, &b.axis, &b.path_pieces)
+            // The pivot and the axis of a `travel` are the place on its rail at the value of
+            // its DOF, so they move with each driver. The rail is what must stay.
+            let rides = a.kind == "travel";
+            (&a.id, &a.kind, &a.parent, &a.path_pieces)
+                == (&b.id, &b.kind, &b.parent, &b.path_pieces)
+                && (rides || (&a.pivot, &a.axis) == (&b.pivot, &b.axis))
         });
     if !same_rig {
         out.lost.insert(String::new(), PIVOT);
