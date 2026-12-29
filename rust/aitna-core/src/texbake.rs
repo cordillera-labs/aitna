@@ -693,7 +693,7 @@ pub(crate) fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
             const M: f64 = 0.04;
             let line = |v: f64| {
                 let f = v - v.floor();
-                f < M || f > 1.0 - M
+                !(M..=1.0 - M).contains(&f)
             };
             if line(x) || line(y) || line(z) {
                 spec.accent

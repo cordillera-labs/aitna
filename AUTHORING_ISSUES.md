@@ -5731,6 +5731,44 @@ the arc at 90° only.
 
 ---
 
+## AF-239 — `smoothmin` tests its first operand only
+
+**Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN here; the blend session repairs it on `feat/rust-motion-clash`.**
+`smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)` passes, and the same two solids in the other
+order are `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passes too, and a flat shape has no inside.
+That branch removes the test of `Field`, so a stretched solid blends as either operand. When it lands, add
+`smoothmin` to the laws SWAP of `generative_laws.py`.
+
+---
+
+## AF-246 — `mesh(s)` and `field(s)` passed the checkers, and no kernel builds them
+
+**Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — `mesh` FIXED (2026-12-29), `field` and `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
+`superfrustum` is, and a `let mesh = …` stays legal. `feat/rust-motion-clash` builds `field(s)` in both
+kernels. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+cheatsheet recommends it as an anchor.
+
+---
+
+## AF-247 — an animated size passed the checker when the argument had a name
+
+**Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `cube(g)` with an animated `g` was `E-ANIM`, and `cube(size: g)` passed.
+The export then warned and wrote one fixed size. The rule read the positional arguments of a list of heads
+and four labels. It now comes from `vocab.SIGNATURES`: each argument of a head goes into the mesh, unless the
+head is in `vocab.KEEPS_THE_MESH`. So `bevel(g)`, `offset(g)` and `weld(…, fillet: g)` are refused too. No
+committed asset changed. `signature_cases.json` has a case for each place that takes a number.
+
+**What it still does not see:** a value that goes through a shape of the file, `wheel(radius: g)`, and a
+rail, `sweep(p) along segment((0, 0, 0), (0, 0, g))`.
+
+---
+
 ## AF-241 — an unknown name gives no hint in Rust, and no checker names the library
 
 **Kind:** weak error message · found while the user proposed the library hint (2026-12-29)
