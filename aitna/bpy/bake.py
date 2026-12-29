@@ -846,10 +846,10 @@ def _split_strips(gjobs, parts):
 
 
 def _strip_array(job, scale):
-    """The strip raster of a job: `(STRIP_PX, STRIP_PX, 3)` linear, all rows
+    """The strip raster of a job: `(rows, texels, 3)` linear, all rows
     equal. Each texel averages `STRIP_SUBSAMPLES` samples along `t`
     (`texbake::bake_strip`)."""
-    n, ss = STRIP_PX, STRIP_SUBSAMPLES
+    n, ss = TF.strip_layout(job["tree"])[1], STRIP_SUBSAMPLES
     t = (np.arange(n * ss) + 0.5) / (n * ss)
     zeros, ones = np.zeros_like(t), np.ones_like(t)
     x = TF.strip_period_m(scale) * t
@@ -858,7 +858,7 @@ def _strip_array(job, scale):
     c = c.reshape(n, ss, 3).mean(axis=1)
     if job["kind"] != "colour":
         c = np.repeat(_lum(c)[:, None], 3, axis=1)
-    return np.repeat(c[None, :, :], n, axis=0)
+    return np.repeat(c[None, :, :], n if n == STRIP_PX else 4, axis=0)
 
 
 def _write_strips(strips, recs, polys, meshes, parts):
