@@ -630,6 +630,15 @@ pub enum Geo {
         /// An IR 4.0 wire field, like `decode`.
         #[serde(default = "default_filter")]
         filter: String,
+        /// PATTERN leaves only: the frame that a SOLID leaf reads, `[origin,
+        /// normal, up]` in the object space of the part, unit and orthogonal. The
+        /// wire holds no key for the default frame.
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        frame: Value,
+        /// PATTERN leaves only: a SOLID leaf is this many times longer along the normal of
+        /// its frame. The wire holds no key for 1.
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        stretch: f64,
     },
 
     /// An operation on textures (texture-sort plan §8, R16): `mix(a, b, mask: m)`
@@ -738,7 +747,7 @@ pub const TEXTURE_TREE_MAX_NODES: usize = 256;
 /// new operation never renders as a fallback, and so a new operation takes a
 /// new IR major. `mix` is IR 4.0; the ring operations and the three point
 /// functions of step 2 are IR 5.0. The Python twin is `geo.TEX_OPS`.
-pub const TEX_OPS: &[&str] = &["mix", "mul", "add", "sub", "smoothstep", "clamp", "remap"];
+pub const TEX_OPS: &[&str] = &["mix", "mul", "add", "sub", "smoothstep", "clamp", "remap", "phase"];
 
 /// The source spelling of a texture operation, for a message
 /// (`geo.TEX_OP_HEAD`).
@@ -747,6 +756,7 @@ pub fn tex_op_head(op: &str) -> &str {
         "mul" => "*",
         "add" => "+",
         "sub" => "-",
+        "phase" => "phase:",
         other => other,
     }
 }
@@ -768,6 +778,12 @@ pub fn tex_tree_size(v: &Value) -> (usize, usize) {
 }
 
 /// The serde default of `TextureDef::filter`: bilinear reconstruction (R6).
+fn one() -> f64 {
+    1.0
+}
+fn is_one(x: &f64) -> bool {
+    *x == 1.0
+}
 fn default_filter() -> String {
     "linear".to_string()
 }

@@ -1,0 +1,5 @@
+let t = pattern(wave, pitch: 0.1, frame: frame(normal: (0, 0, 1)))
+d = shape {
+  part b = cyl(1, 1)
+  finish (cylindrical() on b) with: t uv:chart
+}
