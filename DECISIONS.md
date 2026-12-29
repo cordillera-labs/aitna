@@ -5730,6 +5730,35 @@ than exports."
 - The size of a texture atlas in an export follows the finest pattern on it. This is the default, and not
   only an option. The largest size and the cost for each asset are not ruled; the measurement comes first.
 
+## Bodies that bend and sizes that move are in the language, and each target says what it can carry (RATIFIED by the user, 2026-12-29)
+
+The user approved both, with one condition: "if it's something that can't be animated in GLB, we need to
+reserve it for a non-GLB animation export, which just renders frame by frame or something. [...] we need to
+explicitly not support that in a GLB to export target. Unless we can find a way to fake the GLB to make it
+look like the shape is changing size without actually changing size. Using the morph weights or
+displacement or something like that it does support."
+
+- **The denotation has no limit from a target.** A size can follow a clock or a pose, and a body can bend.
+- **The GLB target carries what node channels, morph weights and joints can show.** The export measures the
+  error of that lowering. It does not write a motion that it cannot carry, and the error names the motion
+  and the reason. So the message is about the target and not about the program.
+- **A second target renders the motion frame by frame,** because it can build the model again for each
+  frame. It accepts each motion. It suits an offline render, and it is not built.
+- A player never builds a mesh, so this keeps the property that `E-ANIM` protects.
+
+The designs are `agent-plans/2026-12-29-posed-form-denotation.md` and
+`agent-plans/2026-12-29-moving-sizes.md` (on `experiment/posed-form`). Moving sizes come first.
+
+## The words for wood: `rings`, `stretch` and `phase` (RATIFIED by the user, 2026-12-29)
+
+The user: "rings, stretch and phase approved". They are the spellings of the wood grain in the draft of the
+bombé chest (`feat/bombe-chest`).
+
+## `weld(…, fillet:)` takes each solid (RATIFIED by the user, 2026-12-29)
+
+The user: "The rounded fillet for smooth min is approved. It looks good." So a weld with a rounded seam
+takes each solid, as `smoothmin` does, and the tag `Field` has no use left in a head.
+
 ## A composed texture on `normal:`, and the first brushed steel (RATIFIED by the user, 2026-12-29)
 
 The user: "Version B looks good enough to be the first material. Combined textures are acceptable, and
@@ -5988,6 +6017,20 @@ This replaces the part of AF-142 that made the export warn and return 0.
 - `check` and `review` keep `W-TEX-IMAGE` as a warning: they write no file.
 - `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
   them needs `--force`.
+
+## `uv:chart` on a loft, a sweep or a revolve is a tile in metres (RATIFIED by Alex 2026-12-29)
+
+A procedural pattern on a long surface was one atlas of at most 1024 texels, so a grain of 10 cm on
+a road of 1 km was lost. An image with a `pitch:` already repeated there.
+
+- **`uv:chart`** gives a pattern on such a part the projection that an image has: the box projection
+  in metres, with a tile that repeats. The op-sem has the law ("The metre tile").
+- **The default does not change.** With no `uv:` word a pattern is a solid field (ruling S1). On a
+  banked road the two readings differ, so the author asks for the tile.
+- **A part counts when a loft, a sweep or a revolve is anywhere in its value**, so a hole in a road
+  does not change the texture of the road.
+- **Later:** a composed texture that keeps its pitch and bakes one tile when its leaves have a
+  common tile (0.3), and a period that is longer than 8 cells.
 
 ## Definitions nest at most 256 deep, and a `fn` with no end is an error (2026-12-29)
 
