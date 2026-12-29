@@ -25,8 +25,10 @@ rust/target/release/aitna export glb aitna/environments/speedway.aitna -o speedw
 
 - Each wheel of each car stands on the exported road, at the start line and in the turn.
 - The Python reference and Rust write the same wire, byte for byte, for a small racetrack: a lap of
-  800 m, one section of the stand and four stalls. This test takes about five minutes, so it is
-  `--ignored` and no CI job runs it. Run it by hand after a change of the asset.
+  800 m, one section of the stand and four stalls. This test takes about five minutes.
+
+No pull request job runs these two tests. The nightly workflow does, so run them by hand after a
+change of the asset: `cargo test -p aitna-cli --release --test speedway -- --include-ignored`.
 
 Not tested: the Blender mesh against the Rust mesh, the materials, the clips and the review tiers.
 A gallery asset has a golden for each of these. At the default size the wire of the speedway is

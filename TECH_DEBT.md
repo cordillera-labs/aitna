@@ -2926,14 +2926,18 @@ that step is not the only cause. Compare the area in the mesh gate.
 
 `aitna/environments/speedway.aitna` is outside each corpus glob. At the default size its wire is
 800 MB: Rust needs 16 s and 3.9 GB for it, and the Python reference needs 486 s. Tests such as
-`fn_memo_corpus` compile each gallery file three times in a debug build, so the asset would stop CI.
+`fn_memo_corpus` compile each gallery file three times in a debug build, and nobody has tried that with this asset.
 
 So nothing compares its Blender mesh, materials, clips and review tiers with the port. Its own test
-measures the wheels on the road, and a second test, by hand, compares the wires of a small form.
+measures the wheels on the road, and a second test compares the wires of a small form. The nightly workflow runs both.
 
 **Exit:** a group that repeats becomes one definition on the wire (AF-113, AF-262). Then the wire is
 small, the asset moves to `aitna/gallery`, and it gets goldens as each other asset has.
 
-Half of the time of the Python reference is one scan: `_local_shape` in `aitna/bpy/evaluator.py`
-looks through all statements of the file for each call. A table of the names took the small form
-from 261 s to 174 s, measured with a patch in a test script while other work ran.
+## The Python reference scans the file for each call (2026-12-29)
+
+`_local_shape` in `aitna/bpy/evaluator.py` looks through all statements of the file, to find
+whether a call names a shape. The speedway has about 800 statements. In a trial script, a table of
+the names for each module took the compile of its small form from 261 s to 174 s, while other work ran.
+
+**Exit:** that table, in a commit of its own with the Python gate.

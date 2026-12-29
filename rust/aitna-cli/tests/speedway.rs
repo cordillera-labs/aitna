@@ -5,7 +5,8 @@
 //! measures the four wheels of each car against the road mesh below them, at the start line
 //! and in the turn. It holds no golden: the road in the same file is the reference.
 //!
-//! A second test compares the two kernels. It takes about five minutes, so it runs on demand:
+//! A second test compares the two kernels. It takes about five minutes, so only the
+//! nightly workflow runs it. By hand:
 //! `cargo test -p aitna-cli --release --test speedway -- --ignored`. Run it after a change of the
 //! asset, because no corpus gate reads `aitna/environments`.
 //!

@@ -6001,7 +6001,8 @@ normal, and turn the car into that frame.
 
 ## AF-282 — a `segment` as a section or a profile has another form on the wire in each kernel
 
-**Kind:** wire parity · equal numbers, different encoding
+**Kind:** wire parity · equal numbers, different encoding · the same family as AF-193, a moved
+`segment` in a `loft`
 
 **STATUS — OPEN, untriaged.** One line shows it:
 
