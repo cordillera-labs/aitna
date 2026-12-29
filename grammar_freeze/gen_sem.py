@@ -943,6 +943,7 @@ BOUNDARY = [
      "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
     # a reserved head with no realizer says so
     ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
+    ("field_is_retired", "s = shape {\n  part a = field(sphere(1))\n}\n", "E-NAME"),
     ("mesh_is_not_built", "s = shape {\n  part a = mesh(sphere(1))\n}\n", "E-UNBUILT"),
     # a bare vector is a position or a direction, so a transform of it has no one meaning
     ("a_transform_of_a_point",
