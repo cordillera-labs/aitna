@@ -2916,3 +2916,13 @@ clip is two keys"). Two other places do not:
 * **The live view of the IDE.** It draws a line between the samples of the channel tables,
   so a jump slides across one sample. The staged preview and the export are right.
   **Exit:** put the jumps beside the tables (`ChannelTracks::browser_json`).
+
+## The clash sweep in Blender builds a large asset again for each size (2026-12-29)
+
+`W-CLASH` holds one model for each size that the sweep gives a param (DECISIONS, "A pose of
+the clash sweep has its own meshes"). The Rust review does the `mechanism` tier of `hexapod`
+in 26 s. The Blender reference takes 1222 s, and took 462 s before the sizes, on a busy
+machine with 4 cores. Only a bake of the goldens runs it, and no CI job does.
+
+**Exit:** share the parts of two models that have the same wire, before `realize` runs and
+not after the evaluation, as `anim.rs` does with its lanes.
