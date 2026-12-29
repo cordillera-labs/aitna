@@ -5474,6 +5474,22 @@ can hold a length that no matrix scales (`round`, `shell`).
   place (`scan_pylon_cluster`, 0.0011). Some parts have another triangle list. No golden
   and no baseline changed.
 
+## Equal items of an array realize once (2026-12-29)
+
+An array in one part is a `Group`. Before, the realizer cut each copy of a boolean again
+(AF-216). Now `realize_item` (`rust/aitna-core/src/realize.rs`) applies the section above to
+an item: it realizes in its own frame, and a later item with an equal shape and scale is a
+copy of that mesh. 840 copies of a slotted bench take 0.2 s, and they took 3.0 s.
+
+- **Only an item that holds a boolean, a bevel, a hull or a fracture.** Its mesh depends on
+  the f32 positions of the kernel, or it costs more than a copy. A plain solid realizes in
+  place with the bytes of before: a copy of it is not faster than a new one.
+- **The equality is `==` on `Geo`,** with no tolerance, and it reads the curves and the
+  places inside the shape too. It takes 0.0 and -0.0 as equal, which moves no point. A group remembers 64 shapes, because the search is linear.
+- **The output is one merged mesh, as before.** The GLB cannot share the items of one mesh
+  (`agent-plans/2026-12-29-copies-inside-a-part.md`).
+- **A mirror, an uneven scale and an SDF realize in place,** as for a part.
+
 ## Copies of a part share their vertices in the GLB (2026-12-29)
 
 Equal parts write their vertices one time (AF-113). The first copy writes them in the frame

@@ -2990,8 +2990,9 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         Geo::Group { items, .. } => {
             let mut out = Mesh::new();
             let mut copies = Vec::new();
+            let mut made = Vec::new();
             for (i, it) in items.iter().enumerate() {
-                if let Some(m) = realize_in(it, mat)? {
+                if let Some(m) = realize_item(it, mat, &mut made)? {
                     out.extend(&m);
                     copies.push((i as u32, out.tris.len() as u32));
                 }
@@ -3542,7 +3543,7 @@ pub fn realize_part_in(
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
-    let Some(own) = own_frame(&g, v) else {
+    let Some(own) = own_frame(&g, &Mat4::IDENT) else {
         let mesh = store(&|| shape_key(1.0, v, curves), &mut || realize(&g))?;
         let shape = ShapeOf {
             depth: 0,
@@ -3553,10 +3554,14 @@ pub fn realize_part_in(
         };
         return Ok(mesh.map(|mesh| Placed { mesh, shape }));
     };
-    let scale = if own.scale == 1.0 { Mat4::IDENT } else { Mat4::scale([own.scale; 3]) };
-    let key = || shape_key(own.scale, own.wire, curves);
-    let made = store(&key, &mut || realize_in(own.shape, &scale));
-    let Some(mut m) = made? else { return Ok(None) };
+    let wire = own.chain.iter().fold(v, |w, _| &w["child"]);
+    let key = || shape_key(own.scale, wire, curves);
+    let made = store(&key, &mut || realize_in(own.shape, &own.inner()));
+    Ok(made?.map(|m| put(m, own)))
+}
+
+/// Move the mesh of a shape to its place.
+fn put(mut m: Mesh, own: OwnFrame) -> Placed {
     let pos = (own.pose != Mat4::IDENT).then(|| m.pos.clone());
     if pos.is_some() {
         // The kernel states f32 positions. Under a pose that keeps the axes, a boolean in
@@ -3572,13 +3577,10 @@ pub fn realize_part_in(
         }
     }
     // what each `Xf` arm of the chain does to the mesh of its child, inside out
-    let mut out = Some(m);
     for (node, above, mat, place) in own.chain.iter().rev() {
-        out = place_tex(out, *place, above, mat);
-        if let Some(m) = out.as_mut() {
-            m.tex_fill_unclaimed();
-            m.stamp(crate::select::prov_id(node));
-        }
+        m = place_tex(Some(m), *place, above, mat).unwrap_or_default();
+        m.tex_fill_unclaimed();
+        m.stamp(crate::select::prov_id(node));
     }
     let shape = ShapeOf {
         depth: own.chain.len(),
@@ -3587,8 +3589,46 @@ pub fn realize_part_in(
         pose: own.pose,
         pos,
     };
-    Ok(out.map(|mesh| Placed { mesh, shape }))
+    Placed { mesh: m, shape }
 }
+
+/// The meshes of the shapes that one group made: the scale, the shape, its mesh.
+type Made<'a> = Vec<(f64, &'a Geo, Option<Mesh>)>;
+
+/// Realize one item of a group. An item that holds a boolean, a bevel, a hull or a
+/// fracture realizes in its OWN frame, as a part does, and a later item with an equal
+/// shape is a copy of its mesh. Any other item realizes in place: it is as cheap as the
+/// copy, and its mesh does not depend on the place.
+fn realize_item<'a>(g: &'a Geo, mat: &Mat4, made: &mut Made<'a>) -> Realized {
+    /// The shapes that a group remembers. The search is linear.
+    const MOST: usize = 64;
+    let own = match g {
+        Geo::Xf { .. } if is_costly(g) => own_frame(g, mat),
+        _ => None,
+    };
+    let Some(own) = own else { return realize_in(g, mat) };
+    let old = made.iter().find(|(s, shape, _)| *s == own.scale && *shape == own.shape);
+    let mesh = match old {
+        Some((_, _, mesh)) => mesh.clone(),
+        None => {
+            let mesh = realize_in(own.shape, &own.inner())?;
+            if made.len() < MOST {
+                made.push((own.scale, own.shape, mesh.clone()));
+            }
+            mesh
+        }
+    };
+    Ok(mesh.map(|m| put(m, own).mesh))
+}
+
+/// Does the realizer run the boolean kernel, the bevel, the hull or the fracture here?
+fn is_costly(g: &Geo) -> bool {
+    matches!(
+        g,
+        Geo::Op { .. } | Geo::Bevel { .. } | Geo::Hull { .. } | Geo::Fracture { .. }
+    ) || g.children().into_iter().any(is_costly)
+}
+
 
 /// The key of a shape: all that its mesh is a function of. `serde_json` and `Debug` both
 /// write the shortest decimal that reads back as the same `f64`, and both keep the sign of
@@ -3612,31 +3652,41 @@ struct OwnFrame<'a> {
     /// its placement mark.
     chain: Vec<(&'a Geo, Mat4, Mat4, bool)>,
     shape: &'a Geo,
-    wire: &'a Value,
     scale: f64,
     pose: Mat4,
 }
 
-/// Split a part for [`realize_part_in`], or `None` when it realizes in place: no `Xf` on
+impl OwnFrame<'_> {
+    /// `s·I`, the matrix that the shape realizes under.
+    fn inner(&self) -> Mat4 {
+        if self.scale == 1.0 {
+            Mat4::IDENT
+        } else {
+            Mat4::scale([self.scale; 3])
+        }
+    }
+}
+
+/// Split a part, or an item of a group under `mat`, or `None` when it realizes in place: no `Xf` on
 /// the outside, a place that is not a proper similarity (a mirror, an uneven scale), or an
 /// SDF below. The grid of the SDF mesher stands in the frame that it runs in, so its mesh
 /// is not a function of the shape alone.
-fn own_frame<'a>(g: &'a Geo, wire: &'a Value) -> Option<OwnFrame<'a>> {
+fn own_frame<'a>(g: &'a Geo, mat: &Mat4) -> Option<OwnFrame<'a>> {
     let mut chain = Vec::new();
-    let (mut shape, mut wire, mut at) = (g, wire, Mat4::IDENT);
+    let (mut shape, mut at) = (g, mat.clone());
     while let Geo::Xf { mat, child: Some(c), place } = shape {
         let own = crate::geom::as_mat4(mat);
         let above = at.clone();
         at = at.matmul(&own);
         chain.push((shape, above, own, *place));
-        (shape, wire) = (c, wire.get("child")?);
+        shape = c;
     }
     if chain.is_empty() || meshes_sdf(shape) {
         return None;
     }
     let scale = similarity(&at).filter(|_| at.linear_det() > 0.0)?;
     let pose = if scale == 1.0 { at } else { at.matmul(&Mat4::scale([1.0 / scale; 3])) };
-    Some(OwnFrame { chain, shape, wire, scale, pose })
+    Some(OwnFrame { chain, shape, scale, pose })
 }
 
 /// Can the SDF mesher run in this shape? These are the arms of `realize_dispatch` that
@@ -3816,8 +3866,7 @@ mod tests {
             child: Some(Box::new(Geo::Group { items: Vec::new(), rig: None, stamps: Vec::new() })),
             place: false,
         };
-        let v = serde_json::json!({ "child": {} });
-        own_frame(&g, &v).map(|o| o.scale)
+        own_frame(&g, &Mat4::IDENT).map(|o| o.scale)
     }
 
     /// Two parts that meet in one plane agree on it, though one of them moved there: the
@@ -3830,6 +3879,45 @@ mod tests {
         let (_, made) = shapes(src);
         let top = |m: &Mesh| m.pos.iter().map(|p| p[2]).fold(f64::MIN, f64::max);
         assert_eq!(top(&made[0]).to_bits(), top(&made[1]).to_bits());
+    }
+
+    /// The items of an array: equal booleans have one triangle list at each place, a nested
+    /// array too. The mesh of a turned item is the first mesh, turned.
+    #[test]
+    fn equal_items_of_a_group_have_one_mesh() {
+        let one = "(cube((0.56, 0.4, 0.3)) ∖ cyl(0.1, 1)) |> round(0.025)";
+        let src = format!(
+            "x = shape {{\n  part a = {one}\n  \
+             part row = map(count: 3) of {{ k: index -> {one} |> rotz(k * 0.4) |> move((k * 1.7, 0, k * 0.83)) }}\n  \
+             part net = map(count: 2) of {{ j: index -> map(count: 3) of {{ k: index -> {one} |> move((k, 0, 0)) }} \
+             |> move((0, j * 1.1, 0)) }}\n}}\n"
+        );
+        let (_, made) = shapes(&src);
+        let (n, v) = (made[0].tris.len(), made[0].pos.len() as u32);
+        for (part, items) in [(&made[1], 3), (&made[2], 6)] {
+            assert_eq!(part.tris.len(), items * n);
+            for i in 0..items {
+                let item = &part.tris[i * n..(i + 1) * n];
+                let base = i as u32 * v;
+                assert!(item.iter().zip(&made[0].tris).all(|(t, u)| *t == u.map(|c| c + base)), "item {i}");
+            }
+            let want = made[0].signed_volume() * items as f64;
+            assert!((part.signed_volume() - want).abs() < 1e-6);
+        }
+        assert_eq!(made[1].copies.len(), 3, "the record of the copies stays");
+    }
+
+    /// An item with no boolean realizes in place, as before.
+    #[test]
+    fn a_cheap_item_is_not_costly() {
+        let (_, made) = shapes("x = shape {\n  part a = linear(count: 3, offset: (1, 0, 0)) of { cube(0.2) }\n}\n");
+        assert_eq!(made[0].tris.len(), 36);
+        let cube = |place: f64| Geo::Xf {
+            mat: Box::new(Geo::Mat4 { m: Mat4::translate([place, 0.0, 0.0]).m.to_vec(), x: None }),
+            child: Some(Box::new(Geo::Group { items: Vec::new(), rig: None, stamps: Vec::new() })),
+            place: false,
+        };
+        assert!(!is_costly(&cube(1.0)));
     }
 
     /// Each input reaches the key: the sign of a zero, the last bit of a number, the
