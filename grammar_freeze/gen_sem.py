@@ -675,6 +675,11 @@ BOUNDARY = [
     # tuple at a slot `_PRIM_ARG_SORT`/`prim_arg_spec` types as a 3-vector
     # (box min:/max:, cube size:) must be EXACTLY 3 components — `_v3`/
     # `.v3()` no longer pads/truncates a short/long tuple.
+    # AF-118: a `fn` or a shape that needs its own value each time has no end.
+    ("endless_fn", "fn f(n: Scalar): Scalar = g(n) + 1\nfn g(n: Scalar): Scalar = f(n: n - 1)\n",
+     "E-CONSTR"),
+    ("endless_shape", "leg = shape {\n  part a = cube(1)\n  part b = leg() |> move((1, 0, 0))\n}\n",
+     "E-CONSTR"),
     ("vec_slot_arity_box_min", "d = box(min:(0,0), max:(1,1,1))\n", "E-ARG"),
     # STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29): `scatter`'s
     # `scale:` is documented as a (lo, hi) PAIR — a 3rd+ component used to be
@@ -929,6 +934,7 @@ BOUNDARY = [
      "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
     # a reserved head with no realizer says so
     ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
+    ("mesh_is_not_built", "s = shape {\n  part a = mesh(sphere(1))\n}\n", "E-UNBUILT"),
     # a bare vector is a position or a direction, so a transform of it has no one meaning
     ("a_transform_of_a_point",
      "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"

@@ -409,6 +409,33 @@ test("an export asks before it leaves out an image that does not load", { timeou
   assert.match(await page.evaluate(() => document.getElementById("pill-build").textContent), /WITHOUT 1 image/);
 });
 
+// AF-118: a stack overflow in the module ends the build worker, and each later build fails.
+test("a design that nests too deep leaves the compiler alive", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  const chain = (n, body) => `fn f0(x: Scalar): Scalar = x\n${Array.from({ length: n },
+    (_, i) => `fn f${i + 1}(x: Scalar): Scalar = ${body(`f${i}(x)`)}`).join("\n")}
+deep = shape {
+  part p = cube(f${n}(1))
+}
+`;
+  await openDesign(page, "deep.aitna", "deep = shape {\n  part p = cube(1)\n}\n");
+  for (const source of [chain(3000, (f) => `${f} + 1`), chain(200, (f) => `${f}${" + 1".repeat(400)}`)]) {
+    const reply = await page.evaluate(async (src) => {
+      const t = window.__ideTest;
+      const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+      const drops = () => JSON.stringify(t.dropsTest());
+      t.setSource(src);
+      for (let i = 0; i < 1000 && !drops().includes("E-CONSTR"); i++) await sleep(10);
+      const seen = drops();
+      t.setSource("deep = shape {\n  part p = cube(1)\n  part q = cube(1) |> move((2, 0, 0))\n}\n");
+      for (let i = 0; i < 6000 && !(t.getMeshParts().length === 2 && !t.isBuilding()); i++) await sleep(10);
+      return { seen, parts: t.getMeshParts().length };
+    }, source);
+    assert.match(reply.seen, /E-CONSTR: the evaluation/);
+    assert.equal(reply.parts, 2, "the next build works");
+  }
+});
+
 // AF-160: the markers of the last build stay until the next one. A shorter source must
 // not make them throw, because the checker error of that source would then not show.
 test("a checker error shows when old build markers lie past the end of the source",

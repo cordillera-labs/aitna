@@ -1996,8 +1996,8 @@ instance now takes its pose from `Env::apply_transform`, the reader that every
 other subject uses. A path port is now in the port record, and `travel` accepts a
 `segment` (a direct `travel … to:<segment>` had no path either).
 Still open, in Rust: a path port that a second instance forwards (`anchor s =
-g.stroke`, read as `m.s`), and `path(axis(…))`, a head that the Rust evaluator
-does not have. Still open, in BOTH kernels, for a ruling: only a `segment` port
+g.stroke`, read as `m.s`).
+The Rust evaluator has the head `path(axis(…))` since 2026-12-29. Still open, in BOTH kernels, for a ruling: only a `segment` port
 rides the pose of its instance. An `arc`, `polyline` or `catmull` port stays where
 the sub-shape wrote it (`_pose_anchor_value`), so `guide() |> move(…)` leaves its
 rail behind. Rust now agrees with the reference on this. No corpus asset uses either spelling, so `ir_equiv`
@@ -3314,7 +3314,21 @@ Blender does not. For a `quad` part both report it.
 **Kind:** wrong material, silent · found while the hexapod got its worn edges
 (2026-12-28) · Rust; the Blender reference is right
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** The two slabs hold the same `quad(0.4, 0.2)`, and the identity of
+a face in Rust was the structure of its node. So `faces from steel` also took the flat faces of the
+outer slab. A node that occurs more than one time in a part now has an identity that names its parent
+too (`select.rs::part_ids`; RESEARCH, "Equal nodes of two operands shared one face identity"). Rust
+gives PAINT 0.1555 and STEEL 0.0179. No GLB of the corpus changed. What stays: the rims of the two
+slabs lie in the same planes, and no rule says which operand owns a face that both have. Blender
+gives all of it to `steel`, and Rust gives the two short sides, 0.0019 m², to the outer slab.
+
+**One case stays OPEN, for a ruling.** Two operands with EQUAL text, which only the part moves apart:
+`let a = cyl(0.1, 0.4)`, `let b = cyl(0.1, 0.4)`, and `part p = plate ∪ (a |> move(…)) ∪ (b |> move(…))`.
+`faces from a` paints both bosses in Rust (0.5649 m²) and one in Blender (0.2809 m²). The wire gives
+the target as a copy of its geometry, and the two copies are equal, so no reader of the IR can tell
+them apart. It needs a new key on the wire that says WHICH occurrence. With the `move` in each `let`,
+the two operands differ, and Rust is right (`operand_faces.rs`).
+
 
 ```
 fn slab_of(thick: Scalar, chamfer: Scalar): Solid = quad(0.4, 0.2) |> extrude(thick) |> move((0, 0, -thick / 2)) |> bevel(chamfer)
@@ -3414,7 +3428,7 @@ point, which is what `loop` says.
 
 **Kind:** file size · found with AF-111 (2026-12-28) · Rust `export glb`
 
-**STATUS — OPEN, untriaged.** `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
+**STATUS — BUILT, not merged** (branch `perf/share-mesh`, 2026-12-29). It lands after 0.2.0. `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
 parts have equal geometry in their joint frames. The hexapod writes 146 meshes for 146
 nodes. The vertex and index data of the six legs take 2.03 MB of 3.36 MB, and one leg needs
 0.34 MB. The old hexapod did the same with 13 meshes.
@@ -3429,7 +3443,8 @@ nodes. The vertex and index data of the six legs take 2.03 MB of 3.36 MB, and on
 **Kind:** silent acceptance · found when a mast of the hexapod stood in the wrong place
 (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED** (tested on 2026-12-29 on the 0.2.0 tree): ``E-ARG fn `f` got 2 arguments. It
+takes `a` ``, and the export refuses the program. The rule is in DECISIONS.
 
 ```
 fn stud(r: Scalar, h: Scalar): Solid = cyl(r, h)
@@ -3448,7 +3463,9 @@ a parameter and one of its calls keeps the argument.
 
 **Kind:** a tool that does not see the slow assets · found with AF-111 (2026-12-28) · IDE
 
-**STATUS — OPEN, untriaged.** `ide/tools/pipeline-timings.mjs browser` reports `hexapod`,
+**STATUS — FIXED (2026-12-29).** The report opens a program that imports by a path as one file
+(`inline-imports.mjs`, `workspaceFiles`). Only `spaceship_patrol` is still skipped, by name: its library
+file imports another file. Before, `ide/tools/pipeline-timings.mjs browser` reported `hexapod`,
 `sensor_tower` and `portal_harbor_crane` as `skipped` ("imports a file that the flat browser
 workspace cannot hold"). These are the three heaviest assets that the IDE ships, and it opens
 them as folded sources.
@@ -3462,7 +3479,8 @@ them as folded sources.
 **Kind:** quality limit with no message, a second case of AF-67 · found on the hexapod
 (2026-12-28) · Rust `export glb`
 
-**STATUS — OPEN, untriaged.** The 24 keys cover the SHARED loop. With a gait of 4 s and a
+**STATUS — FIXED** (tested on 2026-12-29 on the 0.2.0 tree): clocks of 4 s and 16 s in one clip
+get 384 keys in 16 s, so 96 for each cycle of 4 s. The 24 keys cover the SHARED loop. With a gait of 4 s and a
 head that looks around in 16 s, the gait gets 6 keys per cycle, and the feet slip. With
 24 keys per cycle the slip between two keys stays under 0.13 mm for a stride of 380 mm.
 
@@ -3478,7 +3496,8 @@ variety from a second harmonic.
 **Kind:** wrong material, silent, and on another part · found by `material_equiv` on the
 hexapod (2026-12-28) · Blender backend; Rust is right
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29),** with both parts of the proposed fix. The node has an identity, and a
+part that does not hold the operand has none of its faces.
 
 ```
 d = shape {
@@ -3508,8 +3527,11 @@ that consumes the operand.
 **Kind:** red test on `main`, and a depth limit with no message · found while the gates of the
 hexapod ran (2026-12-28) · Rust
 
-**STATUS — half fixed.** #81 gives each test thread 16 MiB (`rust/.cargo/config.toml`), so the
-test passes now. The depth limit is open. `cargo test -p aitna-core --test fn_memo_corpus` aborted
+**STATUS — DONE (2026-12-29).** #81 gives each test thread 16 MiB (`rust/.cargo/config.toml`).
+An evaluation inside more than 256 definitions is now `E-CONSTR` in both kernels, and Rust refuses
+before the end of its stack, in the browser too (RESEARCH, "The stack of the evaluator"). A `fn`
+that calls itself each time, and a chain of 1500 `let`s, ended a release build. The checker refuses
+that `fn`. `cargo test -p aitna-core --test fn_memo_corpus` aborted
 with a stack overflow on `main` at `9063ab67`, without the new hexapod. A test thread has 2 MB. With
 `RUST_MIN_STACK=4194304` the test passes. The least stack for `aitna compile` in a debug
 build, by `ulimit -s`:
@@ -3525,8 +3547,6 @@ uses less, and the browser IDE opens all three.
 
 **What the hexapod does.** It binds each joint angle of a leg to a `let` (`femur_now`), so
 the rams do not evaluate the kinematics again below the scope of the library unit.
-
-**Proposed fix.** Make the evaluator answer a depth limit with an error in place of an abort.
 
 ---
 
@@ -4382,6 +4402,106 @@ and for `mirror` and `linear` over `p`. `weld(p)` and `group([p, …])` lost the
 `part`. The environment then held an empty `Group` for `p`; it now holds the geometry when a
 value reads the name.
 
+**Proposed fix.** Follow the name of a part in `instance_of` and in `combinator_of`. Two
+points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
+Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
+it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
+
+## AF-240 — a vehicle that leans the wrong way on its road raises nothing
+
+**Kind:** false negative in the review · the user saw it in a render (2026-12-29) · measured
+with the Rust CLI
+
+**STATUS — BUILT, WAITS FOR A RULING (2026-12-29).** Local commits 001992e9, aa610f02 and cae2be36
+of the racetrack session. Point 2 is the first point of AF-34, met in a real model.
+
+- **The first rule proposed below is not usable.** 69 of 354 programs hold a jointed part that is
+  deep at rest in a part outside its chain, and nearly all are true joins (a pin in a bore).
+- **Built instead: `W-LEAN`** (a proposed name), at the `animation` tier. It turns the load of a
+  `travel` or `slide` about its direction of motion. It fires when the load cuts the surface and
+  the angles that fit are one interval of 20° at most, and it states the correction. It finds the
+  car below, and it gives no row on the 55 corpus files with a rail.
+- **`not_run` names `W-OVERLAP`** with the reason `tier`, when two unrelated parts meet. The IDE
+  then says "1 check incomplete" on about 104 of 348 models at the default tier.
+- **The small form below has an error:** `thicken(-0.2)` grows the road UP, so it buries the car at
+  each lean. Use `thicken(0.2)`; the table was measured with the wrong sign.
+
+The pace car of `speedway.aitna` (branch `feat/racetrack-showcase`, ce873056) had the wrong
+sign on its lean joint. Its slope across the wheels was −0.398 in a turn where the road has
++0.404. The review reported no fault. This is the small form:
+
+```
+track = shape {
+  param pace: ratio in 0..1 = 0
+  let bank: angle = 22°
+  part road = loft(polyline([(-20, 0, 0), (20, 0, 0)]), polyline([(-20, -10, 10 * tan(bank)), (20, -10, 10 * tan(bank))])) |> thicken(-0.2)
+  let line: Path = polyline([(-15, -5, 5 * tan(bank) + 0.02), (15, -5, 5 * tan(bank) + 0.02)])
+  part car = box((-2, -0.9, 0), (2, 0.9, 1.2)) |> rotz(-pi / 2) |> rotx(-pi / 2)
+  joint run = travel car to:line -> t = pace
+  joint lean = hinge car on run to:(axis(segment((0, 0, -1), (0, 0, 1)))) -> roll = bank   # correct: -bank
+  animate pace loop period: 6
+}
+```
+
+| program | `standard` | `animation` | `mechanism` |
+|---|---|---|---|
+| the program above | nothing | nothing | no fault (`not_run`: `lean` has no domain) |
+| the same, `road` a sheet with no `thicken` | nothing | `W-CLASH`, 0.408 | not measured |
+| the same bodies, placed with no joint | nothing | not measured | `W-OVERLAP`, 0.25 |
+
+There are three causes.
+
+1. The `standard` tier does not look for an overlap, and its `not_run` list is empty. So a
+   report with no finding reads as "no part goes through another part".
+2. `W-CLASH` subtracts the depth at rest, so a part that is as deep at rest as in motion is
+   clean. No other rule reports the depth at rest of this part.
+3. No rule states contact. A car above its road, or with two wheels in the air, has no overlap
+   to report.
+
+**Proposed fix.**
+
+- Report the depth at rest of a jointed part against a part that is not in its joint chain.
+- Name `W-OVERLAP` in `not_run` when a tier does not run it.
+- Let the author state the contact, and derive the lean from it. `travel` takes a `Path`, and a
+  path gives a tangent only. If it takes a path ON a surface, the surface gives the normal, and
+  the angle of the lean is not written. This needs a design; it belongs with the rails on a
+  surface in the organic-form queue of TODO.md. A static rule for a wrong contact follows from
+  that statement and not before it, because a jump or a slide is legal.
+
+## AF-241 — an unknown name gives no hint in Rust, and no checker names the library
+
+**Kind:** weak error message · found while the user proposed the library hint (2026-12-29)
+
+**STATUS — OPEN.** Queued for after 0.2.0.
+
+```
+part p = smothmin(cube(1), cube(2), k: 0.1)   # Rust: E-NAME unknown operator or function 'smothmin'
+part p = clevis_hinge(1)                      # the file imports the module of that name as `hw`; same message
+part p = helix(radius: 0.1)                   # a future library function; same message
+```
+
+Python has `_did_you_mean` in `checker.py`: a table of aliases, then the nearest built-in head within two edits.
+Rust has no such function, and the CLI and the IDE run Rust. So the readers who need the hint do
+not get it.
+
+**Proposed fix.** One rule in both checkers, tried in this order. The message names the first match.
+
+1. The alias table (`subtract` → `difference`).
+2. A member of a module that the file imports: "`clevis_hinge` is in `hw`; write `hw.clevis_hinge`".
+3. An export of the standard library: "`helix` is in the standard library", with the complete
+   `import` line and the call.
+4. The nearest name within two edits, over the built-in heads, the names in scope and the exports
+   of 2 and 3.
+
+**The names of the library** come from an index: module, export, sort, and other words for the same
+thing (`coil`, `spring`, `screw` → `helix`). A build step makes the index from the library source,
+and a test fails when the index is stale. The checker thus reads one table and no library file.
+The index can also feed the completion list of the IDE and a table in the cheatsheet.
+
+**It needs** the import root that DECISIONS ratified (S6: a standard library under a root that the
+language owns). Today `import` takes a path beside the asset, so no message can give a line that
+works from any file. Steps 1, 2 and 4 need no library and can land first.
+
 ---
 
 ## AF-201 — Python: a part that is read above its statement is evaluated twice
@@ -5017,7 +5137,7 @@ hatch had 94 of these reports.
 
 **Kind:** gap in a tool · found with AF-123 (2026-12-28) · IDE tools
 
-**STATUS — OPEN, untriaged.** The crane, the hatch and the sensor tower are the heaviest
+**STATUS — FIXED (2026-12-29), with AF-115.** The crane, the hatch and the sensor tower are the heaviest
 programs, and the browser report leaves all of them out ("skipped"). `inline-imports.mjs`
 makes one file of a program and its imports, and the report could open that file.
 
@@ -5393,7 +5513,7 @@ and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `s
 
 **Kind:** wire parity · found with the wing of `night_runner` (2026-12-29) · both kernels
 
-**STATUS — OPEN, untriaged.** The geometry is the same, and only the form in the IR differs. For
+**STATUS — FIXED (2026-12-29).** Rust moves the two ends, and `segment_fields_probe` holds the forms. Before: The geometry is the same, and only the form in the IR differs. For
 a transformed `segment` as a section of `loft([…])`, Python writes the moved `Path`, and Rust
 writes an `Xf` round the segment. `ir_equiv` reports it as a structural FAIL.
 
@@ -5608,6 +5728,44 @@ circle into the angle, so its curve is a piece of an ellipse. The spec says "an 
 **Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
 the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
 the arc at 90° only.
+
+---
+
+## AF-239 — `smoothmin` tests its first operand only
+
+**Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN here; the blend session repairs it on `feat/rust-motion-clash`.**
+`smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)` passes, and the same two solids in the other
+order are `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passes too, and a flat shape has no inside.
+That branch removes the test of `Field`, so a stretched solid blends as either operand. When it lands, add
+`smoothmin` to the laws SWAP of `generative_laws.py`.
+
+---
+
+## AF-246 — `mesh(s)` and `field(s)` passed the checkers, and no kernel builds them
+
+**Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — `mesh` FIXED (2026-12-29), `field` and `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
+`superfrustum` is, and a `let mesh = …` stays legal. `feat/rust-motion-clash` builds `field(s)` in both
+kernels. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+cheatsheet recommends it as an anchor.
+
+---
+
+## AF-247 — an animated size passed the checker when the argument had a name
+
+**Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `cube(g)` with an animated `g` was `E-ANIM`, and `cube(size: g)` passed.
+The export then warned and wrote one fixed size. The rule read the positional arguments of a list of heads
+and four labels. It now comes from `vocab.SIGNATURES`: each argument of a head goes into the mesh, unless the
+head is in `vocab.KEEPS_THE_MESH`. So `bevel(g)`, `offset(g)` and `weld(…, fillet: g)` are refused too. No
+committed asset changed. `signature_cases.json` has a case for each place that takes a number.
+
+**What it still does not see:** a value that goes through a shape of the file, `wheel(radius: g)`, and a
+rail, `sweep(p) along segment((0, 0, 0), (0, 0, g))`.
 
 ---
 
@@ -6217,7 +6375,8 @@ normal, and turn the car into that frame.
 **Kind:** wire parity · equal numbers, different encoding · the same family as AF-193, a moved
 `segment` in a `loft`
 
-**STATUS — OPEN, untriaged.** One line shows it:
+**STATUS — FIXED (2026-12-29).** A `segment` as a section or a profile is a `Path` in both kernels. Before, one
+line showed it:
 
 ```aitna
 a = shape { part p = loft(segment((0, 0, 0), (1, 0, 0)), segment((0, 1, 0), (1, 1, 0))) }
@@ -6229,7 +6388,7 @@ same way. The points are equal, and the Rust export builds the surface. No progr
 uses `segment` there, so the IR gate is green. A small form of the speedway found it: 9 of its
 parts differed, and only in this. The speedway uses `polyline` of two points now, which is a `Path` in both kernels.
 
-**Proposed fix.** Choose one form, and add the line above to the corpus.
+`segment_fields_probe` holds the forms in the corpus.
 ---
 
 ## AF-257 — a `bevel` of a whole part gets narrower and says nothing

@@ -4341,6 +4341,31 @@ new vector agreed with the Rust vector to six digits, and Rust had never seen th
 fix. A name of the enclosing scope is evaluated outside the chain of calls, or its
 identity would depend on who reads it first.
 
+## Equal nodes of two operands shared one face identity
+
+Found 2026-12-28 on the hexapod (AF-110), fixed 2026-12-29. The IR wire has no source spans, so the
+Rust identity of a face is a hash of the STRUCTURE of its node. A `finish … region` target is matched
+by structure too, but the set of its ids holds each node BELOW it. Two bevelled slabs of different
+thickness hold the same `quad`, so `faces from` one slab also took the flat faces of the other.
+`select.rs::part_ids` now names the parent as well, for a node that occurs more than one time in the
+part. `realize_part` holds these ids for the time of one realization, by the address of the node, and
+`target_ids` reads the same ids back. Two rules follow:
+
+- Realize a part through `realize_part`, or its ids and those of `target_ids` can differ.
+- A copy of a node that the realizer makes has another address, so it gets the structural id.
+  `target_ids` holds that id too.
+
+The defect needed two operands with a shared leaf, and no GLB of the 349 programs of the corpus
+changed with the fix.
+
+## A `segment` is a tuple as a value and a `Path` as a field
+
+The reference holds a `segment` as `("segment", a, b)`, so an axis can read its ends. `geo_to_json`
+wrote that tuple as a bare array for a section or a profile, and the Rust reader has no such node
+(AF-282). `evaluator.py::_seg_path` now makes the `Path` where the segment becomes a field. In the
+other direction, Rust put an `Xf` round a moved segment, and the reference moves the two ends
+(AF-193, `eval.rs::apply_mat_place`). `segment_fields_probe` holds each field in both kernels.
+
 ## The first corner of a non-convex face can point the wrong way
 
 Found 2026-12-28. `coplanar.face_plane` took the normal of a polygon from its
@@ -7239,6 +7264,27 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
 
+## The stack of the evaluator (2026-12-29)
+
+`Env::eval` recurses through each `let`, `fn` and expression, and a stack overflow ends the
+process. Two things stop it (AF-118):
+
+- `eval::nested` counts the definitions, as the reference does (`vocab.MAX_NESTED`, 256). The
+  deepest corpus program (`iris_hatch`) has 40 open calls of `eval` in all.
+- `eval::stack_level` refuses when the stack is near its end. The count alone is not enough: one
+  definition can hold 64 brackets, and one call of `eval` takes up to 13 KB in a release build.
+  A new walk that goes through the bodies of the `fn`s must call it too. The facts of the `fn`
+  memo did not, and a chain of 5000 `fn`s ended the browser there.
+
+**A wasm module has TWO stacks.** The module owns one (`-zstack-size`, 16 MiB), and its addresses
+show how much is left. The engine owns the other, about 1 MB in a worker, and nothing shows it.
+A chain of small calls ends the second one first, so `stack_level` also counts the open calls in
+wasm: 600 at most. Measure this limit in a real browser. Node held 1000 calls, and Chromium
+stopped at 750. A `RangeError` there leaves the module in a state that no later call can trust,
+so the IDE then starts a new worker (`core-worker.js`, `dead`).
+
+The CLI runs its command on a thread with 256 MiB, because a main thread has 8.
+
 ## A pattern in a shader has no mipmap (2026-12-29)
 
 A baked raster has mipmaps, so a pattern that is finer than a pixel shows its mean. A shader takes
@@ -7274,6 +7320,26 @@ rounding, and their ratio has any size and any direction. `bevel(sphere(1) ∩ b
 0.9)), radius: 0.01)` got a spike of 34 mm, and a lofted block one of 0.6 m. No review code saw it. A corner
 whose sine is below `STRAIGHT` (1e-3) takes the straight inset. `bevel_cuts.rs` holds the law: a cut at the
 edges of a convex solid stays inside the solid.
+
+## A wave bump that is finer than the camera sees makes a highlight that stretches (2026-12-29)
+
+A brushed metal stretches its highlight across the grain. The usual way to draw this is an
+anisotropic lobe, which core glTF does not have. `normal: texture(pattern: wave, pitch: 0.0006,
+range: (0, 0.02))` gives the same look: the bump tilts the normals along X only, by a slope of about
+0.2, so one pixel holds a fan of normals across the grain. In Cycles the highlight of a plate changes
+from a round spot to a band. It is seen in a path tracer only. A renderer that reads a mip level of
+the normal map gets the mean normal and loses the fan at a distance.
+
+Two facts about the raster go with it:
+
+- A raster with square texels cannot hold a grain. A plate of 0.4 m with lines of 0.2 mm asks for
+  12 texels per line, and 4096² holds 3 % of that. The grain varies along X only, so fine texels on X
+  and coarse ones across hold it in 4096 × 1024 (`atlas::layout_texel`).
+- Waves whose pitches are in a simple ratio repeat on a part. A growth of 1.37 from one pitch to the
+  next does not.
+- One raster covers every part that uses a material. The steel parts of `planetary_gearbox` ask for
+  0.2 mm with `--texel-size`, and they hold 0.76 mm at 4096 px. The export prints a warning. A raster
+  for each part would hold more, and it is not built.
 
 ## The depth at rest does not find a vehicle that leans the wrong way, and the angle that fits does (2026-12-29)
 
