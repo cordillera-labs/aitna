@@ -5580,3 +5580,58 @@ circle into the angle, so its curve is a piece of an ellipse. The spec says "an 
 **Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
 the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
 the arc at 90° only.
+
+---
+
+## AF-254 — `W-CLASH` reports a pin in its eye when a size moves both
+
+**Kind:** a false warning, mechanism tier · found with `octopod_strider` (2026-12-29) · measured in Rust only
+
+**STATUS — OPEN.** The asset has a true hole in the eye now, so it is silent.
+
+```aitna
+# A pin in a solid eye, as a ram has. `size` moves the pin and the eye by the same amount.
+ram = shape {
+  param size: distance in 1..2 = 1
+  param swing: angle in 0..1 = 0.2
+  part link = group([cube((0.1, 0.1, 0.1)), cyl(0.05, 0.4) |> move((size, 0, 0))])
+  part rod = cyl(0.09, 0.1)
+  joint turn = hinge link to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = swing
+  joint push = slide rod on turn to:(segment((0, 0, 0), (1, 0, 0))) -> s = size
+}
+```
+
+It gives `W-CLASH` for `link` and `rod`, 0.05 deep, at `size≈1.62`. But the pin has the same depth in
+the eye at each `size` and each `swing`. A build with `size = 1.62` as the default gives nothing.
+
+**Why.** Each pose of the sweep has its own model, with the parts at its `size`. For a pair that only a
+size moves, the baseline is the new parts at the joint values of the REVIEW (`review/clash.rs`, "A size
+moves the meshes too"). The pin is then at 1.62 and the rod still at 1, so the baseline has no overlap.
+The rule is correct for a stroke that stretches a hose, and it cannot tell the two cases apart.
+
+**Proposal.** Take the smaller of two results: the depth over that baseline, and the depth over the rest
+depth of the model of the review. An overlap that is as deep at rest is not made by the motion.
+
+**Work-around.** Drill the eye: `annulus(r_hole, r_eye) |> extrude(l)`.
+
+---
+
+## AF-255 — the mechanism golden of one asset takes 47 min to bake, and the bake stops it at 15 min
+
+**Kind:** a tool limit, reference only · found with `octopod_strider` (2026-12-29)
+
+**STATUS — OPEN.** The golden is baked, with a longer limit for that one run.
+
+`geo_review_equiv.py --tier mechanism --bake-goldens` stops an asset that gives no record for 900 s
+(`_ASSET_STALL`), and then writes a golden with an error in it. `octopod_strider` took 2814 s on 4 loaded
+cores. Rust takes 23 s for the same review. A full bake of the corpus thus gives a wrong golden for this
+asset, and prints one line about it.
+
+**Why.** `stature` changes the shape of most of the 162 parts, so the sweep of `W-CLASH` builds them again
+for each size. In a sample of 40 s from the later part of the run, `realize` below `_clash_solids` took
+92 %. To key the built parts by their geometry alone, and not by name and geometry, did not help: 2722 s.
+
+**Proposal.** Give a limit for each tier, or let the worker report each model of the sweep as progress. A
+stopped asset must not write a golden.
+
+**Work-around.** Set `_ASSET_STALL` to 9000 for that run.
