@@ -1902,6 +1902,49 @@ fn a_pitch_leaf_in_a_solid_tree_is_metric_and_not_reported() {
     }
 }
 
+/// `uv:chart` on a loft, a sweep or a revolve repeats a `pitch:` pattern in metres:
+/// a tile and a metric UV set, and no atlas. The default stays the solid reading.
+#[test]
+fn uv_chart_on_a_surface_with_no_chart_is_a_tile_in_metres() {
+    let road = "loft(polyline([(0, 0, 0), (1000, 0, 0)]), polyline([(0, 10, 0), (1000, 10, 0)]))";
+    let run = |geo: &str, target: &str, tex: &str, uv: &str| {
+        let src = format!(
+            "r = shape {{\n  let g = {geo}\n  part lane = g\n  \
+             finish {target} with:material(base_colour: {tex}) {uv}\n}}\n"
+        );
+        realize_src(&src, "r", None)
+    };
+    let noise = "texture(pattern: noise, pitch: 0.1)";
+    let (glb, review) = run(road, "lane", noise, "uv:chart");
+    assert!(review["texture_bake"]["atlases"].as_array().is_none_or(Vec::is_empty), "{review}");
+    let info = the_material(&glb)["pbrMetallicRoughness"]["baseColorTexture"].clone();
+    assert_eq!(info["texCoord"], 1, "{info}");
+    let u: Vec<f32> = part_attr(&glb, "lane", "TEXCOORD_1").iter().step_by(2).copied().collect();
+    let span = u.iter().fold(0f32, |a, b| a.max(*b)) - u.iter().fold(0f32, |a, b| a.min(*b));
+    // 8 cells of 0.1 m in a tile, so 1000 m is 1250 tiles
+    assert!((span - 1250.0).abs() < 1e-3, "{span}");
+
+    let tiled = |geo: &str, target: &str, tex: &str, uv: &str| {
+        let (glb, _) = run(geo, target, tex, uv);
+        glb.doc["materials"].as_array().unwrap().iter().any(|m| {
+            m["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"] == 1
+        })
+    };
+    let pipe = "sweep(disc(0.1)) along segment((0, 0, 0), (3, 0, 0))";
+    let bowl = "revolve(polyline([(0.2, 0, 0), (0.4, 0, 0.5)]))";
+    for geo in [road, pipe, bowl] {
+        assert!(tiled(geo, "lane", noise, "uv:chart"), "{geo}");
+        assert!(tiled(geo, "all", noise, "uv:chart"), "{geo}");
+    }
+    assert!(!tiled(pipe, "lane", noise, ""), "the default is solid");
+    let cut = "(sweep(disc(0.1)) along segment((0, 0, 0), (3, 0, 0))) ∖ cube((0.1, 0.1, 0.1))";
+    assert!(tiled(cut, "lane", noise, "uv:chart"), "a cut keeps the tile");
+    // a solid with no such surface, and a pitch that has no tile, keep the solid reading
+    assert!(!tiled("cube((1, 1, 1))", "lane", noise, "uv:chart"));
+    assert!(!tiled(road, "lane", "texture(pattern: gradient, pitch: 0.1)", "uv:chart"));
+    assert!(!tiled(road, "lane", "mix((1, 0, 0), (0, 0, 1), mask: pattern(noise, pitch: 0.1))", "uv:chart"));
+}
+
 // --------------------------------------------------------------------------- //
 //  The texture-space position (texture-sort plan §2.4, §12.1, R13, R18)        //
 // --------------------------------------------------------------------------- //
@@ -2304,6 +2347,63 @@ fn world_corners(g: &Glb, name: &str) -> Vec<[f64; 3]> {
         at = nodes.iter().position(|n| {
             n["children"].as_array().is_some_and(|c| c.iter().any(|x| x.as_u64() == Some(i as u64)))
         });
+    }
+    out
+}
+
+/// Two turned copies on two joints, at each key of the clip: each corner is where a file
+/// with that part alone has it. Alone, a part has no equal, so its vertices are in place.
+#[test]
+fn a_moving_copy_is_where_the_part_alone_is() {
+    let source = |keep: &str| {
+        let row = |part: &str, text: &str| if keep.contains(part) { text.to_string() } else { String::new() };
+        format!(
+            "x = shape {{\n  let s: Solid = cube((0.4, 0.2, 0.1)) ∖ (cyl(0.05, 1) |> move((0.1, 0, 0)))\n{}{}}}\n",
+            row("a", "  part a = s |> rotx(0.4) |> move((1, 0, 0.3))
+  joint spin = hinge a to:axis(segment((1, 0.5, 0), (1, 0.5, 1))) -> turn: angle in 0..tau
+  animate spin loop
+"),
+            row("b", "  part b = s |> rotz(0.7) |> move((0, 1, 0))
+  joint lift = slide b to:segment((0, 1, 0), (0.5, 1, 0)) -> up: ratio in 0..1
+  animate lift over 0..1 pingpong
+"),
+        )
+    };
+    let build = |keep: &str| {
+        let out = aitna_wasm::realize_glb(&source(keep), "x.aitna", "", None, None, keys());
+        parse_glb(&out.glb())
+    };
+    let both = build("ab");
+    assert_eq!(both.doc["meshes"].as_array().unwrap().len(), 1, "the parts are copies");
+    for part in ["a", "b"] {
+        let alone = build(part);
+        let rest = world_corners(&both, part);
+        let mut moved: f64 = 0.0;
+        for k in 0..=8 {
+            let (p, q) = [&both, &alone].map(|g| world_corners(&posed(g, k as f64 / 8.0), part)).into();
+            assert_eq!(p.len(), q.len());
+            for ((p, q), r) in p.iter().zip(&q).zip(&rest) {
+                assert!((0..3).all(|i| (p[i] - q[i]).abs() < 1e-6), "{part} {k}: {p:?} {q:?}");
+                moved = moved.max((0..3).map(|i| (p[i] - r[i]).abs()).fold(0.0, f64::max));
+            }
+        }
+        assert!(moved > 0.2, "{part} moves: {moved}");
+    }
+}
+
+/// The file with its nodes at one key of each channel, at the fraction `at` of the keys.
+fn posed(g: &Glb, at: f64) -> Glb {
+    let mut out = Glb { doc: g.doc.clone(), bin: g.bin.clone() };
+    for a in g.doc["animations"].as_array().unwrap() {
+        for c in a["channels"].as_array().unwrap() {
+            let s = &a["samplers"][c["sampler"].as_u64().unwrap() as usize];
+            let vals = read_f32(g, s["output"].as_u64().unwrap() as usize);
+            let path = c["target"]["path"].as_str().unwrap();
+            let width = if path == "rotation" { 4 } else { 3 };
+            let k = ((vals.len() / width - 1) as f64 * at).round() as usize;
+            let node = c["target"]["node"].as_u64().unwrap() as usize;
+            out.doc["nodes"][node][path] = serde_json::json!(vals[width * k..width * (k + 1)]);
+        }
     }
     out
 }
