@@ -3,11 +3,12 @@
 JOBS.json is a list of jobs. A job is one GLB in one theme:
   {"glb": path, "out": path.png, "theme": "light" | "dark", "size": [w, h],
    "samples": n, "camera": {"at": [x, y, z], "look": [x, y, z], "lens": mm},
-   "scale": s, "sink": h, "exposure": stops, "frames": n, "from": i, "step": k, "part": p}
+   "scale": s, "sink": h, "fit": true, "exposure": stops, "frames": n, "from": i, "step": k, "part": p}
 `scale` multiplies the model, so that a small model fits the studio of a car.
 With `frames`, the job plays the first animation of the GLB as n pictures, and
 `out` holds a `{}` for the number. `from` and `step` select a part of the n.
 `sink` lowers the model and the floor, so that the top of a tall model gets the light.
+`fit` stands any model in the middle, and sets its scale and the lens to fill the picture.
 `part` is the fraction of the animation to play, for a model that repeats sooner.
 """
 import json
@@ -15,6 +16,7 @@ import math
 import sys
 
 import bpy
+from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 
 THEMES = {
@@ -126,9 +128,41 @@ def run_on():
                     curve.update()
 
 
+def points():
+    return [ob.matrix_world @ v.co for ob in bpy.context.scene.objects
+            if ob.type == "MESH" and ob.name != "backdrop" for v in ob.data.vertices]
+
+
+def fit(job):
+    """Give the model a size of about 4 units on the floor at the origin, and aim at it."""
+    bpy.context.view_layer.update()
+    spots = points()
+    low, high = (Vector([f(p[i] for p in spots) for i in range(3)]) for f in (min, max))
+    scale = 5.2 / (high - low).length
+    root = bpy.data.objects.new("root", None)
+    bpy.context.collection.objects.link(root)
+    for ob in list(bpy.context.scene.objects):
+        if ob.parent is None and ob is not root:
+            ob.parent = root
+    root.scale = [scale] * 3
+    root.location = (-(low.x + high.x) / 2 * scale, -(low.y + high.y) / 2 * scale, -low.z * scale)
+    middle = Vector((0, 0, (high.z - low.z) / 2 * scale))
+    job["camera"] = {**job["camera"], "look": middle, "at": middle + Vector(job["camera"]["at"])}
+
+
+def zoom():
+    """Set the lens so that the model fills 88 % of the picture."""
+    scene = bpy.context.scene
+    bpy.context.view_layer.update()
+    seen = [world_to_camera_view(scene, scene.camera, p) for p in points()]
+    scene.camera.data.lens *= 0.44 / max(max(abs(p.x - 0.5), abs(p.y - 0.5)) for p in seen)
+
+
 def render(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=job["glb"])
+    if job.get("fit"):
+        fit(job)
     if job.get("scale", 1) != 1:
         root = bpy.data.objects.new("root", None)
         bpy.context.collection.objects.link(root)
@@ -143,6 +177,8 @@ def render(job):
     studio(job["theme"], job.get("sink", 0))
     camera(job["camera"])
     settings(job)
+    if job.get("fit"):
+        zoom()
     scene = bpy.context.scene
     n = job.get("frames")
     if not n:
