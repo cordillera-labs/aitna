@@ -2786,10 +2786,10 @@ gives `W-CUT-MISS` (AF-219).
 "wide" in the stop rule is the `radius:`; two cuts of different sizes go in a chain, when their edges do not meet.
 `porch_post` moved its range in by the length of the stop, so that the square end keeps its full 0.4 m.
 
-## Round r55 — a sweep whose section changes along the rail: three spellings
+## Round r56 — a sweep whose section changes along the rail: three spellings
 
 2026-12-29. Eight blind Sonnet authors, three briefs, one cheatsheet per spelling. The three texts had the same place,
-the same three examples and the same length. The programs are in `eval-rounds/r55/`.
+the same three examples and the same length. The programs are in `eval-rounds/r56/`.
 
 | Spelling | Example |
 |---|---|
@@ -2819,7 +2819,7 @@ construct and went back to the hand-written sections that it must replace.
 **What the authors had to guess.**
 1. **Where X and Y of the profile stand on the rail** (5 of the 7 authors who used the new form). (a) `aircraft_propeller` assumed
    X to X on a vertical rail. It is X to world -Y, so the program was valid and its blades stood 90° wrong. The cheatsheet
-   now gives the rule. The corpus copy has the quarter turn, and `eval-rounds/r55/` has the original.
+   now gives the rule. The corpus copy has the quarter turn, and `eval-rounds/r56/` has the original.
 2. Whether two turns on a rail of two points are smooth (4 authors). They are: the law makes its own stations.
 3. How to write a spiral rail (3 authors wrote 11 to 13 points by hand). The sweep of a point answers it.
 
