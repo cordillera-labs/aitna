@@ -10,6 +10,17 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-29 — `speedway`, a whole racetrack (branch `feat/racetrack-showcase`)
+
+`aitna/gallery/speedway.aitna` is the first environment: one file, 111 meshes, 156 draws, 268,000
+triangles. It waits for a choice of the user, so it has no goldens, no test and no copy in the IDE
+examples. Measured on the GLB: the road is one closed sheet at laps of 800, 1600 and 4000 m, and
+the review finds no z-fight. AF-210 to AF-221 file what it exposed. **AF-221** comes first: the
+IDE draws nothing for a model of this size. Three more limit a game:
+**AF-211** (the exported pace car leaves the road between its keys), **AF-213** (no texture with
+grain on a long surface) and **AF-113** (no shared meshes). The crowd takes about half of the 3 s
+to the first frame in the browser.
+
 ## 2026-12-28 — `solar_concentrator` as a showcase (branch `feat/solar-concentrator-showcase`)
 
 The mirror field keeps its idea and its `drive`, and it is now a solar plant at 1:10 with 12

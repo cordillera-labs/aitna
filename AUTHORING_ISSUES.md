@@ -4716,3 +4716,233 @@ triangles that use it:
 This finds a wrong unwrap, a wrong frame and two charts that share texels. The point
 cases cannot find them. The gate needs no Blender. **First step, cheap:** print the number
 of solid slots that `texture_equiv` leaves out, so that a loss of coverage is visible.
+
+---
+
+# The first environment: `speedway` (2026-12-29)
+
+AF-210 to AF-221 come from `aitna/gallery/speedway.aitna`, a whole racetrack in one file. The
+times are of one 4-core cloud machine, with a release build of the Rust CLI. The branch
+changes no kernel.
+
+Four questions had a good answer, and the asset uses it:
+
+- **A bank that changes along a closed path.** `loft` of two closed rails makes one closed
+  sheet. Each rail is a `catmull` through computed points. A `catmull` is linear in its
+  points, so rails with the same knots lie exactly on one surface, and neighbour strips share
+  their edge. Measured on the GLB at laps of 800, 1600 and 4000 m: no gap, no overlap, no
+  triangle that faces down.
+- **A real spacing in metres, with direction.** A `fn` that returns a `Frame`, and
+  `item |> align(station(…))` in a `map`.
+- **A gap.** The strips of the road take a `gap` argument, and the finish line fills it.
+- **Presence per copy.** `mod(k * prime, seats)` gives each person a seat of their own, so
+  the count of people is the share of full seats and no copy is empty.
+
+## AF-210 — a computed list of points cannot reach `catmull`
+
+**Kind:** language gap · Rust and Python
+
+**STATUS — OPEN, untriaged.** A second witness for AF-26 and for the plan
+`2026-08-16-value-returning-map.md`.
+
+```
+t = shape {
+  part x = sweep(disc(0.1)) along (catmull(map(count: 48) of { i: index -> (cos(i * tau / 48), sin(i * tau / 48), 0) }))
+}
+```
+
+`E-ARG`: "catmull takes a single LIST of points". The speedway writes `at(0, …)` to
+`at(64, …)` in its source, and no parameter can change the number of knots.
+
+**Proposed fix.** The plan above. This asset is a test of it: `rail` becomes one line.
+
+## AF-211 — a clip has 25 keys, so a car on a long path leaves the road
+
+**Kind:** wrong motion in the export, silent · Rust `export glb`
+
+**STATUS — OPEN, untriaged.** `anim::DEFAULT_KEYS` is 24 for each cycle, and the keys join
+with straight lines. The pace car travels 1600 m in one cycle, so its keys are 68 m apart.
+Between two keys in a turn the car is up to 4.0 m from its line, and up to 1.6 m above or below
+the road. No message says so. The IDE places the car on the exact path; there only the lean
+comes from a table, and it is wrong by at most 1.0° (14 mm at a wheel).
+
+The channels of one clip also share the keys. The flags swing in 3 s and the lap takes 36 s,
+so a flag has two keys for each swing. `--clip lap=pace --clip wind=wind` repairs the flags and
+not the car.
+
+**Proposed fix.** Choose the keys by an error length, as the engine-ready export plan does
+for curves: split an interval until the pose at its middle is within the error. Until then,
+warn when a `travel` leaves its path by more than that length.
+
+## AF-212 — a stamp of a `shape` makes a mesh and a material for each copy, and nothing says so
+
+**Kind:** cost with no message · Rust exporter · more evidence for AF-113 and AF-120
+
+**STATUS — OPEN, untriaged.** 4,000 cubes in a `grid`:
+
+| the element | meshes | draws | materials | file |
+|---|---|---|---|---|
+| a solid, `finish seats with:[a, b, c]` | 1 | 3 | 4 | 2.9 MB |
+| a `shape` with one part and one finish | 4,000 | 4,000 | 1,001 | 6.1 MB |
+
+The two spellings look equal to an author. The 1,001 materials are copies of one material.
+So the speedway stamps `fn`s that return solids, and has 156 draws.
+
+**Proposed fix.** After AF-113 is fixed, share equal materials too. In the cheatsheet, say
+in "Combinators" that a stamp of solids is one mesh, and a stamp of shapes is one for each part of
+each copy.
+
+## AF-213 — a texture on a long surface is one atlas, so it has no grain
+
+**Kind:** missing capability, silent · Rust exporter
+
+**STATUS — OPEN, untriaged.**
+
+```
+road = shape {
+  part x = loft(polyline([(0, 0, 0), (1000, 0, 0)]), polyline([(0, 10, 0), (1000, 10, 0)]))
+  finish x with:texture(image: "asphalt.png", pitch: 1)
+}
+```
+
+The asset asks for one picture per metre. The GLB holds one atlas for all of the 1000 m, with
+UVs in 0..1, so one texel is about 1 m. A `cube((1000, 10, 1))` gives the same. A pattern with
+`pitch:` does the same, and `uv:chart` changes nothing on a loft. A road seen from a car needs
+2 cm. So the speedway has no texture: its lanes, seams and tyre marks are strips of geometry.
+
+**Proposed fix.** Export a repeating image, or a pattern that repeats, as a small tile with
+UVs in metres, when the surface has a metric chart. Warn when the texel of an atlas is
+larger than the `pitch:` that the author asked for.
+
+## AF-214 — a `fn` inside a block switches the memo off for all calls below it
+
+**Kind:** compile time, silent · Rust evaluator
+
+**STATUS — OPEN, untriaged.** `Env::memo_key` returns nothing while `local_fns > 0`.
+
+```
+s = shape {
+  fn wave(x: scalar): scalar = sin(x * 1°) + tan(x * 0.5°) * cos(x * 2°) + max(min(x, 9), 2) * tan(x * 3°)
+  fn rail(y: distance): Path = {
+    fn k(i: index): Vec3 = (i, y, wave(i))
+    result catmull([k(0), k(1), k(2), k(3), k(4), k(5), k(6), k(7), k(8), k(9), k(10), k(11), k(12), k(13), k(14), k(15)])
+  }
+  part strips = map(count: 60) of { i: index -> loft(rail(i + 1), rail(i)) }
+}
+```
+
+The evaluation takes 1778 ms. With `fn k(i, y)` beside `rail` in place of inside it, it takes
+41 ms, and the mesh is equal. In the speedway the same edit took the evaluation from 3.5 s to
+1.4 s.
+
+**Proposed fix.** Switch the memo off only for a call whose body can reach the name of a
+local `fn`. `FnFacts` already lists the callees.
+
+## AF-215 — `tan` of a degree value is exact, and about 80 times slower
+
+**Kind:** compile time, silent · Rust evaluator
+
+**STATUS — OPEN, untriaged.** In the program of AF-214, with `k` beside `rail`,
+`wave(x) = tan(x * 1°)` takes 843 ms and `tan(x * 0.0174533)` takes 10 ms. `sin(x * 1°)`
+takes 26 ms. An angle that a person writes in degrees is the normal case. The speedway now takes
+two tangents in all, and eases the slope and not the angle.
+
+**Proposed fix.** Find what the exact tangent does that the exact sine does not. A quotient of
+two values that the evaluator already has should not cost 30 sines.
+
+## AF-216 — each copy of a boolean is computed again
+
+**Kind:** compile time · Rust realizer
+
+**STATUS — OPEN, untriaged.**
+
+```
+t = shape {
+  let b: Solid = box((0, 0, 0), (5.2, 0.05, 0.5)) ∖ weld(linear(count: 9, offset: (0.52, 0, 0), at: (0.52, 0, 0.4)) of { cube((0.06, 1, 0.5)) })
+  part x = map(count: 14) of { k: index -> map(count: 60) of { r: index -> b |> move((0, r, r)) } |> move((k * 30, 0, 0)) }
+}
+```
+
+One `b` takes 4 ms. 840 copies take 3.1 s, although `let` binds one value. So a bench with
+slots between its seats is not possible, and the bench of the speedway is a group of quads.
+
+**Proposed fix.** Keep the mesh of a solid by its content hash inside one build, and move the
+copy. The copies of AF-113 then also have one source.
+
+## AF-217 — `fill` of a path disappears with no message
+
+**Kind:** silent wrong output · Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+r = shape {
+  part field = fill(circle(3))
+  part post = cube(1)
+}
+```
+
+`aitna check` reports nothing. `aitna export glb` writes `post`, does not write `field`, prints
+"1 parts" and returns 0.
+
+**Proposed fix.** Build the region, because a closed planar path has one. Or refuse it in the
+checker.
+
+## AF-218 — a parameter set that breaks a `where` still builds
+
+**Kind:** silent · Rust `export glb --params`
+
+**STATUS — OPEN, untriaged.**
+
+```
+r = shape {
+  param size: distance in 1..4 = 1
+  where size <= 2
+  part post = cube(size)
+}
+```
+
+`aitna export glb r.aitna --params '{"size": 3}'` writes the file and prints no message. The
+cheatsheet says that "an out-of-rule tuning is rejected, not silently built". The speedway has
+such a rule, because a stand of more than 900 rows makes an array of more than 10,000 copies.
+
+**Proposed fix.** Evaluate each `where` with the parameters of the build, and refuse with
+`E-CONSTR`.
+
+## AF-219 — a rigid motion that an `align` makes is a geometry channel
+
+**Kind:** wrong classification · Rust exporter
+
+**STATUS — OPEN, untriaged.** `car |> align(station(drive))` with an animated `drive` moves a
+rigid body. The exporter reports `W-ANIM-GEOM` ("rebuild the mesh per frame") and writes no
+motion, and the checker reports nothing. The cheatsheet allows a channel to feed "rigid
+transforms". The author then needs `travel` for the place and a second joint for the lean.
+
+**Proposed fix.** Count `align` with `move` and `rot*`. A `Frame` on a path that also gives the
+lean would make one joint of the two: `travel car to:rail`, with `up:` from a `fn`.
+
+## AF-220 — the review reads each object of a landscape as a loose part
+
+**Kind:** false reports, and time · Rust review
+
+**STATUS — OPEN, untriaged.** The review of the speedway takes 27 s, and it reports `W-FLOAT`
+for 76 parts: trees, a wall, a car park. Nobody attaches a tree to a sheet of grass. An
+earlier version also had 19 `W-ZFIGHT`. They were real, and the asset has none now, but an
+author must find them between the others.
+
+**Proposed fix.** A part that says that it is the ground (a word on the part, for a ruling).
+Things that stand on it or over it do not float.
+
+## AF-221 — the IDE shows nothing for a model of more than about 65 m
+
+**Kind:** the asset is invisible, no message · IDE
+
+**STATUS — OPEN, untriaged.** `ide/src/main.js` makes the camera with `near` 0.01 and `far` 100.
+`fitCamera` puts it 1.6 diagonals from the model and does not change them. So all of a model
+with a diagonal of more than about 65 m is behind the far plane. The IDE says "model ready"
+and draws a black view. The speedway has a diagonal of 1.3 km.
+
+**Proposed fix.** One line at the end of `fitCamera`, tested here in a local build and not
+committed: `camera.near = Math.max(0.01, s / 2000); camera.far = Math.max(100, s * 10);
+camera.updateProjectionMatrix();`. Do the same when a share link sets the camera. The near
+plane also needs to follow the zoom, so that a person can go down to a seat.

@@ -1,0 +1,523 @@
+# speedway.aitna — a whole oval racetrack in one file. Units are metres, and Z is up.
+#
+# THE IDEA. Two coordinates place every object:
+#   s    the lap distance, along the painted line at the bottom of the banking
+#   out  the distance from that line: + is up the banking, - is into the infield
+# `spot(s, out, z)` turns them into a point. `rail` turns them into a curve around the lap, and
+# the asphalt, the walls and the grass are lofts between rails. `station` turns them into a
+# frame, and every post, mast, grandstand and tree stands on one. So `lap` alone turns a short
+# oval into a superspeedway, and everything follows.
+#
+# DRAW CALLS. A stamp of SOLIDS is one mesh for each colour. A stamp of SHAPES is one mesh for each
+# part of each copy. So the seats, the people and the posts are `fn`s that return solids.
+# aitna-ignore-file: I-DOUBLE-SIDED, I-LET, I-ARRAY
+
+# ── Paint that no parameter changes ───────────────────────────────────────────────────────────
+let asphalt: Material = material(base_colour: (0.135, 0.128, 0.117), roughness: 0.95)
+let worn: Material = material(base_colour: (0.104, 0.098, 0.09), roughness: 0.92)
+let groove: Material = material(base_colour: (0.073, 0.069, 0.064), roughness: 0.86)
+let sealer: Material = material(base_colour: (0.03, 0.028, 0.027), roughness: 0.9)
+let old_asphalt: Material = material(base_colour: (0.19, 0.182, 0.168), roughness: 0.96)
+let concrete: Material = material(base_colour: (0.4, 0.39, 0.36), roughness: 0.9)
+let dark_concrete: Material = material(base_colour: (0.2, 0.2, 0.2), roughness: 0.92)
+let white: Material = material(base_colour: (0.8, 0.8, 0.78), roughness: 0.6)
+let yellow: Material = material(base_colour: (0.8, 0.5, 0.03), roughness: 0.6)
+let black: Material = material(base_colour: (0.012, 0.012, 0.014), roughness: 0.7)
+let steel: Material = material(base_colour: (0.42, 0.44, 0.47), metallic: 0.7, roughness: 0.42)
+let mesh_wire: Material = material(base_colour: (0.5, 0.53, 0.56), roughness: 0.6, alpha: 0.13)
+let glass: Material = material(base_colour: (0.03, 0.06, 0.08), metallic: 0.4, roughness: 0.08)
+let mown: Material = material(base_colour: (0.075, 0.17, 0.035), roughness: 0.97)
+let mown_light: Material = material(base_colour: (0.115, 0.235, 0.05), roughness: 0.97)
+let rough_grass: Material = material(base_colour: (0.12, 0.17, 0.055), roughness: 0.98)
+let leaf: Material = material(base_colour: (0.035, 0.09, 0.025), roughness: 0.95)
+let leaf_light: Material = material(base_colour: (0.06, 0.13, 0.03), roughness: 0.95)
+let water: Material = material(base_colour: (0.02, 0.07, 0.09), metallic: 0.2, roughness: 0.06)
+let red: Material = material(base_colour: (0.55, 0.025, 0.02), roughness: 0.6)
+let blue: Material = material(base_colour: (0.03, 0.09, 0.4), roughness: 0.6)
+let grey: Material = material(base_colour: (0.2, 0.21, 0.22), roughness: 0.7)
+let green: Material = material(base_colour: (0.04, 0.24, 0.09), roughness: 0.7)
+let skin: Material = material(base_colour: (0.52, 0.3, 0.19), roughness: 0.8)
+let skin_dark: Material = material(base_colour: (0.16, 0.08, 0.045), roughness: 0.8)
+
+# ── A stock car: +X forward, +Z up, the wheels touch z = 0. Each `fn` is one colour of the car. ─
+fn hoop(x: distance, half: distance, low: distance, high: distance): Path = polyline([(x, -half, low), (x, -half * 0.98, (low + high) / 2), (x, -half * 0.84, high), (x, half * 0.84, high), (x, half * 0.98, (low + high) / 2), (x, half, low), (x, -half, low)])
+fn car_shell(): Group = group([
+  loft([hoop(-2.5, 0.88, 0.32, 0.9), hoop(-1.6, 0.98, 0.16, 0.98), hoop(-0.2, 0.98, 0.14, 0.92), hoop(1.2, 0.98, 0.14, 0.86), hoop(2.5, 0.84, 0.16, 0.58)]),
+  box((-0.98, -0.59, 1.31), (0.14, 0.59, 1.36))])
+fn car_glass(): Solid = hull([(-1.75, -0.74, 0.9), (-1.75, 0.74, 0.9), (1.05, -0.78, 0.84), (1.05, 0.78, 0.84), (-1.0, -0.6, 1.33), (-1.0, 0.6, 1.33), (0.15, -0.6, 1.32), (0.15, 0.6, 1.32)])
+fn car_wheel(x: distance, y: distance): Solid = prism(12, 0.34, 0.3) |> rotx(pi / 2) |> move((x, y, 0.34))
+fn car_trim(): Group = group([car_wheel(1.42, 0.84), car_wheel(1.42, -0.84), car_wheel(-1.42, 0.84), car_wheel(-1.42, -0.84),
+  box((-2.52, -0.84, 0.34), (-2.46, 0.84, 0.86)), box((2.44, -0.8, 0.18), (2.5, 0.8, 0.54)), box((-2.52, -0.8, 0.9), (-2.46, 0.8, 1.12))])
+
+pace_car = shape {
+  part shell = car_shell()
+  part windows = car_glass()
+  part trim = car_trim()
+  part beacon = box((-0.5, -0.45, 1.36), (-0.3, 0.45, 1.5))
+  finish shell with:white
+  finish windows with:glass
+  finish trim with:black
+  finish beacon with: material(base_colour: (0.9, 0.45, 0.02), emission: (1, 0.45, 0.03), emission_strength: 4)
+}
+
+# ── The cloth of a flag. It swings in two parts, and the outer part follows the inner one ──────
+flag = shape {
+  param sway: angle in -1..1 = 0
+  param curl: angle in -1..1 = 0
+  param top: distance in 4..20 = 13
+  part inner = box((0.08, -0.015, top - 1.9), (1.6, 0.015, top - 0.2))
+  part outer = box((1.6, -0.012, top - 1.88), (3.1, 0.012, top - 0.22))
+  joint swing = hinge inner to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = sway
+  joint ripple = hinge outer on swing to:(axis(segment((1.6, 0, 0), (1.6, 0, 1)))) -> b = curl
+}
+
+speedway = shape {
+  # ── What a person moves ─────────────────────────────────────────────────────────────────────
+  param lap: distance in 800..4200 = 1600          # one lap, on the painted line
+  param turn_share: ratio in 40%..75% = 54%        # the share of the lap in the two turns
+  param track_width: distance in 12..24 = 17
+  param turn_bank: angle in 4°..34° = 22°
+  param straight_bank: angle in 1°..14° = 5°
+  param stand_sections: count in 1..40 = 14
+  param stand_rows: count in 6..40 = 20
+  param seats_taken: ratio in 0..1 = 64%
+  param pit_stalls: count in 4..44 = 22
+  param team_hue: ratio in 0..1 = 58%              # the colour of the seats, the walls and the flags
+  param night: ratio in 0..1 = 0                   # 1 = the lamps are on
+  param pace: ratio in 0..1 = 0                    # the place of the pace car on its lap
+  param wind: angle in 0..tau = 0
+  # one array makes at most 10,000 copies, and a row of one section has 30 seats in three arrays
+  where stand_sections * stand_rows <= 900
+
+  # ── The oval: two straights and two half circles ────────────────────────────────────────────
+  let turn_r: distance = lap * turn_share / tau
+  let straight: distance = lap * (1 - turn_share) / 2
+  fn unit(x: ratio): ratio = min(max(x, 0), 1)
+  fn ease(x: ratio): ratio = unit(x) * unit(x) * (3 - 2 * unit(x))
+  # the compass angle after `m` metres on the line at `out`: 0 on the front straight, tau at the end
+  fn heading(m: distance, out: distance): angle = pi * unit((m - straight / 2) / (pi * (turn_r + out))) + pi * unit((m - straight * 1.5) / (pi * (turn_r + out)) - 1)
+  fn line_length(out: distance): distance = lap + tau * out
+  # the lap distance of the point `m` metres along the line at `out`. This makes a spacing real.
+  fn lap_at(m: distance, out: distance): distance = m - out * heading(m, out)
+  fn straight_x(s: distance): distance = min(s, straight / 2) - straight * unit((s - straight / 2) / straight - pi * turn_r / straight) + max(s - lap + straight / 2, 0)
+  fn middle(s: distance): Vec3 = (straight_x(s), 0, 0)
+  fn outward(s: distance): Vec3 = (sin(heading(s, 0)), -cos(heading(s, 0)), 0)
+  fn spot(s: distance, out: distance, z: distance): Vec3 = middle(s) + (turn_r + out) * outward(s) + (0, 0, z)
+
+  # ── The banking: full in the turn, and eased along the straight ─────────────────────────────
+  let half_turn: distance = pi * turn_r / 2
+  let ramp: distance = straight * 0.34
+  fn turn_part(s: distance): ratio = ease((half_turn + ramp - abs(mod(s, lap / 2) - lap / 4)) / (ramp + half_turn * 0.3))
+  # The slope is eased and not the angle, so the height is linear in it, and `tan` runs only here.
+  let low_slope: scalar = tan(straight_bank)
+  let high_slope: scalar = tan(turn_bank)
+  fn slope_at(s: distance): scalar = low_slope + (high_slope - low_slope) * turn_part(s)
+  let apron_width: distance = 8
+  let apron_z: distance = -apron_width * 5%
+  # the height of the surface at (s, out): the banking above the line, an apron of 5% below it
+  fn ride(s: distance, out: distance): distance = max(out, 0) * slope_at(s) + max(min(out, 0), -apron_width) * 5%
+  fn station(s: distance, out: distance, z: distance): Frame = frame(origin: spot(s, out, z), normal: (0, 0, 1), up: -1 * outward(s))
+
+  # ── A rail: one curve around the lap at `out`, `lift` above the surface at `level`. All rails ──
+  # share their knots, and a catmull is linear in its knots. So a strip between two rails lies
+  # exactly on the strip between any other two of one slope, and neighbours share an edge.
+  fn knot(i: index): distance = straight * (min(i, 6) + unit((i - 26) / 6) * 6) / 12 + pi * turn_r * unit((i - 6) / 20)
+  fn at(i: index, out: distance, level: distance, lift: distance, gap: distance): Vec3 = {
+    let s: distance = min(max(knot(mod(i, 32)) + lap / 2 * floor(i / 32), gap), lap - gap)
+    result spot(s, out, ride(s, level) + lift)
+  }
+  # `o` out, `v` the offset that gives the level, `z` the lift, `g` the gap at the finish line
+  fn rail(o: distance, v: distance, z: distance, g: distance): Path = catmull([
+    at(0, o, v, z, g), at(1, o, v, z, g), at(2, o, v, z, g), at(3, o, v, z, g), at(4, o, v, z, g), at(5, o, v, z, g),
+    at(6, o, v, z, g), at(7, o, v, z, g), at(8, o, v, z, g), at(9, o, v, z, g), at(10, o, v, z, g), at(11, o, v, z, g),
+    at(12, o, v, z, g), at(13, o, v, z, g), at(14, o, v, z, g), at(15, o, v, z, g), at(16, o, v, z, g), at(17, o, v, z, g),
+    at(18, o, v, z, g), at(19, o, v, z, g), at(20, o, v, z, g), at(21, o, v, z, g), at(22, o, v, z, g), at(23, o, v, z, g),
+    at(24, o, v, z, g), at(25, o, v, z, g), at(26, o, v, z, g), at(27, o, v, z, g), at(28, o, v, z, g), at(29, o, v, z, g),
+    at(30, o, v, z, g), at(31, o, v, z, g), at(32, o, v, z, g), at(33, o, v, z, g), at(34, o, v, z, g), at(35, o, v, z, g),
+    at(36, o, v, z, g), at(37, o, v, z, g), at(38, o, v, z, g), at(39, o, v, z, g), at(40, o, v, z, g), at(41, o, v, z, g),
+    at(42, o, v, z, g), at(43, o, v, z, g), at(44, o, v, z, g), at(45, o, v, z, g), at(46, o, v, z, g), at(47, o, v, z, g),
+    at(48, o, v, z, g), at(49, o, v, z, g), at(50, o, v, z, g), at(51, o, v, z, g), at(52, o, v, z, g), at(53, o, v, z, g),
+    at(54, o, v, z, g), at(55, o, v, z, g), at(56, o, v, z, g), at(57, o, v, z, g), at(58, o, v, z, g), at(59, o, v, z, g),
+    at(60, o, v, z, g), at(61, o, v, z, g), at(62, o, v, z, g), at(63, o, v, z, g), at(64, o, v, z, g)])
+  # a strip of the ground between two offsets; `lane` leaves the place of the finish line open
+  let finish_half: distance = 0.75
+  fn strip(low: distance, high: distance): Surface = loft(rail(high, high, 0, 0), rail(low, low, 0, 0))
+  fn lane(low: distance, high: distance): Surface = loft(rail(high, high, 0, finish_half), rail(low, low, 0, finish_half))
+
+  # ── The surface that a car drives on: strips edge to edge, and nothing lies on top ──────────
+  let w: distance = track_width
+  part apron = strip(-apron_width, -0.15)
+  part low_line = strip(-0.15, 0.15)
+  # three paving lanes with a sealed seam between them, and two dark grooves where the cars run
+  fn lane_at(near: ratio, far: ratio): Surface = lane(0.15 + (w - 0.95) * near, 0.15 + (w - 0.95) * far)
+  part lanes = group([
+    lane_at(0, 9%), lane_at(9%, 14%), lane_at(14%, 19%), lane_at(19%, 28%), lane_at(28%, 33%), lane_at(33.6%, 41%), lane_at(41%, 47%),
+    lane_at(47%, 52%), lane_at(52%, 61%), lane_at(61%, 66.4%), lane_at(67%, 73%), lane_at(73%, 88%), lane_at(88%, 100%)])
+  part seams = group([lane_at(33%, 33.6%), lane_at(66.4%, 67%)])
+  part high_line = strip(w - 0.8, w - 0.65)
+  part marbles = strip(w - 0.65, w)
+  let check_rows: count = 27
+  let check: distance = (w - 0.95) / check_rows
+  part finish_line = map(count: 2 * check_rows) of { i: index ->
+    let near: distance = 0.15 + check * mod(i, check_rows)
+    let back: distance = finish_half * (floor(i / check_rows) - 1)
+    fn edge(out: distance): Path = segment((back, -turn_r - out, ride(0, out)), (back + finish_half, -turn_r - out, ride(0, out)))
+    result loft(edge(near + check), edge(near))
+  }
+  finish apron with:old_asphalt
+  finish low_line with:yellow
+  finish lanes with:[asphalt, worn, groove, groove, worn, worn, asphalt, worn, groove, worn, worn, asphalt, old_asphalt]
+  finish seams with:sealer
+  finish high_line with:white
+  finish marbles with:old_asphalt
+  finish finish_line with:[white, black]
+
+  # ── The outside wall and the catch fence ────────────────────────────────────────────────────
+  let wall_h: distance = 1.1
+  let wall_t: distance = 0.6
+  fn wall_rail(out: distance, z: distance): Path = rail(out, w, z, 0)
+  part wall_scuff = loft(wall_rail(w, 0.16), wall_rail(w, 0))
+  part wall_face = loft(wall_rail(w, 0.62), wall_rail(w, 0.16))
+  part wall_band = loft(wall_rail(w, 0.84), wall_rail(w, 0.62))
+  part wall_top = loft([wall_rail(w + wall_t, -1), wall_rail(w + wall_t, wall_h), wall_rail(w, wall_h), wall_rail(w, 0.84)], ruled: true)
+  let fence_h: distance = 5.4
+  let fence_out: distance = w + wall_t / 2
+  let post_count: count = floor(line_length(fence_out) / 5)
+  fn fence_post(): Group = group([box((-0.06, -0.08, -0.2), (0.06, 0.08, fence_h)), hull([(-0.06, -0.08, fence_h), (0.06, -0.08, fence_h), (-0.06, 0.08, fence_h), (0.06, 0.08, fence_h), (-0.05, 1.2, fence_h + 1.1), (0.05, 1.2, fence_h + 1.1), (-0.05, 1.3, fence_h + 1.0), (0.05, 1.3, fence_h + 1.0)])])
+  part fence_posts = map(count: post_count) of { i: index ->
+    let s: distance = lap_at(i * line_length(fence_out) / post_count, fence_out)
+    result fence_post() |> align(station(s, fence_out, ride(s, w) + wall_h))
+  }
+  fn cable(z: distance, inward: distance): Surface = loft(wall_rail(fence_out - 0.1 - inward, wall_h + z + 0.05), wall_rail(fence_out - 0.1 - inward, wall_h + z))
+  part cables = group([cable(0.6, 0), cable(1.6, 0), cable(2.7, 0), cable(3.8, 0), cable(fence_h - 0.1, 0), cable(fence_h + 0.95, 1.15)])
+  part fence_mesh = loft([wall_rail(fence_out - 1.2, wall_h + fence_h + 1), wall_rail(fence_out - 0.1, wall_h + fence_h), wall_rail(fence_out - 0.1, wall_h)], ruled: true)
+  finish wall_scuff with:dark_concrete
+  finish wall_face with:white
+  finish wall_top with:white
+  finish fence_posts with:steel
+  finish cables with:steel
+  finish fence_mesh with:mesh_wire
+
+  # ── The ground: an embankment behind the wall, a plain outside, a mown infield ──────────────
+  part embankment = loft(rail(w + 20, 0, 0, 0), rail(w + wall_t, w, 0.2, 0))
+  part outfield = loft(rail(w + 190, 0, 0, 0), rail(w + 20, 0, 0, 0))
+  part verge = loft([rail(-apron_width, -30, 0, 0), rail(-apron_width - 1.5, -30, -0.45, 0), rail(-apron_width - 9, -30, -0.8, 0)], ruled: true)
+  let field: distance = turn_r * 78% - apron_width - 9
+  fn band(i: index): Surface = loft(rail(-apron_width - 9 - field * i / 6, -30, -0.8, 0), rail(-apron_width - 9 - field * (i + 1) / 6, -30, -0.8, 0))
+  part mowing = map(count: 6) of { i: index -> band(i) }
+  # Near the middle a rail turns too hard for its knots, so two flat lawns close the field.
+  fn lawn(size: distance, high: distance): Solid = hull([disc(size) |> move((-straight / 2, 0, 0)), disc(size) |> move((straight / 2, 0, 0))]) |> extrude(0.5) |> move((0, 0, apron_z - 1.3 + high))
+  part lawn_edge = lawn(turn_r * 24%, 0.08)
+  part lawn_middle = lawn(turn_r * 11%, 0.16)
+  finish embankment with:mown
+  finish outfield with:rough_grass
+  finish verge with:mown
+  finish mowing with:[mown_light, mown]
+  finish lawn_edge with:mown_light
+  finish lawn_middle with:mown
+
+  # ── Colours that follow the parameters ──────────────────────────────────────────────────────
+  fn hue(turn: ratio): ratio = 0.02 + 0.3 * (1 + cos((team_hue + turn) * tau))
+  let team: Material = material(base_colour: (hue(0), hue(66%), hue(33%)), roughness: 0.55)
+  let team_dark: Material = material(base_colour: (hue(0) * 0.4, hue(66%) * 0.4, hue(33%) * 0.4), roughness: 0.6)
+  let accent: Material = material(base_colour: (hue(50%), hue(16%), hue(83%)), roughness: 0.55)
+  let lamp: Material = material(base_colour: (0.85, 0.87, 0.9), emission: (1, 0.95, 0.85), emission_strength: 0.15 + 24 * night, roughness: 0.3)
+  let window: Material = material(base_colour: (0.05, 0.07, 0.09), emission: (1, 0.78, 0.45), emission_strength: 0.55 * night, roughness: 0.1)
+  finish wall_band with:team
+
+  # ── The grandstand: a section is a block of rows, and the sections stand along the wall ─────
+  let row_seats: count = 30
+  let seat_gap: distance = 0.52
+  let aisle: distance = 1.6
+  let tread: distance = 0.86
+  let rise: distance = 0.48
+  let pitch: distance = row_seats * seat_gap + aisle
+  let stand_out: distance = w + 11
+  let stand_depth: distance = stand_rows * tread
+  let stand_top: distance = stand_rows * rise
+  # the frame of section k: +X along the lap, +Y to the track, z = 0 at the first row
+  fn section_at(k: index): Frame = {
+    let s: distance = lap_at(mod((k - (stand_sections - 1) / 2) * pitch, line_length(stand_out)), stand_out)
+    result station(s, stand_out, ride(s, w) + 1.4)
+  }
+  fn sections(block: Group): Group = map(count: stand_sections) of { k: index -> block |> align(section_at(k)) }
+  let foot: distance = -1.4 - w * high_slope
+  # the solid under the steps: 5 cm inside them on each side, so that no two faces share a plane
+  fn wedge_block(half: distance, low: distance): Solid = hull([(-half, -0.05, low), (half, -0.05, low), (-half, -0.05, -0.35), (half, -0.05, -0.35), (-half, -stand_depth, low), (half, -stand_depth, low), (-half, -stand_depth, stand_top - 0.35), (half, -stand_depth, stand_top - 0.35)])
+  part stand_steps = sections(group([
+    wedge_block(pitch / 2 - 0.05, foot),
+    map(count: stand_rows) of { r: index -> box((-pitch / 2, -(r + 1) * tread, (r - 1) * rise - 0.05 - max(1 - r, 0) * 3), (pitch / 2, -r * tread, r * rise)) }]))
+  part stairs = sections(map(count: stand_rows) of { r: index -> box((pitch / 2 - aisle + 0.25, -(r + 1) * tread + 0.01, r * rise), (pitch / 2 - 0.25, -(r + 0.5) * tread, (r + 0.5) * rise)) })
+  # One bench of ten seats is the repeated element: the pan is one box, and each back is one quad.
+  # The benches of one row take the three colours in turn, and each row starts one bench later.
+  let backs: Group = linear(count: 10, offset: (seat_gap, 0, 0)) of { quad(seat_gap * 0.88, 0.46) } |> rotx(-78°) |> move((0, 0, 0.62))
+  let bench: Group = group([box((-0.24, 0, 0.36), (seat_gap * 10 - 0.28, 0.42, 0.42)), backs])
+  fn seat_spot(x: index, r: index): Vec3 = (-pitch / 2 + 0.26 + x * seat_gap, -(r + 1) * tread + 0.12, r * rise)
+  fn benches(turn: index): Group = sections(map(count: stand_rows) of { r: index -> bench |> move(seat_spot(10 * mod(floor(r / 4) + turn, 3), r)) })
+  part seats_a = benches(0)
+  part seats_b = benches(1)
+  part seats_c = benches(2)
+  finish stand_steps with:concrete
+  finish stairs with:dark_concrete
+  finish seats_a with:team
+  finish seats_b with:team_dark
+  finish seats_c with:accent
+
+  # People. Person p of a section takes seat (p * prime) mod seats: one person for each seat, in
+  # no visible order. `people(i, n, item)` puts `item` at each n-th person, so one part is one
+  # colour of shirt or one colour of head, and each colour is one draw for the whole stand.
+  let section_seats: count = stand_rows * row_seats
+  fn people(first: index, step: count, item: Solid): Group = map(count: stand_sections) of { k: index ->
+    map(count: floor(section_seats * seats_taken / step)) of { j: index ->
+      let p: index = first + step * j
+      let seat: index = mod((p + 131 * k) * 10103, section_seats)
+      let stands_up: distance = 0.36 * floor(hash(p, k) + 14%)
+      result item |> move(seat_spot(mod(seat, row_seats), floor(seat / row_seats)) + (0.05 * hash(p, k + 90), 0.2, 0.42 + stands_up))
+    } |> align(section_at(k)) }
+  let torso: Solid = hull([(-0.22, -0.08, 0), (0.22, -0.08, 0), (0, 0.2, 0), (-0.2, -0.1, 0.56), (0.2, -0.1, 0.56), (0, 0.06, 0.56)])
+  let head: Solid = prism(4, 0.13, 0.24) |> move((0, 0, 0.7))
+  part shirts_white = people(0, 7, torso)
+  part shirts_red = people(1, 7, torso)
+  part shirts_blue = people(2, 7, torso)
+  part shirts_team = people(3, 7, torso)
+  part shirts_grey = people(4, 7, torso)
+  part shirts_yellow = people(5, 7, torso)
+  part shirts_green = people(6, 7, torso)
+  part heads = people(0, 3, head)
+  part heads_dark = people(1, 3, head)
+  part caps = people(2, 3, head)
+  finish shirts_white with:white
+  finish shirts_red with:red
+  finish shirts_blue with:blue
+  finish shirts_team with:team
+  finish shirts_grey with:grey
+  finish shirts_yellow with:yellow
+  finish shirts_green with:green
+  finish heads with:skin
+  finish heads_dark with:skin_dark
+  finish caps with:accent
+
+  # The roof covers the rear rows. The press box stands under it, behind the last row.
+  let roof_z: distance = stand_top + 7
+  part roof = sections(group([
+    hull([(-pitch / 2, -stand_depth * 0.45, roof_z + 1.5), (pitch / 2, -stand_depth * 0.45, roof_z + 1.5), (-pitch / 2, -stand_depth - 9, roof_z), (pitch / 2, -stand_depth - 9, roof_z), (-pitch / 2, -stand_depth * 0.45, roof_z + 1.85), (pitch / 2, -stand_depth * 0.45, roof_z + 1.85), (-pitch / 2, -stand_depth - 9, roof_z + 0.5), (pitch / 2, -stand_depth - 9, roof_z + 0.5)])]))
+  part roof_edge = sections(group([box((-pitch / 2 - 0.02, -stand_depth * 0.45 - 0.05, roof_z + 1.2), (pitch / 2 + 0.02, -stand_depth * 0.45 + 0.25, roof_z + 2.3))]))
+  part roof_frame = sections(group([
+    box((-pitch / 2 - 0.2, -stand_depth - 8.95, foot), (-pitch / 2 + 0.2, -stand_depth - 8.5, roof_z)),
+    box((-pitch / 2 - 0.18, -stand_depth - 0.5, stand_top - 1), (-pitch / 2 + 0.18, -stand_depth - 0.1, roof_z + 0.7)),
+    hull([(-pitch / 2 - 0.12, -stand_depth - 8.9, roof_z - 1.2), (-pitch / 2 + 0.12, -stand_depth - 8.9, roof_z - 1.2), (-pitch / 2 - 0.12, -stand_depth - 8.9, roof_z), (-pitch / 2 + 0.12, -stand_depth - 8.9, roof_z), (-pitch / 2 - 0.12, -stand_depth * 0.45, roof_z + 1.5), (-pitch / 2 + 0.12, -stand_depth * 0.45, roof_z + 1.5)])]))
+  part suites = sections(group([box((-pitch / 2, -stand_depth - 8.4, foot), (pitch / 2, -stand_depth - 0.6, stand_top + 0.6)), box((-pitch / 2, -stand_depth - 8.4, stand_top + 3.9), (pitch / 2, -stand_depth - 0.3, stand_top + 4.5))]))
+  part suite_glass = sections(map(count: 6) of { i: index -> box((-pitch / 2 + 0.1 + i * pitch / 6, -stand_depth - 8.2, stand_top + 0.6), (-pitch / 2 - 0.1 + (i + 1) * pitch / 6, -stand_depth - 0.9, stand_top + 3.9)) })
+  part roof_lamps = sections(map(count: 3) of { i: index -> box((-pitch * 0.4 + i * pitch * 0.3, -stand_depth * 0.6, roof_z + 1.02), (-pitch * 0.4 + i * pitch * 0.3 + 3, -stand_depth * 0.6 + 0.4, roof_z + 1.18)) })
+  finish roof_lamps with:lamp
+  finish roof with:white
+  finish roof_edge with:team
+  finish roof_frame with:steel
+  finish suites with:concrete
+  finish suite_glass with:window
+
+  # ── The light masts, every 80 m around the lap ──────────────────────────────────────────────
+  let mast_out: distance = w + 6
+  let mast_count: count = floor(line_length(mast_out) / 80)
+  let mast_h: distance = 32
+  fn mast_at(i: index): Frame = {
+    let s: distance = lap_at((i + 0.5) * line_length(mast_out) / mast_count, mast_out)
+    result station(s, mast_out, ride(s, w) * 0.7)
+  }
+  part masts = map(count: mast_count) of { i: index -> group([
+    cone(0.42, mast_h + 2, 0.18) |> move((0, 0, mast_h / 2 - 1)),
+    box((-3.2, 0.1, mast_h - 2.9), (3.2, 0.3, mast_h - 2.7)), box((-3.2, 0.1, mast_h - 1.6), (3.2, 0.3, mast_h - 1.4)), box((-3.2, 0.1, mast_h - 0.3), (3.2, 0.3, mast_h - 0.1))]) |> align(mast_at(i)) }
+  let lamp_bank: Group = grid(rows: 3, cols: 7, gap: (0.95, 1.3)) of { box((-0.36, -0.36, 0), (0.36, 0.36, 0.3)) } |> rotx(-90°) |> move((0, 0.3, mast_h - 1.5))
+  part lamps = map(count: mast_count) of { i: index -> lamp_bank |> align(mast_at(i)) }
+  finish masts with:steel
+  finish lamps with:lamp
+
+  # ── The pits: flat slabs edge to edge on the front straight, all level with the apron ─────────
+  # `depth` counts from the inside edge of the apron into the infield.
+  let stall: distance = 9
+  let stalls: count = min(pit_stalls, floor(straight * 0.7 / stall))
+  let pit_half: distance = stalls * stall / 2
+  fn pit_y(depth: distance): distance = apron_width - turn_r + depth
+  fn slab(x0: distance, x1: distance, near: distance, far: distance): Solid = box((x0, pit_y(near), apron_z - 1.4), (x1, pit_y(far), apron_z))
+  fn block(x: distance, depth: distance, long: distance, deep: distance, low: distance, high: distance): Solid = box((x - long / 2, pit_y(depth) - deep / 2, apron_z + low), (x + long / 2, pit_y(depth) + deep / 2, apron_z + high))
+  fn stall_x(i: index): distance = -pit_half + stall * (i + 0.5)
+  let ramp_end: distance = min(pit_half + 60, straight * 5 / 12)
+  fn ramp_road(side: scalar): Solid = hull([(side * pit_half, pit_y(7), 0), (side * pit_half, pit_y(13.8), 0), (side * ramp_end, pit_y(0), 0), (side * (ramp_end - (ramp_end - pit_half) * 45%), pit_y(0), 0)], flat: true) |> extrude(1.4) |> move((0, 0, apron_z - 1.4))
+  part pit_grass = slab(-pit_half, pit_half, 0, 7)
+  part pit_road = group([slab(-pit_half, pit_half, 7, 13.8), ramp_road(-1), ramp_road(1)])
+  part pit_line = slab(-pit_half, pit_half, 13.8, 14)
+  part pit_pads = map(count: stalls) of { i: index -> slab(stall_x(i) - stall / 2 + 0.1, stall_x(i) + stall / 2 - 0.1, 14, 20) }
+  part pad_lines = map(count: stalls + 1) of { i: index -> slab(max(stall_x(i) - stall / 2 - 0.1, -pit_half), min(stall_x(i) - stall / 2 + 0.1, pit_half), 14, 20) }
+  part paddock = slab(-pit_half, pit_half, 20, 72)
+  part pit_wall = block(0, 7.4, 2 * pit_half - 8, 0.4, 0, 0.95)
+  part pit_wall_cap = block(0, 7.4, 2 * pit_half - 8, 0.5, 0.95, 1.1)
+  part service_wall = map(count: stalls) of { i: index -> block(stall_x(i), 20.3, stall - 0.2, 0.35, 0, 0.8) }
+  part crew_carts = map(count: stalls) of { i: index -> group([block(stall_x(i) + 1.5, 22.6, 3.4, 1.8, 0, 1.7), block(stall_x(i) + 1.5, 22.6, 4.2, 2.8, 3.1, 3.25), block(stall_x(i) + 0.1, 22.6, 0.1, 0.1, 1.7, 3.1), block(stall_x(i) + 2.9, 22.6, 0.1, 0.1, 1.7, 3.1)]) }
+  fn parked(i: index): Vec3 = (stall_x(i) - 0.4, pit_y(16.8), apron_z)
+  let race_shell: Group = car_shell()
+  let race_glass: Solid = car_glass()
+  let race_trim: Group = car_trim()
+  part race_cars = map(count: stalls) of { i: index -> race_shell |> move(parked(i)) }
+  part race_windows = map(count: stalls) of { i: index -> race_glass |> move(parked(i)) }
+  part race_trims = map(count: stalls) of { i: index -> race_trim |> move(parked(i)) }
+  finish pit_grass with:mown_light
+  finish pit_road with:worn
+  finish pit_line with:yellow
+  finish pit_pads with:concrete
+  finish pad_lines with:white
+  finish paddock with:old_asphalt
+  finish pit_wall with:white
+  finish pit_wall_cap with:team
+  finish service_wall with:[red, blue, yellow, team, green, white, accent]
+  finish crew_carts with:[red, blue, yellow, team, green, white, accent]
+  finish race_cars with:[red, blue, yellow, team, green, white, accent]
+  finish race_windows with:glass
+  finish race_trims with:black
+
+  # The garages: two rows of bays that face each other. The doors take the team colours.
+  let bay: distance = 6
+  let bays: count = floor(pit_half * 1.5 / bay)
+  fn bay_x(i: index): distance = (i - (bays - 1) / 2) * bay
+  part garages = group([block(0, 38, bays * bay + 1, 11, -0.3, 4.4), block(0, 62, bays * bay + 1, 11, -0.3, 4.4)])
+  part garage_roofs = group([block(0, 38, bays * bay + 3, 13.5, 4.4, 4.8), block(0, 62, bays * bay + 3, 13.5, 4.4, 4.8)])
+  part garage_doors = map(count: bays) of { i: index -> group([block(bay_x(i), 32.45, 4.8, 0.12, 0, 3.4), block(bay_x(i), 43.55, 4.8, 0.12, 0, 3.4), block(bay_x(i), 56.45, 4.8, 0.12, 0, 3.4)]) }
+  part vents = map(count: bays) of { i: index -> group([block(bay_x(i), 38, 1.4, 1.4, 4.8, 5.6), block(bay_x(i), 62, 1.4, 1.4, 4.8, 5.6)]) }
+  part haulers = map(count: floor(bays / 2)) of { i: index -> block(bay_x(2 * i) + bay / 2, 50, 2.6, 11, 0.9, 4) }
+  part hauler_cabs = map(count: floor(bays / 2)) of { i: index -> group([block(bay_x(2 * i) + bay / 2, 43.0 + 1.0, 2.4, 0.9, 0.4, 2.9), block(bay_x(2 * i) + bay / 2, 50, 2.2, 10, 0, 0.9)]) }
+  finish garages with:concrete
+  finish garage_roofs with:[team, team_dark]
+  finish garage_doors with:[white, red, white, blue, white, yellow, white, green]
+  finish vents with:steel
+  finish haulers with:[white, team, red, blue, accent]
+  finish hauler_cabs with:black
+
+  # The fuel station: a canopy, four pumps and two tanks, at the end of the paddock.
+  let fuel_x: distance = -pit_half + 9
+  part fuel_roof = block(fuel_x, 27, 13, 6, 4.2, 4.8)
+  part fuel_posts = map(count: 4) of { i: index -> block(fuel_x - 4.5 + 3 * i, 27, 0.35, 0.35, 0, 4.2) }
+  part pumps = map(count: 4) of { i: index -> block(fuel_x - 4.5 + 3 * i, 28, 0.9, 0.6, 0, 1.7) }
+  part tanks = map(count: 2) of { i: index -> cyl(1.3, 6) |> bevel(0.25) |> roty(pi / 2) |> move((fuel_x - 0.5, pit_y(33.5 + 3 * i), apron_z + 1.7)) }
+  finish fuel_roof with:red
+  finish fuel_posts with:steel
+  finish pumps with:[red, white]
+  finish tanks with:white
+
+  # Tyre walls protect the two ends of the pit wall and the tunnel mouth.
+  fn tyre_stack(x: distance, y: distance, z: distance): Solid = prism(9, 0.36, 0.95) |> move((x, y, z + 0.475))
+  part tyre_walls = map(count: 40) of { i: index ->
+    let side: scalar = 2 * mod(i, 2) - 1
+    let turn: angle = floor(i / 2) * 9° - 85.5°
+    result tyre_stack(side * (pit_half - 3.4 + 4.6 * cos(turn) - 0.8), pit_y(4.4) + 3.0 * sin(turn), apron_z)
+  }
+  finish tyre_walls with:[black, black, black, black, white, white, black, black, black, black, red, red]
+
+  # ── The scoring pylon. Each digit has seven bars, and `bar_on` reads one bit of a mask: ──────
+  # bit n of the mask of a bar says that digit n lights the bar.
+  fn two_to(n: index): count = (1 + mod(n, 2)) * (1 + 3 * mod(floor(n / 2), 2)) * (1 + 15 * mod(floor(n / 4), 2)) * (1 + 255 * floor(n / 8))
+  fn bar_on(mask: count, digit: index): count = mod(floor(mask / two_to(digit)), 2)
+  fn bar(mask: count, digit: index, x: distance, z: distance, wide: distance, high: distance): Group = map(count: bar_on(mask, digit)) of { j: index -> box((x - wide / 2, -0.06, z - high / 2), (x + wide / 2, 0.06, z + high / 2)) }
+  fn digit_bars(n: index): Group = group([
+    bar(1005, n, 0, 1, 0.62, 0.17), bar(892, n, 0, 0, 0.62, 0.17), bar(877, n, 0, -1, 0.62, 0.17),
+    bar(927, n, 0.42, 0.5, 0.17, 0.8), bar(1019, n, 0.42, -0.5, 0.17, 0.8), bar(881, n, -0.42, 0.5, 0.17, 0.8), bar(325, n, -0.42, -0.5, 0.17, 0.8)]) |> scale((0.72, 1, 0.72))
+  let pylon_rows: count = 12
+  let pylon_y: distance = pit_y(3.5)
+  let row_h: distance = 2.05
+  part pylon = group([box((-1.75, pylon_y - 1.75, apron_z), (1.75, pylon_y + 1.75, apron_z + 5 + pylon_rows * row_h)), box((-2.6, pylon_y - 2.6, apron_z), (2.6, pylon_y + 2.6, apron_z + 0.6))])
+  part pylon_cap = box((-2.3, pylon_y - 2.3, apron_z + 5 + pylon_rows * row_h), (2.3, pylon_y + 2.3, apron_z + 8.2 + pylon_rows * row_h))
+  part numbers = map(count: pylon_rows) of { i: index ->
+    let car_no: index = mod(i * 37 + 11, 89) + 10
+    fn face(): Group = group([digit_bars(floor(car_no / 10)) |> move((-0.62, 0, 0)), digit_bars(mod(car_no, 10)) |> move((0.62, 0, 0))])
+    let z: distance = apron_z + 4.4 + (pylon_rows - i - 0.5) * row_h
+    result group([face() |> move((0, pylon_y - 1.78, z)), face() |> rotz(pi) |> move((0, pylon_y + 1.78, z))])
+  }
+  let score: Material = material(base_colour: (0.7, 0.4, 0.05), emission: (1, 0.55, 0.08), emission_strength: 1.6 + 3 * night)
+  finish pylon with:black
+  finish pylon_cap with:team
+  finish numbers with:score
+
+  # ── The big screen: it shows the map of THIS track, and a dot runs with the pace car ─────────
+  let screen_wide: distance = 38
+  let screen_tall: distance = 17
+  let screen_y: distance = pit_y(80)
+  let screen_z: distance = 17
+  let map_scale: scale = min(screen_wide * 86% / (straight + 2 * (turn_r + w)), screen_tall * 78% / (2 * (turn_r + w)))
+  part screen = box((-screen_wide / 2, screen_y, screen_z - screen_tall / 2), (screen_wide / 2, screen_y + 1.2, screen_z + screen_tall / 2))
+  part screen_legs = map(count: 4) of { i: index -> box((-15.4 + 10 * i, screen_y + 1.2, -1), (-14.6 + 10 * i, screen_y + 2.2, screen_z + screen_tall / 2 - 1)) }
+  part screen_map = strip(0, w) |> scale((map_scale, map_scale, map_scale * 0.001)) |> rotx(pi / 2) |> move((0, screen_y - 0.12, screen_z))
+  part dot = sphere(0.7)
+  let dot_line: Path = rail(w / 2, -30, 0, 0) |> scale((map_scale, map_scale, map_scale * 0.001)) |> rotx(pi / 2) |> move((0, screen_y - 0.3, screen_z))
+  joint dot_run = travel dot to:dot_line -> t = pace
+  finish screen with:black
+  finish screen_legs with:steel
+  finish screen_map with: material(base_colour: (0.1, 0.5, 0.7), emission: (0.15, 0.7, 1), emission_strength: 1.5 + night)
+  finish dot with: material(base_colour: (0.9, 0.5, 0.05), emission: (1, 0.5, 0.05), emission_strength: 4)
+
+  # ── The access road and the tunnel under turn 2, with a mouth on each side ───────────────────
+  let field_z: distance = apron_z - 0.8
+  let mouth_in: distance = straight / 2 + turn_r - apron_width - 16
+  let mouth_out: distance = straight / 2 + turn_r + w + 15
+  fn road(x0: distance, x1: distance, y0: distance, y1: distance): Solid = box((x0, y0, field_z - 0.5), (x1, y1, field_z + 0.45))
+  part infield_road = group([road(-straight / 2 - 8, mouth_in, -4, 4), road(-pit_half * 0.6 - 4, -pit_half * 0.6 + 4, min(pit_y(71), 3), max(pit_y(72), -4)), road(pit_half * 0.6 - 4, pit_half * 0.6 + 4, min(pit_y(71), 3), max(pit_y(72), -4))])
+  part outer_road = box((mouth_out, -4, -0.5), (mouth_out + 120, 4, 0.2))
+  fn mouth(x: distance, z: distance, out: scalar): Group = group([
+    box((x - 0.6, -6, z - 1), (x + 0.6, -3.6, z + 5.4)), box((x - 0.6, 3.6, z - 1), (x + 0.6, 6, z + 5.4)), box((x - 0.6, -6, z + 4.4), (x + 0.6, 6, z + 5.8)),
+    hull([(x, -6, z - 1), (x, -5.4, z - 1), (x, -6, z + 5), (x, -5.4, z + 5), (x + out * 9, -7.6, z - 1), (x + out * 9, -7, z - 1), (x + out * 9, -7.6, z + 0.8), (x + out * 9, -7, z + 0.8)]),
+    hull([(x, 6, z - 1), (x, 5.4, z - 1), (x, 6, z + 5), (x, 5.4, z + 5), (x + out * 9, 7.6, z - 1), (x + out * 9, 7, z - 1), (x + out * 9, 7.6, z + 0.8), (x + out * 9, 7, z + 0.8)])])
+  part tunnel_mouths = group([mouth(mouth_in, field_z + 0.45, -1), mouth(mouth_out - 9, 0.2, 1)])
+  part tunnel_dark = group([box((mouth_in + 0.2, -3.7, field_z), (mouth_in + 0.4, 3.7, field_z + 4.7)), box((mouth_out - 9.4, -3.7, 0), (mouth_out - 9.2, 3.7, 4.7))])
+  fn mound(x: distance, z: distance, long: distance): Solid = hull([(x, -5.8, z), (x, 5.8, z), (x, -5.8, z + 5.6), (x, 5.8, z + 5.6), (x + long / 3, -5, z + 5), (x + long / 3, 5, z + 5), (x + long / 3, -9, z), (x + long / 3, 9, z), (x + long, -5, z), (x + long, 5, z)])
+  part tunnel_mounds = group([mound(mouth_in + 0.5, field_z - 0.1, 13), mound(mouth_out - 9.5, -0.1, -7)])
+  finish tunnel_mounds with:mown_light
+  part tunnel_floor = box((mouth_out - 9.5, -4, -0.5), (mouth_out, 4, 0.2))
+  finish infield_road with:old_asphalt
+  finish outer_road with:old_asphalt
+  finish tunnel_floor with:old_asphalt
+  finish tunnel_mouths with:concrete
+  finish tunnel_dark with:black
+
+  # ── A pond, trees, boards and a car park: life outside the wall ─────────────────────────────
+  let pond_size: distance = turn_r * 0.24
+  part pond_rim = annulus(pond_size, pond_size + 1.6) |> extrude(1) |> move((-straight * 0.3, turn_r * 0.45, field_z - 0.55))
+  part pond = disc(pond_size) |> move((-straight * 0.3, turn_r * 0.45, field_z + 0.4))
+  finish pond_rim with:concrete
+  finish pond with:water
+  let crown: Group = group([hull([prism(6, 3.1, 0.2) |> move((0, 0, 1.6)), (0, 0, 8.5)]), hull([prism(6, 2.2, 0.2) |> move((0, 0, 5)), (0, 0, 11.5)])])
+  part trees = map(count: floor(lap / 5)) of { i: index ->
+    let s: distance = lap * (15% + 70% * hash(i, 1))
+    result crown |> scale(0.7 + 0.9 * hash(i, 2)) |> rotz(tau * hash(i, 3)) |> move(spot(s, w + 40 + 140 * hash(i, 4), 0))
+  }
+  finish trees with:[leaf, leaf_light, leaf]
+  part boards = map(count: 14) of { i: index ->
+    let s: distance = lap * (12% + 5.6% * i)
+    result box((-7, -0.2, 0.4), (7, 0, 4.6)) |> align(station(s, w + 5, ride(s, w) - 0.4))
+  }
+  finish boards with:[team, white, accent, yellow, white, red]
+  let lot_out: distance = stand_out + stand_depth + 34
+  let lot_half: distance = min(stand_sections * pitch, straight) / 2
+  part car_park = box((-lot_half, -turn_r - lot_out - 50, -0.5), (lot_half, -turn_r - lot_out, 0.2))
+  part visitors = map(count: floor(lot_half * 2 / 2.9) * 5) of { i: index ->
+    let row: index = mod(i, 5)
+    let x: distance = 2.9 * (floor(i / 5) + 0.5) - lot_half + 0.3 * hash(i)
+    fn van(): Group = group([box((-0.9, -2.2, 0.3), (0.9, 2.2, 0.95)), box((-0.78, -1.4, 0.95), (0.78, 1.0, 1.5))])
+    result map(count: floor(hash(i, 7) + 78%)) of { j: index -> van() |> move((x, -turn_r - lot_out - 5 - 10 * row, 0.2)) }
+  }
+  finish car_park with:old_asphalt
+  finish visitors with:[white, grey, black, red, steel, blue, white, black]
+
+  # ── The flags, in a row along the pit grass ─────────────────────────────────────────────────
+  let flag_count: count = 10
+  fn flag_x(i: index): distance = (i - (flag_count - 1) / 2) * pit_half * 1.7 / flag_count
+  part flag_poles = map(count: flag_count) of { i: index -> prism(6, 0.09, 13.2) |> move((flag_x(i), pit_y(2.5), apron_z + 6.6)) }
+  part flags = map(count: flag_count) of { i: index -> flag(sway: 0.35 * sin(wind + i * 0.9) + 0.2, curl: 0.5 * sin(wind + i * 0.9 - 1.2)) |> move((flag_x(i), pit_y(2.5), apron_z)) }
+  finish flag_poles with:white
+  finish flags with:[team, white, accent, red, yellow]
+  animate wind loop period: 3
+
+  # ── The pace car: it travels along a line of the banking and leans with it ──────────────────
+  let pace_out: distance = w * 0.26
+  let pace_line: Path = rail(pace_out, pace_out, 0, 0)
+  part leader = pace_car() |> rotz(-pi / 2) |> rotx(-pi / 2)
+  joint lap_run = travel leader to:pace_line -> t = pace
+  joint lean = hinge leader on lap_run to:(axis(segment((0, 0, -1), (0, 0, 1)))) -> roll = atan(slope_at(lap_at(pace * line_length(pace_out), pace_out)))
+  animate pace loop period: 36
+}

@@ -125,3 +125,15 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
   the same machinery — brushed (wave), cast (voronoi), shot-peened (dots), machined
   (noise) metal. The `range:` upper bound on `normal:` is the bump amplitude; smooth
   patterns need a larger swing than stepped ones. Needs `AITNA_SHADED=1`.
+
+## A whole environment
+
+- **speedway** — an oval racetrack in one file, at real scale, with its stands, pits, garages and
+  about 5,000 people. It shows Aitna as a language for a place and not only for an object.
+  - **Two coordinates place everything:** `s`, the distance along the lap, and `out`, the distance
+    up the banking. `lap` turns a short oval into a superspeedway, and each object follows.
+  - **The road is strips between rails, edge to edge.** Nothing lies on top of the asphalt, so no
+    line can z-fight, and the strips join to one closed sheet.
+  - **The big screen shows the map of its own track,** and a dot runs with the pace car.
+  - `night: 1` puts the lamps on. A GLB has no lights, so a game adds its own at the masts.
+  - Export the two clocks as two clips: `--clip lap=pace --clip wind=wind`.
