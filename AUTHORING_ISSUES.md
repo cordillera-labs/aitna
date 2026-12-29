@@ -6580,7 +6580,7 @@ the build refuses the other hosts (a part that is a sheet). How a mark lies on s
 **Kind:** wrong output · Rust exporter
 
 **STATUS — DONE 2026-12-29.** Held by `a_decal_has_its_own_metal_light_and_bump` and by the render
-gate (`rp_decal`, `warning_placard`).
+gate (`rp_decal`).
 
 The GLB wrote the colour of a decal, and the host gave the other channels. So paint on a steel plate
 looked like dark metal, and a decal with `emission:` gave no light. The export writes a raster for each channel

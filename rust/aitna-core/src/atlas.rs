@@ -272,6 +272,62 @@ impl Atlas {
         Atlas::build(tris, density, None, max_px, max_rows, true)
     }
 
+    /// The layout of an automatic size. `density[p]` is the density of part `p`
+    /// ([`density`]) and `axes[p]` what its patterns need on each axis ([`density_axes`]).
+    /// A raster of [`texbake::AUTO_MAX_PX`] that does not hold the patterns gives way to a finer
+    /// one, unless the largest one cannot show them either. `fixed` gives the size instead.
+    ///
+    /// `aitna/bpy/bake.py::auto_layout` is the twin, and `aitna/bpy/test_render_parity.py`
+    /// compares the two sizes.
+    pub fn auto_layout(
+        tris: &[Tri],
+        density: &[f64],
+        axes: &[[f64; 3]],
+        fixed: Option<u32>,
+    ) -> Atlas {
+        let mut lay = Atlas::layout(tris, density, fixed, texbake::AUTO_MAX_PX);
+        let mut used: Vec<usize> = tris.iter().map(|t| t.part).collect();
+        used.sort_unstable();
+        used.dedup();
+        let need = |p: &usize| axes[*p].iter().copied().fold(0.0, f64::max) / density[*p];
+        let need = used.iter().map(need).fold(0.0, f64::max);
+        lay.pattern_held = (lay.scale / need).min(1.0);
+        if fixed.is_some() || lay.scale >= need {
+            return lay;
+        }
+        // No axis gets coarser than the raster of 1024 has it. At the limit the layout
+        // scales both axes down, so ask for more on the one that is too coarse, and the
+        // other one gives way.
+        let mut ask = axes.to_vec();
+        let mut scale = 1.0f64;
+        let mut fine = None;
+        for _ in 0..6 {
+            for &p in &used {
+                let now = lay.scale * density[p] / scale;
+                ask[p] = axes[p].map(|k| if k > 0.0 { k.max(now) } else { k });
+            }
+            let next =
+                Atlas::layout_texel(tris, &ask, texbake::FINE_MAX_PX, texbake::FINE_MAX_ROWS);
+            let settled = next.scale >= 0.98 * scale;
+            scale = next.scale.min(1.0);
+            fine = Some(next);
+            if settled {
+                break;
+            }
+        }
+        let mut fine = fine.expect("the loop runs");
+        // `density_held` is the share of the full density in each case
+        fine.pattern_held = fine.scale.min(1.0);
+        fine.scale = fine.pattern_held * need;
+        // A pattern that the largest raster cannot show gains nothing from it, and noise
+        // that no texel resolves does not compress.
+        if fine.pattern_held >= COARSE {
+            fine
+        } else {
+            lay
+        }
+    }
+
     fn build(
         tris: &[Tri],
         density: &[[f64; 3]],

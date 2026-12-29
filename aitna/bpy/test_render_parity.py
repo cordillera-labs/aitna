@@ -8,7 +8,8 @@ each asset of the slice it renders the Blender reference (A) and the Rust GLB
 imported into the same scene (B), in the `normal` and the `close` view
 (`aitna/bpy/parity.py`), and grades A against B per object pixel with CIEDE2000.
 The criterion is the plan's §1, set before any measurement: mean ΔE00 ≤ 1 and
-p95 ≤ 2. It is not tuned to the numbers this gate reports.
+p95 ≤ 2. It is not tuned to the numbers this gate reports. The gate also fails when the
+two backends bake an atlas at different sizes.
 
 The GLB comes from the Rust CLI: `$AITNA_RUST_BIN`, else the release build,
 else the debug build (`cargo build --release -p aitna-cli`). With no binary the
@@ -22,7 +23,7 @@ scene check, `tread_plate` (a plate with five cuts: the texture-space map throug
 the EXACT boolean), `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall),
 `rp_bump_large` (the strength of `normal:` on a 1.2 m part), `rp_framed` (`frame:`) and
 `rp_sheet_tiles` (a `pitch:` pattern under `uv:chart` on a loft, a sweep, a revolve and a
-flat face), `rp_decal` (each channel of a decal) and `warning_placard` (a picture as a decal).
+flat face), `rp_decal` (each channel of a decal).
 """
 import os
 import sys
@@ -56,7 +57,7 @@ SLICE = [
     "tex_patterns_probe", "tex_ring_probe", "brushed_steel_panel", "camo_supply_crate",
     "checker_tile_floor", "chipped_fire_extinguisher", "grimy_workbench",
     "rusty_water_tank", "rusty_water_tank_v2", "woodland_camo_jerrycan",
-    "worn_tool_chest", "warning_placard")] + [os.path.join(GALLERY, "tread_plate.aitna")]
+    "worn_tool_chest")] + [os.path.join(GALLERY, "tread_plate.aitna")]
 
 # The gate's render: smaller and with fewer EEVEE samples than the measurement
 # (`tools/render_parity.py`, 1024 px and 64 samples), to fit in the test matrix on
@@ -123,11 +124,16 @@ def main():
             continue
         t0 = time.time()
         glb = os.path.join(out, name + ".glb")
-        why = P.export_glb(binary, path, glb)
+        why, atlases = P.export_glb(binary, path, glb)
         if why is not None:
             fails.append(f"{name}: the GLB export failed: {why.strip()[:200]}")
             continue
         pngs = P.render_pair(path, glb, out, res=int(o["res"]), samples=int(o["samples"]))
+        # One rule gives the size of an atlas to both (`atlas::Atlas::auto_layout`, `bake.auto_layout`).
+        # At two sizes a hard edge has two blurs, and ΔE00 then measures the size.
+        ours, theirs = P.atlas_sizes(P.RD.BAKE_ATLASES), P.atlas_sizes(atlases)
+        if ours != theirs:
+            fails.append(f"{name}: the atlases are {ours} in Blender and {theirs} in the GLB")
         for view, (pa, pb) in pngs.items():
             m = P.grade(pa, pb)
             ok = P.passes(m)

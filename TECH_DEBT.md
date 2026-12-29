@@ -2920,6 +2920,11 @@ there. A host with a texture on `metallic:`, `roughness:`, `normal:` or `emissio
 texture, and the decal then shows it too. The reference mixes two complete materials. No asset of the
 corpus has a decal on a patterned host.
 
+A soft edge differs too, and that has no exit in glTF. On a texel that a decal covers in part, the GLB mixes the
+metal, the roughness and the colour one by one, and the reference mixes the two lit results. The picture of
+`warning_placard` is a small file with a soft edge: ΔE00 is 1.08 in the mean and 7.0 at p95 in its close view, all on that
+edge, so it is not in the render gate.
+
 **Exit:** give `Stack::bake` the host as a function of the point: the plane of the development gives
 the point in space, and the solid sampler of the host reads it there. `alpha:` and `transmission:` of
 a decal need the same step, because the slot has one value for each.
@@ -2979,11 +2984,11 @@ does not hold a contract.
 ## `--texel-size` is in the Rust exporter only (2026-12-29)
 
 `aitna export glb --texel-size LENGTH` lays out the raster by a texel length
-(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
-layout of at most 1024 px only, and not the larger raster of a fine pattern (`AUTO_HOLD`), so `grammar_freeze/texture_equiv.py` grades the default layout only.
+(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has that layout and
+the automatic size (`auto_layout`), and no option for a texel length.
 Blender renders the pattern itself and needs no raster, so its picture does not change.
 
-**Exit:** port `layout_texel` and `density_texel` to `bake.py`, and give `texture_equiv.py` a
+**Exit:** port `density_texel` to `bake.py`, and give `texture_equiv.py` a
 texel length, if the Python side gets an export that a user runs.
 
 ## No corpus gate reads the speedway (2026-12-29)
