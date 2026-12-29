@@ -16,6 +16,7 @@ TURN = 2 * math.pi / 64      # the largest turn between two rings, up to roundin
 FLAT = 1 / 512               # the error of a chord of `k`, as a part of the largest `k`
 FINEST = 1 / 4096            # no two stations are closer than this, except on the rail
 GRID = 64
+EDGE = 1 / 8                 # the longest edge of a section that turns, as a part of its reach
 _SAME = 1e-9                 # two stations this close are one
 
 
@@ -105,6 +106,34 @@ def merge(law, fr):
 def spin(phi, x, y):
     c, s = fmath.cos(phi), fmath.sin(phi)
     return (c * x - s * y, s * x + c * y)
+
+
+def refine(rows, verts2d, loops, sides):
+    """Split the long edges of the outline where the section turns. A strip of the wall between
+    two turned edges is a saddle, and its two triangles lie beside it by `length · Δφ / 4`. Gives
+    `(verts2d, loops, sides, cuts)`; `cuts[p, q]` are the new points on the edge from `p` to `q`."""
+    if all(r[3] == rows[0][3] for r in rows):
+        return verts2d, loops, sides, {}
+    verts, out, new_sides, cuts = list(verts2d), [], [], {}
+    piece = EDGE * max(math.hypot(*p) for p in verts2d)
+    for li, (loop, wraps) in enumerate(loops):
+        ids, steps = [], []
+        for k in range(len(loop) if wraps else len(loop) - 1):
+            p, q = loop[k], loop[(k + 1) % len(loop)]
+            a, b = verts2d[p], verts2d[q]
+            n = max(1, math.ceil(math.dist(a, b) / piece - _SAME))
+            own = range(len(verts), len(verts) + n - 1)
+            verts += [tuple(x + (y - x) * (i / n) for x, y in zip(a, b)) for i in range(1, n)]
+            if n > 1:
+                cuts[p, q] = list(own)
+            ids += [p, *own]
+            if li < len(sides):
+                tp, tq = sides[li][k]
+                at = [tuple(x + (y - x) * (i / n) for x, y in zip(tp, tq)) for i in range(n + 1)]
+                steps += zip(at, at[1:])
+        out.append((ids if wraps else ids + [loop[-1]], wraps))
+        new_sides.append(steps)
+    return verts, out, new_sides if sides else sides, cuts
 
 
 def poses(rows, fr, frames):

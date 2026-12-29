@@ -1577,6 +1577,8 @@ fn law_sweep(
     let fr = sweep_law::fractions(rail);
     let rows = sweep_law::merge(law, &fr);
     let (verts2d, loops, caps, sides) = profile_section(prof)?;
+    let ((verts2d, loops, sides), cuts) = sweep_law::refine(&rows, (verts2d, loops, sides));
+    let caps = sweep_law::cut_caps(caps, &cuts);
     let poses = sweep_law::poses(&rows, &fr, &rail_frames(rail));
     let rings: Vec<Vec<Vec3>> =
         rows.iter().zip(&poses).map(|((r, _), f)| sweep_law::ring(r, f, &verts2d)).collect();

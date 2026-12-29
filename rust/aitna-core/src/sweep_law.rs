@@ -24,6 +24,8 @@ const FLAT: f64 = 1.0 / 512.0;
 /// No two stations are closer than this, except on the rail.
 const FINEST: f64 = 1.0 / 4096.0;
 const GRID: usize = 64;
+/// The longest edge of a section that turns, as a part of its reach.
+const EDGE: f64 = 1.0 / 8.0;
 /// Two stations this close are one.
 const SAME: f64 = 1e-9;
 
@@ -164,6 +166,78 @@ pub fn merge(law: &[Row], fr: &[f64]) -> Vec<(Row, Option<usize>)> {
 fn spin(phi: f64, x: f64, y: f64) -> [f64; 2] {
     let (c, s) = (libm::cos(phi), libm::sin(phi));
     [c * x - s * y, s * x + c * y]
+}
+
+/// The outline tangents at the two ends of each step of a loop.
+type Sides = Vec<(Vec3, Vec3)>;
+
+/// The outline of a section: its points, its loops, and the tangents of each loop.
+pub type Outline = (Vec<[f64; 2]>, Vec<(Vec<usize>, bool)>, Vec<Sides>);
+
+/// The new points on the edge of the outline from the first point to the second.
+pub type Cuts = Vec<((usize, usize), Vec<usize>)>;
+
+/// Split the long edges of the outline where the section turns. A strip of the wall between two
+/// turned edges is a saddle, and its two triangles lie beside it by `length · Δφ / 4`.
+pub fn refine(rows: &[(Row, Option<usize>)], (verts, loops, sides): Outline) -> (Outline, Cuts) {
+    if rows.iter().all(|(r, _)| r[3] == rows[0].0[3]) {
+        return ((verts, loops, sides), Vec::new());
+    }
+    let reach = verts.iter().map(|p| libm::hypot(p[0], p[1])).fold(0.0, f64::max);
+    let (mut out, mut new_loops, mut new_sides) = (verts.clone(), Vec::new(), Vec::new());
+    let mut cuts = Vec::new();
+    for (li, (l, wraps)) in loops.iter().enumerate() {
+        let (mut ids, mut steps) = (Vec::new(), Vec::new());
+        for k in 0..if *wraps { l.len() } else { l.len().saturating_sub(1) } {
+            let (p, q) = (l[k], l[(k + 1) % l.len()]);
+            let (a, b) = (verts[p], verts[q]);
+            let long = libm::hypot(b[0] - a[0], b[1] - a[1]);
+            let n = ((long / (EDGE * reach) - SAME).ceil() as usize).max(1);
+            let own: Vec<usize> = (out.len()..out.len() + n - 1).collect();
+            let part = |i: usize| i as f64 / n as f64;
+            out.extend((1..n).map(|i| [0, 1].map(|c| a[c] + (b[c] - a[c]) * part(i))));
+            ids.push(p);
+            ids.extend(&own);
+            if n > 1 {
+                cuts.push(((p, q), own));
+            }
+            if let Some(&(tp, tq)) = sides.get(li).and_then(|s| s.get(k)) {
+                let at = |i: usize| add(tp, muls(sub(tq, tp), part(i)));
+                steps.extend((0..n).map(|i| (at(i), at(i + 1))));
+            }
+        }
+        if !wraps {
+            ids.extend(l.last());
+        }
+        new_loops.push((ids, *wraps));
+        new_sides.push(steps);
+    }
+    ((out, new_loops, if sides.is_empty() { sides } else { new_sides }), cuts)
+}
+
+/// The triangles of a cap with the new points of its rim.
+pub fn cut_caps(caps: Vec<Vec<usize>>, cuts: &Cuts) -> Vec<Vec<usize>> {
+    let mut out = caps;
+    for ((p, q), own) in cuts {
+        let on = |t: &Vec<usize>| {
+            (0..3).find(|&i| {
+                let e = (t[i], t[(i + 1) % 3]);
+                e == (*p, *q) || e == (*q, *p)
+            })
+        };
+        let Some((at, i)) = out.iter().enumerate().find_map(|(k, t)| on(t).map(|i| (k, i))) else {
+            continue;
+        };
+        let t = out.swap_remove(at);
+        let mut line = vec![*p];
+        line.extend(own);
+        line.push(*q);
+        if t[i] == *q {
+            line.reverse();
+        }
+        out.extend(line.windows(2).map(|e| vec![e[0], e[1], t[(i + 2) % 3]]));
+    }
+    out
 }
 
 pub type Pose = (Vec3, Vec3, Vec3);

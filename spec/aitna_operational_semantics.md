@@ -391,7 +391,9 @@ a sweep"), a point `p` of the profile goes to
 The IR holds the law as the table `Sweep.law = [[s, k₁, k₂, φ], …]`, sampled in one place
 (`aitna/sweep_law.py::table`, `sweep_law.rs`). It has a row at each sample point of the rail. Between
 two of them it halves a step until `φ` changes by at most `tau/64` and the chord of `k` errs by at
-most 1/512 of the largest `k`, but not below a step of 1/4096.
+most 1/512 of the largest `k`, but not below a step of 1/4096. Where `φ` changes, the realizer also
+splits each edge of the profile that is longer than 1/8 of its reach, because a wall strip between
+two turned edges is a saddle.
 
 **`sweep` self-crossing is a build-time side-condition.** A swept tube whose
 profile is wider than the rail's turn radius folds through itself: the inner wall

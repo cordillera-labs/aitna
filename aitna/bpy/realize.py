@@ -896,6 +896,18 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
     fr = _law.fractions(rail_pts)
     rows = _law.merge(g.law, fr)
     verts2d, loops, faces, sides = _profile_section(g.profile)
+    count = max(len(verts2d), 1)
+    v_of = {p: p / count for p in range(count)}
+    verts2d, loops, sides, cuts = _law.refine(rows, verts2d, loops, sides)
+    for (p, _), own in cuts.items():
+        v_of.update((c, (p + (i + 1) / (len(own) + 1)) / count) for i, c in enumerate(own))
+
+    def with_cuts(f):
+        out = []
+        for p, q in zip(f, (*f[1:], f[0])):
+            out += [p, *cuts.get((p, q), ()), *reversed(cuts.get((q, p), ()))]
+        return out
+    faces = [with_cuts(f) for f in faces]
     poses = _law.poses(rows, fr, _chart._section_frames(rail_pts))
     rings = [_law.ring(r, f, verts2d) for r, f in zip(rows, poses)]
     to = _law.closing(rows, verts2d, loops) if closed else None
@@ -908,7 +920,6 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
         one = [bm.verts.new(pts[0])] if rows[r][1] == 0 else None
         bv.append(one * len(pts) if one else [bm.verts.new(p) for p in pts])
     uv = bm.loops.layers.uv.new("UVMap")
-    nsec = max(len(verts2d), 1)
 
     def normal(r, q, end, p, t):
         x, y = _law.tangent(rows, r + end, r + 1 - end, t)
@@ -935,7 +946,7 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
                     del corner[other]
                 f = bm.faces.new([c[0] for c in corner])
                 for lp, (_, i, _, c) in zip(f.loops, corner):
-                    lp[uv].uv = (rows[i][0], (p if c == p else q) / nsec)
+                    lp[uv].uv = (rows[i][0], v_of[c])
                 if norms:
                     field.push_poly([rings[i][c] for _, i, _, c in corner], norms)
     if faces:
