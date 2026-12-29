@@ -14,7 +14,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hasher;
 
 use aitna_core::shader::{self, Reading};
-use aitna_core::texbake::{self, TexNode};
+use aitna_core::texbake::{self, TexNode, TexRes};
 
 use super::pack::{is_textured, pack_part, triangles_by_slot, PackSpec, PackedPart};
 use super::*;
@@ -267,14 +267,14 @@ fn materials_of(
         }
     }
     let size = match rasters {
-        Rasters::Preview(px) => Some(px),
-        _ => None,
+        Rasters::Preview(px) => TexRes::Px(px),
+        _ => TexRes::Auto,
     };
     // the SOLID atlases of the slots with no shader
     let solid = if rasters == Rasters::None {
         HashMap::new()
     } else {
-        let mut plan = solid_plan(parts, base_dir, size.into(), Default::default());
+        let mut plan = solid_plan(parts, base_dir, size, Default::default());
         plan.pending.retain(|name, _| !shaders.contains_key(name));
         plan.payer.retain(|_, name| !shaders.contains_key(name));
         plan.bake_all();
@@ -434,6 +434,8 @@ pub(super) fn build_three_scene(
                 tiles: &mats.sets.tiles[..if textured { k_max } else { 0 }],
                 normal_set: &normal_set,
                 solid: &mats.solid,
+                shape: None,
+                first: None,
             },
         );
         triplanar.append(&mut packed.triplanar);
@@ -632,6 +634,8 @@ mod tests {
             part_id: id.into(),
             owner: None,
             mesh: Some(mesh),
+            shape: None,
+            first: None,
             normals: vec![[[0.0, -1.0, 0.0]; 3]],
             mats: None,
             error: None,

@@ -385,6 +385,9 @@ pub struct Level {
     pub loss: f64,
     pub memory: u64,
     pub file: u64,
+    /// True when its side is above the limit: it says what the material asks for, and
+    /// no budget gives it.
+    pub barred: bool,
 }
 
 /// What [`spend`] chose.
@@ -392,7 +395,7 @@ pub struct Level {
 pub struct Spent {
     /// The level of each material.
     pub level: Vec<usize>,
-    /// The level that each material asked for and that the budget did not hold.
+    /// The level that each material asked for and that a limit did not hold.
     pub refused: Vec<Option<usize>>,
     pub memory: u64,
     pub file: u64,
@@ -427,7 +430,7 @@ pub fn spend(levels: &[Vec<Level>], budget: &Budget) -> Spent {
                 }
                 let memory = out.memory - now.memory + next.memory;
                 let file = out.file - now.file + next.file;
-                if memory > budget.memory || file > budget.file {
+                if next.barred || memory > budget.memory || file > budget.file {
                     // the smallest one that is good enough is what the material asked for
                     if out.refused[i].is_none_or(|r: usize| l[r].loss > budget.loss) {
                         out.refused[i] = Some(j);
@@ -584,7 +587,12 @@ mod tests {
     }
 
     fn level(loss: f64, memory: u64, file: u64) -> Level {
-        Level { loss, memory, file }
+        Level {
+            loss,
+            memory,
+            file,
+            barred: false,
+        }
     }
 
     #[test]
@@ -628,6 +636,11 @@ mod tests {
         let lines = vec![level(9.0, 5, 1), level(4.0, 20, 2)];
         let s = spend(&[noise.clone(), lines], &b);
         assert_eq!((s.level, s.refused), (vec![0, 1], vec![Some(1), None]));
+        // a side above the limit is never taken, and the material still asks for it
+        let mut tall = vec![level(9.0, 5, 1), level(4.0, 20, 2)];
+        tall[1].barred = true;
+        let s = spend(&[tall], &b);
+        assert_eq!((s.level, s.refused), (vec![0], vec![Some(1)]));
         // a step that takes nothing away is not worth its texels, and is not asked for
         let grain = vec![level(9.0, 5, 1), level(8.9, 20, 2)];
         let s = spend(&[grain], &b);

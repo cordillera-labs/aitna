@@ -1,0 +1,4 @@
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: wave, frame: (0, 0, 1))
+}

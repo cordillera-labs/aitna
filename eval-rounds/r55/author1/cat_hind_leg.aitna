@@ -1,0 +1,48 @@
+# Clay study: the standing hind leg of a big cat, cut flat at the hip.
+# Units are metres. +X is the animal's forward direction and Z is up,
+# so the view along the Y axis shows the Z-shaped side profile.
+
+let clay: Material = material(base_colour: (0.42, 0.19, 0.11), roughness: 0.85)
+
+cat_hind_leg = shape {
+  # One smooth surface from the hip cut to the paw. Each section is an ellipse:
+  # the first scale value is the half-depth (front to back), the second is the
+  # half-width (side to side). The thigh is deep and narrow, so it is flattened.
+  let limb: Solid = field(loft([
+    disc(1) |> scale((0.125, 0.075, 1)) |> move((-0.060, 0, 0.800)),
+    disc(1) |> scale((0.135, 0.078, 1)) |> roty(deg(-28)) |> move((-0.022, 0, 0.715)),
+    disc(1) |> scale((0.114, 0.070, 1)) |> roty(deg(-33)) |> move((0.045, 0, 0.620)),
+    disc(1) |> scale((0.078, 0.057, 1)) |> roty(deg(-4)) |> move((0.110, 0, 0.522)),
+    disc(1) |> scale((0.073, 0.050, 1)) |> roty(deg(46)) |> move((0.040, 0, 0.446)),
+    disc(1) |> scale((0.047, 0.035, 1)) |> roty(deg(50)) |> move((-0.035, 0, 0.365)),
+    disc(1) |> scale((0.033, 0.027, 1)) |> roty(deg(44)) |> move((-0.096, 0, 0.312)),
+    disc(1) |> scale((0.047, 0.037, 1)) |> roty(deg(15)) |> move((-0.133, 0, 0.255)),
+    disc(1) |> scale((0.036, 0.034, 1)) |> roty(deg(-13)) |> move((-0.120, 0, 0.172)),
+    disc(1) |> scale((0.039, 0.043, 1)) |> roty(deg(-14)) |> move((-0.100, 0, 0.092)),
+    disc(1) |> scale((0.052, 0.060, 1)) |> move((-0.082, 0, 0.038))
+  ]))
+
+  # The point of the heel.
+  let heel: Solid = sphere(1) |> scale((0.030, 0.026, 0.036)) |> move((-0.156, 0, 0.270))
+
+  # The broad paw and its four toes. The two middle toes reach farther forward.
+  let pad: Solid = sphere(1) |> scale((0.078, 0.083, 0.048)) |> move((-0.052, 0, 0.046))
+  let toe_outer_left: Solid = sphere(1) |> scale((0.046, 0.023, 0.030)) |> move((0.008, 0.064, 0.029))
+  let toe_inner_left: Solid = sphere(1) |> scale((0.050, 0.025, 0.034)) |> move((0.037, 0.023, 0.033))
+  let toe_inner_right: Solid = sphere(1) |> scale((0.050, 0.025, 0.034)) |> move((0.037, -0.023, 0.033))
+  let toe_outer_right: Solid = sphere(1) |> scale((0.046, 0.023, 0.030)) |> move((0.008, -0.064, 0.029))
+
+  # A small blend radius between the toes keeps each toe readable.
+  let toes: Solid = smoothmin(
+    smoothmin(toe_outer_left, toe_inner_left, k: 0.008),
+    smoothmin(toe_inner_right, toe_outer_right, k: 0.008),
+    k: 0.008)
+  let paw: Solid = smoothmin(pad, toes, k: 0.012)
+
+  let leg_mass: Solid = smoothmin(smoothmin(limb, heel, k: 0.025), paw, k: 0.030)
+
+  # The flat sole: the paw stands on the ground plane.
+  part leg = leg_mass ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0.004))
+
+  finish leg with: clay
+}

@@ -1,0 +1,60 @@
+name: Aitna Blender suites
+
+# The suites that need the reference backend. Blender comes from PyPI
+# (`tools/blender/install.sh`) and renders with the software drivers of Mesa.
+#
+# A pull request runs the suites that are green on `main`. One suite is red
+# there for a known cause, so only a manual run includes it:
+#   test_geo            the radial seeds 11, 23, 35 and 39 (TODO.md)
+# The change that makes one of them green adds it to the pull-request list.
+
+on:
+  pull_request:
+    paths:
+      - 'aitna/**'
+      - 'rust/**'
+      - 'tools/blender/**'
+      - '.github/workflows/blender.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: aitna-blender-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: blender ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false        # each suite says its own result
+      matrix:
+        suite: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '["test_rig_parity", "test_mechanisms", "test_render_parity"]'
+          || '["test_rig_parity", "test_mechanisms", "test_geo", "test_render_parity"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'          # the `bpy` wheel needs it
+      - name: Install Blender
+        run: sudo env "PATH=$PATH" bash tools/blender/install.sh
+      # Only the render parity compares with the file that the Rust CLI writes.
+      - uses: dtolnay/rust-toolchain@stable
+        if: matrix.suite == 'test_render_parity'
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.suite == 'test_render_parity'
+        with:
+          workspaces: rust
+          shared-key: gates-release
+      - name: Build the CLI
+        if: matrix.suite == 'test_render_parity'
+        working-directory: rust
+        run: cargo build --locked --release -p aitna-cli
+      - name: Run the suite
+        run: blender --background --python aitna/bpy/${{ matrix.suite }}.py

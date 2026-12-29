@@ -2512,28 +2512,41 @@ fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
             stages.find(|s| s["stage"] == "bake")?["ms"].as_f64()
         })
         .unwrap_or(0.0);
-    let held: Vec<String> = b["refused"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|r| {
-            format!(
-                "`{}` (loses {} of 255; asks for {} x {} px)",
-                r["material"].as_str().unwrap_or(""),
-                r["loss"],
-                r["size"],
-                r["rows"]
-            )
-        })
-        .collect();
-    let held = if held.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "; the budget holds back {}. For more detail, use --texel-size or --texture-size",
-            held.join(", ")
-        )
+    // Two reasons hold a material back: its size is above the largest side, or the
+    // budget has no room for it.
+    let side = b["side_limit"].as_u64().unwrap_or(0);
+    let by = |over: bool| -> Vec<String> {
+        b["refused"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| (r["size"].as_u64() > Some(side)) == over)
+            .map(|r| {
+                format!(
+                    "`{}` (loses {} of 255; asks for {} x {} px)",
+                    r["material"].as_str().unwrap_or(""),
+                    r["loss"],
+                    r["size"],
+                    r["rows"]
+                )
+            })
+            .collect()
     };
+    let (tall, cut) = (by(true), by(false));
+    let mut held = String::new();
+    if !tall.is_empty() {
+        let who = match b["requested"].as_u64() {
+            Some(n) => format!("--texture-size {n}"),
+            None => format!("the limit of this target, {side} px,"),
+        };
+        held += &format!("; {who} holds back {}", tall.join(", "));
+    }
+    if !cut.is_empty() {
+        held += &format!("; the budget holds back {}", cut.join(", "));
+    }
+    if !held.is_empty() {
+        held += ". For more detail, use --texel-size, or a larger --texture-size";
+    }
     Some(format!(
         "textures of solid patterns: {:.0} of {:.0} MB of graphics memory, about {:.1} of {:.0} MB in the \
          file, {:.1} s to bake{held}",

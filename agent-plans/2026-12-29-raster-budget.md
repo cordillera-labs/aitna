@@ -39,7 +39,9 @@ pattern, an edge that a `smoothstep` makes, or whether anybody sees the detail a
    stay. A hard edge keeps 0.7 with four times the texels. Fine noise keeps almost everything.
 6. **The report.** The export prints one line: the memory, the bytes, the time of the bake and each
    material that the budget holds back. The review has the same in `texture_bake.budget`.
-7. **The flags win.** `--texture-size` with a number and `--texel-size` use neither the loss nor the budget.
+7. **The flags win.** `--texture-size N` is the largest side (ratified on 2026-12-29, DECISIONS). It replaces the limits of
+   the target, and the rule still chooses each size below it. `--texel-size` uses neither the loss nor the budget. A
+   preview of the IDE has one fixed size (`TexRes::Px`), which is no public option.
 
 The rule reads the design and no clock, and `libm` gives each power. So the command and the browser choose the same
 sizes. The limit of 4096 × 2048 is now the same in both, because the full square
@@ -124,7 +126,6 @@ there is no size for each texture (https://github.com/atteneder/glTFast/issues/2
 ## What is open
 
 - **The numbers are the user's**, those of the engine targets too.
-- **`--texture-size 2048` gives each raster that size**, also a simple one. It could be a limit instead.
 - **A viewer with no anisotropic filter** reads a coarser mip level on a face that it sees at an angle.
   A texel that is much smaller than a pixel then gives a slightly softer line than one of the size of the
   pixel. `tex_grain_probe` shows it from far; from near its larger raster is better.
@@ -133,5 +134,5 @@ there is no size for each texture (https://github.com/atteneder/glTFast/issues/2
 - **A repeated tile (`uv:chart`) is not in the budget.** It follows its repeat frequency, up to 2048 px.
 - **The estimate for a material in a mirror or a lens** does not exist: the view is of the whole model.
 - The chest of `feat/bombe-chest` is not tested: it needs the wood patterns.
-- The Python twin of the bake has the tile rule only (TECH_DEBT, "`--texel-size` is in the Rust exporter
-  only").
+- The Python bake does not measure the loss. The render-parity gate gives it the sizes of the exporter
+  (`bake.SIZES`), and the layout is one rule with a twin (`Atlas::grown`, `bake.auto_layout`).

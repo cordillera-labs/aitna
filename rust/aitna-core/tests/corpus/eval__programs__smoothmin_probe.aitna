@@ -13,8 +13,8 @@
 # Symbolic at the IR tier: the field blend belongs to the realizer, so the node
 # only records the two operands and k.
 #
-# (`smoothmin` draws the reference's S-SMOOTH style nudge — the low-poly look
-# prefers a hard boolean — which is a style row, not a W-/E- verdict.)
+# `chained` has two different `k`: the reach that both calls share blends all
+# three pieces, and the rest of the greater one belongs to its own call.
 smoothmin_probe = shape {
   let trunk: Solid = cyl(0.12, 0.7)
   let bulb: Solid = sphere(0.2) |> move((0, 0, 0.4))

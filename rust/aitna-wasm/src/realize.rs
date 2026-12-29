@@ -42,13 +42,15 @@ use aitna_core::anim::{
 use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::profile::{self, Profile};
-use aitna_core::realize::Mesh;
+use aitna_core::realize::{Mesh, Placed};
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod merge;
 mod mesh_cache;
 mod pack;
 mod session;
+mod share;
 mod three;
 pub use session::BuildSession;
 pub use three::ThreeSceneOut;
@@ -61,6 +63,11 @@ struct PartOut {
     /// The joint that moves this part, or `None` for a static part.
     owner: Option<String>,
     mesh: Option<Mesh>,
+    /// The shape that `mesh` is a copy of, and its place.
+    shape: Option<aitna_core::realize::ShapeOf>,
+    /// The first part that this part shares its vertices with ([`share::mark`]); a first
+    /// part names itself. `None` for a part with no equal.
+    first: Option<usize>,
     /// The shading normal at each corner of each triangle of `mesh`
     /// (`aitna_core::shade::corner_normals`).
     normals: Vec<[[f64; 3]; 3]>,
@@ -278,7 +285,7 @@ pub fn realize_glb_with_overlays(
 /// The refusal of a fixed raster side that no export takes.
 fn bad_texture_size(size: aitna_core::texbake::TexRes) -> Option<RealizeOut> {
     let bad = size
-        .px()
+        .stated()
         .is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048 | 4096));
     bad.then(|| fail("texture-size: expected auto, 256, 512, 1024, 2048, or 4096".into()))
 }
@@ -573,19 +580,19 @@ struct Realized {
 type RealizePart =
     fn(&serde_json::Value, &[aitna_core::geo::Curve]) -> Result<Option<Shaded>, String>;
 
-/// A mesh, with the shading normal at each corner of each triangle
+/// A mesh at its place, with the shading normal at each corner of each triangle
 /// ([`aitna_core::shade::corner_normals`], a function of the mesh alone).
-type Shaded = (Mesh, Vec<[[f64; 3]; 3]>);
+type Shaded = (Placed, Vec<[[f64; 3]; 3]>);
 
-/// [`aitna_core::realize::realize_part`], and the normals of the mesh.
+/// [`aitna_core::realize::realize_part_in`] with no store, and the normals of the mesh.
 fn realize_shaded(
     geo: &serde_json::Value,
     curves: &[aitna_core::geo::Curve],
 ) -> Result<Option<Shaded>, String> {
-    let mesh = aitna_core::realize::realize_part(geo, curves)?;
-    Ok(mesh.map(|m| {
-        let normals = aitna_core::shade::corner_normals(&m);
-        (m, normals)
+    let placed = aitna_core::realize::realize_part_in(geo, curves, &mut |_, make| make())?;
+    Ok(placed.map(|p| {
+        let normals = aitna_core::shade::corner_normals(&p.mesh);
+        (p, normals)
     }))
 }
 
@@ -630,12 +637,14 @@ fn realize_parts(
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
         match realized {
-            Ok(Some((mesh, normals))) => parts.push(PartOut {
+            Ok(Some((placed, normals))) => parts.push(PartOut {
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 normals,
-                mesh: Some(mesh),
+                mesh: Some(placed.mesh),
+                shape: Some(placed.shape),
+                first: None,
                 mats: None,
                 error: None,
             }),
@@ -646,6 +655,8 @@ fn realize_parts(
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 mesh: None,
+                shape: None,
+                first: None,
                 normals: Vec::new(),
                 mats: None,
                 error: Some(no_mesh_reason(&p.geo).into()),
@@ -655,6 +666,8 @@ fn realize_parts(
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 mesh: None,
+                shape: None,
+                first: None,
                 normals: Vec::new(),
                 mats: None,
                 error: Some(msg),
@@ -700,6 +713,7 @@ fn realize_parts(
             }
         }
     }
+    share::mark(&mut parts, ir);
     let lost = |name: &str, line: Option<usize>, why: &str| {
         let mut row = serde_json::json!({ "name": name, "error": why });
         if let Some(line) = line {
@@ -985,10 +999,11 @@ fn assemble(
     review["texture_bake"] = serde_json::json!({
         "mode": match texture_size {
             aitna_core::texbake::TexRes::Auto => "auto",
+            aitna_core::texbake::TexRes::AtMost(_) => "at_most",
             aitna_core::texbake::TexRes::Px(_) => "fixed",
             aitna_core::texbake::TexRes::Texel(_) => "texel",
         },
-        "requested_size": texture_size.px(),
+        "requested_size": texture_size.stated(),
         "auto_max": aitna_core::texbake::AUTO_MAX_PX,
     });
     if !report.atlases.is_empty() {
@@ -1437,7 +1452,7 @@ impl BakeWarm {
             &mut views,
             base_dir,
             prof,
-            None,
+            aitna_core::texbake::TexRes::Auto,
             &mut MetricSets::default(),
             self.plan.out.get(&slot.name),
             self.uv_unit.get(&slot.name).copied().unwrap_or(1.0),
@@ -1473,7 +1488,7 @@ fn bake_metallic_roughness(
     rough: Option<&serde_json::Value>,
     metal: Option<&serde_json::Value>,
     base_dir: Option<&Path>,
-    procedural_size: Option<u32>,
+    procedural_size: aitna_core::texbake::TexRes,
     chart: bool,
 ) -> Option<(aitna_core::texbake::Image, Option<f64>, bool)> {
     use aitna_core::texbake::{self, TexNode};
@@ -1713,11 +1728,14 @@ fn add_digests(v: &mut serde_json::Value, digests: &[(String, String)], depth: u
 /// [`aitna_core::texbake::auto_resolution`] (or the fixed `texture_size`) and
 /// each image leaf's width and height, capped at [`TREE_MAX_PX`]. `None` for a
 /// tree with no leaf.
-fn tree_px(n: &aitna_core::texbake::TexNode, texture_size: Option<u32>) -> Option<u32> {
+fn tree_px(
+    n: &aitna_core::texbake::TexNode,
+    texture_size: aitna_core::texbake::TexRes,
+) -> Option<u32> {
     use aitna_core::texbake::{self, TexNode};
     let px = match n {
         TexNode::Const(_) => None,
-        TexNode::Leaf(s) => Some(texture_size.unwrap_or_else(|| texbake::auto_resolution(s))),
+        TexNode::Leaf(s) => Some(texture_size.limit(texbake::auto_resolution(s))),
         TexNode::Image(g, _) => Some(g.w.max(g.h)),
         _ => n
             .children()
@@ -2253,7 +2271,7 @@ impl SolidAsk {
         parts.dedup();
         let cap = match plan.texture_size {
             texbake::TexRes::Texel(_) => 0,
-            size => size.px().unwrap_or(texbake::AUTO_MAX_PX),
+            size => size.limit(texbake::AUTO_MAX_PX),
         };
         // The groups a 1-D strip holds leave the atlas: they ask it for no
         // texels, and the atlas holds the rest.
@@ -2511,10 +2529,18 @@ impl SolidPlan {
     /// choose the same sizes.
     fn choose(&mut self) {
         use aitna_core::{atlas, raster_budget as rb, texbake};
-        if self.chosen.is_some() || self.texture_size != texbake::TexRes::Auto {
+        if self.chosen.is_some() || !self.texture_size.chooses() {
             return;
         }
-        let budget = self.budget;
+        // A size that the author gives takes the place of the limits of the target.
+        let budget = match self.texture_size {
+            texbake::TexRes::AtMost(side) => rb::Budget {
+                side,
+                ..rb::Budget::FULL
+            },
+            _ => self.budget,
+        };
+        self.budget = budget;
         let pixel = self.diagonal / rb::VIEW_PIXELS;
         struct Row<'a> {
             name: &'a String,
@@ -2576,12 +2602,17 @@ impl SolidPlan {
                     loss,
                     memory: rb::memory_bytes(images, lay.size, lay.rows),
                     file: 0,
+                    barred: lay.size > budget.side,
                 }
             };
             let axes = ask.axes(self, acc, atlas::density_axes);
             let need = ask.need(&axes);
-            let mut lay =
-                atlas::Atlas::layout_sketch(&acc.tris, &ask.density, None, texbake::AUTO_MAX_PX);
+            let mut lay = atlas::Atlas::layout_sketch(
+                &acc.tris,
+                &ask.density,
+                None,
+                self.texture_size.limit(texbake::AUTO_MAX_PX),
+            );
             lay.pattern_held = (lay.scale / need).min(1.0);
             let mut row = Row {
                 name,
@@ -2589,7 +2620,9 @@ impl SolidPlan {
                 layouts: vec![lay],
             };
             let mut px = 2 * row.layouts[0].size;
-            while row.levels.last().is_some_and(|l| l.loss > budget.loss) && px <= budget.side {
+            while row.levels.last().is_some_and(|l| l.loss > budget.loss)
+                && px <= texbake::FINE_MAX_PX
+            {
                 let mut lay = atlas::Atlas::grown(
                     &acc.tris,
                     &axes,
@@ -2863,7 +2896,7 @@ fn gltf_material(
     views: &mut Vec<serde_json::Value>,
     base_dir: Option<&Path>,
     prof: &Profile,
-    texture_size: Option<u32>,
+    texture_size: aitna_core::texbake::TexRes,
     sets: &mut MetricSets,
     solid: Option<&SolidBake>,
     uv_unit: f64,
@@ -2939,7 +2972,7 @@ fn gltf_material(
             spec = spec.for_chart();
         }
         let clamp = spec.kind == texbake::Kind::Gradient;
-        let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
+        let px = texture_size.limit(texbake::auto_resolution(&spec));
         let (png, _, _) = bank.baked(format!("bake|{spec:?}|{px}|{color}"), || {
             (
                 texbake::bake_node_tile(&spec.clone().into(), px, color).png(),
@@ -3053,18 +3086,18 @@ fn gltf_material(
                 }
             })
             .collect();
-        let px = texture_size.unwrap_or_else(|| {
+        let px = texture_size.limit(
             patterns
                 .iter()
                 .flatten()
-                .filter_map(|n| tree_px(n, None))
+                .filter_map(|n| tree_px(n, texbake::TexRes::Auto))
                 .chain(pictures.iter().flatten().map(|p| {
                     let side = p.w.max(p.h).min(texbake::AUTO_MAX_PX);
                     side.next_power_of_two().max(texbake::PX)
                 }))
                 .max()
-                .unwrap_or(texbake::PX)
-        });
+                .unwrap_or(texbake::PX),
+        );
         let img = texbake::bake_decal_stack(&layers, host, aitna_core::finish::DECAL_MARGIN, px);
         // A decal must NOT tile: the footprint is one place on the host.
         Some((bank.add(img.png(), "image/png", true, bin, views), None))
@@ -3317,7 +3350,7 @@ fn gltf_material(
                 })
         } else if let Some(spec) = texbake::spec_from_def(normal_def, false) {
             let spec = if chart { spec.for_chart() } else { spec };
-            let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
+            let px = texture_size.limit(texbake::auto_resolution(&spec));
             // The unit is a sqrt of area sums, so two copies of one part
             // differ in its last f64 bits. The key takes the float32 value.
             let unit = spec.tile_m.unwrap_or(uv_unit);
@@ -3409,7 +3442,7 @@ fn gltf_material(
             Some(serde_json::Value::String(s)) => {
                 extras.insert("emission_strength".into(), serde_json::json!(s));
                 if let Some((f, w, peak)) = slot.flow {
-                    let img = texbake::bake_flow(f, w, texture_size.unwrap_or(texbake::PX));
+                    let img = texbake::bake_flow(f, w, texture_size.limit(texbake::PX));
                     // The band profile WRAPS at U = 1 (`texbake::bake_flow`), so
                     // the raster tiles seamlessly. A target that replays the
                     // travelling band as an animated UV offset therefore takes
@@ -3716,7 +3749,7 @@ fn build_glb(
             uv_units(parts),
         ),
     };
-    let (solid, chosen) = (plan.out, plan.chosen);
+    let (solid, chosen, limit) = (plan.out, plan.chosen, plan.budget);
 
     // ---- the joint tree: one node per joint, RAW id as the name (the rig
     // manifest's by-name contract), rest TRS on the node.
@@ -3745,6 +3778,8 @@ fn build_glb(
         }
     }
 
+    let mut written: HashMap<usize, share::Written> = HashMap::new();
+    let mut shared_meshes: HashMap<String, usize> = HashMap::new();
     for (pi, p) in parts.iter().enumerate() {
         let Some(mesh) = &p.mesh else { continue };
         // One primitive per material slot, in `material_index` order. A part the
@@ -3793,7 +3828,7 @@ fn build_glb(
                             &mut buffer_views,
                             base_dir,
                             prof,
-                            texture_size.px(),
+                            texture_size,
                             &mut metric_sets,
                             solid.get(&slot.name),
                             uv_unit.get(&slot.name).copied().unwrap_or(1.0),
@@ -3832,6 +3867,15 @@ fn build_glb(
         let normal_set: Vec<Option<usize>> = (mat_of.iter().zip(&owned))
             .map(|(&m, own)| normal_tex_coord(&materials[m]).filter(|_| *own))
             .collect();
+        // A part with an equal writes the vertices of the SHAPE, in the shape's frame, and
+        // its node holds the place. A later copy points to each buffer of the first one
+        // that is equal to its own (`share`).
+        let shape = p.first.and(p.shape.as_ref());
+        let first = p
+            .first
+            .filter(|f| *f != pi)
+            .and_then(|f| written.get(&f))
+            .filter(|w| w.packed.uvs.is_empty() != textured);
         let packed = pack::pack_part(
             p,
             mesh,
@@ -3842,9 +3886,21 @@ fn build_glb(
                 tiles: &metric_sets.tiles[..k_max],
                 normal_set: &normal_set,
                 solid: &solid,
+                shape,
+                first: first.map(|w| &w.packed),
             },
         );
-        triplanar_slots.extend(packed.triplanar);
+        triplanar_slots.extend(packed.triplanar.iter().cloned());
+
+        // A copy uses the vertices of the first one, when its own UV sets and tangents have
+        // one value at each of them. If not, it writes all its vertices.
+        let first = first.filter(|w| {
+            w.merge.as_ref().is_none_or(|m| {
+                packed.uvs.iter().all(|u| m.fits(u)) && packed.tangents.iter().all(|t| m.fits(t))
+            })
+        });
+        let own_merge = (textured && first.is_none()).then(|| merge::Merge::of_part(&packed));
+        let vertices = first.map_or(own_merge.as_ref(), |w| w.merge.as_ref());
 
         while !bin.len().is_multiple_of(4) {
             bin.push(0);
@@ -3852,48 +3908,80 @@ fn build_glb(
         // every element size is a multiple of 4 bytes, so the views stay aligned
         // by construction.
         let mut attr = |vals: &[[f32; 3]]| {
-            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, vals, "VEC3")
+            let vals = merge::at_vertices(vertices, vals);
+            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &vals, "VEC3")
         };
-        let pos_acc = attr(&packed.pos);
-        let nrm_acc = attr(&packed.normals);
-        let mut min = [f32::INFINITY; 3];
-        let mut max = [f32::NEG_INFINITY; 3];
-        for v in &packed.pos {
-            for i in 0..3 {
-                min[i] = min[i].min(v[i]);
-                max[i] = max[i].max(v[i]);
+        let (pos_acc, nrm_acc) = match first {
+            Some(w) => (w.pos, w.normals),
+            None => (attr(&packed.pos), attr(&packed.normals)),
+        };
+        if first.is_none() {
+            let mut min = [f32::INFINITY; 3];
+            let mut max = [f32::NEG_INFINITY; 3];
+            for v in &packed.pos {
+                for i in 0..3 {
+                    min[i] = min[i].min(v[i]);
+                    max[i] = max[i].max(v[i]);
+                }
             }
+            accessors[pos_acc]["min"] = serde_json::json!(min);
+            accessors[pos_acc]["max"] = serde_json::json!(max);
         }
-        accessors[pos_acc]["min"] = serde_json::json!(min);
-        accessors[pos_acc]["max"] = serde_json::json!(max);
-        let uv_accs: Vec<usize> = (packed.uvs.iter())
-            .map(|uv| push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, uv, "VEC2"))
+        let uv_accs: Vec<usize> = (packed.uvs.iter().enumerate())
+            .map(|(k, uv)| {
+                let same = first.filter(|w| w.packed.uvs.get(k) == Some(uv));
+                same.map(|w| w.uvs[k]).unwrap_or_else(|| {
+                    let uv = merge::at_vertices(vertices, uv);
+                    push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &uv, "VEC2")
+                })
+            })
             .collect();
-        let tan_acc = packed
-            .tangents
-            .as_ref()
-            .map(|t| push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, t, "VEC4"));
+        let tan_acc = packed.tangents.as_ref().map(|t| {
+            let same = first.filter(|w| w.packed.tangents.as_ref() == Some(t));
+            same.and_then(|w| w.tangents).unwrap_or_else(|| {
+                let t = merge::at_vertices(vertices, t);
+                push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
+            })
+        });
 
         let mut primitives = Vec::with_capacity(by_slot.len());
+        let mut indices: Vec<Option<usize>> = vec![None; by_slot.len()];
         for (si, idx) in packed.indices.iter().enumerate() {
             let m = mat_of.get(si).copied().unwrap_or(0);
             if idx.is_empty() {
                 continue; // an empty primitive is invalid glTF
             }
-            let idx_off = bin.len();
-            for i in idx {
-                bin.extend_from_slice(&i.to_le_bytes());
-            }
-            let idx_view = buffer_views.len();
-            buffer_views.push(serde_json::json!({
-                "buffer": 0, "byteOffset": idx_off, "byteLength": bin.len() - idx_off,
-                "target": 34963,
-            }));
-            let idx_acc = accessors.len();
-            accessors.push(serde_json::json!({
-                "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
-                "count": idx.len(),
-            }));
+            let idx_acc = first.and_then(|w| w.indices[si]).unwrap_or_else(|| {
+                let idx: Vec<u32> = match &own_merge {
+                    Some(m) => idx.iter().map(|&c| m.of[c as usize]).collect(),
+                    None => idx.clone(),
+                };
+                // 65535 is the restart value of a 16-bit list, so it is no index
+                let short = idx.iter().all(|&i| i < u32::from(u16::MAX));
+                let idx_off = bin.len();
+                for &i in &idx {
+                    if short {
+                        bin.extend_from_slice(&(i as u16).to_le_bytes());
+                    } else {
+                        bin.extend_from_slice(&i.to_le_bytes());
+                    }
+                }
+                let idx_view = buffer_views.len();
+                buffer_views.push(serde_json::json!({
+                    "buffer": 0, "byteOffset": idx_off, "byteLength": bin.len() - idx_off,
+                    "target": 34963,
+                }));
+                accessors.push(serde_json::json!({
+                    "bufferView": idx_view, "componentType": if short { 5123 } else { 5125 },
+                    "type": "SCALAR", "count": idx.len(),
+                }));
+                // the next view holds 4-byte numbers
+                while !bin.len().is_multiple_of(4) {
+                    bin.push(0);
+                }
+                accessors.len() - 1
+            });
+            indices[si] = Some(idx_acc);
             let mut attrs = serde_json::json!({ "POSITION": pos_acc, "NORMAL": nrm_acc });
             if let Some(a) = tan_acc.filter(|_| normal_set[si].is_some()) {
                 attrs["TANGENT"] = serde_json::json!(a);
@@ -3910,8 +3998,30 @@ fn build_glb(
         if primitives.is_empty() {
             continue;
         }
-        let mesh_idx = meshes.len();
-        meshes.push(serde_json::json!({ "primitives": primitives }));
+        if p.first == Some(pi) {
+            let w = share::Written {
+                packed,
+                merge: own_merge,
+                pos: pos_acc,
+                normals: nrm_acc,
+                indices,
+                uvs: uv_accs,
+                tangents: tan_acc,
+            };
+            written.insert(pi, w);
+        }
+        let doc = serde_json::json!({ "primitives": primitives });
+        let mut push_mesh = || {
+            meshes.push(doc.clone());
+            meshes.len() - 1
+        };
+        // copies with the same materials are one mesh entry
+        let mesh_idx = match p.first {
+            Some(_) => *shared_meshes
+                .entry(doc.to_string())
+                .or_insert_with(push_mesh),
+            None => push_mesh(),
+        };
         let node_idx = nodes.len();
         // The part's own frame sits at the owning joint's pivot-inverse; an
         // unowned part is static at the scene root.
@@ -3927,12 +4037,22 @@ fn build_glb(
             }
             _ => [0.0, 0.0, 0.0],
         };
-        nodes.push(serde_json::json!({
+        let mut node = serde_json::json!({
             "name": p.name,
             "mesh": mesh_idx,
             "translation": translation,
             "extras": { "aitna_part_id": p.part_id, "aitna_part_flat": p.name },
-        }));
+        });
+        if let Some(s) = shape.filter(|s| s.pos.is_some()) {
+            // the place of the shape, inside the offset of the joint
+            let at = yup([s.pose.m[3], s.pose.m[7], s.pose.m[11]]);
+            node["translation"] = serde_json::json!([0, 1, 2].map(|k| translation[k] + at[k]));
+            let turn = gltf_quat(yup_quat(aitna_core::rigmath::mat4_to_quat(&s.pose)));
+            if turn != [0.0, 0.0, 0.0, 1.0] {
+                node["rotation"] = serde_json::json!(turn);
+            }
+        }
+        nodes.push(node);
         match owner {
             Some((_, jn)) => children.entry(jn).or_default().push(node_idx),
             None => roots.push(node_idx),
@@ -4051,7 +4171,6 @@ fn build_glb(
     atlases.sort_by(|a, b| a["material"].as_str().cmp(&b["material"].as_str()));
     report.atlases = atlases;
     report.budget = chosen.filter(|c| !c.loss.is_empty()).map(|c| {
-        let limit = prof.textures;
         let refused = c.refused.iter().map(|(name, (size, rows))| {
             serde_json::json!({
                 "material": name, "loss": tenth(c.loss[name]), "size": size, "rows": rows,
@@ -4064,6 +4183,7 @@ fn build_glb(
             "file_estimate": c.file,
             "file_limit": limit.file,
             "side_limit": limit.side,
+            "requested": texture_size.stated(),
             "refused": refused.collect::<Vec<_>>(),
         })
     });
@@ -4608,9 +4728,15 @@ mod texture_export_tests {
         std::fs::write(path.join("metal.png"), test_image([220, 190, 160])).unwrap();
         let rough = serde_json::json!({"image": "rough.png"});
         let metal = serde_json::json!({"image": "metal.png"});
-        let packed = bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None, false)
-            .unwrap()
-            .0;
+        let packed = bake_metallic_roughness(
+            Some(&rough),
+            Some(&metal),
+            Some(&path),
+            aitna_core::texbake::TexRes::Auto,
+            false,
+        )
+        .unwrap()
+        .0;
         assert_eq!((packed.w, packed.h), (4, 4));
         // Luminance (ruling R3), not the RGB mean: 0.2126·15 + 0.7152·90 +
         // 0.0722·165 ≈ 79 and 0.2126·220 + 0.7152·190 + 0.0722·160 ≈ 194.
@@ -4943,9 +5069,15 @@ mini = shape {{
             "pattern": "checker", "scale": 4.0,
             "colours": [[0.2,0.2,0.2], [0.8,0.8,0.8]]
         });
-        let packed = bake_metallic_roughness(Some(&rough), None, None, Some(256), false)
-            .unwrap()
-            .0;
+        let packed = bake_metallic_roughness(
+            Some(&rough),
+            None,
+            None,
+            aitna_core::texbake::TexRes::Px(256),
+            false,
+        )
+        .unwrap()
+        .0;
         assert_eq!((packed.w, packed.h), (256, 256));
         assert_eq!(packed.rgb[2], 255);
         assert!(packed.rgb.as_chunks::<3>().0.iter().any(|c| c[1] < 100));
@@ -4963,9 +5095,15 @@ mini = shape {{
         .unwrap();
         let rough = serde_json::json!({"image":"rough.png"});
         let metal = serde_json::json!({"pattern":"noise","scale":12});
-        let packed = bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None, false)
-            .unwrap()
-            .0;
+        let packed = bake_metallic_roughness(
+            Some(&rough),
+            Some(&metal),
+            Some(&path),
+            aitna_core::texbake::TexRes::Auto,
+            false,
+        )
+        .unwrap()
+        .0;
         assert_eq!((packed.w, packed.h), (1024, 1024));
         assert_eq!(packed.rgb[1], 64);
         std::fs::remove_dir_all(path).unwrap();

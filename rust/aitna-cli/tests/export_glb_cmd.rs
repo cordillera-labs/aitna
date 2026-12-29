@@ -952,14 +952,34 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     let spent = budget(&lost);
     assert!(spent["memory"].as_u64() <= spent["memory_limit"].as_u64());
     assert!(spent["file_estimate"].as_u64() <= spent["file_limit"].as_u64());
-    // a size that the author gives has no budget
-    let (ok, fixed, err) = export(&["--texture-size", "512"]);
+    // `--texture-size` is the largest size: the rule still chooses, and a material that
+    // needs less keeps less
+    let (ok, small, err) = export(&["--texture-size", "512"]);
     assert!(ok, "{err}");
-    assert!(atlas(&fixed)["size"] == 512 && budget(&fixed).is_null());
+    assert_eq!(
+        (
+            atlas(&small)["size"].as_u64(),
+            budget(&small)["side_limit"].as_u64()
+        ),
+        (Some(512), Some(512))
+    );
+    let coarse = "texture(pattern: noise, pitch: 0.4, colours: [(0.4, 0.4, 0.4), (0.5, 0.5, 0.5)])";
+    std::fs::write(
+        &source,
+        format!(
+            "let m: Material = material(base_colour: {coarse})\nplate = shape {{\n{plates}}}\n"
+        ),
+    )
+    .unwrap();
+    let (ok, plain, err) = export(&["--texture-size", "4096"]);
+    assert!(
+        ok && atlas(&plain)["size"].as_u64() <= Some(1024),
+        "{plain} {err}"
+    );
     std::fs::write(&source, &text).unwrap();
-    // AF-294: a coarse raster of a fixed size is not silent, and the advice removes the
+    // AF-294: a coarse raster of a small limit is not silent, and the advice removes the
     // warning (below)
-    let (ok, _, err) = export(&["--texture-size", "1024"]);
+    let (ok, _, err) = export(&["--texture-size", "512"]);
     assert!(ok, "{err}");
     assert!(
         err.contains("W-TEX-DENSITY") && err.contains("--texel-size"),

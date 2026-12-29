@@ -1,0 +1,52 @@
+# Wooden hand-saw handle, about 13 cm tall. Units are metres.
+# +X points to the blade (forward). Z is up. The side profile lies in XZ.
+
+let beech: Material = material(base_colour: (0.42, 0.2, 0.07), roughness: 0.45)
+
+saw_handle = shape {
+  # One cross-section of the wood at (x, 0, z). `lean` is the direction of the
+  # run, from +Z toward +X. `width` lies in the side profile; `thick` is along Y.
+  fn rib(x: distance, z: distance, lean: angle, width: distance, thick: distance): Surface =
+    quad(width, thick) |> round(0.45 * min(width, thick)) |> roty(lean) |> move((x, 0, z))
+
+  # One smooth run: bottom horn, bottom bar, front cheek, top bar, top horn.
+  let bow: Solid = field(loft([
+    rib(-0.062, 0.003, deg(58), 0.004, 0.005),
+    rib(-0.052, 0.009, deg(62), 0.012, 0.014),
+    rib(-0.039, 0.0135, deg(80), 0.020, 0.023),
+    rib(-0.022, 0.0145, deg(90), 0.019, 0.022),
+    rib(-0.002, 0.0145, deg(90), 0.017, 0.021),
+    rib(0.018, 0.017, deg(75), 0.018, 0.022),
+    rib(0.034, 0.026, deg(42), 0.023, 0.024),
+    rib(0.042, 0.043, deg(12), 0.027, 0.025),
+    rib(0.043, 0.064, deg(0), 0.029, 0.026),
+    rib(0.040, 0.085, deg(-15), 0.027, 0.025),
+    rib(0.031, 0.103, deg(-42), 0.022, 0.022),
+    rib(0.015, 0.114, deg(-70), 0.017, 0.019),
+    rib(-0.005, 0.117, deg(-90), 0.016, 0.018),
+    rib(-0.024, 0.116, deg(-93), 0.019, 0.022),
+    rib(-0.040, 0.117, deg(-82), 0.019, 0.022),
+    rib(-0.052, 0.121, deg(-65), 0.012, 0.014),
+    rib(-0.062, 0.127, deg(-55), 0.004, 0.005)
+  ]))
+
+  # The palm grip swells in the middle and leans forward. Its two ends are
+  # inside the bars of the bow.
+  let grip: Solid = field(loft([
+    rib(-0.037, 0.014, deg(-5), 0.022, 0.022),
+    rib(-0.039, 0.032, deg(0), 0.023, 0.025),
+    rib(-0.0385, 0.051, deg(5), 0.028, 0.029),
+    rib(-0.0355, 0.070, deg(11), 0.030, 0.030),
+    rib(-0.031, 0.088, deg(14), 0.025, 0.027),
+    rib(-0.027, 0.102, deg(15), 0.020, 0.023),
+    rib(-0.024, 0.115, deg(12), 0.018, 0.020)
+  ]))
+
+  # The kerf in the front cheek that receives the blade.
+  let kerf: Solid = cube((0.028, 0.0012, 0.072)) |> move((0.054, 0, 0.060))
+
+  # The fillet makes the two runs one carved piece.
+  part handle = weld([bow, grip], fillet: 0.008) ∖ kerf
+
+  finish handle with: beech
+}

@@ -282,7 +282,8 @@ MATERIAL_UNIT_CHANS = {"transmission", "alpha", "flow"} | MATERIAL_SCALAR_TEX_CH
 MATERIAL_SCALAR_CHANS = {"emission_strength", "ior", "flow_width"}
 MATERIAL_TEX_CHANS = {"normal"}           # texture-only channels (normal map)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
-TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"}
+TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"}
+PHASED = {"wave", "rings"}  # the patterns with bands that `phase:` can move
 # the enum words of an image leaf's `decode:` and `filter:` keys (texture-sort
 # plan §2.6, R6 / R15) — read literally, like `pattern:`'s value
 # Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet is
@@ -356,7 +357,7 @@ _AXIS_ARG_REFUSED = {SOLID, SURFACE, GROUP, FRAMESET} | NUMERIC
 SOLID_AT_COORDS = {"center", "centre", "centroid", "axis"}
 # opt-in style profiles (bundles of rules)
 STYLE_PROFILES = {
-    "art": {"bevel", "smooth"},
+    "art": {"bevel"},
     "house": {"namedargs", "consts", "annotate", "naming", "magic", "sqrt"},
 }
 
@@ -1579,10 +1580,6 @@ class Checker:
                 self.err("S-SQRT",
                          "use the √ shorthand for square root: `√x` or `√(…)` "
                          "(must sit directly against a number or `(`).", n)
-            if n.head == "smoothmin":
-                self.err("S-SMOOTH",
-                         "smoothmin (field blend) conflicts with the flat-shaded low-poly look — "
-                         "prefer a hard boolean or a low-DOF primitive (DESIGN.md).", n)
             if n.head == "@apply":
                 # a member/computed callee — `radar.scanner(…)` / `fns[0](…)` —
                 # folds the callee into pos[0]; it is NOT a nameable argument, so
@@ -6090,7 +6087,37 @@ class Checker:
                          f"`{words[1]}`", v)
 
     def _check_tex_scale_pitch(self, e: A.Call, head: str) -> None:
-        """The `scale:` / `pitch:` rules shared by `texture(...)` and `pattern(...)`."""
+        """The rules of the numbers, the `frame:` and the `phase:` of `texture(...)` and
+        `pattern(...)`."""
+        image = "image" in e.named and "pattern" not in e.named
+        if "stretch" in e.named:
+            sv = e.named["stretch"]
+            if self.infer(sv).sort not in NUMERIC | {"Any"}:
+                self.err("E-SORT", f"{head} stretch: must be a number, how many times longer "
+                         "the pattern is along the normal of its frame", sv)
+            elif isinstance(sv, A.Num) and sv.val <= 0:
+                self.err("E-ARG", f"{head} stretch: must be more than 0 (25 = 25 times longer "
+                         "along the normal of the frame)", sv)
+            if image:
+                self.err("E-ARG", "`stretch:` applies to a pattern, not to an image", sv)
+        if "phase" in e.named:
+            fv = e.named["phase"]
+            ok, pay = self._tex_arg_payload(fv)
+            if not ok or pay == TEX_COLOUR or isinstance(fv, A.VecLit):
+                self.err("E-SORT", f"{head} phase: must be a scalar field or a number — it "
+                         "moves the bands, 1 for one whole band", fv)
+            kind = e.named.get("pattern") if head == "texture" else e.pos[0] if e.pos else None
+            if image or isinstance(kind, A.Name) and kind.id in TEXTURE_PATTERNS - PHASED:
+                self.err("E-ARG", "`phase:` moves the bands of a `wave` or of `rings`; "
+                         f"{'an image' if image else f'`{kind.id}`'} has none", fv)
+        if "frame" in e.named:
+            fv = e.named["frame"]
+            if self.infer(fv).sort not in ("Frame", "Any"):
+                self.err("E-SORT", f"{head} frame: must be a Frame — the pattern changes along "
+                         "its normal, e.g. `frame(normal: (0, 0, 1))`", fv)
+            if image:
+                self.err("E-ARG", "`frame:` applies to a pattern: an image is flat, and `uv:` "
+                         "on the finish projects it", fv)
         if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
             self.err("E-SORT", f"{head} scale: must be a number", e.named["scale"])
         if "pitch" in e.named:
@@ -6277,6 +6304,7 @@ class Checker:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
         self._check_pitch_mapping(st)
+        self._check_frame_mapping(st)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
         # static error: a RAISED mark (some emboss/engrave targets it) paints its
         # relief faces through boolean provenance; an UN-RAISED mark paints a flush
@@ -6308,6 +6336,26 @@ class Checker:
                      f"units are angles). Use `scale:` on that texture, or a metric "
                      f"mapping such as `uv:box`", st)
 
+    def _check_frame_mapping(self, st: A.FinishStmt):
+        """A leaf with `frame:` or `stretch:` is a field in space. `uv:chart` and a flush
+        decal (a mark that no `emboss` or `engrave` raises) read a pattern in 2-D, where
+        neither has a meaning. The walk is that of `_check_pitch_mapping`."""
+        name = st.target.id if isinstance(st.target, A.Name) else None
+        decal = (name is not None and self._charted_binding(name) is not None
+                 and not any(isinstance(s, A.ReliefStmt) and isinstance(s.target, A.Name)
+                             and s.target.id == name for s in self._sd.body))
+        if st.material is None or not (st.uv == "chart" or decal):
+            return
+        where = "a flat decal" if decal else "`uv:chart`"
+        fix = "" if decal else ", or use `uv:box`"
+        for key in ("frame", "stretch"):
+            leaf = self._pitch_leaf(st.material, 0, key)
+            if leaf is not None:
+                self.err("E-ARG",
+                         f"the `{key}:` texture at line {leaf.line} is a field in space, but "
+                         f"{where} reads a pattern along the surface. Remove `{key}:`{fix}", st)
+                return
+
     def _chart_head(self, e, depth: int):
         if depth > 16:
             return None
@@ -6318,30 +6366,31 @@ class Checker:
             return e.head
         return None
 
-    def _pitch_leaf(self, e, depth: int):
+    def _pitch_leaf(self, e, depth: int, key: str = "pitch"):
         if e is None or depth > 32:
             return None
         if isinstance(e, A.Name):
             r = self._resolve_let_expr(e.id)
-            return None if r is None else self._pitch_leaf(r, depth + 1)
+            return None if r is None else self._pitch_leaf(r, depth + 1, key)
         if isinstance(e, A.ListLit):
             for it in e.items:
-                hit = self._pitch_leaf(it, depth + 1)
+                hit = self._pitch_leaf(it, depth + 1, key)
                 if hit is not None:
                     return hit
             return None
         if isinstance(e, A.Call):
             if e.head in ("texture", "pattern"):
-                return e if "pitch" in e.named else None
+                return e if key in e.named else self._pitch_leaf(
+                    e.named.get("phase"), depth + 1, key)
             if e.head in ("material",) + TEX_OP_HEADS:
                 for a in list(e.pos) + list(e.named.values()):
-                    hit = self._pitch_leaf(a, depth + 1)
+                    hit = self._pitch_leaf(a, depth + 1, key)
                     if hit is not None:
                         return hit
         if isinstance(e, A.Bin) and e.op in ("+", "-", "*"):
             # the lifted ring operations (plan step 2) hold a texture tree too
             for a in (e.left, e.right):
-                hit = self._pitch_leaf(a, depth + 1)
+                hit = self._pitch_leaf(a, depth + 1, key)
                 if hit is not None:
                     return hit
         return None
@@ -7492,11 +7541,13 @@ class Checker:
         #  or a call form `union(a, b)`; the parser lowers both to ∪/∩/∖, and the Bin
         #  boolean rule handles them.)
         if h == "smoothmin":
-            a, b = parg(0), parg(1)
+            # each solid has a distance, so no capability is necessary; a flat shape or a
+            # path has no inside
+            if any(o.sort in (SURFACE, PATH) for o in (parg(0), parg(1))):
+                self.err("E-SORT", "smoothmin blends two solids, and a flat shape or a path "
+                         "has no inside: write `extrude(h)` or `thicken(t)` first", e)
             self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin
                                               # has no geometric radius, so no I-FILLET)
-            if a.sort == SOLID and not a.has(FIELD):
-                self.err("E-CAP", "smoothmin needs Field operands (§5)", e)
             return T(SOLID, FIELD)            # smooth-min drops Faces/Edges
         if h == "fuse":
             for p in e.pos: self.infer(p)

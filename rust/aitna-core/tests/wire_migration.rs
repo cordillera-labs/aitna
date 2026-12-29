@@ -1,5 +1,5 @@
 //! The wire MIGRATION to the current wire (texture-sort plan §13), the twin of
-//! `_test_migration` in `aitna/test_ir_wire.py`: 3.x to 6.x → 7.0.
+//! `_test_migration` in `aitna/test_ir_wire.py`: 3.x to 7.x → 8.0.
 //!
 //! IR 6.0 writes exact values, so each comparison reads the current golden
 //! LOWERED to f64 ([`lower_6`]) and allows the one rounding of each exact value
@@ -203,9 +203,9 @@ fn a_5x_wire_migrates_to_the_current_wire_by_its_header() {
         let v5 = load(old);
         assert_eq!(v5["aitna_ir"], 5, "{old} is a 5.x fixture");
         let got = AssetIR::migrate(&v5).expect("migrates");
-        assert_eq!(got["aitna_ir"], 7);
+        assert_eq!(got["aitna_ir"], 8);
         let mut header_only = v5.clone();
-        header_only["aitna_ir"] = serde_json::json!(7);
+        header_only["aitna_ir"] = serde_json::json!(8);
         assert_eq!(got, header_only, "{old}: only the header changes");
         assert!(same_lowered(&got, &lower_6(&load(new))).is_some(), "{old}");
         AssetIR::from_wire(&got.to_string()).expect("the reader reads the result");
@@ -213,22 +213,26 @@ fn a_5x_wire_migrates_to_the_current_wire_by_its_header() {
 }
 
 #[test]
-fn a_6x_wire_migrates_to_the_current_wire_by_its_header() {
-    // 7.0 only added the node `LoftN`, so the result EQUALS the current golden
+fn a_6x_and_a_7x_wire_migrate_to_the_current_wire_by_the_header() {
+    // 7.0 only added the node `LoftN` and 8.0 only added to the patterns, so the result
+    // EQUALS the current golden
     for (old, new) in FIXTURES_5 {
-        let v6 = load(&old.replace("5x", "6x"));
-        assert_eq!(v6["aitna_ir"], 6, "{old}");
-        assert_eq!(AssetIR::migrate(&v6).expect("migrates"), load(new), "{old}");
+        for major in [6, 7] {
+            let v = load(&old.replace("5x", &format!("{major}x")));
+            assert_eq!(v["aitna_ir"], major, "{old}");
+            assert_eq!(AssetIR::migrate(&v).expect("migrates"), load(new), "{old}");
+        }
     }
 }
 
 #[test]
-fn a_7_0_reader_refuses_an_older_wire_and_names_the_migration() {
+fn the_reader_refuses_an_older_wire_and_names_the_migration() {
     let v6 = "aitna/golden/ir_wire_6x_fixtures/hinge_walker.ir.json";
-    for old in [FIXTURES[1].0, FIXTURES_4[0].0, FIXTURES_5[0].0, v6] {
+    let v7 = "aitna/golden/ir_wire_7x_fixtures/hinge_walker.ir.json";
+    for old in [FIXTURES[1].0, FIXTURES_4[0].0, FIXTURES_5[0].0, v6, v7] {
         let v = load(old);
         let err = AssetIR::from_wire(&v.to_string()).expect_err("an old wire");
         assert!(err.contains("AssetIR::migrate"), "{err}");
     }
-    assert!(AssetIR::migrate(&load(FIXTURES[1].1)).is_err(), "a 7.0 wire does not migrate");
+    assert!(AssetIR::migrate(&load(FIXTURES[1].1)).is_err(), "a wire of today does not migrate");
 }

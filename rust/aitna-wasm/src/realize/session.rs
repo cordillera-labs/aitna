@@ -63,6 +63,7 @@ use aitna_core::compile::Params;
 use aitna_core::finish::PartMaterials;
 use aitna_core::ir::AssetIR;
 use aitna_core::profile::Profile;
+use aitna_core::texbake::TexRes;
 use wasm_bindgen::prelude::*;
 
 use super::three::{build_three_scene, Rasters};
@@ -438,7 +439,7 @@ impl BuildSession {
             mat_clips,
             Some(base_dir.as_path()),
             prof,
-            texture_size.into(),
+            texture_size.map_or(TexRes::Auto, TexRes::Px),
             false,
             warm,
         )
