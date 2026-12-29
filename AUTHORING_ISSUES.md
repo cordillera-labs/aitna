@@ -5576,3 +5576,21 @@ the evaluators build a solid for both. `extrude(s(1), 0.2)` is clean too.
 or no sort. A sort that the checker does not know must not become an error.
 
 **Work-around.** State the result: `fn s(r: Scalar): Surface = disc(r)`.
+
+---
+
+## AF-257 — a `bevel` of a whole part gets narrower and says nothing
+
+**Kind:** a silent change of size (Rust measured) · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The asset makes its edge as a step in place of a `bevel`.
+
+`bevel(plate, radius: 0.003)` on a plate that a box cuts from a lofted block gives a cut of 0.00077, on each
+edge. One limit holds for all edges of the part (`bevel.rs`, "the clamp"), as in Blender: the shortest
+piece of any edge sets it. A cut through a curved surface always leaves some very short pieces. So the slider
+moves from 1 mm to 6 mm and the part does not change. `aitna review` gives no row for it.
+
+**Proposal.** First a warning when the limit takes more than a small part of the asked width, with both
+numbers, as `W-CUT-WIDE` has. After that, a limit for each edge, or a mesh with the short pieces joined.
+
+**Work-around.** Name the edges with a selector, or cut the plate twice with an inset box.

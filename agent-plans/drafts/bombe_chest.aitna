@@ -31,11 +31,13 @@ drawer = shape {
   param b: ratio in 0..0.2 = 0.12
   param low: distance = 0.64
   param high: distance = 0.81
+  param edge: distance in 0.001..0.006 = 0.003
   let s: Solid = body(b)
   let mid: Scalar = (low + high) / 2
-  let face: Solid = box((-0.398, -1, low), (0.398, -0.3, high))
-  part front = layer(s, -0.022, 0) ∩ face
-  part tray = (move(s, (0, 0.021, 0)) ∩ box((-0.385, -1, low + 0.008), (0.385, -0.03, high - 0.02)))
+  fn face(inset: Scalar): Solid = box((-0.398 + inset, -1, low + inset), (0.398 - inset, -0.3, high - inset))
+  # a step at the edge, `edge` deep and wide, that follows the block
+  part front = (layer(s, -0.022, -edge) ∩ face(0)) ∪ (layer(s, -0.018, 0) ∩ face(edge))
+  part tray = (move(s, (0, 0.022, 0)) ∩ box((-0.385, -1, low + 0.008), (0.385, -0.03, high - 0.02)))
     ∖ (move(s, (0, 0.03, 0)) ∩ box((-0.373, -1, low + 0.018), (0.373, -0.042, high)))
   part line = layer(s, -0.001, 0.0016) ∩ (box((-0.385, -1, low + 0.013), (0.385, -0.25, high - 0.013)) ∖ box((-0.381, -1, low + 0.017), (0.381, -0.25, high - 0.017)))
   let ear: Solid = pin(0.0085, 0.052, mid + 0.012) ∪ pin(0.0085, -0.052, mid + 0.012)
@@ -53,6 +55,7 @@ drawer = shape {
 
 bombe_chest = shape {
   param bulge: ratio in 0..1 = 0.6
+  param edge: distance in 0.001..0.006 = 0.003  # the edges of the top and of the drawer fronts
   param open_top: distance in 0..0.3 = 0
   param open_middle: distance in 0..0.3 = 0
   param open_bottom: distance in 0..0.3 = 0
@@ -62,7 +65,8 @@ bombe_chest = shape {
   let arch: Solid = cyl(0.5, 2) |> scale((0.7, 0.14, 1)) |> rotx(pi / 2) |> move((0, 0, 0.15))
   part carcass = block ∖ holes ∖ arch
   finish carcass with: kingwood
-  part top = sec(1.11 + b * 0.5, 0.49, 0.04) |> extrude(0.028) |> move((0, 0.005, 0.85))
+  let slab: Solid = sec(1.11 + b * 0.5, 0.49, 0.04) |> extrude(0.028) |> move((0, 0.005, 0.85))
+  part top = round(slab, 2 * edge)
   finish top with: marble
 
   fn leg(x: Scalar, y: Scalar, s: Scalar, t: Scalar): Solid = loft([
@@ -76,9 +80,9 @@ bombe_chest = shape {
   finish feet with: kingwood
   finish shoes with: brass
 
-  part upper = drawer(b: b, low: 0.64, high: 0.81)
-  part middle = drawer(b: b, low: 0.455, high: 0.625)
-  part lower = drawer(b: b, low: 0.27, high: 0.44)
+  part upper = drawer(b: b, low: 0.64, high: 0.81, edge: edge)
+  part middle = drawer(b: b, low: 0.455, high: 0.625, edge: edge)
+  part lower = drawer(b: b, low: 0.27, high: 0.44, edge: edge)
   joint pull_top = slide upper to: segment((0, 0, 0), (0, -1, 0)) -> a = open_top
   joint pull_middle = slide middle to: segment((0, 0, 0), (0, -1, 0)) -> a = open_middle
   joint pull_bottom = slide lower to: segment((0, 0, 0), (0, -1, 0)) -> a = open_bottom
