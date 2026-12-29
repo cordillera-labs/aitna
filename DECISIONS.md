@@ -6096,3 +6096,17 @@ Alex: "yes, accept all four field sort recommendations". The page is
   again after the first experiment with soft bodies, with a blind test of the words.
 - **`smoothmin(a, b, k: 0)` is the plain union.** Both kernels read 0 as the default 0.05, so a join
   that gets sharper as `k` goes to 0 jumped back to soft at 0.
+
+## A flat shape that lies on a face is a decal (RATIFIED by Alex 2026-12-29)
+
+Alex: "A flat disk on a surface feels like maybe it should just be a decal though?", and then: "Other
+flat shapes on a surface should get the same treatment, not just circles. This is also a general
+problem with decals. I think the decal implementation is like not actually fully done because it
+doesn't support more complex geometry."
+
+- No kernel lifts a flat sheet off its host. `W-ZFIGHT` gives the lines of the decal for that program,
+  for each flat shape. The compiler does not rewrite the sheet, because a part has a name, a joint and
+  selectors that a decal does not have.
+- The decal gets the rest of its build: each flat shape ("A mark accepts any flat shape" above), its
+  own metal and roughness in the GLB, and layouts on a cylinder wall. How a decal lies on a surface with
+  two curvatures is open.
