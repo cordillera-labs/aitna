@@ -61,22 +61,23 @@ fn the_joints_fit_at_every_setting() {
                         .clone()
                 };
                 assert!(of("clashes").is_empty(), "{params:?}: {:?}", of("clashes"));
-                assert!(
-                    of("part_errors").is_empty(),
-                    "{params:?}: {:?}",
-                    of("part_errors")
-                );
+                assert!(of("not_run").is_empty(), "{params:?}: {:?}", of("not_run"));
+                assert_eq!(review["part_errors"], serde_json::json!({}), "{params:?}");
                 for a in of("advisories") {
                     let code = a["code"].as_str().unwrap();
-                    // the handles hang in their ears, and the brass is let into the wood
                     assert!(
-                        !code.starts_with("W-") || code == "W-OVERLAP",
+                        code.starts_with("I-") || code == "W-OVERLAP",
                         "{params:?}: {a}"
                     );
-                    for board in ["left", "right", "back", "floor"] {
-                        let named = a["msg"].as_str().unwrap().contains(&format!("__{board}'"));
-                        assert!(code != "W-OVERLAP" || !named, "{params:?}: {a}");
-                    }
+                }
+                // only the brass goes into other pieces: the line, the ears and the shield are
+                // let into the front, and the handles hang in their ears
+                for pair in of("overlap_pairs") {
+                    let text = pair.to_string();
+                    let brass = ["__line", "__ears", "__shield"]
+                        .iter()
+                        .any(|b| text.contains(b));
+                    assert!(brass, "{params:?}: {text}");
                 }
             });
         }
