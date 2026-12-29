@@ -4026,7 +4026,8 @@ square section, a stud leaves the face.
 
 **Kind:** wrong assets, silent · found with AF-177 (2026-12-29)
 
-**STATUS — OPEN.** Both files are valid, and no review rule fires.
+**STATUS — FIXED in both files (2026-12-29); the proposed rule is OPEN.** The
+text below is the state before the fix. Both files were valid, and no review rule fired.
 - `orbital_ring`: 16 pods "around the ring" stand in one clump on 1/16 of it. `spread: (pod_pitch, 0)`
   was a pitch for each axis in r14. When a charted `linear` got one axis (`b7fd150`), it became the RANGE
   from `pod_pitch` to 0. That commit missed this file. Fix: remove `spread:`, since a bare `linear` fills

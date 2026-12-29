@@ -50,6 +50,7 @@ eval__programs__hydraulic_ram.aitna I-LABEL-NAME:1
 eval__programs__idle_beacon.aitna I-LET:1
 eval__programs__indicator_console.aitna I-LET:1,I-PIVOT:2
 eval__programs__inner_rib_pipe.aitna I-DOUBLE-SIDED:1
+eval__programs__inner_track_ring.aitna I-RATIO:1
 eval__programs__instrument_console.aitna I-ANIM-OVER:1,I-LET:1,I-PIVOT:2
 eval__programs__iris_hatch.aitna I-ANIM-OVER:1,I-RIG:1
 eval__programs__iris_vent.aitna I-PIVOT:1
