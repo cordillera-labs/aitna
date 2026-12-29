@@ -4248,6 +4248,46 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   }
 }
 
+// The place of a part's vertices, glTF Y-up, or null when they are in place. The node of a
+// part is the offset of its joint (less the pivot; a travel joint has none), then the place.
+function placeOfNode(node, partId) {
+  const part = asset?.parts.find((p) => p.id === partId);
+  const joint = part?.owner && asset.joints.find((j) => j.id === part.owner);
+  const place = node.matrix.clone();
+  if (joint && joint.kind !== "travel") {
+    const [x, y, z] = joint.pivot;
+    place.premultiply(new THREE.Matrix4().makeTranslation(x, z, -y));
+  }
+  const still = new THREE.Matrix4();
+  return place.elements.every((e, i) => Math.abs(e - still.elements[i]) < 1e-9) ? null : place;
+}
+
+// Equal parts of a GLB share the vertices of their shape, and the node of each part holds
+// its place. The rest of the IDE reads geometry in world coordinates at dof 0, so a placed
+// part gets its own moved copy of the vertices. The material primitives of one part share
+// that copy. The shape is already in Z-up here.
+function placedGeometry(mesh, buffers) {
+  let node = mesh;
+  while (node && node.userData?.aitna_part_id === undefined) node = node.parent;
+  const source = mesh.geometry;
+  const place = node && placeOfNode(node, node.userData.aitna_part_id);
+  if (!place) return source;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setIndex(source.index);
+  const moved = buffers.get(node);
+  for (const [name, value] of Object.entries(source.attributes)) {
+    const moves = name === "position" || name === "normal" || name === "tangent";
+    geometry.setAttribute(name, moves ? moved?.[name] ?? value.clone() : value);
+  }
+  if (!moved) {
+    // the place in Z-up: turn to Y-up, place, turn back
+    place.premultiply(YUP_TO_ZUP).multiply(YUP_TO_ZUP.clone().invert());
+    geometry.applyMatrix4(place);
+    buffers.set(node, geometry.attributes);
+  }
+  return geometry;
+}
+
 // Load one GLB and swap it into the viewport. `final` is false for a preview
 // stage of the progressive render; `stage` names the stage in the pipeline
 // record ("mesh" is the first frame, which the P1 metric reads).
@@ -4278,6 +4318,7 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
   // later material primitives and an isolated finish can blink as the camera
   // zooms even though its triangles are still in the right place.
   const converted = new Set();
+  const placedBuffers = new Map();
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
@@ -4306,9 +4347,10 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
       o.geometry.applyMatrix4(yupToZup);
       converted.add(positionBuffer);
     }
-    o.geometry.computeBoundingBox();
-    o.geometry.computeBoundingSphere();
-    const m = new THREE.Mesh(o.geometry, o.material);
+    const geometry = placedGeometry(o, placedBuffers);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    const m = new THREE.Mesh(geometry, o.material);
     m.matrixAutoUpdate = false;
     m.userData.partId = partId;
     m.userData.partName = name;

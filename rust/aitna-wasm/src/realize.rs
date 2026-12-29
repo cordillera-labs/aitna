@@ -47,6 +47,7 @@ use wasm_bindgen::prelude::*;
 
 mod mesh_cache;
 mod session;
+mod share;
 pub use session::BuildSession;
 
 /// One realized part: the export name, the mesh (Y-up f32 positions ready for
@@ -57,6 +58,11 @@ struct PartOut {
     /// The joint that moves this part, or `None` for a static part.
     owner: Option<String>,
     mesh: Option<Mesh>,
+    /// The shape that `mesh` is a copy of, and its place.
+    shape: Option<aitna_core::realize::ShapeOf>,
+    /// The first part that this part shares its vertices with ([`share::mark`]); a first
+    /// part names itself. `None` for a part with no equal.
+    first: Option<usize>,
     /// The shading normal at each corner of each triangle of `mesh`
     /// (`aitna_core::shade::corner_normals`).
     normals: Vec<[[f64; 3]; 3]>,
@@ -384,7 +390,7 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    let real = realize_parts(&ir, body, src, base_dir, aitna_core::realize::realize_part);
+    let real = realize_parts(&ir, body, src, base_dir, realize_part);
     let anim = bake_animation(
         name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs,
     );
@@ -481,12 +487,20 @@ struct Realized {
     review_parts: Vec<serde_json::Value>,
 }
 
-/// How a build gets the mesh of one part: [`aitna_core::realize::realize_part`], or
-/// the same function through the cache of the session ([`mesh_cache`]).
+/// How a build gets the mesh of one part: [`realize_part`], or the same function through
+/// the cache of the session ([`mesh_cache`]).
 type RealizePart = fn(
     &serde_json::Value,
     &[aitna_core::geo::Curve],
-) -> Result<Option<aitna_core::realize::Mesh>, String>;
+) -> Result<Option<aitna_core::realize::Placed>, String>;
+
+/// `aitna_core::realize::realize_part_in` with no store.
+fn realize_part(
+    geo: &serde_json::Value,
+    curves: &[aitna_core::geo::Curve],
+) -> Result<Option<aitna_core::realize::Placed>, String> {
+    aitna_core::realize::realize_part_in(geo, curves, &mut |_, make| make())
+}
 
 /// Realize every part of `ir` and apply its finishes. `body` and `src` are
 /// the entry shape's, for the source spans of a dropped finish.
@@ -529,12 +543,14 @@ fn realize_parts(
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
         match realized {
-            Ok(Some(mesh)) => parts.push(PartOut {
+            Ok(Some(placed)) => parts.push(PartOut {
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
-                normals: aitna_core::shade::corner_normals(&mesh),
-                mesh: Some(mesh),
+                normals: aitna_core::shade::corner_normals(&placed.mesh),
+                mesh: Some(placed.mesh),
+                shape: Some(placed.shape),
+                first: None,
                 mats: None,
                 error: None,
             }),
@@ -546,6 +562,8 @@ fn realize_parts(
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 mesh: None,
+                shape: None,
+                first: None,
                 normals: Vec::new(),
                 mats: None,
                 error: Some(msg),
@@ -591,6 +609,7 @@ fn realize_parts(
             }
         }
     }
+    share::mark(&mut parts, ir);
     let review_parts: Vec<serde_json::Value> = parts
         .iter()
         .map(|p| match (&p.mesh, &p.error) {
@@ -3117,6 +3136,8 @@ fn build_glb(
         }
     }
 
+    let mut written: HashMap<usize, share::Written> = HashMap::new();
+    let mut shared_meshes: HashMap<String, usize> = HashMap::new();
     for (pi, p) in parts.iter().enumerate() {
         let Some(mesh) = &p.mesh else { continue };
         // One primitive per material slot, in `material_index` order. A part the
@@ -3212,6 +3233,17 @@ fn build_glb(
         // positions, Z-up → glTF Y-up. A textured part writes one position per
         // triangle CORNER, in slot order, so its per-corner UV has somewhere to
         // live; every other part writes an indexed vertex array.
+        //
+        // A part with an equal writes the vertices of the SHAPE, in the shape's frame,
+        // and its node holds the place. A later copy points to the vertices of the first
+        // one (`share`).
+        let shape = p.first.and(p.shape.as_ref());
+        let first = p
+            .first
+            .filter(|f| *f != pi)
+            .and_then(|f| written.get(&f))
+            .filter(|w| w.textured == textured);
+        let positions = shape.and_then(|s| s.pos.as_ref()).unwrap_or(&mesh.pos);
         let mut min = [f32::INFINITY; 3];
         let mut max = [f32::NEG_INFINITY; 3];
         while !bin.len().is_multiple_of(4) {
@@ -3236,15 +3268,18 @@ fn build_glb(
         const SAME_NORMAL: f32 = 1e-4;
         let corner_normal = |t: usize, k: usize| -> [f32; 3] {
             // `+ 0.0` folds a negative zero, so the bytes do not depend on it
-            yup(p.normals[t][k]).map(|c| c as f32 + 0.0)
+            let n = p.normals[t][k];
+            yup(shape.map_or(n, |s| share::unturn(&s.pose, n))).map(|c| c as f32 + 0.0)
         };
         let mut normals: Vec<[f32; 3]> = Vec::with_capacity(corner_order.len() * 3);
         // the written vertex of each corner of each triangle (indexed layout)
         let mut vert_of: Vec<[u32; 3]> = Vec::new();
-        if textured {
+        if let Some(w) = first {
+            normals.clone_from(&w.normals);
+        } else if textured {
             for &t in &corner_order {
                 for (k, v) in mesh.tris[t].into_iter().enumerate() {
-                    push_pos(&mut bin, mesh.pos[v as usize]);
+                    push_pos(&mut bin, positions[v as usize]);
                     normals.push(corner_normal(t, k));
                 }
             }
@@ -3260,7 +3295,7 @@ fn build_glb(
                     };
                     let old = seen[v].iter().find(same).copied();
                     old.unwrap_or_else(|| {
-                        push_pos(&mut bin, mesh.pos[v]);
+                        push_pos(&mut bin, positions[v]);
                         normals.push(n);
                         seen[v].push(normals.len() as u32 - 1);
                         normals.len() as u32 - 1
@@ -3269,26 +3304,31 @@ fn build_glb(
             }
         }
         let pos_count = normals.len();
-        let pos_len = bin.len() - pos_off;
-        // both element sizes are 4-byte, so the views stay aligned by
-        // construction.
-        let pos_view = buffer_views.len();
-        buffer_views.push(serde_json::json!({
-            "buffer": 0, "byteOffset": pos_off, "byteLength": pos_len,
-            "target": 34962,
-        }));
-        let pos_acc = accessors.len();
-        accessors.push(serde_json::json!({
-            "bufferView": pos_view, "componentType": 5126, "type": "VEC3",
-            "count": pos_count, "min": min, "max": max,
-        }));
-        let nrm_acc = push_vertex_attr(
-            &mut bin,
-            &mut buffer_views,
-            &mut accessors,
-            &normals,
-            "VEC3",
-        );
+        let (pos_off, pos_acc, nrm_acc) = if let Some(w) = first {
+            (w.pos_off, w.pos_acc, w.nrm_acc)
+        } else {
+            let pos_len = bin.len() - pos_off;
+            // both element sizes are 4-byte, so the views stay aligned by
+            // construction.
+            let pos_view = buffer_views.len();
+            buffer_views.push(serde_json::json!({
+                "buffer": 0, "byteOffset": pos_off, "byteLength": pos_len,
+                "target": 34962,
+            }));
+            let pos_acc = accessors.len();
+            accessors.push(serde_json::json!({
+                "bufferView": pos_view, "componentType": 5126, "type": "VEC3",
+                "count": pos_count, "min": min, "max": max,
+            }));
+            let nrm_acc = push_vertex_attr(
+                &mut bin,
+                &mut buffer_views,
+                &mut accessors,
+                &normals,
+                "VEC3",
+            );
+            (pos_off, pos_acc, nrm_acc)
+        };
         // TEXCOORD_0: the chart bake where a slot asked for `uv:chart` and the
         // bake succeeded, the box unwrap everywhere else.
         // The TEXTURE-SPACE positions every position-reading UV source below
@@ -3302,9 +3342,35 @@ fn build_glb(
             Some((p, t)) => (p, t),
             None => (&mesh.pos, &mesh.tris),
         };
+        // The number of METRIC UV sets that this mesh's materials name (`MetricSets`).
+        let k_max = if textured {
+            mat_of
+                .iter()
+                .enumerate()
+                .filter(|(si, _)| owned[*si])
+                .map(|(_, &m)| max_tex_coord(&materials[m]))
+                .max()
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        // Do the UV sets read the shape alone? A chart and a decal read the placed
+        // positions, and a solid atlas has a region for each part.
+        let uv_of_shape = shape.is_some_and(|s| s.placed_only)
+            && pm.is_some_and(|pm| {
+                pm.slot_uv.is_empty()
+                    && pm.slots.iter().all(|s| {
+                        s.decal.is_empty() && s.uv_mode != "chart" && !solid.contains_key(&s.name)
+                    })
+            });
+        let same_uv = first
+            .and_then(|w| w.uvs.as_ref())
+            .filter(|u| uv_of_shape && u.accs.len() == k_max + 1);
         // the byte offset in `bin` of each UV set, for the tangents below
-        let mut uv_offs: Vec<usize> = Vec::new();
-        let uv_acc = if textured {
+        let mut uv_offs: Vec<usize> = same_uv.map(|u| u.offs.clone()).unwrap_or_default();
+        let uv_acc = if let Some(u) = same_uv {
+            Some(u.accs[0])
+        } else if textured {
             use aitna_core::texbake;
             let boxuv = texbake::box_uv(tex_pos, tex_tris);
             // `uv:generated` on an image material (`finish::projection_mode`);
@@ -3410,19 +3476,8 @@ fn build_glb(
         // grain repeats every `pitch` metres on every part, whatever its size.
         // A mesh writes sets 1..=k_max with no gap; a corner whose slot reads
         // no metric set still gets a value, which nothing samples.
-        let k_max = if uv_acc.is_some() {
-            mat_of
-                .iter()
-                .enumerate()
-                .filter(|(si, _)| owned[*si])
-                .map(|(_, &m)| max_tex_coord(&materials[m]))
-                .max()
-                .unwrap_or(0)
-        } else {
-            0
-        };
-        let mut metric_accs: Vec<usize> = Vec::with_capacity(k_max);
-        if k_max > 0 {
+        let mut metric_accs: Vec<usize> = same_uv.map(|u| u.accs[1..].to_vec()).unwrap_or_default();
+        if k_max > 0 && same_uv.is_none() {
             let metres = aitna_core::texbake::metric_box_uv(tex_pos, tex_tris);
             for k in 1..=k_max {
                 let set = metric_sets.tiles[k - 1];
@@ -3486,54 +3541,68 @@ fn build_glb(
             let t = materials[mat_of[si]].get("normalTexture")?;
             Some(t.get("texCoord").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
         };
-        let tan_acc = (textured
-            && (0..by_slot.len()).any(|si| owned[si] && normal_set(si).is_some()))
-        .then(|| {
-            let f = |o: usize| f32::from_le_bytes([bin[o], bin[o + 1], bin[o + 2], bin[o + 3]]);
-            let mut set_of: Vec<Option<usize>> = Vec::with_capacity(pos_count);
-            for (si, tris) in by_slot.iter().enumerate() {
-                let set = if owned[si] { normal_set(si) } else { None };
-                set_of.resize(set_of.len() + 3 * tris.len(), set);
-            }
-            let verts: Vec<TanVert> = (0..pos_count)
-                .map(|i| TanVert {
-                    p: [0, 1, 2].map(|k| f(pos_off + 12 * i + 4 * k)),
-                    n: normals[i],
-                    uv: set_of[i].map(|s| [0, 1].map(|k| f(uv_offs[s] + 8 * i + 4 * k))),
-                })
-                .collect();
-            let t = tangents(&verts);
-            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
+        let tan_sets: Vec<Option<usize>> = (0..by_slot.len())
+            .map(|si| if owned[si] { normal_set(si) } else { None })
+            .collect();
+        let same_tan = same_uv
+            .and(first)
+            .and_then(|w| w.tangents.as_ref())
+            .filter(|(sets, _)| *sets == tan_sets)
+            .map(|(_, acc)| *acc);
+        let tan_acc = same_tan.or_else(|| {
+            (textured && tan_sets.iter().any(Option::is_some)).then(|| {
+                let f = |o: usize| f32::from_le_bytes([bin[o], bin[o + 1], bin[o + 2], bin[o + 3]]);
+                let mut set_of: Vec<Option<usize>> = Vec::with_capacity(pos_count);
+                for (si, tris) in by_slot.iter().enumerate() {
+                    set_of.resize(set_of.len() + 3 * tris.len(), tan_sets[si]);
+                }
+                let verts: Vec<TanVert> = (0..pos_count)
+                    .map(|i| TanVert {
+                        p: [0, 1, 2].map(|k| f(pos_off + 12 * i + 4 * k)),
+                        n: normals[i],
+                        uv: set_of[i].map(|s| [0, 1].map(|k| f(uv_offs[s] + 8 * i + 4 * k))),
+                    })
+                    .collect();
+                let t = tangents(&verts);
+                push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
+            })
         });
 
         let mut primitives = Vec::with_capacity(by_slot.len());
+        let mut indices: Vec<Option<usize>> = Vec::with_capacity(by_slot.len());
         let mut corner_base = 0u32;
         for (si, tris) in by_slot.iter().enumerate() {
             let m = mat_of.get(si).copied().unwrap_or(0);
-            let idx: Vec<u32> = if textured {
-                let r = (corner_base..corner_base + 3 * tris.len() as u32).collect();
-                corner_base += 3 * tris.len() as u32;
-                r
+            let idx_acc = if let Some(w) = first {
+                w.indices[si]
             } else {
-                tris.iter().flat_map(|&i| vert_of[i]).collect()
+                let idx: Vec<u32> = if textured {
+                    let r = (corner_base..corner_base + 3 * tris.len() as u32).collect();
+                    corner_base += 3 * tris.len() as u32;
+                    r
+                } else {
+                    tris.iter().flat_map(|&i| vert_of[i]).collect()
+                };
+                (!idx.is_empty()).then(|| {
+                    let idx_off = bin.len();
+                    for i in &idx {
+                        bin.extend_from_slice(&i.to_le_bytes());
+                    }
+                    let idx_view = buffer_views.len();
+                    buffer_views.push(serde_json::json!({
+                        "buffer": 0, "byteOffset": idx_off, "byteLength": bin.len() - idx_off,
+                        "target": 34963,
+                    }));
+                    accessors.push(serde_json::json!({
+                        "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
+                        "count": idx.len(),
+                    }));
+                    accessors.len() - 1
+                })
             };
-            if idx.is_empty() {
-                continue; // an empty primitive is invalid glTF
-            }
-            let idx_off = bin.len();
-            for i in &idx {
-                bin.extend_from_slice(&i.to_le_bytes());
-            }
-            let idx_view = buffer_views.len();
-            buffer_views.push(serde_json::json!({
-                "buffer": 0, "byteOffset": idx_off, "byteLength": bin.len() - idx_off,
-                "target": 34963,
-            }));
-            let idx_acc = accessors.len();
-            accessors.push(serde_json::json!({
-                "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
-                "count": idx.len(),
-            }));
+            indices.push(idx_acc);
+            // an empty primitive is invalid glTF
+            let Some(idx_acc) = idx_acc else { continue };
             let mut attrs = serde_json::json!({ "POSITION": pos_acc, "NORMAL": nrm_acc });
             if let Some(a) = tan_acc.filter(|_| normal_set(si).is_some()) {
                 attrs["TANGENT"] = serde_json::json!(a);
@@ -3553,8 +3622,38 @@ fn build_glb(
         if primitives.is_empty() {
             continue;
         }
-        let mesh_idx = meshes.len();
-        meshes.push(serde_json::json!({ "primitives": primitives }));
+        if p.first == Some(pi) {
+            let uvs = uv_acc.filter(|_| uv_of_shape).map(|a| share::Uvs {
+                accs: std::iter::once(a)
+                    .chain(metric_accs.iter().copied())
+                    .collect(),
+                offs: uv_offs.clone(),
+            });
+            let tangents = tan_acc.map(|a| (tan_sets, a));
+            let w = share::Written {
+                textured,
+                pos_off,
+                normals,
+                pos_acc,
+                nrm_acc,
+                indices,
+                uvs,
+                tangents,
+            };
+            written.insert(pi, w);
+        }
+        let doc = serde_json::json!({ "primitives": primitives });
+        let mut push_mesh = || {
+            meshes.push(doc.clone());
+            meshes.len() - 1
+        };
+        // copies with the same materials are one mesh entry
+        let mesh_idx = match p.first {
+            Some(_) => *shared_meshes
+                .entry(doc.to_string())
+                .or_insert_with(push_mesh),
+            None => push_mesh(),
+        };
         let node_idx = nodes.len();
         // The part's own frame sits at the owning joint's pivot-inverse; an
         // unowned part is static at the scene root.
@@ -3570,12 +3669,22 @@ fn build_glb(
             }
             _ => [0.0, 0.0, 0.0],
         };
-        nodes.push(serde_json::json!({
+        let mut node = serde_json::json!({
             "name": p.name,
             "mesh": mesh_idx,
             "translation": translation,
             "extras": { "aitna_part_id": p.part_id, "aitna_part_flat": p.name },
-        }));
+        });
+        if let Some(s) = shape.filter(|s| s.pos.is_some()) {
+            // the place of the shape, inside the offset of the joint
+            let at = yup([s.pose.m[3], s.pose.m[7], s.pose.m[11]]);
+            node["translation"] = serde_json::json!([0, 1, 2].map(|k| translation[k] + at[k]));
+            let turn = gltf_quat(yup_quat(aitna_core::rigmath::mat4_to_quat(&s.pose)));
+            if turn != [0.0, 0.0, 0.0, 1.0] {
+                node["rotation"] = serde_json::json!(turn);
+            }
+        }
+        nodes.push(node);
         match owner {
             Some((_, jn)) => children.entry(jn).or_default().push(node_idx),
             None => roots.push(node_idx),

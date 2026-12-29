@@ -3480,7 +3480,37 @@ fn attach_curves(g: &mut Geo, curves: &[Curve]) {
 /// [`realize_value`], with the exact curves the part's paths sample
 /// (`PartNode::curves`).
 pub fn realize_part(v: &Value, curves: &[Curve]) -> Result<Option<Mesh>, String> {
-    realize_part_in(v, curves, &mut |_, make| make())
+    Ok(realize_part_in(v, curves, &mut |_, make| make())?.map(|p| p.mesh))
+}
+
+/// The mesh of a part at its place, and the shape it is a copy of.
+pub struct Placed {
+    pub mesh: Mesh,
+    pub shape: ShapeOf,
+}
+
+/// The shape of a part and its place. Two parts with one [`ShapeOf::key`] have the same
+/// triangles, and `pose` moves the positions `pos` of the shape to the place.
+pub struct ShapeOf {
+    /// The number of `Xf` nodes above the shape, and the uniform scale inside it.
+    depth: usize,
+    scale: f64,
+    /// A proper rigid motion.
+    pub pose: Mat4,
+    /// The positions in the frame of the shape. `None` when `pose` is the identity: the
+    /// positions of the mesh are these.
+    pub pos: Option<Vec<Vec3>>,
+    /// Each `Xf` above the shape is a PLACEMENT, so the texture space of the part is the
+    /// texture space of the shape.
+    pub placed_only: bool,
+}
+
+impl ShapeOf {
+    /// The key that [`realize_part_in`] asks its store with, from the same inputs.
+    pub fn key(&self, v: &Value, curves: &[Curve]) -> Vec<u8> {
+        let shape = (0..self.depth).fold(v, |v, _| &v["child"]);
+        shape_key(self.scale, shape, curves)
+    }
 }
 
 /// The result of one realize.
@@ -3499,7 +3529,11 @@ pub type ShapeStore<'a> =
 /// shape below the chain realizes under `s·I`, and the pose moves the finished mesh. Two
 /// parts with one shape at two places thus have one key. [`own_frame`] names the parts
 /// that realize in place.
-pub fn realize_part_in(v: &Value, curves: &[Curve], store: &mut ShapeStore) -> Realized {
+pub fn realize_part_in(
+    v: &Value,
+    curves: &[Curve],
+    store: &mut ShapeStore,
+) -> Result<Option<Placed>, String> {
     let _t = crate::timings::span(crate::timings::Stage::Realize);
     if v.is_null() {
         return Ok(None);
@@ -3509,13 +3543,22 @@ pub fn realize_part_in(v: &Value, curves: &[Curve], store: &mut ShapeStore) -> R
         attach_curves(&mut g, curves);
     }
     let Some(own) = own_frame(&g, v) else {
-        return store(&|| shape_key(1.0, v, curves), &mut || realize(&g));
+        let mesh = store(&|| shape_key(1.0, v, curves), &mut || realize(&g))?;
+        let shape = ShapeOf {
+            depth: 0,
+            scale: 1.0,
+            pose: Mat4::IDENT,
+            pos: None,
+            placed_only: true,
+        };
+        return Ok(mesh.map(|mesh| Placed { mesh, shape }));
     };
     let scale = if own.scale == 1.0 { Mat4::IDENT } else { Mat4::scale([own.scale; 3]) };
     let key = || shape_key(own.scale, own.wire, curves);
     let made = store(&key, &mut || realize_in(own.shape, &scale));
     let Some(mut m) = made? else { return Ok(None) };
-    if own.pose != Mat4::IDENT {
+    let pos = (own.pose != Mat4::IDENT).then(|| m.pos.clone());
+    if pos.is_some() {
         // The kernel states f32 positions. Under a pose that keeps the axes, a boolean in
         // place states f32 positions too, so two parts that meet in one plane agree on
         // it, and `W-ZFIGHT` reads that. A turned boolean has no such positions to keep.
@@ -3537,7 +3580,14 @@ pub fn realize_part_in(v: &Value, curves: &[Curve], store: &mut ShapeStore) -> R
             m.stamp(crate::select::prov_id(node));
         }
     }
-    Ok(out)
+    let shape = ShapeOf {
+        depth: own.chain.len(),
+        scale: own.scale,
+        placed_only: own.chain.iter().all(|(_, _, mat, place)| *place || *mat == Mat4::IDENT),
+        pose: own.pose,
+        pos,
+    };
+    Ok(out.map(|mesh| Placed { mesh, shape }))
 }
 
 /// The key of a shape: all that its mesh is a function of. `serde_json` and `Debug` both
@@ -3719,7 +3769,7 @@ mod tests {
                 make()
             })
         });
-        let made = made.map(|m| m.unwrap().unwrap()).collect();
+        let made = made.map(|m| m.unwrap().unwrap().mesh).collect();
         (keys, made)
     }
 

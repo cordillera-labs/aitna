@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use aitna_core::geo::Curve;
 #[cfg(test)]
 use aitna_core::realize::Mesh;
-use aitna_core::realize::{realize_part_in, Realized};
+use aitna_core::realize::{realize_part_in, Placed, Realized};
 
 /// An entry stays while one of this many last builds used it. Two is the value that
 /// serves an edit and its undo.
@@ -122,9 +122,12 @@ pub(super) fn begin_build() {
     STORE.with(|s| s.borrow_mut().begin());
 }
 
-/// `aitna_core::realize::realize_part`, through the cache. A panic of the realizer
+/// `aitna_core::realize::realize_part_in`, through the cache. A panic of the realizer
 /// passes through and leaves no entry.
-pub(super) fn realize_part_cached(geo: &serde_json::Value, curves: &[Curve]) -> Realized {
+pub(super) fn realize_part_cached(
+    geo: &serde_json::Value,
+    curves: &[Curve],
+) -> Result<Option<Placed>, String> {
     realize_part_in(geo, curves, &mut |key, make| {
         let key = key();
         let hit = STORE.with(|s| s.borrow_mut().get(&key));
