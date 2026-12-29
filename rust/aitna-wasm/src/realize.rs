@@ -3058,7 +3058,7 @@ fn tangents(vs: &[TanVert]) -> Vec<[f32; 4]> {
     type Key = ([u32; 3], [u32; 3], [u32; 2], bool);
     let mut sum: HashMap<Key, [f64; 3]> = HashMap::new();
     let mut key_of: Vec<Option<Key>> = vec![None; vs.len()];
-    for (t, c) in vs.chunks_exact(3).enumerate() {
+    for (t, c) in vs.as_chunks::<3>().0.iter().enumerate() {
         let (Some(u0), Some(u1), Some(u2)) = (c[0].uv, c[1].uv, c[2].uv) else {
             continue;
         };
