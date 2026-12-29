@@ -6091,6 +6091,44 @@ d = shape {
   finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart
 }
 """)
+NEG["E-ARG frame under uv:chart, through a let"] = ("E-ARG", """
+let t = pattern(wave, pitch: 0.1, frame: frame(normal: (0, 0, 1)))
+d = shape {
+  part b = cyl(1, 1)
+  finish (cylindrical() on b) with: t uv:chart
+}
+""")
+NEG["E-ARG phase of a pattern with no bands"] = ("E-ARG", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: voronoi, phase: 0.5)
+}
+""")
+NEG["E-ARG stretch inside a phase, under uv:chart"] = ("E-ARG", """
+let t = pattern(wave, pitch: 0.1, phase: pattern(noise, pitch: 0.2, stretch: 4))
+d = shape {
+  part b = cyl(1, 1)
+  finish (cylindrical() on b) with: t uv:chart
+}
+""")
+NEG["E-SORT phase is a coloured texture"] = ("E-SORT", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: wave, phase: texture(pattern: noise, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+""")
+NEG["E-ARG frame of an image"] = ("E-ARG", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(image: "x.png", frame: b @ center)
+}
+""")
+NEG["E-SORT frame of a texture is a tuple"] = ("E-SORT", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: wave, frame: (0, 0, 1))
+}
+""")
 # R10 (texture-sort plan §2.8): the `colour` key rename is a hard switch with no
 # alias. The checker refuses each old key and names the one-edit fix.
 NEG["E-ARG material base_color is the old key"] = ("E-ARG", """
@@ -6109,6 +6147,21 @@ POS["pitch under uv:chart on a cylinder is metric"] = """
 d = shape {
   part b = cyl(0.5, 2)
   finish (cylindrical(axis: (0, 0, 1)) on b) with: material(roughness: texture(pattern: noise, pitch: 0.01)) uv:chart
+}
+"""
+POS["rings, a stretch, and a phase field through a let"] = """
+let trunk = frame(normal: (1, 0, 0))
+let wander = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+d = shape {
+  part b = cube(1)
+  finish b with: material(roughness: smoothstep(pattern(rings, pitch: 0.01, frame: trunk, phase: wander), 0.4, 0.9))
+}
+"""
+POS["frame of a texture and of a pattern"] = """
+d = shape {
+  part b = cube(1)
+  finish b with: material(base_colour: texture(pattern: wave, pitch: 0.1, frame: b @ center),
+                          roughness: pattern(noise, scale: 4, frame: frame(normal: (0, 1, 1))))
 }
 """
 POS["scale under uv:chart on a sphere is fine"] = """
