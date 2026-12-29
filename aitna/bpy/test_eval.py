@@ -8,6 +8,7 @@ Geometry/realize rules (I-CARRY/W-ZFIGHT/I-HIDDEN) need Blender — see test_geo
 import contextlib
 import glob
 import io
+import json
 import math
 from .. import fmath
 from .. import test_order as _order
@@ -16,7 +17,7 @@ import os
 
 from ..parser_postfreeze import parse
 from .. import ast as A
-from ..checker import scan_suppressions
+from ..checker import check_text, scan_suppressions, unsuppressed
 from . import evaluator as E
 from . import geo as G
 
@@ -240,6 +241,23 @@ def test_suppressions():
 
     allc = scan_suppressions("part a = cube 1  -- aitna-ignore\n")
     ok("sup: no codes ⇒ all", allc.covers("I-CARRY", 1) and allc.covers("W-ZFIGHT", 1))
+
+
+def test_ignore_table():
+    # the table that `rust/aitna-core/tests/ignore.rs` reads too
+    with open(os.path.join(os.path.dirname(__file__), "../../rust/aitna-core/tests/ignore_cases.json")) as fh:
+        table = json.load(fh)
+    for case in table["scan"]:
+        sup = scan_suppressions(case["src"])
+        ok(f"ignore, the scan of {case['src']!r}",
+           all(sup.covers(*r) for r in case["covers"]) and not any(sup.covers(*r) for r in case["not"]))
+    for case in table["check"]:
+        got = [d.code for d in check_text(case["src"]).diagnostics]
+        ok(f"ignore, the checker on {case['src']!r}", got == case["codes"], f"{got}")
+    for case in table["review"]:
+        got = [[c, p, not unsuppressed([{"code": c, "parts": p}], case["src"])]
+               for c, p, _ in case["rows"]]
+        ok(f"ignore, a review of {case['src']!r}", got == case["rows"], f"{got}")
 
 
 def test_rig_tree():
@@ -7707,6 +7725,7 @@ CASES = (
     test_easing,
     test_corpus_smoke,
     test_suppressions,
+    test_ignore_table,
     test_rig_tree,
     test_on_validation,
     test_coupled_dof,

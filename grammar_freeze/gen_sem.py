@@ -101,6 +101,8 @@ SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE", 
 BOUNDARY = [
     # E-NAME (name resolution)
     ("unresolved_name", "d = wibble\n", "E-NAME"),
+    # no `# aitna-ignore` directive silences an error
+    ("ignored_error", "# aitna-ignore-file\nd = wibble  # aitna-ignore: E-NAME\n", "E-NAME"),
     ("bare_builtin_head_as_value", "d = cyl\n", "E-NAME"),
     ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
     ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),
@@ -1279,7 +1281,9 @@ def build_artifacts() -> dict:
     artifact the reference itself refuses (corpus E-NAME guard, a BOUNDARY
     case, a module fixture); the caller diffs/writes only what this returns.
     """
-    files = sorted(glob.glob("aitna/**/*.aitna", recursive=True))
+    # the same set as `gen_conformance`: `aitna/environments/` is too large for the gates
+    files = sorted(f for f in glob.glob("aitna/**/*.aitna", recursive=True)
+                   if not f.startswith("aitna/environments/"))
 
     # 1. GUARD: the corpus must be E-NAME-clean, and 2. record each file's
     #    E-SORT/E-DOF verdict for the per-file EXPECT manifest.

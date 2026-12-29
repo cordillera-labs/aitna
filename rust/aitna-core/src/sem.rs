@@ -324,7 +324,25 @@ pub fn check_in_with_styles_src(
     s.styles_on = expand_styles(styles);
     s.root_src = src.map(str::to_string);
     s.run(program);
-    s.diags
+    unsilenced(s.diags, src)
+}
+
+/// The diagnostics that no `# aitna-ignore` directive of the root file covers
+/// ([`crate::suppress`]). Each front end reads the checker through an entry that takes the
+/// source text, so a directive has the same effect in the CLI and in the IDE.
+fn unsilenced(mut diags: Vec<SemDiag>, src: Option<&str>) -> Vec<SemDiag> {
+    if let Some(src) = src {
+        let sup = crate::suppress::Suppressions::scan(src);
+        let ends: Vec<usize> = src.match_indices('\n').map(|(i, _)| i).collect();
+        let line = |at: u32| 1 + ends.partition_point(|&e| e < at as usize) as u32;
+        diags.retain(|d| !sup.silences(d.code, line(d.span.start)));
+    }
+    diags
+}
+
+/// Like [`check`], with the source text: the diagnostics that an author sees.
+pub fn check_src(program: &[Stmt], src: &str) -> Vec<SemDiag> {
+    check_full_src(program, None, modules::Resolver::default(), &[], Some(src)).diags
 }
 
 /// Everything `aitna/service.py`'s `/api/check` publishes about one buffer:
@@ -381,7 +399,7 @@ pub fn check_full_src(
     s.root_src = src.map(str::to_string);
     s.run(program);
     CheckOut {
-        diags: s.diags,
+        diags: unsilenced(s.diags, src),
         shapes: s.shapes,
         rigs: s.rigs.into_iter().collect(),
     }
@@ -905,6 +923,7 @@ impl Sem {
         // while the identical name inside a shape body warned. Mirrors
         // `checker.py::run`.
         for st in stmts {
+            self.cur_span = st.span;
             match &st.kind {
                 StmtKind::Import { alias, path } => {
                     let a = modules::alias_of(alias.as_deref(), path);
@@ -955,6 +974,7 @@ impl Sem {
         }
         // pass 2 — check bodies
         for st in stmts {
+            self.cur_span = st.span;
             match &st.kind {
                 StmtKind::Shape { body, .. } => self.check_shape(body),
                 StmtKind::Fn { name, params, body, .. } => self.check_fn(name, params, body),
@@ -1110,6 +1130,7 @@ impl Sem {
     /// forward reference to a later member therefore resolves — matching the
     /// reference, which pre-binds before `check_member`.
     fn check_shape(&mut self, body: &[Stmt]) {
+        let at = self.cur_span;
         let prev = self.shape_body.replace(body.to_vec());
         let prev_jn = std::mem::replace(
             &mut self.shape_joint_names,
@@ -1196,7 +1217,7 @@ impl Sem {
         // W-REL-OVERRIDE / E-RESEAT / E-REL-OVERRIDE (`check_relation_resolution`,
         // checker.py 2959): same-part attach/joint override resolution. Runs
         // before the anim checks to mirror the reference call order (885 < 887).
-        self.check_relation_resolution(body);
+        self.check_relation_resolution(body, at);
         // E-INSTANCE / I-INERT (`check_instances`, checker.py 1082): rigged
         // sub-shape instancing — `map` fed a FrameSet (E-INSTANCE, error) and an
         // animated driver that reaches no COUPLED joint DOF (I-INERT, info). Runs
@@ -1547,7 +1568,7 @@ impl Sem {
                 Some(e) => matches!(fold_v3(e, &env, &lets), Some([x, y, z]) if x == 0.0 && y == 0.0 && z > 0.0),
             };
             if up_z {
-                self.err("W-SEAT-TURN", format!(
+                self.err_at(st.span, "W-SEAT-TURN", format!(
                     "joint '{name}' seats its part on a `{head}` with no `up:`. The default turns \
                      the part by -90° about +Z: its +X points to -Y. To keep the part as it is \
                      built, write `frame(origin: …, normal: (0, 0, 1), up: (0, 1, 0))`, or turn \
@@ -1739,7 +1760,8 @@ impl Sem {
             }
             let ang_deg = TSEG_ANGLE * 180.0 / std::f64::consts::PI;
             let worst_deg = max_turn * 180.0 / std::f64::consts::PI;
-            self.err(
+            self.err_at(
+                st.span,
                 "I-TRAVEL-SEG",
                 format!(
                     "part '{part}' spans {w:.3} ALONG its travel path, but the path's \
@@ -1973,15 +1995,14 @@ impl Sem {
     ///   placement is single-valued); replaced by a later JOINT → **W-REL-OVERRIDE**.
     /// - dead JOINT(s) replaced by a later attach → **W-REL-OVERRIDE**.
     ///
-    /// The reference anchors each diagnostic on the DEAD statement; the Rust
-    /// diagnostic carries no node, so only the message text (by-value here) is
-    /// reproduced. The deferred cycle/ambig/csg/multi-seat/stamp/opaque branches
+    /// Each diagnostic points at the DEAD statement, where the reader must act. The deferred cycle/ambig/csg/multi-seat/stamp/opaque branches
     /// are not emitted (their analysis fields are not computed).
-    fn check_relation_resolution(&mut self, body: &[Stmt]) {
+    fn check_relation_resolution(&mut self, body: &[Stmt], shape: Span) {
         let rel = relations::analyze_shape_relations(body);
         for cyc in &rel.attach_cycles {
             let chain = cyc.join(" -> ");
-            self.err(
+            self.err_at(
+                shape,
                 "E-REL-CYCLE",
                 format!(
                     "attach ancestry forms a cycle ({chain}) — static membership \
@@ -1989,7 +2010,8 @@ impl Sem {
                 ),
             );
         }
-        for (part, _st, hosts) in &rel.ambiguous_attach_errors {
+        for (part, at, hosts) in &rel.ambiguous_attach_errors {
+            self.cur_span = body[*at].span;
             let names = hosts.join(", ");
             self.err(
                 "E-REL-AMBIG",
@@ -2000,6 +2022,7 @@ impl Sem {
             );
         }
         for b in &rel.blocked_attach_errors {
+            self.cur_span = body[b.at].span;
             let names = b.blocking.join(", ");
             self.err(
                 "E-REL-OVERRIDE",
@@ -2010,7 +2033,8 @@ impl Sem {
                 ),
             );
         }
-        for (part, _st, host) in &rel.opaque_attach_warnings {
+        for (part, at, host) in &rel.opaque_attach_warnings {
+            self.cur_span = body[*at].span;
             self.err(
                 "W-REL-OPAQUE",
                 format!(
@@ -2022,6 +2046,7 @@ impl Sem {
             );
         }
         for ov in &rel.override_warnings {
+            self.cur_span = body[ov.at].span;
             match ov.replaced_kind {
                 ReplacedKind::Attach => {
                     if ov.overriding_is_attach {
@@ -2061,7 +2086,8 @@ impl Sem {
                 }
             }
         }
-        for (part, _st) in &rel.csg_host_attaches {
+        for (part, at) in &rel.csg_host_attaches {
+            self.cur_span = body[*at].span;
             self.err(
                 "E-REL-CSG",
                 format!(
@@ -2072,7 +2098,8 @@ impl Sem {
                 ),
             );
         }
-        for (part, _node, names) in &rel.multi_seat_joint_errors {
+        for (part, at, names) in &rel.multi_seat_joint_errors {
+            self.cur_span = body[*at].span;
             self.err(
                 "E-RESEAT",
                 format!(
@@ -2082,7 +2109,8 @@ impl Sem {
                 ),
             );
         }
-        for (part, _st, head) in &rel.stamped_attach_warnings {
+        for (part, at, head) in &rel.stamped_attach_warnings {
+            self.cur_span = body[*at].span;
             self.err(
                 "W-REL-STAMP",
                 format!(
@@ -2131,7 +2159,9 @@ impl Sem {
             .collect();
         // group joints by key, preserving first-seen order (mirrors the reference's
         // insertion-ordered dict) so the emitted member set is deterministic.
-        let mut groups: Vec<(String, Vec<(&str, &str)>)> = Vec::new();
+        // key, the span of the first joint, (joint, DOF) of each joint
+        type Group<'a> = (String, Span, Vec<(&'a str, &'a str)>);
+        let mut groups: Vec<Group> = Vec::new();
         for st in body {
             let StmtKind::Joint { name, kind, of, dof, .. } = &st.kind else {
                 continue;
@@ -2153,13 +2183,14 @@ impl Sem {
             };
             let dkind = dof_kind.as_deref().unwrap_or("");
             let key = format!("{kind}\u{1}{dkind}\u{1}{}\u{1}{psig}", self.domain_sig(dom));
-            match groups.iter_mut().find(|(k, _)| *k == key) {
-                Some((_, members)) => members.push((name.as_str(), dof_name.as_str())),
-                None => groups.push((key, vec![(name.as_str(), dof_name.as_str())])),
+            match groups.iter_mut().find(|(k, ..)| *k == key) {
+                Some((.., members)) => members.push((name.as_str(), dof_name.as_str())),
+                None => groups.push((key, st.span, vec![(name.as_str(), dof_name.as_str())])),
             }
         }
-        for (_, members) in &groups {
+        for (_, at, members) in &groups {
             if members.len() >= 2 {
+                self.cur_span = *at;
                 let names = members.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ");
                 let dof = members[0].1;
                 self.err(
@@ -2195,10 +2226,10 @@ impl Sem {
     }
 
     fn suggest_unused_params(&mut self, body: &[Stmt]) {
-        let params: Vec<&str> = body
+        let params: Vec<(&str, Span)> = body
             .iter()
             .filter_map(|s| match &s.kind {
-                StmtKind::Param { name, .. } => Some(name.as_str()),
+                StmtKind::Param { name, .. } => Some((name.as_str(), s.span)),
                 _ => None,
             })
             .collect();
@@ -2209,9 +2240,10 @@ impl Sem {
         for st in body {
             collect_stmt_refs(st, &mut referenced);
         }
-        for name in params {
+        for (name, at) in params {
             if !referenced.contains(name) {
-                self.err(
+                self.err_at(
+                    at,
                     "I-UNUSED-PARAM",
                     format!(
                         "param '{name}' is declared but never referenced — it can't \
@@ -2238,10 +2270,12 @@ impl Sem {
     /// I-ARRAY. I-LET dedupes longest-signature-first and skips a signature that
     /// is a substring of an already-reported one.
     fn suggest_structure(&mut self, body: &[Stmt]) {
-        let parts: Vec<(&str, &Expr)> = body
+        let parts: Vec<(&str, &Expr, Span)> = body
             .iter()
             .filter_map(|s| match &s.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, value } => Some((name.as_str(), value)),
+                StmtKind::Named { tag: NamedTag::Part, name, value } => {
+                    Some((name.as_str(), value, s.span))
+                }
                 _ => None,
             })
             .collect();
@@ -2250,7 +2284,7 @@ impl Sem {
         // different placements. First-seen signature order is preserved. ---
         let mut order: Vec<String> = Vec::new();
         let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
-        for (i, (_, expr)) in parts.iter().enumerate() {
+        for (i, (_, expr, _)) in parts.iter().enumerate() {
             let sig = exact_sig(strip_move(expr));
             groups.entry(sig.clone()).or_insert_with(|| {
                 order.push(sig.clone());
@@ -2270,7 +2304,8 @@ impl Sem {
                 let v1 = self.outer_move(parts[members[1]].1);
                 if let (Some(v0), Some(v1)) = (v0, v1) {
                     if is_mirror(&v0, &v1) {
-                        self.err(
+                        self.err_at(
+                            parts[members[1]].2,
                             "I-MIRROR",
                             format!(
                                 "parts {names} are a mirror-symmetric pair — you can write \
@@ -2281,7 +2316,8 @@ impl Sem {
                     }
                 }
             } else if members.len() >= 3 {
-                self.err(
+                self.err_at(
+                    parts[members[0]].2,
                     "I-ARRAY",
                     format!(
                         "parts {names} are structurally identical modulo a transform — a \
@@ -2309,7 +2345,7 @@ impl Sem {
             .collect();
         let mut hole_order: Vec<String> = Vec::new();
         let mut hole_groups: HashMap<String, Vec<(usize, Vec<String>)>> = HashMap::new();
-        for (i, (_, expr)) in parts.iter().enumerate() {
+        for (i, (_, expr, _)) in parts.iter().enumerate() {
             let mut cols: Vec<String> = Vec::new();
             let sig = hole_sig(strip_move(expr), &mut cols);
             hole_groups.entry(sig.clone()).or_insert_with(|| {
@@ -2369,7 +2405,8 @@ impl Sem {
             let names = ns.join(", ");
             let count = members.len();
             let stem = pre.trim_end_matches('_');
-            self.err(
+            self.err_at(
+                parts[members[0].0].2,
                 "I-FN",
                 format!(
                     "parts {names} are one body written {count}× — they share a \
@@ -2383,7 +2420,8 @@ impl Sem {
         }
 
         // --- I-DOUBLE-SIDED / S-BEVEL: per-part ---
-        for (name, expr) in &parts {
+        for (name, expr, at) in &parts {
+            self.cur_span = *at;
             // a standalone one-sided flat ships back-face-culled; whether the back
             // is seen is a scene question → a suggestion, not a warning.
             let one_sided = self
@@ -2460,7 +2498,7 @@ impl Sem {
     fn suggest_planar_csg(&mut self, body: &[Stmt]) {
         // Gather the message pieces first (a `&self` const-fold pass), then emit —
         // avoids borrowing `self` mutably while the AST nodes are held.
-        let mut hits: Vec<(String, String, String)> = Vec::new();
+        let mut hits: Vec<(Span, String, String, String)> = Vec::new();
         for st in body {
             let Some(ex) = stmt_expr(st) else { continue };
             let mut nodes: Vec<&Expr> = Vec::new();
@@ -2491,11 +2529,12 @@ impl Sem {
                         i = lo;
                     }
                 }
-                hits.push((render_expr(i), render_expr(o), render_expr(lh)));
+                hits.push((n.span, render_expr(i), render_expr(o), render_expr(lh)));
             }
         }
-        for (i, o, lh) in hits {
-            self.err(
+        for (at, i, o, lh) in hits {
+            self.err_at(
+                at,
                 "I-PLANAR-CSG",
                 format!(
                     "`cyl … ∖ cyl …` models a flat ring as a solid — it can't be \
@@ -2543,7 +2582,7 @@ impl Sem {
             }
         }
         const HOLLOW_EPS: f64 = 1e-6;
-        let mut hits: Vec<String> = Vec::new();
+        let mut hits: Vec<(Span, String)> = Vec::new();
         for st in body {
             let Some(ex) = stmt_expr(st) else { continue };
             let mut nodes: Vec<&Expr> = Vec::new();
@@ -2590,11 +2629,12 @@ impl Sem {
                         continue;
                     }
                 }
-                hits.push(lh.to_string());
+                hits.push((n.span, lh.to_string()));
             }
         }
-        for lh in hits {
-            self.err(
+        for (at, lh) in hits {
+            self.err_at(
+                at,
                 "I-HOLLOW",
                 format!(
                     "`outer ∖ inner` of two {lh}s hand-rolls a hollow — prefer `<outer> \
@@ -2617,25 +2657,26 @@ impl Sem {
     /// every stmt EXCEPT the last of each group (`sts[:-1]`) is reported.
     fn suggest_finish_override(&mut self, body: &[Stmt]) {
         let mut order: Vec<String> = Vec::new();
-        let mut groups: HashMap<String, Vec<String>> = HashMap::new();
+        let mut groups: HashMap<String, Vec<(Span, String)>> = HashMap::new();
         for st in body {
             if let StmtKind::Finish { subject, .. } = &st.kind {
                 let sig = exact_sig(subject);
                 if !groups.contains_key(&sig) {
                     order.push(sig.clone());
                 }
-                groups.entry(sig).or_default().push(render_expr(subject));
+                groups.entry(sig).or_default().push((st.span, render_expr(subject)));
             }
         }
-        let mut msgs: Vec<String> = Vec::new();
+        let mut msgs: Vec<(Span, String)> = Vec::new();
         for sig in &order {
             let renders = &groups[sig];
             for dead in &renders[..renders.len().saturating_sub(1)] {
                 msgs.push(dead.clone());
             }
         }
-        for r in msgs {
-            self.err(
+        for (at, r) in msgs {
+            self.err_at(
+                at,
                 "N-FINISH-OVERRIDE",
                 format!(
                     "`finish {r}` is overridden by a later finish on the same target — \
@@ -2740,7 +2781,7 @@ impl Sem {
     /// Faithful port: walks every `.expr`-bearing body statement's node tree
     /// (`_walk_nodes`), firing on each `COUNT_HEADS` call whose `_count_lit` is 1.
     fn suggest_singleton_array(&mut self, body: &[Stmt]) {
-        let mut hits: Vec<String> = Vec::new();
+        let mut hits: Vec<(Span, String)> = Vec::new();
         for st in body {
             let Some(ex) = stmt_expr(st) else { continue };
             let mut nodes: Vec<&Expr> = Vec::new();
@@ -2752,13 +2793,14 @@ impl Sem {
                 }
                 if let Some(c) = self.count_lit(n) {
                     if (c - 1.0).abs() < 1e-9 {
-                        hits.push(h.to_string());
+                        hits.push((n.span, h.to_string()));
                     }
                 }
             }
         }
-        for h in hits {
-            self.err(
+        for (at, h) in hits {
+            self.err_at(
+                at,
                 "N-SINGLETON-ARRAY",
                 format!(
                     "`{h} count:1` replicates ONE copy — an array of one. Drop the `{h}` \
@@ -2856,6 +2898,7 @@ impl Sem {
             tgt: String,
             sub: HashSet<String>,
             clo: HashSet<String>,
+            at: Span,
         }
         let info: Vec<MInfo> = js
             .iter()
@@ -2870,7 +2913,7 @@ impl Sem {
                 };
                 let clo = to.as_ref().map(|e| ref_closure(body, e)).unwrap_or_default();
                 let sub = subtree(body, &tgt);
-                MInfo { name: name.clone(), tgt, sub, clo }
+                MInfo { name: name.clone(), tgt, sub, clo, at: s.span }
             })
             .collect();
         for i in 0..info.len() {
@@ -2899,7 +2942,8 @@ impl Sem {
                     .map(|s| s.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                self.err(
+                self.err_at(
+                    b.at,
                     "I-MOUNT",
                     format!(
                         "joints '{}' (moves '{}') and '{}' (moves '{}') share a \
@@ -2952,10 +2996,12 @@ impl Sem {
             .filter(|(i, s)| matches!(&s.kind, StmtKind::Attach { .. }) && rel.surviving_attach.contains(i))
             .map(|(_, s)| s)
             .collect();
-        let parts: Vec<(&str, &Expr)> = body
+        let parts: Vec<(&str, &Expr, Span)> = body
             .iter()
             .filter_map(|s| match &s.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, value } => Some((name.as_str(), value)),
+                StmtKind::Named { tag: NamedTag::Part, name, value } => {
+                    Some((name.as_str(), value, s.span))
+                }
                 _ => None,
             })
             .collect();
@@ -3003,7 +3049,8 @@ impl Sem {
                 }
                 let tocl = to.as_ref().map(|e| ref_closure(body, e)).unwrap_or_default();
                 if tocl.contains(*tgt) {
-                    self.err(
+                    self.err_at(
+                        at.span,
                         "I-CARRY",
                         format!(
                             "'{}' is attached onto '{tgt}', which moves under joint \
@@ -3015,12 +3062,13 @@ impl Sem {
                     );
                 }
             }
-            for (pname, pexpr) in &parts {
+            for (pname, pexpr, at) in &parts {
                 if structurally_carried(Some(pname), &sub) {
                     continue;
                 }
                 if ref_closure(body, pexpr).contains(*tgt) {
-                    self.err(
+                    self.err_at(
+                        *at,
                         "I-CARRY",
                         format!(
                             "part '{pname}' depends on moving '{tgt}' under joint \
@@ -3514,6 +3562,7 @@ impl Sem {
         // The animate channels that hand-drive a rigid transform (and aren't a
         // native joint channel), in source order.
         let mut geom: Vec<&str> = Vec::new();
+        let mut spans: Vec<Span> = Vec::new();
         for s in body {
             let StmtKind::Animate { name, .. } = &s.kind else {
                 continue;
@@ -3523,12 +3572,14 @@ impl Sem {
             }
             let (mv, rot) = param_rigid_drives(body, name);
             if mv || rot {
+                spans.push(s.span);
                 geom.push(name);
             }
         }
         if geom.len() >= 2 {
             let names = geom.join(", ");
-            self.err(
+            self.err_at(
+                spans[1],
                 "W-ANIM-MULTI",
                 format!(
                     "{} animated params ({names}) each drive a rigid transform, not a \
@@ -3952,6 +4003,7 @@ impl Sem {
     fn check_anim_timebase(&mut self, body: &[Stmt]) {
         // (name, period_seconds) over the qualifying animate stmts, in order.
         let mut chans: Vec<(String, f64)> = Vec::new();
+        let mut last = Span::default();
         for st in body {
             let StmtKind::Animate { name, period, rate, .. } = &st.kind else {
                 continue;
@@ -3969,6 +4021,7 @@ impl Sem {
             if let Some(p) = p {
                 if p > 0.0 {
                     chans.push((name.clone(), p));
+                    last = st.span;
                 }
             }
         }
@@ -4011,7 +4064,8 @@ impl Sem {
             .map(|(_, p)| pyg(*p))
             .collect::<Vec<_>>()
             .join(", ");
-        self.err(
+        self.err_at(
+            last,
             "I-ANIM-LCM",
             format!(
                 "periods ({plist}) only complete whole cycles together every {} s \
@@ -4711,9 +4765,7 @@ impl Sem {
     /// — the sort-specific lints there belong to later rows; here we only build
     /// scope and resolve references).
     fn walk_member(&mut self, st: &Stmt) {
-        // The statement being walked is the default diagnostic span for
-        // member-level errors (inferring a child value overwrites it, as in
-        // `infer`).
+        // The statement being walked is the default diagnostic span for member-level errors.
         self.cur_span = st.span;
         match &st.kind {
             StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
@@ -7143,10 +7195,15 @@ impl Sem {
     /// heads and coarse (marked) for the arg-dependent builds — E-NAME does not
     /// depend on the latter, and the E-SORT slice will refine them.
     fn infer(&mut self, e: &Expr) -> Type {
-        // The node being inferred is the default diagnostic span. Inferring a
-        // child overwrites this, so an error emitted AFTER inferring children
-        // must pass its span explicitly (`err_at`) rather than rely on `err`.
-        self.cur_span = e.span;
+        // The node being inferred is the default diagnostic span, and the parent's span is
+        // the default again after it.
+        let parent = std::mem::replace(&mut self.cur_span, e.span);
+        let ty = self.infer_node(e);
+        self.cur_span = parent;
+        ty
+    }
+
+    fn infer_node(&mut self, e: &Expr) -> Type {
         // group functor-map: force the element type for this node (`_elem_override`,
         // checker.py `infer` 3985).
         if let Some(ov) = self.elem_override.get(&expr_id(e)) {
@@ -7973,6 +8030,8 @@ impl Sem {
     /// call's first positional and re-dispatch, so `f`'s head resolution and arg
     /// sorts see the subject.
     fn infer_pipe(&mut self, left: &Expr, right: &Expr) -> Type {
+        // an error of the operator points at the operator, and not at the subject
+        self.cur_span = right.span;
         match &right.kind {
             ExprKind::Call { head, pos, named } => {
                 let mut p2 = Vec::with_capacity(pos.len() + 1);

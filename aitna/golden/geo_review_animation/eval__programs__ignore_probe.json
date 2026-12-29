@@ -1,0 +1,96 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "slab_a",
+        "tile_a"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "slab_b",
+        "tile_b"
+      ],
+      "suppressed": true
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "slab_c",
+        "tile_c"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "slab_c",
+          "tile_c",
+          0.10000000353909705
+        ],
+        [
+          "slab_b",
+          "tile_b",
+          0.10000000353904376
+        ],
+        [
+          "slab_a",
+          "tile_a",
+          0.10000000353902933
+        ]
+      ],
+      "parts": [
+        "slab_a",
+        "slab_b",
+        "slab_c",
+        "tile_a",
+        "tile_b",
+        "tile_c"
+      ],
+      "suppressed": true
+    },
+    {
+      "code": "W-ZFIGHT",
+      "parts": [
+        "slab_a",
+        "tile_a"
+      ],
+      "suppressed": true
+    },
+    {
+      "code": "W-ZFIGHT",
+      "parts": [
+        "slab_b",
+        "tile_b"
+      ],
+      "suppressed": true
+    },
+    {
+      "code": "W-ZFIGHT",
+      "parts": [
+        "slab_c",
+        "tile_c"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "slab_a",
+    "slab_b",
+    "slab_c",
+    "tile_a",
+    "tile_b",
+    "tile_c"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/ignore_probe.aitna",
+  "shape": "ignore_probe",
+  "tier": "animation"
+}
