@@ -6067,3 +6067,16 @@ settings. So game engine export probably wants a configurable texture resolution
 - The default numbers, the name of the option, and one command that writes more than one quality level
   are open. An engine makes the smaller levels from the largest one itself, so the plan must say what
   a second level in the file set gives that the engine does not.
+
+## A copy of a shape with a `travel` joint moves as one piece (RATIFIED by Alex 2026-12-29)
+
+An instance that is moved, turned or attached takes its track AND the part that rides on it, once. The
+part stays on its own track, and the param of each copy still drives it. Before, the pose counted
+twice for the riding part (AF-39). The wire changes for such a part, so the change is part of IR 8.0.
+
+## A flush seat gets an inset only if a measurement shows flicker (RATIFIED by Alex 2026-12-29)
+
+Alex: "inset only if there's real flicker. Since Blender does it, it might be worth considering if
+it's a best practice." The seating-depth law leaves a flat face on a flat host exactly in contact. The
+Blender backend then lifts the part by 5e-4 of the host (`realize.apply_seat_lift`, which is our code
+and not a feature of Blender), and the Rust exporter does not. The measurement decides which of the two stays.
