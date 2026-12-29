@@ -563,7 +563,7 @@
     "aitna/eval/programs/slide_probe.aitna": "5711c3410f11786d1afb24df8e3e079aabc85b52e69c7e8f191eb5de9efecb20",
     "aitna/eval/programs/smoothmin_probe.aitna": "aa78502c36966df16ff4e68a9f51de7b81d2bc4fbd271a083a17eac5e31f7d61",
     "aitna/eval/programs/softened_console.aitna": "5e48ff68735d2fe1e5bc1617a08ef92714018c5e6c01b9d7071ada2e4961bc30",
-    "aitna/eval/programs/solar_concentrator.aitna": "558dc6c4bb85ec997bc1daa20de58fd9311926b571f8cf13d80a71af958f55a3",
+    "aitna/eval/programs/solar_concentrator.aitna": "a44582027e14fd1fbe0acc6013014f00d579eb0c42b2910866d6e84815e210e4",
     "aitna/eval/programs/solar_tracker.aitna": "6fb6b3692503662953a7b6bd658dc467597db63de6a14fe7a52c7d1851639484",
     "aitna/eval/programs/solar_wing.aitna": "d7deeff4d68ce954e23b185c4788671775827e7534486796d1b09e7c2a0d228a",
     "aitna/eval/programs/spaceship_patrol.aitna": "b97189a023a69b490e6f1ab7f434f4711bf04971ed3063deaa2f0ee3ed620ad2",

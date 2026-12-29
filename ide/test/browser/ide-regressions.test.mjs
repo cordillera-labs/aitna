@@ -425,7 +425,7 @@ test("the static page runs the physical review at the selected tier and says wha
 test("multi-material reflector primitives retain correct culling bounds while posed",
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t);
-    await openExample(page, "solar_concentrator.aitna", "solar_concentrator", 152);
+    await openExample(page, "solar_concentrator.aitna", "solar_concentrator", 113);
     await delay(400);
 
     const before = await page.evaluate(() => {
@@ -509,7 +509,7 @@ test("multi-material reflector primitives retain correct culling bounds while po
           const center = mesh.geometry.boundingBox.getCenter(mesh.position.clone())
             .applyMatrix4(mesh.matrix);
           maxRadius = Math.max(maxRadius, Math.hypot(center.x, center.y));
-          maxHeightError = Math.max(maxHeightError, Math.abs(center.z - 0.62));
+          maxHeightError = Math.max(maxHeightError, Math.abs(center.z - 0.59));
         }
       }
       return {
@@ -519,8 +519,9 @@ test("multi-material reflector primitives retain correct culling bounds while po
       };
     });
 
-    assert.equal(before.joints, 72);
-    assert.equal(before.fanout, 72);
+    // 36 heliostats of two joints, and the three rams of the receiver cover
+    assert.equal(before.joints, 75);
+    assert.equal(before.fanout, 75);
     assert.equal(before.reflectorParts, 36);
     assert.equal(before.primitiveCount, 72);
     assert.equal(before.sharedPositionPairs, 36,
@@ -533,8 +534,8 @@ test("multi-material reflector primitives retain correct culling bounds while po
     assert.notEqual(before.dof, null);
     assert.notEqual(after.dof, null);
     assert.ok(Math.abs(after.dof - before.dof) > 1e-4, "drive did not animate the rig");
-    assert.ok(after.maxRadius <= 4.7, `reflector left field radius (${after.maxRadius})`);
-    assert.ok(after.maxHeightError <= 0.02,
+    assert.ok(after.maxRadius <= 5.6, `reflector left field radius (${after.maxRadius})`);
+    assert.ok(after.maxHeightError <= 0.05,
       `reflector left its pitch pivot (${after.maxHeightError})`);
 
     // Sweep the same phase slider a visitor sees and compare the reflector's

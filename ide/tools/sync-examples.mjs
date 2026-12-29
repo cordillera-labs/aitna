@@ -40,7 +40,7 @@ const EXAMPLES = [
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",
     "A six-legged walker: one clock, six legs from one expression, and the leg solves its joints and its rams from the path of the foot."],
   ["aitna/eval/programs/solar_concentrator.aitna", "solar_concentrator.aitna",
-    "One sun-angle drive optically aims a nested, indexed field of live heliostat rigs."],
+    "A solar plant: one sun-angle drive aims a nested, indexed field of faceted heliostats at a glowing receiver."],
   ["aitna/gallery/spectrum_ring.aitna", "spectrum_ring.aitna",
     "Animated per-copy scale sends a wave around eighteen bars."],
   ["aitna/eval/programs/gear_spinner_beacon.aitna", "gear_spinner_beacon.aitna",

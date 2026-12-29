@@ -1,167 +1,365 @@
-# Solar thermal concentrator / heliostat field.
-#
-# This is the motivating example for indexed composition of a rigged sub-shape:
-# author ONE two-axis heliostat, then stamp its live rig into concentric rows.
-# Every copy receives the row and sector indices, derives its own optical aim,
-# and still follows ONE `drive` parameter — the sun's morning-to-evening angle.
-#
-# Optical model (all vectors are evaluated in a heliostat's radial local frame):
-#   S = unit vector from mirror to sun
-#   R = unit vector from mirror to the tower receiver
-#   N = S + R
-# A mirror whose normal is parallel to N reflects the incoming ray toward R.
-# `aim_yaw` and `aim_pitch` below are the spherical angles of that bisector.
-
-let mirror_skin: Material = material(
-  base_colour: texture(pattern: grid, scale: 18, colours: [(0.82, 0.9, 0.96), (0.42, 0.58, 0.68)]),
-  emission: (0.08, 0.28, 0.46),
-  emission_strength: 0.42,
-  metallic: 1,
-  roughness: 0.055,
-  normal: texture(pattern: noise, scale: 90, range: (0, 0.08)))
-
-let galvanized: Material = material(
-  base_colour: (0.48, 0.55, 0.59),
-  metallic: 0.88,
-  roughness: texture(pattern: noise, scale: 42, range: (0.26, 0.52)),
-  normal: texture(pattern: noise, scale: 120, range: (0, 0.22)))
-
-let concrete: Material = material(
-  base_colour: texture(pattern: noise, scale: 22, colours: [(0.36, 0.35, 0.32), (0.58, 0.55, 0.48)]),
-  metallic: 0,
-  roughness: texture(pattern: noise, scale: 55, range: (0.68, 0.94)))
-
-let pad_concrete: Material = material(base_colour: (0.46, 0.44, 0.39), metallic: 0, roughness: 0.88)
-
-let field_gravel: Material = material(
-  base_colour: texture(pattern: voronoi, scale: 70, colours: [(0.16, 0.12, 0.075), (0.43, 0.31, 0.13)]),
-  roughness: 0.96)
-
-let insulation: Material = material(
-  base_colour: texture(pattern: checker, scale: 20, colours: [(0.72, 0.68, 0.56), (0.16, 0.17, 0.18)]),
-  metallic: 0.5,
-  roughness: 0.48)
-
-# One reusable live reflector. The pedestal and fork stay fixed; the complete
-# reflector yaws about +Z, then pitches about its yawed +Y axis. Both DOFs are
-# coupled to arguments supplied by the indexed field — there are no per-copy
-# controls to keyframe.
+# SOLAR CONCENTRATOR - a field of mirrors that follows the sun. The notes are at the main shape.
+# This is the moving half of ONE heliostat. The field stamps it, and each copy aims itself.
 heliostat = shape {
   param solar_drive: angle in -1.05..1.05 = 0
   param row_index: index = 0
   param sector_index: index = 0
-  param mirror_count: count in <8, 10, 12, 16> = 12
-  param inner_radius: distance in 2..4 = 2.45
-  param row_pitch: distance in 0.8..1.4 = 1.05
-  param receiver_height: distance in 4..8 = 5.95
+  param mirror_count: count in 8..48 = 12
+  param inner_radius: distance in 2..9 = 2.8
+  param row_pitch: distance in 0.8..1.6 = 1.2
+  param receiver_height: distance in 4..9 = 5.95
+  param latitude: angle in 0.2..0.9 = 0.6
+  param mirror_width: distance in 0.7..1.1 = 0.92
+  param mirror_height: distance in 0.55..0.85 = 0.68
+  param facet_columns: count in <2, 3, 4, 6> = 4
+  param facet_rows: count in <2, 3> = 2
+  param accent_hue: ratio in 0..1 = 0.06
+  # OPTICS, in the frame of this copy: +X points away from the tower. The mirror normal is
+  # parallel to sun + receiver, the bisector of the two unit vectors.
+  let hub: Vec = (0, 0, 0.5 * mirror_height + 0.25 * soft)
+  let away: Scalar = (inner_radius + row_index * row_pitch - 0.38) * soft  # to the near wall of the receiver
+  let climb: Scalar = receiver_height - 0.5 * mirror_height - 0.25 * soft
+  let slant: Scalar = sqrt(away * away + climb * climb)
+  fn sun_bearing(h: angle): angle = atan2(sin(h), sin(latitude) * cos(h)) - (sector_index + 0.5 * soft) * tau / mirror_count
+  fn sun_flat(h: angle): Scalar = sqrt(1 - cos(latitude) * cos(h) * cos(latitude) * cos(h))
+  fn bisector_x(h: angle): Scalar = sun_flat(h) * cos(sun_bearing(h)) - away / slant
+  fn bisector_y(h: angle): Scalar = sun_flat(h) * sin(sun_bearing(h))
+  fn pitch_at(h: angle): angle = atan2(sqrt(bisector_x(h) * bisector_x(h) + bisector_y(h) * bisector_y(h)), cos(latitude) * cos(h) + climb / slant)
+  fn bearing(y: Scalar): Group = group([slab((0, y - 0.01, -0.055), (0.056, 0.02, 0.046)),
+    (ngon(10, 0.044 * soft) ∖ ngon(10, 0.029 * soft)) |> extrude(0.02 * soft) |> rotx(pi / 2 * soft) |> move((0, y, 0))])
+  part drive_head = group([
+    prism(16, 0.066 * soft, 0.04) |> move((0, 0, -0.1 * soft)), slab((0, 0, -0.06), (0.062, 0.165, 0.044)), slab((-0.075, 0, -0.095), (0.07, 0.042, 0.036)),
+    bearing(0.0825), bearing(-0.0625)]) |> move(hub)
+  # The facets lie on a sphere of twice the focal length: that is the canting.
+  let half_u: Scalar = (0.5 - 0.5 / facet_columns) * mirror_width / (2 * tau * slant)
+  let half_v: Scalar = (0.5 - 0.5 / facet_rows) * mirror_height / (tau * slant)
+  part reflector = group([
+    grid(rows: facet_rows, cols: facet_columns, spread: (0.5 - half_u..0.5 + half_u, 0.5 - half_v..0.5 + half_v)) on (spherical on (sphere(2 * slant))) of {
+      cube((mirror_width / facet_columns * soft - 0.008, mirror_height / facet_rows * soft - 0.008, 0.008)) } |> roty(pi / 2 * soft) |> move((0, 0, 2 * slant + 0.072)),
+    slab((0, 0, 0.056), (0.9 * mirror_height, 0.9 * mirror_width, 0.012)), prism(10, 0.026 * soft, 0.96 * mirror_width) |> rotx(pi / 2 * soft),
+    linear(count: 4, offset: (0, 0.2867 * mirror_width * soft, 0)) of { sweep(ngon(4, 0.0065)) along (polyline([(-0.44 * mirror_height * soft, 0, 0.044), (-0.31 * mirror_height, 0, -0.006), (-0.2 * mirror_height, 0, 0.044), (0, 0, -0.044), (0.2 * mirror_height, 0, 0.044), (0.31 * mirror_height, 0, -0.006), (0.44 * mirror_height, 0, 0.044)])) } |> move((0, -0.43 * mirror_width * soft, 0))]) |> move(hub)
+  joint azimuth = hinge drive_head to:(axis(segment(hub - (0, 0, 0.12), hub - (0, 0, 0.04)))) -> yaw = atan2(bisector_y(solar_drive), bisector_x(solar_drive))
+  joint elevation = hinge reflector on azimuth to:(axis(segment(hub - (0, 0.3, 0), hub + (0, 0.3, 0)))) -> pitch = pitch_at(solar_drive)
+  finish drive_head with: material(base_colour: hue_tint(accent_hue * soft), roughness: 0.42, metallic: 0.05)
+  finish reflector with: galvanized
+}
+# `soft` is 1 as a float: a size that it touches leaves the exact tier.
+let soft: Scalar = varpi / varpi
+fn hue_part(h: Scalar): Scalar = 0.525 * soft + 0.475 * cos(tau * h)
+fn hue_tint(h: Scalar): Vec = (0.7 * hue_part(h) * hue_part(h), 0.7 * hue_part(h - soft / 3) * hue_part(h - soft / 3), 0.7 * hue_part(h + soft / 3) * hue_part(h + soft / 3))
+let galvanized: Material = material(base_colour: (0.46, 0.48, 0.5), metallic: 0.85, roughness: 0.42)
+fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
 
-  let mirror_w: distance = 0.92
-  let mirror_h: distance = 0.68
-  let mirror_t: distance = 0.035
-  let pivot_z: distance = 0.62
-  let pivot_offset = (0, 0, pivot_z)
+# ---- from piston_ram.aitna ----
+# piston_ram — a reusable telescopic actuator: blind-bored sleeve + rod + eye.
+# The sleeve is REALLY hollow (a blind bore in a barrel — never a solid the rod
+# would sweep through), the rod runs a real radial clearance, and the stroke is
+# bounded both ways: the rod never bottoms in the bore and never leaves it.
+# Mount it by `foot`, build onto `pad` (the top of the rod-end eye) or pin a
+# load through the eye's axis `eye_ax`, and drive `reach`:
+#
+#     import "piston_ram" as pr
+#     attach pr.strut(reach: 0.5 + sin(pump) * 0.5, stroke_length: 0.2)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one. The
+# bore, the barrel and the rod length follow from them: the rod keeps 1.25 rod
+# radii of engagement at full reach.
+# THE EYE is one solid piece with the rod. `eye_sink` is how far it sinks into the
+# rod end, as a fraction of the eye's wall.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_ram.sleeve
+# with:brass`, `finish my_ram.piston with:brass`.
+let pr_steel: Material = material(name: "RamSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
-  # Each copy solves its own reflection bisector from its two indices and the
-  # shared solar clock. Keeping this math inside the rigged sub-shape means the
-  # parent only has to pass `solar_drive: drive`; the driver's joint fan-out is
-  # preserved natively through composition.
-  let sun_elevation: angle = 0.38 + 0.72 * cos(solar_drive)
-  let local_sun_azimuth: angle = solar_drive - sector_index * tau / mirror_count
-  let field_distance: distance = inner_radius + row_index * row_pitch
-  let tower_elevation: angle = atan2(receiver_height - pivot_z, field_distance)
-  let bisector_x: ratio = cos(sun_elevation) * cos(local_sun_azimuth) - cos(tower_elevation)
-  let bisector_y: ratio = cos(sun_elevation) * sin(local_sun_azimuth)
-  let bisector_z: ratio = sin(sun_elevation) + sin(tower_elevation)
-  let aim_yaw: angle = atan2(bisector_y, bisector_x)
-  let aim_pitch: angle = atan2(sqrt(bisector_x * bisector_x + bisector_y * bisector_y), bisector_z)
+let pr_amber: Material = material(name: "RodAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
 
-  # A low concrete shoe and galvanized pedestal make every copy read as a real
-  # machine instead of a floating rectangle.
-  part foundation = cyl(0.16, 0.08) |> move((0, 0, 0.04))
-  part pedestal = cyl(0.055, pivot_z - 0.06) |> move((0, 0, (pivot_z - 0.06) * 0.5 + 0.06))
-  part fork = cube((0.08, mirror_h + 0.12, 0.08)) |> move(pivot_offset)
+let pr_slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
-  # The top face is the optical aperture; selecting it by meaning keeps the
-  # moving body a single cheap solid while still separating glass from backing.
-  part reflector = cube((mirror_w, mirror_h, mirror_t)) |> bevel(0.018) |> move(pivot_offset)
-  surface optical_face = planar(normal: (0, 0, 1)) on reflector
-
-  finish foundation with:pad_concrete
-  finish pedestal with:galvanized
-  finish fork with:galvanized
-  finish reflector with:galvanized
-  finish optical_face with:mirror_skin uv:chart
-
-  anchor yaw_axis = axis(segment((0, 0, 0.12), (0, 0, pivot_z + 0.12)))
-  anchor pitch_axis = axis(segment((0, -mirror_h * 0.62, pivot_z), (0, mirror_h * 0.62, pivot_z)))
-  joint azimuth = hinge reflector to:yaw_axis -> yaw = aim_yaw
-  joint elevation = hinge reflector on azimuth to:pitch_axis -> pitch = aim_pitch
+pr_strut = shape {
+  param reach: ratio in 0..1 = 0.25  # 0 = retracted, 1 = one full stroke out
+  param rod_radius: distance in 0.008..0.05 = 0.024
+  param stroke_length: distance in 0.02..0.4 = 0.08
+  param eye_bore: distance in 0.004..0.03 = 0.017  # radius of the pin hole
+  param eye_sink: ratio in 0.2..0.8 = 0.5
+  param wall: distance in 0.003..0.012 = 0.005  # barrel wall; flange and eye scale with it
+  param clearance: distance in 0.0015..0.005 = 0.003  # radial, bore over rod
+  # derived sizes, bottom to top: flange, bore floor, a cushion under the
+  # retracted rod, the stroke, the engagement that stays in the bore
+  let bore_radius: distance = rod_radius + clearance
+  let barrel_radius: distance = bore_radius + wall
+  let floor_z: distance = wall * 6
+  let rod_bottom: distance = floor_z + wall * 4
+  let barrel_height: distance = rod_bottom + stroke_length + rod_radius * 1.25
+  let rod_top: distance = barrel_height + wall * 10
+  let rod_length: distance = rod_top - rod_bottom
+  let eye_wall: distance = wall * 2.6
+  let eye_radius: distance = eye_bore + eye_wall
+  let eye_z: distance = rod_top + eye_radius - eye_wall * eye_sink
+  let held_reach: ratio = min(max(reach, 0), 1)
+  # sleeve: barrel + base flange, blind-bored from the top
+  let barrel: Solid = cyl(barrel_radius, barrel_height) |> move((0, 0, barrel_height / 2))
+  let flange: Solid = cyl(barrel_radius + eye_wall, wall * 4) |> move((0, 0, wall * 2))
+  let bore: Solid = cyl(bore_radius, barrel_height) |> move((0, 0, floor_z + barrel_height / 2))
+  part sleeve = barrel ∪ flange ∖ bore
+  # piston: rod (authored retracted) + rod-end eye — a washer (extruded
+  # annulus) turned onto the X pin axis
+  let rod: Solid = cyl(rod_radius, rod_length) |> move((0, 0, rod_bottom + rod_length / 2))
+  let eye: Solid = annulus(eye_bore, eye_radius) |> extrude(wall * 4) |> move((0, 0, -wall * 2)) |> roty(pi / 2) |> move((0, 0, eye_z))
+  part piston = rod ∪ eye
+  anchor stroke = segment((0, 0, rod_bottom), (0, 0, rod_bottom + stroke_length))
+  anchor foot = (planar(normal: (0, 0, -1)) on sleeve) @ center
+  anchor pad = (planar(normal: (0, 0, 1)) on piston) @ center
+  anchor eye_ax = axis(segment((-wall * 4, 0, eye_z), (wall * 4, 0, eye_z)))
+  joint extend = slide piston to:stroke -> e = held_reach
+  finish sleeve with:pr_steel
+  finish piston with:pr_amber
 }
 
+# A central-receiver solar plant. SCALE 1:10, one unit is 10 m. +Z is up, and +X is the side
+# of the noon sun and of the access road.
+#
+# THE FIELD is one expression: `map` gives the row, `ring` gives the sector and the frame, and
+# the heliostat above solves its own reflection bisector from the two numbers.
+#   THE CLOCK    `drive` is the hour angle, from morning to evening. The sun moves as it does
+#                at an equinox: S = (sin L cos h, sin h, cos L cos h) at the latitude L.
+#   THE FACETS   lie on a sphere of twice the focal length, so each one is canted to the
+#                receiver. Its near wall is the target, not its axis.
+#   THE LIGHT    that the field sends up sets the glow of the salt tubes, and it opens the
+#                window: three rams from the mechanism library lower the cover.
+#   THE PLAN     follows from the mirror. Each mirror sweeps a sphere, and no two spheres
+#                touch at any `drive`. The inner ring steps back from a tall tower, so that
+#                the mirrors do not shoot too steeply.
+#
+# WHY THIS FILE IS SPELLED FOR SPEED. The IDE compiles it 36 times for one edit, once for each
+# key of the clock. A copy of the heliostat costs the most, so it holds two parts, it stands
+# first in the file, and its still half is three arrays of the main shape.
 solar_concentrator = shape {
-  # The only animated input. It is the sun's azimuth / hour angle; elevation is
-  # derived into a high noon arc so one timeline sweeps the whole optical field.
-  param drive: angle in -1.05..1.05 = -0.82
-  param row_count: count in <3, 4, 5> = 3
-  param mirrors_per_row: count in <8, 10, 12, 16> = 12
+  param drive: angle in -1.05..1.05 = -0.82  # the hour angle; 0 is noon
+  param row_count: count in <2, 3, 4, 5> = 3  # rings of mirrors
+  param mirrors_per_row: count in <8, 10, 12, 16> = 10  # in the inner ring
+  param row_growth: index in <0, 2, 4, 6> = 2  # more in each ring outward
+  param mirror_width: distance in 0.7..1.1 = 0.92
+  param mirror_height: distance in 0.55..0.85 = 0.68
+  param facet_columns: count in <2, 3, 4, 6> = 4
+  param facet_rows: count in <2, 3> = 2
+  param tower_height: distance in 4.6..7 = 5.6  # the service deck stands 0.85 lower
+  param storage: index in <0, 1, 2> = 2  # pairs of a hot tank and a cold tank
+  param latitude: angle in 0.35..0.8 = 0.6  # 20 to 46 degrees
+  param accent_hue: ratio in 0..1 = 0.06  # the paint of the drive heads, the cover and the entrance
 
-  let tower_height: distance = 5.6
-  let receiver_height: distance = 5.95
-  let inner_radius: distance = 2.45
-  let row_pitch: distance = 1.05
-  let field_radius: distance = inner_radius + (row_count - 1) * row_pitch + 0.8
+  # ---- vocabulary ----
+  fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r * soft)) along (segment(a * soft, b * soft))
+  fn band(bore: Scalar, rim: Scalar, z: Scalar, tall: Scalar): Solid = annulus(bore * soft, rim * soft) |> extrude(tall * soft) |> move((0, 0, z * soft))
+  fn hoop(r: Scalar, z: Scalar, thick: Scalar): Solid = sweep(ngon(6, thick * soft)) along (circle(r * soft)) |> move((0, 0, z * soft))
+  fn polar(bearing: angle, r: Scalar, z: Scalar): Vec = (r * cos(bearing), r * sin(bearing), z) * soft
+  fn around(n: Scalar, r: Scalar, z: Scalar): FrameSet = ring(count: n, radius: r * soft, at: (0, 0, z * soft), start: soft - 1)
 
-  fn ring_radius(row_index: index): distance = inner_radius + row_index * row_pitch
+  # ---- materials ----
+  let silver_glass: Material = material(base_colour: (0.93, 0.95, 0.96), metallic: 1, roughness: 0.02)
+  let accent: Material = material(base_colour: hue_tint(accent_hue * soft), roughness: 0.42, metallic: 0.05)
+  let white_coat: Material = material(base_colour: (0.68, 0.69, 0.67), roughness: 0.42)
+  let graphite: Material = material(base_colour: (0.03, 0.033, 0.038), metallic: 0.4, roughness: 0.5)
+  let pad_concrete: Material = material(base_colour: (0.42, 0.41, 0.38), roughness: 0.9)
+  let asphalt: Material = material(base_colour: (0.055, 0.055, 0.058), roughness: 0.88)
+  let sand: Material = material(base_colour: mix((0.30, 0.215, 0.14), (0.40, 0.30, 0.20), mask: smoothstep(pattern(noise, pitch: 0.5), 0.40, 0.60)), roughness: 0.95)
+  let shaft_concrete: Material = material(base_colour: mix((0.50, 0.49, 0.46), (0.42, 0.41, 0.38), mask: smoothstep(pattern(noise, pitch: 0.45), 0.40, 0.70)), roughness: 0.85)
+  # paint with chips down to the primer, and a white coat with dust runs
+  let worn_accent: Material = material(base_colour: mix(hue_tint(accent_hue * soft), (0.16, 0.055, 0.025), mask: smoothstep(pattern(noise, pitch: 0.05), 0.62, 0.635)), roughness: 0.42)
+  let worn_white: Material = material(base_colour: mix((0.68, 0.69, 0.67), (0.52, 0.46, 0.38), mask: smoothstep(pattern(noise, pitch: 0.16), 0.52, 0.72)), roughness: 0.45)
+  let safety_yellow: Material = material(base_colour: (0.85, 0.50, 0.01), roughness: 0.45)
 
-  # ── Site and central receiver tower ───────────────────────────────────────
-  part ground = disc(field_radius) |> extrude(0.08) |> move((0, 0, -0.08))
-  part service_apron = annulus(0.9, 1.55) |> extrude(0.045)
-  part tower = cone(r_base: 0.68, r_top: 0.42, height: tower_height) |> move((0, 0, tower_height * 0.5))
+  # ---- the light ----
+  # `sunlight` is what a full ring of mirrors sends up: the mean cosine of the mirrors, and
+  # what the air lets through. `shade_at` is 0 at noon and 1 at the ends of the day. It moves
+  # the cover of the receiver on its rams, and it sets the glow.
+  fn cosine_at(q: Scalar, p: Scalar): Scalar = (sqrt(0.5 + 0.5 * (q + p)) + sqrt(0.5 + 0.5 * (q - p)) + 2 * sqrt(0.5 + 0.5 * q)) / 4
+  fn sunlight(h: angle): Scalar = {
+    let lift: Scalar = cos(latitude) * cos(h)
+    let haze: Scalar = 0.3 / lift
+    result cosine_at(0.7 * lift, 0.714 * sqrt(1 - lift * lift)) / (1 + haze + haze * haze / 2)
+  }
+  fn shade_at(h: angle): ratio = (sunlight(0) - sunlight(h)) / (sunlight(0) - sunlight(1.05))
+  let hot_salt: Material = material(base_colour: (0.9, 0.2, 0.03), emission: (1, 0.27, 0.018), emission_strength: 3.4 - 2.2 * shade_at(drive), roughness: 0.4)
 
-  # The molten-salt receiver: dark insulated shell, exposed orange core, hot
-  # crown, and four radial transfer pipes.
-  let receiver_shell: Solid = annulus(0.43, 0.62) |> extrude(0.92) |> move((0, 0, tower_height - 0.1))
-  let receiver_collar: Solid = annulus(0.58, 0.72) |> extrude(0.12) |> move((0, 0, tower_height - 0.16))
-  part receiver_housing = receiver_shell ∪ receiver_collar
-  part molten_salt_core = cyl(0.405, 0.78) |> bevel(0.025) |> move((0, 0, tower_height + 0.34))
-  part receiver_crown = cone(r_base: 0.49, r_top: 0.16, height: 0.36) |> move((0, 0, tower_height + 0.91))
-  let hot_band: Solid = annulus(0.6, 0.69) |> extrude(0.065) |> move((0, 0, tower_height + 0.02))
-  part thermal_bands = linear(count: 2, offset: (0, 0, 0.62)) of { hot_band }
-  let pipe_proto: Solid = cyl(0.055, 0.74) |> roty(pi / 2) |> move((0.34, 0, tower_height + 0.12))
-  part salt_pipes = place(ring(count: 4, radius: 0, at: (0, 0, 0))) of { pipe_proto }
+  # ---- the site plan: every radius follows from the mirror ----
+  # `clear` is the diameter of the sphere that a mirror sweeps, and a gap
+  let clear: Scalar = sqrt(mirror_width * mirror_width + mirror_height * mirror_height + 0.03) + 0.04
+  let deck_z: Scalar = tower_height - 0.85 * soft
+  let receiver_height: Scalar = deck_z + 1.365
+  let core_radius: Scalar = 2.0 * soft
+  let inner_radius: Scalar = max(max(core_radius + 0.03 + clear / 2, 0.48 * receiver_height), clear / (2 * sin(pi / mirrors_per_row)))
+  let site_radius: Scalar = inner_radius + (row_count - 1) * clear + clear / 2 + 0.15
+  fn in_row(row: Scalar): Scalar = mirrors_per_row + row_growth * row
+  let hub_z: Scalar = 0.5 * mirror_height + 0.25 * soft
 
-  finish ground with:field_gravel uv:generated
-  finish service_apron with:concrete
-  finish tower with:concrete uv:generated
-  finish receiver_housing with:insulation uv:chart
-  finish salt_pipes with:galvanized
-  let salt_glow: Material = material(
-    base_colour: (1, 0.18, 0.015),
-    emission: (1, 0.11, 0.008),
-    emission_strength: 14,
-    metallic: 0.05,
-    roughness: 0.2)
-  finish molten_salt_core with:salt_glow
-  finish receiver_crown with:salt_glow
-  finish thermal_bands with:salt_glow
+  part ground = disc(site_radius) |> extrude(0.08) |> move((0, 0, -0.08))
+  finish ground with: sand
+  let on_ground: Frame = (planar(normal: (0, 0, 1)) on ground) @ center
+  part core_slab = band(0.43, 1.66, 0, 0.005)
+  attach core_slab to:on_ground
+  finish core_slab with: pad_concrete
+  part roads = (annulus(1.68 * soft, 1.98 * soft) ∪ (quad(site_radius - 1.9, 0.26 * soft) |> move((0.5 * site_radius + 0.95, 0, 0)))) |> extrude(0.005 * soft)
+  attach roads to:on_ground
+  finish roads with: asphalt
+  part kerbs = group([band(1.661, 1.679, 0, 0.014), band(1.965, 1.979, 0.0052, 0.009)])
+  attach kerbs to:on_ground
+  finish kerbs with: pad_concrete
+  part lane_marks = group([place(around(28, 1.83, 0.0055)) of { slab((0, 0, 0), (0.006, 0.12, 0.0015)) }])
+  attach lane_marks to:on_ground
+  finish lane_marks with: white_coat
+  part drains = place(around(12, 1.712, 0.0062)) of { slab((0, 0, 0), (0.035, 0.12, 0.0016)) }
+  attach drains to:on_ground
+  finish drains with: graphite
 
-  # ── Indexed composition of the live reflector rig ────────────────────────
-  # Outer `map` binds the radial row index without adding a transform. The inner
-  # ring binds sector index AND supplies each copy's outward-facing local frame.
-  # At defaults the compiler harvests 3×12 independent two-joint rigs from this
-  # one expression; `row_count` can raise the same design to 48 or 60 mirrors.
+  # ======================= the field ==========================
   part heliostat_field = map(count: row_count) of { row_index: index ->
-    place(ring(count: mirrors_per_row, radius: ring_radius(row_index))) of { sector_index: index ->
-      heliostat(
-        solar_drive: drive,
-        row_index: row_index,
-        sector_index: sector_index,
-        mirror_count: mirrors_per_row,
-        inner_radius: inner_radius,
-        row_pitch: row_pitch,
-        receiver_height: receiver_height)
+    place(ring(count: in_row(row_index), radius: inner_radius + row_index * clear, start: pi / in_row(row_index) * soft)) of { sector_index: index ->
+      heliostat(solar_drive: drive, row_index: row_index, sector_index: sector_index, mirror_count: in_row(row_index), inner_radius: inner_radius, row_pitch: clear, receiver_height: receiver_height,
+        latitude: latitude, mirror_width: mirror_width, mirror_height: mirror_height, facet_columns: facet_columns, facet_rows: facet_rows, accent_hue: accent_hue)
     }
   }
+  # the faces that look out along the mirror normal: the glass (and the caps of the bearings, AF-108)
+  finish (planar(normal: (0, 0, 1)) on heliostat_field.reflector) with: silver_glass
+  fn stands(row: Scalar): FrameSet = ring(count: in_row(row), radius: inner_radius + row * clear, start: pi / in_row(row) * soft)
+  # the still half: a footing, a flanged mast on six bolts with its earth strap, and a control box with its cable duct
+  part footings = map(count: row_count) of { row: index -> place(stands(row)) of { prism(8, 0.15, 0.05 * soft) |> move((0, 0, 0.025 * soft)) } }
+  attach footings to:on_ground
+  part masts = map(count: row_count) of { row: index -> place(stands(row)) of { group([
+    polyline([(0.004, 0, 0.05), (0.098, 0, 0.05), (0.098, 0, 0.062), (0.052, 0, 0.066), (0.043, 0, 0.09), (0.043, 0, hub_z - 0.135), (0.062, 0, hub_z - 0.125), (0.062, 0, hub_z - 0.1205), (0.004, 0, hub_z - 0.1205), (0.004, 0, 0.05)]) |> revolve(tau),
+    place(around(6, 0.08, 0.068)) of { prism(6, 0.008, 0.014) }, slab((0.127, 0, 0.0535), (0.058, 0.02, 0.005)), slab((0.156, 0, 0.028), (0.005, 0.02, 0.056))]) } }
+  attach masts to:on_ground
+  part control_boxes = map(count: row_count) of { row: index -> place(stands(row)) of { group([
+    slab((-0.0805, 0, 0.21), (0.07, 0.085, 0.12)), slab((-0.0835, 0, 0.274), (0.076, 0.097, 0.008)),
+    slab((-0.1075, 0.02, 0.1005), (0.014, 0.014, 0.099)), slab((-0.128, 0.02, 0.0565), (0.055, 0.014, 0.011)), slab((-0.16, 0.02, 0.031), (0.009, 0.014, 0.062)), slab((-0.265, 0.02, 0.005), (0.20, 0.05, 0.010))]) } }
+  attach control_boxes to:on_ground
+  finish footings with: pad_concrete
+  finish masts with: galvanized
+  finish control_boxes with: white_coat
 
-  animate drive pingpong period: 12 ease: sine.inOut
+  # ======================= the tower ==========================
+  fn shaft_r(t: Scalar): Scalar = (0.19 + 0.23 * (1 - t) * (1 - t) + 0.11 * t * t * t * t * t * t) * soft
+  fn slice_at(t: Scalar): Surface = disc(shaft_r(t)) |> move((0, 0, t * deck_z))
+  part shaft = loft([slice_at(0), slice_at(1 / 8), slice_at(2 / 8), slice_at(3 / 8), slice_at(4 / 8), slice_at(5 / 8), slice_at(6 / 8), slice_at(7 / 8), slice_at(1)])
+  attach shaft to:on_ground
+  finish shaft with: shaft_concrete
+  # a point beside the shaft, `off` from its wall
+  fn beside(bearing: angle, t: Scalar, off: Scalar): Vec = polar(bearing, shaft_r(t) + off, t * deck_z)
+  fn riser(bearing: angle, r: Scalar): Solid = sweep(ngon(10, r * soft)) along (catmull([beside(bearing, 0.004, 0.035), beside(bearing, 0.2, 0.03), beside(bearing, 0.4, 0.03), beside(bearing, 0.6, 0.03), beside(bearing, 0.8, 0.03), beside(bearing, 0.9, 0.03), beside(bearing, 1 - 0.17 / deck_z, 0.034)]))
+  fn shoe(bearing: angle): Solid = prism(8, 0.045 * soft, 0.015) |> move(polar(bearing, 0.475, 0.0125))
+  part risers = group([riser(2.83, 0.024), riser(-2.83, 0.024), riser(2.2, 0.012), shoe(2.83), shoe(-2.83), shoe(2.2)])
+  attach risers to:on_ground
+  finish risers with: galvanized
+  part ladder = group([
+    map(count: 40) of { k: index -> slab((0, 0, 0), (0.006, 0.05, 0.006)) |> rotz(0.94 * soft) |> move(beside(0.94, (k + 0.6) / 42, 0.03)) },
+    riser(1.03, 0.004), riser(0.85, 0.004), shoe(0.94)])
+  attach ladder to:on_ground
+  finish ladder with: safety_yellow
+
+  # the entrance, on the side of the road
+  part entrance = group([slab((0.45, 0, 0.0795), (0.06, 0.16, 0.149)), slab((0.49, 0, 0.158), (0.13, 0.18, 0.008))])
+  attach entrance to:on_ground
+  finish entrance with: accent
+
+  # ======================= the receiver ==========================
+  let on_shaft: Frame = (cap(at: end) on shaft) @ center
+  part deck = group([band(0.18, 0.68, 0, 0.022),
+    place(around(10, 0, 0)) of { polygon([(0.302, 0.0), (0.66, 0.0), (0.66, -0.022), (0.302, -0.20)]) |> extrude(0.014 * soft) |> move((0, 0, -0.007 * soft)) |> rotx(pi / 2 * soft, about: origin) }])
+  attach deck to:on_shaft
+  finish deck with: galvanized
+  part deck_rails = group([place(around(16, 0.665, 0.057)) of { prism(4, 0.004, 0.07) }, hoop(0.665, 0.092, 0.004), hoop(0.665, 0.06, 0.003)])
+  attach deck_rails to:on_shaft
+  finish deck_rails with: safety_yellow
+  part heat_shields = group([prism(32, 0.385 * soft, 0.668 * soft) |> move((0, 0, 0.356 * soft)), polyline([(0.2, 0, 1.75), (0.43, 0, 1.75), (0.43, 0, 1.8), (0.405, 0, 1.82), (0.405, 0, 2.06), (0.2, 0, 2.06), (0.2, 0, 1.75)]) |> revolve(tau)])
+  attach heat_shields to:on_shaft
+  finish heat_shields with: worn_white
+  # the salt headers, and three pump skids between the rams
+  part headers = group([hoop(0.418, 0.05, 0.018), hoop(0.418, 0.10, 0.012), map(count: 3) of { k: index -> group([
+    slab((0.575, 0, 0.072), (0.09, 0.14, 0.10)), slab((0.50, 0, 0.05), (0.06, 0.03, 0.03))]) |> rotz((k + 0.5) * tau / 3 * soft) }])
+  attach headers to:on_shaft
+  finish headers with: galvanized
+  part receiver_tubes = group([place(around(48, 0.367, 1.22)) of { prism(6, 0.0205, 1.057) }])
+  attach receiver_tubes to:on_shaft
+  finish receiver_tubes with: hot_salt
+  part receiver_core = cyl(0.345, 1.058) |> move((0, 0, 1.22))
+  attach receiver_core to:on_shaft
+  finish receiver_core with: material(base_colour: (0.25, 0.04, 0.01), emission: (1, 0.2, 0.02), emission_strength: 0.8, roughness: 0.6)
+  part lead_ram = pr_strut(reach: shade_at(drive), rod_radius: 0.012 * soft, stroke_length: 0.3 * soft, eye_bore: 0.006 * soft, wall: 0.004 * soft) |> move((0.47, 0, 0.022))
+  attach lead_ram to:on_shaft
+  part side_rams = map(count: 2) of { k: index -> pr_strut(reach: shade_at(drive), rod_radius: 0.012 * soft, stroke_length: 0.3 * soft, eye_bore: 0.006 * soft, wall: soft * 0.004) |> move((0.47, 0, 0.022)) |> rotz((k + 1) * tau / 3 * soft, about: origin) }
+  attach side_rams to:on_shaft
+  part cover = group([band(0.405, 0.42, 0.02, 0.25), band(0.405, 0.50, 0, 0.02), place(around(16, 0.426, 0.145)) of { slab((0, 0, 0), (0.012, 0.012, 0.25)) }]) |> move((-0.47, 0, 0))
+  attach cover to:lead_ram.pad
+  finish cover with: worn_accent
+
+  # ---- the roof ----
+  part roof_kit = group([
+    place(around(12, 0.385, 2.095)) of { prism(4, 0.0035, 0.07) }, hoop(0.385, 2.13, 0.0035),
+    prism(8, 0.03 * soft, 0.5) |> move((0.12, 0, 2.31)), bar((-0.12, 0, 2.53), (0.62, 0, 2.53), 0.014), bar((0.12, 0, 2.68), (0.60, 0, 2.54), 0.005), bar((0.12, 0, 2.68), (-0.10, 0, 2.54), 0.005), bar((0.12, 0, 2.5), (0.12, 0, 2.685), 0.012),
+    slab((-0.1, 0, 2.5), (0.07, 0.06, 0.06)), bar((0.56, 0, 2.52), (0.56, 0, 2.28), 0.0025), slab((0.56, 0, 2.27), (0.02, 0.02, 0.035))])
+  attach roof_kit to:on_shaft
+  finish roof_kit with: safety_yellow
+  part masthead = group([bar((-0.2, 0.1, 2.06), (-0.2, 0.1, 2.95), 0.006), bar((-0.2, -0.1, 2.06), (-0.2, -0.1, 2.65), 0.006), slab((0, -0.2, 2.1), (0.16, 0.12, 0.08))])
+  attach masthead to:on_shaft
+  finish masthead with: galvanized
+  part beacon = sphere(0.016) |> move((-0.2, 0.1, 2.965))
+  attach beacon to:on_shaft
+  finish beacon with: material(base_colour: (0.6, 0.02, 0.01), emission: (1, 0.05, 0.02), emission_strength: 8)
+
+  # ======================= storage and power block ==========================
+  # the hot tanks stand on the +Y side and the cold tanks mirror them
+  fn hot_at(k: Scalar): angle = 1.75 + 0.95 * k
+  fn tank_at(k: Scalar): Vec = polar(hot_at(k), 1.2, 0)
+  fn pipe_way(k: Scalar): angle = (1 - 2 * mod(k, 2)) * hot_at(floor(k / 2))
+  part tanks = group([map(count: storage) of { k: index -> mirror(axis: y) of { polyline([(0.004, 0, 0.005), (0.36, 0, 0.005), (0.36, 0, 0.03), (0.33, 0, 0.03), (0.33, 0, 0.44), (0.342, 0, 0.445), (0.342, 0, 0.455), (0.30, 0, 0.475), (0.05, 0, 0.535), (0.05, 0, 0.555), (0.004, 0, 0.555), (0.004, 0, 0.005)]) |> revolve(tau) |> move(tank_at(k)) } }])
+  attach tanks to:on_ground
+  finish tanks with: worn_white
+  part hot_bands = group([map(count: storage) of { k: index -> band(0.3305, 0.336, 0.37, 0.05) |> move(tank_at(k)) }])
+  attach hot_bands to:on_ground
+  finish hot_bands with: material(base_colour: (0.75, 0.10, 0.01), roughness: 0.4)
+  part cold_bands = group([map(count: storage) of { k: index -> band(0.3305, 0.336, 0.37, 0.05) |> move(polar(-hot_at(k), 1.2, 0)) }])
+  attach cold_bands to:on_ground
+  finish cold_bands with: material(base_colour: (0.02, 0.12, 0.42), roughness: 0.4)
+  part pipework = group([hoop(0.62, 0.11, 0.022), hoop(0.69, 0.11, 0.016),
+    place(around(12, 0.655, 0.05)) of { slab((0, 0, -0.0005), (0.12, 0.012, 0.089)) },
+    map(count: 2 * storage) of { k: index -> bar(polar(pipe_way(k), 0.62, 0.11), polar(pipe_way(k), 0.868, 0.11), 0.018) }])
+  attach pipework to:on_ground
+  finish pipework with: galvanized
+  let office_at: Vec = polar(0.72, 1.25, 0)
+  part control_building = group([slab((0, 0, 0.0955), (0.30, 0.46, 0.181)), slab((0, 0, 0.192), (0.33, 0.49, 0.012)), slab((0.02, 0.1, 0.222), (0.12, 0.09, 0.05)), slab((-0.05, -0.12, 0.215), (0.06, 0.06, 0.035))]) |> rotz(0.72 * soft) |> move(office_at)
+  attach control_building to:on_ground
+  finish control_building with: white_coat
+  part building_glass = group([slab((0.151, 0, 0.12), (0.003, 0.40, 0.05)), slab((0.151, 0.17, 0.05), (0.004, 0.05, 0.088)), slab((0, 0.231, 0.12), (0.22, 0.003, 0.05))]) |> rotz(0.72 * soft) |> move(office_at)
+  attach building_glass to:on_ground
+  finish building_glass with: graphite
+  part turbine_hall = group([polygon([(-0.17, 0.005), (0.17, 0.005), (0.17, 0.22), (0, 0.28), (-0.17, 0.22)]) |> extrude(0.52 * soft) |> move((0, 0, -0.26 * soft)) |> rotx(pi / 2 * soft, about: origin),
+    map(count: 5) of { k: index -> prism(10, 0.02, 0.05) |> move((0, -0.2 + 0.1 * k * soft, 0.295)) }]) |> rotz(-0.72 * soft) |> move(polar(-0.72, 1.25, 0))
+  attach turbine_hall to:on_ground
+  finish turbine_hall with: galvanized
+
+  part tank_stairs = group([map(count: storage) of { k: index -> mirror(axis: y) of { group([
+    map(count: 11) of { i: index -> slab((0.386, 0, 0.008 + 0.041 * i), (0.048, 0.05, 0.006)) |> rotz((0.15 * i + 0.4) * soft, about: origin) }, hoop(0.335, 0.52, 0.0035),
+    place(around(8, 0.335, 0.4895)) of { prism(4, 0.0035, 0.06) }]) |> move(tank_at(k)) } }])
+  attach tank_stairs to:on_ground
+  finish tank_stairs with: safety_yellow
+  part lamp_posts = group([place(ring(count: 7, radius: 1.61 * soft, start: 0.45 * soft)) of { group([prism(6, 0.008, 0.522) |> move((0, 0, 0.266 * soft)), slab((0.03, 0, 0.53), (0.09, 0.025, 0.012))]) }])
+  attach lamp_posts to:on_ground
+  finish lamp_posts with: galvanized
+  part bollards = group([place(ring(count: 32, radius: site_radius - 0.06, start: tau / 64 * soft)) of { prism(6, 0.012, 0.11) |> move((0, 0, 0.055 * soft)) }])
+  attach bollards to:on_ground
+  finish bollards with: white_coat
+
+  # ---- the washing truck, on the ring road ----
+  let truck_at: Vec = polar(-0.42, 1.83, 0.0055)
+  let truck_way: angle = (pi / 2 - 0.42) * soft
+  part truck = group([slab((0, 0, 0.061), (0.36, 0.07, 0.016)), slab((0.135, 0, 0.119), (0.075, 0.104, 0.10)),
+    slab((0.045, 0.043, 0.0425), (0.07, 0.02, 0.025)), slab((0.045, -0.043, 0.0425), (0.07, 0.02, 0.025)),
+    prism(16, 0.045 * soft, 0.17) |> roty(pi / 2 * soft) |> move((-0.005, 0, 0.114))]) |> rotz(truck_way) |> move(truck_at)
+  attach truck to:on_ground
+  finish truck with: white_coat
+  part truck_trim = group([map(count: 3) of { k: index -> prism(16, 0.026 * soft, 0.11) |> rotx(pi / 2 * soft) |> move((0.125 - 0.10 * k - 0.06 * min(1, k) * soft, 0, 0.0262)) }, slab((0.174, 0, 0.137), (0.0025, 0.09, 0.04)), slab((0.14, 0, 0.1745), (0.02, 0.07, 0.01))]) |> rotz(truck_way) |> move(truck_at)
+  attach truck_trim to:on_ground
+  finish truck_trim with: graphite
+
+  animate drive pingpong period: 24 ease: clamp(remap(sine.inOut, -0.1, 1.1), 0, 1)
 }
