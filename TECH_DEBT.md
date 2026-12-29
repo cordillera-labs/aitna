@@ -3046,6 +3046,8 @@ can move a baked picture.
   mesh. **Exit:** none for a picture in a GLB; the review can say it.
 - **A step smaller than 2 %** of the whole motion of the part can slide between two keys. The search for steps and
   quick turns looks at one point between each two keys. **Exit:** the signature of `branch.rs` for each compile.
+- **A motion shorter than one key** can be lost, for example a pulse of 32 ms in a loop of 1.6 s. A joint with such
+  a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
 - **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
   loses both motions. **Exit:** two nodes, one for each step of the chain.
 

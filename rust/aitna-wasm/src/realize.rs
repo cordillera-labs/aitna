@@ -1201,7 +1201,7 @@ fn lost_motion(clips: &[GltfClip]) -> Vec<(String, String)> {
     // A channel that no compile shows a reason for: it moves no part that has a mesh.
     for g in clips.iter().flat_map(|c| &c.geom) {
         if !out.iter().any(|(c, _)| c == g) {
-            out.push((g.clone(), format!("`{g}` moves no part of the file")));
+            out.push((g.clone(), format!("`{g}` moves no part of the file at a key of the clip")));
         }
     }
     out
