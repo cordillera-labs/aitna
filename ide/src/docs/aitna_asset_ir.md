@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 7, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 8, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -149,8 +149,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   optional key `made` in a provenance target (see "A made face" below), and
   the optional keys `Bevel.faces` and `Edges.span` (see "Flat cuts" below). They
   join 7.0 because no release holds 7.0 yet: incompatible changes gather in
-  one major before it ships. The major closes with the CLI release 0.2.0, so a
-  later key of this kind needs 8.0.
+  one major before it ships. The major closed with the CLI release 0.2.0. **8.0** a
+  pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
+  has the operation `phase` ("Texture and material values" below). MAJOR because a 7.x
+  reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a new header.
+  No release holds 8.0 yet, so a later incompatible change joins it. The next CLI release
+  closes it.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
@@ -384,6 +388,14 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      samples through `filter`, whatever slot the leaf feeds. A consumer whose
      slot reads bytes one fixed way (a glTF texture slot) reports a leaf whose
      `decode` differs from that reading (`W-TEX-DECODE`).
+     **`frame`** is a field of a pattern leaf only: `[origin, normal, up]`, three vectors
+     in the object space of the part, the last two unit and orthogonal (operational
+     semantics, "A stated frame"). **`stretch`** is a number above 0 on the same leaf. The
+     wire holds each key only when the author states it. **`rings`** is a new word of
+     `pattern`, and **`phase`** a new `op` of a `TexOp`, `args: [leaf, field]`, whose leaf is a
+     `wave` or a `rings` pattern. A reader that does not know them refuses `phase`, but it
+     draws the first three WRONG and says nothing: it ignores the two keys, and it reads an
+     unknown pattern as `gradient`. That is why 8.0 is a major.
   4. **Nullable material channels.** A `MaterialDef` channel the author did not
      state is `null` (the value `∅`, plan §6). `material()` and
      `material(metallic: 0)` are two different values on the wire. A consumer
@@ -403,9 +415,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      transform does not (R18).
 
   **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate`) upgrades
-  a 3.x to 6.x wire to the current wire on an explicit call. A 4.x, 5.x or 6.x
+  a 3.x to 7.x wire to the current wire on an explicit call. A 4.x to 7.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
-  wire is valid 6.0 content, and 7.0 only added the node `LoftN`.
+  wire is valid 6.0 content, 7.0 only added the node `LoftN`, and 8.0 only added
+  to the patterns.
   For a 3.x wire it writes the current header,
   renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
   `decode`: the decode its channel implies for an image leaf (`base_colour`

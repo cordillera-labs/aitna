@@ -46,6 +46,7 @@ use aitna_core::realize::{Mesh, Placed};
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod merge;
 mod mesh_cache;
 mod pack;
 mod session;
@@ -3651,13 +3652,24 @@ fn build_glb(
         );
         triplanar_slots.extend(packed.triplanar.iter().cloned());
 
+        // A copy uses the vertices of the first one, when its own UV sets and tangents have
+        // one value at each of them. If not, it writes all its vertices.
+        let first = first.filter(|w| {
+            w.merge.as_ref().is_none_or(|m| {
+                packed.uvs.iter().all(|u| m.fits(u)) && packed.tangents.iter().all(|t| m.fits(t))
+            })
+        });
+        let own_merge = (textured && first.is_none()).then(|| merge::Merge::of_part(&packed));
+        let vertices = first.map_or(own_merge.as_ref(), |w| w.merge.as_ref());
+
         while !bin.len().is_multiple_of(4) {
             bin.push(0);
         }
         // every element size is a multiple of 4 bytes, so the views stay aligned
         // by construction.
         let mut attr = |vals: &[[f32; 3]]| {
-            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, vals, "VEC3")
+            let vals = merge::at_vertices(vertices, vals);
+            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &vals, "VEC3")
         };
         let (pos_acc, nrm_acc) = match first {
             Some(w) => (w.pos, w.normals),
@@ -3679,14 +3691,16 @@ fn build_glb(
             .map(|(k, uv)| {
                 let same = first.filter(|w| w.packed.uvs.get(k) == Some(uv));
                 same.map(|w| w.uvs[k]).unwrap_or_else(|| {
-                    push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, uv, "VEC2")
+                    let uv = merge::at_vertices(vertices, uv);
+                    push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &uv, "VEC2")
                 })
             })
             .collect();
         let tan_acc = packed.tangents.as_ref().map(|t| {
             let same = first.filter(|w| w.packed.tangents.as_ref() == Some(t));
             same.and_then(|w| w.tangents).unwrap_or_else(|| {
-                push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, t, "VEC4")
+                let t = merge::at_vertices(vertices, t);
+                push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
             })
         });
 
@@ -3698,9 +3712,19 @@ fn build_glb(
                 continue; // an empty primitive is invalid glTF
             }
             let idx_acc = first.and_then(|w| w.indices[si]).unwrap_or_else(|| {
+                let idx: Vec<u32> = match &own_merge {
+                    Some(m) => idx.iter().map(|&c| m.of[c as usize]).collect(),
+                    None => idx.clone(),
+                };
+                // 65535 is the restart value of a 16-bit list, so it is no index
+                let short = idx.iter().all(|&i| i < u32::from(u16::MAX));
                 let idx_off = bin.len();
-                for i in idx {
-                    bin.extend_from_slice(&i.to_le_bytes());
+                for &i in &idx {
+                    if short {
+                        bin.extend_from_slice(&(i as u16).to_le_bytes());
+                    } else {
+                        bin.extend_from_slice(&i.to_le_bytes());
+                    }
                 }
                 let idx_view = buffer_views.len();
                 buffer_views.push(serde_json::json!({
@@ -3708,9 +3732,13 @@ fn build_glb(
                     "target": 34963,
                 }));
                 accessors.push(serde_json::json!({
-                    "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
-                    "count": idx.len(),
+                    "bufferView": idx_view, "componentType": if short { 5123 } else { 5125 },
+                    "type": "SCALAR", "count": idx.len(),
                 }));
+                // the next view holds 4-byte numbers
+                while !bin.len().is_multiple_of(4) {
+                    bin.push(0);
+                }
                 accessors.len() - 1
             });
             indices[si] = Some(idx_acc);
@@ -3733,6 +3761,7 @@ fn build_glb(
         if p.first == Some(pi) {
             let w = share::Written {
                 packed,
+                merge: own_merge,
                 pos: pos_acc,
                 normals: nrm_acc,
                 indices,
