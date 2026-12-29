@@ -1,0 +1,5 @@
+d = shape {
+  part b = cube(1)
+  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)
+  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))
+}
