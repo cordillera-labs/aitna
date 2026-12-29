@@ -82,8 +82,10 @@ created from the exact commit. A separate GitHub-hosted runner downloads the
 actual published release asset through the GitHub Releases API, verifies its
 SHA256, installs it with APT, and exercises export + GLB structure validation.
 
-The release tag is cli-v0.1.0+git<commit>, so each published commit is
-identifiable. A pull request into main runs the tests, the parity gates and
+The release tag is cli-v<version>+git<commit>, so each published commit is
+identifiable. A release needs two things in the tree: a version in
+rust/aitna-cli/Cargo.toml that no release has, and the notes in
+packaging/release-notes/<version>.md. Without them the publish job stops. A pull request into main runs the tests, the parity gates and
 the GLB export only: it does not package, because nothing consumes that
 package. A pull request into releases/latest (a promotion) and a manual
 workflow run also package and install the .deb, without publishing. A pull

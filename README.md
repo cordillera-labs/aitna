@@ -242,7 +242,13 @@ and it moves with the part. For an image, the checker infers `srgb` or `linear` 
 
 ## Quickstart (Rust CLI)
 
-Download the Linux `amd64` `.deb` package from [GitHub Releases](https://github.com/cordillera-labs/aitna/releases) or build from `rust/`:
+On Linux `amd64`, download the `.deb` package from [GitHub Releases](https://github.com/cordillera-labs/aitna/releases) and install it:
+
+```bash
+sudo apt-get install ./aitna_*_amd64.deb
+```
+
+On another system, build it from source:
 
 ```bash
 cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
