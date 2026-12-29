@@ -26,8 +26,9 @@ pattern, an edge that a `smoothstep` makes, or whether anybody sees the detail a
    of three lamps at 45°, and the pixel takes the mean of that light. A grey surface with no
    slope sends back 0.5. A polished metal shows a slope more than this grey surface does.
 3. **The sizes.** A raster that loses more than the limit can take 2, 4 … times the side, up to 4096 × 2048.
-   `Atlas::grown` fills the raster: no texel gets longer than before, and each axis takes its room from the need of its
-   patterns.
+   `Atlas::grown` shrinks every texel by the same factor. The first form gave the room to the axis with the largest
+   need. A `scale:` noise repeats over the 6 mm of a plate too, so the four thin sides of `tread_plate` took
+   the whole of a raster of three times the bytes, and its top did not change in the picture.
 4. **The budget** (`raster_budget::spend`). Every material starts at its smallest size. The step that takes away the
    most loss for its share of the budget goes first. The share is that of the graphics memory or that of the
    file, whichever is larger. The bytes in the file come from four tiles of 48 × 48 texels of the
@@ -53,19 +54,25 @@ changed 21. For the 26 models that one of the two rules changes:
 
 | | `main` | First rule of #122 | This rule |
 |---|---|---|---|
-| Files | 71 MB | 102 MB | 81 MB |
-| Graphics memory | 477 MB | 1320 MB | 1069 MB |
+| Files | 71 MB | 102 MB | 86 MB |
+| Graphics memory | 477 MB | 1320 MB | 1187 MB |
 | Largest model | 69 MB | 235 MB | 107 MB |
 
 @@COMPARE@@
 
-The estimate of the bytes is close: 4.8 for 5.0 MB (`tread_plate`), 1.5 for 1.3 (`chipped_fire_extinguisher`), 3.5 for 3.5
+`tread_plate` is the model that the budget of the FILE holds. Its loss is 8.1 at 1024. A raster of 4096 × 2048 takes it
+to 3.7 and costs 24 MB in the file, so it gets 2048 × 2048: a loss of 6.2, and a file of 7.7 MB for 1.9 MB.
+
+The estimate of the bytes is close: 7.7 for 7.7 MB (`tread_plate`), 1.5 for 1.3 (`chipped_fire_extinguisher`), 3.5 for 3.5
 (`pattern_coupons`). For lines that repeat it can be several times too high, because a small tile
 does not show the repeat. Those files are small.
 
 ## What is open
 
 - **The three numbers are the user's.** A lower limit for game engines is a separate question.
+- **A viewer with no anisotropic filter** reads a coarser mip level on a face that it sees at an angle.
+  A texel that is much smaller than a pixel then gives a slightly softer line than one of the size of the
+  pixel. `tex_grain_probe` shows it from far; from near its larger raster is better.
 - **Roughness counts as a colour.** One step of roughness and one step of light have about the same
   weight on a metal. On a dull paint the eye sees less, so the rule can give too much there.
 - **A repeated tile (`uv:chart`) is not in the budget.** It follows its repeat frequency, up to 2048 px.

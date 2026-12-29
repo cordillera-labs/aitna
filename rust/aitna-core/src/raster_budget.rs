@@ -520,17 +520,19 @@ mod tests {
     }
 
     #[test]
-    fn a_larger_layout_never_makes_a_texel_longer() {
+    fn a_larger_layout_makes_every_texel_shorter() {
         let t = [square(0, 1.0, 0.0), square(1, 0.2, 2.0)].concat();
         let base = Atlas::layout(&t, &[4000.0, 9000.0], None, 1024);
-        let least = [4000.0 * base.scale, 9000.0 * base.scale];
-        // part 1 has a pattern along X only
-        let axes = [[1000.0, 300.0, 0.0], [5000.0, 0.0, 0.0]];
-        let next = Atlas::grown(&t, &axes, &least, 2048, 2048);
+        // Part 1 has a pattern along X only, and part 0 one that is tight along Y.
+        let axes = [[1000.0, 90_000.0, 0.0], [5000.0, 0.0, 0.0]];
+        let next = Atlas::grown(&t, &axes, &[4000.0, 9000.0], 2048, 2048);
         assert_eq!((next.size, next.rows), (2048, 2048));
         for (i, (a, b)) in base.texel.iter().zip(&next.texel).enumerate() {
-            assert!(b[0] <= 1.03 * a[0], "triangle {i}: {a:?} {b:?}");
+            assert!(b[0] <= 0.55 * a[0], "triangle {i}: {a:?} {b:?}");
         }
+        // both axes of part 0 shrink alike, and part 1 gives room away along Y
+        assert!((next.texel[0][0] - next.texel[0][1]).abs() < 1e-12);
+        assert!(next.texel[2][1] > 7.9 * next.texel[2][0]);
     }
 
     fn level(loss: f64, memory: u64, file: u64) -> Level {

@@ -2544,11 +2544,6 @@ impl SolidPlan {
                 levels: vec![level(&lay)],
                 layouts: vec![lay],
             };
-            let least: Vec<f64> = ask
-                .density
-                .iter()
-                .map(|d| d * row.layouts[0].scale)
-                .collect();
             let mut px = 2 * row.layouts[0].size;
             while row.levels.last().is_some_and(|l| l.loss > budget.loss)
                 && px <= texbake::FINE_MAX_PX
@@ -2556,13 +2551,11 @@ impl SolidPlan {
                 let mut lay = atlas::Atlas::grown(
                     &acc.tris,
                     &axes,
-                    &least,
+                    &ask.density,
                     px,
                     px.min(texbake::FINE_MAX_ROWS),
                 );
-                lay.pattern_held = lay.scale.min(1.0);
-                // the share of the full density, as for the smallest size
-                lay.scale *= need;
+                lay.pattern_held = (lay.scale / need).min(1.0);
                 row.levels.push(level(&lay));
                 row.layouts.push(lay);
                 px *= 2;

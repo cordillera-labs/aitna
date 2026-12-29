@@ -291,37 +291,29 @@ impl Atlas {
         Atlas::build(tris, density, None, max_px, max_rows, true)
     }
 
-    /// The largest layout of at most `px × rows` texels, as a sketch: `axes[p]` gives the
-    /// densities that the patterns of part `p` need, by axis, and no texel gets longer
-    /// than the density `least[p]` gives. The result has [`Atlas::scale`] relative to `axes`.
+    /// The largest layout of at most `px × rows` texels, as a sketch. `density[p]` is the
+    /// density of part `p` in the smaller raster and `axes[p]` the need of its patterns. Every
+    /// texel shrinks by the same factor, [`Atlas::scale`], so each face gains. An axis with no
+    /// pattern (`axes` is 0) gives its room away.
+    ///
+    /// The room does not follow the need of each axis. A `scale:` pattern repeats over the
+    /// thickness of a plate too, so its need on the thin sides is a hundred times that on the
+    /// top, and the thin sides took the whole of a larger raster.
     pub fn grown(
         tris: &[Tri],
         axes: &[[f64; 3]],
-        least: &[f64],
+        density: &[f64],
         px: u32,
         rows: u32,
     ) -> Atlas {
         // The layout only scales down, so ask for more than any raster holds.
         const FULL: f64 = 1e4;
-        let mut scale = 1.0f64;
-        let mut out = None;
-        // At the limit both axes shrink. Ask for more on the axis that is then too coarse,
-        // and the other one gives way.
-        for _ in 0..12 {
-            let ask: Vec<[f64; 3]> = axes
-                .iter()
-                .zip(least)
-                .map(|(k, l)| k.map(|k| if k > 0.0 { (FULL * k).max(l / scale) } else { 0.0 }))
-                .collect();
-            let next = Atlas::sketch(tris, &ask, px, rows);
-            let settled = next.scale >= 0.98 * scale;
-            scale = next.scale;
-            out = Some(next);
-            if settled {
-                break;
-            }
-        }
-        let mut out = out.expect("the loop runs");
+        let ask: Vec<[f64; 3]> = axes
+            .iter()
+            .zip(density)
+            .map(|(k, d)| k.map(|k| if k > 0.0 { FULL * d } else { 0.0 }))
+            .collect();
+        let mut out = Atlas::sketch(tris, &ask, px, rows);
         out.scale *= FULL;
         out
     }
