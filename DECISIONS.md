@@ -5652,6 +5652,18 @@ than exports."
 - The size of a texture atlas in an export follows the finest pattern on it. This is the default, and not
   only an option. The largest size and the cost for each asset are not ruled; the measurement comes first.
 
+## A composed texture on `normal:`, and the first brushed steel (RATIFIED by the user, 2026-12-29)
+
+The user: "Version B looks good enough to be the first material. Combined textures are acceptable, and
+it's perfectly reasonable to me. Like, that's the whole reason that we are unifying the field algebra,
+because doing a composed field is very straightforward and useful."
+
+- `normal:` accepts a composed texture, and reads it as the height of a bump.
+- Version B of the brushed steel is the first material of the standard library. Other metals follow.
+- The grade of that steel is the bar for the others. The user said that the brass "looks really low res
+  in comparison to that steel now".
+- The names in the library still wait for the blind eval that S6 asks for.
+
 ## Nested blends share one reach: rule C (RATIFIED by the user, 2026-12-29)
 
 The user: "The new shapes on the blending work look good. The blends should use the smooth version
