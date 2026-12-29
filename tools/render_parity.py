@@ -58,7 +58,7 @@ def main():
             raise SystemExit("render_parity: no `aitna` binary — "
                              "cd rust && cargo build --release -p aitna-cli")
         glb = os.path.join(o["out"], asset + ".glb")
-        why = P.export_glb(binary, o["file"], glb)
+        why, _ = P.export_glb(binary, o["file"], glb)
         if why:
             raise SystemExit(f"render_parity: the GLB export failed: {why}")
     pngs = P.render_pair(o["file"], glb, o["out"], views=o["views"], zoom=o["zoom"],

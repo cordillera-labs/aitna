@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "block",
+    "board"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/tex_wood_probe.aitna",
+  "shape": "tex_wood_probe",
+  "tier": "animation"
+}

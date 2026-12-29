@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     if not update and drift:
         print(f'{drift} golden(s) out of date — re-run with --update to apply.')
     print(f'{uptodate} up-to-date, {len(accepts)} ACCEPT fixtures total.')
-    return 0
+    return 1 if drift and not update else 0
 
 
 if __name__ == '__main__':

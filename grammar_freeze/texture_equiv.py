@@ -532,11 +532,16 @@ def build_tree(v, base_dir=None, notes=None, cache=None, depth=0):
     if tag == "TexOp":
         op, args = v.get("op") or "", v.get("args")
         arity = {"mix": 3, "smoothstep": 3, "clamp": 3, "remap": 3,
-                 "mul": 2, "add": 2, "sub": 2}.get(op)
+                 "mul": 2, "add": 2, "sub": 2, "phase": 2}.get(op)
         if arity is None:
             raise ValueError(f"unknown texture operation `{op}`")
         if not (isinstance(args, list) and len(args) == arity):
             raise ValueError(f"the texture operation `{op}` takes {arity} arguments")
+        if op == "phase":
+            leaf = build_tree(args[0], base_dir, notes, cache, depth + 1)
+            if leaf[0] != "leaf":
+                raise ValueError("the texture operation `phase` moves a pattern leaf")
+            return (op, leaf, build_tree(args[1], base_dir, notes, cache, depth + 1))
         if op in ("mix", "mul", "add", "sub"):
             return (op,) + tuple(build_tree(a, base_dir, notes, cache, depth + 1)
                                  for a in args)
@@ -758,6 +763,11 @@ def tree_cases() -> list[dict]:
          "expect_error": "the texture operation `smoothstep` needs lo ≠ hi"},
         {"name": "error_clamp_bound_not_a_number", "tree": _op("clamp", 0.5, 0, [1, 1, 1]),
          "expect_error": "the bounds of the texture operation `clamp` must be numbers"},
+        {"name": "error_phase_of_a_tree",
+         "tree": _op("phase", _op("mul", 0.5, _leaf("wave", 4)), 0.5),
+         "expect_error": "the texture operation `phase` moves a pattern leaf"},
+        {"name": "phase_2d", "tree": _op("phase", _leaf("rings", 4, [ca, cb]), _raw("noise", 3))},
+        {"name": "phase_2d_wave", "tree": _op("phase", _leaf("wave", 4), 0.25)},
         {"name": "error_mix_arity", "tree": {"$": "TexOp", "op": "mix", "args": [0, 1]},
          "expect_error": "the texture operation `mix` takes 3 arguments"},
         {"name": "error_jpeg",
@@ -799,7 +809,7 @@ def solid_cases() -> list[dict]:
     rules, a flat bbox axis, and trees."""
     ca, cb = [0.9, 0.2, 0.1], [0.05, 0.4, 0.7]
     cases = []
-    for pat in ("checker", "grid", "dots", "voronoi", "wave", "noise", "gradient"):
+    for pat in ("checker", "grid", "dots", "voronoi", "wave", "noise", "gradient", "rings"):
         cases.append({"name": f"solid_{pat}_scale", "tree": _leaf(pat, 3, [ca, cb]),
                       "solid": SOLID_BOX})
         cases.append({"name": f"solid_{pat}_pitch",
@@ -809,6 +819,30 @@ def solid_cases() -> list[dict]:
                       "solid": SOLID_BOX})
         cases.append({"name": f"solid_{pat}_flat_axis", "tree": _leaf(pat, 4),
                       "solid": SOLID_FLAT})
+    # `frame:` (plan §5.3): a tilted frame, both units, and the default one stated
+    s2, s3 = math.sqrt(0.5), math.sqrt(1 / 3)
+    tilted = [[0.03, -0.1, 0.2], [s3, s3, s3], [s2, -s2, 0.0]]
+    stated = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    for pat in ("checker", "grid", "dots", "voronoi", "wave", "noise", "gradient", "rings"):
+        for unit in ({"pitch": 0.07}, {"scale": 3}):
+            cases.append({"name": f"solid_{pat}_framed_{next(iter(unit))}", "solid": SOLID_BOX,
+                          "tree": {"$": "TextureDef", "pattern": pat, "colours": [ca, cb],
+                                   "frame": tilted, **unit}})
+    # `stretch:` and `phase:` (plan §5.5)
+    warp = _op("mul", 1.6, {**_raw("noise", 3), "pitch": 0.3, "stretch": 4.0, "frame": tilted})
+    for pat in ("wave", "rings"):
+        bands = {"$": "TextureDef", "pattern": pat, "pitch": 0.05, "colours": [], "frame": tilted}
+        cases += [{"name": f"solid_{pat}_phase_field", "solid": SOLID_BOX, "tree": _op("phase", bands, warp)},
+                  {"name": f"solid_{pat}_phase_number", "solid": SOLID_BOX,
+                   "tree": _op("phase", _leaf(pat, 3, [ca, cb]), 0.3)},
+                  {"name": f"solid_{pat}_phase_cut", "solid": SOLID_BOX,
+                   "tree": _mix(ca, cb, _op("smoothstep", _op("phase", bands, warp), 0.35, 0.9))}]
+    for pat, more in (("noise", {"stretch": 9.0, "frame": tilted}), ("noise", {"stretch": 0.4}),
+                      ("checker", {"stretch": 2.5}), ("wave", {"stretch": 3.0})):
+        cases.append({"name": f"solid_{pat}_stretch_{more['stretch']}", "solid": SOLID_BOX,
+                      "tree": {**_leaf(pat, 6, [ca, cb]), **more}})
+    cases.append({"name": "solid_framed_flat_axis", "solid": SOLID_FLAT,
+                  "tree": {**_leaf("wave", 4), "frame": stated}})
     noise = _raw("noise", 6)
     cases += [
         {"name": "solid_mix_two_leaves", "tree": _mix(_leaf("checker", 4, [ca, cb]),
@@ -851,6 +885,9 @@ def strip_cases() -> list[dict]:
         ("strip_two_pitches", _mix(pw(0.01), pw(0.02), 0.5), True),
         ("strip_three_pitches_of_one_length", _mix(pw(0.2 / 953), pw(0.2 / 77), pw(0.2 / 370)), True),
         ("strip_no_short_period_is_not", _mix(pw(0.0007), pw(0.00039117), 0.5), False),
+        ("strip_phased_wave_is_not", _op("phase", pw(0.01), 0.25), False),
+        ("strip_framed_wave_is_not", {**pw(0.01), "frame": [[0, 0, 0], [0, 0, 1], [0, 1, 0]]},
+         False),
         ("strip_with_an_image_is_not", _mix(pw(0.01), _img(_tiny_uri()), 0.5), False),
     ]
     return [{"name": n, "tree": t, "solid": SOLID_BOX, "strip": True, "expect_strip": e,

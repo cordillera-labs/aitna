@@ -434,6 +434,8 @@ pub(super) fn build_three_scene(
                 tiles: &mats.sets.tiles[..if textured { k_max } else { 0 }],
                 normal_set: &normal_set,
                 solid: &mats.solid,
+                shape: None,
+                first: None,
             },
         );
         triplanar.append(&mut packed.triplanar);
@@ -632,6 +634,8 @@ mod tests {
             part_id: id.into(),
             owner: None,
             mesh: Some(mesh),
+            shape: None,
+            first: None,
             normals: vec![[[0.0, -1.0, 0.0]; 3]],
             mats: None,
             error: None,

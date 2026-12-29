@@ -198,7 +198,7 @@ local swing plane, rotated to its compass position.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · a stretch drops it |
+| `Field` | `weld(g, fillet: r)` needs it (a `loft`, a `sweep` tube and each primitive have it) · `field(s)` adds it · a stretch drops it |
 | `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -334,8 +334,7 @@ hull      hull(a, b, c)  ·  hull([a, b, c])  ·  hull(…, flat: true)     the 
 
 `offset`/`round` are **sort-polymorphic, not field-gated** — offsetting one shape
 (B-rep Minkowski / 2-D contour / SDF `f(x)−d`) is native to every backend, so it
-works on a plain `cube` or a 2-D profile, not just field solids. (Only `smoothmin`
-is field-gated: a smooth-min of *two* fields is genuinely implicit-only.) `round(r)`
+works on a plain `cube` or a 2-D profile, not just field solids. `round(r)`
 fillets every edge (global `bevel`); `offset(-d)` insets; `shell(t)` hollows a Solid.
 **`offset` of a Surface keeps it a SHEET** (never slabs it — that's `thicken`): a flat
 region grows/shrinks its outline in its own plane, and a curved sheet (a swept
@@ -873,8 +872,14 @@ plate ∖ weld(holes)      fold: weld the pattern into one solid, then subtract
                          (x ∖ G with the group on the RIGHT errors → use weld)
 weld(parts)              ∪-fold a Group(Solid) → one Solid (non-convex; cf hull)
 weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
-smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two field solids — the join bulges
-                         (k = smoothness, NOT a radius; Field-gated; ≠ weld's fillet)
+smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bulges
+                         (k = smoothness, NOT a radius; ≠ weld's fillet). A stretched sphere is a
+                         good piece: `sphere(0.5) |> scale((1, 2, 1))`. Each solid is a legal operand,
+                         also a `loft`, a cut or a bevelled box, with no `field(…)` round it.
+                         `k` is a length: two flat faces join across a gap of up to `k/2`. For
+                         fingers that must not web, keep `k` below twice the gap. For more pieces,
+                         nest the calls: with one `k` they are ONE blend, and the order has no effect.
+                         Calls can have different `k`, and the form changes smoothly with each `k`.
                          For a merge of separate masses. A handle, a grip or a limb is ONE form along a
                          path: use `loft([a, b, c, …])` through its sections, or it gets lumps.
 bounds(g)                AABB box of a group → Solid (a fit/anchor handle)
@@ -1603,7 +1608,8 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # its default in every export, and the checker says so (W-ANIM-MATERIAL).
 # Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
 # Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
-# gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
+# gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded) ·
+# rings (growth rings about the NORMAL of `frame:`: 0 to 1 in each ring, then a sharp drop).
 # DIRECTION: a `wave` changes along ONE axis, the X of its texture space, so its bands
 # are slices of constant X (about `scale` bands across the region). Under uv:box (the
 # default) a pattern is SOLID: a field of the part's own position, the same in the
@@ -1618,6 +1624,24 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # (a wave to whole cycles). A fine `pitch:` wave on a large part stays sharp in the GLB.
 # So does a sum of waves whose pitches divide one length: `0.2 / 953`, `0.2 / 370` and
 # `0.2 / 77` give a brushed grain that repeats each 0.2 m. Add no `noise` to that sum.
+# `frame:` turns a SOLID pattern: the pattern changes along the NORMAL of the frame, and
+# the frame is in the part's own coordinates, like the pattern. It goes in `texture(…)`
+# and `pattern(…)`. Bands that lie flat, one every 2 cm:
+#   texture(pattern:wave, pitch:0.02, frame:frame(normal:(0,0,1)))
+# With `pitch:` the frame's origin moves the pattern too. With `scale:` only its directions
+# count. An image, a flat decal and a finish with `uv:chart` take no `frame:` or `stretch:`
+# (`E-ARG`): they are flat.
+# `stretch:25` makes a solid pattern 25 times LONGER along that normal: a fibre, a brush mark.
+# `phase:` moves the bands of a `wave` or of `rings` by a scalar field or a number, 1 for one
+# whole band (another pattern is `E-ARG`). A noise there makes the bands wander: wood, marble.
+# WOOD: the normal of ONE frame is the trunk. Each part cut from it shows its own grain, rings
+# on the end and long lines on a side. `remap(noise, -1, 1)` puts the noise about 0:
+let trunk: Frame = frame(origin:(0,0.3,-0.1), normal:(1,0,0))
+let wander: Texture = 1.6 * remap(pattern(noise, pitch:0.09, stretch:5, frame:trunk), -1, 1)
+let year: Texture = smoothstep(pattern(rings, pitch:0.008, frame:trunk, phase:wander), 0.35, 0.92)
+let fibre: Texture = smoothstep(pattern(noise, pitch:0.0016, stretch:30, frame:trunk), 0.42, 0.66)
+let oak: Material = material(roughness:0.5,
+  base_colour:mix((0.5,0.26,0.1), (0.2,0.08,0.03), mask:0.75 * year) * (1 - 0.5 * fibre))
 # LONG OR CURVED SURFACE (a road, a pipe, a hull): a solid pattern is one picture for the
 # whole part, so a grain of 10 cm on a road of 1 km is lost. `finish lane with:asphalt uv:chart`
 # on a loft, a sweep or a revolve repeats a small tile in metres. Use `pitch:`. The tile holds
@@ -1637,7 +1661,7 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # below); a Material takes no operator (E-SORT).
 # `pattern(kind, scale:8)` / `pattern(kind, pitch:0.01)` = the RAW [0,1] value of a
 # pattern, for a MASK. One positional kind word (same set as `pattern:` above); only
-# `scale:` OR `pitch:` after it (no `colours:`, no `range:` — those are `E-ARG`). It is
+# `scale:` OR `pitch:`, `frame:`, `stretch:` and `phase:` after it (no `colours:`, no `range:` — `E-ARG`). It is
 # `texture(pattern:kind, …, range:(0,1))`. Use it when you want the field itself.
 # `texture(pattern:wave, scale:8)` with no range is NOT the raw field: a colourless
 # checker/grid/dots/voronoi/wave defaults to the grey range (0.75, 0.18).
@@ -2138,7 +2162,7 @@ service_arm = shape {
 - bare `name = …` inside a shape → use `let` / `part` / `fn` (every binding states its role).
 - `let x: Solid = group([a, b])` → a `group` is a `Group`, not a `Solid`; use `: Group`, or `a ∪ b` to weld.
 - `surface f = planar on blob …` where `blob = smoothmin(…)` → a smoothed/field solid has **no Faces**; you can't select a face of it.
-- `extrude` on a non-`Planar` surface, `fill` on a non-`Closed` profile, `loft` of a closed loop *to* an open arc (profiles must agree), `smoothmin` on non-`Field` solids → capability errors.
+- `extrude` on a non-`Planar` surface, `fill` on a non-`Closed` profile, `loft` of a closed loop *to* an open arc (profiles must agree) → capability errors.
 - `joint j = hinge a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain rest: default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
 - `hinge` over a Path / `slide` over an `axis(…)` → the ladder is by sort: hinge rotates ABOUT an Axis (`axis(segment(…))`), slide moves ALONG a Path rail (`segment(…)`); a Frame serves either (pivot=origin, axis=normal).
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.
@@ -2176,7 +2200,7 @@ your declared parts don't line up the way you probably intended — *reconcile a
 intent*; no defect asserted, no fix prescribed: `N-MATERIAL-COUNT` a `finish` material
 list longer than its array, `N-FINISH-OVERRIDE` two finishes on the same target (later
 wins), `N-SINGLETON-ARRAY` a combinator `count:1`) › **style**
-`S-*` (taste — `S-BEVEL` chamfer, `S-SMOOTH`, `S-NAMEDARGS` name ≥3 positional
+`S-*` (taste — `S-BEVEL` chamfer, `S-NAMEDARGS` name ≥3 positional
 args, `S-CONSTS` use `pi`/`tau`/`euler`/`phi`, `S-ANNOTATE`, `S-NAMING`, `S-MAGIC`).
 warn+improve+notice are on by default and never block; improvements off with
 `--no-improve`; style is **opt-in** per rule or by profile (`--style=house`
