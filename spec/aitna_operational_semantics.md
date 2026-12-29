@@ -296,9 +296,21 @@ option that stays correct under `mirror` and non-uniform `scale`.
   · a group on the RIGHT (`x ∖ G`) is a FOLD, not a map ⇒ E-SORT (aggregate: `x ∖ weld(G)`)
   · a heterogeneous (non-Uniform) group ⇒ E-SORT
 
-Γ ⊢ a : Solid{…,Field}   Γ ⊢ b : Solid{…,Field}
-────────────────────────────────────────────────  smoothmin(a,b,k:_)  (Field-gated)
+Γ ⊢ a : Solid{…}   Γ ⊢ b : Solid{…}
+────────────────────────────────────────────────  smoothmin(a,b,k:_)  (any solid has a distance)
 Γ ⊢ smoothmin(a,b) : Solid{Field}                  (DROP Faces, Edges; k = smoothness)
+
+  Let d_i be the signed distance to piece i, negative inside. The solid is { x : B(x) ≤ 0 }:
+    B = min over w of  Σ w_i·d_i − (k/2)·(1 − Σ w_i²),   w_i ≥ 0, Σ w_i = 1
+  Two pieces give min(d₁, d₂) − h²k/4, with h = max(k − |d₁ − d₂|, 0)/k.
+  · nested calls with the SAME k are ONE blend of all their pieces, so the order has no effect
+  · with another k the pieces blend by the reach that both calls share, and the rest of the greater
+    k belongs to its own call. Let G(u) = ½(1 − Σ u_i²), v = w_a + w_b and m = min(k₁, k₂). Then
+    smoothmin(smoothmin(a, b, k: k₁), c, k: k₂) has
+      B = min over w of  Σ w_i·d_i − m·G(w_a, w_b, w_c) − (k₁−m)·v·G(w_a/v, w_b/v) − (k₂−m)·G(v, w_c)
+    A deeper tree has one such step between each two of its sorted k. So the solid is continuous
+    in each k
+  · each other operand gives the distance to its solid; a union of pieces gives the least d_i
 
 bevel : Solid{…,Edges} → Solid{Faces}              (CONSUMES Edges; error if no Edges)
         | Surface{Planar,Φ} → Surface{Planar,Φ}    (no effect: a region has no edge of a
@@ -1188,7 +1200,8 @@ axis of a wall) instead of the world-space `box`/`triplanar`/`generated` project
 the SAME χ_S the mount/placement consumers use, applied to loop UVs: a flat face/cap maps to
 the metric rectangle (§3.8's `metric=True` tier), a cylinder wall wraps `u` a full turn with
 `v` scaled by circumference so tiles stay square. Non-metric or non-analytic targets (tubes,
-boolean-made faces) fall back to `box` — never a silently sheared map. (A charted region has
+boolean-made faces) fall back to `box` — never a silently sheared map. On a part that has a
+loft, a sweep or a revolve, that fallback is the 2-D reading (*The metre tile*, § appearance). (A charted region has
 one chart; a `faces …` family textures per-face.)
 
 **Channel-valued textures** (step 4a) ride this substrate: `roughness`/`metallic` accept a
@@ -1316,8 +1329,8 @@ default frame. `F` is a `Frame` in the object space of the part, with origin `c`
 the bounding box, and `q_i = s/2` where `w_i ≤ 10⁻¹²`. So `c` has no effect with `scale:`.
 `stretch: h` with `h > 0` then divides the coordinate along the normal, `q_z := q_z / h`, so
 the field is `h` times longer along `n̂`. It takes the default frame when no `frame:` stands.
-`frame:` or `stretch:` on an image leaf is `E-ARG`, and so is a finish with `uv:chart` whose
-material reaches such a leaf: both read a 2-D coordinate. A value of another sort is `E-SORT`.
+`frame:` or `stretch:` on an image leaf is `E-ARG`. So is a finish with `uv:chart`, or of a
+flush decal, whose material reaches such a leaf: each reads a 2-D coordinate. A value of another sort is `E-SORT`.
 (`texbake::framed_coord`, `texfield.framed_coord`.)
 
 *The phase of a banded leaf.* `phase: f` on a `wave` or a `rings` leaf `l` is the operation
@@ -1410,6 +1423,18 @@ closes at `u = 1` and can pass `v = 1`. So the repeat must have no seam. For `no
 like squares side by side at the wrap. A `pitch:` leaf keeps its metric tile.
 (`texbake::TexSpec::for_chart`, `texfield.for_chart`.) A wall taller than its
 circumference repeats the cell every circumference, with no seam.
+
+*The metre tile.* A loft, a sweep and a revolve have no texture chart. When `uv:chart` names a
+part that has one of them anywhere in its value, or a region of such a part that has no chart,
+each procedural leaf takes the 2-D reading over the BOX projection, as an image leaf does there.
+The box projection drops the axis of the largest component of the face normal. A `pitch: p` leaf
+reads it in metres from the corner of the bounding box in texture space, and its tile repeats:
+8 cells for `noise`, `voronoi` and `dots`, 2 for `checker`, 1 for `grid`, one band for `wave`
+(`texbake::metric_tile`). A `scale:` leaf reads it over the bounding box. The pattern has a seam
+where the dropped axis changes. A `gradient` or `rings` with a `pitch:`, or a `pitch:` leaf
+inside a composed texture, has no tile, so the whole material keeps the solid reading, in which that pitch is
+metric (`finish::reads_tile`, `finish::holds_sheet`; `render.py::_reads_tile`, `_holds_sheet`).
+A `pitch:` leaf alone on a flat face or a cylinder wall reads the same metres.
 
 *The height of `normal:`.* The bump channel reads the luminance of the leaf as a height
 `h`. One unit of `h` is `R = BUMP_RELIEF_M` metres of relief (`texfield.BUMP_RELIEF_M`,
@@ -2630,6 +2655,10 @@ ordinary value expression, not only in a stamp body:
 - bare `S` = instantiate helper shape `S` with its default params
 - `S(args…)` = instantiate helper shape `S` with explicit param binding
 
+An argument is evaluated in the scope of the call. A default is evaluated in the scope of
+`S`: it reads the `let`s, the params (with the values that the call gives) and the file of
+`S`, and no name of the caller.
+
 Both forms evaluate to the same kind of value-level sub-assembly (`Group{rig}` if
 the helper has joints), and rigid pipes on top preserve that value-level rig:
 `S |> move (...) |> rotz a`. This is VALUE-level reuse, not a membership edge by
@@ -2868,7 +2897,6 @@ N-MATERIAL-COUNT  a `finish` material list longer than its array — trailing en
 N-FINISH-OVERRIDE two `finish` statements on the identical target — the later silently wins
 N-SINGLETON-ARRAY a replication combinator with a literal `count:1` — an array of one
 S-BEVEL      a hard-cornered solid with no chamfer — `|> bevel` (opt-in style)
-S-SMOOTH     a smooth/field blend vs the flat-shaded look (opt-in style)
 S-NAMEDARGS  a call with ≥3 positional args — name them (opt-in style)
 S-CONSTS     a literal ≈ π/τ/ℯ/φ — use the named constant (opt-in style)
 S-ANNOTATE   a non-obvious `let` with no sort annotation (opt-in style)
@@ -2876,7 +2904,7 @@ S-NAMING     a 1–2-char param/let/part name (opt-in style)
 S-MAGIC      a literal repeated 3+ times — extract a name (opt-in style)
 S-SQRT       `sqrt(x)` — use the `√x` shorthand (opt-in style)
 ```
-Style rules are opt-in individually or via a **profile**: `art` (bevel, smooth),
+Style rules are opt-in individually or via a **profile**: `art` (bevel),
 `house` (namedargs, consts, annotate, naming, magic), or `all`. Named math
 constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ` (bare `e` is deliberately a FREE
 author name), `phi`/`φ`, `plastic`, `supergolden`, `varpi`/`ϖ` (provisional —

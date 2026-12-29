@@ -26,6 +26,14 @@ inlined = shape {
 }
 """
 
+POS["smoothmin_takes_each_solid"] = """
+thing = shape {
+  let limb = sphere(0.5) |> scale((1, 2, 1))
+  let plate = cube((1, 1, 0.1)) |> bevel(0.02)
+  part b = smoothmin(limb, plate, k: 0.1)
+}
+"""
+
 POS["string_let_reused_for_image"] = """
 let logo: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"
 
@@ -2117,6 +2125,38 @@ thing = shape {
 }
 """)
 
+_ON_TOP = """
+x = shape {
+  let center2 = (0.2, 0.2)
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  part q = cube(0.2)
+  attach q to:top %s
+}
+"""
+NEG["E-ARG attach at:center is no pair (AF-60)"] = ("E-ARG", _ON_TOP % "at:center")
+NEG["E-ARG attach at: takes no number (AF-60)"] = ("E-ARG", _ON_TOP % "at:0.5")
+NEG["E-NAME a name in the at: of an attach (AF-60)"] = ("E-NAME", _ON_TOP % "at:(0.5, half)")
+NEG["E-NAME a name in the roll: of an attach (AF-60)"] = ("E-NAME", _ON_TOP % "at:(0.5, 0.5) roll:half")
+POS["attach at: a named pair (AF-60)"] = _ON_TOP % "at:center2"
+_NAMED_AXIS = """
+leg = shape {
+  part p = cube(0.1)
+  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))
+}
+x = shape {
+  param d: angle in 0..1 = 0
+  part a = leg()
+  part q = cube(0.1)
+  let f = frame(origin: (0, 0, 1), normal: (0, 1, 0))
+  let v = %s
+  %s
+}
+"""
+POS["a named direction of a frame is a hinge line (AF-54)"] = \
+    _NAMED_AXIS % ("f.normal", "joint k = hinge q to:v -> s = d")
+NEG["E-DOF a bare attach over a named axis port (AF-54)"] = (
+    "E-DOF", _NAMED_AXIS % ("a.pin", "attach q to:v"))
 NEG["E-CONSTR period must be positive"] = ("E-CONSTR", """
 thing = shape {
   param spin: angle in 0..tau = 0
@@ -2194,10 +2234,9 @@ thing = shape {
 }
 """)
 
-NEG["E-CAP smoothmin needs field"] = ("E-CAP", """
+NEG["E-SORT smoothmin of a flat shape (AF-239)"] = ("E-SORT", """
 thing = shape {
-  let plate = cube((1, 1, 0.1)) |> bevel(0.02)
-  part b = smoothmin(plate, plate, k: 0.1)
+  part b = smoothmin(sphere(1), quad(1, 1), k: 0.2)
 }
 """)
 
@@ -3519,11 +3558,6 @@ STYLE["chamfer hard solids (bevel)"] = ("bevel", "S-BEVEL", """
 thing = shape {
   part deck = cube((3, 3, 0.3))
   part col = box((-0.1, -0.1, 0), (0.1, 0.1, 1))
-}
-""")
-STYLE["flag smooth blends (smooth)"] = ("smooth", "S-SMOOTH", """
-thing = shape {
-  part b = smoothmin(sphere(0.6), sphere(0.5), k: 0.2)
 }
 """)
 STYLE["name positional args (namedargs)"] = ("namedargs", "S-NAMEDARGS", """

@@ -310,6 +310,12 @@ BOUNDARY = [
      "  finish b with: texture(pattern: noise, stretch: 0)\n}\n", "E-ARG"),
     ("stretch_under_a_chart", "let t = pattern(noise, pitch: 0.1, stretch: 4)\n"
      "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
+    ("frame_on_a_decal", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "E-ARG"),
+    ("frame_on_a_raised_mark", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n  emboss tag depth: 0.02\n"
+     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "CLEAN"),
     ("frame_under_a_chart", "let t = pattern(wave, pitch: 0.1, frame: frame(normal: (0, 0, 1)))\n"
      "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
     ("frame_of_an_image", "d = shape {\n  part b = cube(1)\n"
@@ -698,6 +704,15 @@ BOUNDARY = [
      "E-CONSTR"),
     ("endless_shape", "leg = shape {\n  part a = cube(1)\n  part b = leg() |> move((1, 0, 0))\n}\n",
      "E-CONSTR"),
+    # AF-54: a name of a member has the type of the member
+    ("attach_named_axis_port", "leg = shape {\n  part p = cube(0.1)\n  anchor pin = axis(segment((0, 0, 0), "
+     "(0, 0, 1)))\n}\nx = shape {\n  part a = leg()\n  part q = cube(0.1)\n  let v = a.pin\n  attach q to:v\n}\n",
+     "E-DOF"),
+    # AF-60: the names in `at:` and `roll:` of an `attach` resolve, and `at:` is a pair
+    ("attach_at_center", "x = shape {\n  part b = cube(1)\n  surface top = planar(normal: (0, 0, 1)) on b\n  part q = cube(0.2)\n  attach q to:top at:center\n}\n", "E-ARG"),
+    ("attach_at_number", "x = shape {\n  part b = cube(1)\n  surface top = planar(normal: (0, 0, 1)) on b\n  part q = cube(0.2)\n  attach q to:top at:0.5\n}\n", "E-ARG"),
+    ("attach_at_unknown", "x = shape {\n  part b = cube(1)\n  surface top = planar(normal: (0, 0, 1)) on b\n  part q = cube(0.2)\n  attach q to:top at:(0.5, half)\n}\n", "E-NAME"),
+    ("attach_roll_unknown", "x = shape {\n  part b = cube(1)\n  surface top = planar(normal: (0, 0, 1)) on b\n  part q = cube(0.2)\n  attach q to:top at:(0.5, 0.5) roll:half\n}\n", "E-NAME"),
     ("vec_slot_arity_box_min", "d = box(min:(0,0), max:(1,1,1))\n", "E-ARG"),
     # STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29): `scatter`'s
     # `scale:` is documented as a (lo, hi) PAIR — a 3rd+ component used to be
@@ -1297,7 +1312,9 @@ def build_artifacts() -> dict:
     artifact the reference itself refuses (corpus E-NAME guard, a BOUNDARY
     case, a module fixture); the caller diffs/writes only what this returns.
     """
-    files = sorted(glob.glob("aitna/**/*.aitna", recursive=True))
+    # the same set as `gen_conformance`: `aitna/environments/` is too large for the gates
+    files = sorted(f for f in glob.glob("aitna/**/*.aitna", recursive=True)
+                   if not f.startswith("aitna/environments/"))
 
     # 1. GUARD: the corpus must be E-NAME-clean, and 2. record each file's
     #    E-SORT/E-DOF verdict for the per-file EXPECT manifest.

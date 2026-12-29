@@ -198,7 +198,6 @@ pub fn expand_styles(styles: &[&str]) -> HashSet<String> {
             }
             "art" => {
                 out.insert("bevel".to_string());
-                out.insert("smooth".to_string());
             }
             "house" => {
                 for s in ["namedargs", "consts", "annotate", "naming", "magic", "sqrt"] {
@@ -1222,7 +1221,7 @@ impl Sem {
         self.check_travel_seg(body);
         // W-SEAT-TURN (`check_seat_turn`): the default `up` of a `pivot` turns the part.
         self.check_seat_turn(body);
-        // S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
+        // S-NAMING / S-ANNOTATE / S-SQRT / S-NAMEDARGS / S-CONSTS /
         // S-MAGIC (`check_style`, checker.py 1182, call site 892): opt-in style
         // conventions. Runs LAST in the driver, mirroring the reference. Every
         // code is `S-*`, so `err()`'s opt-in gate suppresses it under the default
@@ -1235,7 +1234,7 @@ impl Sem {
     }
 
     /// `check_style` (checker.py 1182) — the opt-in style-convention pass
-    /// (S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
+    /// (S-NAMING / S-ANNOTATE / S-SQRT / S-NAMEDARGS / S-CONSTS /
     /// S-MAGIC). Faithful port: bindings are checked for name length + missing
     /// annotation, then a single AST walk over every statement's defining
     /// expression (plus a coupled joint's `dof_expr`) fires the per-node style
@@ -1320,7 +1319,7 @@ impl Sem {
     }
 
     /// `_style_walk` (checker.py 1219) — the recursive per-node half of the style
-    /// pass: fires S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS and tallies literal
+    /// pass: fires S-SQRT / S-NAMEDARGS / S-CONSTS and tallies literal
     /// frequencies (`lit`) for the deferred S-MAGIC report. Recurses exactly like
     /// the reference's dataclass walk (pos/named values, then every child Expr —
     /// never a `Name` call head, which is a plain string in the reference model).
@@ -1344,15 +1343,6 @@ impl Sem {
                                 "S-SQRT",
                                 "use the √ shorthand for square root: `√x` or `√(…)` \
                                  (must sit directly against a number or `(`)."
-                                    .to_string(),
-                            );
-                        }
-                        if h == "smoothmin" {
-                            self.err(
-                                "S-SMOOTH",
-                                "smoothmin (field blend) conflicts with the flat-shaded \
-                                 low-poly look — prefer a hard boolean or a low-DOF \
-                                 primitive (DESIGN.md)."
                                     .to_string(),
                             );
                         }
@@ -4926,7 +4916,7 @@ impl Sem {
                     }
                 }
                 self.check_pitch_mapping(subject, material.as_ref(), uv.as_deref());
-                self.check_frame_mapping(material.as_ref(), uv.as_deref());
+                self.check_frame_mapping(subject, material.as_ref(), uv.as_deref());
                 // `check_finish` (4738): a `uv:` mode outside the closed delimiter
                 // set (box / triplanar / generated / chart) is E-DELIM. `uv` is a
                 // parsed keyword, not an expression — no inference needed.
@@ -5116,6 +5106,7 @@ impl Sem {
                                 by.as_ref(),
                             ) {
                                 self.lint_by_face_projection(Some(toe), by.as_ref(), Some(subject));
+                                self.check_attach_at(at.as_ref(), roll.as_ref());
                                 self.check_attach_dof(Some(toe), at.as_ref(), roll.as_ref());
                             }
                         }
@@ -5397,18 +5388,26 @@ impl Sem {
         }
     }
 
-    /// `_check_frame_mapping`: a leaf with `frame:` or `stretch:` is a field in space, and
-    /// `uv:chart` reads a pattern in 2-D, where neither has a meaning.
-    fn check_frame_mapping(&mut self, material: Option<&Expr>, uv: Option<&str>) {
-        let (Some(m), Some("chart")) = (material, uv) else { return };
+    /// `_check_frame_mapping`: a leaf with `frame:` or `stretch:` is a field in space.
+    /// `uv:chart` and a flush decal (a mark that no `emboss` or `engrave` raises) read a
+    /// pattern in 2-D, where neither has a meaning.
+    fn check_frame_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) {
+        let decal = matches!(&subject.kind, ExprKind::Name(n) if self.is_charted_binding(n)
+            && !self.shape_body.iter().flat_map(|b| b.iter()).any(|s| {
+                matches!(&s.kind, StmtKind::Relief { subject: raised, .. }
+                    if matches!(&raised.kind, ExprKind::Name(t) if *t == *n))
+            }));
+        let Some(m) = material.filter(|_| decal || uv == Some("chart")) else { return };
+        let (place, fix) =
+            if decal { ("a flat decal", "") } else { ("`uv:chart`", ", or use `uv:box`") };
         for key in ["frame", "stretch"] {
             if let Some(start) = self.pitch_leaf(m, 0, key) {
                 let at = crate::texdecode::position(self.root_src.as_deref(), start);
                 self.err(
                     "E-ARG",
                     format!(
-                        "the `{key}:` texture at {at} is a field in space, but `uv:chart` reads a \
-                         pattern along the surface. Remove `{key}:`, or use `uv:box`"
+                        "the `{key}:` texture at {at} is a field in space, but {place} reads a \
+                         pattern along the surface. Remove `{key}:`{fix}"
                     ),
                 );
                 return;
@@ -6107,6 +6106,12 @@ impl Sem {
         );
     }
 
+    /// The member (`f.normal`, `a.pin`) that the name stands for, or `None`
+    /// (`checker.py::_named_member`, AF-54): `to:v` has the type of `to:f.normal`.
+    fn named_member(&self, expr: &Expr) -> Option<Expr> {
+        Some(self.written(expr, false)).filter(|e| matches!(e.kind, ExprKind::Field(..)))
+    }
+
     /// `anchor_type` (checker.py 3287): the best-effort sort of an anchor target.
     /// A bound Name resolves through the symbol table; a `.port` field access
     /// resolves through role-name heuristics (`.rail`→Path, `.axis`→Axis, …); any
@@ -6114,7 +6119,10 @@ impl Sem {
     /// the reference's safety valve against a false E-DOF).
     fn anchor_type(&mut self, expr: &Expr) -> Option<Type> {
         match &expr.kind {
-            ExprKind::Name(id) => self.lookup(id).map(|(_, ty)| ty),
+            ExprKind::Name(id) => match self.named_member(expr) {
+                Some(member) => self.anchor_type(&member),
+                None => self.lookup(id).map(|(_, ty)| ty),
+            },
             ExprKind::Field(base, name) => {
                 // a DECLARED port read off a local instance resolves to its
                 // declaration's sort — naming a Frame port `rail` must not re-sort
@@ -6305,9 +6313,10 @@ impl Sem {
             _ => None,
         })?;
         // unwrap pipes: `X() |> move(…)` — ports ride pipes.
-        let mut e = value;
+        let lets = letmap(body); // `let v = leg()`, `part a = v`
+        let mut e = follow(value, &lets);
         while let ExprKind::Pipe(l, _) = &e.kind {
-            e = l;
+            e = follow(l, &lets);
         }
         let head = match &e.kind {
             ExprKind::Name(h) => Some(h.as_str()),
@@ -6328,6 +6337,20 @@ impl Sem {
             return None;
         }
         crate::types::dim(&ty.sort)
+    }
+
+    /// `_check_attach_at`: each name of `at:` and `roll:` resolves, and `at:` is a pair.
+    fn check_attach_at(&mut self, at: Option<&Expr>, roll: Option<&Expr>) {
+        if let Some(at) = at {
+            let word = matches!(&at.kind, ExprKind::Name(w)
+                if matches!(w.as_str(), "center" | "centre") && self.lookup(w).is_none());
+            if word || !matches!(self.infer(at).sort.as_ref(), VEC | ANY) {
+                self.err_at(at.span, "E-ARG", crate::vocab::ATTACH_AT.into());
+            }
+        }
+        if let Some(roll) = roll {
+            self.infer(roll);
+        }
     }
 
     /// `check_attach` (3820) — the DOF-by-dimension accounting: 3-D → E-SORT (a
@@ -9658,12 +9681,18 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "smoothmin" => {
-                let a = self.parg(pos, 0);
-                self.parg(pos, 1);
-                self.infer_named_and_clauses(named, clauses, &[]);
-                if a.sort == SOLID && !a.has(FIELD) {
-                    self.err("E-CAP", "smoothmin needs Field operands".into());
+                // each solid has a distance, so no capability is necessary; a flat shape or
+                // a path has no inside
+                let ab = [self.parg(pos, 0), self.parg(pos, 1)];
+                if ab.iter().any(|o| o.sort == SURFACE || o.sort == PATH) {
+                    self.err(
+                        "E-SORT",
+                        "smoothmin blends two solids, and a flat shape or a path has no \
+                         inside: write `extrude(h)` or `thicken(t)` first"
+                            .into(),
+                    );
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 t(SOLID, &[FIELD])
             }
             "fuse" => {
@@ -9738,6 +9767,12 @@ impl Sem {
                     let ptt = self.infer(p);
                     if first.is_none() {
                         first = Some(ptt);
+                    }
+                }
+                // `let v = [a, b]`: the type of `v` is the group of its items (AF-25)
+                if let ([p @ Expr { kind: ExprKind::Name(_), .. }], Some(ty)) = (pos, &first) {
+                    if matches!(self.written(p, false).kind, ExprKind::List(_)) {
+                        return Some(ty.clone());
                     }
                 }
                 group_of(first.unwrap_or_else(|| Type::new(ANY)), &[])

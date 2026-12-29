@@ -1,0 +1,85 @@
+# A clay study of the standing hind leg of a big cat, cut flat at the hip.
+# Units are metres. The cat faces +X, so the Z of the leg is in the XZ plane.
+
+cat_hind_leg = shape {
+  param hip_height: distance in 0.7..0.82 = 0.8
+
+  let clay: Material = material(base_colour: (0.36, 0.17, 0.09), roughness: 0.85)
+
+  # An elliptical cross-section: half_depth is fore-aft, half_width is sideways.
+  fn oval(half_depth: distance, half_width: distance): Surface =
+    disc(1.0) |> scale((half_depth, half_width, 1.0))
+
+  # A stretched ball with three half-lengths.
+  fn lobe(half_x: distance, half_y: distance, half_z: distance): Solid =
+    sphere(1.0) |> scale((half_x, half_y, half_z))
+
+  # The heavy, flat thigh runs forward and down. It starts above the hip cut.
+  let thigh: Solid = field(loft([
+    oval(0.125, 0.070) |> move((-0.030, 0, 0.840)),
+    oval(0.140, 0.078) |> roty(-0.25) |> move((0.010, 0, 0.740)),
+    oval(0.118, 0.070) |> roty(-0.40) |> move((0.062, 0, 0.645)),
+    oval(0.084, 0.056) |> roty(-0.44) |> move((0.110, 0, 0.560)),
+    oval(0.062, 0.049) |> roty(-0.44) |> move((0.145, 0, 0.485))
+  ]))
+
+  let knee: Solid = lobe(0.064, 0.050, 0.062) |> move((0.143, 0, 0.475))
+
+  # The slim lower leg runs back and down to the heel joint.
+  let shank: Solid = field(loft([
+    oval(0.058, 0.047) |> roty(0.93) |> move((0.145, 0, 0.480)),
+    oval(0.054, 0.043) |> roty(0.93) |> move((0.076, 0, 0.428)),
+    oval(0.040, 0.034) |> roty(0.93) |> move((0.007, 0, 0.376)),
+    oval(0.030, 0.027) |> roty(0.93) |> move((-0.062, 0, 0.324)),
+    oval(0.030, 0.029) |> roty(0.93) |> move((-0.128, 0, 0.275))
+  ]))
+
+  # The calf muscle sits behind the top of the lower leg.
+  let calf: Solid = lobe(0.092, 0.043, 0.048)
+    |> roty(-0.644)
+    |> move((0.040, 0, 0.434))
+
+  # The tendon goes from the calf to the point of the heel.
+  let tendon: Solid = field(sweep(disc(0.015)) along (catmull([
+    (0.020, 0, 0.443), (-0.060, 0, 0.368), (-0.146, 0, 0.290)
+  ])))
+
+  let heel: Solid = lobe(0.035, 0.030, 0.035) |> move((-0.136, 0, 0.277))
+
+  # The long foot goes almost straight down.
+  let long_foot: Solid = field(loft([
+    oval(0.037, 0.032) |> roty(-0.22) |> move((-0.128, 0, 0.280)),
+    oval(0.033, 0.031) |> roty(-0.22) |> move((-0.113, 0, 0.213)),
+    oval(0.032, 0.035) |> roty(-0.22) |> move((-0.098, 0, 0.145)),
+    oval(0.041, 0.048) |> roty(-0.22) |> move((-0.083, 0, 0.075))
+  ]))
+
+  let paw_pad: Solid = lobe(0.084, 0.070, 0.050) |> move((-0.052, 0, 0.042))
+
+  # Four rounded toes. The two middle toes reach farther forward.
+  let toe_outer_right: Solid = lobe(0.036, 0.019, 0.028) |> move((0.012, -0.052, 0.025))
+  let toe_inner_right: Solid = lobe(0.040, 0.019, 0.031) |> move((0.032, -0.018, 0.028))
+  let toe_inner_left: Solid = lobe(0.040, 0.019, 0.031) |> move((0.032, 0.018, 0.028))
+  let toe_outer_left: Solid = lobe(0.036, 0.019, 0.028) |> move((0.012, 0.052, 0.025))
+
+  # Blend the leg masses widely. Blend the toes tightly, so that they stay apart.
+  let upper_leg: Solid = smoothmin(thigh, smoothmin(knee, shank, k: 0.035), k: 0.035)
+  let lower_leg: Solid = smoothmin(calf, smoothmin(tendon, heel, k: 0.022), k: 0.022)
+  let leg_mass: Solid = smoothmin(upper_leg, lower_leg, k: 0.022)
+  let leg_and_foot: Solid = smoothmin(leg_mass, long_foot, k: 0.025)
+  let with_paw: Solid = smoothmin(leg_and_foot, paw_pad, k: 0.025)
+  let clay_form: Solid = smoothmin(
+    with_paw,
+    smoothmin(
+      smoothmin(toe_outer_right, toe_inner_right, k: 0.004),
+      smoothmin(toe_inner_left, toe_outer_left, k: 0.004),
+      k: 0.004),
+    k: 0.008)
+
+  # Cut the hip flat at the top, and the sole flat on the ground.
+  part leg = (clay_form
+    ∩ halfspace(normal: (0, 0, -1), at: (0, 0, hip_height))
+    ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0)))
+
+  finish leg with: clay
+}

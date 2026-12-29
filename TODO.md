@@ -209,17 +209,6 @@ design. (3) Give a library material detail at each scale, from the shape of a st
 (4) Filter the pattern itself to the size of the texel, and do not only add samples.
 (5) Report the texel size of each part in the export, and warn when a pattern is finer than it.
 
-## 2026-12-29 — IDEA for the Variants drawer: the number of designs in a file
-
-Alex proposed this: each model is a generator, so the drawer can say how many designs it holds.
-Count exactly: multiply the sizes of the domains of the choice, `bool`, `count` and `index` params
-of the main shape. Do not turn a continuous param into a number: name how many sliders there are.
-`night_runner.aitna` gives 3·5·4·4·4·4·3·3·4 = 138,240 designs, and 13 sliders on each one.
-
-Three limits. A `where` clause removes combinations, so count what it admits, or say "up to". Two
-settings can give one form (a spoke count on a wheel with no spokes), so the number counts
-settings. A param of a joint, for example `pace`, is a pose and not a design: leave it out.
-
 ## 2026-12-29 — QUEUED for after release 0.2.0: organic form, in four steps
 
 The user ruled the order. The heads are `smoothmin(a, b, k:)`, `weld(…, fillet:)` and
@@ -239,43 +228,12 @@ the other steps here.
 
 `W-LEAN` (DECISIONS). Open: the design of a `travel` on a surface, which carries the normal of the road.
 
-### Step 1 — one field for one blend, and two checker defects
+### BUILT: step 1, one field for one blend, and step 2, the eval of `superfrustum`
 
-- **The export is slow.** `coral_heatsink` takes 36 s, and 99 % of it is the `sdf` stage
-  (10 calls, measured with `--timings` at 9998b370 on a loaded 4-core machine).
-- **Each blend samples a mesh.** `rust/aitna-core/src/sdf.rs` makes a mesh from the grid
-  after each operation, and the next operation makes a grid from that mesh. So the grid
-  error can grow with the depth, and a thin tip shows bumps.
-- **The proposal:** evaluate the tree of blends as one function, with an exact distance
-  for each primitive and a grid only for an operand that has none. Then extract the
-  surface one time. Measure the time, the error against the exact surface, and the thin
-  tips. The meshes move, so the goldens and the tolerance need a review.
-- **A stretched sphere is refused.** `smoothmin(sphere(0.5) |> scale((1, 2, 1)), b, k: 0.1)`
-  is `E-CAP`, and `field(…)` round the operand is the way out. It is the most usual
-  organic piece. Accept it, or name `field(…)` in the message.
-- **`S-SMOOTH` tells an author not to use `smoothmin`** because of a flat low-poly look.
-  Aitna has no house style. Retire the hint.
-
-### Step 2 — is `superfrustum` a good primitive for organic form?
-
-`superfrustum` is a reserved word that no kernel builds (`E-UNBUILT`). The question is
-if an author makes better organic models with it. `loft([...])` is good for a form along
-one path. It does not merge one form into another, as a shoulder into a torso.
-`smoothmin` merges, but its present operands are poor pieces for a limb or a handle. In
-eval round r53 an author built a saw handle from blended spheres, and the result was
-lumps.
-
-1. Build it in both kernels, on an experiment branch: a `Solid{Field}` that `smoothmin`
-   takes. Give each parameter a plain name and most of them a default, for example
-   `superfrustum(width: 0.1, depth: 0.06, height: 0.3, taper: 0.6, bend: 0.2, roundness: 0.8)`.
-   These names are a proposal, not a ruling. Source: *Residual Primitive Fitting of 3D
-   Shapes with SuperFrusta* (Ganeshan et al., 2025).
-2. Run a blind eval (`aitna-eval`) with two groups: one cheatsheet with the primitive, and
-   one without it. The briefs are the same: a saw handle, a hand, a horned skull and an
-   animal leg. Use more than one author for each brief and group.
-3. Compare the renders blind, and count how many authors used the primitive without a hint.
-4. The user decides from the renders. If the models are not clearly better, or the authors
-   use `loft` with equal results, the word stays reserved.
+DECISIONS, "A tree of soft operators is one function". `coral_heatsink` exports in 1.7 s, and it took
+34.5 s. `superfrustum` stays reserved (DEFERRED). Open: if `weld(…, fillet:)` takes each solid, which
+waits for a ruling, and the ring that a blend makes on a straight limb. Both are in
+[agent-plans/2026-12-29-soft-form-one-field.md](agent-plans/2026-12-29-soft-form-one-field.md) §4.
 
 ### Step 3 — posed form as one exact function
 

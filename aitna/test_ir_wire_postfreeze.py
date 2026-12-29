@@ -1160,11 +1160,12 @@ def check_version_gate() -> int:
     refuses a 4.x wire. The 6.0 release (`W-ZFIGHT` Part 2) made the value
     layer exact and changed the meaning of `Xf` (a `Mat4` writes its chain), so
     a 6.0 reader refuses a 5.x wire. The 7.0 release added the node `LoftN`,
-    which a 6.0 reader cannot draw. The major gate turns each into a
+    which a 6.0 reader cannot draw. The 8.0 release gave a pattern a frame, `rings`
+    and `phase`, which a 7.0 reader draws wrong. The major gate turns each into a
     refusal."""
     fails = 0
-    if ir.IR_MAJOR != 7 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 7.0 (the node `LoftN`), "
+    if ir.IR_MAJOR != 8 or ir.IR_MINOR != 0:
+        print(f"  FAIL  version: the shipped wire is 8.0 (patterns in a frame), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):

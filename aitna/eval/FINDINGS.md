@@ -2674,6 +2674,48 @@ third.
   The scene-linear note is in the cheatsheet now; authors still write
   display-like values. Watch in the next round.
 
+## Round r52 — `hull` over any set of points, and `flat: true`
+
+2026-12-28, on PR #87. The round tests whether an author finds `hull` for a flat outline
+and for a solid, and whether an author writes `flat: true` where the text cannot show the
+plane. The briefs name no construct. Eight Sonnet authors read only the cheatsheet and wrote
+once. The first six briefs never needed `flat: true`, so two more briefs followed.
+
+| asset | valid | reached for | look |
+|---|---|---|---|
+| rocker_link | ✅ | `hull([disc, disc \|> move])`, two discs cut out, `extrude` | ✅ tangent sides, two holes |
+| height_adjustable_perch | ✅ | the pill in z = 0, then `extrude` and a `slide` joint | ✅ |
+| raked_trail_sign | ✅ | the pill in z = 0, then `extrude`, `rotx`, `move` | ✅ the board lies on slanted post tops |
+| garden_rock_pair | ✅ | `hull` of 18 and of 13 points | ✅ flat facets, two shapes |
+| ridge_tent | ✅ | `hull` of six points, four heights and lengths from `param`s | ✅ |
+| flight_case_soft | ✅ | `cube \|> round`, which is the better tool here | ✅ at rest; the folded handle enters the lid (`W-CLASH`) |
+| link_plate_set | ✅ | `hull([s, s \|> move], flat: true)` in a `fn` with a `Surface` argument | ✅ |
+| shade_sail | ✅ | `hull([a, b, c], flat: true) \|> thicken`, three heights from `param`s | ✅ the cloth meets the tops at other heights too |
+
+**8 of 8 are valid and look right. No author misused `hull`.** Seven authors used it. All
+seven wrote the list form, and none wrote `hull(a, b)`. Both authors who needed `flat: true`
+wrote it on the first try. Both kernels give the same meshes for the last two assets.
+
+### What the authors had to guess (docs, fixed)
+
+- **`flat: true` outside a slot.** The text showed it only for a height from a `param`. The two
+  authors inferred that it holds for a `Surface` argument and for a tilted triangle. The
+  cheatsheet now says so.
+- **The front of a flat hull.** The sail author did not know on which side `thicken` adds the
+  cloth. The cheatsheet now says that the front looks up.
+- **Points inside the hull.** The rock author did not know if they are an error. They have no
+  effect, and the cheatsheet now says so.
+- **The radius of `ngon`.** It goes to the corner. The cheatsheet now says so.
+
+### Smaller findings, not changed
+
+- `flight_case_soft` is in `eval-rounds/r52/` and not in the corpus. Its source is valid, but the
+  handle enters the lid when it folds. That is an error of the author.
+- The review warns `W-OVERLAP` where the tilted cloth cuts the rim of a pole. The warning is
+  correct: a flat pole top cannot fit a tilted sheet.
+- Authors asked for the length unit, for a radius limit of `round` on a solid, and for a
+  telescoping fit that the review accepts. None of these is about `hull`.
+
 ## Round r53 — features that no committed model uses
 
 2026-12-28, on `main` at c622f106. The user asked: "refer to old evals to see if they were
@@ -2785,3 +2827,41 @@ gives `W-CUT-MISS` (AF-219).
 **What the authors had to guess**, now in the cheatsheet: a `group` of edges is a selector, with ranges in it;
 "wide" in the stop rule is the `radius:`; two cuts of different sizes go in a chain, when their edges do not meet.
 `porch_post` moved its range in by the length of the stop, so that the square end keeps its full 0.4 m.
+
+## Round r55 — organic form, with and without `superfrustum` (2026-12-29)
+
+Surface under test: the reserved word `superfrustum` as a real primitive (an experiment branch, both
+kernels), and the new kernel of `smoothmin`. Four briefs, two groups, two cold authors for each brief
+and group: 16 programs, one shot each. Authors 1 and 3 had a cheatsheet with the primitive, authors 2
+and 4 had one without it. No brief names a construct. The sources are in `eval-rounds/r55/`.
+
+| Measure | with | without |
+|---|---|---|
+| programs that check and build | 8 of 8 | 7 of 8 (`ram_skull`, `E-SORT`: a mixed `weld`) |
+| authors who used the primitive with no hint | 2 of 8 programs, one call each (the snout of the skull) | — |
+| blind judge, "a good model of the brief", mean of the programs that build | 6.6 | 6.1 |
+| blind judge, "one organic surface" | 6.3 | 6.0 |
+| the skull alone, where the primitive was used: model, flow | 7, 5.5 | 7, 6 (one program) |
+
+**Headline.** The primitive is not the reason for a good form. All 16 authors built the limbs with
+`loft([…])` through posed sections and merged them with `smoothmin` or `weld(…, fillet:)`. Six of the
+eight programs of the first group do not use the primitive at all. One judge gave
+the scores from small renders, so a difference of 1 point has no meaning.
+
+**The defect of the round.** 12 of 16 authors wrote `field(…)` round an operand. The checkers accept
+it, and no kernel built it, so each of those parts was lost. Both kernels build it now, as the same
+solid. The cause is in the cheatsheet: it said that `smoothmin` needs `Field`, and it did not say
+which solids have it. The entry now says that each solid is a legal operand, and what `k` measures.
+
+**A second defect.** A cut after a blend was refused in three programs ("a directed edge is used
+twice"). The new extraction shared one vertex between two sheets of a thin form. It is fixed in both
+kernels (RESEARCH, ONE_VERTEX_PER_SHEET). The scores are from the fixed kernel.
+
+**Gaps that stay open.**
+
+- All four hands have a band across the knuckles, where the fingers start inside the palm.
+- No spelling gives a closed `loft`. Four of four saw handles are an open loft plus a separate grip.
+- No spelling gives a tube with a changing width along a curve. Each horn is a `loft` of discs that the
+  author turned by hand. This is the "scale of a sweep as a function of the position" of the TODO.
+- The end of a `loft` is flat. Each finger tip is a separate sphere.
+

@@ -38,10 +38,15 @@ from . import geo as G
 
 BAKE_UV = "aitna_bake"
 CHART_UV = "aitna_chart"
+BOX_UV = "aitna_box"            # the box projection over the bounding box of the part
+METRE_UV = "aitna_metre"        # the box projection in metres
 MARGIN = 4                      # `atlas::MARGIN`
 MIN_PX = 256                    # `atlas::MIN_PX`
 SUBSAMPLES = 2                  # `atlas::SUBSAMPLES`
 AUTO_MAX_PX = 1024              # `texbake::AUTO_MAX_PX`
+AUTO_HOLD = 0.25                # `texbake::AUTO_HOLD`
+EDGE_HOLD = 0.5                 # `texbake::EDGE_HOLD`
+FINE_MAX_PX = 4096              # `texbake::FINE_MAX_PX`
 TILE_PX = 256                   # `texbake::PX`
 DECAL_MARGIN = 1.25             # `finish::DECAL_MARGIN`
 CHUNK = 1 << 18                 # points per numpy evaluation
@@ -160,6 +165,9 @@ def auto_resolution(spec) -> int:
     per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
            "voronoi": 40.0, "rings": 48.0}.get(spec["kind"], 28.0)
     need = max(math.ceil(spec["scale"] * per), TILE_PX)
+    fine = need * (EDGE_HOLD if spec["kind"] in ("checker", "dots", "grid") else AUTO_HOLD)
+    if fine > AUTO_MAX_PX:          # 1024 cannot hold it: a larger tile
+        return 1 << math.ceil(math.log2(int(min(fine, FINE_MAX_PX))))
     n = int(min(need, AUTO_MAX_PX))
     p = 1
     while p < n:
@@ -287,7 +295,44 @@ def chart_socket(nt, value, kind, bdir, load_image, record):
     decode = "srgb" if kind == "colour" else "linear"
     # each procedural leaf takes a period of the whole unit cell, so the
     # repeat shows no seam (`texbake::TexSpec::for_chart`)
+    if isinstance(value, G.TextureDef) and not value.image and metric_spec(value):
+        # a `pitch:` leaf keeps its metric tile, in the metres of the box projection
+        return tile_socket(nt, value, kind, bdir, load_image, record)
     node_tree = TF.chart_tree(tree_of(value, bdir, load_image, decode))
+    return _tile_image(nt, node_tree, kind, CHART_UV, record).outputs["Color"]
+
+
+def metric_spec(t):
+    """The kernel of a plain `pitch:` leaf on its seamless tile
+    (`texbake::metric_tile`), or None: a leaf with no `pitch:`, a `gradient` or `rings`."""
+    spec = TF.spec_of(_leaf_dict(t))
+    return spec if spec["tile_m"] is not None else None
+
+
+def tile_socket(nt, value, kind, bdir, load_image, record):
+    """A channel under `uv:chart` on a surface that has no chart: the 2-D reading over
+    the BOX projection, as an image leaf there. A plain `pitch:` leaf is its metric
+    tile, repeated each `tile_m` metres. Any other value is baked once over the
+    bounding box of the part. `write_box_uvs` writes the two UV maps. Returns the
+    colour socket of the image."""
+    spec = metric_spec(value) if isinstance(value, G.TextureDef) and not value.image else None
+    if spec is None:
+        node_tree = tree_of(value, bdir, load_image, "srgb" if kind == "colour" else "linear")
+        return _tile_image(nt, node_tree, kind, BOX_UV, record).outputs["Color"]
+    node = _tile_image(nt, ("leaf", spec), kind, METRE_UV, record)
+    link = node.inputs["Vector"].links[0]
+    uv = link.from_socket
+    nt.links.remove(link)
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    s = 1.0 / spec["tile_m"]
+    mapping.inputs["Scale"].default_value = (s, s, 1.0)
+    nt.links.new(uv, mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
+    return node.outputs["Color"]
+
+
+def _tile_image(nt, node_tree, kind, uv_map, record):
+    """The node of an image of the unit cell of `node_tree`, repeated through `uv_map`."""
     px = tile_px(node_tree)
     ss = 1 if px >= 1024 else 2
     idx = (np.arange(px * ss) + 0.5) / (px * ss)
@@ -301,8 +346,45 @@ def chart_socket(nt, value, kind, bdir, load_image, record):
     img = _new_image(f"aitna_tile_{kind}", px, kind == "colour")
     _write_image(img, c)
     gradient = node_tree[0] == "leaf" and node_tree[1]["kind"] == "gradient"
-    node = _image_node(nt, img, CHART_UV, "EXTEND" if gradient else "REPEAT", record)
-    return node.outputs["Color"]
+    return _image_node(nt, img, uv_map, "EXTEND" if gradient else "REPEAT", record)
+
+
+def write_box_uvs(objs):
+    """Write the box projection of each part that has a tile material, one time for each
+    mesh: `aitna_box` over its bounding box (`texbake::box_uv`) and `aitna_metre` in
+    metres from the corner of that box (`texbake::metric_box_uv`)."""
+    for ob in objs:
+        if ob.type != "MESH" or ob.data is None:
+            continue
+        me = ob.data
+        wants = {n.uv_map for m in me.materials if m is not None and m.node_tree is not None
+                 for n in m.node_tree.nodes if n.type == "UVMAP"} & {BOX_UV, METRE_UV}
+        if not wants or not len(me.polygons):
+            continue
+        _co, tex = _positions(me)
+        lo, span = _tex_frame(ob, tex)
+        lo, span = np.asarray(lo, dtype=float), np.asarray(span, dtype=float)
+        loop_vert = np.empty(len(me.loops), dtype=np.int64)
+        me.loops.foreach_get("vertex_index", loop_vert)
+        at = tex[loop_vert]
+        axes = np.empty((len(me.loops), 2), dtype=np.int64)
+        for p in me.polygons:
+            axis = _group(_newell(at[p.loop_start:p.loop_start + p.loop_total]))[0]
+            axes[p.loop_start:p.loop_start + p.loop_total] = [(1, 2), (0, 2), (0, 1)][axis]
+        flat = span <= 1e-12
+        for name in sorted(wants):
+            g = at - lo
+            if name == BOX_UV:
+                g = np.where(flat, 0.5, g / np.where(flat, 1.0, span))
+            uvl = me.uv_layers.get(name) or me.uv_layers.new(name=name)
+            uvl.data.foreach_set("uv", np.take_along_axis(g, axes, axis=1)
+                                 .astype(np.float32).ravel())
+
+
+def _newell(ring):
+    """The area normal of a polygon ring."""
+    a = ring - ring[0]
+    return np.cross(a, np.roll(a, -1, axis=0)).sum(axis=0)
 
 
 def footprint_socket(nt, value, kind, uv_name, decal, bdir, load_image, record):
@@ -562,6 +644,20 @@ def _tex_frame(ob, tex):
     return lo, span
 
 
+def _positions(me):
+    """`(co, tex)`: the vertex positions of a mesh, and its texture-space positions."""
+    nv = len(me.vertices)
+    co = np.empty(nv * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(nv, 3)
+    a = me.attributes.get("aitna_tex")
+    if a is None or a.domain != "POINT" or len(a.data) != nv:
+        return co, co
+    tex = np.empty(nv * 3)
+    a.data.foreach_get("vector", tex)
+    return co, tex.reshape(nv, 3)
+
+
 def bake_pending(objs, pixels=True):
     """Bake every pending SOLID image on the polygons that carry it: lay out one
     atlas per material (and its decal copies), write the `aitna_bake` UV map on
@@ -588,17 +684,7 @@ def bake_pending(objs, pixels=True):
             if not slots:
                 continue
             me.calc_loop_triangles()
-            nv = len(me.vertices)
-            co = np.empty(nv * 3)
-            me.vertices.foreach_get("co", co)
-            co = co.reshape(nv, 3)
-            a = me.attributes.get("aitna_tex")
-            if a is not None and a.domain == "POINT" and len(a.data) == nv:
-                tex = np.empty(nv * 3)
-                a.data.foreach_get("vector", tex)
-                tex = tex.reshape(nv, 3)
-            else:
-                tex = co
+            co, tex = _positions(me)
             lo, span = _tex_frame(ob, tex)
             part_of[oi] = len(parts)
             parts.append({"ob": ob, "co": co, "tex": tex, "lo": lo, "span": span})

@@ -1,0 +1,6 @@
+x = shape {
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  part q = cube(0.2)
+  attach q to:top at:0.5
+}

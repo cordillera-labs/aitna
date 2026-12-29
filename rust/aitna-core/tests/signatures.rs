@@ -10,7 +10,7 @@ use aitna_core::compile::compile_static;
 use serde_json::Value;
 
 /// Heads that the checker accepts and this kernel does not build: a build of one must say so.
-const UNBUILT: &[&str] = &["bounds", "field"];
+const UNBUILT: &[&str] = &["bounds"];
 
 /// The arguments of `vocab.WORD_ARGS`: a build refuses a wrong word too.
 const WORD_ARGS: &[&str] = &["dist", "yaw", "facing"];

@@ -357,7 +357,7 @@ _AXIS_ARG_REFUSED = {SOLID, SURFACE, GROUP, FRAMESET} | NUMERIC
 SOLID_AT_COORDS = {"center", "centre", "centroid", "axis"}
 # opt-in style profiles (bundles of rules)
 STYLE_PROFILES = {
-    "art": {"bevel", "smooth"},
+    "art": {"bevel"},
     "house": {"namedargs", "consts", "annotate", "naming", "magic", "sqrt"},
 }
 
@@ -1580,10 +1580,6 @@ class Checker:
                 self.err("S-SQRT",
                          "use the √ shorthand for square root: `√x` or `√(…)` "
                          "(must sit directly against a number or `(`).", n)
-            if n.head == "smoothmin":
-                self.err("S-SMOOTH",
-                         "smoothmin (field blend) conflicts with the flat-shaded low-poly look — "
-                         "prefer a hard boolean or a low-DOF primitive (DESIGN.md).", n)
             if n.head == "@apply":
                 # a member/computed callee — `radar.scanner(…)` / `fns[0](…)` —
                 # folds the callee into pos[0]; it is NOT a nameable argument, so
@@ -4160,9 +4156,10 @@ class Checker:
                    and s.name == name), None)
         if pd is None:
             return None
-        e = pd.expr
+        lets = refgraph.letmap(self._sd)                # `let v = leg()`, `part a = v`
+        e = refgraph.follow(pd.expr, lets)
         while isinstance(e, A.Pipe):
-            e = e.left
+            e = refgraph.follow(e.left, lets)
         if isinstance(e, A.Call) and e.head == "@apply" and e.pos \
                 and isinstance(e.pos[0], A.FieldAcc) \
                 and isinstance(e.pos[0].base, A.Name):
@@ -4202,10 +4199,19 @@ class Checker:
                 return SURFACE           # an unsampled region port
         return None
 
+    def _named_member(self, expr: A.Name) -> Optional[A.FieldAcc]:
+        """The member (`f.normal`, `a.pin`) that the name stands for, or None. A name does
+        not change the result, so `to:v` has the type of `to:f.normal` (AF-54)."""
+        e = self._written(expr)
+        return e if isinstance(e, A.FieldAcc) else None
+
     def anchor_type(self, expr: A.Node) -> Optional[Type]:
         if expr is None:
             return None
         if isinstance(expr, A.Name):
+            member = self._named_member(expr)
+            if member is not None:
+                return self.anchor_type(member)
             b = self.lookup(expr.id)
             if b:
                 return b[1]
@@ -4952,6 +4958,17 @@ class Checker:
                  f"seat that, or use an instance call", st)
         return True
 
+    def _check_attach_at(self, st: A.AttachStmt):
+        """The values of `at:` and `roll:`: each name resolves, and `at:` is a pair."""
+        at = st.at
+        if at is not None:
+            word = (isinstance(at, A.Name) and at.id in ("center", "centre")
+                    and self.lookup(at.id) is None)
+            if word or self.infer(at).sort not in (VEC, ANY.sort):
+                self.err("E-ARG", vocab.ATTACH_AT, at)
+        if st.roll is not None:
+            self.infer(st.roll)
+
     def check_attach(self, st: A.AttachStmt):
         sh = self.infer(st.shape)
         if sh.has(CHARTED):
@@ -4979,6 +4996,7 @@ class Checker:
         if self._check_port_spellings(st.shape, subj_label, st.to, st.by, st):
             return
         self._lint_by_face_projection(st.to, st.by, st)
+        self._check_attach_at(st)
         if self.infer(st.to).sort == FRAMESET:
             # step 6 (§F.5): this checked clean and died at eval two stages
             # later. attach seats ONE part; it does not distribute over a set —
@@ -6319,18 +6337,23 @@ class Checker:
                      f"mapping such as `uv:box`", st)
 
     def _check_frame_mapping(self, st: A.FinishStmt):
-        """A leaf with `frame:` or `stretch:` is a field in space, and `uv:chart` reads a
-        pattern in 2-D, where neither has a meaning. The walk is that of
-        `_check_pitch_mapping`."""
-        if st.material is None or st.uv != "chart":
+        """A leaf with `frame:` or `stretch:` is a field in space. `uv:chart` and a flush
+        decal (a mark that no `emboss` or `engrave` raises) read a pattern in 2-D, where
+        neither has a meaning. The walk is that of `_check_pitch_mapping`."""
+        name = st.target.id if isinstance(st.target, A.Name) else None
+        decal = (name is not None and self._charted_binding(name) is not None
+                 and not any(isinstance(s, A.ReliefStmt) and isinstance(s.target, A.Name)
+                             and s.target.id == name for s in self._sd.body))
+        if st.material is None or not (st.uv == "chart" or decal):
             return
+        where = "a flat decal" if decal else "`uv:chart`"
+        fix = "" if decal else ", or use `uv:box`"
         for key in ("frame", "stretch"):
             leaf = self._pitch_leaf(st.material, 0, key)
             if leaf is not None:
                 self.err("E-ARG",
                          f"the `{key}:` texture at line {leaf.line} is a field in space, but "
-                         f"`uv:chart` reads a pattern along the surface. Remove `{key}:`, or "
-                         f"use `uv:box`", st)
+                         f"{where} reads a pattern along the surface. Remove `{key}:`{fix}", st)
                 return
 
     def _chart_head(self, e, depth: int):
@@ -7518,11 +7541,13 @@ class Checker:
         #  or a call form `union(a, b)`; the parser lowers both to ∪/∩/∖, and the Bin
         #  boolean rule handles them.)
         if h == "smoothmin":
-            a, b = parg(0), parg(1)
+            # each solid has a distance, so no capability is necessary; a flat shape or a
+            # path has no inside
+            if any(o.sort in (SURFACE, PATH) for o in (parg(0), parg(1))):
+                self.err("E-SORT", "smoothmin blends two solids, and a flat shape or a path "
+                         "has no inside: write `extrude(h)` or `thicken(t)` first", e)
             self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin
                                               # has no geometric radius, so no I-FILLET)
-            if a.sort == SOLID and not a.has(FIELD):
-                self.err("E-CAP", "smoothmin needs Field operands (§5)", e)
             return T(SOLID, FIELD)            # smooth-min drops Faces/Edges
         if h == "fuse":
             for p in e.pos: self.infer(p)
@@ -7596,6 +7621,10 @@ class Checker:
             if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit):
                 inner = [self.infer(x) for x in e.pos[0].items]
                 return group_of(inner[0] if inner else ANY)
+            # `let v = [a, b]`: the type of `v` is the group of its items (AF-25)
+            if len(e.pos) == 1 and isinstance(e.pos[0], A.Name) \
+                    and isinstance(self._written(e.pos[0]), A.ListLit):
+                return ts[0]
             return group_of(ts[0] if ts else ANY)
         if h == "on":
             return self.infer(e.pos[0]) if e.pos else ANY

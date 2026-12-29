@@ -1298,6 +1298,17 @@ time. Add the repro above to the diagnostics suite in both kernels.
 **Kind:** first-classness gap · found while porting a generative-art sketch
 (2026-08-16) · BOTH kernels (Python `aitna.cli` and `rust` release `aitna check`)
 
+**STATUS — HALF FIXED (2026-12-29).** `group(v)`, `polygon(v)`, `weld(v)` and `weld(group(v))` of a named
+list check and build in both kernels: Rust now follows the name to the list. Two forms stay OPEN:
+
+- `<layout> … of v`. The checkers accept it, Rust stops, and the reference builds another part than
+  for `of [a, b]`. It should cycle `v`, by the naming law. The fix is wide: about a dozen readers in the
+  checkers and the harvest of jointed copies test for a list literal.
+- `catmull(v)`, `polyline(v)` and `loft(v)`. The checkers refuse them on purpose, so to accept them is a
+  change of the language. `agent-plans/2026-08-16-value-returning-map.md` owns it.
+
+The text below is from 2026-08-17, before the evaluator of the reference could read a named list.
+
 **STATUS — UNTRIAGED (2026-08-16); RE-SCOPED 2026-08-17.** Two corrections from
 a red-team of `agent-plans/2026-08-16-value-returning-map.md`, which carries the
 fix as its build step 6:
@@ -2032,7 +2043,7 @@ The library uses neither spelling.
 **Kind:** wrong pose, silent · found while a curved carriage was measured on a
 bench (2026-12-28) · BOTH kernels (the IR is equal, and the pose law is shared)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — OPEN, for a ruling.** Tested again on 2026-12-29: the car is still at `(0, 2, 2)`.
 
 ```
 tram = shape {
@@ -2351,7 +2362,10 @@ not the default.
 
 ## AF-49 — a `param` default that reads a `let` of its shape fails in an instance
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** Both kernels evaluate a default in the scope of its shape (op-sem,
+"Helper shape values"). The fault was larger than this entry said: they evaluated it in the scope of
+the CALLER. A caller with a `let r0 = 0.4` of its own gave the pin a radius of 0.4, with no message. A
+default that reads another param failed too.
 
 ```
 pin = shape {
@@ -2490,7 +2504,9 @@ two ranges.
 
 ## AF-54 — the Python checker refuses a named `frame.normal` as a hinge target
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** A name does not change the result (`test_naming_law.py`), so the
+naming law gives the answer for both faults. In both checkers, `to:v` has the type of the member that
+`v` names. The hinge is accepted, and the bare `attach` over a named axis port is an `E-DOF`.
 
 ```
 x = shape {
@@ -2686,7 +2702,9 @@ index. The checkers must also require the argument of `scale` and `extrude`.
 
 **Kind:** both kernels · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** Both checkers refuse it (E-ARG) and name `at:(0.5, 0.5)`. The spec
+gives `at:` a pair, and `center` is a word of `@ center`. The cause was wider: no checker read the `at:`
+and the `roll:` of an `attach`, so each unknown name in them passed too. They now get E-NAME.
 
 ```
 x = shape {
@@ -2697,8 +2715,8 @@ x = shape {
 }
 ```
 
-Both checkers accept it. Rust fails with `unbound name 'center'`. Python leaves
-`q` at the origin and records a skip. `at:(0.5, 0.5)` is right.
+Both checkers accepted it. Rust failed with `unbound name 'center'`. Python left
+`q` at the origin and recorded a skip. `at:(0.5, 0.5)` is right.
 
 **Proposed fix.** Read `center` as `(0.5, 0.5)`, as `@ center` does, or refuse
 it in the checkers.
@@ -3428,7 +3446,8 @@ point, which is what `loop` says.
 
 **Kind:** file size · found with AF-111 (2026-12-28) · Rust `export glb`
 
-**STATUS — BUILT, not merged** (branch `perf/share-mesh`, 2026-12-29). It lands after 0.2.0. `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
+**STATUS — FIXED (2026-12-29),** DECISIONS "Copies of a part share their vertices in the
+GLB". The hexapod is 1.46 MB for 3.23. `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
 parts have equal geometry in their joint frames. The hexapod writes 146 meshes for 146
 nodes. The vertex and index data of the six legs take 2.03 MB of 3.36 MB, and one leg needs
 0.34 MB. The old hexapod did the same with 13 meshes.
@@ -4362,7 +4381,10 @@ with `rig = shape {`.
 **Kind:** gap in the gates · found when `texture_equiv --gate` was red on `main` for `sensor_tower`
 (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** `.github/workflows/gates.yml` runs the material, texture and animation
+gates, the generated files, the Python gate, the tests of `aitna-core`, and clippy. No job ran any of
+them on a pull request before, except single tests of `aitna-core`. Two generators found a difference and exited 0
+(`gen_conformance`, `gen_ast`); they exit 1 now.
 
 The gate compared 15 textures in Python with 19 in Rust. The product was right. The Python harvest
 compiled an asset without its folder, so an `import` did not resolve and its parts were skipped. The
@@ -5279,7 +5301,9 @@ pass can also wait until after the first frame.
 **Kind:** gap in a gate · found when `solar_concentrator` moved from plain textures to solid
 patterns (2026-12-28)
 
-**STATUS — OPEN, untriaged.** A solid pattern bakes into an atlas (`aitna_core::atlas`), and
+**STATUS — OPEN; the first step is DONE (2026-12-29).** `texture_equiv` prints the number of texture
+trees whose atlas it does not grade, and names each asset with no graded texture: 78 trees in 15 assets,
+and 13 of these have none. The gate that compares the atlas is not built. A solid pattern bakes into an atlas (`aitna_core::atlas`), and
 `aitna textures` lists no row for it. So `texture_equiv` grades nothing of such an asset and
 prints no message. `solar_concentrator` went from 151 graded textures to 0, and its GLB
 holds four atlas images.
@@ -5492,8 +5516,9 @@ checker can steer to `spread: a`.
 
 **Kind:** shape error, silent, both kernels · found in r53 on `ergonomic_saw_grip` (2026-12-29)
 
-**STATUS — OPEN, untriaged.** Each `smoothmin` meshes its result on a voxel of `0.18 k`, and the next
-one samples that mesh again. MEASURED against the field formula of the kernels on a 1 mm grid, with
+**STATUS — FIXED (2026-12-29).** A chain of `smoothmin` is one function now, and the kernels extract its surface
+once (DECISIONS, "A tree of soft operators is one function"). Before that, each `smoothmin` meshed its result on a
+voxel of `0.18 k`, and the next one sampled that mesh again. MEASURED against the field formula of the kernels on a 1 mm grid, with
 the volume of the faceted operands (`k: 0.012`, solids of 9 mm to 30 mm):
 
 | blends | formula | Rust | Blender |
@@ -5502,10 +5527,8 @@ the volume of the faceted operands (`k: 0.012`, solids of 9 mm to 30 mm):
 | 5 | 228.8 cm³ | -1.5 % | -2.5 % |
 | 9 | 303.1 cm³ | -2.2 % | -3.8 % |
 
-So the kernels also differ from each other, by 2.3 % after 12 blends. The cause is read from the code
-and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `smoothmin` of a
-`smoothmin` keeps the field, and the chain meshes one time at its end. The draft plan
-`2026-12-29-field-sort.md` (not ratified, and not on `main` yet) names the same hidden step.
+The kernels also differed from each other, by 2.3 % after 12 blends. They take the same steps now.
+`sdf.rs::a_long_chain_keeps_its_volume` holds it.
 
 ---
 
@@ -5735,11 +5758,10 @@ the arc at 90° only.
 
 **Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
 
-**STATUS — OPEN here; the blend session repairs it on `feat/rust-motion-clash`.**
-`smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)` passes, and the same two solids in the other
-order are `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passes too, and a flat shape has no inside.
-That branch removes the test of `Field`, so a stretched solid blends as either operand. When it lands, add
-`smoothmin` to the laws SWAP of `generative_laws.py`.
+**STATUS — FIXED (2026-12-29).** Each solid is a legal operand on both sides, and a flat shape or a path is `E-SORT` on
+both sides. The laws SWAP of `generative_laws.py` hold it. Before that,
+`smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)` passed, and the same two solids in the other
+order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a flat shape has no inside.
 
 ---
 
@@ -5747,9 +5769,9 @@ That branch removes the test of `Field`, so a stretched solid blends as either o
 
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
-**STATUS — `mesh` FIXED (2026-12-29), `field` and `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
-`superfrustum` is, and a `let mesh = …` stays legal. `feat/rust-motion-clash` builds `field(s)` in both
-kernels. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+**STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
+`superfrustum` is, and a `let mesh = …` stays legal. Both kernels build `field(s)` as the same
+solid. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
 cheatsheet recommends it as an anchor.
 
 ---
@@ -5857,7 +5879,10 @@ depth of the model of the review. An overlap that is as deep at rest is not made
 
 **Kind:** a tool limit, reference only · found with `octopod_strider` (2026-12-29)
 
-**STATUS — OPEN.** The golden is baked, with a longer limit for that one run.
+**STATUS — FIXED in the tool (2026-12-29).** The mechanism tier has a limit of 2 h for each asset. A
+stopped asset keeps its golden, the bake exits 1, and the next `--changed` bakes it again. A full bake of
+the corpus on loaded cores had also stopped `hexapod`, `solar_concentrator` and `portal_harbor_crane`.
+The slow review itself is not faster.
 
 `geo_review_equiv.py --tier mechanism --bake-goldens` stops an asset that gives no record for 900 s
 (`_ASSET_STALL`), and then writes a golden with an error in it. `octopod_strider` took 2814 s on 4 loaded

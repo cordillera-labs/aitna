@@ -231,7 +231,7 @@
     "chain_falls__18__link_body": {
       "slots": [
         {
-          "area": 0.0158035075,
+          "area": 0.0158035077,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -251,7 +251,7 @@
           }
         }
       ],
-      "total_area": 0.0158035075
+      "total_area": 0.0158035077
     },
     "chain_falls__19__link_body": {
       "slots": [
@@ -306,7 +306,7 @@
     "chain_falls__20__link_body": {
       "slots": [
         {
-          "area": 0.015803506,
+          "area": 0.0158035061,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -326,12 +326,12 @@
           }
         }
       ],
-      "total_area": 0.015803506
+      "total_area": 0.0158035061
     },
     "chain_falls__21__link_body": {
       "slots": [
         {
-          "area": 0.0158035097,
+          "area": 0.0158035096,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -351,12 +351,12 @@
           }
         }
       ],
-      "total_area": 0.0158035097
+      "total_area": 0.0158035096
     },
     "chain_falls__22__link_body": {
       "slots": [
         {
-          "area": 0.0158035068,
+          "area": 0.0158035069,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -376,7 +376,7 @@
           }
         }
       ],
-      "total_area": 0.0158035068
+      "total_area": 0.0158035069
     },
     "chain_falls__23__link_body": {
       "slots": [
@@ -406,7 +406,7 @@
     "chain_falls__24__link_body": {
       "slots": [
         {
-          "area": 0.0158035039,
+          "area": 0.015803504,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -426,7 +426,7 @@
           }
         }
       ],
-      "total_area": 0.0158035039
+      "total_area": 0.015803504
     },
     "chain_falls__25__link_body": {
       "slots": [
@@ -681,7 +681,7 @@
     "chain_falls__9__link_body": {
       "slots": [
         {
-          "area": 0.015803512,
+          "area": 0.0158035121,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -701,7 +701,7 @@
           }
         }
       ],
-      "total_area": 0.015803512
+      "total_area": 0.0158035121
     },
     "hook": {
       "slots": [
@@ -756,7 +756,7 @@
     "lower_block": {
       "slots": [
         {
-          "area": 0.482624116,
+          "area": 0.4826241,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -776,7 +776,7 @@
           }
         }
       ],
-      "total_area": 0.482624116
+      "total_area": 0.4826241
     },
     "lower_sheave": {
       "slots": [

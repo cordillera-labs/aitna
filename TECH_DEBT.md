@@ -2535,12 +2535,6 @@ plane for the periodic kinds (`checker`, `grid`). Not built.
 A `pitch:` wave with a `frame:` has no strip either, because the strip coordinate is the
 object X. **Exit:** give the strip the coordinate `n̂·(p − c)` of the frame.
 
-## A `frame:` or a `stretch:` on the pattern of a flush decal has no effect (2026-12-29)
-
-A flush decal reads its pattern in 2-D along its footprint, so neither is read. The checker
-refuses both under `uv:chart` and does not see this case. **Exit:** refuse them at the
-finish of a mark that no `emboss` or `engrave` raises.
-
 ## The strip normal of a `wave` is too strong on a tilted face (2026-10-22)
 
 The strip normal map holds the slope along the strip direction as if the face were
@@ -2987,6 +2981,29 @@ Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
 tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
 does not hold a contract.
 
+## `uv:chart` in the metre tile: three gaps (2026-12-29)
+
+- **No message when the tile does not apply.** A material with a `pitch:` leaf inside a composed
+  texture, or with a `gradient` that has a `pitch:`, keeps the solid reading under `uv:chart` on a
+  loft, a sweep or a revolve. The pitch is correct, but a long part loses the grain, and no message
+  says so. **Exit:** the common tile of a composed texture. Then a warning when a texel of an atlas is
+  larger than a `pitch:`.
+- **A cycle on a plain array ignores `uv:`.** `finish bank with:[a, b]` on an array that is one mesh
+  makes its materials before the finishes apply, always with the box reading (`finish.rs`, the
+  pre-join materials). **Exit:** give that path the `uv:` word.
+- **Roughness and metallic with two tile lengths** share one glTF texture, so the GLB bakes both over
+  the region (`W-TEX-SPACE`). The Blender reference keeps both in metres.
+
+## `--texel-size` is in the Rust exporter only (2026-12-29)
+
+`aitna export glb --texel-size LENGTH` lays out the raster by a texel length
+(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
+layout of at most 1024 px only, and not the larger raster of a fine pattern (`AUTO_HOLD`), so `grammar_freeze/texture_equiv.py` grades the default layout only.
+Blender renders the pattern itself and needs no raster, so its picture does not change.
+
+**Exit:** port `layout_texel` and `density_texel` to `bake.py`, and give `texture_equiv.py` a
+texel length, if the Python side gets an export that a user runs.
+
 ## No corpus gate reads the speedway (2026-12-29)
 
 `aitna/environments/speedway.aitna` is outside each corpus glob. At the default size its wire is
@@ -3024,3 +3041,19 @@ gone. With the three lints allowed, the whole workspace and its tests are clean.
 **Exit:** `let _ = usage();`, the boolean as one expression, and for the literals either the constant
 of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
 can move a baked picture.
+
+## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
+
+The fillet is measured from a hidden surface, which `Soft::close` extracts with a step of a fifth of the
+radius. Where two grown parts meet at a small angle, the slot between them is narrower than the step near
+its end, and the hidden surface stops before that end. MEASURED on the four arms of `coral_heatsink`, whose
+true volume is near 0.0710: 0.0716 (+0.9 %) with the present step and 0.0713 with a half of it, when the lattice is not aligned with the form. The error is
+first order in the step. The asset itself has 0.0708, because a lattice plane lies nearly in each slot. A form
+that is not symmetric about the frame does not have that luck (RESEARCH, "A root search ends on the surface").
+
+A sharp rim has the same limit. The tip of a rim of 56° that lies between two lattice planes loses up to
+0.8 of a step. At a sharp corner of a blended box a triangle can turn exactly 18°, the limit of the fold rule, and
+the corner is then chipped by about one step.
+
+**Exit:** refine the hidden lattice only in the cells near such a slot, or compute the line where the grown
+surfaces meet and measure the distance to it. A half step everywhere costs four times the triangles.
