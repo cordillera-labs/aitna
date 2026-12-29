@@ -441,7 +441,6 @@ class Checker:
         self.imports: set = set()
         self.shape_sigs: Dict[str, set] = {}   # shape name -> drivable param/DOF names
         self.shape_defs: Dict[str, A.ShapeDef] = {}   # shape name -> def (instance lints)
-        self.file_lets: Dict[str, A.Node] = {}        # name -> value of a file-scope `let`
         self._elem_override: Dict[int, Type] = {}   # node id -> forced type (group map-lift)
         # `map (faces s) of { f: … -> … }` closure node id -> the TRUE per-element
         # type (faces/edges already compute it, sans Closed) — overrides the
@@ -722,7 +721,6 @@ class Checker:
         for st in stmts:
             self._walk_range_chains(st)
             self._walk_unit_divisors(st)
-        self.file_lets = {st.name: st.expr for st in stmts if isinstance(st, A.LetStmt)}
         # pre-bind top-level fns/lets/imports so order doesn't matter
         for st in stmts:
             # Every FILE-SCOPE binding runs the SAME shadow battery a shape-body
@@ -4190,13 +4188,9 @@ class Checker:
         return None
 
     def _named_member(self, expr: A.Name) -> Optional[A.FieldAcc]:
-        """The member (`f.normal`, `a.pin`) that the `let`s give the name, or None. A name
-        does not change the result, so `to:v` has the type of `to:f.normal` (AF-54)."""
-        body = self._sd.body if self._sd is not None else []
-        own = {getattr(m, "name", None) for m in body}
-        lets = {**{n: e for n, e in self.file_lets.items() if n not in own},
-                **(refgraph.letmap(self._sd) if self._sd is not None else {})}
-        e = refgraph.follow(expr, lets)
+        """The member (`f.normal`, `a.pin`) that the name stands for, or None. A name does
+        not change the result, so `to:v` has the type of `to:f.normal` (AF-54)."""
+        e = self._written(expr)
         return e if isinstance(e, A.FieldAcc) else None
 
     def anchor_type(self, expr: A.Node) -> Optional[Type]:
@@ -7553,6 +7547,10 @@ class Checker:
             if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit):
                 inner = [self.infer(x) for x in e.pos[0].items]
                 return group_of(inner[0] if inner else ANY)
+            # `let v = [a, b]`: the type of `v` is the group of its items (AF-25)
+            if len(e.pos) == 1 and isinstance(e.pos[0], A.Name) \
+                    and isinstance(self._written(e.pos[0]), A.ListLit):
+                return ts[0]
             return group_of(ts[0] if ts else ANY)
         if h == "on":
             return self.infer(e.pos[0]) if e.pos else ANY

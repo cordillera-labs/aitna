@@ -1298,6 +1298,17 @@ time. Add the repro above to the diagnostics suite in both kernels.
 **Kind:** first-classness gap · found while porting a generative-art sketch
 (2026-08-16) · BOTH kernels (Python `aitna.cli` and `rust` release `aitna check`)
 
+**STATUS — HALF FIXED (2026-12-29).** `group(v)`, `polygon(v)`, `weld(v)` and `weld(group(v))` of a named
+list check and build in both kernels: Rust now follows the name to the list. Two forms stay OPEN:
+
+- `<layout> … of v`. The checkers accept it, Rust stops, and the reference builds another part than
+  for `of [a, b]`. It should cycle `v`, by the naming law. The fix is wide: about a dozen readers in the
+  checkers and the harvest of jointed copies test for a list literal.
+- `catmull(v)`, `polyline(v)` and `loft(v)`. The checkers refuse them on purpose, so to accept them is a
+  change of the language. `agent-plans/2026-08-16-value-returning-map.md` owns it.
+
+The text below is from 2026-08-17, before the evaluator of the reference could read a named list.
+
 **STATUS — UNTRIAGED (2026-08-16); RE-SCOPED 2026-08-17.** Two corrections from
 a red-team of `agent-plans/2026-08-16-value-returning-map.md`, which carries the
 fix as its build step 6:

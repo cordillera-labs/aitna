@@ -696,13 +696,6 @@ SYNTAX = [
 ]
 
 KNOWN = [
-    Row("AF-25-weld", "`weld(group(v))` of a named list", BOTH,
-        lambda s: s.kind == "ListLit" and s.slot == "group#0"
-        and ("weld#0" in s.path or "|>left" in s.path),
-        *pair("", "[cube(1), sphere(1)]", "  part p = weld(group(%s))")),
-    Row("AF-25", "a named list: Rust cannot evaluate a list", RS,
-        lambda s: s.kind == "ListLit" and s.slot.endswith("#0"),
-        *pair("", "[cube(1), sphere(1)]", "  part p = group(%s)")),
     Row("AF-25-of", "`of v` of a named list", BOTH,
         lambda s: s.kind == "ListLit" and s.slot.endswith(" of"),
         *pair("", "[cube(0.1), sphere(0.1)]",
@@ -781,6 +774,14 @@ HOLDS = {
               "  joint k = hinge q to:(axis(segment((0, 0, 0.36), (1, 0, 0.52)))) -> s = d"),
         shape(D + "  part q = cube(0.1)\n  joint k = hinge q to:v -> s = d",
               "let v = axis(segment((0, 0, 0.36), (1, 0, 0.52)))\n")),
+    "AF-25": pair("", "[cube(1), sphere(1)]", "  part p = group(%s)"),
+    "AF-25, a polygon": pair("", "[(0, 0), (1, 0), (0, 1)]", "  part p = polygon(%s) |> extrude(1)"),
+    "AF-25, a weld": pair("", "[cube(1), sphere(1)]", "  part p = weld(%s)"),
+    "AF-25, a weld of a group": pair("", "[cube(1), sphere(1)]", "  part p = weld(group(%s))"),
+    "AF-25, in a block": (
+        shape(TWO % "group([cube(1 + i), sphere(1)])"),
+        shape("  part p = map(count: 2) of { i: index ->\n    let v = [cube(1 + i), sphere(1)]\n"
+              "    result group(v) }")),
     "AF-49": (shape("  part a = pin()", PIN % "0.2"), shape("  part a = pin()", PIN % "r0")),
     "AF-49, a name of the caller": (
         shape("  let r0 = 0.4\n  part a = pin()", PIN % "0.2"),

@@ -589,8 +589,6 @@ struct Sem {
     /// `gantry.track` types through the shape `gantry` instances). Populated in
     /// the top-level pre-bind pass.
     shape_defs: HashMap<String, Vec<Stmt>>,
-    /// The value of each file-scope `let`.
-    file_lets: HashMap<String, Expr>,
     /// The shape body currently being checked (E-DOF `check_dof_units` reads the
     /// sibling param/let/joint declarations to resolve a coupled DOF's kind).
     /// `None` at top level.
@@ -706,7 +704,6 @@ impl Sem {
             shape_sigs: HashMap::new(),
             imports: HashSet::new(),
             shape_defs: HashMap::new(),
-            file_lets: HashMap::new(),
             shape_body: None,
             top_lets: HashMap::new(),
             top_fns: HashMap::new(),
@@ -929,9 +926,6 @@ impl Sem {
                     self.bind(name, "fn", ann_type(ret.as_deref()))
                 }
                 StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => {
-                    if let StmtKind::Let { value, .. } = &st.kind {
-                        self.file_lets.insert(name.clone(), value.clone());
-                    }
                     self.flag_binding_shadows(name, "let");
                     self.bind(name, "let", Type::new(ANY))
                 }
@@ -6092,20 +6086,10 @@ impl Sem {
         );
     }
 
-    /// The member (`f.normal`, `a.pin`) that the `let`s give the name, or `None`
+    /// The member (`f.normal`, `a.pin`) that the name stands for, or `None`
     /// (`checker.py::_named_member`, AF-54): `to:v` has the type of `to:f.normal`.
     fn named_member(&self, expr: &Expr) -> Option<Expr> {
-        let body = self.shape_body.as_deref().unwrap_or_default();
-        let own: HashSet<&str> = body.iter().filter_map(crate::relations::declared_name).collect();
-        let mut lets: HashMap<&str, &Expr> = self
-            .file_lets
-            .iter()
-            .map(|(n, e)| (n.as_str(), e))
-            .filter(|(n, _)| !own.contains(n))
-            .collect();
-        lets.extend(letmap(body));
-        let e = follow(expr, &lets);
-        matches!(e.kind, ExprKind::Field(..)).then(|| e.clone())
+        Some(self.written(expr, false)).filter(|e| matches!(e.kind, ExprKind::Field(..)))
     }
 
     /// `anchor_type` (checker.py 3287): the best-effort sort of an anchor target.
@@ -9734,6 +9718,12 @@ impl Sem {
                     let ptt = self.infer(p);
                     if first.is_none() {
                         first = Some(ptt);
+                    }
+                }
+                // `let v = [a, b]`: the type of `v` is the group of its items (AF-25)
+                if let ([p @ Expr { kind: ExprKind::Name(_), .. }], Some(ty)) = (pos, &first) {
+                    if matches!(self.written(p, false).kind, ExprKind::List(_)) {
+                        return Some(ty.clone());
                     }
                 }
                 group_of(first.unwrap_or_else(|| Type::new(ANY)), &[])

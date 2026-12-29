@@ -2265,6 +2265,7 @@ fn py_type_name(v: &Val) -> String {
         // any tuple that is not a frame / axis / 3-point lands here
         Val::Vec(_) => "tuple".into(),
         Val::Mark(_) => "ChartedMark".into(),
+        Val::List => "list".into(),
         Val::FrameSet(_) => "FrameSet".into(),
         Val::Frame { .. } => "tuple".into(),
         Val::Axis { .. } => "tuple".into(),
