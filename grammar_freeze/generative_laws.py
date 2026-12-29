@@ -370,7 +370,6 @@ for _law in ("POSE, a motion", "INSIDE, a motion"):
                 "bevel, the edges around a normal", "bevel, the rim of a face",
                 "bore, then a bevel", "sweep along the edges"):
         KNOWN[f"{_op}: {_law}", "rust"] = _TURN
-    KNOWN[f"front and back of a slab: {_law}", "rust"] = "AF-171, the side is read off the world normal"
 for _op in ("bevel, one direction of edges", "round, one direction of edges",
             "bevel, the edges around a normal", "bevel, the rim of a face", "bevel, all edges",
             "round, all edges", "bore, then a bevel", "bevel of a turned solid", "shell", "offset",
