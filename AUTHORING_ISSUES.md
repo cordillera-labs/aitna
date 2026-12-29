@@ -5555,3 +5555,24 @@ circle into the angle, so its curve is a piece of an ellipse. The spec says "an 
 **Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
 the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
 the arc at 90° only.
+
+---
+
+## AF-256 — a `loft` of sections from a `fn` counts as a Surface
+
+**Kind:** a false error in the checker (Python and Rust) · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The asset states the result of the `fn`, so it is clean.
+
+```aitna
+fn s(r: Scalar) = disc(r)
+t = shape { part p = loft([s(1), s(2) |> move((0, 0, 1))]) ∖ cube(0.2) }
+```
+
+It gives `E-SORT '∖' mixes a Surface and a Solid`. The same call with `disc(1)` in place of `s(1)` is clean, and
+the evaluators build a solid for both. `extrude(s(1), 0.2)` is clean too.
+
+**Proposal.** Give a section from a `fn` with no stated result the sort of the body of the `fn`, as `extrude` does,
+or no sort. A sort that the checker does not know must not become an error.
+
+**Work-around.** State the result: `fn s(r: Scalar): Surface = disc(r)`.
