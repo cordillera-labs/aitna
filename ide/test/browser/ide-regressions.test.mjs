@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { openExample, startBrowserHarness } from "./harness.mjs";
 
 let harness;
@@ -426,7 +425,14 @@ test("multi-material reflector primitives retain correct culling bounds while po
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t);
     await openExample(page, "solar_concentrator.aitna", "solar_concentrator", 113);
-    await delay(400);
+    // The first frame does not wait for the motion, so wait for the tracks. A fixed
+    // delay read the rest pose on a busy machine.
+    await page.waitForFunction(() => {
+      const t = window.__ideTest;
+      const joint = t.getState().asset.drivers.drive?.[0];
+      return !t.isBuilding() && !t.motionState().pending && joint
+        && window.__ide.dofs[joint] != null;
+    }, null, { timeout: 120_000 });
 
     const before = await page.evaluate(() => {
       const asset = window.__ideTest.getState().asset;
@@ -497,7 +503,10 @@ test("multi-material reflector primitives retain correct culling bounds while po
       };
     });
 
-    await delay(500);
+    await page.waitForFunction((from) => {
+      const joint = window.__ideTest.getState().asset.drivers.drive?.[0];
+      return Math.abs(window.__ide.dofs[joint] - from) > 1e-4;
+    }, before.dof, { timeout: 60_000 });
     const after = await page.evaluate(() => {
       const asset = window.__ideTest.getState().asset;
       const firstDrivenJoint = asset.drivers.drive?.[0];

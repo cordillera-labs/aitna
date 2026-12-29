@@ -7061,6 +7061,14 @@ the table that poses the coupled joints (`tracks`). Four things follow.
 - **A build that stops also stops the motion of the build before it**, because the worker
   drops the older generation. `recompile` clears the badge in its `finally`.
 
+## Two worktrees that share one cargo target directory can give the wrong binary (2026-12-28)
+
+A build of worktree B with the `CARGO_TARGET_DIR` of worktree A finished at once and gave
+the wasm of A. Cargo compares the dates of the sources with the date of the last build,
+and the sources of B were older than the build of A. `clippy` passed for the same reason:
+it did not read B. The sign was a byte-equal bundle size. Give each worktree a target
+directory of its own.
+
 ## `SOLIDIFY` leans when the mesh is far from the origin (2026-12-28)
 
 The modifier moves each vertex along a direction that it computes itself, not along

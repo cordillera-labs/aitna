@@ -46,6 +46,7 @@ use aitna_core::realize::Mesh;
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod mesh_cache;
 mod session;
 pub use session::BuildSession;
 
@@ -432,7 +433,7 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    let real = realize_parts(&ir, body, src, base_dir);
+    let real = realize_parts(&ir, body, src, base_dir, aitna_core::realize::realize_part);
     let anim = bake_animation(
         name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs, keys,
     );
@@ -529,6 +530,13 @@ struct Realized {
     review_parts: Vec<serde_json::Value>,
 }
 
+/// How a build gets the mesh of one part: [`aitna_core::realize::realize_part`], or
+/// the same function through the cache of the session ([`mesh_cache`]).
+type RealizePart = fn(
+    &serde_json::Value,
+    &[aitna_core::geo::Curve],
+) -> Result<Option<aitna_core::realize::Mesh>, String>;
+
 /// Realize every part of `ir` and apply its finishes. `body` and `src` are
 /// the entry shape's, for the source spans of a dropped finish.
 fn realize_parts(
@@ -536,6 +544,7 @@ fn realize_parts(
     body: &[aitna_core::ast::Stmt],
     src: &str,
     base_dir: Option<&Path>,
+    realize_part: RealizePart,
 ) -> Realized {
     // The rig's REST pose is no longer baked into the vertices: it rides the
     // glTF node tree instead (see [`build_glb`]), which is what lets an
@@ -565,7 +574,7 @@ fn realize_parts(
                 aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
                     p.id.clone()
                 });
-            aitna_core::realize::realize_part(&p.geo, &p.curves)
+            realize_part(&p.geo, &p.curves)
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
         match realized {
