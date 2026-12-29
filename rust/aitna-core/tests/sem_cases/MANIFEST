@@ -154,6 +154,7 @@ material_positional.aitna E-ARG
 material_unknown_chan.aitna E-ARG
 math1_arity.aitna E-ARG
 math2_arity.aitna E-ARG
+mesh_is_not_built.aitna E-UNBUILT
 mix_anim_mask.aitna W-ANIM-MATERIAL
 mix_coloured_mask.aitna E-SORT
 mix_divided.aitna E-SORT

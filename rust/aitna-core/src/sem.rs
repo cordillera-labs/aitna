@@ -130,7 +130,7 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signatures::{fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+use crate::signatures::{builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
     UserCall, LONE_LIST, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
@@ -3643,7 +3643,7 @@ impl Sem {
         self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
         // 7. E-ANIM — a runtime channel must feed ONLY rigid transforms, never geometry.
         let tainted = taint_set(body, st_name);
-        if let Some(bad) = first_geom_use(body, &tainted) {
+        if let Some(bad) = first_geom_use(body, &tainted, |h| self.head_shadowed(h)) {
             self.err(
                 "E-ANIM",
                 format!(
@@ -9580,6 +9580,9 @@ impl Sem {
             }
             // ---- coercions ----
             "mesh" => {
+                if let Some(msg) = crate::vocab::unbuilt_error(h) {
+                    self.err("E-UNBUILT", msg);
+                }
                 self.parg(pos, 0);
                 t(SOLID, &[FACES, EDGES])
             }
@@ -11218,8 +11221,8 @@ const CONST_VALS: &[(&str, f64)] = &[
     ("π", std::f64::consts::PI),
     ("tau", std::f64::consts::TAU),
     ("τ", std::f64::consts::TAU),
-    ("phi", 1.618_033_988_749_895),
-    ("φ", 1.618_033_988_749_895),
+    ("phi", std::f64::consts::GOLDEN_RATIO),
+    ("φ", std::f64::consts::GOLDEN_RATIO),
     ("euler", std::f64::consts::E),
     ("ℯ", std::f64::consts::E),
     ("plastic", 1.324_717_957_244_746),
@@ -11243,7 +11246,7 @@ const NAMED_VALUES: &[(f64, &str)] = &[
     (std::f64::consts::FRAC_PI_3, "pi/3"),
     (std::f64::consts::FRAC_PI_4, "pi/4"),
     (std::f64::consts::FRAC_PI_6, "pi/6"),
-    (1.618_033_988_749_895, "phi"),
+    (std::f64::consts::GOLDEN_RATIO, "phi"),
     (std::f64::consts::E, "euler"),
     (1.324_717_957_244_746, "plastic"),
     (1.465_571_231_876_768, "supergolden"),
@@ -12318,18 +12321,15 @@ fn rigid_scan(
 /// directly-constructed AST — kept faithful anyway; unit-tested via a built stmt.)
 const ANIM_MODES: &[&str] = &["loop", "once", "pingpong"];
 
-/// Heads whose POSITIONAL args (or topology labels) generate geometry
-/// (`checker._GEOM_PRIM_HEADS`): a value feeding one is baked at build time, so it
-/// can't be a runtime animation channel (→ E-ANIM).
+/// Heads that generate geometry (`checker._GEOM_PRIM_HEADS`): each positional arg goes
+/// into the mesh, also the shape that it is made from. `signatures::builds_mesh_named`
+/// and `builds_mesh_operand` have the rule for every other argument.
 const GEOM_PRIM_HEADS: &[&str] = &[
     "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace", "disc", "quad",
     "square", "ngon", "polygon", "plane", "sector", "circle", "rect", "polyline", "catmull", "arc",
     "elbow", "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill", "hull",
     "skin", "panel", "inset", "section", "fracture",
 ];
-/// Topology-count labels (`checker._GEOM_TOPO_LABELS`) — a NAMED arg feeding one of
-/// these is a geometry generator on ANY call head, not just a `_GEOM_PRIM_HEADS` one.
-const GEOM_TOPO_LABELS: &[&str] = &["count", "sides", "rows", "cols"];
 
 /// Replication combinators (`checker._REPL_HEADS`): a limb stamped around a hub, so
 /// an animated transform reached THROUGH one is almost certainly an attached
@@ -13012,9 +13012,25 @@ fn common_prefix(names: &[&str]) -> String {
     first[..end].to_string()
 }
 
+/// The calls on the right of a pipe (`checker._piped_calls`): their subject is not in `pos`.
+fn piped_calls(e: &Expr, out: &mut Vec<*const Expr>) {
+    if let ExprKind::Pipe(_, right) = &e.kind {
+        let mut call: &Expr = right;
+        while let ExprKind::Clause { head, .. } = &call.kind {
+            call = head;
+        }
+        out.push(call);
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for c in kids {
+        piped_calls(c, out);
+    }
+}
+
 /// `checker._first_geom_use` — the first call head through which a tainted value
-/// reaches a GEOMETRY argument (a `_GEOM_PRIM_HEADS` positional, or a
-/// `_GEOM_TOPO_LABELS` named arg on any head), scanning the value expressions of
+/// reaches a GEOMETRY argument (a `_GEOM_PRIM_HEADS` positional, or what
+/// `vocab.builds_mesh` says), scanning the value expressions of
 /// every `let`/`part`/`anchor`/`surface` plus every coupled joint DOF. `None` if
 /// the channel only ever feeds transforms. The returned head borrows from `body`.
 /// Does `body` rebind `name` as a `fn`? The AST half of DECLARED-WINS
@@ -13122,7 +13138,11 @@ fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> Option<Stri
     None
 }
 
-fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a str> {
+fn first_geom_use<'a>(
+    body: &'a [Stmt],
+    tainted: &HashSet<String>,
+    shadowed: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
     let mut roots: Vec<&Expr> = Vec::new();
     for s in body {
         match &s.kind {
@@ -13134,25 +13154,38 @@ fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a
     for root in roots {
         let mut calls = Vec::new();
         walk_calls(root, &mut calls);
+        let mut piped = Vec::new();
+        piped_calls(root, &mut piped);
         for call in calls {
             let ExprKind::Call { head, pos, named } = &call.kind else {
                 continue;
             };
-            // a non-`Name` head reads as "" (matches nothing in _GEOM_PRIM_HEADS),
-            // but the topology-label check still runs — faithful to the Python
-            // `call.head` string field being falsy, not absent.
+            // a non-`Name` head reads as "" (matches no built-in head), but the
+            // count labels still apply — faithful to the Python `call.head` string
+            // field being falsy, not absent.
             let head_s: &str = match &head.kind {
                 ExprKind::Name(s) => s.as_str(),
                 _ => "",
             };
             let mut geom: Vec<&Expr> = Vec::new();
-            if GEOM_PRIM_HEADS.contains(&head_s) && !head_shadowed_in(body, head_s) {
-                geom.extend(pos.iter());
-            }
+            // a head of the file: only its counts are known
+            let own = shadowed(head_s);
             for (label, v) in named {
-                if GEOM_TOPO_LABELS.contains(&label.as_str()) {
+                if builds_mesh_named(if own { "" } else { head_s }, label) {
                     geom.push(v);
                 }
+            }
+            if own {
+                // its operands are its own
+            } else if GEOM_PRIM_HEADS.contains(&head_s) {
+                geom.extend(pos.iter());
+            } else {
+                let shift = usize::from(piped.contains(&std::ptr::from_ref(call)));
+                geom.extend(
+                    (pos.iter().enumerate())
+                        .filter(|(i, _)| builds_mesh_operand(head_s, i + shift))
+                        .map(|(_, p)| p),
+                );
             }
             if geom.iter().any(|g| refs_any(g, tainted)) {
                 return Some(head_s);

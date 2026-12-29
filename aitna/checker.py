@@ -56,10 +56,9 @@ _RESERVED_BIND = {"on", "of", "along", "from", "over", "in", "as", "reversed",
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
 _STAMP_HEADS = vocab.STAMP_HEADS
 
-# heads whose positional args (or topology labels) GENERATE geometry — a value
-# feeding one of these is baked at build time, so it can't be a runtime channel.
+# heads that GENERATE geometry: each positional argument goes into the mesh, also the shape
+# that it is made from. `vocab.builds_mesh` has the rule for every other argument.
 _GEOM_PRIM_HEADS = vocab.GEOM_PRIM_HEADS
-_GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
 # Built-in operator / combinator / selector heads a user CALLS (`hull([…])`, `x |>
 # sweep(…)`, `planar(…) on s`). A CALLABLE binding named after one is E-SHADOW-HEAD
@@ -1145,7 +1144,7 @@ class Checker:
         # E-BIND (F17): a cond-3 continuation word bound as a name. HARD, and it
         # fires even in libraries — a reserved word is unbindable everywhere, not
         # a stylistic shadow.
-        if name in vocab.UNBUILT:
+        if name in vocab.RESERVED_UNBUILT:
             self.err("E-BIND",
                      f"{kind} '{name}' is a reserved word of the language, for a "
                      f"construct that is not built yet. Rename it (name what it is).", node)
@@ -3426,6 +3425,13 @@ class Checker:
         for c in self._child_nodes(node):
             yield from self._walk_calls(c)
 
+    def _piped_calls(self, node):
+        """The ids of the calls on the right of a pipe: their subject is not in `pos`."""
+        if isinstance(node, A.Pipe):
+            yield id(node.right)
+        for c in self._child_nodes(node):
+            yield from self._piped_calls(c)
+
     def _first_geom_use(self, sd: A.ShapeDef, tainted: set):
         roots = []
         for s in sd.body:
@@ -3434,13 +3440,17 @@ class Checker:
             elif isinstance(s, A.JointStmt) and s.dof_expr is not None:
                 roots.append(s.dof_expr)
         for root in roots:
+            piped = set(self._piped_calls(root))
             for call in self._walk_calls(root):
-                geom = []
-                if self._is_geom_prim_head(call.head):
+                h = call.head
+                own = self._head_shadowed(h)            # a head of the file: only its counts are known
+                geom = [v for k, v in call.named.items()
+                        if vocab.builds_mesh("" if own else h, k)]
+                if self._is_geom_prim_head(h):
                     geom += call.pos
-                for k in _GEOM_TOPO_LABELS:
-                    if k in call.named:
-                        geom.append(call.named[k])
+                elif not own:
+                    geom += [p for i, p in enumerate(call.pos, id(call) in piped)
+                             if vocab.builds_mesh(h, i)]
                 if any(self._refs_any(g, tainted) for g in geom):
                     return call.head
         return None
