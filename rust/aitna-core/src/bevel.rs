@@ -1377,8 +1377,11 @@ fn corner_points(r: &Regions, beveled: &HashMap<(u32, u32), ()>, w: f64) -> Vec<
                 } else {
                     let ahat = unit(sub(r.pos[next as usize], pv));
                     let bhat = unit(sub(r.pos[prev as usize], pv));
-                    let s = dot(reg.normal, cross(ahat, bhat));
-                    if s.abs() < SIN_FLOOR {
+                    let own = cross(ahat, bhat);
+                    let s = dot(reg.normal, own);
+                    // A region that is almost a line has a normal of rounding noise. Its sine
+                    // is then far too small, and `w / s` puts the point outside the solid.
+                    if s.abs() < SIN_FLOOR || s.abs() < 0.5 * norm(own) {
                         // The two boundary lines are parallel, so their offsets
                         // never meet. With BOTH sides beveled the offset is a
                         // straight inset; with one side beveled the bevel
