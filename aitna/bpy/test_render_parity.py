@@ -8,7 +8,8 @@ each asset of the slice it renders the Blender reference (A) and the Rust GLB
 imported into the same scene (B), in the `normal` and the `close` view
 (`aitna/bpy/parity.py`), and grades A against B per object pixel with CIEDE2000.
 The criterion is the plan's §1, set before any measurement: mean ΔE00 ≤ 1 and
-p95 ≤ 2. It is not tuned to the numbers this gate reports.
+p95 ≤ 2. It is not tuned to the numbers this gate reports. The gate also fails when the
+two backends bake an atlas at different sizes.
 
 The GLB comes from the Rust CLI: `$AITNA_RUST_BIN`, else the release build,
 else the debug build (`cargo build --release -p aitna-cli`). With no binary the
@@ -123,11 +124,16 @@ def main():
             continue
         t0 = time.time()
         glb = os.path.join(out, name + ".glb")
-        why = P.export_glb(binary, path, glb)
+        why, atlases = P.export_glb(binary, path, glb)
         if why is not None:
             fails.append(f"{name}: the GLB export failed: {why.strip()[:200]}")
             continue
         pngs = P.render_pair(path, glb, out, res=int(o["res"]), samples=int(o["samples"]))
+        # One rule gives the size of an atlas to both (`atlas::Atlas::auto_layout`, `bake.auto_layout`).
+        # At two sizes a hard edge has two blurs, and ΔE00 then measures the size.
+        ours, theirs = P.atlas_sizes(P.RD.BAKE_ATLASES), P.atlas_sizes(atlases)
+        if ours != theirs:
+            fails.append(f"{name}: the atlases are {ours} in Blender and {theirs} in the GLB")
         for view, (pa, pb) in pngs.items():
             m = P.grade(pa, pb)
             ok = P.passes(m)
