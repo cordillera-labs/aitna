@@ -222,7 +222,6 @@ suggestion tells the author what to write:
 | `I-SWEEP` | a chain of segments/cyls forming a path | `sweep (circle r) along (path)` | improve | post-realize |
 | `I-HULL` | a group only ever used as one outer blob | `hull (group […])` | improve | post-realize |
 | `S-BEVEL` | a hard-cornered `cube`/`box`/`prism` part | `… |> bevel <r>` (DESIGN.md chamfer) | style | static |
-| `S-SMOOTH` | `smooth`/`•`/`blend` (field blend) | a hard boolean / low-DOF primitive (flat-shaded look) | style | static |
 | `S-NAMEDARGS` | a call with ≥3 positional args | name them (`from:`/`via:`/…) — §16.2, the #1 gen bug | style | static |
 | `S-CONSTS` | a literal ≈ π, τ, π/2, e, φ … | the named constant (`pi`/`tau`/`e`/`phi`/`pi/4`…) | style | static |
 | `S-ANNOTATE` | a `let` with a non-obvious RHS, no `: T` | add the sort annotation (§16.1, local reasoning) | style | static |

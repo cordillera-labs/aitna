@@ -1,0 +1,46 @@
+# Wooden hand-saw handle, about 13 cm tall. Units are metres.
+# The side view is in the XZ plane: +X points to the blade, +Z is up.
+# The thickness of the wood is along Y.
+
+# One oval cross-section of the handle. `across` is the width in the side view.
+# `through` is the thickness along Y. `heading` turns from +Z toward +X.
+fn cross_oval(x: distance, z: distance, heading: angle, across: distance, through: distance): Surface =
+  (quad(across, through) |> round(0.46 * min(across, through)) |> roty(heading) |> move((x, 0, z)))
+
+saw_handle = shape {
+  # The outer frame: top horn, top bar, front cheek, bottom bar, bottom horn.
+  let frame_form: Solid = loft([
+    cross_oval(-0.054, 0.129, 112°, 0.004, 0.005),
+    cross_oval(-0.039, 0.122, 114°, 0.015, 0.017),
+    cross_oval(-0.019, 0.115, 100°, 0.019, 0.022),
+    cross_oval( 0.003, 0.114,  90°, 0.018, 0.021),
+    cross_oval( 0.025, 0.114,  96°, 0.020, 0.023),
+    cross_oval( 0.042, 0.104, 138°, 0.027, 0.028),
+    cross_oval( 0.048, 0.085, 176°, 0.033, 0.031),
+    cross_oval( 0.049, 0.064, 180°, 0.034, 0.032),
+    cross_oval( 0.047, 0.042, 188°, 0.033, 0.031),
+    cross_oval( 0.038, 0.023, 232°, 0.027, 0.028),
+    cross_oval( 0.019, 0.015, 265°, 0.022, 0.024),
+    cross_oval(-0.003, 0.015, 270°, 0.021, 0.023),
+    cross_oval(-0.025, 0.017, 270°, 0.022, 0.025),
+    cross_oval(-0.047, 0.015, 252°, 0.020, 0.023),
+    cross_oval(-0.066, 0.004, 238°, 0.004, 0.005)
+  ])
+
+  # The palm grip: it swells in the middle and leans forward.
+  # Its two ends stay inside the top bar and the bottom bar.
+  let grip_form: Solid = loft([
+    cross_oval(-0.043, 0.016,  5°, 0.024, 0.021),
+    cross_oval(-0.042, 0.034,  8°, 0.027, 0.026),
+    cross_oval(-0.037, 0.053, 16°, 0.033, 0.031),
+    cross_oval(-0.031, 0.072, 17°, 0.034, 0.032),
+    cross_oval(-0.026, 0.092, 14°, 0.028, 0.027),
+    cross_oval(-0.022, 0.113, 10°, 0.024, 0.019)
+  ])
+
+  # One piece of wood: the fillet blends the grip into the frame.
+  part body = weld([field(frame_form), field(grip_form)], fillet: 0.007)
+
+  let beech: Material = material(base_colour: (0.36, 0.17, 0.06), roughness: 0.42)
+  finish body with: beech
+}
