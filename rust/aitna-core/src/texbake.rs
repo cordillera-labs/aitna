@@ -737,18 +737,22 @@ pub(crate) fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
     }
 }
 
-/// Linear → sRGB, the transfer function glTF names for a colour texture.
-pub fn srgb(c: f64) -> u8 {
+/// Linear → sRGB, the transfer function glTF names for a colour texture: 0 to 1.
+pub fn srgb_code(c: f64) -> f64 {
     let c = c.clamp(0.0, 1.0);
-    let v = if c <= 0.003_130_8 {
+    if c <= 0.003_130_8 {
         12.92 * c
     } else {
         1.055 * libm::pow(c, 1.0 / 2.4) - 0.055
-    };
-    (v * 255.0 + 0.5) as u8
+    }
 }
 
-fn linear8(c: f64) -> u8 {
+/// [`srgb_code`] in 8 bits.
+pub fn srgb(c: f64) -> u8 {
+    (srgb_code(c) * 255.0 + 0.5) as u8
+}
+
+pub(crate) fn linear8(c: f64) -> u8 {
     (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
@@ -762,24 +766,21 @@ pub const AUTO_MAX_PX: u32 = 1024;
 
 /// The share of the asked density that an automatic raster must hold: 12 of the 48
 /// texels for one repeat of a `wave` or a `noise`. A raster of [`AUTO_MAX_PX`] that
-/// holds less gives way to a larger one, of at most [`FINE_MAX_PX`].
+/// holds less gives way to a larger one, of at most [`FINE_MAX_ROWS`].
 pub const AUTO_HOLD: f64 = 0.25;
 
 /// The same share for a pattern with hard edges (`dots`, `grid`, `checker`): 20 texels
 /// for one repeat of a dot.
 pub const EDGE_HOLD: f64 = 0.5;
 
-/// The largest side of an automatic raster of a fine pattern.
+/// The most columns of an automatic raster of a fine pattern.
 pub const FINE_MAX_PX: u32 = 4096;
 
-/// The most rows of an automatic raster of a fine pattern. A bake of 4096 × 4096 took
-/// 593 MB of wasm memory and 25 s (measured 2026-12-29), and a phone ends a page before
-/// that. The browser stops at half the rows.
-pub const FINE_MAX_ROWS: u32 = if cfg!(target_arch = "wasm32") {
-    2048
-} else {
-    FINE_MAX_PX
-};
+/// The most rows of an automatic raster of a fine pattern, and the largest automatic
+/// tile. A bake of 4096 × 4096 took 593 MB of wasm memory and 25 s (measured 2026-12-29), and
+/// a phone ends a page before that. The command has the same limit, so that
+/// it writes the file that the browser writes.
+pub const FINE_MAX_ROWS: u32 = 2048;
 
 /// The largest raster side of a bake by texel length ([`TexRes::Texel`]).
 pub const TEXEL_MAX_PX: u32 = 4096;
@@ -787,8 +788,9 @@ pub const TEXEL_MAX_PX: u32 = 4096;
 /// How an export chooses the size of its procedural rasters.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum TexRes {
-    /// From the frequency of each pattern: up to [`AUTO_MAX_PX`], and up to
-    /// [`FINE_MAX_PX`] for a pattern that the smaller raster cannot hold.
+    /// From the frequency of each pattern, up to [`AUTO_MAX_PX`]. A solid material that
+    /// loses visible detail at that size gets a larger raster, inside the budget of the
+    /// file ([`crate::raster_budget`]).
     #[default]
     Auto,
     /// One fixed raster side.

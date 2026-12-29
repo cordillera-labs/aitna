@@ -104,6 +104,7 @@ pub mod rewrite;
 pub mod profile;
 pub mod pyjson;
 /// The pure-math realizer — Geo → triangle mesh (no CSG kernel).
+pub mod raster_budget;
 pub mod realize;
 pub mod region;
 pub mod relations;
