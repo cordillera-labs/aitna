@@ -33,9 +33,56 @@ The author chooses pitches that divide one length: `pitch: 0.2 / n`, for n = 953
 The slow change of colour stays in the atlas of the slot, on its own UV set. Core glTF reads both.
 
 - The limits: each line runs the full length of the part, and the pattern repeats at each `P`.
-- A line of a finite length needs a 2-D tile, and that is not measured.
+- A line of a finite length needs a 2-D tile. See "A 2-D tile" below: it does not hold on a curved
+  surface.
 - Not done: the twin in `aitna/texfield.py` and `aitna/bpy/bake.py`, `texture_equiv.py`, the tests,
   and a sweep of the corpus for a default output that changes.
+
+### When the strip is exact
+
+The strip is EXACT when each leaf is a metric `wave` and the pitches have a common period `P` that
+holds at most 1024 repeats of the finest wave. "Exact" means the same field at each point, up to 8 bits
+and the filter between two texels. The exporter does not round a pitch in any case. With no such `P` the
+channel stays in the atlas:
+
+| Pitches | Store | Held at the default size |
+|---|---|---|
+| 0.7 mm | strip of one repeat | exact |
+| 0.7 mm + 1 mm | strip of 7 mm | exact |
+| 0.7 mm + 0.39117 mm | atlas | 1.3 % |
+| 0.7 mm + 1.0001 mm | atlas | 2.3 % |
+
+- **The defect that stays: the last two rows print nothing.** PROPOSED: the export warns when
+  `density_held` of a slot is below a limit, and names the material and `--texel-size`. The default
+  output does not change. The limit needs a sweep of the corpus.
+- `pitch: 0.2 / n` is a choice of the AUTHOR of the library material. A user who needs a line of 0.7 mm
+  writes 0.7 mm.
+- **A `wave` of `pitch: p` repeats at `p·π²/10`, which is 0.987 p, in each kernel.** The factor is the
+  band frequency of Blender's Wave node (`texbake::WAVE_CYCLES`). So 0.7 mm gives 0.691 mm. A `noise` has
+  cells of exactly `p`. To make the pitch of a `wave` true is a change of each picture that uses one, so
+  it needs a ruling.
+
+### A 2-D tile
+
+Measured with `AITNA_TILE=1` on the prototype: waves that change places under two `noise` masks, so that
+a line ends. The tile is 4096 × 512, 0.197 m on each side. The times are from a machine that ran the test
+suites too, so compare them with each other only as an order of size.
+
+| Model | Store | Time | File | GPU |
+|---|---|---|---|---|
+| plate | strip | 0.6 s | 0.2 MB | 6 MB |
+| plate | tile | 20.2 s | 7.2 MB | 28 MB |
+| plate | `--texel-size 0.1mm`, the same finish | 58.5 s | 26.2 MB | 134 MB |
+| gearbox | tile | 25.5 s | 13.7 MB | 39 MB |
+
+- **It is never exact.** The denotation of `noise` is a field of the 3-D position. A tile holds a 2-D
+  field, so the value at a point is a different one with the same statistics.
+- **It breaks on a curved surface.** The second axis of the tile is the direction in the face that is
+  perpendicular to `X`, and each ring of faces of a sphere has another one. The strip hides this,
+  because its rows are equal. The tile shows a step at each ring. On a flat plate there is no step.
+- So the tile is NOT the general case for concrete and wood as this prototype builds it. A tile on a
+  curved part needs a coordinate that is continuous over the part (a chart) or a blend of three
+  projections, which core glTF cannot say. The unique raster has neither problem and costs the most.
 
 ## A composed `normal:`
 
@@ -51,7 +98,7 @@ exporter bakes the tree with no other change.
    `KHR_materials_anisotropy`. A mip level cannot flatten it. It draws no lines, so it goes with 1 or 2
    and does not replace them. Not built.
 
-## A defect that the work found
+## A defect that the work found (AF-290, fixed on the local branch `fix/texture-fn-sort`)
 
 The product and the sum of a texture that a `fn` returns lose the sort. Both checkers do this:
 
