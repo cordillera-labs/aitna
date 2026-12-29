@@ -6168,3 +6168,35 @@ Alex: "yes, accept all four field sort recommendations". The page is
   again after the first experiment with soft bodies, with a blind test of the words.
 - **`smoothmin(a, b, k: 0)` is the plain union.** Both kernels read 0 as the default 0.05, so a join
   that gets sharper as `k` goes to 0 jumped back to soft at 0.
+
+## A flat shape that lies on a face is a decal (RATIFIED by Alex 2026-12-29)
+
+Alex: "A flat disk on a surface feels like maybe it should just be a decal though?", and then: "Other
+flat shapes on a surface should get the same treatment, not just circles. This is also a general
+problem with decals. I think the decal implementation is like not actually fully done because it
+doesn't support more complex geometry."
+
+- No kernel lifts a flat sheet off its host. `W-ZFIGHT` gives the lines of the decal for that program,
+  for each flat shape. The compiler does not rewrite the sheet, because a part has a name, a joint and
+  selectors that a decal does not have.
+- The decal gets the rest of its build: each flat shape ("A mark accepts any flat shape" above), its
+  own metal and roughness in the GLB, and layouts on a cylinder wall. How a decal lies on a surface with
+  two curvatures is open.
+
+## Only a solid that flickers sinks, and only in the export (RATIFIED by Alex 2026-12-29)
+
+The question was: "is it okay to sink solid parts a tiny amount at export, only where they really
+flicker?" Alex: "yes to both". It completes "A flush seat gets an inset only if a measurement shows
+flicker".
+
+- A solid guest whose face lies in one plane with a visible face of its host sinks by a tiny amount in
+  the exported mesh. Both kernels use one rule. The IR, the review and the measurements keep the exact
+  model.
+- Each other part keeps its exact place. The lift of each flush guest in the Blender backend
+  (`realize.apply_seat_lift`) goes.
+- The author gets a row that names the pair. The export does not move a part in silence.
+
+## Two symmetry changes go to main: #119 and #135 (RATIFIED by Alex 2026-12-29)
+
+Alex: "yes to both, merge #119 and #135 once green". #119 gives warnings for symmetry that an author
+writes by hand and that has an error or a shorter form. #135 gives `linear(…) along path`.
