@@ -63,7 +63,7 @@ give one result, in each kernel. It found sixteen sites that broke the law (AF-4
 AF-55). Fourteen are fixed: each kernel has one resolver from a name to its expression
 and scope (`Env::follow`, `Scope.follow`). What is left waits on a ruling: AF-49 (the
 default of a `param` that reads a `let`), AF-54 (the sort of a named `frame.normal` or
-port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is open too.
+port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is fixed.
 AF-56 to AF-60 came from the same session. AF-56 to AF-59 are fixed, with AF-38 (branch
 `fix/rust-kernel-defects`); AF-60, `at:center`, is open. AF-61 (`connect` of a
 moved FrameSet) came from the fix, and it needs a ruling.
