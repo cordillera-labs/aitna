@@ -5565,6 +5565,33 @@ can hold a length that no matrix scales (`round`, `shell`).
   the rounding of the move gave that cone a volume, and the boolean accepted it. The
   boolean now refuses it at each place, as it did at the origin.
 
+## Copies of a part share their vertices in the GLB (2026-12-29)
+
+Equal parts write their vertices one time (AF-113). The first copy writes them in the frame
+of the shape, each later copy points to the same accessors, and the node of each part holds
+its place (`rust/aitna-wasm/src/realize/share.rs`).
+
+- **The rule reads the source.** Two parts are copies when `ShapeOf::key` is equal, the key
+  of the section above. The bytes cannot say it: two placed copies differ in their last
+  bits. A tolerance is not necessary, because the IR states numbers exactly.
+- **Each part keeps its node, its name and its materials.** A tool finds a part by these.
+  Copies whose materials differ, also by the name only, share the accessors and have two
+  mesh entries. A merge of equal materials is a separate option.
+- **A UV set and the tangents are shared only when they are equal.** Each copy computes its
+  own, in the frame of the shape, and the writer compares them with those of the first copy.
+  So no rule must say which projection reads the shape alone. A rule did, and it missed that
+  two copies can have two `uv:` words. A chart and a decal read the placed positions, and a
+  solid atlas has a region for each part, so there a copy writes its own.
+- **A part with no equal is written as before,** in place, with the same bytes.
+- **The node is the only source of the place.** Any glTF reader gets the part from the node
+  transforms, and no extra repeats it. The IDE poses parts itself and reads geometry in
+  world coordinates at dof 0, so it moves the vertices of a copy when it loads the file. It
+  gets the place from the node and the pivot of the owning joint.
+- **A mirrored copy is another shape.** Its mesh is written mirrored, so no node has a
+  negative scale. Two mirrored copies at two places do not share.
+- **What it does not do.** Each part is still one draw call. Copies INSIDE one part (an array
+  in a `part`) stay one mesh, because a mesh of core glTF has no copies in it.
+
 ## The mesh cache keys a shape by its whole payload (2026-12-29)
 
 The build session of the IDE keeps the realized mesh of a shape from one edit to the next
@@ -6036,3 +6063,47 @@ The contract is the module note of `rust/aitna-core/src/review/lean.rs`.
 has a `not_run` row for it, with the reason `tier`. Without the row, a report with no finding reads
 as "no part goes through another part". The row is on about 3 of 10 corpus models, and the IDE then
 shows "1 check incomplete" at its default tier. Alex accepts that.
+
+## The first direction of a swept profile: as drawn on a steep rail, Y up on a flatter one (RATIFIED by Alex 2026-12-29)
+
+Alex: "For the direction rule, I guess the jump rule is acceptable as long as any situation where it
+does jump is given a warning that steers towards the up vector. To resolve it explicitly."
+
+- **The rule.** A rail that starts within 25.8° of vertical keeps the profile as drawn, tilted by the
+  shortest rotation. A rail that starts flatter has the Y of the profile up. So a sweep straight up
+  equals an extrude, and a level road never lies on its side.
+- **`sweep(p, up: (0, 1, 0)) along rail`** states the direction. The Y of the profile then follows
+  `up:`. The rule does not apply, and only a rail along ±`up` has no answer. That is an error.
+- **Each case where the rule jumps gets a warning.** One source line that makes rails on both sides of
+  the limit jumps: a param over its range, a clip, or the copies of a layout. The warning names the
+  param and the value (or the two copies), and it gives the line with `up:` to write.
+- **Why a jump and not a smooth rule.** Round the compass, the angle between "Y up" and "as drawn"
+  makes one full turn at each steepness. So no continuous rule gives both. The gradual rule has the
+  fewest bad directions, but it gives each rail between 25° and 50° a roll that nobody wrote.
+
+## Game-engine targets start with smaller textures, and the author can set the size (RATIFIED by Alex 2026-12-29)
+
+Alex: "exports should get a lower texture limit default, but the other thing about game engines is that
+they often have texture quality settings themselves. So a game engine might even want multiple export
+settings. So game engine export probably wants a configurable texture resolution setting."
+
+- A named target of a game engine (`unity`, `unreal`, `godot`) has a lower default limit of the
+  texture size than an export with no target. An export with no target keeps the full detail.
+- The limit is an option of the export, in the CLI and in the IDE, for each target. A value that the
+  author gives wins over the default of the target.
+- The default numbers, the name of the option, and one command that writes more than one quality level
+  are open. An engine makes the smaller levels from the largest one itself, so the plan must say what
+  a second level in the file set gives that the engine does not.
+
+## A copy of a shape with a `travel` joint moves as one piece (RATIFIED by Alex 2026-12-29)
+
+An instance that is moved, turned or attached takes its track AND the part that rides on it, once. The
+part stays on its own track, and the param of each copy still drives it. Before, the pose counted
+twice for the riding part (AF-39). The wire changes for such a part, so the change is part of IR 8.0.
+
+## A flush seat gets an inset only if a measurement shows flicker (RATIFIED by Alex 2026-12-29)
+
+Alex: "inset only if there's real flicker. Since Blender does it, it might be worth considering if
+it's a best practice." The seating-depth law leaves a flat face on a flat host exactly in contact. The
+Blender backend then lifts the part by 5e-4 of the host (`realize.apply_seat_lift`, which is our code
+and not a feature of Blender), and the Rust exporter does not. The measurement decides which of the two stays.
