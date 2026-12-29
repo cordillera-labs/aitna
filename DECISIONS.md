@@ -5617,7 +5617,7 @@ materials with equal values. The plan is
 
 The table is in
 [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md).
-`W-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
+`B-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
 plane of the scene. BUILT 2026-12-28.
 
 - **The stage is metadata.** Each record of the JSON has `stage`: `check`, `build` or
@@ -5629,6 +5629,18 @@ plane of the scene. BUILT 2026-12-28.
 - **`W-FLOAT` stays a warning.** Of the 46, 25 are probes that lay out loose pieces.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
+
+## The material gate grades the total area of a part at 5 % (RATIFIED by Alex 2026-12-28)
+
+This amends R5 (2026-08-06), which removed area from the grading of
+`grammar_freeze/material_equiv.py`.
+
+- **The rule.** `compare_part` fails a part when its total area differs by more than 5 %
+  between the golden and the Rust kernel. The area of one slot stays ungraded, as R5 says.
+- **Why.** R5 removed the area because two correct kernels differ on a curved surface. That
+  difference is at most 2.8 % on the corpus. With no bound at all, `tower_crane::base_static`
+  and `weld_probe::cut` kept goldens that were 27 % wrong, and the gate was green.
+- **What it does not do.** It is a gross check. `mesh_equiv` owns the shape of the mesh.
 
 ## The checker takes a target; GLB is the default and the primary one (DIRECTION RATIFIED by Alex 2026-12-29, NOT BUILT)
 
