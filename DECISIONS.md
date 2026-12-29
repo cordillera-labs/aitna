@@ -5762,3 +5762,17 @@ This replaces the part of AF-142 that made the export warn and return 0.
 - `check` and `review` keep `W-TEX-IMAGE` as a warning: they write no file.
 - `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
   them needs `--force`.
+
+## `uv:chart` on a loft, a sweep or a revolve is a tile in metres (RATIFIED by Alex 2026-12-29)
+
+A procedural pattern on a long surface was one atlas of at most 1024 texels, so a grain of 10 cm on
+a road of 1 km was lost. An image with a `pitch:` already repeated there.
+
+- **`uv:chart`** gives a pattern on such a part the projection that an image has: the box projection
+  in metres, with a tile that repeats. The op-sem has the law ("The metre tile").
+- **The default does not change.** With no `uv:` word a pattern is a solid field (ruling S1). On a
+  banked road the two readings differ, so the author asks for the tile.
+- **A part counts when a loft, a sweep or a revolve is anywhere in its value**, so a hole in a road
+  does not change the texture of the road.
+- **Later:** a composed texture that keeps its pitch and bakes one tile when its leaves have a
+  common tile (0.3), and a period that is longer than 8 cells.

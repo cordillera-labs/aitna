@@ -2976,3 +2976,16 @@ Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
 **Exit:** compare the corners through the indices in `wasm-smoke.mjs`, rule whether a mobile
 tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
 does not hold a contract.
+
+## `uv:chart` in the metre tile: three gaps (2026-12-29)
+
+- **No message when the tile does not apply.** A material with a `pitch:` leaf inside a composed
+  texture, or with a `gradient` that has a `pitch:`, keeps the solid reading under `uv:chart` on a
+  loft, a sweep or a revolve. The pitch is correct, but a long part loses the grain, and no message
+  says so. **Exit:** the common tile of a composed texture. Then a warning when a texel of an atlas is
+  larger than a `pitch:`.
+- **A cycle on a plain array ignores `uv:`.** `finish bank with:[a, b]` on an array that is one mesh
+  makes its materials before the finishes apply, always with the box reading (`finish.rs`, the
+  pre-join materials). **Exit:** give that path the `uv:` word.
+- **Roughness and metallic with two tile lengths** share one glTF texture, so the GLB bakes both over
+  the region (`W-TEX-SPACE`). The Blender reference keeps both in metres.
