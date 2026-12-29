@@ -2334,20 +2334,61 @@ thing = shape {
 }
 """)
 
-NEG["E-ANIM channel feeds geometry"] = ("E-ANIM", """
+NEG["E-ANIM a size under a boolean"] = ("E-ANIM", """
 thing = shape {
   param k: scale in 0.5..2 = 1
   animate k loop
   let h: distance = k * 0.4
-  part p = cyl(0.1, h)
+  let rod = cyl(0.1, h)
+  part p = cube(0.2) ∪ rod
 }
 """)
 
-NEG["E-ANIM a named size is geometry too (AF-247)"] = ("E-ANIM", """
+NEG["E-ANIM a size under a weld, through two names"] = ("E-ANIM", """
 thing = shape {
   param k: scale in 0.5..2 = 1
   animate k loop
-  part p = cube(size: k)
+  let a = cube(size: k)
+  let b = a |> move((0.1, 0, 0))
+  part p = weld([b, sphere(0.3)])
+}
+""")
+
+NEG["E-ANIM a round of a solid whose size moves"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop
+  part p = quad(k, 1) |> extrude(1) |> round(0.1)
+}
+""")
+
+NEG["E-ANIM the number of the sides"] = ("E-ANIM", """
+thing = shape {
+  param k: count in 3..9 = 5
+  animate k loop
+  part p = prism(k, 1, 1)
+}
+""")
+
+POS["a size of a primitive, a flat region, an extrude and a loft can move in a clip"] = """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop period: 2
+  let h: distance = k * 0.4
+  part p = cyl(0.1, h)
+  part c = cube(size: k)
+  part e = quad(k, 1) |> round(0.1 * k) |> extrude(k)
+  part f = loft([disc(0.1 * k), disc(0.2) |> move((0, 0, k))])
+  part u = (cube(1) ∪ sphere(0.7)) |> move((k, 0, 0))
+}
+"""
+
+NEG["E-ANIM one operand of a boolean moves"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop period: 2
+  let b = cube(1) |> move((k, 0, 0))
+  part u = cube(1) ∪ b
 }
 """)
 
@@ -2475,7 +2516,7 @@ thing = shape {
   param k: scale in 0.5..2 = 1
   animate k loop  # aitna-ignore: E-ANIM
   let h: distance = k * 0.4
-  part p = cyl(0.1, h)
+  part p = cyl(0.1, h) ∪ cube(0.1)
 }
 """)
 

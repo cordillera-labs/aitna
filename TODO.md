@@ -64,7 +64,14 @@ of an option names no line.
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
 "Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
-the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+the three limits in `TECH_DEBT.md`.
+
+## 2026-12-29 — a size that moves (branch `feat/moving-sizes`)
+
+BUILT, step 1 of `agent-plans/2026-12-29-moving-sizes.md`: a size of a primitive, a flat region, an `extrude` or a
+`loft` moves in a GLB clip as morph targets, with a measured error. Next, in this order: a tube with joints for a
+large bend, the live view, a boolean over a moving size, and the target that renders frame by frame (its plan:
+`agent-plans/2026-12-29-frame-target.md`).
 
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 

@@ -106,3 +106,54 @@ test("the pose slider of a ratio joint takes the part to the end of its rail",
     const far = Math.hypot(...to.map((x, i) => x - from[i]));
     assert.ok(Math.abs(far - 0.27) < 1e-6, `the part moves ${far}`);
   });
+
+const animated = (part) => `s = shape {
+  param q: ratio in 0..1 = 0
+  part p = ${part}
+  animate q pingpong period: 2
+}
+`;
+
+test("a size moves in the live view and in the file, and a motion that no GLB shows is refused",
+  { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    const open = async (part) => {
+      const { buildGen } = await page.evaluate(() => window.__ideTest.renderState());
+      await page.evaluate((src) => window.__ideTest.setSource(src), animated(part));
+      await page.waitForFunction((gen) => {
+        const x = window.__ideTest;
+        return x.renderState().buildGen > gen && !x.motionState().pending
+          && window.__ide.partMeshes.has("p") && x.tracksTest()?.rebuild?.includes("q");
+      }, buildGen, { timeout: 90_000 });
+    };
+    await open("cyl(0.1 + 0.1 * q, 0.2)");
+    // the channel plays by itself, and each build has another radius
+    await page.waitForFunction(() => {
+      const [mesh] = window.__ide.partMeshes.get("p");
+      mesh.geometry.computeBoundingBox();
+      const wide = Math.round(100 * mesh.geometry.boundingBox.max.x);
+      window.__seen = (window.__seen || new Set()).add(wide);
+      return window.__seen.size > 3;
+    }, null, { timeout: 60_000 });
+    const file = await page.evaluate(() => window.__ideTest.exportGlbBytesTest());
+    assert.equal(file.ok, true, file.reason);
+    assert.equal(file.animation.shapes[0].targets, 1);
+
+    // a shear is no error of the source, and the build says that a GLB cannot show it
+    await open("cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))");
+    await page.waitForFunction(() => /1 issue/.test(document.getElementById("pill-relate")?.innerText)
+      && /E-ANIM-TARGET: part `p`[^]*shear/.test(document.getElementById("pill-relate").title), null,
+    { timeout: 60_000 });
+    await page.waitForFunction(() => {
+      if (document.querySelector("#image-export-modal-bg:not([hidden])")) return true;
+      document.getElementById("export-glb-btn").click();
+      return false;
+    }, null, { timeout: 60_000, polling: 1000 });
+    assert.match(await page.locator("#image-export-modal-bg").innerText(),
+      /A GLB cannot show a motion[^]*shear/);
+    const [download] = await Promise.all([
+      page.waitForEvent("download"), page.click(".image-export-anyway")]);
+    assert.match(download.suggestedFilename(), /\.glb$/);
+    assert.match(await page.locator("#pill-build").innerText(), /WITHOUT the exact motion/);
+  });

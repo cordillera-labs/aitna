@@ -63,6 +63,7 @@
 //   op "session_link_step" { gen } — search for the sliders that need no compile
 //                        (`slider-link.mjs`), at most one compile; `value.more` as above
 //   op "session_link"    { gen, shaders } — `{ link, refused }` after the last step
+//   op "session_motion_notes" { gen, target } — the motion that a GLB cannot show
 //   op "session_close"   { gen }
 //   A session op of a generation older than the newest one seen answers
 //   `{ id, ok: false, stale: true, error: "stale build" }`.
@@ -133,17 +134,17 @@ function advisoriesOf(review) {
   // and is silent in the file. Two shapes meet here: a part error uses `msg` +
   // `parts`, the realizer uses `message` + `channel`. Normalize to `msg` (the
   // key `main.js` reads) and keep `channel`, which only the realizer sets.
-  for (const a of review.advisories || []) {
-    advisories.push({
-      code: a.code,
-      stage: a.stage,
-      msg: a.message || a.msg || "",
-      parts: Array.isArray(a.parts) ? a.parts : [],
-      channel: a.channel || "",
-    });
-  }
+  for (const a of review.advisories || []) advisories.push(noteRow(a));
   return advisories;
 }
+
+const noteRow = (a) => ({
+  code: a.code,
+  stage: a.stage,
+  msg: a.message || a.msg || "",
+  parts: Array.isArray(a.parts) ? a.parts : [],
+  channel: a.channel || "",
+});
 
 // The reply for one `RealizeOut` (the one-call realize or a session stage).
 // `final` is `false` for a PREVIEW of the build session (the untextured mesh
@@ -284,6 +285,7 @@ function sessionOp(mod, msg) {
     if (session) { session.s.free(); session = null; }
     const s = new mod.BuildSession(msg.source, msg.path, JSON.stringify(msg.params || {}),
       JSON.stringify(msg.overlays || {}));
+    if (msg.background) s.skip_shapes?.();
     session = { gen, s };
     return { json: s.ir_wire() };
   }
@@ -303,6 +305,10 @@ function sessionOp(mod, msg) {
     const t = s.motion_step();
     if (t) (session.motionTimings ||= []).push(JSON.parse(t));
     return { ok: true, value: { more: !!t } };
+  }
+  if (op === "session_motion_notes") {
+    const notes = JSON.parse(s.motion_notes?.(msg.target || "generic") || "[]");
+    return { ok: true, value: notes.map(noteRow) };
   }
   if (op === "session_jump_step") return { ok: true, value: { more: !!s.jump_step?.() } };
   if (op === "session_link_step") return { ok: true, value: { more: !!s.link_step?.() } };
@@ -348,7 +354,7 @@ function sessionOp(mod, msg) {
   return { ok: false, error: `unknown op ${op}` };
 }
 
-const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_jump_step", "session_tracks",
+const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_jump_step", "session_tracks", "session_motion_notes",
   "session_link_step", "session_link",
   "session_realize", "session_three", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 

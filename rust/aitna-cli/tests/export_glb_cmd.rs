@@ -799,7 +799,7 @@ fn each_broken_image_is_in_the_list_and_in_the_json() {
     }
 }
 
-/// `--force` is for images, `--allow-partial` is for lost parts, and neither permits the
+/// `--force` is for images and motions, `--allow-partial` is for lost parts, and neither permits the
 /// other fault or an error in the source. A program with both faults lists both.
 #[test]
 fn each_option_covers_its_own_fault() {
@@ -1360,4 +1360,40 @@ fn a_value_that_is_no_number_is_never_written() {
     }
     let src = format!("s = shape {{\n  {}\n}}", paint("3"));
     assert!(export_source("numbers", &src, &["--force"]).0);
+}
+
+/// A motion that no GLB shows stops the export, and `--force` writes the file and says so.
+#[test]
+fn a_motion_that_a_glb_cannot_show_stops_the_export() {
+    let src = "s = shape {\n  param q: ratio in 0..1 = 0\n  \
+        part p = cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))\n  animate q pingpong period: 2\n}\n";
+    let (ok, err, file) = export_source("still_motion", src, &[]);
+    assert!(!ok && file.is_none(), "{err}");
+    for part in [
+        "error E-ANIM-TARGET",
+        "part `p`",
+        "motion of `q`",
+        "shear",
+        "Use --force",
+    ] {
+        assert!(err.contains(part), "{part}: {err}");
+    }
+    let (ok, err, file) = export_source("still_motion_forced", src, &["--force"]);
+    assert!(
+        ok && file.is_some() && err.contains("WARNING E-ANIM-TARGET"),
+        "{err}"
+    );
+    let (ok, err, _) = export_source("still_motion_partial", src, &["--allow-partial"]);
+    assert!(!ok, "a lost part is another fault: {err}");
+    let size = src.replace(
+        "cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))",
+        "cyl(0.1 + 0.1 * q, 0.2)",
+    );
+    let (ok, err, file) = export_source("a_size_moves", &size, &[]);
+    let (doc, _) = glb_json(&file.expect("a file"));
+    assert!(ok && !err.contains("E-ANIM"), "{err}");
+    assert_eq!(
+        doc["animations"][0]["channels"][0]["target"]["path"],
+        "weights"
+    );
 }

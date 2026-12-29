@@ -555,7 +555,7 @@
     "aitna/eval/programs/mast_platform.aitna": "764fdc0a39d75ee85f330a6baef7d2c9afcfb24eb493da10864aa16d62118c60",
     "aitna/eval/programs/mathfn_probe.aitna": "cbd36ba588fc62df53f87d4fe9f9d8f30e1b266b54b17b98c72edff4734e44ed",
     "aitna/eval/programs/millipede_declared.aitna": "a68918aa95a47bab60c2faad0ab3ed46b6f4718931027d9714c84053aafb8800",
-    "aitna/eval/programs/millipede_drone.aitna": "6041d85e7d4d03dc8da8d928e923c8b7d08252fbcce65766db56dfa7df7507c6",
+    "aitna/eval/programs/millipede_drone.aitna": "a5162c168b6beb317543ffca88bd26b160937181c55e7d1e4d5fb4e9c2ae4c12",
     "aitna/eval/programs/mining_crawler.aitna": "90c20c6d3c262fdfe3c0b57ec16c408cc642e090c472e5a8e38013cc52b997d5",
     "aitna/eval/programs/mirror_geo_probe.aitna": "444f337d1bdaba71add0125d9dfe0951f6e35753f7771533cbff8dabc352f6f6",
     "aitna/eval/programs/mirror_probe.aitna": "85633cbc3e04f265b36b3bec7f9b49b5accc15ee00554a57140ac75c9173ce4c",

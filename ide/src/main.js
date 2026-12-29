@@ -1555,7 +1555,7 @@ function showPreviewExportWarning(format, proceed) {
 // An image that does not load must not reach a file by accident: `aitna export glb` stops,
 // and the IDE asks. "Export anyway" is the `--force` of the command.
 let imageExportModal = null;
-function showImageExportWarning(failed, proceed) {
+function showExportWarning({ title, list, why }, proceed) {
   if (!imageExportModal) {
     const bg = document.createElement("div");
     bg.id = "image-export-modal-bg";
@@ -1565,8 +1565,7 @@ function showImageExportWarning(failed, proceed) {
       <div class="pp-modal preview-export-modal" aria-labelledby="image-export-title">
         <div class="pp-modal-title" id="image-export-title"></div>
         <pre class="image-export-list"></pre>
-        <p class="preview-export-description">The file would show the missing-texture marker
-          in place of these images.</p>
+        <p class="preview-export-description"></p>
         <div class="pp-modal-actions">
           <button type="button" class="image-export-cancel">Cancel</button>
           <button type="button" class="image-export-anyway">Export anyway</button>
@@ -1580,15 +1579,30 @@ function showImageExportWarning(failed, proceed) {
     });
   }
   const bg = imageExportModal;
-  bg.querySelector(".pp-modal-title").textContent =
-    `${failed.length} image${failed.length === 1 ? "" : "s"} did not load`;
-  bg.querySelector(".image-export-list").textContent = failed.map((f) => [f.message,
-    ...f.used_by.map((u) => `    ${u.channel} of part ${u.part}`)].join("\n")).join("\n");
+  bg.querySelector(".pp-modal-title").textContent = title;
+  bg.querySelector(".image-export-list").textContent = list.join("\n");
+  bg.querySelector(".preview-export-description").textContent = why;
   const cancel = bg.querySelector(".image-export-cancel");
   cancel.onclick = () => hideModal(bg);
   bg.querySelector(".image-export-anyway").onclick = () => { hideModal(bg); proceed(); };
   showModal(bg, cancel);
 }
+
+const imageWarning = (failed) => ({
+  title: `${failed.length} image${failed.length === 1 ? "" : "s"} did not load`,
+  list: failed.flatMap((f) => [f.message,
+    ...f.used_by.map((u) => `    ${u.channel} of part ${u.part}`)]),
+  why: "The file would show the missing-texture marker in place of these images.",
+});
+
+// The motions that no clip of a GLB shows. The live view shows them, because it builds the
+// model again for each value.
+const lostMotion = (review) => (review?.advisories || []).filter((a) => a.code === "E-ANIM-TARGET");
+const motionWarning = (lost) => ({
+  title: "A GLB cannot show a motion of this design",
+  list: lost.map((a) => a.msg),
+  why: "The file would hold these parts without the exact motion.",
+});
 
 // The parts that the build could not write. `aitna export glb` fails for them and names
 // each one; here the file is refused in the same way, and the button is the explicit
@@ -1717,10 +1731,17 @@ async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = 
   const failed = r.review?.failedImages || [];
   if (failed.length) {
     pill("pill-build", `glb not exported: ${failed.length} image(s) did not load`, "err");
-    showImageExportWarning(failed, () => download());
+    showExportWarning(imageWarning(failed), () => exportMotion(r, download));
     return;
   }
-  await download();
+  await exportMotion(r, download);
+}
+
+async function exportMotion(r, download) {
+  const lost = lostMotion(r.review);
+  if (!lost.length) return download();
+  pill("pill-build", "glb not exported: it cannot show a motion", "err");
+  showExportWarning(motionWarning(lost), () => download());
 }
 
 // Write the bytes of one export build to a file. A design with a `break` gives a second file,
@@ -1751,8 +1772,10 @@ async function downloadGlb(r, broken = null) {
   // the file holds one key more, which closes the loop
   const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
   const lost = r.review?.failedImages?.length;
+  const still = lostMotion(r.review).length;
   pill("pill-build", `exported ${stem}.glb${second} (${profile}${keys})`
-    + (lost ? ` WITHOUT ${lost} image(s)` : ""), lost ? "warn" : "ok");
+    + (lost ? ` WITHOUT ${lost} image(s)` : "")
+    + (still ? " WITHOUT the exact motion" : ""), lost || still ? "warn" : "ok");
 }
 
 // ------------------------------------------------------- image capture -----
@@ -2632,7 +2655,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
     };
     const rr = await timedCall(pipe, "ir", () => (session
       ? sessionCall({ op: "session_open", gen: session, source: sceneSource,
-        path: corePath(rootPath), params, overlays })
+        path: corePath(rootPath), params, overlays, background })
       : coreIr(sceneSource, corePath(rootPath), params, overlays)));
     if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; await keepAgentEdit(); return; }
     if (!rr.ok) {
@@ -4133,9 +4156,29 @@ function showReview() {
 // review of the model before it goes away. A background rebuild (a geometry
 // channel that plays) shows the same design in another pose and keeps it.
 function takeBuildReview(src, { background = false } = {}) {
+  const before = lostMotion(buildReview);
   try { buildReview = typeof src === "string" ? (src ? JSON.parse(src) : null) : (src || null); }
   catch { buildReview = null; }
+  // A rebuild that plays a channel makes no clip, so it says nothing about the file.
+  if (background && buildReview && !lostMotion(buildReview).length) addNotes(before);
   if (!background) dropCoreReview();
+  showReview();
+}
+
+function addNotes(rows) {
+  if (!rows.length || !buildReview) return;
+  const rest = (buildReview.advisories || []).filter((a) => a.code !== "W-ANIM-GEOM"
+    || !rows.some((r) => r.channel.split(", ").includes(a.channel)));
+  buildReview = { ...buildReview, advisories: [...rest, ...rows] };
+}
+
+// Ask what a GLB of this design cannot show, for the direct viewport, which writes none.
+// The model is on screen. The build waits for the answer, because a channel that plays
+// starts the next build at once, and that build replaces the session.
+async function noteMotion(session, isCurrent) {
+  const r = await sessionCall({ op: "session_motion_notes", gen: session, target: exportTarget });
+  if (!r.ok || !isCurrent()) return;
+  addNotes(r.value);
   showReview();
 }
 
@@ -4224,10 +4267,11 @@ function applyReview(src) {
   catch { rev = null; }
   lastReview = rev;
   const all = (rev && rev.advisories) || [];
-  // The review grades the MESH. A row of the `build` stage grades what the export carries, except E-DROP. The header pills and the inline markers speak about parts, so they
+  // The review grades the MESH. A row of the `build` stage grades what the export carries, except E-DROP and E-ANIM-TARGET. The header pills and the inline markers speak about parts, so they
   // take the review alone. An I-* row is a suggestion: it gets a marker and no pill. The staged preview reports the W-ANIM-* tier,
   // where a channel — not a part — is the subject.
-  const marked = all.filter((a) => a.stage !== "build" || a.code === "E-DROP");
+  const marked = all.filter((a) => a.stage !== "build"
+    || a.code === "E-DROP" || a.code === "E-ANIM-TARGET");
   const advs = marked.filter((a) => !a.code.startsWith("I-"));
   const finishAdvs = advs.filter((a) => a.code.startsWith("W-FINISH"));
   const otherAdvs = advs.filter((a) => !a.code.startsWith("W-FINISH"));
@@ -4961,6 +5005,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       const shown = await rebuildThree({ pipe, background, session, hash, loadMotion,
         source, path: corePath(want), overlays, isCurrent: requestIsCurrent });
       if (shown.done && !background) {
+        if (asset?.channels?.length) await noteMotion(shown.session, requestIsCurrent);
         runCoreReview(source, corePath(want), paramVals, overlays, requestedLintTier);
       }
       if (!shown.instead) return;
@@ -5147,7 +5192,7 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
     const mine = isCurrent;
     isCurrent = () => session === buildGen && mine();
     const opened = await sessionCall({ op: "session_open", gen: session, source, path,
-      params: { ...paramVals }, overlays });
+      params: { ...paramVals }, overlays, background });
     if (opened.stale || !isCurrent()) return stale();
     if (!opened.ok) return { instead: opened.error || "the build session did not open" };
   }
@@ -5183,9 +5228,9 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
     if (at === 0 && loadMotion && !together) await loadMotion();
     if (!isCurrent()) return stale();
     // a preview raster is never final
-    if (r.final && stage !== "preview") return { done: true };
+    if (r.final && stage !== "preview") break;
   }
-  return { done: true };
+  return { done: true, session };
 }
 
 // Build the scene of a snapshot, compile its new shaders, then swap it in. The
@@ -5714,7 +5759,7 @@ async function loadStagedGlb(buf) {
 function stagedSilentChannels() {
   const out = [];
   for (const a of staged?.review?.advisories || []) {
-    if (a.code !== "W-ANIM-MATERIAL" && a.code !== "W-ANIM-GEOM") continue;
+    if (!["W-ANIM-MATERIAL", "W-ANIM-GEOM", "E-ANIM-TARGET"].includes(a.code)) continue;
     for (const name of String(a.channel || "").split(",")) {
       const n = name.trim();
       if (n && !out.includes(n)) out.push(n);

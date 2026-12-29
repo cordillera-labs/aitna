@@ -327,6 +327,35 @@ TOPOLOGY_ARGS = frozenset({"count", "sides", "rows", "cols", "density", "seed"})
 COUNT_OPERANDS = {"ring": 1, "radial": 1, "linear": 1, "map": 1, "grid": 2}
 
 
+# These heads keep their triangles while a size of them moves, so a GLB carries the motion as
+# morph targets (DECISIONS, "Bodies that bend and sizes that move"). The export compares the
+# triangles again. `circle` and `rect` are paths, and not flat regions. A head joins the list with a
+# row in the test `each_size_that_the_checker_permits_is_in_the_clip`.
+RESIZES = frozenset(
+    {"cube", "box", "cyl", "cone", "prism", "sphere",
+     "disc", "quad", "square", "ngon", "polygon", "annulus", "sector",
+     "extrude", "loft"})
+
+
+# The heads of `RESIZES` that make a flat region, and the operations that keep the triangles of a
+# FLAT region (`quad(w, w) |> round(0.3 * w)`) and not of a solid.
+RESIZES_FLAT = frozenset(
+    {"disc", "quad", "square", "ngon", "polygon", "annulus", "sector"})
+RESHAPES_FLAT = frozenset({"round", "bevel", "offset"})
+PLACE_HEADS = frozenset({"move", "rotx", "roty", "rotz", "rotate", "scale", "align", "mirror"})
+
+
+def resizes(head, arg):
+    """Can the argument `arg` of the built-in `head`, a name or the index of an operand, move in a
+    clip? Not a count (Rust twin: `signatures.rs::resizes`)."""
+    if head not in RESIZES:
+        return False
+    if not isinstance(arg, str):
+        ops = SIGNATURES[head].operands
+        arg = ops[arg].rstrip("?") if arg < len(ops) else ""
+    return arg not in TOPOLOGY_ARGS
+
+
 def builds_mesh(head, arg):
     """Does the argument `arg` of the built-in `head`, a name or the index of an operand, go into
     the mesh? The subject of a pipe is operand 0 (Rust twin: `signatures.rs::builds_mesh`). An
@@ -586,7 +615,7 @@ CODES = {
     "animation": """
         I-HIDDEN I-LOOSE I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
     "build": """
-        I-ANIM-ONCE W-ANIM-CLIP W-ANIM-DEAD W-ANIM-GEOM W-ANIM-KEYS W-ANIM-MATERIAL W-FINISH-DROPPED
+        E-ANIM-TARGET I-ANIM-ONCE W-ANIM-CLIP W-ANIM-DEAD W-ANIM-GEOM W-ANIM-KEYS W-ANIM-MATERIAL W-FINISH-DROPPED
         W-SEAT-DROPPED W-TEX-DECODE W-TEX-DENSITY W-TEX-IMAGE W-TEX-SPACE W-TEX-TREE W-TEX-UNITS
         W-UV-TRIPLANAR""".split(),
 }

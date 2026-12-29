@@ -2306,8 +2306,8 @@ fn cmd_export(args: &[String]) -> ExitCode {
         eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
              The export stops when an image that the model uses does not load, when a\n\
              part cannot be written, and when the source has an error.\n  \
-             --force          export without the images: the missing-texture marker shows\n                   \
-             in their place. It covers images only.\n  \
+             --force          export without the images (the missing-texture marker shows), or\n                   \
+             without the exact motion that a GLB cannot show\n  \
              --allow-partial  export the other parts. It covers lost parts only.\n\
              No option permits an error in the source.");
         return ExitCode::SUCCESS;
@@ -2537,6 +2537,16 @@ fn cmd_export(args: &[String]) -> ExitCode {
         })
         .collect();
     let no_image = !failed.is_empty() && !force;
+    // The motion that no GLB clip shows. An author must not ship a still part by accident.
+    let still: Vec<String> = report
+        .get("advisories")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|a| a["code"] == "E-ANIM-TARGET")
+        .map(|a| format!("  {}", text(a, "message")))
+        .collect();
+    let no_motion = !still.is_empty() && !force;
     let no_part = parts.is_empty() || !(lost.is_empty() || partial);
     if !failed.is_empty() && (no_part || no_image) {
         let grade = if force { "warning" } else { "error" };
@@ -2551,9 +2561,14 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    if !still.is_empty() {
+        let grade = if force { "WARNING" } else { "error" };
+        eprintln!("aitna export glb: {grade} E-ANIM-TARGET: a GLB cannot show a motion of this program:");
+        eprintln!("{}", still.join("\n"));
+    }
     // Fail CLOSED: do not write a successful-looking but incomplete GLB. Each fault names
     // its own option, and one option does not permit the other fault.
-    if no_part || no_image {
+    if no_part || no_image || no_motion {
         if no_part && !lost.is_empty() && lost.len() < parts.len() {
             eprintln!(
                 "aitna export glb: no file is written. Repair the part, or write the rest \
@@ -2564,6 +2579,9 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         if no_image {
             eprintln!("aitna export glb: no file is written. Use --force to export without these images");
+        }
+        if no_motion {
+            eprintln!("aitna export glb: no file is written. Use --force to export without the exact motion");
         }
         if json {
             println!("{report_text}");
@@ -2603,6 +2621,9 @@ fn cmd_export(args: &[String]) -> ExitCode {
         .flatten()
     {
         let text = |k: &str| a.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
+        if text("code") == "E-ANIM-TARGET" {
+            continue; // the list above names it
+        }
         let at: Vec<String> = a
             .get("spans")
             .and_then(serde_json::Value::as_array)
