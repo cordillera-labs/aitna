@@ -464,11 +464,10 @@ BOUNDARY = [
     # with the seating plan's build step 2 (Rust-parity debt). A
     # `<layout> on S of { <profile> }` distribution classifies by its FIRST
     # `of`-entry: a legible flat profile is a distributed charted mark, and
-    # every entry is then checked. `ngon` is legible but not `disc`/`quad` →
-    # E-CAP (v1 marks take a `disc`/`quad` profile for now).
+    # every entry is then checked. A solid in the cycle is E-CAP.
     ("distributed_mark_non_disc_quad",
      "s = shape {\n  surface m = grid(rows:2, cols:2) on "
-     "(planar(normal:(0,0,1)) on cube((1,1,1))) of { ngon(6, 0.1) }\n}\n",
+     "(planar(normal:(0,0,1)) on cube((1,1,1))) of [ngon(6, 0.1), cube(0.1)]\n}\n",
      "E-CAP"),
     # A mark inside a `<layout> on S of {…}` distribution must not carry its own
     # `on <face>` — the layout already hosts it in S's chart → E-CAP.
@@ -570,13 +569,13 @@ BOUNDARY = [
     ("mark_on_nonsurface_host",
      "s = shape {\n  surface m = (disc(0.2) on arc((0, 0, 0), 1, 0, 1)) @ (0.5, 0.5)\n}\n",
      "E-SORT"),
-    # a charted-mark profile that is not disc/quad (v1) → E-CAP
-    # (`_inf_charted_embed`, checker.py 487); an annulus mark is a planned extension.
-    ("mark_profile_not_disc_quad",
-     "s = shape {\n  part b = cube((1, 1, 1))\n"
-     "  surface top = planar(normal: (0, 0, 1)) on b\n"
-     "  surface m = (annulus(0.2, 0.4) on top) @ (0.5, 0.5)\n}\n",
-     "E-CAP"),
+    # a mark takes a flat shape, and an outline (a Path) has no inside → E-SORT
+    # (`_inf_mark`)
+    ("mark_shape_is_a_path",
+     "s = shape {\n  part p = cyl(1, 1)\n"
+     "  surface t = planar(normal: (0, 0, 1)) on p\n"
+     "  surface m = (circle(0.1) |> rotz(1)) on t @ (0.5, 0.5)\n}\n",
+     "E-SORT"),
     # a charted mark whose `on` host is a CLOSED shell (`∂ solid`) → E-CAP
     # (`_inf_charted_embed`, checker.py 503); no single chart. Distinct site from
     # the mount closed-shell E-CAP.

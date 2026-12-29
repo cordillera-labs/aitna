@@ -147,7 +147,7 @@ map_over_frameset.aitna E-SORT
 mark_on_closed_shell.aitna E-CAP
 mark_on_nonsurface_host.aitna E-SORT
 mark_on_whole_solid.aitna E-SORT
-mark_profile_not_disc_quad.aitna E-CAP
+mark_shape_is_a_path.aitna E-SORT
 material_bare.aitna E-ARG
 material_old_key_base_color.aitna E-ARG
 material_positional.aitna E-ARG

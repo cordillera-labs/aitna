@@ -3284,9 +3284,17 @@ fn pose_footprint(m: &mut Value, mat: &Mat4) {
     if let Some(o) = json_v3(&m["o"]) {
         m["o"] = json!(mat.xform_point(o));
     }
-    for (k, s) in [("hw", su), ("hh", sv), ("ztol", if sv > su { sv } else { su })] {
-        if let Some(x) = m[k].as_f64() {
+    let most = if sv > su { sv } else { su };
+    for (k, s) in [("hw", su), ("hh", sv), ("ztol", most), ("radius", most)] {
+        if let Some(x) = m.get(k).and_then(Value::as_f64) {
             m[k] = json!(x * s);
+        }
+    }
+    for p in m.get_mut("loops").and_then(Value::as_array_mut).into_iter().flatten() {
+        for q in p.as_array_mut().into_iter().flatten() {
+            if let (Some(x), Some(y)) = (q[0].as_f64(), q[1].as_f64()) {
+                *q = json!([x * su, y * sv]);
+            }
         }
     }
 }
@@ -6041,6 +6049,16 @@ fn sel_vec(expr: &Expr, env: &mut Env) -> [f64; 3] {
     eval_v3(expr, env).unwrap_or([0.0, 0.0, 1.0])
 }
 
+/// `_mark_expr`: [`sem::mark_host`] with the VALUE of a layout as the test, so `ring(…) on f of
+/// { badge }` is a mark when `badge` is a flat shape.
+fn mark_host_of<'a>(
+    sel: &'a Expr,
+    dm: &HashMap<&'a str, &'a Expr>,
+    env: &mut Env,
+) -> Option<&'a Expr> {
+    sem::mark_host(sel, dm, &mut |layout| matches!(env.eval(layout), Ok(Val::Mark(_))))
+}
+
 /// `_finish_target`: classify a `finish` target AST into a region descriptor.
 /// Chart-free targets: `all`, a bare part `Name`, `part.front|back` (side),
 /// `part.sub` (subpart). A `surface X = <selector>` handle resolves to its own
@@ -6070,7 +6088,7 @@ fn finish_target(
         ExprKind::Name(id) => {
             let id = sem::last_name(id, dm);
             match dm.get(id) {
-                Some(sel) if !matches!(sel.kind, ExprKind::Name(_)) => match sem::mark_host(sel, dm) {
+                Some(sel) if !matches!(sel.kind, ExprKind::Name(_)) => match mark_host_of(sel, dm, env) {
                     Some(host_on) => match mark_relief_region(id, reliefs, dm, src) {
                         Some(t) => t,
                         None => mark_decal_region(sel, host_on, names, env, reliefs, src),
@@ -6098,8 +6116,8 @@ fn finish_target(
             _ => whole(subject),
         },
         // an inline mark: no `emboss` can name it
-        _ if sem::mark_host(subject, dm).is_some() => {
-            let host = sem::mark_host(subject, dm).expect("a mark");
+        _ if mark_host_of(subject, dm, env).is_some() => {
+            let host = mark_host_of(subject, dm, env).expect("a mark");
             mark_decal_region(subject, host, names, env, reliefs, src)
         }
         // A surface-selector call, optionally with an `on <host>` clause. The
@@ -6218,12 +6236,16 @@ fn mark_decal_region(
     // ONE footprint per ANCHOR — a distributed mark (`<layout> on S of {…}`) paints a
     // decal at each position, stacked on the host face (the render composites them).
     // Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
+    let radius = match ch.seat {
+        Some(crate::seat::SeatHost::Cylinder { r, sigma }) => Some(r * sigma),
+        _ => None,
+    };
     let mark_recs: Vec<Value> = mark
-        .instances()
+        .instances(&ch)
         .iter()
         .map(|m_i| {
             let fp = crate::relief::relief_footprint(&ch, &m_i.geom(), 0.0, "emboss");
-            json!({
+            let mut rec = json!({
                 "kind": fp.kind,
                 "o": [fp.o[0], fp.o[1], fp.o[2]],
                 "n": [fp.n[0], fp.n[1], fp.n[2]],
@@ -6232,7 +6254,14 @@ fn mark_decal_region(
                 "hw": fp.hw,
                 "hh": fp.hh,
                 "ztol": fp.ztol,
-            })
+            });
+            if let Some(g) = &fp.region {
+                rec["loops"] = json!(g.loops);
+            }
+            if let Some(r) = radius {
+                rec["radius"] = json!(r);
+            }
+            rec
         })
         .collect();
     // a cylinder-wall host develops to ARC-LENGTH coords, so the decal carries the

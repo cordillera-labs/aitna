@@ -131,6 +131,7 @@ pub(crate) static RENAMED_ARGS: &[(&str, &str, &str)] = &[
 /// `vocab.ARG_HINTS`: (head, wrong word -> what to write).
 #[rustfmt::skip]
 pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
+    ("align", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("bevel", "corner", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("bevel", "taper", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("box", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
@@ -142,6 +143,9 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("linear", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
     ("map", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
     ("mirror", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("mirror", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
+    ("move", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
+    ("offset", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("pattern", "colours", "for colours or a range write `texture(pattern: …, colours: …)`"),
     ("pattern", "decode", "it applies to an image: `texture(image: …)`"),
     ("pattern", "filter", "it applies to an image: `texture(image: …)`"),
@@ -154,10 +158,16 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("ring", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
     ("ring", "gap", "it spaces the copies by `radius:` and `count:`"),
     ("ring", "spread", "it spaces the copies by `radius:` and `count:`"),
+    ("rotate", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
+    ("rotx", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
+    ("roty", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
+    ("rotz", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("round", "corner", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("round", "cuts", "it is an exact arc. For flat faces write `bevel(r, segments: n)`"),
+    ("round", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("round", "segments", "it is an exact arc. For flat faces write `bevel(r, segments: n)`"),
     ("round", "taper", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
+    ("scale", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("scatter", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
     ("sphere", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
 ];

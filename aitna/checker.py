@@ -547,31 +547,55 @@ class Checker:
                      f"`spread` (a sub-patch `S @ (…)` inherits this) (§3.8)", e)
 
     # -- charted marks (§3.9): `disc r on <face> [@ (u%,v%)]` embeds a profile ----
-    def _inf_charted_embed(self, e: A.Call, h: str) -> Type:
-        """A 2-D profile with an `on` clause is a CHARTED MARK: the profile is
-        tessellated in the host face's chart and conforms to its curvature (a quad
-        bends around a cylinder wall — not a rigid seat). It is consumed by
-        `emboss`/`engrave` (relief) and, through them, by `finish`; it is NOT a
-        free operand (booleans/attach/transforms refuse it). v1 profiles: disc /
-        quad; v1 hosts: a metric chart (flat or cylinder wall — build-time gate)."""
-        kind = vocab.prim_kind(h)
-        if kind not in ("disc", "quad"):
-            self.err("E-CAP", f"`{h} … on <face>` — charted marks take a `disc` or "
-                     f"`quad` profile for now (an {h} mark is a planned extension); "
-                     f"compose marks from those, or select and finish the whole face",
-                     e)
-        for p in e.pos:
-            self.infer(p)
-        for k, v in e.named.items():
-            self.infer(v)
+    @staticmethod
+    def _is_region(t: Type) -> bool:
+        """Is `t` the type of a flat SHAPE: a planar region, or a group of them? A face of a
+        solid is planar too, and it is no shape of its own."""
+        while t.sort == GROUP and t.elem is not None:
+            t = t.elem
+        return t.sort == SURFACE and t.has(PLANAR) and not t.has(INCIDENT)
+
+    def _inf_mark(self, e: A.Call) -> Optional[Type]:
+        """`<shape> on <face>`: a CHARTED MARK for each flat shape. The shape is what the
+        author writes before `on`: a call, a name from `let`, a call of a `fn`, or an
+        expression in parentheses. None when the `on` belongs to the head, or when the head
+        is a built-in that makes no flat shape: the gate of the signature refuses that."""
+        def is_value(name):
+            b = self.lookup(name)
+            return b is not None and b[0] not in ("fn", "shape")
+        shape = refgraph.mark_subject(e, is_value)
+        if shape is None or getattr(e, "_piped", False):
+            return None
+        t = self._infer_quiet(shape)
+        if not self._is_region(t):
+            known = t.sort not in ("Any", EMPTY)
+            sig = vocab.SIGNATURES.get(e.head)
+            if sig is not None and "on" not in sig.clauses:
+                return None
+            if known:
+                made = f"`{e.head}`" if e.head != "@apply" else "this expression"
+                steer = " Fill the outline first: `fill(…)`." if t.sort == PATH else \
+                    " To seat a solid write `attach(p, to: face @ (u, v))`." \
+                    if t.sort == SOLID else ""
+                self.err("E-SORT", f"a mark takes a flat shape before `on`, and {made} is a "
+                         f"{t.sort}.{steer} (§3.9)", e)
+        self.infer(shape)
+        return self._inf_charted_embed(e)
+
+    def _inf_charted_embed(self, e: A.Call) -> Type:
+        """The host of a charted mark. The shape is tessellated in the host face's chart and
+        conforms to its curvature (a quad bends around a cylinder wall — not a rigid seat).
+        The mark is consumed by `emboss`/`engrave` (relief) and by `finish`; it is NOT a
+        free operand (booleans/attach/transforms refuse it). Hosts: a metric chart (flat or
+        cylinder wall — build-time gate)."""
         host = e.clause_expr["on"]
         ht = self.infer(host)
         if ht.sort == SOLID:
-            self.err("E-SORT", f"a mark embeds on a FACE, not a whole solid — select "
-                     f"one: `{h} … on (cap on <part> at:end)` / "
-                     f"`on (planar on <part> normal:(0,0,1))` (§3.9)", e)
+            self.err("E-SORT", "a mark embeds on a FACE, not a whole solid — select "
+                     "one: `<shape> on (cap(at: end) on <part>)` / "
+                     "`on (planar(normal: (0, 0, 1)) on <part>)` (§3.9)", e)
         elif ht.sort not in (SURFACE, "Any", EMPTY):
-            self.err("E-SORT", f"`{h} … on S` embeds in a Surface's chart; got "
+            self.err("E-SORT", f"`<shape> on S` embeds in a Surface's chart; got "
                      f"{ht.sort} (§3.9)", e)
         elif ht.has(CLOSED):
             self.err("E-CAP", "a closed shell (`∂ solid`) has no single chart — "
@@ -584,59 +608,46 @@ class Checker:
 
     # -- distributed charted marks (§4): `<layout> on S of { <profile> }` --------
     def _distributed_mark_type(self, e: A.Call) -> Optional[Type]:
-        """A `grid/linear/ring/radial … on S of { <profile> }` whose closure body
-        is a 2-D `disc`/`quad` profile is a DISTRIBUTED charted mark (§3.9, §4), typed
-        exactly like a single mark. Returns the mark Type, or None when this is NOT a
-        mark distribution (no `on`, an opaque body, or a legible Solid body → a rigid
-        seat bank, handled by the normal combinator path). The §13.B guard: a LEGIBLE
-        profile is classified here so the form never types as a `Group` and mis-evaluates
-        to rigid-posed flat discs; an OPAQUE body defers to runtime (§12.1)."""
-        if e.head not in ("grid", "linear", "ring", "radial"):
-            return None
-        if e.clause_expr.get("on") is None:
+        """A `grid/linear/ring/radial … on S of { <shape> }` whose body is a flat shape is a
+        DISTRIBUTED charted mark (§3.9, §4), typed exactly like a single mark. Returns the
+        mark Type, or None when this is NOT a mark distribution (no `on`, an opaque body, or
+        a Solid body → a rigid seat bank, handled by the normal combinator path). The type of
+        the body decides, so `of { badge }`, `of { a ∖ b }` and `of { q |> rotz(t) }` are
+        marks as `of { disc(r) }` is. An OPAQUE body defers to runtime (§12.1)."""
+        if not self._lays_marks(e):
             return None
         blk = e.blocks.get("of")
         if isinstance(blk, A.Closure):
-            bodies = [blk.body]            # `of {block}` — one closure body
-        else:
-            ofx = e.clause_expr.get("of")  # `of [p0, p1, …]` — a cycle over profiles
-            if not isinstance(ofx, A.ListLit) or not ofx.items:
-                return None
-            bodies = ofx.items
-        # classify by the FIRST entry: a legible flat profile → a distributed mark;
-        # opaque (→ runtime) or a legible Solid (→ seat bank) defers to the seat path.
-        def bare(n):                       # `profile |> round(r)` is still a profile
-            while isinstance(n, A.Pipe) and isinstance(n.right, A.Call) \
-                    and n.right.head == "round":
-                n = n.left
-            return n
-        first = bare(bodies[0])
-        head0 = vocab.prim_kind(first.head) if isinstance(first, A.Call) else None
-        if head0 is None or not vocab.is_flat_surface_kind(head0):
-            return None
-        # every entry must then be a `disc`/`quad` profile — mixed KINDS are allowed
-        # (the runtime carries each mark's own footprint), only non-profiles error.
-        for body in bodies:
-            full, body = body, bare(body)
-            head = vocab.prim_kind(body.head) if isinstance(body, A.Call) else None
-            if full is not body:
-                head = f"rounded {head}"
-            if isinstance(body, A.Call) and "on" in body.clause_expr:
-                self.err("E-CAP", "a mark inside `<layout> on S of {…}` already has its "
-                         "own `on <face>` — drop it; the layout hosts it in S's chart "
-                         "(§3.9)", e)
-            elif head not in ("disc", "quad"):
-                self.err("E-CAP", f"a distributed charted mark takes `disc`/`quad` "
-                         f"profiles for now ({head} marks are a planned extension) "
-                         f"(§3.9)", e)
-        if isinstance(blk, A.Closure):
             self._check_mark_closure_binder(blk, e)
-            self.infer(blk)                # type/validate the profile body (disc/quad args)
         else:
-            for body in bodies:
-                self.infer(body)           # validate each cycled profile's args
+            for t in [self._infer_quiet(b) for b in e.clause_expr["of"].items]:
+                if not self._is_region(t) and t.sort not in ("Any", EMPTY):
+                    self.err("E-CAP", f"each entry of a distributed mark is a flat shape, and "
+                             f"one here is a {t.sort} (§3.9)", e)
+        self._block_elem(e)                # type/validate the shapes
         self._check_mount(e)               # host must be a chartable Surface (shared gate)
         return T(SURFACE, ONESIDED, CHARTED)
+
+    def _lays_marks(self, e: A.Call, opaque: bool = False) -> bool:
+        """Does the layout `e` put flat shapes on a face? The type of its first body says.
+        `opaque` is the answer when that type is not known (a call of a `fn`)."""
+        if e.head not in vocab.LAYOUT_HEADS or e.clause_expr.get("on") is None:
+            return False
+        ofx = e.clause_expr.get("of")
+        if not isinstance(e.blocks.get("of"), A.Closure) \
+                and not (isinstance(ofx, A.ListLit) and ofx.items):
+            return False
+        n = len(self.diags)
+        try:
+            t = self._block_elem(e)
+        finally:
+            del self.diags[n:]
+        if t.has(CHARTED):
+            self.err("E-CAP", "a mark inside `<layout> on S of {…}` already has its "
+                     "own `on <face>` — drop it; the layout hosts it in S's chart "
+                     "(§3.9)", e)
+            return True
+        return opaque if t.sort in ("Any", EMPTY) else self._is_region(t)
 
     def _check_mark_closure_binder(self, blk: A.Closure, e: A.Call):
         """A distributed-mark closure binds only `index` in v1 (§10 Decision 2, §13.E):
@@ -6345,14 +6356,15 @@ class Checker:
     # ---- charted-mark relief (`emboss`/`engrave`, §3.9) ----------------------
     def _charted_binding(self, name: str) -> Optional[A.Node]:
         """The defining expr of `name` if it is a charted-mark binding — a single
-        `surface X = <profile> on <face> …` OR a distributed `surface X = <layout>
-        on <face> of { <profile> }` (§4) — else None. Resolved through the
+        `surface X = <shape> on <face> …` OR a distributed `surface X = <layout>
+        on <face> of { <shape> }` (§4) — else None. Resolved through the
         defmap so statement order doesn't matter."""
         if self._sd is None:
             return None
         dm = refgraph.defmap(self._sd)
         rhs = dm.get(name)
-        return rhs if refgraph.mark_call(rhs, dm) is not None else None
+        return rhs if refgraph.mark_call(
+            rhs, dm, lambda c: self._lays_marks(c, opaque=True)) is not None else None
 
     def check_relief(self, st: A.ReliefStmt):
         """`emboss <mark> depth:<d> [with:<m>]` / `engrave …` raises/recesses a
@@ -6519,6 +6531,10 @@ class Checker:
                 and h in self.shape_defs and not getattr(e, "_piped", False)):
             return self._inf_shape_call(e, h)
         if self._head_shadowed(h) and (_bound is None or _bound[0] != "shape"):
+            if "on" in e.clause_expr:
+                mark = self._inf_mark(e)
+                if mark is not None:
+                    return mark
             self._fn_arg_shadow(e, h)
             self._check_fn_args(e, h)
             for p in e.pos:
@@ -6527,6 +6543,10 @@ class Checker:
             return _bound[1] if _bound is not None else ANY
         # THE GATE: what the signature of a built-in head does not list is E-ARG (vocab.SIGNATURES).
         # A group is mapped by a second call on the same node.
+        if "on" in e.clause_expr:
+            mark = self._inf_mark(e)
+            if mark is not None:
+                return mark
         sig = vocab.SIGNATURES.get(h)
         if sig is not None \
                 and not (e.pos and id(e.pos[0]) in self._elem_override):
@@ -6917,11 +6937,6 @@ class Checker:
             # a multi-contour planar region, like any planar CSG result.
             # sector radius a0 a1 — a filled pie slice (the 2-D planar counterpart
             # of `arc`; subtract a `disc` for an annular sector / sunburst ray).
-            if "on" in e.clause_expr:
-                # charted mark (§3.9): `disc r on <face> [@ (u%,v%)]` embeds the
-                # profile in the host face's chart — it CONFORMS to the surface
-                # (not a rigid seat), so it is a mark, consumed by emboss/engrave.
-                return self._inf_charted_embed(e, h)
             if h == "polygon":
                 self._lint_polygon_flat(e)
             for p in e.pos: self.infer(p)

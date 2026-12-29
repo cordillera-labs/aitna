@@ -335,8 +335,6 @@ BOOLEAN = ("E-CAP: `round` of this boolean of regions has no exact outline. Only
            "boolean (§3.4)")
 NO_ROUND = ("E-CAP: `round` of this region has no exact outline. It takes a `quad`, `ngon`, "
             "`polygon` or `fill` of a closed Path, moved, turned or scaled (§3.4)")
-ROUND_MARK = ("E-CAP: a distributed charted mark takes a plain `disc` or `quad`. A rounded "
-              "region is a planned extension (§3.9)")
 
 
 def _corners(pieces, r, whole=False):

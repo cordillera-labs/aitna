@@ -34,6 +34,7 @@ from . import chart as _chart
 from . import hull as _hull
 from . import loft as _loft
 from . import arrange as _arrange
+from . import outline2 as _outline2
 from .. import exactnum as XN
 
 # geo node types that carry source provenance (exact-type membership, hot path)
@@ -42,12 +43,12 @@ _GEO_SET = frozenset(G.GEO_TYPES)
 
 @dataclass
 class ChartedMark:
-    """A profile EMBEDDED in a host face's (u,v) chart (§3.9) — the value of
-    `disc r on <face> [@ (u%,v%)]`. Not a Geo node: it has no free-standing
-    geometry; `emboss`/`engrave` consume it (conform-lift the profile through
+    """A flat shape EMBEDDED in a host face's (u,v) chart (§3.9) — the value of
+    `<shape> on <face> [@ (u%,v%)]`. Not a Geo node: it has no free-standing
+    geometry; `emboss`/`engrave` consume it (conform-lift the shape through
     the host chart into a relief solid, boolean it into the host part)."""
-    kind: str                       # "disc" | "quad"
-    params: dict                    # disc: {r} / quad: {w, h}
+    kind: str                       # "disc" | "quad" | "region"
+    params: dict                    # disc: {r} / quad: {w, h} / region: `outline2.profile`
     host: Any                       # the host face's evaluated surface value
     host_ast: A.Node = None         # its AST (host-part resolution + finishes)
     u: float = 0.5                  # chart anchor (fractions of the chart) — the FIRST anchor
@@ -56,29 +57,40 @@ class ChartedMark:
     # (§3.9, §4) lays several chart anchors and the mark instantiates at each — one relief
     # solid / one decal per anchor, all sharing the mark's name. None = the single (u,v).
     anchors: Optional[List[Tuple[float, float]]] = None
-    # per-anchor (kind, params) parallel to `anchors` — a `of { i: index -> … }` closure
-    # that varies the profile per index (size in v1). None ⇒ every anchor uses (kind, params).
-    variants: Optional[List[Tuple[str, dict]]] = None
+    # per-anchor (kind, params, at) parallel to `anchors` — a `of { i: index -> … }` closure
+    # that varies the shape per index. None ⇒ every anchor uses (kind, params, at).
+    variants: Optional[List[Tuple[str, dict, tuple]]] = None
     # per-anchor in-plane orientation θ (radians) from a ring/radial layout; parallel to
     # `anchors`. None ⇒ each anchor uses the scalar `theta` below (0 = chart-axis-aligned).
     thetas: Optional[List[float]] = None
     theta: float = 0.0              # this instance's orientation (set on the per-anchor clone)
+    # `(dx, dy, turn)`: where the shape itself lies about its anchor, in metres of the chart
+    # (`disc(r) |> move((1, 0, 0))`, `quad(w, h) |> rotz(a)`).
+    at: Tuple[float, float, float] = (0.0, 0.0, 0.0)
 
     def positions(self):
         return self.anchors if self.anchors else [(self.u, self.v)]
 
-    def instances(self):
-        """One fully-resolved single-anchor ChartedMark per position — (kind, params,
-        u, v, θ) all pinned. A UNIFORM distribution reuses (kind, params); a `of {}`
-        one reads its per-anchor `variants`. Downstream (relief / decal) iterates these
-        instead of `positions()`, so per-index size + layout θ flow through (§9 steps
-        2–3)."""
+    def instances(self, ch):
+        """One fully-resolved single-anchor ChartedMark per position on the chart `ch` —
+        (kind, params, u, v, θ) all pinned. A UNIFORM distribution reuses (kind, params); a
+        `of {}` one reads its per-anchor `variants`. Downstream (relief / decal) iterates
+        these instead of `positions()`, so per-index size + layout θ flow through (§9 steps
+        2–3). The layout turns the whole shape, so it turns `at` too."""
         pos = self.positions()
         out = []
         for i, (u, v) in enumerate(pos):
-            k, p = self.variants[i] if self.variants else (self.kind, self.params)
+            k, p, at = self.variants[i] if self.variants else \
+                (self.kind, self.params, self.at)
             th = self.thetas[i] if self.thetas else self.theta
-            out.append(replace(self, kind=k, params=p, u=u, v=v,
+            if at != (0.0, 0.0, 0.0):
+                cs, sn = fmath.cos(th), fmath.sin(th)
+                E_u = ch.E_u if abs(ch.E_u) > 1e-9 else 1e-9
+                E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
+                u, v = (u + (at[0] * cs - at[1] * sn) / E_u,
+                        v + (at[0] * sn + at[1] * cs) / E_v)
+                th = th + at[2]
+            out.append(replace(self, kind=k, params=p, u=u, v=v, at=(0.0, 0.0, 0.0),
                                anchors=None, variants=None, thetas=None, theta=th))
         return out
 
@@ -1018,6 +1030,8 @@ class Env:
             y = d[0] * fp["tv"][0] + d[1] * fp["tv"][1] + d[2] * fp["tv"][2]
             if fp["kind"] == "disc":
                 inside = x * x + y * y <= fp["hw"] * fp["hw"]
+            elif fp["kind"] == "region":
+                inside = _arrange._inside_loops(fp["coarse"], (x, y))
             else:
                 inside = abs(x) <= fp["hw"] and abs(y) <= fp["hh"]
             if inside:
@@ -1111,6 +1125,10 @@ class Env:
             if tgt[0] is not None:
                 return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], named, pos,
                                                  site=n)
+        if "on" in n.clause_expr:
+            mark = self._charted_mark(n)
+            if mark is not None:
+                return mark
         # applying a non-Name callee, e.g. a module member `p.boltcyl(0.12)`
         # (parsed as @apply with the callee as pos[0]).
         if h == "@apply":
@@ -1515,24 +1533,33 @@ class Env:
     # exactly like the solid prims' — r26: `sector radius:… a0:…` was checker-
     # valid but IndexError'd the old raw-positional reads.
     def _call_disc(self, n: A.Call):
-        if "on" in n.clause_expr:
-            return self._charted_mark(n, "disc",
-                                      {"r": float(self._pargs(n, "disc")["radius"])})
         return self._prim("disc", {"r": self._sx(self._pargs(n, "disc")["radius"])})
 
     def _call_quad(self, n: A.Call):
         a = self._pargs(n, "quad")
         w = self._sx(a["width"])
         h = self._sx(a["height"]) if a["height"] is not None else w
-        if "on" in n.clause_expr:
-            return self._charted_mark(n, "quad", {"w": float(w), "h": float(h)})
         return self._prim("quad", {"w": w, "h": h})
 
-    # ---- charted marks (§3.9): a profile embedded in a host face's chart ------
-    def _charted_mark(self, n: A.Call, kind: str, params: dict) -> "ChartedMark":
-        """`disc r on <face> [@ (u%,v%)]` — the anchor may ride the on-clause
+    # ---- charted marks (§3.9): a flat shape embedded in a host face's chart ------
+    def _charted_mark(self, n: A.Call) -> Optional["ChartedMark"]:
+        """`<shape> on <face> [@ (u%,v%)]`, or None when the `on` belongs to the head or the
+        value before `on` is no flat shape. The anchor may ride the on-clause
         (`on (face @ (u,v))`, parenthesised) or bind outside the call
-        (`disc r on face @ (u,v)`, handled in _ev_At)."""
+        (`disc(r) on face @ (u,v)`, handled in _ev_At)."""
+        shape = refgraph.mark_subject(n, self._is_value_name)
+        if shape is None:
+            return None
+        if isinstance(shape, A.Call) and shape.head == "@apply" and len(shape.pos) == 1 \
+                and not shape.named:            # `lib.badge on f`: a value, or a `fn`
+            val = self.eval(shape.pos[0])
+            val = self.eval(shape) if isinstance(val, FnVal) else val
+        else:
+            val = self.eval(shape)
+        got = self._as_mark_profile(val)
+        if got is None:
+            return None
+        kind, params, at = got
         on = n.clause_expr["on"]
         host_ast, (u, v) = on, (0.5, 0.5)
         if isinstance(on, A.At):
@@ -1540,7 +1567,15 @@ class Env:
             if uv is not None:
                 host_ast, (u, v) = on.base, uv
         host = self.eval(host_ast)
-        return ChartedMark(kind, params, host, host_ast, u, v)
+        return ChartedMark(kind, params, host, host_ast, u, v, at=at)
+
+    def _is_value_name(self, name: str) -> bool:
+        """Is the bare head `name` a value of the author, and no `fn` and no built-in?"""
+        if name in _vocab.SIGNATURES or self._maybe_fn(name) is not None:
+            return False
+        return any(name in sc for sc in self.locals) or name in self.defs \
+            or name in self.cache or (self.outer is not None
+                                      and self.outer._is_value_name(name))
 
     def _mark_anchor(self, coord) -> Optional[Tuple[float, float]]:
         """(u, v) if `coord` is a mark anchor — a 2-point `(u,v)` or the word
@@ -1567,7 +1602,7 @@ class Env:
             raise EvalError(
                 "the profile-first `<profile> on <face> @ (<layout>)` form is retired — "
                 "write the distribution LAYOUT-first: "
-                f"`{coord.head} … on <face> of {{ {mark.kind} … }}` (§4)")
+                f"`{coord.head} … on <face> of {{ <shape> }}` (§4)")
         return None
 
     def _call_annulus(self, n: A.Call):
@@ -4721,15 +4756,12 @@ class Env:
 
     @staticmethod
     def _as_mark_profile(val):
-        """(kind, params) if `val` is a mark-able 2-D profile — a bare `disc`/`quad`
-        Prim — else None (a Solid/part/Group → a rigid seat). Mixed-KIND within one
-        distribution is NOT blocked here (runtime is kind-agnostic, §14.2); v1 relief/
-        decal footprints support disc + quad."""
-        if isinstance(val, G.Prim) and val.kind == "disc":
-            return ("disc", {"r": float(val.params["r"])})
-        if isinstance(val, G.Prim) and val.kind == "quad":
-            return ("quad", {"w": float(val.params["w"]), "h": float(val.params["h"])})
-        return None
+        """`(kind, params, at)` when `val` is a flat shape (`outline2.profile`), else None (a
+        Solid/part → a rigid seat). One distribution can mix kinds (§14.2)."""
+        try:
+            return _outline2.profile(val)
+        except ValueError as ex:
+            raise EvalError(str(ex))
 
     def _maybe_distributed_mark(self, n: A.Call):
         """`<grid/linear/ring/radial> … on S of { <profile> }` (or `of [p0, p1, …]`)
@@ -4757,8 +4789,6 @@ class Env:
             raise EvalError(
                 "a mark inside a `<layout> on S of {…}` distribution must NOT carry "
                 "its own `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)")
-        if _loft.is_rounded(probe):
-            raise EvalError(_loft.ROUND_MARK)
         if self._as_mark_profile(probe) is None:
             return None                       # a Solid/part → rigid seat stamping
         ch = _chart.surface_chart(self, host, self._enum_word(n, "facing", "outward"))
@@ -4778,14 +4808,14 @@ class Env:
                     "carry its own `on <face>`/`@ (u,v)` — the layout hosts it (§3.9)")
             prof = self._as_mark_profile(val)
             if prof is None:
-                raise EvalError(f"a distributed-mark body must be a `disc`/`quad` profile "
+                raise EvalError(f"a distributed-mark body must be a flat shape "
                                 f"at every index — index {idx} is not (§3.9)")
             variants.append(prof)
         anchors = [(u, v) for (u, v, _t) in coords]
         thetas = [t for (_u, _v, t) in coords]
         uniform = all(p == variants[0] for p in variants)
-        k0, p0 = variants[0]
-        return ChartedMark(k0, p0, host, host_ast, u=anchors[0][0], v=anchors[0][1],
+        k0, p0, at0 = variants[0]
+        return ChartedMark(k0, p0, host, host_ast, u=anchors[0][0], v=anchors[0][1], at=at0,
                            anchors=anchors,
                            variants=None if uniform else variants,
                            thetas=thetas if any(abs(t) > 1e-12 for t in thetas) else None)
@@ -5549,8 +5579,10 @@ def _relief_footprint(ch, mark, depth, kind):
     E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
     if mark.kind == "disc":
         w = h = 2.0 * float(mark.params["r"])
-    else:
+    elif mark.kind == "quad":
         w, h = float(mark.params["w"]), float(mark.params["h"])
+    else:
+        w, h = 2.0 * mark.params["hw"], 2.0 * mark.params["hh"]
     o, n, tu, tv = ch.sample(mark.u, mark.v)
     th = getattr(mark, "theta", 0.0) or 0.0
     if th:                              # a ring/radial layout orients the footprint (§3.9 step 3)
@@ -5566,10 +5598,16 @@ def _relief_footprint(ch, mark, depth, kind):
             a = min(1.0, 0.5 * span / R)
             dev = max(dev, R * (1.0 - fmath.cos(a)))
             ndot = min(ndot, fmath.cos(a) - 1e-3)
-    return {"o": o, "n": n, "tu": tu, "tv": tv, "kind": mark.kind,
-            "hw": 0.5 * w, "hh": 0.5 * h,
-            "dz": depth if kind == "emboss" else -depth,
-            "ztol": dev + 1e-5, "ndot": ndot}
+    fp = {"o": o, "n": n, "tu": tu, "tv": tv, "kind": mark.kind,
+          "hw": 0.5 * w, "hh": 0.5 * h,
+          "dz": depth if kind == "emboss" else -depth,
+          "ztol": dev + 1e-5, "ndot": ndot}
+    if mark.kind == "region":
+        fp["loops"], fp["coarse"] = mark.params["loops"], mark.params["coarse"]
+    # where the mark lies in the plane of the chart: marks on one host compare there
+    turn = E_u if ch.domain_u == _chart.DOMAIN_PERIODIC else 0.0
+    fp["plane"] = (mark.host, mark.u * E_u, mark.v * E_v, th, turn)
+    return fp
 
 
 def _fp_side(fp, p, m):
@@ -5586,6 +5624,8 @@ def _fp_side(fp, p, m):
     y = d[0] * fp["tv"][0] + d[1] * fp["tv"][1] + d[2] * fp["tv"][2]
     if fp["kind"] == "disc":
         dist = fp["hw"] - math.sqrt(x * x + y * y)
+    elif fp["kind"] == "region":
+        dist = _outline2.distance(fp["coarse"], x, y)
     else:
         dist = min(fp["hw"] - abs(x), fp["hh"] - abs(y))
     return 1 if dist > m else (-1 if dist < -m else 0)
@@ -5865,10 +5905,18 @@ def _fp_relation(a, b):
             < min(a["ndot"], b["ndot"]):
         return "disjoint"
     m = G.COINCIDENCE_EPS_FRAC * max(a["hw"], a["hh"], b["hw"], b["hh"])
+    region = "region" in (a["kind"], b["kind"])
+    if region and a["plane"][0] == b["plane"][0]:
+        return _region_relation(_loops_on_chart(a, b), _fp_loops(b), m)
     if not _fp_parallel(a, b):
         if _fp_slab_clear(a, b) and _fp_slab_clear(b, a):
             return "disjoint"
         return "straddle"
+    if region:
+        z0 = abs(_fp_plane_offset(a, b))
+        if z0 > b["ztol"] and z0 > a["ztol"]:
+            return "disjoint"
+        return _region_relation(_loops_in(a, b), _fp_loops(b), m)
     # parallel planes: one plane offset, then exact 2-D. `off_a` says a's whole
     # footprint sits outside b's slab, so `_fp_side` scores every point of it −1
     z0 = abs(_fp_plane_offset(a, b))
@@ -5887,6 +5935,71 @@ def _fp_relation(a, b):
             and (off_b or _fp_all_outside(a, out_b, m)):
         return "disjoint"
     return "straddle"
+
+
+def _fp_loops(fp):
+    """The closed polygons of a footprint in its own tangent frame, as the relief builds it."""
+    if fp["kind"] == "region":
+        return fp["coarse"]
+    if fp["kind"] == "disc":
+        r = fp["hw"]
+        return [[(r * fmath.cos(TAU * i / 48), r * fmath.sin(TAU * i / 48))
+                 for i in range(48)]]
+    hw, hh = fp["hw"], fp["hh"]
+    return [[(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]]
+
+
+def _loops_in(a, b):
+    """The loops of footprint `a` in the tangent frame of footprint `b`. The planes of the
+    two footprints are parallel."""
+    d = (a["o"][0] - b["o"][0], a["o"][1] - b["o"][1], a["o"][2] - b["o"][2])
+    dot = lambda p, q: p[0] * q[0] + p[1] * q[1] + p[2] * q[2]           # noqa: E731
+    cx, cy = dot(d, b["tu"]), dot(d, b["tv"])
+    ux, uy = dot(a["tu"], b["tu"]), dot(a["tu"], b["tv"])
+    vx, vy = dot(a["tv"], b["tu"]), dot(a["tv"], b["tv"])
+    return [[(cx + x * ux + y * vx, cy + x * uy + y * vy) for x, y in c]
+            for c in _fp_loops(a)]
+
+
+def _loops_on_chart(a, b):
+    """The loops of footprint `a` in the frame of footprint `b`, in the plane of the one chart
+    that holds both. The wall of a cylinder unrolls to that plane, so two marks on it compare
+    exactly as two marks on a flat face do."""
+    (_, ax, ay, ath, turn), (_, bx, by, bth, _) = a["plane"], b["plane"]
+    dx, dy = ax - bx, ay - by
+    if turn:
+        dx -= turn * math.floor(dx / turn + 0.5)       # the near way round
+    cs, sn = fmath.cos(bth), fmath.sin(bth)
+    cx, cy = dx * cs + dy * sn, dy * cs - dx * sn
+    ct, st = fmath.cos(ath - bth), fmath.sin(ath - bth)
+    return [[(cx + x * ct - y * st, cy + x * st + y * ct) for x, y in c]
+            for c in _fp_loops(a)]
+
+
+def _region_relation(la, lb, m):
+    """`_fp_relation` of two outlines in one plane when one of them is any region: each
+    verdict comes from the edges of the two."""
+    ea, eb = ([(p, q) for c in ls for p, q in zip(c, c[1:] + c[:1])] for ls in (la, lb))
+    near = False
+    for p0, p1 in ea:
+        lo = (min(p0[0], p1[0]) - m, min(p0[1], p1[1]) - m)
+        hi = (max(p0[0], p1[0]) + m, max(p0[1], p1[1]) + m)
+        for q0, q1 in eb:
+            if max(q0[0], q1[0]) < lo[0] or min(q0[0], q1[0]) > hi[0] \
+                    or max(q0[1], q1[1]) < lo[1] or min(q0[1], q1[1]) > hi[1]:
+                continue
+            if _segs_run_together(p0, p1, q0, q1, m):
+                return "coincident"
+            near = True
+    if near:
+        return "straddle"
+    a_in = [_arrange._inside_loops(lb, c[0]) for c in la]
+    if all(a_in):
+        return "a_in_b"
+    b_in = [_arrange._inside_loops(la, c[0]) for c in lb]
+    if all(b_in):
+        return "b_in_a"
+    return "straddle" if any(a_in) or any(b_in) else "disjoint"
 
 
 def _relief_owner(sd, node, part_ix):
@@ -5939,7 +6052,7 @@ def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
         raise EvalError(f"{st.kind} on '{owner}' — the host is an instanced/"
                         f"stamped group; mark inside the sub-shape instead")
     records = []
-    for m_i in mark.instances():
+    for m_i in mark.instances(ch):
         records.append({"st": st, "name": name, "kind": st.kind, "mark": m_i,
                         "owner": owner, "ch": ch, "depth": depth,
                         "fp": _relief_footprint(ch, m_i, depth, st.kind)})
@@ -6010,7 +6123,7 @@ def _apply_reliefs(sd, env, raw_parts, part_ix, strict):
     for g in groups:
         members = [rel[i] for i in g]
         try:
-            if len(members) == 1:
+            if len(members) == 1 and members[0]["mark"].kind != "region":
                 _apply_single_relief(members[0], raw_parts, part_ix)
             else:
                 _apply_relief_group(env, members, raw_parts, part_ix)
@@ -6039,6 +6152,9 @@ def _merge_identical_marks(rel):
             fa, fb = o["fp"], r["fp"]
             if fa["kind"] == fb["kind"] and abs(fa["hw"] - fb["hw"]) < 1e-12 \
                     and abs(fa["hh"] - fb["hh"]) < 1e-12 \
+                    and fa.get("coarse") == fb.get("coarse") \
+                    and (fa["kind"] == "disc"
+                         or all(abs(fa["tu"][k] - fb["tu"][k]) < 1e-9 for k in range(3))) \
                     and all(abs(fa["o"][k] - fb["o"][k]) < 1e-9 for k in range(3)) \
                     and all(abs(fa["n"][k] - fb["n"][k]) < 1e-9 for k in range(3)):
                 o["fp"]["dz"] += r["fp"]["dz"]
@@ -6072,6 +6188,11 @@ def _apply_single_relief(r, raw_parts, part_ix):
     raw_parts[ix] = (pname, G.Op(op, geo, mesh))
 
 
+# Where the first strip of a wall starts, in strips from the first mark. A shape often has an
+# edge at x = 0 or on a simple fraction, and no edge must run along the edge of a strip.
+_STRIP_PHASE = 0.381966
+
+
 def _apply_relief_group(env, members, raw_parts, part_ix):
     """Interacting marks: the exact region arrangement. All members must share
     a common 2-D frame — the SAME host surface value (native chart coords,
@@ -6079,6 +6200,7 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
     tangent frame). Produces ≤2 solids for the whole group."""
     m0 = members[0]
     same_host = all(m["mark"].host == m0["mark"].host for m in members)
+    region = any(m["mark"].kind == "region" for m in members)
     fps2d, lift = None, None
     if same_host:
         ch = m0["ch"]
@@ -6092,16 +6214,19 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
                 return u
             du = (u - u0) - math.floor((u - u0) + 0.5)   # nearest branch
             return u0 + du
+        # the 2-D frame starts at the first mark when a region is in the group, so the span
+        # below is the size of the marks and not how far they are from the chart's corner
+        ox, oy = (m0["mark"].u * E_u, m0["mark"].v * E_v) if region else (0.0, 0.0)
         fps2d = []
         for m in members:
             mk = m["mark"]
-            cx, cy = unwrap(mk.u) * E_u, mk.v * E_v
-            fps2d.append({"poly": _mark_poly_2d(m, cx, cy),
+            cx, cy = unwrap(mk.u) * E_u - ox, mk.v * E_v - oy
+            fps2d.append({**_mark_poly_2d(m, cx, cy),
                           "dz": m["fp"]["dz"],
                           "spans": m.get("spans", [_span_of(m["st"])])})
 
         def lift(x, y, z):
-            o, nrm, _tu, _tv = ch.sample(x / E_u, y / E_v)
+            o, nrm, _tu, _tv = ch.sample((x + ox) / E_u, (y + oy) / E_v)
             return (o[0] + nrm[0] * z, o[1] + nrm[1] * z, o[2] + nrm[2] * z)
     else:
         # different selectors: only COPLANAR FLAT faces share a frame exactly
@@ -6125,7 +6250,7 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             d = (f["o"][0] - o0[0], f["o"][1] - o0[1], f["o"][2] - o0[2])
             cx = d[0] * tu0[0] + d[1] * tu0[1] + d[2] * tu0[2]
             cy = d[0] * tv0[0] + d[1] * tv0[1] + d[2] * tv0[2]
-            fps2d.append({"poly": _mark_poly_2d(m, cx, cy, frame=(f, tu0, tv0)),
+            fps2d.append({**_mark_poly_2d(m, cx, cy, frame=(f, tu0, tv0)),
                           "dz": m["fp"]["dz"],
                           "spans": m.get("spans", [_span_of(m["st"])])})
 
@@ -6134,23 +6259,40 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
                     o0[1] + tu0[1] * x + tv0[1] * y + n0[1] * z,
                     o0[2] + tu0[2] * x + tv0[2] * y + n0[2] * z)
     span2d = max(max(abs(p[0]), abs(p[1])) for fp in fps2d
-                 for p in fp["poly"]) * 2.0 or 1.0
+                 for poly in _arrange._loops(fp) for p in poly) * 2.0 or 1.0
     # curvature: sink sagitta + subdivision depth, from the shared chart
     sag, subdiv = 0.0, 0
     if same_host:
         ch = m0["ch"]
-        cavg_u = sum(f["poly"][0][0] for f in fps2d) / len(fps2d)
+        cavg_u = sum(_arrange._loops(f)[0][0][0] for f in fps2d) / len(fps2d)
         E_u = ch.E_u if abs(ch.E_u) > 1e-9 else 1e-9
         E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
-        R = _curv_radius(ch, cavg_u / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
+        R = _curv_radius(ch, (cavg_u + ox) / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
         if R:
             sag = R * (1.0 - fmath.cos(math.pi / _HOST_SEG))
             step = R * (TAU / 96.0)
             subdiv = max(0, min(4, int(math.ceil(
                 math.log2(max(1e-9, span2d / 8.0 / step))))))
+    cuts = [] if region else None
+    if region and sag:
+        # a group with a region lifts to a wall of flat strips, and the arrangement cuts the
+        # cells on their edges
+        subdiv, flat = 0, lift
+        xs = [p[0] for fp in fps2d for poly in _arrange._loops(fp) for p in poly]
+        ys = [p[1] for fp in fps2d for poly in _arrange._loops(fp) for p in poly]
+        y0, y1 = min(ys) - 0.01 * span2d, max(ys) + 0.01 * span2d
+        edge = lambda k: (k + _STRIP_PHASE) * step                       # noqa: E731
+        cuts = [((edge(k), y0), (edge(k), y1))
+                for k in range(math.floor(min(xs) / step) - 1, math.ceil(max(xs) / step) + 1)]
+
+        def lift(x, y, z):
+            k = math.floor(x / step - _STRIP_PHASE)
+            t = x / step - _STRIP_PHASE - k
+            a, b = flat(edge(k), y, z), flat(edge(k + 1), y, z)
+            return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
     maxdepth = max(abs(f["dz"]) for f in fps2d)
     sink = 2.0 * sag + max(G.COINCIDENCE_EPS_FRAC * span2d, 0.05 * maxdepth)
-    raised, cut = _arrange.region_meshes(fps2d, span2d, sink, subdiv=subdiv)
+    raised, cut = _arrange.region_meshes(fps2d, span2d, sink, subdiv=subdiv, cuts=cuts)
     ix = part_ix[m0["owner"]]
     pname, geo = raw_parts[ix]
     for proto, op in ((raised, "union"), (cut, "diff")):
@@ -6175,26 +6317,35 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
 
 
 def _mark_poly_2d(m, cx, cy, frame=None):
-    """A mark's footprint outline as a 2-D polygon about (cx, cy) — the disc's
-    realized 48-gon / the quad's corners. In a cross-selector FLAT group the
-    quad's own tangent axes are projected into the group frame."""
+    """A mark's footprint outline about (cx, cy) for `arrange`: the disc's realized
+    48-gon or the quad's corners as `poly`, a region as `loops`. The turn of the mark in its
+    chart (`theta`) turns the outline. In a cross-selector FLAT group the mark's own tangent
+    axes are projected into the group frame."""
     mk = m["mark"]
     if mk.kind == "disc":
         r = float(mk.params["r"])
-        return [(cx + r * fmath.cos(TAU * i / 48),
-                 cy + r * fmath.sin(TAU * i / 48)) for i in range(48)]
+        return {"poly": [(cx + r * fmath.cos(TAU * i / 48),
+                          cy + r * fmath.sin(TAU * i / 48)) for i in range(48)]}
+    ax, ay = (1.0, 0.0), (0.0, 1.0)
+    if frame is None and mk.theta:
+        cs, sn = fmath.cos(mk.theta), fmath.sin(mk.theta)
+        ax, ay = (cs, sn), (-sn, cs)
+    elif frame is not None:
+        f, tu0, tv0 = frame
+        ax = (f["tu"][0] * tu0[0] + f["tu"][1] * tu0[1] + f["tu"][2] * tu0[2],
+              f["tu"][0] * tv0[0] + f["tu"][1] * tv0[1] + f["tu"][2] * tv0[2])
+        ay = (f["tv"][0] * tu0[0] + f["tv"][1] * tu0[1] + f["tv"][2] * tu0[2],
+              f["tv"][0] * tv0[0] + f["tv"][1] * tv0[1] + f["tv"][2] * tv0[2])
+    if mk.kind == "region":
+        return {"loops": [[(cx + x * ax[0] + y * ay[0], cy + x * ax[1] + y * ay[1])
+                           for x, y in c] for c in mk.params["coarse"]]}
     hw, hh = 0.5 * float(mk.params["w"]), 0.5 * float(mk.params["h"])
-    if frame is None:
-        return [(cx - hw, cy - hh), (cx + hw, cy - hh),
-                (cx + hw, cy + hh), (cx - hw, cy + hh)]
-    f, tu0, tv0 = frame
-    ax = (f["tu"][0] * tu0[0] + f["tu"][1] * tu0[1] + f["tu"][2] * tu0[2],
-          f["tu"][0] * tv0[0] + f["tu"][1] * tv0[1] + f["tu"][2] * tv0[2])
-    ay = (f["tv"][0] * tu0[0] + f["tv"][1] * tu0[1] + f["tv"][2] * tu0[2],
-          f["tv"][0] * tv0[0] + f["tv"][1] * tv0[1] + f["tv"][2] * tv0[2])
-    return [(cx + sx * hw * ax[0] + sy * hh * ay[0],
-             cy + sx * hw * ax[1] + sy * hh * ay[1])
-            for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    if frame is None and not mk.theta:
+        return {"poly": [(cx - hw, cy - hh), (cx + hw, cy - hh),
+                         (cx + hw, cy + hh), (cx - hw, cy + hh)]}
+    return {"poly": [(cx + sx * hw * ax[0] + sy * hh * ay[0],
+                      cy + sx * hw * ax[1] + sy * hh * ay[1])
+                     for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]}
 
 
 def _joint_target_x(raw, posed, mat, tup_ok=True):
@@ -7528,8 +7679,13 @@ def _pose_footprint(m: dict, mat: "G.Mat4") -> dict:
     tu, su = unit(mat.xform_dir(m["tu"]))
     tv, sv = unit(mat.xform_dir(m["tv"]))
     n, _ = unit(mat.xform_dir(m["n"], law="covector"))
-    return {**m, "o": mat.xform_point(m["o"]), "n": n, "tu": tu, "tv": tv,
-            "hw": m["hw"] * su, "hh": m["hh"] * sv, "ztol": m["ztol"] * max(su, sv)}
+    out = {**m, "o": mat.xform_point(m["o"]), "n": n, "tu": tu, "tv": tv,
+           "hw": m["hw"] * su, "hh": m["hh"] * sv, "ztol": m["ztol"] * max(su, sv)}
+    if "loops" in m:
+        out["loops"] = [[(x * su, y * sv) for x, y in c] for c in m["loops"]]
+    if "radius" in m:
+        out["radius"] = m["radius"] * max(su, sv)
+    return out
 
 
 def _mark_relief_region(name: str, reliefs, bindings) -> Optional[tuple]:
@@ -7583,11 +7739,16 @@ def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
         # decal at each position, stacked on the host face (the render composites them).
         # Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
         marks = []
-        for m_i in mark.instances():
+        for m_i in mark.instances(ch):
             fp = _relief_footprint(ch, m_i, 0.0, "emboss")
-            marks.append({"kind": fp["kind"], "o": fp["o"], "n": fp["n"],
-                          "tu": fp["tu"], "tv": fp["tv"],
-                          "hw": fp["hw"], "hh": fp["hh"], "ztol": fp["ztol"]})
+            rec = {"kind": fp["kind"], "o": fp["o"], "n": fp["n"],
+                   "tu": fp["tu"], "tv": fp["tv"],
+                   "hw": fp["hw"], "hh": fp["hh"], "ztol": fp["ztol"]}
+            if fp["kind"] == "region":
+                rec["loops"] = fp["loops"]
+            if ch.seat is not None and ch.seat[0] == "cylinder":
+                rec["radius"] = ch.seat[1] * ch.seat[2]
+            marks.append(rec)
     except Exception:
         return empty
     sel = dict(host_tgt[2]) if isinstance(host_tgt[2], dict) else {}
@@ -7635,6 +7796,17 @@ def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
             for o in own] or [f]
 
 
+def _mark_expr(node, bindings, env):
+    """`refgraph.mark_call` with the VALUE of a layout as the test: `ring(…) on f of { badge }`
+    is a mark when `badge` is a flat shape."""
+    def lays_marks(_call):
+        try:
+            return env is not None and isinstance(env.eval(node), ChartedMark)
+        except EvalError:
+            return False
+    return refgraph.mark_call(node, bindings, lays_marks)
+
+
 def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
@@ -7657,7 +7829,7 @@ def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> 
             return ("all", None)
         name = refgraph.last_name(node.id, bindings)
         if name in bindings and not isinstance(bindings[name], A.Name):
-            mexpr = refgraph.mark_call(bindings[name], bindings)
+            mexpr = _mark_expr(node, bindings, env)
             if mexpr is not None:
                 # a RAISED mark paints its relief faces (boolean provenance); an
                 # UN-raised mark paints a flush DECAL (its analytic footprint, §3.9).
@@ -7677,7 +7849,7 @@ def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> 
         # `bank.cap` — a named SUB-PART of an instanced array (resolved by name against
         # the namespaced copies `bank__<i>__cap`).
         return ("subpart", base, node.name)
-    mexpr = refgraph.mark_call(node, bindings)
+    mexpr = _mark_expr(node, bindings, env)
     if mexpr is not None:                     # an inline mark: no `emboss` can name it
         return _mark_decal_region(node, mexpr, parts, bindings, env, reliefs)
     if isinstance(node, A.Call):

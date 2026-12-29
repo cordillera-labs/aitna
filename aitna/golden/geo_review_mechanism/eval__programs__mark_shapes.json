@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "cross",
+    "dial",
+    "drum",
+    "plate",
+    "sign"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/mark_shapes.aitna",
+  "shape": "mark_shapes",
+  "tier": "mechanism"
+}

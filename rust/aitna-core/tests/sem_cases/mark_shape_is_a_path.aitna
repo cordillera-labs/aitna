@@ -1,0 +1,5 @@
+s = shape {
+  part p = cyl(1, 1)
+  surface t = planar(normal: (0, 0, 1)) on p
+  surface m = (circle(0.1) |> rotz(1)) on t @ (0.5, 0.5)
+}

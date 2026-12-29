@@ -192,35 +192,6 @@ fn surface_uv(
     for (si, tris) in spec.by_slot.iter().enumerate() {
         // A decal slot reads its own FOOTPRINT coordinates; a charted slot reads
         // the chart bake; everything else takes the box unwrap.
-        // `finish::Decal::footprint_uv` writes RAW (unnormalized) offsets — a
-        // STACKED decal's layers sit at different centres on the same face, so
-        // normalizing to `[0, 1]` has to wait until every layer's frame is known
-        // (`texbake::decal_stack_frame`, shared with the composite bake in
-        // `gltf_material`, so a texel and the vertex sampling it always agree on
-        // where it is).
-        let decals = pm.map(|pm| &pm.slots[si].decal).filter(|d| !d.is_empty());
-        let layers: Vec<texbake::DecalLayer> = decals
-            .map(|ds| {
-                ds.iter()
-                    .map(|d| {
-                        let (o, tu, tv) = d.frame();
-                        texbake::DecalLayer {
-                            is_disc: d.kind == "disc",
-                            hw: d.hw,
-                            hh: d.hh,
-                            o,
-                            tu,
-                            tv,
-                            color: d.color,
-                            pattern: None,
-                            image: None,
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let frame = (!layers.is_empty())
-            .then(|| texbake::decal_stack_frame(&layers, aitna_core::finish::DECAL_MARGIN));
         let dec = pm.and_then(|pm| pm.slot_uv.get(&si));
         let generated = dec.is_none() && pm.is_some_and(|pm| pm.slots[si].uv_mode == "generated");
         if let Some(slot) = pm
@@ -243,15 +214,9 @@ fn surface_uv(
                 continue;
             }
             for k in 0..3 {
-                let uv = match (dec, &frame, charted, chart) {
-                    (Some(d), Some(fr), _, _) => texbake::normalize_decal_uv(
-                        d[3 * t + k],
-                        layers
-                            .last()
-                            .expect("frame implies a non-empty layer stack"),
-                        fr,
-                    ),
-                    (None, _, true, Some(c)) => c[3 * t + k],
+                let uv = match (dec, charted, chart) {
+                    (Some(d), _, _) => d[3 * t + k],
+                    (None, true, Some(c)) => c[3 * t + k],
                     _ if generated => genuv[3 * t + k],
                     _ => boxuv[3 * t + k],
                 };

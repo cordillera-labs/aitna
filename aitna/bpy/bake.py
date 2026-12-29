@@ -386,11 +386,21 @@ def _newell(ring):
     return np.cross(a, np.roll(a, -1, axis=0)).sum(axis=0)
 
 
+def footprint_uv(nt, uv):
+    """The footprint coordinate of a decal, in metres: `uv` is the name of a baked UV layer, or
+    a socket that computes the coordinate at each pixel (`render.py::_decal_pixel`)."""
+    if not isinstance(uv, str):
+        return uv
+    node = nt.nodes.new("ShaderNodeUVMap")
+    node.uv_map = uv
+    return node.outputs["UV"]
+
+
 def footprint_socket(nt, value, kind, uv_name, decal, bdir, load_image, record):
-    """A single flush decal's channel: the 2-D reading over the footprint
+    """A flush decal's channel: the 2-D reading over the footprint
     rectangle `[−hw·M, hw·M] × [−hh·M, hh·M]` (M = `DECAL_MARGIN`) of the
-    footprint UV map `uv_name`, in model units, as `texbake::bake_decal_stack`
-    reads it. Returns the image's colour socket."""
+    footprint coordinate `uv_name` ([`footprint_uv`]), in model units, as
+    `decal.rs::Stack::bake` reads it. Returns the image's colour socket."""
     decode = "srgb" if kind == "colour" else "linear"
     node_tree = tree_of(value, bdir, load_image, decode)
     hw = max(float(decal["hw"]), 1e-6) * DECAL_MARGIN
@@ -406,13 +416,11 @@ def footprint_socket(nt, value, kind, uv_name, decal, bdir, load_image, record):
         c = np.repeat(lum[:, :, None], 3, axis=2)
     img = _new_image(f"aitna_decal_{kind}", px, kind == "colour")
     _write_image(img, c)
-    uvn = nt.nodes.new("ShaderNodeUVMap")
-    uvn.uv_map = uv_name
     mapping = nt.nodes.new("ShaderNodeMapping")
     mapping.vector_type = "POINT"
     mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
     mapping.inputs["Scale"].default_value = (0.5 / hw, 0.5 / hh, 1.0)
-    nt.links.new(uvn.outputs["UV"], mapping.inputs["Vector"])
+    nt.links.new(footprint_uv(nt, uv_name), mapping.inputs["Vector"])
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = img
     node.interpolation = "Linear"

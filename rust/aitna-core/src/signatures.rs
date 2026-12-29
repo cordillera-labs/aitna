@@ -35,6 +35,13 @@ pub(crate) fn signature(head: &str) -> Option<&'static Signature> {
         .map(|i| &SIGNATURES[i].1)
 }
 
+/// Does the `on` clause belong to `head` (`vocab.ON_HEADS`): a face selector, a layout, a
+/// detail? Before each other `on` stands the SHAPE of a charted mark (op-sem §3.9).
+pub(crate) fn owns_on(head: &str) -> bool {
+    !matches!(head, "disc" | "quad" | "square" | "ngon" | "polygon" | "annulus" | "sector")
+        && signature(head).is_some_and(|s| s.clauses.contains(&"on"))
+}
+
 /// The names of the operands of `head`, in order.
 pub(crate) fn operand_names(head: &str) -> Vec<&'static str> {
     let ops = signature(head).map_or(&[][..], |s| s.operands);

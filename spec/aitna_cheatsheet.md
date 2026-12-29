@@ -979,9 +979,8 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   too: `gap:` is `grid`'s METRIC pitch (a length), so a `Ratio`-sorted value there —
   a `%` literal or a declared ratio — is E-SORT, both bare and charted (it belongs
   in `spread:` instead).
-  Emboss/engrave distribute on flat AND cylinder-wall hosts; a distributed
-  **decal** is flat-host only for now (emboss a curved wall, or place the marks
-  with individual `@ (u%,v%)` anchors).
+  A layout of marks works on a flat face and on a cylinder wall, for `finish`, `emboss` and
+  `engrave`.
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
   (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**

@@ -228,6 +228,7 @@ eval__programs__loft_through_probe.aitna ACCEPT
 eval__programs__made_faces_probe.aitna ACCEPT
 eval__programs__maintenance_gantry.aitna ACCEPT
 eval__programs__map_probe.aitna ACCEPT
+eval__programs__mark_shapes.aitna ACCEPT
 eval__programs__marker_bollard.aitna ACCEPT
 eval__programs__mast_platform.aitna ACCEPT
 eval__programs__mathfn_probe.aitna ACCEPT

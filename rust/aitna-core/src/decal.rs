@@ -1,0 +1,764 @@
+//! The flush decal: the footprints of its marks, and the raster that a GLB shows
+//! (op-sem §3.9).
+//!
+//! A decal is a function of ONE 2-D coordinate, the DEVELOPMENT of the host face: a flat face
+//! is its own development, and the wall of a cylinder unrolls to arc length and height. Each
+//! mark lies in that plane with its own centre, turn and outline, and its mask is the sign of
+//! the distance to the outline. So the raster and the UV of a corner read the same plane, a
+//! layout of marks is one raster, and two triangles are enough for a face with many marks.
+//!
+//! `render.py::build_decal_material` COPIES the host material and splices a Mix Shader in front
+//! of its output, so a second decal on the same faces mixes over the first. glTF has no shader
+//! graph, so [`Stack`] bakes all layers of a slot to one raster, bottom first.
+
+use crate::mat4::Vec3;
+use crate::outline2::{distance, Loops};
+use crate::realize::Mesh;
+use crate::relief::P2;
+use crate::texbake::{srgb, Decode, Image, AUTO_MAX_PX, FINE_MAX_ROWS};
+use serde_json::Value;
+use std::f64::consts::{PI, TAU};
+use std::rc::Rc;
+
+/// How much bigger than its marks the raster is. The margin carries the HOST material out to
+/// the border of the image, and the sampler clamps to that border, so each face outside the
+/// marks shows the host.
+const MARGIN: f64 = 1.25;
+
+/// The fewest texels across the smallest mark. A raster of [`AUTO_MAX_PX`] that holds less
+/// gives way to a larger one.
+const MARK_PX: f64 = 48.0;
+
+/// The part of a turn that a raster of a whole wall repeats at each end. No facet of a wall is
+/// wider, so a triangle that crosses the seam stays in the raster.
+const SEAM: f64 = PI / 8.0;
+
+/// The UV of a corner that no raster covers. The sampler clamps it to the border.
+const OFF: [f64; 2] = [1.0e4, 1.0e4];
+
+/// A flush decal: the marks it paints inside, and the material.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Decal {
+    /// The decal material's own base colour.
+    pub color: [f64; 3],
+    /// The decal material's own base-colour texture, when it has one.
+    pub tex: Option<Value>,
+    marks: Vec<Mark>,
+    /// The axis of the wall that holds the marks. A flat face has none.
+    axis: Option<Vec3>,
+}
+
+/// One mark as the wire gives it: a frame on the host, half extents and an outline.
+#[derive(Clone, Debug, PartialEq)]
+struct Mark {
+    o: Vec3,
+    n: Vec3,
+    tu: Vec3,
+    tv: Vec3,
+    hw: f64,
+    hh: f64,
+    disc: bool,
+    loops: Option<Rc<Loops>>,
+    /// The axis of the wall is at `o − n·radius`.
+    radius: f64,
+}
+
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+fn unit(a: Vec3) -> Option<Vec3> {
+    let l = dot(a, a).sqrt();
+    (l > 1e-9).then(|| a.map(|c| c / l))
+}
+
+impl Decal {
+    /// The decal of a finish region: `rec` is its `decal` record, `mdef` its material.
+    pub fn read(rec: &Value, mdef: &Value) -> Option<Decal> {
+        let v3 = |v: Option<&Value>| v.and_then(crate::finish::vec3);
+        let mut marks: Vec<Mark> = Vec::new();
+        for m in rec.get("marks")?.as_array()? {
+            let num = |k: &str| m.get(k).and_then(Value::as_f64);
+            let loops = m.get("loops").map(|l| {
+                let read: Loops = l
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|c| {
+                        let at = |p: &Value| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?));
+                        c.as_array().into_iter().flatten().filter_map(at).collect()
+                    })
+                    .collect();
+                // the marks of a layout share one outline
+                match marks.last().and_then(|p| p.loops.clone()).filter(|p| **p == read) {
+                    Some(same) => same,
+                    None => Rc::new(read),
+                }
+            });
+            marks.push(Mark {
+                o: v3(m.get("o"))?,
+                n: v3(m.get("n"))?,
+                tu: v3(m.get("tu"))?,
+                tv: v3(m.get("tv"))?,
+                hw: num("hw")?,
+                hh: num("hh")?,
+                disc: m.get("kind").and_then(Value::as_str) == Some("disc"),
+                loops,
+                radius: num("radius").unwrap_or(0.0),
+            });
+        }
+        let axis = v3(rec.get("axis")).and_then(unit);
+        if marks.is_empty() || axis.is_some() && marks.iter().any(|m| m.radius == 0.0) {
+            return None;
+        }
+        let bc = mdef.get("base_colour");
+        Some(Decal {
+            color: v3(bc).unwrap_or([0.8, 0.8, 0.8]),
+            tex: bc.filter(|v| crate::finish::is_texture(v)).cloned(),
+            marks,
+            axis,
+        })
+    }
+}
+
+/// The development of the host: the plane that all marks of a slot lie in.
+enum Host {
+    /// Origin and tangents.
+    Flat(Vec3, Vec3, Vec3),
+    /// A point of the axis at height 0, the axis, the direction of angle 0, the one a quarter
+    /// turn on, the radius.
+    Wall(Vec3, Vec3, Vec3, Vec3, f64),
+}
+
+impl Host {
+    fn of(d: &Decal) -> Host {
+        let m = &d.marks[0];
+        let Some(a) = d.axis else { return Host::Flat(m.o, m.tu, m.tv) };
+        let c = sub(m.o, m.n.map(|k| k * m.radius));
+        let e1 = unit(sub(m.o, c)).unwrap_or(m.n);
+        Host::Wall(c, a, e1, cross(a, e1), m.radius.abs())
+    }
+
+    /// The plane coordinate of a point of the host. On a wall `s` is in half a turn of 0.
+    fn at(&self, p: Vec3) -> P2 {
+        match *self {
+            Host::Flat(o, tu, tv) => (dot(sub(p, o), tu), dot(sub(p, o), tv)),
+            Host::Wall(c, a, e1, e2, r) => {
+                let w = sub(p, c);
+                (r * libm::atan2(dot(w, e2), dot(w, e1)), dot(w, a))
+            }
+        }
+    }
+
+    /// A tangent direction at the point `p` of the host, in the plane.
+    fn along(&self, p: Vec3, d: Vec3) -> P2 {
+        match *self {
+            Host::Flat(_, tu, tv) => (dot(d, tu), dot(d, tv)),
+            Host::Wall(c, a, e1, _, _) => {
+                let w = sub(p, c);
+                let h = dot(w, a);
+                let out = unit(sub(w, a.map(|k| k * h))).unwrap_or(e1);
+                (dot(d, cross(a, out)), dot(d, a))
+            }
+        }
+    }
+
+    /// The length of a whole turn, or 0 for a plane that does not close.
+    fn turn(&self) -> f64 {
+        match self {
+            Host::Flat(..) => 0.0,
+            Host::Wall(_, _, _, _, r) => TAU * r,
+        }
+    }
+}
+
+/// One mark in the plane of the host.
+struct Spot {
+    c: P2,
+    ax: P2,
+    ay: P2,
+    /// Half of its box along the axes of the plane.
+    ex: f64,
+    ey: f64,
+    hw: f64,
+    hh: f64,
+    outline: Outline,
+}
+
+enum Outline {
+    Disc,
+    Quad,
+    Region(Rc<Field>),
+}
+
+impl Spot {
+    /// The footprint coordinate of the plane point `(s, t)`: metres from the centre of the
+    /// mark, along its own axes.
+    fn local(&self, s: f64, t: f64, turn: f64) -> P2 {
+        let (mut ds, dt) = (s - self.c.0, t - self.c.1);
+        if turn > 0.0 {
+            ds -= turn * (ds / turn).round();
+        }
+        (ds * self.ax.0 + dt * self.ax.1, ds * self.ay.0 + dt * self.ay.1)
+    }
+
+    /// The part of a sample of width `w` that the mark covers.
+    fn cover(&self, x: f64, y: f64, w: f64) -> f64 {
+        let d = match &self.outline {
+            Outline::Disc => self.hw - (x * x + y * y).sqrt(),
+            Outline::Quad => (self.hw - x.abs()).min(self.hh - y.abs()),
+            Outline::Region(f) => f.at(x, y, w),
+        };
+        (0.5 + d / w).clamp(0.0, 1.0)
+    }
+}
+
+/// The signed distance to an outline, with a grid that says where the outline is. Only a cell
+/// near the outline reads its edges.
+struct Field {
+    loops: Rc<Loops>,
+    lo: P2,
+    cell: P2,
+    /// How far from a cell its edges are kept.
+    band: f64,
+    cells: Vec<Cell>,
+}
+
+enum Cell {
+    In,
+    Out,
+    Near(Vec<(P2, P2)>),
+}
+
+const GRID: usize = 48;
+
+impl Field {
+    fn new(loops: &Rc<Loops>, hw: f64, hh: f64) -> Field {
+        let n = GRID as f64;
+        let cell = ((2.0 * hw / n).max(1e-12), (2.0 * hh / n).max(1e-12));
+        let band = 0.5 * cell.0.max(cell.1);
+        let lo = (-hw, -hh);
+        let mut near: Vec<Vec<(P2, P2)>> = vec![Vec::new(); GRID * GRID];
+        for c in loops.iter() {
+            for i in 0..c.len() {
+                let (a, b) = (c[i], c[(i + 1) % c.len()]);
+                let span = |p: f64, q: f64, lo: f64, k: f64| {
+                    let at = |v: f64| (((v - lo) / k) as i64).clamp(0, GRID as i64 - 1) as usize;
+                    at(p.min(q) - band)..=at(p.max(q) + band)
+                };
+                for j in span(a.1, b.1, lo.1, cell.1) {
+                    for i in span(a.0, b.0, lo.0, cell.0) {
+                        near[j * GRID + i].push((a, b));
+                    }
+                }
+            }
+        }
+        let mid = |i: usize, lo: f64, k: f64| lo + (i as f64 + 0.5) * k;
+        let cells = near
+            .into_iter()
+            .enumerate()
+            .map(|(k, e)| {
+                if !e.is_empty() {
+                    return Cell::Near(e);
+                }
+                let (x, y) = (mid(k % GRID, lo.0, cell.0), mid(k / GRID, lo.1, cell.1));
+                if distance(loops, x, y) > 0.0 { Cell::In } else { Cell::Out }
+            })
+            .collect();
+        Field { loops: loops.clone(), lo, cell, band, cells }
+    }
+
+    /// [`distance`], exact where it is less than the band and with the right sign elsewhere.
+    fn at(&self, x: f64, y: f64, w: f64) -> f64 {
+        let (i, j) = ((x - self.lo.0) / self.cell.0, (y - self.lo.1) / self.cell.1);
+        let n = GRID as f64;
+        if w > self.band || i < 0.0 || j < 0.0 || i >= n || j >= n {
+            return distance(&self.loops, x, y);
+        }
+        let edges = match &self.cells[j as usize * GRID + i as usize] {
+            Cell::In => return self.band,
+            Cell::Out => return -self.band,
+            Cell::Near(e) => e,
+        };
+        let mut best = f64::INFINITY;
+        for &((ax, ay), (bx, by)) in edges {
+            let (dx, dy, px, py) = (bx - ax, by - ay, x - ax, y - ay);
+            let l2 = dx * dx + dy * dy;
+            let t = if l2 > 0.0 { ((px * dx + py * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+            let (ex, ey) = (px - dx * t, py - dy * t);
+            best = best.min(ex * ex + ey * ey);
+        }
+        let mut odd = false;
+        for c in self.loops.iter() {
+            let Some(&(mut ax, mut ay)) = c.last() else { continue };
+            for &(bx, by) in c {
+                if (ay > y) != (by > y) && x < ax + (y - ay) / (by - ay) * (bx - ax) {
+                    odd = !odd;
+                }
+                (ax, ay) = (bx, by);
+            }
+        }
+        if odd { best.sqrt() } else { -best.sqrt() }
+    }
+}
+
+/// All decals of one slot, bottom first, in the plane of their host.
+pub struct Stack {
+    host: Host,
+    layers: Vec<Vec<Spot>>,
+    lo: P2,
+    hi: P2,
+    facing: Option<Vec3>,
+}
+
+impl Stack {
+    /// `decals` is not empty: a slot with no decal has no stack.
+    pub fn new(decals: &[Decal]) -> Stack {
+        let host = Host::of(&decals[0]);
+        let mut fields: Vec<Rc<Field>> = Vec::new();
+        let layers: Vec<Vec<Spot>> = decals
+            .iter()
+            .map(|d| {
+                d.marks
+                    .iter()
+                    .map(|m| {
+                        let (ax, ay) = (host.along(m.o, m.tu), host.along(m.o, m.tv));
+                        let outline = match &m.loops {
+                            None if m.disc => Outline::Disc,
+                            None => Outline::Quad,
+                            Some(l) => {
+                                let known = fields.iter().find(|f| Rc::ptr_eq(&f.loops, l));
+                                let f = known.cloned().unwrap_or_else(|| {
+                                    fields.push(Rc::new(Field::new(l, m.hw, m.hh)));
+                                    fields[fields.len() - 1].clone()
+                                });
+                                Outline::Region(f)
+                            }
+                        };
+                        let (ex, ey) = if m.disc {
+                            (m.hw, m.hw)
+                        } else {
+                            (
+                                ax.0.abs() * m.hw + ay.0.abs() * m.hh,
+                                ax.1.abs() * m.hw + ay.1.abs() * m.hh,
+                            )
+                        };
+                        Spot { c: host.at(m.o), ax, ay, ex, ey, hw: m.hw, hh: m.hh, outline }
+                    })
+                    .collect()
+            })
+            .collect();
+        let spots = || layers.iter().flatten();
+        let (lo_t, hi_t) = spots().fold((f64::MAX, f64::MIN), |(lo, hi), s| {
+            (lo.min(s.c.1 - s.ey * MARGIN), hi.max(s.c.1 + s.ey * MARGIN))
+        });
+        let mut wide: Vec<P2> =
+            spots().map(|s| (s.c.0 - s.ex * MARGIN, s.c.0 + s.ex * MARGIN)).collect();
+        wide.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (lo_s, hi_s) = extent(&wide, host.turn());
+        let facing = match host {
+            Host::Flat(..) => Some(decals[0].marks[0].n),
+            Host::Wall(..) => None,
+        };
+        Stack { host, layers, lo: (lo_s, lo_t), hi: (hi_s, hi_t), facing }
+    }
+
+    /// The UV of the three corners of each triangle in `tris`, `v` up. A triangle that turns
+    /// away from the marks reads the border.
+    pub fn corner_uv(&self, m: &Mesh, tris: &[usize]) -> Vec<[f64; 2]> {
+        let mut uv = vec![OFF; m.tris.len() * 3];
+        let turn = self.host.turn();
+        let mid = 0.5 * (self.lo.0 + self.hi.0);
+        let near = |s: f64, to: f64| if turn > 0.0 { s - turn * ((s - to) / turn).round() } else { s };
+        for &t in tris {
+            let p = m.tris[t].map(|v| m.pos[v as usize]);
+            let n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+            if self.facing.is_some_and(|f| dot(n, f) <= 0.0) {
+                continue;
+            }
+            let q = p.map(|p| self.host.at(p));
+            // the corners stay together when the triangle crosses the seam of the wall
+            let first = near(q[0].0, mid);
+            for (k, &(s, t_)) in q.iter().enumerate() {
+                uv[3 * t + k] = [
+                    (near(s, first) - self.lo.0) / (self.hi.0 - self.lo.0).max(1e-12),
+                    (t_ - self.lo.1) / (self.hi.1 - self.lo.1).max(1e-12),
+                ];
+            }
+        }
+        uv
+    }
+
+    /// The size of the raster: `detail` for a slot with one mark, and as many texels for each
+    /// of many marks up to [`AUTO_MAX_PX`]. A mark with less than [`MARK_PX`] texels asks for
+    /// more.
+    pub fn size(&self, detail: u32) -> (u32, u32) {
+        let detail = f64::from(detail);
+        let side = |len: f64, least: f64| {
+            let marks = len / (2.0 * least).max(1e-12);
+            let want = (marks * detail / MARGIN).min(f64::from(AUTO_MAX_PX).max(detail));
+            let need = want.max(marks * MARK_PX).min(f64::from(FINE_MAX_ROWS)).max(detail);
+            ((need - 1e-6).ceil() as u32).next_power_of_two()
+        };
+        let least = |f: fn(&Spot) -> f64| self.layers.iter().flatten().map(f).fold(f64::MAX, f64::min);
+        (
+            side(self.hi.0 - self.lo.0, least(|s| s.ex)),
+            side(self.hi.1 - self.lo.1, least(|s| s.ey)),
+        )
+    }
+
+    /// The composite of the layers over `host`, bottom first, in linear values.
+    /// `paint(layer, x, y)` is the value of a layer at a footprint coordinate, in metres, and
+    /// how much it covers; `(x, y)` also comes as a part of the half extents.
+    pub fn bake(
+        &self,
+        (w, h): (u32, u32),
+        host: [f64; 3],
+        paint: impl Fn(usize, P2, P2) -> ([f64; 3], f64),
+    ) -> Vec<[f64; 3]> {
+        const SS: usize = 2;
+        let (du, dv) = ((self.hi.0 - self.lo.0) / f64::from(w), (self.hi.1 - self.lo.1) / f64::from(h));
+        let sample = du.max(dv) / SS as f64;
+        let turn = self.host.turn();
+        let mut out = Vec::with_capacity(w as usize * h as usize);
+        for j in 0..h {
+            let row = self.hi.1 - (f64::from(j) + 0.5) * dv;
+            // the marks that this row meets
+            let spots: Vec<(usize, &Spot)> = self
+                .layers
+                .iter()
+                .enumerate()
+                .flat_map(|(k, l)| l.iter().map(move |s| (k, s)))
+                .filter(|(_, s)| (row - s.c.1).abs() <= s.ey + dv)
+                .collect();
+            for i in 0..w {
+                let col = self.lo.0 + (f64::from(i) + 0.5) * du;
+                let clear = spots.iter().all(|(_, s)| {
+                    let ds = col - s.c.0;
+                    let ds = if turn > 0.0 { ds - turn * (ds / turn).round() } else { ds };
+                    ds.abs() > s.ex + du
+                });
+                if clear {
+                    out.push(host);
+                    continue;
+                }
+                let mut acc = [0.0f64; 3];
+                for sj in 0..SS {
+                    for si in 0..SS {
+                        let off = |k: usize| (k as f64 + 0.5) / SS as f64 - 0.5;
+                        let (s, t) = (col + off(si) * du, row - off(sj) * dv);
+                        let mut c = host;
+                        for (k, spot) in &spots {
+                            let (x, y) = spot.local(s, t, turn);
+                            let cover = spot.cover(x, y, sample);
+                            if cover <= 0.0 {
+                                continue;
+                            }
+                            let part = (x / spot.hw.max(1e-12), y / spot.hh.max(1e-12));
+                            let (v, alpha) = paint(*k, (x, y), part);
+                            for n in 0..3 {
+                                c[n] += (v[n] - c[n]) * cover * alpha;
+                            }
+                        }
+                        for n in 0..3 {
+                            acc[n] += c[n];
+                        }
+                    }
+                }
+                out.push(acc.map(|c| c / (SS * SS) as f64));
+            }
+        }
+        out
+    }
+}
+
+/// The smallest range of the plane that holds the intervals `wide`, in the order of their
+/// starts. On a wall of circumference `turn` it starts after the largest gap, and it is the
+/// whole turn and a [`SEAM`] at each end when the gap is no wider than the seam.
+fn extent(wide: &[P2], turn: f64) -> P2 {
+    let end = wide.iter().fold(f64::MIN, |m, w| m.max(w.1));
+    if turn == 0.0 {
+        return (wide[0].0, end);
+    }
+    let seam = turn / TAU * SEAM;
+    let (mut gap, mut from, mut reach) = (wide[0].0 + turn - end, wide[0].0, wide[0].1);
+    for w in &wide[1..] {
+        if w.0 - reach > gap {
+            (gap, from) = (w.0 - reach, w.0);
+        }
+        reach = reach.max(w.1);
+    }
+    if gap <= seam {
+        return (-0.5 * turn - seam, 0.5 * turn + seam);
+    }
+    (from, from + turn - gap)
+}
+
+/// A baked composite as an sRGB image.
+pub fn color_image((w, h): (u32, u32), px: &[[f64; 3]]) -> Image {
+    Image { w, h, rgb: px.iter().flat_map(|c| c.map(srgb)).collect() }
+}
+
+/// The picture of an `image:` decal: it fills the footprint ONCE, and its alpha cuts the
+/// mask (`render.py::_decal_image_nodes`).
+pub struct Picture {
+    pub w: u32,
+    pub h: u32,
+    /// `w · h · 4` bytes, RGBA, the top row first.
+    pub rgba: Vec<u8>,
+    pub decode: Decode,
+    pub nearest: bool,
+}
+
+impl Picture {
+    /// The colour and the alpha at the footprint point `(x, y)`, each in `-1..=1` with `y`
+    /// up. Outside the picture the alpha is 0. The filter blends colour times alpha, so a
+    /// transparent texel gives no fringe of its own colour.
+    pub fn at(&self, x: f64, y: f64) -> ([f64; 3], f64) {
+        let (u, v) = (
+            (0.5 + 0.5 * x) * self.w as f64,
+            (0.5 - 0.5 * y) * self.h as f64,
+        );
+        let texel = |i: f64, j: f64| -> [f64; 4] {
+            if i < 0.0 || j < 0.0 || i >= self.w as f64 || j >= self.h as f64 {
+                return [0.0; 4];
+            }
+            let o = (j as usize * self.w as usize + i as usize) * 4;
+            let a = self.rgba[o + 3] as f64 / 255.0;
+            let c = |k: usize| self.decode.value(self.rgba[o + k]) * a;
+            [c(0), c(1), c(2), a]
+        };
+        let p = if self.nearest {
+            texel(u.floor(), v.floor())
+        } else {
+            // Texel `i` has its centre at `i + 0.5`. The border takes the edge texel.
+            let near = |t: f64, n: u32| t.clamp(0.5, n as f64 - 0.5) - 0.5;
+            let (fu, fv) = (near(u, self.w), near(v, self.h));
+            let (i, j) = (fu.floor(), fv.floor());
+            let (tx, ty) = (fu - i, fv - j);
+            let mut p = [0.0; 4];
+            for (di, dj, k) in [
+                (0.0, 0.0, (1.0 - tx) * (1.0 - ty)),
+                (1.0, 0.0, tx * (1.0 - ty)),
+                (0.0, 1.0, (1.0 - tx) * ty),
+                (1.0, 1.0, tx * ty),
+            ] {
+                if k > 0.0 {
+                    let t = texel(i + di, j + dj);
+                    (0..4).for_each(|c| p[c] += t[c] * k);
+                }
+            }
+            p
+        };
+        let out = x.abs() > 1.0 || y.abs() > 1.0 || p[3] <= 0.0;
+        if out {
+            return ([0.0; 3], 0.0);
+        }
+        ([p[0] / p[3], p[1] / p[3], p[2] / p[3]], p[3])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const HOST: [f64; 3] = [0.3, 0.33, 0.38];
+    const RED: [f64; 3] = [0.86, 0.14, 0.1];
+    const BLUE: [f64; 3] = [0.1, 0.2, 0.9];
+
+    /// A decal of colour `c` on the plane z = 0 or, with `r`, on the wall of radius `r` about z.
+    /// Each mark is `(kind, x or angle, y or height, turn, hw, hh)`.
+    fn decal(c: [f64; 3], r: f64, loops: Value, marks: &[(&str, [f64; 5])]) -> Decal {
+        let marks: Vec<Value> = marks
+            .iter()
+            .map(|&(kind, [u, v, turn, hw, hh])| {
+                let (cs, sn) = (turn.cos(), turn.sin());
+                let (o, n, e) = if r > 0.0 {
+                    let (c, s) = (u.cos(), u.sin());
+                    ([r * c, r * s, v], [c, s, 0.0], ([-s, c, 0.0], [0.0, 0.0, 1.0]))
+                } else {
+                    ([u, v, 0.0], [0.0, 0.0, 1.0], ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]))
+                };
+                let mix = |a: f64, b: f64| -> Vec<f64> {
+                    (0..3).map(|k| a * e.0[k] + b * e.1[k]).collect()
+                };
+                let mut m = json!({ "kind": kind, "o": o, "n": n, "tu": mix(cs, sn),
+                                    "tv": mix(-sn, cs), "hw": hw, "hh": hh });
+                if r > 0.0 {
+                    m["radius"] = json!(r);
+                }
+                if kind == "region" {
+                    m["loops"] = loops.clone();
+                }
+                m
+            })
+            .collect();
+        let axis = if r > 0.0 { json!([0.0, 0.0, 1.0]) } else { Value::Null };
+        Decal::read(&json!({ "marks": marks, "axis": axis }), &json!({ "base_colour": c }))
+            .expect("a decal")
+    }
+
+    /// What a viewer shows at the corner UV `uv` of the baked stack.
+    fn shown(decals: &[Decal], uv: [f64; 2]) -> [u8; 3] {
+        let stack = Stack::new(decals);
+        let (w, h) = stack.size(256);
+        let px = stack.bake((w, h), HOST, |k, _, _| (decals[k].color, 1.0));
+        let at = |t: f64, n: u32| ((t * f64::from(n)) as i64).clamp(0, i64::from(n) - 1) as usize;
+        px[at(1.0 - uv[1], h) * w as usize + at(uv[0], w)].map(srgb)
+    }
+
+    /// The UV that the point `p` gets as the middle of a small triangle that faces `n`.
+    fn uv_at(decals: &[Decal], p: Vec3, n: Vec3) -> [f64; 2] {
+        let a = unit(cross(n, [0.3, 0.5, 0.8])).unwrap().map(|k| k * 1e-3);
+        let b = cross(n, a);
+        let tri = [0, 1, 2].map(|k| {
+            let (s, c) = (TAU * f64::from(k) / 3.0).sin_cos();
+            [0, 1, 2].map(|i| p[i] + c * a[i] + s * b[i])
+        });
+        let m = Mesh { pos: tri.to_vec(), tris: vec![[0, 1, 2]], ..Mesh::default() };
+        let uv = Stack::new(decals).corner_uv(&m, &[0]);
+        [0, 1].map(|i| (uv[0][i] + uv[1][i] + uv[2][i]) / 3.0)
+    }
+
+    fn colour(decals: &[Decal], p: Vec3, n: Vec3) -> [u8; 3] {
+        shown(decals, uv_at(decals, p, n))
+    }
+    const UP: Vec3 = [0.0, 0.0, 1.0];
+
+    #[test]
+    fn each_mark_of_a_layout_shows_on_a_face_of_two_triangles() {
+        let d = [decal(RED, 0.0, Value::Null, &[
+            ("disc", [-0.2, 0.0, 0.0, 0.05, 0.05]),
+            ("quad", [0.2, 0.1, PI / 2.0, 0.1, 0.02]),
+        ])];
+        // one big triangle: its corners interpolate to the same plane as the marks
+        let m = Mesh {
+            pos: vec![[-1.0, -1.0, 0.0], [3.0, -1.0, 0.0], [-1.0, 3.0, 0.0]],
+            tris: vec![[0, 1, 2]],
+            ..Mesh::default()
+        };
+        let uv = Stack::new(&d).corner_uv(&m, &[0]);
+        let on = |x: f64, y: f64| {
+            let (s, t) = ((x + 1.0) / 4.0, (y + 1.0) / 4.0);
+            shown(&d, [0, 1].map(|i| uv[0][i] + s * (uv[1][i] - uv[0][i]) + t * (uv[2][i] - uv[0][i])))
+        };
+        assert_eq!(on(-0.2, 0.0), RED.map(srgb));
+        assert_eq!(on(-0.24, 0.0), RED.map(srgb));
+        assert_eq!(on(-0.2, 0.06), HOST.map(srgb));
+        // the quad has a quarter turn: long in y and thin in x
+        assert_eq!(on(0.2, 0.19), RED.map(srgb));
+        assert_eq!(on(0.23, 0.1), HOST.map(srgb));
+        assert_eq!(on(0.0, 0.0), HOST.map(srgb));
+    }
+
+    #[test]
+    fn a_region_keeps_its_hole() {
+        let ring = |r: f64| -> Vec<[f64; 2]> {
+            (0..64).map(|i| TAU * f64::from(i) / 64.0).map(|a| [r * a.cos(), r * a.sin()]).collect()
+        };
+        let d = [decal(RED, 0.0, json!([ring(0.1), ring(0.04)]), &[
+            ("region", [0.3, 0.0, 0.0, 0.1, 0.1]),
+        ])];
+        assert_eq!(colour(&d, [0.37, 0.0, 0.0], UP), RED.map(srgb));
+        assert_eq!(colour(&d, [0.3, 0.0, 0.0], UP), HOST.map(srgb));
+        assert_eq!(colour(&d, [0.42, 0.0, 0.0], UP), HOST.map(srgb));
+    }
+
+    #[test]
+    fn a_wall_shows_its_marks_and_nothing_between_them() {
+        for marks in [
+            vec![("quad", [0.0, 0.0, 0.0, 0.1, 0.1])],
+            vec![("quad", [3.0, 0.0, 0.0, 0.1, 0.1])],
+            (0..6).map(|i| ("quad", [f64::from(i) * TAU / 6.0, 0.0, 0.0, 0.1, 0.1])).collect(),
+        ] {
+            let d = [decal(RED, 0.5, Value::Null, &marks)];
+            for i in 0..200 {
+                let a = (f64::from(i) + 0.5) * TAU / 200.0;
+                let far = marks
+                    .iter()
+                    .map(|(_, m)| ((a - m[0]) - TAU * ((a - m[0]) / TAU).round()).abs() * 0.5)
+                    .fold(f64::MAX, f64::min);
+                if (far - 0.1).abs() < 0.01 {
+                    continue;
+                }
+                let n = [a.cos(), a.sin(), 0.0];
+                let want = if far < 0.1 { RED } else { HOST };
+                assert_eq!(colour(&d, n.map(|k| k * 0.5), n), want.map(srgb), "at {a} of {marks:?}");
+            }
+        }
+    }
+
+    /// A triangle of a wall that crosses the back of the wall keeps its three corners together.
+    #[test]
+    fn a_triangle_on_the_seam_of_a_wall_does_not_span_the_raster() {
+        let ring: Vec<_> =
+            (0..8).map(|i| ("disc", [f64::from(i) * TAU / 8.0, 0.0, 0.0, 0.05, 0.05])).collect();
+        for marks in [&ring[..1], &ring[..]] {
+            let d = [decal(RED, 0.5, Value::Null, marks)];
+            let p = |a: f64, z: f64| [0.5 * a.cos(), 0.5 * a.sin(), z];
+            let m = Mesh {
+                pos: vec![p(PI - 0.06, 0.0), p(PI + 0.06, 0.0), p(PI, 0.1)],
+                tris: vec![[0, 1, 2]],
+                ..Mesh::default()
+            };
+            let stack = Stack::new(&d);
+            let uv = stack.corner_uv(&m, &[0]);
+            let wide = (stack.hi.0 - stack.lo.0) * (uv[1][0] - uv[0][0]);
+            assert!((wide - 0.06).abs() < 1e-9, "{wide}");
+        }
+    }
+
+    /// The layers mix bottom first, each at its own place (`gallery/decal_placard` stacks five
+    /// marks at four places on one face).
+    #[test]
+    fn a_stack_shows_the_layer_below_and_frames_every_layer() {
+        let at = |x: f64, r: f64| [("disc", [x, 0.0, 0.0, r, r])];
+        let d = [
+            decal(RED, 0.0, Value::Null, &at(0.0, 0.2)),
+            decal(BLUE, 0.0, Value::Null, &at(0.0, 0.1)),
+            decal(BLUE, 0.0, Value::Null, &at(0.5, 0.05)),
+        ];
+        assert_eq!(colour(&d, [0.0, 0.0, 0.0], UP), BLUE.map(srgb));
+        assert_eq!(colour(&d, [0.15, 0.0, 0.0], UP), RED.map(srgb));
+        assert_eq!(colour(&d, [0.5, 0.0, 0.0], UP), BLUE.map(srgb));
+        assert_eq!(colour(&d, [0.35, 0.0, 0.0], UP), HOST.map(srgb));
+        // the other side of the plate
+        assert_eq!(uv_at(&d, [0.0; 3], [0.0, 0.0, -1.0]), OFF);
+    }
+
+    /// The alpha of a decal picture cuts the mask, and a transparent texel gives no fringe
+    /// of its own colour. `u` runs to the right seen from outside, so a picture is not
+    /// mirrored.
+    #[test]
+    fn the_alpha_of_a_decal_picture_cuts_it() {
+        let rgba = [0, 255, 0, 0, 255, 0, 0, 255].to_vec();
+        let im = Picture { w: 2, h: 1, rgba, decode: Decode::Srgb, nearest: false };
+        assert_eq!(im.at(-0.9, 0.0), ([0.0; 3], 0.0));
+        assert_eq!(im.at(0.9, 0.0), ([1.0, 0.0, 0.0], 1.0));
+        assert_eq!(im.at(0.0, 0.0), ([1.0, 0.0, 0.0], 0.5));
+        assert_eq!(im.at(1.1, 0.0).1, 0.0);
+    }
+
+    /// The grid of [`Field`] is only a shortcut: near the outline it is [`distance`] itself.
+    #[test]
+    fn the_grid_of_an_outline_agrees_with_the_distance() {
+        let star: Vec<P2> = (0..10)
+            .map(|i| (TAU * f64::from(i) / 10.0, if i % 2 == 0 { 0.1 } else { 0.03 }))
+            .map(|(a, r)| (r * a.cos(), r * a.sin()))
+            .collect();
+        let loops: Rc<Loops> = Rc::new(vec![star]);
+        let f = Field::new(&loops, 0.1, 0.1);
+        for i in 0..400 {
+            let (x, y) = (f64::from(i % 20) * 0.011 - 0.105, f64::from(i / 20) * 0.011 - 0.105);
+            let (got, want) = (f.at(x, y, 1e-4), distance(&loops, x, y));
+            assert!(got.signum() == want.signum(), "{x} {y}: {got} {want}");
+            assert!(want.abs() > f.band || (got - want).abs() < 1e-15, "{x} {y}: {got} {want}");
+        }
+    }
+}

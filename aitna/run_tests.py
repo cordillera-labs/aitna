@@ -1340,16 +1340,45 @@ asset = shape {
 }
 """)
 
-# v1 distributed charted marks take a `disc`/`quad` profile — a legible non-disc/quad
-# profile (ngon/annulus/…) is the planned extension, flagged rather than mis-built.
-NEG["E-CAP distributed mark non-disc-quad profile"] = ("E-CAP", """
-asset = shape {
-  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
-  surface top = planar(normal: (0, 0, 1)) on slab
-  surface studs = grid(rows: 2, cols: 3, gap: 0.3) on top of { ngon(6, 0.1) }
-  emboss studs depth:0.02
+# A mark takes ANY flat shape (§3.9): the value before `on`, in each spelling.
+_MARK = """
+g = shape {
+  part base = cube((2, 2, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on base
+  let gasket: Surface = disc(0.2) ∖ disc(0.1)
+  fn badge(r: length) = ngon(6, r) ∪ disc(0.5 * r)
+  surface m = %s
+  %s
 }
-""")
+"""
+for _n, _on in {
+        "ngon": "ngon(6, 0.1) on top @ center", "annulus": "annulus(0.1, 0.2) on top @ (30%%, 50%%)",
+        "polygon": "polygon([(0, 0), (0.2, 0), (0, 0.1)]) on top",
+        "sector": "sector(0.2, 0, 1) on top", "fill": "fill(circle(0.1)) on top @ center",
+        "a difference": "(disc(0.2) ∖ quad(0.1)) on top @ center",
+        "a pipe": "(quad(0.4, 0.2) |> round(0.05) |> rotz(30°)) on top @ center",
+        "a let": "gasket on top @ (30%%, 30%%)", "a fn": "badge(0.2) on top @ center",
+        "a mirror image": "(sector(0.2, 0, 1) |> scale((-1, 1, 1))) on top",
+        "a layout of ngons": "ring(count: 3, radius: 0.5) on top of { ngon(6, 0.1) }",
+        "a layout of a let": "grid(rows: 2, cols: 2) on top of { gasket }",
+        "a layout of a fn": "ring(count: 3, radius: 0.5) on top of { i: index -> badge(0.05 + 0.02 * i) }",
+        "a cycle": "ring(count: 4, radius: 0.5) on top of [gasket, disc(0.1), quad(0.1) |> round(0.02)]",
+        }.items():
+    _on = _on.replace("%%", "%")
+    for _use in ("emboss m depth: 0.02", "engrave m depth: 0.02",
+                 "finish m with: material(base_colour: (1, 0, 0))"):
+        POS[f"a mark of {_n}: {_use.split()[0]} (§3.9)"] = _MARK % (_on, _use)
+NEG["E-SORT a mark of an outline"] = ("E-SORT", _MARK % ("circle(0.1) |> rotz(1)", "emboss m depth: 0.02"))
+NEG["E-SORT a mark of a Path"] = ("E-SORT", _MARK % (
+    "(circle(0.1) |> rotz(1)) on top", "emboss m depth: 0.02"))
+NEG["E-SORT a mark of a solid"] = ("E-SORT", _MARK % (
+    "(cube(0.1) ∪ sphere(0.1)) on top", "emboss m depth: 0.02"))
+NEG["E-SORT a mark of a part"] = ("E-SORT", _MARK % ("base on top", "emboss m depth: 0.02"))
+NEG["E-ARG a cube is no mark"] = ("E-ARG", _MARK % ("cube(0.1) on top", "emboss m depth: 0.02"))
+NEG["E-ARG `on` at the end of a pipe"] = ("E-ARG", _MARK % (
+    "quad(0.4, 0.2) |> rotz(30°) on top @ center", "emboss m depth: 0.02"))
+NEG["E-CAP a solid in the cycle of a mark"] = ("E-CAP", _MARK % (
+    "ring(count: 2, radius: 0.5) on top of [gasket, cube(0.1)]", "emboss m depth: 0.02"))
 
 # a mark inside a `<layout> on S of {…}` distribution must NOT carry its own `on <face>`
 # — the layout hosts it (§3.9); a nested `on` is a contradiction, flagged not silent.
@@ -2411,14 +2440,6 @@ g = shape {
 NEG["E-CAP round that does not fit a quad"] = ("E-CAP", """
 g = shape {
   part p = quad(1, 0.3) |> round(0.16) |> extrude(0.1)
-}
-""")
-NEG["E-CAP a rounded profile in a distributed mark"] = ("E-CAP", """
-g = shape {
-  part base = cube((2, 2, 0.2))
-  surface top = planar(normal: (0, 0, 1)) on base
-  surface m = grid(rows: 1, cols: 2) on top of { quad(0.4, 0.2) |> round(0.05) }
-  emboss m depth: 0.02
 }
 """)
 POS["the fewest and the most operands"] = """
@@ -5407,15 +5428,6 @@ bad = shape {
   surface top = planar(normal: (0, 0, 1)) on post
   surface mark = (disc(0.1) on top) @ (50%, 50%)
   part slid = mark |> move((0, 0, 0.2))
-}
-""")
-
-NEG["E-CAP mark profile beyond disc/quad is future work"] = ("E-CAP", """
-bad = shape {
-  part post = cyl(0.3, 1.2)
-  surface top = planar(normal: (0, 0, 1)) on post
-  surface mark = (ngon(6, 0.1) on top) @ (50%, 50%)
-  emboss mark depth:0.02
 }
 """)
 

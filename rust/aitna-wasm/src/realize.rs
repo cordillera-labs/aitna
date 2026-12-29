@@ -1237,11 +1237,9 @@ struct TexBank {
     images: Vec<serde_json::Value>,
     textures: Vec<serde_json::Value>,
     /// PNG bytes → the index in `textures`, per wrap mode and magnification filter.
-    by_png: HashMap<(Vec<u8>, bool, bool), usize>,
-    /// True once a texture asks for NEAREST magnification (`filter: nearest`,
-    /// plan R6). Only then does the document carry the two NEAREST samplers, so
-    /// an asset with no such leaf keeps its bytes.
-    uses_nearest: bool,
+    by_png: HashMap<(Vec<u8>, usize), usize>,
+    /// The highest index of a sampler that a texture reads (`build_glb`).
+    top_sampler: usize,
     /// Baked PNG bytes by the exact bake input (see [`TexBank::baked`]).
     memo: HashMap<String, MemoRaster>,
 }
@@ -1342,6 +1340,17 @@ impl TexBank {
         self.add_filtered(png, mime, clamp, false, bin, views)
     }
 
+    /// [`TexBank::add`] for the raster of a decal, with sampler 4: it clamps, and it reads no
+    /// mip level.
+    fn add_decal(
+        &mut self,
+        png: Vec<u8>,
+        bin: &mut Vec<u8>,
+        views: &mut Vec<serde_json::Value>,
+    ) -> usize {
+        self.add_sampled(png, "image/png", 4, bin, views)
+    }
+
     /// [`TexBank::add`] with the magnification filter: `nearest` picks one of
     /// the two NEAREST samplers (index 2 repeats, index 3 clamps).
     fn add_filtered(
@@ -1353,7 +1362,18 @@ impl TexBank {
         bin: &mut Vec<u8>,
         views: &mut Vec<serde_json::Value>,
     ) -> usize {
-        let key = (png.clone(), clamp, nearest);
+        self.add_sampled(png, mime, usize::from(clamp) + 2 * usize::from(nearest), bin, views)
+    }
+
+    fn add_sampled(
+        &mut self,
+        png: Vec<u8>,
+        mime: &str,
+        sampler: usize,
+        bin: &mut Vec<u8>,
+        views: &mut Vec<serde_json::Value>,
+    ) -> usize {
+        let key = (png.clone(), sampler);
         if let Some(&i) = self.by_png.get(&key) {
             return i;
         }
@@ -1373,10 +1393,8 @@ impl TexBank {
             "bufferView": view, "mimeType": mime,
         }));
         let tex = self.textures.len();
-        self.uses_nearest |= nearest;
-        self.textures.push(serde_json::json!({
-            "sampler": usize::from(clamp) + if nearest { 2 } else { 0 }, "source": img,
-        }));
+        self.top_sampler = self.top_sampler.max(sampler);
+        self.textures.push(serde_json::json!({ "sampler": sampler, "source": img }));
         self.by_png.insert(key, tex);
         tex
     }
@@ -2624,15 +2642,15 @@ fn image_problem(def: &serde_json::Value, base_dir: Option<&Path>) -> Option<Str
 
 /// The picture of the `image:` decal `d`, or `None` when it has none or it does not load.
 fn decal_image(
-    d: &aitna_core::finish::Decal,
+    d: &aitna_core::decal::Decal,
     base_dir: Option<&Path>,
-) -> Option<aitna_core::texbake::DecalImage> {
+) -> Option<aitna_core::decal::Picture> {
     use aitna_core::texbake;
     let tex = d.tex.as_ref()?;
     let word = |k: &str| tex.get(k).and_then(serde_json::Value::as_str);
     let (bytes, _) = texbake::embedded_image(word("image").filter(|s| !s.is_empty())?, base_dir)?;
     let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
-    Some(texbake::DecalImage {
+    Some(aitna_core::decal::Picture {
         w: img.width(),
         h: img.height(),
         rgba: img.into_raw(),
@@ -2641,7 +2659,6 @@ fn decal_image(
             _ => texbake::Decode::Srgb,
         },
         nearest: word("filter") == Some("nearest"),
-        flip: !d.on_wall(),
     })
 }
 
@@ -2818,32 +2835,13 @@ fn gltf_material(
                     .map(texbake::TexNode::Leaf)
             })
             .collect();
-        let pictures: Vec<Option<texbake::DecalImage>> = slot
+        let pictures: Vec<Option<aitna_core::decal::Picture>> = slot
             .decal
             .iter()
             .map(|d| decal_image(d, base_dir))
             .collect();
-        let layers: Vec<texbake::DecalLayer> = slot
-            .decal
-            .iter()
-            .zip(patterns.iter())
-            .zip(&pictures)
-            .map(|((d, pattern), picture)| {
-                let (o, tu, tv) = d.frame();
-                texbake::DecalLayer {
-                    is_disc: d.kind == "disc",
-                    hw: d.hw,
-                    hh: d.hh,
-                    o,
-                    tu,
-                    tv,
-                    color: d.color,
-                    pattern: pattern.as_ref(),
-                    image: picture.as_ref(),
-                }
-            })
-            .collect();
-        let px = texture_size.unwrap_or_else(|| {
+        let stack = aitna_core::decal::Stack::new(&slot.decal);
+        let detail = || {
             patterns
                 .iter()
                 .flatten()
@@ -2854,10 +2852,18 @@ fn gltf_material(
                 }))
                 .max()
                 .unwrap_or(texbake::PX)
-        });
-        let img = texbake::bake_decal_stack(&layers, host, aitna_core::finish::DECAL_MARGIN, px);
+        };
+        let size = texture_size.map_or_else(|| stack.size(detail()), |px| (px, px));
+        // The decal's own texture reads the footprint coordinate that the reference's
+        // `uv_mode="decal"` reads, in metres, so its scale means repeats per metre there.
+        let paint = |k: usize, (x, y): (f64, f64), part: (f64, f64)| match (&pictures[k], &patterns[k]) {
+            (Some(p), _) => p.at(part.0, part.1),
+            (None, Some(node)) => (texbake::sample_node(node, x, y), 1.0),
+            (None, None) => (slot.decal[k].color, 1.0),
+        };
+        let img = aitna_core::decal::color_image(size, &stack.bake(size, host, paint));
         // A decal must NOT tile: the footprint is one place on the host.
-        Some((bank.add(img.png(), "image/png", true, bin, views), None))
+        Some((bank.add_decal(img.png(), bin, views), None))
     };
     let mut base_color = match texture_of("base_color") {
         // The raster IS the colour, so the factor must not tint it. A textured
@@ -3807,22 +3813,29 @@ fn build_glb(
         // CLAMPS, for the ramps that must not restart: `gradient` and the flow
         // trace. Both are emitted whenever any image exists; an unused sampler
         // is legal glTF and costs one JSON object.
-        doc["samplers"] = serde_json::json!([
-            { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": MAG_LINEAR, "minFilter": 9987 },
-            { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": MAG_LINEAR, "minFilter": 9987 },
-        ]);
-        if bank.uses_nearest {
-            // Samplers 2 and 3 are 0 and 1 with NEAREST magnification, for an
-            // image leaf that states `filter: nearest`. Minification stays
-            // mipmapped: it is an export setting, not the denotation (R6).
-            let more = serde_json::json!([
-                { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": MAG_NEAREST, "minFilter": 9987 },
-                { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": MAG_NEAREST, "minFilter": 9987 },
-            ]);
-            if let (Some(a), Some(b)) = (doc["samplers"].as_array_mut(), more.as_array()) {
-                a.extend(b.iter().cloned());
-            }
-        }
+        //
+        // Samplers 2 and 3 are 0 and 1 with NEAREST magnification, for an image leaf that
+        // states `filter: nearest`. Minification stays mipmapped: it is an export setting,
+        // not the denotation (R6).
+        //
+        // Sampler 4 is for a decal. It reads no mip level, because the last levels mix the
+        // marks into the border, and the border is the colour of the whole face around them.
+        let sampler = |wrap: u32, mag: u32, min: u32| {
+            serde_json::json!({ "wrapS": wrap, "wrapT": wrap, "magFilter": mag, "minFilter": min })
+        };
+        let all = [
+            sampler(WRAP_REPEAT, MAG_LINEAR, 9987),
+            sampler(WRAP_CLAMP, MAG_LINEAR, 9987),
+            sampler(WRAP_REPEAT, MAG_NEAREST, 9987),
+            sampler(WRAP_CLAMP, MAG_NEAREST, 9987),
+            sampler(WRAP_CLAMP, MAG_LINEAR, 9729),
+        ];
+        let used = match bank.top_sampler {
+            0 | 1 => 2,
+            2 | 3 => 4,
+            _ => 5,
+        };
+        doc["samplers"] = serde_json::json!(all[..used]);
         doc["images"] = serde_json::json!(bank.images);
         doc["textures"] = serde_json::json!(bank.textures);
     }

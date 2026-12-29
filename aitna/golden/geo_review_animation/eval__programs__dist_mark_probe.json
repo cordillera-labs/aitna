@@ -1,20 +1,6 @@
 {
   "advisories": [
     {
-      "code": "W-DECAL-DIST-CYL",
-      "parts": [
-        "swatch"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FINISH-EMPTY",
-      "parts": [
-        "swatch"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "W-FLOAT",
       "parts": [
         "bar"

@@ -418,7 +418,7 @@ fn sub_piece(pc: &Piece, t0: f64, t1: f64) -> Piece {
 /// The pieces in the frame of the loft. Every kind is closed under an affine map
 /// here: an `Arc` that becomes an ellipse keeps its angles, and its `u` and `v` are
 /// then neither unit nor perpendicular.
-fn baked(pieces: &[Piece], mat: &Mat4) -> Vec<Piece> {
+pub(crate) fn baked(pieces: &[Piece], mat: &Mat4) -> Vec<Piece> {
     if let Some(out) = curve::transform_pieces(pieces, mat) {
         return out;
     }
@@ -538,8 +538,6 @@ const BOOLEAN: &str = "E-CAP: `round` of this boolean of regions has no exact ou
 pub(crate) const NO_ROUND: &str = "E-CAP: `round` of this region has no exact outline. It \
      takes a `quad`, `ngon`, `polygon` or `fill` of a closed Path, moved, turned or scaled \
      (§3.4)";
-pub(crate) const ROUND_MARK: &str = "E-CAP: a distributed charted mark takes a plain `disc` \
-     or `quad`. A rounded region is a planned extension (§3.9)";
 /// `segments` of a `round` node; a region does not read it.
 const ROUND_SEGMENTS: i64 = 4;
 

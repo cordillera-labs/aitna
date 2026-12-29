@@ -324,6 +324,7 @@ _SPACING = "it spaces the copies by `radius:` and `count:`"
 _COLOURED = "for colours or a range write `texture(pattern: …, colours: …)`"
 _IMAGE_KEY = "it applies to an image: `texture(image: …)`"
 _SEAT = "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"
+_PIPED_MARK = "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"
 _CORNER = "nothing ever read it: a bevel has ONE corner form, and it has no taper"
 _NO_RAIL = "the copies would ignore the path. Put each copy at a point of the path: " \
            "`map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"
@@ -337,7 +338,16 @@ ARG_HINTS = {
     **{(h, "along"): _NO_RAIL for h in ("linear", "grid", "map", "place", "ring", "radial",
                                         "chain", "scatter", "mirror")},
     **{(h, "on"): _SEAT for h in ("cube", "box", "cyl", "cone", "prism", "sphere")},
+    **{(h, "on"): _PIPED_MARK for h in ("move", "scale", "rotx", "roty", "rotz", "rotate",
+                                        "align", "round", "mirror", "offset")},
 }
+
+
+# The heads that own an `on` clause: a face selector, a layout, a detail. Before each other
+# `on` stands the SHAPE of a charted mark (op-sem §3.9).
+ON_HEADS = frozenset(h for h, s in SIGNATURES.items() if "on" in s.clauses) \
+    - {"disc", "quad", "square", "ngon", "polygon", "annulus", "sector"}
+LAYOUT_HEADS = ("grid", "linear", "ring", "radial")
 
 
 MADE_BY = ("bevel", "round")   # the ops that make faces on the edges of a solid (`made:`)

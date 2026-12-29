@@ -1,0 +1,46 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "cross"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "dial"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "drum"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "sign"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "cross",
+    "dial",
+    "drum",
+    "plate",
+    "sign"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/mark_shapes.aitna",
+  "shape": "mark_shapes",
+  "tier": "standard"
+}

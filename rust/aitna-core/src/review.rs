@@ -2722,24 +2722,8 @@ fn finish_advisories(
                 continue;
             }
             if let Some(d) = decal {
-                // A flush DECAL paints its host faces, so it is never an empty
-                // match — EXCEPT the one shape the reference refuses to bake: a
-                // DISTRIBUTED decal on a cylinder wall. There it paints nothing,
-                // reports `W-DECAL-DIST-CYL`, and `W-FINISH-EMPTY` follows.
-                let marks = d.get("marks").and_then(|m| m.as_array()).map_or(0, Vec::len);
-                let wall = d.get("axis").is_some_and(|a| !a.is_null());
-                if marks > 1 && wall {
-                    out.push(Advisory {
-                        code: "W-DECAL-DIST-CYL".into(),
-                        parts: owner.map(|o| vec![export_name(o)]).unwrap_or_default(),
-                        msg: "a DISTRIBUTED texture decal on a cylinder wall isn't supported \
-                              yet — `emboss` the distributed mark (relief distributes on \
-                              curved walls), or place the marks with individual `@ (u%,v%)` \
-                              anchors"
-                            .into(),
-                    });
-                }
-                if marks == 0 || (marks > 1 && wall) {
+                // a flush decal paints its host faces, so it is never an empty match
+                if d.get("marks").and_then(|m| m.as_array()).is_none_or(Vec::is_empty) {
                     continue;
                 }
                 painted += idxs.len();

@@ -725,6 +725,13 @@ ASSETS = [
         "aitna/eval/programs/dist_mark_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__dist_mark_probe.aitna",
     ),
+    # A mark of any flat shape (§3.9): regions with holes and curves as reliefs and as
+    # decals, alone and in layouts, on a flat face and on a wall. The `loops` of a decal are
+    # on the wire, so both kernels must build the same outline bit for bit.
+    (
+        "aitna/eval/programs/mark_shapes.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__mark_shapes.aitna",
+    ),
     # Combinator-level `facing:` — a DIRECT surface mount (`radial … on (revolve …)
     # facing:inward`) carries the side on the COMBINATOR, and `_chart_frames` threads
     # it into `surface_chart` (`evaluator.py:2695`). Pins the inward/outward/default

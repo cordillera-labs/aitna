@@ -21,6 +21,7 @@ from fractions import Fraction
 
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Matrix, Vector, Quaternion
 from mathutils.bvhtree import BVHTree
 
@@ -320,9 +321,8 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
     if pitch:
         nt.links.new(_tex_space_coord(nt, "Object"), mapping.inputs["Vector"])
     elif uv_mode in ("chart", "decal"):
-        uvmap = nt.nodes.new("ShaderNodeUVMap")
-        uvmap.uv_map = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
-        nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
+        uv = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
+        nt.links.new(BK.footprint_uv(nt, uv), mapping.inputs["Vector"])
     else:
         nt.links.new(_tex_space_coord(nt, "Generated"), mapping.inputs["Vector"])
     if tex.image:
@@ -988,53 +988,31 @@ _DECAL_MAT_CACHE = {}
 _DECAL_UV = "aitna_decal"        # per-mark footprint UV: model-space (x,y) at the anchor
 
 
-def _bake_mark_uv(ob, idxs, marks, axis, uv_name):
-    """Bake ONE footprint UV `uv_name` for ALL of a finish's marks: each vertex stores its
-    offset to the NEAREST mark's centre, in that mark's tangent frame — UV=(d·t̂_u, d·t̂_v)
-    in MODEL units. This is the coordinate `_fp_side` uses, so the shader mask carves the
-    SAME footprint an emboss would, at EVERY mark, from a SINGLE UV layer + material (a
-    distributed mark can have many copies — one layer per copy would blow Blender's 8-UV
-    cap). Non-overlapping marks (the distribution case) each own their footprint cleanly;
-    where marks would overlap the nearest-centre midline is the seam. A face whose normal
-    points away from its mark (a cylinder's far wall) is banished off-chart."""
+def _bake_mark_uv(ob, idxs, mark, uv_name):
+    """Bake the footprint UV `uv_name` of ONE mark on a FLAT face: each vertex stores its
+    offset from the centre in the tangent frame of the mark, in MODEL units. This is the
+    coordinate `_fp_side` uses, so the shader mask carves the SAME footprint an emboss would.
+    A face whose normal points away from the mark is banished off-chart."""
     me = ob.data
     loops, verts, polys = me.loops, me.vertices, me.polygons
     uvl = me.uv_layers.get(uv_name) or me.uv_layers.new(name=uv_name)
     data = uvl.data
-    A = Vector(axis) if axis is not None else None
-    if A is not None and A.length > 1e-9:           # ---- cylinder wall: developed coords ----
-        A.normalize()
-        allco = [verts[loops[li].vertex_index].co
-                 for i in idxs for li in polys[i].loop_indices]
-        C = sum(allco, Vector((0.0, 0.0, 0.0))) / max(len(allco), 1)
-        cyl = []                                     # per mark: (o, R, e1, e2, height0)
-        for m in marks:
-            o = Vector(m["o"]); r0 = (o - C) - A * (o - C).dot(A)
-            R = max(r0.length, 1e-6); e1 = r0.normalized()
-            cyl.append((o, R, e1, A.cross(e1), (o - C).dot(A)))
-        for i in idxs:
-            for li in polys[i].loop_indices:
-                c = verts[loops[li].vertex_index].co
-                o, R, e1, e2, h0 = min(cyl, key=lambda k: (c - k[0]).length_squared)
-                w = c - C; wr = w - A * w.dot(A)
-                ang = math.atan2(wr.dot(e2), wr.dot(e1))
-                data[li].uv = ((1.0e4, 1.0e4) if abs(ang) > math.pi / 2
-                               else (ang * R, w.dot(A) - h0))
-        return
-    n0 = Vector(marks[0]["n"])                       # ---- flat face: tangent projection ----
-    tu = Vector(marks[0]["tu"]); tv = Vector(marks[0]["tv"])
-    centers = [Vector(m["o"]) for m in marks]
+    n0, o = Vector(mark["n"]), Vector(mark["o"])
+    tu, tv = Vector(mark["tu"]), Vector(mark["tv"])
     for i in idxs:
         p = polys[i]
         near = p.normal.length > 1e-9 and p.normal.normalized().dot(n0) > 0.0
         for li in p.loop_indices:
-            if not near:                            # far side (opposite wall) → off-chart
-                data[li].uv = (1.0e4, 1.0e4)
-                continue
-            c = verts[loops[li].vertex_index].co
-            o = min(centers, key=lambda k: (c - k).length_squared)
-            d = c - o
-            data[li].uv = (d.dot(tu), d.dot(tv))
+            d = verts[loops[li].vertex_index].co - o
+            data[li].uv = (d.dot(tu), d.dot(tv)) if near else (1.0e4, 1.0e4)
+
+
+def _reads_uv(marks, axis):
+    """Does a decal read a baked UV layer? One `disc` or `quad` on a flat face does. Every
+    other decal computes the footprint coordinate at each pixel (`_decal_pixel`): a face can
+    have two triangles and many marks, and on a wall the coordinate is an angle, which does
+    not run straight between two vertices."""
+    return len(marks) == 1 and axis is None and marks[0]["kind"] != "region"
 
 
 def _decal_mask_socket(nt, decal, uv_name):
@@ -1043,10 +1021,10 @@ def _decal_mask_socket(nt, decal, uv_name):
     `_fp_side` — disc: |uv| < hw; quad: |u| < hw and |v| < hh (model units)."""
     hw, hh = float(decal["hw"]), float(decal["hh"])
     f = max(0.01 * min(hw, hh), 1.0e-4)             # feather half-width
-    uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
+    uv = BK.footprint_uv(nt, uv_name)
     if decal["kind"] == "disc":
         length = nt.nodes.new("ShaderNodeVectorMath"); length.operation = "LENGTH"
-        nt.links.new(uvmap.outputs["UV"], length.inputs[0])
+        nt.links.new(uv, length.inputs[0])
         mr = nt.nodes.new("ShaderNodeMapRange")
         mr.inputs["From Min"].default_value = hw - f
         mr.inputs["From Max"].default_value = hw + f
@@ -1056,7 +1034,7 @@ def _decal_mask_socket(nt, decal, uv_name):
         nt.links.new(length.outputs["Value"], mr.inputs["Value"])
         return mr.outputs[0]
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-    nt.links.new(uvmap.outputs["UV"], sep.inputs[0])
+    nt.links.new(uv, sep.inputs[0])
     edges = []
     for comp, half in (("X", hw), ("Y", hh)):
         ab = nt.nodes.new("ShaderNodeMath"); ab.operation = "ABSOLUTE"
@@ -1085,19 +1063,15 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     broken-import marker). (Procedural patterns keep tiling by `scale:` — generic path.)"""
     img = _load_image(tex.image, bdir, _leaf_decode(tex, "srgb"))   # path OR data: URI
     if img is None:
-        uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
-        return _missing_checker(nt, uvmap.outputs["UV"]), None
+        return _missing_checker(nt, BK.footprint_uv(nt, uv_name)), None
     hw = max(float(decal["hw"]), 1e-6); hh = max(float(decal["hh"]), 1e-6)
-    uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
     mapping = nt.nodes.new("ShaderNodeMapping"); mapping.vector_type = "POINT"
-    # footprint (−hw,hw)×(−hh,hh) → image [0,1]² so the picture reads the right way round
-    # viewed from OUTSIDE the surface (else text mirrors). The two host charts have opposite
-    # handedness: a flat face's t̂_u seen against its outward normal needs u NEGATED; a
-    # cylinder wall's developed angle already runs the reading direction, so u stays +.
-    u_sign = 1.0 if decal.get("axis") is not None else -1.0
+    # footprint (−hw,hw)×(−hh,hh) → image [0,1]². Every chart is right-handed
+    # (`t̂_u × t̂_v = n̂`), so from OUTSIDE the surface u runs to the right when v runs up, and
+    # the picture reads the right way round.
     mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
-    mapping.inputs["Scale"].default_value = (u_sign * 0.5 / hw, 0.5 / hh, 1.0)
-    nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
+    mapping.inputs["Scale"].default_value = (0.5 / hw, 0.5 / hh, 1.0)
+    nt.links.new(BK.footprint_uv(nt, uv_name), mapping.inputs["Vector"])
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = img
     _set_filter(node, tex)
@@ -1109,114 +1083,149 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     return node.outputs["Color"], node.outputs["Alpha"]
 
 
-def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
-    """Per-PIXEL footprint mask (+ image colour) for a DISTRIBUTED decal on a FLAT host,
-    from object POSITION — independent of mesh tessellation (a coarse face can't carry a
-    per-vertex UV for many footprints, so this doesn't bake one). The mask is the UNION of
-    every mark's footprint; an image samples each footprint (disjoint marks → the per-mark
-    fit-UVs, each weighted by its own mask, sum to exactly the containing mark's). Returns
-    (mask_socket, base_color_socket_or_None). Each mark carries its OWN footprint frame
-    (`tu`/`tv` — already θ-rotated by the layout), size (`hw`/`hh`) and `kind`, so a
-    `of { i -> disc … }` distribution with per-index sizes and a ring's per-anchor
-    orientation both composite correctly (§9 steps 2–3)."""
+_OUTLINE_IMG_CACHE = {}              # outline → the NAME of its image: a scene can drop it
+_OUTLINE_PX = 512
+_OUTLINE_MARGIN = 1.1
+
+
+def _outline_image(loops, hw, hh):
+    """The signed distance to the outline of a region as a float image over its box and a
+    margin: 0.5 on the outline, and 0 and 1 at the longer half extent from it. The distance is linear across a straight edge,
+    so the bilinear filter gives a sharp edge at any zoom."""
+    key = (tuple(tuple(map(tuple, c)) for c in loops), hw, hh)
+    known = bpy.data.images.get(_OUTLINE_IMG_CACHE.get(key, ""))
+    if known is not None:
+        return known
+    n = _OUTLINE_PX
+    at = ((np.arange(n) + 0.5) / n * 2.0 - 1.0) * _OUTLINE_MARGIN
+    x, y = np.meshgrid(at * hw, at * hh)
+    best, odd = np.full((n, n), np.inf), np.zeros((n, n), bool)
+    for c in loops:
+        for (ax, ay), (bx, by) in zip(c, [*c[1:], c[0]]):
+            dx, dy, px, py = bx - ax, by - ay, x - ax, y - ay
+            if ay != by:
+                odd ^= ((ay > y) != (by > y)) & (px < py / dy * dx)
+            t = np.clip((px * dx + py * dy) / max(dx * dx + dy * dy, 1e-30), 0.0, 1.0)
+            best = np.minimum(best, (px - dx * t) ** 2 + (py - dy * t) ** 2)
+    d = 0.5 + 0.5 * np.where(odd, 1.0, -1.0) * np.sqrt(best) / max(hw, hh)
+    img = bpy.data.images.new("aitna_outline", n, n, float_buffer=True, is_data=True)
+    rgba = np.ones((n, n, 4), dtype=np.float32)     # Blender divides the colour by the alpha
+    rgba[:, :, :3] = d[:, :, None]
+    img.pixels.foreach_set(rgba.ravel())
+    img.update()
+    img.file_format = "OPEN_EXR"
+    img.pack()
+    _OUTLINE_IMG_CACHE[key] = img.name
+    return img
+
+
+def _decal_pixel(nt, marks, axis):
+    """The footprint of a decal at each PIXEL, from the object position. Returns three
+    sockets: the mask, the footprint coordinate in metres (for a pattern), and the same in
+    parts of the half extents (for a picture).
+
+    A flat face is its own plane. The wall of a cylinder unrolls: the coordinate of a point is
+    `R` times its angle from the mark, and its height over the mark. In that plane each mark
+    has its own axes, turn, size and outline. The mask is the union of the marks. Where two
+    marks overlap, the later one gives the coordinate, as `decal.rs::Stack::bake` paints."""
     coord = nt.nodes.new("ShaderNodeTexCoord")
 
-    def dot_axis(vec):                              # object position · a constant axis
-        d = nt.nodes.new("ShaderNodeVectorMath"); d.operation = "DOT_PRODUCT"
-        nt.links.new(coord.outputs["Object"], d.inputs[0])
-        d.inputs[1].default_value = (vec[0], vec[1], vec[2])
-        return d.outputs["Value"]
-
-    def sub(sock, c):
-        m = nt.nodes.new("ShaderNodeMath"); m.operation = "SUBTRACT"
-        nt.links.new(sock, m.inputs[0]); m.inputs[1].default_value = float(c)
+    def math_(op, a, b=None, c=None):
+        m = nt.nodes.new("ShaderNodeMath"); m.operation = op
+        for k, v in enumerate((a, b, c)):
+            if isinstance(v, bpy.types.NodeSocket):
+                nt.links.new(v, m.inputs[k])
+            elif v is not None:
+                m.inputs[k].default_value = float(v)
         return m.outputs[0]
 
-    def edge(val, half, feath):                    # 1 inside |val|<half, 0 outside (feathered)
-        ab = nt.nodes.new("ShaderNodeMath"); ab.operation = "ABSOLUTE"
-        nt.links.new(val, ab.inputs[0])
-        mr = nt.nodes.new("ShaderNodeMapRange")
-        mr.inputs["From Min"].default_value = half - feath
-        mr.inputs["From Max"].default_value = half + feath
-        mr.inputs["To Min"].default_value = 1.0
-        mr.inputs["To Max"].default_value = 0.0
-        mr.clamp = True
-        nt.links.new(ab.outputs[0], mr.inputs["Value"])
+    def vmath(op, a, b=None, scale=None):
+        m = nt.nodes.new("ShaderNodeVectorMath"); m.operation = op
+        nt.links.new(a, m.inputs[0])
+        if isinstance(b, bpy.types.NodeSocket):
+            nt.links.new(b, m.inputs[1])
+        elif b is not None:
+            m.inputs[1].default_value = tuple(b)
+        if scale is not None:
+            nt.links.new(scale, m.inputs["Scale"])
+        return m.outputs["Value" if op in ("DOT_PRODUCT", "LENGTH") else 0]
+
+    def vec(x, y):
+        c = nt.nodes.new("ShaderNodeCombineXYZ")
+        nt.links.new(x, c.inputs["X"]); nt.links.new(y, c.inputs["Y"])
+        return c.outputs[0]
+
+    def ramp(d, f):                                 # 0 at −f, 1 at f
+        mr = nt.nodes.new("ShaderNodeMapRange"); mr.clamp = True
+        mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = -f, f
+        nt.links.new(d, mr.inputs["Value"])
         return mr.outputs[0]
 
-    img = None
-    bc = getattr(decal_mdef, "base_colour", None)
-    if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
-        img = _load_image(bc.image, bdir, _leaf_decode(bc, "srgb"))
-    mask_acc = uv_acc = None
+    def box(x, y, hw, hh):
+        return math_("MINIMUM", math_("SUBTRACT", hw, math_("ABSOLUTE", x)),
+                     math_("SUBTRACT", hh, math_("ABSOLUTE", y)))
+
+    def along(p, v):                                # (position − p) · v
+        v = Vector(v)
+        return math_("SUBTRACT", vmath("DOT_PRODUCT", coord.outputs["Object"], v),
+                     Vector(p).dot(v))
+
+    def local(m):                                   # the footprint coordinate of one mark
+        o, tu, tv = Vector(m["o"]), Vector(m["tu"]), Vector(m["tv"])
+        if axis is None:
+            return along(o, tu), along(o, tv)
+        A = Vector(axis).normalized()
+        R = float(m["radius"])
+        c = o - Vector(m["n"]) * R                  # the axis of the wall, beside the mark
+        out = (o - c).normalized()
+        round_ = A.cross(out)
+        s = math_("MULTIPLY", math_("ARCTAN2", along(c, round_), along(c, out)), abs(R))
+        h = along(o, A)
+        return tuple(math_("MULTIPLY_ADD", s, t.dot(round_), math_("MULTIPLY", h, t.dot(A)))
+                     for t in (tu, tv))
+
+    mask = metres = parts = None
     for m in marks:
-        tu, tv = m["tu"], m["tv"]                   # this mark's own (θ-rotated) footprint axes
-        kind = m["kind"]; hw = float(m["hw"]); hh = float(m["hh"])
-        feath = max(0.01 * min(hw, hh), 1.0e-4)
-        pu, pv = dot_axis(tu), dot_axis(tv)
-        cu = sum(m["o"][i] * tu[i] for i in range(3))
-        cv = sum(m["o"][i] * tv[i] for i in range(3))
-        dx, dy = sub(pu, cu), sub(pv, cv)
-        if kind == "disc":
-            cmb = nt.nodes.new("ShaderNodeCombineXYZ")
-            nt.links.new(dx, cmb.inputs["X"]); nt.links.new(dy, cmb.inputs["Y"])
-            ln = nt.nodes.new("ShaderNodeVectorMath"); ln.operation = "LENGTH"
-            nt.links.new(cmb.outputs[0], ln.inputs[0])
-            mk = edge(ln.outputs["Value"], hw, feath)   # |offset| < hw, edge() abs harmless (≥0)
+        hw, hh = max(float(m["hw"]), 1e-6), max(float(m["hh"]), 1e-6)
+        x, y = local(m)
+        at, part = vec(x, y), vec(math_("DIVIDE", x, hw), math_("DIVIDE", y, hh))
+        if m["kind"] == "region":
+            mapping = nt.nodes.new("ShaderNodeMapping"); mapping.vector_type = "POINT"
+            k = 0.5 / _OUTLINE_MARGIN
+            mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
+            mapping.inputs["Scale"].default_value = (k, k, 1.0)
+            nt.links.new(part, mapping.inputs["Vector"])
+            tex = nt.nodes.new("ShaderNodeTexImage")
+            tex.image = _outline_image(m["loops"], hw, hh)
+            tex.interpolation, tex.extension = "Linear", "EXTEND"
+            nt.links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+            bw = nt.nodes.new("ShaderNodeSeparateXYZ")
+            nt.links.new(tex.outputs["Color"], bw.inputs[0])
+            # the box too: a pixel far from the mark can read a mip level of the whole shape
+            inside = math_("MINIMUM", box(x, y, hw, hh), math_(
+                "MULTIPLY", math_("SUBTRACT", bw.outputs["X"], 0.5), 2.0 * max(hw, hh)))
+        elif m["kind"] == "disc":
+            inside = math_("SUBTRACT", hw, vmath("LENGTH", at))
         else:
-            ex, ey = edge(dx, hw, feath), edge(dy, hh, feath)
-            mul = nt.nodes.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
-            nt.links.new(ex, mul.inputs[0]); nt.links.new(ey, mul.inputs[1])
-            mk = mul.outputs[0]
-        if mask_acc is None:
-            mask_acc = mk
-        else:
-            mx = nt.nodes.new("ShaderNodeMath"); mx.operation = "MAXIMUM"
-            nt.links.new(mask_acc, mx.inputs[0]); nt.links.new(mk, mx.inputs[1])
-            mask_acc = mx.outputs[0]
-        if img is not None:                        # per-footprint fit UV, weighted by its mask
-            uk = nt.nodes.new("ShaderNodeMath"); uk.operation = "MULTIPLY_ADD"
-            nt.links.new(dx, uk.inputs[0]); uk.inputs[1].default_value = -0.5 / hw
-            uk.inputs[2].default_value = 0.5
-            vk = nt.nodes.new("ShaderNodeMath"); vk.operation = "MULTIPLY_ADD"
-            nt.links.new(dy, vk.inputs[0]); vk.inputs[1].default_value = 0.5 / hh
-            vk.inputs[2].default_value = 0.5
-            uvc = nt.nodes.new("ShaderNodeCombineXYZ")
-            nt.links.new(uk.outputs[0], uvc.inputs["X"]); nt.links.new(vk.outputs[0], uvc.inputs["Y"])
-            sc = nt.nodes.new("ShaderNodeVectorMath"); sc.operation = "SCALE"
-            nt.links.new(uvc.outputs[0], sc.inputs[0]); nt.links.new(mk, sc.inputs["Scale"])
-            if uv_acc is None:
-                uv_acc = sc.outputs[0]
-            else:
-                ad = nt.nodes.new("ShaderNodeVectorMath"); ad.operation = "ADD"
-                nt.links.new(uv_acc, ad.inputs[0]); nt.links.new(sc.outputs[0], ad.inputs[1])
-                uv_acc = ad.outputs[0]
-    color = None
-    if img is not None and uv_acc is not None:
-        node = nt.nodes.new("ShaderNodeTexImage"); node.image = img
-        _set_filter(node, bc)
-        try:
-            node.projection = "FLAT"; node.extension = "CLIP"
-        except Exception:
-            pass
-        nt.links.new(uv_acc, node.inputs["Vector"])
-        color = node.outputs["Color"]
-        am = nt.nodes.new("ShaderNodeMath"); am.operation = "MULTIPLY"
-        nt.links.new(mask_acc, am.inputs[0]); nt.links.new(node.outputs["Alpha"], am.inputs[1])
-        mask_acc = am.outputs[0]                    # mask ∧ image alpha
-    return mask_acc, color
+            inside = box(x, y, hw, hh)
+        cover = ramp(inside, max(0.01 * min(hw, hh), 1.0e-4))
+        if mask is None:
+            mask, metres, parts = cover, at, part
+            continue
+        mask = math_("MAXIMUM", mask, cover)
+        over = lambda a, b: vmath("ADD", a, vmath(                       # noqa: E731
+            "SCALE", vmath("SUBTRACT", b, a), scale=cover))
+        metres, parts = over(metres, at), over(parts, part)
+    return mask, metres, parts
 
 
 def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
     """A flush-decal material: the decal MixShader-ed OVER the host face's CURRENT material,
     the mix factor = the footprint mask. Built by COPYING `base_mat` and splicing the mix in
     front of its Material Output, so it composites over whatever the face carries (a finish,
-    clay, or an earlier decal). A SINGLE mark reads its baked `uv_name` layer (handles the
-    cylinder-wall developed coords + image orientation); DISTRIBUTED marks (many footprints)
-    use a per-pixel object-space union (`_decal_flat_multimask`, flat host) so a coarse face
-    can't smear them. Where the mask is 0 the base shows through — a zero-geometry decal."""
+    clay, or an earlier decal). One `disc` or `quad` on a flat face reads its baked `uv_name`
+    layer; every other decal computes the footprint at each pixel (`_decal_pixel`). Where the mask is 0 the base shows through — a zero-geometry decal."""
     rep = marks[0]
-    single = len(marks) == 1
     key = (id(base_mat), id(decal_mdef), rep["kind"],
            round(rep["hw"], 6), round(rep["hh"], 6), uv_name, len(marks))
     if key in _DECAL_MAT_CACHE:
@@ -1231,24 +1240,23 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
         return mat
     base_shader = out.inputs["Surface"].links[0].from_socket
     decal_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    if single:
-        fp = dict(rep); fp["axis"] = axis
-        _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv_name, fp)
-        mask = _decal_mask_socket(nt, fp, uv_name)
-        bc = getattr(decal_mdef, "base_colour", None)
-        if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
-            col, alpha = _decal_image_nodes(nt, bc, fp, uv_name, bdir)
-            if col is not None:
-                nt.links.new(col, decal_bsdf.inputs["Base Color"])
-            if alpha is not None:
-                m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
-                nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
-                mask = m.outputs[0]
-    else:                                            # distributed: per-pixel object-space union
-        _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "box", None)
-        mask, color = _decal_flat_multimask(nt, marks, decal_mdef, bdir)
-        if color is not None:
-            nt.links.new(color, decal_bsdf.inputs["Base Color"])
+    fp = {"hw": max(m["hw"] for m in marks), "hh": max(m["hh"] for m in marks)}
+    if _reads_uv(marks, axis):
+        mask = _decal_mask_socket(nt, rep, uv_name)
+        uv, picture = uv_name, (uv_name, fp)
+    else:
+        mask, uv, parts = _decal_pixel(nt, marks, axis)
+        picture = (parts, {"hw": 1.0, "hh": 1.0})
+    _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv, fp)
+    bc = getattr(decal_mdef, "base_colour", None)
+    if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
+        col, alpha = _decal_image_nodes(nt, bc, picture[1], picture[0], bdir)
+        if col is not None:
+            nt.links.new(col, decal_bsdf.inputs["Base Color"])
+        if alpha is not None:
+            m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
+            nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
+            mask = m.outputs[0]
     mix = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(mask, mix.inputs["Fac"])
     nt.links.new(base_shader, mix.inputs[1])        # mask 0 → the existing material
@@ -1822,25 +1830,14 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             # so a face straddling two finishes — or an earlier decal — composites onto
             # each correctly; each mark keeps its own UV layer so stacks don't clobber).
             if decal:
-                # a mark may DISTRIBUTE (`@ (linear/grid/…)`) → several footprints. A SINGLE
-                # mark bakes a per-vertex UV layer (handles the cylinder wall + image); a
-                # DISTRIBUTION paints per-pixel in object space (no UV — a coarse face can't
-                # carry N footprints per-vertex). Distribution is FLAT-host only for now.
+                # a mark may DISTRIBUTE (`<layout> on S of {…}`) → several footprints
                 marks = decal.get("marks") or []
                 axis = decal.get("axis")
                 if not marks:
                     continue
-                if len(marks) > 1 and axis is not None:
-                    FINISH_MISS.append({
-                        "code": "W-DECAL-DIST-CYL", "parts": [owner] if owner else [],
-                        "msg": "a DISTRIBUTED texture decal on a cylinder wall isn't "
-                               "supported yet — `emboss` the distributed mark (relief "
-                               "distributes on curved walls), or place the marks with "
-                               "individual `@ (u%,v%)` anchors"})
-                    continue
                 uv_name = f"aitna_decal_{decal_seq[0]}"; decal_seq[0] += 1
-                if len(marks) == 1:
-                    _bake_mark_uv(ob, idxs, marks, axis, uv_name)
+                if _reads_uv(marks, axis):
+                    _bake_mark_uv(ob, idxs, marks[0], uv_name)
                 by_base = {}
                 for i in idxs:
                     by_base.setdefault(ob.data.polygons[i].material_index, []).append(i)

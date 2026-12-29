@@ -2435,6 +2435,21 @@ fn dist_mark_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// A mark of any flat shape (op-sem §3.9): a region with holes and curves as a relief and as a
+/// decal, alone and in a layout, on a flat face and on a wall.
+#[test]
+fn mark_shapes_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__mark_shapes.aitna", "mark_shapes");
+}
+#[test]
+fn mark_shapes_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__mark_shapes.aitna",
+        "mark_shapes",
+        "aitna/eval/programs/mark_shapes.aitna",
+    );
+}
+
 /// Combinator-level `facing:` gate — a DIRECT surface mount carries the side on the
 /// COMBINATOR, not on a selector, and `_chart_frames` threads it into the chart
 /// (`surface_chart(self, surf, self._enum_word(n, "facing", "outward"))`,
