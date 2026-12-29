@@ -63,7 +63,7 @@ Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) �
                 corner slot is E-SORT). For a sized W×D×H box use `cube((0.6,0.4,1.2))`. (Primitive args
                 are sort-checked: a number for radius/height/size, a point for a box corner — E-SORT otherwise.)
               cone(radius_base, height, [radius_top]) (radius_top optional & trailing → frustum) · prism(sides, radius, height)
-              sphere(radius) · superfrustum(…) · halfspace(normal:(0,0,1), at:(0,0,h))
+              sphere(radius) · halfspace(normal:(0,0,1), at:(0,0,h))
                 (halfspace fills the side the normal points INTO — keeps points p with (p−at)·normal ≥ 0;
                 `∩` it to cap/crop, e.g. sphere → dome, tilt the normal for a slanted shear.
                 Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`, a
@@ -120,7 +120,7 @@ CONTAIN the chain/rail gets the same `rotx(pi/2)` first.
 its own axis and leaves it vertical), along `+Y` use `|> rotx(pi/2)`. (A joint
 anchored on `part @ axis` then tracks whichever way the part actually points.)
 `cube`/`prism`/`cone`/`cyl`/`box` are full
-`Solid{Field,Faces,Edges}`; `sphere`/`superfrustum` are `Solid{Field}` only (no
+`Solid{Field,Faces,Edges}`; `sphere` is `Solid{Field}` only (no
 faces/edges to select). The core solids (`cube box cyl cone prism sphere`) also
 take **colon-named** args for clarity, in any order — `cyl(radius:0.3, height:1)`,
 `cone(radius_base:0.5, height:1.2, radius_top:0.2)` (taper optional), `box(min:(…), max:(…))` —
@@ -135,7 +135,8 @@ syntax.) `of`/`with` introduce element blocks.
 ### Transforms — positional (radians; `45°` = `deg(45)` = 45° AS radians); rotations also take `about:`
 
 ```
-move((x,y,z))                cube(1) |> move((0,0,1))          translate
+move((x,y,z))                cube(1) |> move((0,0,1))          translate (a shape, path, surface or
+                             frame; a POINT moves with `v + d`, and `v |> move(d)` is E-SORT)
 rotx(a) · roty(a) · rotz(a)  cyl(0.3, 1) |> rotz(pi/4)          rotate about ONE axis (a in radians)
 rotate(a, (x,y,z))           part |> rotate(pi/2, (0,0,1))      rotate angle a about axis VECTOR (x,y,z)
    … , about: <point>        part |> move(p) |> rotz(a, about: center)   PIVOT for any rot*: `origin` (the
@@ -198,7 +199,7 @@ local swing plane, rotated to its compass position.
 | facet | example — needs / adds / drops |
 |---|---|
 | `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
-| `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin`, `superfrustum` have none |
+| `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
 | `Closed` | `extrude` profiles & `fill` need it; for `loft`/`sweep`/`revolve` it picks seamless-tube vs open-sheet (SORT picks Surface vs Solid, §sweeps) · `∂ closed = ∅` |
@@ -1765,6 +1766,8 @@ asset = shape {
   `button` shape); when you instance it (`part bank = place(ring(…)) of { i: index ->
   button(…) }`), those finishes ride each copy as its DEFAULT. At the composition site,
   target a copy's named sub-part to override: **`finish bank.cap with:[red, lit, amber]`**
+  (a selector takes the same name: `finish (planar(normal:(0,0,1)) on bank.cap) with:red`
+  paints that face of each `cap`, and of no other part)
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
   always wins over the inherited default (it's strictly more specific). `finish bank
   with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same

@@ -23,7 +23,7 @@ from .checker import check_text
 from .parser_postfreeze import parse
 
 # heads that the checker accepts and no kernel builds; a build of one must say so
-UNBUILT = {"bounds", "field", "mesh", "superfrustum"}
+UNBUILT = {"bounds", "field", "mesh"}
 
 
 def codes(src):

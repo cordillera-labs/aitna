@@ -987,8 +987,8 @@ pub(crate) fn resolve(
             Ok(narrow(hit))
         }
         "tubular" => Err(
-            "a `tubular` selector needs the rail centreline clustering — \
-                          not ported"
+            "a finish on a `tubular` face is not built by this kernel: finish the whole \
+                          part, or make the tube its own part"
                 .into(),
         ),
         // "whole"/unknown → the whole part, as the reference's final `return`.

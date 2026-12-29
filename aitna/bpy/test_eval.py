@@ -1014,6 +1014,11 @@ tentacle = shape {
        names == [f"arm__{i}__link" for i in range(4)], str(names))
     joints, _ = E.eval_rig(sd, {}, program=nodes)
     jby = {j["name"]: j for j in joints}
+    unit = ("bead = shape {\n  part ball = sphere(0.1)\n"
+            "  finish ball with: material(base_colour: (1, 0, 0))\n}\n")
+    asm = parse(unit + "x = shape {\n  part p = chain(count: 2) of { bead() }\n}\n")
+    graph = E._assembly_graph_with_instances(asm[-1], {}, program=asm)
+    ok("chain: each link keeps its finish (AF-232)", len(graph.assembly_finishes) == 2)
     ok("chain: copy 0 rides the world (root parent None)",
        jby["arm::0__flex"]["parent"] is None, str(jby["arm::0__flex"]["parent"]))
     ok("chain: each copy's flex rides the previous copy's (cross-copy `on`-link)",

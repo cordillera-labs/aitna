@@ -1383,6 +1383,46 @@ function showPreviewExportWarning(format, proceed) {
   showModal(bg, commit);
 }
 
+// The parts that the build could not write. `aitna export glb` fails for them and names
+// each one; here the file is refused in the same way, and the button is the explicit
+// `--allow-partial`.
+const lostParts = (review) => (review?.advisories || []).filter((a) => a.code === "E-DROP");
+let lostPartsModal = null;
+function showLostParts(lost, rest, proceed) {
+  if (!lostPartsModal) {
+    const bg = document.createElement("div");
+    bg.id = "lost-parts-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="lost-parts-title">
+        <div class="pp-modal-title" id="lost-parts-title">The export would lose a part</div>
+        <ul class="lost-parts-list"></ul>
+        <div class="pp-modal-actions">
+          <button type="button" class="lost-parts-cancel">Cancel</button>
+          <button type="button" class="lost-parts-anyway"></button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    lostPartsModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => { if (event.target === bg) hideModal(bg); });
+  }
+  const bg = lostPartsModal;
+  bg.querySelector(".lost-parts-list").replaceChildren(...lost.map((a) => {
+    const row = document.createElement("li");
+    row.textContent = `${a.parts[0]}${a.line ? ` (line ${a.line})` : ""}: ${a.msg}`;
+    return row;
+  }));
+  const cancel = bg.querySelector(".lost-parts-cancel");
+  const anyway = bg.querySelector(".lost-parts-anyway");
+  anyway.hidden = rest <= 0;
+  anyway.textContent = `Export the other ${rest} part${rest === 1 ? "" : "s"}`;
+  cancel.onclick = () => hideModal(bg);
+  anyway.onclick = () => { hideModal(bg); proceed(); };
+  showModal(bg, cancel);
+}
+
 // Ctrl-S / the save button: export the buffer as a `.aitna` file. Autosave
 // already persisted it, so this is the DURABLE copy — the only one that
 // survives the user clearing site data.
@@ -1401,16 +1441,32 @@ function exportSource({ skipPreviewWarning = false } = {}) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Why the checker forbids an export, or null. `aitna export glb` refuses a program with an
+// error, and so does the IDE. The code pane can hold an imported file while the scene stays
+// on the design that imports it, so the design itself is checked too.
+async function exportCheckError(source, path, overlays) {
+  if (!lastCheck || !lastCheck.parsed
+      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    return "fix the checker errors first";
+  }
+  if ((scenePath || curPath) === curPath) return null;
+  const r = await coreCheck(source, path, overlays);
+  if (!r.ok) return `checker: ${r.error}`;
+  const bad = r.value.diagnostics.find((d) => d.severity === "error");
+  if (!bad && r.value.parsed) return null;
+  return `${displayName(scenePath)}: ${bad ? `${bad.code} ${bad.msg}` : "it does not parse"}`;
+}
+
 // The "export glb" button: build the current design in the browser realizer
 // at the TARGET CONSUMER PROFILE the visitor picked (`exportTarget`,
 // `#target-select`) and download the bytes. Refuses PLAINLY rather than
 // writing a stale or partial file — no fallback exists once this refuses,
 // because a static page has no server to retry against (plan Part 6).
 let exporting = false;
-async function exportGlb({ skipPreviewWarning = false } = {}) {
+async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = {}) {
   if (!curPath) return;
   if (!skipPreviewWarning && Object.keys(pendingVariants()).length) {
-    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true }));
+    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true, allowPartial }));
     return;
   }
   if (wasmDisabled) {
@@ -1422,24 +1478,32 @@ async function exportGlb({ skipPreviewWarning = false } = {}) {
     pill("pill-build", "glb export refused: a build is already running — wait for it to finish", "err");
     return;
   }
-  if (!lastCheck || !lastCheck.parsed
-      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
-    pill("pill-build", "glb export refused: fix the checker errors first", "err");
+  const source = getSourceForPath(scenePath || curPath);
+  const overlays = getOverlays();
+  const path = corePath(scenePath || curPath);
+  exporting = true;
+  const refused = await exportCheckError(source, path, overlays).finally(() => { exporting = false; });
+  if (refused) {
+    pill("pill-build", `glb export refused: ${refused}`.slice(0, 160), "err");
     return;
   }
   if (!asset) {
     pill("pill-build", "glb export refused: no compiled model yet", "err");
     return;
   }
-  const source = getSourceForPath(scenePath || curPath);
-  const overlays = getOverlays();
-  const path = corePath(scenePath || curPath);
   pill("pill-build", "exporting glb…", "busy");
   exporting = true;
   const r = await exportRealize(source, path, overlays).finally(() => { exporting = false; });
   if (!r || r.failed) {
     pill("pill-build",
       `glb export refused: ${r?.reason || "the realizer refused this build"}`.slice(0, 90), "err");
+    return;
+  }
+  const lost = lostParts(r.review);
+  if (lost.length && !allowPartial) {
+    pill("pill-build", `glb export refused: ${lost.length} part${lost.length > 1 ? "s" : ""} lost`, "err");
+    showLostParts(lost, r.review.parts,
+      () => exportGlb({ skipPreviewWarning: true, allowPartial: true }));
     return;
   }
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
@@ -6253,6 +6317,12 @@ sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
   openFile,
+  // Show another file in the code pane and keep the scene, as a click on a part of an
+  // imported file does.
+  showInCodePane: (path, source) => {
+    stashCurrentBuffer();
+    return loadEditorBuffer(path, source);
+  },
   recompile,
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
@@ -6315,19 +6385,20 @@ window.__ideTest = {
   // headless smoke can assert against them directly.
   // `{ bytes: true }` adds the bytes themselves, as an array of numbers.
   // `{ keys }` replaces the key option of the visitor.
-  async exportGlbBytesTest({ bytes = false, keys = exportKeys } = {}) {
+  async exportGlbBytesTest({ bytes = false, allowPartial = false, keys = exportKeys } = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
-    if (!lastCheck || !lastCheck.parsed
-        || lastCheck.diagnostics.some((d) => d.severity === "error")) {
-      return { ok: false, reason: "fix the checker errors first" };
-    }
-    if (!asset) return { ok: false, reason: "no compiled model yet" };
     const source = getSourceForPath(scenePath || curPath);
     const overlays = getOverlays();
     const path = corePath(scenePath || curPath);
+    const refused = await exportCheckError(source, path, overlays);
+    if (refused) return { ok: false, reason: refused };
+    if (!asset) return { ok: false, reason: "no compiled model yet" };
     const r = await exportRealize(source, path, overlays, exportTarget, keys);
     if (!r || r.failed) return { ok: false, reason: r?.reason || "the realizer refused this build" };
+    const lost = lostParts(r.review);
+    if (lost.length && !allowPartial)
+      return { ok: false, reason: "a part is lost", lost: lost.map((a) => ({ part: a.parts[0], line: a.line, msg: a.msg })) };
     return {
       ok: true,
       byteLength: r.buf.byteLength,

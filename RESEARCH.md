@@ -7060,6 +7060,25 @@ the table that poses the coupled joints (`tracks`). Four things follow.
 - **A build that stops also stops the motion of the build before it**, because the worker
   drops the older generation. `recompile` clears the badge in its `finally`.
 
+## Three ways that a comparison of the kernels stays green over a defect (2026-12-29)
+
+Each of these hid a real defect until `grammar_freeze/generative*.py` looked for it.
+
+- **Both kernels have it.** `place` of a moved ring moved it twice in both (AF-61). A law
+  finds it: `C(X |> M) = M · C(X)`, with `M` computed outside the language. A pipe on the
+  right side can have the same defect, and then the two sides agree.
+- **The value falls through.** Rust's `apply_mat` returned a sort that it did not know
+  (`other => other`), so a moved Frame stayed where it was (AF-220). Python's `_ev_At` ended
+  in `return base`, so a part of a path was the whole path (AF-225). A last arm that
+  returns its input is a silent no-op: make it an error.
+- **The coverage list is written by hand.** It said 76 of 76, and 45 words of the
+  vocabulary had no program. Two of them (`superfrustum`, `∅`) had no realizer in either
+  kernel, and one (`square`) had none in Rust.
+
+**A pinned count hides one repair and one new defect that cancel.** The generative baseline
+pins SEEDS. A program can hold two defects and show the first one only, so the repair of
+the first MOVES the seed to another key; that is not a new failure.
+
 ## `match parg(…) { Ok(v) => …, Err(_) => default }` hides an error in the argument (2026-12-28)
 
 `Env::parg` in `eval.rs` returns `Err` for an argument that is missing AND for one that does not

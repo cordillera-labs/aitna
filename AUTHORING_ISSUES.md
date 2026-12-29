@@ -2710,7 +2710,11 @@ it in the checkers.
 **Kind:** kernel divergence, silent · found with the pairs of `test_naming_law`
 (2026-12-28) · not a naming defect
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels, ruled by the user:** a layout that is moved
+lands exactly where the author put it, for each reader. `rot` takes `linear(mat)`, the
+matrix without its translation. No corpus asset and no golden moved (471 shapes compared
+before and after). `grammar_freeze/generative_laws.py` holds the rule in each kernel by
+itself. AF-220 is the sibling that the same laws found.
 
 ```
 x = shape {
@@ -3999,21 +4003,15 @@ Rust paints the caps.
 
 ---
 
-## AF-108 — a region finish on `array.part` paints the other parts too
+## AF-108 — a region finish on `array.part` painted the other parts too
 
-**Kind:** wrong output, silent · found with AF-107 (2026-12-28) · BOTH kernels
+**Kind:** wrong output, silent, both kernels · (2026-12-28)
 
-**STATUS — OPEN, untriaged.** With the shapes of AF-107,
-`finish (planar(normal: (0, 0, 1)) on bank.body) with: red` paints the top of each `body` and the
-top of each `cap`. The target keeps `bank` and loses `body`. No diagnostic fires. The form
-without the part, `… on bank`, gives the same result and says what it does.
-
-It is also the cheapest way to paint one side of a part in each copy: it costs one selector
-for the field, and `finish (planar(…) on body)` in the sub-shape measures the part again in
-each copy. `solar_concentrator` writes `on heliostat_field.reflector` for its glass, and the caps
-of its bearings turn to glass too.
-
-**Proposed fix.** Keep the part name in the target, as the plain `finish bank.cap` does.
+**STATUS — FIXED (2026-12-29).** `finish (planar(normal: (0, 0, 1)) on bank.body) with: red`
+painted the top of each `cap` too. The finish is one region for each copy on the wire now, with
+the owner `bank::0__body`, … The wire does not change its version: a reader of 7.0 paints them.
+The review gives ONE verdict for the authored finish: `W-FINISH-EMPTY` fires when no copy has the
+face, and not for a copy that has none.
 
 ---
 
@@ -4411,6 +4409,329 @@ has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust wri
 
 ---
 
+## AF-220 — Rust: a moved Frame or Axis does not move
+
+**Kind:** kernel divergence, silent · found by `generative_laws` (2026-12-28)
+
+**STATUS — FIXED (2026-12-28), Rust.** `apply_mat` poses the two sorts with the laws of
+opsem §3.2.1.
+
+```
+x = shape {
+  part p = cube(0.1) |> align(pivot((0.3, 0, 0)) |> move((0, 0, 1)))
+}
+```
+
+Python put the cube at z = 1. Rust put it at z = 0, with no message. The same occurred for
+each transform, for each source of a Frame (`pivot`, `S @ (u, v)`, `solid @ center`,
+`path @ t`), for an `axis(…)`, and in each consumer: `align`, `move`, `rotate`, `attach`
+and a joint. `apply_mat` had arms for geometry and for a `FrameSet`, and it returned any
+other value as it was. No corpus asset pipes a transform into a Frame or an Axis.
+
+---
+
+## AF-221 — a transform of a Point, a plane, an edge selection or a list
+
+**Kind:** the checkers accept what no kernel builds · found with AF-220 (2026-12-28)
+
+**STATUS — the Point is FIXED (2026-12-29); the rest is OPEN, and loud.**
+
+`let v: Point = (0.3, 0, 0) |> move((0, 0, 1))` did not move the point in Rust, with no
+message. A bare vector does not say if it is a position or a direction, so a transform of it
+has no one meaning. Both checkers refuse it now (`E-SORT`) and name the arithmetic, `v + d`.
+A value whose sort the checker does not know gets the same text from both evaluators: a
+closure binder, and `point(x, y, z)`, which the checkers read as a Frame.
+
+| the moved value | state |
+|---|---|
+| `halfspace(plane(normal: (0, 0, 1)) \|> move((0, 0, 1)))` | an error in both kernels; write `halfspace(…) \|> move(d)` |
+| `sweep(…) along (edges(cube(1), normal: (0, 0, 1)) \|> move((0, 0, 1)))` | an error in both kernels |
+| `group([a, b] \|> move(d))` | Python builds it; an error in Rust |
+
+**Proposed fix.** Build the three, or refuse them in both checkers with the spelling that
+works.
+
+---
+
+## AF-222 — Python: `S @ A @ B` was read as `S @ (A @ B)`
+
+**Kind:** the two parsers build different trees · found by `generative` (seeds 429, 701,
+931, 1466; 2026-12-28)
+
+**STATUS — FIXED (2026-12-29), Python.** The grammar says `at_expr ::= unary ('@' at_coord)*`,
+and Rust follows it. `parse_at_coord` read the next `@` as part of the coordinate, so
+`S @ (a..b, c..d) @ (u, v)` gave no Frame, and `align` skipped the part. With parentheses the
+program was right. No corpus file chains two `@`, so `same_source_equiv` did not see it.
+
+---
+
+## AF-223 — Python: `section` of a bored solid fills the hole
+
+**Kind:** wrong geometry in the reference, silent · found when `section` was built in Rust
+and measured in both kernels (2026-12-28)
+
+**STATUS — OPEN, Python.** Rust is right.
+
+```
+x = shape {
+  part p = section(cube(1) ∖ cyl(0.2, 2), plane(normal: (0, 0, 1), at: (0, 0, 0.3)))
+}
+```
+
+The cut face has the area 1 − 0.125 = 0.875. Rust gives 0.875 and Blender gives 1.125:
+`realize._section` calls `edgenet_fill` on the two rims, which makes one face for each rim.
+So the face of the hole lies on top of the outer face.
+
+**Proposed fix.** Fill the rims as one region with a hole (`triangle_fill`), or cut the
+solid with a half space and keep the faces on the plane, as `realize.rs::section_mesh` does.
+
+---
+
+## AF-224 — `∅` was in the cheatsheet and in no kernel
+
+**Kind:** the checkers accept what no kernel builds · found by `generative` (2026-12-28)
+
+**STATUS — FIXED (2026-12-28), both kernels.** `∅` evaluates to the empty group. A boolean
+with `∅` follows its laws: `x ∪ ∅ = x`, `x ∖ ∅ = x`, `x ∩ ∅ = ∅`, `∅ ∖ x = ∅`. Before, a
+boolean with an empty group gave `x` for `x ∩ ∅`, and Python gave nothing for `∅ ∪ x`.
+
+Three divergences with the same origin are fixed too. `circle(r) |> fill()` stayed a curve
+in Python. A boolean on the copies of a layout (`ring(…) of { … } ∩ x`) did not map over
+the copies in Rust (op-sem §3.5). A closure binder with the name of a shape was read as an
+instance of that shape in Rust.
+
+---
+
+## AF-225 — a part of a path, `path @ a..b`, is built by no kernel
+
+**Kind:** a documented construct that no kernel builds · found by `generative` (2026-12-28)
+
+**STATUS — OPEN, and loud; pinned in `generative_baseline.json`.** A part of an EDGE of a solid,
+`edge @ a..b`, is built.
+
+```
+x = shape {
+  part p = sweep(disc(0.05)) along (segment((0, 0, 0), (1, 0, 0)) @ 0.2..0.7)
+}
+```
+
+The cheatsheet says `path @ 0.2..0.6 → sub-Path`, and both checkers accept it. Both kernels
+refuse it with the same message. Before 2026-12-29, Python returned the WHOLE path with no
+message, and a joint in Rust got the z axis. The laws for a repair: `x @ 0..1 = x`, and
+`(p @ a..b) @ t = p @ (a + (b − a)·t)`.
+
+---
+
+## AF-238 — Python: `∂ p @ a..b` was read as `∂ (p @ a..b)`
+
+**Kind:** kernel divergence in the parser · found by the piece laws of `generative_laws`
+(2026-12-29)
+
+**STATUS — FIXED (2026-12-29), Python.** GRAMMAR_SPEC §9.9 says that `∂ p @ t` is `(∂ p) @ t`,
+and Rust reads it so. Python gave the `@` to the operand of `∂`. No kernel built a part of an
+edge before, so no result showed the difference.
+
+---
+
+## AF-226 — Python: the bounds of a sweep along an edge set raise AttributeError
+
+**Kind:** a crash message in place of a result · found by `generative` (2026-12-28)
+
+**STATUS — FIXED (2026-12-28), Python.** `chain`, `@ center` and `fracture` read the bounds
+of their solid. For `sweep(…) along edges(s)` the reader took `rail.pts`, which an edge set
+does not have, so the author saw `'Edges' object has no attribute 'pts'`. The bounds are
+now unknown (`None`), as in Rust.
+
+---
+
+## AF-227 — a word with no realizer was in the cheatsheet: `superfrustum`
+
+**Kind:** the checkers accept what no kernel builds · found when the coverage list of the
+generator was derived from `vocab.py` (2026-12-28)
+
+**STATUS — FIXED (2026-12-29).** A use is `E-UNBUILT` in both checkers, and the message names
+`cone`, `loft` and `hull`. A binding of the name is `E-BIND`. The cheatsheet does not list it.
+DEFERRED holds what it is. No committed asset uses it.
+
+---
+
+## AF-228 — a patch of a surface and a selected face are accepted as geometry, and no kernel builds them
+
+**Kind:** the checkers accept what no kernel builds; in Python it is SILENT · found by the
+piece laws of `generative_laws` (2026-12-28) · the smooth-loft plan, "a region of a surface
+as a part", is the owner
+
+**STATUS — OPEN, pinned in `generative_laws.KNOWN`.**
+
+```
+x = shape {
+  part p = (quad(1, 1) @ (0..0.5, 0..0.5)) |> extrude(0.1)
+  part q = planar(normal: (0, 0, 1)) on cube(1)
+}
+```
+
+Both checkers accept both parts, because the value is a `Surface`. Python makes no object and
+says nothing. Rust refuses the part, and the export names it. So the law "the full range
+changes nothing" is false for `quad(1, 1) @ (0..1, 0..1) |> extrude(h)`.
+
+A trap in the spelling: without the parentheses, `S @ (a..b, c..d) |> extrude(h)` pipes the
+TUPLE, and the message is "extrude needs a Surface or a Path, got Vec".
+
+---
+
+## AF-229 — the axis of a travel joint on a moved segment differs in the last bit
+
+**Kind:** kernel divergence, 1 ULP · found by `generative` (seeds 1455, 1577; 2026-12-28)
+
+**STATUS — OPEN, pinned in `generative_baseline.json`.** For
+`travel p to:(segment((0, 0, 0), (0.87 * 1, 0, 0.44)) |> move((-0.07, -0.15, -0.16)))`
+Python gives the tangent 0.8923663639513962 and Rust gives 0.8923663639513963.
+
+---
+
+## AF-230 — an instance as a value in a list is built by Python only
+
+**Kind:** kernel divergence, an error in Rust · found with the jointed `chain` (2026-12-29)
+
+**STATUS — OPEN, Rust.** Both checkers accept each line, and Python builds it. Rust refuses it
+with a message that names the way that works.
+
+```
+link = shape { part bar = cube(0.1) }
+x = shape {
+  part a = group([link(), cube(0.1)])
+  part b = weld(link())
+  part c = hull([link(), cube(0.2)])
+  part d = map([link(), link()]) of { l -> l |> move((1, 0, 0)) }
+}
+```
+
+An instance as an argument of a `fn` is the same gap. The pipe written in the block builds in
+both kernels.
+
+```
+fn put(i: index, thing: Shape): Shape = thing |> rotz(i * tau / 6)
+part legs = map(count: 6) of { i: index -> put(i, link()) }      # Rust refuses
+part legs = map(count: 6) of { i: index -> link() |> rotz(i * tau / 6) }
+```
+
+`part l = link()` and then `weld(l)` or `group([l, …])` builds in both kernels. For `group`
+and `map` Python also writes its own `Rig` record into the geometry of the wire, which no
+reader uses.
+
+**Proposed fix.** `Env::eval_call` compiles the shape and gives the `Group` of its parts.
+Remove the `Rig` record from the wire in the same change.
+
+---
+
+## AF-231 — a layout over a list of an instance and plain geometry lost the geometry
+
+**Kind:** a lost part in the reference, silent · found with AF-230 (2026-12-29)
+
+**STATUS — FIXED (2026-12-29), refused in both checkers (RULED).** For
+`ring(count: 4, radius: 1) of [link(), cube(0.1)]`, where `link` is a shape, Python built the two
+copies of `link` and dropped the two cubes, and Rust refused the part. The mixed list is `E-SORT`
+now, and the message names the way that works: put the plain geometry in a shape of its own. No
+committed file has the form. DEFERRED holds the question that a build needs answered.
+
+---
+
+## AF-232 — a pipe on a layout of a shape was refused by Rust, and `chain` lost its finishes in Python
+
+**Kind:** the checkers accept what a kernel does not build; and a silent loss · (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).**
+
+- `(ring(…) of { m() }) |> move(d)` gave "unsupported head 'm'" in Rust, for each layout and
+  for `chain`. The layout now carries its pipes ([`compile.rs::CombinatorRef`], `pose`).
+- A `chain` could not be the body of a layout, and a layout could not be the body of a
+  `chain`. `chain` is now one more head of `harvest_comb_level`.
+- `_call_chain` in Python dropped each `finish` of the links, so a chain rendered as clay.
+- A `mirror` without a binder over a nested layout gave the two sides different materials in
+  Rust.
+
+---
+
+## AF-233 — `plane(size: 2)` was a plane of size 1, with no message
+
+**Kind:** an ignored argument, both kernels · found with `square(size:)` (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `square` and `plane` had no parameter name. Now both take
+`size`, as `cube` does. `square(size: 1)` was refused, and has the IR of `quad(1)`.
+
+---
+
+## AF-234 — a painted face of an instance loses its paint when the instance moves
+
+**Kind:** wrong appearance, both kernels; only the review speaks · found by
+`generative_mesh_laws` (2026-12-29)
+
+**STATUS — FIXED (2026-12-29), both kernels.**
+
+```
+unit = shape {
+  part p = box((-0.3, -0.4, -0.5), (0.6, 0.4, 0.5))
+  finish (planar(normal: (1, 0, 0)) on p) with: material(base_colour: (1, 0, 0))
+}
+x = shape { part q = unit() |> move((1, 0, 0)) }
+```
+
+`unit` alone has a red face. `x` has none: the export returns 0, and `aitna review` says
+`W-FINISH-EMPTY`. The same occurs for a turn, a scale, `mirror` and `ring`. The plane of the
+region (`planarplane`) goes to the wire in the frame of the sub-shape, and the geometry goes in
+the frame of the assembly. The face keeps its paint only when the pose keeps its plane, as
+`normal: (0, 0, 1)` does under `rotz`. A cylinder wall has the reverse: after a turn the caps
+get the paint too. A direct part does not have the defect, because its region is evaluated on
+the posed solid.
+
+**Fix.** Each pose of an instance poses its finish regions, in `_pose_rig` and in
+`compile.rs::harvest_copy`, and each vector moves by its own law (`_pose_finish_region`): the
+plane of a flat face, the axis of a wall, the normal of a family, the rail of a tube, the
+footprint of a decal. Three more cases had the same cause:
+
+- An attached instance in Rust kept its plane in the old frame. Python posed that one.
+- An attached array posed its parts per copy and not its regions, in both kernels.
+- The axis of a wall did not turn with an attached part, in both kernels.
+
+One committed asset changes: `gauge_pod`.
+
+---
+
+## AF-235 — a region finish on a whole array reads another region in each kernel
+
+**Kind:** kernel divergence · found with AF-108 (2026-12-29)
+
+**STATUS — OPEN.** AF-109 is the same finish, seen on the wire. For
+`bank = linear(count: 3, offset: (1, 0, 0)) of { unit() }` and
+`finish (planar(normal: (0, 0, 1)) on bank) with: red`, Python charts the bounds of the whole
+array and paints the ONE highest plane. Rust has no geometry behind the name `bank` in a finish,
+so it paints each face that looks up. No committed asset has the form.
+
+**Proposed fix.** Decide the meaning first: a selector on an array names a family, one face for
+each part, or it is an error that asks for `bank.<part>`.
+
+---
+
+## AF-236 — `weld` of nested arrays is refused, and the message does not name the way round
+
+**Kind:** authoring friction, both kernels agree · found while a six-leg asset was written
+(2026-12-29)
+
+**STATUS — OPEN.** Both forms are `E-SORT`, "weld ∪-folds solids or coplanar planar surfaces, not
+Group":
+
+```
+weld(place(ring(count: 3, radius: 1)) of { grid(rows: 2, cols: 2, gap: (0.1, 0.1)) of { cube(0.2) } })
+weld(group([grid(rows: 2, cols: 2, gap: (0.1, 0.1)) of { cube(0.2) }, cube(0.3)]))
+```
+
+`weld` of the inner array in the block builds: `weld(place(…) of { weld(grid(…) of { … }) })`.
+
+**Proposed fix.** `weld` is associative, so let it fold a group of groups of solids. Or name
+the way round in the message.
+
+---
+
 ## AF-153 — `strut(box, 0.1)` ignored the thickness
 
 **Kind:** silent wrong output, both kernels · found by the generated test of AF-98 (2026-12-28)
@@ -4499,6 +4820,37 @@ are one shape of 0.33 MB, written seven times.
 
 **Proposed fix.** Keep the mesh of a stamped part in the axes of its unit, put the stamp
 into the node, and let equal parts share one `meshes` entry.
+
+---
+
+## AF-237 — the area in a material golden is not stable, and no gate compares it
+
+**Kind:** a gate that does not report a change of the reference · found by a full
+`material_equiv.py --bake-goldens` (2026-12-29, Blender 5.2.2)
+
+**STATUS — OPEN.** `fix/bake-check` (62ba8d11) adds an area check after 0.2.0.
+
+The full bake wrote 64 files. `compare_part` reports a change in two of them, and that change
+is AF-234. The 61 other asset files differ in fields that `compare_part` does not read, and
+most of them differ in digit 8 or 9 of an area. Three differ by more:
+
+| Asset | Part | Committed area | New area |
+|---|---|---|---|
+| `weld_probe` | `cut` | 1.94859 | 1.43090 |
+| `tower_crane` | `base_static` | 46.9472 | 34.2272 |
+| `conveyor_curved` | `cleat_7` | 0.0 | 0.01455 |
+
+`portal_harbor_crane` holds the same areas, in the older fields `areas` and not `total_area`.
+
+- **The code did not cause the difference.** With one Blender, the code of 67ab42c9 and the
+  code of AF-234 give the same dump for `tower_crane`, `conveyor_curved` and
+  `portal_harbor_crane`.
+- **`weld_probe` gives another value on each bake**: 3 runs of 67ab42c9 gave 3 dumps. So one
+  bake cannot say which area is right.
+- **The index names two versions of Blender**, 5.2.0 and 5.2.2, and not which asset has which.
+
+These goldens stay as they were. Repair: find why the reference is not deterministic on
+`weld_probe`, then bake all assets with one Blender, then compare the area.
 
 ---
 
@@ -4864,8 +5216,7 @@ colour toward the street, and the check, the build and the review are silent.
 
 **Kind:** the checker refuses what the reference builds · found in r53 by two of two authors (2026-12-28)
 
-**STATUS — FIXED in both checkers and in the Blender build (2026-12-28).** The Rust kernel does not
-build `fill` yet. The text below is the state before the fix. `path |> fill` also gave no mesh.
+**STATUS — FIXED in both checkers and in both builds (2026-12-29).** The text below is the state before the fix. `path |> fill` also gave no mesh.
 
 `fill(catmull([a, …, a]))`, `fill(polyline([a, …, a]))` and `fill(∂ (disc(0.5)))` are `E-CAP` ("needs
 Closed+Planar"). `circle` and `rect` pass, and for those `disc` and `quad` are shorter. The Blender
