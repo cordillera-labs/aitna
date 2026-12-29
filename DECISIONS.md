@@ -6222,3 +6222,33 @@ the checker accepts the word and the build refuses it, so no working program los
 
 The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
 texture that size, also a plain one.
+
+## The size of each exported texture comes from what a viewer can see (RATIFIED by Alex 2026-12-29)
+
+Alex: "yes, the new texture rule and limits are good". The rule gives texels where the picture gains by
+them, and a limit stops the total. Over the 25 models that change, the files go from 100 MB to 104 MB and
+the graphics memory from 1,283 MB to 1,256 MB. So the rule does not save in total. The largest model goes
+from 235 MB of graphics memory to 107 MB.
+
+- The normal export has a limit of 128 MB of graphics memory for one model.
+- A game engine target has a limit of 2048 pixels for one side and 64 MB. Both are settings of the export.
+- The gloss of a material counts in the loss of its bumps. Without that, a polished plate gets soft.
+
+## A value outside the declared domain of a param is an error (RATIFIED by Alex 2026-12-29)
+
+Alex: "Range error is approved." The code is `E-CONSTR`, as the operational semantics say. It holds for an
+instance call, for `--params` of `export` and `review`, and for a clip that drives a param past its domain.
+
+- There is no rule that a full turn admits any angle. A param that counts turns, or a phase that wraps,
+  declares no domain: `param phase: angle = 0`. MEASURED: 7 of 74 params with a full-turn domain change the
+  form when the angle grows by one turn, and one of them was a real fault (`block_and_tackle`).
+- The message names the domain, and says to leave out `in` if the param takes any value.
+
+## A mark on a curved body lies like a sticker (RATIFIED by Alex 2026-12-29)
+
+Alex: "And yeah, decals should be like stickers." The mark keeps its shape and size on the surface: a point of
+the mark goes to the surface along the geodesic from the anchor. On a flat face and on a cylinder wall this is
+what the language does now, so no model changes. No new syntax. A projection in a direction can get a word of
+its own later; that is not ruled.
+
+The other way was the grid of the surface. On a ball it gives a badge from 46 % to 139 % of its size.
