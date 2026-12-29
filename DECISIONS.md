@@ -362,6 +362,19 @@ Sites: `checker.py::_inf_Call` + `sem.rs` (the gate), `parser_postfreeze.py:867`
 `_infer_quiet`/`infer_quiet` so the question does not double-report the node's own
 errors. Discharges AUTHORING_ISSUES AF-18 and AF-19.
 
+## The editor ships as a hosted web page; the desktop application is a separate project (RATIFIED 2026-12-29)
+
+The editor in `ide/` ships as a hosted web page that needs no installation. An installed desktop
+application is a separate project outside this repository. **No user starts a web server.** `vite`
+stays a tool for people who work on the editor.
+
+The editor is complete by itself. A host may supply more, for example storage in normal files or a
+native compiler, through the interfaces in Part E of `agent-plans/2026-08-14-agent-connected-ide.md`.
+The branching history of a design ("the edit tree") is part of the open editor.
+
+WHY: one editor that finds out at run time what its host gives needs no second code base, and each
+host can develop at its own speed.
+
 ## Naming & vocabulary
 
 ### Joint kinds are hardware-mechanism NOUNS: `hinge` / `slide` / `travel`
