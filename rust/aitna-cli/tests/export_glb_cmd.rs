@@ -363,3 +363,49 @@ fn timings_flag_writes_a_record_and_keeps_the_output() {
         "the CLI removes PATH.reached once the record is written"
     );
 }
+
+/// An error speaks the author's language: the expression as it is written, and the line. It
+/// never holds a dump of the kernel's own data.
+#[test]
+fn an_error_names_the_line_and_holds_no_dump() {
+    let cases = [
+        ("list", "group([cube(0.1)] |> move((0, 0, 1)))", "a list `[…]`"),
+        ("sort", "cube(pivot((0, 0, 1)))", "expected a number, got a Frame"),
+        ("chart", "cube(1) @ (0.5, 0.5)", "this is a Solid"),
+    ];
+    for (name, expr, why) in cases {
+        let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");
+        let (ok, stderr, _) = export_source(name, &src, &[]);
+        assert!(!ok && stderr.contains(why) && stderr.contains("(line 3)"), "{stderr}");
+        for dump in ["Expr", "Span", "kind:", "Some(", "Geo::", "\\\""] {
+            assert!(!stderr.contains(dump), "{stderr}");
+        }
+    }
+}
+
+/// A file name with no directory is in the working directory, and so are its imports. An
+/// error inside an imported file names that file.
+#[test]
+fn a_bare_file_name_resolves_its_imports() {
+    let dir = std::env::temp_dir().join(format!("aitna-bare-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let peg = |bad: &str| {
+        format!("peg = shape {{\n  part ok = cube(1)\n  part other = {bad}\n}}\n")
+    };
+    let main = "import \"parts\" as h\nmain = shape {\n  part a = cube(1)\n  part b = h.peg()\n}\n";
+    std::fs::write(dir.join("main.aitna"), main).unwrap();
+    let run = |bad: &str| {
+        std::fs::write(dir.join("parts.aitna"), peg(bad)).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb", "main.aitna"])
+            .current_dir(&dir)
+            .output()
+            .expect("launch aitna");
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let good = run("cube(2)");
+    let bad = run("cube(pivot((0, 0, 1)))");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(good.0, "{}", good.1);
+    assert!(!bad.0 && bad.1.contains("(line 3 of ") && bad.1.contains("parts.aitna)"), "{}", bad.1);
+}

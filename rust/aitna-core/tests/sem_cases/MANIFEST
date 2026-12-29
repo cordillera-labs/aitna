@@ -209,9 +209,11 @@ shadow_operator_head.aitna E-SHADOW-HEAD
 shadow_result_keyword.aitna W-RESULT-NAME
 shape_named_cube_is_refused_alone.aitna E-SHADOW-HEAD
 shell_surface.aitna E-SORT
+skin_is_retired.aitna E-NAME
 smoothstep_shadow_head.aitna E-SHADOW-HEAD
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
+superfrustum_is_not_built.aitna E-CAP
 tex_add_on_normal.aitna E-TEX-CHANNEL
 tex_add_scalar_and_colour.aitna E-SORT
 tex_anim_factor.aitna W-ANIM-MATERIAL

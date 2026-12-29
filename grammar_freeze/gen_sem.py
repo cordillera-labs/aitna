@@ -903,6 +903,11 @@ BOUNDARY = [
     ("hull_solid_a_column",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
+    # a reserved head with no realizer says so
+    ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-CAP"),
+    # a retired head names its replacement
+    ("skin_is_retired",
+     "s = shape {\n  part a = skin([circle(1), circle(0.5) |> move((0, 0, 1))])\n}\n", "E-NAME"),
     ("hull_of_a_number",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull([cube(1), 3])\n}\n", "E-SORT"),

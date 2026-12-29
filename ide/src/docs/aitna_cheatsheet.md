@@ -63,7 +63,7 @@ Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) �
                 corner slot is E-SORT). For a sized W×D×H box use `cube((0.6,0.4,1.2))`. (Primitive args
                 are sort-checked: a number for radius/height/size, a point for a box corner — E-SORT otherwise.)
               cone(r_base, height, [r_top]) (r_top optional & trailing → frustum) · prism(sides, radius, height)
-              sphere(radius) · superfrustum(…) · halfspace(normal:(0,0,1), at:(0,0,h))
+              sphere(radius) · halfspace(normal:(0,0,1), at:(0,0,h))
                 (halfspace fills the side the normal points INTO — keeps points p with (p−at)·normal ≥ 0;
                 `∩` it to cap/crop, e.g. sphere → dome, tilt the normal for a slanted shear.
                 Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`, a
@@ -116,7 +116,7 @@ CONTAIN the chain/rail gets the same `rotx(pi/2)` first.
 its own axis and leaves it vertical), along `+Y` use `|> rotx(pi/2)`. (A joint
 anchored on `part @ axis` then tracks whichever way the part actually points.)
 `cube`/`prism`/`cone`/`cyl`/`box` are full
-`Solid{Field,Faces,Edges}`; `sphere`/`superfrustum` are `Solid{Field}` only (no
+`Solid{Field,Faces,Edges}`; `sphere` is `Solid{Field}` only (no
 faces/edges to select). The core solids (`cube box cyl cone prism sphere`) also
 take **colon-named** args for clarity, in any order — `cyl(radius:0.3, height:1)`,
 `cone(r_base:0.5, height:1.2, r_top:0.2)` (taper optional), `box(min:(…), max:(…))` —
@@ -192,7 +192,7 @@ local swing plane, rotated to its compass position.
 | facet | example — needs / adds / drops |
 |---|---|
 | `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
-| `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin`, `superfrustum` have none |
+| `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
 | `Closed` | `extrude` profiles & `fill` need it; for `loft`/`sweep`/`revolve` it picks seamless-tube vs open-sheet (SORT picks Surface vs Solid, §sweeps) · `∂ closed = ∅` |

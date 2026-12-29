@@ -8695,6 +8695,9 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "sphere" | "superfrustum" => {
+                if h == "superfrustum" {
+                    self.err("E-CAP", crate::vocab::SUPERFRUSTUM_NOT_BUILT.into());
+                }
                 if h == "sphere" {
                     self.check_prim_args(h, pos, named, clauses);
                     self.check_prim_arg_sorts(h, pos, named);
@@ -9534,6 +9537,7 @@ impl Sem {
                 t(SURFACE, &[PLANAR, ONESIDED, EDGES, INCIDENT])
             }
             "skin" => {
+                self.err("E-NAME", crate::vocab::SKIN_RETIRED.into()); // the span of the call
                 for p in pos {
                     self.infer(p);
                 }
@@ -12559,7 +12563,7 @@ fn descend_fused_clause<'a>(n: &'a Expr, counts: &mut HashMap<String, Vec<&'a Ex
 /// `_render` (checker.py 1583): a compact human-readable rendering of a numeric /
 /// name / arithmetic / call expression for a diagnostic message (`…` for
 /// anything richer). Message-only — not compared by any gate.
-fn render_expr(e: &Expr) -> String {
+pub(crate) fn render_expr(e: &Expr) -> String {
     match &e.kind {
         // Mirror the reference `_render` (checker.py 1584): an integral value
         // collapses to its `int` form (`0`, not `0.0`), else the `repr(float)`
@@ -12607,6 +12611,23 @@ fn render_expr(e: &Expr) -> String {
         }
         _ => "…".into(),
     }
+}
+
+/// An expression for a message: its source form, or what kind of thing it is.
+pub(crate) fn phrase(e: &Expr) -> String {
+    let kind = match &e.kind {
+        ExprKind::List(_) => "a list `[…]`",
+        ExprKind::Closure { .. } => "a block `{ … }`",
+        ExprKind::Range(..) => "a range `a..b`",
+        ExprKind::Str(_) => "a text",
+        ExprKind::Sort(s) => return format!("the sort `{s}`"),
+        ExprKind::Pipe(..) => "a pipe `… |> …`",
+        _ => {
+            let source = render_expr(e);
+            return if source == "…" { "this expression".into() } else { format!("`{source}`") };
+        }
+    };
+    kind.into()
 }
 
 /// Format a folded numeric like the reference's `repr(float)` — an integral

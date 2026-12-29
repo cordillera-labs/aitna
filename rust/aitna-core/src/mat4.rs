@@ -539,8 +539,11 @@ impl Mat4 {
         let m = &self.m;
         let [x, y, z] = v;
         if law == DirLaw::Covector {
+            // the f64 determinant of the f64 entries, as `geo.py::xform_dir` divides: the
+            // lowering of the exact one can differ in the last bit
             let det = {
-                let d = self.linear_det();
+                let d = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8])
+                    + m[2] * (m[4] * m[9] - m[5] * m[8]);
                 if d == 0.0 {
                     1.0
                 } else {

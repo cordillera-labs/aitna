@@ -157,7 +157,7 @@ function realizeReply(out) {
     // channels has NO node clip, so this field is absent — that absence is the
     // fact the staged preview reports.
     review: {
-      parts: review.parts.length,
+      parts: review.parts.filter((p) => !p.error).length,      // the parts in the file
       advisories,
       target: review.target || null,
       animation: review.animation || null,

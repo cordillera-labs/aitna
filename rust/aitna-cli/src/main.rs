@@ -334,7 +334,7 @@ fn compile_file_emit(path: &Path, rel: &str, as_json: bool) {
 ///
 ///   `{"aitna_realize":1, "path", "shape", "parts":[{"name","positions","triangles"}]}`
 ///   `{"aitna_realize":1, "path", "error": "…"}`            — the whole asset
-///   a part the realizer cannot handle: `{"name", "error": "unsupported: Geo::…"}`
+///   a part the realizer cannot handle: `{"name", "error": "why"}`
 ///
 /// The exit code is 0 even when every asset errored: an unported construct is a
 /// SKIP for the differential, not a CLI failure — the `compile --json` rule.
@@ -2184,7 +2184,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
     };
     if let Some(error) = report.get("error") {
-        eprintln!("aitna export glb: {error}");
+        eprintln!("aitna export glb: {}", error.as_str().unwrap_or("the build failed"));
         return ExitCode::FAILURE;
     }
     let Some(parts) = report.get("parts").and_then(serde_json::Value::as_array) else {

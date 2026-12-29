@@ -697,6 +697,10 @@ class Env:
             return base[("x", "y", "z").index(n.name)]
         raise EvalError(f"cannot evaluate member access '.{n.name}'")
 
+    def _ev_EmptyLit(self, n: A.EmptyLit):
+        """`∅` is the empty group: the identity of ∪, and a part with no geometry."""
+        return G.Group([])
+
     def _ev_VecLit(self, n: A.VecLit):
         return tuple(self.eval(it) for it in n.items)
 
@@ -2191,7 +2195,9 @@ class Env:
             return ((-r, -r, z0), (r, r, z1))
         if isinstance(geo, G.Sweep):
             # the swept solid roughly fills the rail's bounds (centroid use only).
-            return self._pts_aabb(geo.rail.pts) if geo.rail and geo.rail.pts else None
+            # An edge set as the rail has no points before it is built.
+            pts = getattr(geo.rail, "pts", None)
+            return self._pts_aabb(pts) if pts else None
         if isinstance(geo, G.Path):
             return self._pts_aabb(geo.pts) if geo.pts else None
         if isinstance(geo, G.FrameSet):
@@ -2373,7 +2379,7 @@ class Env:
             # `disc`/`quad` surface never reaches this branch.)
             return self._prim_rim(geo)
         if isinstance(geo, G.Sweep):
-            return geo.rail.pts if geo.rail else None
+            return getattr(geo.rail, "pts", None)
         if isinstance(geo, G.Xf):
             pts = self._geo_path_pts(geo.child)
             return [geo.mat.xform_point(p) for p in pts] if pts else None
@@ -3238,7 +3244,7 @@ class Env:
             d = float(self.eval(call.pos[0])) if call.pos else 0.0
             return G.Offset(subj, d)
         if h == "fill":
-            return subj
+            return G.Fill(subj)
         if h == "weld":
             return self._call_weld_value(subj, call)
         if h == "smoothmin":
@@ -3443,14 +3449,7 @@ class Env:
         return G.Fill(self.eval(n.pos[0]))
 
     def _call_skin(self, n: A.Call):
-        # `skin [p0, p1, …]` (a list) or `skin p0 p1 …` (variadic) → the profiles to
-        # skin a surface through, in order.
-        if len(n.pos) == 1:
-            v = self.eval(n.pos[0])
-            profs = list(v) if isinstance(v, (list, tuple)) else [v]
-        else:
-            profs = [self.eval(p) for p in n.pos]
-        return G.Skin(profs)
+        raise EvalError(f"E-NAME: {_vocab.SKIN_RETIRED}")
 
     def _call_faces(self, n: A.Call):
         # `faces s` (or `faces from X`) → the solid's faces as mountable Surfaces, in a
@@ -5067,6 +5066,12 @@ class Env:
         opname = {"∪": "union", "∩": "intersect", "∖": "diff",
                   "union": "union", "intersect": "intersect",
                   "difference": "diff"}.get(op, op)
+        # the laws of ∅: the identity of ∪, and `x ∩ ∅ = ∅`
+        none = [isinstance(g, G.Group) and g.rig is None and not g.items for g in (a, b)]
+        if any(none):
+            if opname == "union":
+                return b if none[0] else a
+            return a if opname == "diff" or none[0] else b
         # broadcast over a group
         if isinstance(a, G.Group):
             return G.Group([self._boolean(op, it, b) for it in a.items])
@@ -7064,8 +7069,14 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             try:
                 rail = _pose_anchor(env.eval(st.to))
                 pts = env._geo_path_pts(rail)
-            except EvalError:
+                if not pts:
+                    raise EvalError(JOINT_TARGET_MSG)
+            except EvalError as e:
+                # LOUD, as for a hinge and a slide: with no path the part stays at the
+                # default pivot, and the joint moves nothing
                 rail, pts = None, None
+                print(f"  ! joint '{st.name}': {e}")
+                EVAL_SKIPS.append((sd.name, f"joint {st.name}", str(e)))
             if pts:
                 path = [tuple(float(c) for c in p) for p in pts]
                 # THE WIRE CARRIES PIECES (DECISIONS.md 2026-08-02, plan D4): the

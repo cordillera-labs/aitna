@@ -121,3 +121,13 @@ mod hash_tests {
         assert_eq!(hash01(&[3.0, 6.0]), 0.5366103239357471);
     }
 }
+
+/// The message for the retired head `skin` (`vocab.py::SKIN_RETIRED`).
+pub const SKIN_RETIRED: &str = "`skin` is retired: `loft([a, b, c])` makes one smooth surface \
+                                through its sections, and `ruled: true` joins them with \
+                                straight walls";
+
+/// The message for `superfrustum` (`vocab.py::SUPERFRUSTUM_NOT_BUILT`).
+pub const SUPERFRUSTUM_NOT_BUILT: &str = "no kernel builds `superfrustum`: use `cone(…)`, \
+                                          `loft([a, b])` or `hull([…])`, with `round(r)` for \
+                                          soft edges";

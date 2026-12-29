@@ -343,6 +343,15 @@ def is_chartable_flat_kind(kind):
     return bool(t and t["dim"] == 2 and t["planar"] and t["simply_connected"])
 
 
+# `superfrustum` has a name and no realizer in either kernel.
+SUPERFRUSTUM_NOT_BUILT = ("no kernel builds `superfrustum`: use `cone(…)`, `loft([a, b])` or "
+                          "`hull([…])`, with `round(r)` for soft edges")
+
+# `skin` stays a reserved head, so a program that has it gets this message and not
+# "unknown name" (smooth-loft plan, L2).
+SKIN_RETIRED = ("`skin` is retired: `loft([a, b, c])` makes one smooth surface through its "
+                "sections, and `ruled: true` joins them with straight walls")
+
 # Named args each FRAME combinator accepts — the union of what the evaluator
 # actually reads across the bare (`_frames_for`) and `on S` (`_chart_layout`) modes.
 # Single source so the checker can reject a typo'd `name:` instead of the evaluator

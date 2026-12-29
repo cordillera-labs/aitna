@@ -128,6 +128,32 @@ fn selected_regions(sel: &Geo, r: &Regions) -> Vec<usize> {
     ids
 }
 
+/// The faces that `sel` (a `Faces` node) names, as one open surface
+/// (`realize.py`, the `Faces` arm).
+pub fn faces_mesh(sel: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let Some(m) = face_host(sel).map(|h| crate::realize::realize_in(h, mat)).transpose()?.flatten()
+    else {
+        return Ok(None);
+    };
+    let r = region::merge(&m);
+    let chosen = selected_regions(sel, &r);
+    let mut out = Mesh::new();
+    for id in chosen {
+        let mut own: HashMap<u32, u32> = HashMap::new();
+        for (t, _) in r.tris.iter().zip(&r.of_tri).filter(|(_, of)| **of as usize == id) {
+            let t = t.map(|v| *own.entry(v).or_insert_with(|| out.vert(r.pos[v as usize])));
+            out.face(&t);
+        }
+    }
+    Ok((!out.tris.is_empty()).then_some(out))
+}
+
+/// How many faces `sel` names: the length of `map(faces(…))`.
+pub fn face_count(sel: &Geo) -> Result<usize, String> {
+    let host = face_host(sel).map(|h| crate::realize::realize_in(h, &Mat4::IDENT)).transpose()?;
+    Ok(host.flatten().map_or(0, |m| selected_regions(sel, &region::merge(&m)).len()))
+}
+
 /// `realize.py::_edge_passes`.
 fn edge_passes(r: &Regions, a: u32, b: u32, regs: &[u32], by: &str, vec: Option<Vec3>) -> bool {
     let v = match vec {
@@ -174,7 +200,7 @@ fn all_face_edges(r: &Regions) -> Vec<((u32, u32), Vec<u32>)> {
 /// port of `realize.py::_raw_segments`.
 fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
     let Geo::Edges { child, by, vec, .. } = g else {
-        return Err(format!("unsupported: Geo::Edges on {g:?}"));
+        return Err("an edge set is needed here, for example `edges(s)` or `∂ face`".into());
     };
     let child = child.as_deref();
     let vecv = vec.map(|v| [v[0], v[1], v[2]]);
@@ -304,7 +330,7 @@ pub fn edges_paths(g: &Geo, mat: &Mat4) -> Result<Vec<Vec<Vec3>>, String> {
         ..
     } = g
     else {
-        return Err("unsupported: Geo::Edges".to_string());
+        return Err("an edge set is needed here, for example `edges(s)` or `∂ face`".to_string());
     };
     let segs: Vec<(Vec3, Vec3)> = if by == "shared" {
         // `(∂A) ∩ (∂B)` — the reference reads `child` and `other` as edge SETS

@@ -95,8 +95,8 @@ by whether the element types differ. It is decided by **role**:
 - **List** `[…]` : sort `Group(τ)` — one element role, variable length, ordered,
   iterated. Every element is interchangeable-in-kind: it is fed to the *same*
   operation (`finish with:[m0,m1]` cycles a material per copy; `<layout> of
-  [disc, quad]` cycles a profile per anchor; `skin [p0,p1,p2]` lofts a section
-  per rung; `group […]`). Element sorts MAY differ — the join is the element type
+  [disc, quad]` cycles a profile per anchor; `loft [p0,p1,p2]` puts one surface
+  through its sections; `group […]`). Element sorts MAY differ — the join is the element type
   — and that heterogeneity is incidental, not a signal.
 - **Product** `(…)` : a fixed-arity tuple; position *i* carries a distinct sort
   and a distinct job. You cannot add, drop, or reorder a position without

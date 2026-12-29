@@ -264,9 +264,10 @@ pub fn realize_glb_native(
             Ok(p) => p,
             Err(e) => return e,
         };
+        // a bare file name has the EMPTY parent, which is the working directory
         let base = Path::new(path)
             .parent()
-            .filter(|p| !p.as_os_str().is_empty());
+            .map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p });
         let resolver = aitna_core::modules::Resolver::default();
         realize_envelope(
             src,

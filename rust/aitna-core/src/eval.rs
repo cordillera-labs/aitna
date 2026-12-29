@@ -284,18 +284,40 @@ pub enum Val {
 }
 
 impl Val {
+    /// What this value is, in the author's words, for a message.
+    pub(crate) fn noun(&self) -> &'static str {
+        match self {
+            Val::Num(_) => "a number",
+            Val::Vec(v) if v.len() == 2 => "a pair of numbers",
+            Val::Vec(_) => "a vector",
+            Val::Str(_) => "a text",
+            Val::Mark(_) => "a mark on a surface",
+            Val::Frame { .. } => "a Frame",
+            Val::FrameSet(_) => "a FrameSet",
+            Val::Axis { .. } => "an Axis",
+            Val::Geo(g) => match &**g {
+                Geo::Path { .. } | Geo::Edges { .. } => "a Path",
+                Geo::MaterialDef { .. } => "a Material",
+                Geo::TextureDef { .. } | Geo::TexOp { .. } => "a Texture",
+                Geo::Group { .. } => "a Group",
+                g if is_surface_value(g) || crate::loft::is_region(g) => "a Surface",
+                _ => "a Solid",
+            },
+        }
+    }
+
     /// Coerce to a scalar (reference `float(val)`; a 1-vector is not a scalar).
     fn as_f64(&self) -> Result<f64, String> {
         match self {
             Val::Num(n) => Ok(n.f()),
-            _ => Err(format!("expected a number, got {self:?}")),
+            _ => Err(format!("expected a number, got {}", self.noun())),
         }
     }
     /// Coerce to a value-layer scalar, exact when it is exact.
     pub(crate) fn as_num(&self) -> Result<Num, String> {
         match self {
             Val::Num(n) => Ok(n.clone()),
-            _ => Err(format!("expected a number, got {self:?}")),
+            _ => Err(format!("expected a number, got {}", self.noun())),
         }
     }
     /// `_v3` (STRICT — ratified DECISIONS.md 2026-07-29, "strict vector arity"):
@@ -314,7 +336,7 @@ impl Val {
             Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
             Val::Vec(t) => Err(format!("a vector has exactly 3 components — got {}", t.len())),
             Val::Frame { origin, .. } => Ok(*origin),
-            _ => Err(format!("expected a vector, got {self:?}")),
+            _ => Err(format!("expected a vector, got {}", self.noun())),
         }
     }
     /// `_v3x` (`evaluator.py`): [`Val::v3`] with each EXACT component kept
@@ -336,7 +358,7 @@ impl Val {
     pub fn geo(self) -> Result<Geo, String> {
         match self {
             Val::Geo(g) => Ok(*g),
-            other => Err(format!("expected geometry, got {other:?}")),
+            other => Err(format!("expected geometry, got {}", other.noun())),
         }
     }
 }
@@ -1676,6 +1698,12 @@ impl<'a> Env<'a> {
         match &e.kind {
             ExprKind::Num(s) => Ok(Val::Num(self.literal(s, LitUnit::Plain)?)),
             ExprKind::Str(s) => Ok(Val::Str(s.clone())),
+            // ∅ is the empty group: the identity of ∪, and a part with no geometry
+            ExprKind::Empty(_) => Ok(Val::Geo(Box::new(Geo::Group {
+                items: vec![],
+                rig: None,
+                stamps: vec![],
+            }))),
             ExprKind::Name(id) => self.lookup(id),
             ExprKind::Vec(items) => {
                 let mut out = Vec::with_capacity(items.len());
@@ -1789,6 +1817,15 @@ impl<'a> Env<'a> {
             ExprKind::At(base, coord) => self.eval_at(base, coord),
             // A trailing relation clause. The static geo subset only consumes
             // `<selector> on <solid>` → a `SurfaceSel` mount value.
+            // `<layout> on S` with no body is the FrameSet of its seats, for `place`
+            ExprKind::Clause { word, .. }
+                if word == "on" && crate::compile::chart_mount_of(e).is_some() =>
+            {
+                let mut skips = Vec::new();
+                let mats = crate::compile::combinator_stamps(e, self, &mut skips)?;
+                self.skips.append(&mut skips);
+                Ok(Val::FrameSet(mats))
+            }
             ExprKind::Clause { word, head, arg } => self.eval_clause(word, head, arg),
             // A parameterless `{ … result … }` is a BLOCK BODY (the reference parses
             // it as `A.Block`, evaluated by `_ev_Block`) — the shape a `fn f() = {…}`
@@ -1851,9 +1888,20 @@ impl<'a> Env<'a> {
                         return Ok(Val::Vec(NumVec::from(origin.to_vec())));
                     }
                 }
-                Err(format!("cannot evaluate {:?}", e.kind))
+                match (self.eval(base)?, member.as_str()) {
+                    // a component of a point or a vector, exact when it is exact
+                    (Val::Vec(v), "x" | "y" | "z") if v.len() == 3 => {
+                        let i = usize::from(member.as_bytes()[0] - b'x');
+                        Ok(Val::Num(v.nums()[i].clone()))
+                    }
+                    // a named side of a surface (§3.8)
+                    (Val::Geo(g), "front" | "back") if is_surface_value(&g) => {
+                        Ok(Val::Geo(Box::new(Geo::SideRef { base: Some(g), side: member.clone() })))
+                    }
+                    _ => Err(format!("cannot evaluate member access '.{member}'")),
+                }
             }
-            other => Err(format!("cannot evaluate {other:?}")),
+            _ => Err(format!("{} is not a value in this position", crate::sem::phrase(e))),
         }
     }
 
@@ -1931,7 +1979,7 @@ impl<'a> Env<'a> {
                     return make_frame_num(&c, &[Num::int(0), Num::int(0), Num::int(1)], None);
                 }
                 return Err(
-                    "`@ centroid`/`@ axis` on a non-geo value is outside the chart slice".into(),
+                    "`@ center` and `@ axis` need geometry before the `@`".into(),
                 );
             }
         }
@@ -1989,8 +2037,17 @@ impl<'a> Env<'a> {
                 }
             }
         }
+        if matches!(&baseval, Val::Geo(g) if matches!(**g, Geo::Edges { .. })
+            || chart::geo_path_pts(g).is_some())
+        {
+            return Err("a part of a path (`path @ a..b`, `edge @ a..b`) is not built yet: write \
+                        the shorter path, for example `segment(a, b)` or a smaller `arc`"
+                .into());
+        }
         Err(format!(
-            "`@` on this value is outside the flat-chart slice: {baseval:?}"
+            "`@` with a coordinate needs a Surface or a Path before it, and this is {}. For a \
+             face of a solid write `(planar(normal: (0, 0, 1)) on s) @ (u, v)`",
+            baseval.noun()
         ))
     }
 
@@ -2701,7 +2758,10 @@ impl<'a> Env<'a> {
                 })));
             }
         }
-        Err(format!("unsupported clause `{word}` in the static geo subset"))
+        Err(format!(
+            "`{} {word} …` has no meaning in this position",
+            crate::sem::render_expr(head)
+        ))
     }
 
     /// `_call_connect` (`evaluator.py:1610`): span one strut per index-paired frame
@@ -2784,6 +2844,49 @@ impl<'a> Env<'a> {
         Err(format!(
             "{head}: `on` needs a face selector, e.g. `planar(normal: (0, 0, 1)) on s`"
         ))
+    }
+
+    /// `_xf_inset`: a framed plate on the subject's AABB face, four raised bars around a
+    /// plate that stands at 0.4 of their depth. `size:` defaults to 0.8 of the face.
+    fn xf_inset(
+        &mut self,
+        subj: Val,
+        named: &[(String, Expr)],
+        on: Option<&Expr>,
+    ) -> Result<Val, String> {
+        let normal = self.selector_normal("inset", on)?;
+        let Val::Geo(g) = subj else { return Ok(subj) };
+        let Some((axis, sign, plane, (u, v), lo, hi)) = face_rect(&g, normal) else {
+            return Ok(Val::Geo(g));
+        };
+        let size = match named.iter().find(|(k, _)| k == "size") {
+            Some((_, e)) => match self.eval(e)? {
+                Val::Vec(s) if s.len() >= 3 => {
+                    return Err("`inset`'s `size:` is a 2-D rect (w, h) on the face — a 3-tuple \
+                                has no third axis to price; give `size:(w, h)`"
+                        .into())
+                }
+                Val::Vec(s) if s.len() == 2 => Some((s[0], s[1])),
+                _ => None,
+            },
+            None => None,
+        };
+        let (w, h) = size.unwrap_or(((hi[u] - lo[u]) * 0.8, (hi[v] - lo[v]) * 0.8));
+        let bd = self.named_num(named, "border", 0.05)?.min(w / 2.0 - 1e-3).min(h / 2.0 - 1e-3);
+        let depth = self.named_num(named, "depth", 0.04)?;
+        let (cu, cv) = ((lo[u] + hi[u]) / 2.0, (lo[v] + hi[v]) / 2.0);
+        let (u0, u1, v0, v1) = (cu - w / 2.0, cu + w / 2.0, cv - h / 2.0, cv + h / 2.0);
+        let bar = |a, b, c, d, top| face_box(axis, u, v, a, b, c, d, plane, top);
+        let top = plane + sign * depth;
+        let items = vec![
+            *g,
+            bar(u0, u1, v0, v0 + bd, top),
+            bar(u0, u1, v1 - bd, v1, top),
+            bar(u0, u0 + bd, v0 + bd, v1 - bd, top),
+            bar(u1 - bd, u1, v0 + bd, v1 - bd, top),
+            bar(u0 + bd, u1 - bd, v0 + bd, v1 - bd, plane + sign * depth * 0.4),
+        ];
+        Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
     }
 
     /// `_xf_panel` (`evaluator.py:1896`): raised panels tiling the subject's AABB
@@ -2941,6 +3044,9 @@ impl<'a> Env<'a> {
         charted: bool,
         arg: &Expr,
     ) -> Result<Val, String> {
+        if layout == "chain" {
+            return self.eval_raw_chain(head, arg);
+        }
         // ---- the `of` body: a `{ … }` closure, or an `[a, b, …]` cycle ----
         let body = match &arg.kind {
             // The body is the closure's whole BLOCK: `_stamp`'s `self.eval(closure.body)`
@@ -2966,18 +3072,15 @@ impl<'a> Env<'a> {
                 ))
             }
         };
-        // `_call_map` (`evaluator.py:3097`) dispatches on its first arg: a NUMBER is
-        // the indexed replicator (`_frames_for`'s identity frames); a Group/list/faces
-        // is the element-wise functional map (`_map_over`), a different construct
-        // entirely. Only the indexed tier is ported — refuse the other loudly.
+        // `_call_map` dispatches on its first arg: a NUMBER is the indexed replicator
+        // (`_frames_for`'s identity frames), and a collection is the element-wise map.
         if layout == "map" {
-            if let ExprKind::Call { pos, .. } = &head.kind {
-                if let Some(p0) = pos.first() {
-                    if !matches!(self.eval(p0)?, Val::Num(_)) {
-                        return Err(
-                            "functional `map <collection> of { x -> … }` is not ported".into()
-                        );
-                    }
+            if let (ExprKind::Call { pos, .. }, StampBody::Closure(params, blk)) =
+                (&head.kind, &body)
+            {
+                if let Some(elems) = pos.first().map(|p| self.map_elements(p)).transpose()?.flatten()
+                {
+                    return self.map_over(elems, params, blk);
                 }
             }
         }
@@ -3067,8 +3170,8 @@ impl<'a> Env<'a> {
             if let Val::Geo(g) = &val {
                 if matches!(g.as_ref(), Geo::Group { rig: Some(_), .. }) {
                     return Err(
-                        "a RIGGED stamp body (a jointed sub-shape copy) is not ported to the \
-                         Rust IR — the rigged branch of `_stamp_frames` is a later slice"
+                        "an array of a jointed shape must be the whole value of its part: put \
+                         the transform on the shape inside the array"
                             .into(),
                     );
                 }
@@ -3084,7 +3187,7 @@ impl<'a> Env<'a> {
                     &std::collections::BTreeMap::new(),
                 ));
             }
-            let m = if frame_placed { Mat4::IDENT } else { f.clone() };
+            let m = if frame_placed { Mat4::ident() } else { f.clone() };
             crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
             let item = apply_mat_place(val, m, true).geo()?;
             total += item.copies();
@@ -3099,6 +3202,122 @@ impl<'a> Env<'a> {
             rig: None,
             stamps: vec![],
         })))
+    }
+
+    /// `_map_elements`: the values that an element-wise `map` visits, or `None` for a
+    /// NUMBER (the indexed replicator) and for a `FrameSet` (the domain of `place`).
+    fn map_elements(&mut self, arg: &Expr) -> Result<Option<Vec<Val>>, String> {
+        let (node, at) = self.follow(arg);
+        if let ExprKind::List(items) = &node.kind {
+            return items.iter().map(|e| self.eval_in(at, e)).collect::<Result<_, _>>().map(Some);
+        }
+        match self.eval(arg)? {
+            Val::Num(_) | Val::FrameSet(_) => Ok(None),
+            Val::Geo(g) => {
+                let node = |g: Geo| Val::Geo(Box::new(g));
+                match &*g {
+                    Geo::Group { items, rig: None, .. } => {
+                        Ok(Some(items.iter().cloned().map(node).collect()))
+                    }
+                    Geo::Group { .. } => Err("`map` over a jointed instance is not built: map \
+                                              over a `group([…])` of its solids"
+                        .into()),
+                    // one deferred node for each face or path: the count is a
+                    // measurement of the built solid, in the order that `edges.rs` states
+                    Geo::Faces { child, normal, .. } => {
+                        let one = |k: usize| Geo::Faces {
+                            child: child.clone(),
+                            index: k.into(),
+                            normal: normal.clone(),
+                            cut: Value::Null,
+                        };
+                        let n = crate::edges::face_count(&g)?;
+                        Ok(Some((0..n).map(|k| node(one(k))).collect()))
+                    }
+                    Geo::Edges { child, by, vec, other, .. } => {
+                        let one = |k: usize| Geo::Edges {
+                            child: child.clone(),
+                            by: by.clone(),
+                            vec: *vec,
+                            other: other.clone(),
+                            index: Some(k as i64),
+                        };
+                        let n = crate::edges::edges_paths(&g, &Mat4::IDENT)?.len();
+                        Ok(Some((0..n).map(|k| node(one(k))).collect()))
+                    }
+                    _ => Ok(None),
+                }
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// `_map_over`: the body once for each element, with the binder bound to the VALUE.
+    /// The body places its own result, so there is no pose.
+    fn map_over(
+        &mut self,
+        elems: Vec<Val>,
+        params: &[(String, Option<String>)],
+        body: &crate::ast::Block,
+    ) -> Result<Val, String> {
+        let mut items = Vec::with_capacity(elems.len());
+        for elem in elems {
+            let mut scope = Frame::default();
+            if let Some((name, _)) = params.first() {
+                scope.insert(name.clone(), elem);
+            }
+            self.locals.push(scope);
+            let v = self.eval_block(body);
+            self.locals.pop();
+            items.push(v?.geo()?);
+        }
+        Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
+    }
+
+    /// `_call_chain`, the NON-RIGGED branch: each copy stands on the measured top of the
+    /// one before it, along +Z. The result is a plain `Group`. The rigged branch is
+    /// `compile::harvest_chain`.
+    fn eval_raw_chain(&mut self, head: &Expr, arg: &Expr) -> Result<Val, String> {
+        let ExprKind::Closure { params, body } = &arg.kind else {
+            return Err("'chain' needs an `of {...}` block".into());
+        };
+        let count = crate::compile::call_arg(head, 0, "count", 0.0, self)?.round_ties_even() as i64;
+        vocab::check_copies("chain", &[count])?;
+        let gap = crate::compile::call_arg(head, usize::MAX, "gap", 0.0, self)?;
+        let rec_file = crate::instance_records::current_file();
+        let first = params.get(..1).unwrap_or(&[]);
+        let (mut items, mut total, mut top) = (Vec::new(), 0, 0.0f64);
+        for idx in 0..count.max(0) {
+            let mut prov = match &rec_file {
+                Some(file) => {
+                    crate::compile::record_provider(head, first, idx, file, count as usize, false)
+                }
+                None => Default::default(),
+            };
+            prov.frame = None; // the pose follows the measured body
+            let _rec_copy = crate::instance_records::copy_scope(idx, prov);
+            let mut scope = Frame::default();
+            for (name, _) in first {
+                scope.insert(name.clone(), Val::Num(Num::int(idx)));
+            }
+            self.locals.push(scope);
+            let val = self.eval_block(body);
+            self.locals.pop();
+            let geo = val?.geo()?;
+            if matches!(geo, Geo::Group { rig: Some(_), .. }) {
+                return Err("a chain of a jointed sub-shape must be the whole value of its \
+                            part: put the transform on the part, not on the chain"
+                    .into());
+            }
+            total += geo.copies();
+            vocab::check_nested_copies("chain", total)?;
+            let (lo, hi) = crate::geom::geo_aabb(&geo).map_or((0.0, 0.0), |(a, b)| (a[2], b[2]));
+            let m = Mat4::translate([0.0, 0.0, top - lo]);
+            crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
+            items.push(apply_mat_place(Val::Geo(Box::new(geo)), m, true).geo()?);
+            top += (hi - lo) + gap;
+        }
+        Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
     }
 
     /// `_eval_closure_body_at` (`evaluator.py:3003`) generalized over both `of`
@@ -3367,7 +3586,7 @@ impl<'a> Env<'a> {
                 Self::flatten_geo(*g, out);
                 Ok(())
             }
-            other => Err(format!("expected geometry, got {other:?}")),
+            other => Err(format!("expected geometry, got {}", other.noun())),
         }
     }
 
@@ -3706,11 +3925,7 @@ impl<'a> Env<'a> {
                     index: None,
                 })));
             }
-            return Ok(Val::Geo(Box::new(Geo::Op {
-                op: name.to_string(),
-                a: Some(Box::new(a)),
-                b: Some(Box::new(b)),
-            })));
+            return Ok(Val::Geo(Box::new(self::boolean(name, a, b))));
         }
         // scalar/vector arithmetic (num_or_vec)
         let a = self.eval(l)?;
@@ -3959,6 +4174,7 @@ impl<'a> Env<'a> {
                 };
                 Ok(Val::Geo(Box::new(extrude_geo(subj.geo()?, &t))))
             }
+            "fill" => Ok(Val::Geo(Box::new(Geo::Fill { child: Some(Box::new(subj.geo()?)) }))),
             // `|> shell t?` (`_xf_shell`, evaluator.py:2046 / `_build_piped`:2074) —
             // hollow a solid to a wall; `t` defaults to 0.04.
             "shell" => {
@@ -3986,6 +4202,7 @@ impl<'a> Env<'a> {
             // first item is the untouched subject and whose rest are additive box /
             // extruded-polygon prims. No boolean, no realizer hook.
             "panel" => self.xf_panel(subj, named, on),
+            "inset" => self.xf_inset(subj, named, on),
             // `|> fracture dist: count: nx: ny: nz: gap: seed:` (`_xf_fracture`,
             // evaluator.py:1938) — destructively split a solid into a Group of
             // fragment solids. PIPE-ONLY: there is no `_call_fracture`.
@@ -4338,7 +4555,7 @@ impl<'a> Env<'a> {
                     let (x, y) = match &v {
                         Val::Vec(t) if t.len() >= 2 => (t.num(0), t.num(1)),
                         other => {
-                            return Err(format!("polygon point must be (x,y[,z]), got {other:?}"))
+                            return Err(format!("a polygon point is (x, y) or (x, y, z), and this is {}", other.noun()))
                         }
                     };
                     pts.push(vec![x, y, Num::int(0)]);
@@ -4539,6 +4756,11 @@ impl<'a> Env<'a> {
                 };
                 prim("quad", vec![("w", P::S(w)), ("h", P::S(h))])
             }
+            // `square(s)` is `quad(s, s)` (`_call_square`)
+            "square" => {
+                let s = self.eval(arg(pos, 0, "square")?)?.as_num()?;
+                prim("quad", vec![("w", P::S(s.clone())), ("h", P::S(s))])
+            }
             // `rect w h?` — a closed rectangular OUTLINE (a Path); `quad` is the
             // filled sibling (`_call_rect`, `evaluator.py:882`). `h` is the
             // `?`-optional second param (`vocab.PRIM_PARAMS["rect"] = ["w", "h?"]`)
@@ -4621,6 +4843,36 @@ impl<'a> Env<'a> {
                     Num::from(0.04)
                 };
                 Ok(Val::Geo(Box::new(extrude_geo(profile, &t))))
+            }
+            "skin" => Err(format!("E-NAME: {}", vocab::SKIN_RETIRED)),
+            "fill" => {
+                let child = self.eval(arg(pos, 0, "fill")?)?.geo()?;
+                Ok(Val::Geo(Box::new(Geo::Fill { child: Some(Box::new(child)) })))
+            }
+            // `section(solid, plane?)` (`_call_section`)
+            "section" => {
+                let solid = self.eval(arg(pos, 0, "section")?)?.geo()?;
+                let (point, normal) = match pos.get(1) {
+                    Some(p) => self.plane_arg(p, "section", &["plane", "halfspace"])?,
+                    None => (None, [0.0, 0.0, 1.0]),
+                };
+                Ok(Val::Geo(Box::new(Geo::Section { solid: Some(Box::new(solid)), point, normal })))
+            }
+            // `faces(solid, normal:)` (`_call_faces`). The `from` clause, which can also
+            // name the face of a cut, is `faces_from`.
+            "faces" => {
+                let child = self.eval(arg(pos, 0, "faces")?)?.geo()?;
+                let along = ["normal", "axis"].iter().find_map(|k| named.iter().find(|(n, _)| n == k));
+                let normal = match along {
+                    Some((_, e)) => json!(self.eval(e)?.v3()?),
+                    None => Value::Null,
+                };
+                Ok(Val::Geo(Box::new(Geo::Faces {
+                    child: Some(Box::new(child)),
+                    index: Value::Null,
+                    normal,
+                    cut: Value::Null,
+                })))
             }
             // `shell(x, t?)` (`_call_shell`, evaluator.py:2185) — hollow a solid to a
             // wall; `t` defaults to 0.04.
@@ -5318,6 +5570,27 @@ impl<'a> Env<'a> {
     }
 }
 
+/// `_boolean`: the laws of ∅, then the broadcast of the first operand over its group, then
+/// one node.
+fn boolean(op: &str, a: Geo, b: Geo) -> Geo {
+    let none = |g: &Geo| matches!(g, Geo::Group { items, rig: None, .. } if items.is_empty());
+    match (none(&a), none(&b)) {
+        (false, false) => {}
+        // the identity of ∪, and `x ∩ ∅ = ∅`
+        (true, _) if op == "union" => return b,
+        (true, _) => return a,
+        (false, true) => return if op == "intersect" { b } else { a },
+    }
+    match a {
+        Geo::Group { items, .. } => Geo::Group {
+            items: items.into_iter().map(|it| boolean(op, it, b.clone())).collect(),
+            rig: None,
+            stamps: vec![],
+        },
+        a => Geo::Op { op: op.to_string(), a: Some(Box::new(a)), b: Some(Box::new(b)) },
+    }
+}
+
 /// `_is_surface_value` (`evaluator.py:476`): a Geo value usable as a 2-param mount
 /// domain — the modeled surface kinds (a selector, a sub-patch/side, a bare planar
 /// surface prim, a sweep ribbon), or an `Xf` over one.
@@ -5457,14 +5730,16 @@ enum StampBody<'e> {
 /// Is this `of`-clause head a FRAME-LAYING stamp combinator? → `(layout name,
 /// charted)`. `charted` is true for the `… on S of {…}` form (`n.clause_expr["on"]`
 /// in the reference), which additionally runs the distributed-mark classification.
-/// `mirror`/`scatter` are intercepted before this (their own value tiers) and
-/// `chain` is excluded — it is a SEQUENTIAL fold, not a frame layer.
+/// `mirror`/`scatter` are intercepted before this (their own value tiers).
+/// `chain` lays no frames, it is a SEQUENTIAL fold: [`Env::eval_raw_chain`].
 fn stamp_head_kind(head: &Expr) -> Option<(&str, bool)> {
     if let Some((name, _, _)) = crate::compile::chart_mount_of(head) {
         return Some((name, true));
     }
     match crate::compile::call_head_name(head) {
-        Some(n @ ("grid" | "linear" | "ring" | "radial" | "place" | "map")) => Some((n, false)),
+        Some(n @ ("grid" | "linear" | "ring" | "radial" | "place" | "map" | "chain")) => {
+            Some((n, false))
+        }
         _ => None,
     }
 }
@@ -5505,7 +5780,7 @@ fn frame_origin(m: &Mat4) -> [f64; 3] {
 /// `_align_z` (`evaluator.py:1587`): the rotation taking local +Z onto `d`.
 /// `L` is `math.sqrt(sum(c * c for c in d)) or 1.0` — CPython's BUILTIN `sum()`,
 /// so Neumaier-compensated, not a naive fold.
-fn align_z(d: [f64; 3]) -> Mat4 {
+pub(crate) fn align_z(d: [f64; 3]) -> Mat4 {
     let l = crate::pathmath::neumaier_sum(d.iter().map(|c| c * c)).sqrt();
     let l = if l == 0.0 { 1.0 } else { l };
     let dn = [d[0] / l, d[1] / l, d[2] / l];
@@ -5933,7 +6208,7 @@ fn jittered_coords(count: i64, density: f64, seed: f64) -> Vec<(f64, f64)> {
 fn head_name(head: &Expr) -> Result<&str, String> {
     match &head.kind {
         ExprKind::Name(id) => Ok(id.as_str()),
-        other => Err(format!("unsupported call head {other:?}")),
+        _ => Err(format!("cannot call `{}` here", crate::sem::render_expr(head))),
     }
 }
 

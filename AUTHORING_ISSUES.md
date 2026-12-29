@@ -3934,6 +3934,9 @@ other value as it was. No corpus asset pipes a transform into a Frame or an Axis
 | `halfspace(plane(normal: (0, 0, 1)) \|> move((0, 0, 1)))` | the part is skipped | the part is skipped |
 | `sweep(…) along (edges(cube(1), normal: (0, 0, 1)) \|> move((0, 0, 1)))` | the part is skipped | the part is skipped |
 
+A transform of a LIST has the same state in Rust only: `group([a, b] |> move(d))` builds in
+Python, and Rust says that a list is not a value there.
+
 **Proposed fix.** Refuse the Point in both checkers: a transform cannot know if a bare
 vector is a position or a direction, so the author writes `v + d`. For the plane and the
 edges, build them, or refuse them in both checkers with the spelling that works
@@ -3956,3 +3959,122 @@ x = shape {
 
 Both checkers accept the program. Python skips the part (`align needs a Frame`), and Rust
 seats the sphere.
+
+---
+
+## AF-223 — Python: `section` of a bored solid fills the hole
+
+**Kind:** wrong geometry in the reference, silent · found when `section` was built in Rust
+and measured in both kernels (2026-12-28)
+
+**STATUS — OPEN, Python.** Rust is right.
+
+```
+x = shape {
+  part p = section(cube(1) ∖ cyl(0.2, 2), plane(normal: (0, 0, 1), at: (0, 0, 0.3)))
+}
+```
+
+The cut face has the area 1 − 0.125 = 0.875. Rust gives 0.875 and Blender gives 1.125:
+`realize._section` calls `edgenet_fill` on the two rims, which makes one face for each rim.
+So the face of the hole lies on top of the outer face.
+
+**Proposed fix.** Fill the rims as one region with a hole (`triangle_fill`), or cut the
+solid with a half space and keep the faces on the plane, as `realize.rs::section_mesh` does.
+
+---
+
+## AF-224 — `∅` was in the cheatsheet and in no kernel
+
+**Kind:** the checkers accept what no kernel builds · found by `generative` (2026-12-28)
+
+**STATUS — FIXED (2026-12-28), both kernels.** `∅` evaluates to the empty group. A boolean
+with `∅` follows its laws: `x ∪ ∅ = x`, `x ∖ ∅ = x`, `x ∩ ∅ = ∅`, `∅ ∖ x = ∅`. Before, a
+boolean with an empty group gave `x` for `x ∩ ∅`, and Python gave nothing for `∅ ∪ x`.
+
+Three divergences with the same origin are fixed too. `circle(r) |> fill()` stayed a curve
+in Python. A boolean on the copies of a layout (`ring(…) of { … } ∩ x`) did not map over
+the copies in Rust (op-sem §3.5). A closure binder with the name of a shape was read as an
+instance of that shape in Rust.
+
+---
+
+## AF-225 — a part of a path, `path @ a..b`, is built by no kernel
+
+**Kind:** a documented construct that no kernel builds; in Python it is SILENT · found by
+`generative` (2026-12-28) · belongs to the session that builds the partial edge
+
+**STATUS — OPEN, pinned in `generative_baseline.json`.**
+
+```
+x = shape {
+  part p = sweep(disc(0.05)) along (segment((0, 0, 0), (1, 0, 0)) @ 0.2..0.7)
+}
+```
+
+The cheatsheet says `path @ 0.2..0.6 → sub-Path`, and both checkers accept it.
+
+- **Python returns the WHOLE path** (`_ev_At` ends in `return base`), so the tube is 1.0
+  long and nothing says so. A travel joint on a part of a path rides the whole path.
+- **Rust refuses it**, with a message that names the construct and the line. A joint on it is
+  a `W-SEAT-DROPPED` warning. (Before 2026-12-29 the joint got the z axis, with no message.)
+
+`edge @ a..b` is one case of this: `edges(s) @ a..b` and `∂ face @ a..b` fail in the same
+way, as a rail and as the selection of a `bevel` or a `round`. The laws for a repair:
+`x @ 0..1 = x`, and `(p @ a..b) @ t = p @ (a + (b − a)·t)`.
+
+---
+
+## AF-226 — Python: the bounds of a sweep along an edge set raise AttributeError
+
+**Kind:** a crash message in place of a result · found by `generative` (2026-12-28)
+
+**STATUS — FIXED (2026-12-28), Python.** `chain`, `@ center` and `fracture` read the bounds
+of their solid. For `sweep(…) along edges(s)` the reader took `rail.pts`, which an edge set
+does not have, so the author saw `'Edges' object has no attribute 'pts'`. The bounds are
+now unknown (`None`), as in Rust.
+
+---
+
+## AF-227 — a word with no realizer was in the cheatsheet: `superfrustum`
+
+**Kind:** the checkers accept what no kernel builds · found when the coverage list of the
+generator was derived from `vocab.py` (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** Both checkers refuse it (`E-CAP`) and name `cone`, `loft`
+and `hull`. The cheatsheet does not list it. No committed asset uses it.
+
+---
+
+## AF-228 — a patch of a surface and a selected face are accepted as geometry, and no kernel builds them
+
+**Kind:** the checkers accept what no kernel builds; in Python it is SILENT · found by the
+piece laws of `generative_laws` (2026-12-28) · the smooth-loft plan, "a region of a surface
+as a part", is the owner
+
+**STATUS — OPEN, pinned in `generative_laws.KNOWN`.**
+
+```
+x = shape {
+  part p = (quad(1, 1) @ (0..0.5, 0..0.5)) |> extrude(0.1)
+  part q = planar(normal: (0, 0, 1)) on cube(1)
+}
+```
+
+Both checkers accept both parts, because the value is a `Surface`. Python makes no object and
+says nothing. Rust refuses the part, and the export names it. So the law "the full range
+changes nothing" is false for `quad(1, 1) @ (0..1, 0..1) |> extrude(h)`.
+
+A trap in the spelling: without the parentheses, `S @ (a..b, c..d) |> extrude(h)` pipes the
+TUPLE, and the message is "extrude needs a Surface or a Path, got Vec".
+
+---
+
+## AF-229 — the axis of a travel joint on a moved segment differs in the last bit
+
+**Kind:** kernel divergence, 1 ULP · found by `generative` (seeds 1455, 1577; 2026-12-28)
+
+**STATUS — OPEN, pinned in `generative_baseline.json`.** For
+`travel p to:(segment((0, 0, 0), (0.87 * 1, 0, 0.44)) |> move((-0.07, -0.15, -0.16)))`
+Python gives the tangent 0.8923663639513962 and Rust gives 0.8923663639513963.
+

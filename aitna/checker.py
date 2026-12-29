@@ -6826,6 +6826,8 @@ class Checker:
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SOLID, FIELD, FACES, EDGES)
+        if h == "superfrustum":
+            self.err("E-CAP", vocab.SUPERFRUSTUM_NOT_BUILT, e)
         if h in ("sphere", "superfrustum"):
             if h == "sphere":
                 self._check_prim_args(e, h)
@@ -7528,6 +7530,7 @@ class Checker:
             return T(SURFACE, PLANAR, ONESIDED, EDGES, INCIDENT)
         if h == "skin":
             for p in e.pos: self.infer(p)
+            self.err("E-NAME", vocab.SKIN_RETIRED, e)
             return T(SURFACE)
         if h == "mate":
             self._infer_named(e)

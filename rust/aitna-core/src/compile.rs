@@ -995,14 +995,14 @@ fn anchor_kind_of(expr: &Expr) -> &'static str {
 fn val_numx(v: Val) -> Result<Num, String> {
     match v {
         Val::Num(n) => Ok(n),
-        other => Err(format!("expected a number, got {other:?}")),
+        other => Err(format!("expected a number, got {}", other.noun())),
     }
 }
 
 fn val_num(v: Val) -> Result<f64, String> {
     match v {
         Val::Num(n) => Ok(n.f()),
-        other => Err(format!("expected a number, got {other:?}")),
+        other => Err(format!("expected a number, got {}", other.noun())),
     }
 }
 
@@ -1357,6 +1357,69 @@ pub fn compile_static_with_params<'a>(
     compile_shape(shape, body, src, source, param_values, program, base_dir, resolver, None)
 }
 
+/// The statement that each open compile reads now, and where the last error came from.
+struct At {
+    /// The start of the statement, one entry for each [`located`] that is open.
+    open: Vec<Option<u32>>,
+    /// `line N`, or `line N of FILE` when the error is not in the entry file.
+    failed: Option<String>,
+}
+
+thread_local! {
+    static AT: RefCell<At> = const { RefCell::new(At { open: Vec::new(), failed: None }) };
+}
+
+/// Note the statement that the next errors belong to.
+fn at_statement(st: &Stmt) {
+    AT.with(|c| {
+        let mut c = c.borrow_mut();
+        c.failed = None;
+        if let Some(top) = c.open.last_mut() {
+            *top = Some(st.span.start);
+        }
+    });
+}
+
+/// Run the compile of one shape, and put the line that failed at the end of its error. An
+/// instance compiles its own shape inside this. The innermost statement counts, and only
+/// the outermost call writes it: a caller can turn an inner error into a skip row, whose
+/// text is wire data.
+fn located<T>(
+    src: &str,
+    source: Option<&str>,
+    f: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    /// Closes the entry on a panic too: the CLI catches one and compiles the next shape.
+    struct Leave;
+    impl Drop for Leave {
+        fn drop(&mut self) {
+            AT.with(|c| c.borrow_mut().open.pop());
+        }
+    }
+    AT.with(|c| c.borrow_mut().open.push(None));
+    let _leave = Leave;
+    f().map_err(|e| {
+        AT.with(|c| {
+            let mut c = c.borrow_mut();
+            let inner = c.open.len() > 1;
+            if let (None, Some(Some(start))) = (&c.failed, c.open.last()) {
+                let line = byte_to_linecol(src, *start).0;
+                c.failed = Some(match source.filter(|_| inner) {
+                    Some(file) => format!("line {line} of {file}"),
+                    None => format!("line {line}"),
+                });
+            }
+            match (inner, c.failed.take()) {
+                (false, Some(at)) => format!("{e} ({at})"),
+                (_, at) => {
+                    c.failed = at;
+                    e
+                }
+            }
+        })
+    })
+}
+
 /// The joint rests (`joint id → AssetIR::joints[..].rest`) of a shape at each of
 /// `values` of ONE `param`, over the binding `param_values`. Entry `i` holds what
 /// [`compile_static_with_params`] gives with `param` bound to `values[i]`, bit
@@ -1444,6 +1507,23 @@ struct LaneAsk<'s> {
 /// joints at more values of some params, and changes nothing else in the result.
 #[allow(clippy::too_many_arguments)]
 fn compile_shape<'a>(
+    shape: &str,
+    body: &'a [Stmt],
+    src: &str,
+    source: Option<&str>,
+    param_values: &Params,
+    program: &'a [Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &'a crate::modules::Resolver,
+    ask: Option<&LaneAsk<'_>>,
+) -> Result<AssetIR, String> {
+    located(src, source, || {
+        compile_body(shape, body, src, source, param_values, program, base_dir, resolver, ask)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_body<'a>(
     shape: &str,
     body: &'a [Stmt],
     src: &str,
@@ -1547,6 +1627,7 @@ fn compile_shape<'a>(
     }
 
     for (st_idx, st) in body.iter().enumerate() {
+        at_statement(st);
         match &st.kind {
             StmtKind::Let { .. } => {}   // bindings resolve on demand
             StmtKind::Param { .. } => {} // declared metas handled by shape_params
@@ -1801,6 +1882,7 @@ fn compile_shape<'a>(
     let mount_subjects = relations::attach_subject_names(body);
     let mut inline_done: HashSet<String> = HashSet::new();
     for (idx, st) in body.iter().enumerate() {
+        at_statement(st);
         // The reference walks ONE loop over both relation kinds
         // (`evaluator.py:4118`): an `attach beacon(dome_r:0.2) to:… by:foot`
         // subject is an anonymous instance exactly like a `by:` joint's is.
@@ -2790,6 +2872,7 @@ fn attach_seat_pass(
 
     let mut local: HashMap<String, Mat4> = HashMap::new();
     for (idx, st) in body.iter().enumerate() {
+        at_statement(st);
         if !matches!(&st.kind, StmtKind::Attach { .. }) {
             continue;
         }
@@ -2820,8 +2903,8 @@ fn attach_seat_pass(
                 // an anonymous instance-call subject whose harvest never ran — the
                 // subject is not a resolvable sub-shape call. C4b.
                 return Err(format!(
-                    "attach on '{name}': an anonymous instance subject mints its own \
-                     part — not ported (C4b)"
+                    "`attach` of `{name}` cannot seat an instance that has no name: give it \
+                     one (`part p = …`), and attach that part"
                 ));
             }
             skips.push(format!(
@@ -2838,8 +2921,9 @@ fn attach_seat_pass(
         if let Some(Geo::Group { stamps, .. }) = &direct {
             if !stamps.is_empty() {
                 return Err(format!(
-                    "attach on '{name}': a STAMPED subject distributes its seat per copy \
-                     (`_distribute_attach`) — not ported (C4b)"
+                    "`attach` of `{name}` cannot seat the copies of an array one by one: \
+                     attach a part that is not an array, or lay the copies on the target \
+                     with `<layout> on S of {{ … }}`"
                 ));
             }
         }
@@ -2849,8 +2933,9 @@ fn attach_seat_pass(
             // combinator, whose seat DISTRIBUTES per copy (`_distribute_attach`).
             let Some(dist) = dists.get(name) else {
                 return Err(format!(
-                    "attach on '{name}': a stamped / instanced subject distributes its \
-                     seat (`_distribute_attach`) — not ported (C4b)"
+                    "`attach` of `{name}` cannot seat the copies of an array one by one: \
+                     attach a part that is not an array, or lay the copies on the target \
+                     with `<layout> on S of {{ … }}`"
                 ));
             };
             match distribute_attach(st, dist, env, &*inst_ports) {
@@ -2925,6 +3010,7 @@ fn attach_seat_pass(
     // Its skip rows are labelled `joint {st.name}` — NOT `attach {name}` — and every
     // message below is wire data, byte-exact.
     for (idx, st) in body.iter().enumerate() {
+        at_statement(st);
         let StmtKind::Joint { name: jname, of, by, .. } = &st.kind else {
             continue;
         };
@@ -2973,8 +3059,8 @@ fn attach_seat_pass(
             // the VALUE's `stamps`; this port cannot reproduce that decision from a
             // harvested block, so it bails rather than forge the wrong row. C4b.
             return Err(format!(
-                "joint '{jname}': a `by:` mount on a stamped / distributed subject \
-                 needs the per-copy rig — not ported (C4b)"
+                "joint `{jname}` cannot mount the copies of an array with `by:`: put the \
+                 joint in the shape that the array copies"
             ));
         }
         // A STAMPED subject is not built: the seat would have to distribute, and a
@@ -3579,7 +3665,7 @@ fn compile_anchor<'a>(
             Val::Axis { origin, dir } => (AnchorGeom::Axis { origin, dir }, None),
             Val::Vec(t) if t.len() == 3 => (AnchorGeom::Point([t[0], t[1], t[2]]), None),
             Val::Num(n) => (AnchorGeom::Point([n.f(), n.f(), n.f()]), None),
-            other => return Err(format!("anchor value is not a point or frame: {other:?}")),
+            other => return Err(format!("an anchor is a point, a Frame, an Axis or a Path, and this is {}", other.noun())),
         },
     };
     // the exact record of an `axis` / `frame` anchor (ruling Q16); the node's
@@ -3859,7 +3945,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                 Val::Axis { origin, dir } => Ok((AnchorGeom::Axis { origin, dir }, None)),
                 Val::Vec(t) if t.len() == 3 => Ok((AnchorGeom::Point([t[0], t[1], t[2]]), None)),
                 Val::Num(n) => Ok((AnchorGeom::Point([n.f(), n.f(), n.f()]), None)),
-                other => Err(format!("anchor value is not a point or frame: {other:?}")),
+                other => Err(format!("an anchor is a point, a Frame, an Axis or a Path, and this is {}", other.noun())),
             }
         }
     }
@@ -3870,7 +3956,7 @@ fn eval_v3(expr: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
     match env.eval(expr)? {
         Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
         Val::Num(n) => Ok([n.f(), n.f(), n.f()]),
-        other => Err(format!("expected a 3-vector, got {other:?}")),
+        other => Err(format!("expected a 3-vector, got {}", other.noun())),
     }
 }
 
@@ -3879,7 +3965,7 @@ fn eval_v3x(expr: &Expr, env: &mut Env) -> Result<[Num; 3], String> {
     match env.eval(expr)? {
         Val::Vec(t) if t.len() == 3 => Ok([t.num(0), t.num(1), t.num(2)]),
         Val::Num(n) => Ok([n.clone(), n.clone(), n]),
-        other => Err(format!("expected a 3-vector, got {other:?}")),
+        other => Err(format!("expected a 3-vector, got {}", other.noun())),
     }
 }
 
@@ -3997,7 +4083,7 @@ fn eval_v3_both(expr: &Expr, env: &mut Env) -> Result<([f64; 3], Option<X3>), St
             let x = n.ex().map(|e| [e.clone(), e.clone(), e.clone()]);
             Ok(([n.f(), n.f(), n.f()], x))
         }
-        other => Err(format!("expected a 3-vector, got {other:?}")),
+        other => Err(format!("expected a 3-vector, got {}", other.noun())),
     }
 }
 
@@ -4104,7 +4190,7 @@ fn set_joint_node_x(j: &mut JointNode, jx: &JointX) {
 fn eval_num(expr: &Expr, env: &mut Env) -> Result<f64, String> {
     match env.eval(expr)? {
         Val::Num(n) => Ok(n.f()),
-        other => Err(format!("expected a scalar, got {other:?}")),
+        other => Err(format!("expected a number, got {}", other.noun())),
     }
 }
 
@@ -4393,7 +4479,7 @@ fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<(Vec<[f64; 3]>, Option<(V
             };
             Ok((vec![eval_v3(&pos[0], env)?, eval_v3(&pos[1], env)?], None))
         }
-        _ => Err(format!("path spine unsupported for {:?}", call_head_name(expr))),
+        _ => Err(format!("`{}` gives no path here", crate::sem::render_expr(expr))),
     }
 }
 
@@ -4462,6 +4548,25 @@ fn eval_joint_target_both(
 
 /// [`eval_joint_target_both`] of a target that is not a port, behind its names.
 fn eval_target_expr(e: &Expr, env: &mut Env) -> Result<(JointTarget, Option<XTarget>), String> {
+    // A part of a path is a path and never an anchor. As an anchor it gave the z axis,
+    // with no message.
+    let mut base = e;
+    while let ExprKind::Pipe(l, _) = &base.kind {
+        base = l;
+    }
+    if let ExprKind::At(_, coord) = &base.kind {
+        if matches!(env.follow(coord).0.kind, ExprKind::Range(..)) {
+            return match env.eval(e)? {
+                Val::Geo(g) => match chart::geo_path_pts(&g) {
+                    Some(pts) if !pts.is_empty() => {
+                        Ok((JointTarget::Path { pts, exact: chart::geo_path_pieces(&g) }, None))
+                    }
+                    _ => Err(JOINT_TARGET_MSG.into()),
+                },
+                _ => Err(JOINT_TARGET_MSG.into()),
+            };
+        }
+    }
     // A frame-basis selector used as a joint axis — `pf.normal`/`.axis`/`.up`/
     // `.right` on a `let`-bound Frame (`_ev_FieldAcc`, `evaluator.py:264–275`):
     // the member yields `("axis", origin, <basis vector>)` (`.origin`/`.pos`
@@ -4741,6 +4846,7 @@ fn eval_direct_joints<'a>(
         .collect();
     let mut out = Vec::new();
     for (idx, st) in body.iter().enumerate() {
+        at_statement(st);
         let StmtKind::Joint {
             name,
             kind: jkind,
@@ -4939,7 +5045,16 @@ fn eval_direct_joints<'a>(
                     },
                     t => t,
                 });
-            if let Ok(JointTarget::Path { pts, exact }) = rail {
+            let rail = match rail {
+                Ok(JointTarget::Path { pts, exact }) if !pts.is_empty() => Some((pts, exact)),
+                // LOUD, as for a hinge and a slide: with no path the joint moves nothing
+                other => {
+                    let e = other.err().unwrap_or_else(|| JOINT_TARGET_MSG.into());
+                    skips.push(format!("{shape}:joint {name}: {e}"));
+                    None
+                }
+            };
+            if let Some((pts, exact)) = rail {
                 if dof_units == Some("absolute") {
                     // units → arc-length fraction, over the EXACT curve (spec
                     // §3.7.1); the polyline underestimates every curved rail.
@@ -6599,6 +6714,13 @@ impl<'a> StampScope<'a> {
         })
     }
 
+    /// Does a closure binder own `name` at `at`? A binder hides a shape of the same name:
+    /// `peg` is the element in `map(…) of { peg -> peg |> move(d) }`.
+    fn is_binder(&self, name: &str, at: Scope) -> bool {
+        let Scope::Locals(n) = at else { return false };
+        self.levels[..n / 2].iter().any(|(binders, _)| binders.iter().any(|(b, _)| b == name))
+    }
+
     /// [`Env::follow`] over the `let`s alone, before the environment has them.
     fn follow(&self, e: &'a Expr, at: Scope) -> (&'a Expr, Scope) {
         let (mut e, mut at) = (e, at);
@@ -6722,7 +6844,8 @@ fn instance_of<'a>(
     transforms.reverse(); // eval order: innermost (nearest the base) first
     if let ExprKind::Call { head, pos, named } = &cur.kind {
         if let ExprKind::Name(n) = &head.kind {
-            if let Some(sub_body) = sibling_shape(home.program, n) {
+            let shape = sibling_shape(home.program, n).filter(|_| !scope.is_binder(n, at));
+            if let Some(sub_body) = shape {
                 return Some(InstanceRef {
                     sub_name: n,
                     sub_body,
@@ -6754,7 +6877,8 @@ fn instance_of<'a>(
     // widget`) — the reference value-instances a plain shape reference to its
     // Group{rig}. No args → empty named/pos (params fall to their defaults).
     if let ExprKind::Name(n) = &cur.kind {
-        if let Some(sub_body) = sibling_shape(home.program, n) {
+        let shape = sibling_shape(home.program, n).filter(|_| !scope.is_binder(n, at));
+        if let Some(sub_body) = shape {
             return Some(InstanceRef {
                 sub_name: n,
                 sub_body,
@@ -7805,12 +7929,10 @@ fn combinator_of<'a>(
                 while let ExprKind::Pipe(l, _) = &frame.kind {
                     (frame, fat) = scope.follow(l, fat);
                 }
-                if !matches!(call_head_name(frame), Some("radial") | Some("ring")) {
-                    return None;
-                }
-                // an `on S` host makes it a chart layout — radial/ring on-chart is
-                // Slice 3, so still out of scope.
-                if let ExprKind::Clause { .. } = &frame.kind {
+                // `<layout>`, or `<layout> … on S`; another clause lays no frames
+                let bare = !matches!(&frame.kind, ExprKind::Clause { .. })
+                    && matches!(call_head_name(frame), Some("radial" | "ring" | "linear" | "grid"));
+                if !bare && chart_mount_of(frame).is_none() {
                     return None;
                 }
             }
@@ -7904,7 +8026,7 @@ pub(crate) fn combinator_stamps_ctx(
             let frame = place_frame_call(head).ok_or("place needs a frame set")?;
             match env.eval(frame)? {
                 Val::FrameSet(mats) => Ok(mats),
-                other => Err(format!("place expects a FrameSet, got {other:?}")),
+                other => Err(format!("`place` needs a layout (`ring`, `grid`, `linear`), and this is {}", other.noun())),
             }
         }
         // bare `grid` (centered Cartesian, identity roll) and bare `ring`/`radial`
@@ -7912,7 +8034,7 @@ pub(crate) fn combinator_stamps_ctx(
         // and radial produce IDENTICAL frames (both → `_frames_ring`, face_out).
         Some("grid") => grid_stamps(head, env),
         Some("ring") | Some("radial") => radial_stamps(head, env),
-        other => Err(format!("unsupported combinator {other:?}")),
+        _ => Err(format!("`{}` lays no copies", crate::sem::render_expr(head))),
     }
 }
 
@@ -8131,12 +8253,12 @@ fn grid_gapx(head: &Expr, env: &mut Env) -> Result<[Num; 3], String> {
             if t.len() < 2 { Num::int(0) } else { t.num(1) },
             Num::int(0),
         ],
-        Some(other) => return Err(format!("grid gap must be a scalar or tuple, got {other:?}")),
+        Some(other) => return Err(format!("the `gap:` of `grid` is a number or (gx, gy), and this is {}", other.noun())),
     })
 }
 
 /// A primitive arg by position OR colon-name (`_parg`) as a scalar, else default.
-fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mut Env) -> Result<f64, String> {
+pub(crate) fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mut Env) -> Result<f64, String> {
     let ExprKind::Call { pos, named, .. } = &call.kind else {
         return Ok(default);
     };
@@ -8641,7 +8763,7 @@ pub(crate) fn chart_mark_coords(
         "grid" => chart_layout_grid(comb_call, ch, env)?,
         "linear" => chart_layout_linear(comb_call, ch, env)?,
         "ring" | "radial" => chart_layout_ring_radial(head_name, comb_call, ch, env)?,
-        other => return Err(format!("`{other} on S` chart layout is not ported")),
+        other => return Err(format!("`{other} … on S` lays no copies on a surface")),
     };
     for &(u, v, _th) in &coords {
         crate::eval::require_finite_uv(u, v)?;
@@ -8985,7 +9107,9 @@ fn harvest_comb_level(
             // `chain` is a sequential fold with its own harvest (cross-copy leaf
             // wiring + measured extents); nesting one is not ported.
             if call_head_name(inner.head) == Some("chain") {
-                return Err("a nested `chain` combinator is not ported".into());
+                return Err("a `chain` of a jointed shape cannot be the body of an array: make \
+                            the chain a shape, and array that shape"
+                    .into());
             }
             if let Some(port) = by_port {
                 // A nested combinator body namespaces its ports per inner copy

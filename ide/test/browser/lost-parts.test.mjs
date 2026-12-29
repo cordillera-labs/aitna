@@ -34,8 +34,12 @@ test("an export that loses a part names it, and writes the rest only on request"
       [{ part: "gone", line: 3 }]);
     assert.match(refused.lost[0].msg, /geometry is empty/);
 
-    await page.evaluate(() => document.getElementById("export-glb-btn").click());
-    await page.waitForSelector("#lost-parts-modal-bg:not([hidden])", { timeout: 60_000 });
+    // the button refuses while a build runs, so click until the list shows
+    await page.waitForFunction(() => {
+      if (document.querySelector("#lost-parts-modal-bg:not([hidden])")) return true;
+      document.getElementById("export-glb-btn").click();
+      return false;
+    }, null, { timeout: 60_000, polling: 1000 });
     assert.match(await page.locator(".lost-parts-list").innerText(),
       /gone \(line 3\): the geometry is empty/);
     const [download] = await Promise.all([

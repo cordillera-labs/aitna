@@ -1388,7 +1388,7 @@ function showPreviewExportWarning(format, proceed) {
 // `--allow-partial`.
 const lostParts = (review) => (review?.advisories || []).filter((a) => a.code === "E-DROP");
 let lostPartsModal = null;
-function showLostParts(lost, total, proceed) {
+function showLostParts(lost, rest, proceed) {
   if (!lostPartsModal) {
     const bg = document.createElement("div");
     bg.id = "lost-parts-modal-bg";
@@ -1416,7 +1416,6 @@ function showLostParts(lost, total, proceed) {
   }));
   const cancel = bg.querySelector(".lost-parts-cancel");
   const anyway = bg.querySelector(".lost-parts-anyway");
-  const rest = total - lost.length;
   anyway.hidden = rest <= 0;
   anyway.textContent = `Export the other ${rest} part${rest === 1 ? "" : "s"}`;
   cancel.onclick = () => hideModal(bg);
