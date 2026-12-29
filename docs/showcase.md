@@ -2,7 +2,7 @@
 
 Each model on this page is one Aitna program with typed parameters. Click a file name to read
 its source. The compiler wrote each GLB, and [one command](../tools/readme/build.py) makes
-the pictures again.
+the pictures again, except those of the racetrack, which have a scene of their own.
 
 ## Hypercar
 
@@ -27,6 +27,20 @@ every tooth, roller and bolt.
 [`stewart_platform.aitna`](../aitna/gallery/stewart_platform.aitna). Six sliders give the pose of
 the plate: three shifts and three turns. Each leg finds its own length and its own angles. The
 review found no collision at the poses that it sampled over all six sliders.
+
+## Racetrack
+
+![Three race cars and a silver pace car on the start line at dusk, beside a full grandstand](images/speedway.webp)
+
+![Animation: the silver pace car drives one lap of the banked oval, past the parked race cars, the pits and the stand](images/speedway-lap.webp)
+
+[`speedway.aitna`](../aitna/environments/speedway.aitna) is a whole place in one file: the banked road,
+46 race cars, a stand with about 5,400 people, the pits, the woods and the hills. The length of the lap is
+one parameter, and everything finds its place along it. The sky and the light come from the renderer.
+
+The animation runs six times faster than the clip. This is a large model: the GLB has 176 MB, and
+the export takes about two and a half minutes on a 4-core machine. So it is not among the examples
+of the browser editor. See [what is tested](../aitna/environments/README.md).
 
 ## Six-legged walker
 
