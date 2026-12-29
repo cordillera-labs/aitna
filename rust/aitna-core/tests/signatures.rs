@@ -10,11 +10,7 @@ use aitna_core::compile::compile_static;
 use serde_json::Value;
 
 /// Heads that the checker accepts and this kernel does not build: a build of one must say so.
-const UNBUILT: &[&str] = &[
-    "bounds",
-    "mesh",
-    "path",
-];
+const UNBUILT: &[&str] = &["bounds"];
 
 /// The arguments of `vocab.WORD_ARGS`: a build refuses a wrong word too.
 const WORD_ARGS: &[&str] = &["dist", "yaw", "facing"];
@@ -58,6 +54,19 @@ fn build(src: &str) -> (String, String) {
 fn problem(case: &Value) -> Option<String> {
     let text = |k: &str| case[k].as_str().unwrap_or_default();
     let (src, kind) = (text("src"), text("kind"));
+    if kind == "animated" {
+        let prog = aitna_core::parse(src).expect("a program");
+        let mut said = aitna_core::sem::check(&prog);
+        said.retain(|d| d.code == "E-ANIM");
+        let own = format!("(`{}`)", text("head"));
+        return if case["builds"] == true {
+            (said.is_empty())
+                .then(|| "an animated value goes into the mesh, with no message".into())
+        } else {
+            let wrong = said.iter().find(|d| d.msg.contains(&own));
+            wrong.map(|d| format!("it does not go into a mesh: {}", d.msg))
+        };
+    }
     let found = codes(src);
     let (ir, said) = build(src);
     if kind == "reads" && !UNBUILT.contains(&text("head")) {

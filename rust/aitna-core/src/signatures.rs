@@ -6,7 +6,8 @@
 
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
-    ARG_HINTS, CONST_NAMES, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, SIGNATURES, WORD_ARGS,
+    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS,
+    SIGNATURES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,6 +39,24 @@ pub(crate) fn signature(head: &str) -> Option<&'static Signature> {
 pub(crate) fn operand_names(head: &str) -> Vec<&'static str> {
     let ops = signature(head).map_or(&[][..], |s| s.operands);
     ops.iter().map(|o| o.trim_end_matches('?')).collect()
+}
+
+/// Does the argument `name` of the built-in `head` go into the mesh (`vocab.builds_mesh`)?
+/// A head that is not built in has only its counts.
+pub(crate) fn builds_mesh_named(head: &str, name: &str) -> bool {
+    TOPOLOGY_ARGS.contains(&name) || signature(head).is_some() && !KEEPS_THE_MESH.contains(&head)
+}
+
+/// Does the operand `i` of the built-in `head` go into the mesh (`vocab.builds_mesh`)? The
+/// subject of a pipe is operand 0. An operand with no name is a shape, and not a size.
+pub(crate) fn builds_mesh_operand(head: &str, i: usize) -> bool {
+    if COUNT_OPERANDS.iter().any(|&(h, n)| h == head && i < n) {
+        return true;
+    }
+    !KEEPS_THE_MESH.contains(&head)
+        && signature(head)
+            .and_then(|s| s.operands.get(i))
+            .is_some_and(|o| !matches!(*o, "" | "*"))
 }
 
 /// A call without its trailing clauses: the head, the arguments, and the clause words.
@@ -146,6 +165,7 @@ pub(crate) fn name_hint(
     modules: &BTreeMap<String, Callable>,
     elsewhere: bool,
     operands: Option<[&str; 2]>,
+    library: &BTreeMap<String, Callable>,
 ) -> String {
     if name == "e" {
         return " — Euler's constant is `euler` / `ℯ` (bare `e` is a free author name; declare it \
@@ -184,6 +204,14 @@ pub(crate) fn name_hint(
     }
     if elsewhere {
         return String::new();
+    }
+    let shelf: Vec<String> = library
+        .iter()
+        .filter(|(_, exports)| exports.contains_key(name))
+        .map(|(m, _)| format!("`import std \"{m}\"` and `{m}.{name}`"))
+        .collect();
+    if !shelf.is_empty() {
+        return format!(" — `{name}` is in the standard library; write {}", shelf.join(" or "));
     }
     let mine = |m: &Callable| -> Vec<String> {
         m.iter().filter(|(k, f)| **f == call && is_typo(name, k)).map(|(k, _)| k.clone()).collect()
@@ -425,6 +453,7 @@ mod tests {
                 &modules,
                 r["elsewhere"].as_bool().unwrap(),
                 r["operands"].as_array().map(|o| [o[0].as_str().unwrap(), o[1].as_str().unwrap()]),
+                &BTreeMap::new(),
             );
             assert_eq!(got, r["text"].as_str().unwrap(), "{r}");
         }

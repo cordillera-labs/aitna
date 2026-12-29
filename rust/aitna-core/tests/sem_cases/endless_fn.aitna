@@ -1,0 +1,2 @@
+fn f(n: Scalar): Scalar = g(n) + 1
+fn g(n: Scalar): Scalar = f(n: n - 1)

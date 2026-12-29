@@ -32,6 +32,14 @@
       }
     },
     {
+      "name": "octopod_strider",
+      "source": "aitna/eval/programs/octopod_strider.aitna",
+      "title": "Octopod strider",
+      "text": "A listening station walks on eight legs, over a turning dial. It is one leg, eight times, and it goes from a low spider to a tall stilt walker.",
+      "alt": "A walking station on eight long legs, with a scanner on top, over a round compass dial.",
+      "view": [-6.5, -8.0, 4.0]
+    },
+    {
       "name": "iris_hatch",
       "source": "aitna/eval/programs/iris_hatch.aitna",
       "title": "Iris hatch",

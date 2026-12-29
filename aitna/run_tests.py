@@ -1967,6 +1967,21 @@ thing = shape {{
   part a = {_layout} of {{ cube(0.1) }}
 }}
 """)
+for _why, _defs in [
+    ("fn", "fn f(n: Scalar): Scalar = f(n: n - 1) + 1"),
+    ("two fns", "fn f(n: Scalar): Scalar = g(n)\nfn g(n: Scalar): Scalar = 2 * f(n)"),
+    ("fn in a block", "fn f(n: Scalar): Scalar = { let k = f(n - 1)\n  result k + 1 }"),
+    ("fn in a pipe", "fn f(x: Solid): Solid = x |> f"),
+    ("shape", "leg = shape {\n  part foot = cube(0.1)\n  part next = leg()\n}"),
+]:
+    NEG[f"E-CONSTR a definition with no end: {_why}"] = (
+        "E-CONSTR", _defs + "\nthing = shape {\n  part slab = cube(1)\n}\n")
+POS["a fn that uses itself under a count can end"] = """
+fn tree(n: count): Group = group([cyl(0.02, 0.2), group([map(count: min(n, 1)) of { i: index -> tree(n - 1) |> move((0, 0, 0.2)) }])])
+thing = shape {
+  part trunk = tree(3)
+}
+"""
 NEG["E-ARG a list beside a value: stops"] = ("E-ARG", """
 let v = [0, 1]
 let e = stops(v, 0.5)
@@ -1996,6 +2011,12 @@ thing = shape {
 NEG["E-UNBUILT a word that no kernel builds"] = ("E-UNBUILT", """
 thing = shape {
   part body = superfrustum(1)
+}
+""")
+
+NEG["E-UNBUILT mesh, which no kernel builds (AF-246)"] = ("E-UNBUILT", """
+thing = shape {
+  part body = mesh(sphere(1))
 }
 """)
 
@@ -2053,6 +2074,22 @@ thing = shape {
   animate k loop
   let h: distance = k * 0.4
   part p = cyl(0.1, h)
+}
+""")
+
+NEG["E-ANIM a named size is geometry too (AF-247)"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop
+  part p = cube(size: k)
+}
+""")
+
+NEG["E-ANIM the size of a piped operator (AF-247)"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.01..0.1 = 0.05
+  animate k loop
+  part p = cube(1) |> offset(k)
 }
 """)
 
@@ -6080,6 +6117,30 @@ rig = shape {
   joint spin_r = spin rotor to:(w.pad @ center) -> a: angle in 0..tau rest: 0
 }
 """
+
+# AF-292: a declared result sort is a fact, and the result of an unannotated fn is unknown.
+# Neither one is a number, so arithmetic must not make a `Scalar` of it.
+for _ret in ("", ": Texture"):
+    for _v in ("0.5 * h(0.1)", "h(0.1) + h(0.2)", "h(0.1) * h(0.2)", "h(0.1) * texture(pattern: noise)"):
+        POS[f"AF-292 {_v} of a fn{_ret}"] = f"""
+fn h(p: Scalar){_ret} = pattern(wave, pitch: p)
+let v: Texture = {_v}
+x = shape {{
+  part body = cube(1)
+  finish body with: material(roughness: smoothstep(v, 0.3, 0.7))
+}}
+"""
+NEG["E-SORT a Texture that a fn returns is not a number (AF-292)"] = ("E-SORT", """
+fn h(): Texture = pattern(wave, pitch: 0.1)
+x = shape { part body = cube(1) ∪ (2 * h()) }
+""")
+NEG["E-TEX-CHANNEL a sum of two fn results on normal (AF-292)"] = ("E-TEX-CHANNEL", """
+fn h(): Texture = pattern(wave, pitch: 0.1)
+x = shape {
+  part body = cube(1)
+  finish body with: material(normal: h() + h())
+}
+""")
 
 
 def _import_tests():

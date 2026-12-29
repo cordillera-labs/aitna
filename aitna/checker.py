@@ -56,10 +56,9 @@ _RESERVED_BIND = {"on", "of", "along", "from", "over", "in", "as", "reversed",
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
 _STAMP_HEADS = vocab.STAMP_HEADS
 
-# heads whose positional args (or topology labels) GENERATE geometry — a value
-# feeding one of these is baked at build time, so it can't be a runtime channel.
+# heads that GENERATE geometry: each positional argument goes into the mesh, also the shape
+# that it is made from. `vocab.builds_mesh` has the rule for every other argument.
 _GEOM_PRIM_HEADS = vocab.GEOM_PRIM_HEADS
-_GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
 # Built-in operator / combinator / selector heads a user CALLS (`hull([…])`, `x |>
 # sweep(…)`, `planar(…) on s`). A CALLABLE binding named after one is E-SHADOW-HEAD
@@ -290,6 +289,9 @@ TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "
 # internal: no message prints it. Absent payload facet = UNRESOLVED. `TexTree`
 # marks a value composed by an operation (`mix`).
 TEX_SCALAR, TEX_COLOUR, TEX_TREE = "TexScalar", "TexColour", "TexTree"
+# A Texture that only its annotation gives, as the result of `fn h(): Texture`. An
+# annotation hides the payload, so the checker must not refuse a product of it (AF-292).
+TEX_OPEN = "TexOpen"
 # The named heads that compose textures (plan §2.0). `*`, `+` and `-` compose
 # them too, as infix operators. The Rust twin is `sem::TEX_OP_HEADS`.
 TEX_OP_HEADS = ("mix", "smoothstep", "clamp", "remap")
@@ -357,6 +359,43 @@ STYLE_PROFILES = {
     "art": {"bevel"},
     "house": {"namedargs", "consts", "annotate", "naming", "magic", "sqrt"},
 }
+
+
+def _needs(e, out: set):
+    """Add to `out` each head that the value of `e` calls every time. A closure and what an
+    `of` stamps can run zero times, so they are not read."""
+    if isinstance(e, A.Closure):
+        return
+    if isinstance(e, A.Call):
+        out.add(e.head)
+        for x in [*e.pos, *e.named.values(), *(v for k, v in e.clause_expr.items() if k != "of")]:
+            _needs(x, out)
+        return
+    if isinstance(e, A.Pipe) and isinstance(e.right, A.Name):
+        out.add(e.right.id)
+    if isinstance(e, A.FnStmt):
+        return
+    for x in vars(e).values():
+        for y in x if isinstance(x, (list, tuple)) else (x,):
+            if isinstance(y, A.Node):
+                _needs(y, out)
+
+
+def _block_names(e) -> set:
+    """Each name that a block inside `e` binds."""
+    out = set()
+    todo = [e]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, (list, tuple)):
+            todo += x
+        elif isinstance(x, dict):
+            todo += x.values()
+        elif isinstance(x, A.Node):
+            if isinstance(x, (A.LetStmt, A.FnStmt)):
+                out.add(x.name)
+            todo += vars(x).values()
+    return out
 
 
 class Checker:
@@ -744,6 +783,7 @@ class Checker:
             elif isinstance(st, A.ExprStmt):
                 self.check_bare(st)
                 self.infer(st.expr)
+        self.check_endless(stmts)
         # record this file's own export surface (top-level let/fn/shape types) so
         # an importer can type its qualified member accesses.
         for st in stmts:
@@ -825,6 +865,8 @@ class Checker:
             return T(SURFACE, PLANAR, ONESIDED, EDGES, CLOSED)
         if srt == PATH:
             return T(PATH, CLOSED, PLANAR, FRAMED)
+        if srt == TEXTURE:
+            return T(TEXTURE, TEX_OPEN)
         if srt in (POINT, FRAME, FRAMESET, GROUP):
             return T(srt)
         if srt in (SCALAR, VEC, BOOL) or srt in NUMERIC:
@@ -1102,7 +1144,7 @@ class Checker:
         # E-BIND (F17): a cond-3 continuation word bound as a name. HARD, and it
         # fires even in libraries — a reserved word is unbindable everywhere, not
         # a stylistic shadow.
-        if name in vocab.UNBUILT:
+        if name in vocab.RESERVED_UNBUILT:
             self.err("E-BIND",
                      f"{kind} '{name}' is a reserved word of the language, for a "
                      f"construct that is not built yet. Rename it (name what it is).", node)
@@ -1789,7 +1831,7 @@ class Checker:
                         for sd in self.shape_defs.values() for st in sd.body)
         two = len(pos) == 2 and all(isinstance(p, A.Name) for p in pos)
         return vocab.name_hint(name, call, scope, modules, elsewhere,
-                               [p.id for p in pos] if two else None)
+                               [p.id for p in pos] if two else None, _modules.std_index())
 
     def suggest_finish_override(self, sd: A.ShapeDef):
         """N-FINISH-OVERRIDE (notice): two `finish` statements with the IDENTICAL
@@ -3379,6 +3421,13 @@ class Checker:
         for c in self._child_nodes(node):
             yield from self._walk_calls(c)
 
+    def _piped_calls(self, node):
+        """The ids of the calls on the right of a pipe: their subject is not in `pos`."""
+        if isinstance(node, A.Pipe):
+            yield id(node.right)
+        for c in self._child_nodes(node):
+            yield from self._piped_calls(c)
+
     def _first_geom_use(self, sd: A.ShapeDef, tainted: set):
         roots = []
         for s in sd.body:
@@ -3387,13 +3436,17 @@ class Checker:
             elif isinstance(s, A.JointStmt) and s.dof_expr is not None:
                 roots.append(s.dof_expr)
         for root in roots:
+            piped = set(self._piped_calls(root))
             for call in self._walk_calls(root):
-                geom = []
-                if self._is_geom_prim_head(call.head):
+                h = call.head
+                own = self._head_shadowed(h)            # a head of the file: only its counts are known
+                geom = [v for k, v in call.named.items()
+                        if vocab.builds_mesh("" if own else h, k)]
+                if self._is_geom_prim_head(h):
                     geom += call.pos
-                for k in _GEOM_TOPO_LABELS:
-                    if k in call.named:
-                        geom.append(call.named[k])
+                elif not own:
+                    geom += [p for i, p in enumerate(call.pos, id(call) in piped)
+                             if vocab.builds_mesh(h, i)]
                 if any(self._refs_any(g, tainted) for g in geom):
                     return call.head
         return None
@@ -4971,6 +5024,49 @@ class Checker:
                          st)
 
     # ---- value-binding cycle detection ----
+    def check_endless(self, stmts: List[A.Node]):
+        """E-CONSTR for a `fn` or a shape that needs its own value each time (AF-118). The
+        language has no conditional, but a stamp can make zero copies, so a use under a
+        closure or an `of` can end. Those are not read here (`vocab.MAX_NESTED` stops
+        them when they do not)."""
+        def report(kind, nodes, uses):
+            # `nodes`: name -> statement; `uses`: name -> the names that it needs
+            reach = {}
+            for n in nodes:
+                seen, todo = set(), list(uses[n])
+                while todo:
+                    m = todo.pop()
+                    if m in nodes and m not in seen:
+                        seen.add(m)
+                        todo += uses[m]
+                reach[n] = seen
+            told = set()
+            for n, st in nodes.items():
+                if n in reach[n] and n not in told:
+                    told |= {m for m in reach[n] if n in reach[m]}     # one for each ring
+                    self.err("E-CONSTR", vocab.endless_msg(kind, n), st)
+
+        def fns(body):
+            nodes = {st.name: st for st in body if isinstance(st, A.FnStmt)}
+            uses = {}
+            for n, st in nodes.items():
+                uses[n] = set()
+                _needs(st.body, uses[n])
+                # a parameter or a block local with the name hides the `fn`
+                uses[n] -= {p for p, _ in st.params} | _block_names(st.body)
+            report("fn", nodes, uses)
+
+        fns(stmts)
+        shapes = {st.name: st for st in stmts if isinstance(st, A.ShapeDef)}
+        uses = {}
+        for n, sd in shapes.items():
+            fns(sd.body)
+            uses[n] = set()
+            for st in sd.body:
+                if isinstance(st, A.PartStmt):
+                    _needs(st.expr, uses[n])
+        report("shape", shapes, uses)
+
     def check_binding_cycles(self, sd: A.ShapeDef):
         # All value-producing bindings share one namespace in the evaluator's defmap
         # (§11/§12): let / part / surface. A reference resolves to the binding of that
@@ -5642,6 +5738,10 @@ class Checker:
                 return T(VEC)
             if lt.sort in NUMERIC and rt.sort in NUMERIC:
                 return T(_units.kind_join(e.op, lt.sort, rt.sort))
+            # an unknown operand gives an unknown result: it can be a Vec or a
+            # Texture, and `Scalar` was a guess that the next check read as a fact
+            if (all(t.sort == "Any" or t.sort in NUMERIC for t in (lt, rt))):
+                return ANY
             return T(SCALAR)
         return ANY
 
@@ -5710,11 +5810,15 @@ class Checker:
             self.err("E-SORT", f"'{op}' combines a Texture with {other} — a texture "
                      f"operand is a Texture, a number or a colour (r,g,b)", node)
             return T(TEXTURE)
+        opened = [TEX_OPEN] if any(t.sort == "Any" or TEX_OPEN in t.facets
+                                   for t in (lt, rt)) else []
         if op == "*":
             if lp == TEX_SCALAR:
                 res = rp
             elif rp == TEX_SCALAR:
                 res = lp
+            elif opened:
+                res = None
             else:
                 self.err("E-SORT",
                          "'*' on textures needs one SCALAR factor — a number, a "
@@ -5732,7 +5836,7 @@ class Checker:
                          f"colour (g, g, g)", node)
                 return T(TEXTURE, TEX_TREE)
             res = self._tex_sum_payload(lp, rp)
-        return T(TEXTURE, TEX_TREE, *([res] if res else []))
+        return T(TEXTURE, TEX_TREE, *([res] if res else opened))
 
     def _inf_range_arith(self, e: A.Bin, lt: Type, rt: Type, lr: bool, rr: bool) -> Type:
         """`+ - * /` where at least one operand is a Range (§3.6). Endpoint-wise:

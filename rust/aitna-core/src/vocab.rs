@@ -58,6 +58,30 @@ pub fn hash01(args: &[f64]) -> f64 {
 /// the process ended.
 pub const MAX_COPIES: usize = 10_000;
 
+/// The most definitions that one evaluation is inside at one time: a `let`, a `param`, a
+/// `part`, the body of a `fn` and an instance each count as one. The reference holds the
+/// same value (`vocab.MAX_NESTED`). The deepest corpus program has fewer than 20.
+/// Without a limit a `fn` that calls itself ended the process with a stack overflow.
+pub const MAX_NESTED: usize = 256;
+
+/// The refusal of an evaluation that is over [`MAX_NESTED`] (`vocab.TOO_NESTED`).
+pub const TOO_NESTED: &str = "E-CONSTR: the evaluation is inside more than 256 definitions — a `fn` or \
+                              a shape uses itself with no end, or a chain of `let`s is too long";
+
+/// The refusal of an evaluation that is within [`MAX_NESTED`] and needs more stack than
+/// this build has: its expressions are too large.
+pub const TOO_LARGE: &str = "E-CONSTR: the evaluation needs more memory for its nested definitions than \
+                             this program has — make the chain of `fn`s and `let`s shorter";
+
+/// The E-CONSTR message for a `fn` or a shape whose value needs itself each time
+/// (`vocab.endless_msg`).
+pub fn endless_msg(kind: &str, name: &str) -> String {
+    format!(
+        "`{kind} {name}` needs its own value each time, directly or through another {kind}, \
+         so it has no end — a copy that stops is under a count: `map(count: min(n, 1)) of {{ … }}`"
+    )
+}
+
 /// One count argument of a head: its name, its positional slot and its default.
 pub type CopyCount = (&'static str, Option<usize>, f64);
 
@@ -117,8 +141,14 @@ pub const MIXED_CYCLE: &str = "`of [ … ]` has a shape and plain geometry in on
                                and list `stud`";
 
 /// The words of the language that NO kernel builds, each with the spelling to use now
-/// (`vocab.py::UNBUILT`). A use is E-UNBUILT, and a binding of the name is E-BIND.
-pub const UNBUILT: &[(&str, &str)] = &[("superfrustum", "`cone`, `loft([...])` or `hull`")];
+/// (`vocab.py::UNBUILT`). A use is E-UNBUILT, and a binding of a [`RESERVED_UNBUILT`] name is E-BIND.
+pub const UNBUILT: &[(&str, &str)] = &[
+    ("superfrustum", "`cone`, `loft([...])` or `hull`"),
+    ("mesh", "the solid itself"),
+];
+
+/// The ones that no binding can take (`vocab.py::RESERVED_UNBUILT`); a `let mesh = …` is legal.
+pub const RESERVED_UNBUILT: &[&str] = &["superfrustum"];
 
 /// The E-UNBUILT text of `head`, or `None` for a word that is not in [`UNBUILT`]
 /// (`vocab.py::unbuilt_error`).
