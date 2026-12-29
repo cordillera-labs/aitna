@@ -40,4 +40,4 @@ build-backend = "setuptools.build_meta"
 include = ["aitna*"]
 
 [tool.setuptools.package-data]
-aitna = ["assets/**/*.aitna", "gallery/*.aitna", "eval/**/*.aitna", "golden/**/*.json"]
+aitna = ["assets/**/*.aitna", "std/*.aitna", "gallery/*.aitna", "eval/**/*.aitna", "golden/**/*.json"]

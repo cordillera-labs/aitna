@@ -17,6 +17,9 @@ second kernel. It compares two programs of ONE kernel:
       (X @ a..b) @ t = X @ (a + (b − a)·t)    pieces compose
       C(X) builds  ⇒  C(X @ a..b) builds      a piece is the same kind of thing
 
+  SPELLING. The call form of an operator is its sign, on each sort that the sign accepts:
+      union(X, Y, Z)  =  X ∪ Y ∪ Z            the wires are equal, source locations aside
+
 `CASES` has one entry for each sort that a transform accepts, in the consumers that read
 that sort. The numbers and the motions come from a seed. Each program must also be
 ACCEPTED and BUILT, so a case that a kernel skips is red.
@@ -289,11 +292,12 @@ CASES = (
 @dataclasses.dataclass
 class Pieces:
     """Two bodies that denote the same thing. `built` true: the second one must only be
-    accepted and built whenever the first one is."""
+    accepted and built whenever the first one is. `exact` true: the wires must be equal."""
     name: str
     left: str
     right: str
     built: bool = False
+    exact: bool = False
 
 
 # a consumer of each sort that has a length or a chart; `{X}` is the value
@@ -352,8 +356,41 @@ def _pieces():
                      seat.replace("{X}", f"(({x} @ (0.2..0.7, 0.4..0.9)) @ (0.2, 0.5))"))
 
 
-PIECES = list(_pieces())
+_SPELL = {"union": "∪", "difference": "∖", "intersect": "∩"}
+_OPERANDS = {
+    "Solid": ("part p = {X}", ("cube({a})", "sphere({a})", "cyl(0.2, {b})")),
+    "Surface": ("part p = ({X}) |> extrude(0.1)",
+                ("quad({a}, {b})", "disc(0.3)", "(quad(0.2, 0.2) |> move((0.1, 0, 0)))")),
+    "Path, a selector": (
+        "let s: Solid = box((0, 0, 0), ({a}, {b}, 1))\npart p = s |> bevel({X}, radius: 0.02)",
+        ("∂ (planar(normal: (0, 0, 1)) on s)", "∂ (planar(normal: (1, 0, 0)) on s)")),
+}
+
+
+def _spellings():
+    for sort, (body, xs) in _OPERANDS.items():
+        for word, sign in _SPELL.items():
+            if sort.startswith("Path") and word != "intersect":
+                continue
+            for n in range(2, len(xs) + 1):
+                want = body.replace("{X}", f" {sign} ".join(xs[:n]))
+                forms = {"call": f"{word}({', '.join(xs[:n])})",
+                         "pipe": f"({xs[0]} |> {word}({', '.join(xs[1:n])}))"}
+                for k, x in forms.items():
+                    yield Pieces(f"{sort}: {word} of {n}, the {k} form", want,
+                                 body.replace("{X}", x), exact=True)
+
+
+    body, (x, _) = _OPERANDS["Path, a selector"]
+    for k, form in (("call", "boundary({})"), ("pipe", "(({}) |> boundary())")):
+        yield Pieces(f"Surface: boundary, the {k} form", body.replace("{X}", x),
+                     body.replace("{X}", form.replace("{}", x.removeprefix("∂ "))), exact=True)
+
+
+PIECES = [*_pieces(), *_spellings()]
 for _p in PIECES:
+    if _p.exact:
+        continue
     if "@ (" in _p.name:
         if _p.name in ("quad @ (0..1, 0..1): extrude", "quad @ (0..1, 0..1): offset"):
             KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PATCH_GEOMETRY
@@ -414,10 +451,19 @@ def rust_wire(env: dict | None) -> dict | str:
     return wire["skips"][0] if wire["skips"] else wire
 
 
+def _no_refs(v):
+    """A wire without its source locations and the name of its file."""
+    if isinstance(v, dict):
+        return {k: _no_refs(x) for k, x in v.items() if k != "source" and not k.endswith("source_ref")}
+    return [_no_refs(x) for x in v] if isinstance(v, list) else v
+
+
 def judge(case, base, moved, mat) -> str | None:
     for w in (base, moved):
         if isinstance(w, str):
             return w
+    if isinstance(case, Pieces) and case.exact:
+        return None if _no_refs(base) == _no_refs(moved) else "the two wires differ"
     if isinstance(case, Pieces):
         return None if case.built else difference(denoted(base), denoted(moved))
     return difference(posed(mat, denoted(base), case.parts, case.turns), denoted(moved))

@@ -363,7 +363,6 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'volume'): _BEV_R1,
     # `dish__pedestal` components/euler/volume (_BEV_R2) went stale 2026-10-19
     # with the single-rounding realizer change; the three pins are deleted.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'probe_dist'): _BEV_R2,
