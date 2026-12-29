@@ -295,3 +295,62 @@ fn timings_flag_writes_a_record_and_keeps_the_output() {
         "the CLI removes PATH.reached once the record is written"
     );
 }
+
+/// glTF has no field for a clip that plays one time (AF-174). So the `once` channels get
+/// their own clip with a mark in `extras`, and the channels that repeat keep `loop`.
+#[test]
+fn a_once_channel_gets_a_clip_that_says_so() {
+    let dir = std::env::temp_dir().join(format!("aitna-once-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rail = "slide {p} to:segment((0, 0, 0), (0, 0, 1)) -> {d}: distance in 0..1 rest: 0";
+    let joint = |j: &str, p: &str, d: &str| {
+        format!("  joint {j} = {}\n", rail.replace("{p}", p).replace("{d}", d))
+    };
+    let base = format!(
+        "s = shape {{\n  part a = cube(0.2)\n  part b = cube(0.2) |> move((1, 0, 0))\n  \
+         part c = cube(0.2) |> move((2, 0, 0))\n{}{}{}",
+        joint("j", "a", "t"),
+        joint("k", "b", "u"),
+        joint("m", "c", "v")
+    );
+    let export = |modes: [&str; 3]| {
+        let (src, out) = (dir.join("s.aitna"), dir.join("s.glb"));
+        let anim = format!(
+            "  animate j {} period: 2\n  animate k {} period: 3\n  animate m {} period: 5\n}}\n",
+            modes[0], modes[1], modes[2]
+        );
+        std::fs::write(&src, format!("{base}{anim}")).unwrap();
+        let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .expect("launch aitna");
+        assert!(r.status.success());
+        let doc = glb_json(&std::fs::read(&out).unwrap()).0;
+        let clips: Vec<(String, bool, usize, f64)> = doc["animations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                let input = a["samplers"][0]["input"].as_u64().unwrap() as usize;
+                (
+                    a["name"].as_str().unwrap().to_string(),
+                    a["extras"]["aitna_playback"] == "once",
+                    a["channels"].as_array().unwrap().len(),
+                    doc["accessors"][input]["max"][0].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        (clips, String::from_utf8_lossy(&r.stderr).contains("I-ANIM-ONCE"))
+    };
+    let (clips, note) = export(["once", "once", "pingpong"]);
+    // the `once` clip ends with its longest channel, and not at the lcm of the periods
+    assert_eq!(clips, vec![("loop".into(), false, 1, 5.0), ("once".into(), true, 2, 3.0)]);
+    assert!(note);
+    let (clips, note) = export(["pingpong", "loop", "pingpong"]);
+    assert_eq!(clips, vec![("loop".into(), false, 3, 30.0)]);
+    assert!(!note);
+    std::fs::remove_dir_all(dir).unwrap();
+}

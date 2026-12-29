@@ -283,8 +283,10 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             THE TUBE MUST FIT THE BEND: a closed profile wider than the rail's turn radius folds the tube through
             itself, and the realizer REFUSES it (the message prints the rail's tightest turn radius). Widen the bend
             or narrow the profile — a `catmull` through tight control points turns much harder than it looks.
-fill      fill(circle(r)) · fill(rect(w, h))   the flat region in a closed Path, e.g. the one that a rail uses. A closed
-            `polyline`/`catmull` is E-CAP today. For a FREEFORM plate use `polygon([…points])`, with `|> round(r)` for soft corners.
+fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a
+            `polyline`/`catmull` that repeats its first point at the end. So ONE curve gives the plate and its rim:
+              let outline: Path = catmull([a, b, c, d, a])
+              part plate = fill(outline) |> extrude(0.02)      part rim = sweep(disc(0.005)) along (outline)
 offset    gear2d |> offset(-0.02)              Solid→Solid (Minkowski) / Surface→Surface (NOT field-gated):
             flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its FRONT normal (parallel surface):
             a positive `d` moves to the front, a negative `d` to the back
@@ -1899,7 +1901,8 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   # 0.5 cycles/sec, o
   give ONE, not both. Omit and a `loop`/`pingpong` channel gets 1 s/cycle
   (`rigmath.DEFAULT_PERIOD`) at export — a number your program never chose;
   `W-ANIM-PERIOD` says so and how to silence it (declare `period:`). A `once`
-  channel never gets this notice — it plays its domain once regardless. With
+  channel never gets this notice — it plays its domain once regardless. In a GLB the `once`
+  channels are a clip of their own, `once`, that the player must not repeat (its `extras` say so). With
   SEVERAL animated
   channels the loop spans the lcm of their periods, so channels at different
   periods run at their real relative rates and PRECESS against each other (a slow

@@ -2721,3 +2721,10 @@ tapered body).
 - The `rand` example passed a `hash` as the index. Two authors stopped at it.
 - Four authors put the front of the model on `-Y`. The text now says that previews show `+Y`.
 - `inset` gives raised bars, and its `size` is in metres.
+
+### Where the assets are
+
+The two invalid tops are in `eval-rounds/r53/`. So are `cross_section_exhibit`,
+`armoured_cargo_crate` and `workshop_fuel_locker`: they are valid, but the Rust kernel does not
+build `section`, mapped `faces` and `inset`. They move to the corpus when it does.
+`ergonomic_saw_grip` is there too: it is valid, and it does not look like a handle.

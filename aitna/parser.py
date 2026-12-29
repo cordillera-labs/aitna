@@ -1069,4 +1069,4 @@ class Parser:
 
 def parse(src: str) -> List[A.Node]:
     stmts = Parser(lex(src)).parse_program()
-    return level.mark(stmts) if "hull" in src else stmts
+    return level.mark(stmts) if "hull" in src or "fill" in src else stmts

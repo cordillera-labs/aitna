@@ -342,7 +342,7 @@ sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
                   a TUBE whose skin folds through itself is REFUSED at realize
                   (the self-crossing side-condition below this block)
-fill     : Path{Closed,Planar} → Surface{Planar,OneSided,Edges}
+fill     : Path (closed, in one plane) → Surface{Planar,OneSided,Edges}
          | Surface{Closed}     → Solid{Field,Faces,Edges}
 
 ∂ / boundary : Solid → Surface{Closed} | Surface → Path{Closed}
@@ -596,6 +596,13 @@ boolean, the bounds, the chart, `∂` and the shading normal. `loft.section` and
 - The canonical mesh of the region gives an arc its part of the 48 steps of a whole circle,
   and at least 2. A loft keeps its own count (above).
 
+**`fill` of a path.** The region that a closed path in one plane bounds. A path is CLOSED when its
+last point is its first point, by 1e-9 of its size, and it is in one plane by 1e-6 of its size
+(§3.6). The checker refuses a path that the text shows open: a `segment`, an `elbow`, an `arc` with
+two number angles that do not make a turn, one edge of a solid, and a `polyline` or `catmull` whose first and last
+points have different numbers. The build refuses every other open path, and a path that is not in
+one plane. Both are `E-CAP`.
+
 **A sheet op grows along the front.** `thicken(t)`, `extrude(t)` on a sheet, `offset(d)` of
 a curved sheet and `shell(t)` of a sheet move the surface along its front normal `∂p₁ × ∂p₂`
 by the signed value: a POSITIVE value grows to the front, a NEGATIVE value grows to the back.
@@ -603,6 +610,14 @@ A backend that winds a sheet against its front breaks this rule. The revolve rea
 open lathe `θ̂ × ∂meridian`, whatever the sign of the sweep angle, because `p₁` is the
 right-hand angle about +Z. A CLOSED surface of revolution winds OUTWARD instead (the front of a
 closed solid is its outside). Ruled by Alex, 2026-10-21: inward is a negative value.
+
+**`.front` and `.back` of a slab.** A slab is a sheet that `thicken`, `extrude` or `shell` gave
+a thickness. `X.front` is the part of the boundary of `X` whose outward normal agrees with the
+front normal of the SHEET at the nearest point of the sheet, and `X.back` is the part whose
+normal is opposite. The limit is 60°, and the rim has no side. Every transform moves the sheet
+and the slab together, so a turn or a move never changes a side, and a reflection carries each
+side to its image. A `bevel`, an `offset` and a cut keep the sides of what is left. The world
+axes have no part in this rule. A bare sheet is one face, and `.front` and `.back` both name it.
 
 `OneSided` asserts orientation + this chosen side, NOT pointwise normal regularity:
 the normal *vector* degenerates at isolated singular points (a `revolve` generatrix

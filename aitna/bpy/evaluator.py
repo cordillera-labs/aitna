@@ -3235,7 +3235,7 @@ class Env:
             d = float(self.eval(call.pos[0])) if call.pos else 0.0
             return G.Offset(subj, d)
         if h == "fill":
-            return subj
+            return self._fill(subj)
         if h == "weld":
             return self._call_weld_value(subj, call)
         if h == "smoothmin":
@@ -3437,7 +3437,23 @@ class Env:
         return G.Bridge(self.eval(n.pos[0]), self.eval(n.pos[1]))
 
     def _call_fill(self, n: A.Call):
-        return G.Fill(self.eval(n.pos[0]))
+        return self._fill(self.eval(n.pos[0]))
+
+    def _fill(self, v):
+        """The region in a closed path that lies in one plane."""
+        if isinstance(v, tuple) and v and v[0] == "segment":
+            raise EvalError(f"E-CAP: {_vocab.FILL_OPEN}")
+        base = v
+        while isinstance(base, G.Xf):
+            base = base.child
+        pts = _hull.flat_points(v) if isinstance(base, G.Path) else None
+        if pts:
+            dim, size, _n = _hull.span(pts)
+            if math.dist(pts[0], pts[-1]) > 1e-9 * size:
+                raise EvalError(f"E-CAP: {_vocab.FILL_OPEN}")
+            if dim == 3:
+                raise EvalError(f"E-CAP: {_vocab.FILL_BENT}")
+        return G.Fill(v)
 
     def _call_skin(self, n: A.Call):
         # `skin [p0, p1, …]` (a list) or `skin p0 p1 …` (variadic) → the profiles to
@@ -4648,7 +4664,8 @@ class Env:
         host_ast = n.clause_expr["on"]
         host = self.eval(host_ast)
         # classify by evaluating the body at index 0 (index bound so `of { i -> … }` works)
-        probe = body_at(0)
+        with _irec.suspended():          # the probe is no copy, so it leaves no record
+            probe = body_at(0)
         if isinstance(probe, ChartedMark):
             raise EvalError(
                 "a mark inside a `<layout> on S of {…}` distribution must NOT carry "

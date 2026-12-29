@@ -9272,8 +9272,17 @@ impl Sem {
             "fill" => {
                 let subj = self.parg(pos, 0);
                 if subj.sort == PATH {
-                    if !(subj.has(CLOSED) && subj.has(PLANAR)) {
-                        self.err("E-CAP", "fill of a Path needs Closed+Planar".into());
+                    // the text can show an open path, and an edge of a solid is one; the
+                    // build refuses the others
+                    if pos.first().is_some_and(|p| p.open_path.get())
+                        || (subj.has(INCIDENT) && !subj.has(CLOSED))
+                    {
+                        self.err(
+                            "E-CAP",
+                            "`fill` needs a closed path, and the last point of this one is not \
+                             its first point. Repeat the first point at the end of the list"
+                                .into(),
+                        );
                     }
                     t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                 } else if subj.sort == SURFACE {

@@ -5703,6 +5703,23 @@ def test_hull():
             ok(f"hull: {e} is refused", str(exc) == text, str(exc))
 
 
+def test_fill():
+    """`fill` takes a closed path in one plane (op-sem §3.4)."""
+    from .. import vocab as V
+    ring = "[(1, 0, 0), (0, 1, 0), (-1, 0, 0), (1, 0, 0)]"
+    for e in (f"fill(catmull({ring}))", f"polyline({ring}) |> fill", "fill(∂ (disc(1)))",
+              f"fill(polyline({ring}) |> rotx(1))", "circle(1) |> fill"):
+        ok(f"fill: {e}", type(_loft_value(e)).__name__ == "Fill")
+    for e, text in (("polyline([(1, 0, 0), (0, 1, 0), (1, 0.1, 0)])", V.FILL_OPEN),
+                    ("segment((0, 0, 0), (1, 0, 0))", V.FILL_OPEN),
+                    ("polyline([(1, 0, 0), (0, 1, 0), (-1, 0, 1), (0, -1, 0), (1, 0, 0)])", V.FILL_BENT)):
+        try:
+            _loft_value(f"fill({e})")
+            ok(f"fill: {e} is refused", False)
+        except E.EvalError as exc:
+            ok(f"fill: {e} is refused", str(exc) == f"E-CAP: {text}", str(exc))
+
+
 def test_region_round():
     """`round(r)` of a flat region: the readers in the evaluator (op-sem §3.4, "Rounded
     corners"). `test_geo.py` measures the meshes."""
@@ -7603,6 +7620,7 @@ CASES = (
     test_loft_through,
     test_loft_sections,
     test_hull,
+    test_fill,
     test_region_round,
     test_path_pieces,
     test_exact_curve,

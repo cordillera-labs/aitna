@@ -1412,17 +1412,26 @@ def _polys_from_geo_proximity(obj, geo, bdir=None):
     return out
 
 
-def _polys_side(obj, which):
-    """A `double_sided`/slab front or back face group. The slab is thin along one
-    axis; split its broad faces by sign on that axis (front = +, back = −). An
-    approximation (no provenance from Solidify), but stable for flat panels. A bare
-    (un-thickened) double_sided is a SINGLE face shown both ways — if the requested
-    side has no distinct geometry, fall back to that one face so it still paints."""
+def _polys_side(obj, which, geo=None):
+    """The faces of the front or the back of a slab: `.front` and `.back` (op-sem §3.4).
+
+    A slab is a sheet that `thicken`, `extrude` or `shell` gave a thickness. A face is on
+    the front when its normal agrees with the front normal of the SHEET at the nearest
+    point, and on the back when it is opposite. The sheet carries every transform of the
+    slab, so a turn never changes the answer. `select::side` is the Rust twin.
+
+    A value with no slab in it keeps a rule of thumb: the sign of the world normal on the
+    thin axis. A bare sheet is one face for both sides."""
+    front = which == "front"
+    sheet = R.slab_sheet(geo) if geo is not None else None
+    if sheet is not None:
+        want = 0.5 if front else -0.5
+        return {p.index for p in obj.data.polygons
+                if (p.normal.dot(sheet(p.center)) - want) * want > 0}
     sums = [sum(p.area * abs(p.normal[k]) for p in obj.data.polygons) for k in range(3)]
     ax = sums.index(max(sums)) if any(sums) else 2
-    want_pos = which == "front"
     sel = {p.index for p in obj.data.polygons
-           if abs(p.normal[ax]) > 0.5 and (p.normal[ax] >= 0) == want_pos}
+           if abs(p.normal[ax]) > 0.5 and (p.normal[ax] >= 0) == front}
     if sel:
         return sel
     # no faces on this side → a thin sheet with one face; paint the broad face(s).
@@ -1590,13 +1599,14 @@ def _bake_chart_uv(ob, idxs, sel, kind):
         return False
 
 
-def apply_finishes(objs, finishes, bdir=None, skip=None):
+def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
     """Assign materials per the finish manifest. Default clay first, then finishes in
     specificity order (all < part < side < region) so a more-specific finish wins on
     its faces. Part-level finishes recolour the whole object; side/region finishes
     resolve to a face set (normal / curved-face / boolean-provenance / slab-side) and
     paint only those polygons via an extra material slot. `skip` names parts already
-    coloured per-element by a cycling list (realize_parts) — leave them untouched."""
+    coloured per-element by a cycling list (realize_parts) — leave them untouched.
+    `geos` maps a part name to its value: `.front` reads the sheet of the slab there."""
     _FINISH_MAT_CACHE.clear()
     _DECAL_MAT_CACHE.clear()
     FINISH_MISS.clear()      # region finishes that resolved to zero faces (W-FINISH-EMPTY)
@@ -1693,7 +1703,8 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
         ambiguous = 0            # `planar` faces that split into >1 disjoint component
         chart_mat = None         # built lazily on first successful uv:chart bake
         for ob in targets:
-            idxs = (_polys_side(ob, f.target[2]) if kind == "side"
+            idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
+                    if kind == "side"
                     else _select_polys(ob, f.target[2], bdir))
             if not idxs:
                 continue
@@ -1869,7 +1880,8 @@ def build(nodes, params):
                            out_cycle_mats=cyc_mats)
     rest = [f for f in finishes
             if not (f.cycle and f.target[0] == "part" and f.target[1] in group_parts)]
-    fin_mat, _fin_miss = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
+    fin_mat, _fin_miss = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join),
+                                         geos=dict(parts))
     # The SOLID bakes (`bake.py`): one atlas per material over every polygon that
     # carries it, now that every finish has painted. A Workbench render shows the
     # flat base colour only, so it skips the pixels (`bake.ALWAYS` forces them).

@@ -25,6 +25,8 @@ const FLAT: &[&str] = &[
 ];
 /// Ops that keep a flat shape in its plane, whatever their settings are.
 const KEEP: &[&str] = &["rotz", "round", "bevel", "offset", "double_sided", "fill"];
+/// Transforms: they keep the two ends of a path together or apart.
+const MOVES: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "scale"];
 const BUNDLE: &[&str] = &["group", "weld", "fuse", "hull"];
 /// Nodes that one `hull` may read.
 const BUDGET: usize = 20000;
@@ -312,6 +314,46 @@ impl Reader {
         }
         Some(self.level(body, env, depth + 1)? + shift)
     }
+
+    /// Does the text show that the ends of a path are apart?
+    fn is_open(&mut self, e: &Expr, env: &Env, depth: usize) -> bool {
+        if !self.spend(depth) {
+            return false;
+        }
+        let (e, env) = self.follow(e, env);
+        let (h, pos) = match &e.kind {
+            ExprKind::Pipe(l, r) => {
+                let head = if let ExprKind::Call { head, .. } = &r.kind { head } else { r };
+                return matches!(&head.kind, ExprKind::Name(h) if MOVES.contains(&h.as_str()))
+                    && self.is_open(l, &env, depth + 1);
+            }
+            ExprKind::Call { head, pos, .. } => match &head.kind {
+                ExprKind::Name(h) if find(&env, h).is_none() => (h.as_str(), pos),
+                _ => return false,
+            },
+            _ => return false,
+        };
+        match (h, &pos[..]) {
+            ("segment" | "elbow", _) => true,
+            ("arc", [_, _, a, b]) => {
+                let (a, b) = (self.number(a, &env, depth + 1), self.number(b, &env, depth + 1));
+                matches!((a, b), (Some(a), Some(b))
+                    if ((b - a).abs() - std::f64::consts::TAU).abs() > 1e-6)
+            }
+            ("polyline" | "catmull", [Expr { kind: ExprKind::List(xs), .. }]) if xs.len() > 1 => {
+                let (p, pf) = self.follow(&xs[0], &env);
+                let (q, qf) = self.follow(&xs[xs.len() - 1], &env);
+                let (ExprKind::Vec(p), ExprKind::Vec(q)) = (&p.kind, &q.kind) else {
+                    return false;
+                };
+                p.iter().zip(q).any(|(x, y)| {
+                    let (a, b) = (self.number(x, &pf, depth + 1), self.number(y, &qf, depth + 1));
+                    matches!((a, b), (Some(a), Some(b)) if (a - b).abs() > 1e-9)
+                })
+            }
+            _ => false,
+        }
+    }
 }
 
 /// The mark is on the first operand, and it holds for all of them.
@@ -327,8 +369,20 @@ fn set(operands: &[&Expr], args: &[(String, Expr)], env: &Env) {
     );
 }
 
-/// Find every `hull` below `e`, with the scopes that are open there.
+/// Find every `hull` and `fill` below `e`, with the scopes that are open there.
 fn visit<'a>(e: &'a Expr, env: &Env<'a>) {
+    let is_fill = |h: &Expr| matches!(&h.kind, ExprKind::Name(n) if n == "fill");
+    let path = match &e.kind {
+        ExprKind::Pipe(l, r) => match &r.kind {
+            ExprKind::Call { head, .. } => is_fill(head).then_some(&**l),
+            _ => is_fill(r).then_some(&**l),
+        },
+        ExprKind::Call { head, pos, .. } if is_fill(head) => pos.first(),
+        _ => None,
+    };
+    if let Some(p) = path {
+        p.open_path.set(Reader { left: BUDGET }.is_open(p, env, 0));
+    }
     let is_hull = |h: &Expr| matches!(&h.kind, ExprKind::Name(n) if n == "hull");
     match &e.kind {
         ExprKind::Closure { params, body } => return visit_block(body, &binders(params, env)),

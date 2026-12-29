@@ -833,6 +833,21 @@ BOUNDARY = [
     # `bevel` of a flat region has no effect (AF-95)
     ("bevel_flat_region", "d = quad(1) |> bevel(0.1) |> extrude(0.1)\n", "W-BEVEL-FLAT"),
     # `hull(a, b)` is `hull([a, b])` (AF-94)
+    ("fill_closed_catmull",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(catmull([a, (0, 1, 0), (-1, 0, 0), a])) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("fill_rim_of_a_disc",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(∂ (disc(1))) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("fill_ends_from_a_param",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(polyline([a, (0, 1, 0), (1, w, 0)])) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("fill_open_polyline",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = fill(polyline([a, (0, 1, 0), (-1, 0, 0)])) |> extrude(0.1)\n}\n", "E-CAP"),
+    ("fill_segment_in_a_pipe",
+     "s = shape {\n  param w: distance in 0..2 = 0\n  let a = (1, 0, 0)\n"
+     "  part p = segment(a, (0, 0, 0)) |> fill |> extrude(0.1)\n}\n", "E-CAP"),
     ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "CLEAN"),
     ("hull_no_args", "d = hull()\n", "E-ARG"),
     # `hull` (op-sem §3.6): the text decides between a flat region and a solid, and a

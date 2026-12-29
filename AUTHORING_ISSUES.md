@@ -3473,7 +3473,9 @@ Until then, scale the profile and write the distance.
 
 **Kind:** Rust realizer, SILENT · found in the rebuild of `night_runner` (2026-12-28)
 
-**STATUS — OPEN, untriaged.** Not checked in the Blender reference.
+**STATUS — FIXED (2026-12-28), with AF-171.** The whole front of the panel gets the paint: 2.91 m².
+The front of `loft([a, b, …])` is `∂p₁ × ∂p₂`. For the ribs below it looks DOWN, so the outer skin
+is `hood.back`.
 
 ```
 x = shape {
@@ -3930,7 +3932,8 @@ it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
 
 **Kind:** silent wrong output, both kernels · found in eval round r53, `festival_banner` (2026-12-28)
 
-**STATUS — OPEN, untriaged.** AF-81 is the same reader on a curved slab.
+**STATUS — FIXED (2026-12-28).** Both kernels now read the side from the sheet of the slab (op-sem
+§3.4). The text below is the state before the fix.
 
 ```
 x = shape {
@@ -3951,7 +3954,8 @@ colour toward the street, and the check, the build and the review are silent.
 
 **Kind:** the checker refuses what the reference builds · found in r53 by two of two authors (2026-12-28)
 
-**STATUS — OPEN, untriaged.** The cheatsheet states the limit.
+**STATUS — FIXED in both checkers and in the Blender build (2026-12-28).** The Rust kernel does not
+build `fill` yet. The text below is the state before the fix. `path |> fill` also gave no mesh.
 
 `fill(catmull([a, …, a]))`, `fill(polyline([a, …, a]))` and `fill(∂ (disc(0.5)))` are `E-CAP` ("needs
 Closed+Planar"). `circle` and `rect` pass, and for those `disc` and `quad` are shorter. The Blender
@@ -3974,8 +3978,11 @@ closed `catmull` rails.
 
 **Kind:** lost statement in the export · found in r53 on `escape_pod_hatch` (2026-12-28)
 
-**STATUS — OPEN, untriaged.** All channels go into one clip with the name `loop`, and nothing in the
-file says that some are `once`. A player that repeats clips closes the hatch in one frame every 4 s.
+**STATUS — FIXED in the Rust export (2026-12-28).** The rule is in `spec/aitna_asset_ir.md`, "Baked
+animation". `aitna/bpy/export.py` and a `once` channel of a material still have one clip and no mark.
+The text below is the state before the fix.
+
+All channels went into one clip with the name `loop`, and nothing in the file said that some were `once`. A player that repeats clips closes the hatch in one frame every 4 s.
 glTF has no such flag. **Proposed fix.** Put `once` channels in their own clip, and write the mode in
 the `extras` of the animation.
 
@@ -3986,3 +3993,12 @@ the `extras` of the animation.
 **STATUS — OPEN, untriaged.** The brief asks for an armour plate on each side of a tapered seven-sided
 body. `prism` has no taper, and `faces(…)` of a `loft` is `E-CAP`. The author computed
 eight corners by hand and used `hull`: 60 lines for one idea.
+
+## AF-176 — a probe of a stamped body left records of copies that do not exist
+
+**Kind:** wrong instance records, Python only · found with `deep_sea_observatory` of r53 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** `linear(count: 2) on (spherical on s @ …) of { inner }` evaluates the
+body one time to see if it is a mark (`_maybe_distributed_mark`). When `inner` holds an array, that
+probe recorded its copies as `b::0`, `b::1` and so on, beside the true `p::0__b::0`. The IDE reads
+these records. Rust was right. The probe now runs in `instance_records.suspended`.

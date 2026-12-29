@@ -2235,6 +2235,24 @@ def test_loft_sheet_and_chart():
         n = tuple(o.data.polygons[0].normal)
         (PASS if max(abs(a - b) for a, b in zip(n, want)) < 1e-6 else FAIL).append(
             f"hull: the front of a vertical flat hull is {want} — {n}")
+    # `.front` and `.back` belong to the sheet of a slab, and turn with it (op-sem §3.4).
+    # The same table is in `tests/slab_sides.rs`.
+    slab = "quad(1, 0.6) |> double_sided(front: a, back: b) |> thicken(0.05)"
+    for nm, e, want in (
+            ("flat", slab, (0, 0, 1)), ("rotx(pi/2)", slab + " |> rotx(pi/2)", (0, -1, 0)),
+            ("rotx(-pi/2)", slab + " |> rotx(-pi/2)", (0, 1, 0)),
+            ("rotx(3)", slab + " |> rotx(3)", (0, -math.sin(3), math.cos(3))),
+            ("a negative thickness", slab.replace("0.05", "-0.05"), (0, 0, 1)),
+            ("a reflection", slab + " |> scale((1, 1, -1))", (0, 0, -1)),
+            ("a cut", f"(({slab}) ∖ cyl(0.1, 1)) |> rotx(pi)", (0, 0, -1))):
+        for side, sign in (("front", 1), ("back", -1)):
+            o = build(f"t = shape {{\n  part p = {e}\n  finish p.{side} with: "
+                      f"material(base_colour: (1, 0, 0))\n}}")["p"]
+            got = [p for p in o.data.polygons
+                   if o.data.materials[p.material_index].name.startswith("aitna_finish")]
+            (PASS if got and all(p.normal.dot(want) * sign > 0.999 for p in got)
+             and sum(p.area for p in got) > 0.55 else FAIL).append(
+                f"slab side: .{side}, {nm} — {[tuple(p.normal) for p in got][:2]}")
     # AF-93: collinear points in the outline of a 2-D boolean gave a triangle with no normal,
     # and `extrude` then moved a corner the wrong way. The volume is the area times the depth.
     for nm, e in (("a union", "disc(0.5) ∪ quad(1.3, 0.3)"),

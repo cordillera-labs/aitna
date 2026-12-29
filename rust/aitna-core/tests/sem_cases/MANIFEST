@@ -69,7 +69,12 @@ faces_from_inline_operand.aitna E-BIND
 faces_from_let_named_cube.aitna CLEAN
 faces_from_part_named_scale.aitna CLEAN
 faces_smoothed_solid.aitna E-CAP
+fill_closed_catmull.aitna CLEAN
+fill_ends_from_a_param.aitna CLEAN
 fill_open_path.aitna E-CAP
+fill_open_polyline.aitna E-CAP
+fill_rim_of_a_disc.aitna CLEAN
+fill_segment_in_a_pipe.aitna E-CAP
 finish_uv_bad_mode.aitna E-DELIM
 fn_arg_named_after_head_receiving_a_number.aitna CLEAN
 fn_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD

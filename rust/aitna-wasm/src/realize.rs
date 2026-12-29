@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use aitna_core::anim::{
-    bake_clip_shared, bake_material_clip, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
+    bake_clips_shared, bake_material_clip, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
 };
 use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
@@ -685,7 +685,7 @@ fn bake_animation_shared(
 ) -> Animation {
     animation_of(&mut || {
         Ok((
-            vec![bake_clip_shared(a, ir, DEFAULT_KEYS, memo)?],
+            bake_clips_shared(a, ir, DEFAULT_KEYS, memo)?,
             Vec::new(),
         ))
     })
@@ -824,7 +824,7 @@ fn assemble(
             // animation by name, so the names and what each one drives are the
             // facts it needs. `animation` above stays the first clip's, so a
             // reader of the single-loop envelope sees no change.
-            if named_clips {
+            if named_clips || animated.len() > 1 {
                 review["animation"]["clips"] = serde_json::json!(animated
                     .iter()
                     .map(|c| serde_json::json!({
@@ -836,6 +836,18 @@ fn assemble(
                     }))
                     .collect::<Vec<_>>());
             }
+        }
+        for c in animated.iter().filter(|c| c.once) {
+            notes.push(serde_json::json!({
+                "code": "I-ANIM-ONCE",
+                "channel": c.name,
+                "message": format!(
+                    "the clip `{}` plays one time and holds its last pose. glTF has no field \
+                     for this, so the file states it in the `extras` of the animation \
+                     (`aitna_playback: once`), and the player must not repeat the clip",
+                    c.name
+                ),
+            }));
         }
         // Advisories a consumer should see: a declared channel that never moves,
         // and the two channel kinds glTF core cannot carry at all. They are
@@ -3880,11 +3892,16 @@ fn write_animation(
         if channels.is_empty() {
             continue;
         }
-        animations.push(serde_json::json!({
+        let mut anim = serde_json::json!({
             "name": clip.name,
             "samplers": samplers,
             "channels": channels,
-        }));
+        });
+        if clip.once {
+            // glTF 2.0 stores keyframes and says nothing about loops (§3.11)
+            anim["extras"] = serde_json::json!({ "aitna_playback": "once" });
+        }
+        animations.push(anim);
     }
 
     if animations.is_empty() {
