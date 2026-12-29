@@ -118,6 +118,15 @@ class XTup(tuple):
         return out
 
 
+def _seg_path(v):
+    """A `segment` as the FIELD of a geo node: the `Path` of its two ends. A segment is a
+    bare tuple as a value, so an axis or a rail can read its ends, and the wire carries
+    each field of a geo node as a geo node (AF-282). Any other value comes back as it is."""
+    if isinstance(v, tuple) and len(v) == 3 and v[0] == "segment":
+        return G.Path([v[1], v[2]], pieces=[G.Line(v[1], v[2])])
+    return v
+
+
 def tup_x(v):
     """The exact pair of an `axis` / `segment` value, or None."""
     return getattr(v, "x", None) if isinstance(v, XTup) else None
@@ -2645,7 +2654,7 @@ class Env:
         return _pathmath.catmull_rom(P, spp)
 
     def _call_sweep(self, n: A.Call):
-        prof = self._parg(n, 0, "profile")
+        prof = _seg_path(self._parg(n, 0, "profile"))
         rail = self.eval(n.clause_expr["along"])
         if isinstance(rail, G.Edges):
             # edges as a rail: a multi-path edge value sweeps EACH assembled path (M2 —
@@ -3320,6 +3329,7 @@ class Env:
     @staticmethod
     def _extrude(prof, h):
         """`G.Extrude` with the height lowered; an exact height rides in `x`."""
+        prof = _seg_path(prof)
         if type(h) is XN.Exact:
             return G.Extrude(prof, float(h), x={"height": h})
         return G.Extrude(prof, h)
@@ -3327,6 +3337,7 @@ class Env:
     @staticmethod
     def _revolve(prof, angle):
         """`G.Revolve` with the angle lowered; an exact angle rides in `x`."""
+        prof = _seg_path(prof)
         if type(angle) is XN.Exact:
             return G.Revolve(prof, float(angle), x={"angle": angle})
         return G.Revolve(prof, angle)
@@ -3462,12 +3473,9 @@ class Env:
     def _loft_through(self, n: A.Call, secs: list):
         """`loft([a, b, c, …])`. A list of two IS `loft(a, b)`."""
         self._check_loft_args(n, 1, len(secs))
+        secs = [_seg_path(s) for s in secs]
         if len(secs) == 2:
             return G.Loft(secs[0], secs[1])
-        # a `segment` is a bare tuple; the wire carries every section as a geo node
-        secs = [G.Path([s[1], s[2]], pieces=[G.Line(s[1], s[2])])
-                if isinstance(s, tuple) and len(s) == 3 and s[0] == "segment" else s
-                for s in secs]
         try:
             curves = _loft.matched([_loft.section(s) for s in secs])
         except ValueError as exc:
@@ -3481,7 +3489,7 @@ class Env:
         if len(n.pos) == 1 and isinstance(getattr(n.pos[0], "value", None), list):
             return self._loft_through(n, n.pos[0].value)      # `[a, b, c] |> loft()`
         self._check_loft_args(n, len(n.pos))
-        return G.Loft(self.eval(n.pos[0]), self.eval(n.pos[1]))
+        return G.Loft(_seg_path(self.eval(n.pos[0])), _seg_path(self.eval(n.pos[1])))
 
     def _call_bridge(self, n: A.Call):
         return G.Bridge(self.eval(n.pos[0]), self.eval(n.pos[1]))

@@ -89,6 +89,7 @@ eval__programs__rusted_oil_drum.aitna I-DOUBLE-SIDED:1
 eval__programs__scan_pylon_cluster.aitna I-LET:1
 eval__programs__scanner_pylon.aitna I-LET:1
 eval__programs__seat_inset_probe.aitna I-ARRAY:1,I-LET:1
+eval__programs__segment_fields_probe.aitna I-DOUBLE-SIDED:4
 eval__programs__semaphore_signal.aitna I-LET:1
 eval__programs__sensor_boom.aitna I-SEAT-TANGENT:2
 eval__programs__sensor_mast_array.aitna I-LET:3

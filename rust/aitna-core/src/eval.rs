@@ -5055,23 +5055,10 @@ impl<'a> Env<'a> {
             // a straight 2-point spine. Both endpoints are read POSITIONALLY through
             // `_v3` (no named fallback), so this must NOT go through `parg`.
             //
-            // MODELING NOTE (a deliberate, bounded divergence). The reference value is
-            // the bare tuple `("segment", a, b)`, NOT a geo node; every consumer
-            // reaches it through `_geo_path_pts` (`evaluator.py:1422`), which returns
-            // `[a, b]` — the same answer `G.Path([a, b])` gives. So a `Path` is
-            // behaviourally identical at every ported consumer: `_call_sweep` converts
-            // a non-`G.Path` rail to exactly `G.Path(_geo_path_pts(rail))`, and
-            // `chart::profile_width` computes `|last − first|` for a Path, which is the
-            // reference's `_len(b − a)` segment branch verbatim.
-            //
-            // Where it differs: `geo_to_json` writes the reference tuple as the BARE
-            // ARRAY `["segment", [ax,ay,az], [bx,by,bz]]`, which serde's internally
-            // tagged `Geo` cannot produce. That spelling can only reach the wire
-            // through `Sweep.profile` or a section of a `Loft` (a segment is never a
-            // part on its own), and no corpus asset does it — the reference wires of all three `segment` users
-            // contain zero `"segment"` literals. A future `part x = sweep (segment …)
-            // along …` WOULD diverge here (`{"$":"Path",…}` for `["segment",…]`); that
-            // needs those fields widened to a raw `Value`, not another `Geo` variant.
+            // The reference value is the bare tuple `("segment", a, b)`, so an axis or a
+            // rail can read its two ends. Where a segment becomes the FIELD of a geo node
+            // (a section, a profile), the reference writes `Path([a, b])`, which is the
+            // form here (`evaluator.py`, `_seg_path`; AF-282).
             "segment" => {
                 let a = self.eval(arg(pos, 0, "segment")?)?.v3x()?;
                 let b = self.eval(arg(pos, 1, "segment")?)?.v3x()?;
@@ -5079,6 +5066,17 @@ impl<'a> Env<'a> {
                 let f3 = |p: &[Num; 3]| [p[0].f(), p[1].f(), p[2].f()];
                 Ok(segment_val(f3(&a), f3(&b), ends.map(|(a, b)| [a, b])))
             }
+            // `path(<axis>)` (`_call_path`): the line of an axis as a path to travel along,
+            // from `pivot - dir/2` to `pivot + dir/2`. A segment is a path already.
+            "path" => match self.eval(arg(pos, 0, "path")?)? {
+                Val::Axis { origin: o, dir: d } => Ok(segment_val(
+                    std::array::from_fn(|k| o[k] - d[k] / 2.0),
+                    std::array::from_fn(|k| o[k] + d[k] / 2.0),
+                    None,
+                )),
+                Val::Geo(g) if matches!(*g, Geo::Path { seg: Some(_), .. }) => Ok(Val::Geo(g)),
+                _ => Err("`path` takes an axis: `path(axis(…))`".into()),
+            },
             // `axis(<segment>|<vec>)` (`_call_axis`, evaluator.py:1129) — a rotation
             // line. A `segment` argument gives the CHORD's midpoint and direction;
             // any other argument gives a bare direction through the world origin
@@ -6934,6 +6932,14 @@ fn apply_mat(subj: Val, mat: Mat4) -> Val {
 /// an `attach` seat or an instance pose, false for a modelling pipe.
 fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
     match subj {
+        // a segment is its two ends, so it rides the transform end by end, as the
+        // reference's tagged tuple does (AF-193)
+        Val::Geo(g) if matches!(*g, Geo::Path { seg: Some(_), .. }) => {
+            match chart::geo_path_pts(&g).as_deref() {
+                Some([a, b]) => segment_val(mat.xform_point(*a), mat.xform_point(*b), None),
+                _ => Val::Geo(g),
+            }
+        }
         Val::Geo(g) => Val::Geo(Box::new(Geo::Xf {
             mat: Box::new(Geo::Mat4 { m: mat.m.to_vec(), x: mat.x.clone() }),
             child: Some(g),
