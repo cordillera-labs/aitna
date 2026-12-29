@@ -34,11 +34,15 @@ error in the core or in the feature, and both are worth knowing before a build.
 
 ## 1. What exists
 
+The full list, with a verdict for each feature, is
+[2026-12-29-core-enumeration.md](2026-12-29-core-enumeration.md). In short:
+
 - **Shapes have an algebra.** `∪`, `∩` and `∖` on `Solid` are the operations on sets, and
   the sets have the order `⊆`. A row of capabilities (`Field`, `Faces`, `Edges`, …) says
   what a value can do (op-sem §2, §3).
 - **`Texture` is already a sort of fields** (DECISIONS, R2): scalar fields form a ring, and
-  colour fields form a module over it. It is limited to appearance.
+  colour fields form a module over it. It is limited to appearance. A channel already
+  reads a surface SAMPLE, and its views join by union (S2).
 - **Three other places have a scalar algebra of their own:** the weights and masks of
   PR #47, the footprints of relief, and the grids of `sdf.rs`.
 - **The word `Field` has a second meaning.** It is a capability of `Solid`: `smoothmin`
@@ -56,7 +60,8 @@ distance : Solid → Field{Space, Distance}       the signed Euclidean distance,
 inside   : Field{Space, Distance} → Solid       { x : f(x) ≤ 0 }
 ```
 
-`inside(distance(s)) = s`. The other direction does not hold: `distance(inside(f))` is
+`inside(distance(s)) = s` as a set of points. The labels of the parts do not pass through
+the field, so this law has the scope `solid` and not `struct`. The other direction does not hold: `distance(inside(f))` is
 usually not `f`, because the set forgets the field.
 
 **The order connects them.** Let `f ≤ g` mean `f(x) ≤ g(x)` at each point. Then `f ≤ g`
@@ -88,14 +93,16 @@ time and of named parameters, and each input is a facet.
 |---|---|---|
 | `Space` | a position in the rest space of a part | wood grain, a distance |
 | `Chart` | a surface coordinate `(u, v)` | a decal, a label |
+| `Normal`, and the shape fields of S7 | the direction of the surface, an edge distance | moss on top, worn edges |
 | `Path` | the parameter along a path | the radius of a sweep |
 | `Pose{jaw}` | the value of a named joint | a correction at an elbow |
 | `Param{size}` | a named parameter of the program | a slider |
 | `Time` | the time | a pulse of light |
 
-- **A plain value reads nothing**, so `0.02` fits each slot for a distance.
+- **A plain value reads nothing**, so `0.02` fits each slot for a distance. The ruling that
+  refuses a constant as the first operand of `smoothstep` stays (DECISIONS 2026-10-21).
 - **A combination reads the union.** `0.02 · jaw · spots` reads `Pose{jaw}` and what `spots`
-  reads. DECISIONS already has this union for the views of an appearance channel.
+  reads. This is the union of views of S2, with the pose, the time and the parameters added.
 - **A consumer supplies inputs.** A field fits a slot if the slot supplies all that the
   field reads. The surface of a part supplies `Space` and `Chart` together, so a field may
   read both.

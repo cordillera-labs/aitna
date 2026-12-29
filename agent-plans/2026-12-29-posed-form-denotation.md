@@ -197,7 +197,8 @@ spheres):
 | 40 % of the way to sphere 3 | 0.25900 | 0.24436 | 0.24436 |
 
 So the order changes the height by 6 % away from the centre. The table has the pointwise
-formula, with the inner value given to the outer blend, and without the gate of `smin`.
+formula, with the inner value given to the outer blend, and without the gate of `smin`. The
+present kernel measures the distance again, and there the change is about 1 %.
 
 ## 8. Open questions
 

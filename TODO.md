@@ -90,6 +90,8 @@ morphs from PR #47 do not come to main as syntax; they describe a GLB.
 Displacement, colour, roughness and the response to a pose are ONE field sort, read through
 maps between spaces (§3 of the plan). Do not add a second scalar algebra for them.
 The sort and its laws: [agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md).
+What each present feature denotes, and what does not fit:
+[agent-plans/2026-12-29-core-enumeration.md](agent-plans/2026-12-29-core-enumeration.md).
 
 Step 1 must obey §4 of the plan: a symmetric blend of `n` pieces, and a true distance for
 each primitive. Do not build a fast version of the present order-dependent blend.
