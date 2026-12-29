@@ -5630,14 +5630,14 @@ ok = shape {
   finish body with:material(roughness: 0.5 * t)
 }
 """
-NEG["E-TEX-CHANNEL Texture + Texture on normal (a composed tree)"] = ("E-TEX-CHANNEL", """
+POS["Texture + Texture on normal (a composed height)"] = """
 bad = shape {
   let a = texture(pattern: noise, scale: 8)
   let b = texture(pattern: wave, scale: 3)
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(normal: a + b)
 }
-""")
+"""
 NEG["E-SORT a negated Texture (unary minus is not a texture operation)"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -5814,12 +5814,19 @@ bad = shape {
   finish body with:material(base_colour: m)
 }
 """)
-NEG["E-TEX-CHANNEL mix on normal"] = ("E-TEX-CHANNEL", """
+NEG["E-TEX-CHANNEL Texture + Texture on emission (a composed tree)"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  let a = texture(pattern: noise, scale: 8)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(emission: a + a)
+}
+""")
+POS["mix on normal (a composed height)"] = """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))
 }
-""")
+"""
 NEG["E-TEX-CHANNEL mix on emission, through a let"] = ("E-TEX-CHANNEL", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -6247,13 +6254,13 @@ NEG["E-SORT a Texture that a fn returns is not a number (AF-292)"] = ("E-SORT", 
 fn h(): Texture = pattern(wave, pitch: 0.1)
 x = shape { part body = cube(1) ∪ (2 * h()) }
 """)
-NEG["E-TEX-CHANNEL a sum of two fn results on normal (AF-292)"] = ("E-TEX-CHANNEL", """
+POS["a sum of two fn results on normal (AF-292)"] = """
 fn h(): Texture = pattern(wave, pitch: 0.1)
 x = shape {
   part body = cube(1)
   finish body with: material(normal: h() + h())
 }
-""")
+"""
 
 
 def _import_tests():

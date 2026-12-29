@@ -1623,6 +1623,8 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # face; world Y on a face that faces ±X). A `uv:chart` pattern repeats with no seam:
 # noise, voronoi and dots round `scale:` to a whole number of cells per chart unit
 # (a wave to whole cycles). A fine `pitch:` wave on a large part stays sharp in the GLB.
+# So does a sum of waves whose pitches divide one length: `0.2 / 953`, `0.2 / 370` and
+# `0.2 / 77` give a brushed grain that repeats each 0.2 m. Add no `noise` to that sum.
 # `frame:` turns a SOLID pattern: the pattern changes along the NORMAL of the frame, and
 # the frame is in the part's own coordinates, like the pattern. It goes in `texture(…)`
 # and `pattern(…)`. Bands that lie flat, one every 2 cm:
@@ -1671,10 +1673,11 @@ let mask: Texture = pattern(wave, scale:8)
 # E-SORT — write the scalar as a grey colour `(g,g,g)`). The mask is a number, a colourless
 # pattern, `pattern(…)` or an image — a `colours:` texture as the mask is `E-SORT`.
 # Exactly two positional values and `mask:` (else `E-ARG`). The result is a Texture: it
-# goes to `base_colour:`, `roughness:` and `metallic:` (a colour at a scalar slot is
-# reduced to its luminance), and a bare `finish p with: mix(…)` paints `base_colour:`.
-# On `normal:` or `emission:` a composed texture (any `mix` or operation below) is
-# `E-TEX-CHANNEL` (not realized yet). The tree is at most 16 deep and 256 nodes.
+# goes to `base_colour:`, `roughness:`, `metallic:` and `normal:` (a colour at a scalar
+# slot is reduced to its luminance), and a bare `finish p with: mix(…)` paints
+# `base_colour:`. On `normal:` the value is the bump height, and 1.0 is 2 mm of relief:
+# `normal: 0.12 * streaks`. On `emission:` a composed texture (any `mix` or operation
+# below) is `E-TEX-CHANNEL` (not realized yet). The tree is at most 16 deep and 256 nodes.
 # Under uv:box a `pitch:` leaf inside a composed texture is metric like any other
 # leaf: both realizers bake the whole tree at each surface point.
 let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave, scale:8))

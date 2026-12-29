@@ -2767,18 +2767,16 @@ fn gltf_material(
     // application order (bottom first) — see `finish::Slot::decal`.
     // Composed textures (`TexOp`, texture-sort plan §8.1). Each tree bakes
     // through the per-sample evaluator over the region coordinate TEXCOORD_0
-    // carries. The checker refuses a tree on `emission:` and `normal:`
+    // carries. The checker refuses a tree on `emission:`
     // (`E-TEX-CHANNEL`), so a tree there is reported, not guessed at.
     let tree_of = |key: &str| has_tex(key).filter(|v| texbake::is_tree(v));
-    for key in ["emission", "normal"] {
-        if tree_of(key).is_some() {
-            sets.tree_notes.push((
-                format!("{}.{key}", slot.name),
-                "a composed texture on this channel has no GLB lowering yet, so the \
-                 channel is not written"
-                    .into(),
-            ));
-        }
+    if tree_of("emission").is_some() {
+        sets.tree_notes.push((
+            format!("{}.emission", slot.name),
+            "a composed texture on this channel has no GLB lowering yet, so the \
+             channel is not written"
+                .into(),
+        ));
     }
     let mut tree_records: Vec<(&str, serde_json::Value)> = Vec::new();
     let base_tree = tree_of("base_colour").map(|v| {
@@ -3108,6 +3106,27 @@ fn gltf_material(
         } else if let Some(img) = solid.and_then(|b| b.normal.as_ref()) {
             let png = bank.solid_png(solid.expect("an atlas implies a bake"), "normal", img);
             Some((bank.add(png, "image/png", true, bin, views), None))
+        } else if texbake::is_tree(normal_def) {
+            let at = format!("{}.normal", slot.name);
+            let tree = tree_channel(normal_def, &at, base_dir, sets, solid.is_some(), chart);
+            // a height with no pattern and no image has no slope
+            let px = tree_px(&tree.node, texture_size).filter(|_| tree.node.constant().is_none());
+            px.map(|px| {
+                let (png, _, _) = bank.baked(
+                    format!(
+                        "normaltree|{normal_def}|{px}|{chart}|{:x}",
+                        (uv_unit as f32).to_bits()
+                    ),
+                    || {
+                        (
+                            texbake::bake_normal_tile(&tree.node, px, uv_unit).png(),
+                            None,
+                            false,
+                        )
+                    },
+                );
+                (bank.add(png, "image/png", false, bin, views), None)
+            })
         } else if let Some(image_spec) = normal_def
             .get("image")
             .and_then(|v| v.as_str())
@@ -3964,7 +3983,7 @@ fn build_glb(
                     "channels": group,
                     "pitch_m": 1.0 / st.scale,
                     "period_m": aitna_core::texbake::strip_period_m(st.scale),
-                    "size": aitna_core::texbake::STRIP_PX,
+                    "size": st.img.w,
                 })
             })
         })

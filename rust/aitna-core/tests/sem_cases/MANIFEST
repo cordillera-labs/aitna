@@ -168,8 +168,8 @@ mix_anim_mask.aitna W-ANIM-MATERIAL
 mix_coloured_mask.aitna E-SORT
 mix_divided.aitna E-SORT
 mix_missing_mask.aitna E-ARG
+mix_on_emission.aitna E-TEX-CHANNEL
 mix_on_emission_by_let.aitna E-TEX-CHANNEL
-mix_on_normal.aitna E-TEX-CHANNEL
 mix_payload_differs.aitna E-SORT
 mix_shadow_head.aitna E-SHADOW-HEAD
 mix_takes_a_solid.aitna E-SORT
@@ -251,7 +251,7 @@ strut_of_a_call.aitna E-ARG
 strut_of_a_named_call.aitna E-ARG
 strut_profile.aitna E-ARG
 superfrustum_is_not_built.aitna E-UNBUILT
-tex_add_on_normal.aitna E-TEX-CHANNEL
+tex_add_on_emission.aitna E-TEX-CHANNEL
 tex_add_scalar_and_colour.aitna E-SORT
 tex_anim_factor.aitna W-ANIM-MATERIAL
 tex_anim_smoothstep_edge.aitna W-ANIM-MATERIAL
