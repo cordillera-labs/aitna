@@ -7029,6 +7029,11 @@ first asset of a fresh process, and again after other assets. Rust agrees with t
 depth of `raw_stamp_probe` at the `animation` tier, in the ninth decimal. The review goldens
 therefore hold a depth at six digits.
 
+**A bake after each wave of changes to the Blender backend finds old goldens.** On 2026-12-29 two
+bakes agreed on 116 mesh and material goldens that differed from the committed ones, by 1e-9 to
+1e-2. The code of the day before gave the committed values on the same machine, so the changes in
+`aitna/bpy/` moved them. No gate was red, because each move is inside the tolerance.
+
 ## Iris blades with edges of one radius cannot meet (2026-12-28)
 
 All blades of an iris turn by one angle θ, each about its own pin. Blade k + 1 seen from

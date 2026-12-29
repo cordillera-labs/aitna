@@ -185,7 +185,7 @@
     "hook": {
       "slots": [
         {
-          "area": 0.964419034,
+          "area": 0.9644191,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -205,7 +205,7 @@
           }
         }
       ],
-      "total_area": 0.964419034
+      "total_area": 0.9644191
     },
     "hook_cables": {
       "slots": [

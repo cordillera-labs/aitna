@@ -1273,7 +1273,9 @@ def build_artifacts() -> dict:
     artifact the reference itself refuses (corpus E-NAME guard, a BOUNDARY
     case, a module fixture); the caller diffs/writes only what this returns.
     """
-    files = sorted(glob.glob("aitna/**/*.aitna", recursive=True))
+    # the same set as `gen_conformance`: `aitna/environments/` is too large for the gates
+    files = sorted(f for f in glob.glob("aitna/**/*.aitna", recursive=True)
+                   if not f.startswith("aitna/environments/"))
 
     # 1. GUARD: the corpus must be E-NAME-clean, and 2. record each file's
     #    E-SORT/E-DOF verdict for the per-file EXPECT manifest.

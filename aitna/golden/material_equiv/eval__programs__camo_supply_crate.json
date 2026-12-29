@@ -65,7 +65,7 @@
     "handles": {
       "slots": [
         {
-          "area": 0.0569049424,
+          "area": 0.0568460662,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -85,7 +85,7 @@
           }
         }
       ],
-      "total_area": 0.0569049424
+      "total_area": 0.0568460662
     },
     "lid": {
       "slots": [
