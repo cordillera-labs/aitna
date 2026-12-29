@@ -480,4 +480,27 @@ fn equal_parts_that_share_a_realize_move_on_their_own() {
     assert_eq!(g.review["animation"]["parts"], serde_json::json!(["goes", "grows", "turns", "twin"]));
     let nodes = g.doc["nodes"].as_array().unwrap();
     assert!(!nodes.iter().any(|n| n["name"] == "still__motion"));
+    // one mesh in the file, and each node holds a place
+    let mesh = |name: &str| nodes.iter().find(|n| n["name"] == name).unwrap()["mesh"].clone();
+    for name in ["grows", "goes", "turns", "twin"] {
+        assert_eq!(mesh(name), mesh("still"), "{name}");
+    }
+}
+
+/// Two equal parts share their vertices: a param scales one, and the other stands still.
+#[test]
+fn one_of_two_equal_parts_grows() {
+    for joint in ["", "joint j = hinge grows to:(axis(segment((1, 0, 0), (1, 1, 0)))) -> a = q\n  "] {
+        let g = exact(
+            &shape(&format!(
+                "let brick: Solid = cyl(0.1, 0.3) |> rotx(0.7)\n  part still = brick |> move((-1, 0, 0))\n  \
+                 part grows = brick |> scale(1 + q) |> move((1, 0.2, 0.3))\n  {joint}"
+            )),
+            by_q,
+            1e-6,
+        );
+        assert!(g.paths().contains(&"scale".to_string()));
+        assert_eq!(g.review["animation"]["parts"], serde_json::json!(["grows"]));
+        assert_eq!(g.doc["meshes"].as_array().unwrap().len(), 1);
+    }
 }

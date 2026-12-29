@@ -1,5 +1,6 @@
 // A part that a channel scales, turns or moves with no joint, in both viewports: it moves
-// at display speed with no rebuild, and it stands where the exported file puts it.
+// at display speed with no rebuild, and it stands where the exported file puts it. Two of
+// the parts have an equal that stands still, and the GLB gives each pair one mesh.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openExample, startBrowserHarness } from "./harness.mjs";
@@ -13,6 +14,8 @@ const SOURCE = `s = shape {
   part arm = cyl(0.03, 0.2)
   part fore = sphere(0.05) |> scale((1 + q, 1, 1)) |> move((0, 0, 0.2))
   part free = cube(0.1) |> scale((1, 1, 1 + q)) |> rotx(0.5) |> move((0.4, 0, 0))
+  part still = cube(0.1) |> rotx(0.5) |> move((-0.4, 0, 0))
+  part ball = sphere(0.05) |> move((-0.4, 0, 0.4))
   joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> a = 1.5 * q
   animate q pingpong period: 2
 }
@@ -68,7 +71,7 @@ for (const mode of ["glb", "three"]) {
       await ready();
       // the channel then rests at 0.5, where its part of the motion is nothing
       const built = await boxes(page, 0.25);
-      for (const name of ["arm", "fore", "free"]) {
+      for (const name of ["arm", "fore", "free", "still", "ball"]) {
         half.out[name].forEach((x, i) => assert.ok(Math.abs(x - built.out[name][i]) < 1e-5,
           `${mode} ${name}: ${half.out[name]} is not ${built.out[name]}`));
       }

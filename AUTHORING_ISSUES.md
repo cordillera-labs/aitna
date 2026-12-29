@@ -3446,7 +3446,8 @@ point, which is what `loop` says.
 
 **Kind:** file size · found with AF-111 (2026-12-28) · Rust `export glb`
 
-**STATUS — BUILT, not merged** (branch `perf/share-mesh`, 2026-12-29). It lands after 0.2.0. `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
+**STATUS — FIXED (2026-12-29),** DECISIONS "Copies of a part share their vertices in the
+GLB". The hexapod is 1.46 MB for 3.23. `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
 parts have equal geometry in their joint frames. The hexapod writes 146 meshes for 146
 nodes. The vertex and index data of the six legs take 2.03 MB of 3.36 MB, and one leg needs
 0.34 MB. The old hexapod did the same with 13 meshes.
