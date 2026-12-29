@@ -160,8 +160,19 @@ textures; both failed before too.
 
 ## 5. Not done
 
-- The goldens of the four files, `mesh_equiv` and its pins for this family. They wait for the
-  user. The pins can become much tighter, because the two kernels now agree.
+- **The bake.** All gates ran on `0e5983a3` (with main up to #107): 22 of 25 are green. The red ones:
+
+  | Pin | Old | New |
+  |---|---|---|
+  | `realize_glb.rs`, `smoothmin_probe`, triangles: `blended` | 9996 | 10012 |
+  | the same: `default_k`, `zero_k` | 24412, 24396 | 24380, 24380 |
+  | the same: `piped`, `chained` | 49620, 94488 | 49780, 82996 |
+  | `realize_glb.rs`, `weld_probe`, triangles: `filleted`, `piped` | 10252, 68740 | 10188, 76256 |
+  | `realize_glb.rs`, bytes of the generic output of `weld_probe` | 2087104 | 2265856 |
+  | `mesh_equiv.py`, `closed` of `coral` and of `chained` | pinned as open | closed: the two pins go |
+
+  The third red check is `test_geo`, with the four radial seeds that are red on main too.
+  A bake also writes the reference meshes of the 11 parts. It waits for the user. The pins can become much tighter, because the two kernels now agree.
 - The comment of `smoothmin_probe.aitna` names `S-SMOOTH`. A change of it moves the lines of a
   wire golden, so it goes with the bake.
 - The normals of a blend still come from the angle between the faces (`shade::crease`). The
