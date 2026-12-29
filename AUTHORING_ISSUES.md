@@ -4748,3 +4748,28 @@ tilt is 0°.
 
 **Until then.** For a curve that passes 64°, lay the copies on a ribbon:
 `linear(count: 13) on (sweep(segment((-0.05, 0, 0), (0.05, 0, 0))) along arch) of { … }`.
+
+---
+
+## AF-213 — the left feet of `millipede_drone` push backward
+
+**Kind:** defect of a committed asset · found while the symmetry plan was measured again
+(2026-12-29) · `aitna/eval/programs/millipede_drone.aitna`
+
+**STATUS — OPEN.** The leg takes `side: scale` (+1 or −1) and multiplies each sideways term by it.
+One factor is missing, in the last line of `fn leg`: the turn about Z does not read `side`. So in
+the stance the right foot moves to −Y and the left foot to +Y, and the machine turns on the spot.
+
+Measured on the exported meshes, one pair, the push of each foot on the body for each cycle:
+
+| | right foot | left foot | total along +Y |
+|---|---|---|---|
+| `rotz(swing)`, as committed | +0.20 | −0.20 | 0 |
+| `rotz(side * swing)` | +0.20 | +0.20 | +0.40 |
+
+**Size of the correction.** One factor in one line. The form of the mesh changes, because the left
+legs rest in another pose: 6 golden files name this asset, and each needs a reviewed bake.
+
+**Better.** Write one leg and let `mirror(axis: x)` make the other side, as in
+[millipede_declared](agent-plans/attachments/2026-07-26-symmetry/millipede_declared.aitna). Then no
+sign exists to forget. That is slice 0 of the symmetry plan.
