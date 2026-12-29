@@ -1653,7 +1653,7 @@ fn glass_reaches_the_glb_for_every_target() {
         );
         let path = dir.join("g.aitna");
         let target = Some(target.to_string());
-        let out = aitna_wasm::realize_glb_native(&src, path.to_str().unwrap(), "", None, target, None);
+        let out = aitna_wasm::realize_glb_native(&src, path.to_str().unwrap(), "", None, target, None, None);
         parse_glb(&out.glb())
     };
     for target in aitna_core::profile::names() {
