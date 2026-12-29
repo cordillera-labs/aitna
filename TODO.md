@@ -65,6 +65,14 @@ The user ruled the order. The heads are `smoothmin(a, b, k:)`, `weld(…, fillet
 `offset` of a solid. One committed asset uses them for a real model, `coral_heatsink`;
 the others are probes.
 
+### First of all: the scale of a sweep as a function of the position
+
+Alex chose the direction on 2026-12-29: `k(s)` scales any profile along its rail. The design, its
+limits and its open points are in the last section of
+[agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md). Order: a blind eval
+for the spelling, the ruling, both kernels, then the carved leg as the test. It does not wait for
+the other steps here.
+
 ### Step 1 — one field for one blend, and two checker defects
 
 - **The export is slow.** `coral_heatsink` takes 36 s, and 99 % of it is the `sdf` stage

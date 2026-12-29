@@ -255,3 +255,44 @@ construct. One parameter sets the roll. Three gaps stay:
 
 So the order is: the varying profile, then rails on a surface, then the blend. `Φ` for a whole
 solid waits until a form needs more than rails can give.
+
+## The scale of a sweep is a field on its path (2026-12-29, direction from Alex)
+
+Alex: "scale is a function of position across the sweep". This is the row "the radius of a sweep
+along its path" of the table above, made general: a scale applies to any profile and not only to a
+disc. It is the first field that this plan adds with `Path` as its domain. The spelling is open.
+
+**The denotation.** The rail is `r(s)`, with `s` the fraction of its length, as in `path @ s`. The
+sweep already carries a frame `(N(s), B(s))` along it. A profile point is `p = (p₁, p₂)`. Then
+
+    X(s, p) = r(s) + k(s) · (p₁ N(s) + p₂ B(s))
+
+where `k : [0, 1] → number` is the scale. Today `k = 1`. The centre of the scale is the rail, so a
+profile that stands off the rail comes nearer to it as `k` becomes smaller.
+
+**What follows from the formula:**
+- **The fold test stays, with `k` in it.** A sweep folds where `k(s) · ρ · κ(s) ≥ 1`, with `ρ` the
+  reach of the profile toward the centre of curvature and `κ` the curvature of the rail. So a
+  thin tip can take a turn that the thick root cannot. The realizer refuses the rest, as today.
+- **The shading normal needs `k′`.** The wall leans where `k` changes. The normal is
+  `∂X/∂s × ∂X/∂p`, and the first factor contains `k′(s)`.
+- **`k = 0` at an end gives a point**, with no cap there. `k = 0` inside the rail, or `k < 0`, is an
+  error that names the position.
+- **On a closed rail, `k(0) = k(1)`**, or the seam has a step: an error.
+- **The chart loses the metric `gap`.** The rule in op-sem §5 needs a rigid profile, so a
+  scaled ribbon takes `spread`. A texture on it keeps its pitch by the mapping law.
+- **The section count follows `k` as well as the rail**, with the one length of error of the export.
+
+**The language has the functions already.** The Ease algebra is a set of functions of `[0, 1]`:
+`stops([…])`, `smoothstep`, `remap`, `reverse`, `bezier`. A closure `{ s -> 1 - 0.8 * s }` is the
+other candidate. Both denote the same `k`. If a field on a path and an Ease are one thing, then the
+sort of this plan must say so.
+
+**Open, for a blind eval and then a ruling:**
+1. The spelling: a `scale:` argument of `sweep`, and which of the two forms authors reach for.
+2. One number, or also a pair `(k₁, k₂)` for a section that gets flat as it gets thin.
+3. `twist:` as the same kind of function, an angle about the tangent. A ram's horn needs both.
+4. Is a scale a pure ratio only, or may an author state a width in metres (`k = width / own width`)?
+
+**The test.** Rewrite the carved leg: each scroll and each lobe becomes one sweep, and the
+hand-written sections go away. The result must equal the sweep of today for `k = 1`, bit for bit.
