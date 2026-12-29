@@ -893,7 +893,7 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     let source = dir.join("plate.aitna");
     std::fs::write(
         &source,
-        "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.003) + pattern(wave, pitch: 0.0041))
+        "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.002) + pattern(wave, pitch: 0.0027))
          let steel: Material = material(metallic: 1, roughness: 0.2 + 0.2 * grain)
          plate = shape {
            part body = cube((0.4, 0.3, 0.01))
@@ -920,17 +920,18 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     assert!(ok, "{err}");
     assert_eq!(atlas(&plain)["size"], 1024);
     assert!(atlas(&plain)["density_held"].as_f64().unwrap() < 0.5);
-    assert!(!err.contains("texel"), "{err}");
+    // AF-294: the coarse raster is not silent, and the advice removes the warning (below)
+    assert!(err.contains("W-TEX-DENSITY") && err.contains("--texel-size"), "{err}");
 
     let (ok, fine, err) = export(&["--texel-size", "0.5mm"]);
     assert!(ok, "{err}");
     assert_eq!(atlas(&fine)["density_held"], 1.0);
     assert!(atlas(&fine)["rows"].as_u64() < atlas(&fine)["size"].as_u64());
-    assert!(!err.contains("limit"), "{err}");
+    assert!(!err.contains("limit") && !err.contains("W-TEX-DENSITY"), "{err}");
 
     // A long bar with a finer grain asks for more than the largest raster has.
     let text = std::fs::read_to_string(&source).unwrap();
-    std::fs::write(&source, text.replace("0.3, 0.01", "0.02, 0.01").replace("0.003", "0.0003")).unwrap();
+    std::fs::write(&source, text.replace("0.3, 0.01", "0.02, 0.01").replace("0.002)", "0.0003)")).unwrap();
     let (ok, capped, err) = export(&["--texel-size", "0.02mm"]);
     assert!(ok, "{err}");
     assert!(atlas(&capped)["density_held"].as_f64().unwrap() < 0.9);

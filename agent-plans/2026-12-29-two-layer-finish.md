@@ -52,13 +52,17 @@ channel stays in the atlas:
 | 0.7 mm + 0.39117 mm | atlas | 1.3 % |
 | 0.7 mm + 1.0001 mm | atlas | 2.3 % |
 
-- **The defect that stays: the last two rows print nothing.** PROPOSED: the export warns when
-  `density_held` of a slot is below a limit, and names the material and `--texel-size`. The default
-  output does not change. The limit needs a sweep of the corpus.
+- **The last two rows printed nothing (AF-294).** The export now gives an advisory when a raster holds
+  less than 4 of the 48 texels that a repeat asks for (`atlas::COARSE_HELD`). Its name `W-TEX-DENSITY` is
+  PROVISIONAL and waits for the user. The files do not change. Of 348 models in `aitna/gallery`,
+  `aitna/eval/programs` and `aitna/assets/lib`, 344 export, 35 have a raster of this kind, and 7 give the
+  warning: `tread_plate`, `grimy_workbench`, `gauge_tick_dial`, `tapered_stud_strip`,
+  `scuffed_deck_plate`, `iris_hatch` and `sensor_tower`. `--texture-size 1024` gives the same 7, because
+  the default stops at 1024. A limit of 2 texels gives 5 models, and a limit of 8 gives 15.
 - `pitch: 0.2 / n` is a choice of the AUTHOR of the library material. A user who needs a line of 0.7 mm
   writes 0.7 mm.
 - **A `wave` of `pitch: p` repeats at `p·π²/10`, which is 0.987 p, in each kernel.** The factor is the
-  band frequency of Blender's Wave node (`texbake::WAVE_CYCLES`). So 0.7 mm gives 0.691 mm. A `noise` has
+  band frequency of Blender's Wave node (`texbake::WAVE_CYCLES`, AF-293). So 0.7 mm gives 0.691 mm. A `noise` has
   cells of exactly `p`. To make the pitch of a `wave` true is a change of each picture that uses one, so
   it needs a ruling.
 
@@ -98,7 +102,7 @@ exporter bakes the tree with no other change.
    `KHR_materials_anisotropy`. A mip level cannot flatten it. It draws no lines, so it goes with 1 or 2
    and does not replace them. Not built.
 
-## A defect that the work found (AF-290, fixed on the local branch `fix/texture-fn-sort`)
+## A defect that the work found (AF-292, fixed on the local branch `fix/texture-fn-sort`)
 
 The product and the sum of a texture that a `fn` returns lose the sort. Both checkers do this:
 

@@ -56,7 +56,9 @@ A `wave` varies along X only, so a brushed grain gets fine texels on that axis a
 coarse ones on the other. A `wave`, `noise` or `checker` leaf that is finer than
 half a texel bakes as its mean, because its samples would make a false pattern.
 When the limit of the raster makes the texels longer than the length, the export
-says so with the length that it holds. Use one of the two options. The time and
+says so with the length that it holds. Without `--texel-size`, the export gives the
+warning `W-TEX-DENSITY` when the raster of a material has fewer than 4 texels for
+one repeat of its finest pattern. Use one of the two options. The time and
 the size of the file increase with the detail.
 
 Image-backed `base_colour` textures keep their original PNG/JPEG image bytes.

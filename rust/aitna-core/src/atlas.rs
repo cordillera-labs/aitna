@@ -739,6 +739,11 @@ pub fn encode(lin: &[[f64; 3]], size: u32, color: bool) -> Image {
     }
 }
 
+/// An atlas that holds a smaller share of the density ([`Atlas::scale`]) is COARSE:
+/// it has fewer than 4 of the 48 texels that [`density`] asks for in one repeat of a
+/// `wave` or a `noise`. Below 2 texels the repeat is not in the raster at all.
+pub const COARSE_HELD: f64 = 4.0 / 48.0;
+
 /// The texel density (texels per metre) a tree asks for on a part whose
 /// texture-space bounding box has span `span`: the largest of each leaf's
 /// [`texbake::auto_resolution`] spread over one repeat, and at least
