@@ -36,6 +36,7 @@
 //   op "synthesize" { source, path, part, point, normal, shape, params, overlays }
 //   op "outline"  { source }
 //   op "instance_records" { source, path, params, overlays }
+//   op "clip_keys" { duration, grid, keys } — the key count of an export
 //   op "version"  {}
 //
 //   The BUILD SESSION ops (the build worker; see `sessionOp` below):
@@ -95,7 +96,7 @@ function ensureInit() {
   return initPromise;
 }
 
-function realize(mod, { source, path, params, overlays, target }) {
+function realize(mod, { source, path, params, overlays, target, keys }) {
   const out = mod.realize_glb_with_overlays(
     source,
     path,
@@ -103,6 +104,7 @@ function realize(mod, { source, path, params, overlays, target }) {
     JSON.stringify(overlays || {}),
     undefined,             // clips_json — the IDE builds the whole-asset loop
     target || "generic",
+    keys ? JSON.stringify(keys) : undefined,
   );
   return realizeReply(out);
 }
@@ -124,7 +126,7 @@ function realizeReply(out) {
     return { ok: false, error: review.error || "the realizer produced no mesh" };
   }
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
-    code: "E-DROP", stage: "build", msg: p.error, parts: [p.name],
+    code: "E-DROP", stage: "build", msg: p.error, parts: [p.name], line: p.line || 0,
   }));
   // The realizer's OWN advisories — the `W-ANIM-*` set (`aitna-wasm/src/realize.rs`)
   // that says which declared channels the exported clip does not carry. This
@@ -157,7 +159,7 @@ function realizeReply(out) {
     // channels has NO node clip, so this field is absent — that absence is the
     // fact the staged preview reports.
     review: {
-      parts: review.parts.length,
+      parts: review.parts.filter((p) => !p.error).length,      // the parts in the file
       advisories,
       target: review.target || null,
       animation: review.animation || null,
@@ -351,6 +353,10 @@ self.onmessage = async (ev) => {
       json = mod.synthesize(msg.source, msg.path, msg.part, JSON.stringify(msg.point),
         JSON.stringify(msg.normal || null), msg.shape || "", JSON.stringify(msg.params || {}),
         JSON.stringify(msg.overlays || {}));
+    } else if (op === "clip_keys") {
+      const count = mod.clip_keys(msg.duration, msg.grid, JSON.stringify(msg.keys));
+      self.postMessage({ id, ok: true, value: { count } });
+      return;
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
         realize_arity: mod.realize_glb_with_overlays.length,

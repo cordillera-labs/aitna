@@ -392,7 +392,7 @@ Extract ↓
 Coercions (representation swap)
   mesh(f)   Solid{Field} -> Solid{Faces, Edges}     (DROP Field, ADD Faces/Edges; approximate)
   field(s)  Solid        -> Solid{Field}            (ADD Field, DROP Faces/Edges)
-  hull(g)   Group        -> Solid{Field, Faces, Edges}
+  hull(g)   Group | value -> Solid{Field, Faces, Edges}, or Surface{Planar} in one plane
 
 Role / detail ops
   surface   Solid{Faces} -> Surface   (names a selected face; §10)
@@ -423,7 +423,7 @@ Representation crossings are **explicit, typed operations** — never implicit:
 ```
 mesh  field_expr            -- Field -> Solid{Faces, Edges}   (sample to boundary)
 field solid_expr            -- Solid -> Solid{Field}          (distance field of)
-hull  group_expr            -- Group -> Solid{Faces}          (convex hull)
+hull  group_expr            -- Group -> Solid{Faces}          (convex hull of all points)
 ```
 
 Sampling a field to a boundary *is* a geometric operation, so coercions don't
@@ -709,8 +709,8 @@ sphere radius
 cube size                 -- scalar => uniform cube
 cube (x, y, z)              -- vector => non-uniform, lowered to APPLIED geometry (no live scale)
 cyl radius height
-cone r_base height            -- apex cone
-cone r_base height r_top       -- truncated cone == a frustum (r_top optional & trailing, default 0)
+cone radius_base height            -- apex cone
+cone radius_base height radius_top  -- truncated cone == a frustum (radius_top optional & trailing, default 0)
 box min_vec max_vec
 prism sides radius height     -- a real faceted solid (use this; do NOT facet a cyl)
 superfrustum a b eps1 eps2 r_top height [taper]   -- SuperFit superquadric frustum
@@ -742,7 +742,7 @@ fan-shapes) and the natural **loft profiles** and **attachment handles**:
 
 ```aitna
 disc radius                   -- filled circle
-quad w h                      -- rectangle   (square s == quad s s)
+quad width height             -- rectangle   (square s == quad s s)
 ngon sides radius             -- regular polygon
 polygon [p0, p1, p2, …]          -- arbitrary planar polygon (give normal: if non-coplanar)
 plane w h                     -- semantic alias of quad (ground / billboard)
@@ -758,7 +758,7 @@ Curves used as sweep profiles and loft rails:
 
 ```aitna
 circle radius:-- closed ring (sweep profile)
-rect w h
+rect width height
 polyline [p0, p1, …]
 catmull [p0, p1, …]   arc center radius a0 a1   elbow a c b fillet:r
 ```
@@ -1204,11 +1204,10 @@ you're trying to stay independent of.
 
 `faces from X` keys on a **named** solid operand (a `let`/`part`-bound solid used
 in a boolean: `slab ∖ notch` → `faces from notch`), **not** an inline op — there is
-no `faces from round`. A corollary limitation: the *new* faces an edge-treatment
-creates (a `round`/`bevel` fillet surface, a `weld` seam) are **not yet separately
-selectable** — `faces from r` would give *all* faces of the rounded solid, not just
-the rolled ones. Naming op-created faces is a future selector; for now treat a
-distinct fillet material as out of reach.
+no `faces from round`. The *new* faces that a `round` or a `bevel` makes belong to the
+operand whose edge they replace, and `made:` selects them alone:
+`faces(r, made: round)`, `faces from notch(made: bevel)`. The seam of a
+`weld(fillet:)` is **not yet separately selectable**.
 
 **`normal:` resolution (the realizer's contract).** `planar on s normal:(v)`
 selects the face whose outward normal aligns with `v` *within a tolerance*. If `v`
@@ -1235,15 +1234,16 @@ defined on `Path`s — only `∩`.)
 
 **Applying.** `bevel` (chamfer) and `round` (fillet) take either a radius (all
 edges, the global form) or an **edge selector** (a `Path` or `Group(Path)`) plus a
-`radius:`, and an optional corner policy:
+`radius:`:
 ```aitna
 part rail = body |> bevel leading radius:0.06              -- one edge, chamfered
 part nut  = blank |> round (∂ top_face) radius:0.04        -- the whole top rim, filleted
 part box  = body |> bevel 0.02                             -- global (all edges)
-part post = body |> bevel verticals radius:0.03 corner:mitre taper:0.1  -- corner/end policy
+part post = body |> bevel verticals radius:0.03 segments:3   -- three flat faces per edge
 ```
-`corner:` (`mitre`/`round`/`sphere`/`flat`) and `taper:` are policy enums for how
-coincident bevels meet and how a partial bevel feathers its ends.
+`bevel` makes flat faces, and `round` makes an exact arc. Bevels meet at a corner in a
+mitre, and rounds meet in a ball. `corner:` and `taper:` are E-ARG: nothing ever read them
+(DECISIONS 2026-12-28).
 
 The selector must be a **solid edge** — a `Path` carrying `Incident` (it lies on
 the solid's boundary). Edges from `edges`/`∂`/`∩` of a solid or its faces qualify;
@@ -1276,7 +1276,7 @@ let lhs: Path = strip.left_rail     -- also: right_rail · start_cap · end_cap
 
 **Derived anchors.** `solid @ center` (also `@ axis`) yields a parameter-robust
 `Frame` from a solid — a point that tracks the geometry, the *only* allowed way to
-feed a disambiguating point to a selector: `spherical on s center:(ball @ center)`.
+give a point of a solid to another call: `x |> move(ball @ center)`.
 
 ### Attaching to anchors
 

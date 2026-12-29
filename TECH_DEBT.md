@@ -24,7 +24,7 @@ now writes a negative value on the same line: `revolve_seat_probe` (`wall`,
 `revolve` single-sided" is closed for every corpus lathe, closed and open. The
 paragraph "`aitna export glb` does not refuse" is closed as a warning: the
 export reports `W-FINISH-DROPPED` on stderr and in the review `advisories`. The
-pre-join array cycle itself is still not ported.
+array cycle itself is ported since AF-143.
 
 ---
 
@@ -89,22 +89,19 @@ coerce exactly three positional scalars to `(x, y, z)`; the lone-arg form
 (`point((x,y,z))` / `point(pos)`) is unchanged. Locked by `eval_geo`'s
 `flat_point_args_coerce_like_the_tuple_form` + `anchor_probe` (which now authors the
 flat form, so the whole differential covers it byte-exact). Other flat counts
-(`point(0,0)`, `point(0,0,1,2)`) still fall to the lone-arg `_v3` path — no NEW
-silent trap introduced, but not validated either (the checker does not arity-check
-`point` at all).
+(`point(0,0)`, `point(0,0,1,2)`) are `E-ARG` since 2026-12-28 (`vocab.SIGNATURES`).
 
 **Still debt:**
 - Q1 is unimplemented for every OTHER vector head (`move`, `scale`, `cube`, …) —
   they require the explicit tuple (they `E-ARG` on the flat form).
-- The checker accepts any `point` arity clean; ideally it validates "1 vector or 3
-  scalars" and rejects `point(0, 0)` loudly (with matching Rust `sem::check`).
 
 **Exit — SEQUENCED (agreed 2026-07-24). The general fix splits in two with different
 timing/risk; do NOT do it as one corpus-wide pass, and there is NO forcing function
 (`point`'s silent trap is closed; every other head fails loud), so this is
 schedule-when-convenient.**
 
-1. **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
+1. **DONE 2026-12-28: `vocab.SIGNATURES` is that table (DECISIONS, "Nothing is ignored").**
+   **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
    S3 retirements settle so it doesn't collide with in-flight gate retargets).**
    Consolidate the scattered per-head arity/sort checks into ONE table-driven
    validator keyed on the SAME param spec the evaluator reads (`vocab.PRIM_PARAMS` /
@@ -1052,8 +1049,8 @@ after touching either checker; it is the only audit that sees a code no
 expectation manifest happens to mention.
 
 Related, smaller: `sem_parity.rs` still carries hardcoded corpus footprints for
-two info rows (`OVER_EXPECTED`, the 7 `I-ANIM-OVER` assets; the `iris_hatch`-only
-`I-RIG` arm) that `I_EXPECT` now also pins. Two sources of truth for one fact —
+two info rows (`OVER_EXPECTED`, the 6 `I-ANIM-OVER` assets, and the absence of
+`I-RIG`) that `I_EXPECT` now also pins. Two sources of truth for one fact —
 delete the hardcoded halves when the E-tier widening rewrites those guards.
 
 **A live divergence this filter hides, found 2026-08-17.** `emit` naming a
@@ -1377,32 +1374,19 @@ and its readers, or move `Piece` out of the serde tier. Until then the Cargo.tom
 claim that the default build proves the front end stands alone is false, and
 `cargo test` cannot catch it (the self dev-dependency unifies the feature in).
 
-## The round's vertex patch reproduces Blender's SURFACE, not its parameterisation (2026-08-03)
+## The facets of a ball corner are fitted to Blender, not derived (2026-08-03, 2026-12-29)
 
-`bevel.rs` builds a `round`'s corner as a patch on the sphere of radius `w`
-about the vertex incentre. That surface is MEASURED, exactly: every one of the
-19 vertices of Blender 5.2's corner patch on a size-2 cube at width 0.2 and
-segments 4 is exactly 0.2 from `(0.8, 0.8, 0.8)`.
+Where all the edges of a corner are round, both kernels put facets on one ball of radius `w`. Each vertex of both
+is on that ball (`bevel_cuts.rs` holds it for 2 to 9 steps). Two choices of the facets do not enclose one volume, so
+the choice has a measured cost. Until 2026-12-29 the port used a fan, and about 18 corpus parts were outside the
+tolerances. `bevel.rs::emit_blocks` now has the count of facets of Blender, in the same blocks, and one constant,
+`PULL` = 0.48, for the place of the inner lines. It is FITTED to measured vertices. The volume of a corner agrees to
+3e-4 of `w³`, and a vertex is up to 0.02 `w` from the one of Blender, along the ball.
 
-What the port does NOT reproduce is Blender's ADJ parameterisation of that
-patch — three `3x3` blocks meeting at the sphere point in the mean direction,
-12 quads in all. Two inscribed polygonisations of one spherical cap do not
-enclose the same volume, so the choice of density is a measured trade: a
-`segments`-deep concentric fan lands 1.6e-4 relative OVER the reference's
-7.787069096552, and a `segments/2`-deep one 5.0e-5 UNDER it. The port ships
-`segments/2`, which is Blender's own block depth.
+**Cost:** ten entries of `KNOWN_DIVERGENCES` went. A round with a large `w` for the size of its part can still pass
+1e-4 in volume.
 
-**Cost:** about 18 corpus parts sit just outside the ε gate's volume and
-sampled-distance tolerances — 1e-5 to 5e-4 relative in volume, up to 3e-3
-absolute in a probe distance. `agent-plans/2026-08-03-realizer-port.md`
-Part 6 step 5 lists them by name.
-
-**Exit:** recover the ADJ block parameterisation from measurement. The
-boundary and the centre are already known exactly; what is missing is the rule
-for each block's interior points. A Coons patch on the direction sphere and a
-normalised mean of the four neighbours both land ~1e-3 off the measured
-`(0.878455, 0.878455, 0.966402)`, so the rule is neither. Until it is
-recovered, the residual is a reviewed number, not a hidden one.
+**Exit:** none is needed while each vertex is on the ball. Do not fit further constants.
 
 ## A chamfer on a BOOLEAN result drifts from the reference (2026-08-03)
 
@@ -1557,7 +1541,7 @@ for the contract and RESEARCH.md for the one landmine the port hit on the way.
 The material gate's identity class went to ZERO: no `slot names/order` failure
 remains, PASS 1404 → 1460.
 
-## `finish.rs` REFUSES four constructs rather than approximating them (2026-08-06)
+## `finish.rs` REFUSES three constructs rather than approximating them (2026-08-06)
 
 Each one makes the owning part report an error, so `aitna materials --json`
 records "no answer" and the differential SKIPs it instead of grading a wrong
@@ -1569,25 +1553,12 @@ one. None is a silent gap.
   image. 8 corpus files.
 * **a `tubular` selector** — the wall of a swept tube needs the bore/outer split
   by distance to the rail centreline. 2 corpus finishes.
-* **a pre-join array cycle** — `finish <plain array> with:[m0, m1, …]` paints
-  each COPY before the copies merge into one mesh (`realize.py::
-  _realize_group_cycled`), and the port has no pre-join stage. 9 corpus files —
-  `gear_spinner_beacon`'s `gallery_lamps` joined them on 2026-08-07, which is why
-  the material baseline moved SKIP 10 → 11.
 * **a relief-sugar finish that resolves to the WHOLE part** — see the provenance
   entry above; the port refuses when the answer claims nearly every triangle,
   because a relief raises MARKS on a host and never re-surfaces it.
 
-**Exit:** the decal and the tubular selector are ordinary port work. The pre-join
-cycle needs the realizer to keep an array's copies apart long enough to paint
-them, which is a realizer change, not a finish one.
-
-**`aitna export glb` does not refuse (found 2026-10-21).** The refusal above
-holds for `aitna materials`. The GLB writer exports the part anyway, with
-`aitna_default`, and exits 0 with no message. `hazard_bollard`'s
-`finish bands with:[hazard_yellow, hazard_black]` on a `map` part renders white
-in the GLB for this reason (`tools/render_parity_REPORT.md`, item 5). Until the
-pre-join cycle is ported, the export must at least report the dropped finish.
+**Exit:** the decal and the tubular selector are ordinary port work. The array
+cycle left this list with AF-143: `Mesh::copies` records the triangles of each copy.
 
 ## The GLB writes SCALAR PBR only; a procedural pattern rides in `extras` (2026-08-06)
 
@@ -1630,9 +1601,9 @@ grades the pure-math tier (member sets, per-clip timebase, rest-hold matrices,
 the two files' KEY VALUES. Three known differences make that comparison
 non-trivial rather than merely unwritten:
 
-- Blender keys `max(2, round(T · fps))` frames over `[1/fps, T]`; this writer
-  keys `DEFAULT_KEYS + 1` over `[0, T]`. The curves agree; the sample points
-  do not, so a comparator must resample.
+- Blender keys `n` frames over `[T/n, T]`; this writer keys `n + 1` over
+  `[0, T]`, with the same `n` (`clip_keys`) for one clip. The curves agree; the
+  sample points do not, so a comparator must resample.
 - Blender's `export_optimize_animation_size` DROPS every rest-hold track as
   constant, so the Blender file does not carry the cross-fade contract its own
   `bake_clips` docstring states. This writer keeps them (R2, always emit).
@@ -1980,10 +1951,10 @@ agrees. Until then, no consumer may treat `asset.source` as a path it can open.
 service's by per-code counts, severity, `valid`, `shapes` and `rigs` — the same
 contract `sem_parity`/`check_parity` already hold the two checkers to.
 
-Three corpus assets show the two sides placing the SAME advisory differently:
-`gripper` (`I-MIRROR` at line 17 vs 24), `chalice` (`I-DOUBLE-SIDED` at col 3 vs
-48), `iris_hatch` (`I-ANIM-OVER`, col 3 vs 28, and the message renders the domain
-as `0.0..1.0` vs `0..1`). These are PRE-EXISTING port gaps, not regressions from
+Two corpus assets show the two sides placing the SAME advisory differently:
+`gripper` (`I-MIRROR` at line 17 vs 24) and `chalice` (`I-DOUBLE-SIDED` at col 3 vs
+48). A third one, `I-ANIM-OVER` (col 3 vs 28, and the message renders the domain as
+`0.0..1.0` vs `0..1`), was seen on the `iris_hatch` of before 2026-12-28. These are PRE-EXISTING port gaps, not regressions from
 the static-IDE work — they were simply invisible while the IDE only ever showed
 the Python side.
 
@@ -2863,7 +2834,7 @@ carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases
   kernels cut some corners into other triangles, so a corner of one has no twin in the
   other, or lies in another facet. Measured: a chamfer over a dome-and-cheek seam
   (`lib__turret`, 8 corners), slivers of a boolean, and the voxel remeshes. Blender's
-  bevel also makes crossed quads on two parts of `iris_hatch`, whose normal then has
+  bevel also made crossed quads on two parts of the old `iris_hatch`, whose normal then has
   no correct side. They were there before the normals, and the GLB does not have them.
   Exit: none planned. The GLB is the reference picture.
 - **`tangents` does not split a vertex whose triangles share no edge.** The MikkTSpace
@@ -2882,8 +2853,9 @@ tiers, and the static page does not. **Exit:** let the service call the Rust rev
 
 The rest depth is the true one, and the depth in motion is `overlap_depth`. The rule
 therefore never overstates a clash, and it can miss one that is near the threshold.
-Two assets show it: Rust misses four true pairs of `hexapod` at the `animation` tier,
-and Python misses one of `chain_tentacle` (`grammar_freeze/clash_divergences.json`).
+Two assets showed it: Rust missed four true pairs of the first `hexapod` at the
+`animation` tier (that asset is replaced, so its pin is gone), and Python misses one of
+`chain_tentacle` (`grammar_freeze/clash_divergences.json`).
 **Exit:** ask `rest_depth` at each pose of a pair that overlaps at rest. It costs one
 search for each pose, so it needs its own measurement of the run time.
 
@@ -2915,3 +2887,16 @@ kernels. Op-sem §3.4 says that `@ center` of a Solid is its centroid. Both eval
 call each `Loft` a surface value, and read the middle of its chart. A loft through three
 or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
 `is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.
+
+## Two places do not have the keys at a jump (2026-12-28)
+
+The Rust GLB export writes two keys at a jump of a channel (DECISIONS, "A jump in an exported
+clip is two keys"). Two other places do not:
+
+* **`aitna/bpy/export.py`.** The glTF exporter of Blender samples whole frames at one rate, so
+  a jump inside a clip still slides across one frame. Its clip has no closing key, so the
+  loop point is not wrong. It has no 30° rule either. **Exit:** give the scene one frame for
+  each moment of the timeline, and write the real times into the GLB after the export.
+* **The live view of the IDE.** It draws a line between the samples of the channel tables,
+  so a jump slides across one sample. The staged preview and the export are right.
+  **Exit:** put the jumps beside the tables (`ChannelTracks::browser_json`).

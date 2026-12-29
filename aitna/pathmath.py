@@ -8,13 +8,24 @@ import math
 from . import fmath
 
 
+def _catmull_net(P):
+    """`P` with one more control point at each end, the neighbour that the first
+    and the last span need. An OPEN list doubles its end points. A CLOSED list
+    (its last point is its first point, and it has three or more different points)
+    takes the neighbours across the seam: each span then reads its own four points
+    only, so the curve does not depend on the point where the list starts."""
+    closed = (len(P) > 3 and math.dist(P[0], P[-1])
+              <= 1e-9 * max(math.dist(P[0], p) for p in P))
+    return [P[-2] if closed else P[0]] + list(P) + [P[1] if closed else P[-1]]
+
+
 def catmull_rom(P, spp: int = 10):
-    """Uniform Catmull-Rom through P with endpoint doubling — the canonical
+    """Uniform Catmull-Rom through P (`_catmull_net` gives the ends) — the canonical
     sampling for `catmull [...]` (moved verbatim from bpy/evaluator; the
     evaluator delegates here)."""
     if len(P) < 2:
         return list(P)
-    ext = [P[0]] + list(P) + [P[-1]]
+    ext = _catmull_net(P)
     out = []
     for i in range(1, len(ext) - 2):
         p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
@@ -34,7 +45,7 @@ def catmull_pieces(P):
     """The EXACT cubic pieces of `catmull_rom(P)` — one per span, in POWER basis
     `c0 + c1·t + c2·t² + c3·t³` over t ∈ [0, 1], plus the span's exact endpoint.
 
-    Same endpoint-doubling convention as `catmull_rom`, and the coefficient
+    Same ends as `catmull_rom` (`_catmull_net`), and the coefficient
     expressions are that function's own terms with its `0.5` factor folded in
     (multiplication by a power of two is exact, so the two agree bit-for-bit —
     `test_eval.py::path_pieces` pins it). Returns [] for fewer than 2 points.
@@ -43,7 +54,7 @@ def catmull_pieces(P):
     the geo layer so the checker can import it."""
     if len(P) < 2:
         return []
-    ext = [P[0]] + list(P) + [P[-1]]
+    ext = _catmull_net(P)
     out = []
     for i in range(1, len(ext) - 2):
         p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]

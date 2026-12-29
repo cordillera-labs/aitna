@@ -25,8 +25,8 @@
 //!   coordinate source differs. Keying on the material alone collapses the two
 //!   silently.
 //!
-//! What this module REFUSES rather than approximates: a flush decal, a `tubular`
-//! selector, and a pre-join array cycle. Each one makes the owning part report an
+//! What this module REFUSES rather than approximates: a flush decal and a
+//! `tubular` selector. Each one makes the owning part report an
 //! error, so a consumer records "no answer" instead of a wrong one.
 
 use std::collections::{HashMap, HashSet};
@@ -507,7 +507,7 @@ fn copy_idx(objname: &str, array: &str) -> Option<usize> {
 
 /// Does this part's Geo peel (through `Xf` wrappers) to a `Group`? That is the
 /// reference's `unwrap_group` test, and it decides whether an array cycle paints
-/// per copy BEFORE the join — a path this port does not reproduce.
+/// per COPY of the array ([`Mesh::copies`]).
 pub(crate) fn is_group_part(geo: &Value) -> bool {
     let mut g = geo;
     loop {
@@ -867,7 +867,9 @@ pub(crate) fn resolve(
 ) -> Result<Vec<usize>, String> {
     if kind == "side" {
         let which = sel.as_str().unwrap_or("front");
-        return Ok(select::side(mesh, which == "front"));
+        let geo: crate::geo::Geo =
+            serde_json::from_value(part_geo.clone()).map_err(|e| format!("geo decode: {e}"))?;
+        return Ok(select::side(mesh, &geo, which == "front"));
     }
     match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
         "normal" => Ok(select::by_normal(
@@ -968,7 +970,12 @@ pub(crate) fn resolve(
             }
             let geo: Geo = serde_json::from_value(g)
                 .map_err(|e| format!("a provenance target this port cannot read: {e}"))?;
-            let hit = select::faces_from(mesh, &geo);
+            // `made: bevel` keeps the faces that a bevel made on the operand
+            let ids = match sel.get("made").and_then(Value::as_str) {
+                Some(by) => select::made_ids(&geo, by),
+                None => select::prov_ids(&geo),
+            };
+            let hit = select::with_ids(mesh, &ids);
             if hit.is_empty() && select::has_unclaimed(mesh) {
                 // The reference falls back to a proximity probe here. This port
                 // has no way to realize the operand in the finished part's frame,
@@ -980,8 +987,8 @@ pub(crate) fn resolve(
             Ok(narrow(hit))
         }
         "tubular" => Err(
-            "a `tubular` selector needs the rail centreline clustering — \
-                          not ported"
+            "a finish on a `tubular` face is not built by this kernel: finish the whole \
+                          part, or make the tube its own part"
                 .into(),
         ),
         // "whole"/unknown → the whole part, as the reference's final `return`.
@@ -1257,10 +1264,10 @@ pub fn apply_finishes(
         base_dir: base_dir.map(Path::to_path_buf),
     };
 
-    // Which parts a plain-array cycle paints per copy BEFORE the join. The
-    // reference paints those in `realize_parts` and `apply_finishes` leaves them
-    // alone; this port does not reproduce the pre-join path, so those parts
-    // report an error rather than a wrong slot list.
+    // Which parts a plain-array cycle paints per copy. The reference paints those
+    // in `realize_parts`, before it joins the copies; here the mesh records the
+    // triangles of each copy (`Mesh::copies`), so the paint runs on the joined
+    // mesh. A `finish all` leaves these parts alone.
     let group_parts: HashSet<&str> = parts
         .iter()
         .filter(|p| is_group_part(p.geo))
@@ -1285,12 +1292,14 @@ pub fn apply_finishes(
     let skip: HashSet<&str> = pre_join.iter().map(|(n, _)| *n).collect();
     // The pre-join materials are minted during realize, in PART order, so they
     // claim their names before `aitna_clay` does.
+    let mut cycled: HashMap<&str, Vec<usize>> = HashMap::new();
     for p in parts {
-        if let Some((_, f)) = pre_join.iter().find(|(n, _)| *n == p.name) {
+        // With two cycles on one part the LAST one applies: the reference keeps
+        // them in a dict with the part as the key.
+        if let Some((_, f)) = pre_join.iter().rfind(|(n, _)| *n == p.name) {
             if let Some(c) = f.get("cycle").and_then(Value::as_array) {
-                for m in c {
-                    table.get(m, "box");
-                }
+                let mats = c.iter().map(|m| table.get(m, "box")).collect();
+                cycled.insert(p.name, mats);
             }
         }
     }
@@ -1317,20 +1326,34 @@ pub fn apply_finishes(
 
     let mut state: Vec<PartState> = parts
         .iter()
-        .map(|p| PartState {
-            slots: vec![clay],
-            tri: vec![0; p.mesh.tris.len()],
-            uv: Vec::new(),
-            slot_uv: HashMap::new(),
-            error: if skip.contains(p.name) {
-                Some(
-                    "a plain-array `with:[…]` cycle paints per copy BEFORE the join — \
-                     not ported"
-                        .into(),
-                )
-            } else {
-                None
-            },
+        .map(|p| {
+            let mut st = PartState {
+                slots: vec![clay],
+                tri: vec![0; p.mesh.tris.len()],
+                uv: Vec::new(),
+                slot_uv: HashMap::new(),
+                error: None,
+            };
+            if let Some(mats) = cycled.get(p.name) {
+                match p.mesh.copy_of_triangles() {
+                    // copy `i` takes entry `i % len`; the slot order is the order
+                    // of first use, as after the reference's join
+                    Some(copies) => {
+                        st.slots.clear();
+                        for (t, i) in copies.iter().enumerate() {
+                            st.tri[t] = st.slot_for(mats[*i as usize % mats.len()]);
+                        }
+                    }
+                    None => {
+                        st.error = Some(
+                            "the mesh does not record the copies of the array, so its \
+                             `with:[…]` list has no target"
+                                .into(),
+                        )
+                    }
+                }
+            }
+            st
         })
         .collect();
 
@@ -1884,6 +1907,25 @@ mod tests {
                        "emission": [1.0, 0.5, 0.0], "emission_strength": 4.0, "flow": 0.25,
                        "transmission": 0.0, "ior": 1.45, "alpha": 1.0});
         assert_eq!(material_pbr(&m, None)["emission_strength"], json!("flow"));
+    }
+
+    /// A `with:[…]` list on a plain array paints copy `i` with entry `i % len`,
+    /// also when the array has a move above it. A shared entry is one slot.
+    #[test]
+    fn a_cycle_on_a_plain_array_paints_each_copy() {
+        let got = resolve_source(
+            "p = shape {\n\
+             \x20 part bank = (linear(count: 5, offset: (2, 0, 0)) of { cube(1) }) |> move((0, 0, 1))\n\
+             \x20 part host = cube(1) |> move((0, 9, 0))\n\
+             \x20 finish bank with:[material(base_colour: (1, 0, 0)), material(base_colour: (0, 1, 0))]\n\
+             \x20 finish all with:material(base_colour: (0, 0, 1))\n\
+             }\n",
+            "p",
+        );
+        let bank = got.iter().find(|g| g.0 == "bank").expect("the bank");
+        assert_eq!(bank.1, ["aitna_finish", "aitna_finish.001"]);
+        assert!((bank.2[0] - 18.0).abs() < 1e-9, "copies 0, 2, 4: {:?}", bank.2);
+        assert!((bank.2[1] - 12.0).abs() < 1e-9, "copies 1, 3: {:?}", bank.2);
     }
 
     #[test]

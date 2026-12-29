@@ -266,10 +266,30 @@ ASSETS = [
         "aitna/eval/programs/loft_sections_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__loft_sections_probe.aitna",
     ),
+    # `hull`: every kind of operand, a flat hull, and the loose points as one `Path`
+    (
+        "aitna/eval/programs/hull_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__hull_probe.aitna",
+    ),
     # `round(r)` of a flat region: one exact outline for every reader
     (
         "aitna/eval/programs/region_round_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__region_round_probe.aitna",
+    ),
+    # the keys `Bevel.faces` and `Edges.span`
+    (
+        "aitna/eval/programs/bevel_cuts_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__bevel_cuts_probe.aitna",
+    ),
+    # a `group` of ranges is the selector of one bevel
+    (
+        "aitna/eval/programs/porch_post.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__porch_post.aitna",
+    ),
+    # `faces(s, made: bevel)`: the key `made` of a provenance target
+    (
+        "aitna/eval/programs/made_faces_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__made_faces_probe.aitna",
     ),
     # P2S5c CAP + PLANAR-CUT(faces) charts + region-finish closure. `cap_probe`:
     # the END cap of each profile-along-an-axis solid (cyl/extrude/sweep/loft/
@@ -945,6 +965,7 @@ def update() -> int:
 PREMIGRATION = os.path.join(HERE, "golden", "travel_path_premigration.json")
 LIBM_DELTAS = os.path.join(HERE, "golden", "travel_path_libm_deltas.json")
 LOWERING_DELTAS = os.path.join(HERE, "golden", "travel_path_lowering_deltas.json")
+CLOSED_DELTAS = os.path.join(HERE, "golden", "travel_path_closed_catmull_deltas.json")
 
 
 def check_path_migration() -> int:
@@ -974,7 +995,12 @@ def check_path_migration() -> int:
     53 samples (`circle_rail_probe` 48, `rect_rail_probe` 5) by the noise the
     5.x path carried. `travel_path_lowering_deltas.json` pins each one EXACTLY
     (the frozen bits and the 6.0 bits), written once at the release; it does
-    not regenerate either."""
+    not regenerate either.
+
+    A THIRD, for the closed `catmull` law (AF-173): the tangent at the seam now
+    reads both neighbours, which moves 18 samples of the loop that
+    `catmull_elbow_probe` rides, all in its first and its last span.
+    `travel_path_closed_catmull_deltas.json` pins each one in the same way."""
     import struct
 
     from .bpy import curve as C
@@ -988,7 +1014,8 @@ def check_path_migration() -> int:
     want = json.load(open(PREMIGRATION))
     deltas = json.load(open(LIBM_DELTAS))
     lowered = json.load(open(LOWERING_DELTAS))
-    fails = checked = amended = relowered = 0
+    closed = json.load(open(CLOSED_DELTAS))
+    fails = checked = amended = relowered = rounded = 0
     for rel, joints in sorted(want.items()):
         gp = os.path.join(ROOT, rel)
         if not os.path.exists(gp):
@@ -1029,6 +1056,10 @@ def check_path_migration() -> int:
                           f"6.0 lowering delta does not match (got {hx(g)})")
                     bad += 1
                     continue
+                c = closed.get(rel, {}).get(jid, {}).get(str(i))
+                if c is not None and hx(o) == c["premigration"] and hx(g) == c["closed"]:
+                    rounded += 1
+                    continue
                 d = jd.get(str(i))
                 if d is None or hx(o) != d["premigration"] or hx(g) != d["libm"]:
                     print(f"  FAIL  path migration: {rel}:{jid}[{i}] — sampling "
@@ -1045,7 +1076,8 @@ def check_path_migration() -> int:
         print(f"  ok    path migration: {checked} travel joint(s) sample "
               f"BIT-EQUAL to the pre-D4 wire polyline "
               f"({amended} point(s) via the pinned libm delta table, "
-              f"{relowered} via the pinned 6.0 lowering delta table)")
+              f"{relowered} via the pinned 6.0 lowering delta table, "
+              f"{rounded} via the closed catmull delta table)")
     return fails
 
 

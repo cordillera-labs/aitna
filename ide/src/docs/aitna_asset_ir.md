@@ -145,13 +145,37 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   wire is valid 6.0 content, so `migrate_wire` changes only its header. **7.0**
   the geo node `LoftN` (`loft([a, b, c, …])`, see "A loft through three or more
   sections" below). MAJOR because a 6.x reader cannot draw the node. No field
-  changes: a 6.0 wire is a 7.0 wire under a new header.
+  changes: a 6.0 wire is a 7.0 wire under a new header. 7.0 also has the
+  optional key `made` in a provenance target (see "A made face" below), and
+  the optional keys `Bevel.faces` and `Edges.span` (see "Flat cuts" below). They
+  join 7.0 because no release holds 7.0 yet: incompatible changes gather in
+  one major before it ships. The major closes with the CLI release 0.2.0, so a
+  later key of this kind needs 8.0.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
   `{"$": "Mat4", "m": [16 floats]}` and an exact one as its chain
   `{"$": "Mat4", "x": [factor, ...]}` (6.0; a reader multiplies the factors
   exactly and lowers each entry once).
+- **A convex hull.** `hull([a, b, …])` is `{"$": "Hull", "items": [<geo>, ...]}`. The items
+  keep the order of the text, and a `Group` gives its items. The loose points of the call are
+  ONE `Path` at the end of `items`; it has no pieces, because it is no curve. The result is a
+  solid, or a flat region when all points lie in one plane (operational semantics §3.6). The
+  Python codec of wire 7.0 writes this node already, so it is no wire change. The Rust reader
+  refused it before 2026-12-28.
+
+ **A made face** (wire 7.0). The target of `finish (faces from X(made: bevel))` is
+  `{"kind": "provenance", "geo": <X>, "made": "bevel"}`. `made` is `"bevel"` or
+  `"round"`: the target is only the faces that this op made on the edges of X
+  (op-sem §10). The key is absent when the source has no `made:`. A reader refuses
+  another word, because a reader that dropped it would paint all of X.
+- **Flat cuts** (wire 7.0). `Bevel.faces: "flat"` says that each of the `segments` cuts
+  is a flat face with sharp edges (`bevel(r, segments: n)`, `n` above 1). Without
+  it, `segments` above 1 is a `round`: samples of an arc. `Edges.span: [lo, hi]` is
+  `edge @ lo..hi`, a part of each selected path by its length, from the end that is
+  first in x, then in y, then in z (op-sem §5). `Bevel.sel` is an `Edges` node, or a
+  `Group` of them: one cut of all of them. Each key is absent when the source
+  does not use it, and a reader refuses another word for `faces`.
 - **A loft through three or more sections** (wire 7.0). `loft([a, b, c, …])` is
 
   ```json
@@ -491,6 +515,15 @@ datum lives, and the field-by-field table are in
   fan-out (what `build_manifest` pioneered); pose sampling stays a pure
   function of these (the pose-function extraction is the next Phase-1/2
   slice). Baked clips remain an export-time product (GLB `--clip`).
+  An export with no `--clip` list has the clip `loop`. When a channel is `once`, all `once`
+  channels go into a second clip, `once`, which ends with the longest of them. glTF 2.0 does not
+  define loops, so that animation has `extras: {"aitna_playback": "once"}`: the player starts it
+  together with `loop`, does not repeat it, and holds its last pose. A `--clip` whose channels are
+  all `once` has the same mark. A `--clip` that mixes the two kinds gets a note and no mark.
+  For a target that reads material channels, the same rule makes the clips `material` and
+  `material_once`. A material property that both kinds drive is in both clips. The two exporters
+  (`aitna export glb` and `aitna/bpy/export.py`) write the same mark; `export.py` has no
+  material clips.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,
   not nested documents; parts/joints arrive pre-harvested and namespaced. If a
   future editor needs the unexpanded tree it reads the AST, not this IR.

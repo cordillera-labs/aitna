@@ -83,7 +83,7 @@ work_lamp = shape {
 
   # head: a knuckle on the pin, a turned body and three cooling fins
   let knuckle: Solid = on_y(0.012, 0.0125, 0) ∪ box((-0.0075, -0.00625, 0), (0.0075, 0.00625, 0.03))
-  let collar: Solid = cone(r_base: 0.012, height: 0.01, r_top: 0.019) |> move((0, 0, 0.023))
+  let collar: Solid = cone(radius_base: 0.012, height: 0.01, radius_top: 0.019) |> move((0, 0, 0.023))
   let body: Solid = cyl(0.019, 0.029) |> move((0, 0, 0.0415))
   let fins: Solid = weld(linear(count: 3, offset: (0, 0, 0.007)) of { cyl(0.0235, 0.003) }) |> move((0, 0, 0.034))
   part head = knuckle ∪ collar ∪ body ∪ fins ∖ on_y(small_pin + clearance, 0.03, 0) |> move((0, 0, head_z))
@@ -104,7 +104,7 @@ work_lamp = shape {
   part liner = (bell(0.0026, 0.0022) ∩ below_mouth) ∖ bell(0.0036, 0.002)
   part holder = disc(0.0125) |> extrude(0.0264) |> move((0, 0, 0.0016))
   let glass: Solid = sphere(0.0245)
-  let glass_neck: Solid = cone(r_base: 0.0115, height: 0.022, r_top: 0.02)
+  let glass_neck: Solid = cone(radius_base: 0.0115, height: 0.022, radius_top: 0.02)
   part bulb = (glass |> move((0, 0, 0.03))) ∪ (glass_neck |> move((0, 0, 0.011)))
   attach shade to:crown
   attach liner to:crown

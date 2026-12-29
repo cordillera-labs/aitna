@@ -613,9 +613,15 @@ pub(crate) fn section(geo: &Geo) -> Result<Section, &'static str> {
     use crate::chart::{as_mat4, path_pts_to_v3, prim_rim_pieces};
     let mut mat = Mat4::IDENT;
     let mut cur = geo;
-    while let Geo::Xf { mat: m, child: Some(c), .. } = cur {
-        mat = mat.matmul(&as_mat4(m));
-        cur = c;
+    loop {
+        match cur {
+            Geo::Xf { mat: m, child: Some(c), .. } => {
+                mat = mat.matmul(&as_mat4(m));
+                cur = c;
+            }
+            Geo::Fill { child: Some(c) } => cur = c, // a region has the outline of its rim
+            _ => break,
+        }
     }
     let pieces = match cur {
         Geo::Bevel { width, child: Some(c), .. } if is_rounded(cur) => {
@@ -643,6 +649,7 @@ pub(crate) fn is_region(geo: &Geo) -> bool {
         Geo::Xf { child: Some(c), .. }
         | Geo::Bevel { child: Some(c), .. }
         | Geo::Offset { child: Some(c), .. } => is_region(c),
+        Geo::Fill { .. } => true,
         Geo::Prim { kind, .. } => {
             matches!(kind.as_str(), "disc" | "quad" | "ngon" | "polygon" | "annulus" | "sector")
         }
@@ -651,6 +658,9 @@ pub(crate) fn is_region(geo: &Geo) -> bool {
         }
         Geo::Group { items, .. } | Geo::Weld { items, .. } => {
             !items.is_empty() && items.iter().all(is_region)
+        }
+        Geo::Hull { .. } => {
+            crate::hull::flat_points(geo).is_some_and(|p| crate::hull::span(&p).0 == 2)
         }
         _ => false,
     }
@@ -698,7 +708,7 @@ pub(crate) fn round_region(geo: Geo, r: f64) -> Result<Geo, &'static str> {
         return Ok(geo);
     }
     let child = Some(Box::new(geo));
-    Ok(Geo::Bevel { width: r, child, sel: None, segments: ROUND_SEGMENTS })
+    Ok(Geo::Bevel { width: r, child, sel: None, segments: ROUND_SEGMENTS, faces: None })
 }
 
 /// The points of an outline, and how far the outline can be from them.

@@ -578,8 +578,7 @@ The existing gates measure adjacent-but-different things:
 
 None answers "which language surface has no example at all". Wanted: a tester
 that walks the corpus ASTs and reports coverage against the vocabulary's own
-single-source tables — `PRIM_PARAMS`, `TRANSFORM_SIG`, `COMBINATOR_PARAMS`,
-`PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, `STAMP_HEADS`, `MATH1`/`MATH2`/`MATHV`,
+single-source tables — `SIGNATURES` (all arguments), `SURFACE_SELECTORS`, `STAMP_HEADS`, `MATH1`/`MATH2`/`MATHV`,
 statement kinds, clause words, joint kinds, anim modes, easing names — at the
 granularity that would have caught this one:
 
@@ -978,6 +977,17 @@ whichever is first.
 (`agent-plans/2026-10-21-composed-surface-appearance.md`, §10.1). Its first
 unwrap is the six box groups packed apart in one atlas.
 
+## `flat: true` of a `section` — parked (2026-12-28)
+
+`hull(section(s, p), flat: true)` is a build error, although a section is flat. The evaluator
+tests that the points lie in one plane, and only the mesh knows the points of a section. The
+wire node `Hull` does not say that the author stated a flat hull, so the realizer cannot make the
+test in its place.
+
+**Exit:** put the statement on the wire node, and let both realizers refuse points that are not
+in one plane. **Trigger:** an author needs the hull of a section, or another wire change opens
+the node.
+
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
 Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that
@@ -994,17 +1004,21 @@ kernel over the closed solid between each pair of consecutive section rings.
 That does NOT work today. At the bend that provokes the fold, the rail turns
 about 52° per sampled step on `buoy_cleats`, so ring `i` and ring `i+1` cross
 each other and the SLAB is itself an illegal operand. The slab must therefore
-be the CONVEX HULL of the two rings, and neither backend has a robust hull
-the kernel can consume (`Geo::Hull` in the Blender reference is Blender's own,
-and it is not ported). Blender's boolean would have to fold the identical
-slabs for the reference to agree, so the two sides move together or not at all.
+be the CONVEX HULL of the two rings. Blender's boolean would have to fold the
+identical slabs for the reference to agree, so the two sides move together or not
+at all.
 
 Cost if it lands: every self-crossing sweep changes shape, so every metric
 golden that covers one re-bakes, and the refusal becomes dead code.
 
-**Trigger:** a robust convex hull enters `aitna-core` (the `Geo::Hull` port is
-the natural carrier), or an authored asset genuinely wants a tube fatter than
-its bend and the refusal blocks it.
+**The hull exists since 2026-12-28:** `Geo::Hull` in both kernels, on
+`aitna-core/src/hull.rs` and `bmesh.ops.convex_hull`. So this half of the old trigger
+is met, and the construction is possible. It is still not free of meaning: a hull fills
+the concavity of a section (an I-beam), and a section that turns between two samples is
+no hull of its ends (`agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md` §4.1).
+
+**Trigger:** an authored asset genuinely wants a tube fatter than its bend and the
+refusal blocks it.
 
 
 ## A coaxial stator that SHOULD ride the rotor — the residual `I-CARRY` case
@@ -1197,3 +1211,26 @@ three groups:
 
 **Trigger:** the next mechanism that solves a leg or a ram by hand. Then group 1 becomes a
 library function with an eval round for its name.
+
+---
+
+## `superfrustum`, a smooth primitive with few parameters — RESERVED, not built
+
+RULED 2026-12-28. `superfrustum` is a reserved word: a use is `E-UNBUILT` in both checkers,
+and a binding of the name is `E-BIND`. It names a superquadric frustum with the parameters
+size, roundness, taper, bulge, bend and hollow, from the SuperFrusta paper (Ganeshan et al.,
+2025). No kernel builds it. Until then, `cone`, `loft([...])` and `hull` make the shape.
+
+**Trigger:** an asset or a tool that needs one smooth primitive with few parameters.
+
+---
+
+## A layout over shapes and plain geometry in one list — REFUSED, not built
+
+RULED 2026-12-29 (AF-231). `ring(…) of [link(), cube(0.1)]`, with `link` a shape, is `E-SORT`.
+Each member of a shape is a part with a name (`p::0__bar`), and a plain copy has none.
+
+**Open question:** the part name of a plain copy, `p::1__…`. It is wire data, and a `finish` and a
+joint would name it.
+
+**Trigger:** an asset that cannot put the plain geometry in a shape of its own.

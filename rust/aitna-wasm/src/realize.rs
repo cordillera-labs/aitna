@@ -36,7 +36,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use aitna_core::anim::{
-    bake_clip_shared, bake_material_clip, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
+    bake_clips_shared, bake_material_clips, bake_named_clips, GltfClip, KeyRate, MaterialClip,
+    MAX_KEYS, PREVIEW_KEYS,
 };
 use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
@@ -45,6 +46,7 @@ use aitna_core::realize::Mesh;
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod mesh_cache;
 mod session;
 pub use session::BuildSession;
 
@@ -157,6 +159,7 @@ pub fn realize_glb(
     params_json: &str,
     clips_json: Option<String>,
     profile: Option<String>,
+    keys_json: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         let params = match parse_params(params_json) {
@@ -171,8 +174,14 @@ pub fn realize_glb(
             Ok(p) => p,
             Err(e) => return e,
         };
+        let keys = match parse_keys(keys_json.as_deref()) {
+            Ok(k) => k,
+            Err(e) => return fail(e),
+        };
         let resolver = aitna_core::modules::Resolver::default();
-        realize_envelope(src, path, &params, &clips, None, &resolver, prof, None)
+        realize_envelope(
+            src, path, &params, &clips, None, &resolver, prof, None, keys,
+        )
     })
 }
 
@@ -191,6 +200,7 @@ pub fn realize_glb_with_overlays(
     overlays_json: &str,
     clips_json: Option<String>,
     profile: Option<String>,
+    keys_json: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         let params = match parse_params(params_json) {
@@ -204,6 +214,10 @@ pub fn realize_glb_with_overlays(
         let prof = match parse_profile(profile.as_deref()) {
             Ok(p) => p,
             Err(e) => return e,
+        };
+        let keys = match parse_keys(keys_json.as_deref()) {
+            Ok(k) => k,
+            Err(e) => return fail(e),
         };
         let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
             HashMap::new()
@@ -232,6 +246,7 @@ pub fn realize_glb_with_overlays(
             &resolver,
             prof,
             None,
+            keys,
         )
     })
 }
@@ -247,6 +262,7 @@ pub fn realize_glb_native(
     clips_json: Option<String>,
     profile: Option<String>,
     texture_size: Option<u32>,
+    keys_json: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         if texture_size.is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048)) {
@@ -264,9 +280,18 @@ pub fn realize_glb_native(
             Ok(p) => p,
             Err(e) => return e,
         };
-        let base = Path::new(path)
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty());
+        let keys = match parse_keys(keys_json.as_deref()) {
+            Ok(k) => k,
+            Err(e) => return fail(e),
+        };
+        // a bare file name has the EMPTY parent, which is the working directory
+        let base = Path::new(path).parent().map(|p| {
+            if p.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                p
+            }
+        });
         let resolver = aitna_core::modules::Resolver::default();
         realize_envelope(
             src,
@@ -277,6 +302,7 @@ pub fn realize_glb_native(
             &resolver,
             prof,
             texture_size,
+            keys,
         )
     })
 }
@@ -343,6 +369,34 @@ fn parse_clips(clips_json: Option<&str>) -> Result<Vec<(String, Vec<String>)>, R
 }
 
 /// The whole-asset failure envelope: no GLB, the reason in the review.
+/// The key option of an export: `{"per_second": N}`, `{"count": N}`, or nothing for
+/// the default rate. One of the two, because each states the whole count.
+pub(crate) fn parse_keys(keys_json: Option<&str>) -> Result<KeyRate, String> {
+    let Some(text) = keys_json.filter(|t| !t.trim().is_empty()) else {
+        return Ok(KeyRate::default());
+    };
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("keys: {e}"))?;
+    // the clip of a live view, for a caller that compares with a build session
+    if v == serde_json::json!({ "preview": true }) {
+        return Ok(KeyRate::Preview);
+    }
+    match (v.get("per_second"), v.get("count")) {
+        (Some(r), None) => match r.as_f64() {
+            Some(r) if r > 0.0 && r <= 240.0 => Ok(KeyRate::PerSecond(r)),
+            _ => Err(format!(
+                "keys per second: {r} is not a number over 0, up to 240"
+            )),
+        },
+        (None, Some(n)) => match n.as_u64() {
+            Some(n) if (2..=MAX_KEYS as u64).contains(&n) => Ok(KeyRate::Count(n as usize)),
+            _ => Err(format!(
+                "keys: {n} is not a whole number from 2 to {MAX_KEYS}"
+            )),
+        },
+        _ => Err("keys: give one of `per_second` and `count`".into()),
+    }
+}
+
 fn fail(msg: String) -> RealizeOut {
     RealizeOut {
         glb: Vec::new(),
@@ -370,6 +424,7 @@ fn realize_envelope(
     resolver: &aitna_core::modules::Resolver,
     prof: &'static Profile,
     texture_size: Option<u32>,
+    keys: KeyRate,
 ) -> RealizeOut {
     let prog = match aitna_core::parse(src) {
         Ok(p) => p,
@@ -383,18 +438,18 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    let real = realize_parts(&ir, body, src, base_dir);
+    let real = realize_parts(&ir, body, src, base_dir, aitna_core::realize::realize_part);
     let anim = bake_animation(
-        name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs,
+        name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs, keys,
     );
-    let mat_clip = material_clip(
-        prof, name, body, src, path, params, &prog, base_dir, resolver, &ir,
+    let mat_clips = material_clips(
+        prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,
     );
     assemble(
         &ir.shape,
         &real,
         &anim,
-        mat_clip.as_ref(),
+        &mat_clips,
         base_dir,
         prof,
         texture_size,
@@ -480,6 +535,13 @@ struct Realized {
     review_parts: Vec<serde_json::Value>,
 }
 
+/// How a build gets the mesh of one part: [`aitna_core::realize::realize_part`], or
+/// the same function through the cache of the session ([`mesh_cache`]).
+type RealizePart = fn(
+    &serde_json::Value,
+    &[aitna_core::geo::Curve],
+) -> Result<Option<aitna_core::realize::Mesh>, String>;
+
 /// Realize every part of `ir` and apply its finishes. `body` and `src` are
 /// the entry shape's, for the source spans of a dropped finish.
 fn realize_parts(
@@ -487,6 +549,7 @@ fn realize_parts(
     body: &[aitna_core::ast::Stmt],
     src: &str,
     base_dir: Option<&Path>,
+    realize_part: RealizePart,
 ) -> Realized {
     // The rig's REST pose is no longer baked into the vertices: it rides the
     // glTF node tree instead (see [`build_glb`]), which is what lets an
@@ -516,7 +579,7 @@ fn realize_parts(
                 aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
                     p.id.clone()
                 });
-            aitna_core::realize::realize_part(&p.geo, &p.curves)
+            realize_part(&p.geo, &p.curves)
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
         match realized {
@@ -529,9 +592,17 @@ fn realize_parts(
                 mats: None,
                 error: None,
             }),
-            // no mesh of its own (a bare Path/Edges value) — dropped, like the
-            // reference drops it; the review does not name it either.
-            Ok(None) => {}
+            // ∅ is the author's choice: a part that a parameter turns off
+            Ok(None) if denotes_nothing(&p.geo) => {}
+            Ok(None) => parts.push(PartOut {
+                name,
+                part_id: p.id.clone(),
+                owner: p.owner.clone(),
+                mesh: None,
+                normals: Vec::new(),
+                mats: None,
+                error: Some(no_mesh_reason(&p.geo).into()),
+            }),
             Err(msg) => parts.push(PartOut {
                 name,
                 part_id: p.id.clone(),
@@ -582,19 +653,108 @@ fn realize_parts(
             }
         }
     }
-    let review_parts: Vec<serde_json::Value> = parts
+    let lost = |name: &str, line: Option<usize>, why: &str| {
+        let mut row = serde_json::json!({ "name": name, "error": why });
+        if let Some(line) = line {
+            row["line"] = line.into();
+        }
+        row
+    };
+    let mut review_parts: Vec<serde_json::Value> = parts
         .iter()
         .map(|p| match (&p.mesh, &p.error) {
             (Some(m), _) => serde_json::json!({ "name": p.name, "tris": m.tris.len() }),
-            (None, Some(e)) => serde_json::json!({ "name": p.name, "error": e }),
+            (None, Some(e)) => {
+                let declared = p.part_id.split("::").next().unwrap_or(&p.part_id);
+                lost(&p.name, aitna_core::ide::part_line(declared, src), e)
+            }
             (None, None) => unreachable!("a PartOut carries a mesh or an error"),
         })
         .collect();
+    // What the COMPILE dropped never became a part of the IR, so only `ir.skips` knows
+    // it. An instance repeats the rows of its shape, and one row is enough.
+    let mut seen = std::collections::HashSet::new();
+    for skip in ir.skips.iter().filter(|s| seen.insert(s.as_str())) {
+        match Skip::of(skip, &ir.shape) {
+            Skip::Part { name, why } => {
+                let declared = name.rsplit(':').next().unwrap_or(&name);
+                let line = aitna_core::ide::part_line(declared, src);
+                review_parts.push(lost(&name, line, why));
+            }
+            Skip::Note { code, message } => finish_notes.push(serde_json::json!({
+                "code": code, "channel": "", "message": message,
+            })),
+        }
+    }
     Realized {
         joints,
         parts,
         finish_notes,
         review_parts,
+    }
+}
+
+/// One row of `AssetIR::skips`, `"{shape}:{what}: {ExcType}: {message}"`.
+enum Skip<'a> {
+    /// A part that is not in the IR, so it is not in the file.
+    Part { name: String, why: &'a str },
+    /// The parts are all there, and one of them is not where the source puts it.
+    Note { code: &'a str, message: String },
+}
+
+impl<'a> Skip<'a> {
+    fn of(row: &'a str, entry: &str) -> Skip<'a> {
+        let (head, msg) = row.split_once(": ").unwrap_or((row, ""));
+        let (shape, what) = head.split_once(':').unwrap_or(("", head));
+        let why = msg.strip_prefix("EvalError: ").unwrap_or(msg);
+        if let Some((code, text)) = msg.split_once(": ").filter(|(c, _)| c.starts_with("W-")) {
+            return Skip::Note {
+                code,
+                message: format!("`{what}`: {text}"),
+            };
+        }
+        if what.starts_with("attach") || what.starts_with("joint ") {
+            return Skip::Note {
+                code: "W-SEAT-DROPPED",
+                message: format!("`{what}` was not applied, so its part is not seated: {why}"),
+            };
+        }
+        let name = if shape == entry {
+            what.to_string()
+        } else {
+            format!("{shape}:{what}")
+        };
+        Skip::Part { name, why }
+    }
+}
+
+/// Does `geo` denote ∅ because the AUTHOR wrote ∅ (`if on { … } else { ∅ }`)? A boolean
+/// that leaves nothing of two real operands does not: that part is lost.
+fn denotes_nothing(geo: &serde_json::Value) -> bool {
+    let sub = |k: &str| denotes_nothing(&geo[k]);
+    match geo["$"].as_str() {
+        Some("Group" | "Weld" | "Hull") => geo["items"]
+            .as_array()
+            .is_some_and(|v| v.iter().all(denotes_nothing)),
+        Some("Xf" | "Bevel" | "Shell" | "Offset") => sub("child"),
+        Some("Op") => match geo["op"].as_str() {
+            Some("union") => sub("a") && sub("b"),
+            Some("intersect") => sub("a") || sub("b"),
+            _ => sub("a"),
+        },
+        _ => false,
+    }
+}
+
+/// Why a part that realizes with no error has no mesh.
+fn no_mesh_reason(geo: &serde_json::Value) -> &'static str {
+    match geo["$"].as_str() {
+        Some("Xf") => no_mesh_reason(&geo["child"]),
+        Some("Path" | "Edges") => {
+            "the part is a curve, and a file of meshes cannot hold it: sweep a profile \
+             along it, or keep it in a `let`"
+        }
+        _ => "the geometry is empty: no material is left after its booleans",
     }
 }
 
@@ -620,6 +780,7 @@ fn bake_animation(
     resolver: &aitna_core::modules::Resolver,
     ir: &aitna_core::ir::AssetIR,
     clip_specs: &[(String, Vec<String>)],
+    keys: KeyRate,
 ) -> Animation {
     let a = aitna_core::anim::PhaseArgs {
         params,
@@ -635,7 +796,7 @@ fn bake_animation(
     // `loop`. With one or more, it bakes one named clip each — the NLA mode of
     // the Blender export path, which is what a game engine selects by state.
     if clip_specs.is_empty() {
-        return bake_animation_shared(&a, ir, &mut Default::default());
+        return bake_animation_shared(&a, ir, keys, &mut Default::default());
     }
     animation_of(&mut || {
         bake_named_clips(
@@ -648,7 +809,7 @@ fn bake_animation(
             base_dir,
             resolver,
             ir,
-            DEFAULT_KEYS,
+            keys,
             clip_specs,
         )
     })
@@ -681,19 +842,15 @@ fn animation_of(
 fn bake_animation_shared(
     a: &aitna_core::anim::PhaseArgs<'_>,
     ir: &aitna_core::ir::AssetIR,
+    keys: KeyRate,
     memo: &mut aitna_core::anim::PhaseMemo,
 ) -> Animation {
-    animation_of(&mut || {
-        Ok((
-            vec![bake_clip_shared(a, ir, DEFAULT_KEYS, memo)?],
-            Vec::new(),
-        ))
-    })
+    animation_of(&mut || Ok((bake_clips_shared(a, ir, keys, memo)?, Vec::new())))
 }
 
 /// The APPEARANCE clip of `ir` for the profile `prof`.
 #[allow(clippy::too_many_arguments)]
-fn material_clip(
+fn material_clips(
     prof: &Profile,
     name: &str,
     body: &[aitna_core::ast::Stmt],
@@ -704,15 +861,16 @@ fn material_clip(
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
     ir: &aitna_core::ir::AssetIR,
-) -> Option<MaterialClip> {
+    keys: KeyRate,
+) -> Vec<MaterialClip> {
     // Sampled only for a target that reads a pointer channel. `generic` asks
     // for none of this and pays nothing, which is what keeps its output
     // byte-identical to the output before profiles existed.
     if !prof.takes_pointer() {
-        return None;
+        return Vec::new();
     }
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        bake_material_clip(
+        bake_material_clips(
             name,
             body,
             src,
@@ -722,12 +880,12 @@ fn material_clip(
             base_dir,
             resolver,
             ir,
-            DEFAULT_KEYS,
+            keys,
         )
     }))
     .ok()
     .and_then(Result::ok)
-    .flatten()
+    .unwrap_or_default()
 }
 
 /// Write the GLB and the review of a realized asset. `shape` is the IR's
@@ -737,7 +895,7 @@ fn assemble(
     shape: &str,
     real: &Realized,
     anim: &Animation,
-    mat_clip: Option<&MaterialClip>,
+    mat_clips: &[MaterialClip],
     base_dir: Option<&Path>,
     prof: &'static Profile,
     texture_size: Option<u32>,
@@ -761,7 +919,7 @@ fn assemble(
         clips,
         base_dir,
         prof,
-        mat_clip,
+        mat_clips,
         texture_size,
         warm,
     );
@@ -799,12 +957,20 @@ fn assemble(
     // channels it replays and the loop it replays them over. A consumer plays
     // the `material` animation ALONGSIDE the node clip — the two loops are
     // independent, so their durations differ and both are stated.
-    if let Some(mc) = mat_clip.filter(|_| report.pointer_channels > 0) {
-        review["target"]["material_clip"] = serde_json::json!({
-            "channels": mc.channels,
-            "duration": mc.duration,
-            "keys": mc.times.len(),
-        });
+    // `material_once` is the clip of the `once` channels.
+    if report.pointer_channels > 0 {
+        for mc in mat_clips {
+            let key = if mc.once {
+                "material_once_clip"
+            } else {
+                "material_clip"
+            };
+            review["target"][key] = serde_json::json!({
+                "channels": mc.channels,
+                "duration": mc.duration,
+                "keys": mc.times.len(),
+            });
+        }
     }
     // A `--clip` note — an unknown channel, an empty clip, a channel in no clip
     // — reaches the consumer as an advisory. `export.py` prints the same text.
@@ -824,7 +990,7 @@ fn assemble(
             // animation by name, so the names and what each one drives are the
             // facts it needs. `animation` above stays the first clip's, so a
             // reader of the single-loop envelope sees no change.
-            if named_clips {
+            if named_clips || animated.len() > 1 {
                 review["animation"]["clips"] = serde_json::json!(animated
                     .iter()
                     .map(|c| serde_json::json!({
@@ -837,10 +1003,27 @@ fn assemble(
                     .collect::<Vec<_>>());
             }
         }
+        let once = animated.iter().filter(|c| c.once).map(|c| c.name.as_str());
+        for name in once.chain(report.material_once.then_some(MATERIAL_ONCE)) {
+            notes.push(serde_json::json!({
+                "code": "I-ANIM-ONCE",
+                "channel": name,
+                "message": format!(
+                    "the clip `{}` plays one time and holds its last pose. glTF has no field \
+                     for this, so the file states it in the `extras` of the animation \
+                     (`aitna_playback: once`), and the player must not repeat the clip",
+                    name
+                ),
+            }));
+        }
         // Advisories a consumer should see: a declared channel that never moves,
         // and the two channel kinds glTF core cannot carry at all. They are
         // ASSET-level, so the first clip carries them for the whole bake.
         notes.extend(c.advisories.iter().map(
+            |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
+        ));
+        let limited = clips.iter().filter_map(|c| c.limited.as_ref());
+        notes.extend(limited.map(
             |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
         ));
         // A material channel the POINTER lowering carried is exported, so the
@@ -925,6 +1108,16 @@ fn assemble(
     for (channel, why) in tree_notes {
         notes.push(serde_json::json!({
             "code": "W-TEX-TREE",
+            "channel": channel,
+            "message": why,
+        }));
+    }
+    let mut image_notes = report.image_notes.clone();
+    image_notes.sort();
+    image_notes.dedup();
+    for (channel, why) in image_notes {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-IMAGE",
             "channel": channel,
             "message": why,
         }));
@@ -1573,6 +1766,9 @@ struct MetricSets {
     /// `(slot.channel, why)` for every composed texture, or image in one, the
     /// bake could not build as authored (`W-TEX-TREE`).
     tree_notes: Vec<(String, String)>,
+    /// `(slot.channel, reason)` for each image leaf of a channel or a decal that
+    /// does not load (`W-TEX-IMAGE`).
+    image_notes: Vec<(String, String)>,
 }
 
 /// One extra UV set of a GLB: a metric tile length, or a 1-D strip.
@@ -2201,6 +2397,35 @@ impl SolidPlan {
     }
 }
 
+/// Why the GLB writer cannot use the `image:` of the texture leaf `def`, or
+/// `None` when it can (or when the leaf has no image). The reason names the
+/// path. The writer decodes the whole file: a file with a good signature and a
+/// broken body gives a GLB that no viewer can show.
+fn image_problem(def: &serde_json::Value, base_dir: Option<&Path>) -> Option<String> {
+    use aitna_core::texbake;
+    let spec = def
+        .get("image")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let why = match texbake::embedded_image(spec, base_dir) {
+        Some((bytes, _)) => match image::load_from_memory(&bytes) {
+            Ok(_) => return None,
+            Err(e) => format!("the image data is damaged ({e})"),
+        },
+        None if spec.starts_with("data:") => "the data is not a PNG or a JPEG image".into(),
+        None if aitna_core::finish::image_loads(spec, base_dir) => {
+            "the file is not a PNG or a JPEG image".into()
+        }
+        None if cfg!(target_arch = "wasm32") => {
+            "the browser cannot read a file path; use a `data:` URI".into()
+        }
+        None => String::from("the file does not exist"),
+    };
+    let label: String = spec.chars().take(60).collect();
+    let more = if spec.chars().count() > 60 { "…" } else { "" };
+    Some(format!("the image `{label}{more}` did not load: {why}"))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
@@ -2226,11 +2451,33 @@ fn gltf_material(
         Some(t.clone())
     };
     let has_tex = |key: &str| slot.tex.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+    // A plain image that does not load is a warning, never silence. (A composed
+    // texture reports its own leaves, in `tree_channel`.)
+    let mut broken: Vec<&str> = Vec::new();
+    for (key, def) in &slot.tex {
+        if let Some(why) = image_problem(def, base_dir) {
+            broken.push(key);
+            let shows = match key.as_str() {
+                "normal" => "the channel is not written",
+                _ => "the channel shows the missing-texture marker",
+            };
+            sets.image_notes
+                .push((format!("{}.{key}", slot.name), format!("{why}; {shows}")));
+        }
+    }
+    for d in slot.decal.iter().filter_map(|d| d.tex.as_ref()) {
+        if let Some(why) = image_problem(d, base_dir) {
+            sets.image_notes.push((
+                format!("{}.decal", slot.name),
+                format!("{why}; the decal shows the missing-texture marker"),
+            ));
+        }
+    }
     // A `uv:chart` TILE repeats, so each procedural leaf takes a period of the
     // whole unit cell (`TexSpec::for_chart`) and the repeat shows no seam.
     let chart = slot.uv_mode == "chart" && slot.decal.is_empty() && solid.is_none();
     // The raster for one channel: the author's own image when it loads and glTF
-    // can read it, else the baked pattern.
+    // can read it, else the missing-texture marker or the baked pattern.
     let raster = |key: &str,
                   color: bool,
                   bank: &mut TexBank,
@@ -2244,7 +2491,7 @@ fn gltf_material(
         }
         let spec_img = def.get("image").and_then(serde_json::Value::as_str);
         if let Some(s) = spec_img.filter(|s| !s.is_empty()) {
-            if aitna_core::finish::image_loads(s, base_dir) {
+            if !broken.contains(&key) {
                 let (bytes, mime) = texbake::embedded_image(s, base_dir)?;
                 let tile = texbake::image_tile_m(def);
                 let nearest =
@@ -2565,8 +2812,10 @@ fn gltf_material(
     if let Some(t) = base_tree {
         tree_records.push(("base_color", t.record));
     }
-    let alpha = scalar("alpha", 1.0);
-    let transmission = scalar("transmission", 0.0);
+    // `alpha:` is the coverage, and the fourth number of the factor holds it.
+    let alpha = scalar("alpha", 1.0).clamp(0.0, 1.0);
+    base_color[3] = serde_json::json!(alpha);
+    let transmission = scalar("transmission", 0.0).clamp(0.0, 1.0);
 
     let mut mat = serde_json::json!({
         "name": slot.name,
@@ -2643,8 +2892,20 @@ fn gltf_material(
             extras.insert("normal".into(), normal_def.clone());
         }
     }
-    if alpha < 1.0 || transmission > 0.0 {
+    if alpha < 1.0 {
         mat["alphaMode"] = serde_json::json!("BLEND");
+    }
+    // Light through the body of the surface, which is not its coverage. Every target
+    // gets the extension: a consumer that does not read it shows the surface without
+    // the light, as it did before.
+    if transmission > 0.0 {
+        mat["extensions"]["KHR_materials_transmission"] =
+            serde_json::json!({ "transmissionFactor": transmission });
+        let ior = scalar("ior", 1.45);
+        // the glTF default is 1.5, and the bend of the light shows only here
+        if (ior - 1.5).abs() > 1e-9 {
+            mat["extensions"]["KHR_materials_ior"] = serde_json::json!({ "ior": ior });
+        }
     }
     // A TEXTURED emission never reaches `pbr.emission_color` — the reference
     // leaves the emission sockets at their factory default for anything but a
@@ -2738,9 +2999,8 @@ fn gltf_material(
             None => {}
         }
         if let Some(x) = strength.filter(|x| (x - 1.0).abs() > 1e-9) {
-            mat["extensions"] = serde_json::json!({
-                "KHR_materials_emissive_strength": { "emissiveStrength": x },
-            });
+            mat["extensions"]["KHR_materials_emissive_strength"] =
+                serde_json::json!({ "emissiveStrength": x });
         }
     }
     // The semantic record of a composed channel is its tree (plan §8.1).
@@ -2830,7 +3090,7 @@ fn tangents(vs: &[TanVert]) -> Vec<[f32; 4]> {
     type Key = ([u32; 3], [u32; 3], [u32; 2], bool);
     let mut sum: HashMap<Key, [f64; 3]> = HashMap::new();
     let mut key_of: Vec<Option<Key>> = vec![None; vs.len()];
-    for (t, c) in vs.chunks_exact(3).enumerate() {
+    for (t, c) in vs.as_chunks::<3>().0.iter().enumerate() {
         let (Some(u0), Some(u1), Some(u2)) = (c[0].uv, c[1].uv, c[2].uv) else {
             continue;
         };
@@ -2954,7 +3214,7 @@ fn build_glb(
     clips: &[GltfClip],
     base_dir: Option<&Path>,
     prof: &Profile,
-    mat_clip: Option<&MaterialClip>,
+    mat_clips: &[MaterialClip],
     texture_size: Option<u32>,
     warm: Option<BakeWarm>,
 ) -> (Vec<u8>, ExportReport) {
@@ -2979,6 +3239,7 @@ fn build_glb(
     })];
     let mut mat_index: HashMap<String, usize> = HashMap::new();
     let mut emissive_strength_used = false;
+    let mut glass_extensions: Vec<String> = Vec::new();
     let mut triplanar_slots: Vec<String> = Vec::new();
     let mut metric_sets = MetricSets::default();
     // What the pointer pass needs about each emitted material: which slot it
@@ -3091,7 +3352,13 @@ fn build_glb(
                             solid.get(&slot.name),
                             uv_unit.get(&slot.name).copied().unwrap_or(1.0),
                         );
-                        emissive_strength_used |= mat.get("extensions").is_some();
+                        let uses = |ext: &str| !mat["extensions"][ext].is_null();
+                        emissive_strength_used |= uses("KHR_materials_emissive_strength");
+                        for ext in ["KHR_materials_transmission", "KHR_materials_ior"] {
+                            if uses(ext) {
+                                glass_extensions.push(ext.to_string());
+                            }
+                        }
                         mat_mid.push(MatRec {
                             mid: slot.mid.clone(),
                             name: slot.name.clone(),
@@ -3536,18 +3803,21 @@ fn build_glb(
     }
     // The POINTER lowering, for a target that reads it. It runs after the
     // materials exist, because a channel addresses a material by INDEX.
-    let mut report = match mat_clip {
-        Some(mc) if prof.takes_pointer() => {
-            write_material_animation(&mut doc, &mut bin, prof, mc, &mat_mid)
+    let mut report = ExportReport::default();
+    if prof.takes_pointer() {
+        for mc in mat_clips {
+            write_material_animation(&mut doc, &mut bin, prof, mc, &mat_mid, &mut report);
         }
-        _ => ExportReport::default(),
-    };
+    }
+    report.materials_animated.sort();
+    report.materials_animated.dedup();
     report.profile = prof.name;
     report.triplanar_slots = triplanar_slots;
     report.mixed_space_slots = metric_sets.mixed_space_slots;
     report.decode_slots = metric_sets.decode_slots;
     report.tex_units_slots = metric_sets.tex_units_slots;
     report.tree_notes = metric_sets.tree_notes;
+    report.image_notes = metric_sets.image_notes;
     let mut atlases: Vec<serde_json::Value> = solid
         .iter()
         .filter_map(|(name, b)| {
@@ -3591,6 +3861,8 @@ fn build_glb(
             .extensions
             .push("KHR_materials_emissive_strength".into());
     }
+    // USED, not required, for the same reason.
+    report.extensions.append(&mut glass_extensions);
     // `extensionsUsed` lists what the document actually contains, in a fixed
     // order, and nothing else — an extension declared and never used sends a
     // consumer looking for a feature the file does not have.
@@ -3793,11 +4065,15 @@ fn write_animation(
         if channels.is_empty() {
             continue;
         }
-        animations.push(serde_json::json!({
+        let mut anim = serde_json::json!({
             "name": clip.name,
             "samplers": samplers,
             "channels": channels,
-        }));
+        });
+        if clip.once {
+            mark_once(&mut anim);
+        }
+        animations.push(anim);
     }
 
     if animations.is_empty() {
@@ -3835,6 +4111,8 @@ struct ExportReport {
     extensions: Vec<String>,
     pointer_channels: usize,
     materials_animated: Vec<String>,
+    /// The file holds the clip [`MATERIAL_ONCE`].
+    material_once: bool,
     /// The writer had to declare `KHR_materials_emissive_strength` for a
     /// pointer channel to address it, on a material whose static strength did
     /// not need it.
@@ -3855,6 +4133,9 @@ struct ExportReport {
     /// `(slot.channel, why)` for every composed texture the bake could not
     /// build as authored (`W-TEX-TREE`).
     tree_notes: Vec<(String, String)>,
+    /// `(slot.channel, reason)` for each image leaf of a channel or a decal that
+    /// does not load (`W-TEX-IMAGE`).
+    image_notes: Vec<(String, String)>,
     /// One record per SOLID atlas: the material, the size, the charts and the
     /// folds the unwrap opened a chart for (`SolidBake`).
     atlases: Vec<serde_json::Value>,
@@ -3904,8 +4185,8 @@ struct ExportReport {
 /// argument is in [`write_material_animation`]).
 ///
 /// The fold assumes the band advances less than half the texture between two
-/// keys. `DEFAULT_KEYS` = 24 keys over one cycle advance it by 1/24, so a
-/// channel would need more than 12 cycles per loop to alias — the same
+/// keys. 24 keys over one cycle advance it by 1/24, so with that count a channel
+/// would need more than 12 cycles per loop to alias — the same
 /// Nyquist limit the key count already imposes on every other sampled curve.
 fn unwrapped_offsets(flow: &[f64]) -> Vec<f64> {
     let mut out = Vec::with_capacity(flow.len());
@@ -3924,16 +4205,26 @@ fn unwrapped_offsets(flow: &[f64]) -> Vec<f64> {
     out
 }
 
+/// State in the file that a player must not repeat `anim`. glTF 2.0 stores
+/// keyframes and says nothing about loops (§3.11).
+fn mark_once(anim: &mut serde_json::Value) {
+    anim["extras"] = serde_json::json!({ "aitna_playback": "once" });
+}
+
+/// The animation of the material channels that play one time. Those that repeat
+/// are in the animation `material`.
+const MATERIAL_ONCE: &str = "material_once";
+
 fn write_material_animation(
     doc: &mut serde_json::Value,
     bin: &mut Vec<u8>,
     prof: &Profile,
     mc: &MaterialClip,
     mats: &[MatRec],
-) -> ExportReport {
-    let mut report = ExportReport::default();
+    report: &mut ExportReport,
+) {
     if mc.times.len() < 2 {
-        return report;
+        return;
     }
     let mut buf = AnimBuf::new(doc);
     let mut samplers: Vec<serde_json::Value> = Vec::new();
@@ -4047,7 +4338,7 @@ fn write_material_animation(
 
     if channels.is_empty() {
         bin.truncate(mark); // `buf` is dropped unflushed, so no view names them
-        return report;
+        return;
     }
     // A pointer channel addresses a property the document must CONTAIN. A
     // material whose static strength is 1.0 carries no emissive-strength
@@ -4055,30 +4346,35 @@ fn write_material_animation(
     // drives it.
     for i in needs_strength {
         if doc["materials"][i]["extensions"]["KHR_materials_emissive_strength"].is_null() {
-            doc["materials"][i]["extensions"] = serde_json::json!({
-                "KHR_materials_emissive_strength": { "emissiveStrength": 1.0 },
-            });
+            doc["materials"][i]["extensions"]["KHR_materials_emissive_strength"] =
+                serde_json::json!({ "emissiveStrength": 1.0 });
             report.emissive_strength = true;
         }
     }
     buf.flush(doc);
-    let anim = serde_json::json!({
-        "name": "material",
+    let mut anim = serde_json::json!({
+        "name": if mc.once { MATERIAL_ONCE } else { "material" },
         "samplers": samplers,
         "channels": channels,
     });
+    if mc.once {
+        mark_once(&mut anim);
+        report.material_once = true;
+    }
     match doc["animations"].as_array_mut() {
         Some(a) => a.push(anim),
         None => doc["animations"] = serde_json::json!([anim]),
     }
-    report.pointer_channels = channels.len();
-    report.extensions.push("KHR_animation_pointer".into());
+    report.pointer_channels += channels.len();
+    let mut declare = |e: &str| {
+        if !report.extensions.iter().any(|x| x == e) {
+            report.extensions.push(e.into());
+        }
+    };
+    declare("KHR_animation_pointer");
     if uses_transform {
-        report.extensions.push("KHR_texture_transform".into());
+        declare("KHR_texture_transform");
     }
-    report.materials_animated.sort();
-    report.materials_animated.dedup();
-    report
 }
 
 #[cfg(test)]
@@ -4137,7 +4433,7 @@ mini = shape {
 }
 ";
         BAKE_MISSES.with(|c| c.set(0));
-        let out = realize_glb(src, "mini.aitna", "", None, None);
+        let out = realize_glb(src, "mini.aitna", "", None, None, None);
         let review: serde_json::Value = serde_json::from_str(&out.review()).unwrap();
         assert!(review.get("error").is_none(), "{review}");
         let glb = out.glb();
@@ -4160,7 +4456,7 @@ mini = shape {
     fn solid_cost(src: &str) -> (serde_json::Value, usize, usize) {
         BAKE_MISSES.with(|c| c.set(0));
         SOLID_BAKES.with(|c| c.set(0));
-        let out = realize_glb(src, "mini.aitna", "", None, None);
+        let out = realize_glb(src, "mini.aitna", "", None, None, None);
         let review: serde_json::Value = serde_json::from_str(&out.review()).unwrap();
         assert!(review.get("error").is_none(), "{review}");
         let glb = out.glb();

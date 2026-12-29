@@ -1,0 +1,27 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "beacon",
+    "bolt_bottom",
+    "bolt_side",
+    "bolt_top",
+    "bracket_lower",
+    "bracket_upper",
+    "hatch",
+    "keeper_bottom",
+    "keeper_side",
+    "keeper_top",
+    "pin_lower",
+    "pin_upper",
+    "shelf",
+    "wall",
+    "wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/escape_pod_hatch.aitna",
+  "shape": "escape_pod_hatch",
+  "tier": "standard"
+}

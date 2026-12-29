@@ -20,6 +20,15 @@ use serde_json::Value;
 
 /// Default cut count for a `Bevel` whose wire omits `segments` (pre-2.1 IR):
 /// a single flat chamfer, matching the `bevel` op default.
+/// What the cuts of a `Bevel` are, when they are not samples of an arc. A reader refuses
+/// another word.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CutFaces {
+    /// Each cut is a flat face with sharp edges.
+    Flat,
+}
+
 fn bevel_segments_default() -> i64 {
     1
 }
@@ -169,8 +178,12 @@ impl Geo {
             | Geo::Offset { child, .. }
             | Geo::Fracture { child, .. }
             | Geo::Shell { child, .. }
+            | Geo::Fill { child }
+            | Geo::Section { solid: child, .. }
             | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
-            Geo::Group { items, .. } | Geo::Weld { items, .. } => items.iter_mut().collect(),
+            Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
+                items.iter_mut().collect()
+            }
             Geo::LoftN { sections, .. } => sections.iter_mut().collect(),
             Geo::Smin { a, b, .. }
             | Geo::Op { a, b, .. }
@@ -189,6 +202,16 @@ impl Geo {
                 profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
             }
             _ => Vec::new(),
+        }
+    }
+
+    /// The copies that a stamped value holds: the items of its groups
+    /// (`evaluator.py::_copies`).
+    pub fn copies(&self) -> usize {
+        match self {
+            Geo::Group { items, .. } => items.iter().map(Geo::copies).sum(),
+            Geo::Xf { child: Some(c), .. } => c.copies(),
+            _ => 1,
         }
     }
 
@@ -213,6 +236,17 @@ impl Geo {
             stack.extend(g.children_mut());
         }
         out
+    }
+}
+
+/// [`Geo::copies`] of a wire `geo` payload.
+pub fn wire_copies(v: &Value) -> usize {
+    match v.get("$").and_then(Value::as_str) {
+        Some("Group") => {
+            v.get("items").and_then(Value::as_array).map_or(0, |a| a.iter().map(wire_copies).sum())
+        }
+        Some("Xf") => v.get("child").map_or(1, wire_copies),
+        _ => 1,
     }
 }
 
@@ -300,6 +334,15 @@ pub enum Geo {
         fillet: f64,
     },
 
+    /// `hull([a, b, …])` (`geo.py::Hull`): the convex hull of the points of all items.
+    /// The loose points of the call are ONE `Path` at the end of `items`. The result is a
+    /// solid, or a flat region when all points lie in one plane; the evaluator refuses a
+    /// flat set that the checker typed as a solid (op-sem §3.6).
+    Hull {
+        #[serde(default)]
+        items: Vec<Geo>,
+    },
+
     /// `smoothmin a b k:` / `a |> smoothmin b k:` (`geo.py:286`) — the binary
     /// smooth-minimum of two fields, an ORGANIC blend rather than a boolean. `k` is
     /// a smoothness AMOUNT, not a geometric radius, and defaults to 0.05 — the
@@ -334,6 +377,10 @@ pub enum Geo {
         sel: Option<Box<Geo>>,
         #[serde(default = "bevel_segments_default")]
         segments: i64,
+        /// A `bevel` with more than one cut: each cut is a flat face with sharp edges,
+        /// and not a sample of an arc. Absent for a `round` and for one cut (IR 7.0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        faces: Option<CutFaces>,
     },
 
     /// A boolean (`union` / `diff` / `intersect`).
@@ -442,6 +489,11 @@ pub enum Geo {
         other: Option<Box<Geo>>,
         #[serde(default)]
         index: Option<i64>,
+        /// `edge @ lo..hi`: the part of each path between two fractions of its length,
+        /// from the end that is first in x, then in y, then in z. Absent when the source
+        /// has no range (IR 7.0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        span: Option<[f64; 2]>,
     },
 
     /// Destructively split ONE solid into a Group of fragment solids — the 3-D
@@ -606,6 +658,22 @@ pub enum Geo {
         #[serde(default)]
         base: Option<Box<Geo>>,
         side: String,
+    },
+
+    /// `fill(path)` — the flat region that a closed path bounds (`geo.py::Fill`).
+    Fill {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+    },
+
+    /// `section(solid, plane)` — the flat region where a plane cuts a solid
+    /// (`geo.py::Section`). `point: null` is the centre of the solid's bounds.
+    Section {
+        #[serde(default)]
+        solid: Option<Box<Geo>>,
+        #[serde(default)]
+        point: Option<[f64; 3]>,
+        normal: [f64; 3],
     },
 
     /// `faces X` / `faces from X` — a solid's faces as mountable Surfaces, in a

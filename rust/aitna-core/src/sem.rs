@@ -130,6 +130,9 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
+use crate::signatures::{fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+    UserCall, LONE_LIST, word_error, WITH_STRUT,
+};
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
@@ -244,7 +247,7 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
         "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT", "E-DECODE",
-        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD",
+        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -553,7 +556,7 @@ const HARD: &[&str] = &[
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
     "E-PORT-VARIANT", "E-PORT-PLACED",
     "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT", "E-DECODE",
-    "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD",
+    "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT",
 ];
 
 struct Sem {
@@ -1216,6 +1219,8 @@ impl Sem {
         // travel joint whose path bends significantly within the part's own
         // along-travel footprint. Runs LAST, mirroring the reference (891).
         self.check_travel_seg(body);
+        // W-SEAT-TURN (`check_seat_turn`): the default `up` of a `pivot` turns the part.
+        self.check_seat_turn(body);
         // S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
         // S-MAGIC (`check_style`, checker.py 1182, call site 892): opt-in style
         // conventions. Runs LAST in the driver, mirroring the reference. Every
@@ -1488,6 +1493,69 @@ impl Sem {
         }
     }
 
+    /// `check_seat_turn` (checker.py) — W-SEAT-TURN. A joint seats its part on a
+    /// `pivot`/`frame` that has no `up:`, and the default turns the part by a quarter turn
+    /// (AF-138). A bare joint to a Frame is a mount: the part takes the axes of the frame.
+    /// With the normal +Z the author expects no turn, but the default `up` is +X, so the +X
+    /// of the part points to -Y. Not fired where no seat is made (`on`, `by:`, `travel`, one
+    /// axis of a frame) or for another normal, where a turn is the purpose.
+    fn check_seat_turn(&mut self, body: &[Stmt]) {
+        let mut env: HashMap<&str, f64> = HashMap::new();
+        let mut lets: HashMap<&str, &Expr> = HashMap::new();
+        let mut named_by: HashMap<&str, &Expr> = HashMap::new();
+        for st in body {
+            match &st.kind {
+                StmtKind::Param { name, default: Some(d), .. } => {
+                    if let Some(v) = self.const_fold(d) {
+                        env.insert(name, v);
+                    }
+                }
+                StmtKind::Let { name, value, .. } => {
+                    lets.insert(name, value);
+                    named_by.insert(name, value);
+                }
+                StmtKind::Named { tag: NamedTag::Anchor, name, value } => {
+                    named_by.insert(name, value);
+                }
+                _ => {}
+            }
+        }
+        for st in body {
+            let StmtKind::Joint { name, kind, on: None, to: Some(to), by: None, .. } = &st.kind else {
+                continue;
+            };
+            if kind == "travel" {
+                continue;
+            }
+            let (mut f, mut seen) = (to, HashSet::new());
+            while let ExprKind::Name(id) = &f.kind {
+                match named_by.get(id.as_str()) {
+                    Some(e) if seen.insert(id.as_str()) => f = e,
+                    _ => break,
+                }
+            }
+            let ExprKind::Call { head, named, .. } = &f.kind else { continue };
+            let ExprKind::Name(head) = &head.kind else { continue };
+            let get = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+            if !matches!(head.as_str(), "pivot" | "frame") || get("up").is_some() {
+                continue;
+            }
+            let n = if head == "pivot" { get("about") } else { None }.or_else(|| get("normal"));
+            let up_z = match n {
+                None => head == "pivot",
+                Some(e) => matches!(fold_v3(e, &env, &lets), Some([x, y, z]) if x == 0.0 && y == 0.0 && z > 0.0),
+            };
+            if up_z {
+                self.err("W-SEAT-TURN", format!(
+                    "joint '{name}' seats its part on a `{head}` with no `up:`. The default turns \
+                     the part by -90° about +Z: its +X points to -Y. To keep the part as it is \
+                     built, write `frame(origin: …, normal: (0, 0, 1), up: (0, 1, 0))`, or turn \
+                     about a line, `to: axis(…)`. To keep the turn, write `up: (1, 0, 0)`"
+                ));
+            }
+        }
+    }
+
     /// `check_travel_seg` (checker.py 2544) — I-TRAVEL-SEG. A rigid part rides a
     /// `travel` joint whose PATH bends significantly WITHIN the part's own
     /// along-travel (local Z) footprint. A travel joint gives the whole part ONE
@@ -1601,7 +1669,7 @@ impl Sem {
                 let last = pts[pts.len() - 1];
                 closed = (0..3).all(|k| (pts[0][k] - last[k]).abs() < 1e-9);
                 samples = if hname == "catmull" {
-                    pm_catmull_rom(&pts, 10)
+                    crate::pathmath::catmull_rom(&pts, 10)
                 } else {
                     pts
                 };
@@ -3367,7 +3435,7 @@ impl Sem {
                     };
                     joint_chan.insert(dof_name.clone());
                     if let Dof::Coupled { expr, .. } = d {
-                        coupled.extend(ref_closure(body, expr));
+                        coupled.extend(ref_closure_thru_fns(body, expr, &fnmap(body)));
                     }
                 }
             }
@@ -5302,10 +5370,100 @@ impl Sem {
         })
     }
 
+    /// `_written`: the expression behind a chain of `let` names (and `anchor` names).
+    fn written(&self, e: &Expr, anchors: bool) -> Expr {
+        let mut n = e.clone();
+        for _ in 0..32 {
+            let ExprKind::Name(id) = &n.kind else { break };
+            let anchor = || {
+                self.shape_body.as_ref()?.iter().find_map(|st| match &st.kind {
+                    StmtKind::Named { tag: NamedTag::Anchor, name, value } if name == id => {
+                        Some(value.clone())
+                    }
+                    _ => None,
+                })
+            };
+            let d = (self.block_lets.iter().rev().find_map(|f| f.get(id).cloned()))
+                .or_else(|| self.resolve_let_expr(id))
+                .or_else(|| match self.lookup(id) {
+                    Some(("let", _)) => self.top_lets.get(id).cloned(),
+                    _ => None,
+                })
+                .or_else(|| if anchors { anchor() } else { None });
+            let Some(d) = d else { break };
+            n = d;
+        }
+        n
+    }
+
+    /// `_unbounded`: does the text show a solid that a `halfspace` does not bound?
+    fn unbounded(&self, e: &Expr, depth: usize) -> bool {
+        let n = self.written(e, false);
+        if depth > 32 {
+            return false;
+        }
+        let any = |xs: &[Expr]| xs.iter().any(|x| self.unbounded(x, depth + 1));
+        match &n.kind {
+            ExprKind::Pipe(l, _) => self.unbounded(l, depth + 1),
+            ExprKind::Bin(op, l, r) => {
+                let a = self.unbounded(l, depth + 1);
+                match op.as_str() {
+                    "∖" | "difference" => a,
+                    "∩" | "intersect" => a && self.unbounded(r, depth + 1),
+                    _ => a || self.unbounded(r, depth + 1),
+                }
+            }
+            ExprKind::List(items) => any(items),
+            ExprKind::Call { pos, .. } => match call_head(&n) {
+                Some("halfspace") => true,
+                Some("field" | "mesh" | "weld") => any(pos),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// `_check_hull_operand`: infer the operand of a `hull`, and refuse a value that has
+    /// no points (§3.6).
+    fn check_hull_operand(&mut self, n: &Expr) {
+        if let ExprKind::List(items) = &n.kind {
+            for it in items {
+                self.check_hull_operand(it);
+            }
+            return;
+        }
+        let mut t = self.infer(n);
+        while t.sort == GROUP {
+            match t.elem {
+                Some(e) => t = *e,
+                None => break,
+            }
+        }
+        let shape = t.sort == SOLID || t.sort == SURFACE;
+        if shape && self.unbounded(n, 0)
+            || t.sort == SOLID && t.has(FIELD) && t.has(FACES) && !t.has(EDGES)
+        {
+            self.err_at(n.span, "E-CAP", "`hull` needs a bounded solid, and a `halfspace` has no \
+                end. Cut a solid with it first: `hull(s ∩ halfspace(…))` (§3.6)".into());
+        } else if t.sort == SURFACE && (t.has(INCIDENT) || t.has(crate::types::CHARTED)) {
+            self.err_at(n.span, "E-CAP", "`hull` needs a shape with points of its own, and this is \
+                a place on a solid. Use the solid, or a flat shape at that place (§3.6)".into());
+        } else if !shape
+            && !matches!(t.sort.as_str(), s if s == PATH || s == POINT || s == VEC
+                || s == GROUP || s == ANY || s == crate::types::EMPTY)
+            && call_head(&self.written(n, true)) != Some("point")
+            // a `fn` under the name `hull` is E-SHADOW-HEAD, and its argument is no operand
+            && !self.fn_valued(&ExprKind::Name("hull".into()).bare(), 0)
+        {
+            self.err_at(n.span, "E-SORT", format!("`hull` takes solids, flat regions, paths and \
+                points, in one list — got {} (§3.6)", t.sort));
+        }
+    }
+
     /// `_check_region_round`: E-CAP for a `round(r)` of a flat region that has no exact
     /// outline, where the source shows it. `loft::round_region` decides every other case
     /// at build time.
-    fn check_region_round(&mut self, pos: &[Expr]) {
+    fn check_region_round(&mut self, pos: &[Expr], round: &[(String, Expr)]) {
         let Some(mut n) = pos.first().cloned() else { return };
         let mut scaled = false;
         for _ in 0..32 {
@@ -5326,6 +5484,11 @@ impl Sem {
             };
             n = next;
         }
+        if call_head(&n) == Some("hull") {
+            self.err("E-CAP", "`round` of a `hull` has no exact outline. Round the shapes \
+                inside the hull (§3.4)".into());
+            return;
+        }
         let boolean = match &n.kind {
             ExprKind::Bin(op, ..) => {
                 matches!(op.as_str(), "∪" | "∩" | "union" | "intersect")
@@ -5342,11 +5505,15 @@ impl Sem {
             Some("sector") => self.err("E-CAP", "`round` of a `sector` has no exact outline: \
                 an arc meets another edge at a corner. Only a corner between two straight \
                 edges has an exact fillet (§3.4)".into()),
-            Some("quad" | "square" | "plane")
-                if !scaled && named.is_empty() && !args.is_empty() && pos.len() == 2 =>
-            {
-                let size: Option<Vec<f64>> = args.iter().map(|p| self.const_fold(p)).collect();
-                let (Some(size), Some(r)) = (size, self.const_fold(&pos[1])) else { return };
+            Some(h @ ("quad" | "square" | "plane")) if !scaled => {
+                if h == "plane" && named.iter().any(|(k, _)| k != "size") {
+                    return;
+                }
+                let radius = round.iter().find(|(k, _)| k == "radius" || k == "fillet");
+                let Some(radius) = pos.get(1).or(radius.map(|(_, e)| e)) else { return };
+                let args = args.iter().chain(named.iter().map(|(_, e)| e));
+                let size: Option<Vec<f64>> = args.map(|p| self.const_fold(p)).collect();
+                let (Some(size), Some(r)) = (size, self.const_fold(radius)) else { return };
                 let least = size.iter().copied().fold(f64::INFINITY, f64::min);
                 if 2.0 * r > least * (1.0 + 1e-9) {
                     self.err("E-CAP", "`round` does not fit this region: two corners need more \
@@ -5777,7 +5944,7 @@ impl Sem {
     ///   `annulus`/`disc`). Advisory rows are allowed by the isolation filter and
     ///   keep `W-REVOLVE-FLAT` from over-firing on the off-axis case.
     /// - else (centred, or unknown offset) → `W-REVOLVE-FLAT`.
-    fn lint_revolve_flat(&mut self, pos: &[Expr]) {
+    fn lint_revolve_flat(&mut self, pos: &[Expr], angle: Option<&Expr>) {
         let profile = &pos[0];
         let Some((head, prim_pos, off, certain)) =
             self.revolve_flat_base(profile, 0, (0.0, 0.0), true)
@@ -5790,7 +5957,7 @@ impl Sem {
         let d = hypot2(off.0, off.1);
         if certain && d > 1e-9 {
             // full turn? (no explicit angle, a literal `tau`, or ~6.28).
-            let full = match pos.get(1) {
+            let full = match pos.get(1).or(angle) {
                 None => true,
                 Some(Expr { kind: ExprKind::Name(n), .. }) if n == "tau" => true,
                 Some(Expr { kind: ExprKind::Num(s), .. }) => {
@@ -7200,7 +7367,7 @@ impl Sem {
         let t = self.infer(x);
         if let (true, ExprKind::Vec(items)) = (matches!(op, "∂" | "boundary"), &x.kind) {
             // `boundary(a, b)`
-            self.err("E-ARG", operand_error("boundary", items.len(), false).unwrap_or_default());
+            self.err("E-ARG", signature_error("boundary", items.len(), &[], &[]).unwrap_or_default());
         }
         match op {
             "neg" | "-" => self.appearance_arith("-", &t, &Type::new(ANY), true).unwrap_or(t),
@@ -7964,35 +8131,33 @@ impl Sem {
             }
         };
 
-        // Combinator / named-only pipe-op arg validation (`_inf_Call` preamble,
-        // 4716) — runs before per-head dispatch and the user-fn/shape tails, so it
-        // guards every call. A frame combinator / pipe op has a CLOSED named-arg
-        // set (`vocab.combinator_params`); a typo'd `key:` is otherwise silently
-        // dropped by the evaluator → E-ARG. And a POSITIONAL value past the piped
-        // subject of a named-only pipe op (`panel 0.2` — looks like it sets depth
-        // but doesn't) is dropped silently → E-ARG.
-        if let Some(cparams) = combinator_params(h) {
-            for (k, _) in named {
-                if !cparams.contains(&k.as_str()) {
-                    if matches!(h, "ring" | "radial") && matches!(k.as_str(), "gap" | "spread") {
-                        self.err_at(head.span, "E-ARG", format!("`{h}` spaces by `radius`+`count`, not `{k}` (§3.8)"));
-                    } else {
-                        let allowed = if cparams.is_empty() {
-                            "none (positional only)".to_string()
-                        } else {
-                            cparams.join(", ")
-                        };
-                        self.err_at(head.span, "E-ARG", format!("`{h}` has no argument `{k}:` (takes: {allowed})"));
-                    }
+        // DECLARED-WINS (GRAMMAR_SPEC §3.6, "a user binding shadows any unreserved
+        // word within its scope"): a user `fn` of the same name IS the call, for
+        // ANY head — the evaluator resolves `_maybe_fn` before every primitive /
+        // combinator / math head, so resolving the builtin here would make the two
+        // front ends disagree about what a program means. A local `shape` of the
+        // same name also wins: the call INSTANCES it (the evaluator resolves a shape
+        // call before every head) — except through a pipe, which never instances.
+        // A `part`/`let` is not callable, so `cap`/`caps` and every other head stay
+        // the builtin beside one (the `faces from X(normal: …)` operand is the one
+        // place a bound head word is the binding, in the `faces` arm).
+        let shape_call = !piped
+            && self.shape_defs.contains_key(h)
+            && matches!(self.lookup(h), Some((form, _)) if form == "shape");
+        let shadowed = shape_call || self.lookup(h).map(|(form, _)| form == "fn").unwrap_or(false);
+        // THE GATE: what the signature of a built-in head does not list is E-ARG
+        // (`vocab.SIGNATURES`).
+        let words: Vec<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
+        let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
+        if !shadowed {
+            if let Some(msg) = signature_error(h, pos.len(), named, &words).or_else(|| word_error(h, named)) {
+                self.err_at(head.span, "E-ARG", msg);
+                // one refusal; a bare word can be an enum (`pattern(noise)`)
+                for p in pos.iter().filter(|p| !matches!(p.kind, ExprKind::Name(_))) {
+                    self.infer(p);
                 }
+                return Type::new(ANY);
             }
-        }
-        if pipe_op_params(h).is_some() && pos.len() > 1 {
-            self.err_at(
-                head.span,
-                "E-ARG",
-                format!("`{h}` takes its settings by NAME (e.g. `depth:0.04`) — the positional value after the subject is dropped silently"),
-            );
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
         // the port resolves per copy in the STAMPED shape, so an inline selector
@@ -8053,6 +8218,22 @@ impl Sem {
                     break;
                 }
             }
+        }
+        // A constant count over the limit. The evaluator refuses a computed one.
+        let counts: Option<Vec<f64>> = crate::vocab::copy_counts(h)
+            .iter()
+            .map(|&(k, slot, dflt)| {
+                let arg = slot
+                    .and_then(|i| pos.get(i))
+                    .or_else(|| named.iter().find(|(n, _)| n == k).map(|(_, v)| v));
+                arg.map_or(Some(dflt), |a| self.const_fold(a))
+            })
+            .collect();
+        if let Some(over) = counts
+            .filter(|c| !c.is_empty())
+            .and_then(|c| crate::vocab::copies_over(h, &c))
+        {
+            self.err_at(head.span, "E-ARG", over);
         }
         // A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         // third axis for gap's z component to price, so a literal 3+-tuple
@@ -8326,21 +8507,6 @@ impl Sem {
         // exact return sort (dimension-by-sort) and emits E-SORT, recursing into
         // args exactly once each. `None` → not a builtin, fall through to the
         // symbol table / E-NAME tails.
-        //
-        // DECLARED-WINS (GRAMMAR_SPEC §3.6, "a user binding shadows any unreserved
-        // word within its scope"): a user `fn` of the same name IS the call, for
-        // ANY head — the evaluator resolves `_maybe_fn` before every primitive /
-        // combinator / math head, so resolving the builtin here would make the two
-        // front ends disagree about what a program means. A local `shape` of the
-        // same name also wins: the call INSTANCES it (the evaluator resolves a shape
-        // call before every head) — except through a pipe, which never instances.
-        // A `part`/`let` is not callable, so `cap`/`caps` and every other head stay
-        // the builtin beside one (the `faces from X(normal: …)` operand is the one
-        // place a bound head word is the binding, in the `faces` arm).
-        let shape_call = !piped
-            && self.shape_defs.contains_key(h)
-            && matches!(self.lookup(h), Some((form, _)) if form == "shape");
-        let shadowed = shape_call || self.lookup(h).map(|(form, _)| form == "fn").unwrap_or(false);
         if !shadowed {
             if let Some(ty) = self.infer_builtin_call(h, pos, named, clauses) {
                 return ty;
@@ -8350,6 +8516,17 @@ impl Sem {
         // A bound name: user fn, shape instance, or a non-callable value.
         if let Some((form, ty)) = self.lookup(h) {
             if form == "shape" {
+                if let Some(body) = self.shape_defs.get(h) {
+                    let params = param_names(body);
+                    let named: Vec<&str> = given.iter().copied().filter(|k| params.contains(k)).collect();
+                    let call = UserCall {
+                        kind: "shape", name: h, params: &params, npos: pos.len(), named: &named,
+                        words: &words, by_name: &[],
+                    };
+                    if let Some(msg) = fn_args_error(&call) {
+                        self.err_at(head.span, "E-ARG", msg);
+                    }
+                }
                 // per-instance DOF/param binding — a bad key is E-NAME.
                 let drivable = self.shape_sigs.get(h).cloned().unwrap_or_default();
                 for (k, v) in named {
@@ -8373,20 +8550,29 @@ impl Sem {
             // fn: a genuine call — recurse args, return the binding's type.
             if form == "fn" {
                 self.fn_arg_shadow(h, pos, named, head.span);
+                if let Some(params) = self.fn_params(h) {
+                    let params: Vec<&str> = params.iter().map(String::as_str).collect();
+                    let call = UserCall {
+                        kind: "fn", name: h, params: &params, npos: pos.len(), named: &given,
+                        words: &words, by_name: &[],
+                    };
+                    if let Some(msg) = fn_args_error(&call) {
+                        self.err_at(head.span, "E-ARG", msg);
+                    }
+                }
             }
             self.infer_call_args(pos, named, clauses, &[]);
             if form == "fn" {
                 return ty;
             }
-            // a non-callable binding (let / param) applied to POSITIONAL
+            // a non-callable binding (let / param) applied to
             // arguments: the evaluator has no head for it — a guaranteed silent
             // part drop, so it is E-CALL. The classic trigger is UNSPACED
             // subtraction: after an identifier `-x` reads as a juxtaposed
             // (negative) call argument, so `height-wall` parses as `height
-            // (-wall)`. (Named-only forms stay clean: a selector clause like
-            // `faces from notch axis:(0,0,1)` nests the filter arg under the
-            // name, so `pos` is empty.)
-            if !pos.is_empty() {
+            // (-wall)`. (`faces from notch axis:(0,0,1)` nests the filter arg under the
+            // name, and the `faces` arm reads that operand.)
+            if !(pos.is_empty() && named.is_empty() && clauses.is_empty()) {
                 let neg = pos.len() == 1
                     && matches!(&pos[0].kind, ExprKind::Unary(op, _) if op == "-" || op == "neg");
                 let hint = if neg {
@@ -8457,14 +8643,6 @@ impl Sem {
     ) -> Option<Type> {
         let skip_named: &[&str] = if h == "double_sided" { &["front", "back"] } else { &[] };
 
-        // a wrong number of operands. A group is mapped by a second call on the same node.
-        if !pos.first().is_some_and(|p| self.elem_override.contains_key(&expr_id(p))) {
-            let from = Self::clause(clauses, "from").is_some();
-            if let Some(msg) = operand_error(h, operand_count(h, pos.len(), named), from) {
-                self.err("E-ARG", msg);
-            }
-        }
-
         // group functor-map (§3.5): a per-element unary op over a Group{Uniform}
         // re-types on the element and re-wraps; a heterogeneous group is E-SORT.
         if DISTRIBUTIVE_UNARY.contains(&h)
@@ -8497,9 +8675,6 @@ impl Sem {
         let ty = match h {
             // ---- ease constructors + curve algebra ----
             "bezier" => {
-                if pos.len() != 4 {
-                    self.err("E-ARG", "bezier(x1, y1, x2, y2) takes 4 numbers".into());
-                }
                 for p in pos {
                     let pt = self.infer(p);
                     if pt.sort != ANY && !is_numeric(&pt.sort) {
@@ -8527,12 +8702,7 @@ impl Sem {
                 Type::new(EASE)
             }
             "steps" | "stops" => {
-                if h == "steps" && pos.len() != 1 {
-                    self.err("E-ARG", "steps(n) takes one count".into());
-                }
-                for p in pos {
-                    self.infer(p);
-                }
+                self.infer_lone_list(h, pos);
                 Type::new(EASE)
             }
             // each map is one meaning on two sorts (plan §2.7, DECISIONS
@@ -8542,7 +8712,7 @@ impl Sem {
             "remap" | "clamp" | "smoothstep" if !pos.is_empty() => {
                 let t0 = self.infer(&pos[0]);
                 if t0.sort != EASE && t0.sort != ANY {
-                    self.infer_tex_fn(h, pos, named, Some(t0))
+                    self.infer_tex_fn(h, pos, Some(t0))
                 } else if t0.sort == ANY {
                     for p in pos.iter().skip(1) {
                         self.infer(p);
@@ -8552,10 +8722,10 @@ impl Sem {
                     }
                     Type::new(ANY)
                 } else {
-                    self.infer_ease_map(h, pos, named)
+                    self.infer_ease_map(h, pos)
                 }
             }
-            "smoothstep" | "clamp" => self.infer_tex_fn(h, pos, named, None),
+            "smoothstep" | "clamp" => self.infer_tex_fn(h, pos, None),
             "reverse" | "remap" | "then" => {
                 for (ix, p) in pos.iter().enumerate() {
                     let pt = self.infer(p);
@@ -8567,13 +8737,12 @@ impl Sem {
                 Type::new(EASE)
             }
             // ---- appearance constructors ----
-            "material" => self.infer_material(pos, named),
-            "texture" => self.infer_texture(pos, named),
+            "material" => self.infer_material(named),
+            "texture" => self.infer_texture(named),
             "pattern" => self.infer_pattern(pos, named),
             "mix" => self.infer_mix(pos, named),
             // ---- solid primitives ----
             "cube" | "box" | "cyl" | "cone" | "prism" => {
-                self.check_prim_args(h, pos, named, clauses);
                 self.check_prim_arg_sorts(h, pos, named);
                 for p in pos {
                     self.infer(p);
@@ -8584,8 +8753,10 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "sphere" | "superfrustum" => {
+                if let Some(msg) = crate::vocab::unbuilt_error(h) {
+                    self.err("E-UNBUILT", msg);
+                }
                 if h == "sphere" {
-                    self.check_prim_args(h, pos, named, clauses);
                     self.check_prim_arg_sorts(h, pos, named);
                     self.infer_named_and_clauses(named, &[], skip_named);
                 }
@@ -8665,20 +8836,8 @@ impl Sem {
                     }
                 }
                 if h == "elbow" {
-                    // `elbow` shares the `fillet:` rounded-seam radius with `weld`
-                    // (`k:` is the deprecated alias → I-FILLET, not a typo). Whitelist
-                    // its named args so a mistyped knob is caught, not silently dropped
-                    // by the evaluator. Order matters: `k:` yields I-FILLET (accepted
-                    // below), an unknown key yields E-ARG. (checker.py PATH_HEADS branch.)
+                    // `k:` is the deprecated alias of `fillet:` (I-FILLET)
                     self.suggest_fillet("elbow", named);
-                    for (k, _) in named {
-                        if !matches!(k.as_str(), "from" | "via" | "to" | "fillet" | "k") {
-                            self.err(
-                                "E-ARG",
-                                format!("`elbow` has no argument `{k}:` (takes: from, via, to, fillet)"),
-                            );
-                        }
-                    }
                 }
                 for p in pos {
                     self.infer(p);
@@ -8748,6 +8907,7 @@ impl Sem {
             // legal; the eval desugar is T(p)·R·T(−p)) ----
             "move" | "rotx" | "roty" | "rotz" | "rotate" | "world" | "local" | "align" => {
                 let subj = self.parg(pos, 0);
+                self.check_transform_subject(h, &subj);
                 let is_rot = matches!(h, "rotx" | "roty" | "rotz" | "rotate");
                 if is_rot {
                     // `about:` is the ONE named arg a rotation takes (checker.py,
@@ -8799,8 +8959,6 @@ impl Sem {
                             }
                         }
                     }
-                } else {
-                    self.no_named_esort(h, named, clauses);
                 }
                 // C2 (§3.8, ratified DECISIONS.md 2026-07-29): rotx/roty/rotz/
                 // rotate's FIRST positional arg is the rotation ANGLE — the
@@ -8834,13 +8992,6 @@ impl Sem {
                             format!("`align` needs a Frame, got {}. For a plain translate use `move`", at.sort),
                         );
                     }
-                }
-                // arity from `vocab.transform_arities` (the SAME source the evaluator
-                // reads) — pos[0] is the piped subject, so the arg count is len-1.
-                // Catches `rotate a x y` (incomplete axis) / `move 1 2 3` (3 scalars
-                // where a vector is wanted). world/local are unconstrained.
-                if let Some(msg) = transform_arity_error(h, pos.len() as isize - 1) {
-                    self.err("E-ARG", msg);
                 }
                 // `rotate(a, F, about: p)` states two pivots — the Frame already
                 // carries one (its origin). Refuse the conflict statically.
@@ -8893,13 +9044,10 @@ impl Sem {
             }
             "scale" => {
                 let subj = self.parg(pos, 0);
-                self.no_named_esort(h, named, clauses);
+                self.check_transform_subject(h, &subj);
                 let uniform = scale_uniform(pos);
                 for p in pos.iter().skip(1) {
                     self.infer(p);
-                }
-                if let Some(msg) = transform_arity_error(h, pos.len() as isize - 1) {
-                    self.err("E-ARG", msg);
                 }
                 // A NON-UNIFORM scale breaks the exact signed-distance field, so
                 // the reference drops the `Field` facet (`checker.py` 4969-4974,
@@ -8916,23 +9064,6 @@ impl Sem {
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
             | "turns" | "floor" | "ceil" | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
                 let argts: Vec<Type> = pos.iter().map(|p| self.infer(p)).collect();
-                // arity from the SAME source the evaluator dispatches from
-                // (`vocab.MATH1` = 1-arg, `MATH2` = 2+, `MATHV` = variadic range).
-                let n = pos.len();
-                if MATH1.contains(&h) && n != 1 {
-                    self.err("E-ARG", format!("`{h}` takes 1 scalar arg, got {n}"));
-                } else if MATH2.contains(&h) && n < 2 {
-                    let hint = if n == 1 {
-                        format!(" — a space makes `(a,b)` ONE vector arg; write it glued: `{h}(a,b)`")
-                    } else {
-                        String::new()
-                    };
-                    self.err("E-ARG", format!("`{h}` takes 2+ scalar args, got {n}{hint}"));
-                } else if let Some((lo, hi)) = mathv_arity(h) {
-                    if !(lo <= n && n <= hi) {
-                        self.err("E-ARG", format!("`{h}` takes {lo}–{hi} scalar args, got {n}"));
-                    }
-                }
                 for pt in &argts {
                     if pt.sort != ANY && pt.sort != crate::types::EMPTY && !is_numeric(&pt.sort) {
                         self.err("E-SORT", format!("`{h}` takes scalar args, got {}", pt.sort));
@@ -8949,6 +9080,7 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
+                self.check_one_size(h, sel.as_ref(), named);
                 let selective = sel.as_ref().is_some_and(|s| s.sort == PATH || s.sort == GROUP);
                 if let Some(sel) = &sel {
                     if !matches!(sel.sort.as_str(), s if s == PATH || s == GROUP || s == SCALAR || s == ANY || s == crate::types::EMPTY)
@@ -8978,9 +9110,7 @@ impl Sem {
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
-                if let Some(msg) = transform_arity_error(h, pos.len() as isize - 1) {
-                    self.err("E-ARG", msg);
-                }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 if subj.has(crate::types::CHARTED) {
                     self.err("E-CAP", "a charted mark raises into relief with `emboss <mark> depth:…` (or `engrave`), not `extrude`".into());
                     t(SOLID, &[FIELD, FACES, EDGES])
@@ -9001,6 +9131,7 @@ impl Sem {
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 if !matches!(subj.sort.as_str(), s if s == SURFACE || s == ANY || s == crate::types::EMPTY)
                 {
                     self.err("E-SORT", format!("thicken needs a Surface, got {}", subj.sort));
@@ -9012,6 +9143,7 @@ impl Sem {
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 if subj.sort == SURFACE {
                     self.err("E-SORT", "shell hollows a Solid; a Surface has no interior — use `thicken` or `offset`".into());
                 } else if !matches!(subj.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
@@ -9027,6 +9159,7 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
+                self.check_one_size(h, sel.as_ref(), named);
                 if let Some(sel) = &sel {
                     if !matches!(sel.sort.as_str(), s if s == PATH || s == GROUP || s == SCALAR || s == ANY || s == crate::types::EMPTY)
                         && !is_numeric(&sel.sort)
@@ -9042,18 +9175,19 @@ impl Sem {
                 {
                     self.err("E-SORT", format!("{h} needs a Solid or Surface, got {}", subj.sort));
                 } else if h == "round" && subj.sort == SURFACE {
-                    self.check_region_round(pos);
+                    self.check_region_round(pos, named);
                 }
                 subj
             }
             "revolve" => {
                 let subj = self.parg(pos, 0);
                 if !pos.is_empty() {
-                    self.lint_revolve_flat(pos);
+                    self.lint_revolve_flat(pos, named_get(named, "angle"));
                 }
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 if subj.sort == PATH {
                     if subj.has(CLOSED) {
                         t(SURFACE, &[EDGES])
@@ -9161,8 +9295,17 @@ impl Sem {
             "fill" => {
                 let subj = self.parg(pos, 0);
                 if subj.sort == PATH {
-                    if !(subj.has(CLOSED) && subj.has(PLANAR)) {
-                        self.err("E-CAP", "fill of a Path needs Closed+Planar".into());
+                    // the text can show an open path, and an edge of a solid is one; the
+                    // build refuses the others
+                    if pos.first().is_some_and(|p| p.open_path.get())
+                        || (subj.has(INCIDENT) && !subj.has(CLOSED))
+                    {
+                        self.err(
+                            "E-CAP",
+                            "`fill` needs a closed path, and the last point of this one is not \
+                             its first point. Repeat the first point at the end of the list"
+                                .into(),
+                        );
                     }
                     t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                 } else if subj.sort == SURFACE {
@@ -9176,7 +9319,15 @@ impl Sem {
             }
             // ---- extract down ----
             "faces" => {
-                if let Some(src) = Self::clause(clauses, "from") {
+                let from = Self::clause(clauses, "from");
+                // `made:` names an op. It rides `faces(s, made: …)`, or the operand of
+                // `faces from X(made: …)`, as `normal:` does.
+                if let Some(ExprKind::Call { named, .. }) = from.map(|s| &s.kind) {
+                    if let Some(msg) = word_error(h, named) {
+                        self.err("E-ARG", msg);
+                    }
+                }
+                if let Some(src) = from {
                     // provenance keys on the operand's IDENTITY, so `from X` must NAME
                     // the operand (a `let`/part) — a `.member`, or `<name>` optionally
                     // carrying a normal:/axis: filter (`notch axis:(…)` parses head=notch).
@@ -9209,14 +9360,16 @@ impl Sem {
                     let st = match &src.kind {
                         ExprKind::Call { head: fh, pos: fp, named: fnm }
                             if matches!(&fh.kind, ExprKind::Name(id) if self.lookup(id).is_some())
-                                && fnm.iter().any(|(k, _)| k == "normal" || k == "axis") =>
+                                && fnm.iter().any(|(k, _)| matches!(k.as_str(), "normal" | "axis" | "made")) =>
                         {
                             let st = self.infer(fh);
                             for a in fp {
                                 self.infer(a);
                             }
-                            for (_, v) in fnm {
-                                self.infer(v);
+                            for (k, v) in fnm {
+                                if k != "made" {
+                                    self.infer(v);
+                                }
                             }
                             st
                         }
@@ -9254,15 +9407,6 @@ impl Sem {
             "cylindrical" | "conical" | "spherical" | "tubular" => {
                 let host = Self::clause(clauses, "on").cloned();
                 self.infer_named_and_clauses(named, clauses, skip_named);
-                // `facing:` is an enum word (inward | outward), read literally.
-                if let Some((_, Expr { kind: ExprKind::Name(id), .. })) = named.iter().find(|(k, _)| k == "facing") {
-                    if id != "inward" && id != "outward" {
-                        self.err(
-                            "E-ARG",
-                            format!("`{h} … facing:{id}` — facing is `inward` or `outward` (the inner bore wall vs the outer wall of a hollow host)"),
-                        );
-                    }
-                }
                 for p in pos {
                     self.infer(p);
                 }
@@ -9293,8 +9437,24 @@ impl Sem {
                 t(SOLID, &[FIELD])
             }
             "hull" => {
-                self.parg(pos, 0);
-                t(SOLID, &[FIELD, FACES, EDGES])
+                // the convex hull of a set of points (§3.6)
+                for msg in hull_arg_errors(named) {
+                    self.err("E-ARG", msg);
+                }
+                match pos.first() {
+                    Some(p) => {
+                        for x in pos {
+                            self.check_hull_operand(x);
+                        }
+                        // the text decides ([`crate::level`])
+                        if p.in_plane.get() {
+                            t(SURFACE, &[PLANAR, ONESIDED, EDGES])
+                        } else {
+                            t(SOLID, &[FIELD, FACES, EDGES])
+                        }
+                    }
+                    None => t(SOLID, &[FIELD, FACES, EDGES]),
+                }
             }
             "weld" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
@@ -9407,6 +9567,7 @@ impl Sem {
                 t(SURFACE, &[PLANAR, ONESIDED, EDGES, INCIDENT])
             }
             "skin" => {
+                self.err("E-NAME", crate::vocab::SKIN_RETIRED.into()); // the span of the call
                 for p in pos {
                     self.infer(p);
                 }
@@ -9509,7 +9670,17 @@ impl Sem {
                 } else {
                     &[]
                 };
-                self.infer_call_args(pos, named, clauses, skip);
+                if let (true, Some(w)) = (h == "connect", Self::clause(clauses, "with")) {
+                    let w = match &w.kind {
+                        ExprKind::Name(id) => self.resolve_let_expr(id).unwrap_or(w.clone()),
+                        _ => w.clone(),
+                    };
+                    let call = matches!(w.kind, ExprKind::Call { .. });
+                    if call && call_head(&w) != Some("strut") {
+                        self.err("E-ARG", WITH_STRUT.into());
+                    }
+                }
+                let mut elem = self.infer_stamper(h, pos, named, clauses, skip);
                 // `radial`/`grid`/`linear … on S` mount on a chartable Surface
                 // (checker.py 5583); `place`/`chain`/`connect` do not gate, and
                 // `map` no longer does either — its `on` is refused above instead
@@ -9548,7 +9719,6 @@ impl Sem {
                         }
                     }
                 }
-                let mut elem = self.block_elem(h, pos, clauses);
                 if h == "connect" && elem.sort == ANY {
                     // `connect` bridges two ports with a generated solid, so an
                     // un-inferrable body still yields a Solid (checker.py 6357).
@@ -9557,21 +9727,20 @@ impl Sem {
                 group_of(elem, &[UNIFORM])
             }
             "ring" => {
-                self.infer_call_args(pos, named, clauses, &["by"]); // `by:` is a per-copy port name (§C)
+                // `by:` is a per-copy port name (§C)
+                let elem = self.infer_stamper(h, pos, named, clauses, &["by"]);
                 // Ported diagnostics from `_distributed_mark_type` (checker.py
                 // 521) — see the identical call in the `radial|grid|linear` arm.
                 self.check_distributed_mark_diagnostics(clauses);
                 self.check_mount_host(named, clauses); // `ring … on S` mounts (checker.py 5604)
                 if Self::clause(clauses, "of").is_some() {
-                    let elem = self.block_elem(h, pos, clauses);
                     group_of(elem, &[UNIFORM])
                 } else {
                     Type::new(FRAMESET)
                 }
             }
             "mirror" => {
-                self.infer_call_args(pos, named, clauses, &[]);
-                let elem = self.block_elem(h, pos, clauses);
+                let elem = self.infer_stamper(h, pos, named, clauses, &[]);
                 group_of(elem, &[])
             }
             "panel" | "inset" => {
@@ -9593,10 +9762,12 @@ impl Sem {
                 group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
             }
             "strut" => {
-                for p in pos {
-                    if !matches!(&p.kind, ExprKind::Name(_)) {
-                        self.infer(p);
-                    }
+                // the first positional is a profile WORD, so it is never resolved
+                if let Some(msg) = strut_error(&pos[0]) {
+                    self.err("E-ARG", msg);
+                }
+                for p in &pos[1..] {
+                    self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
                 t(SOLID, &[FIELD, FACES, EDGES])
@@ -9629,103 +9800,14 @@ impl Sem {
         Some(ty)
     }
 
-    /// `_no_named` (5597): a transform takes no named/clause args — any present is
-    /// E-SORT. The values are still resolved (nested names).
-    fn no_named_esort(&mut self, head: &str, named: &[(String, Expr)], clauses: &[(String, Expr)]) {
-        let mut bad: BTreeSet<String> = named.iter().map(|(k, _)| k.clone()).collect();
-        bad.extend(clauses.iter().map(|(w, _)| w.clone()));
-        if !bad.is_empty() {
-            self.err(
-                "E-SORT",
-                format!("'{head}' takes no named args (got {}:)", bad.iter().cloned().collect::<Vec<_>>().join(", ")),
-            );
-        }
-        for (_, v) in named {
-            self.infer(v);
-        }
-        for (_, a) in clauses {
-            self.infer(a);
-        }
-    }
-
-    /// `_check_prim_args` (checker.py 5557): a core solid primitive takes its args
-    /// positionally OR by colon-name, but every named key must be a real param, no
-    /// slot may be double-filled, and the total count must match the `(min,max)`
-    /// signature — all E-ARG. A clause/block is rejected (a Solid SEATS on a frame,
-    /// it doesn't embed like a 2-D mark). Only cube/box/cyl/cone/prism/sphere.
-    fn check_prim_args(
-        &mut self,
-        h: &str,
-        pos: &[Expr],
-        named: &[(String, Expr)],
-        clauses: &[(String, Expr)],
-    ) {
-        let (lo, hi) = match prim_arity(h) {
-            Some(a) => a,
-            None => return,
+    /// `_check_transform_subject`: a transform moves geometry, not a point or a number.
+    fn check_transform_subject(&mut self, h: &str, t: &Type) {
+        let noun = match t.sort.as_str() {
+            s if NUMERIC.contains(&s) => "a number".to_string(),
+            s if s == VEC || s == POINT => format!("a {s}"),
+            _ => return,
         };
-        let params = prim_params(h);
-        // clauses: the union of clause words (on/along/from/with + of), sorted.
-        let clause_words: BTreeSet<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
-        if let Some(&first) = clause_words.iter().next() {
-            if first == "on" {
-                // seat-sugar steering: a Solid with `on <face>` is the not-built
-                // `X on S @ (u,v)` seat sugar — steer to the canonical mount.
-                self.err(
-                    "E-ARG",
-                    format!("'{h}' is a solid — it can't embed on a face like a 2-D mark. To SEAT it, `attach <part> to:(<face> @ (u,v))` (or `<hinge/slide> <part> to:…` to also articulate)"),
-                );
-            } else {
-                self.err(
-                    "E-ARG",
-                    format!("'{h}' ({}) takes no clauses (got {first}).", prim_sig(h)),
-                );
-            }
-            return;
-        }
-        let param_set: BTreeSet<&str> = params.iter().copied().collect();
-        let mut unknown: Vec<&str> = named
-            .iter()
-            .map(|(k, _)| k.as_str())
-            .filter(|k| !param_set.contains(k))
-            .collect();
-        unknown.sort_unstable();
-        if let Some(&first) = unknown.first() {
-            self.err(
-                "E-ARG",
-                format!(
-                    "'{h}' has no argument '{first}' ({}; named args: {}).",
-                    prim_sig(h),
-                    params.join(", ")
-                ),
-            );
-            return;
-        }
-        // a positional fills params[0..len(pos)]; a named arg for one of those
-        // double-fills that slot.
-        let named_keys: BTreeSet<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
-        let mut dup: Vec<&str> = params
-            .iter()
-            .enumerate()
-            .filter(|(i, n)| *i < pos.len() && named_keys.contains(*n))
-            .map(|(_, n)| *n)
-            .collect();
-        dup.sort_unstable();
-        if let Some(&first) = dup.first() {
-            self.err(
-                "E-ARG",
-                format!("'{h}': '{first}' is given both positionally and by name ({}).", prim_sig(h)),
-            );
-            return;
-        }
-        let total = pos.len() + named.len();
-        if !(lo <= total && total <= hi) {
-            let want = if lo == hi { format!("{lo}") } else { format!("{lo}–{hi}") };
-            self.err(
-                "E-ARG",
-                format!("'{h}' needs {want} arg(s) ({}); got {total}.", prim_sig(h)),
-            );
-        }
+        self.err("E-SORT", transform_subject_error(h, &noun));
     }
 
     /// `_check_prim_arg_sorts` (1879): a primitive arg must carry the sort its slot
@@ -9735,7 +9817,7 @@ impl Sem {
             Some(s) => s,
             None => return,
         };
-        let params = prim_params(h);
+        let params = operand_names(h);
         let mut pairs: Vec<(&str, &Expr)> = Vec::new();
         for (i, p) in pos.iter().enumerate() {
             if i < params.len() {
@@ -9794,6 +9876,31 @@ impl Sem {
         }
     }
 
+    /// `_is_instance`: is `n` an instance of a shape, also through pipes, `let` names and a
+    /// wrapper fn?
+    fn is_instance(&mut self, n: &Expr) -> bool {
+        let mut n = n.clone();
+        for _ in 0..32 {
+            let mut got = self.written(&n, false);
+            while let ExprKind::Pipe(l, _) = got.kind {
+                got = *l;
+            }
+            if got == n {
+                break;
+            }
+            n = got;
+        }
+        let Some(((alias, name), ..)) =
+            self.resolve_shape_call(&n, &FnScope::Root, &mut HashSet::new(), None)
+        else {
+            return false;
+        };
+        match alias {
+            None => self.shape_defs.contains_key(&name),
+            Some(_) => self.infer_quiet(&n).sort == GROUP,
+        }
+    }
+
     /// The operand types of a `weld` (`_weld_operands` 5250, simplified): the
     /// positional operands, unwrapping a single list literal or group element.
     /// `_block_elem` (checker.py 6599) — the ELEMENT type a stamper contributes
@@ -9805,13 +9912,18 @@ impl Sem {
     /// The stampers returned `Group(Any)` until this fix. `Any` is filtered out
     /// of `weld`'s operand sorts, so `weld(place(ring(…)) of { <Surface> })`
     /// fell through to the Solid default and the port reported three E-SORTs on
-    /// a program the reference accepts. The `of` clause is inferred a second
-    /// time here; `emit`'s `(code, span.start, msg)` dedup absorbs the repeat.
+    /// a program the reference accepts. [`Sem::infer_stamper`] is the one caller, so
+    /// the checker infers a body once. Twice at each level is 2ⁿ at depth `n`.
     fn block_elem(&mut self, h: &str, pos: &[Expr], clauses: &[(String, Expr)]) -> Type {
         match Self::clause(clauses, "of") {
             Some(Expr { kind: ExprKind::List(items), .. }) => {
                 let items = items.clone();
                 let ts: Vec<Type> = items.iter().map(|x| self.infer(x)).collect();
+                if ts.iter().any(|t| [SOLID, SURFACE, PATH].contains(&t.sort.as_str()))
+                    && items.iter().any(|x| self.is_instance(x))
+                {
+                    self.err("E-SORT", crate::vocab::MIXED_CYCLE.into());
+                }
                 ts.into_iter().next().unwrap_or_else(|| Type::new(ANY))
             }
             Some(e) => {
@@ -9875,6 +9987,14 @@ impl Sem {
         pos.iter().map(|p| self.infer(p)).collect()
     }
 
+    /// The second operand of `bevel` and `round` is a size or an edge selector.
+    fn check_one_size(&mut self, h: &str, second: Option<&Type>, named: &[(String, Expr)]) {
+        let by_name = named.iter().any(|(k, _)| k == "radius" || k == "fillet");
+        if by_name && second.is_some_and(|t| is_numeric(&t.sort)) {
+            self.err("E-ARG", two_sizes(h));
+        }
+    }
+
     /// `_suggest_fillet` (checker.py 5646) — **I-FILLET** (INFO). `k:` is a
     /// deprecated alias for the rounded-seam radius; the canonical name is
     /// `fillet:` (the name `weld`/`elbow` use). Carries the exact rewrite.
@@ -9897,31 +10017,12 @@ impl Sem {
     /// `_inf_material` (4411): material channels are colon-named; a colour channel
     /// takes a Vec (rgb) or Texture, unit channels are numbers. E-SORT on a
     /// wrong-sort channel value (E-ARG on an unknown channel is a different row).
-    fn infer_material(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
-        if !pos.is_empty() {
-            self.err(
-                "E-ARG",
-                "material takes only named channels (e.g. `material base_colour:(r,g,b) roughness:0.4`), not positional values".into(),
-            );
-        }
+    fn infer_material(&mut self, named: &[(String, Expr)]) -> Type {
         for (k, v) in named {
             if k == "name" {
                 if !matches!(self.infer(v).sort.as_str(), s if s == STRING || s == ANY) {
                     self.err("E-SORT", "material 'name' must be a string".into());
                 }
-                continue;
-            }
-            if let Some(fix) = renamed_key(k) {
-                self.err("E-ARG", format!("`{k}` is spelled `{fix}`"));
-                continue;
-            }
-            if !MATERIAL_CHANS.contains(&k.as_str()) {
-                // an unknown channel — the value is NOT resolved (matching the
-                // reference: it errors and `continue`s without inferring `v`).
-                self.err(
-                    "E-ARG",
-                    format!("material has no channel '{k}' (channels: {MATERIAL_CHANS_SORTED})"),
-                );
                 continue;
             }
             let vt = self.infer(v);
@@ -10001,23 +10102,7 @@ impl Sem {
     /// `_inf_texture` (4459): `image:"path"` or `pattern:checker …` → Texture.
     /// E-SORT on a non-string image, a non-name pattern, or a non-numeric
     /// scale/pitch (E-ARG on unknown channels / missing source is a different row).
-    fn infer_texture(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
-        if !pos.is_empty() {
-            self.err(
-                "E-ARG",
-                "texture takes only named channels (`texture image:\"…\"` or `texture pattern:checker scale:8`)".into(),
-            );
-        }
-        for (k, _) in named {
-            if let Some(fix) = renamed_key(k) {
-                self.err("E-ARG", format!("`{k}` is spelled `{fix}`"));
-            } else if !TEXTURE_CHANS.contains(&k.as_str()) {
-                self.err(
-                    "E-ARG",
-                    format!("texture has no channel '{k}' (channels: colours, decode, filter, image, pattern, pitch, range, scale)"),
-                );
-            }
-        }
+    fn infer_texture(&mut self, named: &[(String, Expr)]) -> Type {
         let get = |key: &str| named.iter().find(|(k, _)| k == key).map(|(_, v)| v);
         let img = get("image");
         let pat = get("pattern");
@@ -10162,25 +10247,7 @@ impl Sem {
     /// `_inf_pattern`: `pattern(wave, scale: 8)` — the RAW `[0,1]` value of a
     /// procedural pattern. One positional kind word; `scale:` OR `pitch:` only.
     fn infer_pattern(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
-        for (k, _) in named {
-            if k == "decode" || k == "filter" {
-                self.err(
-                    "E-ARG",
-                    "`decode:`/`filter:` apply to an image leaf — `texture(image: …)`, not `pattern(…)`".into(),
-                );
-            } else if k != "scale" && k != "pitch" {
-                self.err(
-                    "E-ARG",
-                    format!("pattern has no key '{k}': `pattern(...)` is the raw [0,1] field and takes only scale: or pitch:. For a coloured or ranged pattern write `texture(pattern: …, colours: …)`"),
-                );
-            }
-        }
-        if pos.len() != 1 {
-            self.err(
-                "E-ARG",
-                "pattern takes exactly one positional kind, e.g. `pattern(wave, scale: 8)` (one of checker, dots, gradient, grid, noise, voronoi, wave)".into(),
-            );
-        } else {
+        if !pos.is_empty() {
             // the kind is an ENUM word, read literally — never resolved as a binding.
             match &pos[0].kind {
                 ExprKind::Name(id) => {
@@ -10214,7 +10281,7 @@ impl Sem {
     /// `_inf_mix`: `mix(a, b, mask: m)` — the lerp of two textures by a scalar
     /// field (texture-sort plan §2.0, §2.5). Two positional arguments and `mask:`.
     fn infer_mix(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
-        if !(pos.len() == 2 && named.len() == 1 && named[0].0 == "mask") {
+        if named_get(named, "mask").is_none() {
             self.err(
                 "E-ARG",
                 "mix takes exactly two positional values and `mask:` — `mix(a, b, mask: m)`".into(),
@@ -10273,13 +10340,7 @@ impl Sem {
     /// first — the scalar map lifted over time (opsem §9). The caller already
     /// inferred `e`. `lo` and `hi` are numbers; `smoothstep` with literal
     /// `lo == hi` is E-ARG, as for a texture.
-    fn infer_ease_map(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)]) -> Type {
-        if pos.len() != 3 || !named.is_empty() {
-            self.err("E-ARG", format!("{h} takes an Ease and two numbers — `{h}(e, lo, hi)`"));
-        }
-        for (_, v) in named {
-            self.infer(v);
-        }
+    fn infer_ease_map(&mut self, h: &str, pos: &[Expr]) -> Type {
         for v in pos.iter().skip(1).take(2) {
             let vt = self.infer(v);
             if !is_numeric(&vt.sort) && vt.sort != ANY {
@@ -10289,9 +10350,6 @@ impl Sem {
                     format!("`lo` and `hi` of {h} must be numbers, got {}", vt.sort),
                 );
             }
-        }
-        for v in pos.iter().skip(3) {
-            self.infer(v);
         }
         let lit = |e: &Expr| match &e.kind {
             ExprKind::Num(s) => const_num(s),
@@ -10324,18 +10382,9 @@ impl Sem {
         &mut self,
         h: &str,
         pos: &[Expr],
-        named: &[(String, Expr)],
         t0: Option<Type>,
     ) -> Type {
-        if pos.len() != 3 || !named.is_empty() {
-            self.err("E-ARG", format!("{h} takes a field and two numbers — `{h}(t, lo, hi)`"));
-        }
-        for (_, v) in named {
-            self.infer(v);
-        }
-        let Some(first) = pos.first() else {
-            return Self::tex_tree(None);
-        };
+        let first = &pos[0];
         let t0 = match t0 {
             Some(t) => t,
             None => self.infer(first),
@@ -10393,9 +10442,6 @@ impl Sem {
                      one value, so {h} of it is a constant. {hint}"
                 ),
             );
-        }
-        for v in pos.iter().skip(3) {
-            self.infer(v);
         }
         // a literal or a negated literal, not a constant fold
         let lit = |e: &Expr| match &e.kind {
@@ -10518,6 +10564,37 @@ impl Sem {
         self.infer_named_and_clauses(named, clauses, skip_named);
     }
 
+    /// Infer the operands of `h`; a list beside another operand is E-ARG ([`LONE_LIST`]).
+    fn infer_lone_list(&mut self, h: &str, pos: &[Expr]) {
+        let lists = pos.iter().filter(|p| self.infer(p).sort == GROUP).count();
+        if LONE_LIST.contains(&h) && pos.len() > 1 && lists > 0 {
+            self.err("E-ARG", lone_list_error(h));
+        }
+    }
+
+    /// [`Sem::infer_call_args`] for a head that stamps its `of` body: the `of` clause
+    /// goes through [`Sem::block_elem`], which knows what a binder names. Returns the
+    /// element type, `Any` with no `of`.
+    fn infer_stamper(
+        &mut self,
+        h: &str,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        clauses: &[(String, Expr)],
+        skip_named: &[&str],
+    ) -> Type {
+        self.infer_call_args(pos, named, &[], skip_named);
+        let mut elem = Type::new(ANY);
+        for (word, a) in clauses {
+            if word == "of" {
+                elem = self.block_elem(h, pos, clauses);
+            } else {
+                self.infer(a);
+            }
+        }
+        elem
+    }
+
     /// Recurse into named-arg values and clause args, skipping any **enum-keyword
     /// value** — a bare `Name` under a policy/enum key (`facing:outward`,
     /// `cap(at:end)`, `texture(pattern:checker)`, `double_sided front:red`). The
@@ -10534,7 +10611,7 @@ impl Sem {
             if skip_named.contains(&k.as_str()) {
                 continue;
             }
-            if NAMED_ENUM_KEYS.contains(&k.as_str()) && matches!(&v.kind, ExprKind::Name(_)) {
+            if NAMED_ENUM_KEYS.contains(&k.as_str()) && matches!(&v.kind, ExprKind::Name(w) if is_enum_word(k, w)) {
                 continue; // an enum word, not a reference
             }
             self.infer(v);
@@ -10815,15 +10892,27 @@ const SOLID_AT_COORDS: &[&str] = &["center", "centre", "centroid", "axis"];
 /// plus the per-head enum slots the reference reads literally: `pattern:`
 /// (texture), `at:` (cap start/end), `front:`/`back:` (double_sided side names).
 /// The value is skipped only when it is a bare `Name` (an expression still
-/// resolves), so over-skipping cannot invent or hide an error on a valid asset.
+/// resolves). `at:` and `facing:` also take an expression on other heads, so there only
+/// the words themselves are skipped ([`is_enum_word`]).
 const NAMED_ENUM_KEYS: &[&str] = &[
     "corner", "cap", "ends", "facing", "pattern", "front", "back", "at",
     // distribution / mode enum words: `dist:` (grid|voronoi|poisson, on
     // fracture/panel/inset/scatter) and `yaw:` (free|quarter, on scatter).
     "dist", "yaw",
+    // `faces(s, made: bevel)`: the op that made the faces
+    "made",
     // an image leaf's `decode:` and `filter:` (texture-sort plan §2.6)
     "decode", "filter",
 ];
+
+/// `word` can be the enum word of the argument `key`.
+fn is_enum_word(key: &str, word: &str) -> bool {
+    match key {
+        "at" => matches!(word, "start" | "end" | "center"),
+        "facing" => matches!(word, "inward" | "outward"),
+        _ => true,
+    }
+}
 
 /// Named numeric constants usable as values (`vocab.CONSTS` keys).
 const CONSTS: &[&str] = &[
@@ -10837,7 +10926,7 @@ const BOOLS: &[&str] = &["true", "false"];
 /// (`cyl radius:…`) — so `I-LABEL-NAME` nudges a rename.
 const ARG_LABELS: &[&str] = &[
     "radius", "height", "width", "depth", "size", "count", "sides", "rows", "cols", "gap",
-    "offset", "step", "seed", "start", "r_base", "r_top", "inner", "outer", "min", "max", "at",
+    "offset", "step", "seed", "start", "radius_base", "radius_top", "inner", "outer", "min", "max", "at",
     "normal", "up", "origin", "fillet", "axis", "roll", "face_out", "segments", "cuts",
 ];
 /// Easing family names — a bare use is an `Ease` value (`easing.FAMILIES`).
@@ -10864,8 +10953,8 @@ const RIG_PRESERVING_UNARY: &[&str] = &["double_sided", "offset", "bevel", "roun
 const RIGID_HEADS: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align"];
 
 /// Every built-in operator / combinator / selector head a user calls
-/// (`vocab.OPERATOR_HEADS`, the union of `GEOM_PRIM_HEADS`, `COMBINATOR_PARAMS`,
-/// `PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, plus the explicit boolean / solid-op /
+/// (`vocab.OPERATOR_HEADS`, the union of `GEOM_PRIM_HEADS`, the layout heads,
+/// the detail heads, `SURFACE_SELECTORS`, plus the explicit boolean / solid-op /
 /// selector / combinator / transform literals). A CALLABLE binding may not take
 /// one of these names: E-SHADOW-HEAD in this checker, and a refusal in the
 /// evaluator (`eval.rs::refuse_callable_head`). Frozen from the reference union;
@@ -10889,6 +10978,18 @@ pub(crate) fn ordinal(i: usize) -> String {
         "tenth",
     ];
     NAMES.get(i).map_or_else(|| format!("no. {}", i + 1), |s| s.to_string())
+}
+
+/// The E-ARG messages for the named arguments of a `hull` call: one text for both
+/// checkers and both evaluators (`vocab.py::hull_arg_errors`).
+pub(crate) fn hull_arg_errors(named: &[(String, Expr)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (k, v) in named {
+        if k == "flat" && !matches!(&v.kind, ExprKind::Name(id) if BOOLS.contains(&id.as_str())) {
+            out.push("`flat:` of a `hull` is the word `true` or `false`".into());
+        }
+    }
+    out
 }
 
 /// The E-ARG messages for a `loft` call: one text for both checkers and both
@@ -10942,22 +11043,6 @@ pub(crate) fn shadow_head_msg(kind: &str, name: &str) -> String {
 }
 
 
-/// Material channel names (`checker.MATERIAL_CHANS`).
-const MATERIAL_CHANS: &[&str] = &[
-    "alpha", "base_colour", "emission", "emission_strength", "flow", "flow_width", "ior",
-    "metallic", "normal", "roughness", "transmission",
-];
-/// The keys that R10 renamed (texture-sort plan §2.8; `checker.RENAMED_KEYS`).
-/// The rename is a hard switch with no alias: an old key is `E-ARG`, and the
-/// message names the one-edit fix.
-const RENAMED_KEYS: &[(&str, &str)] = &[("base_color", "base_colour"), ("colors", "colours")];
-/// The new spelling of `k` when R10 renamed it, else `None`.
-fn renamed_key(k: &str) -> Option<&'static str> {
-    RENAMED_KEYS
-        .iter()
-        .find(|(old, _)| *old == k)
-        .map(|(_, new)| *new)
-}
 /// Colour channels — take a Vec (rgb) or a Texture.
 const MATERIAL_COLOR_CHANS: &[&str] = &["base_colour", "emission"];
 /// Texture-only channels.
@@ -12415,7 +12500,7 @@ fn descend_fused_clause<'a>(n: &'a Expr, counts: &mut HashMap<String, Vec<&'a Ex
 /// `_render` (checker.py 1583): a compact human-readable rendering of a numeric /
 /// name / arithmetic / call expression for a diagnostic message (`…` for
 /// anything richer). Message-only — not compared by any gate.
-fn render_expr(e: &Expr) -> String {
+pub(crate) fn render_expr(e: &Expr) -> String {
     match &e.kind {
         // Mirror the reference `_render` (checker.py 1584): an integral value
         // collapses to its `int` form (`0`, not `0.0`), else the `repr(float)`
@@ -12463,6 +12548,23 @@ fn render_expr(e: &Expr) -> String {
         }
         _ => "…".into(),
     }
+}
+
+/// An expression for a message: its source form, or what kind of thing it is.
+pub(crate) fn phrase(e: &Expr) -> String {
+    let kind = match &e.kind {
+        ExprKind::List(_) => "a list `[…]`",
+        ExprKind::Closure { .. } => "a block `{ … }`",
+        ExprKind::Range(..) => "a range `a..b`",
+        ExprKind::Str(_) => "a text",
+        ExprKind::Sort(s) => return format!("the sort `{s}`"),
+        ExprKind::Pipe(..) => "a pipe `… |> …`",
+        _ => {
+            let source = render_expr(e);
+            return if source == "…" { "this expression".into() } else { format!("`{source}`") };
+        }
+    };
+    kind.into()
 }
 
 /// Format a folded numeric like the reference's `repr(float)` — an integral
@@ -13119,22 +13221,14 @@ fn const_name_val(id: &str) -> Option<f64> {
         _ => CONST_VALS.iter().find(|(n, _)| *n == id).map(|(_, v)| *v),
     }
 }
-/// [`MATERIAL_CHANS`] sorted + comma-joined, for the unknown-channel E-ARG hint.
-const MATERIAL_CHANS_SORTED: &str =
-    "alpha, base_colour, emission, emission_strength, flow, flow_width, ior, metallic, normal, roughness, transmission";
-
-/// A primitive's positional parameter names (`_PRIM_PARAMS`), stripped of the
-/// optional `?` marker.
-fn prim_params(h: &str) -> &'static [&'static str] {
-    match h {
-        "cube" => &["size"],
-        "box" => &["min", "max"],
-        "cyl" => &["radius", "height"],
-        "cone" => &["r_base", "height", "r_top"],
-        "prism" => &["sides", "radius", "height"],
-        "sphere" => &["radius"],
-        _ => &[],
-    }
+/// The params of a shape body, in order: the positional arguments of its instances.
+pub(crate) fn param_names(body: &[Stmt]) -> Vec<&str> {
+    body.iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Param { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The per-param sort category of a primitive (`_PRIM_ARG_SORT`): "num", "vec",
@@ -13145,42 +13239,12 @@ fn prim_arg_spec(h: &str) -> Option<&'static [(&'static str, &'static str)]> {
         "cube" => Some(&[("size", "num|vec")]),
         "box" => Some(&[("min", "vec"), ("max", "vec")]),
         "cyl" => Some(&[("radius", "num"), ("height", "num")]),
-        "cone" => Some(&[("r_base", "num"), ("height", "num"), ("r_top", "num")]),
+        "cone" => Some(&[("radius_base", "num"), ("height", "num"), ("radius_top", "num")]),
         "prism" => Some(&[("sides", "num"), ("radius", "num"), ("height", "num")]),
         _ => None,
     }
 }
 
-/// `vocab.prim_arity` (vocab.py 160): the `(min, max)` positional arity of a core
-/// primitive that `_check_prim_args` validates. `None` for a non-arity-checked head.
-fn prim_arity(h: &str) -> Option<(usize, usize)> {
-    match h {
-        "cube" | "sphere" => Some((1, 1)),
-        "box" | "cyl" => Some((2, 2)),
-        "cone" => Some((2, 3)),
-        "prism" => Some((3, 3)),
-        _ => None,
-    }
-}
-
-/// `_PRIM_SIG` (checker.py 107): the author-facing signature hint text for a
-/// primitive (checker-side only, no drift risk).
-fn prim_sig(h: &str) -> &'static str {
-    match h {
-        "cube" => "cube size | cube (x,y,z)",
-        "box" => "box min max",
-        "cyl" => "cyl radius height",
-        "cone" => "cone r_base height [r_top]",
-        "prism" => "prism sides radius height",
-        "sphere" => "sphere radius",
-        _ => "",
-    }
-}
-
-/// `vocab.combinator_params` (vocab.py 263): the valid named-arg keys for a frame
-/// combinator (`ring`/`radial`/`linear`/`grid`/`map`/`place`), else a named-only
-/// pipe op ([`pipe_op_params`]), else `None`. `place` legitimately returns an
-/// EMPTY slice (no named args) — distinct from `None` (not a combinator).
 /// A literal-spelling classification of a numeric leaf — for I-RATIO (decision
 /// 5, DECISIONS.md 2026-07-29): does this leaf have a static SPELLING that
 /// could be rewritten to a `%` ratio literal? `Scalar`/`RatioLit` are literal
@@ -13232,131 +13296,15 @@ fn all_scalar_literal_leaves(e: &Expr) -> Option<bool> {
     Some(leaves.iter().all(|l| *l == LeafLit::Scalar))
 }
 
-fn combinator_params(h: &str) -> Option<&'static [&'static str]> {
-    match h {
-        // `by:` names the stamped thing's seating PORT (§C site override) —
-        // vocab.py COMBINATOR_PARAMS carries the same rows.
-        "ring" | "radial" => Some(&["count", "radius", "at", "start", "facing", "by"]),
-        "linear" => Some(&["count", "offset", "gap", "spread", "at", "facing", "by"]),
-        "grid" => Some(&["rows", "cols", "gap", "spread", "at", "facing", "by"]),
-        "map" => Some(&["count", "by"]),
-        "place" => Some(&["by"]),
-        _ => pipe_op_params(h),
-    }
+/// The E-SORT text for a transform of a value that is not geometry (AF-221,
+/// `vocab.transform_subject_error`). The checker and the evaluator both raise it.
+pub(crate) fn transform_subject_error(h: &str, noun: &str) -> String {
+    format!(
+        "`{h}` moves a shape, a path, a surface or a frame, not {noun}; move a point with \
+         arithmetic: `v + d`"
+    )
 }
 
-/// `vocab.PIPE_OP_PARAMS` (vocab.py 256): the named-only face/solid pipe ops and
-/// their knob keys — a POSITIONAL value after the piped subject is dropped
-/// silently, so it is E-ARG. `None` when `h` is not such an op.
-fn pipe_op_params(h: &str) -> Option<&'static [&'static str]> {
-    match h {
-        "panel" => Some(&["rows", "cols", "gap", "depth", "dist", "count", "seed"]),
-        "inset" => Some(&["size", "border", "depth"]),
-        "fracture" => Some(&["dist", "count", "nx", "ny", "nz", "gap", "seed"]),
-        _ => None,
-    }
-}
-
-/// `vocab.transform_arities` (vocab.py 126): the single valid positional arg-count
-/// (EXCLUDING the piped subject) for a transform head, or `None` (`world`/`local`
-/// are unconstrained).
-fn transform_arity(h: &str) -> Option<usize> {
-    match h {
-        "move" | "scale" | "rotx" | "roty" | "rotz" | "align" => Some(1),
-        "rotate" => Some(2),
-        _ => None,
-    }
-}
-
-/// The operands of a call (`vocab.operand_count`): its positional args, and its named
-/// parameters.
-pub(crate) fn operand_count(h: &str, npos: usize, named: &[(String, Expr)]) -> usize {
-    let names: &[&str] = match h {
-        "sweep" => &["profile"],
-        "disc" | "circle" => &["radius"],
-        "quad" | "rect" => &["w", "h"],
-        "ngon" => &["sides", "radius"],
-        "annulus" => &["inner", "outer"],
-        "sector" | "arc" => &["radius", "a0", "a1"],
-        _ => &[],
-    };
-    npos + named.iter().filter(|(k, _)| names.contains(&k.as_str())).count()
-}
-
-/// The E-ARG text for a geometry head with `n` operands, or `None` when the count is right
-/// (`vocab.operand_error`). The subject of a pipe is an operand. `from`: the call has a
-/// `from` clause. The checker and the evaluator both raise this text.
-pub(crate) fn operand_error(h: &str, n: usize, from: bool) -> Option<String> {
-    let (lo, hi, form) = match h {
-        "group" => (1, 1, "ONE list: `group([a, b])`"),
-        "hull" => (1, 1, "ONE group: `hull([a, b])`"),
-        "bridge" => (2, 2, "two solids: `bridge(a, b)`"),
-        "smoothmin" => (2, 2, "two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
-        "section" => (1, 2, "a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
-        "faces" => (1, 1, "ONE solid: `faces(s)` or `faces from s`"),
-        "edges" => (1, 1, "ONE solid: `edges(s)` or `edges from s`"),
-        "boundary" => (1, 1, "ONE shape: `boundary(s)`"),
-        "fill" => (1, 1, "ONE closed shape: `fill(p)`"),
-        "mesh" => (1, 1, "ONE solid: `mesh(s)`"),
-        "field" => (1, 1, "ONE solid: `field(s)`"),
-        "sweep" => (1, 1, "ONE profile: `sweep(p) along r`"),
-        "double_sided" => (1, 1, "ONE surface: `s |> double_sided`"),
-        "extrude" => (1, 2, "a profile and one height: `p |> extrude(0.2)`"),
-        "thicken" => (1, 2, "a surface and one thickness: `s |> thicken(0.04)`"),
-        "shell" => (1, 2, "a solid and one thickness: `s |> shell(0.04)`"),
-        "offset" => (1, 2, "a shape and one distance: `s |> offset(0.02)`"),
-        "revolve" => (1, 2, "a profile and one angle: `p |> revolve(tau)`"),
-        "round" => (1, 2, "a shape and one radius: `s |> round(0.02)`"),
-        "bevel" => (1, 2, "a shape and one width: `s |> bevel(0.02)`"),
-        // flat primitives and paths; a named parameter is an operand too (AF-97)
-        "disc" => (1, 1, "one radius: `disc(0.5)`"),
-        "quad" => (1, 2, "a width and a height: `quad(1, 0.6)`"),
-        "square" => (1, 1, "one side: `square(1)`"),
-        "plane" => (0, 1, "one size: `plane(1)`"),
-        "ngon" => (2, 2, "a side count and a radius: `ngon(6, 0.5)`"),
-        "polygon" => (1, 1, "ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`"),
-        "annulus" => (2, 2, "an inner and an outer radius: `annulus(0.2, 0.4)`"),
-        "sector" => (1, 3, "a radius and two angles: `sector(0.5, 0, pi)`"),
-        "circle" => (1, 1, "one radius: `circle(0.5)`"),
-        "rect" => (1, 2, "a width and a height: `rect(1, 0.6)`"),
-        "segment" => (2, 2, "two points: `segment((0, 0, 0), (0, 0, 1))`"),
-        "arc" => (4, 4, "a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
-        "elbow" => (0, 0, "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
-        _ => return None,
-    };
-    // `faces from s`: the clause holds the solid
-    let (lo, hi) = if from && matches!(h, "faces" | "edges") { (0, 0) } else { (lo, hi) };
-    (n < lo || n > hi).then(|| format!("`{h}` takes {form} (got {n} operands)"))
-}
-
-/// The E-ARG text for a transform that gets `n` positional args beside its
-/// subject, or `None` when the count is right (`vocab.transform_arity_error`). The
-/// checker and the evaluator both raise this text.
-pub(crate) fn transform_arity_error(h: &str, n: isize) -> Option<String> {
-    if h == "extrude" {
-        // `operand_error` refuses a surplus arg
-        return (n < 1).then(|| "`extrude` takes a height: `extrude(0.2)` (got 0)".to_string());
-    }
-    if transform_arity(h)? as isize == n {
-        return None;
-    }
-    let hint = match h {
-        "rotate" => "an angle and an axis VECTOR: `rotate a (x,y,z)` (use rotx/roty/rotz for an axis-aligned turn)".to_string(),
-        "scale" => "one factor or one VECTOR of factors: `scale(2)` or `scale((x,y,z))`".to_string(),
-        "move" => "1 arg(s): `move (x,y,z)`".to_string(),
-        _ => format!("1 arg(s): `{h} angle`"),
-    };
-    Some(format!("`{h}` takes {hint} (got {n})"))
-}
-
-/// The `(min, max)` scalar arity of a variadic math head (`vocab.MATHV`).
-fn mathv_arity(h: &str) -> Option<(usize, usize)> {
-    match h {
-        "hash" => Some((1, 2)),
-        "rand" => Some((3, 4)),
-        _ => None,
-    }
-}
 
 /// The image-format magic-byte signatures for an inline `data:` image URI's MIME
 /// (`_inf_texture`, checker.py 4499) — a well-formed base64 payload whose bytes
@@ -13489,6 +13437,11 @@ fn math1_eval(h: &str, x: f64) -> Option<FoldVal> {
     }
 }
 
+/// `n` arguments of a [`MATH2`] head fold: `min` and `max` read two or more, the others two.
+fn folds_two(h: &str, n: usize) -> bool {
+    MATH2.contains(&h) && (n == 2 || n > 2 && matches!(h, "min" | "max"))
+}
+
 /// A [`MATH2`] head applied to two folded scalars; `None` on `mod` by zero
 /// (Python `ZeroDivisionError` → `None`).
 fn math2_eval(h: &str, a: f64, b: f64) -> Option<FoldVal> {
@@ -13595,8 +13548,12 @@ fn scalar_fold(
             }
             if MATH1.contains(&h.as_str()) && args.len() == 1 {
                 math1_eval(h, args[0])
-            } else if MATH2.contains(&h.as_str()) && args.len() == 2 {
-                math2_eval(h, args[0], args[1])
+            } else if folds_two(h, args.len()) {
+                let mut out = args[0];
+                for &b in &args[1..] {
+                    out = fold_num(math2_eval(h, out, b)?);
+                }
+                Some(FoldVal::Num(out))
             } else {
                 None
             }
@@ -13793,10 +13750,13 @@ fn scalar_fold_x(
             }
             if MATH1.contains(&h.as_str()) && args.len() == 1 {
                 math1_x(h, args.pop()?)
-            } else if MATH2.contains(&h.as_str()) && args.len() == 2 {
-                let b = args.pop()?;
-                let a = args.pop()?;
-                math2_x(h, a, b)
+            } else if folds_two(h, args.len()) {
+                let mut args = args.into_iter();
+                let mut out = args.next()?;
+                for b in args {
+                    out = foldx_num(math2_x(h, out, b)?);
+                }
+                Some(FoldX::Num(out))
             } else {
                 None
             }
@@ -13946,9 +13906,9 @@ fn static_aabb(
                     Some(([-r, -r, -ht / 2.0], [r, r, ht / 2.0]))
                 }
                 "cone" => {
-                    let r0 = parg(0, "r_base")?;
+                    let r0 = parg(0, "radius_base")?;
                     let ht = parg(1, "height")?;
-                    let r1 = parg(2, "r_top");
+                    let r1 = parg(2, "radius_top");
                     let r = r0.max(r1.unwrap_or(0.0));
                     Some(([-r, -r, -ht / 2.0], [r, r, ht / 2.0]))
                 }
@@ -13965,8 +13925,8 @@ fn static_aabb(
                     Some(([-r, -r, 0.0], [r, r, 0.0]))
                 }
                 "quad" | "rect" => {
-                    let w = parg(0, "w")?;
-                    let ht = parg(1, "h").unwrap_or(w);
+                    let w = parg(0, "width")?;
+                    let ht = parg(1, "height").unwrap_or(w);
                     Some(([-w / 2.0, -ht / 2.0, 0.0], [w / 2.0, ht / 2.0, 0.0]))
                 }
                 _ => None,
@@ -14012,37 +13972,6 @@ fn pm_turn(u: [f64; 3], v: [f64; 3]) -> f64 {
     }
     let d = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (nu * nv);
     libm::acos(d.clamp(-1.0, 1.0))
-}
-
-/// `pathmath.catmull_rom` (pathmath.py 10) — uniform Catmull-Rom through `p` with
-/// endpoint doubling; `spp` samples per span.
-fn pm_catmull_rom(p: &[[f64; 3]], spp: usize) -> Vec<[f64; 3]> {
-    if p.len() < 2 {
-        return p.to_vec();
-    }
-    let mut ext = Vec::with_capacity(p.len() + 2);
-    ext.push(p[0]);
-    ext.extend_from_slice(p);
-    ext.push(p[p.len() - 1]);
-    let mut out = Vec::new();
-    for i in 1..ext.len() - 2 {
-        let (p0, p1, p2, p3) = (ext[i - 1], ext[i], ext[i + 1], ext[i + 2]);
-        for s in 0..spp {
-            let t = s as f64 / spp as f64;
-            let (t2, t3) = (t * t, t * t * t);
-            let mut pt = [0.0f64; 3];
-            for k in 0..3 {
-                pt[k] = 0.5
-                    * ((2.0 * p1[k])
-                        + (-p0[k] + p2[k]) * t
-                        + (2.0 * p0[k] - 5.0 * p1[k] + 4.0 * p2[k] - p3[k]) * t2
-                        + (-p0[k] + 3.0 * p1[k] - 3.0 * p2[k] + p3[k]) * t3);
-            }
-            out.push(pt);
-        }
-    }
-    out.push(p[p.len() - 1]);
-    out
 }
 
 /// `pathmath.sustained_turn_fraction` (pathmath.py 90) — the fraction of arc length
@@ -14117,10 +14046,6 @@ fn pm_sustained_turn_fraction(
     (over as f64 / probes as f64, max_turn, path_len)
 }
 
-/// `TEXTURE_CHANS` (checker.py 280): the valid `texture` channel keys.
-const TEXTURE_CHANS: &[&str] = &[
-    "image", "pattern", "scale", "colours", "range", "pitch", "decode", "filter",
-];
 /// `TEXTURE_PATTERNS` (checker.py 279): the procedural pattern enum words.
 /// Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet
 /// is internal: no message prints it. No payload facet = UNRESOLVED. `TexTree`
@@ -14224,7 +14149,7 @@ fn scale_uniform(pos: &[Expr]) -> bool {
     }
 }
 
-fn shape_drivable(body: &[Stmt]) -> HashSet<String> {
+pub(crate) fn shape_drivable(body: &[Stmt]) -> HashSet<String> {
     // Faithful to the reference's drivable set (`checker.py` `run` 641-649 /
     // `shape_sigs`): a shape's params PLUS the INDEPENDENT joint DOFs of its
     // SURVIVING joints — i.e. `m.name in surviving_joint_names and m.dof_name
@@ -14269,6 +14194,27 @@ mod tests {
     fn diags(src: &str) -> Vec<(&'static str, String)> {
         let prog = parse(src).expect("fixture parses");
         check(&prog).into_iter().map(|d| (d.code, d.msg)).collect()
+    }
+
+    /// The checker infers a stamped body once. Twice at each level is 2ⁿ, and at
+    /// depth 40 this test would not end (AF-144). The findings of the innermost body
+    /// still arrive, and arrive once.
+    #[test]
+    fn a_nested_stamp_body_is_inferred_once() {
+        for head in [
+            "linear(count: 2, offset: (1, 0, 0)) of { i: index -> %s }",
+            "mirror(axis: x) of { %s }",
+            "ring(count: 2, radius: 1) of { %s }",
+            "place(ring(count: 2, radius: 1)) of { %s }",
+            "linear(count: 2, offset: (1, 0, 0)) of [%s]",
+        ] {
+            let mut e = "cube(wibble)".to_string();
+            for _ in 0..40 {
+                e = head.replace("%s", &e);
+            }
+            let got = codes(&format!("x = shape {{\n  part p = {e}\n}}\n"));
+            assert_eq!(got.iter().filter(|c| **c == "E-NAME").count(), 1, "{head}: {got:?}");
+        }
     }
 
     #[test]
@@ -14513,6 +14459,24 @@ mod tests {
     }
 
     #[test]
+    fn along_is_read_by_sweep_alone() {
+        for call in [
+            "linear(count: 5) along p of { cube(0.02) }",
+            "linear(count: 5) along (p @ 0.2..0.8) of { cube(0.02) }",
+            "grid(rows: 2, cols: 2) of { cube(0.02) } along p",
+            "mirror(axis: x) along p of { cube(0.02) }",
+            "extrude(disc(0.1), 0.2) along p",
+        ] {
+            let cs = codes(&format!(
+                "asset = shape {{\n  let p: Path = segment((0, 0, 0), (1, 0, 0))\n  part a = {call}\n}}\n"
+            ));
+            assert_eq!(cs.iter().filter(|c| **c == "E-ARG").count(), 1, "{call}: {cs:?}");
+        }
+        let cs = codes("asset = shape {\n  part a = sweep(disc(0.1)) along segment((0, 0, 0), (1, 0, 0))\n}\n");
+        assert!(!cs.contains(&"E-ARG"), "{cs:?}");
+    }
+
+    #[test]
     fn map_on_s_is_refused() {
         // Seating plan §G step 2: `map` binds a value per index, not a chart
         // coordinate — it has no chart layout to define. `E-ARG`, gated BEFORE
@@ -14596,7 +14560,7 @@ mod tests {
         assert!(cs.contains(&"E-ARG"), "{cs:?}");
         // other named args on a rotation stay refused
         let cs = codes("t = shape { part p = cube(0.2) |> rotz(0.3, pivot: (1,0,0)) }");
-        assert!(cs.contains(&"E-SORT"), "{cs:?}");
+        assert!(cs.contains(&"E-ARG"), "{cs:?}");
     }
 
     #[test]
@@ -14899,10 +14863,9 @@ mod tests {
     }
 
     #[test]
-    fn noncallable_named_only_is_not_ecall() {
-        // named-only application has no positional head to drop — the reference
-        // leaves it clean (a selector-clause shape), so we do too.
-        assert!(!codes("a = cube(1)\nd = a(k: 1)").contains(&"E-CALL"));
+    fn a_noncallable_value_takes_no_argument_at_all() {
+        // by name as by position: a dropped `k: 1` was silent until 2026-12-28 (AF-98)
+        assert!(codes("a = cube(1)\nd = a(k: 1)").contains(&"E-CALL"));
     }
 
     #[test]
@@ -15048,7 +15011,7 @@ mod tests {
         .is_empty());
         // elsewhere a host-less `cap(…)` is the selector beside a `let cap`: refused
         assert!(codes("d = shape {\n  let cap = sphere(1)\n  part a = cap(normal: (0, 0, 1))\n}")
-            .contains(&"E-SORT"));
+            .contains(&"E-ARG"));
     }
 
     #[test]
@@ -16717,6 +16680,7 @@ mod tests {
         assert!(codes("d = cube(1) |> move((0,0,1))").is_empty());
         assert!(codes("d = cos(1)").is_empty());
         assert!(codes("d = min(1, 2)").is_empty());
+        assert!(codes("d = min(1, 2, 3)").is_empty());
         assert!(codes("e = bezier(0, 0, 1, 1)").is_empty());
     }
 
@@ -16725,6 +16689,8 @@ mod tests {
         // the `on` host attaches under the post-freeze parser, so only the enum-word
         // E-ARG fires (no host E-SORT).
         assert_eq!(codes("d = cylindrical(facing:sideways) on cyl(1,2)"), vec!["E-ARG"]);
+        assert_eq!(codes("d = faces(cube(1), made: chamfer)"), vec!["E-ARG"]);
+        assert!(codes("d = faces(cube(1), normal: (0, 0, 1), made: bevel)").is_empty());
         assert_eq!(codes("d = cap(cyl(1,2), at:middle)"), vec!["E-ARG"]);
         // the valid enum words — clean.
         assert!(codes("d = cylindrical(facing:inward) on cyl(1,2)").is_empty());
@@ -16759,7 +16725,7 @@ mod tests {
         // a `data:` image that isn't a base64 IMAGE URI is E-ARG.
         assert_eq!(codes("d = texture(image:\"data:text/plain,hello\")"), vec!["E-ARG"]);
         // malformed base64 payload.
-        assert_eq!(codes("d = texture(image:\"data:image/png;base64,@@@@\")"), vec!["E-ARG"]);
+        assert_eq!(codes("d = texture(image:\"data:image/png;base64,    /// `cap(at:end)`, `texture(pattern:checker)`, `double_sided front:red`). The    /// `cap(at:end)`, `texture(pattern:checker)`, `double_sided front:red`). The\")"), vec!["E-ARG"]);
         // well-formed base64 but not PNG bytes (wrong magic).
         assert_eq!(codes("d = texture(image:\"data:image/png;base64,AAAA\")"), vec!["E-ARG"]);
     }

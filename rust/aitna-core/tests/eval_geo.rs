@@ -1143,6 +1143,21 @@ fn loft_sections_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// `hull` (op-sem §3.6): its operands in the order of the text, with the loose points as
+/// one `Path` at the end, byte-exact.
+#[test]
+fn hull_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__hull_probe.aitna", "hull_probe");
+}
+#[test]
+fn hull_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__hull_probe.aitna",
+        "hull_probe",
+        "aitna/eval/programs/hull_probe.aitna",
+    );
+}
+
 /// `round(r)` of a flat region: the seats on its chart, its cap and its center, byte-exact.
 #[test]
 fn region_round_probe_full_ir_matches_golden_modulo_provenance() {
@@ -1154,6 +1169,30 @@ fn region_round_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "eval__programs__region_round_probe.aitna",
         "region_round_probe",
         "aitna/eval/programs/region_round_probe.aitna",
+    );
+}
+
+/// The keys `Bevel.faces` and `Edges.span`, byte-exact.
+#[test]
+fn bevel_cuts_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__bevel_cuts_probe.aitna",
+        "bevel_cuts_probe",
+        "aitna/eval/programs/bevel_cuts_probe.aitna",
+    );
+}
+
+/// `faces(s, made: bevel)`: the key `made` of a provenance target, byte-exact.
+#[test]
+fn made_faces_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__made_faces_probe.aitna", "made_faces_probe");
+}
+#[test]
+fn made_faces_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__made_faces_probe.aitna",
+        "made_faces_probe",
+        "aitna/eval/programs/made_faces_probe.aitna",
     );
 }
 

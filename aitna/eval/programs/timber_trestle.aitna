@@ -1,0 +1,44 @@
+# Timber trestle: one heavy beam on two pairs of splayed legs.
+# The beam runs along X. The ground is z = 0.
+
+timber_trestle = shape {
+  param beam_length: distance in 1.6..2.8 = 2.0
+  param leg_height: distance in 0.5..0.9 = 0.7
+
+  let beam_width: distance = 0.24
+  let beam_depth: distance = 0.2
+  let chamfer_size: distance = 0.035
+  let round_radius: distance = 0.045
+
+  # Leg section: leg_thick_x along the beam, leg_thick_y across it.
+  let leg_thick_x: distance = 0.09
+  let leg_thick_y: distance = 0.07
+  let pair_station: distance = beam_length/2 - 0.3   # X of each leg pair at the beam
+  let leg_top_y: distance = 0.05
+  let splay_x: distance = 0.12
+  let splay_y: distance = 0.28
+
+  let beam_blank: Solid = cube((beam_length, beam_width, beam_depth))
+
+  # The four long edges of the beam, each as the edge that two faces share.
+  let lower_front: Path = (∂ (planar(normal:(0,0,-1)) on beam_blank)) ∩ (∂ (planar(normal:(0,-1,0)) on beam_blank))
+  let lower_back: Path = (∂ (planar(normal:(0,0,-1)) on beam_blank)) ∩ (∂ (planar(normal:(0,1,0)) on beam_blank))
+  let upper_front: Path = (∂ (planar(normal:(0,0,1)) on beam_blank)) ∩ (∂ (planar(normal:(0,-1,0)) on beam_blank))
+  let upper_back: Path = (∂ (planar(normal:(0,0,1)) on beam_blank)) ∩ (∂ (planar(normal:(0,1,0)) on beam_blank))
+
+  # Lower edges: a stopped chamfer (the middle 80 %). Upper edges: rounded end to end.
+  part beam = beam_blank
+    |> bevel(group([lower_front @ 0.1..0.9, lower_back @ 0.1..0.9]), radius: chamfer_size)
+    |> round(group([upper_front, upper_back]), radius: round_radius)
+    |> move((0, 0, leg_height + beam_depth/2))
+
+  # One leg (+X, +Y): a straight raked timber with a level foot and a level head.
+  let splayed_leg: Solid = loft(
+    quad(leg_thick_x, leg_thick_y) |> move((pair_station + splay_x, leg_top_y + splay_y, 0)),
+    quad(leg_thick_x, leg_thick_y) |> move((pair_station, leg_top_y, leg_height)))
+
+  part legs = mirror(axis:x) of { mirror(axis:y) of { splayed_leg } }
+
+  let oak: Material = material(base_colour:(0.28, 0.15, 0.06), roughness:0.75)
+  finish all with:oak
+}

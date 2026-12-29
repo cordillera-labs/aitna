@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 20,
+  "ok": true,
+  "parts": [
+    "rocks"
+  ],
+  "pieces": 20,
+  "rel": "aitna/eval/programs/asteroid_cluster.aitna",
+  "shape": "asteroid_cluster",
+  "tier": "animation"
+}

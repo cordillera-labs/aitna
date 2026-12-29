@@ -31,7 +31,7 @@ fn a_transform_without_its_argument_gives_the_text_of_the_checker() {
         let checked: Vec<String> = aitna_core::sem::check(&prog)
             .into_iter()
             .filter(|d| d.code == "E-ARG")
-            .map(|d| format!("E-ARG: {}", d.msg))
+            .map(|d| format!("E-ARG: {} (line 2)", d.msg)) // the compile adds the line
             .collect();
         let got = compile(part).expect_err(part);
         assert_eq!(checked, [got], "{part}");
@@ -72,7 +72,7 @@ fn a_wrong_number_of_operands_gives_the_text_of_the_checker() {
         "bridge(cube(1), cube(1), cube(1))",
         "bridge(cube(1))",
         "smoothmin()",
-        "hull(cube(1), cube(2))",
+        "hull()",
         "cube(1) |> shell(0.1, 0.2)",
         "quad(1) |> extrude(1, 2)",
         "cube(1) |> round(0.1, 0.2)",
@@ -88,7 +88,7 @@ fn a_wrong_number_of_operands_gives_the_text_of_the_checker() {
         let checked: Vec<String> = aitna_core::sem::check(&prog)
             .into_iter()
             .filter(|d| d.code == "E-ARG")
-            .map(|d| format!("E-ARG: {}", d.msg))
+            .map(|d| format!("E-ARG: {} (line 2)", d.msg)) // the compile adds the line
             .collect();
         assert_eq!(checked, [compile(part).expect_err(part)], "{part}");
     }

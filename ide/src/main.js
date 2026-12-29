@@ -1383,6 +1383,46 @@ function showPreviewExportWarning(format, proceed) {
   showModal(bg, commit);
 }
 
+// The parts that the build could not write. `aitna export glb` fails for them and names
+// each one; here the file is refused in the same way, and the button is the explicit
+// `--allow-partial`.
+const lostParts = (review) => (review?.advisories || []).filter((a) => a.code === "E-DROP");
+let lostPartsModal = null;
+function showLostParts(lost, rest, proceed) {
+  if (!lostPartsModal) {
+    const bg = document.createElement("div");
+    bg.id = "lost-parts-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="lost-parts-title">
+        <div class="pp-modal-title" id="lost-parts-title">The export would lose a part</div>
+        <ul class="lost-parts-list"></ul>
+        <div class="pp-modal-actions">
+          <button type="button" class="lost-parts-cancel">Cancel</button>
+          <button type="button" class="lost-parts-anyway"></button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    lostPartsModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => { if (event.target === bg) hideModal(bg); });
+  }
+  const bg = lostPartsModal;
+  bg.querySelector(".lost-parts-list").replaceChildren(...lost.map((a) => {
+    const row = document.createElement("li");
+    row.textContent = `${a.parts[0]}${a.line ? ` (line ${a.line})` : ""}: ${a.msg}`;
+    return row;
+  }));
+  const cancel = bg.querySelector(".lost-parts-cancel");
+  const anyway = bg.querySelector(".lost-parts-anyway");
+  anyway.hidden = rest <= 0;
+  anyway.textContent = `Export the other ${rest} part${rest === 1 ? "" : "s"}`;
+  cancel.onclick = () => hideModal(bg);
+  anyway.onclick = () => { hideModal(bg); proceed(); };
+  showModal(bg, cancel);
+}
+
 // Ctrl-S / the save button: export the buffer as a `.aitna` file. Autosave
 // already persisted it, so this is the DURABLE copy — the only one that
 // survives the user clearing site data.
@@ -1401,42 +1441,69 @@ function exportSource({ skipPreviewWarning = false } = {}) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Why the checker forbids an export, or null. `aitna export glb` refuses a program with an
+// error, and so does the IDE. The code pane can hold an imported file while the scene stays
+// on the design that imports it, so the design itself is checked too.
+async function exportCheckError(source, path, overlays) {
+  if (!lastCheck || !lastCheck.parsed
+      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    return "fix the checker errors first";
+  }
+  if ((scenePath || curPath) === curPath) return null;
+  const r = await coreCheck(source, path, overlays);
+  if (!r.ok) return `checker: ${r.error}`;
+  const bad = r.value.diagnostics.find((d) => d.severity === "error");
+  if (!bad && r.value.parsed) return null;
+  return `${displayName(scenePath)}: ${bad ? `${bad.code} ${bad.msg}` : "it does not parse"}`;
+}
+
 // The "export glb" button: build the current design in the browser realizer
 // at the TARGET CONSUMER PROFILE the visitor picked (`exportTarget`,
 // `#target-select`) and download the bytes. Refuses PLAINLY rather than
 // writing a stale or partial file — no fallback exists once this refuses,
 // because a static page has no server to retry against (plan Part 6).
-async function exportGlb({ skipPreviewWarning = false } = {}) {
+let exporting = false;
+async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = {}) {
   if (!curPath) return;
   if (!skipPreviewWarning && Object.keys(pendingVariants()).length) {
-    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true }));
+    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true, allowPartial }));
     return;
   }
   if (wasmDisabled) {
     pill("pill-build", "glb export refused: the browser realizer is disabled (?server-glb)", "err");
     return;
   }
+  if (exporting) return;
   if (building) {
     pill("pill-build", "glb export refused: a build is already running — wait for it to finish", "err");
     return;
   }
-  if (!lastCheck || !lastCheck.parsed
-      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
-    pill("pill-build", "glb export refused: fix the checker errors first", "err");
+  const source = getSourceForPath(scenePath || curPath);
+  const overlays = getOverlays();
+  const path = corePath(scenePath || curPath);
+  exporting = true;
+  const refused = await exportCheckError(source, path, overlays).finally(() => { exporting = false; });
+  if (refused) {
+    pill("pill-build", `glb export refused: ${refused}`.slice(0, 160), "err");
     return;
   }
   if (!asset) {
     pill("pill-build", "glb export refused: no compiled model yet", "err");
     return;
   }
-  const source = getSourceForPath(scenePath || curPath);
-  const overlays = getOverlays();
-  const path = corePath(scenePath || curPath);
   pill("pill-build", "exporting glb…", "busy");
-  const r = await wasmRealize(source, path, overlays);
+  exporting = true;
+  const r = await exportRealize(source, path, overlays).finally(() => { exporting = false; });
   if (!r || r.failed) {
     pill("pill-build",
       `glb export refused: ${r?.reason || "the realizer refused this build"}`.slice(0, 90), "err");
+    return;
+  }
+  const lost = lostParts(r.review);
+  if (lost.length && !allowPartial) {
+    pill("pill-build", `glb export refused: ${lost.length} part${lost.length > 1 ? "s" : ""} lost`, "err");
+    showLostParts(lost, r.review.parts,
+      () => exportGlb({ skipPreviewWarning: true, allowPartial: true }));
     return;
   }
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
@@ -1450,7 +1517,9 @@ async function exportGlb({ skipPreviewWarning = false } = {}) {
   a.download = `${stem}.glb`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  pill("pill-build", `exported ${stem}.glb (${profile})`, "ok");
+  // the file holds one key more, which closes the loop
+  const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
+  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`, "ok");
 }
 
 // ------------------------------------------------------- image capture -----
@@ -2243,6 +2312,7 @@ async function refreshTracks(source, overlays, rootPath = scenePath || curPath, 
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
   tracks = r.ok ? r.value : null;
+  syncKeyControls();
   if (r.ok && pipe && motion.pending) motionFrame = pipe;
   setMotionPending(false);
   return true;
@@ -2637,9 +2707,11 @@ function updateHoverAnnotation() {
   } else if (p.named === "radius") {
     p0 = c.clone();
     p1 = c.clone().addScaledVector(AXES[0], Math.abs(v));
-  } else if (p.named === "height") {
-    p0 = c.clone().addScaledVector(AXES[2], -Math.abs(v) / 2);
-    p1 = c.clone().addScaledVector(AXES[2], Math.abs(v) / 2);
+  } else if (p.named === "width" || p.named === "height") {
+    // the height of a flat `quad` or `rect` is along Y
+    const a = AXES[p.named === "width" ? 0 : ["quad", "rect"].includes(p.head) ? 1 : 2];
+    p0 = c.clone().addScaledVector(a, -Math.abs(v) / 2);
+    p1 = c.clone().addScaledVector(a, Math.abs(v) / 2);
   }
   const color = annotColor(p);
   dimLine.material.color.setHex(color);
@@ -3799,6 +3871,10 @@ const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS);
 // newer build made stale is stopped by a respawn: it holds no session, so the
 // only cost is one more module load.
 const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
+// The export. It spawns with the first export, so a long clip at a high key count
+// never holds the worker of the live view.
+const EXPORT_TIMEOUT_MS = 180_000;
+const exportClient = makeWorkerClient("export", EXPORT_TIMEOUT_MS);
 
 function spawnClient(c) {
   c.gen += 1;
@@ -3924,6 +4000,64 @@ function synthesizeViaCore(body) {
 // parameter, so a server-built GLB is always `generic`.
 const TARGET_KEY = "aitna-ide-target";
 let exportTarget = "generic";
+
+// The KEY option of an export, in the words of the core: `{ per_second: N }` or
+// `{ count: N }` (the CLI's `--keys-per-second` and `--keys`). It never reaches the
+// live view, which bakes 24 keys for a clip of any length.
+const KEYS_KEY = "aitna-ide-export-keys";
+const PREVIEW_KEYS = { preview: true };
+const KEY_MODES = ["per_second", "count"];
+let exportKeys = { per_second: 24 };
+try {
+  const saved = JSON.parse(localStorage.getItem(KEYS_KEY));
+  const mode = KEY_MODES.find((m) => Number.isFinite(saved?.[m]));
+  if (mode) exportKeys = { [mode]: saved[mode] };
+} catch { /* the default stands */ }
+
+// Show the option in both controls, and the count that it gives the open design.
+// The core counts. A jump and a fast turn add keys, and only the bake sees those: the
+// review of the export states the count that the file holds.
+let keyCountReq = 0;
+async function syncKeyControls() {
+  const mode = KEY_MODES.find((m) => m in exportKeys);
+  for (const prefix of ["", "mobile-"]) {
+    const value = $(`${prefix}keys-value`);
+    const select = $(`${prefix}keys-mode`);
+    if (value && document.activeElement !== value) value.value = String(exportKeys[mode] ?? "");
+    if (select) select.value = mode;
+  }
+  const req = ++keyCountReq;
+  const clip = tracks?.clip;
+  let text = "";
+  let refused = false;
+  if (clip) {
+    const r = await callWorker(compileClient, {
+      op: "clip_keys", duration: clip.duration, grid: clip.grid, keys: exportKeys,
+    });
+    if (req !== keyCountReq) return;
+    refused = !r.ok;
+    text = r.ok ? `${r.value.count} keys in ${+clip.duration.toFixed(2)} s` : r.error;
+    if (r.ok && r.value.count < clip.duration * (exportKeys.per_second || 0) - 1) {
+      text += " (the limit)";
+    }
+  } else if (asset) {
+    text = "no joint moves in this design";
+  }
+  for (const id of ["keys-count", "mobile-keys-count"]) {
+    const out = $(id);
+    if (!out) continue;
+    out.textContent = text;
+    out.classList.toggle("err", refused);
+  }
+}
+
+function setExportKeys(mode, value) {
+  exportKeys = { [mode]: value };
+  // A value that the core refuses stays on screen with its reason, and it is not
+  // the one to remember.
+  if (Number.isFinite(value) && value > 0) localStorage.setItem(KEYS_KEY, JSON.stringify(exportKeys));
+  return syncKeyControls();
+}
 const LINT_TIER_KEY = "aitna-ide-lint-tier";
 const LINT_TIERS = ["standard", "animation", "mechanism"];
 const LINT_TIER_LABEL = {
@@ -4000,7 +4134,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.1.0", realizeArity: 6 };
+const WASM_EXPECT = { version: "0.1.0", realizeArity: 7 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4047,14 +4181,21 @@ async function loadCore() {
 // `target` names the consumer profile to lower for. It defaults to the
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
-async function wasmRealize(source, path, overlays, target = exportTarget) {
+async function wasmRealize(source, path, overlays, target = exportTarget,
+                           { keys = PREVIEW_KEYS, client = buildClient } = {}) {
   if (wasmDisabled) return null;
-  const r = await callWorker(buildClient, {
-    op: "realize", source, path, params: paramVals, overlays, target,
+  if (!client.worker) spawnClient(client);
+  const r = await callWorker(client, {
+    op: "realize", source, path, params: paramVals, overlays, target, keys,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
+
+// The build that an EXPORT writes: the key option of the visitor, on a worker of its
+// own. The staged preview shows this file too.
+const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
+  wasmRealize(source, path, overlays, target, { keys, client: exportClient });
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
 // untextured preview, or the full GLB when nothing needs a raster),
@@ -4345,6 +4486,7 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
   takeBuildReview(review, { background });
   if (!fitted) { fitCamera(); fitted = true; }
+  modelSphere = sphereOf(modelRoot);
 }
 
 function disposeGroup(g) {
@@ -4355,6 +4497,33 @@ function disposeGroup(g) {
         .forEach((m) => m?.dispose());
     }
   });
+}
+
+// The sphere round the model, for the clip planes. A swap of the scene sets it;
+// `null` is an empty model.
+let modelSphere = null;
+
+function sphereOf(root) {
+  const box = new THREE.Box3().setFromObject(root);
+  return box.isEmpty() ? null : box.getBoundingSphere(new THREE.Sphere());
+}
+
+// The clip planes follow the camera on each frame, because one fixed pair cannot
+// serve a 5 mm screw and a racetrack of 1.3 km. With `far` at 100 the IDE showed a
+// black view of every model of more than about 65 m.
+// - `far` is behind the model from every camera position.
+// - `near` is a fixed part of the orbit distance, so the depth buffer keeps its
+//   precision on a large model and a zoom still reaches a small detail.
+// A model that a camera sees from 0.1 m to 2 m keeps the planes 0.01 and 100.
+function followClipPlanes(cam, target, sphere) {
+  const orbit = cam.position.distanceTo(target);
+  const near = Math.max(Math.min(0.01, orbit / 10), orbit / 200);
+  const reach = sphere ? cam.position.distanceTo(sphere.center) + sphere.radius : 0;
+  const far = Math.max(100, reach * 1.05);
+  if (near === cam.near && far === cam.far) return;
+  cam.near = near;
+  cam.far = far;
+  cam.updateProjectionMatrix();
 }
 
 function fitCamera() {
@@ -4511,8 +4680,10 @@ function fitStagedCamera() {
   const s = box.getSize(new THREE.Vector3()).length();
   staged.controls.target.copy(c);
   staged.camera.position.copy(c).add(new THREE.Vector3(0.95, -1.15, 0.55).multiplyScalar(s));
-  staged.camera.updateProjectionMatrix();
   staged.controls.update();
+  staged.sphere = box.getBoundingSphere(new THREE.Sphere());
+  // A capture can render before the next tick.
+  followClipPlanes(staged.camera, staged.controls.target, staged.sphere);
 }
 
 // A `GLTFLoader.parse` of the export bytes allocates fresh GPU resources every
@@ -4619,7 +4790,7 @@ async function enterStaged() {
   pill("pill-build", "staging the export…", "busy");
   try {
     const source = getSourceForPath(scenePath || curPath);
-    const r = await wasmRealize(source, corePath(scenePath || curPath), getOverlays(),
+    const r = await exportRealize(source, corePath(scenePath || curPath), getOverlays(),
       STAGED_PROFILE);
     if (!r || r.failed) {
       pill("pill-build", `staged preview refused: ${r?.reason || "the realizer refused"}`.slice(0, 90), "err");
@@ -5497,11 +5668,13 @@ function tick(now) {
   // scene stays resident and untouched, so leaving the mode costs no rebuild.
   if (stagedOn && staged) {
     staged.controls.update();
+    followClipPlanes(staged.camera, staged.controls.target, staged.sphere);
     staged.mixer?.update(dt);
     renderer.render(staged.scene, staged.camera);
     return;
   }
   controls3d.update();
+  followClipPlanes(camera, controls3d.target, modelSphere);
 
   if (asset) {
     const dofs = {};
@@ -6144,6 +6317,12 @@ sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
   openFile,
+  // Show another file in the code pane and keep the scene, as a click on a part of an
+  // imported file does.
+  showInCodePane: (path, source) => {
+    stashCurrentBuffer();
+    return loadEditorBuffer(path, source);
+  },
   recompile,
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
@@ -6205,22 +6384,25 @@ window.__ideTest = {
   // returns the bytes and the profile the realizer actually used, so a
   // headless smoke can assert against them directly.
   // `{ bytes: true }` adds the bytes themselves, as an array of numbers.
-  async exportGlbBytesTest({ bytes = false } = {}) {
+  // `{ keys }` replaces the key option of the visitor.
+  async exportGlbBytesTest({ bytes = false, allowPartial = false, keys = exportKeys } = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
-    if (!lastCheck || !lastCheck.parsed
-        || lastCheck.diagnostics.some((d) => d.severity === "error")) {
-      return { ok: false, reason: "fix the checker errors first" };
-    }
-    if (!asset) return { ok: false, reason: "no compiled model yet" };
     const source = getSourceForPath(scenePath || curPath);
     const overlays = getOverlays();
     const path = corePath(scenePath || curPath);
-    const r = await wasmRealize(source, path, overlays);
+    const refused = await exportCheckError(source, path, overlays);
+    if (refused) return { ok: false, reason: refused };
+    if (!asset) return { ok: false, reason: "no compiled model yet" };
+    const r = await exportRealize(source, path, overlays, exportTarget, keys);
     if (!r || r.failed) return { ok: false, reason: r?.reason || "the realizer refused this build" };
+    const lost = lostParts(r.review);
+    if (lost.length && !allowPartial)
+      return { ok: false, reason: "a part is lost", lost: lost.map((a) => ({ part: a.parts[0], line: a.line, msg: a.msg })) };
     return {
       ok: true,
       byteLength: r.buf.byteLength,
+      animation: r.review?.animation || null,
       profile: r.review?.target?.profile || exportTarget,
       filename: `${displayName(curPath).replace(/\.aitna$/i, "")}.glb`,
       ...(bytes ? { bytes: Array.from(new Uint8Array(r.buf)) } : {}),
@@ -7025,6 +7207,17 @@ ws.onExternalChange((path) => {
     rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
   };
 })();
+
+for (const prefix of ["", "mobile-"]) {
+  const value = $(`${prefix}keys-value`);
+  const mode = $(`${prefix}keys-mode`);
+  if (!value || !mode) continue;
+  value.oninput = () => setExportKeys(mode.value, value.valueAsNumber);
+  value.onblur = () => syncKeyControls();
+  // The number of the other unit has no use here: 24 per second, or 24 in all.
+  mode.onchange = () => setExportKeys(mode.value, 24);
+}
+syncKeyControls();
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {

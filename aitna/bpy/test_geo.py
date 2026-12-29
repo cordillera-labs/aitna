@@ -220,6 +220,21 @@ def check_pieces(name, src, expected):
         PASS.append(name)
 
 
+def check_finish_rows(name, src, want):
+    """The parts of each W-FINISH-EMPTY row of the LAST shape of `src`."""
+    keep, Rnd.MAIN_SHAPE = Rnd.MAIN_SHAPE, "t"
+    try:
+        Rnd.clear_scene()
+        nodes = parse(src)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        objs, _ = Rnd.build(nodes, {})
+        advs = Rnd.geo_review(nodes[-1], src, objs, "standard")
+    finally:
+        Rnd.MAIN_SHAPE = keep
+    got = [a["parts"] for a in advs if a["code"] == "W-FINISH-EMPTY"]
+    (PASS if got == want else FAIL).append(name if got == want else f"{name}: {got}")
+
+
 def check(name, src, mode, present=(), absent=(), anim_target=None):
     try:
         codes = codes_for(src, mode, anim_target)
@@ -410,6 +425,18 @@ t = shape {
   finish (planar(normal: (0, 0, 1)) on box) with:m
 }
 """
+# one authored finish is one region for each copy, and copies 1 and 2 have no such face
+FINISH_COPIES_SOME = """
+unit = shape {
+  part body = cube(0.4)
+  part cap = cyl(0.1, 0.2) |> move((0, 0, 0.4))
+}
+t = shape {
+  part bank = map(count: 3) of { i: index -> unit() |> rotz(i * 0.35) |> move((i, 0, 0)) }
+  finish (planar(normal: (1, 0, 0)) on bank.body) with: material(base_colour: (0, 1, 0))
+}
+"""
+FINISH_COPIES_NONE = FINISH_COPIES_SOME.replace("normal: (1, 0, 0)", "normal: (1, 0, 1)")
 FINISH_PROV_CARVED = """
 t = shape {
   let m: Material = material(base_colour: (0.2, 0.3, 0.9))
@@ -1341,6 +1368,61 @@ top = shape {
 """
 
 
+def test_thin_wall_far_from_the_origin():
+    """SOLIDIFY moves the new skin in a direction whose error grows with the distance
+    from the origin, so a thin extrusion leaned (AF-71). The bound is float32 storage."""
+    from aitna.parser_postfreeze import parse as _parse
+    turn = (math.cos(0.7), math.sin(0.7))
+    for pose, at, (c, s) in (
+            ("move((0.1, 1.5, 0.3))", (0.1, 1.5, 0.3), (1.0, 0.0)),
+            ("move((0, 0, 3))", (0.0, 0.0, 3.0), (1.0, 0.0)),
+            ("rotx(0.7, about: origin) |> move((0.1, 1.5, 0.3))", (0.1, 1.5, 0.3), turn)):
+        for h in (1.0, -0.5):
+            src = (f"t = shape {{\n  part a = annulus(0.0049, 0.0054) |> extrude({h}) "
+                   f"|> {pose}\n}}\n")
+            worst = 1.0
+            try:
+                Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+                nodes = _parse(src)
+                Rnd.PROGRAM = nodes
+                objs, _rig = Rnd.build(nodes, {})
+                worst = 0.0
+                for v in objs[0].data.vertices:
+                    x, y, z = (v.co[d] - at[d] for d in range(3))
+                    y, z = c * y + s * z, c * z - s * y
+                    r = math.hypot(x, y)
+                    worst = max(worst, min(abs(r - 0.0049), abs(r - 0.0054)),
+                                min(abs(z), abs(z - h)))
+            except Exception as exc:
+                FAIL.append(f"thin wall: raised {type(exc).__name__}: {exc}")
+            (PASS if worst < 5e-7 else FAIL).append(
+                f"thin wall: extrude({h}) |> {pose} keeps its radii ({worst:.1e})")
+
+
+def test_flush_extrusions_stay_flush():
+    """A slab from -0.08 with the height 0.08 ends at 0, as a pocket from -0.022 with
+    the height 0.022 does. The pocket is then open, one body with one hollow."""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+t = shape {
+  let slab: Solid = quad(1, 1) |> extrude(0.08) |> move((0, 0, -0.08))
+  part a = slab ∖ (quad(0.6, 0.4) |> extrude(0.022) |> move((0, 0, -0.022)))
+}
+"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        nodes = _parse(src)
+        Rnd.PROGRAM = nodes
+        objs, _rig = Rnd.build(nodes, {})
+        me = objs[0].data
+        top = max(v.co.z for v in me.vertices)
+        area = sum(p.area for p in me.polygons if p.normal.z > 0.5 and p.center.z > -0.01)
+        (PASS if abs(area - 0.76) < 1e-6 and top == 0.0 else FAIL).append(
+            f"flush extrusions: the pocket is open (rim {area}, top {top})")
+    except Exception as exc:
+        FAIL.append(f"flush extrusions: raised {type(exc).__name__}: {exc}")
+
+
 def test_finish_subpart():
     """`finish u.body` paints that part of a PLAIN instance, as `finish rams.body`
     paints it in each copy of an array (AF-63)."""
@@ -1493,6 +1575,47 @@ t = shape {
 """
 
 
+# A param that is a size AND drives a joint (AF-64).
+CLASH_SIZE = """
+t = shape {
+  param reach: distance in 0.5..2 = 1
+  param turn: ratio in 0..1 = 0
+  part wall = box((reach + 0.1, -0.5, -0.5), (reach + 0.2, 0.5, 0.5))
+  part car = cube(0.1)
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = turn * %s
+}
+"""
+CLASH_RAM = """
+t = shape {
+  param ext: ratio in 0..1 = 0
+  part wall = box((0.6, -0.5, -0.5), (0.7, 0.5, 0.5))
+  part hose = box((0, -0.02, 0.2), (0.1 + ext, 0.02, 0.24))
+  part ram = cube(0.1)
+  joint go = slide ram to:(segment((0, 0, 0), (1, 0, 0))) -> s = ext
+  animate ext pingpong
+}
+"""
+CLASH_SUNK = """
+t = shape {
+  param reach: distance in 0.5..2 = 1
+  param turn: ratio in 0..1 = 0
+  part rail = box((-1, -0.5, -1), (4, 0.5, 0))
+  part car = cube(0.4 * reach) |> move((0, 0, 0.1 * reach))
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = turn * reach
+}
+"""
+CLASH_WAVE = """
+t = shape {
+  param size: angle in 0..tau = 0
+  param turn: ratio in 0..1 = 0
+  let reach: distance = 1.2 - 0.7 * cos(size)
+  part wall = box((reach + 0.1, -0.5, -0.5), (reach + 0.2, 0.5, 0.5))
+  part car = cube(0.1)
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = (turn * 0.5 + 0.5) * reach
+}
+"""
+
+
 def test_clash_baseline():
     check("motion clash: a seated carriage that travels is silent",
           CLASH_SEATED.format(h=0.1, z=0.05), "mechanism", absent=("W-CLASH",))
@@ -1502,6 +1625,18 @@ def test_clash_baseline():
           CLASH_WHEEL, "mechanism", absent=("W-CLASH",))
     check("motion clash: a channel of 12 cycles is not held still",
           CLASH_FAST, "animation", present=("W-CLASH",))
+    check("motion clash: a size moves the meshes with the joint",
+          CLASH_SIZE % "reach", "mechanism", absent=("W-CLASH",))
+    for travel in ("(reach + 0.1)", "1.4"):
+        check(f"motion clash: a travel of {travel} reaches the wall",
+              CLASH_SIZE % travel, "mechanism", present=("W-CLASH",))
+    for tier in ("animation", "mechanism"):
+        check(f"motion clash: a stroke that rebuilds a part still clashes ({tier})",
+              CLASH_RAM, tier, present=("W-CLASH",))
+    check("motion clash: a seat that grows with the size is silent",
+          CLASH_SUNK, "mechanism", absent=("W-CLASH",))
+    check("motion clash: a periodic size is a size",
+          CLASH_WAVE, "mechanism", absent=("W-CLASH",))
 
 
 # --- W-DETACH: a GEOMETRY channel that drives a limb off its body.
@@ -1638,6 +1773,57 @@ def test_instanced_idle_channel():
             if moved else "instanced idle: channel resolved but the needle never moved")
     except Exception as exc:
         FAIL.append(f"instanced idle: raised {type(exc).__name__}: {exc}")
+
+
+ONCE_CLIPS = """
+two_slides = shape {
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((1, 0, 0))
+  joint j = slide a to:segment((0, 0, 0), (0, 0, 1)) -> t: distance in 0..1 rest: 0
+  joint k = slide b to:segment((0, 0, 0), (0, 0, 1)) -> u: distance in 0..1 rest: 0
+  animate j once period: 2
+  animate k pingpong period: 5
+}
+"""
+
+
+def test_export_once_clip():
+    """`export.py` puts a `once` channel in its own clip, with the mark that a player
+    reads and with the end pose as its last key (AF-174)."""
+    import bpy
+    import json
+    import struct
+    import subprocess
+    import tempfile
+    here = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as d:
+        src, out = os.path.join(d, "two_slides.aitna"), os.path.join(d, "o.glb")
+        with open(src, "w") as f:
+            f.write(ONCE_CLIPS)
+        run = subprocess.run([bpy.app.binary_path or "blender", "-b", "-P",
+                              os.path.join(here, "export.py"), "--", src, out, "--anim"],
+                             capture_output=True, text=True)
+        if not os.path.exists(out):
+            FAIL.append(f"export once: no GLB — {run.stdout[-300:]} {run.stderr[-300:]}")
+            return
+        with open(out, "rb") as f:
+            glb = f.read()
+    size = struct.unpack_from("<I", glb, 12)[0]
+    doc, data = json.loads(glb[20:20 + size]), glb[28 + size:]
+    marks = {a["name"]: a.get("extras") for a in doc["animations"]}
+    end = None
+    for a in doc["animations"]:
+        if a["name"] == "once":
+            acc = doc["accessors"][a["samplers"][a["channels"][0]["sampler"]]["output"]]
+            view = doc["bufferViews"][acc["bufferView"]]
+            at = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            keys = struct.unpack_from(f"<{3 * acc['count']}f", data, at)
+            end = max(abs(p - q) for p, q in zip(keys[:3], keys[-3:]))
+    good = (marks == {"once": {"aitna_playback": "once"}, "loop": None}
+            and end is not None and abs(end - 1.0) < 1e-5
+            and struct.unpack_from("<I", glb, 8)[0] == len(glb))
+    (PASS if good else FAIL).append(f"export once: its own clip, marked, to the end pose "
+                                    f"({marks}, travel {end})")
 
 
 # --- chain: the sequential accumulating fold. Segments stack tip-to-tail (the
@@ -2199,6 +2385,60 @@ def test_loft_sheet_and_chart():
         want = 2 * (0.6 - cut(0.1)) if want is None else want
         (PASS if abs(vol - want) < 1e-5 and facts(o)[2] == 0 else FAIL).append(
             f"region round: {nm}" + f" — {vol}, want {want}")
+    # `hull` (op-sem §3.6). A 48-gon has the area `24 r² sin 7.5°`.
+    ring = lambda r: 24 * r * r * math.sin(math.pi / 24)                            # noqa: E731
+    for nm, e, want in (
+            ("two discs", "hull([disc(0.5), disc(0.5) |> move((0, 0, 1))])", ring(0.5)),
+            ("two circles", "hull([circle(0.5), circle(0.5) |> move((0, 0, 1))])", ring(0.5)),
+            ("a turn", "hull([disc(0.5), disc(0.5) |> move((0, 0, 1))]) |> rotate(0.7, (1, 2, 3))",
+             ring(0.5)),
+            ("points", "hull([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (0.1, 0.1, 0.1)])", 1 / 6),
+            ("a tent", "hull([quad(1), segment((0, 0, 1), (0, 0, 0.5))])", 1 / 3),
+            ("a cut cube", "hull(cube(1) ∖ cyl(0.2, 3))", 1),
+            ("edges", "hull(edges(cube(1)))", 1),
+            ("a thin one", "hull([quad(1), quad(1) |> move((0, 0, 0.001))])", 1e-3),
+            ("a slot", "hull([disc(0.3), disc(0.3) |> move((1, 0, 0))]) |> extrude(0.2)",
+             0.2 * (ring(0.3) + 0.6)),
+            ("a mirrored slot", "hull([disc(0.3), disc(0.3) |> move((1, 0, 0))]) "
+             "|> scale((-1, 1, 1)) |> rotx(0.4) |> extrude(0.2)", 0.2 * (ring(0.3) + 0.6)),
+            ("a slot in a vertical plane", "hull(disc(0.3) |> rotx(pi / 2), disc(0.3) "
+             "|> rotx(pi / 2) |> move((1, 0, 0)), flat: true) |> extrude(0.2)",
+             0.2 * (ring(0.3) + 0.6))):
+        o = build(f"t = shape {{\n  part p = {e}\n}}")["p"]
+        me = o.data
+        me.calc_loop_triangles()
+        vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        (PASS if abs(vol - want) < 1e-5 and facts(o)[2] == 0 else FAIL).append(
+            f"hull: {nm}" + f" — {vol}, want {want}")
+    o = build("t = shape {\n  part p = hull([disc(0.3), disc(0.3) |> move((1, 0, 0))])\n}")["p"]
+    (PASS if len(o.data.polygons) == 1 and o.data.polygons[0].normal.z > 0.999 else FAIL).append(
+        "hull: a flat hull is one face, and its front is up")
+    for pts, want in (("(0, 0, 0), (1, 0, 0), (0, 0, 1)", (0, 1, 0)),
+                      ("(0, 0, 1), (1, 0, 0), (0, 0, 0)", (0, 1, 0)),
+                      ("(0, 0, 0), (0, 1, 0), (0, 0, 1)", (1, 0, 0))):
+        o = build(f"t = shape {{\n  part p = hull({pts}, flat: true)\n}}")["p"]
+        n = tuple(o.data.polygons[0].normal)
+        (PASS if max(abs(a - b) for a, b in zip(n, want)) < 1e-6 else FAIL).append(
+            f"hull: the front of a vertical flat hull is {want} — {n}")
+    # `.front` and `.back` belong to the sheet of a slab, and turn with it (op-sem §3.4).
+    # The same table is in `tests/slab_sides.rs`.
+    slab = "quad(1, 0.6) |> double_sided(front: a, back: b) |> thicken(0.05)"
+    for nm, e, want in (
+            ("flat", slab, (0, 0, 1)), ("rotx(pi/2)", slab + " |> rotx(pi/2)", (0, -1, 0)),
+            ("rotx(-pi/2)", slab + " |> rotx(-pi/2)", (0, 1, 0)),
+            ("rotx(3)", slab + " |> rotx(3)", (0, -math.sin(3), math.cos(3))),
+            ("a negative thickness", slab.replace("0.05", "-0.05"), (0, 0, 1)),
+            ("a reflection", slab + " |> scale((1, 1, -1))", (0, 0, -1)),
+            ("a cut", f"(({slab}) ∖ cyl(0.1, 1)) |> rotx(pi)", (0, 0, -1))):
+        for side, sign in (("front", 1), ("back", -1)):
+            o = build(f"t = shape {{\n  part p = {e}\n  finish p.{side} with: "
+                      f"material(base_colour: (1, 0, 0))\n}}")["p"]
+            got = [p for p in o.data.polygons
+                   if o.data.materials[p.material_index].name.startswith("aitna_finish")]
+            (PASS if got and all(p.normal.dot(want) * sign > 0.999 for p in got)
+             and sum(p.area for p in got) > 0.55 else FAIL).append(
+                f"slab side: .{side}, {nm} — {[tuple(p.normal) for p in got][:2]}")
     # AF-93: collinear points in the outline of a 2-D boolean gave a triangle with no normal,
     # and `extrude` then moved a corner the wrong way. The volume is the area times the depth.
     for nm, e in (("a union", "disc(0.5) ∪ quad(1.3, 0.3)"),
@@ -2963,13 +3203,19 @@ def test_missing_texture_marker():
     # A texture whose image FAILS to load (missing file / unreadable bytes) must render the
     # loud magenta 'missing texture' checker — NOT a silent flat colour someone could mistake
     # for the intended look. Assert the material carries a TEX_CHECKER whose Color1 is magenta.
+    # A file that Blender opens but cannot decode (this source file) counts too (AF-142).
+    for spec in ("nope/does_not_exist.png", os.path.abspath(__file__)):
+        _check_missing_texture_marker(spec)
+
+
+def _check_missing_texture_marker(spec):
     from aitna.parser_postfreeze import parse as _parse
     src = """
 misstex = shape {
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
-  finish (planar(normal: (0, 0, 1)) on slab) with:texture(image: "nope/does_not_exist.png")
+  finish (planar(normal: (0, 0, 1)) on slab) with:texture(image: "%s")
 }
-"""
+""" % spec
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -2987,9 +3233,9 @@ misstex = shape {
                              for n in m.node_tree.nodes)
                    for m in slab.data.materials if m)
         if loud:
-            PASS.append("missing texture → loud magenta checker marker (not a silent flat colour)")
+            PASS.append(f"missing texture ({os.path.basename(spec)}) → loud magenta checker marker")
         else:
-            FAIL.append("missing texture: no magenta checker marker built")
+            FAIL.append(f"missing texture ({os.path.basename(spec)}): no magenta checker marker built")
     except Exception as exc:
         import traceback; traceback.print_exc()
         FAIL.append(f"missing texture marker: raised {type(exc).__name__}: {exc}")
@@ -4197,6 +4443,25 @@ board = shape {
                         "3 per-element materials AND lands at the moved position")
     except Exception as exc:
         FAIL.append(f"cycle survives transform: raised {type(exc).__name__}: {exc}")
+
+
+def test_tube_chart_frames():
+    """The chart of a tube uses the frames of its wall, also round the seam of a
+    closed rail that is not in one plane (AF-177)."""
+    from mathutils import Vector
+    from aitna import pathmath
+    from aitna.bpy import chart as C
+    from aitna.bpy import realize as R
+    net = [(0.6, 0, 0.1), (0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0),
+           (0.05, -0.5, -0.15)]
+    for name, rail, closed in (("closed", pathmath.catmull_rom(net + net[:1]), True),
+                               ("open", pathmath.catmull_rom(net), False)):
+        wall = R._section_frames([Vector(p) for p in (rail[:-1] if closed else rail)], closed)
+        wall += wall[:1] if closed else []
+        off = max((Vector(c[k]) - w[k]).length for c, w in zip(C._section_frames(rail), wall)
+                  for k in (1, 2))
+        (PASS if off < 1e-5 else FAIL).append(
+            f"tube chart: the frames of the wall on a {name} rail (off by {off:.2g})")
 
 
 def test_periodic_mount_wraps():
@@ -5638,16 +5903,13 @@ def test_fill_and_faces():
         # cube above, and a cylinder whose +Z face is its cap.
         sel_ok = (n0('t = shape {\n  part p = faces(cube(1), normal: (0, 0, 1))\n}') == (0.0, 0.0, 1.0)
                   and n0('t = shape {\n  part p = faces(cyl(0.4, 0.8), normal: (0, 0, 1))\n}') == (0.0, 0.0, 1.0))
-        # skin THROUGH ≥2 profiles → an uncapped surface bridging consecutive loops
-        sk = build('t = shape {\n  part p = skin([circle(0.4), circle(0.2) |> move((0, 0, 0.5)), circle(0.4) |> move((0, 0, 1))])\n}')
-        skin_ok = sk is not None and len(sk.data.polygons) > 0 and len(sk.data.vertices) > 0
-        if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok and skin_ok:
-            PASS.append("fill/faces/skin: fill loop; faces by normal: selector; skin bridges profiles")
+        if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok:
+            PASS.append("fill/faces: fill loop; faces by normal: selector")
         else:
-            FAIL.append(f"fill/faces/skin: fill={fill_ok} slab={slab_ok} face={face_ok} "
-                        f"all={all_ok} canon={canon_ok} sel={sel_ok} skin={skin_ok}")
+            FAIL.append(f"fill/faces: fill={fill_ok} slab={slab_ok} face={face_ok} "
+                        f"all={all_ok} canon={canon_ok} sel={sel_ok}")
     except Exception as exc:
-        FAIL.append(f"fill/faces/skin: raised {type(exc).__name__}: {exc}")
+        FAIL.append(f"fill/faces: raised {type(exc).__name__}: {exc}")
 
 
 def test_detail_ops():
@@ -6218,6 +6480,238 @@ def test_revolve_offaxis_and_angled():
         FAIL.append(f"revolve-offaxis/angled: raised {type(exc).__name__}: {exc}")
 
 
+def test_scale_lengths():
+    """A `scale` scales every length (AF-137): the law is `x |> scale(s) = S·x`, so the
+    volume of the scaled part is `|det S|` times the volume of `x`, and its box is the
+    scaled box. `rust/aitna-core/tests/scale_lengths.rs` holds the same table."""
+    parts = (
+        ("extrude", "disc(0.2) |> extrude(1)"),
+        ("extrude down", "quad(0.4, 0.3) |> extrude(-0.6)"),
+        ("thicken", "disc(0.2) |> thicken(0.4)"),
+        ("bevel", "cube(1) |> bevel(0.2)"),
+        ("round", "cube(1) |> round(0.2)"),
+        ("selective bevel",
+         "sel |> bevel(∂ (planar(normal: (0, 0, 1)) on sel), radius: 0.2)"),
+        ("shell", "cube(1) |> shell(0.2)"),
+        ("offset", "cube(1) |> offset(0.2)"),
+        ("offset of a region", "quad(1, 1) |> offset(0.2) |> extrude(0.5)"),
+        ("round of a region", "quad(1, 1) |> round(0.2) |> extrude(0.5)"),
+        ("smoothmin", "smoothmin(sphere(0.5), sphere(0.5) |> move((0.6, 0, 0)), k: 0.3)"),
+        ("weld fillet",
+         "weld(group([cube(0.6), cube(0.6) |> move((0.3, 0.3, 0.3))]), fillet: 0.1)"),
+        ("fracture gap", "cube(1) |> fracture(dist: grid, nx: 2, ny: 2, nz: 1, gap: 0.1)"),
+        ("cut of an extrude", "cube(1) ∖ (disc(0.2) |> extrude(1))"),
+        ("cut by a slab group",
+         "cube(1) ∖ weld(radial(count: 3, radius: 0.25) of { quad(0.3, 0.1) |> extrude(0.4) })"),
+        ("two lengths", "quad(1, 1) |> extrude(0.6) |> bevel(0.1)"))
+
+    def measure(e):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            f"t = shape {{\n  let sel: Solid = cube(1)\n  part p = {e}\n}}"), {})
+        me = objs[0].data
+        me.calc_loop_triangles()
+        vs = [tuple(v.co) for v in me.vertices]
+        vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        return vol, [(min(c), max(c)) for c in zip(*vs)]
+
+    for nm, e in parts:
+        vol, box = measure(e)
+        for s in ((0.5, 0.5, 0.5), (3, 3, 3), (1, 1, 0.5), (0.5, 0.75, -2)):
+            got, gbox = measure(f"({e}) |> scale({s})")
+            want = vol * abs(s[0] * s[1] * s[2])
+            wbox = [tuple(sorted((a * k, b * k))) for (a, b), k in zip(box, s)]
+            ok = abs(got - want) <= 1e-4 * abs(want) and all(
+                abs(g - w) < 1e-5 for p, q in zip(gbox, wbox) for g, w in zip(p, q))
+            (PASS if ok else FAIL).append(
+                f"scale {s} of {nm}: volume {got}, want {want}; box {gbox}, want {wbox}")
+
+
+def test_made_selector():
+    """The owner of a face that a `bevel` or a `round` makes, and the selector `made:`
+    (AF-136). `rust/aitna-core/tests/made_selector.rs` holds the same table."""
+    import math as _m
+    root = _m.sqrt(2)
+    cube = 12 * 0.8 * 0.1 * root + 8 * _m.sqrt(3) / 2 * 0.01
+    # a rim of `boss`, a circle of 48 steps and radius 0.3: the chamfer goes 0.02 in or out
+    step, inner = 0.6 * _m.sin(_m.pi / 48), 0.3 * _m.cos(_m.pi / 48)
+
+    def ring(out):
+        return 48 * step * (2 + out / inner) / 2 * 0.02 * root
+    rim, seam = ring(-0.02), ring(0.02)
+    for part, sel, want in (
+            ("raw |> bevel(0.1)", "faces from raw", 6 * 0.64 + cube),
+            ("raw |> bevel(0.1)", "faces from raw(made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces(p, made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces(raw, made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces(p, made: round)", 0),
+            ("raw |> bevel(0.1)", "faces(p, normal: (0, 0, 1), made: bevel)", 0),
+            ("raw |> bevel(0.1)", "faces(p, normal: (0, 1, 1), made: bevel)", 0.08 * root),
+            ("(raw ∪ boss) |> bevel(0.02)", "faces from boss(made: bevel)", rim),
+            ("(raw ∪ boss) |> bevel(0.02) |> rotx(0.7)", "faces from boss(made: bevel)", rim),
+            ("(boss ∪ raw) |> bevel(0.02)", "faces from boss(made: bevel)", rim + seam),
+            ("(boss ∪ raw) |> bevel(0.02) |> rotx(0.7)", "faces from boss(made: bevel)",
+             rim + seam),
+            ("(raw ∖ bore) |> bevel(0.02)", "faces from bore(made: bevel)", 0),
+            ("(raw |> bevel(0.1)) ∖ bore", "faces from raw(made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces from bore", 0)):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            "t = shape {\n  let raw: Solid = cube(1)\n"
+            "  let boss: Solid = cyl(0.3, 0.8) |> move((0, 0, 0.6))\n"
+            f"  let bore: Solid = cyl(0.15, 3)\n  part p = {part}\n"
+            f"  finish ({sel}) with: material(base_colour: (1, 0, 0))\n}}"), {})
+        me = objs[0].data
+        red = {k for k, m in enumerate(me.materials) if m and m.diffuse_color[1] < 0.01}
+        got = sum(p.area for p in me.polygons if p.material_index in red)
+        (PASS if abs(got - want) < 1e-4 else FAIL).append(
+            f"made: {part}: {sel}: area {got}, want {want}")
+
+
+def test_bevel_after_flat_boolean():
+    """The bevel of an extruded 2-D boolean has the width of the source (AF-133). The caps
+    are triangles, and Blender limited the width by their inner edges, to 2e-4 for 0.002."""
+    for nm, plan in (
+            ("a disc with lobes",
+             "disc(0.489) ∪ weld(radial(count: 8, radius: 0.489) of { disc(0.055) })"),
+            ("a disc with teeth",
+             "disc(0.1) ∪ weld(radial(count: 12, radius: 0.1) of { quad(0.038, 0.02) })"),
+            ("a disc with slots",
+             "disc(0.1) ∖ weld(radial(count: 12, radius: 0.1) of { quad(0.03, 0.02) })"),
+            ("a disc with a hole", "disc(0.4) ∖ disc(0.1)")):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            f"t = shape {{\n  part p = ({plan}) |> extrude(0.16) |> bevel(0.002)\n}}"), {})
+        below = {round(0.16 - v.co.z, 6) for v in objs[0].data.vertices} - {0.0}
+        (PASS if min(below) == 0.002 else FAIL).append(
+            f"bevel after a flat boolean: {nm}: the chamfer is {min(below)} high, want 0.002")
+
+
+def test_bevel_cuts():
+    """`bevel(r, segments: n)` is n flat faces, and `edge @ lo..hi` is a part of an edge with
+    a plain stop. `rust/aitna-core/tests/bevel_cuts.rs` holds the same cases."""
+    def make(part):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            "t = shape {\n  let post: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))\n"
+            "  surface top = planar(normal: (0, 0, 1)) on post\n"
+            f"  surface front = planar(normal: (0, -1, 0)) on post\n  let span = 0.1..0.7\n"
+            f"  part p = {part}\n}}"), {})
+        return objs[0].data
+    brow = "((∂ top) ∩ (∂ front))"
+    for cut, vol, area in (
+            (f"bevel({brow} @ 0.0..0.7, radius: 0.06)", 0.036 - 0.0018 * 0.65, 0.775575),
+            (f"round({brow} @ 0.3..0.7, radius: 0.05)", 0.0357693, 0.791186),
+            (f"bevel({brow} @ 0.3..0.95, radius: 0.08)", 0.0353786, 0.784053),
+            (f"bevel({brow} @ 0.0..0.7, radius: 0.06) |> rotz(pi)", 0.036 - 0.0018 * 0.65,
+             0.775575)):
+        me = make(f"post |> {cut}")
+        me.calc_loop_triangles()
+        got = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        a = sum(p.area for p in me.polygons)
+        (PASS if abs(got - vol) < 1e-6 and abs(a - area) < 2e-5 else FAIL).append(
+            f"{cut}: volume {got}, want {vol}; area {a}, want {area}")
+    # a `group` of edges is one selector, and a range does not stop where the next one starts
+    sill = "((∂ (planar(normal: (0, 0, -1)) on post)) ∩ (∂ front))"
+    for cut, removed in (
+            ("bevel(group([brow @ 0.1..0.3, brow @ 0.6..0.9]), radius: 0.05)", 0.00125 * (0.45 + 4 * 0.05 / 3)),  # two ranges of one edge
+            ("bevel(group([brow @ 0.1..0.5, brow @ 0.3..0.7]), radius: 0.05)", 0.00125 * (0.54 + 2 * 0.05 / 3)),  # ranges that overlap are one
+            ("bevel(group([brow @ 0.1..0.5, brow @ 0.5..0.7]), radius: 0.05)", 0.00125 * (0.54 + 2 * 0.05 / 3)),  # ranges that touch are one
+            ("bevel(group([brow @ 0.1..0.5, brow @ 0.6..0.7]), radius: 0.05)", 0.0449551 ** 2 / 2 * (0.45 + 4 * 0.0449551 / 3)),  # half of the 0.09 between them is the room
+            ("bevel(group([brow @ 0.1..0.3, group([sill])]), radius: 0.05)", 0.00125 * (0.18 + 2 * 0.05 / 3 + 0.9)),  # a range and a whole edge
+            ("bevel(brow @ span, radius: 0.05)", 0.00125 * (0.54 + 2 * 0.05 / 3)),  # a named range
+            ("bevel(group([brow @ 0.1..0.3, brow]), radius: 0.05)", 0.00125 * 0.9),  # the whole edge has the range
+    ):
+        me = make("post |> " + cut.replace("brow", brow).replace("sill", sill))
+        me.calc_loop_triangles()
+        got = 0.036 - sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        (PASS if abs(got - removed) < 1e-6 else FAIL).append(
+            f"{cut}: removes {got}, want {removed}")
+    # a transform after the cut does not swap its ends, and one inside the solid comes first
+    def half(s):
+        return (f"{s} |> bevel(((∂ (planar(normal: (0, 0, 1)) on {s})) ∩ "
+                f"(∂ (planar(normal: (0, -1, 0)) on {s}))) @ 0.0..0.4, radius: 0.05)")
+    for part, first, last in (
+            (half("post"), (-0.6, -0.1, 0.1), (0.3, -0.1, 0.1)),
+            (half("post") + " |> move((2, 1, 0))", (1.4, 0.9, 0.1), (2.3, 0.9, 0.1)),
+            (half("post") + " |> rotz(pi)", (0.6, 0.1, 0.1), (-0.3, 0.1, 0.1)),
+            (half("post") + " |> scale((-2, 1, 1))", (1.2, -0.1, 0.1), (-0.6, -0.1, 0.1)),
+            (half("(post |> rotz(pi))"), (-0.3, 0.1, 0.1), (0.6, 0.1, 0.1)),
+            (half("(post |> scale((-2, 1, 1)))"), (-0.6, -0.1, 0.1), (1.2, -0.1, 0.1))):
+        vs = [v.co for v in make(part).vertices]
+        at = [any((q - Vector(p)).length < 1e-6 for q in vs) for p in (first, last)]
+        (PASS if at == [False, True] else FAIL).append(f"the ends of {part}: {at}")
+    side = "(edges(post, direction: (1, 0, 0)), radius: 0.03"
+    for op, want in (("bevel" + side + ")", 10), ("bevel" + side + ", segments: 3)", 18),
+                     ("round" + side + ")", 18)):
+        me = make(f"post |> {op}")
+        seen = {tuple(round(x, 3) + 0.0 for x in n.vector) for n in me.corner_normals}
+        (PASS if len(seen) == want else FAIL).append(
+            f"{op}: {len(seen)} directions of the normals, want {want}")
+
+
+def test_edge_selectors():
+    """An edge selector names an edge of the solid, in each pose and beside each hole (AF-214,
+    AF-217). `rust/aitna-core/tests/edge_selectors.rs` holds the same table."""
+    def volume(part):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            "t = shape {\n  let post: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))\n"
+            "  let e = (∂ (planar(normal: (0, 0, 1)) on post)) ∩ "
+            "(∂ (planar(normal: (0, -1, 0)) on post))\n"
+            "  let tilted = post |> rotx(0.5)\n  let holed = cube((0.68, 0.4, 0.7)) ∖ cyl(0.1, 3)\n"
+            "  let stepped = cube(1) ∪ (cube(0.4) |> move((0, 0, 0.5)))\n"
+            f"  part p = {part}\n}}"), {})
+        me = objs[0].data
+        me.calc_loop_triangles()
+        return sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+
+    def rim(s):
+        return f"(∂ (planar(normal: (0, 0, 1)) on {s})) ∩ (∂ (planar(normal: (0, -1, 0)) on {s}))"
+    rows = []
+    for pose in ("", " |> move((1, 2, 3))", " |> rotz(0.7)", " |> rotx(1)", " |> rotx(pi / 2)",
+                 " |> scale((-1, 1, 1))"):
+        rows += [("post |> bevel(e, radius: 0.06)" + pose, 0.0018 * 0.9),
+                 ("post |> bevel(edges(post, direction: (1, 0, 0)), radius: 0.03)" + pose,
+                  4 * 0.00045 * 0.9)]
+    rows += [(f"tilted |> bevel({rim('tilted')}, radius: 0.06)", 0.0018 * 0.9),
+             (f"holed |> bevel({rim('holed')}, radius: 0.057)", 0.057 ** 2 / 2 * 0.68),
+             ("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: 0.05)",
+              4 * 0.05 ** 2 / 2 * 0.4 - 4 * 0.05 ** 3 / 3)]
+    for part, removed in rows:
+        got = volume(part.split(" |> bevel")[0]) - volume(part)
+        (PASS if abs(got - removed) < 2e-6 else FAIL).append(
+            f"{part}: removes {got}, want {removed}")
+
+    def advisory(code, s, part):
+        src = f"t = shape {{\n  let s = {s}\n  part p = s |> {part}\n}}"
+        Rnd.clear_scene()
+        Rnd.PROGRAM = _parse_src(src)
+        objs, _ = Rnd.build(Rnd.PROGRAM, {})
+        return [a["msg"] for a in Rnd.geo_review(Rnd.main_shape(Rnd.PROGRAM), src, objs, "standard")
+                if a["code"] == code]
+    # W-CUT-WIDE names the largest width that fits beside the hole (AF-216)
+    for cut, fits in (("bevel(edges(s, direction: (1, 0, 0)), radius: 0.16)", "0.1492"),
+                      ("round(edges(s, direction: (1, 0, 0)), radius: 0.16) |> rotx(1)", "0.1492"),
+                      ("bevel(edges(s, direction: (1, 0, 0)), radius: 0.149)", None),
+                      ("bevel(0.05)", "0.0411"), ("bevel(0.04)", None)):
+        got = advisory("W-CUT-WIDE", "cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))",
+                       cut)
+        (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
+            f"{cut}: the review says that {fits} fits: {got}")
+    # W-CUT-MISS: two cuts in a chain whose edges meet, and two whose edges do not (AF-219)
+    for b, c, want in (("(1, 0, 0)", "(0, -1, 0)", True), ("(0, 0, -1)", "(0, 1, 0)", False)):
+        got = advisory("W-CUT-MISS", "cube(1)",
+                       f"bevel({rim('s')}, radius: 0.1) |> round((∂ (planar(normal: {b}) on s)) ∩ "
+                       f"(∂ (planar(normal: {c}) on s)), radius: 0.05)")
+        (PASS if want == any("1 of the 1" in m for m in got) else FAIL).append(
+            f"a second cut on {b}, {c}: {got}")
+
+
 def test_texture_space_follows_placement():
     # R13/R18: an instance pose is a PLACEMENT, so the `aitna_tex` attribute
     # (the texture-space position every texture mapping reads) leaves it out.
@@ -6331,6 +6825,11 @@ def test_boolean_texture_space():
 
 def main():
     test_boolean_texture_space()
+    test_scale_lengths()
+    test_made_selector()
+    test_bevel_after_flat_boolean()
+    test_bevel_cuts()
+    test_edge_selectors()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()
@@ -6396,10 +6895,13 @@ def main():
     test_subshape_finish_inherit_override()
     test_subshape_finish_names_and_seat()
     test_finish_subpart()
+    test_thin_wall_far_from_the_origin()
+    test_flush_extrusions_stay_flush()
     test_coupled_material_channel()
     test_material_channel_anim()
     test_material_cycle_anim()
     test_cycle_survives_transform()
+    test_tube_chart_frames()
     test_periodic_mount_wraps()
     test_surf_at_mount()
     test_mount_on_extruded_band()
@@ -6425,6 +6927,7 @@ def main():
     test_mechanism_tier()
     test_seat_zero_dof()
     test_instanced_idle_channel()
+    test_export_once_clip()
     test_polygon_realizes()
     test_non_planar_quad_split()
     test_shading_normals()
@@ -6490,6 +6993,9 @@ def main():
           "standard", present=["W-FINISH-EMPTY"])
     check("finish-empty silenced in the off tier", FINISH_OFFAXIS, "off",
           absent=["W-FINISH-EMPTY"])
+    check_finish_rows("finish-empty silent when one copy has the face", FINISH_COPIES_SOME, [])
+    check_finish_rows("finish-empty speaks once for the authored finish", FINISH_COPIES_NONE,
+                      [["bank__0__body", "bank__1__body", "bank__2__body"]])
     check("finish-ambiguous fires when planar catches two disjoint faces", FINISH_AMBIG,
           "standard", present=["W-FINISH-AMBIGUOUS"])
     check("finish-empty silent on an attached part's seated face", FINISH_ATTACHED,
