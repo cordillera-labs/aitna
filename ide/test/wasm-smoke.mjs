@@ -8,7 +8,7 @@
  *
  *     node ide/test/wasm-smoke.mjs
  */
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,7 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
-const CLI = join(ROOT, "rust", "target", "release", "aitna");
+const CLI = process.env.AITNA_RUST_BIN || join(ROOT, "rust", "target", "release", "aitna");
 const CORPUS = join(ROOT, "rust", "aitna-core", "tests", "corpus");
 const ASSETS = [
   "eval__programs__weld_probe.aitna",
@@ -31,6 +31,13 @@ const ASSETS = [
   "eval__programs__gripper.aitna",
 ];
 
+// The CLI builds of the assets run beside the checks below: one of them takes half a
+// minute, and the wasm build of it takes as long.
+const cliRuns = new Map(ASSETS.map((asset) => [asset, new Promise((done, fail) => {
+  execFile(CLI, ["realize", "--json", join(CORPUS, asset)], { encoding: "utf8", maxBuffer: 1 << 28 },
+    (error, stdout) => (error ? fail(error) : done(stdout)));
+})]));
+
 initSync({ module: readFileSync(join(HERE, "..", "src", "wasm", "aitna_wasm_bg.wasm")) });
 
 let fails = 0;
@@ -39,7 +46,8 @@ const check = (name, cond, detail = "") => {
   else { fails++; console.log(`  FAIL  ${name}  ${detail}`); }
 };
 
-// minimal GLB reader: per-part { name, pos: [[x,y,z]…] Z-up, tris }.
+// minimal GLB reader: per-part { name, prims: [[[x,y,z]…]…] }, one list of triangle
+// CORNERS (Z-up) for each primitive.
 //
 // The writer puts the rig's REST POSE on the NODE TREE, not in the vertex data
 // (`aitna-wasm/src/realize.rs::build_glb`), so this composes each mesh node's
@@ -84,6 +92,7 @@ function readGlb(bytes) {
   doc.nodes.forEach((n, i) => {
     if (n.mesh === undefined) return;                   // a joint node, no mesh
     const m = world[i];
+    // every primitive of a part reads one POSITION accessor
     const prim = doc.meshes[n.mesh].primitives[0];
     const pa = doc.accessors[prim.attributes.POSITION];
     const off = doc.bufferViews[pa.bufferView].byteOffset;
@@ -97,9 +106,12 @@ function readGlb(bytes) {
       const wz = m[8] * x + m[9] * y + m[10] * z + m[11];
       pos.push([wx, -wz, wy]);                          // glTF Y-up → Z-up
     }
-    let tris = 0;
-    for (const pr of doc.meshes[n.mesh].primitives) tris += doc.accessors[pr.indices].count / 3;
-    out.push({ name: n.name, pos, tris });
+    const prims = doc.meshes[n.mesh].primitives.map((pr) => {
+      const ia = doc.accessors[pr.indices];
+      const at = doc.bufferViews[ia.bufferView].byteOffset;
+      return Array.from({ length: ia.count }, (_, k) => pos[bdv.getUint32(at + 4 * k, true)]);
+    });
+    out.push({ name: n.name, prims });
   });
   return { parts: out, doc };
 }
@@ -216,14 +228,12 @@ check("the compile-loop exports are present",
 
 for (const asset of ASSETS) {
   const file = join(CORPUS, asset);
-  const cli = JSON.parse(execFileSync(CLI, ["realize", "--json", file],
-    { encoding: "utf8", maxBuffer: 1 << 28 }));
-  const cliParts = cli.parts.filter((p) => p.positions);
-
   const out = realize_glb(readFileSync(file, "utf8"), asset, "");
   const review = JSON.parse(out.review());
   const { parts, doc } = readGlb(out.glb());
   out.free();
+  const cli = JSON.parse(await cliRuns.get(asset));
+  const cliParts = cli.parts.filter((p) => p.positions);
 
   check(`${asset}: review names its shape`, review.shape === cli.shape,
     `${review.shape} vs ${cli.shape}`);
@@ -231,23 +241,44 @@ for (const asset of ASSETS) {
     JSON.stringify(parts.map((p) => p.name))
       === JSON.stringify(cliParts.map((p) => p.name)));
 
+  // Each triangle of the GLB is a triangle of the CLI, corner by corner, and none is
+  // left over. The VERTICES do not pair: the writer splits a vertex at a sharp edge,
+  // one for each shading normal (`build_glb`). A primitive holds the triangles of one
+  // material slot in the order of the mesh, so one pass finds each of them.
   let worst = 0;
-  let countsOk = true;
+  let missing = 0;
+  let extra = 0;
   for (let k = 0; k < Math.min(parts.length, cliParts.length); k++) {
-    const g = parts[k];
     const c = cliParts[k];
-    if (g.pos.length !== c.positions.length / 3
-        || g.tris !== c.triangles.length / 3 || !g.pos.length) countsOk = false;
-    let span = 1;
-    for (let i = 0; i < g.pos.length; i++)
-      for (let j = 0; j < 3; j++) {
-        span = Math.max(span, Math.abs(g.pos[i][j]));
-        worst = Math.max(worst, Math.abs(g.pos[i][j] - c.positions[3 * i + j]));
+    const span = c.positions.reduce((m, v) => Math.max(m, Math.abs(v)), 1);
+    const bound = span * 2 ** -23;                     // f32 cast bound (1 ULP)
+    const total = c.triangles.length / 3;
+    const used = new Uint8Array(total);
+    // the largest difference of the three corners at `at` from CLI triangle `t`
+    const off = (corners, at, t) => {
+      let d = 0;
+      for (let i = 0; i < 3; i++)
+        for (let j = 0; j < 3; j++)
+          d = Math.max(d, Math.abs(corners[at + i][j] - c.positions[3 * c.triangles[3 * t + i] + j]));
+      return d;
+    };
+    for (const corners of parts[k].prims) {
+      let t = 0;
+      for (let at = 0; at < corners.length; at += 3) {
+        let d = Infinity;
+        let from = t;
+        while (from < total && (used[from] || (d = off(corners, at, from)) > bound)) from++;
+        if (from === total) { extra++; continue; }
+        used[from] = 1;
+        worst = Math.max(worst, d);
+        t = from + 1;
       }
-    if (worst > span * 2 ** -23) countsOk = false;   // f32 cast bound (1 ULP)
+    }
+    missing += total - used.reduce((s, u) => s + u, 0);
+    if (!total) missing++;
   }
-  check(`${asset}: counts + positions within f32 cast (worst ${worst.toExponential(1)})`,
-    countsOk);
+  check(`${asset}: each triangle is the CLI's within f32 cast (worst ${worst.toExponential(1)})`,
+    parts.length > 0 && !missing && !extra, `${missing} missing, ${extra} not in the CLI mesh`);
 
   // The animation, when the asset declares one: a single seamless loop whose
   // last key sits AT the loop duration and repeats key 0, so a player wraps

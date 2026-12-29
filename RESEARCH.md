@@ -7248,3 +7248,10 @@ rounding, and their ratio has any size and any direction. `bevel(sphere(1) ∩ b
 0.9)), radius: 0.01)` got a spike of 34 mm, and a lofted block one of 0.6 m. No review code saw it. A corner
 whose sine is below `STRAIGHT` (1e-3) takes the straight inset. `bevel_cuts.rs` holds the law: a cut at the
 edges of a convex solid stays inside the solid.
+
+## A GLB has more vertices than the mesh, and a check that pairs them gives NaN (2026-12-29)
+
+`build_glb` writes a vertex once for each different shading normal at it. A sharp cube has 24 vertices in the
+GLB and 8 in the mesh. `ide/test/wasm-smoke.mjs` compared vertex `i` with vertex `i`, read past the end of the
+shorter list, and reported `worst NaN` on each asset. The GLB was correct. Nobody saw it, because no CI job ran
+the script. It now compares each TRIANGLE, corner by corner, and `ide-ci.yml` runs it.
