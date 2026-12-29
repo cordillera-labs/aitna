@@ -515,6 +515,17 @@ def solid_coord(o, spec, p, lo, span):
 DEFAULT_FRAME = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
 
 
+def rates(spec):
+    """`texbake::TexSpec::rates`: how fast the solid reading of a leaf changes along each
+    axis of the texture space; 0 is an axis with no pattern."""
+    _, z, y = spec.get("frame") or DEFAULT_FRAME
+    x = (y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0])
+    long = 1.0 / spec.get("stretch", 1.0)
+    own = {"wave": (0.0, 0.0, long), "rings": (1.0, 1.0, 0.0)}.get(spec["kind"], (1.0, 1.0, long))
+    out = [math.sqrt(sum((own[i] * a[k]) ** 2 for i, a in enumerate((x, y, z)))) for k in range(3)]
+    return [r if r > 1e-6 else 0.0 for r in out]       # the rounding of a right angle
+
+
 def framed_coord(o, spec, p, lo, span):
     """`solid_coord` of a leaf with a `frame:` (`texbake::framed_coord`): the frame
     has the origin `c`, and the axes `a` = (y × z, y, z) with z its normal and y its
@@ -682,11 +693,20 @@ STRIP_PX = 128               # `texbake::STRIP_PX`
 STRIP_SUBSAMPLES = 4         # `texbake::STRIP_SUBSAMPLES`
 
 
+STRIP_MAX_PX = 4096          # `texbake::STRIP_MAX_PX`
+
+
 def strip_scale(node):
-    """The repeat count `1 / pitch` of a tree that a strip can hold, or None
-    (`texbake::TexNode::strip_scale`): a tree with a procedural leaf in which
-    every leaf is a `wave` with the same `pitch:` in the default frame, and no
-    image leaf and no `phase`."""
+    """The repeat count of a tree that a strip can hold, or None."""
+    lay = strip_layout(node)
+    return lay and lay[0]
+
+
+def strip_layout(node):
+    """`(repeat count, texels)` of the strip that holds the tree, or None
+    (`texbake::TexNode::strip_layout`): every leaf is a `wave` with a `pitch:` in the
+    default frame, there is no image leaf and no `phase`, and the waves have a common period with at most
+    `STRIP_MAX_PX / 4` repeats of the finest one."""
     scales = []
 
     def walk(n):
@@ -706,7 +726,17 @@ def strip_scale(node):
 
     if not walk(node) or not scales:
         return None
-    return scales[0] if all(x == scales[0] for x in scales) else None
+    low, high = min(scales), max(scales)
+    for k in range(1, STRIP_MAX_PX // 4 + 1):
+        base = low / k
+        repeats = high / base
+        if repeats * 4.0 > STRIP_MAX_PX:
+            return None
+        if all(abs(s / base - round(s / base)) < 1e-6 for s in scales):
+            r = round(repeats)
+            px = STRIP_PX if r == 1 else 1 << (r * 8 - 1).bit_length()
+            return base, min(max(px, STRIP_PX), STRIP_MAX_PX)
+    return None
 
 
 def strip_period_m(scale):
