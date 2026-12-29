@@ -22,15 +22,16 @@
 //! A turn of 30° or more in one step of the rail, against the frame that is carried, is a row of the
 //! same code. A rail that runs along `up:` at a point is an error of the build.
 //!
-//! The params that move a direction are found first, by a change of all of them at once and then of
-//! halves. So a model where none does costs two compiles.
+//! THE RANGE IS SAMPLED: both ends and [`INNER`] points between them. With more than [`FEW`] params,
+//! [`JOINT`] points of the box of all params come first, and a model with no crossing there is done.
+//! Else the params that move a direction are found, by a change of all of them at once and then of
+//! halves. Each of them is asked alone, and then [`JOINT`] points of their box. So a crossing between
+//! two samples can stay unseen, and up to a quarter of the box may fail to build with no row, because
+//! params that move together can leave the design space. What gives no answer is a `not_run` row: a value that does not
+//! build by itself, a model past [`CEILING`], a param with no domain that moves a direction, and a
+//! review without the source.
 //!
-//! THE RANGE IS SAMPLED: both ends and [`INNER`] points between them, each moving param alone, then
-//! [`JOINT`] points of the box of the params that move a direction. So a crossing between two
-//! samples can stay unseen. What gives no answer is a `not_run` row: a value that does not
-//! build, a model past [`CEILING`], a param with no domain that moves a direction, and a review without the source.
-//!
-//! The reference has no twin: the rule compiles the program up to some hundred times.
+//! The reference has no twin: the rule compiles the program up to about a hundred times.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -46,7 +47,9 @@ const CODE: &str = "W-FRAME-JUMP";
 /// The points between the ends of a range.
 const INNER: usize = 3;
 /// The points of the box of the params that move a direction.
-const JOINT: usize = 24;
+const JOINT: usize = 16;
+/// Up to this number of params, each is asked by itself.
+const FEW: usize = 3;
 /// The uses of the law that a review below the `mechanism` tier spends.
 pub(super) const CEILING: usize = 20_000;
 const GOLDEN: f64 = 0.618_033_988_749_894_9;
@@ -190,7 +193,30 @@ pub(super) fn jump(
         .iter()
         .filter_map(|(n, v)| Some((n.as_str(), other(v, ir.params[n]["default"].as_f64()?)?)))
         .collect();
-    let moving: Vec<&str> = movers(&read, &rest, &away).into_iter().map(|(n, _)| n).collect();
+    // With many params, the box answers first. One param by itself is asked only when a point of the
+    // box shows a crossing, to find the param and its value.
+    let names: Vec<&str> = ranges.keys().map(String::as_str).collect();
+    let quiet = names.len() > FEW && {
+        // every param changes at once: a model where no direction moves is done after one compile
+        let still = read(&away).is_ok_and(|r| !moved(&rest, &sites(r)));
+        let mut lost = 0;
+        let calm = still || (0..JOINT).all(|i| match read(&boxed(&ranges, &names, i)) {
+            Ok(r) => sites(r).iter().all(|(site, now)| {
+                let seen = rest.get(site).map_or(&[][..], |s| s);
+                found.contains_key(site) || (fast(now).is_none() && both(seen, now).is_none())
+            }),
+            Err(_) => {
+                lost += 1;
+                lost <= JOINT / 4
+            }
+        });
+        calm && spent.get() <= ceiling
+    };
+    let moving: Vec<&str> = if quiet {
+        Vec::new()
+    } else {
+        movers(&read, &rest, &away).into_iter().map(|(n, _)| n).collect()
+    };
     let mut all: BTreeMap<Site, Vec<Read>> = rest.clone();
     for (name, values) in ranges.iter().filter(|(n, _)| moving.contains(&n.as_str())) {
         let mut last: Option<f64> = None;
@@ -221,15 +247,7 @@ pub(super) fn jump(
     }
     if moving.len() > 1 {
         for i in 0..JOINT {
-            let at: Vec<(&str, f64)> = moving
-                .iter()
-                .enumerate()
-                .map(|(k, n)| {
-                    let v = &ranges[*n];
-                    let u = ((i + 1) as f64 * (k + 1) as f64 * GOLDEN) % 1.0;
-                    (*n, v[((u * v.len() as f64) as usize).min(v.len() - 1)])
-                })
-                .collect();
+            let at = boxed(&ranges, &moving, i);
             let label = at.iter().map(|(n, v)| format!("`{n}` = {}", short(*v))).collect::<Vec<_>>();
             match read(&at) {
                 Ok(r) => {
@@ -272,6 +290,16 @@ pub(super) fn jump(
         not_run.push(row(Reason::NoDomain, msg));
     }
     (found.into_values().collect(), not_run)
+}
+
+/// The point `i` of the box of the params `names`: a low-discrepancy choice of the values of each.
+fn boxed<'a>(ranges: &BTreeMap<String, Vec<f64>>, names: &[&'a str], i: usize) -> Vec<(&'a str, f64)> {
+    let pick = |(k, n): (usize, &&'a str)| {
+        let v = &ranges[*n];
+        let u = ((i + 1) as f64 * (k + 1) as f64 * GOLDEN) % 1.0;
+        (*n, v[((u * v.len() as f64) as usize).min(v.len() - 1)])
+    };
+    names.iter().enumerate().map(pick).collect()
 }
 
 /// A value of a range away from `rest`, at no special place of it.

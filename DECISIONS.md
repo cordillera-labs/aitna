@@ -6079,6 +6079,10 @@ What the build adds to this record (2026-12-29):
   with no `up:` read the same function as a sweep, one time at the start of a rail. `generative_mesh_laws.SAME_FORM`
   holds the two laws that follow: a sweep straight up is an extrude, and a copy at `rail @ s` stands as the section stands there.
 - **The warning is `W-FRAME-JUMP`**, a rule of the review in the Rust kernel at each tier. The contract is the module note of
-  `review/jump.rs`. The Python reference has no twin, because the rule compiles the program many times.
+  `review/jump.rs`. The Python reference has no twin, because the rule compiles the program many times: 2 to 18 times for a model
+  with no crossing. `geo_review_equiv.py` lists the code as Rust-only, with that reason. The IDE runs the review in its own
+  worker, and no build waits for it.
+- **`up:` holds at each point of the rail**, and not only at its start, as in `linear(…) along path`. A rail that runs along
+  `up:` somewhere is an error with the place, and a rail that comes close to it gets the same warning.
 - **`W-SEAT-TURN` is gone.** It reported that a `pivot` with no `up:` turns the part by a quarter turn (AF-138). The
   new frame of +Z is the identity, so the part does not turn.
