@@ -31,7 +31,7 @@ The dimension of the target gives the meaning of `finish T with: m`:
 - **`T` is a `Surface`** (dimension 2): `m` covers those faces only. A surface has no volume, so
   it adds no mass.
 
-A later `finish` on a face covers the body there. This is the behavior of today:
+A `finish` on a face covers the body there, because a region is more specific than a part. This is the behavior of today:
 
 ```
 finish chest with: oak
@@ -79,3 +79,35 @@ shape (`fracture(…, loose: true)`).
 
 Haiku and Sonnet authors, several for each cell, cold and blind. No build exists, so the
 orchestrator grades from the source text against a written key.
+
+## 5. Result of the eval (round r55, 2026-12-29)
+
+16 cold authors, one shot each, 8 Haiku and 8 Sonnet. The key was written first. The forms under test:
+`density:` on a material, `inside:` on a finish or a material, `break P with: fracture(…)`.
+
+| test | result |
+|---|---|
+| **Read**: 8 questions on one program (colours, weights in kg, what breaks), 4 authors | 32 of 32 correct |
+| **Use**: a whole asset from a cheatsheet with the new words, 6 authors | 6 of 6 used each word correctly; with the words removed, 6 of 6 pass the checker of today and render |
+| **Guess**: a whole asset from the cheatsheet of today, 6 authors | see below |
+
+What the authors expected, with no description of the words:
+
+- **Weight:** 6 of 6 wrote `density:` as a key of `material(…)`, in kg/m³. No author confused it with
+  `scatter(density:)`.
+- **Body and surface:** 6 of 6 kept the two apart. 2 wrote exactly `finish P with: a inside: b`, 3 wrote a
+  statement of its own (`inside P with: b`, `interior P with: b`), 1 wrote two keys of a material.
+- **Break:** of the 4 authors whose task breaks, 1 wrote exactly `break P with: fracture(…)`. 3 wrote
+  `breakable`. So `breakable` needs a hint: "write `break P with: fracture(…)`".
+
+One Sonnet author used the rule of the target without `inside:`: `finish body with: pine`, then
+`finish (faces from outer_box) with: green_paint`. The walls of the holes then show pine with no third line.
+
+**Limits.** The authors could see one line of `CLAUDE.md` that names this plan (density, inside, surface,
+break), so the guess test is weaker than it looks. No break and no mass was built. One crate of Haiku has its
+corner brackets inside the box: `shell` grows outward, and the author expected inward. That is not a fault of
+these words.
+
+**Questions of the authors that the cheatsheet must answer:** if `count: 25` gives exactly 25 pieces; which
+`gap:` a break has by default (proposal: 0, because the pieces must fit in the whole part); if the paint stays on
+the old faces of the pieces (yes); if a break works on a hollow part.
