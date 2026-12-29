@@ -100,6 +100,31 @@ OPS = [
 ]
 
 
+# Two programs that paint the same faces: a region in the sub-shape, and a region on that part
+# of each copy (AF-108). `name -> (left, right)`; `{B}` is the body of the unit.
+_UNIT = """unit = shape {{
+  part body = cube(0.4)
+  part cap = cyl(0.1, 0.2) |> move((0, 0, 0.4))
+  {0}
+}}
+law = shape {{
+  part bank = linear(count: 3, offset: (1, 0.2, 0)) of {{ unit() }}
+  {1}
+}}
+"""
+_TOP_OF = "finish (planar(normal: (0, 0, 1)) on {}) with: " + _RED
+SAME_PAINT = {
+    "finish, a face of a part of an array": (
+        _UNIT.format(_TOP_OF.format("body"), ""), _UNIT.format("", _TOP_OF.format("bank.body"))),
+    "finish, the same through a surface name": (
+        _UNIT.format(_TOP_OF.format("cap"), ""),
+        _UNIT.format("", "surface top = planar(normal: (0, 0, 1)) on bank.cap\n  finish top with: " + _RED)),
+    "finish, a wall of a part of an array": (
+        _UNIT.format(f"finish (cylindrical(axis: (0, 0, 1)) on cap) with: {_RED}", ""),
+        _UNIT.format("", f"finish (cylindrical(axis: (0, 0, 1)) on bank.cap) with: {_RED}")),
+}
+
+
 def _scale(k):
     return [[k, 0, 0, 0], [0, k, 0, 0], [0, 0, k, 0], [0, 0, 0, 1]]
 
@@ -233,21 +258,28 @@ def difference(got: dict, law: dict, tol: float = TOL) -> str | None:
     return None
 
 
+def _export(binary: str, path: str, src: str) -> dict | str:
+    """The triangles of the exported model, or the reason why there is none."""
+    with open(path + ".aitna", "w") as fh:
+        fh.write(src)
+    p = subprocess.run([binary, "export", "glb", path + ".aitna", "-o", path + ".glb"],
+                       capture_output=True, text=True)
+    if p.returncode:
+        return f"it does not build: {p.stderr.strip()[-200:]}"
+    with open(path + ".glb", "rb") as fh:
+        return triangles(fh.read())
+
+
 def judge(op: Op, seed: int, binary: str, tmp: str, stem: str) -> dict[str, tuple[str, str]]:
     """law -> (why it does not hold, the program)."""
     progs, models = programs(op, seed), {}
     bad: dict[str, tuple[str, str]] = {}
     for i, (law, (src, _)) in enumerate(progs.items()):
-        path = os.path.join(tmp, f"{stem}_{i}")
-        with open(path + ".aitna", "w") as fh:
-            fh.write(src)
-        p = subprocess.run([binary, "export", "glb", path + ".aitna", "-o", path + ".glb"],
-                           capture_output=True, text=True)
-        if p.returncode:
-            bad[law] = (f"it does not build: {p.stderr.strip()[-200:]}", src)
-            continue
-        with open(path + ".glb", "rb") as fh:
-            models[law] = triangles(fh.read())
+        model = _export(binary, os.path.join(tmp, f"{stem}_{i}"), src)
+        if isinstance(model, str):
+            bad[law] = (model, src)
+        else:
+            models[law] = model
     base = models.pop("base", None)
     if base is None:
         return bad
@@ -283,8 +315,16 @@ def run(binary: str, seeds: list[int], verbose: bool = False) -> dict[tuple[str,
             for law, (why, src) in job.result().items():
                 if bad.setdefault((f"{op.name}: {law}", "rust"), f"seed {s}: {why}").startswith(f"seed {s}:") and verbose:
                     print(f"{op.name}: {law}\n  {why}\n{src}")
+        for i, (name, pair) in enumerate(SAME_PAINT.items()):
+            a, b = (_export(binary, os.path.join(tmp, f"p{i}_{k}"), src) for k, src in enumerate(pair))
+            why = next((m for m in (a, b) if isinstance(m, str)), None) \
+                or ("the finish paints nothing" if len(a) < 2 else difference(measure(b), measure(a)))
+            if why:
+                bad[name, "rust"] = why
+                if verbose:
+                    print(f"{name}\n  {why}\n{pair[1]}")
     return bad
 
 
 def laws() -> int:
-    return sum(len(programs(op, 0)) - 1 for op in OPS)
+    return sum(len(programs(op, 0)) - 1 for op in OPS) + len(SAME_PAINT)

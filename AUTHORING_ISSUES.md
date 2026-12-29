@@ -4115,6 +4115,15 @@ x = shape {
 }
 ```
 
+An instance as an argument of a `fn` is the same gap. The pipe written in the block builds in
+both kernels.
+
+```
+fn put(i: index, thing: Shape): Shape = thing |> rotz(i * tau / 6)
+part legs = map(count: 6) of { i: index -> put(i, link()) }      # Rust refuses
+part legs = map(count: 6) of { i: index -> link() |> rotz(i * tau / 6) }
+```
+
 `part l = link()` and then `weld(l)` or `group([l, …])` builds in both kernels. For `group`
 and `map` Python also writes its own `Rig` record into the geometry of the wire, which no
 reader uses.
@@ -4124,14 +4133,15 @@ Remove the `Rig` record from the wire in the same change.
 
 ---
 
-## AF-231 — Python: a layout over a list of an instance and plain geometry loses the geometry
+## AF-231 — a layout over a list of an instance and plain geometry lost the geometry
 
 **Kind:** a lost part in the reference, silent · found with AF-230 (2026-12-29)
 
-**STATUS — OPEN.** For `ring(count: 4, radius: 1) of [link(), cube(0.1)]`, where `link` is a
-shape, Python builds the two copies of `link` and drops the two cubes: `_stamp_frames` takes
-the items of its result from the rigs only. Rust refuses the part. Give a plain copy a name in
-the rig, or refuse the mixed list in both checkers.
+**STATUS — FIXED (2026-12-29), refused in both checkers (RULED).** For
+`ring(count: 4, radius: 1) of [link(), cube(0.1)]`, where `link` is a shape, Python built the two
+copies of `link` and dropped the two cubes, and Rust refused the part. The mixed list is `E-SORT`
+now, and the message names the way that works: put the plain geometry in a shape of its own. No
+committed file has the form. DEFERRED holds the question that a build needs answered.
 
 ---
 
@@ -4193,3 +4203,49 @@ footprint of a decal. Three more cases had the same cause:
 - The axis of a wall did not turn with an attached part, in both kernels.
 
 One committed asset changes: `gauge_pod`.
+
+---
+
+## AF-108 — a region finish on `array.part` painted the other parts too
+
+**Kind:** wrong output, silent, both kernels · (2026-12-28)
+
+**STATUS — FIXED (2026-12-29).** `finish (planar(normal: (0, 0, 1)) on bank.body) with: red`
+painted the top of each `cap` too. The finish is one region for each copy on the wire now, with
+the owner `bank::0__body`, … The wire does not change its version: a reader of 7.0 paints them.
+The review gives ONE verdict for the authored finish: `W-FINISH-EMPTY` fires when no copy has the
+face, and not for a copy that has none.
+
+---
+
+## AF-235 — a region finish on a whole array reads another region in each kernel
+
+**Kind:** kernel divergence · found with AF-108 (2026-12-29)
+
+**STATUS — OPEN.** For `bank = linear(count: 3, offset: (1, 0, 0)) of { unit() }` and
+`finish (planar(normal: (0, 0, 1)) on bank) with: red`, Python charts the bounds of the whole
+array and paints the ONE highest plane. Rust has no geometry behind the name `bank` in a finish,
+so it paints each face that looks up. No committed asset has the form.
+
+**Proposed fix.** Decide the meaning first: a selector on an array names a family, one face for
+each part, or it is an error that asks for `bank.<part>`.
+
+---
+
+## AF-236 — `weld` of nested arrays is refused, and the message does not name the way round
+
+**Kind:** authoring friction, both kernels agree · found while a six-leg asset was written
+(2026-12-29)
+
+**STATUS — OPEN.** Both forms are `E-SORT`, "weld ∪-folds solids or coplanar planar surfaces, not
+Group":
+
+```
+weld(place(ring(count: 3, radius: 1)) of { grid(rows: 2, cols: 2, gap: (0.1, 0.1)) of { cube(0.2) } })
+weld(group([grid(rows: 2, cols: 2, gap: (0.1, 0.1)) of { cube(0.2) }, cube(0.3)]))
+```
+
+`weld` of the inner array in the block builds: `weld(place(…) of { weld(grid(…) of { … }) })`.
+
+**Proposed fix.** `weld` is associative, so let it fold a group of groups of solids. Or name
+the way round in the message.

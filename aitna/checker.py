@@ -7894,6 +7894,21 @@ class Checker:
             return False
         return True   # scalar uniform scale
 
+    def _is_instance(self, n) -> bool:
+        """Is `n` an instance of a shape, also through pipes, `let` names and a wrapper fn?"""
+        for _ in range(32):
+            got = self._written(n)
+            while isinstance(got, A.Pipe):
+                got = got.left
+            if got is n:
+                break
+            n = got
+        ref = instancing.resolve_shape_call(n, self._lookup_local_fn, self._lookup_import_fn)
+        if ref is None:
+            return False
+        alias, name = ref[0]
+        return name in self.shape_defs if alias is None else self._infer_quiet(n).sort == GROUP
+
     def _block_elem(self, e: A.Call) -> Type:
         blk = e.blocks.get("of")
         if blk is not None:
@@ -7925,6 +7940,9 @@ class Checker:
             # `of [a, b, …]` cycle — the ELEMENT sort is the entries' (each stamped per
             # copy), NOT `group_of(list)`; infer every entry so their args validate.
             ts = [self.infer(it) for it in wexpr.items]
+            if (any(t.sort in (SOLID, SURFACE, PATH) for t in ts)
+                    and any(self._is_instance(it) for it in wexpr.items)):
+                self.err("E-SORT", vocab.MIXED_CYCLE, wexpr)
             return ts[0] if ts else ANY
         if wexpr is not None:
             return self.infer(wexpr)

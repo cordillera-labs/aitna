@@ -7210,16 +7210,19 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
 _ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern"}
 
 
-def _first_name(node):
-    """The first identifier referenced anywhere in an AST node (the part a selector
-    or surface binding ultimately reads faces of)."""
-    found = None
+def _first_ref(node):
+    """`(name, member)`: the first identifier referenced anywhere in an AST node (the part a
+    selector or surface binding ultimately reads faces of), and `body` when the node reads
+    `bank.body`."""
+    found = member = None
     def walk(n):
-        nonlocal found
+        nonlocal found, member
         if found is not None:
             return
         if isinstance(n, A.Name):
             found = n.id; return
+        if isinstance(n, A.FieldAcc) and isinstance(n.base, A.Name):
+            found, member = n.base.id, n.name; return
         for f in getattr(n, "__dataclass_fields__", {}):
             v = getattr(n, f)
             if isinstance(v, A.Node):
@@ -7235,7 +7238,11 @@ def _first_name(node):
                     if isinstance(x, A.Node):
                         walk(x)
     walk(node)
-    return found
+    return found, member
+
+
+def _first_name(node):
+    return _first_ref(node)[0]
 
 
 def _finish_owner(node, parts, bindings):
@@ -7247,6 +7254,23 @@ def _finish_owner(node, parts, bindings):
             break
         name = _first_name(bindings[name])
     return name if name in parts else first
+
+
+# A member of a value that is not a part of it.
+_NOT_A_SUBPART = {"front", "back", "origin", "pos", "normal", "axis", "up", "right", "x", "y", "z"}
+
+
+def _finish_subpart(node, parts, bindings):
+    """`body` for a selector on `bank.body`: the member of the array or the instance that
+    [`_finish_owner`] names (AF-108)."""
+    for _ in range(16):
+        name, member = _first_ref(node)
+        if name in parts:
+            return member if member not in _NOT_A_SUBPART else None
+        if name not in bindings:
+            return None
+        node = bindings[name]
+    return None
 
 
 def _sel_vec(env, node, default=(0.0, 0.0, 1.0)):
@@ -7451,6 +7475,35 @@ def finish_bindings(sd: A.ShapeDef) -> dict:
             if isinstance(s, (A.SurfaceStmt, A.LetStmt))}
 
 
+def _finish_host(node, bindings):
+    """The expression that a finish selector reads its faces of: the `on` of the selector, also
+    through the name of a `surface` and through a mark."""
+    for _ in range(16):
+        if isinstance(node, A.Name) and node.id in bindings:
+            node = bindings[node.id]
+        elif isinstance(node, A.Call) and node.clause_expr.get("on") is not None:
+            node = node.clause_expr["on"]
+        elif isinstance(node, A.At) and isinstance(node.base, A.Call):
+            node = node.base              # `disc(r) on S @ (u, v)`
+        else:
+            break
+    return node
+
+
+def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
+    """`finish (<selector> on bank.body)` as one region finish for each copy, with the owner
+    `bank::0__body`, … (AF-108). `names` are the parts of the assembly. A member that names no
+    part (a port of the instance) keeps the region on the whole of `bank`."""
+    head, own = f.target[1] + "::", []
+    for n in names:
+        # the graph has the export names, `bank__0__body`
+        rest = n[len(head):] if n.replace("::", "__").startswith(f.target[1] + "__") else ""
+        if rest == sub or rest.endswith("__" + sub):
+            own.append(head + rest)
+    return [G.Finish((f.target[0], o, f.target[2]), f.material, f.uv, f.specificity, f.cycle)
+            for o in own] or [f]
+
+
 def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
@@ -7606,8 +7659,11 @@ def _propagated_finishes(sub_finishes, sub) -> List["G.Finish"]:
                 out.append(G.Finish(("part", pn), f.material, f.uv,
                                     f.specificity - 100, f.cycle))
         else:
-            out.append(G.Finish(f.target, f.material, f.uv,
-                                f.specificity - 100, f.cycle))
+            t = f.target
+            if t[0] == "region" and t[1]:
+                # a member of an array of the sub-shape has its export name here, as its part
+                t = (t[0], t[1].replace("::", "__"), t[2])
+            out.append(G.Finish(t, f.material, f.uv, f.specificity - 100, f.cycle))
     return out
 
 
@@ -7656,13 +7712,20 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     # re-run purely to recover `world_attach_mats`), so every skip would land on
     # the wire twice. Snapshot the sink and truncate the re-run's additions.
     seat_mats: Dict[str, G.Mat4] = {}
-    if any(isinstance(s, A.AttachStmt)
-           or (isinstance(s, A.JointStmt) and s.by is not None)
-           for s in sd.body):
+    names: List[str] = []
+    # `… on bank.body` takes one finish for each copy, so it needs the parts of the assembly
+    subs = {id(s): _finish_subpart(_finish_host(s.target, bindings), parts, bindings)
+            for s in sd.body if isinstance(s, A.FinishStmt)}
+    if any(subs.values()) or any(
+            isinstance(s, A.AttachStmt)
+            or (isinstance(s, A.JointStmt) and s.by is not None)
+            for s in sd.body):
         _skip_mark = len(EVAL_SKIPS)
         try:
-            seat_mats = _full_assembly_graph(sd, params, program, base_dir,
-                                             seed_own_finishes=False).world_attach_mats
+            graph = _full_assembly_graph(sd, params, program, base_dir,
+                                         seed_own_finishes=False)
+            seat_mats = graph.world_attach_mats
+            names = [n for n, _ in graph.assembly_parts]
         except EvalError:
             seat_mats = {}
         del EVAL_SKIPS[_skip_mark:]
@@ -7716,10 +7779,12 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
         with _irec.suspended():
             tgt = _finish_target(st.target, parts, bindings, env, reliefs)
         # The region is in the part's OWN frame; an attached part moved onto its host.
-        out.append(_pose_finish_region(
+        f = _pose_finish_region(
             G.Finish(target=tgt, material=mat, uv=st.uv,
                      specificity=SPEC.get(tgt[0], 0), cycle=cycle),
-            seat_mats.get(tgt[1])))
+            seat_mats.get(tgt[1]))
+        sub = subs[id(st)] if tgt[0] == "region" and tgt[1] else None
+        out += _region_per_copy(f, sub, names) if sub else [f]
     return out
 
 

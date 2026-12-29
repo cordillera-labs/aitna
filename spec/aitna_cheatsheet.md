@@ -1719,6 +1719,8 @@ asset = shape {
   `button` shape); when you instance it (`part bank = place(ring(…)) of { i: index ->
   button(…) }`), those finishes ride each copy as its DEFAULT. At the composition site,
   target a copy's named sub-part to override: **`finish bank.cap with:[red, lit, amber]`**
+  (a selector takes the same name: `finish (planar(normal:(0,0,1)) on bank.cap) with:red`
+  paints that face of each `cap`, and of no other part)
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
   always wins over the inherited default (it's strictly more specific). `finish bank
   with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same

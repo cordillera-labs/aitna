@@ -1201,3 +1201,15 @@ size, roundness, taper, bulge, bend and hollow, from the SuperFrusta paper (Gane
 2025). No kernel builds it. Until then, `cone`, `loft([...])` and `hull` make the shape.
 
 **Trigger:** an asset or a tool that needs one smooth primitive with few parameters.
+
+---
+
+## A layout over shapes and plain geometry in one list — REFUSED, not built
+
+RULED 2026-12-29 (AF-231). `ring(…) of [link(), cube(0.1)]`, with `link` a shape, is `E-SORT`.
+Each member of a shape is a part with a name (`p::0__bar`), and a plain copy has none.
+
+**Open question:** the part name of a plain copy, `p::1__…`. It is wire data, and a `finish` and a
+joint would name it.
+
+**Trigger:** an asset that cannot put the plain geometry in a shape of its own.

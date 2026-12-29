@@ -630,6 +630,10 @@ comment at the sweep typing rule in the checker).
 → `Group(Solid){Uniform}`. Detail ops (`panelize`/`greeble`/`inset`) require a
 `Surface{Planar}` host and return `Group(Solid)`; the host row is unchanged.
 
+A list `of [a, b, …]` gives copy *i* the element `i mod len`. The elements are all shapes or
+all plain geometry: a list with both is `E-SORT`, because each member of a shape is a part with a
+name and a plain copy has none.
+
 `chain count:n of {e}` (or `of {i -> e(…i…)}`) → `Group(τ_e){Uniform[,Rigged]}` —
 the **sequential accumulating fold**, the cross-copy sibling of the parallel
 stampers. Where `place`/`ring`/`linear` lay INDEPENDENT copies (each rides the

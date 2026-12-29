@@ -110,6 +110,12 @@ pub const SKIN_RETIRED: &str = "`skin` is retired: `loft([a, b, c])` makes one s
                                 through its sections, and `ruled: true` joins them with \
                                 straight walls";
 
+/// The E-SORT text for `of [link(), cube(0.1)]` (`vocab.py::MIXED_CYCLE`, AF-231).
+pub const MIXED_CYCLE: &str = "`of [ … ]` has a shape and plain geometry in one list, and a plain \
+                               copy has no part name beside the parts of the shape: put the plain \
+                               geometry in a shape of its own, `stud = shape { part body = … }`, \
+                               and list `stud`";
+
 /// The words of the language that NO kernel builds, each with the spelling to use now
 /// (`vocab.py::UNBUILT`). A use is E-UNBUILT, and a binding of the name is E-BIND.
 pub const UNBUILT: &[(&str, &str)] = &[("superfrustum", "`cone`, `loft([...])` or `hull`")];

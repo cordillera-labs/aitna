@@ -2114,7 +2114,8 @@ fn compile_body<'a>(
     } else {
         HashMap::new()
     };
-    for f in shape_finishes(body, &mut env, &finish_seats, src)? {
+    let part_ids: Vec<String> = parts.iter().map(|p| p.id.clone()).collect();
+    for f in shape_finishes(body, &mut env, &finish_seats, &part_ids, src)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
     }
     if let Some(a) = ask.filter(|a| paints && !a.refused.get()) {
@@ -5888,6 +5889,34 @@ fn first_name(e: &Expr) -> Option<&str> {
     }
 }
 
+/// `_first_ref`: is `name` of [`first_name`] read as `name.member`? The member.
+fn first_member(e: &Expr) -> Option<&str> {
+    let first = |a: &'_ Expr| first_name(a).is_some();
+    match &e.kind {
+        ExprKind::Field(b, member) if matches!(b.kind, ExprKind::Name(_)) => Some(member),
+        ExprKind::Call { pos, named, .. } => {
+            let args = named.iter().filter(|(k, _)| !ENUM_ARG_KEYS.contains(&k.as_str()));
+            pos.iter().chain(args.map(|(_, v)| v)).find(|a| first(a)).and_then(first_member)
+        }
+        ExprKind::Clause { head: a, arg: b, .. }
+        | ExprKind::Bin(_, a, b)
+        | ExprKind::Range(a, b)
+        | ExprKind::At(a, b)
+        | ExprKind::Pipe(a, b)
+        | ExprKind::Subscript(a, b) => first_member(if first(a) { a } else { b }),
+        ExprKind::Unary(_, b) | ExprKind::Field(b, _) => first_member(b),
+        ExprKind::Vec(items) | ExprKind::List(items) => {
+            items.iter().find(|a| first(a)).and_then(first_member)
+        }
+        ExprKind::Closure { body, .. } => first_member(&body.result),
+        _ => None,
+    }
+}
+
+/// A member of a value that is not a part of it (`_NOT_A_SUBPART`).
+const NOT_A_SUBPART: &[&str] =
+    &["front", "back", "origin", "pos", "normal", "axis", "up", "right", "x", "y", "z"];
+
 /// What a `finish` target can name: the parts of the shape, and the expression of
 /// each `surface` and `let` (`finish_bindings`, `evaluator.py`).
 struct FinishNames<'a> {
@@ -5928,6 +5957,58 @@ impl<'a> FinishNames<'a> {
             name = next;
         }
         Some(first)
+    }
+
+    /// `_finish_subpart`: `body` for a selector on `bank.body`, the member of the array or
+    /// the instance that [`FinishNames::owner`] names (AF-108).
+    fn subpart<'e>(&self, mut node: &'e Expr) -> Option<&'e str>
+    where
+        'a: 'e,
+    {
+        for _ in 0..16 {
+            let name = first_name(node)?;
+            if self.parts.contains(name) {
+                return first_member(node).filter(|m| !NOT_A_SUBPART.contains(m));
+            }
+            node = self.bindings.get(name)?;
+        }
+        None
+    }
+
+    /// `_region_per_copy`: the owners of `finish (<selector> on bank.body)`, `bank::0__body` and
+    /// so on, one region finish for each copy (AF-108). None for another target, and for a
+    /// member that names no part (a port of the instance): that region stays on `bank`.
+    fn copies_of(&self, subject: &Expr, target: &Value, part_ids: &[String]) -> Vec<String> {
+        let (Some("region"), Some(array)) = (target[0].as_str(), target[1].as_str()) else {
+            return Vec::new();
+        };
+        let Some(sub) = self.subpart(self.host(subject)) else { return Vec::new() };
+        let of = |id: &&String| {
+            id.strip_prefix(array)
+                .and_then(|rest| rest.strip_prefix("::"))
+                .is_some_and(|rest| rest == sub || rest.ends_with(&format!("__{sub}")))
+        };
+        part_ids.iter().filter(of).cloned().collect()
+    }
+
+    /// `_finish_host`: the `on` of the selector, also through the name of a `surface` and
+    /// through a mark.
+    fn host<'e>(&self, mut node: &'e Expr) -> &'e Expr
+    where
+        'a: 'e,
+    {
+        for _ in 0..16 {
+            node = match &node.kind {
+                ExprKind::Name(n) if self.bindings.contains_key(n.as_str()) => {
+                    self.bindings[n.as_str()]
+                }
+                ExprKind::Clause { word, arg, .. } if word == "on" => arg,
+                // `disc(r) on S @ (u, v)`: the coordinate is outside of the clause
+                ExprKind::At(base, _) if matches!(base.kind, ExprKind::Clause { .. }) => base,
+                _ => break,
+            };
+        }
+        node
     }
 }
 
@@ -6494,6 +6575,8 @@ fn shape_finishes(
     body: &[Stmt],
     env: &mut Env,
     seat_mats: &HashMap<String, Mat4>,
+    // The parts of the assembly, for a region on `bank.body`.
+    part_ids: &[String],
     src: &str,
 ) -> Result<Vec<Geo>, String> {
     let names = FinishNames::of(body);
@@ -6570,13 +6653,20 @@ fn shape_finishes(
         if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
             pose_finish_region(&mut target, mat);
         }
-        out.push(Geo::Finish {
+        let owners = names.copies_of(subject, &target, part_ids);
+        let finish = |target: Value| Geo::Finish {
             target,
-            material: Some(Box::new(mat)),
+            material: Some(Box::new(mat.clone())),
             uv: uv.clone().unwrap_or_default(),
             specificity,
-            cycle,
-        });
+            cycle: cycle.clone(),
+        };
+        for own in &owners {
+            out.push(finish(json!(["region", own, target[2]])));
+        }
+        if owners.is_empty() {
+            out.push(finish(target));
+        }
     }
     Ok(out)
 }
@@ -7717,7 +7807,8 @@ fn harvest_copy(
     // No seat map for a harvested sub-shape: seating an INSTANCE's own parts is
     // C4b, and `harvest_*` never runs the attach pass, so its finish planes are
     // un-seated here exactly as they are today.
-    let sub_fin = shape_finishes(sub_body, &mut sub_env, &HashMap::new(), src)?;
+    let sub_ids: Vec<String> = sub.parts.iter().map(|p| p.id.clone()).collect();
+    let sub_fin = shape_finishes(sub_body, &mut sub_env, &HashMap::new(), &sub_ids, src)?;
     let mut finishes = propagated_finishes(&sub_fin, sub_body)
         .iter()
         .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))

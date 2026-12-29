@@ -223,6 +223,14 @@ def operand_error(head, n, clauses=()):
     return None if lo <= n <= hi else f"`{head}` takes {form} (got {n} operands)"
 
 
+# The E-SORT text for `<layout> of [link(), cube(0.1)]` with a shape and plain geometry (AF-231).
+# Each member of a shape is a part with a name, and a plain copy has none. Rust twin:
+# `vocab.rs::MIXED_CYCLE`.
+MIXED_CYCLE = ("`of [ … ]` has a shape and plain geometry in one list, and a plain copy has no "
+               "part name beside the parts of the shape: put the plain geometry in a shape of "
+               "its own, `stud = shape { part body = … }`, and list `stud`")
+
+
 def transform_subject_error(head, noun):
     """The E-SORT text for a transform of a value that is not geometry (AF-221). A bare
     vector does not say if it is a position or a direction, so no transform of it has one

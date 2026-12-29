@@ -9937,6 +9937,31 @@ impl Sem {
         }
     }
 
+    /// `_is_instance`: is `n` an instance of a shape, also through pipes, `let` names and a
+    /// wrapper fn?
+    fn is_instance(&mut self, n: &Expr) -> bool {
+        let mut n = n.clone();
+        for _ in 0..32 {
+            let mut got = self.written(&n, false);
+            while let ExprKind::Pipe(l, _) = got.kind {
+                got = *l;
+            }
+            if got == n {
+                break;
+            }
+            n = got;
+        }
+        let Some(((alias, name), ..)) =
+            self.resolve_shape_call(&n, &FnScope::Root, &mut HashSet::new(), None)
+        else {
+            return false;
+        };
+        match alias {
+            None => self.shape_defs.contains_key(&name),
+            Some(_) => self.infer_quiet(&n).sort == GROUP,
+        }
+    }
+
     /// The operand types of a `weld` (`_weld_operands` 5250, simplified): the
     /// positional operands, unwrapping a single list literal or group element.
     /// `_block_elem` (checker.py 6599) — the ELEMENT type a stamper contributes
@@ -9955,6 +9980,11 @@ impl Sem {
             Some(Expr { kind: ExprKind::List(items), .. }) => {
                 let items = items.clone();
                 let ts: Vec<Type> = items.iter().map(|x| self.infer(x)).collect();
+                if ts.iter().any(|t| [SOLID, SURFACE, PATH].contains(&t.sort.as_str()))
+                    && items.iter().any(|x| self.is_instance(x))
+                {
+                    self.err("E-SORT", crate::vocab::MIXED_CYCLE.into());
+                }
                 ts.into_iter().next().unwrap_or_else(|| Type::new(ANY))
             }
             Some(e) => {

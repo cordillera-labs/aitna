@@ -911,6 +911,13 @@ BOUNDARY = [
      "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"
      "  part a = cube(0.1) |> move(v)\n}\n", "E-SORT"),
     ("a_scale_of_a_number", "s = shape {\n  let v = 3 |> scale(2)\n  part a = cube(v)\n}\n", "E-SORT"),
+    # a plain copy has no part name beside the parts of a shape (AF-231)
+    ("a_cycle_of_a_shape_and_a_solid",
+     "u = shape {\n  part b = cube(0.1)\n}\ns = shape {\n  let k = u() |> move((0, 0, 1))\n"
+     "  part a = ring(count: 4, radius: 1) of [k, cube(0.1)]\n}\n", "E-SORT"),
+    ("a_cycle_of_two_shapes",
+     "u = shape {\n  part b = cube(0.1)\n}\nv = shape {\n  part c = sphere(0.1)\n}\n"
+     "s = shape {\n  part a = ring(count: 4, radius: 1) of [u, v() |> rotz(1)]\n}\n", "CLEAN"),
     ("square_and_plane_name_their_size",
      "s = shape {\n  part a = square(size: 2) |> extrude(0.1)\n"
      "  part b = plane(size: 2) |> move((0, 0, 1)) |> extrude(0.1)\n}\n", "CLEAN"),
