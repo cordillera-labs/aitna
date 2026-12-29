@@ -3020,9 +3020,22 @@ can move a baked picture.
 
 `contact_eps` is 0.003 of the diagonal of the scene. On an asset of 1 m that is 3 mm. On the
 speedway, with its hills, it is 9.3 m. So `W-FLOAT` there reports only a part that is more than 9.3 m
-from all others, and a part 5 m in the air gives nothing. **Exit:** a tolerance from the size of
-the two parts. It can move verdicts of the corpus, so it needs a ruling.
+from all others, and a part 5 m in the air gives nothing. `I-LOOSE` says that two parts touch when
+they have a gap. It also does not run on a model of more than 600 separate pieces, and leaves a
+`not_run` row.
 
-`I-LOOSE` does not run on a model of more than 600 separate pieces, and leaves a `not_run` row. The
-graph for it exists now. With it, `portal_harbor_crane` gets one row (`boom_head` and `falls_d`),
-and its golden of the `animation` tier moves. **Exit:** approve that move, and remove the limit.
+**Measured, and not built:** a tolerance of 0.003 of the diagonal of the SMALLER part of each pair,
+with the ground rule as it is, in the Rust core over 353 files at the `animation` tier.
+
+- 81 rows of `I-LOOSE` go away in 16 files. All 81 pairs have a gap, from 1.5 mm to 45 mm, so the
+  rows were false.
+- 3 rows of `W-FLOAT` arrive, and they are true: `wheel__rim` of `valve_stand` (gap 1.6 mm),
+  `display_screen` of `console` (5 mm) and `kerb_stripes` of `banked_racetrack` (45 mm).
+- The speedway stays silent.
+- `I-LOOSE` without its limit then gives no row on the three corpus models over 600 pieces. With the
+  tolerance of today it gives a false one on `portal_harbor_crane`: `boom_head` and `falls_d` are
+  8.5 mm apart.
+- The same tolerance in the ground rule is wrong: 26 more parts float, and nearly all of them stand on
+  the ground of a probe scene.
+
+**Exit:** a ruling, because goldens move. Then the tolerance and the removal of the limit go together.
