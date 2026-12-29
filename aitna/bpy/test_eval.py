@@ -7621,6 +7621,22 @@ def test_nested_limit():
         ok(f"nested limit: {name}", got == want, f"{got}")
 
 
+def test_instance_defaults():
+    # A default of an instance reads its own shape, and no name of the caller (AF-49).
+    # `tests/instance_defaults.rs` holds the same table for the Rust kernel.
+    pin = ("let tall = 3\npin = shape {\n  let r0 = 0.25\n  param r: distance in 0.1..5 = r0\n"
+           "  param h: distance in 0.1..50 = r * 4 + tall\n  part p = cyl(r, h)\n}\n")
+    for name, call, lets, want in [
+        ("a `let` of the shape", "pin()", "", (0.25, 4)),
+        ("equal names of the caller", "pin()", "  let r0 = 0.5\n  let r = 2\n  let tall = 9\n", (0.25, 4)),
+        ("a param that the call gives", "pin(r: 0.5)", "  let r = 2\n", (0.5, 5)),
+    ]:
+        prog = parse(f"{pin}x = shape {{\n{lets}  part a = {call}\n}}\n")
+        ((_, geo),) = E.eval_shape(prog[-1], {}, program=prog)
+        got = (float(geo.params["r"]), float(geo.params["h"]))
+        ok(f"instance default: {name}", got == want, f"{got}")
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -7807,6 +7823,7 @@ CASES = (
     test_chart_coord_nonfinite,
     test_copy_limit,
     test_nested_limit,
+    test_instance_defaults,
     test_rotation_pivot_about,
     test_pattern_head,
     test_texture_decode,

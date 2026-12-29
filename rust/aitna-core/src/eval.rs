@@ -285,6 +285,9 @@ pub enum Val {
     /// same way a named `axis` anchor does (`compile::eval_anchor`'s `"axis"`
     /// arm) — see RESEARCH.md, the by:-inline-axis kernel-divergence entry.
     Axis { origin: [f64; 3], dir: [f64; 3] },
+    /// The name of a list `[a, b]` that a block binds. A list has no value here: a site
+    /// that takes one reads its items through [`Env::follow`] (AF-25).
+    List,
 }
 
 impl Val {
@@ -299,6 +302,7 @@ impl Val {
             Val::Frame { .. } => "a Frame",
             Val::FrameSet(_) => "a FrameSet",
             Val::Axis { .. } => "an Axis",
+            Val::List => "a list",
             Val::Geo(g) => match &**g {
                 Geo::Path { .. } | Geo::Edges { .. } => "a Path",
                 Geo::MaterialDef { .. } => "a Material",
@@ -1705,7 +1709,10 @@ impl<'a> Env<'a> {
                     {
                         return refuse_callable_head("let", name);
                     }
-                    let v = self.eval(value)?;
+                    let v = match &value.kind {
+                        ExprKind::List(_) => Val::List,
+                        _ => self.eval(value)?,
+                    };
                     self.locals.bind_let(name, v, value);
                 }
                 StmtKind::Fn { name, params, body, .. } => {
@@ -3739,9 +3746,10 @@ impl<'a> Env<'a> {
         for p in pos {
             // `weld [a, b]` — the reference evaluates the ListLit to a Python list
             // and `_flatten` recurses it; Rust has no list value, so expand here.
-            if let ExprKind::List(elems) = &p.kind {
+            let (node, at) = self.follow(p);
+            if let ExprKind::List(elems) = &node.kind {
                 for it in elems {
-                    let v = self.eval(it)?;
+                    let v = self.eval_in(at, it)?;
                     Self::flatten_val(v, &mut items)?;
                 }
                 continue;
@@ -4629,13 +4637,13 @@ impl<'a> Env<'a> {
             // `blade`'s committed 3-tuple point carries an explicit `0`, not the
             // dropped non-zero value this comment used to cite.
             "polygon" => {
-                let items = match pos.first().map(|e| &e.kind) {
-                    Some(ExprKind::List(items)) => items.as_slice(),
-                    _ => return Err("polygon needs a point list: polygon [p0, p1, …]".into()),
+                let written = pos.first().map(|e| self.follow(e));
+                let Some((ExprKind::List(items), at)) = written.as_ref().map(|(e, at)| (&e.kind, *at)) else {
+                    return Err("polygon needs a point list: polygon [p0, p1, …]".into());
                 };
                 let mut pts = Vec::with_capacity(items.len());
                 for it in items {
-                    let v = self.eval(it)?;
+                    let v = self.eval_in(at, it)?;
                     let (x, y) = match &v {
                         Val::Vec(t) if t.len() >= 2 => (t.num(0), t.num(1)),
                         other => {
@@ -4983,14 +4991,17 @@ impl<'a> Env<'a> {
                 let mut items: Vec<Geo> = Vec::new();
                 match pos.first() {
                     None => {}
-                    Some(e) => match &e.kind {
-                        ExprKind::List(elems) => {
-                            for it in elems {
-                                items.push(self.eval(it)?.geo()?);
+                    Some(e) => {
+                        let (node, at) = self.follow(e);
+                        match &node.kind {
+                            ExprKind::List(elems) => {
+                                for it in elems {
+                                    items.push(self.eval_in(at, it)?.geo()?);
+                                }
                             }
+                            _ => items.push(self.eval(e)?.geo()?),
                         }
-                        _ => items.push(self.eval(e)?.geo()?),
-                    },
+                    }
                 }
                 Ok(Val::Geo(Box::new(Geo::Group {
                     items,

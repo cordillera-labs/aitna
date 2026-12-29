@@ -905,14 +905,20 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// already wrote one vertex per triangle corner. Read through the indices, every
 /// triangle corner has the POSITION and the TEXCOORD_0 bytes of the previous pin.
 ///
-/// Re-pinned a fifth time, deliberately, for the one field of the soft operators
+/// Re-pinned a fifth time, deliberately, for the own frame of a part (DECISIONS, "A part
+/// is realized in its own frame"): `weld_probe` moves the boolean `cut` to its place after
+/// the cut. The JSON chunk, the byte length and the set of positions are unchanged; ten
+/// vertices of `cut` stand in another order, with its index list. The other parts and the
+/// two textured assets keep their bytes.
+///
+/// Re-pinned a sixth time, deliberately, for the one field of the soft operators
 /// (DECISIONS, "A tree of soft operators is one function"): the two parts of
 /// `weld_probe` with a fillet have another mesh. The other two assets do not move.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 2_257_984, 0x8a00_d1c3_45ae_8351),
+        ("eval__programs__weld_probe.aitna", 2_257_984, 0xd099_9a92_19b8_4985),
         ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
         ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
     ];
