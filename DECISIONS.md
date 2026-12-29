@@ -5703,6 +5703,11 @@ Why the infix words go: each sign then has one written twin, and that twin is a 
 the text shows it. The 741 `.aitna` sources held 715 boolean signs and one infix word
 (`desk_fan.aitna`).
 
+**The four words are free as the names of values** (RATIFIED by the user on 2026-12-29). The spec
+reserves a word only when it continues a line, and these words no longer do. So
+`param union = 0.02` is legal. A shape, `fn` or other callable with such a name stays an error
+(`E-SHADOW-HEAD`), because it would hide the function.
+
 ## A side of a slab belongs to its sheet, and not to the world axes (2026-12-28)
 
 **Status: a fix of a defect (AF-171, AF-81). The spec already defined the front of a sheet.** Alex

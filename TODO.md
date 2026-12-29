@@ -117,6 +117,17 @@ measurements. The tile stays behind `uv:chart`, and the default does not change.
 form"). Both parsers, the grammar spec and the cheatsheet, on the branch of the name hints.
 The infix words and the prefix word `boundary` retire in the same change.
 
+## 2026-12-29 — IN WORK: the direct Three.js viewport (PR #52)
+
+Approved by the user on 2026-12-29. The branch `feat/direct-threejs-target` comes up to main, and
+the GLB viewport stays the default. Measured with the CLI on 0.2.0: the texture bake takes 3.2 of
+4.7 s for `night_runner`, 3.8 of 5.3 s for `sensor_tower` and 0.9 of 1.4 s for the gearbox, and
+`glb_write` takes less than 3 %. So the gain comes from patterns that the fragment shader computes,
+and from a scene that replaces only the changed parts. The user also asked for sharp vector paint:
+a mark takes any flat shape (ruled for 0.3), and in this viewport it can stay a shape and not a
+raster. The term tree of the patterns is shared with the field sort
+([agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md)).
+
 ## 2026-12-29 — QUEUED for after 0.2.0: an unknown name points to the library (AF-241)
 
 Alex asked that a name which the standard library has gives a hint with its `import` line. First
