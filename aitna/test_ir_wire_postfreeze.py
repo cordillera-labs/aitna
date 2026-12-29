@@ -766,7 +766,7 @@ ASSETS = [
     # `attach_probe`: the SMOKE gate — two direct parts, one seat, `to:<anchor-
     # name>`. No `by:`, so `_frame_inv(source)` is a literal identity and the
     # whole seat is `_frame_mat(target)`: a readable-by-hand Mat4 that pins
-    # `_make_frame`'s STRICT `abs(n[2]) < 0.9` transverse pick (right=(0,-1,0),
+    # the basis of the anchor, a +Z normal with `up: (1, 0, 0)` (right=(0,-1,0),
     # up=(1,0,-0.0)) AND the fact that the product is really formed — up's `-0.0`
     # washes to `+0.0` in the matmul, which short-cutting to `_frame_mat` misses.
     # The unseated `base` must reach the wire un-wrapped (no `Xf`).

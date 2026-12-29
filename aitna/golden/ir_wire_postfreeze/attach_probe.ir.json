@@ -40,10 +40,10 @@
       ],
       "source_ref": {
         "col": 3,
-        "end_col": 69,
-        "end_line": 37,
+        "end_col": 84,
+        "end_line": 34,
         "kind": "anchor",
-        "line": 37,
+        "line": 34,
         "name": "deck",
         "path": "aitna/eval/programs/attach_probe.aitna"
       },
@@ -193,9 +193,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 55,
-        "end_line": 34,
+        "end_line": 31,
         "kind": "part",
-        "line": 34,
+        "line": 31,
         "name": "base",
         "path": "aitna/eval/programs/attach_probe.aitna"
       }
@@ -277,9 +277,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 56,
-        "end_line": 35,
+        "end_line": 32,
         "kind": "part",
-        "line": 35,
+        "line": 32,
         "name": "stud",
         "path": "aitna/eval/programs/attach_probe.aitna"
       }
