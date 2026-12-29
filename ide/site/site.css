@@ -1,0 +1,42 @@
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#1d2126, #e6e8ea);
+  --quiet: light-dark(#5c636b, #9aa1a9);
+  --edge: light-dark(#d5d8dc, #0f1114);
+  --lit: light-dark(#eff0f2, #262a30);
+  color: var(--ink);
+  background: var(--edge);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100svh; display: flex; flex-direction: column;
+  background: radial-gradient(120vmax 90vmax at 42% 32%, var(--lit), var(--edge)) fixed; }
+a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; border-radius: 2px; }
+h1, h2, p { margin: 0; }
+
+header { display: flex; justify-content: space-between; padding: 16px 28px; }
+header a { text-decoration: none; }
+header a:hover { text-decoration: underline; }
+header p { font-weight: 600; }
+
+.model { flex: 1; display: flex; flex-direction: column; }
+.model aitna-view { flex: 1; min-height: 0; }
+.about { padding: 12px 28px 28px; display: grid; grid-template-columns: auto minmax(0, 60ch) auto; gap: 4px 32px; align-items: baseline; }
+.about h1 { font-size: 20px; line-height: 1.3; font-weight: 600; }
+.about .source { justify-self: end; color: var(--quiet); }
+@media (min-width: 760px) { .model aitna-view { height: calc(100svh - 160px); min-height: 440px; flex: none; } }
+@media (max-width: 1000px) { .about { grid-template-columns: 1fr; } .about .source { justify-self: start; } }
+
+.index { padding: 8px 28px 64px; width: 100%; max-width: 1680px; margin: 0 auto; }
+.index h1 { font-size: 20px; font-weight: 400; max-width: 36ch; line-height: 1.4; }
+.index ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 40px 32px; }
+.index li a { display: block; text-decoration: none; }
+.index aitna-view { aspect-ratio: 4 / 3; }
+.index h2 { font-size: 16px; font-weight: 500; text-align: center; padding-top: 8px; }
+.index li a:hover h2 { text-decoration: underline; text-underline-offset: .2em; }
+@media (min-width: 900px) {
+  .index ul { grid-template-columns: 1fr 1fr; }
+  .index li:first-child, .index li:last-child:nth-child(even) { grid-column: 1 / -1; }
+  .index li:first-child aitna-view, .index li:last-child:nth-child(even) aitna-view { aspect-ratio: auto; height: min(76svh, 60vw); }
+}

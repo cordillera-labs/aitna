@@ -91,12 +91,12 @@ def test_parser():
        and (g.col, g.end_col) == (g.operand.col - 1, g.operand.end_col + 2),
        f"{g!r} {g.col}..{g.end_col}")
 
-    # boolean word operators are infix, mapped to the canonical symbols
+    # each boolean word is a function, and the parser lowers it to the canonical symbol
     for word, sym in (("union", "∪"), ("intersect", "∩"), ("difference", "∖")):
-        b = _part(f"t = shape {{ part p = sphere(1) {word} cube(1) }}").expr
-        ok(f"parse: '{word}' is infix {sym}",
+        b = _part(f"t = shape {{ part p = {word}(sphere(1), cube(1)) }}").expr
+        ok(f"parse: '{word}(a, b)' is {sym}",
            isinstance(b, A.Bin) and b.op == sym, f"{type(b).__name__} op={getattr(b,'op','?')}")
-    # precedence: intersect binds tighter than union (a union b intersect c)
+    # precedence: intersect binds tighter than union (a ∪ b ∩ c)
     pe = _part('t = shape {\n  part p = cube(2) ∪ sphere(1) ∩ cube(1)\n}').expr
     ok("parse: intersect binds tighter than union",
        isinstance(pe, A.Bin) and pe.op == "∪" and isinstance(pe.right, A.Bin) and pe.right.op == "∩")

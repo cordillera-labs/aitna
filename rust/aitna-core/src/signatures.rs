@@ -5,7 +5,10 @@
 //! checker and the evaluator both call them, so an argument that no kernel reads is never silent.
 
 use crate::ast::{Expr, ExprKind};
-use crate::signature_table::{ARG_HINTS, RENAMED_ARGS, SIGNATURES, WORD_ARGS};
+use crate::signature_table::{
+    ARG_HINTS, CONST_NAMES, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, SIGNATURES, WORD_ARGS,
+};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The arguments of one built-in head (`vocab.Signature`).
 pub(crate) struct Signature {
@@ -101,6 +104,118 @@ pub(crate) fn nearest_name<'a>(name: &str, names: &[&'a str]) -> Option<&'a str>
     }
     let best = names.iter().copied().min_by_key(|k| lev(name, k))?;
     (lev(name, best) <= (name.chars().count() / 3).max(1)).then_some(best)
+}
+
+/// Is `name` a slip of the pen for `k`? The rule and its reasons are in `vocab._is_typo`.
+fn is_typo(name: &str, k: &str) -> bool {
+    let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
+    if digits(name) != digits(k) {
+        return false;
+    }
+    let (a, b): (Vec<char>, Vec<char>) = (name.chars().collect(), k.chars().collect());
+    let n = a.len();
+    let at: Vec<usize> = (0..n.min(b.len())).filter(|&i| a[i] != b[i]).collect();
+    if let (true, [i, j]) = (n == b.len(), &at[..]) {
+        if *j == i + 1 && a[*i] == b[*j] && a[*j] == b[*i] {
+            return n >= 4;
+        }
+    }
+    if a.first() != b.first() {
+        return false;
+    }
+    let d = lev(name, k);
+    if d == 1 && n > b.len() {
+        let i = at.first().copied().unwrap_or(b.len());
+        return n >= 5 && (a[i] == a[i - 1] || (i == b.len() && a[i] == 's'));
+    }
+    if n < 6 {
+        return n == 5 && d == 1 && b.len() != n;
+    }
+    d <= if n >= 8 { 2 } else { 1 }
+}
+
+/// Names, and for each one "it can be called".
+pub(crate) type Callable = BTreeMap<String, bool>;
+
+/// The end of an E-NAME text: what the author most likely wanted, or "" (`vocab.name_hint`,
+/// which states the order and the reasons; `tests/name_hints.json` holds both to one text).
+pub(crate) fn name_hint(
+    name: &str,
+    call: bool,
+    scope: &Callable,
+    modules: &BTreeMap<String, Callable>,
+    elsewhere: bool,
+    operands: Option<[&str; 2]>,
+) -> String {
+    if name == "e" {
+        return " — Euler's constant is `euler` / `ℯ` (bare `e` is a free author name; declare it \
+                if you meant a variable)"
+            .into();
+    }
+    let alias = NAME_ALIASES.iter().find(|(k, _)| call && *k == name);
+    if let Some((_, new)) = alias {
+        // a boolean has a call form and a sign
+        if !new.ends_with(" b`") {
+            return format!(" — did you mean {new}?");
+        }
+        let [a, b] = operands.unwrap_or(["a", "b"]);
+        let new = new
+            .replace("(a, b)", &format!("({a}, {b})"))
+            .replace("`a ", &format!("`{a} "))
+            .replace(" b`", &format!(" {b}`"));
+        return format!(" — write {new}");
+    }
+    // the parser lowers these call heads, so they have no signature row
+    const BOOLS: [&str; 3] = ["union", "difference", "intersect"];
+    if signature(name).is_some() || SCALAR_FNS.contains(&name) || BOOLS.contains(&name) {
+        return if call { String::new() } else { format!(" — `{name}` is a function: write `{name}(…)`") };
+    }
+    let owners: Vec<&String> =
+        modules.iter().filter(|(_, m)| m.contains_key(name)).map(|(a, _)| a).collect();
+    if !owners.is_empty() {
+        let list = |f: &dyn Fn(&String) -> String, by: &str| {
+            owners.iter().map(|m| f(m)).collect::<Vec<_>>().join(by)
+        };
+        return format!(
+            " — `{name}` is in {}; write {}",
+            list(&|m| format!("`{m}`"), " and "),
+            list(&|m| format!("`{m}.{name}`"), " or ")
+        );
+    }
+    if elsewhere {
+        return String::new();
+    }
+    let mine = |m: &Callable| -> Vec<String> {
+        m.iter().filter(|(k, f)| **f == call && is_typo(name, k)).map(|(k, _)| k.clone()).collect()
+    };
+    let mut near: BTreeSet<String> = mine(scope).iter().map(|k| format!("`{k}`")).collect();
+    let built_in: Vec<&str> = if call {
+        SIGNATURES.iter().map(|(h, _)| *h).chain(SCALAR_FNS.iter().chain(&BOOLS).copied()).collect()
+    } else {
+        CONST_NAMES.to_vec()
+    };
+    near.extend(built_in.iter().filter(|k| is_typo(name, k)).map(|k| format!("`{k}`")));
+    if call {
+        let letters = |s: &str| {
+            let mut c: Vec<char> = s.chars().collect();
+            c.sort_unstable();
+            c
+        };
+        near.extend(
+            NAME_ALIASES
+                .iter()
+                .filter(|(k, _)| is_typo(name, k))
+                .filter(|(k, _)| k.len() != name.len() || letters(k) == letters(name))
+                .map(|(_, new)| new.to_string()),
+        );
+    }
+    for (alias, m) in modules {
+        near.extend(mine(m).iter().map(|k| format!("`{alias}.{k}`")));
+    }
+    match near.pop_first() {
+        Some(one) if near.is_empty() => format!(" — did you mean {one}?"),
+        _ => String::new(),
+    }
 }
 
 fn ticked(names: &[&str], end: &str) -> String {
@@ -292,4 +407,36 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
         .skip(npos)
         .find(|p| kind == "fn" && !named.contains(p));
     missing.map(|p| format!("fn `{name}` needs `{p}`. {takes}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{name_hint, Callable};
+    use serde_json::Value;
+    use std::collections::BTreeMap;
+
+    /// The rows come from `vocab.name_hint`, so both checkers give one text.
+    #[test]
+    fn a_name_hint_has_the_text_of_the_reference() {
+        let rows: Vec<Value> =
+            serde_json::from_str(include_str!("../tests/name_hints.json")).unwrap();
+        let callable = |v: &Value| -> Callable {
+            let names = v.as_object().unwrap().iter();
+            names.map(|(k, f)| (k.clone(), f.as_bool().unwrap())).collect()
+        };
+        for r in &rows {
+            let modules: BTreeMap<String, Callable> =
+                r["modules"].as_object().unwrap().iter().map(|(a, m)| (a.clone(), callable(m))).collect();
+            let got = name_hint(
+                r["name"].as_str().unwrap(),
+                r["call"].as_bool().unwrap(),
+                &callable(&r["scope"]),
+                &modules,
+                r["elsewhere"].as_bool().unwrap(),
+                r["operands"].as_array().map(|o| [o[0].as_str().unwrap(), o[1].as_str().unwrap()]),
+            );
+            assert_eq!(got, r["text"].as_str().unwrap(), "{r}");
+        }
+        assert!(rows.len() > 100);
+    }
 }

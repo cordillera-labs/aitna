@@ -7185,6 +7185,39 @@ impl Sem {
         }
     }
 
+    /// The end of an E-NAME text (`checker.py::_name_hint`).
+    fn name_hint(&self, name: &str, call: bool, pos: &[Expr]) -> String {
+        let mut exports = BTreeMap::new();
+        for alias in &self.imports {
+            let Some(module) = self.module_defs.get(alias) else {
+                return String::new(); // the name can be in the import that did not load
+            };
+            let called = |k: &str| {
+                module.nodes.iter().any(|st| match &st.kind {
+                    StmtKind::Fn { name, .. } | StmtKind::Shape { name, .. } => name == k,
+                    _ => false,
+                })
+            };
+            let members = self.modules.get(alias).into_iter().flat_map(|m| m.keys());
+            exports.insert(alias.clone(), members.map(|k| (k.clone(), called(k))).collect());
+        }
+        let mut scope = crate::signatures::Callable::new();
+        for (k, (form, _)) in self.scopes.iter().flatten() {
+            if *form != "import" {
+                scope.insert(k.clone(), matches!(*form, "fn" | "shape"));
+            }
+        }
+        let mut bodies = self.shape_defs.values().flatten();
+        let elsewhere = bodies.any(|st| crate::relations::declared_name(st) == Some(name));
+        let operands = match pos {
+            [Expr { kind: ExprKind::Name(a), .. }, Expr { kind: ExprKind::Name(b), .. }] => {
+                Some([a.as_str(), b.as_str()])
+            }
+            _ => None,
+        };
+        crate::signatures::name_hint(name, call, &scope, &exports, elsewhere, operands)
+    }
+
     /// `_inf_Name` (4004): resolve a value reference. A declared name shadows a
     /// built-in constant; `x`/`y`/`z` are axis specifiers; the easing families
     /// and `true`/`false` are values; `material`/`texture` argless are reserved
@@ -7227,7 +7260,8 @@ impl Sem {
             );
             return Type::new(TEXTURE);
         }
-        self.err("E-NAME", format!("unresolved name '{id}'"));
+        let hint = self.name_hint(id, false, &[]);
+        self.err("E-NAME", format!("unresolved name '{id}'{hint}"));
         Type::new(ANY)
     }
 
@@ -8611,7 +8645,8 @@ impl Sem {
         }
 
         // Unknown head — a typo or an undefined fn/shape.
-        self.err_at(head.span, "E-NAME", format!("unknown operator or function '{h}'"));
+        let hint = self.name_hint(h, true, pos);
+        self.err_at(head.span, "E-NAME", format!("unknown operator or function '{h}'{hint}"));
         self.infer_call_args(pos, named, clauses, &[]);
         Type::new(ANY)
     }
@@ -16820,6 +16855,31 @@ mod tests {
         assert!(m.contains("r.scanner"), "message names the shape: {m}");
         assert!(m.contains("wibble"), "message names the bad key: {m}");
         assert!(m.contains("az"), "message lists the drivable set: {m}");
+    }
+
+    /// The texts of `run_tests.py` for a name that an import exports (AF-241).
+    #[test]
+    fn an_unknown_name_points_at_the_import() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sem_modules");
+        let text = |body: &str, import: &str| {
+            let src = format!("import \"{import}\" as p\nwidget = shape {{ {body} }}\n");
+            let diags = check_in(&parse(&src).unwrap(), &base);
+            diags.iter().find(|d| d.code == "E-NAME").expect("E-NAME").msg.clone()
+        };
+        let unknown = "unknown operator or function";
+        assert_eq!(
+            text("part body = tank |> move((1, 0, 0))", "lib/parts"),
+            "unresolved name 'tank' — `tank` is in `p`; write `p.tank`"
+        );
+        assert_eq!(
+            text("part body = extrud(0.1)", "lib/nope"),
+            format!("{unknown} 'extrud'"),
+            "an import that did not load gives no hint"
+        );
+        assert_eq!(
+            text("part body = p.tank |> move((tnak, 0, 0))", "lib/parts"),
+            "unresolved name 'tnak' — did you mean `p.tank`?"
+        );
     }
 
     /// Stage 4b: an `E-IMPORT` diagnostic carries the span of the offending
