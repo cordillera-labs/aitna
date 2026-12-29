@@ -32,7 +32,7 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     const textured = await page.evaluate(async () => ({
       session: await window.__ideTest.sessionBytesTest(["mesh", "preview", "full", "staged"]),
-      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true }),
+      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }),
     }));
     assert.equal(textured.session.ok, true, textured.session.reason);
     assert.equal(textured.clean.ok, true, textured.clean.reason);
@@ -47,11 +47,11 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
       "the full stage of the session differs from the clean GLB");
     assert.notDeepEqual(mesh.bytes, full.bytes);
 
-    // An asset with no raster is complete at the mesh stage.
-    await openExample(page, "hexapod.aitna", "hexapod");
+    // An asset with no raster and no clock is complete at the mesh stage.
+    await openExample(page, "chalice.aitna", "chalice");
     const plain = await page.evaluate(async () => ({
       session: await window.__ideTest.sessionBytesTest(["mesh"]),
-      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true }),
+      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }),
     }));
     assert.equal(plain.session.ok, true, plain.session.reason);
     assert.equal(plain.session.stages[0].final, true);
@@ -236,12 +236,12 @@ test("the tracks and the exported clip use the slider values", { timeout: 240_00
     assert.ok(Math.abs(last(after) - 4 * Math.PI) < 1e-6,
       `the tracks read the slider, got ${last(after)}`);
     const bySlider = await page.evaluate(
-      () => window.__ideTest.exportGlbBytesTest({ bytes: true }));
+      () => window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }));
     assert.equal(bySlider.ok, true, bySlider.reason);
 
     await openDesign(page, "gain_two.aitna", gainDesign(2));
     const bySource = await page.evaluate(
-      () => window.__ideTest.exportGlbBytesTest({ bytes: true }));
+      () => window.__ideTest.exportGlbBytesTest({ bytes: true, keys: { preview: true } }));
     assert.equal(bySource.ok, true, bySource.reason);
     assert.deepEqual(bySlider.bytes, bySource.bytes,
       "the clip of the export differs from the clip of the same design with k = 2 in the source");

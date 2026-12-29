@@ -3367,7 +3367,7 @@ impl Sem {
                     };
                     joint_chan.insert(dof_name.clone());
                     if let Dof::Coupled { expr, .. } = d {
-                        coupled.extend(ref_closure(body, expr));
+                        coupled.extend(ref_closure_thru_fns(body, expr, &fnmap(body)));
                     }
                 }
             }

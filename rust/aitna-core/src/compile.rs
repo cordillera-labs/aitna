@@ -4392,7 +4392,8 @@ fn dof_lanes(rows: &mut [JointRow], env: &mut Env) -> bool {
         return true;
     }
     let kept = env.kept_entries(&l);
-    for values in &l.more {
+    for (k, values) in l.more.iter().enumerate() {
+        crate::branch::lane(Some(k));
         env.rebind(&l, values);
         for (expr, r) in &mut driven {
             let mut v = dof_num(&env.eval(expr));
@@ -4404,6 +4405,7 @@ fn dof_lanes(rows: &mut [JointRow], env: &mut Env) -> bool {
             r.lanes.push(v);
         }
     }
+    crate::branch::lane(None);
     env.rebind(&l, &l.first);
     env.kept_entries(&l) == kept
 }
@@ -4899,6 +4901,7 @@ fn eval_direct_joints<'a>(
         })
         .chain(subj.values().cloned())
         .collect();
+    let fns = sem::fnmap(body);
     let mut out = Vec::new();
     for (idx, st) in body.iter().enumerate() {
         at_statement(st);
@@ -5136,7 +5139,7 @@ fn eval_direct_joints<'a>(
         // drivers: params in the coupled dof-expr's ref closure.
         let mut drivers = BTreeSet::new();
         if let Some(e) = dof_expr {
-            for n in sem::ref_closure(body, e) {
+            for n in sem::ref_closure_thru_fns(body, e, &fns) {
                 if pnames.contains(n.as_str()) {
                     drivers.insert(n);
                 }
@@ -7503,6 +7506,7 @@ fn harvest_copy(
     // caller opened a collector.
     let recording = crate::instance_records::active();
     let defs = scope.defs(inst.at);
+    let fns = sem::fnmap(scope.body); // an argument can read a param in a `fn` body
     let mut arg_recs: Vec<crate::ir::ArgBinding> = Vec::new();
     for (i, (pname, pkind, pdefault)) in sub_params.iter().enumerate() {
         let named_ae = named.iter().find(|(n, _)| n == pname).map(|(_, e)| e);
@@ -7539,7 +7543,7 @@ fn harvest_copy(
         let refs: BTreeSet<String> = match ae {
             // a call that is written at the top of the file reads no param
             Some(_) if scope.file || inst.at == Scope::File => BTreeSet::new(),
-            Some(e) => sem::ref_closure_in(&defs, e, &Default::default())
+            Some(e) => sem::ref_closure_in(&defs, e, &fns)
                 .into_iter()
                 .filter(|n| parent_pnames.contains(n.as_str()))
                 .collect(),
@@ -7954,7 +7958,8 @@ fn argument_lanes<'s>(
     }
     let kept = env.kept_entries(&l);
     let mut saved: Vec<Option<Val>> = Vec::new();
-    let ok = l.more.iter().all(|values| {
+    let ok = l.more.iter().enumerate().all(|(k, values)| {
+        crate::branch::lane(Some(k));
         env.rebind(&l, values);
         for (i, (frame, name, value)) in block.iter().enumerate() {
             let Ok(v) = env.eval_in(Scope::Locals(frame + 1), value) else { return false };
@@ -7967,6 +7972,7 @@ fn argument_lanes<'s>(
             args.iter().map(|e| env.eval_in(inst.at, e).and_then(val_numx).ok()).collect();
         at.map(|v| out.more.push(v)).is_some()
     });
+    crate::branch::lane(None);
     env.rebind(&l, &l.first);
     for ((frame, name, _), old) in block.iter().zip(saved) {
         env.rebind_local(*frame, name, old?);
