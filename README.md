@@ -83,6 +83,13 @@ ferris_wheel = shape {
 }
 ```
 
+**A file is a family of models.** A parameter declares a bounded domain: a range (`0..tau`), a range of
+ratios (`20%..80%`) or a set of choices (`<3, 4, 6>`). The same domain does three jobs:
+
+* It is the animation contract: `animate` moves the parameter through its domain.
+* It bounds the physical claims: the review moves each joint through its declared range.
+* It is the search space: the browser studio samples variants from it.
+
 ### Surfaces: a cut names its face, and parts mount on patches of it
 
 `faces from slope` is the face that the cut made. `top @ (0.05..0.63, 0.12..0.88)` is a patch of it, in fractions of its width and depth. The keys, the dials and the screen lie flush on the slope, with no angle to compute.
@@ -118,6 +125,11 @@ console = shape {
   animate wave loop period: 3
 }
 ```
+
+**Selection is stable, with no brittle indices.** You select faces, edges and patches (`@`) by their meaning
+or by the boolean operand that made them (`faces from`). There is no `faces[3]`. A named mount or a
+material therefore stays on its face when a parameter changes the shape. In this file, a new angle for `slope`
+moves every key, dial and screen with the face.
 
 ### Motion: one clock, and joints that stay together
 
@@ -158,6 +170,11 @@ engine = shape {
 }
 ```
 
+**Machines are subassemblies.** `cylinder` is a complete unit with its own joints, and `engine` repeats it.
+A unit can also come from another file: `import "clevis_hinge" as ch` brings in a hinge with typed sizes, and
+`attach` mates its named port `foot` with a face of your part. You compute no transform. The
+[parts library](aitna/assets/lib/) holds hinges, rails, rams and joints that work this way.
+
 ### Review: a collision that the first frame does not show
 
 Make the connecting rod of the engine 20 mm shorter:
@@ -179,6 +196,16 @@ $ aitna review --tier=animation engine.aitna | jq -c '.clashes[] | {at, depth, p
 ```
 
 The fix is the longer rod. With `0.18`, the same command prints nothing.
+
+**The review has three tiers.** Each tier includes the one before it:
+
+* `standard` checks the parts at rest: overlaps, loose parts, and coincident faces that would flicker.
+* `animation` adds the declared motion: no part passes through another along its path.
+* `mechanism` adds the reachable configuration space: it samples the joints over their full domains,
+  together and at their ends, also where no animation goes.
+
+Contact is legal at every tier. Only a part inside another part is unphysical. The motion tiers sample poses, and
+`--clash-samples` sets how many.
 
 ### Materials: one mask drives three channels
 
@@ -208,6 +235,11 @@ valve_wheel = shape {
 }
 ```
 
+**Textures have a typed algebra.** A `Texture` is a field, and `mix`, `smoothstep`, `*`, `+` and `-` combine
+fields point by point. A composed field can drive `base_colour`, `metallic` and `roughness`, and `normal` takes a
+pattern or an image as its bump height. By default a pattern is a function of the position on the part, so it has no seams
+and it moves with the part. For an image, the checker infers `srgb` or `linear` from the channels that use it.
+
 ## Quickstart (Rust CLI)
 
 Download the Linux `amd64` `.deb` package from [GitHub Releases](https://github.com/cordillera-labs/aitna/releases) or build from `rust/`:
@@ -216,6 +248,9 @@ Download the Linux `amd64` `.deb` package from [GitHub Releases](https://github.
 cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
 export PATH="$PWD/rust/target/release:$PATH"
 ```
+
+The compiler has no dependency on Blender, Python or a GPU. It writes static or animated GLB files, bakes the
+procedural PBR textures, and writes smooth normals, with tangents where a material has a bump.
 
 Check, review, and export directly to GLB (`--json` gives diagnostics for coding-agent loops):
 
