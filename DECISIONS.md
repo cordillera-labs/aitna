@@ -6036,3 +6036,34 @@ The contract is the module note of `rust/aitna-core/src/review/lean.rs`.
 has a `not_run` row for it, with the reason `tier`. Without the row, a report with no finding reads
 as "no part goes through another part". The row is on about 3 of 10 corpus models, and the IDE then
 shows "1 check incomplete" at its default tier. Alex accepts that.
+
+## The first direction of a swept profile: as drawn on a steep rail, Y up on a flatter one (RATIFIED by Alex 2026-12-29)
+
+Alex: "For the direction rule, I guess the jump rule is acceptable as long as any situation where it
+does jump is given a warning that steers towards the up vector. To resolve it explicitly."
+
+- **The rule.** A rail that starts within 25.8° of vertical keeps the profile as drawn, tilted by the
+  shortest rotation. A rail that starts flatter has the Y of the profile up. So a sweep straight up
+  equals an extrude, and a level road never lies on its side.
+- **`sweep(p, up: (0, 1, 0)) along rail`** states the direction. The Y of the profile then follows
+  `up:`. The rule does not apply, and only a rail along ±`up` has no answer. That is an error.
+- **Each case where the rule jumps gets a warning.** One source line that makes rails on both sides of
+  the limit jumps: a param over its range, a clip, or the copies of a layout. The warning names the
+  param and the value (or the two copies), and it gives the line with `up:` to write.
+- **Why a jump and not a smooth rule.** Round the compass, the angle between "Y up" and "as drawn"
+  makes one full turn at each steepness. So no continuous rule gives both. The gradual rule has the
+  fewest bad directions, but it gives each rail between 25° and 50° a roll that nobody wrote.
+
+## Game-engine targets start with smaller textures, and the author can set the size (RATIFIED by Alex 2026-12-29)
+
+Alex: "exports should get a lower texture limit default, but the other thing about game engines is that
+they often have texture quality settings themselves. So a game engine might even want multiple export
+settings. So game engine export probably wants a configurable texture resolution setting."
+
+- A named target of a game engine (`unity`, `unreal`, `godot`) has a lower default limit of the
+  texture size than an export with no target. An export with no target keeps the full detail.
+- The limit is an option of the export, in the CLI and in the IDE, for each target. A value that the
+  author gives wins over the default of the target.
+- The default numbers, the name of the option, and one command that writes more than one quality level
+  are open. An engine makes the smaller levels from the largest one itself, so the plan must say what
+  a second level in the file set gives that the engine does not.
