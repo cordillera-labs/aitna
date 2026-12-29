@@ -335,6 +335,7 @@
     "aitna/gallery/portal_harbor_crane.aitna",
     "aitna/gallery/riven_monolith.aitna",
     "aitna/gallery/spectrum_ring.aitna",
+    "aitna/gallery/stewart_platform.aitna",
     "aitna/gallery/tread_plate.aitna"
   ],
   "blender": [
@@ -679,6 +680,7 @@
     "aitna/gallery/portal_harbor_crane.aitna": "d03e12f04412a634ce473bafaf48477f43ef4d5cf39d18f60859482ddc6272f3",
     "aitna/gallery/riven_monolith.aitna": "73a6121b4754e489cc06c2875eee6c2eba679ab4d1382f43da2633de52c96149",
     "aitna/gallery/spectrum_ring.aitna": "93c4fff73e6020f07ca4e7e3a6b0267d588eda488e818d8c8ce0e3bc45633552",
+    "aitna/gallery/stewart_platform.aitna": "26c455447970064e57bb09c79e3ec751bc461748715194f3ca31adc5597e4229",
     "aitna/gallery/tread_plate.aitna": "808535a8d65937f1a2c66f0050ffa75f794c4b7bc4899c812bf4df090d467e7e"
   },
   "no_shape": [

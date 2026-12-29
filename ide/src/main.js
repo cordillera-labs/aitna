@@ -49,6 +49,8 @@ import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
+import { slideTrack } from "./slide.js";
+import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
@@ -3847,26 +3849,11 @@ function rebuildMountOverlays() {
 // cache serves the second worker) and instantiated twice; the compile worker
 // never runs the mesher, so its memory stays small.
 const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
-let wasmReqId = 0;
-
-function makeWorkerClient(name, timeoutMs) {
-  const c = {
-    name,
-    worker: null,
-    gen: 0,                    // bumps on every (re)spawn — a reply tagged with
-                               // a stale generation is dropped, not resolved
-                               // against the wrong pending map
-    pending: new Map(),        // request id -> { gen, resolve, timer }
-    timeoutMs,
-  };
-  return c;
-}
-
 // 30 s comfortably covers the corpus's slowest sweep/boolean assets with
 // headroom. The compile loop gets a much tighter budget: a check that has not
 // answered in a few seconds is wedged, and the editor must say so.
 const compileClient = makeWorkerClient("compile", 15000);
-const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS);
+const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS, { enabled: !wasmDisabled });
 // The geometry review. It spawns with the first review, and a review that a
 // newer build made stale is stopped by a respawn: it holds no session, so the
 // only cost is one more module load.
@@ -3875,62 +3862,6 @@ const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
 // never holds the worker of the live view.
 const EXPORT_TIMEOUT_MS = 180_000;
 const exportClient = makeWorkerClient("export", EXPORT_TIMEOUT_MS);
-
-function spawnClient(c) {
-  c.gen += 1;
-  const gen = c.gen;
-  const w = new Worker(new URL("./core-worker.js", import.meta.url), { type: "module" });
-  w.onmessage = (ev) => {
-    const msg = ev.data || {};
-    const pending = c.pending.get(msg.id);
-    if (!pending || pending.gen !== gen) return;   // stale — superseded worker
-    c.pending.delete(msg.id);
-    clearTimeout(pending.timer);
-    pending.resolve(msg);
-  };
-  w.onerror = (e) => {
-    console.warn(`aitna ${c.name} worker crashed — respawning:`, e.message || e);
-    respawnClient(c);
-  };
-  c.worker = w;
-}
-
-// Kill the worker (if any), fail every request still waiting on it, then spawn
-// a fresh one. `gen` guards against a reply from the OLD worker racing in after
-// the respawn and resolving the wrong pending entry.
-function respawnClient(c, reason = `${c.name} worker restarted`) {
-  if (c.worker) { try { c.worker.terminate(); } catch { /* already dead */ } }
-  for (const pending of c.pending.values()) {
-    clearTimeout(pending.timer);
-    pending.resolve({ ok: false, error: reason });
-  }
-  c.pending.clear();
-  if (!wasmDisabled || c !== buildClient) spawnClient(c);
-}
-
-// One request. Resolves to the worker's reply — `{ok:true, …}` or
-// `{ok:false, error}` — and NEVER rejects, so every call site handles the
-// failure in one place.
-function callWorker(c, msg, transfer) {
-  if (!c.worker) return Promise.resolve({ ok: false, error: `${c.name} worker not ready` });
-  const id = ++wasmReqId;
-  const gen = c.gen;
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      console.warn(`aitna ${c.name} worker timed out after ${c.timeoutMs}ms — respawning`);
-      // resolves this (and every other pending) request
-      respawnClient(c, `the ${c.name} took more than ${c.timeoutMs / 1000} s and was stopped`);
-    }, c.timeoutMs);
-    c.pending.set(id, { gen, timer, resolve });
-    try {
-      c.worker.postMessage({ id, ...msg }, transfer || []);
-    } catch (e) {
-      clearTimeout(timer);
-      c.pending.delete(id);
-      resolve({ ok: false, error: String(e.message || e) });
-    }
-  });
-}
 
 const coreCheck = (source, path, overlays, styles = "") =>
   callWorker(compileClient, { op: "check", source, path, overlays, styles });
@@ -4891,7 +4822,7 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
     val.textContent = fmt(Number(input.value));
     oninput(Number(input.value));
   });
-  row.append(label, input, val);
+  row.append(label, slideTrack(input), val);
   return { row, input, val };
 }
 

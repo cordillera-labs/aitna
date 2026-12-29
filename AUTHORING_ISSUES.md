@@ -5190,6 +5190,74 @@ of solid slots that `texture_equiv` leaves out, so that a loss of coverage is vi
 
 ---
 
+## AF-192 — the IDE viewport ignores `ease:`, so its motion differs from the export
+
+**Kind:** IDE defect · found while the embeddable viewer was built (2026-12-29) · browser
+
+**STATUS — OPEN, untriaged.** `tick` in `ide/src/main.js` calls `sweepValue(st.meta, st.phase)`
+and passes no `ease`, although `pose.mjs::sweepValue` accepts a function for it. The clip of the
+GLB has the curve (`anim.rs`), so the same model moves in two ways.
+
+Repro: open `iris_hatch` (`animate aperture pingpong period: 4 ease: sine.inOut`) in the IDE.
+The blades move at a constant speed and turn round abruptly. In the exported GLB, and in
+`<aitna-view>`, they start and stop softly. `sensor_tower` and `solar_concentrator` also have an
+`ease:`.
+
+The IR cannot supply the curve today. Its channel record holds the NAME of the head only: for
+`ease: clamp(remap(sine.inOut, -0.1, 1.1), 0, 1)` the wire says `"ease": "clamp"`.
+
+**Proposed fix.** `channel_tracks` samples the domain of the driver evenly. Let it also return the
+evaluated curve of each channel at even phases, and let the IDE interpolate that list as the
+`ease` of `sweepValue`. This changes the tracks envelope and adds to the wasm. `phaseOfValue`
+then needs the inverse of the curve, so that a channel still starts at its rest pose.
+
+---
+
+## AF-242 — a patch of a face passes the checker, and the Rust realizer refuses to thicken it
+
+**Kind:** Rust realizer, checker is silent · found in the minimal examples of the README (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The screen of a console is a patch of the console top with a
+thickness, so I wrote it like that:
+
+```
+s = shape {
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  part pad = (top @ (0.2..0.8, 0.2..0.8)) |> thicken(0.02)
+}
+```
+
+Both checkers accept the file with no diagnostic. The export fails:
+`part failed: pad: "unsupported: Geo::SubSurf"`. The message names a type of the kernel, not
+the text of the author. `attach` of a cube to one point of the patch gives the same form, but
+the author must compute the size of the cube.
+
+**Proposed fix:** realize a patch of a planar face as a sheet. Until then, a checker error that
+names `surf @ (a..b, c..d)` and gives the `attach` form.
+
+---
+
+## AF-243 — the cheatsheet calls the `at:` of a `ring` an axis, and it is a point
+
+**Kind:** docs, wrong · found in the minimal examples of the README (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The `radial` row of the combinator table says: "for a ring in any
+other plane use `place(ring(count:6, radius:2, at:(0,0,1)))`, whose `at:` IS the axis". The `grid`
+row below it calls the same `at:` a POINT. The kernel agrees with the `grid` row.
+`place(ring(count: 4, radius: 1, at: (0, -1, 0))) of { cube(0.1) }` makes a level ring about the
+point `(0, -1, 0)`, not a vertical ring about the Y axis. I followed the `radial` row for the
+cabins of a Ferris wheel, and the cabins lay flat beside the wheel. `AF-10` caused the wrong
+row.
+
+A vertical ring of parts that must stay upright has no short form. `radial … |> rotx(pi / 2)`
+turns the parts too, so I computed the places with `cos` and `sin` of the index.
+
+**Proposed fix:** correct the `radial` row. Then consider an `axis:` for `ring`, whose frames
+turn the layout and not the parts.
+
+---
+
 ## AF-171 — `.front` and `.back` swap when a `double_sided` sheet turns
 
 **Kind:** silent wrong output, both kernels · found in eval round r53, `festival_banner` (2026-12-28)
@@ -5318,6 +5386,8 @@ and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `s
 `smoothmin` keeps the field, and the chain meshes one time at its end. The draft plan
 `2026-12-29-field-sort.md` (not ratified, and not on `main` yet) names the same hidden step.
 
+---
+
 ## AF-193 — a moved `segment` in a `loft` has another wire form in Rust
 
 **Kind:** wire parity · found with the wing of `night_runner` (2026-12-29) · both kernels
@@ -5339,6 +5409,10 @@ m = shape {
 then write the same bytes, and the GLB does not change.
 
 **Proposed fix.** Rust folds the transform into a `segment`, as it does for a `polyline`.
+
+---
+
+
 
 ---
 
