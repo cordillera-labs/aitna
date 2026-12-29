@@ -5463,3 +5463,17 @@ The details below are the implementer's proposal. Alex has not ruled on them.
   in the list. So the rule moves only when a first target can show an animated dimension.
 - **GLB can grow.** A dimension that keeps the topology can become a scale channel or morph
   targets, with a measured error. Then GLB accepts it. A change of topology stays refused.
+
+## A shape that only a simulation can give is out of scope (2026-12-29, Alex)
+
+A crumpled can or a heap of cloth depends on its history: the forces, their order and the
+contacts. Alex ruled that this is the work of a physics engine and not of a modeling language.
+A program denotes a form, and such a form has no statement shorter than the run that made it.
+
+A form with a stated law stays in scope: a catenary, a taut or an elastic thread, a membrane
+between bones. The program states the constraint, and the form follows from it
+([filament plan](agent-plans/2026-08-14-filament-connectors.md),
+[soft-tissue plan](agent-plans/2026-08-14-soft-tissue-envelopes.md), both not ratified).
+
+Aitna can still give a physics engine what it needs, for example the rest length and the
+attachment points of a cable. The engine then does the simulation.
