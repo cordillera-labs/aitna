@@ -36,6 +36,11 @@ MACHINES = {
         "source": "aitna/gallery/planetary_gearbox.aitna", "seconds": 6, "file": {"quality": 66},
         "shot": {"scale": 3.05, "exposure": -0.7, "size": [640, 360], "frames": 60, "part": 0.25,
                  "camera": {"at": [-2.2, -7.4, 7.4], "look": [0, -0.05, 0.2], "lens": 76}}},
+    "stewart-platform": {
+        "source": "aitna/gallery/stewart_platform.aitna", "seconds": 6,
+        "file": {"quality": 60, "whole": True},
+        "shot": {"theme": "dark", "scale": 3.05, "exposure": -0.25, "size": [640, 480], "frames": 72,
+                 "camera": {"at": [-4.4, -8.8, 4.0], "look": [0.05, 0, 1.1], "lens": 78}}},
     "hexapod": {
         "source": "aitna/eval/programs/hexapod.aitna", "seconds": 4, "file": SMALL,
         "shot": {"scale": 1.4, "exposure": -0.4, "size": [640, 480], "frames": 60,
@@ -143,13 +148,15 @@ def sheet(cli, work):
         tile([shot[n, theme] for n in CARS], 4, OUT / f"hypercar-sheet-{theme}.webp", 88)
 
 
-def save_loop(work, name, frames, seconds, quality=80, size=None, to=None):
+def save_loop(work, name, frames, seconds, quality=80, size=None, to=None, whole=False):
     """Write the frames as one loop. `size` makes a smaller file: it scales the frames and
-    lets the encoder search for the smallest form of each one, which takes longer."""
+    lets the encoder search for the smallest form of each one, which takes longer.
+    `whole` stores each frame complete: without it, a still area can keep a block of an old frame."""
     shots = [Image.open(work / f"{name}-{i:03d}.png").convert("RGB") for i in range(frames)]
     if size:
         shots = [shot.resize(size, Image.LANCZOS) for shot in shots]
     shots[0].save(OUT / f"{to or name}.webp", save_all=True, append_images=shots[1:], minimize_size=bool(size),
+                  **({"kmin": 0, "kmax": 1} if whole else {}),
                   duration=round(1000 * seconds / frames), loop=0, quality=quality, method=6)
 
 

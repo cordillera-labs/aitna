@@ -110,24 +110,6 @@ def camera(spec):
     bpy.context.scene.camera = ob
 
 
-def run_on():
-    """A belt that jumps back to its start in the last key interval runs on instead.
-
-    The exporter samples the jump as one fast slide back (AUTHORING_ISSUES AF-112).
-    A row of equal slats looks the same one mark later, so the loop still closes.
-    """
-    for action in bpy.data.actions:
-        for bag in (b for l in action.layers for s in l.strips for b in s.channelbags):
-            for curve in bag.fcurves:
-                keys = curve.keyframe_points
-                if not curve.data_path.endswith("location") or len(keys) < 4:
-                    continue
-                step, last = keys[-2].co.y - keys[-3].co.y, keys[-1].co.y - keys[-2].co.y
-                if abs(last) > 0.05 and last * step < 0 and abs(last) > 5 * abs(step):
-                    keys[-1].co.y = keys[-2].co.y + step
-                    curve.update()
-
-
 def points():
     return [ob.matrix_world @ v.co for ob in bpy.context.scene.objects
             if ob.type == "MESH" and ob.name != "backdrop" for v in ob.data.vertices]
@@ -185,7 +167,6 @@ def render(job):
         scene.render.filepath = job["out"]
         bpy.ops.render.render(write_still=True)
         return
-    run_on()
     # the frames are the loop: the last one is the step before the first
     first, last = (f(a.frame_range[i] for a in bpy.data.actions) for i, f in ((0, min), (1, max)))
     for i in range(job["from"], n, job["step"]):

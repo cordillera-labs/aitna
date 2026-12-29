@@ -8,7 +8,7 @@ the pictures again.
 
 [![Four different hypercars from one Aitna file, two on a light background and two on a dark one](images/hypercars.webp)](hypercar-sheet.md)
 
-[`night_runner.aitna`](../aitna/gallery/night_runner.aitna), 741 lines. A few curves shape
+[`night_runner.aitna`](../aitna/gallery/night_runner.aitna). A few curves shape
 the body, and every panel, lamp and vent follows them. The four cars are the same file with
 different parameters. See the [sheet of 24 cars](hypercar-sheet.md).
 
@@ -20,18 +20,26 @@ different parameters. See the [sheet of 24 cars](hypercar-sheet.md).
 set the machine: the number of planets and the number of their teeth. The combinators make
 every tooth, roller and bolt.
 
+## Stewart platform
+
+![Animation: a steel plate on six legs shifts, turns and tilts, and each leg changes its length and its angles](images/stewart-platform.webp)
+
+[`stewart_platform.aitna`](../aitna/gallery/stewart_platform.aitna). Six sliders give the pose of
+the plate: three shifts and three turns. Each leg finds its own length and its own angles. The
+review found no collision at the poses that it sampled over all six sliders.
+
 ## Six-legged walker
 
 ![Animation: an orange six-legged robot walks on a moving track and turns its head](images/hexapod.webp)
 
-[`hexapod.aitna`](../aitna/eval/programs/hexapod.aitna), 588 lines. One `map` makes the six
+[`hexapod.aitna`](../aitna/eval/programs/hexapod.aitna). One `map` makes the six
 legs. Each leg states where its foot goes, and the joint angles and the rams follow.
 
 ## Iris hatch
 
 ![Animation: curved steel blades turn outward and open a round hole over a lit shaft, then they close again](images/iris-hatch.webp)
 
-[`iris_hatch.aitna`](../aitna/eval/programs/iris_hatch.aitna), 536 lines. One parameter opens
+[`iris_hatch.aitna`](../aitna/eval/programs/iris_hatch.aitna). One parameter opens
 the hatch. It turns the blades, the slotted ring and the actuator together, and the blades
 never meet.
 
@@ -39,7 +47,7 @@ never meet.
 
 ![Animation: a yellow dockside crane moves its grab between a barge and a hopper](images/harbor-crane.webp)
 
-[`portal_harbor_crane.aitna`](../aitna/gallery/portal_harbor_crane.aitna), 797 lines. The
+[`portal_harbor_crane.aitna`](../aitna/gallery/portal_harbor_crane.aitna). The
 author states the path of the load. The boom, the ropes, the winch and the wheels follow
 from it on one clock.
 
@@ -47,7 +55,7 @@ from it on one clock.
 
 ![Animation: a field of mirrors round a tall receiver tower turns with the sun](images/solar-plant.webp)
 
-[`solar_concentrator.aitna`](../aitna/eval/programs/solar_concentrator.aitna), 301 lines. The
+[`solar_concentrator.aitna`](../aitna/eval/programs/solar_concentrator.aitna). The
 file describes one mirror stand. The combinators stamp the field, and each copy aims itself
 at the receiver.
 
@@ -55,14 +63,14 @@ at the receiver.
 
 ![Animation: a white and orange mast with a platform, a ladder and a turning radar](images/sensor-tower.webp)
 
-[`sensor_tower.aitna`](../aitna/eval/programs/sensor_tower.aitna), 398 lines. The radar, the
+[`sensor_tower.aitna`](../aitna/eval/programs/sensor_tower.aitna). The radar, the
 wind gauge and the camera head move on their own clocks.
 
 ## Maintenance gantry
 
 ![A black and orange post with a long boom that carries a worker's cage](images/maintenance-gantry.webp)
 
-[`maintenance_gantry.aitna`](../aitna/eval/programs/maintenance_gantry.aitna), 213 lines. One
+[`maintenance_gantry.aitna`](../aitna/eval/programs/maintenance_gantry.aitna). One
 parameter raises the boom. The ram, the tie rod and the cage follow it, so the floor of the
 cage stays level.
 
@@ -70,15 +78,14 @@ cage stays level.
 
 ![A green desk lamp on two steel arms with a counterweight, with its cable and plug](images/work-lamp.webp)
 
-[`work_lamp.aitna`](../aitna/eval/programs/work_lamp.aitna), 137 lines. One parameter
+[`work_lamp.aitna`](../aitna/eval/programs/work_lamp.aitna). One parameter
 folds the arms, and the shade keeps its aim on the desk.
 
 ## Chipped fire extinguisher
 
 ![A red fire extinguisher on a wall bracket. Its paint is chipped to bare metal](images/chipped-fire-extinguisher.webp)
 
-[`chipped_fire_extinguisher.aitna`](../aitna/eval/programs/chipped_fire_extinguisher.aitna), 76
-lines. One mask takes the paint off: it drives the colour, the metal and the roughness.
+[`chipped_fire_extinguisher.aitna`](../aitna/eval/programs/chipped_fire_extinguisher.aitna). One mask takes the paint off: it drives the colour, the metal and the roughness.
 
 ## Parts library
 
