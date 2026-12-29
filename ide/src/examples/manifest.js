@@ -22,7 +22,7 @@ export const EXAMPLE_CAPTIONS = {
   "gyro_gimbal.aitna": "Three rings swept along exact circles, each with a flow charge racing it.",
   "planetary_gearbox.aitna": "One page: choose a planet count and a tooth count, and involute gears, bearings and bolts follow.",
   "hexapod.aitna": "A six-legged walker: one clock, six legs from one expression, and the leg solves its joints and its rams from the path of the foot.",
-  "solar_concentrator.aitna": "One sun-angle drive optically aims a nested, indexed field of live heliostat rigs.",
+  "solar_concentrator.aitna": "A solar plant: one sun-angle drive aims a nested, indexed field of faceted heliostats at a glowing receiver.",
   "spectrum_ring.aitna": "Animated per-copy scale sends a wave around eighteen bars.",
   "gear_spinner_beacon.aitna": "Two joints, three kinds of motion, periods chosen to seam at 4.8 s.",
   "hazard_bollard.aitna": "The materials slot: a surface on a body, a seam-correct uv chart, a channel-valued roughness.",

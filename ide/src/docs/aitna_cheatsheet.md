@@ -1727,6 +1727,9 @@ asset = shape {
   with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same
   target: `part knob = button(…)`, then `finish knob.cap with:red`. Materials ride the
   objects, so animation (a slide-depress on the cap) composes for free.
+  - A face of every copy, in one line: `finish (planar(normal:(0,0,1)) on bank) with:glass`
+    paints that face of EACH part of each copy, in the copy's own frame. `… on bank.cap` paints
+    the other parts too (AF-108).
   - **Scope:** the materials a sub-shape's `finish` names must be in ITS scope — define
     them **inside the sub-shape**, or as **file-level `let`s** (top-level, outside any
     `shape {}` — those are visible to every shape). A *composing* shape's internal `let`s
@@ -2128,7 +2131,8 @@ W-NAME-CONST); pick another name.
 Scalar functions (all return a number, usable in any coordinate/size expression):
 `sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil`. (`mod(x, n)`
 = x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no
-infix `%`.) `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
+infix `%`.) `min` and `max` take exactly TWO values: a third one is dropped with no
+diagnostic (AF-100), so write `max(max(a, b), c)`. `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
 integer-ish work: `Index` is a KIND, not an integer type, so an ordinal is an exact
 whole number in the ordinary numeric tower (DECISIONS.md). There is no `trunc` — it
 equals `floor` on a non-negative ordinal and DISAGREES on the negatives you actually

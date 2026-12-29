@@ -520,7 +520,7 @@ try {
   await page.evaluate(() => window.__ideTest.openFile("example:solar_concentrator.aitna"));
   await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "solar_concentrator",
     null, { timeout: 60000 });
-  await page.waitForFunction(() => window.__ideTest.getMeshParts().length >= 152,
+  await page.waitForFunction(() => window.__ideTest.getMeshParts().length >= 113,
     null, { timeout: 120000 });
   await delay(500);
   const solarBefore = await page.evaluate(() => {
@@ -572,13 +572,13 @@ try {
         const center = mesh.geometry.boundingBox.getCenter(mesh.position.clone())
           .applyMatrix4(mesh.matrix);
         maxRadius = Math.max(maxRadius, Math.hypot(center.x, center.y));
-        maxHeightError = Math.max(maxHeightError, Math.abs(center.z - 0.62));
+        maxHeightError = Math.max(maxHeightError, Math.abs(center.z - 0.59));
       }
     }
     return { dof: first ? window.__ide.dofs[first] : null, maxRadius, maxHeightError };
   });
-  if (solarBefore.joints !== 72 || solarBefore.fanout !== 72) {
-    fail(`Solar Concentrator rig fan-out is ${solarBefore.joints}/${solarBefore.fanout}, expected 72/72`);
+  if (solarBefore.joints !== 75 || solarBefore.fanout !== 75) {
+    fail(`Solar Concentrator rig fan-out is ${solarBefore.joints}/${solarBefore.fanout}, expected 75/75 (36 heliostats of two joints, three rams)`);
   }
   if (solarBefore.dof == null || solarAfter.dof == null
       || Math.abs(solarAfter.dof - solarBefore.dof) < 1e-4) {
@@ -587,10 +587,10 @@ try {
   if (solarBefore.maxBoundsError > 1e-5) {
     fail(`reflector material primitive kept stale bounds (${solarBefore.maxBoundsError})`);
   }
-  if (solarAfter.maxRadius > 4.7 || solarAfter.maxHeightError > 0.02) {
+  if (solarAfter.maxRadius > 5.6 || solarAfter.maxHeightError > 0.05) {
     fail(`posed heliostats left their pivots (${solarAfter.maxRadius}, ${solarAfter.maxHeightError})`);
   }
-  ok("a single drive animates 72 seated joints across a nested indexed heliostat field");
+  ok("a single drive animates 75 seated joints across a nested indexed heliostat field");
 
   // ---- geometry-channel animation realizes over time ----------------------
   // Spectrum Ring's `drive` has no joint track: it changes the bars' actual
