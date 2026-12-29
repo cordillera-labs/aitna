@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "armour",
+    "body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/clad_reactor_pod.aitna",
+  "shape": "clad_reactor_pod",
+  "tier": "mechanism"
+}

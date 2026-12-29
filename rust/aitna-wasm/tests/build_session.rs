@@ -54,7 +54,7 @@ fn same(label: &str, src: &str, path: &str, params: &str, overlays: &str, profil
     let old_tracks = aitna_wasm::channel_tracks(src, path, params, overlays, 24)
         .unwrap_or_else(|_| panic!("{label}: channel_tracks threw"));
     let old =
-        aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone());
+        aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone(), Some(r#"{"preview": true}"#.into()));
 
     let mut s = aitna_wasm::BuildSession::new(src, path, params, overlays);
     let ir = s
@@ -148,7 +148,7 @@ fn same_after_steps(label: &str, src: &str, path: &str, overlays: &str) {
         let of = |s: &&Value| s["stage"] == "evaluate";
         stages.expect("stages").iter().find(of).expect("evaluate")["calls"].as_u64().unwrap()
     };
-    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None);
+    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None, Some(r#"{"preview": true}"#.into()));
     let old_tracks = aitna_wasm::channel_tracks(src, path, "", overlays, 24).unwrap();
     let mut s = aitna_wasm::BuildSession::new(src, path, "", overlays);
     s.ir_wire().unwrap();
@@ -192,6 +192,51 @@ fn the_motion_steps_change_no_byte() {
     // refusals: a parse error, and a compile error
     same_after_steps("parse", "shape {", "x.aitna", "{}");
     same_after_steps("compile", "x = shape {\n  param p = 1\n  part a = cube((q, 1, 1))\n  animate p loop\n}\n", "x.aitna", "{}");
+}
+
+/// The live view draws a line between two samples of a track, so a jump of a joint needs
+/// two samples of its own (AF-112). The search for them runs after the clip.
+#[test]
+fn the_tracks_get_two_samples_at_a_jump() {
+    let design = |dof: &str, mesh: &str| {
+        format!(
+            "d = shape {{\n  param a: angle in 0..tau = 0\n  part belt = cube({mesh})\n  \
+             let rail: Path = segment((0, 0, 0), (0, 1, 0))\n  \
+             joint s = slide belt to:rail -> x = {dof}\n  animate a loop period: 4\n}}\n"
+        )
+    };
+    let table = |s: &mut aitna_wasm::BuildSession| {
+        let t: Value = serde_json::from_str(&s.channel_tracks(24).unwrap()).unwrap();
+        let of = |v: &Value| -> Vec<f64> {
+            v.as_array().expect("a row").iter().map(|x| x.as_f64().unwrap()).collect()
+        };
+        let a = &t["channels"]["a"];
+        (of(&a["values"]), of(&a["joints"]["s"]))
+    };
+    // The second mesh reads the clock too, so each value needs a compile of its own.
+    for (mesh, most) in [("0.1", 6), ("0.1 + a / 100", 80)] {
+        let mut s = aitna_wasm::BuildSession::new(&design("mod(a / tau + 0.3, 1)", mesh), "d.aitna", "", "{}");
+        s.ir_wire().unwrap();
+        while !s.motion_step().is_empty() {}
+        let (before, _) = table(&mut s);
+        assert_eq!(before.len(), 24);
+        let mut steps = 0;
+        while !s.jump_step().is_empty() {
+            steps += 1;
+        }
+        assert!((1..=most).contains(&steps), "{mesh}: {steps} steps");
+        let (values, dofs) = table(&mut s);
+        assert_eq!(values.len(), 26, "{mesh}");
+        assert!(values.windows(2).all(|w| w[0] < w[1]), "{mesh}: the values rise");
+        let i = (0..25).find(|&i| dofs[i + 1] < dofs[i]).expect("a jump");
+        assert!((dofs[i] - 1.0).abs() < 1e-5 && dofs[i + 1].abs() < 1e-5, "{mesh}: {} {}", dofs[i], dofs[i + 1]);
+        assert!((values[i] / std::f64::consts::TAU - 0.7).abs() < 1e-5, "{mesh}: {}", values[i]);
+    }
+    // a motion with no jump keeps its table
+    let mut s = aitna_wasm::BuildSession::new(&design("a / tau", "0.1"), "d.aitna", "", "{}");
+    s.ir_wire().unwrap();
+    while !s.jump_step().is_empty() {}
+    assert_eq!(table(&mut s).0.len(), 24);
 }
 
 /// A clock that moves a joint AND a mesh needs one compile for each value, and each
@@ -243,7 +288,7 @@ fn a_texture_bake_matches() {
 fn a_staged_bake_is_the_one_call_bake() {
     let name = "eval__programs__tex_patterns_probe.aitna";
     let src = corpus(name);
-    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None);
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()));
 
     // Stages in order, one of them twice.
     let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
@@ -278,8 +323,7 @@ fn a_staged_bake_is_the_one_call_bake() {
         "",
         "{}",
         None,
-        Some("three".to_string()),
-    );
+        Some("three".to_string()), Some(r#"{"preview": true}"#.into()));
     let three = s.bake_finish(Some("three".to_string()));
     assert_eq!(three.glb(), other.glb(), "a plan for another profile");
 }
@@ -289,7 +333,7 @@ fn a_staged_bake_is_the_one_call_bake() {
 fn a_staged_bake_reports_a_refusal() {
     let mut s = aitna_wasm::BuildSession::new("shape {", "x.aitna", "", "{}");
     assert_eq!(s.bake_begin(None), 0);
-    let old = aitna_wasm::realize_glb_with_overlays("shape {", "x.aitna", "", "{}", None, None);
+    let old = aitna_wasm::realize_glb_with_overlays("shape {", "x.aitna", "", "{}", None, None, Some(r#"{"preview": true}"#.into()));
     assert_eq!(s.bake_finish(None).review(), old.review());
 }
 
@@ -329,7 +373,7 @@ fn an_untextured_asset_is_final_at_the_mesh_stage() {
         mesh.is_final(),
         "no slot needs a raster, so the mesh stage is the full GLB"
     );
-    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None);
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()));
     assert_eq!(mesh.glb(), old.glb());
 }
 
@@ -414,11 +458,11 @@ fn refusals_match() {
     // test cannot make: `JsError::new` calls into JavaScript.)
     let src = "s = shape {\n  part body = cube(0.1)\n}\n";
     let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "not json", "{}");
-    let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "not json", "{}", None, None);
+    let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "not json", "{}", None, None, Some(r#"{"preview": true}"#.into()));
     assert_eq!(s.realize_full(None).review(), old.review());
     // An unknown profile.
     let old =
-        aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()));
+        aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()), Some(r#"{"preview": true}"#.into()));
     let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "", "{}");
     assert_eq!(s.realize_full(Some("nope".into())).review(), old.review());
 }
@@ -547,7 +591,7 @@ fn a_cached_array_keeps_the_materials_of_its_copies() {
                param w: distance in 0.05..1 = 0.2\n  \
                part bank = linear(count: n, offset: (1, 0, 0)) of { cube(0.2) }\n  \
                part keel = hull([disc(0.2), disc(0.1) |> move((0, 0, w))]) |> move((0, 1, 0))\n  \
-               finish bank with:[material(base_color: (1, 0, 0)), material(base_color: (0, 0, 1))]\n}\n";
+               finish bank with:[material(base_colour: (1, 0, 0)), material(base_colour: (0, 0, 1))]\n}\n";
     let first = first_frame(src, "x.aitna", "");
     assert_eq!(first.2, (0, 2));
     let prims = glb_json(&first.0)["meshes"][0]["primitives"].as_array().unwrap().len();

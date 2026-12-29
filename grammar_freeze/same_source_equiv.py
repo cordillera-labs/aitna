@@ -120,6 +120,11 @@ PROBES = {
     # and three words, so the RD reference raised E-PARSE on a line-initial `∖`
     # while grammar_peg.py and rust/aitna-core/src/lexer.rs already accepted it —
     # a same-source RD-vs-{PEG,RUST} parse divergence this probe pins shut.
+    # A clause operand carries no clauses and no `@` of its own (GRAMMAR_SPEC, `operand`). The
+    # RD reference gave the `of { … }` to the path, so the copies had no body (AF-210).
+    'clause_after_clause': 's = shape {\n  part a = linear(count: 2) along rail of { cube(1) }\n}\n',
+    'clause_after_from': 's = shape {\n  part a = faces from cutter on plate\n}\n',
+    'at_after_clause': 's = shape {\n  part a = sweep(p) along rail @ 0.5\n}\n',
     'lead_continuation_setops': 's = shape {\n  let a: Solid = cube(1)\n'
                                  '    ∪ sphere(0.4)\n'
                                  '  let b: Solid = a\n'

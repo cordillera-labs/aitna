@@ -125,6 +125,19 @@ def test_geo_codec():
 # --------------------------------------------------------------------------- #
 #  2. asset wire round-trip                                                    #
 # --------------------------------------------------------------------------- #
+def test_made_word_is_known():
+    """A reader that dropped the word of `made` would paint the whole operand."""
+    with open(os.path.join(HERE, "golden", "ir_wire_postfreeze",
+                           "made_faces_probe.ir.json"), encoding="utf-8") as f:
+        wire = f.read()
+    ir.asset_from_json(json.loads(wire))
+    try:
+        ir.asset_from_json(json.loads(wire.replace('"made": "bevel"', '"made": "weld"')))
+        _check("a reader refuses an unknown `made`", False)
+    except ValueError as e:
+        _check("a reader refuses an unknown `made`", "`made: weld`" in str(e), str(e))
+
+
 def test_asset_roundtrip():
     for fname, shape in FIXTURES:
         sd, nodes, bdir = _compile(fname, shape)
@@ -1596,6 +1609,14 @@ def test_material_identity_tokens():
                "  finish b with:material(base_colour: (1, 0, 0))\n}\n")
     _check("mid: identical arguments, two tokens", got[0][1] != got[1][1], got)
 
+    # (5) A part has ONE value, so a part that reuses it shares its material, and the
+    #     order of the two statements does not count (AF-201).
+    unit = ("unit = shape {\n  part a = cube(1)\n"
+            "  finish a with:material(base_colour: (1, 0, 0))\n}\n")
+    for body in ("  part p = unit()\n  part q = p\n", "  part q = p\n  part p = unit()\n"):
+        got = mids(unit + "probe = shape {\n" + body + "}\n")
+        _check("mid: a reused part, one token", len(got) == 2 and got[0][1] == got[1][1], got)
+
     # (3) A BINDER-FREE `mirror` evaluates its body ONCE, so both sides carry the
     #     one material; (4) an INDEXED stamper evaluates per copy and does not.
     sub = ("unit = shape {\n"
@@ -1835,7 +1856,7 @@ p = shape {
     _check("provenance: a nested call has its own identity",
            ids["c"] & ids["a"] == shared, ids)
     _check("provenance: a let has one identity, whoever reads it first",
-           len(shared) == 1, shared)
+           len(shared) == len(G.owned_ids(1)), shared)   # its faces, and those made on them
 
 
 def test_instance_records_are_opt_in():
@@ -1978,7 +1999,7 @@ def test_version_gate():
 
 
 def main():
-    for t in (test_geo_codec, test_asset_roundtrip, test_projection_purity,
+    for t in (test_geo_codec, test_asset_roundtrip, test_made_word_is_known, test_projection_purity,
               test_completeness, test_stable_ids, test_source_refs,
               test_mount_source_refs,
               test_face_named_port_mount,

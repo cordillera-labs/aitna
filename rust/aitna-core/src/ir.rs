@@ -548,6 +548,11 @@ impl AssetIR {
         }
         for f in &ir.finishes {
             require_known_tex_ops(f)?;
+            // a reader that dropped the word would paint the whole operand
+            let made = f.pointer("/target/2/made").unwrap_or(&Value::Null);
+            if !made.is_null() && !crate::select::MADE_BY.iter().any(|w| made == w) {
+                return Err(format!("from_wire: this reader does not know `made: {made}`"));
+            }
         }
         Ok(ir)
     }

@@ -99,7 +99,8 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
                 let (got, compiles) = a.sampled(param, &values);
                 assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
                 let refused = dof_only(body, &prog, &[param.as_str()]).err();
-                if compiles == 1 {
+                // The first value can fail, before a refused param asks for the second.
+                if compiles == 1 && !(got.is_err() && refused.is_some()) {
                     assert_eq!(refused, None, "{}::{name} at {param}", path.display());
                     reused += 1;
                 } else {
@@ -145,7 +146,7 @@ fn the_bake_of_tower_crane_runs_one_compile_per_coupled_channel() {
     let base = Params::new();
     let ir = compile_static_with_params("tower_crane", body, &src, None, &base, &prog, path.parent(), &r).unwrap();
     let (clip, t) = collect(native_clock, || {
-        aitna_core::anim::bake_clip("tower_crane", body, &src, None, &base, &prog, path.parent(), &r, &ir, 24)
+        aitna_core::anim::bake_clip("tower_crane", body, &src, None, &base, &prog, path.parent(), &r, &ir, aitna_core::anim::PREVIEW_KEYS)
     });
     assert!(clip.unwrap().animates());
     assert_eq!(t.stage_calls(Stage::Evaluate), 2);

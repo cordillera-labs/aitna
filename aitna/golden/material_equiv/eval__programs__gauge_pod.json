@@ -31,8 +31,8 @@
     "gauge__housing_body": {
       "slots": [
         {
-          "area": 0.0383889477,
-          "area_fraction": 0.936699049,
+          "area": 0.026163783,
+          "area_fraction": 0.638402252,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -71,8 +71,8 @@
           }
         },
         {
-          "area": 0.00153828146,
-          "area_fraction": 0.0375344172,
+          "area": 0.0137634462,
+          "area_fraction": 0.335831215,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,

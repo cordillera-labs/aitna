@@ -27,8 +27,11 @@ use crate::curve;
 use crate::geo::{line_pieces, Geo, Piece};
 use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
-use crate::mat4::Mat4;
+use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
+use crate::signatures::{call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
+    word_error, WITH_STRUT,
+};
 use crate::vocab;
 
 /// One `emboss`/`engrave` graft: wrap the owner part's geo in `Op(op, host, mesh)`
@@ -284,18 +287,40 @@ pub enum Val {
 }
 
 impl Val {
+    /// What this value is, in the author's words, for a message.
+    pub(crate) fn noun(&self) -> &'static str {
+        match self {
+            Val::Num(_) => "a number",
+            Val::Vec(v) if v.len() == 2 => "a pair of numbers",
+            Val::Vec(_) => "a vector",
+            Val::Str(_) => "a text",
+            Val::Mark(_) => "a mark on a surface",
+            Val::Frame { .. } => "a Frame",
+            Val::FrameSet(_) => "a FrameSet",
+            Val::Axis { .. } => "an Axis",
+            Val::Geo(g) => match &**g {
+                Geo::Path { .. } | Geo::Edges { .. } => "a Path",
+                Geo::MaterialDef { .. } => "a Material",
+                Geo::TextureDef { .. } | Geo::TexOp { .. } => "a Texture",
+                Geo::Group { .. } => "a Group",
+                g if is_surface_value(g) || crate::loft::is_region(g) => "a Surface",
+                _ => "a Solid",
+            },
+        }
+    }
+
     /// Coerce to a scalar (reference `float(val)`; a 1-vector is not a scalar).
     fn as_f64(&self) -> Result<f64, String> {
         match self {
             Val::Num(n) => Ok(n.f()),
-            _ => Err(format!("expected a number, got {self:?}")),
+            _ => Err(format!("expected a number, got {}", self.noun())),
         }
     }
     /// Coerce to a value-layer scalar, exact when it is exact.
     pub(crate) fn as_num(&self) -> Result<Num, String> {
         match self {
             Val::Num(n) => Ok(n.clone()),
-            _ => Err(format!("expected a number, got {self:?}")),
+            _ => Err(format!("expected a number, got {}", self.noun())),
         }
     }
     /// `_v3` (STRICT — ratified DECISIONS.md 2026-07-29, "strict vector arity"):
@@ -314,7 +339,7 @@ impl Val {
             Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
             Val::Vec(t) => Err(format!("a vector has exactly 3 components — got {}", t.len())),
             Val::Frame { origin, .. } => Ok(*origin),
-            _ => Err(format!("expected a vector, got {self:?}")),
+            _ => Err(format!("expected a vector, got {}", self.noun())),
         }
     }
     /// `_v3x` (`evaluator.py`): [`Val::v3`] with each EXACT component kept
@@ -336,7 +361,7 @@ impl Val {
     pub fn geo(self) -> Result<Geo, String> {
         match self {
             Val::Geo(g) => Ok(*g),
-            other => Err(format!("expected geometry, got {other:?}")),
+            other => Err(format!("expected geometry, got {}", other.noun())),
         }
     }
 }
@@ -521,14 +546,15 @@ pub(crate) const AXIS_ARG_MSG: &str =
     "axis(…) needs a straight line — a `segment(a, b)` or a direction `(x, y, z)`";
 
 /// `evaluator.py::STRUT_ARG_MSG`.
-const STRUT_ARG_MSG: &str =
-    "strut(…) reads its member from `box(t)` or `cyl(r, t)` — a parameter does not hold one";
+const ONE_EDGE: &str = "`@ lo..hi` takes a part of an EDGE of a solid, one time \
+                        (`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)";
 
 /// Is `err` the refusal of an argument that a site cannot read? The reference raises
 /// each of these with the same text, so the compile drops the part and records a skip
 /// row, as the reference does.
 pub(crate) fn is_argument_refusal(err: &str) -> bool {
-    err == STRUT_ARG_MSG
+    err.contains("`strut` takes the word ")
+        || err.contains(WITH_STRUT)
         || err == AXIS_ARG_MSG
         || err.contains("(…) needs a plane — ")
         || err.contains(": `on` needs a face selector, ")
@@ -1319,6 +1345,13 @@ impl<'a> Env<'a> {
         named: &[(String, Expr)],
     ) -> Result<Vec<Val>, String> {
         let off = usize::from(subject.is_some());
+        let names: Vec<&str> = decl.params.iter().map(|(p, _)| p.as_str()).collect();
+        let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
+        let (npos, params, named_keys) = (pos.len() + off, &names[..], &given[..]);
+        let call = UserCall { kind: "fn", name, params, npos, named: named_keys, ..Default::default() };
+        if let Some(msg) = fn_args_error(&call) {
+            return Err(format!("E-ARG: {msg}"));
+        }
         let mut args: Vec<Val> = Vec::with_capacity(decl.params.len());
         for (i, (pname, _ann)) in decl.params.iter().enumerate() {
             // a parameter named after a head that receives a fn is callable in the
@@ -1409,7 +1442,8 @@ impl<'a> Env<'a> {
 
     /// The memo's facts and key of a call, `None` when the memo does not hold it.
     fn memo_key(&mut self, decl: &FnDecl, args: &[Val]) -> Option<(Rc<fn_memo::FnFacts>, fn_memo::Key)> {
-        if self.memo.mode == fn_memo::Mode::Off || self.local_fns > 0 {
+        // a kept result makes no notes
+        if self.memo.mode == fn_memo::Mode::Off || self.local_fns > 0 || crate::branch::recording() {
             return None;
         }
         let facts = self.memo_facts(decl)?;
@@ -1676,6 +1710,12 @@ impl<'a> Env<'a> {
         match &e.kind {
             ExprKind::Num(s) => Ok(Val::Num(self.literal(s, LitUnit::Plain)?)),
             ExprKind::Str(s) => Ok(Val::Str(s.clone())),
+            // ∅ is the empty group: the identity of ∪, and a part with no geometry
+            ExprKind::Empty(_) => Ok(Val::Geo(Box::new(Geo::Group {
+                items: vec![],
+                rig: None,
+                stamps: vec![],
+            }))),
             ExprKind::Name(id) => self.lookup(id),
             ExprKind::Vec(items) => {
                 let mut out = Vec::with_capacity(items.len());
@@ -1685,6 +1725,12 @@ impl<'a> Env<'a> {
                 Ok(Val::Vec(NumVec::from_nums(out)))
             }
             ExprKind::Unary(op, x) => {
+                if let ("∂", ExprKind::Vec(items)) = (op.as_str(), &x.kind) {
+                    // `boundary(a, b)`
+                    if let Some(msg) = signature_error("boundary", items.len(), &[], &[]) {
+                        return Err(format!("E-ARG: {msg}"));
+                    }
+                }
                 if let ExprKind::Num(s) = &x.kind {
                     match op.as_str() {
                         "°" => return Ok(Val::Num(self.literal(s, LitUnit::Degrees)?)),
@@ -1721,6 +1767,7 @@ impl<'a> Env<'a> {
                                 vec: None,
                                 other: None,
                                 index: None,
+                                span: None,
                             })))
                         }
                         other => Ok(other),
@@ -1736,21 +1783,16 @@ impl<'a> Env<'a> {
                 Ok(Val::Vec(NumVec::from_nums(vec![self.eval(lo)?.as_num()?, self.eval(hi)?.as_num()?])))
             }
             ExprKind::Pipe(l, r) => {
-                // `[a, b, c] |> loft()`: a list is no value, so it is read here
-                if let (ExprKind::List(items), ExprKind::Call { head, pos, named }) = (&l.kind, &r.kind) {
-                    if pos.is_empty() && matches!(&head.kind, ExprKind::Name(h) if h == "loft") {
-                        return self.loft_through(items, named);
-                    }
+                let rhs = match &r.kind {
+                    ExprKind::Clause { head, .. } => head,
+                    _ => r,
+                };
+                if clause_head_name(rhs).is_some_and(|h| POSE_HEADS.contains(&h)) {
+                    let subj = self.eval(l)?;
+                    return self.apply_transform(subj, r);
                 }
-                // `a |> hull(b)` is `hull(a, b)`, and `a` can be a list
-                if let ExprKind::Call { head, pos, named } = &r.kind {
-                    if matches!(&head.kind, ExprKind::Name(h) if h == "hull") {
-                        let operands: Vec<_> = std::iter::once(&**l).chain(pos).collect();
-                        return self.eval_hull(&operands, named);
-                    }
-                }
-                let subj = self.eval(l)?;
-                self.apply_transform(subj, r)
+                // `x |> f(a)` is `f(x, a)`
+                self.eval(&piped_call(l, r).ok_or("pipe rhs must be a transform call")?)
             }
             ExprKind::Call { head, pos, named } => {
                 // `alias.member(…)` — an IMPORTED `fn`, called like a local
@@ -1789,7 +1831,16 @@ impl<'a> Env<'a> {
             ExprKind::At(base, coord) => self.eval_at(base, coord),
             // A trailing relation clause. The static geo subset only consumes
             // `<selector> on <solid>` → a `SurfaceSel` mount value.
-            ExprKind::Clause { word, head, arg } => self.eval_clause(word, head, arg),
+            // `<layout> on S` with no body is the FrameSet of its seats, for `place`
+            ExprKind::Clause { word, .. }
+                if word == "on" && crate::compile::chart_mount_of(e).is_some() =>
+            {
+                let mut skips = Vec::new();
+                let mats = crate::compile::combinator_stamps(e, self, &mut skips)?;
+                self.skips.append(&mut skips);
+                Ok(Val::FrameSet(mats))
+            }
+            ExprKind::Clause { .. } => self.eval_clause(e),
             // A parameterless `{ … result … }` is a BLOCK BODY (the reference parses
             // it as `A.Block`, evaluated by `_ev_Block`) — the shape a `fn f() = {…}`
             // body takes here, since `fn_stmt` parses its body with plain `expr()`.
@@ -1851,9 +1902,20 @@ impl<'a> Env<'a> {
                         return Ok(Val::Vec(NumVec::from(origin.to_vec())));
                     }
                 }
-                Err(format!("cannot evaluate {:?}", e.kind))
+                match (self.eval(base)?, member.as_str()) {
+                    // a component of a point or a vector, exact when it is exact
+                    (Val::Vec(v), "x" | "y" | "z") if v.len() == 3 => {
+                        let i = usize::from(member.as_bytes()[0] - b'x');
+                        Ok(Val::Num(v.nums()[i].clone()))
+                    }
+                    // a named side of a surface (§3.8)
+                    (Val::Geo(g), "front" | "back") if is_surface_value(&g) => {
+                        Ok(Val::Geo(Box::new(Geo::SideRef { base: Some(g), side: member.clone() })))
+                    }
+                    _ => Err(format!("cannot evaluate member access '.{member}'")),
+                }
             }
-            other => Err(format!("cannot evaluate {other:?}")),
+            _ => Err(format!("{} is not a value in this position", crate::sem::phrase(e))),
         }
     }
 
@@ -1931,7 +1993,7 @@ impl<'a> Env<'a> {
                     return make_frame_num(&c, &[Num::int(0), Num::int(0), Num::int(1)], None);
                 }
                 return Err(
-                    "`@ centroid`/`@ axis` on a non-geo value is outside the chart slice".into(),
+                    "`@ center` and `@ axis` need geometry before the `@`".into(),
                 );
             }
         }
@@ -1989,8 +2051,47 @@ impl<'a> Env<'a> {
                 }
             }
         }
+        // `edge @ lo..hi` — a part of an edge of a solid. The range can have a name.
+        let node = self.follow(coord).0;
+        let (is_vec, is_range) =
+            (matches!(node.kind, ExprKind::Vec(_)), matches!(node.kind, ExprKind::Range(..)));
+        if let Val::Geo(g) = &baseval {
+            if let Geo::Edges { child, by, vec, other, index, span } = &**g {
+                let part = match self.eval(coord)? {
+                    Val::Vec(v) if !is_vec && v.len() == 2 => [v[0], v[1]],
+                    _ => {
+                        return Err("`edge @ t` as a POINT is not built: only the mesh knows where \
+                                    the edge is. A range is a selector, `edge @ 0.3..0.7`; for a \
+                                    point use a face, `top @ (u, v)`"
+                            .into())
+                    }
+                };
+                let [lo, hi] = part;
+                if span.is_some() {
+                    return Err(ONE_EDGE.into());
+                }
+                if !(0.0 <= lo && lo < hi && hi <= 1.0) {
+                    return Err(format!(
+                        "`@ {lo}..{hi}` of an edge: the range goes up, inside 0..1"
+                    ));
+                }
+                return Ok(Val::Geo(Box::new(Geo::Edges {
+                    child: child.clone(),
+                    by: by.clone(),
+                    vec: *vec,
+                    other: other.clone(),
+                    index: *index,
+                    span: Some(part),
+                })));
+            }
+            if is_range {
+                return Err(ONE_EDGE.into());
+            }
+        }
         Err(format!(
-            "`@` on this value is outside the flat-chart slice: {baseval:?}"
+            "`@` with a coordinate needs a Surface or a Path before it, and this is {}. For a \
+             face of a solid write `(planar(normal: (0, 0, 1)) on s) @ (u, v)`",
+            baseval.noun()
         ))
     }
 
@@ -2507,16 +2608,29 @@ impl<'a> Env<'a> {
 
     /// A trailing relation clause. `<planar|cylindrical|conical|spherical|tubular>
     /// on <solid>` → a `SurfaceSel` mount value (`_surface_sel`, `evaluator.py:897`).
-    fn eval_clause(&mut self, word: &str, head: &Expr, arg: &Expr) -> Result<Val, String> {
+    fn eval_clause(&mut self, e: &Expr) -> Result<Val, String> {
+        check_signature(e, 0)?;
+        let ExprKind::Clause { word, head, arg } = &e.kind else { return self.eval(e) };
+        let word = word.as_str();
+        // `panel(s, rows: 2) on f` is `s |> panel(rows: 2) on f`
+        if let ExprKind::Call { head: h, pos, named } = &head.kind {
+            if !pos.is_empty() && matches!(&h.kind, ExprKind::Name(h) if POSE_HEADS.contains(&h.as_str())) {
+                let subj = self.eval(&pos[0])?;
+                let (h, pos, named) = (h.clone(), pos[1..].to_vec(), named.clone());
+                let call = ExprKind::Call { head: h, pos, named }.spanned(head.span);
+                let (word, head, arg) = (word.to_string(), Box::new(call), Box::new(arg.as_ref().clone()));
+                let call = ExprKind::Clause { word, head, arg }.spanned(e.span);
+                return self.apply_transform(subj, &call);
+            }
+        }
         // `sweep(profile) along <rail>` → a `Sweep` surface/solid value
         // (`_call_sweep`, `evaluator.py:1569`). The rail is a `Path` (`arc`/
         // `polyline`); a non-Path rail (a `circle`/`rect` filled prim) takes its
         // RIM as the loop (`_geo_path_pts`), matching the reference.
         if word == "along" {
-            if let ExprKind::Call { head: h, pos, .. } = &head.kind {
-                if head_name(h)? == "sweep" && !pos.is_empty() {
-                    check_operands("sweep", pos.len())?;
-                    let profile = self.eval(&pos[0])?.geo()?;
+            if let ExprKind::Call { head: h, pos, named } = &head.kind {
+                if head_name(h)? == "sweep" {
+                    let profile = self.parg(pos, named, 0, "profile")?.geo()?;
                     let rail_val = self.eval(arg)?.geo()?;
                     let rail = match rail_val {
                         Geo::Path { .. } => rail_val,
@@ -2640,7 +2754,7 @@ impl<'a> Env<'a> {
                 // `disc r on <face>` / `quad w h on <face>` (§3.9) → a charted MARK
                 // (`_charted_mark`): the profile embedded in the host chart, anchored
                 // at the chart centre (an outer `@ (u,v)` moves it — see `eval_at`).
-                Some(mk @ ("disc" | "quad")) => {
+                Some(mk @ ("disc" | "quad" | "square")) => {
                     let prim = self.eval(head)?.geo()?;
                     let (w, h, r) = match &prim {
                         Geo::Prim { params, .. } if mk == "disc" => {
@@ -2656,7 +2770,7 @@ impl<'a> Env<'a> {
                     };
                     let host = self.eval(arg)?.geo()?;
                     return Ok(Val::Mark(Box::new(Mark {
-                        kind: mk.to_string(),
+                        kind: if mk == "disc" { "disc" } else { "quad" }.to_string(),
                         w,
                         h,
                         r,
@@ -2701,20 +2815,17 @@ impl<'a> Env<'a> {
                 })));
             }
         }
-        Err(format!("unsupported clause `{word}` in the static geo subset"))
+        Err(format!(
+            "`{} {word} …` has no meaning in this position",
+            crate::sem::render_expr(head)
+        ))
     }
 
     /// `_call_connect` (`evaluator.py:1610`): span one strut per index-paired frame
     /// between two `FrameSet`s → a rig-less `Group` of posed member prims.
     ///
-    /// The member spec is read STRUCTURALLY off the `with` operand (through its
-    /// names, [`Env::follow`]), never evaluated:
-    /// it counts only when it is `strut(<call>…)` — i.e. `w.pos[0]` is itself a
-    /// CALL. `strut box 0.10` parses as `strut(box, 0.10)` (two positionals, the
-    /// first a bare `Name`), so it hits neither branch and the defaults
-    /// (`box`, `0.08`) stand — a quirk of the reference that is load-bearing wire
-    /// data. Only `strut (box 0.10)` — `pos[0] = box(0.10)` — actually sets them,
-    /// and then the thickness is the spec's LAST positional.
+    /// The member is read off the `with` operand through its names ([`Env::follow`]):
+    /// `strut(box, t)` or `strut(cyl, t)`, a profile WORD and a thickness.
     fn eval_connect(&mut self, pos: &[Expr], with_arg: Option<&Expr>) -> Result<Val, String> {
         let a = self.eval(&pos[0])?;
         let b = self.eval(&pos[1])?;
@@ -2724,24 +2835,25 @@ impl<'a> Env<'a> {
         let (mut shape, mut thick) = ("box", 0.08);
         if let Some(w) = with_arg {
             let (w, at) = self.follow(w);
-            if let ExprKind::Call { head, pos: wpos, .. } = &w.kind {
-                if matches!(&head.kind, ExprKind::Name(n) if n == "strut") && !wpos.is_empty() {
-                    let (spec, at) = self.follow_from(Written::Ast(&wpos[0]), at);
-                    if matches!(&spec.kind, ExprKind::Name(id) if self.locals.get(id).is_some()) {
-                        // a value has no profile word, and the default member would
-                        // be silent
-                        return Err(STRUT_ARG_MSG.into());
-                    }
-                    if let ExprKind::Call { head: sh, pos: spos, .. } = &spec.kind {
-                        shape = match &sh.kind {
-                            ExprKind::Name(n) if n == "cyl" => "cyl",
-                            _ => "box",
-                        };
-                        if let Some(last) = spos.last() {
-                            thick = self.eval_in(at, last)?.as_f64()?;
-                        }
-                    }
+            let (wpos, wnamed) = match call_parts(&w) {
+                Some((h, pos, named, _)) if matches!(&h.kind, ExprKind::Name(n) if n == "strut") => {
+                    (pos, named)
                 }
+                _ => return Err(format!("E-ARG: {WITH_STRUT}")),
+            };
+            if let Some(msg) = signature_error("strut", wpos.len(), wnamed, &[]) {
+                return Err(format!("E-ARG: {msg}"));
+            }
+            let size = wpos.get(1).or(wnamed.first().map(|(_, e)| e));
+            if let Some(msg) = strut_error(&wpos[0]) {
+                return Err(format!("E-ARG: {msg}"));
+            }
+            shape = match &wpos[0].kind {
+                ExprKind::Name(id) if id == "cyl" => "cyl",
+                _ => "box",
+            };
+            if let Some(t) = size {
+                thick = self.eval_in(at, t)?.as_f64()?;
             }
         }
         // `zip` stops at the shorter FrameSet.
@@ -2784,6 +2896,49 @@ impl<'a> Env<'a> {
         Err(format!(
             "{head}: `on` needs a face selector, e.g. `planar(normal: (0, 0, 1)) on s`"
         ))
+    }
+
+    /// `_xf_inset`: a framed plate on the subject's AABB face, four raised bars around a
+    /// plate that stands at 0.4 of their depth. `size:` defaults to 0.8 of the face.
+    fn xf_inset(
+        &mut self,
+        subj: Val,
+        named: &[(String, Expr)],
+        on: Option<&Expr>,
+    ) -> Result<Val, String> {
+        let normal = self.selector_normal("inset", on)?;
+        let Val::Geo(g) = subj else { return Ok(subj) };
+        let Some((axis, sign, plane, (u, v), lo, hi)) = face_rect(&g, normal) else {
+            return Ok(Val::Geo(g));
+        };
+        let size = match named.iter().find(|(k, _)| k == "size") {
+            Some((_, e)) => match self.eval(e)? {
+                Val::Vec(s) if s.len() >= 3 => {
+                    return Err("`inset`'s `size:` is a 2-D rect (w, h) on the face — a 3-tuple \
+                                has no third axis to price; give `size:(w, h)`"
+                        .into())
+                }
+                Val::Vec(s) if s.len() == 2 => Some((s[0], s[1])),
+                _ => None,
+            },
+            None => None,
+        };
+        let (w, h) = size.unwrap_or(((hi[u] - lo[u]) * 0.8, (hi[v] - lo[v]) * 0.8));
+        let bd = self.named_num(named, "border", 0.05)?.min(w / 2.0 - 1e-3).min(h / 2.0 - 1e-3);
+        let depth = self.named_num(named, "depth", 0.04)?;
+        let (cu, cv) = ((lo[u] + hi[u]) / 2.0, (lo[v] + hi[v]) / 2.0);
+        let (u0, u1, v0, v1) = (cu - w / 2.0, cu + w / 2.0, cv - h / 2.0, cv + h / 2.0);
+        let bar = |a, b, c, d, top| face_box(axis, u, v, a, b, c, d, plane, top);
+        let top = plane + sign * depth;
+        let items = vec![
+            *g,
+            bar(u0, u1, v0, v0 + bd, top),
+            bar(u0, u1, v1 - bd, v1, top),
+            bar(u0, u0 + bd, v0 + bd, v1 - bd, top),
+            bar(u1 - bd, u1, v0 + bd, v1 - bd, top),
+            bar(u0 + bd, u1 - bd, v0 + bd, v1 - bd, plane + sign * depth * 0.4),
+        ];
+        Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
     }
 
     /// `_xf_panel` (`evaluator.py:1896`): raised panels tiling the subject's AABB
@@ -2941,6 +3096,9 @@ impl<'a> Env<'a> {
         charted: bool,
         arg: &Expr,
     ) -> Result<Val, String> {
+        if layout == "chain" {
+            return self.eval_raw_chain(head, arg);
+        }
         // ---- the `of` body: a `{ … }` closure, or an `[a, b, …]` cycle ----
         let body = match &arg.kind {
             // The body is the closure's whole BLOCK: `_stamp`'s `self.eval(closure.body)`
@@ -2966,18 +3124,15 @@ impl<'a> Env<'a> {
                 ))
             }
         };
-        // `_call_map` (`evaluator.py:3097`) dispatches on its first arg: a NUMBER is
-        // the indexed replicator (`_frames_for`'s identity frames); a Group/list/faces
-        // is the element-wise functional map (`_map_over`), a different construct
-        // entirely. Only the indexed tier is ported — refuse the other loudly.
+        // `_call_map` dispatches on its first arg: a NUMBER is the indexed replicator
+        // (`_frames_for`'s identity frames), and a collection is the element-wise map.
         if layout == "map" {
-            if let ExprKind::Call { pos, .. } = &head.kind {
-                if let Some(p0) = pos.first() {
-                    if !matches!(self.eval(p0)?, Val::Num(_)) {
-                        return Err(
-                            "functional `map <collection> of { x -> … }` is not ported".into()
-                        );
-                    }
+            if let (ExprKind::Call { pos, .. }, StampBody::Closure(params, blk)) =
+                (&head.kind, &body)
+            {
+                if let Some(elems) = pos.first().map(|p| self.map_elements(p)).transpose()?.flatten()
+                {
+                    return self.map_over(elems, params, blk);
                 }
             }
         }
@@ -3067,8 +3222,8 @@ impl<'a> Env<'a> {
             if let Val::Geo(g) = &val {
                 if matches!(g.as_ref(), Geo::Group { rig: Some(_), .. }) {
                     return Err(
-                        "a RIGGED stamp body (a jointed sub-shape copy) is not ported to the \
-                         Rust IR — the rigged branch of `_stamp_frames` is a later slice"
+                        "an array of a jointed shape must be the whole value of its part: put \
+                         the transform on the shape inside the array"
                             .into(),
                     );
                 }
@@ -3084,7 +3239,7 @@ impl<'a> Env<'a> {
                     &std::collections::BTreeMap::new(),
                 ));
             }
-            let m = if frame_placed { Mat4::IDENT } else { f.clone() };
+            let m = if frame_placed { Mat4::ident() } else { f.clone() };
             crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
             let item = apply_mat_place(val, m, true).geo()?;
             total += item.copies();
@@ -3099,6 +3254,123 @@ impl<'a> Env<'a> {
             rig: None,
             stamps: vec![],
         })))
+    }
+
+    /// `_map_elements`: the values that an element-wise `map` visits, or `None` for a
+    /// NUMBER (the indexed replicator) and for a `FrameSet` (the domain of `place`).
+    fn map_elements(&mut self, arg: &Expr) -> Result<Option<Vec<Val>>, String> {
+        let (node, at) = self.follow(arg);
+        if let ExprKind::List(items) = &node.kind {
+            return items.iter().map(|e| self.eval_in(at, e)).collect::<Result<_, _>>().map(Some);
+        }
+        match self.eval(arg)? {
+            Val::Num(_) | Val::FrameSet(_) => Ok(None),
+            Val::Geo(g) => {
+                let node = |g: Geo| Val::Geo(Box::new(g));
+                match &*g {
+                    Geo::Group { items, rig: None, .. } => {
+                        Ok(Some(items.iter().cloned().map(node).collect()))
+                    }
+                    Geo::Group { .. } => Err("`map` over a jointed instance is not built: map \
+                                              over a `group([…])` of its solids"
+                        .into()),
+                    // one deferred node for each face or path: the count is a
+                    // measurement of the built solid, in the order that `edges.rs` states
+                    Geo::Faces { child, normal, .. } => {
+                        let one = |k: usize| Geo::Faces {
+                            child: child.clone(),
+                            index: k.into(),
+                            normal: normal.clone(),
+                            cut: Value::Null,
+                        };
+                        let n = crate::edges::face_count(&g)?;
+                        Ok(Some((0..n).map(|k| node(one(k))).collect()))
+                    }
+                    Geo::Edges { child, by, vec, other, span, .. } => {
+                        let one = |k: usize| Geo::Edges {
+                            child: child.clone(),
+                            by: by.clone(),
+                            vec: *vec,
+                            other: other.clone(),
+                            index: Some(k as i64),
+                            span: *span,
+                        };
+                        let n = crate::edges::edges_paths(&g, &Mat4::IDENT)?.len();
+                        Ok(Some((0..n).map(|k| node(one(k))).collect()))
+                    }
+                    _ => Ok(None),
+                }
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// `_map_over`: the body once for each element, with the binder bound to the VALUE.
+    /// The body places its own result, so there is no pose.
+    fn map_over(
+        &mut self,
+        elems: Vec<Val>,
+        params: &[(String, Option<String>)],
+        body: &crate::ast::Block,
+    ) -> Result<Val, String> {
+        let mut items = Vec::with_capacity(elems.len());
+        for elem in elems {
+            let mut scope = Frame::default();
+            if let Some((name, _)) = params.first() {
+                scope.insert(name.clone(), elem);
+            }
+            self.locals.push(scope);
+            let v = self.eval_block(body);
+            self.locals.pop();
+            items.push(v?.geo()?);
+        }
+        Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
+    }
+
+    /// `_call_chain`, the NON-RIGGED branch: each copy stands on the measured top of the
+    /// one before it, along +Z. The result is a plain `Group`. The rigged branch is
+    /// `compile::harvest_comb_level`.
+    fn eval_raw_chain(&mut self, head: &Expr, arg: &Expr) -> Result<Val, String> {
+        let ExprKind::Closure { params, body } = &arg.kind else {
+            return Err("'chain' needs an `of {...}` block".into());
+        };
+        let count = crate::compile::call_arg(head, 0, "count", 0.0, self)?.round_ties_even() as i64;
+        vocab::check_copies("chain", &[count])?;
+        let gap = crate::compile::call_arg(head, usize::MAX, "gap", 0.0, self)?;
+        let rec_file = crate::instance_records::current_file();
+        let first = params.get(..1).unwrap_or(&[]);
+        let (mut items, mut total, mut top) = (Vec::new(), 0, 0.0f64);
+        for idx in 0..count.max(0) {
+            let mut prov = match &rec_file {
+                Some(file) => {
+                    crate::compile::record_provider(head, first, idx, file, count as usize, false)
+                }
+                None => Default::default(),
+            };
+            prov.frame = None; // the pose follows the measured body
+            let _rec_copy = crate::instance_records::copy_scope(idx, prov);
+            let mut scope = Frame::default();
+            for (name, _) in first {
+                scope.insert(name.clone(), Val::Num(Num::int(idx)));
+            }
+            self.locals.push(scope);
+            let val = self.eval_block(body);
+            self.locals.pop();
+            let geo = val?.geo()?;
+            if matches!(geo, Geo::Group { rig: Some(_), .. }) {
+                return Err("a chain of a jointed sub-shape must be the whole value of its \
+                            part: put the transform on the part, not on the chain"
+                    .into());
+            }
+            total += geo.copies();
+            vocab::check_nested_copies("chain", total)?;
+            let (lo, hi) = crate::geom::geo_aabb(&geo).map_or((0.0, 0.0), |(a, b)| (a[2], b[2]));
+            let m = Mat4::translate([0.0, 0.0, top - lo]);
+            crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
+            items.push(apply_mat_place(Val::Geo(Box::new(geo)), m, true).geo()?);
+            top += (hi - lo) + gap;
+        }
+        Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
     }
 
     /// `_eval_closure_body_at` (`evaluator.py:3003`) generalized over both `of`
@@ -3367,7 +3639,7 @@ impl<'a> Env<'a> {
                 Self::flatten_geo(*g, out);
                 Ok(())
             }
-            other => Err(format!("expected geometry, got {other:?}")),
+            other => Err(format!("expected geometry, got {}", other.noun())),
         }
     }
 
@@ -3441,7 +3713,11 @@ impl<'a> Env<'a> {
     pub(crate) fn mirror_mat(&mut self, head: &Expr) -> Result<Mat4, String> {
         let named = clause_head_named(head);
         let mut reflect: Option<Mat4> = None;
-        if let Some((_, e)) = named.iter().find(|(k, _)| k == "axis") {
+        let plane = match &head.kind {
+            ExprKind::Call { pos, .. } => pos.first(),
+            _ => None,
+        };
+        if let Some(e) = named.iter().find(|(k, _)| k == "axis").map(|(_, e)| e).or(plane) {
             if let ExprKind::Name(a) = &e.kind {
                 // the diagonal scale of integers: exact
                 let d = |x: i64, y: i64, z: i64| Mat4::scale_n(&[Num::int(x), Num::int(y), Num::int(z)]);
@@ -3704,13 +3980,10 @@ impl<'a> Env<'a> {
                     vec: None,
                     other: Some(Box::new(b)),
                     index: None,
+                    span: None,
                 })));
             }
-            return Ok(Val::Geo(Box::new(Geo::Op {
-                op: name.to_string(),
-                a: Some(Box::new(a)),
-                b: Some(Box::new(b)),
-            })));
+            return Ok(Val::Geo(Box::new(self::boolean(name, a, b))));
         }
         // scalar/vector arithmetic (num_or_vec)
         let a = self.eval(l)?;
@@ -3744,6 +4017,7 @@ impl<'a> Env<'a> {
             };
             use std::cmp::Ordering::*;
             let c = x.cmp_num(y);
+            crate::branch::note(|| c.map_or(2.0, |c| c as i8 as f64));
             let t = match op {
                 "<" => c == Some(Less),
                 ">" => c == Some(Greater),
@@ -3828,6 +4102,40 @@ impl<'a> Env<'a> {
         }
     }
 
+    /// The gate for an expression that the build reads and does not evaluate (an `ease:` curve, a
+    /// `finish` target): E-ARG for a call in it that its signature does not allow.
+    pub(crate) fn check_calls(&self, e: &Expr) -> Result<(), String> {
+        self.check_piped(e, 0)
+    }
+
+    fn check_piped(&self, e: &Expr, piped: usize) -> Result<(), String> {
+        match &e.kind {
+            ExprKind::Pipe(l, r) => {
+                self.check_piped(l, 0)?;
+                self.check_piped(r, 1)?;
+                // the subject is an operand, so the call form shows a list beside another one
+                return match &piped_call(l, r).map(|c| c.kind) {
+                    Some(ExprKind::Call { head, pos, .. }) => match &head.kind {
+                        ExprKind::Name(h) if self.maybe_fn(h).is_none() => refuse_list_beside(h, pos),
+                        _ => Ok(()),
+                    },
+                    _ => Ok(()),
+                };
+            }
+            ExprKind::At(l, _) | ExprKind::Field(l, _) => return self.check_piped(l, 0),
+            ExprKind::Clause { word, arg, .. } if word != "from" => self.check_piped(arg, 0)?,
+            _ => {}
+        }
+        let Some((head, pos, _, words)) = call_parts(e) else { return Ok(()) };
+        if matches!(&e.kind, ExprKind::Name(_)) && piped == 0 && words.is_empty() {
+            return Ok(()); // a value
+        }
+        if !matches!(&head.kind, ExprKind::Name(h) if self.maybe_fn(h).is_some()) {
+            check_signature(e, piped)?;
+        }
+        pos.iter().try_for_each(|p| self.check_piped(p, 0))
+    }
+
     pub(crate) fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
         // A trailing clause on the pipe RHS (`x |> panel on <face> rows:…`) is ONE
         // `A.Call` in the reference, with the operand hung on `clause_expr[word]`;
@@ -3848,8 +4156,15 @@ impl<'a> Env<'a> {
         // before the transform arms below run the builtin and hide a callable
         // binding of the same name (E-SHADOW-HEAD)
         self.refuse_callable_shadow(head)?;
-        check_operands(head, crate::sem::operand_count(head, pos.len() + 1, named))?;
-        check_transform_arity(head, pos.len())?;
+        check_signature(right, 1)?;
+        // the checker does not know the sort of a closure binder (AF-221)
+        if let (true, Val::Num(_) | Val::Vec(_)) = (
+            matches!(head, "move" | "rotx" | "roty" | "rotz" | "rotate" | "scale" | "align"),
+            &subj,
+        ) {
+            let noun = if matches!(subj, Val::Num(_)) { "a number" } else { "a Vec" };
+            return Err(format!("E-SORT: {}", crate::sem::transform_subject_error(head, noun)));
+        }
         match head {
             // `move`/`rot*`/`rotate`/`scale` keep exact parameters exact (the IR
             // 6.0 switch ON): the matrix carries its chain (`W-ZFIGHT` Part 2).
@@ -3906,22 +4221,36 @@ impl<'a> Env<'a> {
                 // value → selective, width from `radius:` (alias `fillet:`); a scalar
                 // → the global width. With NO positional at all the width still comes
                 // from `radius:`, so `bevel radius:0.03` is not silently 0.02.
-                let (sel, w) = match pos.first() {
-                    None => (None, self.named_num(named, "radius", 0.02)?),
-                    Some(e) => match self.eval(e)? {
-                        Val::Geo(g) if matches!(*g, Geo::Edges { .. }) => {
-                            let fillet = self.named_num(named, "fillet", 0.02)?;
-                            (Some(g), self.named_num(named, "radius", fillet)?)
-                        }
-                        v => (None, v.as_f64()?),
-                    },
+                let size = named.iter().find(|(k, _)| k == "radius" || k == "fillet");
+                let size = size.map(|(_, e)| self.eval(e)?.as_f64()).transpose()?;
+                let mut picked = Vec::new();
+                let (sel, w) = match pos.first().map(|e| self.eval(e)).transpose()? {
+                    None => (None, size.unwrap_or(0.02)),
+                    Some(Val::Geo(g)) if crate::edges::edge_set(&g, &mut picked) && !picked.is_empty() => {
+                        let sel = Box::new(match picked.len() {
+                            1 => picked.remove(0),
+                            _ => Geo::Group { items: picked, rig: None, stamps: Vec::new() },
+                        });
+                        (Some(sel), size.unwrap_or(0.02))
+                    }
+                    Some(Val::Geo(_)) => {
+                        return Err(format!(
+                            "`{head}` cuts the edges of a solid: its selector is an edge \
+                             `(∂ a) ∩ (∂ b)`, `edges(s, …)`, `∂ face`, or a `group` of them"
+                        ))
+                    }
+                    Some(_) if size.is_some() => {
+                        return Err(format!("E-ARG: {}", two_sizes(head)));
+                    }
+                    Some(v) => (None, v.as_f64()?),
                 };
-                // Cut count: `bevel` is a chamfer (1 flat cut default); `round` a
-                // fillet (multi-segment). `segments:`/`cuts:` overrides either.
+                // A `bevel` is one flat cut, or `segments:` (`cuts:`) flat cuts. A `round`
+                // is an arc, and it takes no count: the checker refuses one.
+                let count = |k: &str| head == "bevel" && (k == "segments" || k == "cuts");
                 let default_seg: i64 = if head == "bevel" { 1 } else { 4 };
                 let segments = match named
                     .iter()
-                    .find(|(k, _)| k == "segments" || k == "cuts")
+                    .find(|(k, _)| count(k))
                     .map(|(_, e)| e)
                 {
                     Some(e) => (self.eval(e)?.as_f64()?.round_ties_even() as i64).max(1),
@@ -3943,42 +4272,7 @@ impl<'a> Env<'a> {
                     child: Some(Box::new(subj)),
                     sel,
                     segments,
-                })))
-            }
-            "extrude" => {
-                let h = self.eval(&pos[0])?.as_num()?;
-                Ok(Val::Geo(Box::new(extrude_geo(subj.geo()?, &h))))
-            }
-            // `|> thicken t?` (`_build_piped`, evaluator.py:2071): an Extrude with a
-            // sheet-metal DEFAULT thickness — unlike `extrude`, the arg is optional.
-            "thicken" => {
-                let t = if pos.is_empty() {
-                    Num::from(0.04)
-                } else {
-                    self.eval(&pos[0])?.as_num()?
-                };
-                Ok(Val::Geo(Box::new(extrude_geo(subj.geo()?, &t))))
-            }
-            // `|> shell t?` (`_xf_shell`, evaluator.py:2046 / `_build_piped`:2074) —
-            // hollow a solid to a wall; `t` defaults to 0.04.
-            "shell" => {
-                let t = if pos.is_empty() {
-                    0.04
-                } else {
-                    self.eval(&pos[0])?.as_f64()?
-                };
-                Ok(Val::Geo(Box::new(Geo::Shell {
-                    child: Some(Box::new(subj.geo()?)),
-                    thickness: t,
-                })))
-            }
-            // `a |> bridge b` (`_build_piped` bridge, evaluator.py:2084): the piped
-            // subject is the first solid.
-            "bridge" => {
-                let b = self.eval(arg(pos, 0, head)?)?.geo()?;
-                Ok(Val::Geo(Box::new(Geo::Bridge {
-                    a: Some(Box::new(subj.geo()?)),
-                    b: Some(Box::new(b)),
+                    faces: (head == "bevel" && segments > 1).then_some(crate::geo::CutFaces::Flat),
                 })))
             }
             // `|> panel on <face> …` (`_xf_panel`, evaluator.py:1896) — raised panels
@@ -3986,6 +4280,7 @@ impl<'a> Env<'a> {
             // first item is the untouched subject and whose rest are additive box /
             // extruded-polygon prims. No boolean, no realizer hook.
             "panel" => self.xf_panel(subj, named, on),
+            "inset" => self.xf_inset(subj, named, on),
             // `|> fracture dist: count: nx: ny: nz: gap: seed:` (`_xf_fracture`,
             // evaluator.py:1938) — destructively split a solid into a Group of
             // fragment solids. PIPE-ONLY: there is no `_call_fracture`.
@@ -4020,70 +4315,6 @@ impl<'a> Env<'a> {
                     seed: self.named_num(named, "seed", 0.0)?,
                 })))
             }
-            // `|> double_sided` (`_xf_double_sided`, evaluator.py:728) — marks a
-            // one-sided surface as two-sided. Geometrically a PASSTHROUGH: it must
-            // emit NO node, or the wire grows a wrapper the reference never writes.
-            "double_sided" => Ok(subj),
-            // `profile |> revolve(angle?)` (`_build_piped` revolve): angle defaults
-            // to τ (a full revolution). Same fold as the call form.
-            "revolve" => {
-                let angle = if pos.is_empty() {
-                    full_turn()
-                } else {
-                    self.eval(&pos[0])?.as_num()?
-                };
-                Ok(Val::Geo(Box::new(revolve_or_fold(subj.geo()?, &angle))))
-            }
-            // `x |> offset d` (`_xf_offset`, evaluator.py:2050) — grow/shrink a solid
-            // by a uniform distance; `d` defaults to 0.0 when omitted. A REAL `_xf_`,
-            // so it wins over both a same-named user fn and the piped-build path.
-            "offset" => {
-                let d = if pos.is_empty() {
-                    0.0
-                } else {
-                    self.eval(&pos[0])?.as_f64()?
-                };
-                Ok(Val::Geo(Box::new(Geo::Offset {
-                    child: Some(Box::new(subj.geo()?)),
-                    distance: d,
-                })))
-            }
-            // `a |> smoothmin b k:` (`_build_piped` smoothmin, evaluator.py:2079):
-            // the piped subject is operand `a`. `k` is read as
-            // `float(named(call, "k", 0.05) or 0.05)` — the `or` is LOAD-BEARING, it
-            // sends an explicit `k:0` to the 0.05 default too (unlike `weld`'s
-            // `fillet:`, whose default IS 0.0, so there the `or` is invisible).
-            "smoothmin" => {
-                let k = self.smin_k(named)?;
-                let b = self.eval(arg(pos, 0, head)?)?.geo()?;
-                Ok(Val::Geo(Box::new(Geo::Smin {
-                    a: Some(Box::new(subj.geo()?)),
-                    b: Some(Box::new(b)),
-                    k,
-                })))
-            }
-            // `x |> weld fillet:r` (`_call_weld_value`, evaluator.py:3343): the piped
-            // subject IS the bundle — the call's own positionals are ignored, unlike
-            // the `weld a b …` call form. Flattening still applies, so
-            // `(radial … of {…}) |> weld` folds the copies in place. `fuse` is NOT
-            // accepted here: the reference's piped-build allow-list
-            // (`evaluator.py:1652`) names `weld` only, so `x |> fuse` is an
-            // "unsupported transform" there and must stay one here.
-            "weld" => {
-                let mut items: Vec<Geo> = Vec::new();
-                Self::flatten_val(subj, &mut items)?;
-                let fillet = self.named_num(named, "fillet", 0.0)?;
-                Ok(Val::Geo(Box::new(Geo::Weld { items, fillet })))
-            }
-            // `a |> loft(b)` (`_build_piped` loft): the piped subject is profile a.
-            "loft" => {
-                check_loft_args(pos.len() + 1, None, named)?;
-                let b = self.eval(&pos[0])?.geo()?;
-                Ok(Val::Geo(Box::new(Geo::Loft {
-                    a: Some(Box::new(subj.geo()?)),
-                    b: Some(Box::new(b)),
-                })))
-            }
             // `align <frame>` (`_xf_align`, evaluator.py:2003): the GEOMETRIC half of
             // `attach` — pose the subject AT a frame (local +Z → the frame normal,
             // origin → the frame origin) as a pure Mat4 baked into the part. NO
@@ -4114,23 +4345,7 @@ impl<'a> Env<'a> {
                 let mat = frame_mat(origin, normal, up, right).matmul(&frame_inv(src.0, src.1, src.2, src.3));
                 Ok(apply_mat(subj, mat))
             }
-            // A user fn used in a pipe (`apply_transform`, evaluator.py:1645): the
-            // subject becomes positional arg 0. The reference checks the `_xf_*`
-            // transforms first and the fn only after — matched here by testing it in
-            // the fallthrough arm. The order no longer decides anything: a user fn
-            // named after a transform or build head (`fn extrude`) is refused
-            // above (E-SHADOW-HEAD), so a fn reaches this arm under its own name.
-            other => {
-                if let Some(decl) = self.maybe_fn(other) {
-                    return self.call_user_fn(other, &decl, Some(subj), pos, named);
-                }
-                // the texture heads read their subject first (`t |> smoothstep(lo,
-                // hi)`, plan step 2): the pipe is the call with the subject inserted
-                if matches!(other, "mix" | "smoothstep" | "clamp" | "remap") {
-                    return self.tex_head(other, subj, pos, named);
-                }
-                Err(format!("unsupported transform '{other}'"))
-            }
+            other => Err(format!("unsupported transform '{other}'")),
         }
     }
 
@@ -4193,6 +4408,7 @@ impl<'a> Env<'a> {
             vec,
             other: None,
             index: None,
+            span: None,
         })))
     }
 
@@ -4204,6 +4420,12 @@ impl<'a> Env<'a> {
             return self.eval(e);
         }
         Err(format!("missing argument '{name}'"))
+    }
+
+    /// [`Env::parg`] of an operand that the call can leave out.
+    fn opt_arg(&mut self, pos: &[Expr], named: &[(String, Expr)], i: usize, name: &str) -> Result<Option<Val>, String> {
+        let given = i < pos.len() || named.iter().any(|(k, _)| k == name);
+        given.then(|| self.parg(pos, named, i, name)).transpose()
     }
 
     fn eval_call(
@@ -4228,7 +4450,10 @@ impl<'a> Env<'a> {
         // A prim's params hold the lowering of each value; with the IR 6.0
         // switch ON, each exact param also rides in `$x` (`Env._prim`).
         let prim = |kind: &str, ps: Vec<(&str, P)>| Ok(Val::Geo(Box::new(prim_geo(kind, ps))));
-        check_operands(head, crate::sem::operand_count(head, pos.len(), named))?;
+        if let Some(msg) = signature_error(head, pos.len(), named, &[]).or_else(|| word_error(head, named)) {
+            return Err(format!("E-ARG: {msg}"));
+        }
+        refuse_list_beside(head, pos)?;
         match head {
             "cube" => {
                 let a = self.parg(pos, named, 0, "size")?;
@@ -4261,11 +4486,11 @@ impl<'a> Env<'a> {
                 prim("cyl", vec![("r", P::S(r)), ("h", P::S(h))])
             }
             "cone" => {
-                let r0 = self.parg(pos, named, 0, "r_base")?.as_num()?;
+                let r0 = self.parg(pos, named, 0, "radius_base")?.as_num()?;
                 let h = self.parg(pos, named, 1, "height")?.as_num()?;
-                let r1 = match self.parg(pos, named, 2, "r_top") {
-                    Ok(v) => v.as_num()?,
-                    Err(_) => Num::int(0),
+                let r1 = match self.opt_arg(pos, named, 2, "radius_top")? {
+                    Some(v) => v.as_num()?,
+                    None => Num::int(0),
                 };
                 prim("cone", vec![("r0", P::S(r0)), ("r1", P::S(r1)), ("h", P::S(h))])
             }
@@ -4292,13 +4517,13 @@ impl<'a> Env<'a> {
             // to 0 / τ (`std::f64::consts::TAU` is bit-identical to `2*math.pi`).
             "sector" => {
                 let r = self.parg(pos, named, 0, "radius")?.as_num()?;
-                let a0 = match self.parg(pos, named, 1, "a0") {
-                    Ok(v) => v.as_num()?,
-                    Err(_) => Num::int(0),
+                let a0 = match self.opt_arg(pos, named, 1, "a0")? {
+                    Some(v) => v.as_num()?,
+                    None => Num::int(0),
                 };
-                let a1 = match self.parg(pos, named, 2, "a1") {
-                    Ok(v) => v.as_num()?,
-                    Err(_) => full_turn(),
+                let a1 = match self.opt_arg(pos, named, 2, "a1")? {
+                    Some(v) => v.as_num()?,
+                    None => full_turn(),
                 };
                 prim("sector", vec![("r", P::S(r)), ("a0", P::A(a0)), ("a1", P::A(a1))])
             }
@@ -4338,7 +4563,7 @@ impl<'a> Env<'a> {
                     let (x, y) = match &v {
                         Val::Vec(t) if t.len() >= 2 => (t.num(0), t.num(1)),
                         other => {
-                            return Err(format!("polygon point must be (x,y[,z]), got {other:?}"))
+                            return Err(format!("a polygon point is (x, y) or (x, y, z), and this is {}", other.noun()))
                         }
                     };
                     pts.push(vec![x, y, Num::int(0)]);
@@ -4428,7 +4653,7 @@ impl<'a> Env<'a> {
                 })))
             }
             // `catmull [p0, p1, …]` — the SMOOTH sibling of `polyline`: a uniform
-            // Catmull-Rom spline THROUGH the control points, endpoint-doubled
+            // Catmull-Rom spline THROUGH the control points; a closed list is a smooth loop
             // (`_call_catmull`, `evaluator.py:1517`). The reference delegates the
             // math to `pathmath.catmull_rom` so the checker reasons about the SAME
             // curve the realizer builds; this delegates to the port of that
@@ -4532,23 +4757,23 @@ impl<'a> Env<'a> {
             // `quad w h?` — a filled planar rectangle (`_call_quad`); `h` defaults
             // to `w`. A mountable flat Surface prim.
             "quad" => {
-                let w = self.parg(pos, named, 0, "w")?.as_num()?;
-                let h = match self.parg(pos, named, 1, "h") {
-                    Ok(v) => v.as_num()?,
-                    Err(_) => w.clone(),
+                let w = self.parg(pos, named, 0, "width")?.as_num()?;
+                let h = match self.opt_arg(pos, named, 1, "height")? {
+                    Some(v) => v.as_num()?,
+                    None => w.clone(),
                 };
                 prim("quad", vec![("w", P::S(w)), ("h", P::S(h))])
             }
             // `rect w h?` — a closed rectangular OUTLINE (a Path); `quad` is the
             // filled sibling (`_call_rect`, `evaluator.py:882`). `h` is the
-            // `?`-optional second param (`vocab.PRIM_PARAMS["rect"] = ["w", "h?"]`)
+            // `?`-optional second param (`vocab.SIGNATURES`)
             // and defaults to `w` (a square). Five literal corners, the last
             // repeating the first — no trig, no summation, so no float risk.
             "rect" => {
-                let w = self.parg(pos, named, 0, "w")?.as_f64()?;
-                let h = match self.parg(pos, named, 1, "h") {
-                    Ok(v) => v.as_f64()?,
-                    Err(_) => w,
+                let w = self.parg(pos, named, 0, "width")?.as_f64()?;
+                let h = match self.opt_arg(pos, named, 1, "height")? {
+                    Some(v) => v.as_f64()?,
+                    None => w,
                 };
                 let (w, h) = (w / 2.0, h / 2.0);
                 let pts = json!([
@@ -4575,11 +4800,10 @@ impl<'a> Env<'a> {
             // Routes through `_revolve_or_fold` (a centered axis-symmetric flat
             // disc/annulus/sector folds to its swept flat region).
             "revolve" => {
-                let prof = self.parg(pos, named, 0, "profile")?.geo()?;
-                let angle = if pos.len() > 1 {
-                    self.eval(&pos[1])?.as_num()?
-                } else {
-                    full_turn()
+                let prof = self.eval(arg(pos, 0, "revolve")?)?.geo()?;
+                let angle = match self.opt_arg(pos, named, 1, "angle")? {
+                    Some(v) => v.as_num()?,
+                    None => full_turn(),
                 };
                 Ok(Val::Geo(Box::new(revolve_or_fold(prof, &angle))))
             }
@@ -4598,38 +4822,60 @@ impl<'a> Env<'a> {
                 })))
             }
             "hull" => self.eval_hull(&pos.iter().collect::<Vec<_>>(), named),
-            // The CALL forms of the build ops. Every one of these reads `n.pos[i]`
-            // POSITIONALLY in the reference — no `_parg`, so no named fallback:
-            // routing them through `parg` would silently accept `extrude(height:…)`
-            // that the reference rejects.
-            //
             // `extrude(profile, height)` (`_call_extrude`, evaluator.py:2091) — the
             // pipe form `|> extrude h` is the same node.
             "extrude" => {
-                check_transform_arity("extrude", pos.len().saturating_sub(1))?;
                 let profile = self.eval(arg(pos, 0, "extrude")?)?.geo()?;
-                let h = self.eval(arg(pos, 1, "extrude")?)?.as_num()?;
+                let h = self.parg(pos, named, 1, "height")?.as_num()?;
                 Ok(Val::Geo(Box::new(extrude_geo(profile, &h))))
             }
             // `thicken(profile, t?)` (`_call_thicken`, evaluator.py:2180) — an
             // Extrude with the sheet-metal default thickness 0.04.
             "thicken" => {
                 let profile = self.eval(arg(pos, 0, "thicken")?)?.geo()?;
-                let t = if pos.len() > 1 {
-                    self.eval(&pos[1])?.as_num()?
-                } else {
-                    Num::from(0.04)
+                let t = match self.opt_arg(pos, named, 1, "thickness")? {
+                    Some(v) => v.as_num()?,
+                    None => Num::from(0.04),
                 };
                 Ok(Val::Geo(Box::new(extrude_geo(profile, &t))))
+            }
+            "skin" => Err(format!("E-NAME: {}", vocab::SKIN_RETIRED)),
+            "fill" => {
+                let child = self.eval(arg(pos, 0, "fill")?)?.geo()?;
+                Ok(Val::Geo(Box::new(Geo::Fill { child: Some(Box::new(child)) })))
+            }
+            // `section(solid, plane?)` (`_call_section`)
+            "section" => {
+                let solid = self.eval(arg(pos, 0, "section")?)?.geo()?;
+                let (point, normal) = match pos.get(1) {
+                    Some(p) => self.plane_arg(p, "section", &["plane", "halfspace"])?,
+                    None => (None, [0.0, 0.0, 1.0]),
+                };
+                Ok(Val::Geo(Box::new(Geo::Section { solid: Some(Box::new(solid)), point, normal })))
+            }
+            // `faces(solid, normal:)` (`_call_faces`). The `from` clause, which can also
+            // name the face of a cut, is `faces_from`.
+            "faces" => {
+                let child = self.eval(arg(pos, 0, "faces")?)?.geo()?;
+                let along = ["normal", "axis"].iter().find_map(|k| named.iter().find(|(n, _)| n == k));
+                let normal = match along {
+                    Some((_, e)) => json!(self.eval(e)?.v3()?),
+                    None => Value::Null,
+                };
+                Ok(Val::Geo(Box::new(Geo::Faces {
+                    child: Some(Box::new(child)),
+                    index: Value::Null,
+                    normal,
+                    cut: Value::Null,
+                })))
             }
             // `shell(x, t?)` (`_call_shell`, evaluator.py:2185) — hollow a solid to a
             // wall; `t` defaults to 0.04.
             "shell" => {
                 let child = self.eval(arg(pos, 0, "shell")?)?.geo()?;
-                let t = if pos.len() > 1 {
-                    self.eval(&pos[1])?.as_f64()?
-                } else {
-                    0.04
+                let t = match self.opt_arg(pos, named, 1, "thickness")? {
+                    Some(v) => v.as_f64()?,
+                    None => 0.04,
                 };
                 Ok(Val::Geo(Box::new(Geo::Shell {
                     child: Some(Box::new(child)),
@@ -4677,10 +4923,9 @@ impl<'a> Env<'a> {
             // `offset(x, d?)` (`_call_offset`, evaluator.py:2189) — POSITIONAL, and
             // `d` is evaluated BEFORE the child (the reference's argument order).
             "offset" => {
-                let d = if pos.len() > 1 {
-                    self.eval(&pos[1])?.as_f64()?
-                } else {
-                    0.0
+                let d = match self.opt_arg(pos, named, 1, "distance")? {
+                    Some(v) => v.as_f64()?,
+                    None => 0.0,
                 };
                 let child = self.eval(arg(pos, 0, "offset")?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Offset {
@@ -4722,10 +4967,10 @@ impl<'a> Env<'a> {
                     .ok_or("edges needs a solid: `edges x` or `edges from x`")?;
                 self.eval_edges(src, named)
             }
-            // `plane s` — a `s×s` filled quad (`_call_plane`).
-            "plane" => {
-                let s = match pos.first() {
-                    Some(e) => self.eval(e)?.as_num()?,
+            // `square(s)` and `plane(s)`: a filled quad of one size (`_call_square`)
+            "square" | "plane" => {
+                let s = match self.opt_arg(pos, named, 0, "size")? {
+                    Some(v) => v.as_num()?,
                     None => Num::int(1),
                 };
                 prim("quad", vec![("w", P::S(s.clone())), ("h", P::S(s))])
@@ -4875,7 +5120,10 @@ impl<'a> Env<'a> {
                     None => Num::from(match head {
                         "sin" => libm::sin(x.f()),
                         "cos" => libm::cos(x.f()),
-                        _ => libm::tan(x.f()),
+                        _ => {
+                            crate::branch::note(|| (x.f() / std::f64::consts::PI).round());
+                            libm::tan(x.f())
+                        }
                     }),
                 }))
             }
@@ -4884,8 +5132,12 @@ impl<'a> Env<'a> {
             // the explicit escape hatch for integer-ish work, since `Index` is a
             // KIND rather than an integer type (DECISIONS.md 2026-08-13). They
             // decide on the exact value and return an exact integer.
-            "floor" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.floor())),
-            "ceil" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.ceil())),
+            "floor" | "ceil" => {
+                let x = self.parg(pos, named, 0, "x")?.as_num()?;
+                let r = if head == "floor" { x.floor() } else { x.ceil() };
+                crate::branch::note(|| r.f());
+                Ok(Val::Num(r))
+            }
             "sqrt" => Ok(Val::Num(sqrt_num(&self.parg(pos, named, 0, "x")?.as_num()?)?)),
             "asin" => Ok(Val::Num(Num::from(libm::asin(self.parg(pos, named, 0, "x")?.as_f64()?)))),
             "acos" => Ok(Val::Num(Num::from(libm::acos(self.parg(pos, named, 0, "x")?.as_f64()?)))),
@@ -4900,6 +5152,8 @@ impl<'a> Env<'a> {
             "atan2" => {
                 let y = self.parg(pos, named, 0, "y")?.as_f64()?;
                 let x = self.parg(pos, named, 1, "x")?.as_f64()?;
+                // the cut is the half-line `x < 0`, `y = 0`
+                crate::branch::note(|| if x < 0.0 { 1.0 + (y < 0.0) as u8 as f64 } else { 0.0 });
                 Ok(Val::Num(Num::from(libm::atan2(y, x))))
             }
             // `min`/`max` are PYTHON's builtins: ordered comparisons that keep the
@@ -4907,10 +5161,14 @@ impl<'a> Env<'a> {
             // `min(-0.0, 0.0) == -0.0`. `f64::min`/`f64::max` leave ±0 unspecified
             // and swallow NaN — spell the comparison out instead.
             "min" | "max" => {
-                let a = self.parg(pos, named, 0, "a")?.as_num()?;
-                let b = self.parg(pos, named, 1, "b")?.as_num()?;
-                let keep_b = if head == "min" { b.lt(&a) } else { b.gt(&a) };
-                Ok(Val::Num(if keep_b { b } else { a }))
+                let mut a = self.eval(arg(pos, 0, head)?)?.as_num()?;
+                for p in &pos[1..] {
+                    let b = self.eval(p)?.as_num()?;
+                    if if head == "min" { b.lt(&a) } else { b.gt(&a) } {
+                        a = b;
+                    }
+                }
+                Ok(Val::Num(a))
             }
             // `mod(a, b)` is Python float `%` — the remainder takes the sign of the
             // DIVISOR (`vocab.py:61`). CPython `float_rem` (Objects/floatobject.c):
@@ -4947,7 +5205,9 @@ impl<'a> Env<'a> {
                 // exact operands: `a - b floor(a / b)` (`exactnum.py::__mod__`)
                 if let (Some(x), Some(y)) = (an.ex(), bn.ex()) {
                     if let Ok(r) = x.rem(y) {
-                        return Ok(Val::Num(Num::exact(r)));
+                        let r = Num::exact(r);
+                        crate::branch::note(|| ((an.f() - r.f()) / bn.f()).round());
+                        return Ok(Val::Num(r));
                     }
                 }
                 let (a, b) = (an.f(), bn.f());
@@ -4959,6 +5219,7 @@ impl<'a> Env<'a> {
                 } else {
                     m = 0.0f64.copysign(b);
                 }
+                crate::branch::note(|| ((a - m) / b).round());
                 Ok(Val::Num(Num::from(m)))
             }
             // `frame origin: normal: up:` (`_call_frame`, evaluator.py:1498) and its
@@ -5173,11 +5434,8 @@ impl<'a> Env<'a> {
             // (`box`, 0.08). The `with strut …` spelling arrives as a clause and
             // routes through `eval_clause`, but both land in the same code.
             "connect" => self.eval_connect(pos, None),
-            // `round(x, r)` is `x |> round(r)`, as `offset(x, d)` is `x |> offset(d)`
-            // (`vocab.PIPE_HEADS`)
-            "move" | "scale" | "rotx" | "roty" | "rotz" | "rotate" | "align" | "bevel" | "round"
-                if !pos.is_empty() =>
-            {
+            // `round(x, r)` is `x |> round(r)`
+            h if POSE_HEADS.contains(&h) && !pos.is_empty() => {
                 let subj = self.eval(&pos[0])?;
                 let name = ExprKind::Name(head.into()).spanned(span);
                 let (pos, named) = (pos[1..].to_vec(), named.to_vec());
@@ -5189,8 +5447,20 @@ impl<'a> Env<'a> {
             // a part whose expression raises this degrades to an `AssetIR.skips`
             // row carrying the message verbatim (see `compile::ref_eval_skip`), so
             // it must match the reference byte for byte.
+            // AF-230: the reference reads an instance as a value here.
+            other if self.is_file_shape(other) => Err(format!(
+                "`{other}` is a shape, and this position needs geometry: write \
+                 `part a = {other}(…)` and use `a` here"
+            )),
             other => Err(format!("unsupported head '{other}'")),
         }
+    }
+
+    /// Does the file of this environment declare a shape `name`?
+    fn is_file_shape(&self, name: &str) -> bool {
+        self.file_program.unwrap_or(self.body).iter().any(
+            |s| matches!(&s.kind, StmtKind::Shape { name: n, .. } if n == name),
+        )
     }
 
     /// A material COLOUR channel (`_call_material::col`): a `Texture` rides as its
@@ -5315,6 +5585,27 @@ impl<'a> Env<'a> {
                 _ => Ok(Value::Null),
             },
         }
+    }
+}
+
+/// `_boolean`: the laws of ∅, then the broadcast of the first operand over its group, then
+/// one node.
+fn boolean(op: &str, a: Geo, b: Geo) -> Geo {
+    let none = |g: &Geo| matches!(g, Geo::Group { items, rig: None, .. } if items.is_empty());
+    match (none(&a), none(&b)) {
+        (false, false) => {}
+        // the identity of ∪, and `x ∩ ∅ = ∅`
+        (true, _) if op == "union" => return b,
+        (true, _) => return a,
+        (false, true) => return if op == "intersect" { b } else { a },
+    }
+    match a {
+        Geo::Group { items, .. } => Geo::Group {
+            items: items.into_iter().map(|it| boolean(op, it, b.clone())).collect(),
+            rig: None,
+            stamps: vec![],
+        },
+        a => Geo::Op { op: op.to_string(), a: Some(Box::new(a)), b: Some(Box::new(b)) },
     }
 }
 
@@ -5457,14 +5748,16 @@ enum StampBody<'e> {
 /// Is this `of`-clause head a FRAME-LAYING stamp combinator? → `(layout name,
 /// charted)`. `charted` is true for the `… on S of {…}` form (`n.clause_expr["on"]`
 /// in the reference), which additionally runs the distributed-mark classification.
-/// `mirror`/`scatter` are intercepted before this (their own value tiers) and
-/// `chain` is excluded — it is a SEQUENTIAL fold, not a frame layer.
+/// `mirror`/`scatter` are intercepted before this (their own value tiers).
+/// `chain` lays no frames, it is a SEQUENTIAL fold: [`Env::eval_raw_chain`].
 fn stamp_head_kind(head: &Expr) -> Option<(&str, bool)> {
     if let Some((name, _, _)) = crate::compile::chart_mount_of(head) {
         return Some((name, true));
     }
     match crate::compile::call_head_name(head) {
-        Some(n @ ("grid" | "linear" | "ring" | "radial" | "place" | "map")) => Some((n, false)),
+        Some(n @ ("grid" | "linear" | "ring" | "radial" | "place" | "map" | "chain")) => {
+            Some((n, false))
+        }
         _ => None,
     }
 }
@@ -5505,7 +5798,7 @@ fn frame_origin(m: &Mat4) -> [f64; 3] {
 /// `_align_z` (`evaluator.py:1587`): the rotation taking local +Z onto `d`.
 /// `L` is `math.sqrt(sum(c * c for c in d)) or 1.0` — CPython's BUILTIN `sum()`,
 /// so Neumaier-compensated, not a naive fold.
-fn align_z(d: [f64; 3]) -> Mat4 {
+pub(crate) fn align_z(d: [f64; 3]) -> Mat4 {
     let l = crate::pathmath::neumaier_sum(d.iter().map(|c| c * c)).sqrt();
     let l = if l == 0.0 { 1.0 } else { l };
     let dn = [d[0] / l, d[1] / l, d[2] / l];
@@ -5933,7 +6226,7 @@ fn jittered_coords(count: i64, density: f64, seed: f64) -> Vec<(f64, f64)> {
 fn head_name(head: &Expr) -> Result<&str, String> {
     match &head.kind {
         ExprKind::Name(id) => Ok(id.as_str()),
-        other => Err(format!("unsupported call head {other:?}")),
+        _ => Err(format!("cannot call `{}` here", crate::sem::render_expr(head))),
     }
 }
 
@@ -6075,23 +6368,49 @@ fn segment_val(a: [f64; 3], b: [f64; 3], x: Option<[[Exact; 3]; 2]>) -> Val {
 const HULL_OPERAND: &str =
     "`hull` takes solids, flat regions, paths and points, in one list (§3.6)";
 
-/// The runtime twin of the checker's E-ARG for a wrong number of operands
-/// (`evaluator.py::_check_operands`).
-fn check_operands(head: &str, n: usize) -> Result<(), String> {
-    match crate::sem::operand_error(head, n, false) {
-        Some(msg) => Err(format!("E-ARG: {msg}")),
-        None => Ok(()),
-    }
+/// The heads that `apply_transform` builds from a value. Every other head builds as a call.
+const POSE_HEADS: &[&str] = &[
+    "move", "scale", "rotx", "roty", "rotz", "rotate", "align", "bevel", "round", "panel", "inset",
+    "fracture",
+];
+
+/// `l |> f(a)` as the call `f(l, a)`, with the clauses of the right side.
+pub(crate) fn piped_call(l: &Expr, r: &Expr) -> Option<Expr> {
+    let kind = match &r.kind {
+        ExprKind::Clause { word, head, arg } => {
+            let head = Box::new(piped_call(l, head)?);
+            ExprKind::Clause { word: word.clone(), head, arg: arg.clone() }
+        }
+        ExprKind::Call { head, pos, named } => {
+            let pos = std::iter::once(l).chain(pos).cloned().collect();
+            ExprKind::Call { head: head.clone(), pos, named: named.clone() }
+        }
+        ExprKind::Name(_) => {
+            ExprKind::Call { head: Box::new(r.clone()), pos: vec![l.clone()], named: vec![] }
+        }
+        _ => return None,
+    };
+    Some(kind.spanned(r.span))
 }
 
-/// The runtime twin of the checker's E-ARG for a transform
-/// (`evaluator.py::_check_transform_arity`): an entry point that does not run the
-/// checker gets the checker's text. `n` counts the args beside the subject.
-fn check_transform_arity(head: &str, n: usize) -> Result<(), String> {
-    match crate::sem::transform_arity_error(head, n as isize) {
-        Some(msg) => Err(format!("E-ARG: {msg}")),
-        None => Ok(()),
+/// The build half of the gate: E-ARG for what the signature of the head of `call` does not list
+/// (`evaluator.py::_check_signature`). `piped` counts the subject of a pipe.
+pub(crate) fn check_signature(call: &Expr, piped: usize) -> Result<(), String> {
+    let Some((head, pos, named, words)) = call_parts(call) else { return Ok(()) };
+    let ExprKind::Name(head) = &head.kind else { return Ok(()) };
+    if let Some(msg) = signature_error(head, pos.len() + piped, named, &words).or_else(|| word_error(head, named)) {
+        return Err(format!("E-ARG: {msg}"));
     }
+    refuse_list_beside(head, pos)
+}
+
+/// E-ARG for a list beside another operand of a head of [`LONE_LIST`].
+fn refuse_list_beside(head: &str, pos: &[Expr]) -> Result<(), String> {
+    let list = pos.iter().any(|p| matches!(p.kind, ExprKind::List(_)));
+    if list && pos.len() > 1 && LONE_LIST.contains(&head) {
+        return Err(format!("E-ARG: {}", lone_list_error(head)));
+    }
+    Ok(())
 }
 
 /// Positional argument `i` of a call of `head`, or an error when the call does
@@ -6544,62 +6863,45 @@ fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
             child: Some(g),
             place,
         })),
-        // `_apply_mat`'s FrameSet branch (`evaluator.py:1657`) re-seats every frame
-        // as `Frame(mat.xform_point(pos), mat @ rot)`; `Frame.mat()` only later
-        // flattens that to `translate(pos') @ rot'`. This is NOT `mat @ frame.mat()`
-        // when `mat` TRANSLATES: `mat @ rot` keeps `mat`'s translation column while
-        // `pos'` already absorbed it, so a translating pipe moves the frames twice.
-        // Reproduced verbatim — the reference is the wire.
-        //
-        // A stamp is stored here as the flattened `Frame.mat()`, so `pos`/`rot` are
-        // recovered by splitting off the translation column. That split is exact for
-        // every frame this port lays (`_frames_*` build `rot` with a zero translation
-        // column, and a translation-free pipe preserves that), and it is the only
-        // information the flattened form retains.
-        Val::FrameSet(frames) => Val::FrameSet(
-            frames
-                .iter()
-                .map(|f| {
-                    // exact frames and an exact pose stay exact (`W-ZFIGHT` Part 2)
-                    if let Some(m) = exact_frame_pose(f, &mat) {
-                        return m;
-                    }
-                    let pos = [f.m[3], f.m[7], f.m[11]];
-                    let mut rot = Mat4::of(f.m);
-                    rot.m[3] = 0.0;
-                    rot.m[7] = 0.0;
-                    rot.m[11] = 0.0;
-                    Mat4::translate(mat.xform_point(pos)).matmul(&mat.matmul(&rot))
-                })
-                .collect(),
-        ),
-        // a bare vector/scalar under a transform is not meaningful geometry here
+        // `_apply_mat`'s FrameSet branch: `Frame(mat · pos, linear(mat) @ rot)`. A stamp
+        // is stored here as the flattened `Frame.mat()` = `translate(pos) @ rot`, so
+        // `pos` is its translation column and `rot` its linear part. `rot` takes the
+        // LINEAR part of `mat` only: `translate(pos')` holds the translation already
+        // (AF-61).
+        Val::FrameSet(frames) => {
+            let lin = mat.linear();
+            Val::FrameSet(
+                frames
+                    .iter()
+                    .map(|f| {
+                        // exact frames and an exact pose stay exact (`W-ZFIGHT` Part 2)
+                        let exact = f.x.as_ref().and_then(|fx| {
+                            mat.xform_point_x(&[fx.e[3].clone(), fx.e[7].clone(), fx.e[11].clone()])
+                        });
+                        let at = match exact {
+                            Some(p) => Mat4::translate_x(p),
+                            None => Mat4::translate(mat.xform_point(frame_origin(f))),
+                        };
+                        at.matmul(&lin.matmul(&f.linear()))
+                    })
+                    .collect(),
+            )
+        }
+        // an anchor value rides the pose by the law of each of its members, and drops
+        // its exact form, as in the reference (`_apply_mat`, the `frame` and `axis` arms)
+        Val::Frame { origin, normal, up, .. } => {
+            let up = mat.xform_dir(up, DirLaw::Vector);
+            let normal = mat.xform_dir(normal, DirLaw::Covector);
+            let right = crate::seat::cross3(up, normal);
+            Val::Frame { origin: mat.xform_point(origin), normal, up, right, x: None }
+        }
+        Val::Axis { origin, dir } => Val::Axis {
+            origin: mat.xform_point(origin),
+            dir: mat.xform_dir(dir, DirLaw::Vector),
+        },
+        // `apply_transform` refuses a number and a vector before it gets here
         other => other,
     }
-}
-
-/// `Frame(mat.xform_point(pos), mat @ rot).mat()` on an EXACT flattened frame
-/// `f = translate(pos) @ rot` and an exact `mat`: `pos` is `f`'s exact
-/// translation column and `rot` its exact linear part, whose chain is `f`'s
-/// chain after its leading `translate`. `None` when either is inexact.
-fn exact_frame_pose(f: &Mat4, mat: &Mat4) -> Option<Mat4> {
-    let fx = f.x.as_ref()?;
-    mat.x.as_ref()?;
-    let e = &fx.e;
-    let pos = [e[3].clone(), e[7].clone(), e[11].clone()];
-    let mut re = e.clone();
-    for i in [3, 7, 11] {
-        re[i] = Exact::zero();
-    }
-    let ops = match fx.ops.first() {
-        Some(crate::mat4::Factor::Translate(_)) => fx.ops[1..].to_vec(),
-        _ => vec![crate::mat4::Factor::Mat(re[..12].to_vec())],
-    };
-    let rot = Mat4::exact(re, ops);
-    let p2 = mat.xform_point_x(&pos)?;
-    let out = Mat4::translate_x(p2).matmul(&mat.matmul(&rot));
-    out.x.as_ref()?;
-    Some(out)
 }
 
 #[cfg(test)]

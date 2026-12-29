@@ -1,0 +1,497 @@
+#!/usr/bin/env python3
+"""
+generative_laws — laws that each kernel must hold BY ITSELF.
+
+`generative.py` compares the two kernels, so it cannot find a defect that both have.
+AF-61 was one: `place` of a moved ring moved it twice, in each kernel. A law needs no
+second kernel. It compares two programs of ONE kernel:
+
+  MOTION. For a value `X`, a consumer `C` and a rigid motion `M`,
+      C(X |> M)  =  M · C(X)
+  "A move by d moves the result by d, and a turn turns it." The right side is computed
+  HERE, with the matrix code of this file, and not with a pipe of the language: a defect
+  of the pipe cannot cancel.
+
+  PIECES. For a value `X` with a length or a chart,
+      C(X @ 0..1) = C(X)                      the full range changes nothing
+      (X @ a..b) @ t = X @ (a + (b − a)·t)    pieces compose
+      C(X) builds  ⇒  C(X @ a..b) builds      a piece is the same kind of thing
+
+`CASES` has one entry for each sort that a transform accepts, in the consumers that read
+that sort. The numbers and the motions come from a seed. Each program must also be
+ACCEPTED and BUILT, so a case that a kernel skips is red.
+
+`generative_mesh_laws` holds the laws that need the built model: a dropped cut, a paint that
+stays behind. They run here too, for the Rust kernel.
+
+The comparison reads the compiled IR: each leaf of the geometry in world coordinates,
+and the pivot and the axis of each joint.
+
+  export AITNA_RUST_BIN=rust/target/release/aitna
+  PYTHONPATH=. python3 -m grammar_freeze.generative_laws               # ~10 s
+  PYTHONPATH=. python3 -m grammar_freeze.generative_laws --seed 7 --verbose
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import dataclasses
+import io
+import json
+import math
+import os
+import random
+import subprocess
+import sys
+import tempfile
+
+from grammar_freeze import ir_equiv as IE
+from grammar_freeze import rust_bin as RB
+
+EPS = 1e-7
+
+# case -> why one kernel does not hold the law yet. An entry that holds again is red, so
+# the list may only shrink. `python` / `rust` / `check` (both checkers refuse).
+_PART_OF_A_PATH = "AF-225, a part of a path is built by no kernel, and both refuse it"
+_PATCH_GEOMETRY = "AF-228, a patch is a place to mount on, and no kernel builds it as a region"
+KNOWN: dict[tuple[str, str], str] = {}          # filled below `PIECES`
+
+
+# ------------------------------------------------------------- motions, and their matrices
+def _mul(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+
+def _shift(d):
+    return [[1, 0, 0, d[0]], [0, 1, 0, d[1]], [0, 0, 1, d[2]], [0, 0, 0, 1]]
+
+
+def _turn(v, a):
+    """Rodrigues, about the unit vector of `v`."""
+    n = math.sqrt(sum(c * c for c in v))
+    x, y, z = (c / n for c in v)
+    c, s, t = math.cos(a), math.sin(a), 1 - math.cos(a)
+    return [[t * x * x + c, t * x * y - s * z, t * x * z + s * y, 0],
+            [t * x * y + s * z, t * y * y + c, t * y * z - s * x, 0],
+            [t * x * z - s * y, t * y * z + s * x, t * z * z + c, 0],
+            [0, 0, 0, 1]]
+
+
+def motion(r: random.Random) -> tuple[str, list]:
+    """`(pipe text, matrix)` of one to three rigid steps, applied left to right."""
+    text, mat = "", _shift((0, 0, 0))
+    for _ in range(r.randint(1, 3)):
+        d = tuple(round(r.uniform(-1, 1), 2) for _ in range(3))
+        a = round(r.uniform(-3, 3), 2)
+        axes = {"rotx": (1, 0, 0), "roty": (0, 1, 0), "rotz": (0, 0, 1)}
+        kind = r.choice(["move", "move", *axes, "rotate", "about"])
+        if kind == "move":
+            step, m = f"move({d})", _shift(d)
+        elif kind == "rotate":
+            v = r.choice([(1, 1, 0), (0, 1, 2), (1, -1, 1)])
+            step, m = f"rotate({a}, {v})", _turn(v, a)
+        elif kind == "about":
+            step = f"rotz({a}, about: {d})"
+            m = _mul(_shift(d), _mul(_turn((0, 0, 1), a), _shift([-c for c in d])))
+        else:
+            step, m = f"{kind}({a})", _turn(axes[kind], a)
+        text, mat = f"{text} |> {step}", _mul(m, mat)
+    return text, mat
+
+
+# -------------------------------------------------------------------- what a program denotes
+def _pt(m, p):
+    return tuple(sum(m[i][k] * p[k] for k in range(3)) + m[i][3] for i in range(3))
+
+
+def _dir(m, v):
+    return tuple(sum(m[i][k] * v[k] for k in range(3)) for i in range(3))
+
+
+_ROUND = ("cyl", "cone", "sphere", "disc", "annulus")     # no direction across the axis
+
+
+def _short(v):
+    """A parameter to nine digits: a length that `connect` measures has a last bit."""
+    if isinstance(v, (list, tuple)):
+        return [_short(c) for c in v]
+    return f"{v + 0.0:.9g}" if isinstance(v, (int, float)) else repr(v)
+
+
+def leaves(geo, m, out: list) -> list:
+    """Each leaf below `geo` as `(tag, points, directions)` in world coordinates."""
+    from aitna.bpy import geo as G
+    if isinstance(geo, G.Xf):
+        a = geo.mat.m
+        return leaves(geo.child, _mul(m, [a[0:4], a[4:8], a[8:12], a[12:16]]), out)
+    if isinstance(geo, G.Prim):
+        dirs = [] if geo.kind == "sphere" else [_dir(m, (0, 0, 1))]
+        if geo.kind not in _ROUND:
+            dirs.append(_dir(m, (1, 0, 0)))
+        out.append((geo.kind + str(sorted((k, _short(v)) for k, v in geo.params.items())), [_pt(m, (0, 0, 0))], dirs))
+    elif isinstance(geo, G.Path):
+        out.append(("path", [_pt(m, p) for p in geo.pts], []))
+    elif isinstance(geo, G.MeshData):
+        out.append(("mesh", [_pt(m, p) for p in geo.verts], []))
+    elif isinstance(geo, G.Sweep):
+        out.append(("Sweep", [], []))
+        # The rail places the profile, so a pose does not reach its leaves. The law
+        # holds for the ROUND profile of `CASES`: the roll of another one follows the
+        # world axes, by the rule of the sweep frame.
+        out += [("local " + t, p, d)
+                for t, p, d in leaves(geo.profile, _shift((0, 0, 0)), [])]
+        leaves(geo.rail, m, out)
+    elif isinstance(geo, (list, tuple)):
+        for g in geo:
+            leaves(g, m, out)
+    elif dataclasses.is_dataclass(geo):
+        out.append((type(geo).__name__, [], []))
+        for f in dataclasses.fields(geo):
+            leaves(getattr(geo, f.name), m, out)
+    return out
+
+
+def denoted(wire: dict) -> list:
+    from aitna import ir as IR
+    asset = IR.asset_from_json(wire)
+    unit, out = _shift((0, 0, 0)), []
+    for p in asset.parts:
+        leaves(p.geo, unit, out)
+    for j in asset.joints:
+        out.append(("joint " + j.kind, [tuple(j.pivot)], [tuple(j.axis)]))
+    return out
+
+
+def posed(m, what: list, parts: bool, turns: bool) -> list:
+    """`m · what`. `parts` false: only the joints ride. `turns` false: the consumer reads
+    a position only, so the points ride and the directions stay."""
+    out = []
+    for tag, pts, dirs in what:
+        if tag.startswith("local ") or not parts and not tag.startswith("joint"):
+            out.append((tag, pts, dirs))
+        else:
+            out.append((tag, [_pt(m, p) for p in pts],
+                        [_dir(m, d) for d in dirs] if turns else dirs))
+    return out
+
+
+def difference(a: list, b: list) -> str | None:
+    if [(x[0], len(x[1])) for x in a] != [(x[0], len(x[1])) for x in b]:
+        return f"other leaves: {[x[0] for x in a][:6]} and {[x[0] for x in b][:6]}"
+    for (tag, p, d), (_, q, e) in zip(a, b):
+        for u, v in [*zip(p, q), *zip(d, e)]:
+            if max(abs(s - t) for s, t in zip(u, v)) > EPS:
+                f = lambda w: tuple(round(c, 4) for c in w)
+                return f"{tag.split('(')[0]}: got {f(v)}, the law says {f(u)}"
+    return None
+
+
+# -------------------------------------------------------------------------------- the cases
+@dataclasses.dataclass
+class Case:
+    """`body` holds `{M}` after each value that moves. `{a}` … are seeded numbers."""
+    name: str
+    body: str
+    parts: bool = True       # false: a joint alone rides, its part does not seat on it
+    turns: bool = True       # false: the consumer reads a position (`move(<frame>)`)
+
+
+_LAYOUTS = {
+    "ring": "ring(count: {n}, radius: {a})",
+    "radial": "radial(count: {n}, radius: {a})",
+    "ring at": "ring(count: {n}, radius: {a}, at: (0.1, {b}, 0.2), start: 0.4)",
+    "linear": "linear(count: {n}, offset: ({a}, 0.1, {b}))",
+    "grid": "grid(rows: 2, cols: {n}, gap: ({a}, {b}))",
+}
+_FRAMES = {
+    "pivot": "pivot(({a}, 0, {b}))",
+    "pivot about": "pivot(({a}, 0, {b}), about: (0, 1, 1))",
+    "chart point": "(quad(1, 1) @ (0.7, {b}))",
+    "face centre": "((planar(normal: (1, 0, 0)) on cube({a})) @ center)",
+    "solid centre": "(cube({a}) @ center)",
+    "path point": "(segment((0, 0, 0), ({a}, {b}, 0)) @ 0.4)",
+}
+_PATHS = {
+    "segment": "segment((0, 0, {b}), ({a}, 0, 0))",
+    "polyline": "polyline([(0, 0, 0), ({a}, 0, {b}), (1, 1, 0)])",
+    "arc": "arc((0, 0, 0), {a}, 0, 1.5)",
+    "circle": "circle({a})",
+    "catmull": "catmull([(0, 0, 0), ({a}, 0, {b}), (1, 1, 0)])",
+}
+_FACES = {
+    "quad": "quad({a}, {b})",
+    "ngon": "ngon(5, {a})",
+    "disc": "disc({a})",
+}
+
+CASES = (
+    [Case(f"FrameSet {k}: place", f"part p = place({x}{{M}}) of {{{{ box((0, 0, 0), (0.1, 0.2, 0.3)) }}}}")
+     for k, x in _LAYOUTS.items()]
+    + [Case(f"FrameSet {k}: place, align to the frame",
+            f"part p = place({x}{{M}}) of {{{{ f: Frame -> cube(0.1) |> align(f) }}}}")
+       for k, x in _LAYOUTS.items()]
+    + [Case(f"FrameSet {k}: connect",
+            f"part p = connect({x}{{M}}, {x} |> move((0, 0, 0.8)){{M}}) with strut(cyl, 0.04)")
+       for k, x in _LAYOUTS.items()]
+    + [Case("FrameSet: through a name",
+            "let r: FrameSet = ring(count: {n}, radius: {a}){M}\n"
+            "part p = place(r) of {{ box((0, 0, 0), (0.1, 0.2, 0.3)) }}")]
+    + [Case(f"Frame {k}: align", f"part p = cube(0.1) |> align({x}{{M}})")
+       for k, x in _FRAMES.items()]
+    + [Case(f"Frame {k}: attach", f"part p = cube(0.1)\nattach p to:({x}{{M}})")
+       for k, x in _FRAMES.items()]
+    + [Case(f"Frame {k}: hinge",
+            f"part p = cube(0.1)\njoint j = hinge p to:({x}{{M}}) -> t: angle in -1..1 rest: 0")
+       for k, x in _FRAMES.items()]
+    + [Case("Frame: move reads its position", "part p = cube(0.1) |> move(pivot(({a}, 0, {b})){M})",
+            turns=False),
+       Case("Frame: rotate about its axis",
+            "part p = box((0, 0, 0), (0.1, 0.2, 0.3)){M} |> rotate({b}, pivot(({a}, 0, {b}), about: (0, 1, 1)){M})"),
+       Case("Frame: through a name", "let f: Frame = pivot(({a}, 0, {b})){M}\npart p = cube(0.1) |> align(f)"),
+       Case("Frame: through an anchor", "anchor f = pivot(({a}, 0, {b})){M}\npart p = cube(0.1) |> align(f)"),
+       Case("Axis: hinge, inline",
+            "part p = cube(0.1)\njoint j = hinge p to:(axis(segment((0, 0, {b}), ({a}, 0, 0))){M})"
+            " -> t: angle in -1..1 rest: 0", parts=False),
+       Case("Axis: hinge, through an anchor",
+            "part p = cube(0.1)\nanchor x = axis(segment((0, 0, {b}), ({a}, 0, 0))){M}\n"
+            "joint j = hinge p to:x -> t: angle in -1..1 rest: 0", parts=False),
+       Case("Path: slide on a segment",
+            "part p = cube(0.1)\nanchor x = segment((0, 0, {b}), ({a}, 0, 0)){M}\n"
+            "joint j = slide p to:x -> t: ratio in 0..1 rest: 0", parts=False),
+       Case("Path: travel", "part p = cube(0.1)\nlet x: Path = arc((0, 0, 0), {a}, 0, 1.5){M}\n"
+            "joint j = travel p to:x -> t: ratio in 0..1 rest: 0", parts=False)]
+    + [Case(f"Path {k}: sweep rail", f"part p = sweep(disc(0.02)) along ({x}{{M}})")
+       for k, x in _PATHS.items()]
+    + [Case(f"Path {k}: a point on it", f"part p = sphere(0.1) |> move(({x}{{M}}) @ 0.4)", turns=False)
+       for k, x in _PATHS.items()]
+    + [Case(f"Surface {k}: extrude", f"part p = {x}{{M}} |> extrude(0.1)")
+       for k, x in _FACES.items()]
+    + [Case(f"Surface {k}: a point on it", f"part p = cube(0.1) |> align(({x}{{M}}) @ (0.5, 0.4))")
+       for k, x in _FACES.items()]
+    + [Case("Surface: a layout on it",
+            "part p = grid(rows: 2, cols: 2, gap: (0.1, 0.2)) on (quad(1, 1){M}) of {{ cube(0.1) }}"),
+       Case("Surface: a layout on a patch",
+            "part p = grid(rows: 2, cols: 2, spread: (0.5, 0.5)) on ((quad(1, 1){M}) @ (0.1..0.6, 0.2..0.9)) of {{ cube(0.1) }}"),
+       Case("Selector: its centre",
+            "part p = cube(0.1) |> align(((planar(normal: (1, 0, 0)) on cube({a})){M}) @ center)"),
+       Case("Solid: its centre", "part p = sphere(0.1) |> move((box((0, 0, 0), ({a}, {b}, 1)) |> move((0.1, 0, 0))) @ center){M}"),
+       Case("Solid: the operand of a boolean",
+            "part p = (cube({a}){M}) ∖ (cyl(0.1, {b}){M})"),
+       Case("Solid: a copy of a layout",
+            "part p = ring(count: {n}, radius: {a}) of {{ box((0, 0, 0), (0.1, 0.2, 0.3)) }}{M}"),
+       Case("Group: its items", "part p = group([cube({a}), sphere({b})]){M}"),
+       Case("Part: a seat on it",
+            "part q = box((0, 0, 0), ({a}, {b}, 1)){M}\npart p = cube(0.1)\n"
+            "attach p to:((planar(normal: (0, 0, 1)) on q) @ (0.3, 0.6))")]
+)
+
+
+@dataclasses.dataclass
+class Pieces:
+    """Two bodies that denote the same thing. `built` true: the second one must only be
+    accepted and built whenever the first one is."""
+    name: str
+    left: str
+    right: str
+    built: bool = False
+
+
+# a consumer of each sort that has a length or a chart; `{X}` is the value
+_READ_PATH = {
+    "sweep rail": "part p = sweep(disc(0.02)) along {X}",
+    "travel": "part p = cube(0.1)\njoint j = travel p to:({X}) -> t: ratio in 0..1 rest: 0",
+    "slide": "part p = cube(0.1)\njoint j = slide p to:({X}) -> t: ratio in 0..1 rest: 0",
+}
+_READ_SURFACE = {
+    "a layout on it": "part p = grid(rows: 2, cols: 2, spread: (0.5, 0.5)) on ({X}) of {{ cube(0.05) }}",
+    "its centre": "part p = cube(0.1) |> align(({X}) @ center)",
+}
+_READ_REGION = {"extrude": "part p = ({X}) |> extrude(0.1)", "offset": "part p = ({X}) |> offset(0.05)"}
+_CHARTS = {
+    "quad": "quad({a}, {b})",
+    "planar face": "(planar(normal: (1, 0, 0)) on cube({a}))",
+    "cylinder wall": "(cylindrical on cyl({a}, {b}))",
+    "cone wall": "(conical on cone(0.5, {a}, 0.2))",
+    "tube wall": "(tubular on (sweep(disc(0.1)) along circle({a})))",
+}
+_EDGES = {"edges": "edges(cube({a}), direction: (0, 0, 1))",
+          "rim": "∂ (planar(normal: (0, 0, 1)) on cube({a}))"}
+
+
+def _pieces():
+    paths = {**_PATHS, **{f"edge set {k}": v for k, v in _EDGES.items()}}
+    for k, x in paths.items():
+        edge = k.startswith("edge set")
+        for c, body in _READ_PATH.items():
+            if edge and c != "sweep rail":
+                continue
+            yield Pieces(f"{k} @ 0..1: {c}", body.replace("{X}", x), body.replace("{X}", f"({x} @ 0..1)"))
+            yield Pieces(f"{k} @ a..b: {c}", body.replace("{X}", x),
+                         body.replace("{X}", f"({x} @ 0.2..0.7)"), built=True)
+        if not edge:
+            seat = "part p = sphere(0.1) |> move({X})"
+            yield Pieces(f"({k} @ a..b) @ t", seat.replace("{X}", f"({x} @ 0.45)"),
+                         seat.replace("{X}", f"(({x} @ 0.2..0.7) @ 0.5)"))
+    for k, x in _EDGES.items():
+        ease = "part p = cube({a}) |> bevel({X}, radius: 0.02)"
+        yield Pieces(f"edge set {k} @ a..b: bevel", ease.replace("{X}", x),
+                     ease.replace("{X}", f"({x} @ 0.2..0.7)"), built=True)
+    # `@` is left-associative, so the parentheses change nothing (GRAMMAR_SPEC §3.6)
+    seat = "part p = cube(0.1) |> align({X})"
+    chained = "quad({a}, {b}) @ (0.2..0.7, 0.4..0.9) @ (0.2, 0.5)"
+    yield Pieces("S @ (patch) @ (point), with no parentheses", seat.replace("{X}", chained),
+                 seat.replace("{X}", f"({chained[:-len(' @ (0.2, 0.5)')]}) @ (0.2, 0.5)"))
+    for k, x in _CHARTS.items():
+        for c, body in {**_READ_SURFACE, **(_READ_REGION if k == "quad" else {})}.items():
+            yield Pieces(f"{k} @ (0..1, 0..1): {c}", body.replace("{X}", x),
+                         body.replace("{X}", f"{x} @ (0..1, 0..1)"))
+            yield Pieces(f"{k} @ (a..b, c..d): {c}", body.replace("{X}", x),
+                         body.replace("{X}", f"{x} @ (0.2..0.7, 0.4..0.9)"), built=True)
+        seat = "part p = cube(0.1) |> align({X})"
+        yield Pieces(f"({k} @ (a..b, c..d)) @ (u, v)", seat.replace("{X}", f"({x} @ (0.3, 0.65))"),
+                     seat.replace("{X}", f"(({x} @ (0.2..0.7, 0.4..0.9)) @ (0.2, 0.5))"))
+
+
+PIECES = list(_pieces())
+for _p in PIECES:
+    if "@ (" in _p.name:
+        if _p.name in ("quad @ (0..1, 0..1): extrude", "quad @ (0..1, 0..1): offset"):
+            KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PATCH_GEOMETRY
+    elif not _p.name.startswith("edge set"):            # a part of an edge of a solid is built
+        KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PART_OF_A_PATH
+
+# `generative_mesh_laws`, "operator: law"
+KNOWN["sweep along the edges: POSE, a scale", "rust"] = \
+    "a scale does not scale the profile that runs along an edge set"
+
+
+def _shape(body: str, nums: dict, m: str = "") -> str:
+    lines = body.format(M=m, **nums).split("\n")
+    return "law = shape {\n" + "".join(f"  {ln}\n" for ln in lines) + "}\n"
+
+
+def programs(case, seed: int) -> tuple[str, str, list]:
+    """The two programs of a law and the motion between their results: `C(X)` and
+    `C(X |> M)`, or the two bodies of a `Pieces` with no motion."""
+    r = random.Random(f"{case.name} {seed}")
+    nums = {"n": r.randint(2, 5), "a": round(r.uniform(0.3, 0.9), 2),
+            "b": round(r.uniform(0.2, 0.8), 2)}
+    if isinstance(case, Pieces):
+        return _shape(case.left, nums), _shape(case.right, nums), _shift((0, 0, 0))
+    pipe, mat = motion(r)
+    if "normal: (0, 0, 1)) on q" in case.body:
+        # the selector names a WORLD direction, so only a move keeps the same face
+        d = tuple(round(r.uniform(-1, 1), 2) for _ in range(3))
+        pipe, mat = f" |> move({d})", _shift(d)
+
+    return _shape(case.body, nums), _shape(case.body, nums, pipe), mat
+
+
+# ------------------------------------------------------------------------------ the kernels
+def python_wire(src: str, path: str) -> dict | str:
+    """The wire, or the first error or skip as text."""
+    from aitna import ir as IR
+    from aitna.checker import check_text
+    from aitna.parser_postfreeze import parse
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        bad = [d for d in check_text(src, "law").diagnostics if d.severity == "error"]
+        if bad:
+            return f"the checker refuses it: {bad[0].code} {bad[0].msg}"
+        nodes = parse(src)
+        try:
+            asset = IR.compile_ir(nodes[-1], {}, program=nodes, base_dir=os.path.dirname(path),
+                                  source="law", source_root=None)
+        except Exception as ex:  # noqa: BLE001 — the message is the finding
+            return f"{type(ex).__name__}: {ex}"
+    wire = json.loads(IE.wire_str(IR.asset_to_json(asset)))
+    return wire["skips"][0] if wire["skips"] else wire
+
+
+def rust_wire(env: dict | None) -> dict | str:
+    if env is None or "error" in env:
+        return "no shape" if env is None else env["error"]
+    wire = json.loads(env["wire"])
+    return wire["skips"][0] if wire["skips"] else wire
+
+
+def judge(case, base, moved, mat) -> str | None:
+    for w in (base, moved):
+        if isinstance(w, str):
+            return w
+    if isinstance(case, Pieces):
+        return None if case.built else difference(denoted(base), denoted(moved))
+    return difference(posed(mat, denoted(base), case.parts, case.turns), denoted(moved))
+
+
+def run(binary: str, seeds: list[int], verbose: bool) -> dict[tuple[str, str], str]:
+    """`{(case, kernel): the first broken law}`."""
+    bad: dict[tuple[str, str], str] = {}
+    with tempfile.TemporaryDirectory(prefix="aitna_laws_") as tmp:
+        jobs = []
+        for c, case in enumerate([*CASES, *PIECES]):
+            for s in seeds:
+                a, b, mat = programs(case, s)
+                rels = (f"{c:03d}_{s}_a.aitna", f"{c:03d}_{s}_b.aitna")
+                for rel, src in zip(rels, (a, b)):
+                    with open(os.path.join(tmp, rel), "w") as fh:
+                        fh.write(src)
+                jobs.append((case, s, a, b, mat, rels))
+        wires, parse_errs = IE.rust_wires(binary, tmp)
+        checks = subprocess.run(
+            [binary, "check", "--json", *(os.path.join(tmp, f) for j in jobs for f in j[5])],
+            capture_output=True, text=True, check=True).stdout.splitlines()
+        refused = {}
+        for rel, ln in zip((f for j in jobs for f in j[5]), checks, strict=True):
+            errs = [d for d in json.loads(ln)["diags"] if d["code"].startswith("E-")]
+            if errs:
+                refused[rel] = f"the checker refuses it: {errs[0]['code']} {errs[0]['msg']}"
+        for case, s, a, b, mat, rels in jobs:
+            path = os.path.join(tmp, rels[0])
+            for kernel in ("python", "rust"):
+                if kernel == "python":
+                    pair = (python_wire(a, path), python_wire(b, path))
+                else:
+                    pair = tuple(refused.get(f) or rust_wire(wires.get(f, {}).get("law"))
+                                 for f in rels)
+                why = judge(case, *pair, mat)
+                if why and (case.name, kernel) not in bad:
+                    bad[case.name, kernel] = f"seed {s}: {why}"
+                    if verbose:
+                        print(f"{kernel}: {case.name}\n  {why}\n{b}")
+    return bad
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="python3 -m grammar_freeze.generative_laws")
+    ap.add_argument("--seed", type=int, help="one seed (default: 0 to 7)")
+    ap.add_argument("--verbose", action="store_true")
+    a = ap.parse_args()
+    binary = IE.rust_bin()
+    if binary is None:
+        print("generative_laws DID NOT RUN: set AITNA_RUST_BIN", file=sys.stderr)
+        return 2
+    try:
+        RB.assert_fresh(binary, "generative_laws", IE.REPO)
+    except RB.StaleBinary as ex:
+        print(f"generative_laws REFUSES to run — {ex}", file=sys.stderr)
+        return 2
+    seeds = [a.seed] if a.seed is not None else list(range(8))
+    from grammar_freeze import generative_mesh_laws as MESH
+    bad = run(os.path.abspath(binary), seeds, a.verbose)
+    bad.update(MESH.run(os.path.abspath(binary), seeds[:3], a.verbose))
+    red = 0
+    for key, why in bad.items():
+        if key not in KNOWN:
+            red += 1
+            print(f"RED {key[1]:6} {key[0]}\n    {why[:220]}")
+    for key in KNOWN:
+        if key not in bad:
+            red += 1
+            print(f"HOLDS NOW, delete it from KNOWN: {key[1]} {key[0]}")
+    print(f"{len(CASES) + len(PIECES) + MESH.laws()} laws, {len(seeds)} seed(s), two kernels: "
+          f"{red} red, {len(bad.keys() & KNOWN.keys())} known")
+    return 1 if red else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

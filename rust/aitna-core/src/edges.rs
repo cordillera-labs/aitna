@@ -21,7 +21,7 @@
 //! direction can differ, and every corpus consumer sweeps a `disc` profile,
 //! whose tube is invariant under both.
 
-use crate::mat4::{Mat4, Vec3};
+use crate::mat4::{DirLaw, Mat4, Vec3};
 use crate::geo::Geo;
 use crate::realize::Mesh;
 use crate::region::{self, Regions};
@@ -99,13 +99,47 @@ fn region_centre(r: &Regions, rid: usize) -> Vec3 {
     }
 }
 
+/// `realize.py::_outer_face` — the ONE flat face that `planar(normal: N) on s` names, as
+/// the chart of the selector does: the outermost plane along N, in the own frame of the
+/// solid. The wall of a bore has facets that face the same way, and they lie further in
+/// (AF-214).
+fn outer_face(host: &Geo, nrm: Vec3, r: &Regions, mat: &Mat4) -> Vec<usize> {
+    let pose = mat.matmul(&crate::chart::peel_xf(host).1);
+    let n = pose.xform_dir(nrm, DirLaw::Covector);
+    if norm(n) < 1e-9 {
+        return Vec::new();
+    }
+    let n = unit(n);
+    let along = |i: usize| dot(r.regions[i].normal, n);
+    let best = (0..r.regions.len()).map(along).fold(0.0, f64::max);
+    if best <= 0.966 {
+        return Vec::new();
+    }
+    let flat: Vec<usize> = (0..r.regions.len()).filter(|&i| along(i) > best - 1e-5).collect();
+    let at = |i: usize| dot(r.pos[r.regions[i].loops[0][0] as usize], n);
+    let top = flat.iter().map(|&i| at(i)).fold(f64::NEG_INFINITY, f64::max);
+    let size = (0..3)
+        .map(|k| {
+            let (lo, hi) = r.pos.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, p| {
+                (b.0.min(p[k]), b.1.max(p[k]))
+            });
+            hi - lo
+        })
+        .fold(0.0, f64::max);
+    flat.into_iter().filter(|&i| at(i) > top - 1e-5 * size).collect()
+}
+
 /// `realize.py::_selected_faces` — the regions a `SurfaceSel(planar)` or a
-/// `Faces` selector names, in the reference's canonical order (normal dot
-/// filter at 0.966, then a 3-decimal sort on the normal and the centre).
-fn selected_regions(sel: &Geo, r: &Regions) -> Vec<usize> {
+/// `Faces` selector names, on a solid that `mat` poses. A `Faces` selector takes a
+/// FAMILY, in the reference's canonical order (normal dot filter at 0.966, then a
+/// 3-decimal sort on the normal and the centre).
+fn selected_regions(sel: &Geo, r: &Regions, mat: &Mat4) -> Vec<usize> {
     let (nrm, index) = sel_normal(sel);
+    if let (Geo::SurfaceSel { host: Some(host), .. }, Some(n)) = (sel, nrm) {
+        return outer_face(host, n, r, mat);
+    }
     let mut ids: Vec<usize> = (0..r.regions.len()).collect();
-    if let Some(nv) = nrm {
+    if let Some(nv) = nrm.map(|n| mat.xform_dir(n, DirLaw::Covector)) {
         if norm(nv) > 1e-9 {
             let nv = unit(nv);
             ids.retain(|&i| dot(r.regions[i].normal, nv) > 0.966);
@@ -126,6 +160,32 @@ fn selected_regions(sel: &Geo, r: &Regions) -> Vec<usize> {
         }
     }
     ids
+}
+
+/// The faces that `sel` (a `Faces` node) names, as one open surface
+/// (`realize.py`, the `Faces` arm).
+pub fn faces_mesh(sel: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let Some(m) = face_host(sel).map(|h| crate::realize::realize_in(h, mat)).transpose()?.flatten()
+    else {
+        return Ok(None);
+    };
+    let r = region::merge(&m);
+    let chosen = selected_regions(sel, &r, mat);
+    let mut out = Mesh::new();
+    for id in chosen {
+        let mut own: HashMap<u32, u32> = HashMap::new();
+        for (t, _) in r.tris.iter().zip(&r.of_tri).filter(|(_, of)| **of as usize == id) {
+            let t = t.map(|v| *own.entry(v).or_insert_with(|| out.vert(r.pos[v as usize])));
+            out.face(&t);
+        }
+    }
+    Ok((!out.tris.is_empty()).then_some(out))
+}
+
+/// How many faces `sel` names: the length of `map(faces(…))`.
+pub fn face_count(sel: &Geo) -> Result<usize, String> {
+    let host = face_host(sel).map(|h| crate::realize::realize_in(h, &Mat4::IDENT)).transpose()?;
+    Ok(host.flatten().map_or(0, |m| selected_regions(sel, &region::merge(&m), &Mat4::IDENT).len()))
 }
 
 /// `realize.py::_edge_passes`.
@@ -174,10 +234,12 @@ fn all_face_edges(r: &Regions) -> Vec<((u32, u32), Vec<u32>)> {
 /// port of `realize.py::_raw_segments`.
 fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
     let Geo::Edges { child, by, vec, .. } = g else {
-        return Err(format!("unsupported: Geo::Edges on {g:?}"));
+        return Err("an edge set is needed here, for example `edges(s)` or `∂ face`".into());
     };
     let child = child.as_deref();
-    let vecv = vec.map(|v| [v[0], v[1], v[2]]);
+    // the filter names a direction of the solid, and `mat` poses the solid
+    let law = if by == "direction" { DirLaw::Vector } else { DirLaw::Covector };
+    let vecv = vec.map(|v| mat.xform_dir(v, law));
     if by == "boundary" {
         let Some(sel) = child else { return Ok(Vec::new()) };
         let Some(host) = face_host(sel) else {
@@ -187,7 +249,7 @@ fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
             return Ok(Vec::new());
         };
         let r = region::merge(&m);
-        let chosen = selected_regions(sel, &r);
+        let chosen = selected_regions(sel, &r, mat);
         let inset: std::collections::HashSet<u32> =
             chosen.iter().map(|&i| i as u32).collect();
         // The topological boundary of the SELECTED region set: an edge with
@@ -296,6 +358,21 @@ fn assemble(segs: &[(Vec3, Vec3)]) -> Vec<Vec<Vec3>> {
 /// The public assembler: an `Edges` node to world-space polylines. Handles
 /// `by:"shared"` (the segments in BOTH sets) and `index` (the k-th path).
 pub fn edges_paths(g: &Geo, mat: &Mat4) -> Result<Vec<Vec<Vec3>>, String> {
+    if let Geo::Group { items, .. } = g {
+        let each: Result<Vec<_>, _> = items.iter().map(|i| edges_paths(i, mat)).collect();
+        return Ok(each?.concat());
+    }
+    if let Geo::Edges { span: Some(span), .. } = g {
+        // the ends of an edge are named in the frame of its solid, not in a later pose
+        let mut whole = g.clone();
+        if let Geo::Edges { span, .. } = &mut whole {
+            *span = None;
+        }
+        return edges_paths(&whole, &Mat4::IDENT)?
+            .into_iter()
+            .map(|p| Ok(part_of(p, *span)?.into_iter().map(|q| mat.xform_point(q)).collect()))
+            .collect();
+    }
     let Geo::Edges {
         by,
         child,
@@ -304,7 +381,7 @@ pub fn edges_paths(g: &Geo, mat: &Mat4) -> Result<Vec<Vec<Vec3>>, String> {
         ..
     } = g
     else {
-        return Err("unsupported: Geo::Edges".to_string());
+        return Err("an edge set is needed here, for example `edges(s)` or `∂ face`".to_string());
     };
     let segs: Vec<(Vec3, Vec3)> = if by == "shared" {
         // `(∂A) ∩ (∂B)` — the reference reads `child` and `other` as edge SETS
@@ -346,6 +423,82 @@ pub fn edges_paths(g: &Geo, mat: &Mat4) -> Result<Vec<Vec<Vec3>>, String> {
         }
     }
     Ok(paths)
+}
+
+/// The part of an open polyline between two fractions of its length. Fraction 0 is the
+/// end that is first in x, then in y, then in z.
+fn part_of(mut path: Vec<Vec3>, [lo, hi]: [f64; 2]) -> Result<Vec<Vec3>, String> {
+    let ends = (seg_key(path[0]), seg_key(path[path.len() - 1]));
+    if ends.0 == ends.1 {
+        return Err("`edge @ lo..hi`: a closed rim has no start, so a range has no meaning \
+                    on it. Select one open edge, `(∂ a) ∩ (∂ b)`".into());
+    }
+    if ends.1 < ends.0 {
+        path.reverse();
+    }
+    let dist = |a: Vec3, b: Vec3| (0..3).map(|k| (b[k] - a[k]).powi(2)).sum::<f64>().sqrt();
+    let mut at = vec![0.0];
+    for k in 1..path.len() {
+        at.push(at[k - 1] + dist(path[k - 1], path[k]));
+    }
+    let total = at[at.len() - 1];
+    let (lo, hi, near) = (lo * total, hi * total, 1e-6 * total);
+    let point = |s: f64| {
+        let k = (1..at.len()).find(|&k| s <= at[k]).unwrap_or(at.len() - 1);
+        let t = (s - at[k - 1]) / (at[k] - at[k - 1]);
+        [0, 1, 2].map(|i| path[k - 1][i] + (path[k][i] - path[k - 1][i]) * t)
+    };
+    let mut out = vec![point(lo)];
+    out.extend((0..path.len()).filter(|&k| lo + near < at[k] && at[k] < hi - near).map(|k| path[k]));
+    out.push(point(hi));
+    Ok(out)
+}
+
+/// Put the members of the selector `g` of a `bevel` or a `round` into `out`: edges of a
+/// solid, or a `group` of them. False for another value. Ranges of one edge that overlap or
+/// touch are one range, because a cut does not stop where the next one starts.
+pub(crate) fn edge_set(g: &Geo, out: &mut Vec<Geo>) -> bool {
+    if let Geo::Group { items, .. } = g {
+        return items.iter().all(|i| edge_set(i, out));
+    }
+    let split = |g: &Geo| {
+        let mut g = g.clone();
+        let part = match &mut g {
+            Geo::Edges { span, .. } => span.take(),
+            _ => return None,
+        };
+        Some((g, part.unwrap_or([0.0, 1.0])))
+    };
+    let Some((mut edge, [mut lo, mut hi])) = split(g) else { return false };
+    let mut whole = matches!(g, Geo::Edges { span: None, .. });
+    out.retain(|e| {
+        let same = split(e).filter(|(b, [a, z])| *b == edge && *a <= hi + 1e-9 && lo <= *z + 1e-9);
+        let Some((_, [a, z])) = same else { return true };
+        (lo, hi) = (lo.min(a), hi.max(z));
+        false
+    });
+    whole |= lo <= 0.0 && hi >= 1.0;
+    if let Geo::Edges { span, .. } = &mut edge {
+        *span = (!whole).then_some([lo, hi]);
+    }
+    out.push(edge);
+    true
+}
+
+/// The ends of the parts that a range selects, each with the point before it on the path.
+/// Empty for a selector with no range.
+pub fn selector_ends(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
+    if let Geo::Group { items, .. } = g {
+        let each: Result<Vec<_>, _> = items.iter().map(|i| selector_ends(i, mat)).collect();
+        return Ok(each?.concat());
+    }
+    if !matches!(g, Geo::Edges { span: Some(_), .. }) {
+        return Ok(Vec::new());
+    }
+    Ok(edges_paths(g, mat)?
+        .into_iter()
+        .flat_map(|p| [(p[0], p[1]), (p[p.len() - 1], p[p.len() - 2])])
+        .collect())
 }
 
 /// The world-space segments a selective bevel's selector names — every

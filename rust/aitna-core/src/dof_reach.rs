@@ -17,7 +17,7 @@
 use std::collections::HashSet;
 
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
-use crate::fn_memo::PURE_BUILTINS;
+use crate::fn_memo::is_pure_call;
 
 /// Why one compile cannot serve every value of a param.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,10 +240,7 @@ impl Decls<'_> {
                 let file: Vec<&Stmt> = self.program.iter().filter(|st| declares(st, h)).collect();
                 let decl = match (own.as_slice(), file.as_slice()) {
                     ([], []) => {
-                        return named.is_empty()
-                            && PURE_BUILTINS
-                                .iter()
-                                .any(|(n, arity)| n == h && arity.is_none_or(|a| a == pos.len()))
+                        return is_pure_call(h, pos.len(), named);
                     }
                     ([one], _) | ([], [one]) => one,
                     _ => return false,

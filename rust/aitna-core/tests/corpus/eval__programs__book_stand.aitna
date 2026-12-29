@@ -15,7 +15,7 @@ book_stand = shape {
   part foot = cyl(radius: foot_radius, height: foot_height)
     |> move((0, 0, foot_height / 2))
 
-  part post = cone(r_base: post_radius_base, height: post_height, r_top: post_radius_top)
+  part post = cone(radius_base: post_radius_base, height: post_height, radius_top: post_radius_top)
     |> move((0, 0, post_height / 2 + foot_height))
 
   # The reading plate and its lip are built in one local frame, with the

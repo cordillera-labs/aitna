@@ -109,6 +109,16 @@ impl Checker {
     /// closure expression for a closure param — matching the `node` the Python
     /// reference passes to `err`.
     fn reserved_bind(&mut self, name: &str, kind: &str, span: Span) {
+        if crate::vocab::unbuilt_error(name).is_some() {
+            self.err(
+                Code::Bind,
+                format!(
+                    "{kind} '{name}' is a reserved word of the language, for a \
+                     construct that is not built yet. Rename it (name what it is)."
+                ),
+                span,
+            );
+        }
         if RESERVED_BIND.contains(&name) {
             self.err(
                 Code::Bind,
