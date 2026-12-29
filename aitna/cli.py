@@ -20,6 +20,7 @@ Severity tiers: error > warn > improve > style.
 import sys
 import json
 import os
+from . import vocab
 from .checker import check_file
 
 
@@ -59,8 +60,18 @@ def _asset_irs(files):
     return out
 
 
+_FLAGS = ("--library", "--json", "--manifest", "--ir", "--no-improve", "--style=", "--styles=")
+
+
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
+    for a in argv:
+        name = a.split("=", 1)[0] + "=" * ("=" in a)
+        if a.startswith("-") and name not in _FLAGS:
+            near = vocab.nearest_name(name, _FLAGS)
+            print(f"aitna.cli: unknown option {a}; " + (f"did you mean {near}?" if near else
+                  f"the options are {', '.join(_FLAGS)}"), file=sys.stderr)
+            return 2
     library = "--library" in argv
     as_json = "--json" in argv
     manifest = "--manifest" in argv
