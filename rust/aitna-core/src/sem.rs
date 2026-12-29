@@ -137,7 +137,7 @@ use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
                    MATERIAL, NUMERIC, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
-                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC};
+                   SPINE, STRING, SURFACE, FIELD, TWOSIDED, UNBOUNDED, UNIFORM, VEC};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
@@ -3650,10 +3650,10 @@ impl Sem {
             self.err(
                 "W-ANIM-MATERIAL",
                 format!(
-                    "animate '{st_name}' reaches {what} — no realizer \
-                     animates a texture, so every export freezes it at the param's \
-                     default. Drive an animatable channel (emission, emission_strength, \
-                     flow) or a transform instead, or leave the texture static."
+                    "animate '{st_name}' reaches {what}: this texture changes with the \
+                     time, and a GLB material cannot. An export keeps it at the value that \
+                     '{st_name}' has at the build. Animate a channel that can change (emission, \
+                     emission_strength, flow) or a transform, or leave the texture static."
                 ),
             );
         }
@@ -4438,7 +4438,7 @@ impl Sem {
                 "E-SORT",
                 format!("'{name}' annotated {ann} (numeric) but RHS is {}", ty.sort),
             );
-        } else if (want == TEXTURE || want == MATERIAL) && !appearance_ann_ok(want, ty) {
+        } else if (want == FIELD || want == MATERIAL) && !appearance_ann_ok(want, ty) {
             self.err(
                 "E-SORT",
                 format!("'{name}' annotated {ann} but RHS is {}", ty.sort),
@@ -4890,7 +4890,7 @@ impl Sem {
                         ExprKind::List(items) => {
                             for it in items {
                                 let mt = self.infer(it);
-                                if !matches!(mt.sort.as_str(), s if s == MATERIAL || s == TEXTURE || s == ANY)
+                                if !matches!(mt.sort.as_str(), s if s == MATERIAL || s == FIELD || s == ANY)
                                 {
                                     self.err(
                                         "E-SORT",
@@ -4905,7 +4905,7 @@ impl Sem {
                         }
                         _ => {
                             let mt = self.infer(m);
-                            if !matches!(mt.sort.as_str(), s if s == MATERIAL || s == TEXTURE || s == ANY)
+                            if !matches!(mt.sort.as_str(), s if s == MATERIAL || s == FIELD || s == ANY)
                             {
                                 self.err(
                                     "E-SORT",
@@ -5051,7 +5051,7 @@ impl Sem {
                 }
                 if let Some(m) = material {
                     let mt = self.infer(m);
-                    if !matches!(mt.sort.as_str(), s if s == MATERIAL || s == TEXTURE || s == ANY) {
+                    if !matches!(mt.sort.as_str(), s if s == MATERIAL || s == FIELD || s == ANY) {
                         self.err(
                             "E-SORT",
                             format!("{kind} `with:` must be a Material or Texture, got {}", mt.sort),
@@ -7383,7 +7383,7 @@ impl Sem {
                 "E-ARG",
                 "texture needs a source, e.g. `texture image:\"path.png\"` or `texture pattern:checker`".into(),
             );
-            return Type::new(TEXTURE);
+            return Type::new(FIELD);
         }
         let hint = self.name_hint(id, false, &[]);
         self.err("E-NAME", format!("unresolved name '{id}'{hint}"));
@@ -7395,7 +7395,7 @@ impl Sem {
     /// a number lifts to a constant Scalar; a tuple lifts to an unresolved
     /// constant (plan §2.5). `Any` is permissive and unresolved.
     fn tex_payload_of(t: &Type) -> (bool, Option<&'static str>) {
-        if t.sort == TEXTURE {
+        if t.sort == FIELD {
             let pay = if t.facets.contains(TEX_SCALAR) {
                 Some(TEX_SCALAR)
             } else if t.facets.contains(TEX_COLOUR) {
@@ -7429,7 +7429,7 @@ impl Sem {
     fn tex_tree(res: Option<&'static str>) -> Type {
         let mut facets = vec![TEX_TREE];
         facets.extend(res);
-        Type::new(TEXTURE).with_facets(facets)
+        Type::new(FIELD).with_facets(facets)
     }
 
     /// `checker.py::_appearance_arith` — `+ - * /` (and unary `-`) with a
@@ -7440,7 +7440,7 @@ impl Sem {
     /// defined. A refusal returns the appearance operand's own sort, so a
     /// channel that reads the result does not cascade.
     fn appearance_arith(&mut self, op: &str, lt: &Type, rt: &Type, unary: bool) -> Option<Type> {
-        let appearance = |t: &Type| t.sort == TEXTURE || t.sort == MATERIAL;
+        let appearance = |t: &Type| t.sort == FIELD || t.sort == MATERIAL;
         let sort = if appearance(lt) {
             lt.sort.clone()
         } else if appearance(rt) {
@@ -7465,7 +7465,7 @@ impl Sem {
                  field, or `remap(t, 1, 0)` to invert a [0,1] mask"
                     .into(),
             );
-            return Some(Type::new(TEXTURE));
+            return Some(Type::new(FIELD));
         }
         if op == "/" {
             self.err(
@@ -7473,7 +7473,7 @@ impl Sem {
                 "'/' isn't defined on a Texture — multiply by the reciprocal instead: `0.5 * t`"
                     .into(),
             );
-            return Some(Type::new(TEXTURE));
+            return Some(Type::new(FIELD));
         }
         let ((lok, lp), (rok, rp)) = (Self::tex_payload_of(lt), Self::tex_payload_of(rt));
         if !(lok && rok) {
@@ -7485,7 +7485,7 @@ impl Sem {
                      Texture, a number or a colour (r,g,b)"
                 ),
             );
-            return Some(Type::new(TEXTURE));
+            return Some(Type::new(FIELD));
         }
         let open = [lt, rt].iter().any(|t| t.sort == ANY || t.facets.contains(TEX_OPEN));
         let res = if op == "*" {
@@ -10192,16 +10192,16 @@ impl Sem {
                 );
             }
             if MATERIAL_COLOR_CHANS.contains(&k.as_str()) {
-                if !matches!(vt.sort.as_str(), s if s == VEC || s == TEXTURE || s == ANY) {
+                if !matches!(vt.sort.as_str(), s if s == VEC || s == FIELD || s == ANY) {
                     self.err("E-SORT", format!("material '{k}' must be a colour (r,g,b) or a Texture, got {}", vt.sort));
                 }
                 // W-RANGE: linear-rgb components should sit in [0,1].
                 self.warn_color_range(v, k);
             } else if MATERIAL_TEX_CHANS.contains(&k.as_str()) {
-                if !matches!(vt.sort.as_str(), s if s == TEXTURE || s == ANY) {
+                if !matches!(vt.sort.as_str(), s if s == FIELD || s == ANY) {
                     self.err("E-SORT", format!("material '{k}' must be a Texture, got {}", vt.sort));
                 }
-            } else if MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) && vt.sort == TEXTURE {
+            } else if MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) && vt.sort == FIELD {
                 // roughness/metallic driven by a grayscale texture — ok.
             } else {
                 if vt.sort != ANY && !is_numeric(&vt.sort) {
@@ -10345,9 +10345,9 @@ impl Sem {
             }
         }
         if img.is_some() {
-            return Type::new(TEXTURE);
+            return Type::new(FIELD);
         }
-        Type::new(TEXTURE).with_facets([if get("colours").is_some() {
+        Type::new(FIELD).with_facets([if get("colours").is_some() {
             TEX_COLOUR
         } else {
             TEX_SCALAR
@@ -10492,7 +10492,7 @@ impl Sem {
             }
         }
         self.check_tex_scale_pitch("pattern", pos.first(), named);
-        Type::new(TEXTURE).with_facets([TEX_SCALAR])
+        Type::new(FIELD).with_facets([TEX_SCALAR])
     }
 
     /// `_tex_arg_payload`: `(ok, payload)` of one `mix` argument. A Texture gives
@@ -10635,7 +10635,7 @@ impl Sem {
         let mut order = false;
         for v in pos.iter().skip(1).take(2) {
             let vt = self.infer(v);
-            if vt.sort == TEXTURE {
+            if vt.sort == FIELD {
                 order = true;
                 self.err_at(
                     v.span,
@@ -11581,7 +11581,7 @@ fn appearance_ann_ok(want: &str, ty: &Type) -> bool {
     if ty.sort == ANY || ty.sort == EMPTY || ty.sort == want {
         return true;
     }
-    want == TEXTURE && (is_numeric(&ty.sort) || ty.sort == VEC)
+    want == FIELD && (is_numeric(&ty.sort) || ty.sort == VEC)
 }
 
 /// `ANN_SORT` (checker.py 251): a `let`/`fn` sort-annotation NAME → the internal
@@ -11605,7 +11605,7 @@ fn ann_sort(ann: &str) -> Option<&'static str> {
         "Anchor" => ANCHORV,
         "Ease" => EASE,
         "Material" => MATERIAL,
-        "Texture" => TEXTURE,
+        "Texture" => FIELD,
         "String" => STRING,
         "Distance" => DISTANCE,
         "Angle" => ANGLE,
@@ -11654,8 +11654,8 @@ fn ann_type(ann: Option<&str>) -> Type {
         t(SURFACE, &[PLANAR, ONESIDED, EDGES, CLOSED])
     } else if srt == PATH {
         t(PATH, &[CLOSED, PLANAR, FRAMED])
-    } else if srt == TEXTURE {
-        t(TEXTURE, &[TEX_OPEN])
+    } else if srt == FIELD {
+        t(FIELD, &[TEX_OPEN])
     } else if srt == POINT
         || srt == FRAME
         || srt == FRAMESET

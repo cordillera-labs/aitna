@@ -22,7 +22,10 @@ EASE = "Ease"
 # an image- or procedure-backed map a Material channel can carry. Geometry IR stays
 # free of appearance — a `finish` statement BINDS a Material onto a part/region by
 # name (the rig pattern), so geometry defs stay compact (§ materials).
-MATERIAL, TEXTURE = "Material", "Texture"
+MATERIAL = "Material"
+# Field = a value that can be different at each point (op-sem §2). `Texture` is its word in a
+# program and in a message: the only field that an author holds today is one that a material reads.
+FIELD = "Texture"
 # String = a literal text value. Only an asset-path carrier today (texture images);
 # not geometry, not numeric, no arithmetic.
 STRING = "String"

@@ -50,7 +50,9 @@ pub const EASE: &str = "Ease";
 /// A backend-agnostic PBR material description.
 pub const MATERIAL: &str = "Material";
 /// An image- or procedure-backed map a material channel can carry.
-pub const TEXTURE: &str = "Texture";
+/// The sort `Field` (op-sem §2): a value that can be different at each point. `Texture` is its
+/// word in a program and in a message, because a material reads the only field of an author.
+pub const FIELD: &str = "Texture";
 /// A literal text value (an asset path today).
 pub const STRING: &str = "String";
 /// A first-class 1-D interval value `lo..hi`, carrying its element kind in

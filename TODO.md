@@ -464,7 +464,6 @@ The work order is:
    (TECH_DEBT, "The wasm bundle is large").
 3. **Plan step 3, the stage caches.** Then step 4 (the worker pool, which
    removes the wait for one bake stage), then step 5 (the heavy kernels).
-4. **Small:** the `W-ANIM-MATERIAL` text (TECH_DEBT, 2026-10-25).
 
 **Operating notes:**
 - `diag_surface.py` defaults to the DEBUG binary, which is often stale. Run
