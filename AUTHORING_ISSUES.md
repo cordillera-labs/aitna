@@ -5027,3 +5027,36 @@ circle into the angle, so its curve is a piece of an ellipse. The spec says "an 
 **Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
 the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
 the arc at 90° only.
+
+---
+
+## AF-254 — `W-CLASH` reports a pin in its eye when a size moves both
+
+**Kind:** a false warning, mechanism tier · found with `octopod_strider` (2026-12-29) · measured in Rust only
+
+**STATUS — OPEN.** The asset has a true hole in the eye now, so it is silent.
+
+```aitna
+# A pin in a solid eye, as a ram has. `size` moves the pin and the eye by the same amount.
+ram = shape {
+  param size: distance in 1..2 = 1
+  param swing: angle in 0..1 = 0.2
+  part link = group([cube((0.1, 0.1, 0.1)), cyl(0.05, 0.4) |> move((size, 0, 0))])
+  part rod = cyl(0.09, 0.1)
+  joint turn = hinge link to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = swing
+  joint push = slide rod on turn to:(segment((0, 0, 0), (1, 0, 0))) -> s = size
+}
+```
+
+It gives `W-CLASH` for `link` and `rod`, 0.05 deep, at `size≈1.62`. But the pin has the same depth in
+the eye at each `size` and each `swing`. A build with `size = 1.62` as the default gives nothing.
+
+**Why.** Each pose of the sweep has its own model, with the parts at its `size`. For a pair that only a
+size moves, the baseline is the new parts at the joint values of the REVIEW (`review/clash.rs`, "A size
+moves the meshes too"). The pin is then at 1.62 and the rod still at 1, so the baseline has no overlap.
+The rule is correct for a stroke that stretches a hose, and it cannot tell the two cases apart.
+
+**Proposal.** Take the smaller of two results: the depth over that baseline, and the depth over the rest
+depth of the model of the review. An overlap that is as deep at rest is not made by the motion.
+
+**Work-around.** Drill the eye: `annulus(r_hole, r_eye) |> extrude(l)`.

@@ -7,10 +7,10 @@
 # own axis. So each leg has the same path, and leg k is `3 k / 8` of a cycle ahead of
 # the first. At least five feet are on the dial at each moment.
 #
-# FROM THE FOOT TO THE JOINTS. `turn_at` and `lift_at` give the place of a foot at a
+# FROM THE FOOT TO THE JOINTS. `turn` and `foot_up` give the place of a foot at a
 # phase. In the stance the foot turns with the dial. In the swing it lifts, and it
-# leaves and meets the dial at the speed of the dial. `yaw_at`, `femur_at` and
-# `knee_at` put the ankle there (a plane triangle, the cosine rule). The ankle cancels
+# leaves and meets the dial at the speed of the dial. `yaw_now`, `femur_now` and
+# `knee_now` put the ankle there (a plane triangle, the cosine rule). The ankle cancels
 # the pitch of the leg, and the turntable of the foot gives the sole the turn of the dial.
 #
 # Each ram goes from pin to pin: its hinge follows the direction and its rod slides by
@@ -28,7 +28,7 @@ fn mixn(a: Scalar, b: Scalar, t: Scalar): Scalar = a + (b - a) * t
 fn ride_for(s: Scalar): Scalar = mixn(0.80, 3.2, s) * soft  # femur pin above the dial
 fn stance_for(s: Scalar): Scalar = mixn(4.15, 3.35, s) * soft  # foot from the axis
 fn femur_for(s: Scalar): Scalar = mixn(1.60, 1.35, s) * soft
-fn tibia_for(s: Scalar): Scalar = mixn(1.70, 4.25, s) * soft
+fn tibia_for(s: Scalar): Scalar = mixn(1.70, 4.05, s) * soft
 
 # ---- shapes -----------------------------------------------------------------
 fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
@@ -70,49 +70,43 @@ mast_leg = shape {
   let tibia_length: Scalar = tibia_for(stature)
 
   # ---- the path of the foot, as a turn about the axis of the station ----
-  fn cycle_at(p: angle): Scalar = mod(p / tau, 1)
-  fn swing_at(p: angle): Scalar = max((cycle_at(p) - duty) / (1 - duty), 0)
-  fn turn_at(p: angle): angle = {
-    let s: Scalar = swing_at(p)
-    let slope: Scalar = (duty - 1) / duty
-    result step_turn * duty * (0.5 - min(cycle_at(p) / duty, 1) + s * s * (3 - 2 * s) + slope * s * (1 - s) * (1 - 2 * s))
-  }
-  fn lift_at(p: angle): distance = 16 * step_height * swing_at(p) * swing_at(p) * (1 - swing_at(p)) * (1 - swing_at(p))
+  let cycle: Scalar = mod(phase / tau, 1)
+  let swing: Scalar = max((cycle - duty) / (1 - duty), 0)
+  let slope: Scalar = (duty - 1) / duty
+  let turn: angle = step_turn * duty * (0.5 - min(cycle / duty, 1) + swing * swing * (3 - 2 * swing) + slope * swing * (1 - swing) * (1 - 2 * swing))
+  let foot_up: distance = 16 * step_height * swing * swing * (1 - swing) * (1 - swing)
   # ---- the joint angles that put the ankle there ----
-  fn side_at(p: angle): distance = stance_r * sin(turn_at(p))
-  fn ahead_at(p: angle): distance = stance_r * cos(turn_at(p)) - hip_r
-  fn yaw_at(p: angle): angle = -atan2(side_at(p), ahead_at(p))
-  fn out_at(p: angle): distance = sqrt(side_at(p) * side_at(p) + ahead_at(p) * ahead_at(p)) - coxa_out
-  fn drop_at(p: angle): distance = ride - ankle_h - lift_at(p)
-  fn span_at(p: angle): distance = sqrt(out_at(p) * out_at(p) + drop_at(p) * drop_at(p))
-  fn knee_at(p: angle): angle = acos((femur_length * femur_length + tibia_length * tibia_length - span_at(p) * span_at(p)) / (2 * femur_length * tibia_length))
-  fn femur_at(p: angle): angle = acos((femur_length * femur_length + span_at(p) * span_at(p) - tibia_length * tibia_length) / (2 * femur_length * span_at(p))) - atan2(drop_at(p), out_at(p))
-  let yaw_now: angle = yaw_at(phase)
-  let femur_now: angle = femur_at(phase)
-  let knee_now: angle = knee_at(phase)
+  let side: distance = stance_r * sin(turn)
+  let ahead: distance = stance_r * cos(turn) - hip_r
+  let yaw_now: angle = -atan2(side, ahead)
+  let out: distance = sqrt(side * side + ahead * ahead) - coxa_out
+  let drop: distance = ride - ankle_h - foot_up
+  let span: distance = sqrt(out * out + drop * drop)
+  let knee_now: angle = acos((femur_length * femur_length + tibia_length * tibia_length - span * span) / (2 * femur_length * tibia_length))
+  let femur_now: angle = acos((femur_length * femur_length + span * span - tibia_length * tibia_length) / (2 * femur_length * span)) - atan2(drop, out)
 
   # ---- the rams, pin to pin ----
   let lift_x: Scalar = 0.24 * soft
   let lift_y: Scalar = -0.50 * soft
   let lug_x: Scalar = 0.62 * soft
   let lug_y: Scalar = -0.19 * soft
-  fn lift_dx(a: angle): distance = coxa_out + lug_x * cos(a) - lug_y * sin(a) - lift_x
-  fn lift_dy(a: angle): distance = lug_x * sin(a) + lug_y * cos(a) - lift_y
-  fn lift_aim(p: angle): angle = atan2(lift_dy(femur_at(p)), lift_dx(femur_at(p)))
-  fn lift_span(p: angle): distance = sqrt(lift_dx(femur_at(p)) * lift_dx(femur_at(p)) + lift_dy(femur_at(p)) * lift_dy(femur_at(p)))
+  let lift_dx: distance = coxa_out + lug_x * cos(femur_now) - lug_y * sin(femur_now) - lift_x
+  let lift_dy: distance = lug_x * sin(femur_now) + lug_y * cos(femur_now) - lift_y
+  let lift_aim: angle = atan2(lift_dy, lift_dx)
+  let lift_span: distance = sqrt(lift_dx * lift_dx + lift_dy * lift_dy)
   let fold_x: Scalar = coxa_out + 0.30
   let fold_y: Scalar = 0.20 * soft
   let crank: Scalar = 0.30 * soft
-  fn fold_dx(k: angle): distance = coxa_out + femur_length + crank * cos(k) - fold_x
-  fn fold_dy(k: angle): distance = crank * sin(k) - fold_y
-  fn fold_aim(p: angle): angle = atan2(fold_dy(knee_at(p)), fold_dx(knee_at(p)))
-  fn fold_span(p: angle): distance = sqrt(fold_dx(knee_at(p)) * fold_dx(knee_at(p)) + fold_dy(knee_at(p)) * fold_dy(knee_at(p)))
+  let fold_dx: distance = coxa_out + femur_length + crank * cos(knee_now) - fold_x
+  let fold_dy: distance = crank * sin(knee_now) - fold_y
+  let fold_aim: angle = atan2(fold_dy, fold_dx)
+  let fold_span: distance = sqrt(fold_dx * fold_dx + fold_dy * fold_dy)
   # a ram drawn along x from its pin (x, y): barrel, and a rod whose eye is `l` out
   fn barrel(x: Scalar, y: Scalar, l: Scalar, r: Scalar): Shape = group([
     prism(16, r * soft, l * soft) |> roty(pi / 2) |> move((x + 0.05 + l / 2, y, 0)), prism(16, 1.18 * r * soft, 0.035 * soft) |> roty(pi / 2) |> move((x + 0.05 + l, y, 0)),
     prism(16, 0.045 * soft, 0.05 * soft) |> move((x, y, 0))])
   fn rod(x: Scalar, y: Scalar, l: Scalar, run: Scalar, r: Scalar): Shape = group([
-    prism(12, r * soft, run * soft) |> roty(pi / 2) |> move((x + l - run / 2, y, 0)), prism(16, 0.042 * soft, 0.05 * soft) |> move((x + l, y, 0))])
+    prism(12, r * soft, (run - 0.03) * soft) |> roty(pi / 2) |> move((x + l - 0.03 - (run - 0.03) / 2, y, 0)), annulus(0.026 * soft, 0.044 * soft) |> extrude(0.05 * soft) |> move((x + l, y, -0.025))])
 
   fn hue_chan(h: Scalar): Scalar = 1 - 0.97 * (0.5 - 0.5 * cos(tau * h))
   let coat: Vec = (0.62 * hue_chan(paint_hue) * hue_chan(paint_hue), 0.62 * hue_chan(paint_hue - 1 / 3) * hue_chan(paint_hue - 1 / 3), 0.62 * hue_chan(paint_hue + 1 / 3) * hue_chan(paint_hue + 1 / 3))
@@ -151,8 +145,8 @@ mast_leg = shape {
   # Four chords that bow out in the middle, `bays` bays of rungs and diagonals. The bays
   # change colour, as on a tall mast.
   let bays: Scalar = 9
-  let head_y: Scalar = -0.22 * soft
-  let bay: Scalar = (tibia_length - 0.46) / bays
+  let head_y: Scalar = -0.30 * soft
+  let bay: Scalar = (tibia_length - 0.54) / bays
   fn wide(i: Scalar): Scalar = 0.034 + 0.082 * sin(pi * (0.16 + 0.72 * i / bays))
   fn node(i: Scalar, c: Scalar): Vec = (wide(i) * cos(tau / 8 + tau * c / 4) * 1.414, knee_x + wide(i) * sin(tau / 8 + tau * c / 4) * 1.414, head_y - i * bay)
   # a brace ends inside the chords, so that no two braces share a point
@@ -162,10 +156,10 @@ mast_leg = shape {
   let mast_seat: Vec = (0, knee_x, crank + 0.04)
   part red_bays = group([map(count: 5) of { k: index -> mast_bay(2 * k) }]) |> move(-1 * mast_seat)
   part white_bays = group([map(count: 4) of { k: index -> mast_bay(2 * k + 1) }]) |> move(-1 * mast_seat)
-  let arm: Surface = polygon([(-0.05, 0.02), (-0.028, crank + 0.02), (0.0, crank + 0.04), (0.028, crank + 0.02), (0.05, 0.02), (0.075, -0.24), (-0.075, -0.24)]) |> move((knee_x, 0, 0))
+  let arm: Surface = polygon([(-0.05, 0.02), (-0.028, crank + 0.02), (0.0, crank + 0.04), (0.028, crank + 0.02), (0.05, 0.02), (0.075, -0.32), (-0.075, -0.32)]) |> move((knee_x, 0, 0))
   let foot_y: Scalar = -tibia_length
   part tibia = group([upright(group([
-    plate(arm, 0.092, 0.018), plate(arm, -0.092, 0.018), plate(polygon([(-0.085, -0.225), (0.085, -0.225), (0.085, -0.205), (-0.085, -0.205)]) |> move((knee_x, 0, 0)), 0, 0.2),
+    plate(arm, 0.092, 0.018), plate(arm, -0.092, 0.018), plate(polygon([(-0.085, -0.305), (0.085, -0.305), (0.085, -0.285), (-0.085, -0.285)]) |> move((knee_x, 0, 0)), 0, 0.2),
     pin(knee_x, 0, 0.055, 0.075), pin(knee_x, crank, 0.024, 0.22),
     plate(polygon([(-0.055, 0.26), (0.055, 0.26), (0.055, 0.225), (0.032, 0.06), (0.032, -0.03), (-0.032, -0.03), (-0.032, 0.06), (-0.055, 0.225)]) |> move((knee_x, foot_y, 0)), 0, 0.05)]))])
   joint fold = hinge tibia on lift to:(axis(segment((-0.1, knee_x, 0), (0.1, knee_x, 0)))) -> a = knee_now - pi / 2
@@ -184,23 +178,23 @@ mast_leg = shape {
   part foot = group([
     revolve(polyline([(0.032, 0, 0.074), (0.075, 0, 0.074), (0.09, 0, 0.055), (0.20, 0, 0.034), (0.20, 0, 0.022), (0.032, 0, 0.022), (0.032, 0, 0.074)])) |> move(ground),
     place(ring(count: 8, radius: 0.13, at: ground)) of { slab((0, 0, 0.05), (0.10, 0.014, 0.032)) }])
-  joint plant = hinge foot on level to:(axis(segment(ground, ground + (0, 0, ankle_h)))) -> a = -turn_at(phase) - yaw_now
+  joint plant = hinge foot on level to:(axis(segment(ground, ground + (0, 0, ankle_h)))) -> a = -turn - yaw_now
   part sole = prism(32, 0.215 * soft, 0.022) |> move((0, 0, 0.011))
   attach sole to:((planar(normal: (0, 0, -1)) on foot) @ center) by:(frame(origin: (0, 0, 0.022), normal: (0, 0, 1), up: (0, 1, 0)))
   finish ankle with: gunmetal
   finish foot with: steel
   finish sole with: rubber
 
-  let lift_run: distance = lift_span(phase) - 1.0
-  let fold_run: distance = fold_span(phase) - 1.3
+  let lift_run: distance = lift_span - 1.0
+  let fold_run: distance = fold_span - 1.3
   # ======================= the rams ==========================
   fn at_plane(x: Scalar, y: Scalar): Vec = (0, x, y)
   part lift_barrel = upright(barrel(lift_x, lift_y, 0.62, 0.036))
-  joint lift_swing = hinge lift_barrel on yaw to:(axis(segment((-0.1, lift_x, lift_y), (0.1, lift_x, lift_y)))) -> a = lift_aim(phase)
+  joint lift_swing = hinge lift_barrel on yaw to:(axis(segment((-0.1, lift_x, lift_y), (0.1, lift_x, lift_y)))) -> a = lift_aim
   part lift_rod = upright(rod(lift_x, lift_y, 1.0, 0.62, 0.019))
   joint lift_push = slide lift_rod on lift_swing to:(segment(at_plane(lift_x, lift_y), at_plane(lift_x + 1, lift_y))) -> s = lift_run
   part fold_barrel = upright(barrel(fold_x, fold_y, 0.80, 0.032))
-  joint fold_swing = hinge fold_barrel on lift to:(axis(segment((-0.1, fold_x, fold_y), (0.1, fold_x, fold_y)))) -> a = fold_aim(phase)
+  joint fold_swing = hinge fold_barrel on lift to:(axis(segment((-0.1, fold_x, fold_y), (0.1, fold_x, fold_y)))) -> a = fold_aim
   part fold_rod = upright(rod(fold_x, fold_y, 1.3, 0.66, 0.017))
   joint fold_push = slide fold_rod on fold_swing to:(segment(at_plane(fold_x, fold_y), at_plane(fold_x + 1, fold_y))) -> s = fold_run
   finish lift_barrel with: graphite
@@ -468,7 +462,7 @@ octopod_strider = shape {
   let gap: Scalar = 0.008 * soft
   let sectors: Shape = group([map(count: 24) of { k: index -> polygon([(0.9, -0.9 * tan(sector / 2) + gap), (dial_r, -dial_r * tan(sector / 2) + gap), (dial_r, dial_r * tan(sector / 2) - gap), (0.9, 0.9 * tan(sector / 2) - gap)]) |> extrude(0.05) |> move((0, 0, -0.05)) |> rotz(sector * k) }])
   part dial = group([sectors, post(0.885, -0.05, 0)])
-  part dial_marks = group([map(count: 24) of { k: index -> slab((dial_r - 0.16, 0, 0.0005), (0.20, 0.035, 0.003)) |> rotz(sector * k) }])
+  part dial_marks = group([map(count: 24) of { k: index -> slab((dial_r - 0.07, 0, 0.0005), (0.12, 0.035, 0.003)) |> rotz(sector * k) }])
   joint turn = hinge dial to:(axis(segment((0, 0, -0.1), (0, 0, 0)))) -> a = step_turn * drive / tau
   joint turn_marks = hinge dial_marks to:(axis(segment((0, 0, -0.1), (0, 0, 0)))) -> a = step_turn * drive / tau
   part rim = group([annulus(dial_r + 0.05, dial_r + 0.30) |> extrude(0.10) |> move((0, 0, -0.08)), post(dial_r + 0.2, -0.12, -0.07)])

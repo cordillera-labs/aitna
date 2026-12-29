@@ -151,10 +151,11 @@ fn pins(link: &[P3], sole: P3, k: usize, half: f64) -> Vec<P3> {
     groups.iter().map(|g| mean(g)).collect()
 }
 
-/// How far the eye of a ram is from the nearest of the `pins`.
+/// How far the eye of a ram is from the nearest of the `pins`. The two outer rims of the eye
+/// have the radius 0.044 and are 0.025 from its middle, so they are 0.0506 from the pin.
 fn eye_gap(rod: &[P3], pins: &[P3]) -> f64 {
     let gap = |pin: &P3| {
-        let eye: Vec<P3> = rod.iter().filter(|p| dist(**p, *pin) < 0.0495).copied().collect();
+        let eye: Vec<P3> = rod.iter().filter(|p| (dist(**p, *pin) - 0.0506).abs() < 0.001).copied().collect();
         if eye.len() < 32 { f64::MAX } else { dist(mean(&eye), *pin) }
     };
     pins.iter().map(gap).fold(f64::MAX, f64::min)
@@ -227,4 +228,17 @@ fn nothing_collides_from_the_spider_to_the_stilt_walker() {
     for (case, said) in cases.iter().zip(said) {
         assert!(said.is_empty(), "{case:?}: {said:?}");
     }
+}
+
+/// The same in the whole box of the params: the stature, the step and both clocks at once.
+#[test]
+fn nothing_collides_at_any_mix_of_the_params() {
+    let (head, main) = source();
+    let text = format!("{head}\noctopod_strider = shape {{{main}");
+    let out = run(&["review", "--json", "--tier=mechanism"], &text);
+    assert_eq!(out["not_run"], serde_json::json!([]));
+    let advisories = out["advisories"].as_array().unwrap();
+    let loud = advisories.iter().filter(|a| !a["code"].as_str().unwrap().starts_with("I-"));
+    let said: Vec<_> = loud.map(|a| &a["msg"]).collect();
+    assert!(said.is_empty(), "{said:?}");
 }
