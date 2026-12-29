@@ -942,6 +942,9 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
     // tangent-space normal map, so there is no raster to grade.
     const CHANNELS: [&str; 4] = ["base_colour", "metallic", "roughness", "emission"];
     let mut out: Vec<serde_json::Value> = Vec::new();
+    // A texture tree bakes into an atlas, which has no raster of its own here. The gate
+    // prints the number, so that a loss of coverage shows (AF-191).
+    let mut trees = 0;
     for (fi, f) in ir.finishes.iter().enumerate() {
         // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
         let mut mats: Vec<serde_json::Value> = Vec::new();
@@ -954,7 +957,9 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
         for (mi, m) in mats.iter().enumerate() {
             for ch in CHANNELS {
                 let Some(d) = m.get(ch) else { continue };
-                if d.get("$").and_then(serde_json::Value::as_str) != Some("TextureDef") {
+                let node = d.get("$").and_then(serde_json::Value::as_str);
+                trees += i32::from(node == Some("TexOp"));
+                if node != Some("TextureDef") {
                     continue;
                 }
                 let color = ch == "base_colour" || ch == "emission";
@@ -1008,6 +1013,7 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
         "path": rel,
         "shape": name,
         "textures": out,
+        "trees": trees,
     })
 }
 

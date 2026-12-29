@@ -68,7 +68,7 @@ Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) �
                 `∩` it to cap/crop, e.g. sphere → dome, tilt the normal for a slanted shear.
                 Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`, a
                 `let` name of one, a Frame or an axis; any other arg is refused)
-Surface(2)    disc(radius) · quad(width, height) (square: quad(s)) · ngon(sides, radius) · polygon([a,b,c])   (filled 2-D; disc/quad/ngon are CENTRED on the origin, polygon takes its points verbatim)
+Surface(2)    disc(radius) · quad(width, height) (square: quad(s)) · ngon(sides, radius: center to CORNER) · polygon([a,b,c])   (filled 2-D; disc/quad/ngon are CENTRED on the origin, polygon takes its points verbatim)
               annulus(inner, outer)   (flat ring; sugar for `disc(outer) ∖ disc(inner)`)
               sector(radius, a0, a1)   (filled pie slice; `sector(r, a0, a1) ∖ disc(i)` = annular-sector ray)
 Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) · catmull([p,q,r]) · elbow(from:a, via:c, to:b)
@@ -325,7 +325,10 @@ hull      hull(a, b, c)  ·  hull([a, b, c])  ·  hull(…, flat: true)     the 
             Flat = each z is a NUMBER in the text, and all are the same (a param in x or y is fine). With a param or a tilt in z it is a
             Solid, and points that end up in one plane are then a build error. Say `flat: true` there, for a flat Surface in any plane:
               hull(disc(0.2) |> move((0, 0, height)), disc(0.2) |> move((1, 0, height)), flat: true) |> extrude(0.1)
+            Also in a `fn` whose item is a `Surface` argument, and for a tilted triangle: `hull(p1, p2, p3, flat: true) |> thicken(t)`.
+            Its front looks UP (+z; +y when it is vertical), so `extrude` and `thicken` grow that way.
             Without it: draw the slot in z = 0, then move or turn the hull.
+            Points inside the hull have no effect.
             No `halfspace` (cut a solid with it first), no Frame.
 ```
 
