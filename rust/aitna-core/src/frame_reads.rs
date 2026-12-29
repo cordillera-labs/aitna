@@ -6,16 +6,27 @@
 //! differ by a turn. With no sink open every entry point returns after one thread-local read.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::instance_records::{current_file, AuthoringFile};
 use crate::token::Span;
 
 /// What stands in the frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
     Sweep,
     Frame,
     Rail,
+    /// A `sweep` with `up:`. The frame law is not read, but near `up:` the section turns fast.
+    Stated {
+        up: [f64; 3],
+        /// The share of the length where the section turns most in one step.
+        at: f64,
+        /// That turn, in degrees.
+        turn: f64,
+        /// A direction across the whole rail.
+        fix: [f64; 3],
+    },
 }
 
 /// One use of the law.
@@ -24,8 +35,10 @@ pub struct Read {
     pub kind: Kind,
     pub file: Option<AuthoringFile>,
     pub span: Span,
-    /// The unit direction of the rail or of the normal.
+    /// The unit direction of the rail or of the normal; for `Stated`, that of the fastest turn.
     pub t: [f64; 3],
+    /// The directions that an `up:` must lie across: those of the whole rail.
+    pub all: Rc<[[f64; 3]]>,
     /// The part of the reviewed shape that needs the value first.
     pub part: Option<String>,
 }
@@ -44,12 +57,30 @@ pub fn collect<R>(f: impl FnOnce() -> R) -> (R, Vec<Read>) {
 }
 
 pub(crate) fn note(kind: Kind, span: Span, t: [f64; 3]) {
+    push(kind, span, t, || Rc::new([t]));
+}
+
+/// Note a sweep with no `up:` along `pts`, which starts in the direction `t`.
+pub(crate) fn note_sweep(span: Span, t: [f64; 3], pts: &[[f64; 3]]) {
+    push(Kind::Sweep, span, t, || crate::frame_law::rail_tangents(pts).into());
+}
+
+fn push(kind: Kind, span: Span, t: [f64; 3], all: impl FnOnce() -> Rc<[[f64; 3]]>) {
     SINK.with(|s| {
         if let Some(rows) = s.borrow_mut().as_mut() {
             let part = PART.with(|p| p.borrow().clone());
-            rows.push(Read { kind, file: current_file(), span, t, part });
+            rows.push(Read { kind, file: current_file(), span, t, all: all(), part });
         }
     });
+}
+
+/// Note a sweep with `up:`.
+pub(crate) fn note_stated(span: Span, pts: &[[f64; 3]], up: [f64; 3]) {
+    if SINK.with(|s| s.borrow().is_some()) {
+        if let Some((at, turn, t)) = crate::frame_law::fastest_turn(pts, up) {
+            note(Kind::Stated { up, at, turn, fix: crate::frame_law::across(pts) }, span, t);
+        }
+    }
 }
 
 /// Name the part whose value is evaluated while the guard lives.

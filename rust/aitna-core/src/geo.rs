@@ -457,7 +457,7 @@ pub enum Geo {
         /// The scale and the twist along the rail (`sweep_law::table`); empty with neither.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         law: Vec<crate::sweep_law::Row>,
-        /// The direction that the Y of the profile follows at the start ([`crate::frame_law::axes_up`]).
+        /// The direction that the Y of the profile follows along the rail ([`crate::frame_law::axes_up`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         up: Option<[f64; 3]>,
     },

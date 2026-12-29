@@ -302,9 +302,9 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             WHERE THE PROFILE STANDS: a rail that starts within 25.8° of vertical keeps the profile as you drew it from above and tilts it
             with the rail, and a flatter rail has the Y of the profile up. So a sweep straight up is `extrude`. After the start the section
             turns only as the rail bends. `rail @ s` and `frame(normal: n)` follow the same rule.
-            SAY IT YOURSELF: `sweep(p, up: (0, 1, 0)) along rail` puts the Y of the profile toward that direction, at every slope. Write it when one
-            line makes steep AND flat rails (a slider, copies, a `fn` for struts): without it the profile jumps (W-FRAME-JUMP). `up:` along
-            the rail is an error; a `frame` takes `up:` too.
+            SAY IT YOURSELF: `sweep(p, up: (0, 1, 0)) along rail` keeps the Y of the profile toward that direction along the WHOLE rail. Write it when one
+            line makes steep AND flat rails (a slider, copies, a `fn` for struts): without it the profile jumps (W-FRAME-JUMP). A rail
+            that runs along `up:` somewhere (a loop, a climb to vertical) is an error; a `frame` takes `up:` too.
             `twist: 30°` with no closure turns the whole profile by 30°. On a closed rail the last section must be the first.
             THE SWEEP OF A POINT is a path, so a helix is `sweep(point(0.2, 0, 0), twist: { s -> 5 * tau * s }) along rail`, and a spring is
             `sweep(disc(0.02))` along that. A disc that stands off the axis and turns is NOT a spring: its sections stay normal to the rail.

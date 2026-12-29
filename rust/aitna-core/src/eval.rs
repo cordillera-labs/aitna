@@ -2726,22 +2726,21 @@ impl<'a> Env<'a> {
         Ok(catmull_path(&ctrl))
     }
 
-    /// The `up:` of a sweep. One along the start of the rail has no answer
+    /// The `up:` of a sweep. One along the rail at some point has no answer there
     /// (`evaluator.py::_sweep_up`).
     fn sweep_up(
         &mut self,
         named: &[(String, Expr)],
-        rail: &Geo,
         pts: &[[f64; 3]],
+        span: crate::token::Span,
     ) -> Result<Option<[f64; 3]>, String> {
         let Some((_, up)) = named.iter().find(|(k, _)| k == "up") else { return Ok(None) };
         let up = self.eval(up)?.v3()?;
-        match rail_direction(rail, pts) {
-            Some(t) if crate::frame_law::axes_up(t, up).is_none() => {
-                Err(crate::frame_law::parallel_up(up, t))
-            }
-            _ => Ok(Some(up)),
+        if let Some(why) = crate::frame_law::parallel_up(pts, up) {
+            return Err(why);
         }
+        crate::frame_reads::note_stated(span, pts, up);
+        Ok(Some(up))
     }
 
     /// The table of `scale:` and `twist:` (`sweep_law::table`), empty with neither.
@@ -2858,11 +2857,11 @@ impl<'a> Env<'a> {
                         }
                     };
                     let on = chart::geo_path_pts(&rail).unwrap_or_default();
-                    let up = self.sweep_up(named, &rail, &on)?;
+                    let up = self.sweep_up(named, &on, head.span)?;
                     let round = matches!(&profile, Val::Geo(g) if is_round(g));
                     if up.is_none() && !round {
                         if let Some(t) = rail_direction(&rail, &on) {
-                            crate::frame_reads::note(crate::frame_reads::Kind::Sweep, head.span, t);
+                            crate::frame_reads::note_sweep(head.span, t, &on);
                         }
                     }
                     if let Val::Vec(_) | Val::Frame { .. } = &profile {
@@ -6816,10 +6815,12 @@ fn rail_frame(base: &Geo, pts: &[[f64; 3]], s: f64, origin: [f64; 3], normal: [f
     let tangent = curve::path_sample_at(chart::geo_path_pieces(body), s)
         .or_else(|| crate::pathmath::sample_polyline(own, s))
         .map_or(normal, |p| p.1);
-    let (x, y) = if own.len() < 3 && up.is_none() {
+    let (x, y) = if let Some(f) = up.and_then(|up| crate::frame_law::axes_up(tangent, up)) {
+        f
+    } else if own.len() < 3 {
         crate::frame_law::axes(tangent)
     } else {
-        let frames = chart::rail_frames(Some(body), own, up);
+        let frames = chart::rail_frames(Some(body), own, None);
         crate::frame_law::frame_at(own, &frames, s, tangent)
     };
     if !swept {

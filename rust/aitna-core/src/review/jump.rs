@@ -18,16 +18,21 @@
 //!                 (3) or in the models of several params that move together
 //! ```
 //!
+//! A sweep with `up:` reads no law, but its section turns fast where the rail comes close to `up:`.
+//! A turn of 30° or more in one step of the rail, against the frame that is carried, is a row of the
+//! same code. A rail that runs along `up:` at a point is an error of the build.
+//!
 //! The params that move a direction are found first, by a change of all of them at once and then of
 //! halves. So a model where none does costs two compiles.
 //!
 //! THE RANGE IS SAMPLED: both ends and [`INNER`] points between them, each moving param alone, then
 //! [`JOINT`] points of the box of the params that move a direction. So a crossing between two
 //! samples can stay unseen. What gives no answer is a `not_run` row: a value that does not
-//! build, a param with no domain that moves a direction, and a review without the source.
+//! build, a model past [`CEILING`], a param with no domain that moves a direction, and a review without the source.
 //!
 //! The reference has no twin: the rule compiles the program up to some hundred times.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use crate::frame_law::STEEP;
@@ -42,7 +47,13 @@ const CODE: &str = "W-FRAME-JUMP";
 const INNER: usize = 3;
 /// The points of the box of the params that move a direction.
 const JOINT: usize = 24;
+/// The uses of the law that a review below the `mechanism` tier spends.
+pub(super) const CEILING: usize = 20_000;
 const GOLDEN: f64 = 0.618_033_988_749_894_9;
+
+/// The uses of the frame law at some values of the params.
+type Reads<'a> = &'a dyn Fn(&[(&str, f64)]) -> Result<Vec<Read>, String>;
+const OVER: &str = "the ceiling is reached";
 
 type Site = (String, u32, u32);
 type Sites = BTreeMap<Site, Vec<Read>>;
@@ -62,8 +73,16 @@ fn steep(t: [f64; 3]) -> bool {
 
 /// A steep read and a flat one, or `None` when each read is on one side.
 fn both<'a>(a: &'a [Read], b: &'a [Read]) -> Option<(&'a Read, &'a Read)> {
-    let all = || a.iter().chain(b);
+    let all = || a.iter().chain(b).filter(|r| !matches!(r.kind, Kind::Stated { .. }));
     Some((all().find(|r| steep(r.t))?, all().find(|r| !steep(r.t))?))
+}
+
+/// The turn in one step of a rail from which a section with `up:` is too close to it.
+const FAST: f64 = 30.0;
+
+/// The read of a section that turns fast near its `up:`.
+fn fast(reads: &[Read]) -> Option<&Read> {
+    reads.iter().find(|r| matches!(r.kind, Kind::Stated { turn, .. } if turn >= FAST))
 }
 
 fn lean(t: [f64; 3]) -> f64 {
@@ -71,6 +90,7 @@ fn lean(t: [f64; 3]) -> f64 {
 }
 
 /// The values to try for each param with a range, and the params that have none.
+#[allow(clippy::type_complexity)]
 fn axes(ir: &AssetIR, motion: &Motion<'_>) -> (BTreeMap<String, Vec<f64>>, Vec<(String, f64)>) {
     let (mut out, mut open) = (BTreeMap::new(), Vec::new());
     let channels = motion.channels(ir);
@@ -123,7 +143,11 @@ fn has_sweep(geo: &serde_json::Value) -> bool {
 }
 
 /// The rows of `W-FRAME-JUMP`, and what gave no answer.
-pub(super) fn jump(ir: &AssetIR, motion: Option<&Motion<'_>>) -> (Vec<Advisory>, Vec<NotRun>) {
+pub(super) fn jump(
+    ir: &AssetIR,
+    motion: Option<&Motion<'_>>,
+    ceiling: usize,
+) -> (Vec<Advisory>, Vec<NotRun>) {
     let row = |reason, msg: String| NotRun { code: CODE.into(), reason, msg, pairs: Vec::new() };
     let Some(m) = motion else {
         if !ir.parts.iter().any(|p| has_sweep(&p.geo)) {
@@ -133,12 +157,25 @@ pub(super) fn jump(ir: &AssetIR, motion: Option<&Motion<'_>>) -> (Vec<Advisory>,
                    and this review has only the model";
         return (Vec::new(), vec![row(Reason::NoSource, msg.into())]);
     };
-    let rest = match m.frame_reads(&[]) {
+    // The work is counted in uses of the law and not in time, so each machine gives one answer.
+    let spent = Cell::new(0);
+    let read = |at: &[(&str, f64)]| -> Result<Vec<Read>, String> {
+        if spent.get() > ceiling {
+            return Err(OVER.into());
+        }
+        let r = m.frame_reads(at)?;
+        spent.set(spent.get() + r.len().max(1));
+        Ok(r)
+    };
+    let rest = match read(&[]) {
         Ok(r) => sites(r),
         Err(why) => return (Vec::new(), vec![row(Reason::Error, why)]),
     };
     let (mut found, mut failed) = (BTreeMap::<Site, Advisory>::new(), Vec::new());
     for (site, reads) in &rest {
+        if let Some(r) = fast(reads) {
+            found.insert(site.clone(), advisory(std::slice::from_ref(r), ""));
+        }
         if let Some((a, b)) = both(reads, &[]) {
             let how = format!(
                 "a rail that leans {:.0}° from vertical and one that leans {:.0}°",
@@ -153,12 +190,12 @@ pub(super) fn jump(ir: &AssetIR, motion: Option<&Motion<'_>>) -> (Vec<Advisory>,
         .iter()
         .filter_map(|(n, v)| Some((n.as_str(), other(v, ir.params[n]["default"].as_f64()?)?)))
         .collect();
-    let moving: Vec<&str> = movers(m, &rest, &away).into_iter().map(|(n, _)| n).collect();
+    let moving: Vec<&str> = movers(&read, &rest, &away).into_iter().map(|(n, _)| n).collect();
     let mut all: BTreeMap<Site, Vec<Read>> = rest.clone();
     for (name, values) in ranges.iter().filter(|(n, _)| moving.contains(&n.as_str())) {
         let mut last: Option<f64> = None;
         for &v in values {
-            let now = match m.frame_reads(&[(name, v)]) {
+            let now = match read(&[(name, v)]) {
                 Ok(r) => sites(r),
                 Err(why) => {
                     failed.push(format!("{name} = {}: {why}", short(v)));
@@ -167,9 +204,13 @@ pub(super) fn jump(ir: &AssetIR, motion: Option<&Motion<'_>>) -> (Vec<Advisory>,
             };
             for (site, reads) in &now {
                 let seen = all.entry(site.clone()).or_default();
+                if let (Some(r), false) = (fast(reads), found.contains_key(site)) {
+                    let how = format!(" when `{name}` is {}", short(v));
+                    found.insert(site.clone(), advisory(std::slice::from_ref(r), &how));
+                }
                 if !found.contains_key(site) && both(seen, reads).is_some() {
                     let from = last.unwrap_or_else(|| ir.params[name]["default"].as_f64().unwrap_or(v));
-                    let at = crossing(m, name, site, from, v);
+                    let at = crossing(&read, name, site, from, v);
                     let how = format!("the direction crosses the limit where `{name}` is about {}", short(at));
                     found.insert(site.clone(), advisory(&[&seen[..], reads].concat(), &how));
                 }
@@ -190,10 +231,14 @@ pub(super) fn jump(ir: &AssetIR, motion: Option<&Motion<'_>>) -> (Vec<Advisory>,
                 })
                 .collect();
             let label = at.iter().map(|(n, v)| format!("`{n}` = {}", short(*v))).collect::<Vec<_>>();
-            match m.frame_reads(&at) {
+            match read(&at) {
                 Ok(r) => {
                     for (site, reads) in sites(r) {
                         let seen = all.entry(site.clone()).or_default();
+                        if let (Some(r), false) = (fast(&reads), found.contains_key(&site)) {
+                            let how = format!(" at {}", label.join(", "));
+                            found.insert(site.clone(), advisory(std::slice::from_ref(r), &how));
+                        }
                         if !found.contains_key(&site) && both(seen, &reads).is_some() {
                             let how = format!("the direction is past the limit at {}", label.join(", "));
                             found.insert(site, advisory(&[&seen[..], &reads].concat(), &how));
@@ -205,13 +250,23 @@ pub(super) fn jump(ir: &AssetIR, motion: Option<&Motion<'_>>) -> (Vec<Advisory>,
         }
     }
     let mut not_run = Vec::new();
+    if spent.get() > ceiling {
+        let msg = format!(
+            "the model reads the frame law {} times or more, and the ceiling of this tier is {ceiling}. The \
+             `mechanism` tier has none",
+            spent.get()
+        );
+        not_run.push(row(Reason::Budget, msg));
+        failed.retain(|f| !f.ends_with(OVER));
+    }
     if let (Some(first), false) = (failed.first(), all.is_empty()) {
         not_run.push(row(Reason::Error, format!("{} value(s) do not build. {first}", failed.len())));
     }
     let steps: Vec<(&str, f64)> =
         open.iter().map(|(n, at)| (n.as_str(), at + (at.abs() * 0.25).max(0.1))).collect();
+    let over = spent.get() > ceiling;
     let loose: Vec<String> =
-        movers(m, &rest, &steps).iter().map(|(n, _)| format!("`{n}`")).collect();
+        movers(&read, &rest, if over { &[] } else { &steps }).iter().map(|(n, _)| format!("`{n}`")).collect();
     if !loose.is_empty() {
         let msg = format!("{} turn(s) a rail or a frame and declare(s) no range", loose.join(", "));
         not_run.push(row(Reason::NoDomain, msg));
@@ -229,15 +284,15 @@ fn other(values: &[f64], rest: f64) -> Option<f64> {
 /// The params of `at` that move a direction. All of them change together first, and a group that
 /// moves one is split. A group that does not build is split too, and a param that does not
 /// build by itself counts as moving, so that its failure is reported.
-fn movers<'a>(m: &Motion<'_>, rest: &Sites, at: &[(&'a str, f64)]) -> Vec<(&'a str, f64)> {
-    if at.is_empty() || m.frame_reads(at).is_ok_and(|r| !moved(rest, &sites(r))) {
+fn movers<'a>(read: Reads<'_>, rest: &Sites, at: &[(&'a str, f64)]) -> Vec<(&'a str, f64)> {
+    if at.is_empty() || read(at).is_ok_and(|r| !moved(rest, &sites(r))) {
         return Vec::new();
     }
     if at.len() == 1 {
         return at.to_vec();
     }
     let (a, b) = at.split_at(at.len() / 2);
-    [movers(m, rest, a), movers(m, rest, b)].concat()
+    [movers(&read, rest, a), movers(&read, rest, b)].concat()
 }
 
 /// Does a place of `now` read another direction than at rest?
@@ -251,9 +306,9 @@ fn moved(rest: &Sites, now: &Sites) -> bool {
 }
 
 /// The value between `a` and `b` where the sides of a place change.
-fn crossing(m: &Motion<'_>, name: &str, site: &Site, a: f64, b: f64) -> f64 {
+fn crossing(read: Reads<'_>, name: &str, site: &Site, a: f64, b: f64) -> f64 {
     let sides = |v: f64| -> Option<Vec<bool>> {
-        let r = sites(m.frame_reads(&[(name, v)]).ok()?);
+        let r = sites(read(&[(name, v)]).ok()?);
         Some(r.get(site)?.iter().map(|r| steep(r.t)).collect())
     };
     let (mut a, mut b, start) = (a, b, sides(a));
@@ -271,12 +326,12 @@ fn short(v: f64) -> String {
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
 }
 
-/// A direction that lies across each of `ts`, with the widest margin.
+/// A direction that lies across each rail of `ts` at each point, with the widest margin.
 fn up_for(ts: &[Read]) -> Option<[f64; 3]> {
     let fit = |u: &[f64; 3]| {
         let n = u.iter().map(|c| c * c).sum::<f64>().sqrt();
-        let along = |r: &Read| (0..3).map(|k| u[k] * r.t[k]).sum::<f64>().abs() / n;
-        1.0 - ts.iter().map(along).fold(0.0, f64::max)
+        let along = |t: &[f64; 3]| (0..3).map(|k| u[k] * t[k]).sum::<f64>().abs() / n;
+        1.0 - ts.iter().flat_map(|r| r.all.iter()).map(along).fold(0.0, f64::max)
     };
     let mut best = ([0.0; 3], 0.015);        // 10° from each rail
     for u in [[0., 1., 0.], [1., 0., 0.], [1., 1., 0.], [1., -1., 0.], [0., 1., 1.], [1., 0., 1.], [0., -1., 1.], [-1., 0., 1.]] {
@@ -302,6 +357,20 @@ fn advisory(reads: &[Read], how: &str) -> Advisory {
         Some(t) => format!("`{t}, up: {up})`"),
         None => format!("`{text}` with `up: {up}`"),
     };
+    if let Kind::Stated { up, at, turn, fix } = r.kind {
+        let [up, fix] = [up, fix].map(|v| v.map(|c| c.to_string()).join(", "));
+        return Advisory {
+            code: CODE.into(),
+            parts: r.part.iter().map(|p| obj_name(p)).collect(),
+            msg: format!(
+                "{place}: the rail of this `sweep` runs close to `up: ({up})` at {:.0} % of its length{how}, \
+                 so the section turns by {turn:.0}° in one step there. Write a direction across the \
+                 whole rail, for example `up: ({fix})`, or leave `up:` out: the section then turns \
+                 only as the rail bends",
+                100.0 * at
+            ),
+        };
+    }
     let fix = match (r.kind, up) {
         (Kind::Rail, up) => format!(
             "Bind it, `let f: Frame = {text}`, and place on `frame(origin: f.origin, normal: f.normal, up: {})`",
@@ -317,6 +386,7 @@ fn advisory(reads: &[Read], how: &str) -> Advisory {
         Kind::Sweep => "the profile of this `sweep`",
         Kind::Frame => "this frame",
         Kind::Rail => "the frame at this place of a path",
+        Kind::Stated { .. } => unreachable!("returned above"),
     };
     let mut parts: Vec<String> = reads.iter().filter_map(|r| r.part.as_deref().map(obj_name)).collect();
     parts.sort();
@@ -337,6 +407,10 @@ mod tests {
     use crate::ast::StmtKind;
 
     fn review(body: &str) -> (Vec<String>, Vec<&'static str>) {
+        review_at(body, CEILING)
+    }
+
+    fn review_at(body: &str, ceiling: usize) -> (Vec<String>, Vec<&'static str>) {
         let src = format!("t = shape {{\n{body}\n}}\n");
         let program = crate::parse(&src).unwrap();
         let StmtKind::Shape { name, body } = &program[0].kind else { unreachable!() };
@@ -351,7 +425,7 @@ mod tests {
             base_dir: None,
             resolver: &resolver,
         };
-        let (rows, not_run) = jump(&m.compile(&[]).unwrap(), Some(&m));
+        let (rows, not_run) = jump(&m.compile(&[]).unwrap(), Some(&m), ceiling);
         (rows.into_iter().map(|a| a.msg).collect(), not_run.iter().map(|n| n.reason.word()).collect())
     }
 
@@ -423,6 +497,27 @@ mod tests {
              along segment((0, 0, 0), (n - 0.5, 0, 1))",
         );
         assert_eq!(not_run, vec!["error"]);
+    }
+
+    #[test]
+    fn a_ceiling_is_a_row_and_not_a_clean_answer() {
+        let src = format!("{TILT}part a = sweep(quad(0.2, 0.05)) along {RAIL}");
+        assert_eq!(review_at(&src, 1), (vec![], vec!["budget"]));
+    }
+
+    /// `up:` holds along the whole rail: a hill and a helix pass, and a loop comes close to it.
+    #[test]
+    fn a_stated_direction_warns_where_the_rail_comes_close_to_it() {
+        let p = "sweep(quad(0.3, 0.04), up: (0, 0, 1)) along";
+        for rail in [
+            "catmull([(0, 0, 0), (2, 0.5, 0.8), (4, 0, 1), (6, 0, 0)])",
+            "(sweep(point(1, 0, 0), twist: { s -> 6 * s }) along segment((0, 0, 0), (0, 0, 2)))",
+        ] {
+            assert_eq!(review(&format!("part a = {p} {rail}")), (vec![], vec![]), "{rail}");
+        }
+        let (rows, _) = review(&format!("part a = {p} (circle(1) |> rotx(pi / 2 - 0.035))"));
+        assert!(rows[0].contains("runs close to `up: (0, 0, 1)` at"), "{rows:?}");
+        assert!(rows[0].contains("for example `up: (0, 1, 0)`"), "{rows:?}");
     }
 
     /// A clip moves a param that has no range.

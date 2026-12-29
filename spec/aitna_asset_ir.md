@@ -199,8 +199,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
   `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
 - **`Sweep` has two optional fields.** `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
-  turn of the section along the rail. `up` is the direction that the Y of the profile follows at the
-  start of the rail, `[x, y, z]`, in the frame of the rail. A node without them holds a constant
+  turn of the section along the rail. `up` is the direction that the Y of the profile follows at
+  each point of the rail, `[x, y, z]`, in the frame of the rail. A node without them holds a constant
   section in the frame of the frame law (op-sem §3.7.1).
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.

@@ -56,13 +56,35 @@ def axes_up(t, up):
     return x, _cross(t, x)
 
 
-def parallel_up(up, t):
-    """The message for an `up:` with no answer, with a direction that has one."""
-    i = min(range(3), key=lambda k: abs(t[k]))
-    fix = ", ".join("1" if k == i else "0" for k in range(3))
-    return (f"E-ARG: `up: ({', '.join(f'{c:g}' for c in up)})` of a `sweep` points along the rail at its "
-            f"start, so it gives the profile no direction. Write a direction across the rail, "
-            f"for example `up: ({fix})`")
+def parallel_up(pts, up):
+    """The message for an `up:` with no answer somewhere on the rail `pts`, or None. The rail has the
+    direction of `up` at a point, or passes through it between two points."""
+    closed = is_loop(pts)
+    own = pts[:-1] if closed else pts
+    tg = tangents(own, closed)
+    u = _unit(up)
+    seg = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    total, walked, at = sum(seg) or 1.0, 0.0, None
+    for i, t in enumerate(tg):
+        if _len(up) <= 1e-12 or _len(_cross(u, t)) < PARALLEL:
+            at = walked / total
+            break
+        if i + 1 < len(tg) or closed:
+            n = tg[(i + 1) % len(tg)]
+            # opposite sides of `u`, in one plane with it: the turn from t to n passes through ±u
+            a, b = _cross(u, t), _cross(u, n)
+            if _dot(a, b) < 0 and _len(_cross(_unit(a), _unit(b))) < PARALLEL:
+                at = (walked + 0.5 * seg[i]) / total
+                break
+        walked += seg[i] if i < len(seg) else 0.0
+    if at is None:
+        return None
+    fix = max(((0, 1, 0), (1, 0, 0), (0, 0, 1), (1, 1, 0), (1, 0, 1), (0, 1, 1)),
+              key=lambda c: min(_len(_cross(_unit(c), t)) for t in tg))
+    where = "at its start" if at == 0 else f"at {100 * at:.0f} % of its length"
+    return (f"E-ARG: the rail of this `sweep` runs along `up: ({', '.join(f'{c:g}' for c in up)})` {where}, "
+            f"so `up:` gives the profile no direction there. Write a direction across the rail, "
+            f"for example `up: ({', '.join(map(str, fix))})`")
 
 
 def rotate(vec, axis, ang):
@@ -98,23 +120,22 @@ def tangents(pts, closed):
     return [_unit(one(i)) for i in range(n)]
 
 
-def _first(t, up):
-    return axes(t) if up is None else axes_up(t, up) or axes(t)
-
-
 def rail_frames(pts, start=None, up=None):
     """The frame `(P, X, Y)` at each point of the polyline `pts`. `start` is the exact direction of
     an OPEN rail at its start; the first chord stands in for it. On a CLOSED rail (the last point
     repeats the first) the turn that is left after one round is spread by arc length, and the last
-    frame is the first one. With `up` the first frame is `axes_up`, and not `axes`."""
+    frame is the first one. With `up` each frame is `axes_up` of its tangent, and nothing is carried."""
     closed = is_loop(pts)
     if closed:
         pts = pts[:-1]
     tg = tangents(pts, closed)
+    if up is not None:
+        out = [(p, *(axes_up(t, up) or axes(t))) for p, t in zip(pts, tg)]
+        return out + out[:1] if closed else out
     if closed or start is None or _len(_cross(start, tg[0])) <= 1e-9:
-        u, v = _first(tg[0], up)
+        u, v = axes(tg[0])
     else:
-        u, v = turn(_first(start, up), start, tg[0])
+        u, v = turn(axes(start), start, tg[0])
     out = [(pts[0], u, v)]
     for i in range(1, len(pts)):
         u, v = turn((u, v), tg[i - 1], tg[i])

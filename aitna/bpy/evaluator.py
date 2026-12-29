@@ -1809,11 +1809,11 @@ class Env:
         if not isinstance(body, G.Sweep):
             body, mat = base, G.Mat4()
         own = self._geo_path_pts(body)
-        if len(own) < 3 and getattr(body, "up", None) is None:
-            x, y = _frame_law.axes(self._path_at(body, own, s)[1])
+        up, t = getattr(body, "up", None), self._path_at(body, own, s)[1]
+        if len(own) < 3 or up is not None:
+            x, y = up and _frame_law.axes_up(t, up) or _frame_law.axes(t)
         else:
-            frames = _chart._rail_frames(self, body, own, getattr(body, "up", None))
-            x, y = _frame_law.frame_at(own, frames, s, self._path_at(body, own, s)[1])
+            x, y = _frame_law.frame_at(own, _chart._rail_frames(self, body, own), s, t)
         if body is base:
             return ("frame", point, tangent, y, x)
         x = _frame_law.posed(mat.xform_dir(x), tangent)
@@ -2703,13 +2703,13 @@ class Env:
         return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law, up)
 
     def _sweep_up(self, n, rail):
-        """The `up:` of a sweep, or None. One along the start of the rail has no answer."""
+        """The `up:` of a sweep, or None. One along the rail at some point has no answer there."""
         if "up" not in n.named:
             return None
         up = tuple(float(c) for c in self._v3(self.eval(n.named["up"])))
-        t = _chart._rail_start(self, rail, rail.pts)
-        if _frame_law.axes_up(t, up) is None:
-            raise EvalError(_frame_law.parallel_up(up, t))
+        why = _frame_law.parallel_up(rail.pts, up)
+        if why:
+            raise EvalError(why)
         return up
 
     def _sweep_point(self, n, p, rail, up):

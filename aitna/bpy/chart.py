@@ -1673,13 +1673,6 @@ def _tubular_on_sweep(ev, host, facing="outward"):
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
-def _rail_start(ev, rail, pts):
-    """The direction in which a sweep along `rail` starts: that of the frame law."""
-    if _frame_law.is_loop(pts):
-        return _frame_law.tangents(pts[:-1], True)[0]
-    return ev._path_at(rail, pts, 0.0)[1]
-
-
 def _rail_frames(ev, rail, pts, up=None):
     """The frames of a sweep along `rail`, at each point of `pts`: those of the realizer."""
     return _frame_law.rail_frames(pts, ev._path_at(rail, pts, 0.0)[1], up)

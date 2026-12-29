@@ -1031,12 +1031,15 @@ up. At `t = +ẑ` the frame is the identity, so `sweep(p) along` a straight rail
 straight up is `extrude(p, h)`. The limit 0.9 is 25.8° from the vertical. No frame that depends on
 `t` alone is continuous on the whole sphere, so a limit must exist somewhere.
 
-**With `up: u` the function is not read.** Then `X = u × t / |u × t|` and `Y = t × X`, so Y is the part of `u` across the
-rail, at every slope. This is the frame of `frame(normal: t, up: u)`. A `u` along `±t` has no answer: `E-ARG`, with a
-direction that has one. A sweep along an edge set takes no `up:`.
+**With `up: u` the function is not read.** Then at EACH point of the rail, with its tangent `t`, `X = u × t / |u × t|` and
+`Y = t × X`. So Y is the part of `u` across the rail, and nothing is carried along. This is the frame of
+`frame(normal: t, up: u)`. A rail that has the direction `±u` at a point, or passes through it between two
+points, has no answer there: `E-ARG`, with the place as a share of the length and a direction that
+works. A sweep along an edge set takes no `up:`.
 
 A place of the source with no `up:` that reads both parts of the table makes frames that jump. The review reports it
-as `W-FRAME-JUMP` (`review/jump.rs`).
+as `W-FRAME-JUMP` (`review/jump.rs`). It also reports a rail that comes so close to its `up:` that the section turns by
+30° or more in one step.
 
 Three consumers read this function: the first section of a `sweep`, the first frame of a path for
 `path @ s`, and a `frame(normal: n)` with no `up:`. Implementations: `aitna/frame_law.py::axes`,

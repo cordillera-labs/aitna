@@ -3001,7 +3001,11 @@ pub fn review(
     } else {
         out.not_run = coverage::no_source(ir, tier);
     }
-    let (rows, not_run) = jump::jump(ir, motion);
+    let (rows, not_run) = jump::jump(
+        ir,
+        motion,
+        if tier == Tier::Mechanism { usize::MAX } else { jump::CEILING },
+    );
     advisories.extend(rows);
     out.not_run.extend(not_run);
     if tier == Tier::Standard {
