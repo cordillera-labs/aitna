@@ -1,6 +1,6 @@
-"""The tables of the experiment: `python measure.py CASE OUT.json [threads]`.
+"""The tables of the experiment: `[KEYS=25] python measure.py CASE OUT.json [threads]`.
 
-The morphs are fitted at 25 poses of the loop. Each error is measured at 13 poses that
+The morphs are fitted at KEYS poses of the loop. Each error is measured at poses that
 lie BETWEEN the fitted ones, where a player interpolates."""
 import json, multiprocessing, os, sys, time
 os.environ["OPENBLAS_NUM_THREADS"] = "1"          # a fork needs a BLAS with no threads
@@ -10,7 +10,7 @@ import shapes
 from form import extract
 from lower import Glb, errors
 
-POSES = 25
+POSES = int(os.environ.get("KEYS", 25))
 BETWEEN = (np.arange(0, POSES, 2) + 0.5) / POSES
 F = G = None
 
@@ -59,7 +59,8 @@ CASES = {"elbow": ("elbow", [dict(reach=1.0), dict(reach=0.1)], (0, 1, 2, 4, 8))
          "tail": ("tail", [dict(reach=1.0), dict(reach=0.1)], (0, 1, 2, 4, 8)),
          "stalk": ("stalk", [dict(reach=1.0), dict(reach=0.1)], (0, 1, 2, 4, 8)),
          "tail_bent": ("tail_bent", [dict(bones=n) for n in (4, 8, 16, 32)], (0, 2, 4, 8)),
-         "stalk_bent": ("stalk_bent", [dict(bones=n) for n in (4, 8, 16, 32)], (0, 2, 4, 8))}
+         "stalk_bent": ("stalk_bent", [dict(bones=n) for n in (4, 8, 16, 32)], (0, 2, 4, 8)),
+         "stalk_more": ("stalk_bent", [dict(bones=8)], (4, 8, 12, 16))}
 
 if __name__ == "__main__":
     case, path, jobs = sys.argv[1], sys.argv[2], int((sys.argv + ["4"])[3])
