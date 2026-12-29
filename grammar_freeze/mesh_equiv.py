@@ -397,7 +397,6 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__2__limb', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__3__limb', 'aabb'): _BEV_R2,
     ('aitna/eval/programs/octopod_strider.aitna', 'legs_b__3__limb', 'probe_dist'): _BEV_R2,
-    ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'volume'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
