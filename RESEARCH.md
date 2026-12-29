@@ -6574,6 +6574,19 @@ PR #41 found the defect. It existed before #41.
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
 
+## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
+
+Each `sort_by` with its own closure is a full copy of the standard sort. The module holds 554
+such functions, 674 kB before compression (tree `bdf80aa2`, after `wasm-opt -O1`). They
+compress well: with ALL their bodies cut out, the brotli size falls by 7.1 %, and by 5.1 %
+for the sorts that are not in a dependency.
+
+One helper sorts an index list through a `dyn Fn` and then moves the elements. A trial on 12
+cold sites saved 7,469 bytes, 0.46 %, which is 91 % of what a cut of these bodies saves. The
+ten largest groups can save 1.4 % at most. An estimate for ALL cold sites is 3.6 %, for about
+100 edits, so the trial was dropped. To measure such an idea before any code: cut the
+function bodies from the finished module and compress it again.
+
 ## The JSON form of `geo` costs little, except in a model with much evaluation (2026-12-29)
 
 `PartNode::geo` is a `serde_json::Value`, and `realize_part_in` decodes it to a `Geo`. This
