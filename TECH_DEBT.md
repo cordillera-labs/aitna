@@ -1974,21 +1974,21 @@ EXIT: send only the transitive import closure of the buffer being compiled. That
 needs the import graph, which needs the parse the compile is about to do anyway,
 so it is a caching problem rather than a new capability.
 
-## `wasm-opt` is skipped on a host with binaryen below 116
+## `wasm-opt` is skipped on a local host with binaryen below 116
 
 `build-wasm.sh` refuses `wasm-opt` below version 116: v108 drops the growable
 externref table wasm-bindgen 0.2.126 emits, and the module then dies at init
-(`WebAssembly.Table.grow(): failed to grow table`). The unoptimized binary is
-CORRECT and stays inside the brotli budget — 890,592 B against the soft
-1,048,576 B — so skipping is safe, not a silent downgrade.
+(`WebAssembly.Table.grow(): failed to grow table`). The module without `wasm-opt` is
+CORRECT, and it is about 4 % larger after brotli, so a local build prints a note and
+continues. The size check then does not run.
 
-The measured numbers in this repo therefore describe an UNOPTIMIZED module. A
-build host with binaryen 116 or newer produces a smaller one, and the deploy
-build should run on such a host.
+With `CI=true` the script and the size check fail in that case. Until 2026-12-29 they
+skipped in CI too: `ide-ci.yml` did not install binaryen, and `deploy-ide.yml` installed
+the Ubuntu package, version 108. So no size check ran in CI, and the deployed module had
+no `wasm-opt`.
 
-EXIT: none needed in the code; it is a host requirement. Record the binaryen
-version beside any published size figure.
-
+EXIT: none needed in the code. Install the version of `wasm-size-baseline.json`:
+`npm install --global --ignore-scripts binaryen@134.0.0`.
 
 ## A synthesized statement is marked by `span.end == 0`, not by a field
 
@@ -2958,3 +2958,21 @@ The asset bevels the plate first and cuts the window after it.
 **Exit:** find whether the n-gon of the EXACT solver or its triangulation (`loop_triangles`)
 is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
 that step is not the only cause. Compare the area in the mesh gate.
+
+## Two smoke scripts of the IDE fail, and CI does not run them (2026-12-29)
+
+Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
+
+- `ide/test/static-smoke.mjs`, "mobile layout is not usable": `labelledTools` is false. The
+  script expects a visible `.tool-label` in each tool button at 390 px. #50 hides these
+  labels in the mobile rule of `ide/src/style.css`. The script stops there, so the checks
+  after it do not run.
+- `ide/test/wasm-smoke.mjs`, "counts + positions within f32 cast" on five assets: the script
+  compares vertex `i` of the GLB with vertex `i` of `aitna realize --json`. Since the
+  shading normals (#65) the GLB writes a vertex again at a sharp edge, so the two lists have
+  different lengths. The script also needs `rust/target/release/aitna`, and without it the
+  error is only `ENOENT`.
+
+**Exit:** compare the corners through the indices in `wasm-smoke.mjs`, rule whether a mobile
+tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
+does not hold a contract.
