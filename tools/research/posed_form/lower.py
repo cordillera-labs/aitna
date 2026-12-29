@@ -35,8 +35,12 @@ def tri_distance(p, a, b, c):
 def to_mesh(p, v, t, near=16):
     """The distance from each point to the mesh."""
     a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
-    _, i = cKDTree((a + b + c) / 3).query(p, k=near)
-    return tri_distance(p[:, None], a[i], b[i], c[i]).min(1)
+    tree, out = cKDTree((a + b + c) / 3), []
+    for k in range(0, len(p), 50000):                  # all the points at once need gigabytes
+        x = p[k:k + 50000]
+        i = tree.query(x, k=near)[1]
+        out.append(tri_distance(x[:, None], a[i], b[i], c[i]).min(1))
+    return np.concatenate(out)
 
 
 def samples(v, t):
