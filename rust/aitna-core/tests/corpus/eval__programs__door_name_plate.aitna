@@ -1,0 +1,38 @@
+# A door name plate, 20 cm x 6 cm, with one screw at each end. Units are metres.
+# The door face is modelled face-up (+Z), with the long side of the plate along Y.
+# The brush lines of metals.brushed_aluminium run along Y on a top face,
+# so they run the long way of the plate.
+# A reader at +X who looks down reads left to right along +Y.
+import std "metals"
+
+door_name_plate = shape {
+  let plate_width: distance = 0.20          # left to right, along Y
+  let plate_height: distance = 0.06         # bottom to top of the plate, along X
+  let plate_thickness: distance = 0.002
+  let screw_inset: distance = 0.012         # from each end of the plate to the screw axis
+  let screw_head_radius: distance = 0.004
+  let screw_head_thickness: distance = 0.0012
+
+  let door_wood: Material = material(base_colour:(0.028, 0.018, 0.012), roughness:0.55)
+  let screw_metal: Material = material(base_colour:(0.72, 0.73, 0.74), metallic:1.0, roughness:0.32)
+
+  # A part of the door around the plate. Its visible face is at z = 0.
+  part door = box((-0.09, -0.17, -0.02), (0.09, 0.17, 0))
+
+  part plate = box((-plate_height/2, -plate_width/2, 0),
+                   (plate_height/2, plate_width/2, plate_thickness))
+    |> bevel(0.0004)
+
+  # A slotted screw head with its base at the origin.
+  let screw_blank: Solid = disc(screw_head_radius) |> extrude(screw_head_thickness)
+  let screw_slot: Solid = box((-0.0005, -0.005, 0.0006), (0.0005, 0.005, 0.002))
+  let screw: Solid = screw_blank ∖ screw_slot
+
+  # On a top face the chart has u = +X and v = +Y, so the two rows go to the two ends.
+  surface plate_face = planar(normal:(0, 0, 1)) on plate
+  part screws = grid(rows:2, cols:1, gap:(0, plate_width - 2*screw_inset)) on plate_face of { screw }
+
+  finish door with: door_wood
+  finish plate with: metals.brushed_aluminium
+  finish screws with: screw_metal
+}

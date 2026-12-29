@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "backplate",
+    "door",
+    "knob"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/champagne_cabinet_knob.aitna",
+  "shape": "champagne_cabinet_knob",
+  "tier": "mechanism"
+}

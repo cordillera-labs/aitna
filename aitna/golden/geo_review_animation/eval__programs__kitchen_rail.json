@@ -1,0 +1,62 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "brackets",
+        "rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "hooks",
+        "rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "hooks",
+        "saucepan"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "rail",
+          "brackets",
+          0.006451653605824554
+        ],
+        [
+          "rail",
+          "hooks",
+          0.0004801859776417961
+        ]
+      ],
+      "parts": [
+        "brackets",
+        "hooks",
+        "rail"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "brackets",
+    "hooks",
+    "rail",
+    "saucepan"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/kitchen_rail.aitna",
+  "shape": "kitchen_rail",
+  "tier": "animation"
+}
