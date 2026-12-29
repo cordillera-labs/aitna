@@ -1,0 +1,62 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cloth",
+        "pole_back"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cloth",
+        "pole_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cloth",
+        "pole_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pole_back",
+          "cloth",
+          0.00383806
+        ],
+        [
+          "pole_right",
+          "cloth",
+          0.00236316
+        ]
+      ],
+      "parts": [
+        "cloth",
+        "pole_back",
+        "pole_right"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "cloth",
+    "pole_back",
+    "pole_left",
+    "pole_right"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/shade_sail.aitna",
+  "shape": "shade_sail",
+  "tier": "animation"
+}

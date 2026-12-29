@@ -205,14 +205,21 @@ pub(crate) struct Crossing {
 
 /// The [`Crossing`] of `m`, or `None` when no two of its triangles cross.
 pub(crate) fn crossing(m: &Mesh) -> Option<Crossing> {
-    let mut c = Crossing::default();
-    each_crossing(m, &mut |depth, area| {
-        c.pairs += 1;
-        c.depth = c.depth.max(depth);
-        c.volume_bound += depth * area;
+    // `each_crossing` walks a hash map, so its order changes from run to run, and the
+    // rounding of a sum follows the order. The sorted terms have one sum.
+    let mut depth = 0.0f64;
+    let mut terms: Vec<f64> = Vec::new();
+    each_crossing(m, &mut |d, area| {
+        depth = depth.max(d);
+        terms.push(d * area);
         false
     });
-    (c.pairs > 0).then_some(c)
+    terms.sort_by(f64::total_cmp);
+    (!terms.is_empty()).then(|| Crossing {
+        pairs: terms.len(),
+        depth,
+        volume_bound: terms.iter().sum(),
+    })
 }
 
 thread_local! {

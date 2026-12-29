@@ -5888,7 +5888,10 @@ depth of the model of the review. An overlap that is as deep at rest is not made
 
 **Kind:** a tool limit, reference only · found with `octopod_strider` (2026-12-29)
 
-**STATUS — OPEN.** The golden is baked, with a longer limit for that one run.
+**STATUS — FIXED in the tool (2026-12-29).** The mechanism tier has a limit of 2 h for each asset. A
+stopped asset keeps its golden, the bake exits 1, and the next `--changed` bakes it again. A full bake of
+the corpus on loaded cores had also stopped `hexapod`, `solar_concentrator` and `portal_harbor_crane`.
+The slow review itself is not faster.
 
 `geo_review_equiv.py --tier mechanism --bake-goldens` stops an asset that gives no record for 900 s
 (`_ASSET_STALL`), and then writes a golden with an error in it. `octopod_strider` took 2814 s on 4 loaded

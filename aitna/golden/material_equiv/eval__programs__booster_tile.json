@@ -6,7 +6,7 @@
     "base_plate": {
       "slots": [
         {
-          "area": 2.09248197,
+          "area": 2.09248198,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 2.09248197
+      "total_area": 2.09248198
     },
     "border_recess": {
       "slots": [
