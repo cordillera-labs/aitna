@@ -5477,3 +5477,11 @@ between bones. The program states the constraint, and the form follows from it
 
 Aitna can still give a physics engine what it needs, for example the rest length and the
 attachment points of a cable. The engine then does the simulation.
+
+## A mark accepts any flat shape (RATIFIED by Alex, 2026-12-29)
+
+An inlay and an engraving accept any flat shape: a curved outline, a shape with holes, and a
+group of shapes, and not only a polygon. The question comes from Part F of the
+[symmetry plan](agent-plans/2026-07-26-path-layout-and-frieze.md), which owns the design and the
+error for a mark that does not fit its host. Target: 0.3. Today such a mark gives `E-SORT` or
+`E-CAP`. The marquetry of the furniture showcase needs this.
