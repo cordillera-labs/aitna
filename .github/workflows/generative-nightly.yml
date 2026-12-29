@@ -1,4 +1,4 @@
-name: Aitna generated programs, new seeds
+name: Aitna nightly, new seeds and the racetrack
 
 on:
   schedule:
@@ -42,3 +42,23 @@ jobs:
           start=${START:-$(date -u +%Y%m%d)00000}
           echo "seeds $start to $((start + COUNT - 1))"
           python3 -m grammar_freeze.generative --new-seeds "$start" --count "$COUNT"
+
+  # Two tests of aitna/environments/speedway.aitna, which no corpus gate reads. The pull request
+  # jobs do not run them: a debug build skips the first, and the second is always `ignore`.
+  # On a machine with 4 cores both take about 8 minutes after the build.
+  racetrack:
+    name: Racetrack, wheels on the road and equal kernels
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Wheels on the road, and the wires of both kernels
+        working-directory: rust
+        run: cargo test --locked --release -p aitna-cli --test speedway -- --include-ignored --test-threads=1

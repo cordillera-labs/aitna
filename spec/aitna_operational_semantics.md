@@ -1683,6 +1683,7 @@ nothing else, and nothing transitive.
 
 ```
 import "P" as a            -- bind module-alias `a`
+import std "M" as a        -- the same, for the module `M` of the standard library
 ```
 
 - **Resolution.** `P` is a path RELATIVE to the importing file's directory; a
@@ -1690,6 +1691,12 @@ import "P" as a            -- bind module-alias `a`
   recursively resolves ITS imports. The load is memoised by absolute path (a
   diamond loads once) and guarded by the active resolution chain (a cycle is
   rejected, not diverged).
+- **The standard library** (S6). `M` is the NAME of a module, and not a path. The library is
+  versioned with the language and ships in each kernel, so the import gives the same module
+  from each file and under each import root. With no `as`, the alias is `M`. The path of the
+  module in a `source_ref` is `/@std/M.aitna`. A library module imports a sibling by its name.
+  A name that the library does not have is `E-IMPORT`, and the text lists the modules. An
+  `E-NAME` for a name that the library exports gives the import line and the full name.
 - **Member access.** `a.m` is well-typed iff `m ∈ exports(P)`; its type is the
   exported binding's type (`fn` → its arrow, `shape` → instanceable `Group`,
   `let` → its value sort). `a.m` may be CALLED both with parens (`a.m(x,y)`) and
