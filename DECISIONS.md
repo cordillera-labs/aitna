@@ -6133,3 +6133,19 @@ Alex: "inset only if there's real flicker. Since Blender does it, it might be wo
 it's a best practice." The seating-depth law leaves a flat face on a flat host exactly in contact. The
 Blender backend then lifts the part by 5e-4 of the host (`realize.apply_seat_lift`, which is our code
 and not a feature of Blender), and the Rust exporter does not. The measurement decides which of the two stays.
+
+## Fields: the name, what an author sees, and `k: 0` (RATIFIED by Alex 2026-12-29)
+
+Alex: "yes, accept all four field sort recommendations". The page is
+`agent-plans/2026-12-29-field-sort-rulings.md` on `feat/field-sort-foundation`.
+
+- **What a field reads and gives shows only in a message.** An error or a warning says it in plain
+  words: "this texture changes with the time, and a GLB material cannot". An author never writes a
+  list of inputs.
+- **`Field` is the name of the sort**, in the spec and in the compiler. `Texture` stays the word that
+  an author reads for a field that a material uses. The tag `Field` on solids goes first.
+- **`distance(s)` and `inside(f)` are words of the spec only.** The present words cover each case that
+  has a build, and a free `inside(…)` can give a solid that is empty or has no end. The question opens
+  again after the first experiment with soft bodies, with a blind test of the words.
+- **`smoothmin(a, b, k: 0)` is the plain union.** Both kernels read 0 as the default 0.05, so a join
+  that gets sharper as `k` goes to 0 jumped back to soft at 0.
