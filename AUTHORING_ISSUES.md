@@ -5611,6 +5611,55 @@ the arc at 90° only.
 
 ---
 
+## AF-241 — an unknown name gives no hint in Rust, and no checker names the library
+
+**Kind:** weak error message · found while the user proposed the library hint (2026-12-29)
+
+**STATUS — steps 1, 2 and 4 are BUILT in both checkers (2026-12-29). Step 3, the standard library, is
+OPEN: it waits for the import root.** The rule is `vocab.name_hint`, and its Rust twin is
+`signatures.rs::name_hint`. `tests/name_hints.json` holds both to one text. The text below is the state
+before the fix.
+
+- **The old table of Python was wrong.** For `subtract` it named `difference`, and `difference(a, b)` is
+  an `E-NAME` too. (Since the ruling of 2026-12-29 the call form is legal, and the infix word is not, so
+  `union`, `difference` and `intersect` need no hint.) A boolean now shows its call form and its sign, with the
+  operands of the author: "write `difference(body, hole)` or `body ∖ hole`". Each replacement is tested: the checker accepts it.
+- **A wrong hint is worse than none.** Two names that are equally near give no hint. Nor does a word
+  whose first letter differs (`ground`, `round`), a short word with a wrong letter (`tube`, `cube`), a
+  name that differs in a digit, a name that another shape declares, or an import that did not load.
+- **One doubtful hint is left:** `liner` gives `linear`. It lacks one letter, as `spere` lacks one of
+  `sphere`, and no general rule parts the two.
+
+```
+part p = smothmin(cube(1), cube(2), k: 0.1)   # Rust: E-NAME unknown operator or function 'smothmin'
+part p = clevis_hinge(1)                      # the file imports the module of that name as `hw`; same message
+part p = helix(radius: 0.1)                   # a future library function; same message
+```
+
+Python has `_did_you_mean` in `checker.py`: a table of aliases, then the nearest built-in head within two edits.
+Rust has no such function, and the CLI and the IDE run Rust. So the readers who need the hint do
+not get it.
+
+**Proposed fix.** One rule in both checkers, tried in this order. The message names the first match.
+
+1. The alias table (`subtract` → `difference`).
+2. A member of a module that the file imports: "`clevis_hinge` is in `hw`; write `hw.clevis_hinge`".
+3. An export of the standard library: "`helix` is in the standard library", with the complete
+   `import` line and the call.
+4. The nearest name within two edits, over the built-in heads, the names in scope and the exports
+   of 2 and 3.
+
+**The names of the library** come from an index: module, export, sort, and other words for the same
+thing (`coil`, `spring`, `screw` → `helix`). A build step makes the index from the library source,
+and a test fails when the index is stale. The checker thus reads one table and no library file.
+The index can also feed the completion list of the IDE and a table in the cheatsheet.
+
+**It needs** the import root that DECISIONS ratified (S6: a standard library under a root that the
+language owns). Today `import` takes a path beside the asset, so no message can give a line that
+works from any file. Steps 1, 2 and 4 need no library and can land first.
+
+---
+
 ## AF-254 — `W-CLASH` reports a pin in its eye when a size moves both
 
 **Kind:** a false warning, mechanism tier · found with `octopod_strider` (2026-12-29) · measured in Rust only
@@ -5663,3 +5712,32 @@ for each size. In a sample of 40 s from the later part of the run, `realize` bel
 stopped asset must not write a golden.
 
 **Work-around.** Set `_ASSET_STALL` to 9000 for that run.
+
+---
+
+## AF-257 — a `bevel` of a whole part gets narrower and says nothing
+
+**Kind:** a silent change of size (measured in Rust; Blender has the same limit) · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The message waits on Alex.
+
+```aitna
+t = shape { part p = bevel(sphere(1) ∩ box((-0.4, -2, 0.3), (0.4, 0, 0.9)), radius: 0.03) }
+```
+
+The cut is about 0.005 wide, and `radius: 0.01` gives the same part, to the last digit of the volume. `aitna
+check` and `aitna review` give no row.
+
+**Why.** One limit holds for all edges of the part (`bevel.rs`, "the clamp"), as in Blender: the shortest
+piece of any edge sets it. A plane that cuts a curved solid leaves some very short pieces. The rule
+"nothing is ignored in silence" does not hold here.
+
+**Proposal.** `W-CUT-NARROW`, a warning of the review when the limit takes more than 5 % of the width:
+
+> part 'p' has a `bevel` of width 0.03, and it gets 0.005: the edge at (-0.4, -0.86, 0.32) is only 0.007 long.
+> All edges of one cut share the smallest width. Make the cut smaller, or name the edges to cut.
+
+The name of the edge comes first when a selector gives one. A later step is a limit for each edge, or no
+limit from a piece that continues a longer edge.
+
+**Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.

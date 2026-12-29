@@ -46,11 +46,11 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
-# continue a statement across a newline (clause words) or are word-operator
-# aliases, so binding one as a name is ambiguous for the parser. `boundary` /
-# `empty` are NOT here (they're bindable, with a W-SHADOW lint).
+# continue a statement across a newline, so binding one as a name is ambiguous for
+# the parser. `union` / `boundary` / `empty` are NOT here: they are bindable, as each
+# built-in head is.
 _RESERVED_BIND = {"on", "of", "along", "from", "over", "in", "as", "reversed",
-                  "flip", "with", "union", "intersect", "difference"}
+                  "flip", "with"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -1774,54 +1774,22 @@ class Checker:
                     f"Path (or annotate `: Surface`)")
         return ""
 
-    # near-miss name resolution: known wrong→right aliases + a fuzzy fallback over the
-    # builtin heads, so an unresolved name points at the op the author meant.
-    _ALIASES = {"smin": "smoothmin", "subtract": "difference", "minus": "difference",
-                "sub": "difference", "add": "union", "combine": "union",
-                "chamfer": "bevel", "fillet": "round", "cylinder": "cyl",
-                "rectangle": "rect", "circ": "circle", "rot": "rotate"}
-    _BUILTIN_HEADS = frozenset(
-        {"cube", "box", "cyl", "cone", "prism", "sphere", "disc", "quad", "ngon",
-         "polygon", "annulus", "sector", "plane", "circle", "rect",
-         "extrude", "revolve", "thicken", "shell", "offset", "round", "bevel",
-         "sweep", "loft", "bridge", "hull", "section", "fill", "faces", "edges", "double_sided",
-         "union", "intersect", "difference", "weld", "smoothmin",
-         "mirror", "panel", "inset", "fracture", "connect", "scale",
-         "point", "segment", "axis", "pivot", "group", "material", "texture", "pattern", "mix",
-         "smoothstep", "clamp", "remap", "finish"}
-        | vocab.STAMP_HEADS | vocab.RIGID_HEADS | vocab.PATH_HEADS | set(vocab.SCALAR_FNS))
-
-    @staticmethod
-    def _lev(a: str, b: str) -> int:
-        m, n = len(a), len(b)
-        prev = list(range(n + 1))
-        for i in range(1, m + 1):
-            cur = [i] + [0] * n
-            for j in range(1, n + 1):
-                cost = 0 if a[i - 1] == b[j - 1] else 1
-                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
-            prev = cur
-        return prev[n]
-
-    def _did_you_mean(self, name: str) -> str:
-        """' — did you mean `X`?' for an unresolved head, via an alias table then a
-        Levenshtein(≤2) match over the builtin heads, else ''."""
-        if name == "e":       # freed for author names; Euler moved (agent-forward
-            return " — Euler's constant is `euler` / `ℯ` (bare `e` is a free author name; declare it if you meant a variable)"
-        if name in self._ALIASES:
-            return f" — did you mean `{self._ALIASES[name]}`?"
-        if name in self._BUILTIN_HEADS:
-            return ""        # a real head used wrong (not a typo) — don't self-suggest
-        if len(name) < 3:
-            return ""                          # too short: ≤2 edits matches everything
-        best, bd = None, 99
-        for h in self._BUILTIN_HEADS:
-            if h == name or abs(len(h) - len(name)) > 2:
-                continue
-            d = self._lev(name, h)
-            if d < bd or (d == bd and best is not None and h < best):
-                bd, best = d, h
-        return f" — did you mean `{best}`?" if best is not None and bd <= 2 else ""
+    def _name_hint(self, name: str, call: bool, pos=()) -> str:
+        """The end of an E-NAME text (`vocab.name_hint`)."""
+        modules = {}
+        for alias in self.modules:
+            mod = self.module_defs.get(alias)
+            if mod is None:
+                return ""           # the name can be in the import that did not load
+            calls = {n.name for n in mod.nodes if isinstance(n, (A.FnStmt, A.ShapeDef))}
+            modules[alias] = {k: k in calls for k in self.modules[alias]}
+        scope = {k: form in ("fn", "shape") for s in self.scopes for k, (form, _t) in s.items()
+                 if form != "import"}
+        elsewhere = any(getattr(st, "name", None) == name
+                        for sd in self.shape_defs.values() for st in sd.body)
+        two = len(pos) == 2 and all(isinstance(p, A.Name) for p in pos)
+        return vocab.name_hint(name, call, scope, modules, elsewhere,
+                               [p.id for p in pos] if two else None)
 
     def suggest_finish_override(self, sd: A.ShapeDef):
         """N-FINISH-OVERRIDE (notice): two `finish` statements with the IDENTICAL
@@ -5184,7 +5152,7 @@ class Checker:
             self.err("E-ARG", "texture needs a source, e.g. "
                      "`texture image:\"path.png\"` or `texture pattern:checker`", e)
             return T(TEXTURE)
-        self.err("E-NAME", f"unresolved name '{e.id}'{self._did_you_mean(e.id)}", e)
+        self.err("E-NAME", f"unresolved name '{e.id}'{self._name_hint(e.id, False)}", e)
         return ANY
 
     def _inf_VecLit(self, e):
@@ -7391,7 +7359,8 @@ class Checker:
 
         # boolean keyword forms
         # (union/intersect/difference are INFIX boolean operators — `a union b` —
-        #  parsed to ∪/∩/∖ and handled by the Bin boolean rule, not prefix heads.)
+        #  or a call form `union(a, b)`; the parser lowers both to ∪/∩/∖, and the Bin
+        #  boolean rule handles them.)
         if h == "smoothmin":
             # each solid has a distance, so no capability is necessary; a flat shape or a
             # path has no inside
@@ -7704,7 +7673,7 @@ class Checker:
             for p in e.pos: self.infer(p)
             return ANY
         # unknown head — could be a typo
-        self.err("E-NAME", f"unknown operator or function '{h}'{self._did_you_mean(h)}", e)
+        self.err("E-NAME", f"unknown operator or function '{h}'{self._name_hint(h, True, e.pos)}", e)
         for p in e.pos: self.infer(p)
         return ANY
 

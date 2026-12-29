@@ -612,7 +612,7 @@ grows/shrinks (negative = inset/erode). A non-`Planar` surface operand is `E-CAP
 
 A symbol is assigned only when there is a single universally-recognized glyph for
 a common operation (booleans, the pipe, `∂` boundary, `∅` empty, `√` sqrt); every
-symbol has a keyword twin (`∂x == boundary x`, `∅ == empty`, `√x == sqrt(x)`).
+symbol has a keyword twin (`∂x == boundary(x)`, `∅ == empty`, `√x == sqrt(x)`).
 Everything else stays keyword-only (`fill`, `thicken`, `halfspace`, …) — no
 inventing notation.
 
