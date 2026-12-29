@@ -90,9 +90,9 @@ pub struct Bounds {
 impl Bounds {
     const EMPTY: Bounds = Bounds { lo: [f64::INFINITY; 3], hi: [f64::NEG_INFINITY; 3] };
     fn take(&mut self, p: Vec3) {
-        for k in 0..3 {
-            self.lo[k] = self.lo[k].min(p[k]);
-            self.hi[k] = self.hi[k].max(p[k]);
+        for (k, x) in p.into_iter().enumerate() {
+            self.lo[k] = self.lo[k].min(x);
+            self.hi[k] = self.hi[k].max(x);
         }
     }
     fn join(mut self, o: Bounds) -> Bounds {
@@ -111,8 +111,8 @@ impl Bounds {
     /// The squared distance from `p` to the box, 0 inside it.
     fn dist_sq(&self, p: Vec3) -> f64 {
         let mut s = 0.0;
-        for k in 0..3 {
-            let e = (self.lo[k] - p[k]).max(p[k] - self.hi[k]).max(0.0);
+        for (k, x) in p.into_iter().enumerate() {
+            let e = (self.lo[k] - x).max(x - self.hi[k]).max(0.0);
             s += e * e;
         }
         s

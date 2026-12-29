@@ -101,7 +101,7 @@ or a slot that does not take what the algebra gives.
 | `smoothmin` of a stretched sphere | the distance of the stretched set | GAP. FIXED 2026-12-29: each solid is a legal operand, on both sides (AF-239) |
 | `weld(…, fillet: r)` | growth by `r`, then shrinkage by `r` | FITS |
 | `offset` of a solid | growth by a ball | FITS |
-| `mesh(f)`, `field(s)` | the identity on the set | LEAK. Since 2026-12-29 `mesh` is `E-UNBUILT`, and `field(s)` builds as the same solid (AF-246). They name two representations. The brief defends them as "a geometric operation", before the decision that a sample is not semantics |
+| `mesh(f)`, `field(s)` | the identity on the set | LEAK. Since 2026-12-29 both are errors (AF-246). They name two representations. The brief defends them as "a geometric operation", before the decision that a sample is not semantics |
 | The cell size of the grid follows `k` | none; it is resolution | LEAK. A `k` of 0.3 gives cells of 54 mm |
 
 **DECISIONS already has the argument against the `Field` gate.** For `offset` it says: "gating

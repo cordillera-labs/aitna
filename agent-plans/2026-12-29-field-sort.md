@@ -39,17 +39,15 @@ The full list, with a verdict for each feature, is
 [2026-12-29-core-enumeration.md](2026-12-29-core-enumeration.md). In short:
 
 - **Shapes have an algebra.** `∪`, `∩` and `∖` on `Solid` are the operations on sets, and
-  the sets have the order `⊆`. A row of capabilities (`Field`, `Faces`, `Edges`, …) says
+  the sets have the order `⊆`. A row of capabilities (`Faces`, `Edges`, …) says
   what a value can do (op-sem §2, §3).
 - **`Texture` is already a sort of fields** (DECISIONS, R2): scalar fields form a ring, and
   colour fields form a module over it. It is limited to appearance. A channel already
   reads a surface SAMPLE, and its views join by union (S2).
 - **Three other places have a scalar algebra of their own:** the weights and masks of
   PR #47, the footprints of relief, and the grids of `sdf.rs`.
-- **The word `Field` has a second meaning.** It is a capability of `Solid`: `smoothmin`
-  needs it, and a scale that is not uniform drops it. Mathematically each solid has a
-  distance, also a stretched one. So the capability speaks of an evaluator, not of the
-  solid. Until 2026-12-29 `smoothmin` refused a stretched sphere for that reason. It takes each solid now.
+- **The word `Field` had a second meaning**, a capability of `Solid`, until 2026-12-29. Each solid has a
+  distance, also a stretched one, so the capability said nothing and it is gone.
 
 ## 2. Two algebras and two bridges
 

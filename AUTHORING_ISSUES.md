@@ -5770,8 +5770,8 @@ order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
 **STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
-`superfrustum` is, and a `let mesh = …` stays legal. Both kernels build `field(s)` as the same
-solid. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+`superfrustum` is, and a `let mesh = …` stays legal. `field(s)` is retired (`E-NAME`): it added a tag, and
+each solid has what the tag said. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
 cheatsheet recommends it as an anchor.
 
 ---

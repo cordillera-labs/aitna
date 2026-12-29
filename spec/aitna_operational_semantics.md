@@ -1320,6 +1320,24 @@ object space. The local axes are `z` = the normal, `y` = the up and `x = y × z`
 `local(p) = (p_y, p_z, p_x)`. A directional kernel (`wave`, `gradient`) varies along local
 `z`, which is object `X`.
 
+*A stated frame.* `frame: F` on a procedural leaf (plan §5.3, ruling S4) replaces the
+default frame. `F` is a `Frame` in the object space of the part, with origin `c`, normal
+`n̂` and up `û`. Its local axes are `a_z = n̂`, `a_y = û` and `a_x = û × n̂`. With `pitch: d`,
+`q_i = a_i·(p − c)·k`. With `scale: s`, `q_i = s·(a_i·(p − lo) − m_i) / w_i`, where
+`m_i = Σ_k min(a_ik·span_k, 0)` and `w_i = Σ_k |a_ik·span_k|` give the extent along `a_i` of
+the bounding box, and `q_i = s/2` where `w_i ≤ 10⁻¹²`. So `c` has no effect with `scale:`.
+`stretch: h` with `h > 0` then divides the coordinate along the normal, `q_z := q_z / h`, so
+the field is `h` times longer along `n̂`. It takes the default frame when no `frame:` stands.
+`frame:` or `stretch:` on an image leaf is `E-ARG`. So is a finish with `uv:chart`, or of a
+flush decal, whose material reaches such a leaf: each reads a 2-D coordinate. A value of another sort is `E-SORT`.
+(`texbake::framed_coord`, `texfield.framed_coord`.)
+
+*The phase of a banded leaf.* `phase: f` on a `wave` or a `rings` leaf `l` is the operation
+`phase(l, f)`. At a sample `σ` it adds the scalar `φ = L(f(σ))` to the number of bands before
+the kernel takes its fraction, so `φ = 1` is one whole band and gives `l` again. `f` is a scalar
+field or a number, and it reads the same sample as `l`. A coloured field is `E-SORT`, and
+`phase:` on another pattern or on an image is `E-ARG`.
+
 *The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = 1 / max(d, 10⁻⁶)`:
 one repeat every `d` metres. With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
 `g_a = (p_a − lo_a) / span_a` per object axis `a`, where `lo` and `span` are the bounding box
@@ -1359,7 +1377,8 @@ coordinate.
 | `dots` | `mix(base, accent, 1 − smoothstep(0.26, 0.34, F1(q', 0.35)))` |
 | `voronoi` | `mix(base, accent, clamp(F1(q', 1), 0, 1))` |
 | `noise` | `fbm(q')` |
-| `wave` | `mix(base, accent, band(q_z · 10 / π²))` |
+| `wave` | `mix(base, accent, band(q_z · 10 / π² + φ))` |
+| `rings` | `frac(√(q_x² + q_y²) + φ)` |
 | `gradient` | `clamp(q_z, 0, 1)` |
 
 The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `1 / pitch`):
@@ -1371,15 +1390,16 @@ The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `1 / pitch`
 | `dots` | `mix(base, accent, 1 − smoothstep(0.26, 0.34, F1₂(s·(x, y), 0.35)))` |
 | `voronoi` | `mix(base, accent, clamp(F1₂(s·(x, y), 1), 0, 1))` |
 | `noise` | `clamp(½ + ½ · Σₒ₌₀³ 2⁻ᵒ N₂(2ᵒ s·(x, y)) / 1.875, 0, 1)` |
-| `wave` | `mix(base, accent, ½ + ½ sin(20 s x / π))` |
+| `wave` | `mix(base, accent, ½ + ½ sin(20 s x / π + 2πφ))` |
+| `rings` | `frac(s·√((x − ½)² + (y − ½)²) + φ)` |
 | `gradient` | `clamp(s x, 0, 1)` |
 
 `F1₂` and `N₂` are the 2-D forms: the nine cells around `⌊·⌋` and the hash `hash2`, and a
 gradient of angle `2π·r` at each corner (`texbake::perlin`, `texbake::voronoi_f1`). A
 `pitch:` leaf on a periodic 2-D mapping bakes a seamless tile (`texbake::metric_tile`).
 
-The colour rules are the same in both readings. `noise` and `gradient` with fewer than two
-`colours:` give the grey `(f, f, f)`, and with two give `mix(base, accent, f)`. The other
+The colour rules are the same in both readings. `noise`, `gradient` and `rings` with fewer
+than two `colours:` give the grey `(f, f, f)`, and with two give `mix(base, accent, f)`. The other
 five kinds take `base` and `accent` from `colours:`, and with fewer than two the grey ends
 `(0.75, 0.75, 0.75)` and `(0.18, 0.18, 0.18)`. `range: (lo, hi)` remaps the field once at
 the leaf output, `lo + (hi − lo)·c` per component; with no `colours:` on the five two-tone
@@ -1398,7 +1418,7 @@ closes at `u = 1` and can pass `v = 1`. So the repeat must have no seam. For `no
 `voronoi` and `dots` the realizer takes `n = max(1, ⌊scale + ½⌋)` cells per unit, sets
 `scale = n` and wraps the lattice index modulo `n`. For `wave` it takes
 `c = max(1, ⌊scale·10/π² + ½⌋)` whole cycles and sets `scale = c·π²/10`.
-`checker`, `grid` and `gradient` keep the author's count: an odd `checker` count puts two
+`checker`, `grid`, `rings` and `gradient` keep the author's count: an odd `checker` count puts two
 like squares side by side at the wrap. A `pitch:` leaf keeps its metric tile.
 (`texbake::TexSpec::for_chart`, `texfield.for_chart`.) A wall taller than its
 circumference repeats the cell every circumference, with no seam.
@@ -1410,8 +1430,8 @@ The box projection drops the axis of the largest component of the face normal. A
 reads it in metres from the corner of the bounding box in texture space, and its tile repeats:
 8 cells for `noise`, `voronoi` and `dots`, 2 for `checker`, 1 for `grid`, one band for `wave`
 (`texbake::metric_tile`). A `scale:` leaf reads it over the bounding box. The pattern has a seam
-where the dropped axis changes. A `gradient` with a `pitch:`, or a `pitch:` leaf inside a composed
-texture, has no tile, so the whole material keeps the solid reading, in which that pitch is
+where the dropped axis changes. A `gradient` or `rings` with a `pitch:`, or a `pitch:` leaf
+inside a composed texture, has no tile, so the whole material keeps the solid reading, in which that pitch is
 metric (`finish::reads_tile`, `finish::holds_sheet`; `render.py::_reads_tile`, `_holds_sheet`).
 A `pitch:` leaf alone on a flat face or a cylinder wall reads the same metres.
 
@@ -1435,7 +1455,8 @@ other reader of a face normal (a projection, a selector, a seat) reads the geome
 normal of the face. Under a transform the shading normal follows the covector law of
 §3.2.1.
 
-*The strip.* A tree whose leaves are all `wave` leaves with one `pitch:` p is a function
+*The strip.* A tree whose leaves are all `wave` leaves with one `pitch:` p, and no `frame:`,
+`stretch:` or `phase:`, is a function
 of `t = x·10/(π²·p)` alone, where `x` is the texture-space X (the wave kernel above). An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part

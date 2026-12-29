@@ -197,7 +197,7 @@ sentence about the solid.
 | a tree of `smoothmin` | one blend of all the distances, rule C (DECISIONS, "Nested blends share one reach"; [2026-12-29-soft-form-one-field.md](2026-12-29-soft-form-one-field.md)) |
 | `weld([…], fillet: r)` | growth of the union by `r`, then shrinkage by `r` |
 | `offset(s, r)` | `inside(d_s − r)` |
-| `field(s)` | the identity. `mesh(s)` is `E-UNBUILT` |
+| `mesh(s)`, `field(s)` | none: both are errors |
 
 ### 3.4 Heights
 
@@ -264,24 +264,12 @@ argument had a name (AF-247). OPEN: a cut moves a `scale:` pattern (AF-245), and
 `m = min(a, b)`. Outside, `∂B/∂a + ∂B/∂b` was then `1 + h²/4`, at most 5/4, so a shader that steps by `F` could
 pass through the surface. The gate is gone since 2026-12-29.
 
-## 5. Each use of the capability `Field`
+## 5. The capability `Field` is gone
 
-| Use | Where in `aitna/checker.py` (`sem.rs` is the twin) | What it does |
-|---|---|---|
-| NEEDS | `weld(…, fillet:)` | `E-CAP`, on each operand. Alex approved that it takes each solid; the PR follows |
-| IDENTIFIES | `_check_hull_operand` | `Field` and `Faces` and no `Edges` means "a `halfspace`" |
-| DROPS | `scale` that is not uniform | |
-| KEEPS IF BOTH | `∪`, `∩`, `∖`, `weld` | |
-| GIVES | each primitive, each operator that makes a solid, `field(s)` | |
-
-No evaluator, no realizer, no review rule and no part of the IDE reads the facet. **So it retires**
-(DECISIONS: "The tag `Field` on solids goes first"), after the rounded `weld` takes each solid:
-
-1. `hull` asks "is it bounded?" by a facet of its own, `Unbounded`, on `halfspace`.
-2. `Field` leaves the row in op-sem §2, §3 and in the cheatsheet. `sphere` is then `Solid{}`.
-3. `field(s)` has no effect left, and it needs a ruling: retire it, or keep it as the identity.
-
-The word is then free for the sort.
+Op-sem §2 had a facet `Field` on solids: "this solid has a distance". `smoothmin` and a rounded `weld` asked for
+it, a scale that is not uniform dropped it, and `field(s)` added it. No evaluator, no realizer and no review
+rule read it, and each solid has a distance. So it left the row on 2026-12-29, and `field(s)` is an error.
+`hull` used it to know a `halfspace`; a `halfspace` has the facet `Unbounded` now. The word is free for the sort.
 
 ## 6. One evaluator for the present textures
 

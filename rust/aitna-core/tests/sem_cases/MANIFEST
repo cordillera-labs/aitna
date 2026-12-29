@@ -94,6 +94,12 @@ fn_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
 fn_named_after_transform_head.aitna E-SHADOW-HEAD
 fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT
+frame_is_a_tuple.aitna E-SORT
+frame_of_a_texture.aitna CLEAN
+frame_of_an_image.aitna E-ARG
+frame_on_a_decal.aitna E-ARG
+frame_on_a_raised_mark.aitna CLEAN
+frame_under_a_chart.aitna E-ARG
 frameset_part_ring.aitna W-FRAMESET-PART
 group_two_args.aitna E-ARG
 hinge_distance_dof.aitna E-DOF
@@ -184,6 +190,8 @@ pattern_range.aitna E-ARG
 pattern_scale_and_pitch.aitna E-ARG
 pattern_two_kinds.aitna E-ARG
 pattern_unknown_kind.aitna E-ARG
+phase_is_a_colour.aitna E-SORT
+phase_of_a_noise.aitna E-ARG
 pipe_op_positional.aitna E-ARG
 pitch_in_mix_on_conical_chart.aitna E-TEX-METRIC
 pitch_on_spherical_chart.aitna E-TEX-METRIC
@@ -215,6 +223,7 @@ relief_depth_nonpositive.aitna E-CONSTR
 relief_host_surface_shell.aitna E-CAP
 revolve_flat_disc.aitna W-REVOLVE-FLAT
 revolve_flat_sector.aitna W-REVOLVE-FLAT
+rings_with_a_phase_field.aitna CLEAN
 rotz_distance_angle_arg.aitna E-SORT
 round_curved_surface.aitna E-CAP
 scale_missing_factor.aitna E-ARG
@@ -234,6 +243,8 @@ smoothstep_shadow_head.aitna E-SHADOW-HEAD
 square_and_plane_name_their_size.aitna CLEAN
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
+stretch_is_zero.aitna E-ARG
+stretch_under_a_chart.aitna E-ARG
 strut_of_a_call.aitna E-ARG
 strut_of_a_named_call.aitna E-ARG
 strut_profile.aitna E-ARG
