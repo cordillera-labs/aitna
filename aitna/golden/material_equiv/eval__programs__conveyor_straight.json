@@ -81,7 +81,7 @@
     "cleats__1__bar": {
       "slots": [
         {
-          "area": 0.182720029,
+          "area": 0.182720017,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.182720029
+      "total_area": 0.182720017
     },
     "cleats__2__bar": {
       "slots": [
         {
-          "area": 0.182720051,
+          "area": 0.182720037,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.182720051
+      "total_area": 0.182720037
     },
     "cleats__3__bar": {
       "slots": [
         {
-          "area": 0.182719991,
+          "area": 0.18272003,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.182719991
+      "total_area": 0.18272003
     },
     "cleats__4__bar": {
       "slots": [
@@ -181,7 +181,7 @@
     "cleats__5__bar": {
       "slots": [
         {
-          "area": 0.182720009,
+          "area": 0.182719975,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,12 +201,12 @@
           }
         }
       ],
-      "total_area": 0.182720009
+      "total_area": 0.182719975
     },
     "cleats__6__bar": {
       "slots": [
         {
-          "area": 0.182720051,
+          "area": 0.182720007,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -226,12 +226,12 @@
           }
         }
       ],
-      "total_area": 0.182720051
+      "total_area": 0.182720007
     },
     "cleats__7__bar": {
       "slots": [
         {
-          "area": 0.182719988,
+          "area": 0.182720097,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -251,7 +251,7 @@
           }
         }
       ],
-      "total_area": 0.182719988
+      "total_area": 0.182720097
     },
     "roller_far": {
       "slots": [

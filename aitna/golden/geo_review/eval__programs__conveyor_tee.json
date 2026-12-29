@@ -19,32 +19,8 @@
     {
       "code": "W-ZFIGHT",
       "parts": [
-        "left_cleats__2__cleat",
-        "left_rail_b"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-ZFIGHT",
-      "parts": [
-        "left_cleats__2__cleat",
-        "right_rail_a"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-ZFIGHT",
-      "parts": [
-        "left_rail_b",
-        "right_cleats__6__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-ZFIGHT",
-      "parts": [
-        "right_cleats__6__cleat",
-        "right_rail_a"
+        "out_cleats__2__cleat",
+        "out_cleats__6__cleat"
       ],
       "suppressed": false
     }
@@ -86,7 +62,7 @@
     "right_rail_a",
     "right_rail_b"
   ],
-  "pieces": 14,
+  "pieces": 15,
   "rel": "aitna/eval/programs/conveyor_tee.aitna",
   "shape": "conveyor_tee",
   "tier": "standard"
