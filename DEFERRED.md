@@ -578,8 +578,7 @@ The existing gates measure adjacent-but-different things:
 
 None answers "which language surface has no example at all". Wanted: a tester
 that walks the corpus ASTs and reports coverage against the vocabulary's own
-single-source tables — `PRIM_PARAMS`, `TRANSFORM_SIG`, `COMBINATOR_PARAMS`,
-`PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, `STAMP_HEADS`, `MATH1`/`MATH2`/`MATHV`,
+single-source tables — `SIGNATURES` (all arguments), `SURFACE_SELECTORS`, `STAMP_HEADS`, `MATH1`/`MATH2`/`MATHV`,
 statement kinds, clause words, joint kinds, anim modes, easing names — at the
 granularity that would have caught this one:
 

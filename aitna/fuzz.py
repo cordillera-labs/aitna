@@ -685,7 +685,7 @@ def generate_structured(seed: int):
         lets.append(f"  let rb{u}: FrameSet = ring count:{nr} radius:{rr} "
                     f"|> move (0,0,{_f(r, 0.5, 1.2)})")
         parts.append(f"  part truss{u} = connect ra{u} rb{u} with strut "
-                     f"box (-0.03,-0.03,0) (0.03,0.03,1)")
+                     f"{r.choice(('box', 'cyl'))} 0.06")
 
     if r.random() < 0.3:                              # a FRAME-CONSUMING stamp closure
         # `place/ring … of { f: Frame -> <geo built FROM f.origin> }` — the copy consumes
@@ -1073,7 +1073,7 @@ def _bad_prim_sort(r):
         lambda: (f"box {_f(r, 0.1, 0.5)} {_f(r, 0.1, 0.5)}", "scalar box corners (the `box w d h` mistake)"),
         lambda: (f"sphere {_vec(r, 0.1, 0.5)}", "vector sphere radius"),
         lambda: (f"cyl {_vec(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}", "vector cyl radius"),
-        lambda: (f"cone {_vec(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}", "vector cone r_base"),
+        lambda: (f"cone {_vec(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}", "vector cone radius_base"),
         lambda: (f"prism {_vec(r, 3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}", "vector prism sides"),
         lambda: (f"cube (0,0,0) (1,1,1)", "cube given two corners (box's signature) — arity"),
     ])()

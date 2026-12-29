@@ -13,7 +13,7 @@
 # `axis` arm in the general evaluator — `_v3` resolves an `("axis", o, d)` tuple to
 # its origin — which is not ported yet.)
 anchor_kind_probe = shape {
-  let core: Solid = cone(r_base: 0.4, height: 0.8, r_top: 0.15) |> move((0, 0, 0.4))
+  let core: Solid = cone(radius_base: 0.4, height: 0.8, radius_top: 0.15) |> move((0, 0, 0.4))
   part trunk = core
   # head is `@` — the anchor NODE is a frame
   anchor deck_seat = (cap(at: end) on core) @ center

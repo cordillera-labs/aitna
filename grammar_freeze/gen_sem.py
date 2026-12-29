@@ -341,7 +341,7 @@ BOUNDARY = [
     # cap`; with no host it is refused, as both evaluators refuse it.
     ("cap_call_without_host_beside_let_cap",
      "d = shape {\n  let cap = sphere(1)\n  part a = cap(normal: (0, 0, 1))\n}\n",
-     "E-SORT"),
+     "E-ARG"),
     # A local `shape` named after a head is E-SHADOW-HEAD (RATIFIED by Alex,
     # 2026-10-21). The refusal is the ONLY code: the checker still types the call
     # as the instance, so `k:` adds no E-ARG.
@@ -612,6 +612,14 @@ BOUNDARY = [
     ("pattern_scale_and_pitch", "d = pattern(noise, scale:2, pitch:0.5)\n", "E-ARG"),
     ("pattern_pitch_nonpositive", "d = pattern(noise, pitch:0)\n", "E-ARG"),
     ("prim_arity_short", "d = cyl(1)\n", "E-ARG"),
+    ("strut_profile", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with strut(sphere(0.05))\n}\n", "E-ARG"),
+    ("strut_of_a_call", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with strut(cyl(0.02, 0.06))\n}\n", "E-ARG"),
+    ("strut_of_a_named_call", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  let v = cyl(0.02, 0.06)\n  part p = connect(a, a) with strut(v)\n}\n", "E-ARG"),
+    ("connect_with_no_strut", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with cyl(0.05, 1)\n}\n", "E-ARG"),
     ("prim_unknown_named", "d = cyl(radius:1, height:2, bogus:3)\n", "E-ARG"),
     ("combinator_bad_key", "d = ring(count:6, wibble:2)\n", "E-ARG"),
     ("radial_gap_hint", "d = radial(count:6, gap:2)\n", "E-ARG"),
