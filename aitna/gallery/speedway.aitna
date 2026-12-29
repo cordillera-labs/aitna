@@ -116,9 +116,9 @@ fn car_lip_row(hub_x: Scalar, r: Scalar, lift: Scalar): Path = catmull([car_lip_
 fn car_lip(hub_x: Scalar): Surface = loft([car_lip_row(hub_x, 0.428, -0.001), car_lip_row(hub_x, 0.398, 0.016), car_lip_row(hub_x, 0.386, 0.016), car_lip_row(hub_x, 0.386, -0.06)], ruled: true)
 fn car_door(): Surface = loft([car_section(car_door_x * 1, 0.125), car_section(car_door_x * 0.75, 0.125), car_section(car_door_x * 0.5, 0.125), car_section(car_door_x * 0.25, 0.125), car_section(car_door_x * 0, 0.125), car_section(car_door_x * -0.25, 0.125), car_section(car_door_x * -0.5, 0.125), car_section(car_door_x * -0.75, 0.125), car_section(car_door_x * -1, 0.125)], ruled: true)
 # a part of the door: the shoulder from x0 to x1, and the flat side whose ends lean to x2 and x3
-fn car_shoulder(x0: Scalar, x1: Scalar): Surface = loft([car_section(car_mix(x1, x0, 0), car_top(car_mix(x1, x0, 0)) - car_turn(car_mix(x1, x0, 0)) - 0.012), car_section(car_mix(x1, x0, 0.1667), car_top(car_mix(x1, x0, 0.1667)) - car_turn(car_mix(x1, x0, 0.1667)) - 0.012), car_section(car_mix(x1, x0, 0.3333), car_top(car_mix(x1, x0, 0.3333)) - car_turn(car_mix(x1, x0, 0.3333)) - 0.012), car_section(car_mix(x1, x0, 0.5), car_top(car_mix(x1, x0, 0.5)) - car_turn(car_mix(x1, x0, 0.5)) - 0.012), car_section(car_mix(x1, x0, 0.6667), car_top(car_mix(x1, x0, 0.6667)) - car_turn(car_mix(x1, x0, 0.6667)) - 0.012), car_section(car_mix(x1, x0, 0.8333), car_top(car_mix(x1, x0, 0.8333)) - car_turn(car_mix(x1, x0, 0.8333)) - 0.012), car_section(car_mix(x1, x0, 1), car_top(car_mix(x1, x0, 1)) - car_turn(car_mix(x1, x0, 1)) - 0.012)], ruled: true)
+fn car_shoulder(x0: Scalar, x1: Scalar): Surface = loft([car_section(car_mix(x1, x0, 0), car_top(car_mix(x1, x0, 0)) - 2.2 * car_turn(car_mix(x1, x0, 0))), car_section(car_mix(x1, x0, 0.1667), car_top(car_mix(x1, x0, 0.1667)) - 2.2 * car_turn(car_mix(x1, x0, 0.1667))), car_section(car_mix(x1, x0, 0.3333), car_top(car_mix(x1, x0, 0.3333)) - 2.2 * car_turn(car_mix(x1, x0, 0.3333))), car_section(car_mix(x1, x0, 0.5), car_top(car_mix(x1, x0, 0.5)) - 2.2 * car_turn(car_mix(x1, x0, 0.5))), car_section(car_mix(x1, x0, 0.6667), car_top(car_mix(x1, x0, 0.6667)) - 2.2 * car_turn(car_mix(x1, x0, 0.6667))), car_section(car_mix(x1, x0, 0.8333), car_top(car_mix(x1, x0, 0.8333)) - 2.2 * car_turn(car_mix(x1, x0, 0.8333))), car_section(car_mix(x1, x0, 1), car_top(car_mix(x1, x0, 1)) - 2.2 * car_turn(car_mix(x1, x0, 1)))], ruled: true)
 fn car_level_row(x0: Scalar, x1: Scalar, z0: Scalar, z1: Scalar, lift: Scalar): Path = polyline([car_side(car_mix(x0, x1, 0), car_mix(z0, z1, 0), lift), car_side(car_mix(x0, x1, 0.1667), car_mix(z0, z1, 0.1667), lift), car_side(car_mix(x0, x1, 0.3333), car_mix(z0, z1, 0.3333), lift), car_side(car_mix(x0, x1, 0.5), car_mix(z0, z1, 0.5), lift), car_side(car_mix(x0, x1, 0.6667), car_mix(z0, z1, 0.6667), lift), car_side(car_mix(x0, x1, 0.8333), car_mix(z0, z1, 0.8333), lift), car_side(car_mix(x0, x1, 1), car_mix(z0, z1, 1), lift)])
-fn car_door_pt(x: Scalar, t: Scalar): Point = car_side(x, car_mix(car_top(x) - car_turn(x) - 0.012, 0.125, t), 0)
+fn car_door_pt(x: Scalar, t: Scalar): Point = car_side(x, car_mix(car_top(x) - 2.2 * car_turn(x), 0.125, t), 0)
 fn car_door_row(x0: Scalar, x1: Scalar, x2: Scalar, x3: Scalar, t: Scalar): Path = polyline([car_door_pt(car_mix(car_mix(x0, x2, t), car_mix(x1, x3, t), 0), t), car_door_pt(car_mix(car_mix(x0, x2, t), car_mix(x1, x3, t), 0.1667), t), car_door_pt(car_mix(car_mix(x0, x2, t), car_mix(x1, x3, t), 0.3333), t), car_door_pt(car_mix(car_mix(x0, x2, t), car_mix(x1, x3, t), 0.5), t), car_door_pt(car_mix(car_mix(x0, x2, t), car_mix(x1, x3, t), 0.6667), t), car_door_pt(car_mix(car_mix(x0, x2, t), car_mix(x1, x3, t), 0.8333), t), car_door_pt(car_mix(car_mix(x0, x2, t), car_mix(x1, x3, t), 1), t)])
 fn car_door_part(x0: Scalar, x1: Scalar, x2: Scalar, x3: Scalar): Group = group([car_shoulder(x0, x1), loft([car_door_row(x0, x1, x2, x3, 0), car_door_row(x0, x1, x2, x3, 0.2), car_door_row(x0, x1, x2, x3, 0.4), car_door_row(x0, x1, x2, x3, 0.6), car_door_row(x0, x1, x2, x3, 0.8), car_door_row(x0, x1, x2, x3, 1)], ruled: true)])
 
@@ -167,7 +167,7 @@ fn car_nose(p: Scalar, z: Scalar, lift: Scalar): Vec = {
 }
 fn car_cheek_row(z: Scalar): Path = catmull([car_nose(1, z, 0), car_nose(0.8889, z, 0), car_nose(0.7778, z, 0), car_nose(0.6667, z, 0), car_nose(0.5556, z, 0), car_nose(0.4444, z, 0), car_nose(0.3333, z, 0)])
 fn car_cheek(): Surface = loft(car_cheek_row(car_mouth_z), car_cheek_row(0.125))
-fn car_nose_centre(): Surface = loft([car_nose_section(-0.3333, 0.003), car_nose_section(-0.2777, 0.003), car_nose_section(-0.2222, 0.003), car_nose_section(-0.1666, 0.003), car_nose_section(-0.1111, 0.003), car_nose_section(-0.0555, 0.003), car_nose_section(0, 0.003), car_nose_section(0.0555, 0.003), car_nose_section(0.1111, 0.003), car_nose_section(0.1666, 0.003), car_nose_section(0.2222, 0.003), car_nose_section(0.2777, 0.003), car_nose_section(0.3333, 0.003)], ruled: true)
+fn car_nose_centre(): Surface = loft([car_nose_section(-0.3333, 0.005), car_nose_section(-0.2777, 0.005), car_nose_section(-0.2222, 0.005), car_nose_section(-0.1666, 0.005), car_nose_section(-0.1111, 0.005), car_nose_section(-0.0555, 0.005), car_nose_section(0, 0.005), car_nose_section(0.0555, 0.005), car_nose_section(0.1111, 0.005), car_nose_section(0.1666, 0.005), car_nose_section(0.2222, 0.005), car_nose_section(0.2777, 0.005), car_nose_section(0.3333, 0.005)], ruled: true)
 fn car_nose_line(p0: Scalar, p1: Scalar, z0: Scalar, z1: Scalar, lift: Scalar): Path = polyline([car_nose(car_mix(p0, p1, 1), car_mix(z0, z1, 1), lift), car_nose(car_mix(p0, p1, 0.97), car_mix(z0, z1, 0.97), lift), car_nose(car_mix(p0, p1, 0.94), car_mix(z0, z1, 0.94), lift), car_nose(car_mix(p0, p1, 0.91), car_mix(z0, z1, 0.91), lift), car_nose(car_mix(p0, p1, 0.88), car_mix(z0, z1, 0.88), lift), car_nose(car_mix(p0, p1, 0.85), car_mix(z0, z1, 0.85), lift), car_nose(car_mix(p0, p1, 0.82), car_mix(z0, z1, 0.82), lift), car_nose(car_mix(p0, p1, 0.79), car_mix(z0, z1, 0.79), lift), car_nose(car_mix(p0, p1, 0.76), car_mix(z0, z1, 0.76), lift), car_nose(car_mix(p0, p1, 0.73), car_mix(z0, z1, 0.73), lift), car_nose(car_mix(p0, p1, 0.7), car_mix(z0, z1, 0.7), lift), car_nose(car_mix(p0, p1, 0.67), car_mix(z0, z1, 0.67), lift), car_nose(car_mix(p0, p1, 0.64), car_mix(z0, z1, 0.64), lift), car_nose(car_mix(p0, p1, 0.61), car_mix(z0, z1, 0.61), lift), car_nose(car_mix(p0, p1, 0.57), car_mix(z0, z1, 0.57), lift), car_nose(car_mix(p0, p1, 0.5), car_mix(z0, z1, 0.5), lift), car_nose(car_mix(p0, p1, 0.43), car_mix(z0, z1, 0.43), lift), car_nose(car_mix(p0, p1, 0.39), car_mix(z0, z1, 0.39), lift), car_nose(car_mix(p0, p1, 0.36), car_mix(z0, z1, 0.36), lift), car_nose(car_mix(p0, p1, 0.33), car_mix(z0, z1, 0.33), lift), car_nose(car_mix(p0, p1, 0.3), car_mix(z0, z1, 0.3), lift), car_nose(car_mix(p0, p1, 0.27), car_mix(z0, z1, 0.27), lift), car_nose(car_mix(p0, p1, 0.24), car_mix(z0, z1, 0.24), lift), car_nose(car_mix(p0, p1, 0.21), car_mix(z0, z1, 0.21), lift), car_nose(car_mix(p0, p1, 0.18), car_mix(z0, z1, 0.18), lift), car_nose(car_mix(p0, p1, 0.15), car_mix(z0, z1, 0.15), lift), car_nose(car_mix(p0, p1, 0.12), car_mix(z0, z1, 0.12), lift), car_nose(car_mix(p0, p1, 0.09), car_mix(z0, z1, 0.09), lift), car_nose(car_mix(p0, p1, 0.06), car_mix(z0, z1, 0.06), lift), car_nose(car_mix(p0, p1, 0.03), car_mix(z0, z1, 0.03), lift), car_nose(car_mix(p0, p1, 0), car_mix(z0, z1, 0), lift)])
 # the hood runs from the cowl (u = 0) to the lip of the nose (u = 1). A power dome lies in the middle.
 fn car_hood(p: Scalar, u: Scalar, lift: Scalar): Point = {
@@ -199,7 +199,7 @@ fn car_foot_z(p: Scalar): Scalar = car_mix(0.34, 0.17, car_corner(p))
 fn car_bumper_raw(p: Scalar, z: Scalar, lift: Scalar): Vec = car_tail_raw(p, z, car_shelf(p) - 0.10 * (car_shelf_z - z) * (1 - car_corner(p)) + lift)
 fn car_bumper_section(p: Scalar): Path = elbow(from: car_tail_raw(p, car_shelf_z, 0), via: car_bumper_raw(p, car_shelf_z - 0.008, 0), to: car_bumper_raw(p, car_foot_z(p), 0), fillet: 0.7 * car_shelf(p))
 fn car_tail_cover(): Surface = loft([car_tail_section(car_knot(9), 0), car_tail_section(car_knot(8), 0), car_tail_section(car_knot(7), 0), car_tail_section(car_knot(6), 0), car_tail_section(car_knot(5), 0), car_tail_section(car_knot(4), 0), car_tail_section(car_knot(3), 0), car_tail_section(car_knot(2), 0), car_tail_section(car_knot(1), 0), car_tail_section(car_knot(0), 0)])
-fn car_tail_centre(): Surface = loft([car_tail_section(0.3333, 0.003), car_tail_section(0.2666, 0.003), car_tail_section(0.2, 0.003), car_tail_section(0.1333, 0.003), car_tail_section(0.0667, 0.003), car_tail_section(0, 0.003), car_tail_section(-0.0667, 0.003), car_tail_section(-0.1333, 0.003), car_tail_section(-0.2, 0.003), car_tail_section(-0.2666, 0.003), car_tail_section(-0.3333, 0.003)], ruled: true)
+fn car_tail_centre(): Surface = loft([car_tail_section(0.3333, 0.005), car_tail_section(0.2666, 0.005), car_tail_section(0.2, 0.005), car_tail_section(0.1333, 0.005), car_tail_section(0.0667, 0.005), car_tail_section(0, 0.005), car_tail_section(-0.0667, 0.005), car_tail_section(-0.1333, 0.005), car_tail_section(-0.2, 0.005), car_tail_section(-0.2666, 0.005), car_tail_section(-0.3333, 0.005)], ruled: true)
 fn car_rear_bumper(): Surface = loft([car_bumper_section(car_knot(9)), car_bumper_section(car_knot(8)), car_bumper_section(car_knot(7)), car_bumper_section(car_knot(6)), car_bumper_section(car_knot(5)), car_bumper_section(car_knot(4)), car_bumper_section(car_knot(3)), car_bumper_section(car_knot(2)), car_bumper_section(car_knot(1)), car_bumper_section(car_knot(0))])
 fn car_tail(p: Scalar, z: Scalar, lift: Scalar): Vec = {
   let i: Scalar = car_span(p)
@@ -226,11 +226,13 @@ fn car_roof_z(x: Scalar): Scalar = {
   result 1.284 - 0.028 * max(-0.08 - x, 0) - 0.9 * a * a - 0.55 * b * b
 }
 fn car_roof_x(s: Scalar, u: Scalar): Scalar = car_mix(0.03 - 0.13 * s * s, -1.10 + 0.03 * s * s, u)
-fn car_roof(s: Scalar, u: Scalar, lift: Scalar): Point = (car_roof_x(s, u), 0.578 * s, car_roof_z(car_roof_x(s, u)) - 0.014 * s * s + lift)
+# the middle of the roof is flat, because the number lies there; the crown starts next to it
+fn car_crown(s: Scalar): Scalar = 0.014 * max(s * s * car_soft - 0.3844, 0)
+fn car_roof(s: Scalar, u: Scalar, lift: Scalar): Point = (car_roof_x(s, u), 0.578 * s, car_roof_z(car_roof_x(s, u)) - car_crown(s) + lift)
 fn car_screen(s: Scalar, t: Scalar, lift: Scalar): Point =      # s across, t up
-  (car_mix(0.80 - 0.28 * s * s, car_roof_x(s, 0), t) + 0.4 * lift, s * car_mix(0.765, 0.578, t), car_mix(0.880 - 0.02 * s * s, car_roof_z(car_roof_x(s, 0)) - 0.014 * s * s, t) + 0.9 * lift)
+  (car_mix(0.80 - 0.28 * s * s, car_roof_x(s, 0), t) + 0.4 * lift, s * car_mix(0.765, 0.578, t), car_mix(0.880 - 0.02 * s * s, car_roof_z(car_roof_x(s, 0)) - car_crown(s), t) + 0.9 * lift)
 fn car_back(s: Scalar, t: Scalar, lift: Scalar): Point =
-  (car_mix(-1.90 + 0.16 * s * s, car_roof_x(s, 1), t) - 0.3 * lift, s * car_mix(0.700, 0.578, t), car_mix(0.965 - 0.02 * s * s, car_roof_z(car_roof_x(s, 1)) - 0.014 * s * s, t) + 0.95 * lift)
+  (car_mix(-1.90 + 0.16 * s * s, car_roof_x(s, 1), t) - 0.3 * lift, s * car_mix(0.700, 0.578, t), car_mix(0.965 - 0.02 * s * s, car_roof_z(car_roof_x(s, 1)) - car_crown(s), t) + 0.95 * lift)
 fn car_cabin(q: Scalar, t: Scalar, lift: Scalar): Point =       # the side: q from the screen to the rear glass
   (car_mix(car_mix(0.52, -1.74, q), car_roof_x(1, q), t), car_mix(0.765 - 0.065 * q, 0.578, t) + lift, car_mix(0.860 + 0.085 * q, car_roof_z(car_roof_x(1, q)) - 0.014, t) + 0.4 * lift)
 let car_flat: Scalar = 0.62           # the flat middle of the roof ends here, and the round rail starts
@@ -271,8 +273,8 @@ fn car_panels(layout: Scalar, ink: Scalar): Group = group([
       map(count: car_is(layout, 0) * (1 - ink)) of { k: index -> car_door_part(0.60, car_door_x, -0.62, car_door_x) },
       map(count: car_is(layout, 0) * ink) of { k: index -> car_door_part(-car_door_x, 0.60, -car_door_x, -0.62) },
       # layout 1: the swoosh; layout 2: a band over the sill
-      map(count: car_is(layout, 1) * ink) of { k: index -> loft(car_swoosh(0, 0.003), car_swoosh(1, 0.003)) },
-      map(count: car_is(layout, 2) * ink) of { k: index -> loft(car_level_row(-car_door_x, car_door_x, 0.27, 0.27, 0.003), car_level_row(-car_door_x, car_door_x, 0.126, 0.126, 0.003)) }]) }])
+      map(count: car_is(layout, 1) * ink) of { k: index -> loft(car_swoosh(0, 0.0015), car_swoosh(1, 0.0015)) },
+      map(count: car_is(layout, 2) * ink) of { k: index -> loft(car_level_row(-car_door_x, car_door_x, 0.27, 0.27, 0.0015), car_level_row(-car_door_x, car_door_x, 0.126, 0.126, 0.0015)) }]) }])
 fn car_shell(layout: Scalar): Group = car_panels(layout, 0)
 fn car_second(layout: Scalar): Group = car_panels(layout, 1)
 # the swoosh climbs from the front arch to the rear one; e = 0 is its upper edge, 1 the lower edge
@@ -287,46 +289,46 @@ fn car_over(x: Scalar, j: Scalar): Point = {
   let t: Scalar = min(max(j - 1, 0), 1)
   let down: Scalar = max(j - 2, 0) * 0.012
   let z: Scalar = car_top(x) - r * t * t - down
-  result (x, car_mix(car_half(x) - car_inset(x), car_half(x) - r, min(j, 1)) + r * (2 * t - t * t) + 0.003 * t - car_lean * (r * t * t + down), z + 0.003 * (1 - t))
+  result (x, car_mix(car_half(x) - car_inset(x), car_half(x) - r, min(j, 1)) + r * (2 * t - t * t) + 0.0015 * t - car_lean * (r * t * t + down), z + 0.0015 * (1 - t))
 }
 fn car_accent(layout: Scalar): Group = group([
   # the lower lip of the nose, a band on both faces of the spoiler, the mark of the tyre maker
   loft(car_nose_line(-1, 1, 0.190, 0.190, 0.004), car_nose_line(-1, 1, 0.124, 0.124, 0.004)),
-  loft(car_blade_row(0.118, 0.003), car_blade_row(0.030, 0.003)),
+  loft(car_blade_row(0.118, 0.0015), car_blade_row(0.030, 0.0015)),
   car_letters(),
   map(count: car_is(layout, 0)) of { k: index -> group([
     mirror(axis: y) of { group([car_slash(0.60, -0.62, 0.075, 0), car_slash(0.60, -0.62, 0.025, 0.115), car_hood_stripe(0.318, 0.348)]) }]) },
   map(count: car_is(layout, 1)) of { k: index -> mirror(axis: y) of { group([
-    loft(car_swoosh_line(0, 0.045, 0.003), car_swoosh_line(0, 0.012, 0.003)), loft(car_swoosh_line(1, -0.012, 0.003), car_swoosh_line(1, -0.030, 0.003)),
+    loft(car_swoosh_line(0, 0.045, 0.0015), car_swoosh_line(0, 0.012, 0.0015)), loft(car_swoosh_line(1, -0.012, 0.0015), car_swoosh_line(1, -0.030, 0.0015)),
     car_hood_stripe(0.13, 0.17), car_hood_stripe(0.19, 0.205)]) } },
   map(count: car_is(layout, 2)) of { k: index -> mirror(axis: y) of { group([
     car_hood_stripe(0.318, 0.352), car_deck_stripe(0.318, 0.352), car_tail_stripe(0.318, 0.352), car_nose_stripe(0.318, 0.352),
-    loft(car_roof_line(0.62, 0.003), car_roof_line(0.67, 0.003)),
-    loft(car_level_row(-car_door_x, car_door_x, 0.300, 0.300, 0.003), car_level_row(-car_door_x, car_door_x, 0.282, 0.282, 0.003))]) } }])
+    loft(car_roof_line(0.62, 0.0015), car_roof_line(0.67, 0.0015)),
+    loft(car_level_row(-car_door_x, car_door_x, 0.300, 0.300, 0.0015), car_level_row(-car_door_x, car_door_x, 0.282, 0.282, 0.0015))]) } }])
 # a slash over the shoulder and down the flat side of the door; it ends on the sill
 fn car_slash_row(x: Scalar, wide: Scalar, j: Scalar): Path = polyline([car_over(x, j), car_over(x + 0.5 * wide, j), car_over(x + wide, j)])
-fn car_short_row(x0: Scalar, x1: Scalar, z: Scalar): Path = polyline([car_side(car_mix(x0, x1, 0), z, 0.0035), car_side(car_mix(x0, x1, 0.5), z, 0.0035), car_side(car_mix(x0, x1, 1), z, 0.0035)])
-fn car_slash_side(x0: Scalar, x1: Scalar, wide: Scalar, t: Scalar): Path = car_short_row(car_mix(x0, x1, t), car_mix(x0, x1, t) + wide, car_mix(car_top(x0) - car_turn(x0) - 0.012, 0.126, t))
+fn car_short_row(x0: Scalar, x1: Scalar, z: Scalar): Path = polyline([car_side(car_mix(x0, x1, 0), z, 0.0015), car_side(car_mix(x0, x1, 0.5), z, 0.0015), car_side(car_mix(x0, x1, 1), z, 0.0015)])
+fn car_slash_side(x0: Scalar, x1: Scalar, wide: Scalar, t: Scalar): Path = car_short_row(car_mix(x0, x1, t), car_mix(x0, x1, t) + wide, car_mix(car_top(x0) - 2.2 * car_turn(x0), 0.126, t))
 fn car_slash(x0: Scalar, x1: Scalar, wide: Scalar, dx: Scalar): Surface = loft([car_slash_row(x0 + dx, wide, 0.4), car_slash_row(x0 + dx, wide, 1), car_slash_row(x0 + dx, wide, 1.125), car_slash_row(x0 + dx, wide, 1.25), car_slash_row(x0 + dx, wide, 1.375), car_slash_row(x0 + dx, wide, 1.5), car_slash_row(x0 + dx, wide, 1.625), car_slash_row(x0 + dx, wide, 1.75), car_slash_row(x0 + dx, wide, 1.875), car_slash_row(x0 + dx, wide, 2), car_slash_side(x0 + dx, x1 + dx, wide, 0), car_slash_side(x0 + dx, x1 + dx, wide, 0.2), car_slash_side(x0 + dx, x1 + dx, wide, 0.4), car_slash_side(x0 + dx, x1 + dx, wide, 0.6), car_slash_side(x0 + dx, x1 + dx, wide, 0.8), car_slash_side(x0 + dx, x1 + dx, wide, 1)], ruled: true)
-fn car_hood_stripe(p0: Scalar, p1: Scalar): Surface = loft(car_hood_line(p0, 0, 0.995, 0.003), car_hood_line(p1, 0, 0.995, 0.003))
-fn car_deck_line(p: Scalar): Path = polyline([car_deck(p, 1, 0.003), car_deck(p, 0.85, 0.003), car_deck(p, 0.7, 0.003), car_deck(p, 0.5, 0.003), car_deck(p, 0.25, 0.003), car_deck(p, 0, 0.003)])
+fn car_hood_stripe(p0: Scalar, p1: Scalar): Surface = loft(car_hood_line(p0, 0, 0.995, 0.0024), car_hood_line(p1, 0, 0.995, 0.0024))
+fn car_deck_line(p: Scalar): Path = polyline([car_deck(p, 1, 0.0015), car_deck(p, 0.85, 0.0015), car_deck(p, 0.7, 0.0015), car_deck(p, 0.5, 0.0015), car_deck(p, 0.25, 0.0015), car_deck(p, 0, 0.0015)])
 fn car_deck_stripe(p0: Scalar, p1: Scalar): Surface = loft(car_deck_line(p0), car_deck_line(p1))
 fn car_roof_line(s: Scalar, lift: Scalar): Path = polyline([car_roof(s, 1, lift), car_roof(s, 0.93, lift), car_roof(s, 0.85, lift), car_roof(s, 0.76, lift), car_roof(s, 0.5, lift), car_roof(s, 0.25, lift), car_roof(s, 0.12, lift), car_roof(s, 0.06, lift), car_roof(s, 0, lift)])
-fn car_tail_line(z: Scalar, p0: Scalar, p1: Scalar): Path = polyline([car_tail(p0, z, 0.0045), car_tail(0.5 * (p0 + p1), z, 0.0045), car_tail(p1, z, 0.0045)])
-fn car_tail_stripe(p0: Scalar, p1: Scalar): Surface = loft(car_tail_line(0.955, p1, p0), car_tail_line(0.605, p1, p0))
-fn car_nose_stripe(p0: Scalar, p1: Scalar): Surface = loft(car_nose_line(p0, p1, 0.580, 0.580, 0.005), car_nose_line(p0, p1, 0.526, 0.526, 0.005))
+fn car_tail_line(z: Scalar, p0: Scalar, p1: Scalar): Path = polyline([car_tail(p0, z, 0.0066), car_tail(0.5 * (p0 + p1), z, 0.0066), car_tail(p1, z, 0.0066)])
+fn car_tail_stripe(p0: Scalar, p1: Scalar): Surface = loft([car_tail_line(0.955, p1, p0), car_tail_line(0.93, p1, p0), car_tail_line(0.9, p1, p0), car_tail_line(0.85, p1, p0), car_tail_line(0.8, p1, p0), car_tail_line(0.75, p1, p0), car_tail_line(0.7, p1, p0), car_tail_line(0.65, p1, p0), car_tail_line(0.605, p1, p0)], ruled: true)
+fn car_nose_stripe(p0: Scalar, p1: Scalar): Surface = loft(car_nose_line(p0, p1, 0.580, 0.580, 0.0066), car_nose_line(p0, p1, 0.526, 0.526, 0.0066))
 
 # ---- badges: shapes that look like the marks of sponsors, but name nobody ----
-fn car_tag(x0: Scalar, x1: Scalar, z0: Scalar, z1: Scalar, lean: Scalar): Surface = loft(car_level_row(x0 + lean, x1 + lean, z1, z1, 0.0035), car_level_row(x0, x1, z0, z0, 0.0035))
+fn car_tag(x0: Scalar, x1: Scalar, z0: Scalar, z1: Scalar, lean: Scalar): Surface = loft(car_level_row(x0 + lean, x1 + lean, z1, z1, 0.0024), car_level_row(x0, x1, z0, z0, 0.0024))
 # a mark on the hood: p0 .. p1 across, u0 .. u1 along
-fn car_hood_tag(p0: Scalar, p1: Scalar, u0: Scalar, u1: Scalar): Surface = loft([car_hood_line(car_mix(p0, p1, 0), u0, u1, 0.004), car_hood_line(car_mix(p0, p1, 0.3333), u0, u1, 0.004), car_hood_line(car_mix(p0, p1, 0.6667), u0, u1, 0.004), car_hood_line(car_mix(p0, p1, 1), u0, u1, 0.004)], ruled: true)
-fn car_chevron_row(u: Scalar, wide: Scalar): Path = polyline([car_hood(-wide, u, 0.004), car_hood(-0.5 * wide, u + 0.045, 0.004), car_hood(0, u + 0.09, 0.004), car_hood(0.5 * wide, u + 0.045, 0.004), car_hood(wide, u, 0.004)])
+fn car_hood_tag(p0: Scalar, p1: Scalar, u0: Scalar, u1: Scalar): Surface = loft([car_hood_line(car_mix(p0, p1, 0), u0, u1, 0.0024), car_hood_line(car_mix(p0, p1, 0.3333), u0, u1, 0.0024), car_hood_line(car_mix(p0, p1, 0.6667), u0, u1, 0.0024), car_hood_line(car_mix(p0, p1, 1), u0, u1, 0.0024)], ruled: true)
+fn car_chevron_row(u: Scalar, wide: Scalar): Path = polyline([car_hood(-wide, u, 0.0024), car_hood(-0.5 * wide, u + 0.045, 0.0024), car_hood(0, u + 0.09, 0.0024), car_hood(0.5 * wide, u + 0.045, 0.0024), car_hood(wide, u, 0.0024)])
 fn car_chevron(u: Scalar, deep: Scalar, wide: Scalar): Surface = loft(car_chevron_row(u + deep, wide), car_chevron_row(u, wide))
 # a ring of n corners on the hood, about the point (0, u)
-fn car_ring_pt(u: Scalar, r: Scalar, a: Scalar): Point = car_hood(0.75 * r * sin(a), u + r * cos(a), 0.004)
+fn car_ring_pt(u: Scalar, r: Scalar, a: Scalar): Point = car_hood(0.75 * r * sin(a), u + r * cos(a), 0.0024)
 fn car_ring_row(u: Scalar, r: Scalar): Path = polyline([car_ring_pt(u, r, pi / 8 * 0), car_ring_pt(u, r, pi / 8 * 1), car_ring_pt(u, r, pi / 8 * 2), car_ring_pt(u, r, pi / 8 * 3), car_ring_pt(u, r, pi / 8 * 4), car_ring_pt(u, r, pi / 8 * 5), car_ring_pt(u, r, pi / 8 * 6), car_ring_pt(u, r, pi / 8 * 7), car_ring_pt(u, r, pi / 8 * 8), car_ring_pt(u, r, pi / 8 * 9), car_ring_pt(u, r, pi / 8 * 10), car_ring_pt(u, r, pi / 8 * 11), car_ring_pt(u, r, pi / 8 * 12), car_ring_pt(u, r, pi / 8 * 13), car_ring_pt(u, r, pi / 8 * 14), car_ring_pt(u, r, pi / 8 * 15), car_ring_pt(u, r, pi / 8 * 16)])
 fn car_tail_tag(p0: Scalar, p1: Scalar, z0: Scalar, z1: Scalar): Surface = loft(
-  polyline([car_bumper(car_mix(p0, p1, 0), z1, 0.004), car_bumper(car_mix(p0, p1, 0.3333), z1, 0.004), car_bumper(car_mix(p0, p1, 0.6667), z1, 0.004), car_bumper(car_mix(p0, p1, 1), z1, 0.004)]), polyline([car_bumper(car_mix(p0, p1, 0), z0, 0.004), car_bumper(car_mix(p0, p1, 0.3333), z0, 0.004), car_bumper(car_mix(p0, p1, 0.6667), z0, 0.004), car_bumper(car_mix(p0, p1, 1), z0, 0.004)]))
+  polyline([car_bumper(car_mix(p0, p1, 0), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.125), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.25), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.375), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.5), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.625), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.75), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.875), z1, 0.0035), car_bumper(car_mix(p0, p1, 1), z1, 0.0035)]), polyline([car_bumper(car_mix(p0, p1, 0), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.125), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.25), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.375), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.5), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.625), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.75), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.875), z0, 0.0035), car_bumper(car_mix(p0, p1, 1), z0, 0.0035)]))
 fn car_badges(layout: Scalar): Group = group([
   # small marks behind the front wheel, on both sides
   mirror(axis: y) of { group([car_tag(0.80, 0.94, 0.655, 0.70, 0.012), car_tag(0.83, 0.94, 0.59, 0.635, 0.012), car_tag(0.78, 0.94, 0.525, 0.57, 0.012), car_tag(0.86, 0.94, 0.46, 0.505, 0.012)]) },
@@ -339,7 +341,7 @@ fn car_badges(layout: Scalar): Group = group([
   map(count: car_is(layout, 2)) of { k: index -> group([
     car_hood_tag(-0.22, 0.22, 0.32, 0.37), car_hood_tag(-0.22, 0.10, 0.40, 0.52), car_hood_tag(0.14, 0.22, 0.40, 0.52), car_hood_tag(-0.12, 0.22, 0.55, 0.62),
     car_tail_tag(-0.26, 0.26, 0.44, 0.53),
-    mirror(axis: y) of { group([car_tag(-0.60, -0.46, 0.60, 0.70, -0.03), car_tag(-0.78, -0.64, 0.60, 0.70, -0.03), car_tag(-0.78, -0.46, 0.54, 0.57, 0), car_tag(-0.2, 0.55, 0.165, 0.235, 0.02)]) }]) }])
+    mirror(axis: y) of { group([car_tag(-0.60, -0.46, 0.60, 0.70, -0.03), car_tag(-0.78, -0.64, 0.60, 0.70, -0.03), car_tag(-0.78, -0.46, 0.54, 0.57, 0), car_tag(-0.2, 0.38, 0.165, 0.235, 0.02)]) }]) }])
 
 # ---- glass ----
 fn car_right(item: Shape): Shape = item |> scale((1, -1, 1))       # a thing of the left side, on the right side
@@ -388,7 +390,7 @@ fn car_mouth_row(z: Scalar, lift: Scalar): Path = polyline([car_nose(0.3333, z, 
 fn car_jamb(lift: Scalar): Path = polyline([car_nose(car_mouth_p, 0.53, lift), car_nose(car_mouth_p, 0.18, lift)])
 fn car_under(p: Scalar): Vec2 = (car_nose_x(p, -0.045), car_nose_y(p, -0.012))
 fn car_louver(p0: Scalar, p1: Scalar, u: Scalar): Surface = loft(polyline([car_hood(p0, u, 0.003), car_hood(p0, u + 0.030, 0.003)]), polyline([car_hood(p1, u, 0.003), car_hood(p1, u + 0.030, 0.003)]))
-fn car_lamp_row(z: Scalar, p: Scalar): Path = polyline([car_tail(p * -1, z, 0.005), car_tail(p * -0.94, z, 0.005), car_tail(p * -0.88, z, 0.005), car_tail(p * -0.83, z, 0.005), car_tail(p * -0.78, z, 0.005), car_tail(p * -0.73, z, 0.005), car_tail(p * -0.68, z, 0.005), car_tail(p * -0.63, z, 0.005), car_tail(p * -0.58, z, 0.005), car_tail(p * -0.53, z, 0.005), car_tail(p * -0.48, z, 0.005), car_tail(p * -0.42, z, 0.005), car_tail(p * -0.36, z, 0.005), car_tail(p * -0.30, z, 0.005), car_tail(p * -0.24, z, 0.005), car_tail(p * -0.18, z, 0.005), car_tail(p * -0.12, z, 0.005), car_tail(p * 0, z, 0.005), car_tail(p * 0.12, z, 0.005), car_tail(p * 0.18, z, 0.005), car_tail(p * 0.24, z, 0.005), car_tail(p * 0.30, z, 0.005), car_tail(p * 0.36, z, 0.005), car_tail(p * 0.42, z, 0.005), car_tail(p * 0.48, z, 0.005), car_tail(p * 0.53, z, 0.005), car_tail(p * 0.58, z, 0.005), car_tail(p * 0.63, z, 0.005), car_tail(p * 0.68, z, 0.005), car_tail(p * 0.73, z, 0.005), car_tail(p * 0.78, z, 0.005), car_tail(p * 0.83, z, 0.005), car_tail(p * 0.88, z, 0.005), car_tail(p * 0.94, z, 0.005), car_tail(p * 1, z, 0.005)])
+fn car_lamp_row(z: Scalar, p: Scalar): Path = polyline([car_tail(p * -1, z, 0.0098), car_tail(p * -0.94, z, 0.0098), car_tail(p * -0.88, z, 0.0098), car_tail(p * -0.83, z, 0.0098), car_tail(p * -0.78, z, 0.0098), car_tail(p * -0.73, z, 0.0098), car_tail(p * -0.68, z, 0.0098), car_tail(p * -0.63, z, 0.0098), car_tail(p * -0.58, z, 0.0098), car_tail(p * -0.53, z, 0.0098), car_tail(p * -0.48, z, 0.0098), car_tail(p * -0.42, z, 0.0098), car_tail(p * -0.36, z, 0.0098), car_tail(p * -0.30, z, 0.0098), car_tail(p * -0.24, z, 0.0098), car_tail(p * -0.18, z, 0.0098), car_tail(p * -0.12, z, 0.0098), car_tail(p * 0, z, 0.0098), car_tail(p * 0.12, z, 0.0098), car_tail(p * 0.18, z, 0.0098), car_tail(p * 0.24, z, 0.0098), car_tail(p * 0.30, z, 0.0098), car_tail(p * 0.36, z, 0.0098), car_tail(p * 0.42, z, 0.0098), car_tail(p * 0.48, z, 0.0098), car_tail(p * 0.53, z, 0.0098), car_tail(p * 0.58, z, 0.0098), car_tail(p * 0.63, z, 0.0098), car_tail(p * 0.68, z, 0.0098), car_tail(p * 0.73, z, 0.0098), car_tail(p * 0.78, z, 0.0098), car_tail(p * 0.83, z, 0.0098), car_tail(p * 0.88, z, 0.0098), car_tail(p * 0.94, z, 0.0098), car_tail(p * 1, z, 0.0098)])
 fn car_deck_gap(u: Scalar): Path = polyline([car_deck(-0.62, u, 0.002), car_deck(-0.45, u, 0.002), car_deck(-0.2, u, 0.002), car_deck(0, u, 0.002), car_deck(0.2, u, 0.002), car_deck(0.45, u, 0.002), car_deck(0.62, u, 0.002)])
 fn car_deck_edge(p: Scalar): Path = polyline([car_deck(p, 0.965, 0.002), car_deck(p, 0.8, 0.002), car_deck(p, 0.6, 0.002), car_deck(p, 0.42, 0.002)])
 fn car_skirt_pt(x: Scalar, k: Scalar): Point = (x, car_flank_y(x, 0.13) - 0.010 + 0.020 * k * k, 0.155 - 0.046 * k)
@@ -460,7 +462,7 @@ fn car_head_lamps(): Group = mirror(axis: y) of { group([
   loft(car_lamp_edge(0.440, 0.83, 0.071, 0.092, 0.009), car_lamp_edge(0.447, 0.815, 0.098, 0.104, 0.009)),
   loft(car_lamp_edge(0.449, 0.80, 0.108, 0.110, 0.009), car_lamp_edge(0.456, 0.70, 0.140, 0.124, 0.009))]) }
 fn car_tail_lens(p0: Scalar, p1: Scalar, z0: Scalar, z1: Scalar): Surface = loft(
-  polyline([car_tail(car_mix(p0, p1, 0), z1, 0.009), car_tail(car_mix(p0, p1, 0.25), z1, 0.009), car_tail(car_mix(p0, p1, 0.5), z1, 0.009), car_tail(car_mix(p0, p1, 0.75), z1, 0.009), car_tail(car_mix(p0, p1, 1), z1, 0.009)]), polyline([car_tail(car_mix(p0, p1, 0), z0, 0.009), car_tail(car_mix(p0, p1, 0.25), z0, 0.009), car_tail(car_mix(p0, p1, 0.5), z0, 0.009), car_tail(car_mix(p0, p1, 0.75), z0, 0.009), car_tail(car_mix(p0, p1, 1), z0, 0.009)]))
+  polyline([car_tail(car_mix(p0, p1, 0), z1, 0.013), car_tail(car_mix(p0, p1, 0.25), z1, 0.013), car_tail(car_mix(p0, p1, 0.5), z1, 0.013), car_tail(car_mix(p0, p1, 0.75), z1, 0.013), car_tail(car_mix(p0, p1, 1), z1, 0.013)]), polyline([car_tail(car_mix(p0, p1, 0), z0, 0.013), car_tail(car_mix(p0, p1, 0.25), z0, 0.013), car_tail(car_mix(p0, p1, 0.5), z0, 0.013), car_tail(car_mix(p0, p1, 0.75), z0, 0.013), car_tail(car_mix(p0, p1, 1), z0, 0.013)]))
 fn car_tail_lamps(): Group = mirror(axis: y) of { group([car_tail_lens(0.36, 0.58, 0.755, 0.865), car_tail_lens(0.60, 0.86, 0.755, 0.865), car_tail_lens(0.22, 0.345, 0.755, 0.80)]) }
 
 # ---- the driver: a suit and a helmet. The disc at the crown makes the hull shade round ----
@@ -511,8 +513,8 @@ fn car_figure_edge(n: Scalar, high: Scalar): Group = group([
 # a flat thing on the two doors and on the roof, as paint: `lift` is its height over the skin
 fn car_on_door(item: Shape, side: Scalar, lift: Scalar): Shape = item |> rotx(pi / 2 + car_lean) |> rotz(pi / 2 * (side + 1)) |> move((0.02, side * (car_flank_y(0, 0.50) + lift), 0.50))
 fn car_on_roof(item: Shape, lift: Scalar): Shape = item |> rotz(pi) |> roty(-0.028) |> move((-0.46, 0, car_roof_z(-0.46) + lift))
-fn car_number(n: Scalar): Group = group([car_on_door(car_figure(n, 0.40), 1, 0.0062), car_on_door(car_figure(n, 0.40), -1, 0.0062), car_on_roof(car_figure(n, 0.48), 0.0045)])
-fn car_number_edge(n: Scalar): Group = group([car_on_door(car_figure_edge(n, 0.40), 1, 0.0048), car_on_door(car_figure_edge(n, 0.40), -1, 0.0048), car_on_roof(car_figure_edge(n, 0.48), 0.003)])
+fn car_number(n: Scalar): Group = group([car_on_door(car_figure(n, 0.40), 1, 0.0044), car_on_door(car_figure(n, 0.40), -1, 0.0044), car_on_roof(car_figure(n, 0.48), 0.0026)])
+fn car_number_edge(n: Scalar): Group = group([car_on_door(car_figure_edge(n, 0.40), 1, 0.0034), car_on_door(car_figure_edge(n, 0.40), -1, 0.0034), car_on_roof(car_figure_edge(n, 0.48), 0.0014)])
 
 # ---- the close version adds sculpted wheels, brakes, mirrors, hood pins and a camera on the roof ----
 fn car_fine_tyres(): Group = car_wheels(revolve(polyline([(0.236, 0, -0.27), (0.325, 0, -0.285), (0.341, 0, -0.27), (0.345, 0, -0.24), (0.345, 0, -0.045), (0.340, 0, -0.022), (0.325, 0, -0.006), (0.300, 0, 0.002), (0.262, 0, 0), (0.240, 0, -0.008), (0.236, 0, -0.27)])))
@@ -1632,7 +1634,7 @@ let pits_inside: Material = material(base_colour: (0.085, 0.088, 0.095), roughne
 let pits_steel: Material = material(base_colour: (0.45, 0.47, 0.5), metallic: 0.8, roughness: 0.38)
 let pits_mesh: Material = material(base_colour: (0.5, 0.53, 0.56), roughness: 0.6, alpha: 0.13)
 # rubber and oil on the ground: it makes the image under it darker
-let pits_wear: Material = material(base_colour: (0.012, 0.011, 0.011), roughness: 0.75, alpha: 0.34)
+let pits_wear: Material = material(base_colour: (0.012, 0.011, 0.011), roughness: 0.75, alpha: 0.26)
 let pits_glass: Material = material(base_colour: (0.025, 0.045, 0.06), metallic: 0.5, roughness: 0.07)
 let pits_skin: Material = material(base_colour: (0.44, 0.24, 0.15), roughness: 0.8)
 let pits_lamp: Material = material(base_colour: (0.85, 0.87, 0.9), emission: (1, 0.96, 0.88), emission_strength: 3)
@@ -1685,12 +1687,12 @@ fn pits_car_no(i: index): index = mod(i * 37 + 11, 89) + 10
 
 # ── Smooth solids with few triangles ──────────────────────────────────────────────────────────
 # A hull that holds one CURVE takes smooth normals where two facets turn by less than 28 degrees.
-# So a hull of rings with 13 sides shades like a round body, at 1/10 of the triangles of a `disc`.
+# So a hull of rings with 19 sides shades like a round body, at 1/10 of the triangles of a `disc`.
 # The curve is short, and it lies inside the rings at the height `mark`.
 # COST. A ring is a line, because a line is cheaper to read than a region. A piece takes ONE `align`,
 # because each transform costs time again for each copy.
 fn pits_smooth(rings: Group, mark: distance): Solid = hull([rings, catmull([(0, 0, mark), (0.004, 0, mark + 0.004)])])
-fn pits_hoop(x: distance, z: distance, r: distance): Path = polyline([(x + r, 0, z), (x + 0.885 * r, 0.465 * r, z), (x + 0.568 * r, 0.823 * r, z), (x + 0.121 * r, 0.993 * r, z), (x + -0.355 * r, 0.935 * r, z), (x + -0.749 * r, 0.663 * r, z), (x + -0.971 * r, 0.239 * r, z), (x + -0.971 * r, -0.239 * r, z), (x + -0.749 * r, -0.663 * r, z), (x + -0.355 * r, -0.935 * r, z), (x + 0.121 * r, -0.993 * r, z), (x + 0.568 * r, -0.823 * r, z), (x + 0.885 * r, -0.465 * r, z)])
+fn pits_hoop(x: distance, z: distance, r: distance): Path = polyline([(x + 1 * r, 0 * r, z), (x + 0.9458 * r, 0.3247 * r, z), (x + 0.7891 * r, 0.6142 * r, z), (x + 0.5469 * r, 0.8372 * r, z), (x + 0.2455 * r, 0.9694 * r, z), (x + -0.0826 * r, 0.9966 * r, z), (x + -0.4017 * r, 0.9158 * r, z), (x + -0.6773 * r, 0.7357 * r, z), (x + -0.8795 * r, 0.4759 * r, z), (x + -0.9864 * r, 0.1646 * r, z), (x + -0.9864 * r, -0.1646 * r, z), (x + -0.8795 * r, -0.4759 * r, z), (x + -0.6773 * r, -0.7357 * r, z), (x + -0.4017 * r, -0.9158 * r, z), (x + -0.0826 * r, -0.9966 * r, z), (x + 0.2455 * r, -0.9694 * r, z), (x + 0.5469 * r, -0.8372 * r, z), (x + 0.7891 * r, -0.6142 * r, z), (x + 0.9458 * r, -0.3247 * r, z)])
 # an oval: two half rings of radius r, each one `out` from the middle along y
 fn pits_oval(z: distance, r: distance, out: distance): Path = polyline([(1 * r, out + 0 * r, z), (0.866 * r, out + 0.5 * r, z), (0.5 * r, out + 0.866 * r, z), (0 * r, out + 1 * r, z), (-0.5 * r, out + 0.866 * r, z), (-0.866 * r, out + 0.5 * r, z), (-1 * r, out + 0 * r, z), (-1 * r, -out + 0 * r, z), (-0.866 * r, -out - 0.5 * r, z), (-0.5 * r, -out - 0.866 * r, z), (0 * r, -out - 1 * r, z), (0.5 * r, -out - 0.866 * r, z), (0.866 * r, -out - 0.5 * r, z), (1 * r, -out + 0 * r, z)])
 # a smooth sleeve with open ends, for a limb whose ends are inside other parts
@@ -1708,20 +1710,25 @@ let pits_thigh: Solid = pits_smooth(group([pits_hoop(0, 0.02, 0.101), pits_hoop(
 let pits_shin: Surface = pits_sleeve(0, 0.072, 0.42, 0.063)
 let pits_upper_arm: Solid = pits_smooth(group([pits_hoop(0, -0.055, 0.042), pits_hoop(0, 0.01, 0.071), pits_hoop(0, 0.27, 0.058), pits_hoop(0, 0.32, 0.036)]), 0.14)
 let pits_forearm: Surface = pits_sleeve(-0.01, 0.056, 0.235, 0.05)
+let pits_knee: Solid = pits_smooth(group([pits_hoop(0, -0.066, 0.036), pits_hoop(0, -0.035, 0.07), pits_hoop(0, 0, 0.081), pits_hoop(0, 0.035, 0.074), pits_hoop(0, 0.07, 0.045)]), 0)
+let pits_elbow: Solid = pits_smooth(group([pits_hoop(0, -0.052, 0.026), pits_hoop(0, -0.026, 0.053), pits_hoop(0, 0, 0.0605), pits_hoop(0, 0.026, 0.053), pits_hoop(0, 0.052, 0.026)]), 0)
+# a pad in front of the knee, and a cuff that closes the leg over the boot
+let pits_pad_knee: Solid = pits_smooth(group([pits_hoop(0.03, -0.075, 0.036), pits_hoop(0.03, -0.05, 0.057), pits_hoop(0.032, 0, 0.066), pits_hoop(0.03, 0.05, 0.057), pits_hoop(0.03, 0.075, 0.036)]), 0)
+let pits_cuff: Solid = pits_smooth(group([pits_hoop(0, 0.35, 0.062), pits_hoop(0, 0.362, 0.069), pits_hoop(0, 0.4, 0.069), pits_hoop(0, 0.412, 0.062)]), 0.38)
 let pits_belt: Solid = hull([pits_oval(0.08, 0.119, 0.066), pits_oval(0.122, 0.119, 0.066)])
 let pits_collar: Solid = pits_b(0.004, 0, 0.52, 0.11, 0.11, 0.075)
-let pits_radio: Solid = box((-0.155, -0.13, 0.03), (-0.1, -0.06, 0.2))
+let pits_radio: Solid = pits_soft(-0.13, -0.095, 0.035, 0.05, 0.065, 0.15, 0.014)
 let pits_patch: Solid = box((0.1, 0.045, 0.335), (0.132, 0.125, 0.375))
 let pits_glove: Solid = hull([(0.057, 0, 0.2), (0.0403, 0.0403, 0.2), (0, 0.057, 0.2), (-0.0403, 0.0403, 0.2), (-0.057, 0, 0.2), (-0.0403, -0.0403, 0.2), (0, -0.057, 0.2), (0.0403, -0.0403, 0.2),
   (0.046, 0, 0.33), (0.0325, 0.0325, 0.33), (0, 0.046, 0.33), (-0.0325, 0.0325, 0.33), (-0.046, 0, 0.33), (-0.0325, -0.0325, 0.33), (0, -0.046, 0.33), (0.0325, -0.0325, 0.33), (0.02, 0, 0.352), (-0.02, 0, 0.352), (0, 0.02, 0.352), (0, -0.02, 0.352)])
-let pits_shoe: Solid = hull([(-0.001, 0, -0.066), (-0.0168, 0.0382, -0.066), (-0.055, 0.054, -0.066), (-0.0932, 0.0382, -0.066), (-0.109, 0, -0.066), (-0.0932, -0.0382, -0.066), (-0.055, -0.054, -0.066), (-0.0168, -0.0382, -0.066),
-  (0.18, 0, -0.066), (0.1654, 0.0354, -0.066), (0.13, 0.05, -0.066), (0.0946, 0.0354, -0.066), (0.08, 0, -0.066), (0.0946, -0.0354, -0.066), (0.13, -0.05, -0.066), (0.1654, -0.0354, -0.066),
-  (0.15, 0.03, -0.024), (0.15, -0.03, -0.024), (0.1, 0.04, -0.016), (0.1, -0.04, -0.016),
-  (0.05, 0, 0.05), (0.0318, 0.0438, 0.05), (-0.012, 0.062, 0.05), (-0.0558, 0.0438, 0.05), (-0.074, 0, 0.05), (-0.0558, -0.0438, 0.05), (-0.012, -0.062, 0.05), (0.0318, -0.0438, 0.05)])
-let pits_sole: Solid = polygon([(-0.118, -0.03), (-0.09, -0.057), (0.16, -0.055), (0.194, -0.02), (0.194, 0.02), (0.16, 0.055), (-0.09, 0.057), (-0.118, 0.03), (-0.118, -0.03)]) |> extrude(0.026) |> move((0, 0, -0.09))
-# a stripe down both sides of a leg: one thin wedge that goes through it
-let pits_stripe: Solid = hull([(-0.022, -0.105, 0.02), (0.022, -0.105, 0.02), (-0.022, 0.105, 0.02), (0.022, 0.105, 0.02), (-0.022, -0.081, 0.4), (0.022, -0.081, 0.4), (-0.022, 0.081, 0.4), (0.022, 0.081, 0.4)])
-let pits_low_stripe: Solid = hull([(-0.02, -0.077, 0.05), (0.02, -0.077, 0.05), (-0.02, 0.077, 0.05), (0.02, 0.077, 0.05), (-0.02, -0.069, 0.405), (0.02, -0.069, 0.405), (-0.02, 0.069, 0.405), (0.02, 0.069, 0.405)])
+fn pits_foot(z: distance, heel: distance, toe: distance, half: distance): Path = polyline([(toe + 0 * half, -1 * half, z), (toe + 0.4339 * half, -0.901 * half, z), (toe + 0.7818 * half, -0.6235 * half, z), (toe + 0.9749 * half, -0.2225 * half, z), (toe + 0.9749 * half, 0.2225 * half, z), (toe + 0.7818 * half, 0.6235 * half, z), (toe + 0.4339 * half, 0.901 * half, z), (toe + 0 * half, 1 * half, z), (heel + 0 * half, 0.86 * half, z), (heel + -0.5878 * half, 0.6958 * half, z), (heel + -0.9511 * half, 0.2658 * half, z), (heel + -0.9511 * half, -0.2658 * half, z), (heel + -0.5878 * half, -0.6958 * half, z), (heel + 0 * half, -0.86 * half, z)])
+let pits_shoe: Group = group([pits_smooth(group([pits_foot(-0.068, -0.052, 0.13, 0.05), pits_foot(-0.046, -0.05, 0.133, 0.056), pits_foot(-0.0234, -0.0449, 0.1206, 0.0534), pits_foot(-0.0036, -0.0404, 0.101, 0.0456), pits_foot(0.0112, -0.037, 0.083, 0.033), pits_foot(0.0186, -0.0353, 0.073, 0.0174)]), -0.03),
+  pits_smooth(group([pits_hoop(-0.012, -0.045, 0.05), pits_hoop(-0.004, -0.01, 0.068), pits_hoop(0, 0.04, 0.076), pits_hoop(0, 0.105, 0.078), pits_hoop(0, 0.12, 0.07)]), 0.02)])
+let pits_sole: Solid = hull([pits_foot(-0.09, -0.055, 0.136, 0.054), pits_foot(-0.064, -0.056, 0.139, 0.058)])
+# a stripe down both sides of a leg: a thin band that follows the round of the leg
+fn pits_band(z: distance, r: distance, k: index): Path = polyline([(r * cos((k + 0.5) * pi + -0.26), r * sin((k + 0.5) * pi + -0.26), z), (r * cos((k + 0.5) * pi + -0.13), r * sin((k + 0.5) * pi + -0.13), z), (r * cos((k + 0.5) * pi + 0), r * sin((k + 0.5) * pi + 0), z), (r * cos((k + 0.5) * pi + 0.13), r * sin((k + 0.5) * pi + 0.13), z), (r * cos((k + 0.5) * pi + 0.26), r * sin((k + 0.5) * pi + 0.26), z)])
+let pits_stripe: Group = map(count: 2) of { k: index -> loft(pits_band(0.02, 0.1035, k), pits_band(0.4, 0.0795, k)) }
+let pits_low_stripe: Group = map(count: 2) of { k: index -> loft(pits_band(0.05, 0.0775, k), pits_band(0.38, 0.07, k)) }
 # the helmet: a round shell with a chin bar, a visor and a vent
 let pits_helmet: Solid = pits_smooth(group([pits_hoop(-0.005, -0.125, 0.1), pits_hoop(-0.003, -0.07, 0.125), pits_hoop(0, 0, 0.134), pits_hoop(-0.002, 0.05, 0.128), pits_hoop(-0.007, 0.1, 0.098), pits_hoop(-0.01, 0.125, 0.05), pits_hoop(0.083, -0.115, 0.058)]), 0)
 let pits_visor: Solid = polygon([(0.024, -0.141), (0.072, -0.124), (0.11, -0.092), (0.134, -0.049), (0.143, 0), (0.134, 0.049), (0.11, 0.092), (0.072, 0.124), (0.024, 0.141)]) |> extrude(0.095) |> move((0, 0, -0.043))
@@ -1732,7 +1739,7 @@ fn pits_put(item: Shape, joint: Vec3, next: Vec3): Shape = item |> align(frame(o
 # A pose is a list of points. `spine` and `crown` are above the pelvis and the head: they give the
 # lean of the trunk and the look. `heel` is above an ankle: it gives the tilt of the shoe.
 fn pits_suit(pelvis: Vec3, spine: Vec3, hip_l: Vec3, knee_l: Vec3, ankle_l: Vec3, hip_r: Vec3, knee_r: Vec3, ankle_r: Vec3, shoulder_l: Vec3, elbow_l: Vec3, wrist_l: Vec3, shoulder_r: Vec3, elbow_r: Vec3, wrist_r: Vec3): Group = group([
-  pits_put(pits_trunk, pelvis, spine), pits_put(pits_thigh, hip_l, knee_l), pits_put(pits_thigh, hip_r, knee_r), pits_put(pits_shin, knee_l, ankle_l), pits_put(pits_shin, knee_r, ankle_r),
+  pits_put(pits_trunk, pelvis, spine), pits_put(pits_thigh, hip_l, knee_l), pits_put(pits_thigh, hip_r, knee_r), pits_put(pits_shin, knee_l, ankle_l), pits_put(pits_shin, knee_r, ankle_r), pits_put(pits_knee, knee_l, ankle_l), pits_put(pits_knee, knee_r, ankle_r), pits_put(pits_elbow, elbow_l, wrist_l), pits_put(pits_elbow, elbow_r, wrist_r), pits_put(pits_cuff, knee_l, ankle_l), pits_put(pits_cuff, knee_r, ankle_r),
   pits_put(pits_upper_arm, shoulder_l, elbow_l), pits_put(pits_upper_arm, shoulder_r, elbow_r), pits_put(pits_forearm, elbow_l, wrist_l), pits_put(pits_forearm, elbow_r, wrist_r)])
 fn pits_kit(pelvis: Vec3, spine: Vec3, head: Vec3, crown: Vec3, ankle_l: Vec3, heel_l: Vec3, ankle_r: Vec3, heel_r: Vec3, elbow_l: Vec3, wrist_l: Vec3, elbow_r: Vec3, wrist_r: Vec3): Group = group([
   pits_put(pits_belt, pelvis, spine), pits_put(pits_collar, pelvis, spine), pits_put(pits_radio, pelvis, spine), pits_put(pits_patch, pelvis, spine), pits_put(pits_visor, head, crown), pits_put(pits_vent, head, crown),
@@ -1745,7 +1752,7 @@ let pits_carrier_suit: Group = pits_suit(pelvis: (0, 0, 0.91), spine: (-0.07, 0,
 let pits_carrier_kit: Group = pits_kit(pelvis: (0, 0, 0.91), spine: (-0.07, 0, 1.908), head: (-0.029, 0, 1.615), crown: (0.041, 0, 2.612), ankle_l: (0.199, 0.128, 0.09), heel_l: (0.199, 0.128, 1.09), ankle_r: (-0.238, -0.127, 0.141), heel_r: (0.184, -0.127, 1.047), elbow_l: (0.059, 0.328, 1.176), wrist_l: (0.267, 0.312, 1.022), elbow_r: (0.059, -0.328, 1.176), wrist_r: (0.267, -0.312, 1.022))
 let pits_carrier_trim: Group = pits_trim(pelvis: (0, 0, 0.91), spine: (-0.07, 0, 1.908), head: (-0.029, 0, 1.615), crown: (0.041, 0, 2.612), hip_l: (0, 0.095, 0.91), knee_l: (0.147, 0.116, 0.506), ankle_l: (0.199, 0.128, 0.09), heel_l: (0.199, 0.128, 1.09), hip_r: (0, -0.095, 0.91), knee_r: (0.008, -0.125, 0.481), ankle_r: (-0.238, -0.127, 0.141), heel_r: (0.184, -0.127, 1.047))
 let pits_kneeler_suit: Group = pits_suit(pelvis: (0, 0, 0.51), spine: (0.669, 0, 1.253), hip_l: (0, 0.095, 0.51), knee_l: (0.43, 0.098, 0.495), ankle_l: (0.357, 0.17, 0.088), hip_r: (0, -0.095, 0.51), knee_r: (0.06, -0.147, 0.087), ankle_r: (-0.357, -0.12, 0.128), shoulder_l: (0.328, 0.185, 0.874), elbow_l: (0.418, 0.226, 0.612), wrist_l: (0.627, 0.081, 0.558), shoulder_r: (0.328, -0.185, 0.874), elbow_r: (0.369, -0.216, 0.599), wrist_r: (0.537, -0.072, 0.463))
-let pits_kneeler_kit: Group = pits_kit(pelvis: (0, 0, 0.51), spine: (0.669, 0, 1.253), head: (0.487, 0, 1.021), crown: (0.695, 0, 1.999), ankle_l: (0.357, 0.17, 0.088), heel_l: (0.357, 0.17, 1.088), ankle_r: (-0.357, -0.12, 0.128), heel_r: (0.526, -0.12, 0.598), elbow_l: (0.418, 0.226, 0.612), wrist_l: (0.627, 0.081, 0.558), elbow_r: (0.369, -0.216, 0.599), wrist_r: (0.537, -0.072, 0.463))
+let pits_kneeler_kit: Group = group([pits_kit(pelvis: (0, 0, 0.51), spine: (0.669, 0, 1.253), head: (0.487, 0, 1.021), crown: (0.695, 0, 1.999), ankle_l: (0.357, 0.17, 0.088), heel_l: (0.357, 0.17, 1.088), ankle_r: (-0.357, -0.12, 0.128), heel_r: (0.526, -0.12, 0.598), elbow_l: (0.418, 0.226, 0.612), wrist_l: (0.627, 0.081, 0.558), elbow_r: (0.369, -0.216, 0.599), wrist_r: (0.537, -0.072, 0.463)), pits_put(pits_pad_knee, (0.43, 0.098, 0.495), (0.357, 0.17, 0.088)), pits_put(pits_pad_knee, (0.06, -0.147, 0.087), (-0.357, -0.12, 0.128))])
 let pits_kneeler_trim: Group = pits_trim(pelvis: (0, 0, 0.51), spine: (0.669, 0, 1.253), head: (0.487, 0, 1.021), crown: (0.695, 0, 1.999), hip_l: (0, 0.095, 0.51), knee_l: (0.43, 0.098, 0.495), ankle_l: (0.357, 0.17, 0.088), heel_l: (0.357, 0.17, 1.088), hip_r: (0, -0.095, 0.51), knee_r: (0.06, -0.147, 0.087), ankle_r: (-0.357, -0.12, 0.128), heel_r: (0.526, -0.12, 0.598))
 let pits_jackman_suit: Group = pits_suit(pelvis: (0, 0, 0.84), spine: (0.588, 0, 1.649), hip_l: (0, 0.095, 0.84), knee_l: (0.271, 0.13, 0.508), ankle_l: (0.257, 0.145, 0.088), hip_r: (0, -0.095, 0.84), knee_r: (-0.126, -0.131, 0.43), ankle_r: (-0.437, -0.137, 0.149), shoulder_l: (0.288, 0.185, 1.236), elbow_l: (0.399, 0.215, 0.981), wrist_l: (0.59, 0.108, 0.84), shoulder_r: (0.288, -0.185, 1.236), elbow_r: (0.399, -0.215, 0.981), wrist_r: (0.59, -0.108, 0.84))
 let pits_jackman_kit: Group = pits_kit(pelvis: (0, 0, 0.84), spine: (0.588, 0, 1.649), head: (0.431, 0, 1.399), crown: (0.672, 0, 2.369), ankle_l: (0.257, 0.145, 0.088), heel_l: (0.257, 0.145, 1.088), ankle_r: (-0.437, -0.137, 0.149), heel_r: (0.122, -0.137, 0.978), elbow_l: (0.399, 0.215, 0.981), wrist_l: (0.59, 0.108, 0.84), elbow_r: (0.399, -0.215, 0.981), wrist_r: (0.59, -0.108, 0.84))
@@ -1806,9 +1813,14 @@ fn pits_pad_yellow(stall: distance): Group = group([pits_flat(3.35, 15.6, 0.12, 
 fn pits_streak_line(x0: distance, y0: distance, x1: distance, y1: distance, z: distance, wide: distance): Path = catmull([
   (x0, y0 + 0.08 * wide, z), (x0 + 0.33 * (x1 - x0), y0 + 0.17 * (y1 - y0) + 0.8 * wide, z), (x0 + 0.68 * (x1 - x0), y0 + 0.86 * (y1 - y0) + wide, z), (x1, y1 + 0.85 * wide, z)])
 fn pits_streak(x0: distance, y0: distance, x1: distance, y1: distance, z: distance, wide: distance): Surface = loft(pits_streak_line(x0, y0, x1, y1, z, wide / 2), pits_streak_line(x0, y0, x1, y1, z, -wide / 2))
-# a straight one, thin at both ends: six triangles
-fn pits_scuff(x: distance, y: distance, long: distance, lean: distance, z: distance, wide: distance): Surface = polygon([(-long / 2, -lean / 2), (-0.3 * long, -0.3 * lean - wide / 2), (0.25 * long, 0.25 * lean - wide / 2), (long / 2, lean / 2), (0.3 * long, 0.3 * lean + wide / 2), (-0.25 * long, -0.25 * lean + wide / 2)]) |> move((x, y, z))
-fn pits_spot(x: distance, y: distance, r: distance, turn: angle): Surface = polygon([(r, 0), (0.75 * r, 0.62 * r), (0.1 * r, 0.8 * r), (-0.62 * r, 0.7 * r), (-1.3 * r, 0.15 * r), (-0.8 * r, -0.5 * r), (0.05 * r, -0.92 * r), (0.8 * r, -0.55 * r)]) |> rotz(turn) |> move((x, y, 0.013))
+# a straight one: five ribs side by side. Each rib starts and stops in its own place, so the ends fray
+fn pits_rib(x0: distance, x1: distance, lean: ratio, y: distance, half: distance): Surface = polygon([(x0, x0 * lean + y - half), (x1, x1 * lean + y - half), (x1 + 0.25, (x1 + 0.25) * lean + y), (x1, x1 * lean + y + half), (x0, x0 * lean + y + half), (x0 - 0.25, (x0 - 0.25) * lean + y)])
+fn pits_scuff(x: distance, y: distance, long: distance, lean: distance, z: distance, wide: distance): Group = map(count: 5) of { q: index ->
+  pits_rib(-long * (0.30 + 0.20 * hash(q + floor(x * 64), 11)), long * (0.30 + 0.20 * hash(q + floor(x * 64), 12)), lean / long, wide * (q - 2) / 5, wide * 0.085) } |> move((x, y, z))
+fn pits_edge(seed: index, q: index): ratio = 0.72 + 0.42 * hash(seed, q + 300)
+fn pits_blot(seed: index, r: distance): Surface = polygon([(1 * r * pits_edge(seed, 0), 0 * r * pits_edge(seed, 0)), (0.9239 * r * pits_edge(seed, 1), 0.3827 * r * pits_edge(seed, 1)), (0.7071 * r * pits_edge(seed, 2), 0.7071 * r * pits_edge(seed, 2)), (0.3827 * r * pits_edge(seed, 3), 0.9239 * r * pits_edge(seed, 3)), (0 * r * pits_edge(seed, 4), 1 * r * pits_edge(seed, 4)), (-0.3827 * r * pits_edge(seed, 5), 0.9239 * r * pits_edge(seed, 5)), (-0.7071 * r * pits_edge(seed, 6), 0.7071 * r * pits_edge(seed, 6)), (-0.9239 * r * pits_edge(seed, 7), 0.3827 * r * pits_edge(seed, 7)), (-1 * r * pits_edge(seed, 8), 0 * r * pits_edge(seed, 8)), (-0.9239 * r * pits_edge(seed, 9), -0.3827 * r * pits_edge(seed, 9)), (-0.7071 * r * pits_edge(seed, 10), -0.7071 * r * pits_edge(seed, 10)), (-0.3827 * r * pits_edge(seed, 11), -0.9239 * r * pits_edge(seed, 11)), (0 * r * pits_edge(seed, 12), -1 * r * pits_edge(seed, 12)), (0.3827 * r * pits_edge(seed, 13), -0.9239 * r * pits_edge(seed, 13)), (0.7071 * r * pits_edge(seed, 14), -0.7071 * r * pits_edge(seed, 14)), (0.9239 * r * pits_edge(seed, 15), -0.3827 * r * pits_edge(seed, 15))])
+# three thin sheets, each smaller than the one below: the spot is dark in the middle and weak at its edge
+fn pits_spot(x: distance, y: distance, r: distance, turn: angle): Group = map(count: 3) of { q: index -> pits_blot(floor(x * 64) + 7 * q, r * (1.05 - 0.3 * q)) |> scale((1.25, 0.8, 1)) |> move((0.05 * r * q, 0, 0.0004 * q)) } |> rotz(turn) |> move((x, y, 0.0125))
 fn pits_pad_wear(i: index): Group = group([
   # in: the two tracks of one car, from the lane to the wheels
   map(count: 2) of { k: index -> pits_streak(-9.3 + 1.5 * hash(i, 40), 12.0 + 1.68 * k + 0.4 * hash(i, 41), 0.4 + hash(i, k + 44), 15.94 + 1.7 * k, 0.01 + 0.0005 * k, 0.17) },
@@ -2223,7 +2235,7 @@ speedway = shape {
   fn lane(low: distance, high: distance): Surface = loft(rail(high, high, 0, finish_half), rail(low, low, 0, finish_half))
   fn hump(q: ratio, middle_q: ratio, reach: ratio): ratio = ease(1 - abs(q - middle_q) / reach)
   fn tone_at(q: ratio): ratio = 0.78 - 0.78 * hump(q, 25%, 20%) - 0.62 * hump(q, 60%, 19%) - 0.10 * hump(q, 43%, 9%) + 0.2 * ease((q - 82%) / 16%)
-  let strips: count = 46
+  let strips: count = 80
   let road_low: distance = 0.15
   let road_high: distance = w - 1.55
   fn strip_out(i: index): distance = road_low + (road_high - road_low) * i / strips
@@ -2461,13 +2473,16 @@ speedway = shape {
   finish trunks with:bark
   finish oaks with:[leaf, leaf_b, leaf, leaf]
   finish firs with:leaf
-  # The wood at the edge of the land is a row of the same crowns, wide and close together.
-  let crowns: count = floor(line_length(w + 300) / 15)
-  part wood = map(count: 2 * crowns) of { i: index ->
-    let s: distance = lap_at(mod(i, crowns) * line_length(w + 300) / crowns + 5 * hash(i, 81), w + 300)
+  # The wood at the edge of the land: rows of single trees, small in front and tall behind, with
+  # gaps. A tree is a crown of seven or eleven sides, and the edge of the wood wanders in and out.
+  let crowns: count = floor(line_length(w + 300) / 7.5)
+  fn wood_tree(i: index): Surface = {
+    let walk: distance = mod(i, crowns) * line_length(w + 300) / crowns + 9 * hash(i, 81)
     let back: index = floor(i / crowns)
-    result far_crown(mod(i, 9)) |> rotz(tau * hash(i, 86)) |> scale((2.7 + 1.0 * hash(i, 82), 2.7 + 1.0 * hash(i, 83), 1.5 + 0.7 * hash(i, 84) + 0.7 * back)) |> move(spot(s, w + 284 + 22 * back + 10 * hash(i, 85), -5))
+    let size: scale = 0.95 + 0.75 * hash(i, 82) * hash(i, 87) + 0.28 * back
+    result far_crown(mod(i, 13)) |> rotz(tau * hash(i, 86)) |> scale((size * (1.05 + 0.35 * hash(i, 83)), size * (1.05 + 0.35 * hash(i, 85)), size * (0.95 + 0.45 * hash(i, 84)))) |> move(spot(lap_at(walk, w + 300), w + 276 + 13 * back + 11 * hash(i, 88) + 9 * sin(tau * walk / 210) + 6 * sin(tau * walk / 67), -2.8))
   }
+  part wood = map(count: 4 * crowns) of { i: index -> wood_tree(i) }
   finish wood with:[forest, leaf_b, forest]
   # Two ranges of hills. The height of a crest is a sum of waves that close after one lap.
   fn crest(i: index, seed_no: index): ratio = 0.52 + 0.20 * sin(tau * i * 3 / 64 + seed_no) + 0.16 * sin(tau * i * 7 / 64 + 2.1 * seed_no) + 0.12 * sin(tau * i * 13 / 64 + 0.7 * seed_no)
@@ -2511,10 +2526,12 @@ speedway = shape {
     box((at_x - 0.5, y - 6, z - 1), (at_x + 0.5, y - 3.8, z + 5.2)), box((at_x - 0.5, y + 3.8, z - 1), (at_x + 0.5, y + 6, z + 5.2)), box((at_x - 0.6, y - 6.1, z + 4.3), (at_x + 0.6, y + 6.1, z + 5.6)),
     hull([(at_x, y - 6, z - 1), (at_x, y - 5.4, z - 1), (at_x, y - 6, z + 5), (at_x, y - 5.4, z + 5), (at_x + out * 10, y - 7.6, z - 1), (at_x + out * 10, y - 7, z - 1), (at_x + out * 10, y - 7.6, z + 0.7), (at_x + out * 10, y - 7, z + 0.7)]),
     hull([(at_x, y + 6, z - 1), (at_x, y + 5.4, z - 1), (at_x, y + 6, z + 5), (at_x, y + 5.4, z + 5), (at_x + out * 10, y + 7.6, z - 1), (at_x + out * 10, y + 7, z - 1), (at_x + out * 10, y + 7.6, z + 0.7), (at_x + out * 10, y + 7, z + 0.7)])])
-  fn mound(at_x: distance, y: distance, z: distance, long: distance): Solid = hull([(at_x, y - 5.8, z), (at_x, y + 5.8, z), (at_x, y - 5.8, z + 5.3), (at_x, y + 5.8, z + 5.3), (at_x + long / 3, y - 4.5, z + 4.3), (at_x + long / 3, y + 4.5, z + 4.3), (at_x + long / 2, y - 12, z), (at_x + long / 2, y + 12, z), (at_x + long, y - 6, z), (at_x + long, y + 6, z)])
+  # A bank of earth over the tunnel: rounded ribs across it, from the mouth to a low round foot
+  fn bank_rib(x: distance, y: distance, z: distance, half: distance, high: distance): Path = catmull([(x, y - half - 7, z), (x, y - half - 4.2, z + 0.10 * high), (x, y - half - 1.4, z + 0.50 * high), (x, y - half * 0.62, z + 0.90 * high), (x, y, z + high), (x, y + half * 0.62, z + 0.90 * high), (x, y + half + 1.4, z + 0.50 * high), (x, y + half + 4.2, z + 0.10 * high), (x, y + half + 7, z)])
+  fn mound(at_x: distance, y: distance, z: distance, long: distance): Surface = loft([bank_rib(at_x, y, z, 5.6, 5.5), bank_rib(at_x + long * 0.18, y, z, 5.4, 5.2), bank_rib(at_x + long * 0.42, y, z, 4.6, 3.9), bank_rib(at_x + long * 0.68, y, z, 3.4, 1.8), bank_rib(at_x + long * 0.92, y, z, 2.0, 0.45), bank_rib(at_x + long * 1.18, y, z, 0.6, 0)])
   part tunnel_mouths = group([mouth(mouth_in, turn_r * 0.02, field_level, -1), mouth(mouth_out, 0, 0, 1)])
   part tunnel_dark = group([box((mouth_in + 0.3, turn_r * 0.02 - 3.9, field_level), (mouth_in + 0.45, turn_r * 0.02 + 3.9, field_level + 4.4)), box((mouth_out - 0.45, -3.9, 0), (mouth_out - 0.3, 3.9, 4.4))])
-  part tunnel_mounds = group([mound(mouth_in + 0.46, turn_r * 0.02, field_level - 0.2, 17), mound(mouth_out - 0.46, 0, -0.2, -7)])
+  part tunnel_mounds = group([mound(mouth_in + 0.46, turn_r * 0.02, field_level - 0.2, 24), mound(mouth_out - 0.46, 0, -0.2, -8)])
   finish tunnel_road with:tone_6
   finish tunnel_mouths with:concrete
   finish tunnel_dark with:black
@@ -2554,20 +2571,36 @@ speedway = shape {
   finish road_dashes with:line_white
   finish bay_lines with:line_white
   # a parked car: low body, cabin and wheels; `tall` makes a van or a pickup of the same parts
-  fn body_low(tall: ratio): Solid = hull([(-0.86, -2.2, 0.35), (0.86, -2.2, 0.35), (-0.86, 2.2, 0.35), (0.86, 2.2, 0.35), (-0.92, -1.9, 0.72), (0.92, -1.9, 0.72), (-0.92, 1.9, 0.68), (0.92, 1.9, 0.68), (-0.8, -2.15, 0.95), (0.8, -2.15, 0.95), (-0.78, 1.9, 0.86), (0.78, 1.9, 0.86), (-0.85, 0.8, 0.98), (0.85, 0.8, 0.98)])
-  fn cabin_top(tall: ratio): Solid = hull([(-0.62, -1.3 - 0.6 * tall, 1.36 + 0.42 * tall), (0.62, -1.3 - 0.6 * tall, 1.36 + 0.42 * tall), (-0.62, 0.1, 1.40 + 0.42 * tall), (0.62, 0.1, 1.40 + 0.42 * tall), (-0.66, -1.36 - 0.6 * tall, 1.30 + 0.42 * tall), (0.66, -1.36 - 0.6 * tall, 1.30 + 0.42 * tall), (-0.66, 0.2, 1.33 + 0.42 * tall), (0.66, 0.2, 1.33 + 0.42 * tall)])
-  fn cabin_glass(tall: ratio): Solid = hull([(-0.80, -1.75 - 0.35 * tall, 0.93), (0.80, -1.75 - 0.35 * tall, 0.93), (-0.80, 0.95, 0.93), (0.80, 0.95, 0.93), (-0.65, -1.33 - 0.6 * tall, 1.31 + 0.42 * tall), (0.65, -1.33 - 0.6 * tall, 1.31 + 0.42 * tall), (-0.65, 0.17, 1.34 + 0.42 * tall), (0.65, 0.17, 1.34 + 0.42 * tall)])
-  fn wheel_pair(y: distance): Solid = prism(7, 0.33, 1.78) |> roty(pi / 2) |> move((0, y, 0.33))
+  # A hull with a short curve inside it takes smooth normals, so few points make a round body.
+  fn body_low(tall: ratio): Solid = hull([(-0.8, -2.02, 0.26), (0.8, -2.02, 0.26), (-0.8, 2.0, 0.26), (0.8, 2.0, 0.26), (-0.89, -1.75, 0.52), (0.89, -1.75, 0.52), (-0.89, 1.75, 0.52), (0.89, 1.75, 0.52), (-0.84, -2.1, 0.5), (0.84, -2.1, 0.5), (-0.83, 2.08, 0.48), (0.83, 2.08, 0.48), (-0.56, -2.24, 0.5), (0.56, -2.24, 0.5), (-0.52, 2.27, 0.46), (0.52, 2.27, 0.46), (-0.6, -2.0, 0.24), (0.6, -2.0, 0.24), (-0.6, 2.05, 0.24), (0.6, 2.05, 0.24), (-0.87, -1.7, 0.8), (0.87, -1.7, 0.8), (-0.86, 1.35, 0.78), (0.86, 1.35, 0.78), (-0.8, -2.08 + 0.02 * tall, 0.82), (0.8, -2.08 + 0.02 * tall, 0.82), (-0.55, -2.2, 0.84), (0.55, -2.2, 0.84), (-0.78, 1.95, 0.7), (0.78, 1.95, 0.7), (-0.5, 2.2, 0.66), (0.5, 2.2, 0.66), (-0.8, -1.5, (0.94 + 0.03 * tall)), (0.8, -1.5, (0.94 + 0.03 * tall)), (-0.72, -2.05, (0.92 + 0.03 * tall)), (0.72, -2.05, (0.92 + 0.03 * tall)), (-0.79, 0.85, 0.93), (0.79, 0.85, 0.93), (-0.7, 1.7, 0.83), (0.7, 1.7, 0.83), (-0.4, 2.02, 0.8), (0.4, 2.02, 0.8), catmull([(0, 0, 0.6), (0, 0.004, 0.604)])])
+  fn cabin_glass(tall: ratio): Solid = hull([(-0.8, (-1.72 - 0.42 * tall), 0.9), (0.8, (-1.72 - 0.42 * tall), 0.9), (-0.8, 1.02, 0.9), (0.8, 1.02, 0.9), (-0.66, (-1.18 - 0.80 * tall), (1.35 + 0.36 * tall)), (0.66, (-1.18 - 0.80 * tall), (1.35 + 0.36 * tall)), (-0.66, 0.12, (1.35 + 0.36 * tall)), (0.66, 0.12, (1.35 + 0.36 * tall)), (-0.5, (-1.80 - 0.42 * tall), 0.9), (0.5, (-1.80 - 0.42 * tall), 0.9), (-0.46, 1.16, 0.9), (0.46, 1.16, 0.9)])
+  # the roof and three posts on each side, in the colour of the body
+  fn car_post_at(side: scalar, y0: distance, y1: distance, wide: distance, tall: ratio): Solid = hull([(side * 0.80, y0, 0.90), (side * 0.80, y0 + wide, 0.90), (side * 0.813, y0, 0.90), (side * 0.813, y0 + wide, 0.90), (side * 0.655, y1, 1.36 + 0.36 * tall), (side * 0.655, y1 + wide * 0.7, 1.36 + 0.36 * tall), (side * 0.67, y1, 1.36 + 0.36 * tall), (side * 0.67, y1 + wide * 0.7, 1.36 + 0.36 * tall)])
+  fn cabin_top(tall: ratio): Group = group([hull([(-0.665, (-1.16 - 0.80 * tall), (1.34 + 0.36 * tall)), (0.665, (-1.16 - 0.80 * tall), (1.34 + 0.36 * tall)), (-0.665, 0.12, (1.34 + 0.36 * tall)), (0.665, 0.12, (1.34 + 0.36 * tall)), (-0.58, (-1.05 - 0.80 * tall), (1.405 + 0.38 * tall)), (0.58, (-1.05 - 0.80 * tall), (1.405 + 0.38 * tall)), (-0.58, 0.0, (1.405 + 0.38 * tall)), (0.58, 0.0, (1.405 + 0.38 * tall)), (-0.4, (-1.22 - 0.80 * tall), (1.35 + 0.36 * tall)), (0.4, (-1.22 - 0.80 * tall), (1.35 + 0.36 * tall)), (-0.4, 0.20, (1.35 + 0.36 * tall)), (0.4, 0.20, (1.35 + 0.36 * tall)), (-0.4, (-0.6 - 0.6 * tall), (1.43 + 0.39 * tall)), (0.4, (-0.6 - 0.6 * tall), (1.43 + 0.39 * tall)), catmull([(0, 0, 1.37 + 0.37 * tall), (0, 0.004, 1.374 + 0.37 * tall)])]),
+    map(count: 2) of { q: index -> group([car_post_at(2 * q - 1, 0.93, 0.05, 0.10, tall), car_post_at(2 * q - 1, -0.42, -0.48, 0.09, tall), car_post_at(2 * q - 1, -1.72 - 0.42 * tall, -1.17 - 0.80 * tall, 0.24, tall), box((-0.92 + 1.74 * q, 0.72, 0.93), (-0.82 + 1.74 * q, 0.86, 1.05))]) }])
+  fn wheel_pair(y: distance): Solid = prism(11, 0.325, 1.79) |> roty(pi / 2) |> move((0, y, 0.325))
+  fn side_disc(y: distance, z: distance, r: distance, x: distance): Group = group([ngon(10, r) |> roty(pi / 2) |> move((x, y, z)), ngon(10, r) |> roty(-pi / 2) |> move((-x, y, z))])
+  # the dark opening round a wheel, the grille and the bumper line
+  fn arch_pair(y: distance): Group = side_disc(y, 0.37, 0.41, 0.891)
+  fn front_lamps(): Group = map(count: 2) of { q: index -> hull([((2 * q - 1) * 0.50, 2.2, 0.60), ((2 * q - 1) * 0.50, 2.215, 0.68), ((2 * q - 1) * 0.80, 1.97, 0.62), ((2 * q - 1) * 0.80, 1.96, 0.71), ((2 * q - 1) * 0.50, 2.1, 0.64), ((2 * q - 1) * 0.84, 1.86, 0.68)]) }
+  fn rear_lamps(): Group = map(count: 2) of { q: index -> hull([((2 * q - 1) * 0.52, -2.225, 0.68), ((2 * q - 1) * 0.52, -2.225, 0.80), ((2 * q - 1) * 0.835, -2.07, 0.68), ((2 * q - 1) * 0.825, -2.07, 0.80), ((2 * q - 1) * 0.52, -2.1, 0.74), ((2 * q - 1) * 0.865, -1.9, 0.74)]) }
+  fn dark_parts(): Group = group([wheel_pair(1.35), wheel_pair(-1.35), arch_pair(1.35), arch_pair(-1.35), box((-0.42, 2.15, 0.36), (0.42, 2.275, 0.50)), box((-0.5, -2.26, 0.34), (0.5, -2.15, 0.44)), box((-0.26, -2.262, 0.60), (0.26, -2.15, 0.70))])
   let visitors: count = floor(car_bays * 7 * 82%)
   fn bay_no(i: index): index = mod(i * 7919, car_bays * 7)
   fn parked(i: index): Vec3 = (-lot_half + 2.7 * (floor(bay_no(i) / 7) + 0.5) + 0.2 * hash(i, 131), row_y(mod(bay_no(i), 7)) + 0.5 * hash(i, 132) - 0.25, 0.10)
   fn van_ness(i: index): ratio = floor(hash(i, 133) + 38%)
   part visitor_bodies = map(count: visitors) of { i: index -> group([body_low(0), cabin_top(van_ness(i))]) |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
   part visitor_glass = map(count: visitors) of { i: index -> cabin_glass(van_ness(i)) |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
-  part visitor_wheels = map(count: visitors) of { i: index -> group([wheel_pair(1.35), wheel_pair(-1.35)]) |> move(parked(i)) }
+  part visitor_wheels = map(count: visitors) of { i: index -> dark_parts() |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
+  part visitor_hubs = map(count: visitors) of { i: index -> group([side_disc(1.35, 0.325, 0.2, 0.9), side_disc(-1.35, 0.325, 0.2, 0.9)]) |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
+  part visitor_heads = map(count: visitors) of { i: index -> front_lamps() |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
+  part visitor_tails = map(count: visitors) of { i: index -> rear_lamps() |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
   finish visitor_bodies with:[paint_white, paint_silver, paint_black, paint_red, paint_grey, paint_white, paint_blue, paint_silver, paint_grey, paint_black, paint_sand]
   finish visitor_glass with:dark_glass
   finish visitor_wheels with:black
+  finish visitor_hubs with:paint_silver
+  finish visitor_heads with:paint_white
+  finish visitor_tails with:paint_red
   # lamp posts of the car park and the roads
   let lot_lamps: count = 2 * floor(2 * lot_half / 42)
   fn lot_lamp(i: index): Vec3 = (-lot_half + 21 + 42 * floor(i / 2), lot_y - 15.7 - 33.0 * mod(i, 2), 0)

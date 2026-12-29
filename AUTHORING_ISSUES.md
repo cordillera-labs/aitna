@@ -5130,3 +5130,25 @@ one small curve: it shades smooth, and that looks like a side effect and not a p
 
 **Proposed fix.** Choose the steps by an error length, as the engine-ready export plan does
 ("one error length for all curves"). This asset is a test of it.
+
+## AF-230 — `W-LOFT-CROSS` fires on a ring that is closed in both directions
+
+**Kind:** false advisory · Rust review (`review.rs::loft_cross_advisories`)
+
+**STATUS — OPEN, untriaged.** A thin tube around the track is a loft whose sections are closed
+curves, and whose last section is the first one again. The review says that its wall passes through
+itself. It does not. The mesh of this ring has 240 triangles, each edge has two faces, and the signed
+volume is positive:
+
+```aitna
+a = shape {
+  fn r(o: distance, z: distance): Path = catmull([(o, 0, z), (0, o, z), (-o, 0, z), (0, -o, z), (o, 0, z)])
+  part cable = loft([r(5, 1.02), r(4.98, 1), r(5.02, 1), r(5, 1.02)], ruled: true)
+}
+```
+
+The report goes away when the sections are open curves, and when the last section is left out. The
+part `cables` of `speedway` has nine such tubes. Not checked: the Python kernel.
+
+**Proposed fix.** The test must treat the first and the last section as neighbours when they are the
+same curve.
