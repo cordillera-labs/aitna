@@ -312,7 +312,7 @@ the language of today, runs both the check and the export, and tests the mesh.
 | What is decorated | Result for the 24 groups | Statements for the pattern | Test |
 |---|---|---|---|
 | (a) parts on a flat face | **24 work** | one for the cell and one for the layout, over 4 to 15 lines | each map of the group takes each corner of the mesh to a corner: 0 missing |
-| (b) parts on a curved face | **24 work, by hand arithmetic** | ONE layout for each map: 1 to 12, with a shift in chart fractions in each | unrolled cylinder: each copy within 7 µm of its place |
+| (b) parts on a curved face | **24 work, by hand arithmetic** | ONE layout for each map: 1 to 12, with a shift in chart fractions in each | unrolled cylinder: each copy within 0.1 mm of its place, on steps of 100 mm |
 | (c) marks: inlay, engrave, emboss | **0 work** with an asymmetric motif | — | `E-SORT` or `E-CAP` (Part F) |
 | (c′) an inlay by a flat boolean | **24 work on a flat plate** | 6 to 17 lines | each one builds; a mirrored layout must be written as one `map`, because `weld` refuses a group of groups |
 | (d) a texture or a mask | **0 work** inside the language | — | the stock kernels have no motif. An `image:` tile drawn elsewhere repeats, but `scale:` is one number, so its cell has the proportions of the face |
