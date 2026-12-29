@@ -60,7 +60,7 @@ pub struct Profile {
     pub emissive_strength: bool,
     /// `extras` survive the import and a consumer can read them back.
     pub extras: bool,
-    /// The limits of the automatic texture sizes. The numbers are not ruled.
+    /// The limits of the automatic texture sizes.
     pub textures: Budget,
     /// The one fact a reader needs about this row that a boolean cannot hold.
     pub note: &'static str,

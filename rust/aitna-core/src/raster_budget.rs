@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 /// The limits of the rule.
 ///
-/// NOT RULED: the three numbers are defaults that a later release can change.
+/// The numbers are defaults that a later release can change.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Budget {
     /// The largest [`loss`] of a material that asks for nothing more, in steps of 8 bits.

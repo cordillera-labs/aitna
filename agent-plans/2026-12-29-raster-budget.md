@@ -1,9 +1,9 @@
 # The size of a raster from what the eye loses, with a budget for the file
 
-Status: **BUILT. The numbers are NOT RULED**: a loss of 5, 128 MB of graphics memory and 16 MB in the
-file are defaults that a later release can change (`raster_budget::Budget`). The user ruled that an
-export is not worse than the direct viewport and that a finer pattern gets a larger texture (DECISIONS).
-This file explains how the exporter chooses the size.
+Status: **BUILT.** The coordinating session reports that the user approved the rule and its limits on 2026-12-29
+(DECISIONS holds the record). The numbers are defaults that a later release can change: a loss of 5, 128 MB of
+graphics memory and 16 MB in the file, and 2048 px with 64 MB for a target of a game engine
+(`raster_budget::Budget`). This file explains how the exporter chooses the size.
 
 ## The problem
 
@@ -125,7 +125,6 @@ there is no size for each texture (https://github.com/atteneder/glTFast/issues/2
 
 ## What is open
 
-- **The numbers are the user's**, those of the engine targets too.
 - **A viewer with no anisotropic filter** reads a coarser mip level on a face that it sees at an angle.
   A texel that is much smaller than a pixel then gives a slightly softer line than one of the size of the
   pixel. `tex_grain_probe` shows it from far; from near its larger raster is better.
