@@ -820,7 +820,14 @@ pub fn bevel(
             claims.push((out.tris.len(), o.made(round_v[&v].iter().copied())));
         }
         if segs > 1 {
-            emit_round_corner(&mut out, &lp, &planes, w, segs.div_ceil(2));
+            // all the edges are cut: the ring is one arc of `segs` steps for each of them
+            let tips: Vec<u32> = cyc.iter().map(|&ci| at!(corners[ci].region, v)).collect();
+            if lp.len() == cyc.len() * segs {
+                let first = lp.iter().position(|i| tips.contains(i)).unwrap_or(0);
+                lp.rotate_left(first);
+            }
+            let arcs = lp.len() == cyc.len() * segs && lp.iter().step_by(segs).all(|i| tips.contains(i));
+            emit_round_corner(&mut out, &lp, &planes, w, segs, arcs);
         } else {
             out.face(&lp);
         }
@@ -1573,10 +1580,16 @@ fn incentre(planes: &[(Vec3, f64)], w: f64, fallback: Vec3) -> Vec3 {
 ///
 /// MEASURED: every corner-patch vertex of the segments-4 cube at width 0.2 —
 /// `(0.91547, 0.91547, 0.91547)`, `(0.931251, 0.931251, 0.874474)` — is exactly
-/// 0.2 from `(0.8, 0.8, 0.8)`, the point 0.2 inside all three faces. The port
-/// reproduces that SURFACE; it does not reproduce Blender's grid-fill
-/// triangulation of it, which the ratified metric set does not read.
-fn emit_round_corner(out: &mut Mesh, lp: &[u32], planes: &[(Vec3, f64)], w: f64, levels: usize) {
+/// 0.2 from `(0.8, 0.8, 0.8)`, the point 0.2 inside all three faces. With `arcs`, `lp` is
+/// one arc of `segs` steps for each edge, and [`emit_blocks`] makes the facets.
+fn emit_round_corner(
+    out: &mut Mesh,
+    lp: &[u32],
+    planes: &[(Vec3, f64)],
+    w: f64,
+    segs: usize,
+    arcs: bool,
+) {
     let n = lp.len();
     let pts: Vec<Vec3> = lp.iter().map(|&i| out.pos[i as usize]).collect();
     let mut cen = [0.0, 0.0, 0.0];
@@ -1624,8 +1637,11 @@ fn emit_round_corner(out: &mut Mesh, lp: &[u32], planes: &[(Vec3, f64)], w: f64,
         }
         return;
     }
+    if arcs {
+        return emit_blocks(out, lp, &dirs, apex, c, w, segs);
+    }
     let mut prev: Vec<u32> = lp.to_vec();
-    let l = levels.max(1);
+    let l = segs.div_ceil(2);
     for j in 1..l {
         let t = j as f64 / l as f64;
         let mut cur = Vec::with_capacity(n);
@@ -1647,6 +1663,86 @@ fn emit_round_corner(out: &mut Mesh, lp: &[u32], planes: &[(Vec3, f64)], w: f64,
         if prev[k] != prev[k1] {
             out.tris.push([tip, prev[k], prev[k1]]);
         }
+    }
+}
+
+/// How far [`emit_blocks`] pulls the points of a line to the middle of a corner: a step `s`
+/// of the way goes to `s (1 + PULL (1 − s))` of the angle. FITTED on the corner patch of
+/// Blender 5.2 at 3 to 12 segments: the volume between the patch and its centre agrees to
+/// 3e-4 of `w³`.
+const PULL: f64 = 0.48;
+
+/// The facets of a ball corner between `n` rounded edges: `n` blocks of `segs / 2` by
+/// `segs / 2` facets. Each block goes from one corner point of the ring to the middle of the
+/// two arcs beside it and to `apex`. For an odd `segs` a strip between two blocks and one
+/// `n`-gon at the apex fill the rest.
+fn emit_blocks(out: &mut Mesh, lp: &[u32], dirs: &[Vec3], apex: Vec3, c: Vec3, w: f64, segs: usize) {
+    let (n, m, half) = (lp.len() / segs, segs / 2, segs as f64 / 2.0);
+    let slerp = |a: Vec3, b: Vec3, t: f64| {
+        let angle = libm::acos(dot(a, b).clamp(-1.0, 1.0));
+        if angle < 1e-9 {
+            return a;
+        }
+        let (s0, s1) = (libm::sin((1.0 - t) * angle), libm::sin(t * angle));
+        muls(add(muls(a, s0), muls(b, s1)), 1.0 / libm::sin(angle))
+    };
+    let pull = |s: f64| s * (1.0 + PULL * (1.0 - s));
+    let tip: Vec<Vec3> = (0..n).map(|i| dirs[i * segs]).collect();
+    let mid: Vec<Vec3> = (0..n).map(|i| slerp(tip[i], tip[(i + 1) % n], 0.5)).collect();
+    // the point `j` steps to the arc before the corner `i`, and `k` steps to the arc after it
+    let mut at: HashMap<(usize, usize, usize), u32> = HashMap::new();
+    let mut apex_at = None;
+    for i in 0..n {
+        let before = (i + n - 1) % n;
+        for j in 0..=m {
+            for k in 0..=m {
+                let id = if j == 0 {
+                    lp[i * segs + k]
+                } else if k == 0 {
+                    lp[(i * segs + n * segs - j) % (n * segs)]
+                } else if segs % 2 == 0 && j == m && k == m && apex_at.is_some() {
+                    apex_at.unwrap()
+                } else if segs % 2 == 0 && j == m && i > 0 {
+                    at[&(before, k, m)] // the line that two blocks share
+                } else if segs % 2 == 0 && k == m && i == n - 1 {
+                    at[&(0, m, j)]
+                } else {
+                    let (u, v) = (k as f64 / half, j as f64 / half);
+                    let (p, q) = (mid[i], mid[before]);
+                    let edges = [
+                        (slerp(tip[i], p, u), 1.0 - v),
+                        (slerp(q, apex, pull(u)), v),
+                        (slerp(tip[i], q, v), 1.0 - u),
+                        (slerp(p, apex, pull(v)), u),
+                        (tip[i], -(1.0 - u) * (1.0 - v)),
+                        (p, -u * (1.0 - v)),
+                        (q, -(1.0 - u) * v),
+                        (apex, -u * v),
+                    ];
+                    let d = edges.iter().fold([0.0; 3], |s, (x, f)| add(s, muls(*x, *f)));
+                    out.pos.push(add(c, muls(unit(d), w)));
+                    (out.pos.len() - 1) as u32
+                };
+                if segs % 2 == 0 && j == m && k == m {
+                    apex_at = Some(id);
+                }
+                at.insert((i, j, k), id);
+            }
+        }
+    }
+    for i in 0..n {
+        let next = (i + 1) % n;
+        for j in 0..m {
+            for k in 0..m {
+                emit_poly(out, &[at[&(i, j, k)], at[&(i, j, k + 1)], at[&(i, j + 1, k + 1)], at[&(i, j + 1, k)]]);
+            }
+            if segs % 2 == 1 {
+                emit_poly(out, &[at[&(i, j, m)], at[&(next, m, j)], at[&(next, m, j + 1)], at[&(i, j + 1, m)]]);
+            }
+        }
+    }
+    if segs % 2 == 1 {
+        out.face(&(0..n).map(|i| at[&(i, m, m)]).collect::<Vec<_>>());
     }
 }
 

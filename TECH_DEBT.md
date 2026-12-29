@@ -1377,32 +1377,19 @@ and its readers, or move `Piece` out of the serde tier. Until then the Cargo.tom
 claim that the default build proves the front end stands alone is false, and
 `cargo test` cannot catch it (the self dev-dependency unifies the feature in).
 
-## The round's vertex patch reproduces Blender's SURFACE, not its parameterisation (2026-08-03)
+## The facets of a ball corner are fitted to Blender, not derived (2026-08-03, 2026-12-29)
 
-`bevel.rs` builds a `round`'s corner as a patch on the sphere of radius `w`
-about the vertex incentre. That surface is MEASURED, exactly: every one of the
-19 vertices of Blender 5.2's corner patch on a size-2 cube at width 0.2 and
-segments 4 is exactly 0.2 from `(0.8, 0.8, 0.8)`.
+Where all the edges of a corner are round, both kernels put facets on one ball of radius `w`. Each vertex of both
+is on that ball (`bevel_cuts.rs` holds it for 2 to 9 steps). Two choices of the facets do not enclose one volume, so
+the choice has a measured cost. Until 2026-12-29 the port used a fan, and about 18 corpus parts were outside the
+tolerances. `bevel.rs::emit_blocks` now has the count of facets of Blender, in the same blocks, and one constant,
+`PULL` = 0.48, for the place of the inner lines. It is FITTED to measured vertices. The volume of a corner agrees to
+3e-4 of `w³`, and a vertex is up to 0.02 `w` from the one of Blender, along the ball.
 
-What the port does NOT reproduce is Blender's ADJ parameterisation of that
-patch — three `3x3` blocks meeting at the sphere point in the mean direction,
-12 quads in all. Two inscribed polygonisations of one spherical cap do not
-enclose the same volume, so the choice of density is a measured trade: a
-`segments`-deep concentric fan lands 1.6e-4 relative OVER the reference's
-7.787069096552, and a `segments/2`-deep one 5.0e-5 UNDER it. The port ships
-`segments/2`, which is Blender's own block depth.
+**Cost:** ten entries of `KNOWN_DIVERGENCES` went. A round with a large `w` for the size of its part can still pass
+1e-4 in volume.
 
-**Cost:** about 18 corpus parts sit just outside the ε gate's volume and
-sampled-distance tolerances — 1e-5 to 5e-4 relative in volume, up to 3e-3
-absolute in a probe distance. `agent-plans/2026-08-03-realizer-port.md`
-Part 6 step 5 lists them by name.
-
-**Exit:** recover the ADJ block parameterisation from measurement. The
-boundary and the centre are already known exactly; what is missing is the rule
-for each block's interior points. A Coons patch on the direction sphere and a
-normalised mean of the four neighbours both land ~1e-3 off the measured
-`(0.878455, 0.878455, 0.966402)`, so the rule is neither. Until it is
-recovered, the residual is a reviewed number, not a hidden one.
+**Exit:** none is needed while each vertex is on the ball. Do not fit further constants.
 
 ## A chamfer on a BOOLEAN result drifts from the reference (2026-08-03)
 

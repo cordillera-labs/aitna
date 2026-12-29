@@ -317,9 +317,11 @@ KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {}
 # each with its measured evidence in the P5b report, RESEARCH and TECH_DEBT.
 # R1/R2 are PORT-side method limits with recorded exits; R3/R4 are
 # reference-side artifacts.
-_BEV_R1 = ("round-bevel vertex patch: Blender's ADJ patch is an unpublished "
-           "parameterisation; the port reproduces the SURFACE at the measured "
-           "segments/2 density trade — TECH_DEBT has the exit")
+_BEV_R1 = ("round of a corner or an edge that is not at 90°. At 90° the facets of a ball "
+           "corner agree since 2026-12-29 (`bevel.rs::emit_blocks`). Blender stretches a "
+           "quarter circle into another angle, and the port has the exact arc, which the "
+           "spec asks for (AF-251). Never make the port follow the reference here. The "
+           "share of each part in the difference is not measured one by one")
 _BEV_R2 = ("bevel termination at a boolean seam: the reference also stops a "
            "bevel where the FACE runs out, the port only where the adjacent "
            "edge is unbeveled (2 verts of 80 on lib/turret::body) — "
@@ -331,24 +333,18 @@ _BEV_R4 = ("Bridge on a coplanar cap pair: the probe reads the flat band the "
 # R5 (the scan_pylon_cluster dish OPEN defect) is CLOSED 2026-08-05: the
 # cavity-winding fix landed on both sides (realize.py d068968 + csg.rs), the
 # goldens rebaked, and the volume/components/euler pins went stale. The
-# residual aabb/probe_dist divergence on the dish is the R1 round-bevel
-# patch, the same as this asset's head_assembly.
+# residual aabb/probe_dist divergence on the dish is R1, the same as this
+# asset's head_assembly.
 _BEVEL_WAVE = {
-    ('aitna/eval/programs/boundary_probe.aitna', 'nut_round', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/boundary_probe.aitna', 'nut_round', 'volume'): _BEV_R1,
     ('aitna/eval/programs/chalice.aitna', 'foot', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/chalice.aitna', 'foot', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/chalice.aitna', 'foot', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/debris_field.aitna', 'rocks', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/debris_field.aitna', 'rocks', 'volume'): _BEV_R1,
     ('aitna/eval/programs/dish_sensor_bowl.aitna', 'bowl', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'components'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'euler'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'genus'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'probe_dist'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'volume'): _BEV_R3,
-    ('aitna/eval/programs/hexapod.aitna', 'body', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/hexapod.aitna', 'body', 'volume'): _BEV_R1,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'components'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'euler'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'genus'): _BEV_R3,
@@ -368,9 +364,6 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'volume'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_5', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'aabb'): _BEV_R1,
-    ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'volume'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,
@@ -385,6 +378,21 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'volume'): _BEV_R1,
 }
 KNOWN_DIVERGENCES.update(_BEVEL_WAVE)
+
+# AF-215: the reference is wrong and the port is exact. Blender moves the corner of a
+# chamfer along an inner edge of a flat face that a boolean returned as triangles.
+# `bevel_cuts.rs` holds the exact corners and the exact volume.
+_AF_215 = {
+    ('aitna/eval/programs/anodized_valve_block.aitna', 'block', 'probe_dist'):
+        "AF-215: probe 43 has 0.0246771 in the port and 0.0242137 in the reference, whose "
+        "corners are up to 0.0025 from the exact places",
+    ('aitna/eval/programs/made_faces_probe.aitna', 'block', 'volume'):
+        "AF-215: the exact volume is 0.35019976. The port has 0.35019977 and the reference "
+        "0.35025652",
+    ('aitna/eval/programs/made_faces_probe.aitna', 'block', 'probe_dist'):
+        "AF-215: the same corners as its volume",
+}
+KNOWN_DIVERGENCES.update(_AF_215)
 
 # --------------------------------------------------------------------------
 # The SDF wave (2026-08-05, plan Part 6): the trio (`weld … fillet:`,
@@ -449,7 +457,7 @@ KNOWN_DIVERGENCES.update(_SDF_WAVE)
 # vertex/edge sets. Volumes agree (kerf-0 tiling exact on both sides).
 _FRC_F1 = ("two correct cell constructions: bisect_plane leaves extra "
            "construction vertices the exact clipper does not, so the "
-           "integer counts (and one sampled distance on shattered_boulder) "
+           "integer counts "
            "differ while volume and shape agree — the kerf-0 probes tile "
            "their block exactly on BOTH sides")
 _FRC_F2 = ("downstream trace of the construction difference: `cracks` "
@@ -459,7 +467,6 @@ _FRC_F2 = ("downstream trace of the construction difference: `cracks` "
 _FRACTURE_WAVE = {
     ('aitna/eval/programs/fracture_probe.aitna', 'tie_down', 'euler'): _FRC_F1,
     ('aitna/eval/programs/fracture_probe.aitna', 'tie_up', 'euler'): _FRC_F1,
-    ('aitna/eval/programs/shattered_boulder.aitna', 'fragments', 'probe_dist'): _FRC_F1,
     ('aitna/gallery/riven_monolith.aitna', 'cracks', 'volume'): _FRC_F2,
     ('aitna/gallery/riven_monolith.aitna', 'cracks', 'closed'): _FRC_F2,
     ('aitna/gallery/riven_monolith.aitna', 'cracks', 'euler'): _FRC_F2,

@@ -176,5 +176,73 @@ fn a_rounded_rim_meets_in_a_mitre_at_a_sharp_corner() {
         assert!((got - want).abs() < 1e-7, "{solid} |> {cut}: volume {got}, want {want}");
     }
     let all = build("post |> round(0.05)").unwrap().signed_volume();
-    assert!((all - 0.0331484).abs() < 1e-7, "all the edges: {all}");
+    // Blender has 0.0331413: its balls have the same count of facets, in almost the same places
+    assert!((all - 0.0331416).abs() < 1e-7, "all the edges: {all}");
+}
+
+/// Where all the edges of a corner are cut in n steps, the corner is a ball of the same
+/// radius. `bevel.rs::emit_blocks` chooses where the vertices sit, and EACH of them is on the
+/// ball. The mesh stays closed: each edge has one triangle on each side.
+#[test]
+fn each_vertex_of_a_ball_corner_is_on_the_ball() {
+    // the half sizes of `post` are 0.45, 0.1 and 0.1, about (-0.15, 0, 0)
+    for n in 2..=9 {
+        let m = build(&format!("post |> bevel(0.04, segments: {n})")).unwrap();
+        let mut seen = 0;
+        for q in &m.pos {
+            let past = [(q[0] + 0.15).abs() - 0.41, q[1].abs() - 0.06, q[2].abs() - 0.06];
+            if past.iter().all(|d| *d > 1e-9) {
+                let far = past.iter().map(|d| d * d).sum::<f64>().sqrt();
+                assert!((far - 0.04).abs() < 1e-9, "{n} steps: a vertex is {far} from the centre");
+                seen += 1;
+            }
+        }
+        // the points inside a triangle grid of blocks, for 8 corners
+        let (half, odd) = (n / 2, n % 2);
+        let inside = if odd == 1 { 3 * half * half } else { 3 * half * (half - 1) + 1 };
+        assert_eq!(seen, 8 * inside, "{n} steps");
+        let mut sides = std::collections::HashMap::new();
+        for t in &m.tris {
+            for k in 0..3 {
+                *sides.entry((t[k], t[(k + 1) % 3])).or_insert(0) += 1;
+            }
+        }
+        assert!(sides.iter().all(|((a, b), c)| *c == 1 && sides.get(&(*b, *a)) == Some(&1)), "{n} steps: closed");
+    }
+}
+
+/// A chamfer of width w moves each corner of a face by w from both edges, also when the face
+/// has a hole. Blender puts 8 of these 24 corners in the wrong place, by 0.0025 at most (AF-215).
+#[test]
+fn a_hole_in_a_face_does_not_move_the_corners_of_its_chamfer() {
+    let (half, w) = ([0.31, 0.25, 0.21], 0.018);
+    let m = build("(cube((0.62, 0.5, 0.42)) ∖ cyl(0.15, 0.63)) |> bevel(0.018)").unwrap();
+    for corner in 0..8 {
+        let sign = [0, 1, 2].map(|k| if corner >> k & 1 == 0 { 1.0 } else { -1.0 });
+        for face in 0..3 {
+            let want = [0, 1, 2].map(|k| sign[k] * if k == face { half[k] } else { half[k] - w });
+            let near = m.pos.iter().map(|q| (0..3).map(|k| (q[k] - want[k]).powi(2)).sum::<f64>().sqrt());
+            assert!(near.fold(f64::MAX, f64::min) < 1e-7, "no vertex at {want:?}");
+        }
+    }
+}
+
+/// A box with a boss and a bore, all its edges cut by w: each height is a polygon, so the
+/// volume is exact. A rim of a 48-gon moves by w / cos(π / 48) at its vertices. The
+/// reference has 0.35025652 (AF-215).
+#[test]
+fn a_chamfer_beside_a_boss_and_a_bore_has_the_exact_volume() {
+    let w = 0.03;
+    let turn = std::f64::consts::TAU / 48.0;
+    let gon = |r: f64| 24.0 * turn.sin() * r * r;
+    let over = |f: &dyn Fn(f64) -> f64| w * (f(0.0) + 4.0 * f(w / 2.0) + f(w)) / 6.0;
+    let rim = |r: f64, side: f64| over(&|t| gon(r + side * (w - t) / (turn / 2.0).cos()));
+    let (a, b, boss, bore) = (0.5, 0.4, 0.25, 0.12);
+    let face = over(&|t| 4.0 * (a - w + t) * (b - w + t) - 2.0 * t * t);
+    let want = 2.0 * face + (4.0 * a * b - 2.0 * w * w) * (0.4 - 2.0 * w)
+        + rim(boss, 1.0) + gon(boss) * (0.35 - 2.0 * w) + rim(boss, -1.0)
+        - gon(bore) * (0.75 - 2.0 * w) - 2.0 * rim(bore, 1.0);
+    let got = build("((cube((1, 0.8, 0.4)) ∪ (cyl(0.25, 0.5) |> move((0, 0, 0.3)))) ∖ cyl(0.12, 3)) |> bevel(0.03)");
+    let got = got.unwrap().signed_volume();
+    assert!((got - want).abs() < 3e-8, "volume {got}, want {want}");
 }

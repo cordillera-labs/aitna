@@ -4059,6 +4059,11 @@ Both evaluators took only one `Edges` value, and tried to read the group as a nu
 two more defects: ranges of one edge that overlap or touch gave no cut, and two close ranges gave different
 solids in the two kernels. `bevel_cuts.rs` and `test_geo.py::test_bevel_cuts` hold the volumes.
 
+A plain chamfer has the defect too. `(cube((0.62, 0.5, 0.42)) ∖ cyl(0.15, 0.63)) |> bevel(0.018)` has 24 corner points
+on its faces, and Blender puts 8 of them up to 0.0025 from the exact place. The exact volume of
+`made_faces_probe::block` is 0.35019976. The port has 0.35019977 and Blender 0.35025652. `mesh_equiv.py` names the two
+parts, and `bevel_cuts.rs` holds the exact values.
+
 ---
 
 ## AF-219 — a second selective cut at the same corner did nothing, silent
@@ -4097,6 +4102,9 @@ vertical edge stays sharp. The two arcs must meet in a mitre, so the profile at 
 the exact value is 0.0386475, which Blender has. The port now takes the arc of each edge and moves each point along
 the edge to the plane of the corner (`bevel.rs::mitre_point`). `bevel_cuts.rs` holds the exact volume of a box, a
 wedge and a prism. 14 corpus assets move, 12 of them by less than 2e-5 of their size.
+
+The corner where ALL the edges are round now has the count and almost the places of the facets of Blender
+(`bevel.rs::emit_blocks`, TECH_DEBT). Ten pins of `mesh_equiv.py` went.
 
 ---
 
