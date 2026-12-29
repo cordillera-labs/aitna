@@ -156,8 +156,10 @@ pub(super) fn no_source(ir: &AssetIR, tier: Tier) -> Vec<NotRun> {
     // it, any declared channel can be the one that moves a joint.
     let animated = !ir.channels.is_empty();
     let clash = !ir.joints.is_empty() && (tier >= Tier::Mechanism || animated);
+    let rails = ir.joints.iter().any(|j| matches!(j.kind.as_str(), "travel" | "slide"));
     [
         ("W-CLASH", clash, "the motion of the joints is unknown"),
+        ("W-LEAN", rails, "the poses of the rails are unknown"),
         ("W-DETACH", animated, "the channels that rebuild the geometry are unknown"),
     ]
     .into_iter()
