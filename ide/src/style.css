@@ -247,6 +247,7 @@ body.resizing #gl { pointer-events: none; }
   color: var(--accent); font-size: 12px; margin: 0;
   text-transform: uppercase; letter-spacing: 0.14em;
 }
+.variant-designs { font-size: 12px; font-weight: 600; margin: 8px 0 0; }
 .variant-intro, .variant-empty {
   font-size: 12px; color: var(--dim); line-height: 1.55; margin: 9px 0 15px;
 }
