@@ -211,12 +211,14 @@ local swing plane, rotated to its compass position.
 
 ```
 ∪ ∩ ∖   slab ∖ cyl(0.2, 1)               booleans — two Solids→Solid, or two coplanar Surfaces→Surface
-        ASCII infix aliases: `union` `intersect` `difference` (`a union b` ≡ `a ∪ b`); ∩/intersect binds tighter
+        the same as functions: `union(a, b, …)` `intersect(a, b)` `difference(body, hole1, hole2)` ≡ `body ∖ hole1 ∖ hole2`;
+        two or more values, no list and no named argument; also `body |> difference(hole)`. There is no infix word:
+        `a union b` is an error. ∩ binds tighter than ∪ and ∖. A blend is `smoothmin(a, b, k:)`
 ▷       disc(0.5) ▷ extrude(0.2)         pure value→value pipe. Spellings: `▷` (canonical) ≡ `|>` (ASCII twin) ≡ `⧐`
         the pipe is the LOOSEST operator: `bed ∪ kerb ∪ rail |> bevel(0.004)` bevels the WHOLE union
         ("build everything, then transform"); pipe ONE operand with parens: `plate ∪ (boss |> move((0.05,0,0)))`
 ∅       empty Solid                      bottom / identity for ∪
-∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅
+∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅ · the same as a function: `boundary(box)`
 @       circle(1) @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path
 ```
 

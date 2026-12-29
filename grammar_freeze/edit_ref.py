@@ -56,7 +56,12 @@ b = shape {
   part q = cube(1)
 }
 '''
+    called = BASE.replace("cube(1) ∖ (cyl(0.2, 3) |> move((0, 0, 0.5)))",
+                          "union(difference(cube(1), cyl(0.2, 3) |> move((0, 0, 0.5))), cube(2))")
+    inner = parse(called)[1].body[0].expr.left              # a call form, and one operand of it
     good = [
+        *(request("name_operand", called, name="cutter",
+                  span=[n.line, n.col, n.end_line, n.end_col]) for n in (inner, inner.right)),
         request("add_finish", BASE, selector="planar(normal:(0,0,1)) on body", material="neon"),
         request("replace", BASE, line=4, col=3, text="finish body with:neon"),
         request("name_operand", BASE, span=span, name="cutter"),
