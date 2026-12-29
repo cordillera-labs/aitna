@@ -3935,7 +3935,7 @@ mod tests {
     /// ran in place rounded each height on its own, and `round` then gave three results.
     #[test]
     fn a_shape_has_one_mesh_at_each_place() {
-        let shape = "(cube((0.56, 0.4, 0.3)) ∪ (cone(r_base: 0.15, height: 0.2, r_top: 0.06) \
+        let shape = "(cube((0.56, 0.4, 0.3)) ∪ (cone(radius_base: 0.15, height: 0.2, radius_top: 0.06) \
                      |> rotx(pi / 2) |> move((0, 0.24, 0.03)))) |> round(0.025)";
         let src = format!(
             "x = shape {{\n  part a = {shape}\n  part b = {shape} |> move((0, 0, 1))\n  \
