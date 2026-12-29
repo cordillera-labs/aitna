@@ -5,7 +5,7 @@
 #
 # Steps: cargo (wasm32-unknown-unknown, profile
 # `wasm-release`) → wasm-bindgen (ES-module
-# glue) → wasm-opt -Oz (binaryen). Prints the raw / optimized / brotli sizes
+# glue) → wasm-opt -O1 (binaryen). Prints the raw / optimized / brotli sizes
 # at the end, then runs the size ratchet (check-wasm-size.py). The ratchet
 # compares the brotli size with wasm-size-baseline.json and fails on growth
 # over its margin. AITNA_WASM_SIZE_UPDATE=1 rewrites the baseline.
@@ -53,8 +53,12 @@ raw=$(wc -c < "$out/aitna_wasm_bg.wasm")
 # at init (`WebAssembly.Table.grow(): failed to grow table`). The unoptimized
 # module is correct and stays under the brotli budget, so skipping is safe.
 opt_ver=$(wasm-opt --version 2>/dev/null | sed -n 's/.*version \([0-9]*\).*/\1/p')
+#
+# `-O1`, and not `-Oz` or `-O2`: these run the pass `inlining-optimizing`. Against `-Oz`,
+# `-O1` takes 12 to 36 % off the first frame of the IDE and 2.5 % off the brotli size
+# (RESEARCH, "`wasm-opt -Oz` makes the first frame slower"). Measure both before a change.
 if [ -n "${opt_ver:-}" ] && [ "$opt_ver" -ge 116 ]; then
-    wasm-opt -Oz --enable-reference-types --enable-bulk-memory \
+    wasm-opt -O1 --enable-reference-types --enable-bulk-memory \
         "$out/aitna_wasm_bg.wasm" -o "$out/aitna_wasm_bg.wasm"
 else
     echo "note: wasm-opt ${opt_ver:-absent} < 116 — skipped (externref table bug)"
