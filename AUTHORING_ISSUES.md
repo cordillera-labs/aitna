@@ -3755,3 +3755,52 @@ row. The same occurs for `part q = p`, for a `let` of the part, and for `mirror`
 points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
 Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
 it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
+
+## AF-240 — a vehicle that leans the wrong way on its road raises nothing
+
+**Kind:** false negative in the review · the user saw it in a render (2026-12-29) · measured
+with the Rust CLI
+
+**STATUS — OPEN.** Point 2 is the first point of AF-34, met in a real model.
+
+The pace car of `speedway.aitna` (branch `feat/racetrack-showcase`, ce873056) had the wrong
+sign on its lean joint. Its slope across the wheels was −0.398 in a turn where the road has
++0.404. The review reported no fault. This is the small form:
+
+```
+track = shape {
+  param pace: ratio in 0..1 = 0
+  let bank: angle = 22°
+  part road = loft(polyline([(-20, 0, 0), (20, 0, 0)]), polyline([(-20, -10, 10 * tan(bank)), (20, -10, 10 * tan(bank))])) |> thicken(-0.2)
+  let line: Path = polyline([(-15, -5, 5 * tan(bank) + 0.02), (15, -5, 5 * tan(bank) + 0.02)])
+  part car = box((-2, -0.9, 0), (2, 0.9, 1.2)) |> rotz(-pi / 2) |> rotx(-pi / 2)
+  joint run = travel car to:line -> t = pace
+  joint lean = hinge car on run to:(axis(segment((0, 0, -1), (0, 0, 1)))) -> roll = bank   # correct: -bank
+  animate pace loop period: 6
+}
+```
+
+| program | `standard` | `animation` | `mechanism` |
+|---|---|---|---|
+| the program above | nothing | nothing | no fault (`not_run`: `lean` has no domain) |
+| the same, `road` a sheet with no `thicken` | nothing | `W-CLASH`, 0.408 | not measured |
+| the same bodies, placed with no joint | nothing | not measured | `W-OVERLAP`, 0.25 |
+
+There are three causes.
+
+1. The `standard` tier does not look for an overlap, and its `not_run` list is empty. So a
+   report with no finding reads as "no part goes through another part".
+2. `W-CLASH` subtracts the depth at rest, so a part that is as deep at rest as in motion is
+   clean. No other rule reports the depth at rest of this part.
+3. No rule states contact. A car above its road, or with two wheels in the air, has no overlap
+   to report.
+
+**Proposed fix.**
+
+- Report the depth at rest of a jointed part against a part that is not in its joint chain.
+- Name `W-OVERLAP` in `not_run` when a tier does not run it.
+- Let the author state the contact, and derive the lean from it. `travel` takes a `Path`, and a
+  path gives a tangent only. If it takes a path ON a surface, the surface gives the normal, and
+  the angle of the lean is not written. This needs a design; it belongs with the rails on a
+  surface in the organic-form queue of TODO.md. A static rule for a wrong contact follows from
+  that statement and not before it, because a jump or a slide is legal.

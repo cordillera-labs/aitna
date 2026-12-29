@@ -74,6 +74,12 @@ limits and its open points are in the last section of
 for the spelling, the ruling, both kernels, then the carved leg as the test. It does not wait for
 the other steps here.
 
+### Queued beside it: the review must see a vehicle that leans the wrong way (AF-240)
+
+The user asked for this on 2026-12-29, when a car of the racetrack stood crooked on its road and
+no rule fired. First the two review rules (the depth at rest of a jointed part, and `not_run` for
+`W-OVERLAP`), then the design of a `travel` on a surface, which carries the normal of the road.
+
 ### Step 1 — one field for one blend, and two checker defects
 
 - **The export is slow.** `coral_heatsink` takes 36 s, and 99 % of it is the `sdf` stage
