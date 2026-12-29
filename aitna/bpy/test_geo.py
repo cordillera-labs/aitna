@@ -1536,6 +1536,66 @@ def test_motion_clash():
           CLASH_PIN, "intensive", absent=("W-CLASH",))
 
 
+# --- W-LEAN: a car that leans the wrong way on a banked road (AF-240). The Rust twins
+# are in `rust/aitna-core/src/review/lean.rs`.
+LEAN = """
+track = shape {{
+  param pace: ratio in 0..1 = 0
+  let bank: angle = 22°
+  let foot: Path = polyline([(-20, 0, 0), (20, 0, 0)])
+  let middle: Path = polyline([(-20, -5, 5 * tan(bank)), (20, -5, 5 * tan(bank))])
+  let top: Path = polyline([(-20, -10, 10 * tan(bank)), (20, -10, 10 * tan(bank))])
+{road}
+  let line: Path = polyline([(-15, -5, 5 * tan(bank) + 0.02), (15, -5, 5 * tan(bank) + 0.02)])
+  part car = box((-2, -0.9, {sole}), (2, 0.9, 1.2)) |> rotz(-pi / 2) |> rotx(-pi / 2)
+  joint run = travel car to:line -> t = pace
+  joint lean = hinge car on run to:(axis(segment((0, 0, -1), (0, 0, 1)))) -> roll = {roll}
+  animate pace loop period: 6
+}}
+"""
+LEAN_ROAD = "  part road = loft(foot, top) |> thicken(0.2)"
+LEAN_STRIPS = ("  part low = loft(foot, middle) |> thicken(0.2)\n"
+               "  part high = loft(middle, top) |> thicken(0.2)")
+
+
+LEAN_TRAY = """
+ramp = shape {{
+  param run: ratio in 0..1 = 0.2
+  part deck = cube((3, 1.2, 0.1)) |> move((0, 0, -0.05)) |> rotx(18°)
+  part tray = cube((0.5, 0.8, 0.12)) |> move((-1, 0, 0.065)) |> rotx({tilt})
+  joint ride = slide tray to:segment((-1, 0, 0), (1, 0, 0)) -> s = run
+  animate run pingpong
+}}
+"""
+
+
+def test_lean():
+    check("lean: a tray that slides on a tilted deck fires",
+          LEAN_TRAY.format(tilt="-18°"), "animation", present=("W-LEAN",))
+    check("lean: a tray that lies on the tilted deck is silent",
+          LEAN_TRAY.format(tilt="18°"), "animation", absent=("W-LEAN",))
+    for name, road, sole, roll, fires in (
+            ("the wrong sign fires", LEAN_ROAD, 0, "bank", True),
+            ("the correct sign is silent", LEAN_ROAD, 0, "-bank", False),
+            ("a road of two strips is one surface", LEAN_STRIPS, 0, "bank", True),
+            ("the correct sign on two strips is silent", LEAN_STRIPS, 0, "-bank", False),
+            ("a sunk car does not lean", LEAN_ROAD, -0.15, "-bank", False)):
+        check(f"lean: {name}", LEAN.format(road=road, sole=sole, roll=roll), "animation",
+              **{"present" if fires else "absent": ("W-LEAN",)})
+
+
+def test_overlap_not_asked():
+    """The `standard` tier names the pairs that meet, and does not measure them."""
+    for name, src, want in (("a buried block", OV_BURIED, [["floor", "block"]]),
+                            ("a flush block", OV_FLUSH, [])):
+        Rnd.NOT_RUN.clear()
+        codes_for(src, "standard")
+        got = [n["pairs"] for n in Rnd.NOT_RUN if n["reason"] == "tier"]
+        (PASS.append if got == ([want] if want else []) else FAIL.append)(
+            f"overlap at standard: {name}: {got}")
+    Rnd.NOT_RUN.clear()
+
+
 # The Rust twins of the next fixtures are in `rust/aitna-core/src/review/clash.rs`
 # and `detach.rs`.
 CLASH_SEATED = """
@@ -6942,6 +7002,8 @@ def main():
     test_rest_pose_analysis()
     test_overlap_semantics()
     test_motion_clash()
+    test_lean()
+    test_overlap_not_asked()
     test_clash_baseline()
     test_detach()
     test_mechanism_tier()

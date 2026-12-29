@@ -290,6 +290,9 @@ TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "
 # internal: no message prints it. Absent payload facet = UNRESOLVED. `TexTree`
 # marks a value composed by an operation (`mix`).
 TEX_SCALAR, TEX_COLOUR, TEX_TREE = "TexScalar", "TexColour", "TexTree"
+# A Texture that only its annotation gives, as the result of `fn h(): Texture`. An
+# annotation hides the payload, so the checker must not refuse a product of it (AF-292).
+TEX_OPEN = "TexOpen"
 # The named heads that compose textures (plan §2.0). `*`, `+` and `-` compose
 # them too, as infix operators. The Rust twin is `sem::TEX_OP_HEADS`.
 TEX_OP_HEADS = ("mix", "smoothstep", "clamp", "remap")
@@ -863,6 +866,8 @@ class Checker:
             return T(SURFACE, PLANAR, ONESIDED, EDGES, CLOSED)
         if srt == PATH:
             return T(PATH, CLOSED, PLANAR, FRAMED)
+        if srt == TEXTURE:
+            return T(TEXTURE, TEX_OPEN)
         if srt in (POINT, FRAME, FRAMESET, GROUP):
             return T(srt)
         if srt in (SCALAR, VEC, BOOL) or srt in NUMERIC:
@@ -1831,7 +1836,7 @@ class Checker:
                         for sd in self.shape_defs.values() for st in sd.body)
         two = len(pos) == 2 and all(isinstance(p, A.Name) for p in pos)
         return vocab.name_hint(name, call, scope, modules, elsewhere,
-                               [p.id for p in pos] if two else None)
+                               [p.id for p in pos] if two else None, _modules.std_index())
 
     def suggest_finish_override(self, sd: A.ShapeDef):
         """N-FINISH-OVERRIDE (notice): two `finish` statements with the IDENTICAL
@@ -5749,6 +5754,10 @@ class Checker:
                 return T(VEC)
             if lt.sort in NUMERIC and rt.sort in NUMERIC:
                 return T(_units.kind_join(e.op, lt.sort, rt.sort))
+            # an unknown operand gives an unknown result: it can be a Vec or a
+            # Texture, and `Scalar` was a guess that the next check read as a fact
+            if (all(t.sort == "Any" or t.sort in NUMERIC for t in (lt, rt))):
+                return ANY
             return T(SCALAR)
         return ANY
 
@@ -5817,11 +5826,15 @@ class Checker:
             self.err("E-SORT", f"'{op}' combines a Texture with {other} — a texture "
                      f"operand is a Texture, a number or a colour (r,g,b)", node)
             return T(TEXTURE)
+        opened = [TEX_OPEN] if any(t.sort == "Any" or TEX_OPEN in t.facets
+                                   for t in (lt, rt)) else []
         if op == "*":
             if lp == TEX_SCALAR:
                 res = rp
             elif rp == TEX_SCALAR:
                 res = lp
+            elif opened:
+                res = None
             else:
                 self.err("E-SORT",
                          "'*' on textures needs one SCALAR factor — a number, a "
@@ -5839,7 +5852,7 @@ class Checker:
                          f"colour (g, g, g)", node)
                 return T(TEXTURE, TEX_TREE)
             res = self._tex_sum_payload(lp, rp)
-        return T(TEXTURE, TEX_TREE, *([res] if res else []))
+        return T(TEXTURE, TEX_TREE, *([res] if res else opened))
 
     def _inf_range_arith(self, e: A.Bin, lt: Type, rt: Type, lr: bool, rr: bool) -> Type:
         """`+ - * /` where at least one operand is a Range (§3.6). Endpoint-wise:
