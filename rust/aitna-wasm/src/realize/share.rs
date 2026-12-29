@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 
+use super::pack::PackedPart;
 use super::PartOut;
 use aitna_core::ir::AssetIR;
 use aitna_core::mat4::Mat4;
@@ -63,27 +64,17 @@ fn same_cut(a: &PartOut, b: &PartOut) -> bool {
     cut && same_tris
 }
 
-/// What the first copy of a shape wrote, for the copies after it.
+/// What the first copy of a shape wrote: its buffers, and the accessor of each. A later
+/// copy points to a UV set or to tangents only when its own are EQUAL, so no rule must say
+/// which projection reads the shape alone.
 pub(super) struct Written {
-    pub textured: bool,
-    /// The byte offset of the positions, and the normals, for the tangents of a copy.
-    pub pos_off: usize,
-    pub normals: Vec<[f32; 3]>,
-    pub pos_acc: usize,
-    pub nrm_acc: usize,
+    pub packed: PackedPart,
+    pub pos: usize,
+    pub normals: usize,
     /// The index accessor of each material slot; `None` for an empty slot.
     pub indices: Vec<Option<usize>>,
-    /// The UV sets, `None` when a set of the first copy reads its place or its own atlas.
-    pub uvs: Option<Uvs>,
-    /// The UV set that the normal map of each slot reads, and the tangents for these sets.
-    pub tangents: Option<(Vec<Option<usize>>, usize)>,
-}
-
-/// The UV sets of a part: accessor and byte offset of each `TEXCOORD_n`.
-#[derive(Clone, Default)]
-pub(super) struct Uvs {
-    pub accs: Vec<usize>,
-    pub offs: Vec<usize>,
+    pub uvs: Vec<usize>,
+    pub tangents: Option<usize>,
 }
 
 /// The rotation `Rᵀ·n` of a normal into the frame of the shape. `pose` is rigid, so its

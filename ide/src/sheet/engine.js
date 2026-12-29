@@ -92,7 +92,8 @@ function coreClient(onCrash) {
  * moves. Answers `{ done, cancel }`; `done` never rejects and resolves to
  * `{ cancelled, firstMs, totalMs }`.
  */
-export function buildSheet({ cells, job, direction, width, height, timeoutMs,
+export function buildSheet({ cells, job, direction, width, height, timeoutMs, direct = false,
+                             shaders = true,
                              workers = poolSize(), onCell }) {
   const started = performance.now();
   const queue = [...cells];
@@ -184,8 +185,15 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs,
         { op: "session_open", gen, ...module, params: cell.overrides }, deadline);
       if (over) return;
       if (!compiled.ok) { fail(cell.index, compiled.error); continue; }
-      const built = await client.call(
-        { op: "session_realize", gen, stage: "preview", target, size: 256 }, deadline);
+      // The direct snapshot draws a pattern with a shader and bakes nothing for it. A scene
+      // that it refuses takes the GLB, as the live viewport does.
+      let built = direct ? await client.call({ op: "session_three", gen, stage: "preview",
+        size: 256, known: [], shaders }, deadline) : { ok: false };
+      if (over) return;
+      if (!built.ok && client) {
+        built = await client.call(
+          { op: "session_realize", gen, stage: "preview", target, size: 256 }, deadline);
+      }
       if (over) return;
       if (!built.ok) { fail(cell.index, built.error); continue; }
       const missing = partWarning(compiled.value.drops, built.review.advisories);
@@ -193,7 +201,8 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs,
       if (missing && !built.review.parts) { fail(cell.index, missing); continue; }
       notes.push(missing);
       warnings.set(cell.index, notes.filter(Boolean).join(" "));
-      painter.postMessage({ op: "add", index: cell.index, buf: built.buf }, [built.buf]);
+      const { buf, three } = built;
+      painter.postMessage({ op: "add", index: cell.index, buf, three }, [buf ?? three.data.buffer]);
     }
     drop();
   }

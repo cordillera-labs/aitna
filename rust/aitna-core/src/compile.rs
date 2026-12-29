@@ -1200,7 +1200,7 @@ impl<'a> Imports<'a> {
         let mut out = BTreeMap::new();
         for st in program {
             let StmtKind::Import { path: spec, alias } = &st.kind else { continue };
-            let Ok(abs) = crate::modules::resolve_path(spec, dir, resolver.import_root.as_deref()) else { continue };
+            let Ok(abs) = crate::modules::resolve_path(spec, dir, resolver) else { continue };
             if let Ok(m) = crate::modules::load(&abs, &mut cache, &mut stack, resolver) {
                 out.insert(crate::modules::alias_of(alias.as_deref(), spec), m);
             }
@@ -1535,6 +1535,8 @@ fn compile_body<'a>(
     ask: Option<&LaneAsk<'_>>,
 ) -> Result<AssetIR, String> {
     let _t = crate::timings::span(crate::timings::Stage::Evaluate);
+    // The shape of an instance is one more definition around the evaluation.
+    let _in = (crate::eval::MidScope::depth() > 0).then(crate::eval::nested).transpose()?;
     // The `mid` scope: `material(…)` spans in THIS body are line/col in `src`. The
     // outermost call also drops the mint table (see [`crate::eval::MidScope`]).
     let _mid_scope = crate::eval::MidScope::enter(src);

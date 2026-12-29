@@ -330,6 +330,35 @@ check-examples` fails when a copy has drifted from the corpus.
 The set is PROVISIONAL — plan Q4 in
 `agent-plans/2026-08-08-static-serverless-ide.md` is unruled.
 
+## The direct viewport
+
+The viewport and the cells of the variation sheet are DIRECT by default. **settings → Viewport
+renderer → As exported (GLB)** shows the model from the bytes of the file, and the browser keeps
+the choice. On a phone the setting is in the menu.
+
+The direct viewport shows the same model without a GLB between:
+
+- `BuildSession.realize_three` sends typed arrays and a manifest. The function that packs the
+  vertices is the one of the GLB writer, so the positions, normals, tangents and UVs are the same.
+- A procedural pattern is a fragment shader, not a raster. `aitna_core::shader` writes it from
+  the texture tree. An image, a decal, a flow trace, and a tree with no shader form take the
+  bake of the GLB writer. If the driver refuses a shader, each pattern bakes.
+- Each geometry, image and material has a key. The core sends only what the viewport does not
+  have, so an edit of one part uploads one part.
+
+The GLB viewport shows a build that the direct one cannot, and the status then says "as exported".
+There are two cases: a scene that needs more than four UV sets, and a bundle with no build session.
+With no WebGL 2 neither viewport works, because Three.js needs it.
+
+It is a VIEW. An export, the staged preview and the CLI use real GLB bytes, with baked rasters.
+A bake has a limited resolution, so a fine pattern is sharper in the direct viewport than in the
+file. Use the staged preview to see the file. The notes on an exported clip (`W-ANIM-*`) come
+with a GLB, so the direct viewport does not give them.
+
+`node ide/tools/viewport-compare.mjs OUT FILE.aitna` takes the pictures of both viewports and
+their times. `test/browser/direct-viewport.test.mjs` holds the picture and the reuse, and
+`test/browser/shader-kernels.test.mjs` holds the shader kernels to those of the bake.
+
 ## How the loop works
 
 - **Edit** → debounced wasm `check_module` → lint markers (full checker
