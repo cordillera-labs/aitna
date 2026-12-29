@@ -52,7 +52,7 @@ import * as share from "./share.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
-import { buildDirectThreeScene, disposeDirectThreeScene } from "./three-target.js";
+import { DirectScene } from "./three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
 
@@ -4327,14 +4327,15 @@ async function sessionRealize(gen, stage, target = exportTarget, size = undefine
 }
 
 
-// A direct scene snapshot reuses the same session compile/realized geometry,
-// but never asks the GLB writer to assemble bytes. The worker transfers two
-// typed arrays plus a small manifest.
-async function sessionRealizeThree(gen) {
-  const r = await sessionCall({ op: "session_three", gen });
+// One stage of the direct viewport: "rest", "preview" or "full"
+// (`BuildSession::realize_three`). The worker sends the bytes of the resources
+// that `known` does not name.
+async function sessionRealizeThree(gen, stage, known) {
+  const r = await sessionCall({ op: "session_three", gen, stage, size: PREVIEW_BAKE_PX, known,
+    shaders: patternShaders });
   if (r.stale) return { failed: true, stale: true, reason: "stale build" };
-  if (!r.ok) return { failed: true, reason: r.error || "direct Three.js scene refused" };
-  return { three: r.three, review: r.review, timings: r.timings || null };
+  if (!r.ok) return { failed: true, reason: r.error || "the direct viewport refused this scene" };
+  return { three: r.three, review: r.review, timings: r.timings, final: r.final };
 }
 
 // The full stage as a STAGED bake (live-edit plan, step 2 follow-up): one worker
@@ -4429,28 +4430,13 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     const needsPhysicalService = requestedLintTier !== "standard";
     // With a service, an animation/mechanical review is Blender's. Without one,
     // the Rust core reviews the local model (`runCoreReview`, below).
-    const useLocal = requestedRenderer === "three" || !needsPhysicalService || !serviceUp;
-    // The direct backend stays a separate viewport target, even when the user
-    // selects a GLB export profile named "three". No silent fallback to GLB.
+    const useLocal = !needsPhysicalService || !serviceUp;
     if (requestedRenderer === "three") {
-      if (!session || directThreeCapability !== true) {
-        pill("pill-build", "direct Three.js requires a current Wasm build session", "err");
-        if (!background) setRenderState({ stale: true, failed: true });
-        if (pipe) { pipe.stop = "three-unavailable"; }
-        return;
+      const shown = await rebuildThree({ pipe, background, session, hash, loadMotion,
+        isCurrent: requestIsCurrent });
+      if (shown && !background) {
+        runCoreReview(source, corePath(want), paramVals, overlays, requestedLintTier);
       }
-      const direct = await timedCall(pipe, "realize_three", () => sessionRealizeThree(session));
-      if (!requestIsCurrent() || direct.stale) { stale(); return; }
-      if (direct.failed) {
-        pill("pill-build", ("three: " + direct.reason).slice(0, 85), "err");
-        if (!background) setRenderState({ stale: true, failed: true });
-        if (pipe) { pipe.stop = "three-failed"; pipe.reason = direct.reason; }
-        return;
-      }
-      await showThreeModel(direct.three, direct.review, {
-        pipe, background, hash, physicalReviewUnavailable: needsPhysicalService,
-        requestedLintTier, isCurrent: requestIsCurrent,
-      });
       return;
     }
     const progressive = useLocal && !!session && !background;
@@ -4543,47 +4529,121 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
 }
 
 
-// Direct Three.js realization: no GLB container, GLTFLoader parsing, Y-up
-// conversion or glTF hierarchy flattening. The source geometry is already
-// in Aitna's Z-up frame and the usual pose engine owns its world matrices.
-async function showThreeModel(data, review, { pipe, background, hash,
-                                              physicalReviewUnavailable, requestedLintTier,
-                                              isCurrent = () => true }) {
-  const start = performance.now();
-  // Build and validate before touching the visible scene. A malformed
-  // snapshot cannot discard the last good render.
-  const built = await buildDirectThreeScene(data);
-  if (!isCurrent()) {
-    disposeDirectThreeScene(built.root);
-    return;
+// ---- the direct viewport -----------------------------------------------------
+// The same stages as the GLB viewport, with fewer of them: a procedural pattern is a
+// shader, so the first frame of most designs is the final one. A slot that needs a
+// raster (an image, a decal, a flow trace) waits for the "preview" and the "full" stage.
+//
+// A refusal never shows a GLB in its place: the author chose this viewport, so the
+// pill gives the reason and the last good model stays. True when the final frame is up.
+const directScene = new DirectScene();
+// False when the driver of this browser refused a pattern shader. Each pattern then
+// bakes, as in the GLB viewport, until the page loads again.
+let patternShaders = true;
+
+// Compile the shaders of a scene that is not on screen yet. False when the driver
+// refuses one: Three.js reports that at the first use, so this function makes it.
+async function compileScene(root) {
+  await renderer.compileAsync(root, camera, scene);
+  let good = true;
+  const report = renderer.debug.onShaderError;
+  renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+    good = false;
+    console.warn("pattern shader refused:", gl.getShaderInfoLog(fragment)
+      || gl.getShaderInfoLog(vertex) || gl.getProgramInfoLog(program));
+  };
+  try {
+    root.traverse((o) => {
+      for (const m of [o.material].flat()) {
+        if (m) renderer.properties.get(m).currentProgram?.getUniforms();
+      }
+    });
+  } finally {
+    renderer.debug.onShaderError = report;
   }
+  return good;
+}
+
+async function rebuildThree({ pipe, background, session, hash, loadMotion, isCurrent }) {
+  const refuse = (stop, reason) => {
+    pill("pill-build", `direct viewport: ${reason}`.slice(0, 90), "err");
+    if (!background) setRenderState({ stale: true, failed: true });
+    if (pipe) { pipe.stop = stop; pipe.reason = reason; }
+    return false;
+  };
+  const stale = () => { if (pipe) pipe.stop = "stale"; return false; };
+  if (!session || directThreeCapability !== true) {
+    return refuse("three-unavailable", "it needs the build session of the browser core");
+  }
+  const stages = background ? ["full"] : ["rest", "preview", "full"];
+  for (let at = 0; at < stages.length; at++) {
+    const stage = stages[at];
+    if (stage === "full" && !background && !(await waitForIdle(isCurrent))) return stale();
+    const sfx = stage === "rest" || background ? "" : `_${stage}`;
+    const r = await timedCall(pipe, `realize_three${sfx}`,
+      () => sessionRealizeThree(session, stage, directScene.known()));
+    if (r.stale || !isCurrent()) return stale();
+    if (r.failed) return refuse("three-failed", r.reason);
+    const swapped = await showThreeModel(r.three, r.review,
+      { pipe, background, hash, final: r.final, sfx, isCurrent });
+    if (swapped === "no-shaders") {
+      patternShaders = false;
+      at -= 1;            // the same stage again, with a bake for each pattern
+      continue;
+    }
+    if (!swapped) return stale();
+    if (stage === (background ? "full" : "rest") && loadMotion) await loadMotion();
+    if (!isCurrent()) return stale();
+    // a preview raster is never final
+    if (r.final && stage !== "preview") return true;
+  }
+  return true;
+}
+
+// Build the scene of a snapshot, compile its new shaders, then swap it in. The
+// model on screen stays until then. False when a newer build replaced this one, and
+// "no-shaders" when the driver refused a pattern.
+async function showThreeModel(three, review, { pipe, background, hash, final, sfx, isCurrent }) {
+  const start = performance.now();
+  const built = await directScene.build(three);
+  const made = performance.now();
+  const good = !isCurrent() || !built.fresh || await compileScene(built.root);
+  if (!isCurrent() || !good) {
+    directScene.abandon(built);
+    return isCurrent() ? "no-shaders" : false;
+  }
+  const compiled = performance.now();
   const old = modelRoot;
   modelRoot = built.root;
   partMeshes.clear();
   for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
   scene.remove(old);
   scene.add(modelRoot);
-  disposeGroup(old);
+  // the scene of the direct viewport releases its own resources, here in `commit`
+  if (!old.userData?.directThree) disposeGroup(old);
+  directScene.commit(built);
   renderedGeoHash = hash;
-  renderedFinal = true;
+  renderedFinal = final;
   if (pipe) {
-    pipe.calls.three_scene_create = performance.now() - start;
+    pipe.calls[`three_build${sfx}`] = made - start;
+    pipe.calls[`three_compile${sfx}`] = compiled - made;
+    pipe.calls[`scene_swap${sfx}`] = performance.now() - compiled;
     pipe.three_bytes = built.bytes;
-    pipe.frame_final = true;
+    pipe.three_reused = built.reused;
+    pipe.frame_final = final;
     if (pipelineFrame && pipelineFrame !== pipe) closePipelineRecord(pipelineFrame, "superseded");
-    markPipeline(pipe, "three_scene_swap_end");
+    markPipeline(pipe, `scene_swap${sfx}_end`);
     pipelineFrame = pipe;
   }
   if (!background) {
-    pill("pill-build", physicalReviewUnavailable
-      ? "direct three · physical review requires GLB mode"
-      : "model ready · direct three", physicalReviewUnavailable ? "warn" : "ok");
+    pill("pill-build", final ? "model ready" : "model ready · preview textures", "ok");
   }
-  setRenderState({});
-  pill("pill-mesh", partMeshes.size + "/" + asset.parts.length
-    + " parts · direct " + ((built.bytes / 1024) | 0) + " KB");
-  applyReview(review);
+  setRenderState({ preview: !final });
+  pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts`);
+  takeBuildReview(review, { background });
   if (!fitted) { fitCamera(); fitted = true; }
+  modelSphere = sphereOf(modelRoot);
+  return true;
 }
 
 // Load one GLB and swap it into the viewport. `final` is false for a preview
@@ -4688,7 +4748,7 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
 
 function disposeGroup(g) {
   if (g.userData?.directThree) {
-    disposeDirectThreeScene(g);
+    directScene.clear();
     return;
   }
   g.traverse((o) => {
@@ -6525,6 +6585,14 @@ window.__ideTest = {
     return loadEditorBuffer(path, source);
   },
   recompile,
+  // Fit the camera to the model, `closer` times nearer, with the model shown or not:
+  // `tools/viewport-compare.mjs` takes one picture of each.
+  frameModelTest({ closer = 1, model = true } = {}) {
+    fitCamera();
+    camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
+    controls3d.update();
+    modelRoot.visible = model;
+  },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
   // True while a build (a foreground one or a geometry-channel one) runs.

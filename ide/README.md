@@ -330,35 +330,30 @@ check-examples` fails when a copy has drifted from the corpus.
 The set is PROVISIONAL — plan Q4 in
 `agent-plans/2026-08-08-static-serverless-ide.md` is unruled.
 
-## Experimental direct Three.js target
+## The direct viewport (experimental)
 
-The work viewport uses the GLB-backed renderer by default. To switch to the
-experimental **direct Three.js** backend, open **Settings → Viewport renderer**
-and select **Direct Three.js (experimental)**. The choice persists in this
-browser and can be changed at any time without reloading or editing the URL.
-On mobile, open **Menu → Viewport renderer**. The legacy `?direct-three` URL
-parameter remains a default only if no saved renderer preference exists.
-The direct backend requires a current Rust/Wasm bundle with
-`BuildSession.realize_three`:
+The viewport reads a GLB by default. **settings → Viewport renderer → Direct Three.js**
+selects the direct one, and the browser keeps the choice. On a phone the setting is in the
+menu. `?direct-three` in the URL is the default of a browser with no saved choice.
 
-1. Compile/check using the normal browser Wasm session.
-2. Realize the same Rust meshes as the GLB exporter.
-3. Transfer native Z-up positions/indices and a versioned part/material manifest
-   to Three.js; bypass GLB assembly and `GLTFLoader.parse`.
-4. Keep the existing pose, selection and camera controls.
+The direct viewport shows the same model without a GLB between:
 
-Direct Three.js now accepts baked procedural/image material channels where the
-existing GLB material rasterizer can lower them, including surface atlases,
-per-corner UVs, generated/chart projections, packed metallic/roughness,
-normal maps and emissive maps. The images are decoded and uploaded through
-Three.js without GLB serialization. **Still experimental:** transmission and
-unrepresentable material expressions are refused, full-scene snapshot replacement
-is still used instead of incremental GPU patches, and WebGPU compute is not yet
-enabled. Use the
-default viewport for those assets. GLB export, its consumer-profile setting
-(including `--target three`), Blender output and the staged actual-GLB preview
-remain unchanged. CI runs `ide/test/unit/direct-three-target.test.mjs`; the
-Rust native snapshot test covers coordinates, buffer offsets and refusal.
+- `BuildSession.realize_three` sends typed arrays and a manifest. The function that packs the
+  vertices is the one of the GLB writer, so the positions, normals, tangents and UVs are the same.
+- A procedural pattern is a fragment shader, not a raster. `aitna_core::shader` writes it from
+  the texture tree. An image, a decal, a flow trace, and a tree with no shader form take the
+  bake of the GLB writer. If the driver refuses a shader, each pattern bakes.
+- Each geometry, image and material has a key. The core sends only what the viewport does not
+  have, so an edit of one part uploads one part.
+
+It is a VIEW. An export, the staged preview and the CLI use real GLB bytes, with baked rasters.
+A bake has a limited resolution, so a fine pattern is sharper in the direct viewport than in the
+file. Use the staged preview to see the file. The notes on an exported clip (`W-ANIM-*`) come
+with a GLB, so the direct viewport does not give them.
+
+`node ide/tools/viewport-compare.mjs OUT FILE.aitna` takes the pictures of both viewports and
+their times. `test/browser/direct-viewport.test.mjs` holds the picture and the reuse, and
+`test/browser/shader-kernels.test.mjs` holds the shader kernels to those of the bake.
 
 ## How the loop works
 

@@ -7202,3 +7202,24 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
+
+## A pattern in a shader has no mipmap (2026-12-29)
+
+A baked raster has mipmaps, so a pattern that is finer than a pixel shows its mean. A shader takes
+one sample for each pixel, and a fine pattern then sparkles when the camera moves. `pattern.glsl`
+gives each kernel the width of the pixel in cells, and the kernel drops what the pixel cannot hold.
+Three points are easy to miss:
+
+- `smoothstep(t, lo, hi)` and `clamp` are not linear, so the value at the mean of `t` is not the mean
+  of the values. A mask with 30 % rust becomes 0 % from far. `shader.rs` gives each such node its own mean.
+- A normal is not linear either. The shader takes the mean of four normals in the pixel. With one
+  normal, the ridges of `pattern_coupons` were black with white points.
+- The GLB viewport is not the truth here. A render at 4× the pixels shows that the bright bands on
+  those ridges are an alias of the mipmaps. Compare both viewports with such a render, not with each other.
+
+## A comparison of two viewports can compare the panels (2026-12-29)
+
+The first run of `viewport-compare.mjs` gave a mean difference of 0.09 of 255 for each asset. The
+camera of an imported design was still far away, and the panels of the IDE lay over the canvas, so
+the model filled a few pixels. The tool now fits the camera, hides the panels and counts the pixels that the
+model covers. The browser test asks for a minimum of those pixels, and for a large difference with an empty view.

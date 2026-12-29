@@ -112,22 +112,8 @@ function realize(mod, { source, path, params, overlays, target, keys }) {
   return realizeReply(out);
 }
 
-// The reply for one `RealizeOut` (the one-call realize or a session stage).
-// `final` is `false` for a PREVIEW of the build session (the untextured mesh
-// or the small preview bake): the IDE shows it and never exports it.
-function realizeReply(out) {
-  const review = JSON.parse(out.review());
-  const glb = out.glb();
-  // An older bundle has no `timings` accessor; the record is then absent.
-  let timings = null;
-  if (typeof out.timings === "function") {
-    try { timings = JSON.parse(out.timings()); } catch { timings = null; }
-  }
-  const final = typeof out.is_final === "function" ? out.is_final() : true;
-  out.free();
-  if (review.error || !glb.length) {
-    return { ok: false, error: review.error || "the realizer produced no mesh" };
-  }
+// The advisories of a review: the error of each part, and the notes of the realizer.
+function advisoriesOf(review) {
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
     code: "E-DROP", stage: "build", msg: p.error, parts: [p.name], line: p.line || 0,
   }));
@@ -147,6 +133,26 @@ function realizeReply(out) {
       channel: a.channel || "",
     });
   }
+  return advisories;
+}
+
+// The reply for one `RealizeOut` (the one-call realize or a session stage).
+// `final` is `false` for a PREVIEW of the build session (the untextured mesh
+// or the small preview bake): the IDE shows it and never exports it.
+function realizeReply(out) {
+  const review = JSON.parse(out.review());
+  const glb = out.glb();
+  // An older bundle has no `timings` accessor; the record is then absent.
+  let timings = null;
+  if (typeof out.timings === "function") {
+    try { timings = JSON.parse(out.timings()); } catch { timings = null; }
+  }
+  const final = typeof out.is_final === "function" ? out.is_final() : true;
+  out.free();
+  if (review.error || !glb.length) {
+    return { ok: false, error: review.error || "the realizer produced no mesh" };
+  }
+  const advisories = advisoriesOf(review);
   return {
     ok: true,
     buf: glb.buffer,
@@ -176,48 +182,25 @@ function realizeReply(out) {
 }
 
 
-// A direct Three.js scene has two transferable typed arrays plus a small
-// versioned manifest. No GLB encoding or GLTFLoader parsing occurs.
+// The reply for one snapshot of the direct viewport (`ThreeSceneOut`): a manifest,
+// and one buffer with the bytes that the main thread does not have. `three-target.js`
+// reads both.
 function threeReply(out) {
-  const manifest = JSON.parse(out.manifest());
-  const positions = out.positions();
-  const indices = out.indices();
-  const uvs = out.uvs();
-  const textureBytes = out.texture_bytes();
+  const { review, ...manifest } = JSON.parse(out.manifest());
+  const data = out.data();
+  const timings = JSON.parse(out.timings());
   out.free();
-  if (manifest.aitna_three !== 2) {
-    return { ok: false, error: "unsupported Three.js scene protocol version" };
-  }
-  const advisories = (manifest.review_parts || [])
-    .filter((part) => part.error)
-    .map((part) => ({ code: "B-SKIP", msg: part.error, parts: [part.name] }));
-  for (const note of manifest.finish_notes || []) {
-    advisories.push({
-      code: note.code || "W-FINISH-DROPPED",
-      msg: note.message || note.msg || "",
-      parts: note.parts || [],
-    });
-  }
-  for (const [slot, message] of manifest.advisories?.tree || []) {
-    advisories.push({ code: "W-TEX-TREE", msg: message, parts: [slot] });
-  }
-  for (const name of manifest.advisories?.decode || []) {
-    advisories.push({ code: "W-TEX-DECODE", msg: "texture decode differs from material slot",
-      parts: [name] });
-  }
-  for (const name of manifest.advisories?.mixed_space || []) {
-    advisories.push({ code: "W-TEX-SPACE", msg: "mixed metallic/roughness UV spaces",
-      parts: [name] });
-  }
-  for (const name of manifest.advisories?.units || []) {
-    advisories.push({ code: "W-TEX-UNITS", msg: "composed texture pitch requires a fallback",
-      parts: [name] });
-  }
   return {
     ok: true,
-    three: { manifest, positions, indices, uvs, textureBytes },
-    review: { parts: (manifest.review_parts || []).length, advisories },
-    transfer: [positions.buffer, indices.buffer, uvs.buffer, textureBytes.buffer],
+    three: { manifest, data },
+    timings,
+    final: !review.omits.length,
+    review: {
+      parts: review.parts.filter((p) => !p.error).length,
+      advisories: advisoriesOf(review),
+      omits: review.omits,
+    },
+    transfer: [data.buffer],
   };
 }
 
@@ -301,7 +284,10 @@ function sessionOp(mod, msg) {
     return { ok: true, value: {} };
   }
   if (!s) return STALE;
-  if (op === "session_three") return threeReply(s.realize_three());
+  if (op === "session_three") {
+    return threeReply(s.realize_three(msg.stage, msg.size || 0, JSON.stringify(msg.known || []),
+      msg.shaders !== false));
+  }
   // The motion (the tracks and the clip) is STAGED as the full bake below is: one
   // message for each compile, so a newer edit waits for at most one.
   if (op === "session_motion_step") {

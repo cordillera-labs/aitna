@@ -1,256 +1,323 @@
 /**
- * Live Three.js realization target. Aitna/Wasm sends baked images, UVs and
- * geometry directly; GLB serialization and GLTFLoader are never involved.
- * Texture channel semantics follow the existing GLB material rasterizer.
+ * The DIRECT viewport: an Aitna scene snapshot as Three.js objects, with no GLB
+ * between. `rust/aitna-wasm/src/realize/three.rs` makes the snapshot, and its
+ * module text is the contract.
+ *
+ * The picture is that of the GLB viewport. So a material here reads a glTF record
+ * by the rules of `GLTFLoader`, and a vertex has the normal, the tangent and the
+ * UV that the GLB writer gives it. One thing differs: a procedural pattern is a
+ * fragment shader, not a raster.
+ *
+ * Each geometry, texture and material has a KEY, a digest of its content. A
+ * `DirectScene` keeps the resources that the model on screen uses. A new snapshot
+ * takes them again by key, so an edit of one part uploads one part.
  */
 import * as THREE from "three";
 
+const VERSION = 3;
+const GL_ATTRIBUTES = { 2: 2, 3: 3, 4: 4 };
+// The distance from the centre of a pixel to each height sample, in pixels: its edge.
+const STEP = "0.5";
+const INPUT = { P: "aitnaP", G: "aitnaG", U0: "uv", U1: "uv1", U2: "uv2", U3: "uv3" };
+
+function fail(why) {
+  throw new Error(`three: ${why}`);
+}
+
 function finite(value, label) {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new Error("three: invalid " + label);
-  }
-  return value;
+  return typeof value === "number" && Number.isFinite(value) ? value : fail(`invalid ${label}`);
 }
 
-function validRange(offset, count, total, label) {
-  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(count)
-      || offset < 0 || count < 0 || offset + count > total) {
-    throw new Error("three: invalid " + label + " buffer range");
+const linear = (rgb, label) => new THREE.Color().setRGB(
+  ...rgb.slice(0, 3).map((x) => finite(x, label)), THREE.LinearSRGBColorSpace);
+
+// ---- the pattern shader ------------------------------------------------------
+
+// Put the pattern of a slot into the standard material. Each channel that the
+// slot names takes the value of its tree in place of the factor and the raster.
+function patternShader(material, { glsl, constants, inputs, channels }, kernels) {
+  const has = new Set(channels);
+  const type = (i) => (i.startsWith("U") ? "vec2" : "vec3");
+  // the arguments of `aitnaSurface` and `aitnaHeight`, each with an offset
+  const args = (offset, sign) => ["P", "G", "U0", "U1", "U2", "U3"].map((i) => (
+    inputs.includes(i) ? `vAitna${i}${offset ? ` ${sign} ${offset}(vAitna${i}) * reach` : ""}`
+      : `${type(i)}(0.0)`)).join(", ");
+  const surface = ["base_colour", "emission", "roughness", "metallic"].some((c) => has.has(c));
+  const uniform = { value: constants.map((c) => new THREE.Vector4(...c)) };
+
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.aitnaK = uniform;
+    const varyings = inputs.map((i) => `varying ${type(i)} vAitna${i};`).join("\n");
+    // Three.js declares `uv` always, and `uv1` to `uv3` for a raster that reads them.
+    const attributes = inputs.filter((i) => i !== "U0").map((i) => (i.startsWith("U")
+      ? `#ifndef USE_UV${i[1]}\nattribute vec2 ${INPUT[i]};\n#endif`
+      : `attribute vec3 ${INPUT[i]};`)).join("\n");
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\n${attributes}\n${varyings}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${
+        inputs.map((i) => `vAitna${i} = ${INPUT[i]};`).join("\n")}`);
+
+    const after = (chunk, text) => {
+      const at = `#include <${chunk}>`;
+      if (!shader.fragmentShader.includes(at)) fail(`no shader chunk ${chunk}`);
+      shader.fragmentShader = shader.fragmentShader.replace(at, `${at}\n${text}`);
+    };
+    after("common", `${varyings}
+vec3 aitnaWP, aitnaWG; vec2 aitnaWU0, aitnaWU1, aitnaWU2, aitnaWU3;
+${kernels}
+${glsl}`);
+    // the size of one pixel in each coordinate
+    after("color_fragment", `${inputs.map((i) => (
+      `aitnaW${i} = max(abs(dFdx(vAitna${i})), abs(dFdy(vAitna${i})));`)).join("\n")}
+vec3 aitnaBase = diffuseColor.rgb, aitnaGlow = vec3(0.0);
+float aitnaRough = roughness, aitnaMetal = metalness;
+${surface ? `aitnaSurface(${args("")}, aitnaBase, aitnaGlow, aitnaRough, aitnaMetal);` : ""}
+diffuseColor.rgb = aitnaBase;`);
+    if (has.has("roughness")) after("roughnessmap_fragment", "roughnessFactor = aitnaRough;");
+    if (has.has("metallic")) after("metalnessmap_fragment", "metalnessFactor = aitnaMetal;");
+    if (has.has("emission")) after("emissivemap_fragment", "totalEmissiveRadiance = aitnaGlow;");
+    // The normal of the height field, from the change of the height across the pixel
+    // (Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU"). The height is in
+    // metres, as the scene is. The mean of the normals of the four quarters of the
+    // pixel stands for the pixel, as a mipmap of a baked normal map does; with one
+    // normal a fine relief sparkles from far. A step below 10 µm reads the noise of a
+    // float32, so `reach` keeps the step at that length when the camera is near.
+    if (has.has("normal")) {
+      after("normal_fragment_maps", `{
+  // vViewPosition points to the camera, so the surface position is its negative
+  vec3 sx = -dFdx(vViewPosition), sy = -dFdy(vViewPosition);
+  float reach = max(${STEP}, 1e-5 / max(max(length(sx), length(sy)), 1e-9));
+  float h = aitnaHeight(${args("")});
+  vec4 dh = vec4(aitnaHeight(${args("dFdx", "+")}) - h, h - aitnaHeight(${args("dFdx", "-")}),
+                 aitnaHeight(${args("dFdy", "+")}) - h, h - aitnaHeight(${args("dFdy", "-")}));
+  dh *= AITNA_RELIEF / reach;
+  vec3 rx = cross(sy, normal), ry = cross(normal, sx);
+  float det = dot(sx, rx);
+  vec3 flat_ = abs(det) * normal, sum = vec3(0.0);
+  rx *= sign(det); ry *= sign(det);
+  for (int i = 0; i < 4; i++) {
+    sum += normalize(flat_ - dh[i & 1] * rx - dh[2 + (i >> 1)] * ry);
   }
+  normal = normalize(sum);
+}`);
+    }
+  };
+  // Two materials of one tree shape share one program.
+  const text = `${inputs}|${channels}|${glsl}`;
+  material.customProgramCacheKey = () => text;
 }
 
-function colorFactor(values, fallback, label) {
-  const nums = Array.isArray(values) ? values : fallback;
-  if (nums.length < 3) throw new Error("three: missing " + label);
-  return new THREE.Color().setRGB(
-    ...nums.slice(0, 3).map((x) => finite(x, label)),
-    THREE.LinearSRGBColorSpace,
-  );
-}
+// ---- a glTF material record, by the rules of `GLTFLoader` ----------------------
 
-function materialsFromGltf(record, getTexture) {
-  const pbr = record.pbrMetallicRoughness || record.pbr || {};
-  const base = pbr.baseColorFactor || pbr.base_color || [0.72, 0.72, 0.74, 1];
-  const alpha = finite(
-    record.alphaMode === "BLEND" ? (base[3] ?? 1) : (pbr.alpha ?? base[3] ?? 1),
-    "opacity",
-  );
-  const transmission = finite(
-    record.extensions?.KHR_materials_transmission?.transmissionFactor
-      ?? pbr.transmission ?? 0, "transmission",
-  );
-  if (transmission !== 0) {
-    throw new Error("three: transmissive material " + record.name + " needs a separate lowering");
+function standardMaterial(name, { pbr: rec, shader }, texture, kernels) {
+  const pbr = rec.pbrMetallicRoughness || {};
+  const ext = rec.extensions || {};
+  const base = pbr.baseColorFactor || [1, 1, 1, 1];
+  const glass = ext.KHR_materials_transmission || ext.KHR_materials_ior;
+  const mat = glass ? new THREE.MeshPhysicalMaterial() : new THREE.MeshStandardMaterial();
+  mat.name = name;
+  mat.color = linear(base, "base colour");
+  mat.opacity = finite(base[3] ?? 1, "opacity");
+  mat.metalness = finite(pbr.metallicFactor ?? 1, "metalness");
+  mat.roughness = finite(pbr.roughnessFactor ?? 1, "roughness");
+  if (rec.alphaMode === "BLEND") {
+    mat.transparent = true;
+    mat.depthWrite = false;
   }
-  const mat = new THREE.MeshStandardMaterial({
-    name: String(record.name || "aitna_default"),
-    color: colorFactor(base, [0.72, 0.72, 0.74], "base color"),
-    metalness: finite(pbr.metallicFactor ?? pbr.metallic ?? 0, "metalness"),
-    roughness: finite(pbr.roughnessFactor ?? pbr.roughness ?? 0.85, "roughness"),
-    opacity: alpha,
-    transparent: record.alphaMode === "BLEND" || alpha < 1,
-  });
-  const emission = record.emissiveFactor || pbr.emission_color;
-  if (Array.isArray(emission)) {
-    mat.emissive = colorFactor(emission, [0, 0, 0], "emission color");
-    mat.emissiveIntensity = finite(
-      record.extensions?.KHR_materials_emissive_strength?.emissiveStrength
-        ?? pbr.emission_strength ?? 1, "emission strength",
-    );
+  if (glass) {
+    mat.transmission = finite(ext.KHR_materials_transmission?.transmissionFactor ?? 0, "transmission");
+    mat.ior = finite(ext.KHR_materials_ior?.ior ?? 1.5, "ior");
   }
-  if (pbr.baseColorTexture) mat.map = getTexture(pbr.baseColorTexture, "color");
+  if (rec.emissiveFactor) mat.emissive = linear(rec.emissiveFactor, "emission");
+  mat.emissiveIntensity = finite(
+    ext.KHR_materials_emissive_strength?.emissiveStrength ?? 1, "emission strength");
+  if (pbr.baseColorTexture) mat.map = texture(pbr.baseColorTexture, THREE.SRGBColorSpace);
   if (pbr.metallicRoughnessTexture) {
-    mat.metalnessMap = getTexture(pbr.metallicRoughnessTexture, "data");
-    mat.roughnessMap = getTexture(pbr.metallicRoughnessTexture, "data");
+    mat.metalnessMap = mat.roughnessMap = texture(pbr.metallicRoughnessTexture, THREE.NoColorSpace);
   }
-  if (record.normalTexture) mat.normalMap = getTexture(record.normalTexture, "data");
-  if (record.emissiveTexture) {
-    mat.emissiveMap = getTexture(record.emissiveTexture, "color");
-    // glTF uses white when emission comes exclusively from its texture.
-    if (!emission) mat.emissive.setRGB(1, 1, 1, THREE.LinearSRGBColorSpace);
-  }
+  if (rec.normalTexture) mat.normalMap = texture(rec.normalTexture, THREE.NoColorSpace);
+  if (rec.emissiveTexture) mat.emissiveMap = texture(rec.emissiveTexture, THREE.SRGBColorSpace);
+  if (shader) patternShader(mat, shader, kernels);
   return mat;
 }
 
-/**
- * Release a replaced direct scene, including its decoded ImageBitmap memory.
- * Never close a bitmap while a material still references its texture.
- */
-export function disposeDirectThreeScene(root) {
-  if (!root) return;
-  const seen = new Set();
-  root.traverse((o) => {
-    if (!o.isMesh) return;
-    if (o.geometry && !seen.has(o.geometry)) {
-      o.geometry.dispose();
-      seen.add(o.geometry);
-    }
-    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
-      if (!m || seen.has(m)) continue;
-      seen.add(m);
-      for (const slot of ["map", "metalnessMap", "roughnessMap", "normalMap", "emissiveMap"]) {
-        const tex = m[slot];
-        if (tex && !seen.has(tex)) {
-          tex.dispose();
-          seen.add(tex);
-        }
-      }
-      m.dispose();
-    }
-  });
-  for (const tex of root.userData.directTextures?.values() || []) {
-    if (!seen.has(tex)) tex.dispose();
+// ---- the resources -------------------------------------------------------------
+
+const decodeBitmap = (blob) => createImageBitmap(blob, {
+  // the texture's colour space, not the decoder, says how to read a texel
+  colorSpaceConversion: "none", premultiplyAlpha: "none", imageOrientation: "none",
+});
+
+function readGeometry(rec, data, id) {
+  const view = (Type, offset, count) => {
+    const bytes = count * Type.BYTES_PER_ELEMENT;
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(count) || offset < 0 || count < 0
+        || offset % 4 || offset + bytes > data.byteLength) fail(`invalid buffer range on ${id}`);
+    // a copy, so that one small part does not keep the whole snapshot alive
+    return new Type(data.buffer.slice(data.byteOffset + offset, data.byteOffset + offset + bytes));
+  };
+  const geometry = new THREE.BufferGeometry();
+  for (const { name, size, offset } of rec.attributes) {
+    if (!GL_ATTRIBUTES[size]) fail(`invalid attribute ${name} on ${id}`);
+    geometry.setAttribute(name,
+      new THREE.BufferAttribute(view(Float32Array, offset, size * rec.vertices), size));
   }
-  for (const bitmap of root.userData.directBitmaps || []) bitmap.close?.();
+  const index = view(Uint32Array, rec.index, rec.indices);
+  if (index.some((i) => i >= rec.vertices)) fail(`invalid index in ${id}`);
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  let end = 0;
+  for (const g of rec.groups) {
+    if (g.start !== end || g.count % 3) fail(`invalid material group on ${id}`);
+    end += g.count;
+    geometry.addGroup(g.start, g.count, g.material);
+  }
+  if (end !== rec.indices) fail(`incomplete material groups on ${id}`);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
-/**
- * @param {{manifest:object,positions:Float32Array,indices:Uint32Array,
- *          uvs:Float32Array,textureBytes:Uint8Array}} data
- * @param {{decodeImage?:(blob:Blob)=>Promise<ImageBitmap>}} options
- * @returns {Promise<{root:THREE.Group,partMeshes:Map<string,THREE.Mesh[]>,bytes:number}>}
- */
-export async function buildDirectThreeScene(data, options = {}) {
-  const { manifest, positions, indices, uvs, textureBytes } = data || {};
-  if (manifest?.aitna_three !== 2 || !Array.isArray(manifest.parts)
-      || !Array.isArray(manifest.textures)) {
-    throw new Error("three: unsupported scene manifest");
+const DISPOSE = {
+  geometries: (g) => g.dispose(),
+  materials: (m) => m.dispose(),
+  images: (i) => i.close?.(),
+  textures: (t) => t.dispose(),
+};
+const emptyStore = () => Object.fromEntries(Object.keys(DISPOSE).map((k) => [k, new Map()]));
+
+/** The model of the direct viewport, and the resources that it shares with the next. */
+export class DirectScene {
+  #live = emptyStore();
+  #decode;
+
+  constructor({ decodeImage = decodeBitmap } = {}) {
+    this.#decode = decodeImage;
   }
-  if (!(positions instanceof Float32Array) || !(indices instanceof Uint32Array)
-      || !(uvs instanceof Float32Array) || !(textureBytes instanceof Uint8Array)
-      || positions.length % 3 !== 0) {
-    throw new Error("three: malformed geometry or texture buffers");
+
+  /** The keys that a snapshot can leave out: the geometries and images on screen. */
+  known() {
+    return [...this.#live.geometries.keys(), ...this.#live.images.keys()];
   }
-  const layers = manifest.uv_layers;
-  const totalVertices = positions.length / 3;
-  if (!Number.isSafeInteger(layers) || layers < 1 || layers > 4
-      || uvs.length !== layers * totalVertices * 2) {
-    throw new Error("three: invalid UV layer layout");
-  }
-  const root = new THREE.Group();
-  root.userData.directThree = true;
-  root.userData.directBitmaps = [];
-  const partMeshes = new Map();
-  try {
-    // Retain the raw texel transfer semantics of glTF's ImageBitmapLoader:
-    // shader texture color spaces, not the browser decoder, determine decoding.
-    const decoder = options.decodeImage || ((blob) => createImageBitmap(blob, {
-      colorSpaceConversion: "none", premultiplyAlpha: "none", imageOrientation: "none",
-    }));
-    const bitmaps = [];
-    for (const tex of manifest.textures) {
-      validRange(tex.offset, tex.length, textureBytes.length, "image");
-      if (!["image/png", "image/jpeg"].includes(tex.mime) || tex.length === 0) {
-        throw new Error("three: unsupported image payload");
-      }
-      if (![0, 1, 2, 3].includes(tex.sampler)) {
-        throw new Error("three: unsupported image sampler");
-      }
-      const blob = new Blob(
-        [textureBytes.subarray(tex.offset, tex.offset + tex.length)],
-        { type: tex.mime },
-      );
-      const bitmap = await decoder(blob);
-      if (!bitmap || !(bitmap.width > 0) || !(bitmap.height > 0)) {
-        throw new Error("three: failed to decode image");
-      }
-      root.userData.directBitmaps.push(bitmap);
-      bitmaps.push(bitmap);
-    }
-    const textureCache = new Map();
-    const getTexture = (info, colorKind) => {
-      const index = info?.index;
-      const channel = info?.texCoord ?? 0;
-      if (!Number.isSafeInteger(index) || index < 0 || index >= bitmaps.length
-          || !Number.isSafeInteger(channel) || channel < 0 || channel >= layers
-          || info.extensions?.KHR_texture_transform) {
-        throw new Error("three: unsupported texture reference or UV set");
-      }
-      const key = index + "/" + channel + "/" + colorKind;
-      let texture = textureCache.get(key);
-      if (!texture) {
-        const spec = manifest.textures[index];
-        texture = new THREE.Texture(bitmaps[index]);
-        texture.flipY = false; // GLB UV convention is already in the payload.
-        texture.channel = channel;
-        texture.colorSpace = colorKind === "color" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        texture.wrapS = texture.wrapT = spec.sampler % 2
-          ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-        texture.magFilter = spec.sampler >= 2 ? THREE.NearestFilter : THREE.LinearFilter;
-        texture.needsUpdate = true;
-        textureCache.set(key, texture);
-      }
-      return texture;
+
+  /**
+   * Build the scene of a snapshot. The model on screen does not change: call
+   * `commit` to take the new one, or `abandon` to drop it.
+   *
+   * @param {{manifest: object, data: Uint8Array}} snapshot
+   */
+  async build({ manifest, data } = {}) {
+    if (manifest?.aitna_three !== VERSION || !Array.isArray(manifest.parts)
+        || !(data instanceof Uint8Array)) fail("unsupported scene manifest");
+    const live = this.#live;
+    const next = emptyStore();
+    // Take a resource by key: from this scene, from the one on screen, or new.
+    const take = (kind, key, make) => {
+      const have = next[kind].get(key) ?? live[kind].get(key) ?? make();
+      next[kind].set(key, have);
+      return have;
     };
-    // Keep shared texture references reachable for disposal even if an
-    // exception occurs partway through material/geometry construction.
-    root.userData.directTextures = textureCache;
-    const seen = new Set();
-    for (const part of manifest.parts) {
-      if (typeof part.id !== "string" || seen.has(part.id)) {
-        throw new Error("three: duplicate or invalid part ID");
-      }
-      seen.add(part.id);
-      validRange(part.vertex_offset, part.vertex_count, totalVertices, "vertex");
-      validRange(part.index_offset, part.index_count, indices.length, "index");
-      if (part.index_count % 3 !== 0 || !Array.isArray(part.materials)
-          || part.materials.length === 0 || !Array.isArray(part.groups)) {
-        throw new Error("three: malformed part " + part.id);
-      }
-      const vertexArray = positions.subarray(
-        part.vertex_offset * 3, (part.vertex_offset + part.vertex_count) * 3,
-      );
-      const indexArray = indices.subarray(
-        part.index_offset, part.index_offset + part.index_count,
-      );
-      for (const v of vertexArray) finite(v, "vertex");
-      for (const i of indexArray) {
-        if (i >= part.vertex_count) throw new Error("three: invalid index in " + part.id);
-      }
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", new THREE.BufferAttribute(vertexArray, 3));
-      geometry.setIndex(new THREE.BufferAttribute(indexArray, 1));
-      for (let layer = 0; layer < layers; layer++) {
-        const off = (layer * totalVertices + part.vertex_offset) * 2;
-        const attribute = new THREE.BufferAttribute(uvs.subarray(
-          off, off + part.vertex_count * 2,
-        ), 2);
-        geometry.setAttribute(layer === 0 ? "uv" : "uv" + layer, attribute);
-      }
-      let total = 0;
-      for (const group of part.groups) {
-        validRange(group.start, group.count, part.index_count, "group");
-        if (!Number.isSafeInteger(group.material) || group.material < 0
-            || group.material >= part.materials.length || group.count % 3 !== 0
-            || group.start !== total) {
-          throw new Error("three: invalid material group on " + part.id);
+    const built = { root: new THREE.Group(), partMeshes: new Map(), next, bytes: data.byteLength };
+    built.root.userData.directThree = true;
+    try {
+      const images = await Promise.all(manifest.textures.map(async (t) => {
+        const have = live.images.get(t.key);
+        if (have) return have;
+        if (!["image/png", "image/jpeg"].includes(t.mime) || !(t.length > 0)
+            || t.offset + t.length > data.byteLength) fail("invalid image");
+        return this.#decode(new Blob([data.subarray(t.offset, t.offset + t.length)],
+          { type: t.mime }));
+      }));
+      manifest.textures.forEach((t, i) => {
+        // two records of one image decode it twice, and one of the two serves
+        if (take("images", t.key, () => images[i]) !== images[i]) images[i].close?.();
+      });
+      const texture = (info, colorSpace) => {
+        const rec = manifest.textures[info.index];
+        const channel = info.texCoord ?? 0;
+        if (!rec || channel > 3 || info.extensions) fail("unsupported texture reference");
+        return take("textures", [rec.key, rec.sampler, channel, colorSpace].join("/"), () => {
+          const tex = new THREE.Texture(next.images.get(rec.key));
+          tex.flipY = false;               // the UVs are glTF's: V runs down the image
+          tex.channel = channel;
+          tex.colorSpace = colorSpace;
+          // the four samplers of the GLB writer (`build_glb`)
+          tex.wrapS = tex.wrapT = rec.sampler % 2 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+          tex.magFilter = rec.sampler >= 2 ? THREE.NearestFilter : THREE.LinearFilter;
+          tex.needsUpdate = true;
+          return tex;
+        });
+      };
+      const material = (name) => {
+        const rec = manifest.materials[name] ?? { pbr: {
+          pbrMetallicRoughness: { baseColorFactor: [0.72, 0.72, 0.74, 1], metallicFactor: 0,
+            roughnessFactor: 0.85 } } };
+        // An index in the record names a texture of THIS manifest, so the key holds
+        // the keys of the textures too.
+        const text = JSON.stringify([name, rec, JSON.stringify(rec).includes('"index"')
+          ? manifest.textures.map((t) => t.key) : null]);
+        const mat = take("materials", text,
+          () => standardMaterial(name ?? "aitna_default", rec, texture, manifest.kernels));
+        // a material from the last scene brings its textures
+        for (const slot of ["map", "metalnessMap", "roughnessMap", "normalMap", "emissiveMap"]) {
+          for (const [k, t] of live.textures) if (mat[slot] === t) next.textures.set(k, t);
         }
-        geometry.addGroup(group.start, group.count, group.material);
-        total += group.count;
+        return mat;
+      };
+      const seen = new Set();
+      for (const part of manifest.parts) {
+        if (typeof part.id !== "string" || seen.has(part.id)) fail("duplicate or invalid part id");
+        seen.add(part.id);
+        const geometry = take("geometries", part.geometry.key, () => (part.geometry.attributes
+          ? readGeometry(part.geometry, data, part.id) : fail(`missing geometry of ${part.id}`)));
+        const materials = part.materials.map((name, i) => (
+          geometry.groups.some((g) => g.materialIndex === i) ? material(name) : null));
+        if (geometry.groups.some((g) => !materials[g.materialIndex])) {
+          fail(`invalid material group on ${part.id}`);
+        }
+        // Three.js compiles each entry of the list, and a slot with no triangle has no
+        // material: another one takes its place, which nothing draws.
+        const any = materials.find(Boolean);
+        const mesh = new THREE.Mesh(geometry,
+          materials.length === 1 ? any : materials.map((m) => m ?? any));
+        mesh.name = part.name;
+        mesh.matrixAutoUpdate = false;     // the pose engine owns the matrices
+        mesh.userData.partId = part.id;
+        mesh.userData.partName = part.id.replaceAll("::", "__");
+        built.root.add(mesh);
+        const list = built.partMeshes.get(mesh.userData.partName) ?? [];
+        list.push(mesh);
+        built.partMeshes.set(mesh.userData.partName, list);
       }
-      if (total !== part.index_count) {
-        throw new Error("three: incomplete material groups on " + part.id);
-      }
-      geometry.computeVertexNormals();
-      geometry.computeBoundingBox();
-      geometry.computeBoundingSphere();
-      const materials = part.materials.map((mat) => materialsFromGltf(mat, getTexture));
-      const mesh = new THREE.Mesh(geometry, materials.length === 1 ? materials[0] : materials);
-      mesh.name = part.name || part.id;
-      mesh.matrixAutoUpdate = false;
-      mesh.userData.partId = part.id;
-      mesh.userData.partName = part.name || part.id.replaceAll("::", "__");
-      root.add(mesh);
-      const key = mesh.userData.partName;
-      if (!partMeshes.has(key)) partMeshes.set(key, []);
-      partMeshes.get(key).push(mesh);
+      built.reused = built.root.children.filter((m) => (
+        live.geometries.has(manifest.parts.find((p) => p.id === m.userData.partId).geometry.key))).length;
+      built.fresh = [...next.materials].some(([k]) => !live.materials.has(k));
+      return built;
+    } catch (error) {
+      this.abandon(built);
+      throw error;
     }
-    return {
-      root, partMeshes,
-      bytes: positions.byteLength + indices.byteLength + uvs.byteLength + textureBytes.byteLength,
-    };
-  } catch (error) {
-    disposeDirectThreeScene(root);
-    throw error;
+  }
+
+  /** Take `built` as the model on screen, and release what it does not use. */
+  commit(built) {
+    const old = this.#live;
+    this.#live = built.next;
+    release(old, built.next);
+  }
+
+  /** Release what `built` made, and keep the model on screen. */
+  abandon(built) {
+    release(built.next, this.#live);
+  }
+
+  /** Release every resource. The viewport shows another model. */
+  clear() {
+    this.commit({ next: emptyStore() });
+  }
+}
+
+function release(from, keep) {
+  for (const [kind, free] of Object.entries(DISPOSE)) {
+    for (const [key, r] of from[kind]) if (keep[kind].get(key) !== r) free(r);
   }
 }

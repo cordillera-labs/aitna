@@ -141,72 +141,33 @@ check("the compile-loop exports are present",
     synth.shape === "s" && synth.candidates.some((c) => c.kind === "planar" && c.tris.length), JSON.stringify(synth));
 }
 
-// Direct three target: the same Wasm BuildSession emits a scene manifest and
-// raw native Z-up vertex/index data, with no GLB writer or GLTFLoader involved.
-{
-  const src = "mini = shape {\n  part block = cube(1)\n}\n";
-  const session = new BuildSession(src, "mini.aitna", "{}", "{}");
-  const out = session.realize_three();
-  const manifest = JSON.parse(out.manifest());
-  const vertices = out.positions();
-  const indices = out.indices();
-  const uvs = out.uvs();
-  const textureBytes = out.texture_bytes();
-  check("three: a compiled session emits a versioned scene with part IDs",
-    manifest.aitna_three === 2 && manifest.parts.length === 1
-    && typeof manifest.parts[0].id === "string");
-  check("three: native buffers are nonempty and consistently laid out",
-    vertices instanceof Float32Array && indices instanceof Uint32Array
-    && vertices.length % 3 === 0 && indices.length % 3 === 0
-    && manifest.parts[0].vertex_count === vertices.length / 3
-    && manifest.parts[0].index_count === indices.length
-    && uvs.length === vertices.length / 3 * 2 * manifest.uv_layers
-    && textureBytes.length === 0);
-  out.free();
-  session.free();
-}
-
-
-// Procedural surfaces, including SOLID surface atlases, must travel through
-// the same rasterizer used by GLB, not a second hand-written texture evaluator.
+// The direct viewport: a session gives typed arrays and a manifest, and no GLB. A pattern
+// is a shader; with `shaders` false it is the raster of the GLB, to the byte.
 {
   const name = "tex_patterns_probe.aitna";
   const src = readFileSync(join(ROOT, "aitna", "eval", "programs", name), "utf8");
   const session = new BuildSession(src, name, "{}", "{}");
-  const out = session.realize_three();
-  const manifest = JSON.parse(out.manifest());
-  const textureBytes = out.texture_bytes();
-  const uv = out.uvs();
-  const anyMap = manifest.parts.some((p) => p.materials.some(
-    (m) => m.pbrMetallicRoughness?.baseColorTexture?.index !== undefined));
-  check("three textures: procedural patterns generate real baked image records",
-    manifest.aitna_three === 2 && manifest.textures.length > 0
-    && textureBytes.length > 8 && anyMap);
-  check("three textures: native UVs cover every expanded mesh vertex",
-    uv.length === out.positions().length / 3 * 2 * manifest.uv_layers);
-  check("three textures: embedded raster starts with PNG signature",
-    Array.from(textureBytes.slice(0, 8)).join(",") === "137,80,78,71,13,10,26,10");
-  // Rasters for the direct scene are byte-for-byte those of the existing
-  // GLB target. There is no competing implementation of Aitna's texture laws.
+  const snapshot = (stage, known, shaders) => {
+    const out = session.realize_three(stage, 256, JSON.stringify(known), shaders);
+    const s = { manifest: JSON.parse(out.manifest()), data: out.data() };
+    out.free();
+    return s;
+  };
+  const drawn = snapshot("rest", [], true);
+  check("three: the first stage draws each pattern, with no raster to wait for",
+    drawn.manifest.aitna_three === 3 && drawn.manifest.textures.length === 0
+    && drawn.manifest.review.omits.length === 0
+    && Object.values(drawn.manifest.materials).some((m) => m.shader));
+  const keys = drawn.manifest.parts.map((p) => p.geometry.key);
+  check("three: a snapshot sends no byte of what the caller has",
+    snapshot("full", keys, true).data.length === 0);
+  const baked = snapshot("full", [], false);
   const glb = realize_glb(src, name, "");
-  const glbBytes = glb.glb();
-  const view = new DataView(glbBytes.buffer, glbBytes.byteOffset, glbBytes.byteLength);
-  const jsonLength = view.getUint32(12, true);
-  const gltf = JSON.parse(new TextDecoder().decode(glbBytes.subarray(20, 20 + jsonLength)));
-  const binaryStart = 20 + jsonLength + 8;
-  const embedded = (gltf.images || []).map((img) => {
-    const v = gltf.bufferViews[img.bufferView];
-    const start = binaryStart + (v.byteOffset || 0);
-    return glbBytes.subarray(start, start + v.byteLength);
-  });
-  const parity = manifest.textures.every((t) => {
-    const image = textureBytes.subarray(t.offset, t.offset + t.length);
-    return embedded.some((b) => Buffer.from(b).equals(Buffer.from(image)));
-  });
-  check("three textures: exported rasters equal the GLB target's images",
-    parity && manifest.textures.length > 0);
+  const bytes = Buffer.from(glb.glb());
+  check("three: a bake is the raster of the GLB",
+    baked.manifest.textures.length > 0 && baked.manifest.textures.every((t) => (
+      bytes.includes(baked.data.subarray(t.offset, t.offset + t.length)))));
   glb.free();
-  out.free();
   session.free();
 }
 

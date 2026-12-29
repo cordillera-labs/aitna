@@ -1,7 +1,7 @@
 # Direct Three.js realization target — live browser scenes without the GLB round-trip
 
 **Date:** 2026-11-10  
-**Status:** PROPOSED / UNRATIFIED — engineering design and phased implementation plan, no implementation in this branch.  
+**Status:** UNRATIFIED. Phases 0 to 2 are BUILT on the draft PR, behind a setting that is off (§9 says what differs from the plan). Phases 3 and 4 are not built.  
 **Scope:** Add a first-class `three` realization target alongside `bpy` and configurable `glb` export, initially for the static browser IDE. Preserve the Typed IR contract, existing GLB exporter, and Blender backend.  
 **Retirement:** Ratify actual choices in `DECISIONS.md`; park deliberate omissions in `DEFERRED.md`; move this plan to `agent-plans/completed/` after the accepted phases ship.
 
@@ -216,3 +216,49 @@ Suggested starting sequence for the implementing agent:
 **Questions for review, not assumed decisions:** (a) should the direct adapter transport be an owned binary schema from day one or a JSON-metadata + transferable-buffer envelope first? (b) what is the right public target-selection CLI spelling that avoids the existing GLB profile `--target`? (c) which exact first GPU-native field/deformation fixture demonstrates an advantage without altering Aitna semantics? (d) how much cross-branch GPU resource identity should be designed into Phase 1 versus added in Phase 2/4?
 
 This plan seeks a fast, testable path to direct Three.js today while preserving the option of fully GPU-resident procedural scenes and native rendering tomorrow.
+
+## 9. What is built (2026-12-29)
+
+| Part | File |
+| --- | --- |
+| The one vertex packer of the GLB writer and the direct viewport | `rust/aitna-wasm/src/realize/pack.rs` |
+| The snapshot: a manifest, and the bytes of the resources that the caller does not have | `rust/aitna-wasm/src/realize/three.rs` |
+| A texture tree as a fragment shader | `rust/aitna-core/src/shader.rs`, `pattern.glsl` |
+| The scene and its resources | `ide/src/three-target.js` |
+
+**The definition stays in Rust.** `texbake.rs` defines each kernel, and `pattern.glsl` is its twin.
+A Rust test writes the values of `texbake` at fixed points to `ide/test/shader/kernels.json`, and a
+browser test evaluates the GLSL at the same points. The tolerance is 0.25/255 in linear RGB. The
+largest difference over 46 cases is 2.6e-4.
+
+**No picture is a guess.** These take the bake of the GLB writer: an image leaf, a decal, a flow
+trace, a tree that the export reports (`W-TEX-UNITS`, `W-TEX-SPACE`, `W-TEX-TREE`), more than 12
+leaves, and a part with more than 32 768 cells of a pattern (`shader::fits`). A slot takes the bake as
+a whole. If the driver refuses a shader, each slot does.
+
+**A number compiles no shader.** The text depends on the shape of the tree, and each number is a
+uniform. The corpus has at most four shapes in one asset.
+
+**A key names a content.** Phase 2 needs no delta protocol: the viewport sends the keys that it has,
+and the core leaves those bytes out. A generation that a newer one replaces never becomes visible.
+
+Measured in headless Chromium with a software GPU, from the end of the debounce to the frame of FULL
+quality, on 2f7a688a:
+
+| | GLB viewport | direct viewport |
+| --- | --- | --- |
+| open `night_runner` | 7.0 s | 1.0 s |
+| open `sensor_tower` | 10.4 s | 2.6 s |
+| open `planetary_gearbox` | 4.4 s | 1.1 s |
+| edit one `pitch:` of `night_runner` | 5.8 s | 0.8 s |
+| edit one gear of `planetary_gearbox` | 3.0 s | 0.2 s |
+
+The first frame of a rest build (no texture) is not faster: the GLB assembly was never the cost.
+Not measured: a phone, a real GPU, the shader compile time of a Windows driver (ANGLE on Direct3D).
+
+**Open, for a ruling:**
+
+1. Is the direct viewport the default? It is sharper than the file, because an atlas has at most
+   1024 texels on a side. On `night_runner` the dots of the livery have a clean edge in the viewport and a
+   soft one in the file. The staged preview shows the file.
+2. If not, does the export get the same sharpness (a larger atlas for a fine pattern)?

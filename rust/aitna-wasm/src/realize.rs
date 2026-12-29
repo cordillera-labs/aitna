@@ -47,8 +47,11 @@ use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
 mod mesh_cache;
+mod pack;
 mod session;
+mod three;
 pub use session::BuildSession;
+pub use three::ThreeSceneOut;
 
 /// One realized part: the export name, the mesh (Y-up f32 positions ready for
 /// the GLB), or the SKIP reason.
@@ -126,375 +129,14 @@ impl RealizeOut {
             self.review = review.to_string();
         }
     }
-}
 
-/// A direct Three.js scene snapshot. It uses the existing resolved material
-/// bakes, but never writes a GLB or reparses exported geometry.
-#[wasm_bindgen]
-pub struct ThreeSceneOut {
-    manifest: String,
-    positions: Vec<f32>,
-    indices: Vec<u32>,
-    /// UV layers are packed as [layer0 for all vertices, layer1 for all ...].
-    uvs: Vec<f32>,
-    /// Concatenated PNG/JPEG images from the material raster bank.
-    texture_bytes: Vec<u8>,
-}
-
-#[wasm_bindgen]
-impl ThreeSceneOut {
-    pub fn manifest(&self) -> String {
-        self.manifest.clone()
+    /// The text of a refusal: the `error` of the review.
+    fn refusal(&self) -> String {
+        serde_json::from_str::<serde_json::Value>(&self.review)
+            .ok()
+            .and_then(|r| r["error"].as_str().map(str::to_string))
+            .unwrap_or_else(|| "the realizer refused this build".into())
     }
-
-    /// Native Aitna Z-up positions, not glTF Y-up coordinates.
-    pub fn positions(&self) -> Vec<f32> {
-        self.positions.clone()
-    }
-
-    /// Part-local indices into each part's own position range.
-    pub fn indices(&self) -> Vec<u32> {
-        self.indices.clone()
-    }
-
-    /// Two UV components per vertex per layer (layer 0 = uv).
-    pub fn uvs(&self) -> Vec<f32> {
-        self.uvs.clone()
-    }
-
-    /// Image bytes with offsets and MIME types defined by the manifest.
-    pub fn texture_bytes(&self) -> Vec<u8> {
-        self.texture_bytes.clone()
-    }
-}
-
-/// Whether a material actually samples TEXCOORDs, independent of whether its
-/// slot contains a raw TextureDef (a constant tree may need no texture).
-fn three_material_textured(mat: &serde_json::Value) -> bool {
-    let pbr = &mat["pbrMetallicRoughness"];
-    [
-        &pbr["baseColorTexture"],
-        &pbr["metallicRoughnessTexture"],
-        &mat["normalTexture"],
-        &mat["emissiveTexture"],
-    ]
-    .iter()
-    .any(|t| t.get("index").is_some())
-}
-
-/// Direct live-scene lowering. This calls the SAME GLB material rasterizer,
-/// solid atlas planner, and UV samplers, but emits no glTF container or scene.
-/// The material records are familiar glTF PBR fields; they are *data* used by
-/// the Three.js adapter, not an intermediate GLB document.
-fn build_three_scene(
-    shape: &str,
-    real: &Realized,
-    base_dir: Option<&Path>,
-) -> Result<ThreeSceneOut, String> {
-    use aitna_core::texbake;
-
-    let solid = solid_bakes(&real.parts, base_dir, None);
-    let unit = uv_units(&real.parts);
-    let mut bank = TexBank::default();
-    let mut image_bytes = Vec::new();
-    let mut views = Vec::new();
-    let mut sets = MetricSets::default();
-    let mut material_cache: HashMap<String, serde_json::Value> = HashMap::new();
-    let mut per_part_materials = Vec::with_capacity(real.parts.len());
-
-    // Resolve the material bank first. A material can register a metric/strip
-    // UV set, so all UV layer addresses must be known before packing geometry.
-    for part in &real.parts {
-        let mut materials = Vec::new();
-        if part.mesh.is_some() {
-            if let Some(pm) = &part.mats {
-                if pm.slots.is_empty() {
-                    return Err(format!("three: empty material slots on {}", part.part_id));
-                }
-                for slot in &pm.slots {
-                    if slot.tex.iter().any(|(key, value)| {
-                        (key == "normal" || key == "emission") && texbake::is_tree(value)
-                    }) {
-                        return Err(format!(
-                            "three: composed normal/emission tree unsupported on {}",
-                            part.part_id
-                        ));
-                    }
-                    if let Some(cached) = material_cache.get(&slot.name) {
-                        materials.push(cached.clone());
-                    } else {
-                        let mat = gltf_material(
-                            slot,
-                            &mut bank,
-                            &mut image_bytes,
-                            &mut views,
-                            base_dir,
-                            &profile::GENERIC,
-                            None,
-                            &mut sets,
-                            solid.get(&slot.name),
-                            unit.get(&slot.name).copied().unwrap_or(1.0),
-                        );
-                        material_cache.insert(slot.name.clone(), mat.clone());
-                        materials.push(mat);
-                    }
-                }
-            } else {
-                materials.push(serde_json::json!({
-                    "name":"aitna_default",
-                    "pbrMetallicRoughness":{
-                        "baseColorFactor":[0.72,0.72,0.74,1.0],
-                        "metallicFactor":0.0,
-                        "roughnessFactor":0.85
-                    }
-                }));
-            }
-        }
-        per_part_materials.push(materials);
-    }
-
-    // THREE.MeshStandardMaterial supports uv/uv1/uv2/uv3. Refuse a scene that
-    // needs more layers instead of assigning the wrong coordinate source.
-    if sets.tiles.len() > 3 {
-        return Err("three: this material needs more than four UV sets".into());
-    }
-    let n_layers = sets.tiles.len() + 1;
-    let mut uv_layers: Vec<Vec<f32>> = (0..n_layers).map(|_| Vec::new()).collect();
-    let mut positions = Vec::new();
-    let mut indices = Vec::new();
-    let mut parts = Vec::new();
-
-    for (pi, part) in real.parts.iter().enumerate() {
-        let Some(mesh) = &part.mesh else {
-            continue;
-        };
-        if mesh
-            .pos
-            .iter()
-            .flatten()
-            .any(|v| !v.is_finite() || (*v as f32).is_infinite())
-        {
-            return Err(format!("three: non-finite vertex in {}", part.part_id));
-        }
-        let pm = part.mats.as_ref();
-        let materials = &per_part_materials[pi];
-        let textured = materials.iter().any(three_material_textured);
-        let vertex_offset = positions.len() / 3;
-        let index_offset = indices.len();
-        let slot_count = materials.len();
-        let mut groups = Vec::new();
-
-        // As in GLB, a textured part expands vertices by triangle corner;
-        // box/chart UV seams cannot be represented by one UV per mesh vertex.
-        let tex_space = if textured { mesh.texture_space() } else { None };
-        let (tex_pos, tex_tris): (&[[f64; 3]], &[[u32; 3]]) = match &tex_space {
-            Some((p, t)) => (p, t),
-            None => (&mesh.pos, &mesh.tris),
-        };
-        let box_uv = if textured {
-            texbake::box_uv(tex_pos, tex_tris)
-        } else {
-            Vec::new()
-        };
-        let generated_uv = if textured {
-            texbake::generated_uv(tex_pos, tex_tris)
-        } else {
-            Vec::new()
-        };
-        let metric_uv = if textured && n_layers > 1 {
-            texbake::metric_box_uv(tex_pos, tex_tris)
-        } else {
-            Vec::new()
-        };
-        let chart = pm
-            .map(|m| &m.uv)
-            .filter(|uv| uv.len() == 3 * mesh.tris.len());
-
-        if !textured {
-            for p in &mesh.pos {
-                positions.extend(p.iter().map(|v| *v as f32));
-            }
-            for layer in &mut uv_layers {
-                layer.resize(layer.len() + mesh.pos.len() * 2, 0.0);
-            }
-        }
-
-        for si in 0..slot_count {
-            let start = indices.len() - index_offset;
-            let slot = pm.and_then(|p| p.slots.get(si));
-            let decal_uv = pm.and_then(|p| p.slot_uv.get(&si));
-            if decal_uv.is_some_and(|d| d.len() != mesh.tris.len() * 3) {
-                return Err(format!("three: malformed decal UV on {}", part.part_id));
-            }
-            let decal_layers: Vec<texbake::DecalLayer<'_>> = slot
-                .map(|s| {
-                    s.decal
-                        .iter()
-                        .map(|d| {
-                            let (o, tu, tv) = d.frame();
-                            texbake::DecalLayer {
-                                is_disc: d.kind == "disc",
-                                hw: d.hw,
-                                hh: d.hh,
-                                o,
-                                tu,
-                                tv,
-                                color: d.color,
-                                pattern: None,
-                                image: None,
-                            }
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let decal_frame = (!decal_layers.is_empty()).then(|| {
-                texbake::decal_stack_frame(&decal_layers, aitna_core::finish::DECAL_MARGIN)
-            });
-            let atlas = slot.and_then(|s| solid.get(&s.name));
-            for (ti, tri) in mesh.tris.iter().enumerate() {
-                let tri_slot = pm.and_then(|m| m.tri_slot.get(ti)).copied().unwrap_or(0) as usize;
-                if tri_slot >= slot_count {
-                    return Err(format!("three: invalid material slot on {}", part.part_id));
-                }
-                if tri_slot != si {
-                    continue;
-                }
-                if tri.iter().any(|i| *i as usize >= mesh.pos.len()) {
-                    return Err(format!("three: invalid triangle index on {}", part.part_id));
-                }
-                let corners = tex_tris[ti].map(|i| tex_pos[i as usize]);
-                let e1 = [
-                    corners[1][0] - corners[0][0],
-                    corners[1][1] - corners[0][1],
-                    corners[1][2] - corners[0][2],
-                ];
-                let e2 = [
-                    corners[2][0] - corners[0][0],
-                    corners[2][1] - corners[0][1],
-                    corners[2][2] - corners[0][2],
-                ];
-                let normal = [
-                    e1[1] * e2[2] - e1[2] * e2[1],
-                    e1[2] * e2[0] - e1[0] * e2[2],
-                    e1[0] * e2[1] - e1[1] * e2[0],
-                ];
-                for (k, index) in tri.iter().enumerate() {
-                    if textured {
-                        positions.extend(mesh.pos[*index as usize].iter().map(|v| *v as f32));
-                        indices.push((positions.len() / 3 - vertex_offset - 1) as u32);
-
-                        let base = if let Some(ai) = atlas.and_then(|a| a.index.get(&(pi, ti))) {
-                            let a = atlas.expect("indexed atlas has a bake");
-                            a.atlas
-                                .as_ref()
-                                .expect("indexed atlas has a layout")
-                                .corner_uv[*ai][k]
-                        } else {
-                            let coord = if let (Some(d), Some(frame)) = (decal_uv, &decal_frame) {
-                                texbake::normalize_decal_uv(
-                                    d[3 * ti + k],
-                                    decal_layers.last().expect("decal frame has a layer"),
-                                    frame,
-                                )
-                            } else if decal_uv.is_none()
-                                && slot.is_some_and(|s| s.uv_mode == "chart")
-                                && chart.is_some()
-                            {
-                                chart.expect("checked chart")[3 * ti + k]
-                            } else if decal_uv.is_none()
-                                && slot.is_some_and(|s| s.uv_mode == "generated")
-                            {
-                                generated_uv[3 * ti + k]
-                            } else {
-                                box_uv[3 * ti + k]
-                            };
-                            [coord[0], 1.0 - coord[1]]
-                        };
-                        uv_layers[0].extend_from_slice(&[base[0] as f32, base[1] as f32]);
-                        for (layer, kind) in sets.tiles.iter().enumerate() {
-                            let coord = match *kind {
-                                UvSet::Tile(tile) => {
-                                    let m = metric_uv[3 * ti + k];
-                                    [m[0] / tile, 1.0 - m[1] / tile]
-                                }
-                                UvSet::Strip(scale) => {
-                                    let dir = texbake::strip_dir(normal);
-                                    texbake::strip_uv(corners[k], dir, scale)
-                                }
-                            };
-                            uv_layers[layer + 1]
-                                .extend_from_slice(&[coord[0] as f32, coord[1] as f32]);
-                        }
-                    } else {
-                        indices.push(*index);
-                    }
-                }
-            }
-            let count = indices.len() - index_offset - start;
-            if count > 0 {
-                groups.push(serde_json::json!({
-                    "start":start, "count":count, "material":si
-                }));
-            }
-        }
-        parts.push(serde_json::json!({
-            "id":part.part_id,
-            "name":part.name,
-            "owner":part.owner,
-            "vertex_offset":vertex_offset,
-            "vertex_count":positions.len() / 3 - vertex_offset,
-            "index_offset":index_offset,
-            "index_count":indices.len() - index_offset,
-            "groups":groups,
-            "materials":materials,
-        }));
-    }
-
-    let n_vertices = positions.len() / 3;
-    if uv_layers.iter().any(|layer| layer.len() != n_vertices * 2) {
-        return Err("three: UV layout length mismatch".into());
-    }
-    let uv_data = uv_layers.into_iter().flatten().collect::<Vec<_>>();
-
-    // The bank holds raw images only. Offset/length refer to the image blob;
-    // material textures reference the same texture index as the bank.
-    let texture_records = bank
-        .textures
-        .iter()
-        .map(|t| {
-            let image = &bank.images[t["source"].as_u64().unwrap() as usize];
-            let view = &views[image["bufferView"].as_u64().unwrap() as usize];
-            serde_json::json!({
-                "offset":view["byteOffset"],
-                "length":view["byteLength"],
-                "mime":image["mimeType"],
-                "sampler":t["sampler"],
-            })
-        })
-        .collect::<Vec<_>>();
-
-    let manifest = serde_json::json!({
-        "aitna_three":2,
-        "shape":shape,
-        "parts":parts,
-        "uv_layers":n_layers,
-        "textures":texture_records,
-        "review_parts":real.review_parts,
-        "finish_notes":real.finish_notes,
-        "advisories": {
-            "decode":sets.decode_slots,
-            "tree":sets.tree_notes,
-            "mixed_space":sets.mixed_space_slots,
-            "units":sets.tex_units_slots,
-        },
-    });
-    Ok(ThreeSceneOut {
-        manifest: manifest.to_string(),
-        positions,
-        indices,
-        uvs: uv_data,
-        texture_bytes: image_bytes,
-    })
 }
 
 /// Run one public realize entry under a stage recorder, and put the record on
@@ -807,7 +449,7 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    let real = realize_parts(&ir, body, src, base_dir, aitna_core::realize::realize_part);
+    let real = realize_parts(&ir, body, src, base_dir, realize_shaded);
     let anim = bake_animation(
         name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs, keys,
     );
@@ -904,12 +546,26 @@ struct Realized {
     review_parts: Vec<serde_json::Value>,
 }
 
-/// How a build gets the mesh of one part: [`aitna_core::realize::realize_part`], or
+/// How a build gets the mesh of one part: [`realize_shaded`], or
 /// the same function through the cache of the session ([`mesh_cache`]).
-type RealizePart = fn(
-    &serde_json::Value,
-    &[aitna_core::geo::Curve],
-) -> Result<Option<aitna_core::realize::Mesh>, String>;
+type RealizePart =
+    fn(&serde_json::Value, &[aitna_core::geo::Curve]) -> Result<Option<Shaded>, String>;
+
+/// A mesh, with the shading normal at each corner of each triangle
+/// ([`aitna_core::shade::corner_normals`], a function of the mesh alone).
+type Shaded = (Mesh, Vec<[[f64; 3]; 3]>);
+
+/// [`aitna_core::realize::realize_part`], and the normals of the mesh.
+fn realize_shaded(
+    geo: &serde_json::Value,
+    curves: &[aitna_core::geo::Curve],
+) -> Result<Option<Shaded>, String> {
+    let mesh = aitna_core::realize::realize_part(geo, curves)?;
+    Ok(mesh.map(|m| {
+        let normals = aitna_core::shade::corner_normals(&m);
+        (m, normals)
+    }))
+}
 
 /// Realize every part of `ir` and apply its finishes. `body` and `src` are
 /// the entry shape's, for the source spans of a dropped finish.
@@ -952,11 +608,11 @@ fn realize_parts(
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
         match realized {
-            Ok(Some(mesh)) => parts.push(PartOut {
+            Ok(Some((mesh, normals))) => parts.push(PartOut {
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
-                normals: aitna_core::shade::corner_normals(&mesh),
+                normals,
                 mesh: Some(mesh),
                 mats: None,
                 error: None,
@@ -1416,81 +1072,7 @@ fn assemble(
             }));
         }
     }
-    // `uv:triplanar` on an image material: one glTF UV set cannot blend three
-    // projections, so the slot exports as the box unwrap. The reference blends.
-    let mut triplanar = report.triplanar_slots.clone();
-    triplanar.sort();
-    triplanar.dedup();
-    if !triplanar.is_empty() {
-        notes.push(serde_json::json!({
-            "code": "W-UV-TRIPLANAR",
-            "channel": triplanar.join(", "),
-            "message": "uv:triplanar image material(s) export as the box unwrap — \
-                        glTF samples through one UV set, so the blend between the \
-                        three axis projections is lost until a bake to unique UVs \
-                        exists (DEFERRED)",
-        }));
-    }
-    let mut mixed = report.mixed_space_slots.clone();
-    mixed.sort();
-    mixed.dedup();
-    if !mixed.is_empty() {
-        notes.push(serde_json::json!({
-            "code": "W-TEX-SPACE",
-            "channel": mixed.join(", "),
-            "message": "roughness and metallic name different texture spaces (a `pitch:` \
-                        tile and the region, or two tile lengths) but share one packed \
-                        texture, so both bake over the region and the `pitch:` grain is \
-                        not metric there",
-        }));
-    }
-    let mut decode = report.decode_slots.clone();
-    decode.sort();
-    decode.dedup();
-    if !decode.is_empty() {
-        notes.push(serde_json::json!({
-            "code": "W-TEX-DECODE",
-            "channel": decode.join(", "),
-            "message": "an image leaf's decode differs from the one glTF applies to its \
-                        texture slot (sRGB for baseColor and emissive, linear for \
-                        metallicRoughness and normal). The GLB embeds the image bytes \
-                        as they are, so a viewer decodes them with the slot's rule, \
-                        not the leaf's",
-        }));
-    }
-    let mut units = report.tex_units_slots.clone();
-    units.sort();
-    units.dedup();
-    if !units.is_empty() {
-        notes.push(serde_json::json!({
-            "code": "W-TEX-UNITS",
-            "channel": units.join(", "),
-            "message": "a composed texture holds a `pitch:` leaf. The GLB bakes the whole \
-                        tree over the region coordinate TEXCOORD_0 carries, so that leaf \
-                        repeats 1/pitch times across the region, not once per `pitch` \
-                        metres",
-        }));
-    }
-    let mut tree_notes = report.tree_notes.clone();
-    tree_notes.sort();
-    tree_notes.dedup();
-    for (channel, why) in tree_notes {
-        notes.push(serde_json::json!({
-            "code": "W-TEX-TREE",
-            "channel": channel,
-            "message": why,
-        }));
-    }
-    let mut image_notes = report.image_notes.clone();
-    image_notes.sort();
-    image_notes.dedup();
-    for (channel, why) in image_notes {
-        notes.push(serde_json::json!({
-            "code": "W-TEX-IMAGE",
-            "channel": channel,
-            "message": why,
-        }));
-    }
+    notes.extend(texture_notes(&report.sets, &report.triplanar_slots));
     // An export must not ship these by accident: `aitna export glb` refuses, and the
     // IDE asks first (DECISIONS, "An export stops at an image that does not load").
     if !report.failed_images.is_empty() {
@@ -2203,6 +1785,99 @@ impl MetricSets {
         let k = self.set_index(UvSet::Strip(scale));
         serde_json::json!({ "index": index, "texCoord": k })
     }
+}
+
+/// The UV set that the normal map of a glTF material reads, or `None` when it
+/// has no normal map.
+fn normal_tex_coord(mat: &serde_json::Value) -> Option<usize> {
+    let t = mat.get("normalTexture")?;
+    Some(
+        t.get("texCoord")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0) as usize,
+    )
+}
+
+/// The advisories on the textures of an export (`W-TEX-*`, `W-UV-TRIPLANAR`). The direct viewport
+/// gives them too, so a design reads the same in each viewport.
+fn texture_notes(sets: &MetricSets, triplanar: &[String]) -> Vec<serde_json::Value> {
+    let mut notes = Vec::new();
+    // `uv:triplanar` on an image material: one glTF UV set cannot blend three
+    // projections, so the slot exports as the box unwrap. The reference blends.
+    let mut triplanar = triplanar.to_vec();
+    triplanar.sort();
+    triplanar.dedup();
+    if !triplanar.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-UV-TRIPLANAR",
+            "channel": triplanar.join(", "),
+            "message": "uv:triplanar image material(s) export as the box unwrap — \
+                        glTF samples through one UV set, so the blend between the \
+                        three axis projections is lost until a bake to unique UVs \
+                        exists (DEFERRED)",
+        }));
+    }
+    let mut mixed = sets.mixed_space_slots.clone();
+    mixed.sort();
+    mixed.dedup();
+    if !mixed.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-SPACE",
+            "channel": mixed.join(", "),
+            "message": "roughness and metallic name different texture spaces (a `pitch:` \
+                        tile and the region, or two tile lengths) but share one packed \
+                        texture, so both bake over the region and the `pitch:` grain is \
+                        not metric there",
+        }));
+    }
+    let mut decode = sets.decode_slots.clone();
+    decode.sort();
+    decode.dedup();
+    if !decode.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-DECODE",
+            "channel": decode.join(", "),
+            "message": "an image leaf's decode differs from the one glTF applies to its \
+                        texture slot (sRGB for baseColor and emissive, linear for \
+                        metallicRoughness and normal). The GLB embeds the image bytes \
+                        as they are, so a viewer decodes them with the slot's rule, \
+                        not the leaf's",
+        }));
+    }
+    let mut units = sets.tex_units_slots.clone();
+    units.sort();
+    units.dedup();
+    if !units.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-UNITS",
+            "channel": units.join(", "),
+            "message": "a composed texture holds a `pitch:` leaf. The GLB bakes the whole \
+                        tree over the region coordinate TEXCOORD_0 carries, so that leaf \
+                        repeats 1/pitch times across the region, not once per `pitch` \
+                        metres",
+        }));
+    }
+    let mut tree_notes = sets.tree_notes.clone();
+    tree_notes.sort();
+    tree_notes.dedup();
+    for (channel, why) in tree_notes {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-TREE",
+            "channel": channel,
+            "message": why,
+        }));
+    }
+    let mut image_notes = sets.image_notes.clone();
+    image_notes.sort();
+    image_notes.dedup();
+    for (channel, why) in image_notes {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-IMAGE",
+            "channel": channel,
+            "message": why,
+        }));
+    }
+    notes
 }
 
 /// The highest `texCoord` a material's texture references name (0 = region only).
@@ -3720,26 +3395,14 @@ fn build_glb(
         // One primitive per material slot, in `material_index` order. A part the
         // finish pass declined keeps ONE primitive on the neutral default.
         let pm = p.mats.as_ref().filter(|pm| !pm.slots.is_empty());
-        let textured = pm.is_some_and(|pm| {
-            pm.slots
-                .iter()
-                .any(|s| !s.tex.is_empty() || s.flow.is_some() || !s.decal.is_empty())
-        });
+        let textured = pack::is_textured(pm);
+        let by_slot = pack::triangles_by_slot(pm, mesh);
         // The TRIANGLES each slot owns, in slot order. An EMPTY slot registers
         // nothing: a stacked decal repaints the faces the one under it claimed,
         // so its slot survives in the finish record and owns no triangle, and a
         // material no primitive names is dead weight in the document.
         let owned: Vec<bool> = match pm {
-            Some(pm) => {
-                let mut has = vec![false; pm.slots.len()];
-                for i in 0..mesh.tris.len() {
-                    let si = pm.tri_slot.get(i).copied().unwrap_or(0) as usize;
-                    if si < has.len() {
-                        has[si] = true;
-                    }
-                }
-                has
-            }
+            Some(_) => by_slot.iter().map(|tris| !tris.is_empty()).collect(),
             None => vec![true],
         };
         // Registering a material also bakes and embeds its rasters, so it must
@@ -3799,332 +3462,71 @@ fn build_glb(
                 .collect(),
             None => vec![0],
         };
-        // The TRIANGLES each slot owns, in slot order.
-        let by_slot: Vec<Vec<usize>> = match pm {
-            Some(pm) => (0..pm.slots.len())
-                .map(|si| {
-                    (0..mesh.tris.len())
-                        .filter(|i| pm.tri_slot.get(*i).copied().unwrap_or(0) as usize == si)
-                        .collect()
-                })
-                .collect(),
-            None => vec![(0..mesh.tris.len()).collect()],
-        };
 
-        // positions, Z-up → glTF Y-up. A textured part writes one position per
-        // triangle CORNER, in slot order, so its per-corner UV has somewhere to
-        // live; every other part writes an indexed vertex array.
-        let mut min = [f32::INFINITY; 3];
-        let mut max = [f32::NEG_INFINITY; 3];
-        while !bin.len().is_multiple_of(4) {
-            bin.push(0);
-        }
-        let pos_off = bin.len();
-        let mut push_pos = |bin: &mut Vec<u8>, v: [f64; 3]| {
-            let y = yup(v);
-            for (i, c) in [y[0] as f32, y[1] as f32, y[2] as f32].iter().enumerate() {
-                min[i] = min[i].min(*c);
-                max[i] = max[i].max(*c);
-                bin.extend_from_slice(&c.to_le_bytes());
-            }
-        };
-        let corner_order: Vec<usize> = by_slot.iter().flatten().copied().collect();
-        // The shading normals, one per written vertex. An indexed part writes a
-        // vertex once for each DIFFERENT normal at it, so an edge splits where
-        // the surface is sharp and nowhere else. The split exists in this file
-        // only: every measure of the mesh reads `mesh`. Two facets of one curved
-        // piece compute the same normal with a different rounding, so normals
-        // that differ by less than `SAME_NORMAL` are one, and the first is kept.
-        const SAME_NORMAL: f32 = 1e-4;
-        let corner_normal = |t: usize, k: usize| -> [f32; 3] {
-            // `+ 0.0` folds a negative zero, so the bytes do not depend on it
-            yup(p.normals[t][k]).map(|c| c as f32 + 0.0)
-        };
-        let mut normals: Vec<[f32; 3]> = Vec::with_capacity(corner_order.len() * 3);
-        // the written vertex of each corner of each triangle (indexed layout)
-        let mut vert_of: Vec<[u32; 3]> = Vec::new();
-        if textured {
-            for &t in &corner_order {
-                for (k, v) in mesh.tris[t].into_iter().enumerate() {
-                    push_pos(&mut bin, mesh.pos[v as usize]);
-                    normals.push(corner_normal(t, k));
-                }
-            }
-        } else {
-            // per mesh vertex: the written vertices at it
-            let mut seen: Vec<Vec<u32>> = vec![Vec::new(); mesh.pos.len()];
-            for (t, tri) in mesh.tris.iter().enumerate() {
-                vert_of.push([0, 1, 2].map(|k| {
-                    let (v, n) = (tri[k] as usize, corner_normal(t, k));
-                    let same = |&&w: &&u32| {
-                        let m = normals[w as usize];
-                        (0..3).all(|i| (m[i] - n[i]).abs() < SAME_NORMAL)
-                    };
-                    let old = seen[v].iter().find(same).copied();
-                    old.unwrap_or_else(|| {
-                        push_pos(&mut bin, mesh.pos[v]);
-                        normals.push(n);
-                        seen[v].push(normals.len() as u32 - 1);
-                        normals.len() as u32 - 1
-                    })
-                }));
-            }
-        }
-        let pos_count = normals.len();
-        let pos_len = bin.len() - pos_off;
-        // both element sizes are 4-byte, so the views stay aligned by
-        // construction.
-        let pos_view = buffer_views.len();
-        buffer_views.push(serde_json::json!({
-            "buffer": 0, "byteOffset": pos_off, "byteLength": pos_len,
-            "target": 34962,
-        }));
-        let pos_acc = accessors.len();
-        accessors.push(serde_json::json!({
-            "bufferView": pos_view, "componentType": 5126, "type": "VEC3",
-            "count": pos_count, "min": min, "max": max,
-        }));
-        let nrm_acc = push_vertex_attr(
-            &mut bin,
-            &mut buffer_views,
-            &mut accessors,
-            &normals,
-            "VEC3",
-        );
-        // TEXCOORD_0: the chart bake where a slot asked for `uv:chart` and the
-        // bake succeeded, the box unwrap everywhere else.
-        // The TEXTURE-SPACE positions every position-reading UV source below
-        // reads (R13, R18): the placed positions with each placement `Xf` left
-        // out, so a stamped copy shows the grain of the part it copies. A mesh
-        // with no placement below it has no layer and reads `mesh.pos`
-        // unchanged. `uv:chart` and decals still read the placed positions
-        // (TECH_DEBT, "The chart fit reads the placed positions").
-        let tex_space = if textured { mesh.texture_space() } else { None };
-        let (tex_pos, tex_tris): (&[[f64; 3]], &[[u32; 3]]) = match &tex_space {
-            Some((p, t)) => (p, t),
-            None => (&mesh.pos, &mesh.tris),
-        };
-        // the byte offset in `bin` of each UV set, for the tangents below
-        let mut uv_offs: Vec<usize> = Vec::new();
-        let uv_acc = if textured {
-            use aitna_core::texbake;
-            let boxuv = texbake::box_uv(tex_pos, tex_tris);
-            // `uv:generated` on an image material (`finish::projection_mode`);
-            // `uv:triplanar` reads the box unwrap, because one glTF UV set
-            // cannot blend three projections (the review notes the loss).
-            let genuv = texbake::generated_uv(tex_pos, tex_tris);
-            let chart = pm.map(|pm| &pm.uv).filter(|u| !u.is_empty());
-            let uv_off = bin.len();
-            for (si, tris) in by_slot.iter().enumerate() {
-                // A decal slot reads its own FOOTPRINT coordinates; a charted
-                // slot reads the chart bake; everything else takes the box
-                // unwrap. `finish::Decal::footprint_uv` writes RAW (unnormalized)
-                // offsets — a STACKED decal's layers sit at different centres on
-                // the same face, so normalizing to `[0, 1]` has to wait until
-                // every layer's frame is known (`texbake::decal_stack_frame`,
-                // shared with the composite bake in `gltf_material` above, so a
-                // texel and the vertex sampling it always agree on where it is).
-                let decals = pm.map(|pm| &pm.slots[si].decal).filter(|d| !d.is_empty());
-                let layers: Vec<texbake::DecalLayer> = decals
-                    .map(|ds| {
-                        ds.iter()
-                            .map(|d| {
-                                let (o, tu, tv) = d.frame();
-                                texbake::DecalLayer {
-                                    is_disc: d.kind == "disc",
-                                    hw: d.hw,
-                                    hh: d.hh,
-                                    o,
-                                    tu,
-                                    tv,
-                                    color: d.color,
-                                    pattern: None,
-                                    image: None,
-                                }
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let frame = (!layers.is_empty())
-                    .then(|| texbake::decal_stack_frame(&layers, aitna_core::finish::DECAL_MARGIN));
-                let dec = pm.and_then(|pm| pm.slot_uv.get(&si));
-                let generated =
-                    dec.is_none() && pm.is_some_and(|pm| pm.slots[si].uv_mode == "generated");
-                if let Some(slot) = pm
-                    .map(|pm| &pm.slots[si])
-                    .filter(|slot| dec.is_none() && slot.uv_mode == "triplanar")
-                {
-                    triplanar_slots.push(slot.name.clone());
-                }
-                let charted = dec.is_none()
-                    && chart.is_some()
-                    && pm.is_some_and(|pm| pm.slots[si].uv_mode == "chart");
-                let atlas = pm.and_then(|pm| solid.get(&pm.slots[si].name));
-                for &t in tris {
-                    // A SOLID slot reads its atlas, which is in glTF's own
-                    // convention (`aitna_core::atlas`): no `1 − v`.
-                    if let Some(ai) = atlas.and_then(|b| b.index.get(&(pi, t))) {
-                        let b = atlas.expect("an index implies the bake");
-                        let lay = b.atlas.as_ref().expect("an index implies an atlas");
-                        for c in lay.corner_uv[*ai] {
-                            bin.extend_from_slice(&(c[0] as f32).to_le_bytes());
-                            bin.extend_from_slice(&(c[1] as f32).to_le_bytes());
-                        }
-                        continue;
-                    }
-                    for k in 0..3 {
-                        let uv = match (dec, &frame, charted, chart) {
-                            (Some(d), Some(fr), _, _) => texbake::normalize_decal_uv(
-                                d[3 * t + k],
-                                layers
-                                    .last()
-                                    .expect("frame implies a non-empty layer stack"),
-                                fr,
-                            ),
-                            (None, _, true, Some(c)) => c[3 * t + k],
-                            _ if generated => genuv[3 * t + k],
-                            _ => boxuv[3 * t + k],
-                        };
-                        // glTF's V axis points DOWN the image, and both bakes
-                        // measure V up from the region's origin.
-                        bin.extend_from_slice(&(uv[0] as f32).to_le_bytes());
-                        bin.extend_from_slice(&((1.0 - uv[1]) as f32).to_le_bytes());
-                    }
-                }
-            }
-            uv_offs.push(uv_off);
-            let uv_view = buffer_views.len();
-            buffer_views.push(serde_json::json!({
-                "buffer": 0, "byteOffset": uv_off, "byteLength": bin.len() - uv_off,
-                "target": 34962,
-            }));
-            let a = accessors.len();
-            accessors.push(serde_json::json!({
-                "bufferView": uv_view, "componentType": 5126, "type": "VEC2",
-                "count": pos_count,
-            }));
-            Some(a)
-        } else {
-            None
-        };
-
-        // The METRIC UV sets this mesh's materials name (`MetricSets`): set k
-        // holds box-projected metres ÷ the k-th tile length, so a `pitch:`
-        // grain repeats every `pitch` metres on every part, whatever its size.
-        // A mesh writes sets 1..=k_max with no gap; a corner whose slot reads
-        // no metric set still gets a value, which nothing samples.
-        let k_max = if uv_acc.is_some() {
-            mat_of
-                .iter()
-                .enumerate()
-                .filter(|(si, _)| owned[*si])
-                .map(|(_, &m)| max_tex_coord(&materials[m]))
+        // The UV sets this part's materials name. A mesh writes sets 1..=k_max
+        // with no gap.
+        let k_max = if textured {
+            (mat_of.iter().zip(&owned))
+                .filter(|(_, own)| **own)
+                .map(|(&m, _)| max_tex_coord(&materials[m]))
                 .max()
                 .unwrap_or(0)
         } else {
             0
         };
-        let mut metric_accs: Vec<usize> = Vec::with_capacity(k_max);
-        if k_max > 0 {
-            let metres = aitna_core::texbake::metric_box_uv(tex_pos, tex_tris);
-            for k in 1..=k_max {
-                let set = metric_sets.tiles[k - 1];
-                let off = bin.len();
-                for &t in by_slot.iter().flatten() {
-                    match set {
-                        UvSet::Tile(tile) => {
-                            for c in 0..3 {
-                                let m = metres[3 * t + c];
-                                // V down the image, as TEXCOORD_0 writes it
-                                bin.extend_from_slice(&((m[0] / tile) as f32).to_le_bytes());
-                                bin.extend_from_slice(&((1.0 - m[1] / tile) as f32).to_le_bytes());
-                            }
-                        }
-                        UvSet::Strip(scale) => {
-                            // the strip coordinate of the corner's texture-space
-                            // position; the rows of a strip are equal, so the
-                            // direction of V changes no value
-                            let corners = tex_tris[t].map(|v| tex_pos[v as usize]);
-                            let e1 = [
-                                corners[1][0] - corners[0][0],
-                                corners[1][1] - corners[0][1],
-                                corners[1][2] - corners[0][2],
-                            ];
-                            let e2 = [
-                                corners[2][0] - corners[0][0],
-                                corners[2][1] - corners[0][1],
-                                corners[2][2] - corners[0][2],
-                            ];
-                            let n = [
-                                e1[1] * e2[2] - e1[2] * e2[1],
-                                e1[2] * e2[0] - e1[0] * e2[2],
-                                e1[0] * e2[1] - e1[1] * e2[0],
-                            ];
-                            let dir = aitna_core::texbake::strip_dir(n);
-                            for p in corners {
-                                let uv = aitna_core::texbake::strip_uv(p, dir, scale);
-                                bin.extend_from_slice(&(uv[0] as f32).to_le_bytes());
-                                bin.extend_from_slice(&(uv[1] as f32).to_le_bytes());
-                            }
-                        }
-                    }
-                }
-                uv_offs.push(off);
-                let view = buffer_views.len();
-                buffer_views.push(serde_json::json!({
-                    "buffer": 0, "byteOffset": off, "byteLength": bin.len() - off,
-                    "target": 34962,
-                }));
-                metric_accs.push(accessors.len());
-                accessors.push(serde_json::json!({
-                    "bufferView": view, "componentType": 5126, "type": "VEC2",
-                    "count": pos_count,
-                }));
+        let normal_set: Vec<Option<usize>> = (mat_of.iter().zip(&owned))
+            .map(|(&m, own)| normal_tex_coord(&materials[m]).filter(|_| *own))
+            .collect();
+        let packed = pack::pack_part(
+            p,
+            mesh,
+            &pack::PackSpec {
+                pi,
+                textured,
+                by_slot: &by_slot,
+                tiles: &metric_sets.tiles[..k_max],
+                normal_set: &normal_set,
+                solid: &solid,
+            },
+        );
+        triplanar_slots.extend(packed.triplanar);
+
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        // every element size is a multiple of 4 bytes, so the views stay aligned
+        // by construction.
+        let mut attr = |vals: &[[f32; 3]]| {
+            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, vals, "VEC3")
+        };
+        let pos_acc = attr(&packed.pos);
+        let nrm_acc = attr(&packed.normals);
+        let mut min = [f32::INFINITY; 3];
+        let mut max = [f32::NEG_INFINITY; 3];
+        for v in &packed.pos {
+            for i in 0..3 {
+                min[i] = min[i].min(v[i]);
+                max[i] = max[i].max(v[i]);
             }
         }
-
-        // TANGENT, for the primitives whose material reads a normal map. The
-        // vertices of the other slots get a legal value that nothing reads.
-        let normal_set = |si: usize| -> Option<usize> {
-            let t = materials[mat_of[si]].get("normalTexture")?;
-            Some(t.get("texCoord").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
-        };
-        let tan_acc = (textured
-            && (0..by_slot.len()).any(|si| owned[si] && normal_set(si).is_some()))
-        .then(|| {
-            let f = |o: usize| f32::from_le_bytes([bin[o], bin[o + 1], bin[o + 2], bin[o + 3]]);
-            let mut set_of: Vec<Option<usize>> = Vec::with_capacity(pos_count);
-            for (si, tris) in by_slot.iter().enumerate() {
-                let set = if owned[si] { normal_set(si) } else { None };
-                set_of.resize(set_of.len() + 3 * tris.len(), set);
-            }
-            let verts: Vec<TanVert> = (0..pos_count)
-                .map(|i| TanVert {
-                    p: [0, 1, 2].map(|k| f(pos_off + 12 * i + 4 * k)),
-                    n: normals[i],
-                    uv: set_of[i].map(|s| [0, 1].map(|k| f(uv_offs[s] + 8 * i + 4 * k))),
-                })
-                .collect();
-            let t = tangents(&verts);
-            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
-        });
+        accessors[pos_acc]["min"] = serde_json::json!(min);
+        accessors[pos_acc]["max"] = serde_json::json!(max);
+        let uv_accs: Vec<usize> = (packed.uvs.iter())
+            .map(|uv| push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, uv, "VEC2"))
+            .collect();
+        let tan_acc = packed
+            .tangents
+            .as_ref()
+            .map(|t| push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, t, "VEC4"));
 
         let mut primitives = Vec::with_capacity(by_slot.len());
-        let mut corner_base = 0u32;
-        for (si, tris) in by_slot.iter().enumerate() {
+        for (si, idx) in packed.indices.iter().enumerate() {
             let m = mat_of.get(si).copied().unwrap_or(0);
-            let idx: Vec<u32> = if textured {
-                let r = (corner_base..corner_base + 3 * tris.len() as u32).collect();
-                corner_base += 3 * tris.len() as u32;
-                r
-            } else {
-                tris.iter().flat_map(|&i| vert_of[i]).collect()
-            };
             if idx.is_empty() {
                 continue; // an empty primitive is invalid glTF
             }
             let idx_off = bin.len();
-            for i in &idx {
+            for i in idx {
                 bin.extend_from_slice(&i.to_le_bytes());
             }
             let idx_view = buffer_views.len();
@@ -4138,14 +3540,11 @@ fn build_glb(
                 "count": idx.len(),
             }));
             let mut attrs = serde_json::json!({ "POSITION": pos_acc, "NORMAL": nrm_acc });
-            if let Some(a) = tan_acc.filter(|_| normal_set(si).is_some()) {
+            if let Some(a) = tan_acc.filter(|_| normal_set[si].is_some()) {
                 attrs["TANGENT"] = serde_json::json!(a);
             }
-            if let Some(a) = uv_acc {
-                attrs["TEXCOORD_0"] = serde_json::json!(a);
-            }
-            for (k, a) in metric_accs.iter().enumerate() {
-                attrs[format!("TEXCOORD_{}", k + 1)] = serde_json::json!(a);
+            for (k, a) in uv_accs.iter().enumerate() {
+                attrs[format!("TEXCOORD_{k}")] = serde_json::json!(a);
             }
             primitives.push(serde_json::json!({
                 "attributes": attrs,
@@ -4242,18 +3641,14 @@ fn build_glb(
     report.materials_animated.dedup();
     report.profile = prof.name;
     report.triplanar_slots = triplanar_slots;
-    report.mixed_space_slots = metric_sets.mixed_space_slots;
-    report.decode_slots = metric_sets.decode_slots;
-    report.tex_units_slots = metric_sets.tex_units_slots;
-    report.tree_notes = metric_sets.tree_notes;
-    report.image_notes = metric_sets.image_notes;
-    for (at, why) in metric_sets.failed_images {
+    for (at, why) in std::mem::take(&mut metric_sets.failed_images) {
         let (slot, channel) = at.rsplit_once('.').unwrap_or((&at, ""));
         let uses = report.failed_images.entry(why).or_default();
         for part in users.get(slot).into_iter().flatten() {
             uses.insert((part.clone(), channel.to_string()));
         }
     }
+    report.sets = metric_sets;
     let mut atlases: Vec<serde_json::Value> = solid
         .iter()
         .filter_map(|(name, b)| {
@@ -4557,21 +3952,8 @@ struct ExportReport {
     /// holds one projection, so each exports as the box unwrap and loses the
     /// reference's blend between the three axis projections.
     triplanar_slots: Vec<String>,
-    /// `slot.channel` of every image leaf whose decode differs from its glTF
-    /// slot's reading (`W-TEX-DECODE`).
-    decode_slots: Vec<String>,
-    /// The slots whose packed metallic-roughness texture baked over the
-    /// region, because roughness and metallic name different spaces.
-    mixed_space_slots: Vec<String>,
-    /// `slot.channel` of every composed texture with a `pitch:` leaf
-    /// (`W-TEX-UNITS`).
-    tex_units_slots: Vec<String>,
-    /// `(slot.channel, why)` for every composed texture the bake could not
-    /// build as authored (`W-TEX-TREE`).
-    tree_notes: Vec<(String, String)>,
-    /// `(slot.channel, reason)` for each image leaf of a channel or a decal that
-    /// does not load (`W-TEX-IMAGE`).
-    image_notes: Vec<(String, String)>,
+    /// What the materials reported (`texture_notes` reads it).
+    sets: MetricSets,
     /// Why each image that does not load failed, with each part and channel that
     /// uses it (the `failed_images` of the review).
     failed_images: BTreeMap<String, BTreeSet<(String, String)>>,
@@ -5101,68 +4483,5 @@ mini = shape {{
         assert_eq!((packed.w, packed.h), (1024, 1024));
         assert_eq!(packed.rgb[1], 64);
         std::fs::remove_dir_all(path).unwrap();
-    }
-}
-
-#[cfg(test)]
-mod direct_three_tests {
-    use super::*;
-
-    #[test]
-    fn direct_three_snapshot_preserves_z_up_geometry_and_part_identity() {
-        let mut mesh = Mesh::new();
-        mesh.pos = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
-        mesh.tris = vec![[0, 1, 2]];
-        let real = Realized {
-            joints: Vec::new(),
-            parts: vec![PartOut {
-                name: "mini__slab".into(),
-                part_id: "mini::slab".into(),
-                owner: None,
-                mesh: Some(mesh),
-                normals: vec![[[0.0, -1.0, 0.0]; 3]],
-                mats: None,
-                error: None,
-            }],
-            finish_notes: Vec::new(),
-            review_parts: vec![serde_json::json!({"name":"mini__slab","tris":1})],
-        };
-        let snapshot = build_three_scene("mini", &real, None).expect("direct target accepts mesh");
-        let manifest: serde_json::Value = serde_json::from_str(&snapshot.manifest).unwrap();
-        assert_eq!(manifest["aitna_three"], 2);
-        assert_eq!(manifest["uv_layers"], 1);
-        assert_eq!(snapshot.uvs.len(), 6);
-        assert_eq!(manifest["parts"][0]["id"], "mini::slab");
-        assert_eq!(manifest["parts"][0]["index_count"], 3);
-        assert_eq!(
-            snapshot.positions,
-            vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-        );
-        assert_eq!(snapshot.indices, vec![0, 1, 2]);
-    }
-
-    #[test]
-    fn direct_three_refuses_invalid_triangle_indices() {
-        let mut mesh = Mesh::new();
-        mesh.pos = vec![[0.0, 0.0, 0.0]];
-        mesh.tris = vec![[0, 1, 2]];
-        let real = Realized {
-            joints: Vec::new(),
-            parts: vec![PartOut {
-                name: "bad".into(),
-                part_id: "bad".into(),
-                owner: None,
-                mesh: Some(mesh),
-                normals: vec![[[0.0, -1.0, 0.0]; 3]],
-                mats: None,
-                error: None,
-            }],
-            finish_notes: Vec::new(),
-            review_parts: Vec::new(),
-        };
-        assert!(build_three_scene("bad", &real, None)
-            .err()
-            .expect("invalid mesh must fail")
-            .contains("invalid triangle index"));
     }
 }

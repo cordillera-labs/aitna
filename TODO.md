@@ -10,6 +10,12 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-29 — the direct viewport (draft PR #52, branch `feat/direct-threejs-target`)
+
+BUILT behind a setting that is off: the plan `agent-plans/2026-11-10-direct-threejs-target.md`, §9.
+Patterns run in the fragment shader, and only a changed part is sent. It waits for two rulings of
+§9: whether it becomes the default, and whether an export gets a larger atlas.
+
 ## 2026-12-29 — the generative tester builds in Rust (branch `feat/generative-rust-lane`)
 
 BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
