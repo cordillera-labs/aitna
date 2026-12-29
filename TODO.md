@@ -29,6 +29,27 @@ outline of the cut depth along the edge. Queued by Alex: `bevel(edge @ a..b, rad
 stop: S)`, where `S` is such an outline. Plain is the default, and the library holds the
 others. It needs a partial edge that builds, and an eval round for the spelling.
 
+## 2026-12-29 — QUEUED for after release 0.2.0: is `superfrustum` a good primitive for organic form?
+
+`superfrustum` is a reserved word that no kernel builds (`E-UNBUILT`). The question is
+if an author makes better organic models with it. `loft([...])` is good for a form along
+one path. It does not merge one form into another, as a shoulder into a torso.
+`smoothmin` merges, but its present operands are poor pieces for a limb or a handle. In
+eval round r53 an author built a saw handle from blended spheres, and the result was
+lumps.
+
+1. Build it in both kernels, on an experiment branch: a `Solid{Field}` that `smoothmin`
+   takes. Give each parameter a plain name and most of them a default, for example
+   `superfrustum(width: 0.1, depth: 0.06, height: 0.3, taper: 0.6, bend: 0.2, roundness: 0.8)`.
+   These names are a proposal, not a ruling. Source: *Residual Primitive Fitting of 3D
+   Shapes with SuperFrusta* (Ganeshan et al., 2025).
+2. Run a blind eval (`aitna-eval`) with two groups: one cheatsheet with the primitive, and
+   one without it. The briefs are the same: a saw handle, a hand, a horned skull and an
+   animal leg. Use more than one author for each brief and group.
+3. Compare the renders blind, and count how many authors used the primitive without a hint.
+4. The user decides from the renders. If the models are not clearly better, or the authors
+   use `loft` with equal results, the word stays reserved.
+
 ## 2026-12-28 — QUEUED: bring the generative tester up to date, and build in Rust
 
 `aitna/fuzz.py` generates random programs that the checker accepts, and
