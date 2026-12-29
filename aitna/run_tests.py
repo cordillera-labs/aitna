@@ -2095,6 +2095,20 @@ thing = shape {
 }
 """)
 
+_ON_TOP = """
+x = shape {
+  let center2 = (0.2, 0.2)
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  part q = cube(0.2)
+  attach q to:top %s
+}
+"""
+NEG["E-ARG attach at:center is no pair (AF-60)"] = ("E-ARG", _ON_TOP % "at:center")
+NEG["E-ARG attach at: takes no number (AF-60)"] = ("E-ARG", _ON_TOP % "at:0.5")
+NEG["E-NAME a name in the at: of an attach (AF-60)"] = ("E-NAME", _ON_TOP % "at:(0.5, half)")
+NEG["E-NAME a name in the roll: of an attach (AF-60)"] = ("E-NAME", _ON_TOP % "at:(0.5, 0.5) roll:half")
+POS["attach at: a named pair (AF-60)"] = _ON_TOP % "at:center2"
 NEG["E-CONSTR period must be positive"] = ("E-CONSTR", """
 thing = shape {
   param spin: angle in 0..tau = 0

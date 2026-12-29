@@ -4936,6 +4936,17 @@ class Checker:
                  f"seat that, or use an instance call", st)
         return True
 
+    def _check_attach_at(self, st: A.AttachStmt):
+        """The values of `at:` and `roll:`: each name resolves, and `at:` is a pair."""
+        at = st.at
+        if at is not None:
+            word = (isinstance(at, A.Name) and at.id in ("center", "centre")
+                    and self.lookup(at.id) is None)
+            if word or self.infer(at).sort not in (VEC, ANY.sort):
+                self.err("E-ARG", vocab.ATTACH_AT, at)
+        if st.roll is not None:
+            self.infer(st.roll)
+
     def check_attach(self, st: A.AttachStmt):
         sh = self.infer(st.shape)
         if sh.has(CHARTED):
@@ -4963,6 +4974,7 @@ class Checker:
         if self._check_port_spellings(st.shape, subj_label, st.to, st.by, st):
             return
         self._lint_by_face_projection(st.to, st.by, st)
+        self._check_attach_at(st)
         if self.infer(st.to).sort == FRAMESET:
             # step 6 (§F.5): this checked clean and died at eval two stages
             # later. attach seats ONE part; it does not distribute over a set —

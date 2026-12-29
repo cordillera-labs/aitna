@@ -2686,7 +2686,9 @@ index. The checkers must also require the argument of `scale` and `extrude`.
 
 **Kind:** both kernels · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** Both checkers refuse it (E-ARG) and name `at:(0.5, 0.5)`. The spec
+gives `at:` a pair, and `center` is a word of `@ center`. The cause was wider: no checker read the `at:`
+and the `roll:` of an `attach`, so each unknown name in them passed too. They now get E-NAME.
 
 ```
 x = shape {
@@ -2697,8 +2699,8 @@ x = shape {
 }
 ```
 
-Both checkers accept it. Rust fails with `unbound name 'center'`. Python leaves
-`q` at the origin and records a skip. `at:(0.5, 0.5)` is right.
+Both checkers accepted it. Rust failed with `unbound name 'center'`. Python left
+`q` at the origin and recorded a skip. `at:(0.5, 0.5)` is right.
 
 **Proposed fix.** Read `center` as `(0.5, 0.5)`, as `@ center` does, or refuse
 it in the checkers.
