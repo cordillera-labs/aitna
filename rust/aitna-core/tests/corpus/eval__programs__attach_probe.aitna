@@ -8,13 +8,10 @@
 # composed with an identity, which makes the golden readable by hand and
 # isolates two things:
 #
-#   * `_make_frame`'s transverse-reference pick — `(0,0,1)` when
-#     `abs(n[2]) < 0.9`, else `(1,0,0)`. The anchor normal is +Z, so the test
-#     FAILS, the reference is `(1,0,0)`, and the basis comes out
+#   * that the seat takes the BASIS of the target and not only its origin. The
+#     anchor has the normal +Z and `up: (1, 0, 0)`, so the basis is
 #     right=(0,-1,0), up=(1,0,-0.0): a quarter turn about Z that a
-#     "a seat is just a translation" port misses entirely. This pins the
-#     BRANCH, not the `<`-vs-`<=` boundary — at |n[2]| = 1.0 both spellings
-#     agree, and the boundary belongs in a `seat.rs` unit test.
+#     "a seat is just a translation" port misses entirely.
 #
 #   * that the PRODUCT is really formed. `up[2]` is `-0.0` (visible on the
 #     `anchors` block of this very wire) but the seat's `m[9]` is `+0.0`,
@@ -33,7 +30,7 @@ attach_probe = shape {
   # both parts are authored at their OWN origin; the seat is what moves the stud
   part base = cube((base_side, base_side, base_thick))
   part stud = disc(stud_radius) |> extrude(stud_height)
-  # normal:(0,0,1) => abs(n[2]) = 1.0, NOT < 0.9 => transverse ref (1,0,0)
-  anchor deck = frame(origin: (0, 0, base_thick), normal: (0, 0, 1))
+  # with no `up:` the basis of a +Z normal is the identity, and the seat would show no turn
+  anchor deck = frame(origin: (0, 0, base_thick), normal: (0, 0, 1), up: (1, 0, 0))
   attach stud to:deck
 }

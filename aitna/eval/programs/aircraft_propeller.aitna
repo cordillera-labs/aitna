@@ -31,8 +31,7 @@ aircraft_propeller = shape {
   # The section is an ellipse of unit diameter: X becomes the chord, Y becomes the thickness.
   let blade: Solid = sweep(disc(0.5),
       scale: { s -> (chord_at(blade_fraction(s)), thickness_at(blade_fraction(s))) },
-      # on a rail along +Z the X of the profile is world -Y: a quarter turn puts the chord in the disc
-      twist: { s -> angle_at(blade_fraction(s)) + pi / 2 })
+      twist: { s -> angle_at(blade_fraction(s)) })
     along (segment((0, 0, root_radius), (0, 0, tip_radius)))
 
   let hub_blank: Solid = cyl(hub_radius, hub_depth) |> rotx(pi/2)

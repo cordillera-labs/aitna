@@ -83,10 +83,9 @@ seat_joint_probe = shape {
   part boss = cube((boss_side, boss_side, boss_thick))
   part arm = cube((arm_x, arm_y, arm_z))
   # `to:(<path> @ t)`: `_path_sample_at` at the halfway point, tangent (0,0,1).
-  # `_make_frame`'s `abs(n[2]) < 0.9` test fails, so the transverse ref is
-  # (1,0,0) and the basis comes out right=(0,-1,0), up=(1,0,-0.0) — the same
-  # canonical basis `attach_probe` pins, reached down a different road.
-  attach boss to:(rail @ 0.5)
+  # The frame there is the identity basis, so `roll:` gives the boss a quarter turn: the axis
+  # and the pivot of `tilt` below must turn with it.
+  attach boss to:(rail @ 0.5) roll:(-tau / 4)
   # charted in the FINISH pass's own Env (un-seated) and seated by `_seat_plane`
   surface boss_top = planar(normal: (0, 0, 1)) on boss
   surface arm_top = planar(normal: (0, 0, 1)) on arm

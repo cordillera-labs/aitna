@@ -2675,12 +2675,9 @@ fn control_pedestal_center_seat_lands_on_the_relieved_surface() {
 ///
 /// The seat is `[0,1,0,0, -1,0,0,0, 0,0,1,0.12, 0,0,0,1]` and every entry is
 /// load-bearing:
-///   * the rotation exists at all only because of `_make_frame`'s transverse
-///     reference pick — `(0,0,1)` when `abs(n[2]) < 0.9`, else `(1,0,0)`. A +Z
-///     anchor normal fails the test and takes `(1,0,0)`, giving
+///   * the rotation comes from the basis of the anchor, a +Z normal with `up: (1, 0, 0)`:
 ///     right=(0,-1,0), up=(1,0,-0.0). A port that treats a +Z-normal seat as a
-///     pure translation emits an identity rotation here. (The BRANCH is pinned,
-///     not the `<`-vs-`<=` boundary; that wants a `seat.rs` unit test.)
+///     pure translation emits an identity rotation here.
 ///   * `m[9]` is `+0.0`, NOT the `-0.0` that `up[2]` carries (and that the
 ///     `anchors` block on the same wire still shows): `0.0 + (-0.0) == +0.0`,
 ///     so it only comes out this way if the product is really formed instead of

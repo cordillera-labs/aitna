@@ -41,9 +41,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 61,
-        "end_line": 94,
+        "end_line": 93,
         "kind": "anchor",
-        "line": 94,
+        "line": 93,
         "name": "pin",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       },
@@ -290,9 +290,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 157,
-        "end_line": 101,
+        "end_line": 100,
         "kind": "joint",
-        "line": 101,
+        "line": 100,
         "name": "swing",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       },
@@ -306,7 +306,7 @@
     {
       "axis": [
         1.0,
-        0.0,
+        6.123233995736766e-17,
         0.0
       ],
       "cyclic": false,
@@ -335,9 +335,9 @@
       "mount_source_ref": {
         "col": 3,
         "end_col": 61,
-        "end_line": 94,
+        "end_line": 93,
         "kind": "anchor",
-        "line": 94,
+        "line": 93,
         "name": "pin",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       },
@@ -349,7 +349,7 @@
       "part": "arm",
       "path_pieces": null,
       "pivot": [
-        0.0,
+        1.2246467991473533e-17,
         -0.2,
         0.61
       ],
@@ -357,9 +357,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 75,
-        "end_line": 103,
+        "end_line": 102,
         "kind": "joint",
-        "line": 103,
+        "line": 102,
         "name": "tilt",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       },
@@ -485,12 +485,12 @@
         "mat": {
           "$": "Mat4",
           "m": [
-            0.0,
+            6.123233995736766e-17,
             1.0,
             0.0,
             0.0,
             -1.0,
-            0.0,
+            6.123233995736766e-17,
             0.0,
             0.0,
             0.0,
@@ -586,12 +586,12 @@
         "mat": {
           "$": "Mat4",
           "m": [
-            0.0,
+            6.123233995736766e-17,
             1.0,
             0.0,
             0.0,
             -1.0,
-            0.0,
+            6.123233995736766e-17,
             0.0,
             0.0,
             0.0,

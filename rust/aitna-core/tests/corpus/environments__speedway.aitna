@@ -1678,7 +1678,8 @@ fn pits_rod(path: Path, r: distance): Solid = sweep(quad(2 * r, 2 * r)) along pa
 fn pits_run(shape_at: Surface, long: distance): Solid = shape_at |> extrude(long) |> rotate(tau / 3, (1, 1, 1))
 
 # ── Digits: one flat mitred stroke, or a stroke and a bar. 1 high, 0.6 wide, looks to -y ──
-fn pits_ink(path: Path): Surface = sweep(polyline([(0, -0.0775, 0), (0, 0.0775, 0)])) along path
+# A path in the z = 0 plane is level, so the stroke lies flat there in each direction. Then it stands up.
+fn pits_ink(path: Path): Surface = sweep(polyline([(0.0775, 0, 0), (-0.0775, 0, 0)])) along (path |> rotx(-pi / 2)) |> rotx(pi / 2)
 fn pits_dash(x: distance, z: distance, long: distance, high: distance): Surface = quad(long, high) |> rotx(pi / 2) |> move((x, 0, z))
 fn pits_digit(n: index): Group = group([
   map(count: pits_is(n, 0)) of { k: index -> pits_ink(polyline([(0.225, 0, 0), (0.225, 0, 0.3), (0.1, 0, 0.42), (-0.1, 0, 0.42), (-0.225, 0, 0.3), (-0.225, 0, -0.3), (-0.1, 0, -0.42), (0.1, 0, -0.42), (0.225, 0, -0.3), (0.225, 0, 0)])) },
