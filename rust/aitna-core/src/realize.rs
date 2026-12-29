@@ -3674,10 +3674,10 @@ pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
 /// The polyline law stays the runtime ANIMATION contract (`rigmath_golden`);
 /// this is the rest-bake law. RESEARCH.md carries the entry.
 fn rest_joint_local(j: &crate::rigmath::Joint) -> Mat4 {
-    use crate::rigmath::{quat_to_mat4, track_z_y, JointKind};
+    use crate::rigmath::{quat_to_mat4, travel_turn, JointKind};
     match j.kind {
         JointKind::Travel => {
-            Mat4::translate(j.pivot).matmul(&quat_to_mat4(track_z_y(j.axis)))
+            Mat4::translate(j.pivot).matmul(&quat_to_mat4(travel_turn(j.rail_turn, j.axis)))
         }
         _ => crate::rigmath::joint_local(j, j.rest),
     }

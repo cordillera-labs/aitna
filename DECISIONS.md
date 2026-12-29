@@ -5290,8 +5290,8 @@ two of them reach poses where the original parts collided. `double_clevis` now h
 2.1 mm clash). The demos stay inside the new ranges.
 
 **A constant-radius track is a hinge.** `rail_carriage` and `cleat_belt` turn their
-blocks about the arc's centre. An instance with a `travel` joint breaks when it is
-moved or attached (AF-39).
+blocks about the arc's centre. An instance with a `travel` joint broke when it was
+moved or attached (AF-39, built and not released).
 
 **A material is a composition-site `finish`**, not a parameter: `finish
 my_hinge.tongue with:brass`. The part names are therefore part of the interface.

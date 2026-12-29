@@ -789,6 +789,7 @@ pub fn joints_of(ir: &AssetIR) -> Vec<Joint> {
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })
@@ -1815,7 +1816,7 @@ fn make_quaternions_compatible(qs: &mut [rigmath::Quat], reference: rigmath::Qua
 /// RESEARCH.md's entry on the two travel-rest laws.
 fn rest_node_trs(j: &Joint, parent: Option<&Joint>) -> ([f64; 3], rigmath::Quat) {
     let (mut t, q) = match j.kind {
-        JointKind::Travel => (j.pivot, rigmath::track_z_y(j.axis)),
+        JointKind::Travel => (j.pivot, rigmath::travel_turn(j.rail_turn, j.axis)),
         _ => rigmath::joint_local_trs(j, j.rest),
     };
     if let Some(p) = parent {
@@ -2196,7 +2197,7 @@ impl<'a> Poses<'a> {
         };
         // the parent moves every point of the rail by one amount, so no comparison of
         // two poses needs it
-        Some((at, rigmath::track_z_y(tangent)))
+        Some((at, rigmath::travel_turn(j.rail_turn, tangent)))
     }
 
     /// The angle in radians that the joint turns between two DOF values with no jump

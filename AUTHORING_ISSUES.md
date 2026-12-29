@@ -2043,7 +2043,15 @@ The library uses neither spelling.
 **Kind:** wrong pose, silent · found while a curved carriage was measured on a
 bench (2026-12-28) · BOTH kernels (the IR is equal, and the pose law is shared)
 
-**STATUS — OPEN, for a ruling.** Tested again on 2026-12-29: the car is still at `(0, 2, 2)`.
+**STATUS — BUILT on 2026-12-29, not released: it waits for a ruling.** The geometry on
+the wire changes, and a joint can have the new key `rail_turn`. Both go into the common
+IR 8.0. The law is opsem §5, "The pose of a travel rig". The tests are
+`test_travel_instance_pose` (`aitna/bpy/test_eval.py`) and
+`rust/aitna-core/tests/travel_pose.rs`.
+
+Two limits stay. A non-uniform scale is right at the rest pose only. An instance that is
+seated BY a port on its own carriage (`attach a by:car_port`) still reads the port as if
+the carriage stood at the origin of the shape.
 
 ```
 tram = shape {
@@ -2074,9 +2082,12 @@ stay within a running fit of its unit.
 blocks about the centre of the arc with a `hinge`, which poses correctly. A track
 that is not an arc has no such spelling, so the library has none.
 
-**Proposed fix.** Pose the PATH only, and leave the mesh of a part that a `travel`
-joint owns in its authoring frame (with the rotation of the pose carried by the
-path's frame). It needs a ruling, because the part's geometry on the wire changes.
+**The fix.** The pose moves the PATH, and `rail_turn` holds its rotation. The mesh of a
+part on the carriage stays in the frame of the carriage: it takes a scale and a
+reflection from the pose, and nothing else. The child joints of the carriage, their
+parts, the finish regions and the ports on them follow the same rule. A guest that was
+mounted on a port of the carriage had the same defect, so it stood on the wrong car at
+the right place.
 
 ---
 

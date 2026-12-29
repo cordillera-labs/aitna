@@ -72,6 +72,18 @@ export function trackZY(vec) {
   return quatMul(q2, q);
 }
 
+/** The rotation of a carriage on a rail with the tangent `vec` (port of
+ *  rigmath.travel_turn). `turn` is the joint's `rail_turn`, the rotation that the
+ *  pose of an instance gave to the rail; it is absent for no rotation. */
+export function travelTurn(turn, vec) {
+  if (!turn) return trackZY(vec);
+  const m = quatToMat4(turn);
+  const [x, y, z] = vec;
+  return quatMul(turn, trackZY([m[0] * x + m[4] * y + m[8] * z,
+                                m[1] * x + m[5] * y + m[9] * z,
+                                m[2] * x + m[6] * y + m[10] * z]));
+}
+
 // ------------------------------------------------------------ path ---------
 /** (point, unit tangent) at arc-length fraction t — pathmath.sample_polyline. */
 export function samplePolyline(pts, t) {
@@ -206,7 +218,7 @@ export function jointLocal(j, dof) {
   if (j.kind === "travel") {
     const s = samplePolyline(samplePieces(j.path_pieces), dof);
     if (!s) return [...IDENT];
-    return matmul(translate(s.point), quatToMat4(trackZY(s.tangent)));
+    return matmul(translate(s.point), quatToMat4(travelTurn(j.rail_turn, s.tangent)));
   }
   return matmul(translate(pivot), quatToMat4(quatAxisAngle(axis, dof)));
 }

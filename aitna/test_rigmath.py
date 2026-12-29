@@ -102,6 +102,38 @@ def test_units():
     _check("part at rest = identity", _close(pw["arm"], Mat4()))
 
 
+def test_pose_carriage():
+    """`mat · F = F' · K` at each tangent (AF-39), for a chain of poses: the turn of the
+    first pose is the start of the second one."""
+    def frame(turn, v):
+        return rigmath.quat_to_mat4(rigmath.travel_turn(turn, v))
+
+    dirs = [(1, 0, 0), (0, 0, 1), (0.3, -0.7, 0.2), (-0.5, 0.4, -0.8), (0.9, 0.1, -0.4)]
+    rot, sc = Mat4.rot, Mat4.scale
+    poses = [Mat4.translate((1, 2, 3)), rot("z", 0.7), rot("x", 2.9), sc(3.0),
+             sc((1.0, -1.0, 1.0)), sc((-2.0, -2.0, -2.0)),
+             Mat4.axis_angle((1, 2, 3), 1.9) @ sc((1.0, 1.0, -1.0))]
+    for a in poses:
+        for b in poses:
+            turn, whole, carried = None, Mat4(), Mat4()
+            for m in (a, b):
+                turn, k = rigmath.pose_carriage(turn, (1.0, 0.0, 0.0), m)
+                whole, carried = m @ whole, k @ carried
+            lin = whole.linear()
+            s = abs(whole.linear_det()) ** (1.0 / 3.0)
+            bad = max(max(abs(x - y) for x, y in zip((lin @ frame(None, v)).m,
+                                                     (frame(turn, lin.xform_dir(v)) @ carried).m))
+                      for v in dirs)
+            _check(f"pose_carriage {poses.index(a)}, {poses.index(b)}", bad < 1e-12 * max(1.0, s),
+                   str(bad))
+            if turn is not None:
+                _check("  … the turn is a unit quaternion with w >= 0",
+                       turn[0] >= 0 and abs(math.hypot(*turn) - 1) < 1e-12)
+    turn, k = rigmath.pose_carriage(None, (1.0, 0.0, 0.0), Mat4.translate((0, 2, 0)))
+    _check("a translation gives no turn and moves nothing on the carriage",
+           turn is None and k.m == Mat4().m)
+
+
 def test_moving_parent_law():
     """A moving carriage (slide or travel `ride`) carrying a hinge chain: the
     whole jointed subtree must ride it RIGIDLY — at rest child DOFs, a part
@@ -181,6 +213,13 @@ def _golden_payload():
     payload["track_z_y"] = [
         {"v": list(v), "q": [round(c, 12) for c in rigmath.track_z_y(v)]}
         for v in dirs]
+
+    turns = [rigmath.quat_axis_angle(a, r) for a, r in
+             (((1, 0, 0), 1.2), ((0, 0, 1), -0.6), ((1, 2, 3), 2.5))]
+    payload["travel_turn"] = [
+        {"turn": [round(c, 12) for c in t], "v": list(v),
+         "q": [round(c, 12) for c in rigmath.travel_turn(t, v)]}
+        for t in turns for v in dirs[:-1]]
 
     poly = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 0)]   # closed square
     for t in (0.0, 0.1, 0.25, 0.5, 0.99, 1.3, -0.2):
@@ -286,7 +325,7 @@ def test_clip_keys():
 
 
 def main():
-    for t in (test_units, test_clip_keys, test_moving_parent_law, test_golden):
+    for t in (test_units, test_clip_keys, test_pose_carriage, test_moving_parent_law, test_golden):
         print(f"-- {t.__name__}")
         t()
     n = len(_FAILS)

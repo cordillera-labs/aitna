@@ -385,7 +385,8 @@ the denoted surface"). Next: the tolerance-based resolution settings, a separate
 `aitna/assets/lib` holds eleven parameterized mechanisms with the ports `foot` and
 `pad`, and a chain of three. DECISIONS, "The mechanism library". Two suites guard
 it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruling:
-- **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
+- **AF-39**, an instance with a `travel` joint breaks when it is moved or attached. The
+  fix is built in both kernels and waits for a yes; its wire change goes into IR 8.0.
 - **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
   instance, in both kernels.
 - **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.

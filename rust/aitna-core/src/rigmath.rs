@@ -71,6 +71,9 @@ pub struct Joint {
     /// hinge/slide/spin. The pose samples it by the CANONICAL law of spec
     /// §3.7.1 (`curve::sample_pieces`), so every port walks the same points.
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
+    /// The rotation that the pose of an instance gave to the rail
+    /// ([`crate::ir::JointNode::rail_turn`]).
+    pub rail_turn: Option<Quat>,
     pub parent: Option<String>,
     pub rest: f64,
 }
@@ -162,6 +165,95 @@ pub fn track_z_y(vec: Vec3) -> Quat {
     quat_mul(q2, q)
 }
 
+/// The quaternion of the rotation with the ROWS `r` — see `rigmath.py::mat3_to_quat`,
+/// the reference, operation for operation: the result is wire data.
+fn mat3_to_quat(r: &[Vec3; 3]) -> Quat {
+    let [[a, b, c], [d, e, f], [g, h, i]] = *r;
+    let t = a + e + i;
+    let q = if t >= a && t >= e && t >= i {
+        let s = (1.0 + t).sqrt() * 2.0;
+        [s / 4.0, (h - f) / s, (c - g) / s, (d - b) / s]
+    } else if a >= e && a >= i {
+        let s = (1.0 + a - e - i).sqrt() * 2.0;
+        [(h - f) / s, s / 4.0, (b + d) / s, (c + g) / s]
+    } else if e >= i {
+        let s = (1.0 + e - a - i).sqrt() * 2.0;
+        [(c - g) / s, (b + d) / s, s / 4.0, (f + h) / s]
+    } else {
+        let s = (1.0 + i - a - e).sqrt() * 2.0;
+        [(d - b) / s, (c + g) / s, (f + h) / s, s / 4.0]
+    };
+    if q[0] < 0.0 {
+        q.map(|x| -x)
+    } else {
+        q
+    }
+}
+
+/// The rotation of a carriage on a rail with the tangent `tangent`: `track_z_y`, in
+/// the frame that `turn` gave to the rail — `Q · track_z_y(Q⁻¹ · tangent)`. The
+/// reference is `rigmath.py::travel_turn`.
+pub fn travel_turn(turn: Option<Quat>, tangent: Vec3) -> Quat {
+    let Some(q) = turn else {
+        return track_z_y(tangent);
+    };
+    let m = quat_to_mat4(q).m;
+    let [x, y, z] = tangent;
+    quat_mul(
+        q,
+        track_z_y([
+            m[0] * x + m[4] * y + m[8] * z,
+            m[1] * x + m[5] * y + m[9] * z,
+            m[2] * x + m[6] * y + m[10] * z,
+        ]),
+    )
+}
+
+/// `(turn', K)` of a travel joint that the pose `mat` of an instance moves: `turn'` is
+/// its new `rail_turn`, and `K` is the matrix that the things on the carriage take in
+/// place of `mat`. The reference, with the law and its cases, is
+/// `rigmath.py::pose_carriage`.
+pub fn pose_carriage(turn: Option<Quat>, tangent: Vec3, mat: &Mat4) -> (Option<Quat>, Mat4) {
+    let rows = |m: &[f64; 16]| [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]];
+    let mul = |a: &[Vec3; 3], b: &[Vec3; 3]| -> [Vec3; 3] {
+        std::array::from_fn(|i| {
+            std::array::from_fn(|j| a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j])
+        })
+    };
+    let lin = rows(&mat.m);
+    let Some(s) = crate::curve::similarity_scale(mat) else {
+        let old = quat_to_mat4(travel_turn(turn, tangent)).m;
+        let ahead = std::array::from_fn(|i| {
+            lin[i][0] * tangent[0] + lin[i][1] * tangent[1] + lin[i][2] * tangent[2]
+        });
+        let new = quat_to_mat4(travel_turn(turn, ahead)).m;
+        let back = [[new[0], new[4], new[8]], [new[1], new[5], new[9]], [new[2], new[6], new[10]]];
+        let k = mul(&back, &mul(&lin, &rows(&old)));
+        return (
+            turn,
+            Mat4::of([
+                k[0][0], k[0][1], k[0][2], 0.0, //
+                k[1][0], k[1][1], k[1][2], 0.0, //
+                k[2][0], k[2][1], k[2][2], 0.0, //
+                0.0, 0.0, 0.0, 1.0,
+            ]),
+        );
+    };
+    let s = if (s - 1.0).abs() <= 1e-12 { 1.0 } else { s };
+    let a = match turn {
+        None => lin,
+        Some(q) => mul(&lin, &rows(&quat_to_mat4(q).m)),
+    };
+    // the SIGN of the determinant alone selects the reflection
+    let det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
+        - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+        + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+    let side = if det < 0.0 { -1.0 } else { 1.0 };
+    let r = a.map(|row| [side * row[0] / s, row[1] / s, row[2] / s]);
+    let still = (0..3).all(|i| (0..3).all(|j| (r[i][j] - f64::from(i == j)).abs() <= 1e-12));
+    ((!still).then(|| mat3_to_quat(&r)), Mat4::scale([side * s, s, s]))
+}
+
 // --------------------------------------------------------------------------- //
 //  joint locals + world composition                                            //
 // --------------------------------------------------------------------------- //
@@ -193,7 +285,7 @@ pub fn joint_local(j: &Joint, dof: f64) -> Mat4 {
                 .unwrap_or_default();
             match sample_polyline(&path, dof) {
                 None => Mat4::IDENT,
-                Some((pt, tang)) => Mat4::translate(pt).matmul(&quat_to_mat4(track_z_y(tang))),
+                Some((pt, tang)) => Mat4::translate(pt).matmul(&quat_to_mat4(travel_turn(j.rail_turn, tang))),
             }
         }
         // hinge / spin
@@ -232,7 +324,7 @@ pub fn joint_local_trs(j: &Joint, dof: f64) -> (Vec3, Quat) {
                 .unwrap_or_default();
             match sample_polyline(&path, dof) {
                 None => ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]),
-                Some((pt, tang)) => (pt, track_z_y(tang)),
+                Some((pt, tang)) => (pt, travel_turn(j.rail_turn, tang)),
             }
         }
         _ => (pivot, quat_axis_angle(axis, dof)),
@@ -542,6 +634,7 @@ mod tests {
             pivot,
             axis,
             path_pieces: None,
+            rail_turn: None,
             parent: None,
             rest: 0.0,
         }

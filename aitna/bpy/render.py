@@ -4054,7 +4054,7 @@ def _clash_model(sd, params):
         E.EVAL_SKIPS[:] = kept
     parts = [(n, g, json.dumps(IR.geo_to_json(g))) for n, g in parts]
     rig = [(j["name"], j["kind"], j.get("parent"),
-            repr(j["path_pieces"]) if j.get("path_pieces") is not None
+            repr((j["path_pieces"], j.get("rail_turn"))) if j.get("path_pieces") is not None
             else (tuple(map(float, j["pivot"])), tuple(map(float, j["axis"]))))
            for j in joints]
     key = ([(n, wire, owner.get(n)) for n, _, wire in parts], rig)
@@ -4112,7 +4112,7 @@ def keyframe_joint(info, vals):
             if s is not None:
                 pt, tang = s
                 empty.location = Vector(pt)
-                q = Quaternion(_rigmath.track_z_y(tang))
+                q = Quaternion(_rigmath.travel_turn(info.get("rail_turn"), tang))
                 if previous_quaternion is not None:
                     q.make_compatible(previous_quaternion)
                 empty.rotation_quaternion = q

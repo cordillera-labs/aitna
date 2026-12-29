@@ -233,6 +233,10 @@ class JointNode:
     # agreed polyline takes the CANONICAL sampling of spec §3.7.1
     # (`curve.sample_pieces`).
     path_pieces: Optional[List[Any]] = None
+    # travel: the rotation `[w, x, y, z]` that the pose of an instance gave to the
+    # rail. The carriage keeps its roll in the turned frame
+    # (`rigmath.travel_turn`). None for no rotation, and the wire then has no key.
+    rail_turn: Optional[Tuple[float, ...]] = None
     source_ref: Optional[SourceRef] = None
     mount_source_ref: Optional[SourceRef] = None
     # IR 6.0 (`W-ZFIGHT` Part 2): the EXACT pivot, axis and rest, beside their
@@ -1374,6 +1378,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 cyclic=bool(j.get("cyclic")),
                 drivers=tuple(sorted(j.get("drivers", ()))),
                 path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
+                rail_turn=j.get("rail_turn"),
                 source_ref=local.source_ref,
                 mount_source_ref=local.mount_source_ref,
                 x=j.get("x"),
@@ -1519,6 +1524,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             cyclic=bool(j.get("cyclic")),
             drivers=tuple(sorted(j.get("drivers", ()))),
             path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
+            rail_turn=j.get("rail_turn"),
             source_ref=_local_ref(j["name"], joint_src) or _local_ref(j["name"], part_src),
             mount_source_ref=mount_ref,
             x=j.get("x"),
@@ -1724,6 +1730,8 @@ def asset_to_json(ir: AssetIR) -> dict:
     def rec(x):
         d = {}
         for f in dataclasses.fields(x):
+            if f.name == "rail_turn" and x.rail_turn is None:
+                continue                # an ADDITIVE key: absent, not null
             if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
                 # the exact record: on the 6.0 wire only, and only when it is
                 # exact (ruling Q16)
@@ -1907,6 +1915,8 @@ def asset_from_json(data: dict) -> AssetIR:
     def fix_joint(j: JointNode) -> JointNode:
         if isinstance(j.drivers, list):
             j.drivers = tuple(j.drivers)
+        if isinstance(j.rail_turn, list):
+            j.rail_turn = tuple(j.rail_turn)
         # `path_pieces` decodes through `geo_from_json` into the geo piece
         # dataclasses already — a one-piece list never collapses to a bare tuple
         # the way the old point polyline could, because every piece is a tagged

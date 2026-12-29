@@ -28,7 +28,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
 | `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |
 | `anchors`      | `AnchorNode`: resolved point/axis/frame/region anchors with source_ref |
-| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. A `travel` joint also carries `path_pieces` (wire 3.0) — see below. |
+| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. A `travel` joint also carries `path_pieces` (wire 3.0), and `rail_turn` when a pose turned its rail — see below. |
 | `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
 | `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. Each entry's `MaterialDef` carries `mid`, the material identity token — see "Material identity" below. |
@@ -254,6 +254,13 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   polyline and never a declared sample count (DECISIONS.md, "The wire carries
   pieces only; the canonical sampler is spec text"). The field is `null` on every
   non-travel joint, and on a `travel` joint whose `to:` target has no spine.
+
+  A `travel` joint also has `rail_turn` when the pose of its instance turned the rail:
+  the rotation `Q` as a unit quaternion `[w, x, y, z]`, `w ≥ 0`. A reader poses the
+  follower with the orientation `Q · track_z_y(Q⁻¹ · tangent)`
+  (`aitna_operational_semantics.md` §5, "The pose of a travel rig"; `rigmath.travel_turn`).
+  The key is ABSENT for no rotation. A reader that ignores the key rolls the follower
+  about its rail, or yaws it where the tangent is vertical.
 
   A reader that needs ONE agreed polyline — to pose the joint, to draw the rail,
   to diff two assets — takes the CANONICAL SAMPLING of

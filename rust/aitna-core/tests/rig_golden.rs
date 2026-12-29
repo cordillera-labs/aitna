@@ -72,6 +72,7 @@ fn load_fixture(asset: &str) -> (Vec<Joint>, HashMap<String, String>) {
             path_pieces: j["path_pieces"]
                 .as_array()
                 .map(|ps| ps.iter().map(|p| serde_json::from_value(p.clone()).unwrap()).collect()),
+            rail_turn: serde_json::from_value(j["rail_turn"].clone()).unwrap(),
             parent: j["parent"].as_str().map(str::to_string),
             rest: j["rest"].as_f64().unwrap_or(0.0),
         })
@@ -91,6 +92,19 @@ fn load_fixture(asset: &str) -> (Vec<Joint>, HashMap<String, String>) {
 fn golden() -> Value {
     let path = repo_root().join("aitna/golden/rigmath_golden.json");
     serde_json::from_str(&fs::read_to_string(&path).expect("golden")).unwrap()
+}
+
+#[test]
+fn travel_turn_matches_golden() {
+    let g = golden();
+    let entries = g["travel_turn"].as_array().unwrap();
+    assert!(!entries.is_empty());
+    for e in entries {
+        let quat = |v: &Value| -> Quat { serde_json::from_value(v.clone()).unwrap() };
+        let got = quat_to_mat4(aitna_core::rigmath::travel_turn(Some(quat(&e["turn"])), vec3(&e["v"]))).m;
+        let err = mat_err(&got, &quat_to_mat4(quat(&e["q"])).m);
+        assert!(err < 1e-9, "{e}: {err}");
+    }
 }
 
 #[test]
@@ -190,6 +204,7 @@ fn frame_law_units() {
         pivot: [1.0, 0.0, 0.0],
         axis: [0.0, 0.0, 1.0],
         path_pieces: None,
+        rail_turn: None,
         parent: None,
         rest: 0.0,
     };
@@ -204,6 +219,7 @@ fn frame_law_units() {
         pivot: [0.0, 2.0, 0.0],
         axis: [1.0, 0.0, 0.0],
         path_pieces: None,
+        rail_turn: None,
         parent: None,
         rest: 0.0,
     };
@@ -225,6 +241,7 @@ fn frame_law_units() {
             a: [0.0, 0.0, 0.0],
             b: [2.0, 0.0, 0.0],
         }]),
+        rail_turn: None,
         parent: None,
         rest: 0.0,
     };

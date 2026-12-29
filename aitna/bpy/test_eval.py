@@ -7705,6 +7705,130 @@ def test_rotation_pivot_about():
 # THE case table. `main` ran these as a hand-written call sequence; a
 # literal tuple lets `AITNA_TEST_SHUFFLE=SEED` permute it and expose a case
 # that passes only because of where the author put it.
+TRAVEL_RIG = """
+wagon = shape {
+  param t: ratio in 0..1 = 0
+  param a: angle in -1.6..1.6 = 0
+  param d: distance in 0..0.2 = 0
+  part car = cube(0.1)
+  part bed = box((-0.5, -0.1, -0.2), (0.5, 0.1, -0.1))
+  part arm = box((0, -0.02, 0), (0.3, 0.02, 0.04)) |> move((0.02, 0.05, 0.03))
+  part rod = cyl(0.01, 0.2)
+  part tool = box((0, 0, 0), (0.05, 0.02, 0.03))
+  part bead = sphere(0.02)
+  anchor track = catmull([(-0.4, 0, 0), (0, 0.2, 0.1), (0.4, 0, 0.3), (0.5, 0.3, 0.2)])
+  anchor seat = planar(normal: (0, 0, 1)) on car
+  anchor foot = pivot((0.1, 0, -0.2), about: (0, 0, 1))
+  joint ride = travel car to:track -> s = t
+  joint swing = hinge arm on ride to:(pivot((0.02, 0.05, 0.03), about: (0, 1, 0))) -> r = a
+  joint lift = slide rod on ride to:(pivot((0.01, 0.02, 0.1), about: (0, 0, 1))) -> h = d
+  joint run = travel bead on ride to:polyline([(0, 0, 0.1), (0.1, 0, 0.1), (0.1, 0.1, 0.15)]) -> q = t
+  attach tool to:(planar(normal: (0, 0, 1)) on arm) at:(0.5, 0.5)
+}
+"""
+
+
+def test_travel_instance_pose():
+    """AF-39. A pose `M` of an instance with a `travel` joint shows the image under `M`
+    of the instance with no pose, at each DOF: world'(part) = M . world(part), with the
+    transforms of the geometry in `world`."""
+    from .. import ir as IR
+    from .. import rigmath
+
+    def worlds(top, rig=TRAVEL_RIG):
+        prog = parse(rig + top)
+        asset = IR.compile_ir(prog[-1], {}, program=prog)
+        joints = {}
+        for p in asset.parts:
+            if p.owner:
+                joints[p.id] = p.owner
+        pw = rigmath.part_worlds(asset.joints, joints)
+        out = {}
+        for p in asset.parts:
+            m, g = pw.get(p.id, G.Mat4()), p.geo
+            while isinstance(g, G.Xf):
+                m, g = m @ g.mat, g.child
+            out[p.id] = m
+        return out, asset
+
+    def off(a, b):
+        return max(abs(x - y) for x, y in zip(a.m, b.m))
+
+    def top(pipe, dofs, more=""):
+        return f"top = shape {{\n  part w = wagon({dofs}){pipe}\n{more}}}\n"
+
+    rot, tr, sc = G.Mat4.rot, G.Mat4.translate, G.Mat4.scale
+    poses = [
+        ("move", " |> move((0, 2, 0))", tr((0, 2, 0)), None),
+        ("yaw", " |> rotz(0.6)", rot("z", 0.6), 1),
+        ("tilt", " |> rotx(1.2)", rot("x", 1.2), 1),
+        ("scale", " |> scale(2)", sc(2.0), None),
+        ("mirror", " |> scale((-1, 1, 1))", sc((-1.0, 1.0, 1.0)), None),
+        ("all", " |> scale(1.5) |> rotx(1.2) |> scale((1, -1, 1)) |> rotz(2) |> move((1, 2, 3))",
+         tr((1, 2, 3)) @ rot("z", 2.0) @ sc((1.0, -1.0, 1.0)) @ rot("x", 1.2) @ sc(1.5), 1)]
+    hat = ("  part hat = box((0, 0, 0), (0.05, 0.05, 0.05))\n"
+           "  attach hat to:w.seat at:(0.5, 0.5)\n")
+    for dofs in ("t: 0, a: 0, d: 0", "t: 0.3, a: 0.7, d: 0.1"):
+        base, _ = worlds(top("", dofs, hat))
+        for name, pipe, m, turned in poses:
+            got, asset = worlds(top(pipe, dofs, hat))
+            bad = {k: off(m @ base[k], got[k]) for k in base if k != "hat"}
+            ok(f"travel instance, {name} ({dofs}): each part shows the posed image",
+               max(bad.values()) < 1e-12, str(bad))
+            seat = [w["w::car"].inverse() @ w["hat"] for w in (base, got)]
+            ok(f"travel instance, {name} ({dofs}): a guest stays on the carriage",
+               all(abs(seat[0].m[i] - seat[1].m[i]) < 1e-12 for i in (3, 7, 11)),
+               f"{seat[0].m} / {seat[1].m}")
+            ride = next(j for j in asset.joints if j.id == "w::ride")
+            ok(f"travel instance, {name}: `rail_turn` is on the wire for a rotation alone",
+               (ride.rail_turn is not None) == bool(turned)
+               and all(("rail_turn" in j) == (j["id"] == "w::ride" and bool(turned))
+                       for j in IR.asset_to_json(asset)["joints"]))
+    # a non-uniform scale is right at the rest pose
+    # (on a straight rail: the rest tangent of a curve is not the one of its polyline)
+    line = "polyline([(-0.4, 0, 0), (0.4, 0.3, 0.1)])"
+    a = TRAVEL_RIG.index("catmull")
+    rig = TRAVEL_RIG[:a] + line + TRAVEL_RIG[TRAVEL_RIG.index("\n", a):]
+    dofs = "t: 0.2, a: 0, d: 0"
+    base, _ = worlds(top("", dofs), rig)
+    got, _ = worlds(top(" |> scale((1, 2, 1))", dofs), rig)
+    ok("travel instance, a non-uniform scale is right at the rest pose of the car",
+       off(sc((1.0, 2.0, 1.0)) @ base["w::car"], got["w::car"]) < 1e-12)
+    # seats and stampers pose each copy; `bed` has no joint, so it gives the pose
+    d = "t: 0.3, a: 0.7, d: 0.1"
+    base, _ = worlds(top("", d))
+    slab = "  part base = box((-1, -1, 0), (1, 1, 0.5)) |> rotx(0.4)\n"
+    face = "(planar(normal: (0, 0, 1)) on base)"
+    for name, body in (
+            ("attach", f"{slab}  part w = wagon({d})\n  attach w to:{face} at:(0.3, 0.5)\n"),
+            ("attach by a port",
+             f"{slab}  part w = wagon({d})\n  attach w by:foot to:{face} at:(0.3, 0.5)\n"),
+            ("mirror", f"  part w = mirror(axis: x) of {{ wagon({d}) |> move((1, 0, 0)) }}\n"),
+            ("grid", f"{slab}  part w = grid(2, 2) on {face} of {{ wagon({d}) }}\n"),
+            ("a stamped family by a port",
+             f"{slab}  part w = radial(3) of {{ wagon({d}) |> move((1, 0, 0)) }}\n"
+             f"  attach w by:foot to:{face} at:(0.3, 0.5)\n")):
+        got, _ = worlds("top = shape {\n" + body + "}\n")
+        beds = [k for k in got if k.endswith("bed")]
+        bad = max(off(got[b] @ base["w::" + n], got[b[:-3] + n])
+                  for b in beds for n in ("car", "arm", "rod", "tool", "bead"))
+        ok(f"travel instance, {name}: {len(beds)} copies ride their own rail",
+           bool(beds) and bad < 1e-12, f"{bad}")
+    # a carriage on a carriage, below a pose
+    nest = ("train = shape {\n  part eng = box((0, 0, 0), (0.1, 0.1, 0.1))\n"
+            f"  part sub = wagon({d}) |> scale(0.5) |> rotz(0.3)\n"
+            "  joint go = travel eng to:catmull([(0, 0, 0), (1, 0.2, 0.1), (1.4, 0, 0.3)])"
+            " -> x: ratio in 0..1 rest: 0.4\n"
+            "  attach sub to:(planar(normal: (0, 0, 1)) on eng) at:(0.5, 0.5)\n}\n"
+            "top = shape {\n  part n = train()%s\n}\n")
+    base, _ = worlds(nest % "")
+    got, _ = worlds(nest % " |> rotx(0.7) |> scale(2) |> scale((1, -1, 1)) |> move((1, 2, 3))")
+    m = tr((1, 2, 3)) @ sc((1.0, -1.0, 1.0)) @ sc(2.0) @ rot("x", 0.7)
+    bad = {k: off(m @ base[k], got[k]) for k in base}
+    ok("travel instance, a carriage on a carriage", len(bad) == 7 and max(bad.values()) < 1e-12,
+       str(bad))
+
+
 CASES = (
     test_parser,
     test_stamp_by_port,
@@ -7824,6 +7948,7 @@ CASES = (
     test_copy_limit,
     test_nested_limit,
     test_instance_defaults,
+    test_travel_instance_pose,
     test_rotation_pivot_about,
     test_pattern_head,
     test_texture_decode,

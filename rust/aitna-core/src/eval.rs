@@ -1943,7 +1943,7 @@ impl<'a> Env<'a> {
                     if self.mod_scopes.get(id).is_some_and(|m| m.defs.contains_key(member)) {
                         return self.module_value(id, member);
                     }
-                    match self.inst_ports.get(id).and_then(|r| r.get(member)) {
+                    match self.inst_ports.get(id).and_then(|r| r.mount(member)) {
                         Some(crate::compile::AnchorGeom::Frame { origin, normal, up, right }) => {
                             return Ok(Val::Frame {
                                 origin: *origin,
