@@ -1811,6 +1811,10 @@ joint turn   = hinge mast to:ax          -> mast_angle = slew
 joint follow = hinge jib  on turn to:ax  -> jib_angle  = slew
 ```
 
+The rule holds for each expression of the shape, not only for a driver. A part that
+reads a DOF name (`part post = cyl(1, 2 + q)`) is **E-DOF-DRIVER** too, and the repair is
+the same param. An argument of a `fn` that has the same name hides the DOF name.
+
 The refusal is a CHECK-time rule. The evaluator keeps its own guard: a DOF
 expression it cannot evaluate freezes the joint at rest and records an
 `eval_skips` row on the IR wire. That guard is now defensive — the checker refuses the
@@ -2882,8 +2886,8 @@ E-CAP        capability missing (surface on a smoothed solid; loft on open profi
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)
 E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
-E-DOF-DRIVER a joint's coupled driver reads another joint's DOF NAME — not a value
-             binding, so nothing binds it at build time (bind it under a `param`)
+E-DOF-DRIVER a joint's coupled driver, or any other expression, reads a joint's DOF
+             NAME — not a value binding, so nothing binds it at build time (bind it under a `param`)
 E-REL-OVERRIDE relation replacement would strand a live articulated chain
 E-REL-CYCLE  surviving attach ancestry forms a cycle
 E-REL-AMBIG  rebuilt attach target is derived from multiple host parts

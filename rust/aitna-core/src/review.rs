@@ -48,8 +48,8 @@
 //! `max(1e-4, 0.003 · ‖scene AABB diagonal‖)`.
 //!
 //! Three constants are the reference's, copied because they decide the verdict:
-//! that `eps`, the island cap [`ISLAND_CAP`] (above it the reference reports NO
-//! contact at all, so every unrelated part reads as floating), and the
+//! that `eps`, the island cap [`ISLAND_CAP`] (above it the analysis reads whole
+//! parts, which gives the same graph, and `I-LOOSE` does not run), and the
 //! vertex-to-face direction of the near test.
 //!
 //! One thing is NOT the reference's, and cannot be. The reference splits a part
@@ -94,9 +94,9 @@ pub use clash::{Clash, ClashSamples};
 pub use coverage::{Motion, NotRun, Reason};
 
 /// The reference's island cap (`render.py::_contact_analysis`, `cap=600`).
-/// Above it the reference returns an EMPTY contact graph, which makes every
-/// unrelated part read as floating. Reproduced exactly: it is a verdict, not an
-/// optimization.
+/// Above it the contact graph comes from whole parts and not from islands, and
+/// `I-LOOSE` does not run. An earlier form gave an EMPTY graph
+/// there, so each unrelated part above the ground read as floating.
 pub const ISLAND_CAP: usize = 600;
 
 /// The reference's contact tolerance floor and scale
@@ -223,8 +223,7 @@ pub struct Review {
     pub not_run: Vec<NotRun>,
     /// The island count the contact analysis measured.
     pub islands: usize,
-    /// Whether the island count passed [`ISLAND_CAP`], which empties the contact
-    /// graph.
+    /// Whether the island count passed [`ISLAND_CAP`].
     pub islands_capped: bool,
 }
 
@@ -236,8 +235,8 @@ impl Review {
     /// verdict: the rules that this review did not complete. `parts` and
     /// `part_errors` let the differential EXCUSE a part the port cannot realize
     /// rather than read its silence as a clean bill, and `islands` /
-    /// `islands_capped` expose the one contact-analysis constant that can move a
-    /// verdict on its own ([`ISLAND_CAP`]). `finish_errors` is the same excuse
+    /// `islands_capped` expose the contact-analysis constant that switches `I-LOOSE`
+    /// off ([`ISLAND_CAP`]). `finish_errors` is the same excuse
     /// one rule narrower: a finish construct the resolver declines excuses the
     /// `W-FINISH-*` codes on that asset alone, because no geometry code reads a
     /// finish. `finish_components` carries the disjoint-face count of each
@@ -632,8 +631,8 @@ fn ground_top(parts: &[(String, Mesh)]) -> Option<f64> {
 }
 
 /// `part -> the OTHER parts it touches`, the reference's
-/// `_contact_analysis()["part_touch"]`, plus the island count and whether the
-/// cap emptied the graph.
+/// `_contact_analysis()["part_touch"]`, plus the island count and whether it is
+/// over the cap.
 fn contact_analysis(parts: &[(String, Mesh)]) -> (HashMap<String, HashSet<String>>, usize, bool) {
     let mut islands: Vec<Island> = Vec::new();
     for (i, (_, mesh)) in parts.iter().enumerate() {
@@ -644,15 +643,23 @@ fn contact_analysis(parts: &[(String, Mesh)]) -> (HashMap<String, HashSet<String
     if n <= 1 {
         return (touch, n, false);
     }
-    if n > ISLAND_CAP {
-        return (touch, n, true);
-    }
     let lo = fold3(&islands, |i| i.lo, f64::min);
     let hi = fold3(&islands, |i| i.hi, f64::max);
     let eps = contact_eps(lo, hi);
+    let capped = n > ISLAND_CAP;
+    if capped {
+        // Two parts touch exactly when an island of one touches an island of the other,
+        // so whole parts give the same graph with far fewer pairs.
+        islands = parts
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, m))| !m.tris.is_empty())
+            .map(|(i, (_, m))| Island { owner: i, ..solid_of(m) })
+            .collect();
+    }
 
-    for i in 0..n {
-        for j in (i + 1)..n {
+    for i in 0..islands.len() {
+        for j in (i + 1)..islands.len() {
             if islands[i].owner == islands[j].owner {
                 // Same part: the reference unions them for the piece count, which
                 // `W-FLOAT` never reads. A part cannot touch itself.
@@ -669,7 +676,7 @@ fn contact_analysis(parts: &[(String, Mesh)]) -> (HashMap<String, HashSet<String
             touch.entry(b).or_default().insert(a);
         }
     }
-    (touch, n, false)
+    (touch, n, capped)
 }
 
 /// The contact tolerance of the whole asset, the one that [`contact_analysis`]
@@ -1290,7 +1297,7 @@ fn loft_cross_advisories(ir: &AssetIR) -> Vec<Advisory> {
             let curves: Vec<Vec<Piece>> = serde_json::from_value(o.get("curves")?.clone()).ok()?;
             let ruled = o.get("ruled").and_then(Value::as_bool).unwrap_or(false);
             let wall = crate::realize::bm_loft_n(&curves, ruled, false);
-            if crate::csg::self_crosses(&wall) {
+            if crate::csg::self_crosses_at_seams(&wall) {
                 return Some(curves.len());
             }
         }
@@ -2969,7 +2976,11 @@ pub fn review(
     advisories.extend(rail_scale_advisories(ir));
     advisories.extend(wide_cuts);
     if tier >= Tier::Animation {
-        advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
+        // TECH_DEBT, "The contact tolerance grows with the scene": the limit goes away
+        // together with that tolerance.
+        if !capped {
+            advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
+        }
         advisories.extend(hidden_advisories(&parts, &boxes));
         // `I-SEAM`'s relation set is the ATTACH edges only, not the widened
         // `related` above — `render.py::geo_review` builds it from
@@ -4446,6 +4457,36 @@ mod tests {
     #[test]
     fn a_build_with_no_skip_is_silent() {
         assert!(drop_advisories(&[]).is_empty());
+    }
+
+    /// A thin tube round a track: closed sections, and the last one is the first again.
+    /// The two sides of the seam touch, and a touch is no crossing (AF-280).
+    #[test]
+    fn a_loft_that_closes_on_its_first_section_does_not_cross() {
+        let src = "a = shape {
+  fn r(o: distance, z: distance): Path = catmull([(o, 0, z), (0, o, z), (-o, 0, z), (0, -o, z), (o, 0, z)])
+  part cable = loft([r(5, 1.02), r(4.98, 1), r(5.02, 1), r(5, 1.02)], ruled: true)
+}";
+        let r = coverage::tests::run(src, Tier::Standard, true);
+        assert!(r.advisories.iter().all(|a| a.code != "W-LOFT-CROSS"), "{:?}", r.advisories);
+    }
+
+    /// Above [`ISLAND_CAP`] the contact is measured by part, so only the part that is
+    /// alone in the air floats. `I-LOOSE` still has the limit.
+    #[test]
+    fn a_model_of_many_pieces_has_its_contact_measured() {
+        let src = "t = shape {
+  part ground = cube((14, 1, 0.1))
+  part rail = cube((14, 0.1, 0.1)) |> move((0, 0, 2))
+  part studs = map(count: 700) of { i: index -> cube(0.01) |> move((i * 0.019 - 6.6, 0, 2.055)) }
+  part lone = cube(0.1) |> move((0, 0, 4))
+}";
+        let r = coverage::tests::run(src, Tier::Animation, true);
+        assert!(r.islands_capped);
+        let float: Vec<_> = r.advisories.iter().filter(|a| a.code == "W-FLOAT").collect();
+        assert_eq!(float.len(), 1, "{float:?}");
+        assert_eq!(float[0].parts, ["lone"]);
+        assert!(r.advisories.iter().all(|a| a.code != "I-LOOSE"));
     }
 
     #[test]

@@ -60,6 +60,9 @@ disc_two_args.aitna E-ARG
 distributed_mark_nested_on.aitna E-CAP
 distributed_mark_non_disc_quad.aitna E-CAP
 dof_driver_names_sibling_dof.aitna E-DOF-DRIVER
+dof_name_in_a_size.aitna E-DOF-DRIVER
+dof_name_is_the_joint_name.aitna CLEAN
+dof_name_of_the_joint_in_a_size.aitna E-DOF-DRIVER
 dof_units_railless_kind.aitna W-DOF-UNITS
 dof_units_undecidable.aitna W-DOF-UNITS
 ease_binding_with_a_non_easing_name.aitna CLEAN

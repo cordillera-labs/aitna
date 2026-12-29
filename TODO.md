@@ -28,6 +28,12 @@ the frame law of a rail, a body that bends (posed form), moving sizes, and the f
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
+
+BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
+"Animation lowers to node-TRS + morph weights", holds the rule. Open: AF-304 (`animate` with the name of a DOF),
+and the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 
 BUILT, and the default of the IDE by a ruling of the user: `agent-plans/2026-11-10-direct-threejs-target.md`, §9.
@@ -52,8 +58,7 @@ With the bundle of 00f1333, the first frame in the browser editor came after 28.
 software graphics. The worker timeout is 30 s, so a slower computer can fail to open the asset. Each
 of the 14 sections has its own crowd: 5,328 of the 5,400 people are different, and no section has two
 equal ones. That costs 3.4 s of export time against three kinds of section, and it rules out a shared
-mesh for a section. A shared body or head stays possible. Shared meshes come first; the timeout stays. The `W-LOFT-CROSS` on the fence cables is a false
-report (AF-280).
+mesh for a section. A shared body or head stays possible. Shared meshes come first; the timeout stays.
 
 ## 2026-12-29 — the generative tester builds in Rust (branch `feat/generative-rust-lane`)
 

@@ -5245,6 +5245,34 @@ t = shape {
 }
 """)
 
+NEG["E-DOF-DRIVER the size of a part reads a joint's DOF name (AF-302)"] = ("E-DOF-DRIVER", """
+t = shape {
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q: angle in 0..2 rest: 0
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))
+}
+""")
+
+POS["one param drives the joint and the size, the repair for AF-302"] = """
+t = shape {
+  param bend: angle in 0..2 = 0
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q = bend
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + bend), 0.1))
+}
+"""
+
+POS["a function argument that has the name of a DOF is a value"] = """
+t = shape {
+  part hub = cyl(0.2, 0.1)
+  joint turn = spin hub to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> q: angle in 0..tau rest: 0
+  fn wide(q: Ratio) = cyl(0.1, 0.2 * (1 + q))
+  part post = wide(0.5)
+}
+"""
+
 POS["a follower coupled to a real param is the repair E-DOF-DRIVER steers to"] = """
 t = shape {
   param drive: angle in 0..tau = 0
@@ -8063,6 +8091,19 @@ t = shape {
     else:
         nfail += 1
         fails.append(("PROFILE house/art expansion", f"house={hc} art={ac}"))
+    # the CLI refuses an option that it does not know (AF-258)
+    import contextlib
+    import io
+    from . import cli
+    for args, text in [(["--jsn", "x.aitna"], "unknown option --jsn; did you mean --json?"),
+                       (["--params", "x.aitna"], "unknown option --params; the options are --library")]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = cli.main(args)
+        ok = code == 2 and text in err.getvalue()
+        npass, nfail = npass + ok, nfail + (not ok)
+        if not ok:
+            fails.append((f"aitna.cli {args}", f"{code} {err.getvalue()}"))
     for expr, word in _SIGN_WORDS:
         got = [(d.code, d.msg) for d in check_text(_CALLED.format(expr), word).errors]
         ok = got == [("E-PARSE", sign_word_msg(word))]

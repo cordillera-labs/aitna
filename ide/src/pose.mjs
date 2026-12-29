@@ -352,6 +352,37 @@ export function loopTimebase(periods) {
   return num / (den || 1);
 }
 
+/** The place of driver value `v` between two samples: `[i, i + 1, fraction]`. */
+function between(vals, v) {
+  let i = 0;
+  while (i + 1 < vals.length && vals[i + 1] < v) i++;
+  const j = Math.min(i + 1, vals.length - 1);
+  return [i, j, vals[j] > vals[i] ? Math.max(0, Math.min(1, (v - vals[i]) / (vals[j] - vals[i]))) : 0];
+}
+
+/** The parts that a channel moves with no joint (`parts` of the tracks envelope), at
+ *  driver value `v`: Map part id -> the matrix `T·R·S·(T0·R0)^-1`, which takes the mesh
+ *  at rest to its place in the frame of its joint. The law is `part_motion.rs`, and
+ *  between two samples it is that of a glTF player: `T` and `S` linear, `R` on its arc. */
+export function partMotion(table, v) {
+  const out = new Map();
+  if (!table?.values?.length) return out;
+  const [i, j, f] = between(table.values, v);
+  const mix = (a, b) => a.map((x, k) => x + (b[k] - x) * f);
+  for (const [id, p] of Object.entries(table.parts)) {
+    const [w, x, y, z] = p.frame[1];
+    const back = matmul(quatToMat4([w, -x, -y, -z]), translate(p.frame[0].map((c) => -c)));
+    const a = p.q[i], b = p.q[j];
+    const angle = Math.acos(Math.min(1, a.reduce((s, c, k) => s + c * b[k], 0)));
+    const q = angle < 1e-6 ? mix(a, b)
+      : a.map((c, k) => (Math.sin((1 - f) * angle) * c + Math.sin(f * angle) * b[k]) / Math.sin(angle));
+    const [sx, sy, sz] = mix(p.s[i], p.s[j]);
+    const scaled = quatToMat4(q).map((c, k) => (k > 11 || k % 4 === 3 ? c : c * [sx, sy, sz][k % 4]));
+    out.set(id, matmul(matmul(translate(mix(p.t[i], p.t[j])), scaled), back));
+  }
+  return out;
+}
+
 /** Interpolate a server-side channel track ({values:[…], joints:{j:[…]}}) at
  *  driver value v → {joint: dof}. Slide/travel values are linear between
  *  samples. Rotational values use their equivalent shortest angular delta, so

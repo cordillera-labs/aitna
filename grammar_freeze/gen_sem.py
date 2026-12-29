@@ -76,17 +76,6 @@ MODULES_DIR = os.path.join("rust", "aitna-core", "tests", "sem_modules")
 MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE",
                 "E-UNBUILT")
 
-# The sort/facet-inference codes this parity suite pins per corpus asset:
-# E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
-# capability-facet companion to dimension-by-sort — a wrong FACET on the right
-# sort), E-ARG (arity / unknown named channel / positional-where-named /
-# enum-word slot), and E-POLYGON-FLAT (a `polygon` point with a non-zero/
-# non-literal z — promoted from W-POLYGON-FLAT 2026-07-31; registered here so
-# an unported/over-emitted row is not invisible to this multiset gate). Planar-
-# weld coplanarity stays deferred (symbolic coordinate eval). E-NAME is guarded
-# corpus-clean separately.
-SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE", "E-UNBUILT")
-
 # The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
 # idiomatic assets carry nudges (e.g. a `fn hull` captures the `hull` head) —
 # so `W_EXPECT` records each asset's FULL reference W-verdict (every W-code), and
@@ -868,6 +857,23 @@ BOUNDARY = [
      "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
      "  joint turn = hinge hub to:ax -> drive: angle in 0..tau\n"
      "  joint follow = hinge vane on turn to:ax -> a = drive\n}\n", "E-DOF-DRIVER"),
+    # a joint and its DOF can have one name; `on scan` names the joint
+    ("dof_name_is_the_joint_name",
+     "s = shape {\n  part hub = cyl(1, 2)\n  part arm = cube(1)\n"
+     "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
+     "  joint scan = hinge hub to:ax -> scan: angle in 0..1 rest: 0\n"
+     "  joint tilt = hinge arm on scan to:ax -> pitch: angle in 0..1 rest: 0\n}\n", "CLEAN"),
+    ("dof_name_of_the_joint_in_a_size",
+     "s = shape {\n  part hub = cyl(1, 2)\n"
+     "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
+     "  joint scan = hinge hub to:ax -> scan: ratio in 0..1 rest: 0\n"
+     "  part post = cyl(1, 2 + scan)\n}\n", "E-DOF-DRIVER"),
+    # the other half (AF-302): the size of a part reads a DOF name.
+    ("dof_name_in_a_size",
+     "s = shape {\n  part hub = cyl(1, 2)\n"
+     "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
+     "  joint turn = hinge hub to:ax -> q: ratio in 0..1 rest: 0\n"
+     "  part post = cyl(1, 2 + q)\n}\n", "E-DOF-DRIVER"),
     # W-REVOLVE-FLAT (a `revolve` whose profile is FLAT in the spin plane —
     # revolving it directly lathes a flat washer). The centred case (a bare
     # `disc`/`sector` on the axis) earns the warning; the off-axis KNOWN-offset
@@ -1323,7 +1329,7 @@ def build_artifacts() -> dict:
     w_expect: list[tuple[str, str]] = []
     # The FULL I-tier verdict, per slug, as CODE:count pairs. The info rows are
     # richly corpus-present (I-MOUNT alone fires 260× across 10 assets, 175 of
-    # them on harbor_crane) and none of them is in `SEM_CODES`/`IMPLEMENTED_W`,
+    # them on harbor_crane) and none of them is in `IMPLEMENTED_W`,
     # so the E-/W- multiset guards never see them: without this manifest an
     # over- OR under-emission anywhere in the 20-code I tier is invisible. A
     # COUNT (not a set) is the right granularity — these are per-site nudges, so
@@ -1337,7 +1343,7 @@ def build_artifacts() -> dict:
             continue
         if any(e.code == "E-NAME" for e in res.errors):
             ename_dirty.append(path)
-        sem = sorted(e.code for e in res.errors if e.code in SEM_CODES)
+        sem = sorted(e.code for e in res.errors if e.code.startswith("E-"))
         if sem:
             sem_expect.append((slug(path), ",".join(sem)))
         # the FULL W-verdict (every warning row) — all diagnostics, not just

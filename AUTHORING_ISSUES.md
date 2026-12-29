@@ -6266,7 +6266,11 @@ such a rule, because a stand of more than 900 rows makes an array of more than 1
 
 **Kind:** wrong classification · Rust exporter
 
-**STATUS — OPEN, untriaged.** `car |> align(station(drive))` with an animated `drive` moves a
+**STATUS — FIXED 2026-12-29 in the Rust export and the live view, with AF-303.** The exporter reads
+the motion from the compiled part, so an `align` is the same as a `move`. The last sentence of the
+proposal (`up:` on `travel`) is not built. The report was:
+
+`car |> align(station(drive))` with an animated `drive` moves a
 rigid body. The exporter reports `W-ANIM-GEOM` ("rebuild the mesh per frame") and writes no
 motion, and the checker reports nothing. The cheatsheet allows a channel to feed "rigid
 transforms". The author then needs `travel` for the place and a second joint for the lean.
@@ -6282,6 +6286,11 @@ lean would make one joint of the two: `travel car to:rail`, with `up:` from a `f
 for 77 parts: trees, a wall, a car park. Nobody attaches a tree to a sheet of grass. An
 earlier version also had 19 `W-ZFIGHT`. They were real, and the asset has none now, but an
 author must find them between the others.
+
+**The false rows are gone (2026-12-29).** Above 600 separate pieces the review measured no contact, and
+it reported each unrelated part above the ground. It measures whole parts there now, in both kernels,
+and the speedway gets no `W-FLOAT`. What stays open is the opposite: the tolerance is 9.3 m on this
+scene (TECH_DEBT, "The contact tolerance grows with the scene").
 
 **Proposed fix.** A part that says that it is the ground (a word on the part, for a ruling).
 Things that stand on it or over it do not float.
@@ -6370,7 +6379,11 @@ one small curve: it shades smooth, and that looks like a side effect and not a p
 
 **Kind:** false advisory · Rust review (`review.rs::loft_cross_advisories`)
 
-**STATUS — OPEN, untriaged.** A thin tube around the track is a loft whose sections are closed
+**STATUS — FIXED (2026-12-29), both kernels.** The review takes the vertices at one position as one
+vertex, so the two sides of the seam are neighbours. The Python kernel gave no report for this ring,
+because Blender holds f32 positions, but its test had the same gap.
+
+A thin tube around the track is a loft whose sections are closed
 curves, and whose last section is the first one again. The review says that its wall passes through
 itself. It does not. The mesh of this ring has 240 triangles, each edge has two faces, and the signed
 volume is positive:
@@ -6454,3 +6467,57 @@ The name of the edge comes first when a selector gives one. A later step is a li
 limit from a piece that continues a longer edge.
 
 **Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+---
+
+## AF-302 — a size that reads a joint value passes the checker, and the export has no such name
+
+**Kind:** a check that is not made · both kernels · found with an experiment on moving sizes (2026-12-29)
+
+**STATUS — FIXED 2026-12-29.** With `joint elbow = hinge fore to:… -> q: angle in 0..2 rest: 0`, the line
+`part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))` had no diagnostic. `aitna export glb` then said
+`unbound name 'q'`.
+
+**Fix.** Each expression that reads a DOF name is `E-DOF-DRIVER`, and the message gives the repair: one
+`param` that drives the joint and the size. No program of the corpus has the fault. A size that follows a
+joint is `-> q = bend` and `1 + bend`, and since AF-303 the export carries both motions.
+
+## AF-303 — an animated scale is not in the GLB
+
+**Kind:** a ratified rule that was not built · Rust exporter and live view · found with an experiment on
+moving sizes (2026-12-29)
+
+**STATUS — FIXED 2026-12-29.** `DECISIONS.md` says "scale animation → node SCALE channel". The exporter
+skipped such a channel with `W-ANIM-GEOM`, and the live view built the model again at 8 frames per second. A
+param that drove a joint AND a size, or a material AND a size, lost the size without a message.
+
+```aitna
+s = shape {
+  param beat: ratio in 0..1 = 0
+  part heart = sphere(0.1) |> scale((1, 1, 1 + 0.4 * beat)) |> move((0, 0, 0.3))
+  animate beat pingpong period: 1.2
+}
+```
+
+**Fix.** `part_motion.rs` (`DECISIONS.md`, "Animation lowers to node-TRS + morph weights"). A clip now has
+the tracks of each part that a channel moves, turns or scales, about the correct point. The live view gets a
+table of the same values, and it draws the parts at the full frame rate.
+
+The bake looks at each key with all channels together, and between the keys. So a short phase of a sequence, a
+motion that needs two channels (`q * w`), a quick turn and a step (`floor(4 * q)`) are exact too.
+
+**What stays reported.** `W-ANIM-GEOM` names the channel, the parts and the reason. Examples in the corpus: the
+legs of `millipede` change their shape, and a turning part under a moving scale is a shear.
+
+## AF-304 — `animate` with the name of a DOF moves nothing
+
+**Kind:** a documented spelling that does not work · both kernels · found with AF-303 (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The cheatsheet says: "`animate <joint>` references the JOINT name (or its DOF
+name) — both resolve". With `joint turn = hinge hub to:… -> q: angle in 0..2 rest: 0`, `animate turn` moves the
+hub in the export, and `animate q` does not. The checker accepts both. The exporter says `W-ANIM-GEOM`: "`q`
+moves no part of the file". The same holds for a `spin` with an explicit clause (`-> turn: angle in …`), because
+its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `valve_stand`.
+
+**Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
+in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.

@@ -40,11 +40,13 @@ const sheetDone = (page) => page.waitForFunction(() => {
 const sheet = (page) => page.evaluate(() => window.__ideTest.sheetState());
 // What must not move while a sheet builds: the source, the live values and, with
 // no playing channel, the build count. `beam` is such a channel: it changes its own
-// value and rebuilds the model all the time, so it is left out.
+// value and can build the model again, so both are left out. The SOURCE says that a
+// channel plays: its value appears only at the first tick, after the motion arrives.
 const live = (page) => page.evaluate(async () => {
   const { beam, ...params } = (await window.__ideTest.computeShareLinkTest()).payload.view.params;
-  return { source: window.__ideTest.getState().source, params,
-    build: beam === undefined ? window.__ideTest.renderState().buildGen : null };
+  const { source } = window.__ideTest.getState();
+  return { source, params,
+    build: /^\s*animate /m.test(source) ? null : window.__ideTest.renderState().buildGen };
 });
 
 test("a sheet builds beside the live model, holds a lock, and a click applies one cell",
