@@ -175,7 +175,7 @@ fn shader_of(
         return None;
     }
     // A tree with no leaf is a factor, and the material record holds it.
-    channels.retain(|(_, n, _)| n.has_leaf());
+    channels.retain(|(_, n, _)| n.constant().is_none());
     let refs: Vec<_> = channels.iter().map(|(k, n, r)| (*k, n, *r)).collect();
     Some(ShaderSlot {
         low: shader::lower(&refs)?,

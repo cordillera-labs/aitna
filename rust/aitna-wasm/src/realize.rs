@@ -1415,7 +1415,7 @@ fn bake_metallic_roughness(
     procedural_size: Option<u32>,
     chart: bool,
 ) -> Option<(aitna_core::texbake::Image, Option<f64>, bool)> {
-    use aitna_core::texbake::{self, TexSpec};
+    use aitna_core::texbake::{self, TexNode};
     use image::imageops::FilterType;
 
     if rough.is_none() && metal.is_none() {
@@ -1445,7 +1445,7 @@ fn bake_metallic_roughness(
             .map(|img| img.to_rgb8())
     };
     let (rough_img, metal_img) = (bitmap(rough), bitmap(metal));
-    let pattern = |def: Option<&serde_json::Value>, image_loaded: bool| -> Option<TexSpec> {
+    let pattern = |def: Option<&serde_json::Value>, image_loaded: bool| -> Option<TexNode> {
         if image_loaded {
             return None;
         }
@@ -1455,7 +1455,7 @@ fn bake_metallic_roughness(
             } else {
                 texbake::spec_from_def(d, false)
             };
-            spec.map(|s| if chart { s.for_chart() } else { s })
+            spec.map(|s| TexNode::Leaf(if chart { s.for_chart() } else { s }))
         })
     };
     let (rpat, mpat) = (
@@ -1465,7 +1465,7 @@ fn bake_metallic_roughness(
     let proc_size = [rpat.as_ref(), mpat.as_ref()]
         .into_iter()
         .flatten()
-        .map(|s| procedural_size.unwrap_or_else(|| texbake::auto_resolution(s)))
+        .filter_map(|n| tree_px(n, procedural_size))
         .max()
         .unwrap_or(1);
     // Keep image-backed maps at native resolution, rather than reducing them
@@ -1501,7 +1501,7 @@ fn bake_metallic_roughness(
     let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
     for y in 0..height {
         for x in 0..width {
-            let scalar = |map: Option<&image::RgbImage>, pat: Option<&TexSpec>| -> u8 {
+            let scalar = |map: Option<&image::RgbImage>, pat: Option<&TexNode>| -> u8 {
                 if let Some(map) = map {
                     let p = map.get_pixel(x, y).0.map(f64::from);
                     return (texbake::luminance(p) + 0.5).clamp(0.0, 255.0) as u8;
@@ -1509,7 +1509,7 @@ fn bake_metallic_roughness(
                 if let Some(pat) = pat {
                     // the tile convention (`texbake::bake_tile`): row `y`
                     // is the region row `v = 1 − (y + ½)/height`.
-                    let c = texbake::sample(
+                    let c = texbake::sample_node(
                         pat,
                         (x as f64 + 0.5) / width as f64,
                         1.0 - (y as f64 + 0.5) / height as f64,
@@ -1646,14 +1646,6 @@ fn add_digests(v: &mut serde_json::Value, digests: &[(String, String)], depth: u
         }
         _ => {}
     }
-}
-
-/// The value of a tree with no leaf: it is the same at every point, so the
-/// channel writes a factor and no texture (plan §8.1). `None` when a leaf is
-/// present.
-fn tree_const(n: &aitna_core::texbake::TexNode) -> Option<[f64; 3]> {
-    // A tree with no leaf has one value: sample it anywhere.
-    (!n.has_leaf()).then(|| aitna_core::texbake::sample_node(n, 0.0, 0.0))
 }
 
 /// The bake resolution of a tree: the largest of each pattern leaf's
@@ -1967,7 +1959,7 @@ fn strip_groups(
             .iter()
             .filter_map(|k| trees.iter().find(|(t, _)| t == k))
             .map(|(_, n)| n)
-            .filter(|n| n.has_leaf())
+            .filter(|n| n.constant().is_none())
             .collect();
         let scales: Vec<Option<f64>> = members.iter().map(|n| n.strip_scale()).collect();
         let Some(Some(first)) = scales.first().copied() else {
@@ -2021,7 +2013,7 @@ fn solid_trees(
             _ => {}
         }
     }
-    let solid = out.iter().any(|(_, n)| n.has_pattern_leaf());
+    let solid = out.iter().any(|(_, n)| n.reads(true).space);
     solid.then_some(out)
 }
 
@@ -2363,14 +2355,14 @@ impl SolidPlan {
         let rest: Vec<&(&'static str, texbake::TexNode)> = acc
             .trees
             .iter()
-            .filter(|(k, n)| !in_strip(k) && n.has_leaf())
+            .filter(|(k, n)| !in_strip(k) && n.constant().is_none())
             .collect();
         let tree = |key: &str| {
             acc.trees
                 .iter()
                 .find(|(k, _)| *k == key)
                 .map(|(_, n)| n)
-                .filter(|n| n.has_leaf())
+                .filter(|n| n.constant().is_none())
         };
         let mut strips: HashMap<&'static str, Strip> = HashMap::new();
         for &(group, scale) in &stripped {
@@ -2595,7 +2587,11 @@ fn gltf_material(
         let clamp = spec.kind == texbake::Kind::Gradient;
         let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
         let (png, _, _) = bank.baked(format!("bake|{spec:?}|{px}|{color}"), || {
-            (texbake::bake_tile(&spec, px, color).png(), None, false)
+            (
+                texbake::bake_node_tile(&spec.clone().into(), px, color).png(),
+                None,
+                false,
+            )
         });
         Some((bank.add(png, "image/png", clamp, bin, views), spec.tile_m))
     };
@@ -2631,7 +2627,7 @@ fn gltf_material(
             chart,
         )
     });
-    let base_const = base_tree.as_ref().and_then(|t| tree_const(&t.node));
+    let base_const = base_tree.as_ref().and_then(|t| t.node.constant());
     let base_strip = solid
         .and_then(|b| b.strips.get("base_colour").map(|st| (b, st)))
         .map(|(b, st)| {
@@ -2668,13 +2664,14 @@ fn gltf_material(
                 [f(0), f(1), f(2)]
             })
             .unwrap_or([0.8, 0.8, 0.8]);
-        let specs: Vec<Option<texbake::TexSpec>> = slot
+        let patterns: Vec<Option<texbake::TexNode>> = slot
             .decal
             .iter()
             .map(|d| {
                 d.tex
                     .as_ref()
                     .and_then(|t| texbake::region_spec_from_def(t, false))
+                    .map(texbake::TexNode::Leaf)
             })
             .collect();
         let pictures: Vec<Option<texbake::DecalImage>> = slot
@@ -2685,9 +2682,9 @@ fn gltf_material(
         let layers: Vec<texbake::DecalLayer> = slot
             .decal
             .iter()
-            .zip(specs.iter())
+            .zip(patterns.iter())
             .zip(&pictures)
-            .map(|((d, spec), picture)| {
+            .map(|((d, pattern), picture)| {
                 let (o, tu, tv) = d.frame();
                 texbake::DecalLayer {
                     is_disc: d.kind == "disc",
@@ -2697,16 +2694,16 @@ fn gltf_material(
                     tu,
                     tv,
                     color: d.color,
-                    pattern: spec.as_ref(),
+                    pattern: pattern.as_ref(),
                     image: picture.as_ref(),
                 }
             })
             .collect();
         let px = texture_size.unwrap_or_else(|| {
-            specs
+            patterns
                 .iter()
                 .flatten()
-                .map(texbake::auto_resolution)
+                .filter_map(|n| tree_px(n, None))
                 .chain(pictures.iter().flatten().map(|p| {
                     let side = p.w.max(p.h).min(texbake::AUTO_MAX_PX);
                     side.next_power_of_two().max(texbake::PX)
@@ -2785,8 +2782,8 @@ fn gltf_material(
                 chart,
             )
         });
-        rough_const = rt.as_ref().and_then(|t| tree_const(&t.node));
-        metal_const = mt.as_ref().and_then(|t| tree_const(&t.node));
+        rough_const = rt.as_ref().and_then(|t| t.node.constant());
+        metal_const = mt.as_ref().and_then(|t| t.node.constant());
         let rn = rt
             .as_ref()
             .filter(|_| rough_const.is_none())
@@ -2974,7 +2971,7 @@ fn gltf_material(
                 format!("normal|{spec:?}|{px}|{:x}", (unit as f32).to_bits()),
                 || {
                     (
-                        texbake::bake_normal_tile(&spec, px, unit).png(),
+                        texbake::bake_normal_tile(&spec.clone().into(), px, unit).png(),
                         None,
                         false,
                     )
@@ -4443,7 +4440,11 @@ mini = shape {{
                 false,
             )
             .unwrap();
-            mean_slope(&aitna_core::texbake::bake_normal(&s, 256, unit_m))
+            mean_slope(&aitna_core::texbake::bake_normal(
+                &s.clone().into(),
+                256,
+                unit_m,
+            ))
         };
         assert!(
             (procedural - exact).abs() < 0.01,
