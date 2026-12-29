@@ -745,6 +745,10 @@ class TextureDef:
     # IR 4.0 wire fields.
     decode: Optional[str] = None
     filter: str = "linear"
+    # PATTERN leaves only (composed-surface plan §5.3, S4): the frame a SOLID leaf
+    # reads, `(origin, normal, up)` in the part's object space, unit and orthogonal.
+    # `None` is the default frame, and the wire then holds no key.
+    frame: Optional[Tuple[Vec, Vec, Vec]] = field(default=None, metadata={"wire": "nondefault"})
 
 
 # The size bound of a composed texture (plan §8.3). The evaluator refuses a

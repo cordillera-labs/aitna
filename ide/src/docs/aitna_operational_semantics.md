@@ -1300,6 +1300,16 @@ object space. The local axes are `z` = the normal, `y` = the up and `x = y × z`
 `local(p) = (p_y, p_z, p_x)`. A directional kernel (`wave`, `gradient`) varies along local
 `z`, which is object `X`.
 
+*A stated frame.* `frame: F` on a procedural leaf (plan §5.3, ruling S4) replaces the
+default frame. `F` is a `Frame` in the object space of the part, with origin `c`, normal
+`n̂` and up `û`. Its local axes are `a_z = n̂`, `a_y = û` and `a_x = û × n̂`. With `pitch: d`,
+`q_i = a_i·(p − c)·k`. With `scale: s`, `q_i = s·(a_i·(p − lo) − m_i) / w_i`, where
+`m_i = Σ_k min(a_ik·span_k, 0)` and `w_i = Σ_k |a_ik·span_k|` give the extent along `a_i` of
+the bounding box, and `q_i = s/2` where `w_i ≤ 10⁻¹²`. So `c` has no effect with `scale:`.
+`frame:` on an image leaf is `E-ARG`, and so is a finish with `uv:chart` whose material
+reaches such a leaf: both read a 2-D coordinate. A value of another sort is `E-SORT`.
+(`texbake::framed_coord`, `texfield.framed_coord`.)
+
 *The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = 1 / max(d, 10⁻⁶)`:
 one repeat every `d` metres. With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
 `g_a = (p_a − lo_a) / span_a` per object axis `a`, where `lo` and `span` are the bounding box

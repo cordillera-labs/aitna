@@ -537,6 +537,8 @@ def _tex_record(t, bdir=None):
             out["colors"] = [[lo, lo, lo], [hi, hi, hi]]
         else:
             out["range"] = [lo, hi]
+    if t.frame is not None:
+        out["frame"] = [list(v) for v in t.frame]
     return out
 
 

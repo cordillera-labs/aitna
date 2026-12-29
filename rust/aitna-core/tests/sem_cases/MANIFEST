@@ -86,6 +86,10 @@ fn_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
 fn_named_after_transform_head.aitna E-SHADOW-HEAD
 fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT
+frame_is_a_tuple.aitna E-SORT
+frame_of_a_texture.aitna CLEAN
+frame_of_an_image.aitna E-ARG
+frame_under_a_chart.aitna E-ARG
 frameset_part_ring.aitna W-FRAMESET-PART
 group_two_args.aitna E-ARG
 hinge_distance_dof.aitna E-DOF

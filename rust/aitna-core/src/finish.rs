@@ -200,6 +200,14 @@ fn is_texture(v: &Value) -> bool {
 /// ONE node shape per pattern, so the record each shape yields is a function of
 /// the `TextureDef` fields alone.
 fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
+    let mut out = leaf_info(t, base_dir);
+    if let Some(f) = t.get("frame").filter(|f| !f.is_null()) {
+        out["frame"] = f.clone();
+    }
+    out
+}
+
+fn leaf_info(t: &Value, base_dir: Option<&Path>) -> Value {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     // `pitch:` is a METRIC repeat and overrides `scale:` — `1 / pitch` cells per
     // metre; `scale:` is repeats-across-the-region.

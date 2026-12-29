@@ -105,7 +105,7 @@ def _leaf_dict(t):
     return {"pattern": t.pattern, "scale": t.scale, "pitch": t.pitch,
             "colours": [list(c) for c in (t.colours or [])],
             "range": list(t.range) if t.range is not None else None,
-            "image": t.image}
+            "image": t.image, "frame": t.frame}
 
 
 def tree_of(t, bdir, load_image, decode="srgb"):

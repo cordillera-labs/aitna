@@ -598,6 +598,11 @@ pub enum Geo {
         /// An IR 4.0 wire field, like `decode`.
         #[serde(default = "default_filter")]
         filter: String,
+        /// PATTERN leaves only: the frame that a SOLID leaf reads, `[origin,
+        /// normal, up]` in the object space of the part, unit and orthogonal. The
+        /// wire holds no key for the default frame.
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        frame: Value,
     },
 
     /// An operation on textures (texture-sort plan §8, R16): `mix(a, b, mask: m)`

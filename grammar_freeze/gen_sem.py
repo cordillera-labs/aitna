@@ -296,6 +296,14 @@ BOUNDARY = [
      "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical() on c\n"
      "  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart\n}\n",
      "E-TEX-METRIC"),
+    ("frame_of_a_texture", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(pattern: wave, pitch: 0.1, frame: b @ center)\n}\n", "CLEAN"),
+    ("frame_is_a_tuple", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(pattern: wave, frame: (0, 0, 1))\n}\n", "E-SORT"),
+    ("frame_under_a_chart", "let t = pattern(wave, pitch: 0.1, frame: frame(normal: (0, 0, 1)))\n"
+     "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
+    ("frame_of_an_image", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(image: \"x.png\", frame: b @ center)\n}\n", "E-ARG"),
     ("mix_shadow_head",
      "d = shape {\n  fn mix(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
      "E-SHADOW-HEAD"),

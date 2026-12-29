@@ -809,6 +809,17 @@ def solid_cases() -> list[dict]:
                       "solid": SOLID_BOX})
         cases.append({"name": f"solid_{pat}_flat_axis", "tree": _leaf(pat, 4),
                       "solid": SOLID_FLAT})
+    # `frame:` (plan §5.3): a tilted frame, both units, and the default one stated
+    s2, s3 = math.sqrt(0.5), math.sqrt(1 / 3)
+    tilted = [[0.03, -0.1, 0.2], [s3, s3, s3], [s2, -s2, 0.0]]
+    stated = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    for pat in ("checker", "grid", "dots", "voronoi", "wave", "noise", "gradient"):
+        for unit in ({"pitch": 0.07}, {"scale": 3}):
+            cases.append({"name": f"solid_{pat}_framed_{next(iter(unit))}", "solid": SOLID_BOX,
+                          "tree": {"$": "TextureDef", "pattern": pat, "colours": [ca, cb],
+                                   "frame": tilted, **unit}})
+    cases.append({"name": "solid_framed_flat_axis", "solid": SOLID_FLAT,
+                  "tree": {**_leaf("wave", 4), "frame": stated}})
     noise = _raw("noise", 6)
     cases += [
         {"name": "solid_mix_two_leaves", "tree": _mix(_leaf("checker", 4, [ca, cb]),
@@ -848,6 +859,8 @@ def strip_cases() -> list[dict]:
         ("strip_noise_is_not", {"$": "TextureDef", "pattern": "noise", "pitch": 0.01,
                                 "colours": []}, False),
         ("strip_wave_scale_is_not", _leaf("wave", 6), False),
+        ("strip_framed_wave_is_not", {**pw(0.01), "frame": [[0, 0, 0], [0, 0, 1], [0, 1, 0]]},
+         False),
         ("strip_two_pitches_are_not", _mix(pw(0.01), pw(0.02), 0.5), False),
         ("strip_with_an_image_is_not", _mix(pw(0.01), _img(_tiny_uri()), 0.5), False),
     ]

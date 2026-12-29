@@ -382,6 +382,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      samples through `filter`, whatever slot the leaf feeds. A consumer whose
      slot reads bytes one fixed way (a glTF texture slot) reports a leaf whose
      `decode` differs from that reading (`W-TEX-DECODE`).
+     **`frame`** is a field of a pattern leaf only: `[origin, normal, up]`, three vectors
+     in the object space of the part, the last two unit and orthogonal (operational
+     semantics, "A stated frame"). The wire holds the key only when the author states a
+     frame. A reader that does not know the key draws the field in the default frame, so
+     the key needs a new major.
   4. **Nullable material channels.** A `MaterialDef` channel the author did not
      state is `null` (the value `∅`, plan §6). `material()` and
      `material(metallic: 0)` are two different values on the wire. A consumer

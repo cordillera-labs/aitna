@@ -484,11 +484,14 @@ def solid_coord(o, spec, p, lo, span):
 
     The default frame has normal +X and up +Z in object space: its local axes
     are x = Y, y = Z and z = X (local z is the normal, local y the up, local
-    x = y × z). A `pitch: d` leaf reads metres, `q = local(p) / d` (here as
+    x = y × z). A leaf with a `frame:` reads the axes of that frame (`framed_coord`).
+    A `pitch: d` leaf reads metres, `q = local(p) / d` (here as
     `local(p) · (1 / d)`, the spec's `scale`). A `scale: s` leaf reads the
     part's bounding box mapped to [0, 1] per axis, `q = s · local(g)` with
     `g = (p − lo) / span`, and 1/2 on an axis whose span is 0."""
     s = spec["scale"]
+    if spec.get("frame"):
+        return framed_coord(o, spec, p, lo, span)
     if spec.get("metric"):
         g = p
     elif o.numpy:
@@ -501,6 +504,29 @@ def solid_coord(o, spec, p, lo, span):
     else:
         g = [((p[k] - lo[k]) / span[k]) if span[k] > 1e-12 else 0.5 for k in range(3)]
     return [g[1] * s, g[2] * s, g[0] * s]
+
+
+def framed_coord(o, spec, p, lo, span):
+    """`solid_coord` of a leaf with a `frame:` (`texbake::framed_coord`): the frame
+    has the origin `c`, and the axes `a` = (y × z, y, z) with z its normal and y its
+    up. A `pitch:` leaf reads `q_i = a_i · (p − c) · s`. A `scale:` leaf reads the
+    box of the part as the axes see it: `a_i · p` mapped to [0, 1] over the eight
+    corners of the box. So its origin has no effect."""
+    s, (c, z, y) = spec["scale"], spec["frame"]
+    x = (y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0])
+    out = []
+    for a in (x, y, z):
+        if spec.get("metric"):
+            t = a[0] * (p[0] - c[0]) + a[1] * (p[1] - c[1]) + a[2] * (p[2] - c[2])
+        else:
+            t = a[0] * (p[0] - lo[0]) + a[1] * (p[1] - lo[1]) + a[2] * (p[2] - lo[2])
+            e0, e1, e2 = a[0] * span[0], a[1] * span[1], a[2] * span[2]
+            low = o.minimum(e0, 0.0) + o.minimum(e1, 0.0) + o.minimum(e2, 0.0)
+            wide = _abs(o, e0) + _abs(o, e1) + _abs(o, e2)
+            flat = wide <= 1e-12
+            t = o.select(flat, 0.5, (t - low) / o.select(flat, 1.0, wide))
+        out.append(t * s)
+    return out
 
 
 def sample3(o, spec, q):
@@ -566,7 +592,7 @@ def spec_of(tdef: dict, metric: bool = True) -> dict:
     if tdef.get("image"):
         return {"kind": "missing_texture", "scale": 8.0, "base": [1.0, 0.0, 1.0],
                 "accent": [0.03, 0.03, 0.03], "two_tone": True, "range": rng,
-                "period": 0, "tile_m": None, "metric": False}
+                "period": 0, "tile_m": None, "metric": False, "frame": None}
     pat = tdef.get("pattern") or "checker"
     if pat not in ("checker", "grid", "dots", "voronoi", "wave", "noise"):
         pat = "gradient"       # gradient, and any unrecognised word
@@ -583,7 +609,7 @@ def spec_of(tdef: dict, metric: bool = True) -> dict:
         tile_m = scale * max(float(pitch), 1e-6)
     return {"kind": pat, "scale": scale, "base": base, "accent": accent,
             "two_tone": two_tone, "range": rng, "period": period, "tile_m": tile_m,
-            "metric": bool(pitch)}
+            "metric": bool(pitch), "frame": tdef.get("frame")}
 
 
 # The largest whole cell count `for_chart` gives a kernel (`texbake::MAX_CHART_CELLS`).
@@ -637,7 +663,8 @@ STRIP_SUBSAMPLES = 4         # `texbake::STRIP_SUBSAMPLES`
 def strip_scale(node):
     """The repeat count `1 / pitch` of a tree that a strip can hold, or None
     (`texbake::TexNode::strip_scale`): a tree with a procedural leaf in which
-    every leaf is a `wave` with the same `pitch:`, and no image leaf."""
+    every leaf is a `wave` with the same `pitch:` in the default frame, and no
+    image leaf."""
     scales = []
 
     def walk(n):
@@ -648,7 +675,7 @@ def strip_scale(node):
             return False
         if k == "leaf":
             sp = n[1]
-            if sp["kind"] != "wave" or not sp.get("metric"):
+            if sp["kind"] != "wave" or not sp.get("metric") or sp.get("frame"):
                 return False
             scales.append(sp["scale"])
             return True

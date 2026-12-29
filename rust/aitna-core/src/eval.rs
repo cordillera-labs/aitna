@@ -5381,6 +5381,7 @@ impl<'a> Env<'a> {
                     pitch,
                     decode,
                     filter,
+                    frame: self.leaf_frame(head, g("frame"))?,
                 })))
             }
             // `pattern(kind, scale:|pitch:)` (`_call_pattern`): the RAW `[0,1]` value of
@@ -5408,6 +5409,7 @@ impl<'a> Env<'a> {
                     pitch,
                     decode: Value::Null,
                     filter: "linear".to_string(),
+                    frame: self.leaf_frame(head, named.iter().find(|(n, _)| n == "frame").map(|(_, e)| e))?,
                 })))
             }
             // `mix(a, b, mask: m)` (`_call_mix`): `TexOp { op: "mix", args: [a, b, m] }`.
@@ -5454,6 +5456,19 @@ impl<'a> Env<'a> {
             )),
             other => Err(format!("unsupported head '{other}'")),
         }
+    }
+
+    /// `_leaf_frame`: `frame:` of a pattern leaf, `[origin, normal, up]`, or `null`.
+    fn leaf_frame(&mut self, head: &str, e: Option<&Expr>) -> Result<Value, String> {
+        let Some(e) = e else { return Ok(Value::Null) };
+        let Val::Frame { origin, normal, up, right, .. } = self.eval(e)? else {
+            return Err(format!(
+                "E-SORT: `{head} frame:` needs a Frame, such as `frame(normal: (0, 0, 1))` or \
+                 `part @ center`"
+            ));
+        };
+        let m = frame_mat(origin, normal, up, right).m;
+        Ok(json!([3, 2, 1].map(|c| [m[c], m[4 + c], m[8 + c]])))
     }
 
     /// Does the file of this environment declare a shape `name`?

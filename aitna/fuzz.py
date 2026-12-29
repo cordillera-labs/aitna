@@ -1177,7 +1177,7 @@ COVERAGE_EXCLUDED = {
     **{word: "only the signature cases have it" for word in (
         "bezier", "boundary", "bounds", "field", "frame", "fuse", "mesh", "path", "point",
         "reverse", "steps", "stops", "then", "cuts:", "made:", "up:", "alpha:", "colours:",
-        "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:",
+        "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:", "frame:",
         "image:", "ior:", "name:", "pitch:", "range:", "transmission:")},
 }
 

@@ -1609,6 +1609,12 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # face; world Y on a face that faces ±X). A `uv:chart` pattern repeats with no seam:
 # noise, voronoi and dots round `scale:` to a whole number of cells per chart unit
 # (a wave to whole cycles). A fine `pitch:` wave on a large part stays sharp in the GLB.
+# `frame:` turns a SOLID pattern: the pattern changes along the NORMAL of the frame, and
+# the frame is in the part's own coordinates, like the pattern. It goes in `texture(…)`
+# and `pattern(…)`. Bands that lie flat, one every 2 cm:
+#   texture(pattern:wave, pitch:0.02, frame:frame(normal:(0,0,1)))
+# With `pitch:` the frame's origin moves the pattern too. With `scale:` only its directions
+# count. An image, or a finish with `uv:chart`, takes no `frame:` (`E-ARG`): it is flat.
 # PHASE: a pattern is a function of the texture coordinate alone, so two leaves with
 # the same pattern and the same `scale:` (or `pitch:`) on one region line up exactly
 # (a gloss checker over a colour checker). One mask with two ends says it in one place:
@@ -1623,7 +1629,7 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # below); a Material takes no operator (E-SORT).
 # `pattern(kind, scale:8)` / `pattern(kind, pitch:0.01)` = the RAW [0,1] value of a
 # pattern, for a MASK. One positional kind word (same set as `pattern:` above); only
-# `scale:` OR `pitch:` after it (no `colours:`, no `range:` — those are `E-ARG`). It is
+# `scale:` OR `pitch:`, and `frame:`, after it (no `colours:`, no `range:` — `E-ARG`). It is
 # `texture(pattern:kind, …, range:(0,1))`. Use it when you want the field itself.
 # `texture(pattern:wave, scale:8)` with no range is NOT the raw field: a colourless
 # checker/grid/dots/voronoi/wave defaults to the grey range (0.75, 0.18).

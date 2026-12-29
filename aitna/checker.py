@@ -5996,7 +5996,15 @@ class Checker:
                          f"`{words[1]}`", v)
 
     def _check_tex_scale_pitch(self, e: A.Call, head: str) -> None:
-        """The `scale:` / `pitch:` rules shared by `texture(...)` and `pattern(...)`."""
+        """The `scale:`, `pitch:` and `frame:` rules of `texture(...)` and `pattern(...)`."""
+        if "frame" in e.named:
+            fv = e.named["frame"]
+            if self.infer(fv).sort not in ("Frame", "Any"):
+                self.err("E-SORT", f"{head} frame: must be a Frame — the pattern changes along "
+                         "its normal, e.g. `frame(normal: (0, 0, 1))`", fv)
+            if "image" in e.named and "pattern" not in e.named:
+                self.err("E-ARG", "`frame:` applies to a pattern: an image is flat, and `uv:` "
+                         "on the finish projects it", fv)
         if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
             self.err("E-SORT", f"{head} scale: must be a number", e.named["scale"])
         if "pitch" in e.named:
@@ -6183,6 +6191,7 @@ class Checker:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
         self._check_pitch_mapping(st)
+        self._check_frame_mapping(st)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
         # static error: a RAISED mark (some emboss/engrave targets it) paints its
         # relief faces through boolean provenance; an UN-RAISED mark paints a flush
@@ -6214,6 +6223,19 @@ class Checker:
                      f"units are angles). Use `scale:` on that texture, or a metric "
                      f"mapping such as `uv:box`", st)
 
+    def _check_frame_mapping(self, st: A.FinishStmt):
+        """A leaf with `frame:` is a field in space, and `uv:chart` reads a pattern
+        in 2-D, where a frame has no meaning. The walk is that of
+        `_check_pitch_mapping`."""
+        if st.material is None or st.uv != "chart":
+            return
+        leaf = self._pitch_leaf(st.material, 0, "frame")
+        if leaf is not None:
+            self.err("E-ARG",
+                     f"the `frame:` texture at line {leaf.line} is a field in space, but "
+                     f"`uv:chart` reads a pattern along the surface. Remove `frame:`, or "
+                     f"use `uv:box`", st)
+
     def _chart_head(self, e, depth: int):
         if depth > 16:
             return None
@@ -6224,30 +6246,30 @@ class Checker:
             return e.head
         return None
 
-    def _pitch_leaf(self, e, depth: int):
+    def _pitch_leaf(self, e, depth: int, key: str = "pitch"):
         if e is None or depth > 32:
             return None
         if isinstance(e, A.Name):
             r = self._resolve_let_expr(e.id)
-            return None if r is None else self._pitch_leaf(r, depth + 1)
+            return None if r is None else self._pitch_leaf(r, depth + 1, key)
         if isinstance(e, A.ListLit):
             for it in e.items:
-                hit = self._pitch_leaf(it, depth + 1)
+                hit = self._pitch_leaf(it, depth + 1, key)
                 if hit is not None:
                     return hit
             return None
         if isinstance(e, A.Call):
             if e.head in ("texture", "pattern"):
-                return e if "pitch" in e.named else None
+                return e if key in e.named else None
             if e.head in ("material",) + TEX_OP_HEADS:
                 for a in list(e.pos) + list(e.named.values()):
-                    hit = self._pitch_leaf(a, depth + 1)
+                    hit = self._pitch_leaf(a, depth + 1, key)
                     if hit is not None:
                         return hit
         if isinstance(e, A.Bin) and e.op in ("+", "-", "*"):
             # the lifted ring operations (plan step 2) hold a texture tree too
             for a in (e.left, e.right):
-                hit = self._pitch_leaf(a, depth + 1)
+                hit = self._pitch_leaf(a, depth + 1, key)
                 if hit is not None:
                     return hit
         return None

@@ -4855,6 +4855,7 @@ impl Sem {
                     }
                 }
                 self.check_pitch_mapping(subject, material.as_ref(), uv.as_deref());
+                self.check_frame_mapping(material.as_ref(), uv.as_deref());
                 // `check_finish` (4738): a `uv:` mode outside the closed delimiter
                 // set (box / triplanar / generated / chart) is E-DELIM. `uv` is a
                 // parsed keyword, not an expression — no inference needed.
@@ -5287,7 +5288,7 @@ impl Sem {
         if head != "conical" && head != "spherical" {
             return;
         }
-        if let Some(start) = self.pitch_leaf(m, 0) {
+        if let Some(start) = self.pitch_leaf(m, 0, "pitch") {
             let at = crate::texdecode::position(self.root_src.as_deref(), start);
             self.err(
                 "E-TEX-METRIC",
@@ -5325,14 +5326,30 @@ impl Sem {
         }
     }
 
-    /// The byte offset of the first `pitch:` leaf `e` reaches.
-    fn pitch_leaf(&self, e: &Expr, depth: u32) -> Option<u32> {
+    /// `_check_frame_mapping`: a leaf with `frame:` is a field in space, and
+    /// `uv:chart` reads a pattern in 2-D, where a frame has no meaning.
+    fn check_frame_mapping(&mut self, material: Option<&Expr>, uv: Option<&str>) {
+        let (Some(m), Some("chart")) = (material, uv) else { return };
+        if let Some(start) = self.pitch_leaf(m, 0, "frame") {
+            let at = crate::texdecode::position(self.root_src.as_deref(), start);
+            self.err(
+                "E-ARG",
+                format!(
+                    "the `frame:` texture at {at} is a field in space, but `uv:chart` reads a \
+                     pattern along the surface. Remove `frame:`, or use `uv:box`"
+                ),
+            );
+        }
+    }
+
+    /// The byte offset of the first leaf with the argument `key` that `e` reaches.
+    fn pitch_leaf(&self, e: &Expr, depth: u32, key: &str) -> Option<u32> {
         if depth > 32 {
             return None;
         }
         match &e.kind {
-            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1)),
-            ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1)),
+            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1, key)),
+            ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1, key)),
             ExprKind::Call { head, pos, named } => {
                 let h = match &head.kind {
                     ExprKind::Name(n) => n.as_str(),
@@ -5340,19 +5357,19 @@ impl Sem {
                 };
                 match h {
                     "texture" | "pattern" => {
-                        named.iter().any(|(k, _)| k == "pitch").then_some(e.span.start)
+                        named.iter().any(|(k, _)| k == key).then_some(e.span.start)
                     }
                     "material" | "mix" | "smoothstep" | "clamp" | "remap" => pos
                         .iter()
                         .chain(named.iter().map(|(_, v)| v))
-                        .find_map(|a| self.pitch_leaf(a, depth + 1)),
+                        .find_map(|a| self.pitch_leaf(a, depth + 1, key)),
                     _ => None,
                 }
             }
             // the lifted ring operations (plan step 2) hold a texture tree too
             ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*") => self
-                .pitch_leaf(l, depth + 1)
-                .or_else(|| self.pitch_leaf(r, depth + 1)),
+                .pitch_leaf(l, depth + 1, key)
+                .or_else(|| self.pitch_leaf(r, depth + 1, key)),
             _ => None,
         }
     }
@@ -10217,10 +10234,31 @@ impl Sem {
         }
     }
 
-    /// `_check_tex_scale_pitch`: the `scale:` / `pitch:` rules shared by
+    /// `_check_tex_scale_pitch`: the `scale:`, `pitch:` and `frame:` rules of
     /// `texture(...)` and `pattern(...)`.
     fn check_tex_scale_pitch(&mut self, head: &str, named: &[(String, Expr)]) {
         let get = |key: &str| named.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        if let Some(fv) = get("frame") {
+            if !matches!(self.infer(fv).sort.as_str(), "Frame" | ANY) {
+                self.err_at(
+                    fv.span,
+                    "E-SORT",
+                    format!(
+                        "{head} frame: must be a Frame — the pattern changes along its normal, \
+                         e.g. `frame(normal: (0, 0, 1))`"
+                    ),
+                );
+            }
+            if get("image").is_some() && get("pattern").is_none() {
+                self.err_at(
+                    fv.span,
+                    "E-ARG",
+                    "`frame:` applies to a pattern: an image is flat, and `uv:` on the finish \
+                     projects it"
+                        .into(),
+                );
+            }
+        }
         if let Some(sc) = get("scale") {
             if !matches!(self.infer(sc).sort.as_str(), s if is_numeric(s) || s == ANY) {
                 self.err("E-SORT", format!("{head} scale: must be a number"));

@@ -124,6 +124,9 @@ pub struct TexSpec {
     /// metres, `scale` = `1 / pitch`. False for a `scale:` leaf, which reads the
     /// part's bounding box.
     pub metric: bool,
+    /// `frame:` — `[origin, normal, up]` of the SOLID reading, or `None` for the
+    /// default frame.
+    pub frame: Option<[[f64; 3]; 3]>,
 }
 
 /// The seamless metric TILE a `pitch:` leaf bakes: `(scale, period, tile_m)`.
@@ -233,6 +236,7 @@ pub fn missing_marker() -> TexSpec {
         period: 0,
         tile_m: None,
         metric: false,
+        frame: None,
     }
 }
 
@@ -333,6 +337,7 @@ fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpe
         period,
         tile_m,
         metric: pitch.is_some(),
+        frame: t.get("frame").and_then(|f| serde_json::from_value(f.clone()).ok()),
     })
 }
 
@@ -644,6 +649,9 @@ const WAVE_CYCLES: f64 = 10.0 / (std::f64::consts::PI * std::f64::consts::PI);
 /// axis whose span is 0.
 pub fn solid_coord(spec: &TexSpec, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64; 3] {
     let s = spec.scale;
+    if let Some(f) = spec.frame {
+        return framed_coord(spec, f, p, lo, span);
+    }
     let g = if spec.metric {
         p
     } else {
@@ -657,6 +665,36 @@ pub fn solid_coord(spec: &TexSpec, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) ->
         [n(0), n(1), n(2)]
     };
     [g[1] * s, g[2] * s, g[0] * s]
+}
+
+/// [`solid_coord`] of a leaf with a `frame:` (`texfield.framed_coord`): the frame
+/// has the origin `c`, and the axes `a` = (y × z, y, z) with z its normal and y its
+/// up. A `pitch:` leaf reads `q_i = a_i · (p − c) · s`. A `scale:` leaf reads the box
+/// of the part as the axes see it: `a_i · p` mapped to `[0, 1]` over the eight corners
+/// of the box. So its origin has no effect.
+fn framed_coord(
+    spec: &TexSpec,
+    [c, z, y]: [[f64; 3]; 3],
+    p: [f64; 3],
+    lo: [f64; 3],
+    span: [f64; 3],
+) -> [f64; 3] {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let x = [
+        y[1] * z[2] - y[2] * z[1],
+        y[2] * z[0] - y[0] * z[2],
+        y[0] * z[1] - y[1] * z[0],
+    ];
+    [x, y, z].map(|a| {
+        if spec.metric {
+            return dot(a, [p[0] - c[0], p[1] - c[1], p[2] - c[2]]) * spec.scale;
+        }
+        let t = dot(a, [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]]);
+        let e = [a[0] * span[0], a[1] * span[1], a[2] * span[2]];
+        let low = e[0].min(0.0) + e[1].min(0.0) + e[2].min(0.0);
+        let wide = e[0].abs() + e[1].abs() + e[2].abs();
+        (if wide <= 1e-12 { 0.5 } else { (t - low) / wide }) * spec.scale
+    })
 }
 
 /// The SOLID reading of a leaf at the kernel coordinate `q` ([`solid_coord`]).
@@ -2011,7 +2049,7 @@ impl TexNode {
                 TexNode::Const(_) => true,
                 TexNode::Image(..) => false,
                 TexNode::Leaf(s) => {
-                    if s.kind != Kind::Wave || !s.metric {
+                    if s.kind != Kind::Wave || !s.metric || s.frame.is_some() {
                         return false;
                     }
                     match scale {
