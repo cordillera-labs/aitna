@@ -366,3 +366,106 @@ fn a_once_channel_gets_a_clip_that_says_so() {
     assert!(!note);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A hinge that turns `cycles` times in a loop of `period` seconds.
+const SWING: &str = "swing = shape {
+  param t: ratio in 0..1 = 0
+  param slow: ratio in 0..1 = 0
+  part post = cube(0.1)
+  part arm = cube(0.1) |> move((1, 0, 0))
+  part leg = cube(0.1) |> move((2, 0, 0))
+  joint a = hinge arm to:(axis(segment((1, 0, 0), (1, 0, 1)))) -> x = t * 1.5
+  joint b = hinge leg to:(axis(segment((2, 0, 0), (2, 0, 1)))) -> y = slow
+  animate t pingpong period: 0.7
+  animate slow loop period: PERIOD
+}
+";
+
+/// The key times of each animation, and the output of the command.
+fn exported_keys(period: &str, args: &[&str]) -> (Vec<Vec<f32>>, std::process::Output) {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let out = output(&format!("keys-{n}"));
+    let src = out.with_extension("aitna");
+    std::fs::write(&src, SWING.replace("PERIOD", period)).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb"])
+        .arg(&src)
+        .arg("-o")
+        .arg(&out)
+        .args(args)
+        .output()
+        .expect("launch aitna");
+    std::fs::remove_file(&src).unwrap();
+    let Ok(bytes) = std::fs::read(&out) else {
+        return (Vec::new(), result);
+    };
+    std::fs::remove_file(&out).unwrap();
+    let (doc, bin) = glb_json(&bytes);
+    let times = |a: &serde_json::Value| {
+        let acc = &doc["accessors"][a["samplers"][0]["input"].as_u64().unwrap() as usize];
+        let view = &doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+        let at = bin + view["byteOffset"].as_u64().unwrap_or(0) as usize;
+        let n = acc["count"].as_u64().unwrap() as usize;
+        let four = |i: usize| bytes[at + 4 * i..at + 4 * i + 4].try_into().unwrap();
+        (0..n).map(|i| f32::from_le_bytes(four(i))).collect()
+    };
+    let animations = doc["animations"].as_array().into_iter().flatten();
+    (animations.map(times).collect(), result)
+}
+
+#[test]
+fn the_keys_of_an_export_follow_the_clip() {
+    // AF-67: 24 for each second, at least 24, and one more at the seam. The grid
+    // of a `pingpong` with 10 cycles in 7 s is 20, and 168 goes to 180.
+    for (period, args, keys, seconds) in [
+        ("7", &[][..], 180, 7.0),
+        ("0.7", &[], 24, 0.7),
+        ("7", &["--keys-per-second", "60"], 420, 7.0),
+        ("7", &["--keys", "31"], 31, 7.0),
+    ] {
+        let (clips, result) = exported_keys(period, args);
+        assert!(result.status.success(), "{args:?}");
+        let [times] = &clips[..] else {
+            panic!("one clip: {clips:?}")
+        };
+        assert_eq!(times.len(), keys + 1, "{period} {args:?}");
+        assert_eq!((times[0], times[keys]), (0.0, seconds as f32));
+        if args.is_empty() {
+            // the turning point of the first cycle has a key
+            assert!(times.iter().any(|t| (t - 0.35).abs() < 1e-6), "{period}");
+        }
+    }
+    // each named clip has the count of its own length
+    let (clips, _) = exported_keys("7", &["--clip", "fast=t", "--clip", "long=slow"]);
+    let counts: Vec<usize> = clips.iter().map(|t| t.len().max(2)).collect();
+    assert_eq!(counts, [25, 169], "{clips:?}");
+}
+
+#[test]
+fn a_clip_over_the_key_limit_says_so() {
+    let (clips, result) = exported_keys("700", &[]);
+    assert_eq!(clips[0].len(), 2401);
+    let err = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        err.contains("W-ANIM-KEYS") && err.contains("16800"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_wrong_key_option_writes_nothing() {
+    for args in [
+        &["--keys", "1"][..],
+        &["--keys", "2401"],
+        &["--keys", "2.5"],
+        &["--keys", "many"],
+        &["--keys-per-second", "0"],
+        &["--keys-per-second", "-3"],
+        &["--keys", "30", "--keys-per-second", "30"],
+    ] {
+        let (clips, result) = exported_keys("7", args);
+        assert!(!result.status.success() && clips.is_empty(), "{args:?}");
+        assert!(!result.stderr.is_empty(), "{args:?}");
+    }
+}

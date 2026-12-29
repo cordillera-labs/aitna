@@ -1952,7 +1952,9 @@ its payload stays with the instance as a whole. No diagnostic says so.
 **Kind:** silent loss of a driver, the same root as AF-24 · found while
 `cleat_belt` was written (2026-12-28)
 
-**STATUS — OPEN, untriaged.** AF-50 is the same loss for a `let` in a block.
+**STATUS — FIXED (2026-12-28), both kernels.** The driver closure of a joint, of an
+instance argument and of a material reads the body of each `fn` that the shape declares.
+AF-50 is the same loss for a `let` in a block.
 
 ```
 belt = shape {
@@ -2375,7 +2377,7 @@ must say which.
 ## AF-50 — a driver that goes through a `let` in a block is lost
 
 **STATUS — FIXED (2026-12-28), both kernels.** The driver closure reads the `let`s of
-each block around the argument. AF-36 (a `fn` body) stays open.
+each block around the argument. AF-36 is the same loss for a `fn` body, fixed too.
 
 ```
 leg = shape {
@@ -2807,7 +2809,10 @@ mechanism library, and AF-33, tell the author to write the form that fails.
 
 **Kind:** false positive · found with AF-62 (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN, untriaged.** The other side of AF-36.
+**STATUS — FIXED (2026-12-28), both kernels.** Each pose reads its own model: a param that
+feeds the geometry and a joint builds the meshes again (`DECISIONS`, "A pose of the clash
+sweep has its own meshes"). AF-36 is fixed with it, so a pose law can read a size in a `fn`
+or outside it. The comment "WHY THE POSES ARE `fn`s OF THE CYCLE" in the crane is history.
 
 ```
 d = shape {
@@ -2895,13 +2900,15 @@ of their own.
 
 **Kind:** quality limit with no message · found with AF-62 (2026-12-28) · Rust
 
-**STATUS — OPEN, untriaged.** `anim.rs` bakes `DEFAULT_KEYS` = 24 keys per loop, and the
+**STATUS — FIXED (2026-12-28).** An export takes 24 keys for each second of the clip, and 24
+at least. `--keys-per-second N` and `--keys N` change it, and so does the control beside the
+export button of the IDE (`DECISIONS`, "The keys of an exported clip follow its length").
+
+`anim.rs` baked `DEFAULT_KEYS` = 24 keys per loop, and the
 IDE asks for 24 samples (`main.js`, `op: "tracks"`). A loop of 24 s gets one key per second,
 with a straight line between two keys, and `aitna export glb` has no option for it. An
 action of 1 s in a long work cycle can fall between two keys. The crane starts and stops
 each phase on a 24th of the cycle.
-
-**Proposed fix.** A `--keys N` option, and a default that follows from the duration.
 
 ---
 
@@ -2963,8 +2970,11 @@ spokes.
 **Kind:** a small error in the reference mesh · found with AF-70 (2026-12-28) · Blender
 backend
 
-**STATUS — OPEN, needs a ruling.** The trigger is a float32 normal at z ≠ 0, and `SOLIDIFY`
-extrudes along it. A solidify in the frame of the profile fixes it and can move goldens.
+**STATUS — FIXED (2026-12-28).** The trigger is the distance from the origin, z included.
+`SOLIDIFY` computes a direction of its own for each vertex, and its error grows with that
+distance over the size of a face. The normals of the mesh have no such error. The backend
+now places the new skin itself (`realize.py::_solidify_mod`). No mesh or material golden
+moves. The depths in nine records of the geometry review move by 2.5e-6 at most.
 
 ```
 t = shape {
@@ -3297,6 +3307,227 @@ Blender does not. For a `quad` part both report it.
 
 ---
 
+## AF-110 — `faces from` loses a flat face when two bevelled extrudes share a side plane
+
+**Kind:** wrong material, silent · found while the hexapod got its worn edges
+(2026-12-28) · Rust; the Blender reference is right
+
+**STATUS — OPEN, untriaged.**
+
+```
+fn slab_of(thick: Scalar, chamfer: Scalar): Solid = quad(0.4, 0.2) |> extrude(thick) |> move((0, 0, -thick / 2)) |> bevel(chamfer)
+d = shape {
+  let steel: Solid = slab_of(0.012, 0.002)
+  part a = slab_of(0.016, 0.0055) ∪ steel
+  finish a with: material(name: "PAINT", base_colour: (1, 0.4, 0))
+  finish (faces from steel) with: material(name: "STEEL", base_colour: (0.3, 0.3, 0.3))
+}
+```
+
+`steel` is thinner, so only its rim comes through the chamfer. Its two flat faces are
+inside the other slab. Painted areas, in square metres:
+
+| | PAINT | STEEL |
+|---|---|---|
+| Blender | 0.1536 | 0.0198 |
+| Rust | 0.0085 | 0.1650 |
+
+Rust gives the flats of the OUTER slab to `steel`. The condition is the four side planes
+that both slabs share. With the outline of `steel` 1.5 mm smaller, Rust gives 0.0138
+to STEEL, which is right. `cube` in place of `quad |> extrude` is right too. The `fn` is
+not the cause: the same text written out twice gives the same areas.
+
+**What the hexapod does instead.** The steel plate is `inset` by 1 mm.
+
+---
+
+## AF-111 — the IDE compiles the whole asset 48 times before it draws a clock-driven instance
+
+**Kind:** the first frame is slow · found while the hexapod was timed (2026-12-28) ·
+Rust kernel and IDE
+
+**STATUS — FIXED by #83.** The IDE draws the first frame before the tracks, and one compile
+serves all keys. The hexapod now has its first frame after 1.4 to 1.6 s, on the same 4 cores.
+
+The defect was this. `recompileTimed` (`ide/src/main.js`) awaited the tracks before
+it started the realize. `channel_tracks_of` compiled the asset once per sample, 24 times
+for each coupled channel, and the first realize baked the clip with 24 compiles more.
+`compile::joint_rests` served all keys from one compile only when the param reached the
+DOFs of DIRECT joints. The idiom of the cheatsheet for a gait,
+`leg(phase: drive + k * pi)`, passes the clock as an argument of an instance, so it took
+the slow path.
+
+Measured before the fix in headless Chromium on 4 cores, first frame:
+
+| asset | first frame | of it: tracks | first realize call | the mesh alone |
+|---|---|---|---|---|
+| `portal_harbor_crane` | 10.7 s | 5.2 s | 5.0 s | 0.4 s |
+| `hexapod`, new, the head on a library unit with its own clock | 30.0 s | 13.8 s | 15.4 s | 0.3 s |
+| `hexapod`, new, the head on direct joints | 19.0 s | 10.2 s | 8.1 s | 0.3 s |
+
+One native compile of the hexapod takes about 130 ms. In a callgrind profile,
+`source_ref_value` has 25 % of the instructions, and `harvest_copy` spends most of the
+rest on serde round trips of `Geo` through `serde_json::Value`.
+
+**The fix that the entry proposed.** Any one of: evaluate the DOF expressions of an instance argument
+without the geometry (`joint_rests` for instances); draw the mesh before the tracks
+arrive; share one set of compiles between the tracks and the clip.
+
+---
+
+## AF-112 — a clip closes on its first key, so a conveyor runs backwards
+
+**Kind:** wrong motion in the export, silent · found on the track of the hexapod
+(2026-12-28) · Rust `export glb`; the Blender export is not measured
+
+**STATUS — DONE for the Rust export (2026-12-28).** The closing key has the value at the end
+of the domain, and a jump inside a clip has two keys (DECISIONS, "A jump in an exported clip
+is two keys"). The Blender export writes no closing key, so it does not run back there. Its
+jumps inside a clip, and those of the live view, are open (TECH_DEBT, "Two places do not have
+the keys at a jump").
+
+```
+d = shape {
+  param drive: angle in 0..tau = 0
+  part belt = cube(0.1)
+  let run: distance = drive / tau
+  joint go = slide belt to:(segment((0, 0, 0), (0, 1, 0))) -> s = run
+  animate drive loop period: 4
+}
+```
+
+The 25 keys of the GLB go 0, 0.042, … 0.958, 0. `sample_channel_closed` reads the last key
+at phase 1, and the sweep wraps to the value of phase 0. For a full turn both are one pose.
+For a slide they are not: the belt goes back by its whole travel in the last 1/24 of the
+loop. A repeated pattern (slats, a chain, a texture) needs the value at the END of the
+domain there. The IDE viewport is right, because its table ends at the end of the domain.
+
+**Proposed fix.** Evaluate the closing key of a `loop` channel at `hi`, not at `lo`. Where
+the two poses are equal nothing changes, and where they differ the player jumps at the loop
+point, which is what `loop` says.
+
+---
+
+## AF-113 — the copies of a stamp do not share a mesh in the GLB
+
+**Kind:** file size · found with AF-111 (2026-12-28) · Rust `export glb`
+
+**STATUS — OPEN, untriaged.** `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
+parts have equal geometry in their joint frames. The hexapod writes 146 meshes for 146
+nodes. The vertex and index data of the six legs take 2.03 MB of 3.36 MB, and one leg needs
+0.34 MB. The old hexapod did the same with 13 meshes.
+
+**Proposed fix.** Key each mesh on its bytes in the joint frame, on a grid as in
+`solid_bakes`, and let the nodes of equal meshes point to one mesh.
+
+---
+
+## AF-114 — a call of a `fn` drops an argument that has no parameter
+
+**Kind:** silent acceptance · found when a mast of the hexapod stood in the wrong place
+(2026-12-28) · BOTH kernels
+
+**STATUS — OPEN, untriaged.**
+
+```
+fn stud(r: Scalar, h: Scalar): Solid = cyl(r, h)
+d = shape { part a = stud(0.1, 0.2, (5, 0, 0)) }
+```
+
+Both checkers print no diagnostic, and the stud stands at the origin. The third argument is
+gone. A built-in head refuses this (`E-ARG`). The case is common after an edit: a `fn` loses
+a parameter and one of its calls keeps the argument.
+
+**Proposed fix.** `E-ARG` for more positional arguments than parameters.
+
+---
+
+## AF-115 — the timing report skips each program that imports the library
+
+**Kind:** a tool that does not see the slow assets · found with AF-111 (2026-12-28) · IDE
+
+**STATUS — OPEN, untriaged.** `ide/tools/pipeline-timings.mjs browser` reports `hexapod`,
+`sensor_tower` and `portal_harbor_crane` as `skipped` ("imports a file that the flat browser
+workspace cannot hold"). These are the three heaviest assets that the IDE ships, and it opens
+them as folded sources.
+
+**Proposed fix.** Read such a program through `inlineImports`, as `sync-examples.mjs` does.
+
+---
+
+## AF-116 — a second clock thins the keys of the first one
+
+**Kind:** quality limit with no message, a second case of AF-67 · found on the hexapod
+(2026-12-28) · Rust `export glb`
+
+**STATUS — OPEN, untriaged.** The 24 keys cover the SHARED loop. With a gait of 4 s and a
+head that looks around in 16 s, the gait gets 6 keys per cycle, and the feet slip. With
+24 keys per cycle the slip between two keys stays under 0.13 mm for a stride of 380 mm.
+
+**What the hexapod does instead.** Both clocks have a period of 4 s, and the head gets its
+variety from a second harmonic.
+
+**Proposed fix.** 24 keys per cycle of the FASTEST channel.
+
+---
+
+## AF-117 — the reference cannot see `faces from` a `loft([a, b, c])`
+
+**Kind:** wrong material, silent, and on another part · found by `material_equiv` on the
+hexapod (2026-12-28) · Blender backend; Rust is right
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  let nose: Solid = loft([disc(0.2), disc(0.3) |> move((0, 0, 0.3)), disc(0.1) |> move((0, 0, 0.6))])
+  part a = (cube((1, 1, 0.2)) ∪ nose) |> move((0, 0, 2))
+  finish a with: material(name: "PAINT", base_colour: (1, 0.4, 0))
+  finish (faces from nose) with: material(name: "NOSE", base_colour: (0.3, 0.3, 0.3))
+}
+```
+
+Blender paints no face with NOSE, and Rust paints 0.88 m². With the two-profile
+`loft(a, b)` both are right. `geo.py` gives a source identity to the node types of
+`GEO_TYPES`, and the faces of a `LoftN` get none. The lookup then falls back to a search by
+distance over EVERY part, in the frame of the operand before its seat. On the hexapod it
+painted the slats of the track, which lie where the unseated hull was drawn.
+
+**What the hexapod does instead.** `loft([…]) |> move(…)`: the move has an identity, and it
+takes the faces that have none.
+
+**Proposed fix.** Add `LoftN` to `GEO_TYPES`. Also hold the search by distance to the part
+that consumes the operand.
+
+---
+
+## AF-118 — a debug build overflows a test stack on a large asset
+
+**Kind:** red test on `main`, and a depth limit with no message · found while the gates of the
+hexapod ran (2026-12-28) · Rust
+
+**STATUS — half fixed.** #81 gives each test thread 16 MiB (`rust/.cargo/config.toml`), so the
+test passes now. The depth limit is open. `cargo test -p aitna-core --test fn_memo_corpus` aborted
+with a stack overflow on `main` at `9063ab67`, without the new hexapod. A test thread has 2 MB. With
+`RUST_MIN_STACK=4194304` the test passes. The least stack for `aitna compile` in a debug
+build, by `ulimit -s`:
+
+| asset | stack |
+|---|---|
+| `portal_harbor_crane` | 2300 to 2600 KB |
+| `hexapod` | 1300 to 1600 KB |
+| `sensor_tower` | 1000 to 1300 KB |
+
+The evaluator recurses through each lazy `let`, `fn` and instance argument. A release build
+uses less, and the browser IDE opens all three.
+
+**What the hexapod does.** It binds each joint angle of a leg to a `let` (`femur_now`), so
+the rams do not evaluate the kinematics again below the scope of the library unit.
+
+**Proposed fix.** Make the evaluator answer a depth limit with an error in place of an abort.
+
+---
+
 ## AF-150 — Python shares one material between the copies of a named sub-assembly
 
 **Kind:** Python evaluator, silent · (2026-12-28)
@@ -3321,8 +3552,6 @@ random sample picks that site, so the Python gate fails on some runs. Replay:
 `mid` of each material included. Each read of the name now gives the unit's own materials a
 new `mid` (`evaluator.py::Env._unit_mids`). A material that the unit receives from the scope
 around it stays shared. Three pairs hold it (`HOLDS`, "AF-150").
-
----
 
 ---
 
@@ -3543,6 +3772,224 @@ right one, and `geo_review_equiv` failed.
 
 **Proposed fix.** Confirm the witness of `W-OVERLAP` with the winding number, as
 `W-CLASH` does (`review/clash.rs::winds`).
+
+---
+
+## AF-100 — `max(a, b, c)` drops its third argument
+
+**Kind:** wrong value, silent · found while `solar_concentrator` was rebuilt
+(2026-12-28) · BOTH kernels, both checkers
+
+**STATUS — OPEN, untriaged.**
+
+```
+t = shape {
+  part a = cube(max(1, 2, 3))
+}
+```
+
+The cube has a side of 2. `min(3, 2, 1)` gives 2 as well. Both checkers report no
+diagnostic. The cheatsheet lists `min` and `max` and states no number of arguments.
+
+**What it cost.** The first radius of the mirror field was the maximum of three rules.
+The third rule keeps the mirrors of one ring apart, and it did not hold. The default was
+correct. The first random settings with 12 or 16 mirrors in the inner ring had mirrors that
+could meet in the sweep. No review of the default can show this.
+
+**What the asset does instead.** `max(max(a, b), c)`.
+
+**Proposed fix.** Fold over all the arguments, or refuse the third one with `E-ARG`.
+
+---
+
+## AF-101 — one edit evaluates the still parts of a scene 36 times
+
+**Kind:** compile time · found with AF-100 (2026-12-28) · Rust and browser
+
+**STATUS — FIXED for this asset by #83 (2026-12-28).** The first frame no longer waits for the
+motion, and one compile serves all the keys. `solar_concentrator` now draws in 0.7 s and moves
+after 0.9 s. The text below describes the state before #83.
+
+One edit of `solar_concentrator` in the IDE calls `evaluate`
+36 times: once for the IR, 24 times for the tracks and 11 times for the clip. Each call
+evaluates the whole shape. `drive` reaches the heliostats as an instance argument, so
+`dof_reach::dof_only` refuses the one compile that would serve all the keys. The evaluation
+is 80 % of the time to the first frame (2.4 s of 3.1 s, before the merge of #77; see AF-190). The tower, the tanks and the
+roads do not read `drive`, and they cost as much in each key as about 25 heliostats.
+
+**What the asset does instead.** It keeps two parts in the heliostat, it puts the still
+half of each stand in arrays of the main shape, and its clock rests at both ends of the day.
+The rest makes keys equal, and equal keys share one compile.
+
+**Proposed fix.** Let `dof_only` follow a param into the argument of an instance whose own
+DOF expressions are the only readers. Three compiles would then serve the edit.
+
+---
+
+## AF-102 — the cost of a part grows with its place in the file
+
+**Kind:** compile time, a surprise · found with AF-101 (2026-12-28) · Rust
+
+**STATUS — OPEN, untriaged.** `source_ref_value` (`compile.rs`) calls `byte_to_linecol` for
+both ends of each statement, and that function counts from the start of the text. A copy of a
+sub-shape does it again for each of its statements.
+
+The same 12 lines, 50 copies of a shape with one joint, measured with callgrind on
+`aitna compile`: 42 M instructions at the top of a file, and 120 M behind 250 lines of comment.
+In a 24 KB asset it is about 15 % of each compile.
+
+**What the asset does instead.** The heliostat stands first in the file. A longer header
+comment above it would make each edit slower.
+
+**Proposed fix.** Make the table of the line starts once for each source, and search it.
+
+---
+
+## AF-103 — a ring of literal numbers costs ten times a ring of floats
+
+**Kind:** compile time, a surprise · found with AF-101 (2026-12-28) · Rust
+
+**STATUS — OPEN, untriaged.** `place(ring(count: 60, radius: 1)) of { cube(0.01) }` costs
+148 M instructions in `aitna compile`. With `start: varpi / varpi - 1`, which is 0 as a
+float, it costs 16 M. The exact frames of the ring hold the cosines of 1/60 turn as algebraic
+numbers, and each copy multiplies them. The author sees no difference in the source and no
+message. `cube((0.3, 0.2, 0.01)) |> align(frame(…, normal: (-0.01, 0.01, 1)))` has the same
+cause.
+
+**Proposed fix.** Compute the exact chain of a ring frame only when a reader asks for it
+(`W-ZFIGHT`, the wire), or state the float spelling in the cheatsheet.
+
+---
+
+## AF-104 — the GLB holds one mesh for each copy
+
+**Kind:** file size · found with AF-100 (2026-12-28) · Rust GLB writer
+
+**STATUS — OPEN, untriaged.** `linear(count: 50, …) of { unit() }` with one sphere in `unit`
+writes 50 meshes and 48 000 stored triangles. The copies differ in their placement alone, but
+the writer puts the placement into the vertices. A combinator of plain solids is one part, and
+it stores all its copies too. In `solar_concentrator` the reflectors of one ring are one
+mesh, and the file holds each of them. An instance in the source is thus not an instance in
+the file, and a viewer cannot batch the draw calls.
+
+**Proposed fix.** Write the mesh in the frame of the part, key it on its content, and put the
+placement on the node.
+
+---
+
+## AF-105 — `I-SEAM` reads a ring of posts as one face
+
+**Kind:** false positive · found with AF-100 (2026-12-28) · measured in the Rust review
+
+**STATUS — OPEN, untriaged.**
+
+```
+seam = shape {
+  part base = disc(3) |> extrude(0.1) |> move((0, 0, -0.1))
+  part plate = disc(1) |> extrude(0.01)
+  part posts = place(ring(count: 8, radius: 2)) of { cube(0.2) |> move((0, 0, 0.16)) }
+  attach plate to:((planar(normal: (0, 0, 1)) on base) @ center)
+  attach posts to:((planar(normal: (0, 0, 1)) on base) @ center)
+}
+```
+
+`I-SEAM` says that the plate misses the posts by 0.05 and asks for an `attach` between
+them. The plate stands inside the ring and is 0.9 away from each post. The rule compares
+the bounding boxes of the two parts, and the box of the ring covers its empty middle.
+
+**What the asset does instead.** Each array has a detail that reaches the ground: an earth
+strap, a cable duct, a pipe shoe. The boxes then overlap and the rule does not fire.
+
+**Proposed fix.** Compare the boxes of the connected components.
+
+---
+
+## AF-106 — two parts on one host may overlap, and no review says so
+
+**Kind:** false negative · found with AF-100 (2026-12-28) · measured in the Rust review
+
+**STATUS — OPEN, untriaged.**
+
+```
+sib = shape {
+  part base = box((-1, -1, -0.1), (1, 1, 0))
+  part a = cube(0.4) |> move((0, 0, 0.2))
+  part b = cube(0.4) |> move((0.2, 0, 0.2))
+  attach a to:((planar(normal: (0, 0, 1)) on base) @ center)
+  attach b to:((planar(normal: (0, 0, 1)) on base) @ center)
+}
+```
+
+`a` and `b` overlap by half of their volume. Without the two `attach` lines, `W-OVERLAP`
+reports the pair at a depth of 0.2. With them, no tier reports it. The rule exempts a pair in one
+relation component, because a seat may sink into its host. Two guests of one host have no
+seat between them. A scene must attach everything to its ground to pass `W-FLOAT`, and then
+`W-OVERLAP` checks nothing in it.
+
+**What it hid.** A torque tube through solid bearings (0.016), pipes inside the tanks (0.010),
+wheels inside a chassis (0.008). An independent check of the exported mesh found them.
+
+**Proposed fix.** Exempt the pair of a guest and its host, and not the pair of two guests.
+
+---
+
+## AF-107 — `finish array.part` stops the reference on a nested array
+
+**Kind:** crash · found when `solar_concentrator` went to Blender (2026-12-28) · Blender
+backend only
+
+**STATUS — OPEN, untriaged.**
+
+```
+unit = shape {
+  part body = cube(0.1)
+  part cap = cube(0.05) |> move((0, 0, 0.075))
+}
+nest = shape {
+  part bank = map(count: 2) of { row: index -> place(ring(count: 3, radius: 1 + row)) of { k: index -> unit() } }
+  finish bank.cap with: material(base_colour: (1, 0, 0))
+}
+```
+
+`apply_finishes` (`render.py`) sorts the pairs `(copy index, object)`. The copy index is the
+outer one, so the three copies of a row have the same index, and Python compares two
+Blender objects: `TypeError: '<' not supported between instances of 'Object' and 'Object'`.
+Rust paints the caps.
+
+**What the asset does instead.** The heliostat finishes its own parts.
+
+**Proposed fix.** Sort on the whole index path of the name.
+
+---
+
+## AF-108 — a region finish on `array.part` paints the other parts too
+
+**Kind:** wrong output, silent · found with AF-107 (2026-12-28) · BOTH kernels
+
+**STATUS — OPEN, untriaged.** With the shapes of AF-107,
+`finish (planar(normal: (0, 0, 1)) on bank.body) with: red` paints the top of each `body` and the
+top of each `cap`. The target keeps `bank` and loses `body`. No diagnostic fires. The form
+without the part, `… on bank`, gives the same result and says what it does.
+
+It is also the cheapest way to paint one side of a part in each copy: it costs one selector
+for the field, and `finish (planar(…) on body)` in the sub-shape measures the part again in
+each copy. `solar_concentrator` writes `on heliostat_field.reflector` for its glass, and the caps
+of its bearings turn to glass too.
+
+**Proposed fix.** Keep the part name in the target, as the plain `finish bank.cap` does.
+
+---
+
+## AF-109 — a region finish on a whole array writes a key that the reference omits
+
+**Kind:** IR divergence · found by `ir_equiv` on `solar_concentrator` (2026-12-28) · Rust only
+
+**STATUS — OPEN, untriaged.** With the shapes of AF-107,
+`finish (planar(normal: (0, 0, 1)) on bank) with: red`: the target of the Rust wire has
+`"family": false`, and the reference writes no such key. With `on bank.body` the two wires are
+equal. The mesh and the materials are equal in both forms.
+
+**What the asset does instead.** It names the part.
 
 ---
 
@@ -3919,12 +4366,370 @@ are the same.
 has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust writes
 `p::inner__foot`. No corpus asset has the form.
 
+## AF-120 — the GLB holds one mesh for each copy of a stamped unit
+
+**Kind:** size of the export, no message · found while `iris_hatch` was rebuilt
+(2026-12-28) · Rust exporter (native and browser)
+
+**STATUS — OPEN, untriaged.**
+
+```
+arm = shape {
+  param turn: angle in 0..1 = 0
+  part foot_plate = cube(0.1)
+  part lever = cube(0.05) |> move((0, 0, 0.2))
+  joint j = hinge lever to:(axis(segment((0, 0, 0), (0, 0, 0.2)))) -> a = turn
+}
+top = shape {
+  param drive: ratio in 0..1 = 0
+  part arms = place(ring(count: 3, radius: 0.3)) of { arm(turn: drive) }
+}
+```
+
+`aitna export glb` writes six meshes for the two parts of `arm`, one per copy. The
+exporter bakes the place of each copy into its vertices, so the buffers differ and no
+later step can share them. glTF lets three nodes share one mesh. The cheatsheet calls the
+result of `place` an `InstancedMesh`. In `iris_hatch`, the seven blades without the cap
+are one shape of 0.33 MB, written seven times.
+
+**Proposed fix.** Keep the mesh of a stamped part in the axes of its unit, put the stamp
+into the node, and let equal parts share one `meshes` entry.
+
 ---
 
-**Proposed fix.** Follow the name of a part in `instance_of` and in `combinator_of`. Two
-points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
-Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
-it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
+## AF-122 — an `attach` of an array with no copies is an `E-DROP`
+
+**Kind:** false report · found with AF-120 (2026-12-28) · measured in Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+top = shape {
+  param n: count in 0..3 = 0
+  part base = cube(1)
+  part arms = place(ring(count: n, radius: 0.2)) of { arm() }     # `arm` of AF-120
+  attach arms to:((planar(normal: (0, 0, 1)) on base) @ center)
+}
+```
+
+With `n` at 0 the review says "part 'attach@12' dropped at eval — attach must name an
+already-declared part". `arms` is declared, and it is empty on purpose. A count of 0 is
+the only spelling for an optional rigged unit.
+
+The kernels also disagree on the empty array itself, without an `attach`. For a count of 0
+the reference writes an empty PART `arms`, and Rust writes an INSTANCE record `arms`
+(`ir_equiv`: `$.instances[len]` 1 and 2, `$.parts[len]` 7 and 6, in a shape with two units).
+
+**What the hatch does instead.** The motor is always an instance. Its param `present` empties
+the groups inside it, as the tools of the harbor crane do.
+
+**Proposed fix.** One record for an empty array in both kernels. An attach of it does
+nothing.
+
+---
+
+## AF-123 — the first frame in the IDE waits for 41 to 65 compiles of the animation
+
+**Kind:** speed · found with AF-120 (2026-12-28) · IDE and Rust
+
+**STATUS — OPEN, untriaged.** A param that is animated and that drives a joint costs one
+compile of the WHOLE asset for each of its samples. The IDE runs `session_tracks` with 24
+samples and then the GLB clip with 24 keys, both before the first frame
+(`pipeline-timings.mjs browser`, `calls.evaluate`). A material that reads the same param
+adds 24 more compiles. Measured on one machine:
+
+| asset | compiles | first frame |
+|---|---|---|
+| `portal_harbor_crane` | 49 | 6.95 s |
+| `iris_hatch` | 42 | 4.4 s |
+| an early `iris_hatch` whose lamps read `aperture` too | 66 | 6.7 s |
+| `iris_hatch` without its `animate` line | 1 | 0.9 s |
+
+**Why the shortcut does not apply.** `compile::joint_rests` serves all the keys with one
+compile when `dof_reach::dof_only` accepts the param. It refuses the hatch twice. The
+param is an ARGUMENT of an instance (each blade is a stamped unit with its own joint),
+and its pose laws are `fn`s, because AF-64 moves the sizes of a law that reads them
+directly. An asset that stamps a rigged unit, as the cheatsheet asks, cannot take the
+shortcut. The only spelling that can is one hand-written part and joint per blade.
+
+**Proposed fix.** Draw the rest pose first, and bake the tracks and the clip after it.
+Then let `dof_only` follow a param through an instance argument into the DOF expression
+of the unit, and through the body of a pure `fn`.
+
+---
+
+## AF-124 — each source reference scans the source text from its start
+
+**Kind:** speed · found with AF-123 (2026-12-28) · Rust
+
+**STATUS — OPEN, untriaged.** `compile.rs::source_ref_value` calls `byte_to_linecol`
+twice for each part, joint and finish of each copy, and that function counts the lines
+from byte 0. In a profile of one compile of `iris_hatch` (`valgrind --tool=callgrind`),
+`source_ref_value` is 30 % of `compile_static_in`. The cost is the number of records times
+the size of the file, so a comment makes each compile slower. AF-123 multiplies it.
+
+**Proposed fix.** One table of line starts per source, and a binary search.
+
+---
+
+## AF-125 — `W-ZFIGHT` takes 0.1 s for each pair of parts in one plane
+
+**Kind:** speed · found with AF-120 (2026-12-28) · Rust review
+
+**STATUS — OPEN, untriaged.** The eight blades of `iris_hatch` are flat plates in one
+plane that never touch. The standard review takes 3.7 s, and 0.4 s without the blades. A
+debugger stops in `exact2d::coincident_region` each time. The 28 pairs therefore cost
+about 0.12 s each, and sixteen blades have 120 pairs. The bounding boxes of two blades
+overlap, so a box test does not reject the pair.
+
+**Proposed fix.** Reject a pair with a float distance test of the two outlines before the
+exact sections.
+
+---
+
+## AF-126 — a `move` on a stamped rigged unit fails with "unsupported head"
+
+**Kind:** misleading message, and a gap between the checker and the compiler · found with
+AF-120 (2026-12-28) · measured in Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+top = shape {
+  part base = cube(1)
+  part arms = place(ring(count: 2, radius: 0.2)) of { arm() } |> move((0, 0, 1))   # `arm` of AF-120
+}
+```
+
+Both checkers accept it. The compile stops with `unsupported head 'arm'`, which does not
+name the `move`. The offset belongs in the `at:` of the ring.
+
+**Proposed fix.** Pose the copies, or refuse the pipe in the checkers and name the `at:`.
+
+---
+
+## AF-127 — an optional operand cannot have a finish of its own
+
+**Kind:** missing spelling · found with AF-120 (2026-12-28) · measured in Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+top = shape {
+  param capped: index in <0, 1> = 0
+  let body: Solid = cube(0.2)
+  let cap: Solid = weld(map(count: capped) of { k: index -> cube(0.1) |> move((0, 0, 0.12)) })
+  part unit = body ∪ cap
+  finish (faces from cap) with: material(base_colour: (1, 0, 0))
+}
+```
+
+With `capped` at 0 the finish gives `W-FINISH-EMPTY`. The operand is empty because the
+author said so. The hatch welds its optional cap to an operand that is always there, and
+paints that one.
+
+**Proposed fix.** No advisory when the operand itself denotes the empty solid.
+
+---
+
+## AF-128 — `I-SEAM` reads the bounding box of a ring as a full face
+
+**Kind:** false positive · found with AF-120 (2026-12-28) · both kernels state the rule on
+boxes; measured in Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+top = shape {
+  part collar = annulus(0.30, 0.34) |> extrude(0.01) |> move((0, 0, 0.03))
+  part housing = annulus(0.60, 0.70) |> extrude(0.01)
+}
+```
+
+"part 'collar' sits 0.0200 apart from 'housing' with aligned, overlapping faces". The two
+rings have no point above each other: the collar lies inside the hole. A machine of
+layers round one axis meets this for each pair of static rings. The first draft of the
+hatch had 94 of these reports.
+
+**Proposed fix.** Test the overlap on the outlines of the two faces, not on the boxes.
+
+---
+
+## AF-129 — `pipeline-timings.mjs browser` skips a program with an import
+
+**Kind:** gap in a tool · found with AF-123 (2026-12-28) · IDE tools
+
+**STATUS — OPEN, untriaged.** The crane, the hatch and the sensor tower are the heaviest
+programs, and the browser report leaves all of them out ("skipped"). `inline-imports.mjs`
+makes one file of a program and its imports, and the report could open that file.
+
+---
+
+## AF-180 — three points on one straight edge make a solid that no boolean accepts
+
+**Kind:** Rust realizer, loud · found by the random settings of `iris_hatch`
+(2026-12-28) · Rust (native and browser)
+
+**STATUS — OPEN, untriaged.**
+
+```
+t = shape {
+  part a = cube(0.02) ∪ (polygon([(0.1781187647900675, -0.06143060165152293),
+    (0.29354162937168454, -0.12359822834591748), (0.3704902057594292, -0.16504331280884718),
+    (0.05814857753743244, -0.013098526219469997)]) |> extrude(0.01) |> move((-0.86, 0, -0.05)))
+}
+```
+
+`aitna realize` stops with `boolean operand b self-intersects`. The polygon is simple. Its
+first three points lie on one line up to the rounding of `sin` and `cos`: the author
+computed them as points along a straight edge. The extrude alone builds, so the author sees
+the error only when a boolean reads the solid, and at some sizes only. In `iris_hatch`, 22 of 200
+random settings failed this way. With seven decimals in place of seventeen, it builds.
+
+**What the hatch does instead.** Its blade edge has no point inside the straight run.
+
+**Proposed fix.** Drop a contour point that is collinear with its neighbours within the
+float32 step, as `csg::drop_noise_vertices` does for the 2-D boolean.
+
+---
+
+## AF-181 — an anchor two instances deep has another name in Rust
+
+**Kind:** IR divergence · found by `ir_equiv` on `iris_hatch` (2026-12-28) · Rust only
+
+**STATUS — OPEN, untriaged.**
+
+```
+import "clevis_hinge" as ch
+unit = shape {
+  part base = cube(0.2)
+  part knuckle = ch.clevis()
+  attach knuckle to:((planar(normal: (0, 0, 1)) on base) @ center) by:knuckle.foot
+}
+top = shape { part drive = unit() }
+```
+
+The reference names the anchor `drive::knuckle::pin_ax`, and Rust names it
+`drive::knuckle__pin_ax`. The `mount` of the joint has the same difference. The poses are
+equal. The hatch keeps its library units one level deep.
+
+**Proposed fix.** Join the levels with `::` in the anchor ids of a harvested instance.
+
+---
+
+## AF-182 — each copy of a stamped unit gets the finish slots of all the copies
+
+**Kind:** size, and a kernel divergence · found by `material_equiv` on `iris_hatch`
+(2026-12-28) · both kernels
+
+**STATUS — OPEN, untriaged.** A unit with `finish leaf with: a` and `finish (faces from knob)
+with: b`, stamped three times, gives each `leaf` four material slots: `a`, and one `b` per
+copy. Eight blades with three such finishes have 25 slots each. The provenance key is the
+source position of the operand, which all the copies share.
+
+The kernels disagree when the operand is not the same in all the copies. In an early
+`iris_hatch`, blade 0 had a cap inside the operand `crest`, and the others had not. The
+reference still gave 25 slots to each blade. Rust gave 18 to blade 0 and 24 to the others.
+The painted faces were the same. The hatch now keeps the cap out of a painted operand.
+
+**Proposed fix.** Match a `faces from` finish of a unit against the parts of its own copy
+only.
+
+---
+
+## AF-183 — a name for a stamped unit changes which finishes share a material
+
+**Kind:** a name changes the result · found by `test_naming_law` on `iris_hatch`
+(2026-12-28) · Python reference only; Rust holds the law
+
+**STATUS — OPEN, untriaged.**
+
+```
+let grey: Material = material(base_colour: (0.1, 0.1, 0.1))
+unit = shape { part body = cube(0.1)  part cap = cube(0.05) |> move((0, 0, 0.1))
+  finish body with: grey }
+top = shape {
+  part units = place(ring(count: 2, radius: 0.5)) of { unit() }
+  finish units.cap with: material(base_colour: (1, 0, 0))
+}
+```
+
+With `let v = unit()` and `of { v }`, the reference evaluates the unit once in place of once
+per copy. The finishes of the copies then share one material, and each `material.mid` after
+them has a lower number (`$.finishes[45].material.mid`: `m45` became `m43` in the hatch).
+Two spellings of one program give a GLB with other material slots.
+
+**What the hatch does instead.** Its two beacons are two parts, not a stamp.
+
+**Proposed fix.** Key the mint of a `mid` by the copy, or evaluate the closure of a uniform
+stamp once.
+
+---
+
+## AF-190 — a clock that also feeds a material compiles each key a second time
+
+**Kind:** compile time · found by the browser timing of `solar_concentrator` after the merge of
+#77 (2026-12-28) · Rust and browser
+
+**STATUS — FIXED by #83 (2026-12-28)**, with AF-101. The text below describes the state before
+#83.
+
+`drive` turns the mirrors, and the glow of the receiver reads it
+(`emission_strength: 3.4 - 2.2 * shade_at(drive)`). Since #77 such a coupled channel is a
+`material` channel too. `anim::bake_material_clip` then compiles the whole shape at each key,
+and it does not read the phases that the tracks already compiled (`ClipCtx::phase_memo`).
+
+Measured in the browser, `node ide/tools/pipeline-timings.mjs browser`, one machine:
+
+| The glow | First frame | `evaluate` |
+|---|---|---|
+| a constant `3.4` | 3.7 s | 2.9 s |
+| reads `drive` | 5.7 s | 4.7 s |
+
+The GLB does not carry the result: glTF core has no material animation (`W-ANIM-MATERIAL`).
+
+**What the asset does instead.** Nothing. A glow that follows the light is the purpose of the
+clock, so the asset keeps it and pays 2 s.
+
+**Proposed fix.** Read the materials of a key from the same memo as its joints. The material
+pass can also wait until after the first frame.
+
+---
+
+## AF-191 — no gate reads the baked atlas of most assets with a solid pattern
+
+**Kind:** gap in a gate · found when `solar_concentrator` moved from plain textures to solid
+patterns (2026-12-28)
+
+**STATUS — OPEN, untriaged.** A solid pattern bakes into an atlas (`aitna_core::atlas`), and
+`aitna textures` lists no row for it. So `texture_equiv` grades nothing of such an asset and
+prints no message. `solar_concentrator` went from 151 graded textures to 0, and its GLB
+holds four atlas images.
+
+Two gates cover parts of the path:
+
+- `texture_equiv` grades the solid kernels and the trees at sample points (`solid_cases`). It
+  reads no unwrap and no atlas.
+- `test_render_parity.py` compares a render of the GLB with the Blender render, but only for a
+  fixed slice of assets.
+
+Of 311 files in `aitna/eval/programs` and `aitna/gallery`, 37 have a texture and 10 of those
+have no row at all. Four of the 10 are not in the slice: `solar_concentrator`,
+`portal_harbor_crane`, `night_runner` and `rusted_oil_drum`. A file with both kinds of texture
+is not in this count.
+
+**What a gate would compare.** For each atlas image of the exported GLB, take points on the
+triangles that use it:
+
+1. Read the texel at the UV of the point, bilinear, as a viewer does.
+2. Evaluate the texture tree at the position of the point in the pattern space of the part, with
+   `sample_tree3`, the Python reference that `texture_equiv` has.
+3. Compare the two colours. Take no point near a chart border or a hard edge of the pattern,
+   where the texel size decides the answer.
+
+This finds a wrong unwrap, a wrong frame and two charts that share texels. The point
+cases cannot find them. The gate needs no Blender. **First step, cheap:** print the number
+of solid slots that `texture_equiv` leaves out, so that a loss of coverage is visible.
 
 ---
 

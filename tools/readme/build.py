@@ -28,6 +28,22 @@ OUT = ROOT / "docs/images"
 THEMES = ("light", "dark")
 
 CAR_CAMERA = {"at": [-7.4, -9.3, 1.6], "look": [0.05, 0, 0.52], "lens": 77}
+# The machines below the lineup: source, seconds of the loop, the file, and the studio job.
+MACHINES = {
+    # four planets: the picture repeats after a quarter of the turn of the carrier
+    "planetary-gearbox": {
+        "source": "aitna/gallery/planetary_gearbox.aitna", "seconds": 6, "file": {"quality": 66},
+        "shot": {"scale": 3.05, "exposure": -0.7, "size": [640, 360], "frames": 60, "part": 0.25,
+                 "camera": {"at": [-2.2, -7.4, 7.4], "look": [0, -0.05, 0.2], "lens": 76}}},
+    "hexapod": {
+        "source": "aitna/eval/programs/hexapod.aitna", "seconds": 4, "file": {"quality": 30, "size": [560, 420]},
+        "shot": {"scale": 1.4, "exposure": -0.4, "size": [640, 480], "frames": 60,
+                 "camera": {"at": [-6.0, 8.6, 4.4], "look": [0, 0, 0.95], "lens": 68}}},
+    "iris-hatch": {
+        "source": "aitna/eval/programs/iris_hatch.aitna", "seconds": 4, "file": {"quality": 42, "size": [560, 420]},
+        "shot": {"scale": 2.2, "sink": 4.0, "exposure": -0.4, "size": [640, 480], "frames": 60,
+                 "camera": {"at": [-2.0, -6.2, 7.6], "look": [0, -0.05, 0.35], "lens": 66}}},
+}
 # README examples: name, model scale, exposure, camera, size, and the loop:
 # None, a named clip of the GLB, or a material parameter in 0..1. A generic GLB
 # holds no material animation, so each frame of that loop is one export.
@@ -94,23 +110,25 @@ def sheet(cli, work):
         tile([shot[n, theme] for n in CARS], 4, OUT / f"hypercar-sheet-{theme}.webp", 88)
 
 
-def save_loop(work, name, frames, seconds, quality=80):
+def save_loop(work, name, frames, seconds, quality=80, size=None):
+    """Write the frames as one loop. `size` makes a smaller file: it scales the frames and
+    lets the encoder search for the smallest form of each one, which takes longer."""
     shots = [Image.open(work / f"{name}-{i:03d}.png").convert("RGB") for i in range(frames)]
-    shots[0].save(OUT / f"{name}.webp", save_all=True, append_images=shots[1:],
+    if size:
+        shots = [shot.resize(size, Image.LANCZOS) for shot in shots]
+    shots[0].save(OUT / f"{name}.webp", save_all=True, append_images=shots[1:], minimize_size=bool(size),
                   duration=round(1000 * seconds / frames), loop=0, quality=quality, method=6)
 
 
-def gearbox(cli, work):
-    """Four planets: the picture repeats after a quarter of the turn of the carrier."""
-    name, frames = "planetary-gearbox", 60
-    glb = work / f"{name}.glb"
-    export(cli, ROOT / "aitna/gallery/planetary_gearbox.aitna", glb, "--clip", "loop=clock",
-           "--texture-size", "1024")
-    blender([{"glb": str(glb), "out": str(work / f"{name}-{{}}.png"), "theme": "light",
-              "exposure": -0.7, "scale": 3.05, "size": [640, 360], "samples": 24,
-              "camera": {"at": [-2.2, -7.4, 7.4], "look": [0, -0.05, 0.2], "lens": 76},
-              "frames": frames, "part": 0.25, "from": i, "step": 2} for i in range(2)], work, name)
-    save_loop(work, name, frames, 6, quality=66)
+def machines(cli, work, only=MACHINES):
+    """The loops below the lineup. `part` is the fraction of the clip to play."""
+    for name in only:
+        m = MACHINES[name]
+        glb = work / f"{name}.glb"
+        export(cli, ROOT / m["source"], glb, "--texture-size", "1024")
+        blender([{"glb": str(glb), "out": str(work / f"{name}-{{}}.png"), "theme": "light",
+                  "samples": 24, "from": i, "step": 2, **m["shot"]} for i in range(2)], work, name)
+        save_loop(work, name, m["shot"]["frames"], m["seconds"], **m["file"])
 
 
 def examples(cli, work):
@@ -143,15 +161,18 @@ def examples(cli, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", nargs="*", help="hero, sheet, gearbox, examples (default: all)")
+    parser.add_argument("what", nargs="*", help="hero, sheet, machines, examples, or the name of one machine (default: all)")
     parser.add_argument("--cli", default=ROOT / "rust/target/release/aitna")
     parser.add_argument("--work", type=Path, default=ROOT / "build/readme")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    steps = {"hero": hero, "sheet": sheet, "gearbox": gearbox, "examples": examples}
+    steps = {"hero": hero, "sheet": sheet, "machines": machines, "examples": examples}
     for name in args.what or steps:
-        steps[name](args.cli, args.work)
+        if name in MACHINES:
+            machines(args.cli, args.work, [name])
+        else:
+            steps[name](args.cli, args.work)
     for picture in sorted(OUT.glob("*.webp")):
         print(f"{picture.stat().st_size / 1000:7.0f} kB  {picture.relative_to(ROOT)}")
 

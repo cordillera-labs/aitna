@@ -11,7 +11,10 @@
 //! |---|---|
 //! | [`BuildSession::ir_wire`] | [`crate::ir_wire`] on the same input |
 //! | [`BuildSession::channel_tracks`] | [`crate::channel_tracks`] on the same input |
-//! | [`BuildSession::realize_full`] | [`super::realize_glb_with_overlays`] with no clip list |
+//! | [`BuildSession::realize_full`] | [`super::realize_glb_with_overlays`] with no clip list and 24 keys |
+//!
+//! The session is the LIVE view: it bakes [`PREVIEW_KEYS`] for a clip of any
+//! length, so a long loop costs an edit nothing. An export is a build of its own.
 //!
 //! The `timings` field of an envelope is a measurement and is the one field that
 //! differs.
@@ -54,7 +57,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use aitna_core::anim::{MaterialClip, Motion, PhaseArgs, DEFAULT_KEYS};
+use aitna_core::anim::{MaterialClip, Motion, PhaseArgs};
 use aitna_core::ast::Stmt;
 use aitna_core::compile::Params;
 use aitna_core::finish::PartMaterials;
@@ -63,9 +66,9 @@ use aitna_core::profile::Profile;
 use wasm_bindgen::prelude::*;
 
 use super::{
-    assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clips,
+    assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clips, mesh_cache,
     parse_profile, realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut,
-    Realized, NO_ENTRY,
+    Realized, NO_ENTRY, PREVIEW_KEYS,
 };
 
 /// The texture sizes that [`BuildSession::realize_preview`] takes: the sizes
@@ -311,7 +314,14 @@ impl BuildSession {
                 &self.path,
             )
             .expect("checked above");
-            self.realized = Some(realize_parts(ir, a.body, a.src, a.base_dir));
+            mesh_cache::begin_build();
+            self.realized = Some(realize_parts(
+                ir,
+                a.body,
+                a.src,
+                a.base_dir,
+                mesh_cache::realize_part_cached,
+            ));
         }
         Ok(prof)
     }
@@ -331,13 +341,27 @@ impl BuildSession {
         if self.anim.is_none() {
             let motion = self
                 .motion
-                .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, DEFAULT_KEYS));
-            self.anim = Some(bake_animation_shared(&a, ir, &mut motion.memo));
+                .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, PREVIEW_KEYS));
+            self.anim = Some(bake_animation_shared(
+                &a,
+                ir,
+                PREVIEW_KEYS,
+                &mut motion.memo,
+            ));
         }
         if !self.mat_clips.contains_key(prof.name) {
             let mc = material_clips(
-                prof, a.shape, a.body, a.src, &self.path, a.params, a.program, a.base_dir,
-                a.resolver, ir,
+                prof,
+                a.shape,
+                a.body,
+                a.src,
+                &self.path,
+                a.params,
+                a.program,
+                a.base_dir,
+                a.resolver,
+                ir,
+                PREVIEW_KEYS,
             );
             self.mat_clips.insert(prof.name, mc);
         }
@@ -476,7 +500,7 @@ impl BuildSession {
         };
         let motion = self
             .motion
-            .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, DEFAULT_KEYS));
+            .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, PREVIEW_KEYS));
         motion.step(&a).unwrap_or(false)
     }
 
@@ -510,19 +534,19 @@ impl BuildSession {
             .expect("checked above");
             let motion = self
                 .motion
-                .get_or_insert_with(|| Motion::new(&a, ir, n, DEFAULT_KEYS));
+                .get_or_insert_with(|| Motion::new(&a, ir, n, PREVIEW_KEYS));
             let tracks =
                 aitna_core::anim::channel_tracks_shared(&a, &self.path, n, ir, &mut motion.memo);
             Ok(match tracks {
-                Ok(t) => serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?,
+                Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
                 Err(msg) => serde_json::json!({ "error": msg }),
             })
         })
     }
 
     /// The full-quality GLB and its review: the bytes and the review text of
-    /// [`super::realize_glb_with_overlays`] with no clip list, on the same
-    /// input and `profile`.
+    /// [`super::realize_glb_with_overlays`] with no clip list and
+    /// `{"count": 24}` keys, on the same input and `profile`.
     pub fn realize_full(&mut self, profile: Option<String>) -> RealizeOut {
         timed(|| match self.prepare(profile.as_deref()) {
             Err(out) => out,

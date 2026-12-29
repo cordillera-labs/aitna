@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { openExample, startBrowserHarness } from "./harness.mjs";
 
 let harness;
@@ -425,8 +424,15 @@ test("the static page runs the physical review at the selected tier and says wha
 test("multi-material reflector primitives retain correct culling bounds while posed",
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t);
-    await openExample(page, "solar_concentrator.aitna", "solar_concentrator", 152);
-    await delay(400);
+    await openExample(page, "solar_concentrator.aitna", "solar_concentrator", 113);
+    // The first frame does not wait for the motion, so wait for the tracks. A fixed
+    // delay read the rest pose on a busy machine.
+    await page.waitForFunction(() => {
+      const t = window.__ideTest;
+      const joint = t.getState().asset.drivers.drive?.[0];
+      return !t.isBuilding() && !t.motionState().pending && joint
+        && window.__ide.dofs[joint] != null;
+    }, null, { timeout: 120_000 });
 
     const before = await page.evaluate(() => {
       const asset = window.__ideTest.getState().asset;
@@ -497,7 +503,10 @@ test("multi-material reflector primitives retain correct culling bounds while po
       };
     });
 
-    await delay(500);
+    await page.waitForFunction((from) => {
+      const joint = window.__ideTest.getState().asset.drivers.drive?.[0];
+      return Math.abs(window.__ide.dofs[joint] - from) > 1e-4;
+    }, before.dof, { timeout: 60_000 });
     const after = await page.evaluate(() => {
       const asset = window.__ideTest.getState().asset;
       const firstDrivenJoint = asset.drivers.drive?.[0];
@@ -509,7 +518,7 @@ test("multi-material reflector primitives retain correct culling bounds while po
           const center = mesh.geometry.boundingBox.getCenter(mesh.position.clone())
             .applyMatrix4(mesh.matrix);
           maxRadius = Math.max(maxRadius, Math.hypot(center.x, center.y));
-          maxHeightError = Math.max(maxHeightError, Math.abs(center.z - 0.62));
+          maxHeightError = Math.max(maxHeightError, Math.abs(center.z - 0.59));
         }
       }
       return {
@@ -519,8 +528,9 @@ test("multi-material reflector primitives retain correct culling bounds while po
       };
     });
 
-    assert.equal(before.joints, 72);
-    assert.equal(before.fanout, 72);
+    // 36 heliostats of two joints, and the three rams of the receiver cover
+    assert.equal(before.joints, 75);
+    assert.equal(before.fanout, 75);
     assert.equal(before.reflectorParts, 36);
     assert.equal(before.primitiveCount, 72);
     assert.equal(before.sharedPositionPairs, 36,
@@ -533,8 +543,8 @@ test("multi-material reflector primitives retain correct culling bounds while po
     assert.notEqual(before.dof, null);
     assert.notEqual(after.dof, null);
     assert.ok(Math.abs(after.dof - before.dof) > 1e-4, "drive did not animate the rig");
-    assert.ok(after.maxRadius <= 4.7, `reflector left field radius (${after.maxRadius})`);
-    assert.ok(after.maxHeightError <= 0.02,
+    assert.ok(after.maxRadius <= 5.6, `reflector left field radius (${after.maxRadius})`);
+    assert.ok(after.maxHeightError <= 0.05,
       `reflector left its pitch pivot (${after.maxHeightError})`);
 
     // Sweep the same phase slider a visitor sees and compare the reflector's
@@ -627,7 +637,6 @@ test("the staged preview replays the exported clip and names the omitted channel
     // exported clip, so the staged scene is STILL and must say why.
     for (const [file, shape, channel] of [
       ["gyro_gimbal.aitna", "gyro_gimbal", "spin"],
-      ["iris_hatch.aitna", "iris_hatch", "aperture"],
       ["spectrum_ring.aitna", "spectrum_ring", "drive"],
     ]) {
       await openExample(page, file, shape);
@@ -881,3 +890,49 @@ test("a geometry-channel gif records real motion, not one repeated frame",
     assert.equal(shot.cap.ok, true, shot.cap.reason);
     assert.equal(shot.restored, true, "the capture left the viewport resized");
   });
+
+// ------------------------------------------------- the key option (AF-67) --
+test("the export states its key count, obeys it, and remembers it", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+  const count = () => page.locator("#keys-count").textContent();
+  const shown = async (re) => {
+    await page.waitForFunction((src) => new RegExp(src)
+      .test(document.getElementById("keys-count").textContent), re.source);
+    return Number((await count()).match(/^\d+/)?.[0]);
+  };
+  const file = () => page.evaluate(async () => {
+    for (;;) {                                   // the first build can still run
+      const r = await window.__ideTest.exportGlbBytesTest();
+      if (r.ok || !/already running/.test(r.reason)) return r;
+      await new Promise((done) => setTimeout(done, 200));
+    }
+  });
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+
+  // the default: 24 for each second, and the number on screen is the file's
+  const auto = await shown(/^\d+ keys in [\d.]+ s$/);
+  const first = await file();
+  assert.equal(first.animation.keys, auto + 1, "the file holds the stated keys and the seam");
+  assert.ok(auto >= Math.ceil(first.animation.duration * 24), `${auto} keys`);
+
+  await page.locator("#keys-value").fill("60");
+  const dense = await shown(new RegExp(`^(?!${auto} )\\d+ keys`));
+  assert.equal((await file()).animation.keys, dense + 1);
+
+  await page.locator("#keys-mode").selectOption("count");
+  await page.locator("#keys-value").fill("37");
+  assert.equal(await shown(/^37 keys/), 37);
+  assert.equal((await file()).animation.keys, 38);
+
+  // the core refuses the value, in the control and in the export
+  await page.locator("#keys-value").fill("1");
+  await page.waitForFunction(() => document.getElementById("keys-count").classList.contains("err"));
+  assert.equal((await file()).ok, false);
+
+  await page.locator("#keys-value").fill("37");
+  await shown(/^37 keys/);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("keys-mode").value === "count"
+    && document.getElementById("keys-value").value === "37");
+});

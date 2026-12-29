@@ -633,14 +633,22 @@ pub fn channel_tracks(
                     &resolver,
                     n,
                 ) {
-                    Ok(t) => {
-                        serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?
-                    }
+                    Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
                     Err(msg) => serde_json::json!({ "error": msg }),
                 },
             },
         })
     })
+}
+
+/// The key count of a clip of `duration` seconds, as an export with `keys_json`
+/// writes it: the number an editor shows beside its export button. `duration` and
+/// `grid` are the `clip` field of [`channel_tracks`]. An invalid `keys_json` throws
+/// the refusal of the export.
+#[wasm_bindgen]
+pub fn clip_keys(duration: f64, grid: usize, keys_json: Option<String>) -> Result<usize, JsError> {
+    let rate = realize::parse_keys(keys_json.as_deref()).map_err(|e| JsError::new(&e))?;
+    Ok(aitna_core::anim::ClipSpan { duration, grid }.keys(rate))
 }
 
 /// Run the build-time GEOMETRY REVIEW (`aitna_core::review`) over a buffer's
