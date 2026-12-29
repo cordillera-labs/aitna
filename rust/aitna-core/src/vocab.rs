@@ -58,6 +58,10 @@ pub fn hash01(args: &[f64]) -> f64 {
 /// the process ended.
 pub const MAX_COPIES: usize = 10_000;
 
+/// The `at:` of an `attach` that is no `(u, v)` pair (`vocab.py::ATTACH_AT`, AF-60).
+pub const ATTACH_AT: &str =
+    "attach `at:` takes a `(u, v)` pair; for the center of the face write `at:(0.5, 0.5)`";
+
 /// The most definitions that one evaluation is inside at one time: a `let`, a `param`, a
 /// `part`, the body of a `fn` and an instance each count as one. The reference holds the
 /// same value (`vocab.MAX_NESTED`). The deepest corpus program has fewer than 20.
