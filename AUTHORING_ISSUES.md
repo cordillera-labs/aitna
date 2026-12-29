@@ -5315,7 +5315,8 @@ the volume of the faceted operands (`k: 0.012`, solids of 9 mm to 30 mm):
 
 So the kernels also differ from each other, by 2.3 % after 12 blends. The cause is read from the code
 and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `smoothmin` of a
-`smoothmin` keeps the field, and the chain meshes one time at its end.
+`smoothmin` keeps the field, and the chain meshes one time at its end. The draft plan
+`2026-12-29-field-sort.md` (not ratified, and not on `main` yet) names the same hidden step.
 
 ## AF-252 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
 

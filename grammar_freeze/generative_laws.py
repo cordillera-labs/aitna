@@ -361,7 +361,6 @@ for _p in PIECES:
         KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PART_OF_A_PATH
 
 # `generative_mesh_laws`, "operator: law"
-for _law in ("POSE, a motion", "INSIDE, a motion"):
 KNOWN["sweep along the edges: POSE, a scale", "rust"] = \
     "a scale does not scale the profile that runs along an edge set"
 
