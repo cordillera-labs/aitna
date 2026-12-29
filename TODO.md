@@ -19,9 +19,9 @@ TECH_DEBT and `aitna/environments/README.md` say why. `rust/aitna-cli/tests/spee
 measures each wheel against the road. The first form, for timing comparisons, is the file at commit
 59f26045.
 
-Measured on a shared 4-core machine with the CLI of the tree of #107: 3.07 million triangles, 176 MB.
-The export takes 104 s with the clip and 25 s without it, because it evaluates the model
-10 times with the clip. AF-260 to AF-282 file what the asset exposed. **AF-263** decides the road: step 1
+Measured on a shared 4-core machine with the CLI of the tree of `perf/joint-only-compile`: 3.07 million
+triangles, 176 MB. The export takes 23 s with the clip and 21 s without it. Before that change the
+clip took 104 s, with the same bytes. AF-260 to AF-282 file what the asset exposed. **AF-263** decides the road: step 1
 after 0.2.0 and step 2 in 0.3 let patterns replace the embedded pictures. **AF-113** decides the size.
 
 With the bundle of 00f1333, the first frame in the browser editor came after 28.5 to 28.9 s and full quality after 47 s, with

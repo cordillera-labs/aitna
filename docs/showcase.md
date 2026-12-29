@@ -39,7 +39,7 @@ review found no collision at the poses that it sampled over all six sliders.
 one parameter, and everything finds its place along it. The sky and the light come from the renderer.
 
 The animation runs six times faster than the clip. This is a large model: the GLB has 176 MB, and
-the export takes a little less than two minutes on a 4-core machine. So it is not among the examples
+the export takes about 25 seconds on a 4-core machine. So it is not among the examples
 of the browser editor. See [what is tested](../aitna/environments/README.md).
 
 ## Six-legged walker
