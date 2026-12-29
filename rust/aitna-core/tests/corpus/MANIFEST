@@ -34,6 +34,8 @@ _neg_26.aitna REJECT
 _neg_27.aitna REJECT
 _neg_28.aitna REJECT
 _neg_29.aitna REJECT
+_neg_30.aitna REJECT
+_neg_31.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT
@@ -292,6 +294,7 @@ eval__programs__scatter_probe.aitna ACCEPT
 eval__programs__scuffed_deck_plate.aitna ACCEPT
 eval__programs__seat_inset_probe.aitna ACCEPT
 eval__programs__seat_joint_probe.aitna ACCEPT
+eval__programs__segment_fields_probe.aitna ACCEPT
 eval__programs__segment_probe.aitna ACCEPT
 eval__programs__semaphore_signal.aitna ACCEPT
 eval__programs__sensor_boom.aitna ACCEPT

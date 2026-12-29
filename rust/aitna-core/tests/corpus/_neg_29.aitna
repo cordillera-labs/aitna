@@ -1,1 +1,1 @@
-d = boundary(quad(1), quad(2))
+d = boundary quad(1)

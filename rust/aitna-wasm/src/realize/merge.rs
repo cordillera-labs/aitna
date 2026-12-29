@@ -6,6 +6,9 @@
 //! Two corners are one vertex when EVERY attribute has the same bits, so the corner stream
 //! that a reader gets through the indices does not change by a bit.
 
+use super::pack::PackedPart;
+use std::borrow::Cow;
+
 /// The vertices of a corner stream.
 pub(super) struct Merge {
     /// The vertex of each corner.
@@ -32,7 +35,23 @@ impl<const N: usize> Stream for Vec<[f32; N]> {
     }
 }
 
+/// The value at each vertex: of `corners` through `merge`, or `corners` itself.
+pub(super) fn at_vertices<'a, const N: usize>(
+    merge: Option<&Merge>,
+    corners: &'a [[f32; N]],
+) -> Cow<'a, [[f32; N]]> {
+    merge.map_or(Cow::Borrowed(corners), |m| Cow::Owned(m.pick(corners)))
+}
+
 impl Merge {
+    /// The vertices of a textured part, whose vertices are its corners.
+    pub fn of_part(p: &PackedPart) -> Merge {
+        let mut streams: Vec<&dyn Stream> = vec![&p.pos, &p.normals];
+        streams.extend(p.uvs.iter().map(|u| u as &dyn Stream));
+        streams.extend(p.tangents.iter().map(|t| t as &dyn Stream));
+        Merge::new(p.pos.len(), &streams)
+    }
+
     /// Merge the `n` corners whose values are equal in each of `streams`.
     pub fn new(n: usize, streams: &[&dyn Stream]) -> Merge {
         const EMPTY: u32 = u32::MAX;

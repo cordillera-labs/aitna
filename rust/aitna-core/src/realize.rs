@@ -419,6 +419,13 @@ impl Mesh {
         self.prov = prov;
     }
 
+    /// Give each face id that `to` names its new one.
+    fn rename_prov(&mut self, to: &std::collections::HashMap<u32, u32>) {
+        for id in &mut self.prov {
+            *id = to.get(id).copied().unwrap_or(*id);
+        }
+    }
+
     /// STAMP `pid` onto every triangle this mesh has not claimed yet — the port
     /// of `realize.py::_stamp_prov`.
     ///
@@ -3659,6 +3666,8 @@ pub struct ShapeOf {
     /// The positions in the frame of the shape. `None` when `pose` is the identity: the
     /// positions of the mesh are these.
     pub pos: Option<Vec<Vec3>>,
+    /// `Mesh::tex` and `Mesh::tex_maps` in the frame of the shape, beside `pos`.
+    tex: (Vec<u32>, Vec<Mat4>),
     /// Each `Xf` above the shape is a PLACEMENT, so the texture space of the part is the
     /// texture space of the shape.
     pub placed_only: bool,
@@ -3669,6 +3678,16 @@ impl ShapeOf {
     pub fn key(&self, v: &Value, curves: &[Curve]) -> Vec<u8> {
         let shape = (0..self.depth).fold(v, |v, _| &v["child"]);
         shape_key(self.scale, shape, curves)
+    }
+
+    /// [`Mesh::texture_space`] of the shape, where the texture of the part rides the shape
+    /// (`placed_only`), so equal shapes give equal bits. `None` where the part must read its
+    /// own mesh. `mesh` is the placed mesh.
+    pub fn texture_space(&self, mesh: &Mesh) -> Option<(Vec<Vec3>, Vec<[u32; 3]>)> {
+        let pos = self.pos.as_ref().filter(|_| self.placed_only)?;
+        let (tex, tex_maps) = self.tex.clone();
+        let own = Mesh { pos: pos.clone(), tris: mesh.tris.clone(), tex, tex_maps, ..Mesh::default() };
+        Some(own.texture_space().unwrap_or((own.pos, own.tris)))
     }
 }
 
@@ -3701,26 +3720,33 @@ pub fn realize_part_in(
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
+    // The face ids of `part_ids` are a function of the shape: it occurs one time in the
+    // part, so the nodes above it give it no other id. So they come from the shape, below
+    // the store, and equal shapes have equal ids.
+    use crate::select::with_part_ids;
     let Some(own) = own_frame(&g, &Mat4::IDENT) else {
-        let mesh = store(&|| shape_key(1.0, v, curves), &mut || realize(&g))?;
+        let make = &mut || with_part_ids(&g, || realize(&g));
+        let mesh = store(&|| shape_key(1.0, v, curves), make)?;
         let shape = ShapeOf {
             depth: 0,
             scale: 1.0,
             pose: Mat4::IDENT,
             pos: None,
+            tex: Default::default(),
             placed_only: true,
         };
         return Ok(mesh.map(|mesh| Placed { mesh, shape }));
     };
     let wire = own.chain.iter().fold(v, |w, _| &w["child"]);
     let key = || shape_key(own.scale, wire, curves);
-    let made = store(&key, &mut || realize_in(own.shape, &own.inner()));
+    let made = store(&key, &mut || with_part_ids(own.shape, || realize_in(own.shape, &own.inner())));
     Ok(made?.map(|m| put(m, own)))
 }
 
 /// Move the mesh of a shape to its place.
 fn put(mut m: Mesh, own: OwnFrame) -> Placed {
     let pos = (own.pose != Mat4::IDENT).then(|| m.pos.clone());
+    let tex = pos.as_ref().map(|_| (m.tex.clone(), m.tex_maps.clone())).unwrap_or_default();
     if pos.is_some() {
         // The kernel states f32 positions. Under a pose that keeps the axes, a boolean in
         // place states f32 positions too, so two parts that meet in one plane agree on
@@ -3746,6 +3772,7 @@ fn put(mut m: Mesh, own: OwnFrame) -> Placed {
         placed_only: own.chain.iter().all(|(_, _, mat, place)| *place || *mat == Mat4::IDENT),
         pose: own.pose,
         pos,
+        tex,
     };
     Placed { mesh: m, shape }
 }
@@ -3767,7 +3794,11 @@ fn realize_item<'a>(g: &'a Geo, mat: &Mat4, made: &mut Made<'a>) -> Realized {
     let Some(own) = own else { return realize_in(g, mat) };
     let old = made.iter().find(|(s, shape, _)| *s == own.scale && *shape == own.shape);
     let mesh = match old {
-        Some((_, _, mesh)) => mesh.clone(),
+        Some((_, shape, mesh)) => mesh.clone().map(|mut m| {
+            // Equal nodes of two items have two face ids (`select::part_ids`).
+            m.rename_prov(&crate::select::ids_of_copy(shape, own.shape));
+            m
+        }),
         None => {
             let mesh = realize_in(own.shape, &own.inner())?;
             if made.len() < MOST {
@@ -3787,12 +3818,11 @@ fn is_costly(g: &Geo) -> bool {
     ) || g.children().into_iter().any(is_costly)
 }
 
-
 /// The key of a shape: all that its mesh is a function of. `serde_json` and `Debug` both
 /// write the shortest decimal that reads back as the same `f64`, and both keep the sign of
 /// a zero, so two keys are equal only for equal inputs. `Value` has an `Eq` of its own,
 /// which calls 0.0 and -0.0 equal and so cannot serve.
-fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
+pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
     let mut key = wire.to_string().into_bytes();
     // JSON text holds no raw newline
     if scale != 1.0 {
@@ -3825,10 +3855,10 @@ impl OwnFrame<'_> {
     }
 }
 
-/// Split a part, or an item of a group under `mat`, or `None` when it realizes in place: no `Xf` on
-/// the outside, a place that is not a proper similarity (a mirror, an uneven scale), or an
-/// SDF below. The grid of the SDF mesher stands in the frame that it runs in, so its mesh
-/// is not a function of the shape alone.
+/// Split a part, or an item of a group under `mat`, or `None` when it realizes in place:
+/// no `Xf` on the outside, a place that is not a proper similarity (a mirror, an uneven
+/// scale), or an SDF below. The grid of the SDF mesher stands in the frame that it runs
+/// in, so its mesh is not a function of the shape alone.
 fn own_frame<'a>(g: &'a Geo, mat: &Mat4) -> Option<OwnFrame<'a>> {
     let mut chain = Vec::new();
     let (mut shape, mut at) = (g, mat.clone());
@@ -4728,7 +4758,7 @@ mod tests {
             Geo::Weld { items, .. } => {
                 for it in items {
                     assert!(
-                        !crate::select::faces_from(&composed, it).is_empty(),
+                        !crate::select::faces_from(&composed, &blades, it).is_empty(),
                         "`faces from <leaf>` must still select"
                     );
                 }

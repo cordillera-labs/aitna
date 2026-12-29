@@ -78,7 +78,8 @@ pub enum Stage {
     Animate,
     /// Assemble the GLB document: buffers, accessors, nodes, the animation
     /// channels and the JSON chunk. In `aitna-wasm`'s `build_glb`, with the
-    /// bakes inside it taken out.
+    /// bakes inside it taken out. The snapshot of the direct viewport
+    /// (`realize/three.rs`) counts here too.
     GlbWrite,
     /// The build-time geometry review:
     /// [`crate::review::review`]. The part realize inside it counts as

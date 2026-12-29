@@ -36,6 +36,8 @@ export function spawnClient(c) {
     c.pending.delete(msg.id);
     clearTimeout(pending.timer);
     pending.resolve(msg);
+    // a trap leaves the module of the worker broken: `core-worker.js` says so
+    if (msg.dead) respawnClient(c);
   };
   w.onerror = (e) => {
     console.warn(`aitna ${c.name} worker crashed — respawning:`, e.message || e);

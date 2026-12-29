@@ -2250,6 +2250,37 @@ fn copies_of_a_part_share_their_vertices() {
     }
 }
 
+/// A copy shares a UV set only when its own set is equal, so the `uv:` of its finish counts.
+#[test]
+fn a_copy_with_another_projection_has_its_own_uvs() {
+    let src = "unit = shape { part p = box((0, 0, 0), (1, 0.5, 0.3)) ∖ cyl(0.1, 2) }
+x = shape {
+  let skin: Material = material(base_colour: texture(image: \"IMG\"))
+  part a = unit()
+  part b = unit() |> move((3, 0, 0))
+  part c = unit() |> move((6, 0, 0))
+  finish a with:skin uv:generated
+  finish b with:skin uv:box
+  finish c with:skin uv:generated
+}
+"
+    .replace("IMG", PX);
+    let out = aitna_wasm::realize_glb(&src, "x.aitna", "", None, None, None);
+    let g = parse_glb(&out.glb());
+    let attr = |name: &str, key: &str| {
+        let nodes = g.doc["nodes"].as_array().unwrap();
+        let of = |n: &&Value| n["name"].as_str().is_some_and(|s| s.starts_with(name));
+        let m = nodes.iter().find(of).unwrap()["mesh"].as_u64().unwrap() as usize;
+        g.doc["meshes"][m]["primitives"][0]["attributes"][key].as_u64().unwrap() as usize
+    };
+    // the vertices of `a` do not fit the UVs of `b`, so `b` writes its own
+    assert_eq!(attr("c", "POSITION"), attr("a", "POSITION"));
+    assert_eq!(attr("c", "TEXCOORD_0"), attr("a", "TEXCOORD_0"));
+    let (own, first) = (attr("b", "TEXCOORD_0"), attr("a", "TEXCOORD_0"));
+    assert_ne!(own, first);
+    assert_ne!(read_f32(&g, own), read_f32(&g, first));
+}
+
 /// The corner positions of a part, through its node and the nodes above it.
 fn world_corners(g: &Glb, name: &str) -> Vec<[f64; 3]> {
     let nodes = g.doc["nodes"].as_array().unwrap();
