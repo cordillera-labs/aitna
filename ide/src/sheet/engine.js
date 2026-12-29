@@ -44,9 +44,11 @@ export function verdict(diagnostics = [], source = "") {
 
 /** What a built cell must still say: the parts that are not in its image. */
 export function partWarning(drops = [], advisories = []) {
+  // the build reports what the compile dropped too, so each lost part is listed once
   const lines = [
     ...drops.map((d) => `${d.part}: ${d.message}`),
-    ...advisories.filter((a) => a.code === "E-DROP").map((a) => `${a.parts[0]}: ${a.msg}`),
+    ...advisories.filter((a) => a.code === "E-DROP" && !drops.some((d) => d.message.endsWith(a.msg)))
+      .map((a) => `${a.parts[0]}: ${a.msg}`),
   ];
   return lines.length
     ? `${lines.length} part${lines.length === 1 ? "" : "s"} missing. ${lines.join(" · ")}` : "";

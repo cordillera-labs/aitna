@@ -578,8 +578,7 @@ The existing gates measure adjacent-but-different things:
 
 None answers "which language surface has no example at all". Wanted: a tester
 that walks the corpus ASTs and reports coverage against the vocabulary's own
-single-source tables — `PRIM_PARAMS`, `TRANSFORM_SIG`, `COMBINATOR_PARAMS`,
-`PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, `STAMP_HEADS`, `MATH1`/`MATH2`/`MATHV`,
+single-source tables — `SIGNATURES` (all arguments), `SURFACE_SELECTORS`, `STAMP_HEADS`, `MATH1`/`MATH2`/`MATHV`,
 statement kinds, clause words, joint kinds, anim modes, easing names — at the
 granularity that would have caught this one:
 
@@ -1190,3 +1189,26 @@ missing step, so it waits.
   that depends on a frame sampled by `@ (u, v)`. The Part 2 build met one
   such case on a chart coordinate (`orbital_ring`, plan §J.6), and the first
   scope lowers it.
+
+---
+
+## `superfrustum`, a smooth primitive with few parameters — RESERVED, not built
+
+RULED 2026-12-28. `superfrustum` is a reserved word: a use is `E-UNBUILT` in both checkers,
+and a binding of the name is `E-BIND`. It names a superquadric frustum with the parameters
+size, roundness, taper, bulge, bend and hollow, from the SuperFrusta paper (Ganeshan et al.,
+2025). No kernel builds it. Until then, `cone`, `loft([...])` and `hull` make the shape.
+
+**Trigger:** an asset or a tool that needs one smooth primitive with few parameters.
+
+---
+
+## A layout over shapes and plain geometry in one list — REFUSED, not built
+
+RULED 2026-12-29 (AF-231). `ring(…) of [link(), cube(0.1)]`, with `link` a shape, is `E-SORT`.
+Each member of a shape is a part with a name (`p::0__bar`), and a plain copy has none.
+
+**Open question:** the part name of a plain copy, `p::1__…`. It is wire data, and a `finish` and a
+joint would name it.
+
+**Trigger:** an asset that cannot put the plain geometry in a shape of its own.

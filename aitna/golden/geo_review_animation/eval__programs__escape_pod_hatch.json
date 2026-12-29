@@ -1,0 +1,174 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "bracket_lower",
+        "pin_lower"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "bracket_lower",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "bracket_upper",
+        "pin_upper"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "bracket_upper",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "keeper_bottom",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "keeper_side",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "keeper_top",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "shelf",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.013936638713427502,
+      "parts": [
+        "bolt_bottom",
+        "bolt_side"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.019999996109400953,
+      "parts": [
+        "bolt_bottom",
+        "bolt_top"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03999999221879913,
+      "parts": [
+        "bolt_bottom",
+        "wheel"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.013936653853444161,
+      "parts": [
+        "bolt_side",
+        "bolt_top"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0399999922187993,
+      "parts": [
+        "bolt_side",
+        "wheel"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.03999999221879918,
+      "parts": [
+        "bolt_top",
+        "wheel"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "bracket_upper",
+          "pin_upper",
+          0.004989280991586116
+        ],
+        [
+          "bracket_lower",
+          "pin_lower",
+          0.004989280991586116
+        ]
+      ],
+      "parts": [
+        "bracket_lower",
+        "bracket_upper",
+        "pin_lower",
+        "pin_upper"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "beacon",
+    "bolt_bottom",
+    "bolt_side",
+    "bolt_top",
+    "bracket_lower",
+    "bracket_upper",
+    "hatch",
+    "keeper_bottom",
+    "keeper_side",
+    "keeper_top",
+    "pin_lower",
+    "pin_upper",
+    "shelf",
+    "wall",
+    "wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/escape_pod_hatch.aitna",
+  "shape": "escape_pod_hatch",
+  "tier": "animation"
+}

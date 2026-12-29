@@ -270,7 +270,7 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
                 if desc[0] == "region" and isinstance(desc[2], dict):
                     idxs = RD._select_polys(obj, desc[2], base_dir)
                 elif desc[0] == "side":            # `<part>.front` / `.back`
-                    idxs = RD._polys_side(obj, desc[2])
+                    idxs = RD._polys_side(obj, desc[2], geo)
                 else:
                     return
             except Exception:

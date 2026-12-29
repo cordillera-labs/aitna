@@ -425,7 +425,7 @@ beacon = shape {
     place(ring(count: 4, radius: 0, start: tau / 8)) of { sweep(ngon(6, 0.0034)) along (polyline([(0.055, 0, 0.008), (0.056, 0, 0.042), (0.051, 0, 0.060), (0.038, 0, 0.075), (0.019, 0, 0.0835), (0, 0, 0.085)])) },
     rod(0.014, 0, 0, 0.081, 0.089)])
   part head = group([
-    rod(0.034, 0, 0, 0.0045, 0.010), rod(0.027, 0, 0, 0.009, 0.056), cone(r_base: 0.027, height: 0.012, r_top: 0.016) |> move((0, 0, 0.0615)),
+    rod(0.034, 0, 0, 0.0045, 0.010), rod(0.027, 0, 0, 0.009, 0.056), cone(radius_base: 0.027, height: 0.012, radius_top: 0.016) |> move((0, 0, 0.0615)),
     mirror(axis: x) of { annulus(0.0175, 0.0225) |> extrude(0.016) |> move((0, 0, 0.018)) |> roty(tau / 4, about: origin) |> move((0, 0, 0.034)) }])
   part lenses = mirror(axis: x) of { cyl(0.0172, 0.004) |> roty(tau / 4) |> move((0.0295, 0, 0.034)) }
   let head_axis: Axis = axis(segment((0, 0, 0), (0, 0, 0.05)))

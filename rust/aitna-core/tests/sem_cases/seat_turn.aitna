@@ -1,0 +1,4 @@
+d = shape {
+  part a = cube(1)
+  joint j = hinge a to:pivot((0, 0, 0.2)) -> q: angle in 0..1 rest: 0
+}

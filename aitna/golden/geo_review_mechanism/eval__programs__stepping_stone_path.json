@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 14,
+  "ok": true,
+  "parts": [
+    "stones"
+  ],
+  "pieces": 14,
+  "rel": "aitna/eval/programs/stepping_stone_path.aitna",
+  "shape": "stepping_stone_path",
+  "tier": "mechanism"
+}

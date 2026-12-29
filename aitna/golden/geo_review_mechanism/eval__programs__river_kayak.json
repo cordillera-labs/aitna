@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "body_shell",
+    "coaming_lip",
+    "coaming_wall",
+    "seat_back",
+    "seat_pan"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/river_kayak.aitna",
+  "shape": "river_kayak",
+  "tier": "mechanism"
+}

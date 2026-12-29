@@ -1,0 +1,68 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "pressure_hull",
+        "ring_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "ring_base",
+          "pressure_hull",
+          0.031139550424093703
+        ]
+      ],
+      "parts": [
+        "pressure_hull",
+        "ring_base"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 102,
+  "ok": true,
+  "parts": [
+    "lower_portholes__0__bolts",
+    "lower_portholes__0__flange",
+    "lower_portholes__0__pane",
+    "lower_portholes__1__bolts",
+    "lower_portholes__1__flange",
+    "lower_portholes__1__pane",
+    "lower_portholes__2__bolts",
+    "lower_portholes__2__flange",
+    "lower_portholes__2__pane",
+    "lower_portholes__3__bolts",
+    "lower_portholes__3__flange",
+    "lower_portholes__3__pane",
+    "lower_portholes__4__bolts",
+    "lower_portholes__4__flange",
+    "lower_portholes__4__pane",
+    "pressure_hull",
+    "ring_base",
+    "upper_portholes__0__bolts",
+    "upper_portholes__0__flange",
+    "upper_portholes__0__pane",
+    "upper_portholes__1__bolts",
+    "upper_portholes__1__flange",
+    "upper_portholes__1__pane",
+    "upper_portholes__2__bolts",
+    "upper_portholes__2__flange",
+    "upper_portholes__2__pane",
+    "upper_portholes__3__bolts",
+    "upper_portholes__3__flange",
+    "upper_portholes__3__pane",
+    "upper_portholes__4__bolts",
+    "upper_portholes__4__flange",
+    "upper_portholes__4__pane"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/deep_sea_observatory.aitna",
+  "shape": "deep_sea_observatory",
+  "tier": "animation"
+}
