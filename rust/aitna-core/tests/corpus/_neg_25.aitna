@@ -1,2 +1,1 @@
-p = cube(1) intersect
-  sphere(1)
+p = cube(1) union sphere(1)

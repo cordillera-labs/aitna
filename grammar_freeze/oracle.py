@@ -63,6 +63,8 @@ NEGATIVES = [
     ('two units',                 'd = 45°°'),
     ('unit with no operand',      'd = ◌0.25'),
     ('arguments after a unit',    'd = 45°(3)'),
+    ('the inner form of a library import', 'import "std:threads" as t'),
+    ('a library import with no name',      'import std as t'),
     ('a boolean call of one value',    'p = union(cube(1))'),
     ('a boolean call of a list',       'p = union([cube(1), sphere(1)])'),
     ('a boolean call with a name',     'p = union(cube(1), sphere(1), k: 0.1)'),

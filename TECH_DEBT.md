@@ -2978,6 +2978,44 @@ Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
 tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
 does not hold a contract.
 
+## No corpus gate reads the speedway (2026-12-29)
+
+`aitna/environments/speedway.aitna` is outside each corpus glob. At the default size its wire is
+800 MB: Rust needs 16 s and 3.9 GB for it, and the Python reference needs 486 s. Tests such as
+`fn_memo_corpus` compile each gallery file three times in a debug build, and nobody has tried that with this asset.
+
+So nothing compares its Blender mesh, materials, clips and review tiers with the port. Its own test
+measures the wheels on the road, and a second test compares the wires of a small form. The nightly workflow runs both.
+
+**Exit:** a group that repeats becomes one definition on the wire (AF-113, AF-262). Then the wire is
+small, the asset moves to `aitna/gallery`, and it gets goldens as each other asset has.
+
+## The Python reference scans the file for each call (2026-12-29)
+
+`_local_shape` in `aitna/bpy/evaluator.py` looks through all statements of the file, to find
+whether a call names a shape. The speedway has about 800 statements. In a trial script, a table of
+the names for each module took the compile of its small form from 261 s to 174 s, while other work ran.
+
+**Exit:** that table, in a commit of its own with the Python gate.
+
+## `cargo clippy -D warnings` fails with rustc 1.100.1 (2026-12-29)
+
+The gate in CLAUDE.md is red with rustc 1.100.1 and clippy 0.1.100. No workflow runs clippy, so nothing
+in CI shows it. There are seven errors from three lints:
+
+| lint | where |
+|---|---|
+| `clippy::approx_constant` (the golden ratio as a literal) | `aitna-core`: `eval.rs:6240`, `relief.rs:957`, `sem.rs:11064`, `sem.rs:11065`, `sem.rs:11089` |
+| `clippy::needless_bool` | `aitna-core`: `exact_field.rs:190` |
+| `unused_must_use` (`usage()` returns an `ExitCode`, and `--help` drops it on purpose) | `aitna-cli`: `main.rs:138` |
+
+Clippy stops at the first crate that fails, so the seventh error shows only after the first six are
+gone. With the three lints allowed, the whole workspace and its tests are clean.
+
+**Exit:** `let _ = usage();`, the boolean as one expression, and for the literals either the constant
+of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
+can move a baked picture.
+
 ## The contact tolerance grows with the scene, and `I-LOOSE` stops at 600 pieces (2026-12-29)
 
 `contact_eps` is 0.003 of the diagonal of the scene. On an asset of 1 m that is 3 mm. On the
