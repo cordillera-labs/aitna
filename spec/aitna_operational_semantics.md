@@ -152,6 +152,14 @@ table is brief §3.3; this section states the ones the checker decides):
 Γ ⊢ a |> scale … : S{Φ \ {Field}}       (keep Faces/Edges/Planar/Closed; DROP Field)
 ```
 
+**A transform moves the whole denotation.** `⟦a |> scale(s)⟧ = S·⟦a⟧`, where `S` is the linear map of
+`s`. So a scale also scales each length that `a` holds: the height of an `extrude`, the thickness of a
+`thicken` or a `shell`, the distance of an `offset`, the size of a `bevel` or a `round`, the radius of
+a blend, and the `gap:` of a `fracture`. `disc(1) |> extrude(1) |> scale(2)` is 4 wide and 2 high. For
+a solid, `volume(a |> scale(s)) = |det S| · volume(a)`. Under a non-uniform scale such a length has one
+value for each direction: `cube(1) |> bevel(0.1) |> scale((1, 1, 2))` has chamfers that are twice as
+high as they are wide. To keep a length, write it after the `scale`.
+
 Each transform requires its arguments: `rotate` takes two, each other transform takes
 one, and `scale` takes one factor or one VECTOR of factors. `extrude` requires its
 height. The checker refuses a missing argument, and the evaluator refuses it with the
@@ -380,9 +388,21 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       v matching NO face, or TWO (a between-faces bisector / near-tie), is a
       BUILD-TIME ambiguity error — never silent-nearest (that would be param-fragile).
       Not statically checkable (face geometry isn't in the type); realizer rejects ties.
+      Of two parallel faces it is the OUTERMOST one along v, for a mount, a finish and `∂`.
+      v is in the own frame of s: a turn inside s, or after a `bevel` that uses the
+      selector, carries the face with it. `edges(s, direction:|normal:)` and
+      `faces(s, normal:)` read v in the frame of the text that writes them, and a later
+      transform carries the selection too.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
-      Faces newly created by round/bevel/weld are not yet separately selectable.
+      A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
+      Between two operands it belongs to the FIRST one: `a` of `a ∪ b`, `a` of `a ∖ b`, the
+      first item of a `weld`. A corner belongs to the first operand around its vertex.
+faces s made:w · faces from X made:w : → Group(Surface{OneSided,Edges})   w ∈ {bevel, round}
+    † only the faces that the op `w` made on the operand; it combines with `normal:`.
+      Another word is `E-ARG`. A filter that matches no face is `W-FINISH-EMPTY`. The
+      faces have no chart, so they take a `finish` and no mount. The seam of a
+      `weld(fillet:)` has no such word: a remesh makes it, and it drops the operands.
 cylindrical|conical|spherical on s axis:(v) : s:Solid → Surface{OneSided,Edges} (curved face; NON-Planar)
                                 (no `on` ⇒ E-SORT; non-Solid host ⇒ E-SORT)
 
@@ -412,7 +432,6 @@ src @ t        : Path{Framed} | Solid{Spine} → Frame   (arc-length fraction t�
   (the honest centre of a bent tube; its bbox centre can fall off the geometry). A sweep
   Solid is sampled via its intrinsic rail; `@center` stays the bbox centroid for ALL sorts.
 
-bevel sel? r : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
 f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/z, rotate, align,
                       bevel, round, offset, shell, extrude, thicken, revolve,
                       weld, hull, loft, sweep (with its `along`), fill, bridge, section and every other head
@@ -420,9 +439,31 @@ f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/
 an argument that the signature of f does not list ⇒ E-ARG, in the checker and in the build:
                       an unknown name, a surplus operand, an unknown clause, one value given twice.
                       `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`
+bevel sel? r [segments:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
+                      n flat faces with sharp edges for each edge (default 1). They touch the
+                      arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
 round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
                       sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
                       a Path|Group selector must carry Incident (a solid edge) ⇒ else E-CAP
+                      cap:/ends: take enum literals (round/sphere/flat)
+                      a Group(Path) cuts all its members in one pass. Ranges of one edge that
+                      overlap or touch are one range. The solid must have each edge that sel names:
+                      one that it does not have gets no cut, and the review gives `W-CUT-MISS`
+                      `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
+                      A width that takes a new edge of a face through a hole of that face makes no
+                      correct face. The build continues, and the review gives `W-CUT-WIDE` with the
+                      largest width that fits.
+edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
+                      Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
+                      x, then in y, then in z. The order is taken in the frame of the text that
+                      selects the edge: for `(∂ a) ∩ (∂ b)` on `s`, where `s` is, after each
+                      transform inside `s`. A transform AFTER the bevel does not swap the ends.
+                      `edge @ t` as a point is not built (a build error). It must use this
+                      direction, so that `edge @ 0..t` starts at `edge @ 0`. A closed rim has no start: a range on it is a build error.
+                      A `bevel` or a `round` of width w on it is complete from lo to hi. Past an end
+                      inside the edge it has a plain stop: a facet w long goes up to the edge. When
+                      the edge has less room than w past an end, w gets smaller. Between two ranges of one
+                      edge, each end has half of the room.
 
 Incident propagation (a face/edge ON a solid; the bevel/round selector requirement):
   planar/cylindrical/conical/spherical on s · faces s · faces from X  →  +Incident
@@ -580,7 +621,7 @@ boolean, the bounds, the chart, `∂` and the shading normal. `loft.section` and
 `loft::section` are the one function.
 
 - A joint with no turn gets no arc. So a `disc`, an `annulus` and a region that is already
-  rounded are their own result. A cut count (`segments:`, `cuts:`) has no influence.
+  rounded are their own result. It takes no cut count.
 - `round(0)` puts arcs of no length at the corners. The shape does not change, but a `loft`
   can pair it corner to corner with a rounded region.
 - `round` of a `Group` of regions rounds each region.
@@ -961,7 +1002,9 @@ surface's own construction, so two backends agree. There are **two chart sources
 - **Ruled surfaces** (`sweep`/`loft`/`revolve` open-profile) carry §3.4's ordered pair
   `(p₁, p₂)` directly: `u` along the first generator (arc-length-fractional), `v` along the
   ruling/profile, `n̂ = ∂p₁ × ∂p₂`. Ribbon = (rail, profile); revolved shell = (angle,
-  meridian). Reused, not re-invented.
+  meridian). Reused, not re-invented. The wall of a swept TUBE keeps the `n̂` of the tube
+  and has an orthogonal basis: `t̂_u` is the rail tangent less its part along `n̂`, and
+  `t̂_v = n̂ × t̂_u`, on the side that goes around the section.
 - **Planar surfaces** (flat primitives, `planar on solid`, planar CSG) take `n̂` from the
   plane + boundary winding and pin `u` from the **same winding**: `t̂_u` = the first
   boundary-edge tangent (`quad`/`ngon`/`polygon`/`fill` — the winding *is* the ordered
@@ -2707,6 +2750,8 @@ E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (�
 W-RANGE      param value legal but outside its kind's natural band
              (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
 W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
+W-SEAT-TURN  a joint to a `pivot`/`frame` with the normal +Z and no `up:` — the default `up`
+             is +X, so the seat turns the part by -90° about +Z
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
 W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, measured at
              the block anchor (frame centres, not footprint): flat face → frames fall off

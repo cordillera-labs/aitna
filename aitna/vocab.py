@@ -194,7 +194,7 @@ SIGNATURES = {
     "tubular": _sig("", "facing", "on", form="`tubular on s`"),
     "cap": _sig("_?", "at", "on", form="`cap(at: end) on s`"),
     "caps": _sig("_?", "", "on", form="`caps on s`"),
-    "faces": _sig("_", "normal axis", "from", form="ONE solid: `faces(s)` or `faces from s`", either="normal|axis"),
+    "faces": _sig("_", "normal axis made", "from", form="ONE solid: `faces(s)` or `faces from s`", either="normal|axis"),
     "edges": _sig("_", "direction normal", "from",
                   form="ONE solid: `edges(s)` or `edges from s`", either="direction|normal"),
     "boundary": _sig("_", form="ONE shape: `boundary(s)`"),
@@ -220,8 +220,8 @@ SIGNATURES = {
     "shell": _sig("_ thickness?", form="a solid and one thickness: `s |> shell(0.04)`"),
     "offset": _sig("_ distance?", form="a shape and one distance: `s |> offset(0.02)`"),
     "revolve": _sig("_ angle?", form="a profile and one angle: `p |> revolve(tau)`"),
-    "round": _sig("_ _?", "radius fillet segments cuts",
-                  form="a shape and one radius: `s |> round(0.02)`", either="radius|fillet segments|cuts"),
+    "round": _sig("_ _?", "radius fillet",
+                  form="a shape and one radius: `s |> round(0.02)`", either="radius|fillet"),
     "bevel": _sig("_ _?", "radius fillet segments cuts",
                   form="a shape and one width: `s |> bevel(0.02)`", either="radius|fillet segments|cuts"),
     # transforms
@@ -300,6 +300,8 @@ _NO_RAIL = "the copies would ignore the path. Put each copy at a point of the pa
            "`map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"
 ARG_HINTS = {
     **{(h, k): _CORNER for h in ("bevel", "round") for k in ("corner", "taper")},
+    **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
+       for k in ("segments", "cuts")},
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
@@ -309,11 +311,14 @@ ARG_HINTS = {
 }
 
 
+MADE_BY = ("bevel", "round")   # the ops that make faces on the edges of a solid (`made:`)
+
 # (head, argument) -> the words that it takes. Another word is E-ARG, in both checkers and both
 # builds. The word is read as written: a `let` of the same name does not replace it. The other
 # word arguments (`pattern:`, `decode:`, `axis:`, `at:` of a `cap`, …) have a refusal of their own;
 # the "word" cases of `grammar_freeze/gen_signatures.py` try a wrong word on EVERY named argument.
 WORD_ARGS = {
+    ("faces", "made"): MADE_BY,
     ("panel", "dist"): ("grid", "voronoi", "poisson"),
     ("fracture", "dist"): ("grid", "voronoi", "poisson"),
     ("scatter", "dist"): ("jittered", "poisson", "voronoi"),

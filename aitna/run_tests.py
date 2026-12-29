@@ -707,7 +707,7 @@ fancy = shape {
   let body: Solid = box((0, 0, 0), (1, 1, 2))
   # directional edge family → selective chamfer with corner/taper policy
   let verticals = edges(body, direction: (0, 0, 1))
-  part b = body |> bevel(verticals, radius: 0.03)
+  part b = body |> bevel(verticals, radius: 0.03, segments: 3)
   # face family filter, and a provenance set narrowed by axis
   let caps = faces(body, normal: (0, 0, 1))
   let notch: Solid = cyl(0.2, 0.5) |> move((0.5, 0.5, 1.5))
@@ -1536,6 +1536,20 @@ rig = shape {
 }
 """
 
+# `made:` selects the faces that an op made on an edge (AF-136)
+POS["faces_made_by_a_bevel"] = """
+rig = shape {
+  let raw: Solid = cube(1)
+  part a = (raw ∖ cyl(0.2, 3)) |> bevel(0.05)
+  let red: Material = material(base_colour: (0.8, 0.2, 0.2))
+  let rims = faces from raw(made: bevel)
+  finish (faces(a, made: bevel)) with:red
+  finish (faces(a, normal: (0, 0, 1), made: bevel)) with:red
+  finish (faces from raw(normal: (0, 0, 1), made: round)) with:red
+  finish rims with:red
+}
+"""
+
 POS["cap_selector_with_a_part_named_cap"] = """
 rig = shape {
   let red: Material = material(base_colour: (0.8, 0.2, 0.2))
@@ -2345,6 +2359,26 @@ thing = shape {
 }
 """)
 
+for _w, _e in (("a count on a round", "round(0.05, segments: 3)"),
+               ("cuts on a round", "round(0.05, cuts: 3)"),
+               ("a taper on a bevel", "bevel(0.05, taper: 0.1)"),
+               ("a taper on a round", "round(0.05, taper: 0.1)"),
+               ("a mitre on a round", "round(0.05, corner: mitre)"),
+               ("a corner that no kernel makes", "bevel(0.05, corner: sphere)")):
+    NEG["E-ARG " + _w] = ("E-ARG", f"g = shape {{\n  part p = cube(1) |> {_e}\n}}\n")
+NEG["E-ARG made: takes the name of an op"] = ("E-ARG", """
+rig = shape {
+  part a = cube(1) |> bevel(0.05)
+  finish (faces(a, made: chamfer)) with: material(base_colour: (1, 0, 0))
+}
+""")
+NEG["E-ARG made: on a provenance operand"] = ("E-ARG", """
+rig = shape {
+  let raw: Solid = cube(1)
+  part a = raw |> bevel(0.05)
+  finish (faces from raw(made: weld)) with: material(base_colour: (1, 0, 0))
+}
+""")
 NEG["E-SORT faces from a non-solid"] = ("E-SORT", """
 thing = shape {
   part p = faces from disc(0.5)
@@ -2965,6 +2999,19 @@ console = shape {
 """
 # a FLAT XY prim (disc/quad/ngon/flat polygon) revolved directly about +Z lathes a flat
 # washer — steer to a polyline/catmull generatrix in the XZ plane.
+LINT["the default up of a pivot turns the part"] = ("W-SEAT-TURN", """
+g = shape {
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  joint j = hinge a to:pivot((0, 0, 0.2)) -> q: angle in 0..1 rest: 0
+}
+""")
+LINT["a named frame with no up turns the part"] = ("W-SEAT-TURN", """
+g = shape {
+  let root: Frame = frame(origin: (0, 0, 0.2), normal: (0, 0, 1))
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  joint j = hinge a to:root -> q: angle in 0..1 rest: 0
+}
+""")
 LINT["bevel of a flat region has no effect"] = ("W-BEVEL-FLAT", """
 g = shape {
   part p = quad(1) |> bevel(0.1) |> extrude(0.1)
@@ -4361,6 +4408,22 @@ hatch = shape {
   anchor hinge_axis = axis(segment((0, 0, 0), (0, 0, 0.6)))
   joint swing = hinge door to:hinge_axis -> a: angle in 0..1.2 rest: 0
   animate a loop
+}
+""")
+NO_LINT["an up, an axis, one axis of a frame, a stacked joint and a tilted normal are no silent turn"] = (
+    "W-SEAT-TURN", """
+g = shape {
+  let root: Frame = pivot((0, 0, 0.2))
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  part b = box((0, 1, 0), (1, 1.1, 0.1))
+  part c = box((0, 2, 0), (1, 2.1, 0.1))
+  part d = box((0, 3, 0), (1, 3.1, 0.1))
+  part e = box((0, 4, 0), (1, 4.1, 0.1))
+  joint ja = hinge a to:frame(origin: (0, 0, 0.2), normal: (0, 0, 1), up: (0, 1, 0)) -> qa: angle in 0..1 rest: 0
+  joint jb = hinge b to:axis((0, 0, 1)) -> qb: angle in 0..1 rest: 0
+  joint jc = hinge c to:root.normal -> qc: angle in 0..1 rest: 0
+  joint jd = hinge d on ja to:root -> qd: angle in 0..1 rest: 0
+  joint je = hinge e to:pivot((0, 0, 0), about: (0, 1, 0)) -> qe: angle in 0..1 rest: 0
 }
 """)
 NO_LINT["bevel after extrude cuts the solid"] = ("W-BEVEL-FLAT", """

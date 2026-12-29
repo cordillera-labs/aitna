@@ -929,6 +929,9 @@ BOUNDARY = [
     ("hull_of_a_face_of_a_solid",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull(planar(normal: (0, 0, 1)) on cube(1))\n}\n", "E-CAP"),
+    # the default `up` of a pivot turns the part (AF-138)
+    ("seat_turn", "d = shape {\n  part a = cube(1)\n  joint j = hinge a to:pivot((0, 0, 0.2)) "
+     "-> q: angle in 0..1 rest: 0\n}\n", "W-SEAT-TURN"),
     # a surplus or a missing operand (AF-96)
     ("disc_two_args", "d = disc(1, 2)\n", "E-ARG"),
     ("segment_three_points", "d = segment((0,0,0), (0,0,1), (1,1,1))\n", "E-ARG"),

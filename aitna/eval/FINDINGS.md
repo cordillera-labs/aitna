@@ -2673,3 +2673,50 @@ third.
 - **Pale colours.** The tank's `(0.50, 0.72, 0.52)` renders almost white.
   The scene-linear note is in the cheatsheet now; authors still write
   display-like values. Watch in the next round.
+
+## Round r51 — the faces that a bevel or a round makes (AF-136)
+
+Surface under test: the new default owner of a chamfer, and the selector `made:`. The briefs name no
+construct. Four cold authors, one shot each, the cheatsheet alone.
+
+| asset | valid | render | the construct that the author found |
+|---|---|---|---|
+| `worn_ammo_box` | yes | correct | `faces(body, made: round)` on a part that is a boolean |
+| `gilded_keepsake_box` | yes | correct | `faces(body, made: bevel)` after a `move` |
+| `granite_brass_pedestal` | yes | correct | `faces from base_block(made: bevel)`, and `faces from column` with its rim |
+| `anodized_valve_block` | yes | correct | `faces(block, made: bevel, normal: …)`, sixteen times |
+
+**Headline.** 4 of 4 valid, and each render agrees with its brief. No author used the old way (a
+second, larger solid under the first one). `granite_brass_pedestal` read the rule "the first one
+written owns it" and predicted the pale ring at the foot of its column.
+
+**What the authors had to guess**, now in the cheatsheet: the corner patches are in the set; the
+selector works after a `move` or a boolean; `normal:` of a finish keeps the faces within 33°.
+
+**A gap that stays open.** "The chamfers around the top face" has no short spelling. A chamfer at 45°
+is outside the 33° of `normal: (0, 0, 1)`, so the author wrote one finish for each direction, 16 in
+all. Filed as AF-253.
+
+## Round r54 — a cut of n flat faces, and a cut along a part of an edge
+
+Surface under test: `bevel(r, segments: n)` as n flat faces, and `edge @ lo..hi` as a selector. The
+briefs name no construct. Four cold authors, one shot each, the cheatsheet alone.
+
+| asset | valid | render | the construct that the author found |
+|---|---|---|---|
+| `glass_paperweight` | yes | correct | `bevel(cut_width, segments: 3)` |
+| `porch_post` | yes | did not build, then correct | `bevel(group([e1 @ a..b, …]), radius: r)` |
+| `desk_drawer_front` | yes | correct | `round(e @ (1/3)..(2/3), radius: r)` |
+| `timber_trestle` | yes | did not build, then correct | a `group` of ranges, then `round` of a `group` |
+
+**Headline.** 4 of 4 valid, and two of the four did not build. Op-sem §5 permits `Path | Group(Path)` as the
+selector and the checker takes it, but both evaluators took one `Edges` value only, and read the group as a
+number. The authors wrote the correct program. The fix is in the evaluators (AF-218), and no source changed.
+
+**What the tests of the fix found.** Ranges of one edge that overlap or touch gave no cut. They are one range
+now. A second cut in a chain, on an edge that meets the first one, cut nothing and said nothing. The review now
+gives `W-CUT-MISS` (AF-219).
+
+**What the authors had to guess**, now in the cheatsheet: a `group` of edges is a selector, with ranges in it;
+"wide" in the stop rule is the `radius:`; two cuts of different sizes go in a chain, when their edges do not meet.
+`porch_post` moved its range in by the length of the stop, so that the square end keeps its full 0.4 m.

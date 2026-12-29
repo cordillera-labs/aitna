@@ -1,0 +1,50 @@
+# Black anodized aluminium valve block with one vertical through-bore.
+# All edges are chamfered after anodizing. The chamfers around the top face
+# (outer edges, corners, and bore mouth) and the bore wall are bare metal.
+
+let black_anodize: Material = material(base_colour:(0.012, 0.012, 0.014), metallic:0.75, roughness:0.45)
+let bare_aluminium: Material = material(base_colour:(0.86, 0.87, 0.88), metallic:1.0, roughness:0.24)
+
+anodized_valve_block = shape {
+  param block_width: distance in 0.5..0.8 = 0.62
+  param block_depth: distance in 0.45..0.7 = 0.5
+  param block_height: distance in 0.3..0.6 = 0.42
+  param bore_radius: distance in 0.1..0.18 = 0.15
+  param chamfer_size: distance in 0.008..0.03 = 0.018
+
+  where bore_radius + 2 * chamfer_size < block_depth / 2
+
+  # Taller than the block, so the bore goes fully through.
+  let bore: Solid = cyl(radius: bore_radius, height: block_height * 1.5)
+
+  # The bevel applies to the whole difference: outer edges and both bore mouths.
+  part block = cube((block_width, block_depth, block_height)) ∖ bore |> bevel(chamfer_size)
+
+  finish block with: black_anodize
+
+  # Bore wall.
+  finish (faces from bore) with: bare_aluminium
+
+  # Top chamfers along the four straight outer edges.
+  finish (faces(block, made: bevel, normal:(1, 0, 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(-1, 0, 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(0, 1, 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(0, -1, 1))) with: bare_aluminium
+
+  # Top chamfers at the four outer corners.
+  finish (faces(block, made: bevel, normal:(1, 1, 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(-1, 1, 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(-1, -1, 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(1, -1, 1))) with: bare_aluminium
+
+  # Top bore-mouth chamfer. It is a cone, so these directions, with the four
+  # edge directions above, sample it every 30 degrees.
+  finish (faces(block, made: bevel, normal:(cos(30°), sin(30°), 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(cos(60°), sin(60°), 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(cos(120°), sin(120°), 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(cos(150°), sin(150°), 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(cos(210°), sin(210°), 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(cos(240°), sin(240°), 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(cos(300°), sin(300°), 1))) with: bare_aluminium
+  finish (faces(block, made: bevel, normal:(cos(330°), sin(330°), 1))) with: bare_aluminium
+}

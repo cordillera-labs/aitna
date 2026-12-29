@@ -346,7 +346,7 @@ DISTRIBUTIVE_UNARY = {"bevel", "round", "offset", "extrude", "thicken", "shell",
 # raise — §4.2); the rest (extrude/thicken/revolve/shell) raise/fold and drop rig.
 RIG_PRESERVING_UNARY = {"bevel", "round", "offset", "double_sided"}
 # bevel/round corner-treatment policy: enum keys whose bare-word value is a literal
-POLICY_ENUM_KEYS = {"corner", "cap", "ends", "facing"}
+POLICY_ENUM_KEYS = {"corner", "cap", "ends", "facing", "made"}
 # special `@` coords on a Solid (centre / axis anchors) — keywords, not references
 # What `axis(…)` cannot read a line off. A Point/Frame stays off the list: a
 # `point(…)` infers as a Frame and is a legal direction (eval refuses the rest).
@@ -1197,6 +1197,7 @@ class Checker:
         self.check_where_rest(sd)
         self.check_dof_units(sd)
         self.check_travel_seg(sd)
+        self.check_seat_turn(sd)
         self.check_style(sd)
         self.pop()
 
@@ -3259,6 +3260,40 @@ class Checker:
                      f"and the pieces articulate (belt-cleat idiom). Sharp "
                      f"corners (end rollers) are wrap points and don't count — "
                      f"rigid pieces pivot there legitimately.", st)
+
+    def check_seat_turn(self, sd: A.ShapeDef):
+        """W-SEAT-TURN — a joint seats its part on a `pivot`/`frame` that has no `up:`, and
+        the default turns the part by a quarter turn (AF-138). A bare joint to a Frame is a
+        mount: the part takes the axes of the frame. With the normal +Z the author expects no
+        turn, but the default `up` is +X, so the +X of the part points to -Y. Not fired where
+        no seat is made (`on`, `by:`, `travel`, one axis of a frame) or for another normal,
+        where a turn is the purpose."""
+        fold = self._scalar_folder(sd)
+        lets = {st.name: st.expr
+                for st in sd.body if isinstance(st, (A.LetStmt, A.AnchorStmt))}
+        for st in sd.body:
+            if not isinstance(st, A.JointStmt) or st.jkind == "travel" \
+                    or st.on is not None or st.by is not None:
+                continue
+            f, seen = st.to, set()
+            while isinstance(f, A.Name) and f.id in lets and f.id not in seen:
+                seen.add(f.id)
+                f = lets[f.id]
+            if not isinstance(f, A.Call) or f.head not in ("pivot", "frame") \
+                    or "up" in f.named or f.clause_expr:
+                continue
+            n = f.named.get("about") if f.head == "pivot" else None
+            n = n if n is not None else f.named.get("normal")
+            v = (0.0, 0.0, 1.0) if n is None and f.head == "pivot" \
+                else self._fold_v3(fold, n)
+            if v is None or v[0] != 0.0 or v[1] != 0.0 or v[2] <= 0.0:
+                continue
+            self.err("W-SEAT-TURN",
+                     f"joint '{st.name}' seats its part on a `{f.head}` with no `up:`. The "
+                     "default turns the part by -90° about +Z: its +X points to -Y. To keep the "
+                     "part as it is built, write `frame(origin: …, normal: (0, 0, 1), "
+                     "up: (0, 1, 0))`, or turn about a line, `to: axis(…)`. To keep the turn, "
+                     "write `up: (1, 0, 0)`", st)
 
     def check_where_rest(self, sd: A.ShapeDef):
         """W-WHERE-REST — a `where` constraint that is FALSE at the shape's own
@@ -7202,6 +7237,13 @@ class Checker:
             # operand X contributed to a boolean — parameter-robust, keys on the
             # named operand, not geometry. The faces may be non-Planar.
             src = e.clause_expr.get("from")
+            # `made:` names an op. It rides `faces(s, made: …)`, or the operand of
+            # `faces from X(made: …)`, as `normal:` does.
+            if isinstance(src, A.Call) and "made" in src.named:
+                by = src.named["made"]
+                bad = vocab.word_error(h, [("made", by.id if isinstance(by, A.Name) else None)])
+                if bad:
+                    self.err("E-ARG", bad, e)
             if src is not None:
                 # provenance keys on the operand's IDENTITY, so `from X` must NAME the
                 # operand (a `let`/part) — a `.member`, or `<name>` optionally carrying
@@ -7227,10 +7269,10 @@ class Checker:
                 # scale`): resolving the builtin head here refused a program the
                 # evaluators build (RESEARCH, the `faces from` operand entry).
                 if (isinstance(src, A.Call)
-                        and ("normal" in src.named or "axis" in src.named)
+                        and not {"normal", "axis", "made"}.isdisjoint(src.named)
                         and self.lookup(src.head) is not None):
                     st = self.infer(A.Name(src.line, src.col, id=src.head))
-                    for v in list(src.pos) + list(src.named.values()):
+                    for v in list(src.pos) + [v for k, v in src.named.items() if k != "made"]:
                         self.infer(v)
                 else:
                     st = self.infer(src)
@@ -7244,7 +7286,7 @@ class Checker:
                     self.infer(v)
                 return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))
             t = parg(0)
-            self._infer_named(e)   # `faces s normal:(…)` — filtered face family (§10)
+            self._infer_named_policy(e)   # `faces s normal:(…)` — filtered face family (§10)
             if t.sort == SOLID and not t.has(FACES):
                 self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none) (§9.5)", e)
             return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))

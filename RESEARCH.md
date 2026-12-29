@@ -6863,8 +6863,7 @@ A larger tolerance is not the fix. `manifold-rust` 0.9.2 imports an f32 mesh wit
 f64 epsilon (`from_mesh_gl` passes `use_single = false`). With the float32 tolerance set by hand, the crossings and the genus stay the same.
 
 The fix is the frame: `realize.rs::authored_frame` runs the boolean without the turn and
-poses the result. The uniform scale stays inside, because `extrude`, `offset`, `bevel`
-and `shell` hold a length that the matrix does not scale.
+poses the result. The uniform scale stays inside, so that the pose is a rigid motion.
 
 ## One compile for all the keys of a coupled channel: where a param hides (2026-12-28)
 
@@ -7123,3 +7122,56 @@ cache on the path of a DOF expression must do the same.
 The first value of `joint_rests_begin` goes through the whole compile, with the notes of the
 geometry in it. `PhaseMemo::step` passes that value a second time, so that its record comes
 from a lane like the others.
+
+## A length in a node belongs to the frame of that node (2026-12-28)
+
+Both realizers push the matrix `M` of a transform down to the leaves. The arm of `extrude`,
+`thicken`, `shell`, `offset`, `bevel`, `round`, `smoothmin`, `weld(fillet:)` or `fracture` then
+applies its length to vertices that `M` already moved. That is right only when `M` keeps every
+length. Under a scale, `disc(1) |> extrude(1) |> scale(2)` gave a solid 4 wide and 1 high, while its
+ports, its charts and its box in the value layer were 2 high.
+
+No differential gate saw it, because both kernels had the defect. A METAMORPHIC test sees it: the
+volume of `x |> scale(s)` is `|det S|` times the volume of `x`. Such a law needs no reference.
+
+The fix is at the top of `realize_dispatch`: under a scale, a node that holds a length is built in
+its own frame, and `M` moves the result. A new node that holds a length must go into `holds_length`
+(Rust) and `_holds_length` (Blender). `compose_same_slab_group` has the same test, because it makes
+its extrusion outside the dispatcher.
+
+Do not test for `MᵀM = I`. A frame of a swept tube has unit axes that lean by up to `π/48` (AF-252).
+Such a frame is no scale, and four corpus assets have one.
+
+## Blender clamps a bevel by the inner edges of a flat face (2026-12-28)
+
+`plan |> extrude(0.16) |> bevel(0.004)` had almost no bevel in the reference when `plan` was a 2-D
+boolean (AF-133). The width was 2e-4 for each width that the source asked for, from 0.001 to 0.008.
+Rust cut the correct one.
+
+A 2-D boolean returns its region as triangles, so the caps of the solid are triangles too. Blender's
+`use_clamp_overlap` limits ALL the bevels of an object by the edges near each vertex, and it reads the
+inner edges of the thin triangles. An outline of two crossing circles gives very thin ones.
+
+To join the triangles before the bevel is not enough. A face with a hole cannot be one polygon, so one
+inner edge stays, and `disc ∖ disc` then came out worse than before.
+
+The reference now has the rule of the port. `realize.py::_bevel_limit` finds the width at which an
+edge of an OUTLINE vanishes, and Blender's clamp is off. The two kernels agree above the limit too:
+`bevel(0.008)` of that part has the volume 0.126139 in both.
+
+The clamp of Blender was also behind differences that `mesh_equiv` had pinned as "vertex patch" and
+"boolean seam": the volume of `iris_hatch`, `nautilus_ornament` and `wall_hook` was 5 to 90 times
+nearer to Rust after the change. It hid a defect of the port too. A solid boolean can put two points
+1e-9 apart, and the clamp of `bevel.rs` then took the bevel of the whole solid away. All eight legs of
+`octopod_strider` had no bevel, and Blender's leg had almost none, so they agreed.
+`bevel.rs::drop_noise_edges` joins such points before the bevel. It is the 3-D twin of
+`csg::drop_noise_vertices` (see "A noise edge in a 2-D boolean clamps the bevel of the whole part").
+
+## The default `up` of a frame with the normal +Z is +X (2026-12-28)
+
+`_make_frame` takes +X as the reference when the normal is near ±Z. The basis is then right = -Y and
+up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` by -90° about +Z
+(AF-138). `pan_tilt_camera` shows the same surprise: its comment says that `mount_pivot.up` is +Y.
+
+The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
+where a joint makes a seat.

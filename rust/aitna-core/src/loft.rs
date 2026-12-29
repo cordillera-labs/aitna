@@ -701,7 +701,7 @@ pub(crate) fn round_region(geo: Geo, r: f64) -> Result<Geo, &'static str> {
         return Ok(geo);
     }
     let child = Some(Box::new(geo));
-    Ok(Geo::Bevel { width: r, child, sel: None, segments: ROUND_SEGMENTS })
+    Ok(Geo::Bevel { width: r, child, sel: None, segments: ROUND_SEGMENTS, faces: None })
 }
 
 /// The points of an outline, and how far the outline can be from them.
