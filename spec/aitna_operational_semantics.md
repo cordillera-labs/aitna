@@ -1216,7 +1216,8 @@ Texture, a number (a constant scalar) or a Vec3 (an unresolved constant); any ot
 sort is `E-SORT`. The checker carries a payload facet on the Texture sort (`TexScalar`
 or `TexColour`; absent = unresolved) and `TexTree` on a composed value. A `TexColour`
 mask is `E-SORT`; `a` and `b` of two different resolved payloads are `E-SORT`. A
-`TexTree` value at `normal:` or `emission:` is `E-TEX-CHANNEL`. The evaluator returns
+`TexTree` value at `emission:` is `E-TEX-CHANNEL`. At `normal:` its luminance is the bump
+height, as for a leaf. The evaluator returns
 `TexOp("mix", [a, b, m])` and refuses a tree deeper than 16 or with more than 256 nodes.
 
 **The ring operations and the point functions** (texture-sort plan step 2, ruling R5). A
@@ -1248,7 +1249,7 @@ hi)` is `smoothstep(t, lo, hi)`. Each of the three maps is one meaning on two so
 sort of the first argument selects the lift. With an Ease first, the map lifts over time
 and the result is an Ease (§9.2); with a Texture first, it lifts over the surface and the
 result is a Texture; an `Any` first argument types as `Any`. A Texture result carries
-`TexTree`, so `E-TEX-CHANNEL` applies at `normal:` and `emission:`.
+`TexTree`, so `E-TEX-CHANNEL` applies at `emission:`.
 
 The evaluator returns `TexOp("mul" | "add" | "sub", [a, b])` and `TexOp("smoothstep" |
 "clamp" | "remap", [t, lo, hi])`, under the same size bound as `mix`. It folds nothing: a
@@ -1456,13 +1457,16 @@ other reader of a face normal (a projection, a selector, a seat) reads the geome
 normal of the face. Under a transform the shading normal follows the covector law of
 §3.2.1.
 
-*The strip.* A tree whose leaves are all `wave` leaves with one `pitch:` p, and no `frame:`,
-`stretch:` or `phase:`, is a function
-of `t = x·10/(π²·p)` alone, where `x` is the texture-space X (the wave kernel above). An
+*The strip.* A tree whose leaves are all `wave` leaves with a `pitch:`, and no `frame:`,
+`stretch:` or `phase:`, is a function of the texture-space X alone (the wave kernel above). Let `p` be the shortest pitch of which
+the pitch of each leaf is a whole fraction; for one pitch, `p` is that pitch. The tree then
+has one period of `t = x·10/(π²·p)`. An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
 pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` fixes
 it), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
+With `n > 1` repeats of the finest wave in `p`, the strip has the smallest power of two that
+is at least `8·n` texels, from 128 to 4096, and a tree with `n > 1024` has no strip.
 The GLB writes one extra `TEXCOORD_k` with `u = t` and a `v` along the face direction
 perpendicular to X, and the texture names `texCoord: k` with a REPEAT sampler. Blender
 reads the same coordinate through a UV map. The channel groups are `base_colour`, the pair
@@ -1809,6 +1813,10 @@ param slew: angle in 0..tau = 0                     -- the one driver
 joint turn   = hinge mast to:ax          -> mast_angle = slew
 joint follow = hinge jib  on turn to:ax  -> jib_angle  = slew
 ```
+
+The rule holds for each expression of the shape, not only for a driver. A part that
+reads a DOF name (`part post = cyl(1, 2 + q)`) is **E-DOF-DRIVER** too, and the repair is
+the same param. An argument of a `fn` that has the same name hides the DOF name.
 
 The refusal is a CHECK-time rule. The evaluator keeps its own guard: a DOF
 expression it cannot evaluate freezes the joint at rest and records an
@@ -2856,8 +2864,8 @@ E-CAP        capability missing (surface on a smoothed solid; loft on open profi
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)
 E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
-E-DOF-DRIVER a joint's coupled driver reads another joint's DOF NAME — not a value
-             binding, so nothing binds it at build time (bind it under a `param`)
+E-DOF-DRIVER a joint's coupled driver, or any other expression, reads a joint's DOF
+             NAME — not a value binding, so nothing binds it at build time (bind it under a `param`)
 E-REL-OVERRIDE relation replacement would strand a live articulated chain
 E-REL-CYCLE  surviving attach ancestry forms a cycle
 E-REL-AMBIG  rebuilt attach target is derived from multiple host parts
@@ -3136,9 +3144,9 @@ E-DECODE     an image leaf has no determined decode: it is read as a colour AND
              library image with no stated decode at a scalar slot (§ appearance,
              "The image leaf")
 E-TEX-CHANNEL  a composed texture (a `mix`, `smoothstep`, `clamp` or `remap`
-             result, or a texture `*`, `+`, `-`) is at `normal:` or `emission:`.
+             result, or a texture `*`, `+`, `-`) is at `emission:`.
              The texture sort realizes composed textures at `base_colour:`,
-             `roughness:` and `metallic:` only.
+             `roughness:`, `metallic:` and `normal:` only.
 E-TEX-METRIC  a `pitch:` texture (it repeats per metre) is under a `uv:chart`
              finish on a conical or a spherical surface, whose chart has no metric
              scale. Use `scale:` on that texture, or a metric mapping (`uv:box`).

@@ -5407,6 +5407,34 @@ t = shape {
 }
 """)
 
+NEG["E-DOF-DRIVER the size of a part reads a joint's DOF name (AF-302)"] = ("E-DOF-DRIVER", """
+t = shape {
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q: angle in 0..2 rest: 0
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))
+}
+""")
+
+POS["one param drives the joint and the size, the repair for AF-302"] = """
+t = shape {
+  param bend: angle in 0..2 = 0
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q = bend
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + bend), 0.1))
+}
+"""
+
+POS["a function argument that has the name of a DOF is a value"] = """
+t = shape {
+  part hub = cyl(0.2, 0.1)
+  joint turn = spin hub to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> q: angle in 0..tau rest: 0
+  fn wide(q: Ratio) = cyl(0.1, 0.2 * (1 + q))
+  part post = wide(0.5)
+}
+"""
+
 POS["a follower coupled to a real param is the repair E-DOF-DRIVER steers to"] = """
 t = shape {
   param drive: angle in 0..tau = 0
@@ -5764,14 +5792,14 @@ ok = shape {
   finish body with:material(roughness: 0.5 * t)
 }
 """
-NEG["E-TEX-CHANNEL Texture + Texture on normal (a composed tree)"] = ("E-TEX-CHANNEL", """
+POS["Texture + Texture on normal (a composed height)"] = """
 bad = shape {
   let a = texture(pattern: noise, scale: 8)
   let b = texture(pattern: wave, scale: 3)
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(normal: a + b)
 }
-""")
+"""
 NEG["E-SORT a negated Texture (unary minus is not a texture operation)"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -5948,12 +5976,19 @@ bad = shape {
   finish body with:material(base_colour: m)
 }
 """)
-NEG["E-TEX-CHANNEL mix on normal"] = ("E-TEX-CHANNEL", """
+NEG["E-TEX-CHANNEL Texture + Texture on emission (a composed tree)"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  let a = texture(pattern: noise, scale: 8)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(emission: a + a)
+}
+""")
+POS["mix on normal (a composed height)"] = """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))
 }
-""")
+"""
 NEG["E-TEX-CHANNEL mix on emission, through a let"] = ("E-TEX-CHANNEL", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -6381,13 +6416,13 @@ NEG["E-SORT a Texture that a fn returns is not a number (AF-292)"] = ("E-SORT", 
 fn h(): Texture = pattern(wave, pitch: 0.1)
 x = shape { part body = cube(1) ∪ (2 * h()) }
 """)
-NEG["E-TEX-CHANNEL a sum of two fn results on normal (AF-292)"] = ("E-TEX-CHANNEL", """
+POS["a sum of two fn results on normal (AF-292)"] = """
 fn h(): Texture = pattern(wave, pitch: 0.1)
 x = shape {
   part body = cube(1)
   finish body with: material(normal: h() + h())
 }
-""")
+"""
 
 
 def _import_tests():

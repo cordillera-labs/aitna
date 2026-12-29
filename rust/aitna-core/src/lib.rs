@@ -90,6 +90,7 @@ pub mod modules;
 /// the shape list, read off the parse tree's spans.
 pub mod outline;
 pub mod parser;
+pub mod part_motion;
 pub mod pathmath;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
 pub mod png;

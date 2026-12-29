@@ -1220,10 +1220,11 @@ class Checker:
         # reads one. The map records the OWNER joint (the first that declares the
         # DOF), which the diagnostic names.
         self._dof_only = {}
+        self._dof_driver = False
         for st in sd.body:
             if isinstance(st, A.JointStmt) and getattr(st, "dof_name", None) \
                     and st.dof_name not in self._dof_only \
-                    and self.lookup(st.dof_name) is None:
+                    and (self.lookup(st.dof_name) or ("joint",))[0] == "joint":
                 self._dof_only[st.dof_name] = st.name
         # type each member, recompute bindings
         for st in sd.body:
@@ -2961,9 +2962,10 @@ class Checker:
 
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid
-        TRANSFORM (not a joint).  Each is a geometry/rebuild channel, and the
+        TRANSFORM (not a joint).  Each is a geometry/rebuild channel, and the Blender
         renderer composes only ONE per pass (a per-frame mesh rebuild can't layer);
-        the extra channels silently don't animate.  Joints don't have this limit —
+        the extra channels silently don't animate.  The GLB export of the Rust core
+        carries them as node motion (AF-303).  Joints don't have this limit —
         the rig drives any number at once — so multi-axis motion (a head that pans
         AND tilts) wants joints.  (A single transform channel is fine; this fires
         only at 2+.)  Found cold in the eval: a self-animating scanner used
@@ -2990,10 +2992,11 @@ class Checker:
             names = ", ".join(n for n, _ in geom)
             self.err("W-ANIM-MULTI",
                      f"{len(geom)} animated params ({names}) each drive a rigid "
-                     f"transform, not a joint — only ONE animates per render (a "
-                     f"transform channel rebuilds the mesh per frame and they can't "
-                     f"compose). For multi-axis motion drive JOINTS (hinge/slide "
-                     f"about anchors): the rig animates them all at once.",
+                     f"transform, not a joint — a Blender render animates only ONE of "
+                     f"them (it rebuilds the mesh per frame, and two rebuilds can't "
+                     f"compose); a GLB export carries them as node motion. For "
+                     f"multi-axis motion drive JOINTS (hinge/slide about anchors): "
+                     f"the rig animates them all at once, in each target.",
                      geom[1][1])
 
     def _infer_lone_list(self, e, h):
@@ -4334,6 +4337,19 @@ class Checker:
                      f"Bind the driver under a `param` (`param {d}: …`) and couple "
                      f"both joints to that param (§10)", st)
 
+    def _err_dof_value(self, e: A.Name):
+        """E-DOF-DRIVER, the other half (AF-302) — an expression that is not a
+        joint's driver reads a joint's DOF NAME, for example the size of a part.
+        The evaluator has no value for that name, so the build stopped with
+        "unbound name" on a program that the checker accepted."""
+        owner = self._dof_only.get(e.id)
+        whose = f" of joint '{owner}'" if owner else ""
+        self.err("E-DOF-DRIVER",
+                 f"`{e.id}` names the DOF{whose} — a DOF name is not a value "
+                 f"binding, so nothing binds it at build time. Bind the value under "
+                 f"a `param` (`param {e.id}_value: …`), couple the joint to that "
+                 f"param (`-> {e.id} = {e.id}_value`), and read the param here (§10)", e)
+
     def check_joint(self, st: A.JointStmt):
         if st.of is not None:
             self.infer(st.of)
@@ -4477,10 +4493,12 @@ class Checker:
         elif has_derived:
             # coupled DOF: a let-derivation of params/lets (drives off a shared knob)
             self._check_dof_driver(st)
+            self._dof_driver = True       # reported above, for the whole driver
             self.infer(st.dof_expr)
-            self.bind(st.dof_name, "let", T(SCALAR))
+            self._dof_driver = False
+            self.bind(st.dof_name, "dof", T(SCALAR))
         else:
-            self.bind(st.dof_name, "param", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
+            self.bind(st.dof_name, "dof", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
             # the DOF domain must be a RANGE (§3.6). Infer it so a non-range operand
             # (a vector, a bare scalar) OR illegal range arithmetic (`d + 1` — R+scalar)
             # is a loud E-SORT here, matching the param-domain path (without this the
@@ -5291,7 +5309,10 @@ class Checker:
             return T(EASE)     # an easing word at an Ease position: the curve
         b = self.lookup(e.id)
         if b is not None:      # a DECLARED name shadows built-in constants —
-            return b[1]        # same order as Env.lookup (W-NAME-CONST warns)
+            # same order as Env.lookup (W-NAME-CONST warns)
+            if b[0] == "dof" and not self._dof_driver:
+                self._err_dof_value(e)
+            return b[1]
         if e.id in CONSTS or e.id in vocab.BOOLS:
             if e.id in vocab.BOOLS:
                 return T(BOOL)
@@ -6025,10 +6046,10 @@ class Checker:
                              "name:\"steel\"", v)
                 continue
             vt = self.infer(v)
-            if k in ("normal", "emission") and TEX_TREE in vt.facets:
+            if k == "emission" and TEX_TREE in vt.facets:
                 self.err("E-TEX-CHANNEL",
-                         f"a composed texture on `{k}:` is not realized yet; step 1 "
-                         f"realizes base_colour, roughness and metallic", v)
+                         f"a composed texture on `{k}:` is not realized yet; "
+                         f"base_colour, roughness, metallic and normal take one", v)
             if k in MATERIAL_COLOR_CHANS:
                 if vt.sort not in (VEC, TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a colour (r,g,b) or a "
