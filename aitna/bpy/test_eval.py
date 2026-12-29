@@ -7532,8 +7532,11 @@ def test_ring_ops():
         ok(f"ring ops: {head} is TexOp({head}, [t, lo, hi])",
            t.op == head and isinstance(t.args[0], G.TextureDef)
            and t.args[1:] == [0.25, 0.75], f"{t!r}")
-    for head, field in (("remap", "0.5"), ("clamp", "(0.2, 0.4, 0.6)"),
-                        ("smoothstep", "0.5")):
+    for call, want in (("remap(0.5, 0.2, 0.8)", "1/2"), ("clamp(1.5, 0, 0.4)", "2/5"),
+                       ("smoothstep(0.5, 0.4, 0.8)", "5/32"), ("0.1 |> clamp(0.2, 0.4)", "1/5")):
+        got = E.Env(parse("s = shape {\n  part p = cube(1)\n}\n")[0], {}).eval(parse(f"v = {call}")[0].expr)
+        ok(f"{call} is the exact number {want}", got == E.XN.Exact.rat(E.XN.Fraction(want)), repr(got))
+    for head, field in (("remap", "(0.2, 0.4, 0.6)"), ("clamp", "(0.2, 0.4, 0.6)")):
         raised = ""
         try:
             leaf(f"{head}({field}, 0, 0.4)")

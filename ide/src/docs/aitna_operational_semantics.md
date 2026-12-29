@@ -1242,15 +1242,15 @@ an operand (`S`, `C`, or `U` for unresolved). The checker types:
 still resolves the sum either way. The `mix` ends follow the `+` row. `t / k` and a unary
 `-t` are `E-SORT`. In `smoothstep`, `clamp` and `remap` the field is the FIRST positional
 argument and `lo`, `hi` are numbers: a Texture in either bound is `E-SORT`, and an arity
-other than three positionals, or any named argument, is `E-ARG`. The field is a FIELD: a
-number or a Vec3 in first position is one value, so the map of it is a constant, and the
-checker refuses it with `E-SORT` (the evaluator raises the same refusal). A number that
-varies has its own construct: a `param` declares its domain, and an animated value takes an
-Ease. With a Texture in a bound, only the bound error fires, so the GLSL order earns one
+other than three positionals, or any named argument, is `E-ARG`. A Vec3 in first
+position is one value, so the map of it is a constant, and the checker refuses it with
+`E-SORT` (the evaluator raises the same refusal). With a Texture in a bound, only the bound error fires, so the GLSL order earns one
 message. `smoothstep` with two
-literal bounds that are equal is `E-ARG`. A pipe inserts the field: `t |> smoothstep(lo,
-hi)` is `smoothstep(t, lo, hi)`. Each of the three maps is one meaning on two sorts: the
-sort of the first argument selects the lift. With an Ease first, the map lifts over time
+literal bounds that are equal is `E-ARG`, and so is a literal value with a bound that is no
+literal: with three numbers no sort shows the order of a shader, `smoothstep(0, 0.1, x)`. A pipe inserts the field: `t |> smoothstep(lo,
+hi)` is `smoothstep(t, lo, hi)`. Each of the three maps is one meaning on three sorts: the
+sort of the first argument selects the lift. With a number first, the result is a number,
+exact for exact arguments. With an Ease first, the map lifts over time
 and the result is an Ease (§9.2); with a Texture first, it lifts over the surface and the
 result is a Texture; an `Any` first argument types as `Any`. A Texture result carries
 `TexTree`, so `E-TEX-CHANNEL` applies at `normal:` and `emission:`.

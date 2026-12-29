@@ -2194,7 +2194,9 @@ names as param/let/DOF names — your declaration would win (shadowing the const
 W-NAME-CONST); pick another name.
 `√` is sugar for `sqrt`, glued to its operand: `√2` · `√leg_span` · `√(a+b)`.
 Scalar functions (all return a number, usable in any coordinate/size expression):
-`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil`.
+`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil clamp remap smoothstep`.
+`clamp(x, lo, hi)`, `remap(x, lo, hi)` = lo + (hi − lo)·x and `smoothstep(x, lo, hi)` take the value FIRST; a
+shader puts the edges first, and `smoothstep(0, 0.1, x)` is `E-ARG`. They also take a texture or an Ease.
 `min` and `max` take two or more numbers and read them all: `max(a, b, c)`. `atan2` and
 `mod` take two, and the others take one. Another count is `E-ARG`. (`mod(x, n)`
 = x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no

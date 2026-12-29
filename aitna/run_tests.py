@@ -5977,23 +5977,25 @@ plate = shape {
   part body = box((0, 0, 0), (1, 1, 1))
 }
 """)
-# FIELD FIRST (DECISIONS 2026-10-21): a number or a colour is one value, not a field
-NEG["E-SORT remap of a number"] = ("E-SORT", """
+# The map of a number is a number (DECISIONS 2026-12-29); a colour is one value, not a field
+POS["remap, clamp and smoothstep of a number"] = """
 plate = shape {
-  part body = box((0, 0, 0), (1, 1, 1))
+  param w: ratio in 0..1 = 0.5
+  let edge: Scalar = smoothstep(w, 0.4, 0.6)
+  part body = cube((1, 0.5 + (w |> clamp(0.1, 0.9)), 1 + edge))
   finish body with:material(roughness: remap(0.5, 0.2, 0.8))
+}
+"""
+NEG["E-ARG smoothstep of numbers in the order of a shader"] = ("E-ARG", """
+plate = shape {
+  param w: ratio in 0..1 = 0.5
+  part body = cube(1 + smoothstep(0.4, 0.6, w))
 }
 """)
 NEG["E-SORT clamp of a colour"] = ("E-SORT", """
 plate = shape {
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(base_colour: clamp((0.2, 0.4, 0.6), 0, 0.5))
-}
-""")
-NEG["E-SORT smoothstep of a number"] = ("E-SORT", """
-plate = shape {
-  part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(roughness: smoothstep(0.5, 0.4, 0.6))
 }
 """)
 NEG["a fn named smoothstep is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """

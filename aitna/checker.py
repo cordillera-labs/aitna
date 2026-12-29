@@ -6114,8 +6114,14 @@ class Checker:
     def _inf_ease_map(self, e: A.Call) -> T:
         """`remap | clamp | smoothstep (e, lo, hi)` with an Ease first: the
         scalar map lifted over time (opsem §9). The caller already inferred
-        `e`. `lo` and `hi` are numbers; `smoothstep` with literal `lo == hi` is
-        E-ARG, as for a texture. The Rust twin is `sem.rs::infer_ease_map`."""
+        `e`. The Rust twin is `sem.rs::infer_ease_map`."""
+        self._inf_scalar_map(e)
+        return T(EASE)
+
+    def _inf_scalar_map(self, e: A.Call):
+        """The bounds of `remap | clamp | smoothstep` of an Ease or of a number. They are
+        numbers; `smoothstep` with literal `lo == hi` is E-ARG, as for a texture. So is the
+        order of a shader, `smoothstep(0, 0.1, x)`: with three numbers no sort shows it."""
         h = e.head
         for v in e.pos[1:3]:
             vt = self.infer(v)
@@ -6133,7 +6139,9 @@ class Checker:
                 and lit(e.pos[1]) == lit(e.pos[2])):
             self.err("E-ARG", "smoothstep needs lo ≠ hi — an edge of zero width "
                      "has no ramp", e)
-        return T(EASE)
+        elif h == "smoothstep" and lit(e.pos[0]) is not None \
+                and any(lit(v) is None for v in e.pos[1:3]):
+            self.err("E-ARG", vocab.SMOOTHSTEP_ORDER, e.pos[0])
 
     def check_finish(self, st: A.FinishStmt):
         """`finish <region> with:<material> [uv:box|triplanar|generated]` binds a
@@ -6751,6 +6759,10 @@ class Checker:
             # lift. An unknown (`Any`) first argument (a `fn` parameter) selects
             # neither, so the result is `Any` too.
             t0 = self.infer(e.pos[0])
+            if t0.sort in NUMERIC and not any(
+                    self._infer_quiet(p).sort == TEXTURE for p in e.pos[1:3]):
+                self._inf_scalar_map(e)
+                return t0 if h == "clamp" else T(SCALAR)
             if t0.sort not in (EASE, "Any"):
                 return self._inf_tex_fn(e, t0)
             if t0.sort == "Any":

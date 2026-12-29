@@ -1124,6 +1124,22 @@ impl Num {
         self.f.partial_cmp(&o.f)
     }
 
+    /// `remap | clamp | smoothstep (self, lo, hi)` of a number (`exactnum.py::number_map`).
+    pub fn mapped(&self, name: &str, lo: &Num, hi: &Num) -> Num {
+        // Python's `min` and `max`: the first argument on a tie
+        let hold = |x: &Num, lo: &Num, hi: &Num| {
+            let x = if lo.gt(x) { lo } else { x };
+            if hi.lt(x) { hi.clone() } else { x.clone() }
+        };
+        match name {
+            "remap" => lo.add(&hi.sub(lo).mul(self)),
+            "clamp" => hold(self, lo, hi),
+            _ => {
+                let u = hold(&self.sub(lo).div(&hi.sub(lo)), &Num::int(0), &Num::int(1));
+                u.mul(&u).mul(&Num::int(3).sub(&Num::int(2).mul(&u)))
+            }
+        }
+    }
     pub fn lt(&self, o: &Num) -> bool {
         self.cmp_num(o) == Some(std::cmp::Ordering::Less)
     }

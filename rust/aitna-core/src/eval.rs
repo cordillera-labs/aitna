@@ -4465,8 +4465,15 @@ impl<'a> Env<'a> {
             let m = self.eval(m)?;
             return tex_op("mix", vec![tex_arg(first)?, tex_arg(b)?, tex_arg(m)?]);
         }
-        // a number or a tuple is one value, not a field (FIELD FIRST, DECISIONS
+        // the map of a number is a number. A tuple is one value, not a field (FIELD FIRST, DECISIONS
         // 2026-10-21): the checker's E-SORT, at evaluation (`_tex_fn`)
+        if let (Val::Num(x), [lo, hi]) = (&first, rest) {
+            let (lo, hi) = (self.eval(lo)?.as_num()?, self.eval(hi)?.as_num()?);
+            if h == "smoothstep" && lo.f() == hi.f() {
+                return Err("smoothstep needs lo ≠ hi — an edge of zero width has no ramp".into());
+            }
+            return Ok(Val::Num(x.mapped(h, &lo, &hi)));
+        }
         if matches!(first, Val::Num(_) | Val::Vec(_)) {
             return Err(format!("E-SORT: the field of {h} must be a texture"));
         }

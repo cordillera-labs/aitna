@@ -198,18 +198,13 @@ BOUNDARY = [
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: clamp(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0, 1))\n}\n",
      "E-SORT"),
-    # FIELD FIRST (DECISIONS 2026-10-21): a number or a colour is one value
-    ("tex_remap_number_field",
-     "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(roughness: remap(0.5, 0.2, 0.8))\n}\n",
-     "E-SORT"),
+    # FIELD FIRST (DECISIONS 2026-10-21): a colour is one value
+    ("smoothstep_shader_order",
+     "d = shape {\n  param w: ratio in 0..1 = 0.5\n  part p = cube(1 + smoothstep(0.4, 0.6, w))\n}\n",
+     "E-ARG"),
     ("tex_clamp_colour_field",
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(base_colour: clamp((0.2, 0.4, 0.6), 0, 0.5))\n}\n",
-     "E-SORT"),
-    ("tex_smoothstep_number_field",
-     "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(roughness: smoothstep(0.5, 0.4, 0.6))\n}\n",
      "E-SORT"),
     ("tex_smoothstep_glsl_order",
      "d = shape {\n  part p = cube(1)\n"

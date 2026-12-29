@@ -477,6 +477,10 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
     return None
 
 
+SMOOTHSTEP_ORDER = ("smoothstep takes the value FIRST and then two numbers — `smoothstep(x, lo, hi)`; here "
+                    "the value is a literal and a bound is not (a shader puts the edges first)")
+
+
 def rail_fn_error(name):
     """What `scale:` and `twist:` of a `sweep` take."""
     gives = "a factor, or a pair for X and Y" if name == "scale" else "an angle"

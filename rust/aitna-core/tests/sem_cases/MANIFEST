@@ -221,6 +221,7 @@ shadow_result_keyword.aitna W-RESULT-NAME
 shape_named_cube_is_refused_alone.aitna E-SHADOW-HEAD
 shell_surface.aitna E-SORT
 skin_is_retired.aitna E-NAME
+smoothstep_shader_order.aitna E-ARG
 smoothstep_shadow_head.aitna E-SHADOW-HEAD
 square_and_plane_name_their_size.aitna CLEAN
 stamp_by_takes_bare_port_name.aitna E-ARG
@@ -252,10 +253,8 @@ tex_mul_tuple_by_colour.aitna E-SORT
 tex_pitch_in_product_on_spherical_chart.aitna E-TEX-METRIC
 tex_remap_bound_solid.aitna E-SORT
 tex_remap_named.aitna E-ARG
-tex_remap_number_field.aitna E-SORT
 tex_smoothstep_colour.aitna E-SORT
 tex_smoothstep_glsl_order.aitna E-SORT
-tex_smoothstep_number_field.aitna E-SORT
 tex_smoothstep_on_emission.aitna E-TEX-CHANNEL
 tex_smoothstep_zero_width.aitna E-ARG
 texture_bare.aitna E-ARG

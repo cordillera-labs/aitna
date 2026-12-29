@@ -131,7 +131,7 @@ use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signatures::{fn_args_error, lone_list_error, operand_names, rail_fn_error, signature_error, strut_error, two_sizes,
-    UserCall, LONE_LIST, word_error, WITH_STRUT,
+    UserCall, LONE_LIST, SMOOTHSTEP_ORDER, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
@@ -8750,7 +8750,12 @@ impl Sem {
             // lift; an unknown (`Any`) first argument selects neither.
             "remap" | "clamp" | "smoothstep" if !pos.is_empty() => {
                 let t0 = self.infer(&pos[0]);
-                if t0.sort != EASE && t0.sort != ANY {
+                if is_numeric(&t0.sort)
+                    && !pos.iter().skip(1).take(2).any(|p| self.infer_quiet(p).sort == TEXTURE)
+                {
+                    self.infer_scalar_map(h, pos);
+                    if h == "clamp" { t0 } else { Type::new(SCALAR) }
+                } else if t0.sort != EASE && t0.sort != ANY {
                     self.infer_tex_fn(h, pos, Some(t0))
                 } else if t0.sort == ANY {
                     for p in pos.iter().skip(1) {
@@ -10384,9 +10389,17 @@ impl Sem {
 
     /// `_inf_ease_map`: `remap | clamp | smoothstep (e, lo, hi)` with an Ease
     /// first — the scalar map lifted over time (opsem §9). The caller already
-    /// inferred `e`. `lo` and `hi` are numbers; `smoothstep` with literal
-    /// `lo == hi` is E-ARG, as for a texture.
+    /// inferred `e`.
     fn infer_ease_map(&mut self, h: &str, pos: &[Expr]) -> Type {
+        self.infer_scalar_map(h, pos);
+        Type::new(EASE)
+    }
+
+    /// The bounds of `remap | clamp | smoothstep` of an Ease or of a number. They
+    /// are numbers; `smoothstep` with literal `lo == hi` is E-ARG, as for a texture.
+    /// So is the order of a shader, `smoothstep(0, 0.1, x)`: with three numbers no
+    /// sort shows it (`_inf_scalar_map`).
+    fn infer_scalar_map(&mut self, h: &str, pos: &[Expr]) {
         for v in pos.iter().skip(1).take(2) {
             let vt = self.infer(v);
             if !is_numeric(&vt.sort) && vt.sort != ANY {
@@ -10413,9 +10426,10 @@ impl Sem {
                         "smoothstep needs lo ≠ hi — an edge of zero width has no ramp".into(),
                     );
                 }
+            } else if lit(&pos[0]).is_some() {
+                self.err_at(pos[0].span, "E-ARG", SMOOTHSTEP_ORDER.into());
             }
         }
-        Type::new(EASE)
     }
 
     /// `_inf_tex_fn`: `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` and

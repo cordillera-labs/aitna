@@ -914,6 +914,16 @@ MATH2 = {"atan2": lambda y, x: fmath.atan2(float(y), float(x)),
 MATHV = {"hash": hash01, "rand": rand}
 
 
+def number_map(name, x, lo, hi):
+    """`remap | clamp | smoothstep (x, lo, hi)` of a number (op-sem §9.2)."""
+    if name == "remap":
+        return lo + (hi - lo) * x
+    if name == "clamp":
+        return min(max(x, lo), hi)
+    u = min(max((x - lo) / (hi - lo), Exact.rat(0)), Exact.rat(1))
+    return u * u * (Exact.rat(3) - Exact.rat(2) * u)
+
+
 def param_value(v):
     """A `param_values` entry as the API receives it (ruling Q9): a rational
     STRING (`"1/10"`, `"3"`) is exact; an int is exact; an f64 is INEXACT."""

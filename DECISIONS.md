@@ -4741,6 +4741,11 @@ raise the same refusal (`_tex_fn`, `tex_head`).
   every consumer samples the curve before the wire, so the IR does not change.
   Opsem §9.2 holds the denotation.
 
+**Amended 2026-12-29 (ruled by Alex): the three maps take a number too.** A closure of a position binds
+a number, `scale: { s -> smoothstep(s, 0, 0.12) }`, and the call then does work. `clamp` keeps the
+sort of its value. The danger that this entry names is real, so `smoothstep(0, 0.12, s)` is `E-ARG`: a
+literal value with a bound that is no literal. A colour in first position stays `E-SORT`.
+
 ## `W-SHADOW-HEAD` fires on a capture, not on a name match (RATIFIED by Alex 2026-10-21)
 
 > **Superseded in part the same day** by "A callable binding may not take a
