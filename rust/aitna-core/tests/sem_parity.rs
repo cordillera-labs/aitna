@@ -109,7 +109,7 @@ fn corpus_accepts() -> Vec<(String, String)> {
 fn sem_codes(name: &str, src: &str) -> Vec<String> {
     let prog =
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
-    let mut codes: Vec<String> = sem::check_src(&prog, &src)
+    let mut codes: Vec<String> = sem::check_src(&prog, src)
         .into_iter()
         .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE" | "E-UNBUILT"))
         .map(|d| d.code.to_string())
@@ -998,7 +998,7 @@ fn module_positives() {
 /// Count of `code` emitted by the default checker over `src`.
 fn count_code(src: &str, code: &str) -> usize {
     let prog = parse(src).unwrap_or_else(|e| panic!("source failed to parse: {e}"));
-    sem::check_src(&prog, &src).iter().filter(|d| d.code == code).count()
+    sem::check_src(&prog, src).iter().filter(|d| d.code == code).count()
 }
 
 #[test]
@@ -1066,7 +1066,7 @@ fn s_bevel_is_style_gated() {
     let src = "b = shape {\n  part body = cube(1)\n}";
     let prog = parse(src).expect("parse");
     // default: style rules off — nothing.
-    assert_eq!(sem::check_src(&prog, &src).iter().filter(|d| d.code == "S-BEVEL").count(), 0);
+    assert_eq!(sem::check_src(&prog, src).iter().filter(|d| d.code == "S-BEVEL").count(), 0);
     // styles enabled: the chamfer suggestion fires.
     assert_eq!(
         sem::check_styled(&prog, &["all"]).iter().filter(|d| d.code == "S-BEVEL").count(),
@@ -1086,7 +1086,7 @@ fn style_count(src: &str, code: &str) -> usize {
     let prog = parse(src).expect("parse");
     // style rules are off on the default path (parity with `styles=None`).
     assert_eq!(
-        sem::check_src(&prog, &src).iter().filter(|d| d.code == code).count(),
+        sem::check_src(&prog, src).iter().filter(|d| d.code == code).count(),
         0,
         "{code} leaked into the DEFAULT (style-off) path"
     );
@@ -1497,7 +1497,7 @@ fn e_arg_fires_on_unknown_elbow_named_arg() {
 fn ename_span_covers_the_name() {
     let src = "s = shape {\n  part p = cyl(1,1) |> move(nope)\n}";
     let prog = parse(src).expect("parses");
-    let diags = sem::check_src(&prog, &src);
+    let diags = sem::check_src(&prog, src);
     let d = diags
         .iter()
         .find(|d| d.code == "E-NAME" && d.msg.contains("nope"))
@@ -1513,7 +1513,7 @@ fn ename_span_covers_the_name() {
 fn two_unknown_heads_in_a_pipe_are_not_deduped() {
     let src = "s = shape {\n  part p = 1 |> nope(2) |> nope(3)\n}";
     let prog = parse(src).expect("parses");
-    let diags = sem::check_src(&prog, &src);
+    let diags = sem::check_src(&prog, src);
     let unknown: Vec<_> = diags
         .iter()
         .filter(|d| d.code == "E-NAME" && d.msg.contains("unknown operator or function 'nope'"))
