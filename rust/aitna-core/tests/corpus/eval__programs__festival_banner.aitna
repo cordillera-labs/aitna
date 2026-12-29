@@ -1,0 +1,67 @@
+# Festival banner: one sheet of cloth that hangs from a horizontal pole
+# between two uprights. The street is on the -Y side.
+
+festival_banner = shape {
+  param banner_width: distance in 0.8..2.0 = 1.2
+  param banner_drop: distance in 1.0..2.0 = 1.6
+  param pole_height: distance in 2.4..3.5 = 2.8
+
+  where banner_drop < pole_height - 0.3
+
+  let cloth_thickness: distance = 0.003
+  let hem_height: distance = 0.09
+  let hem_inset: distance = 0.001        # keeps the hem outline off the cloth outline
+  let pole_radius: distance = 0.025
+  let upright_radius: distance = 0.045
+  let side_gap: distance = 0.08          # clear space between cloth and upright
+  let upright_offset: distance = banner_width / 2 + side_gap + upright_radius
+  let upright_height: distance = pole_height + 0.15
+  let cloth_top: distance = pole_height - pole_radius + 0.002   # tucks into the pole
+  let cloth_centre_height: distance = cloth_top - banner_drop / 2
+
+  # Colours are scene-linear.
+  let deep_red: Material = material(base_colour:(0.23, 0.006, 0.01), roughness:0.85)
+  let cream: Material = material(base_colour:(0.82, 0.72, 0.5), roughness:0.85)
+  let hem_dark: Material = material(base_colour:(0.025, 0.012, 0.01), roughness:0.9)
+  let painted_wood: Material = material(base_colour:(0.12, 0.065, 0.03), roughness:0.6)
+  let brass: Material = material(base_colour:(0.75, 0.55, 0.22), metallic:1.0, roughness:0.35)
+
+  # The front of the sheet (+Z before rotx) faces -Y after rotx.
+  part cloth = quad(banner_width, banner_drop)
+    |> double_sided(front:street_side, back:rear_side)
+    |> thicken(cloth_thickness)
+    |> rotx(pi/2)
+    |> move((0, cloth_thickness / 2, cloth_centre_height))
+
+  part pole = cyl(pole_radius, 2 * upright_offset)
+    |> roty(pi/2)
+    |> move((0, 0, pole_height))
+
+  part uprights = mirror(axis:x) of {
+    cyl(upright_radius, upright_height) |> move((upright_offset, 0, upright_height / 2))
+  }
+
+  part finials = mirror(axis:x) of {
+    sphere(0.065) |> move((upright_offset, 0, upright_height + 0.05))
+  }
+
+  finish cloth with:deep_red              # the thin edges
+  finish cloth.front with:deep_red        # street side
+  finish cloth.back with:cream            # other side
+  finish pole with:painted_wood
+  finish uprights with:painted_wood
+  finish finials with:brass
+
+  # The hem is a flush dark band painted on each face of the same sheet.
+  surface street_face = planar(normal:(0, 0, 1)) on cloth
+  surface rear_face = planar(normal:(0, 0, -1)) on cloth
+
+  # Chart v runs upward on the street face and downward on the rear face.
+  let hem_centre_v: ratio = (hem_inset + hem_height / 2) / banner_drop
+
+  surface street_hem = quad(banner_width - 2 * hem_inset, hem_height) on street_face @ (50%, hem_centre_v)
+  surface rear_hem = quad(banner_width - 2 * hem_inset, hem_height) on rear_face @ (50%, 1 - hem_centre_v)
+
+  finish street_hem with:hem_dark
+  finish rear_hem with:hem_dark
+}

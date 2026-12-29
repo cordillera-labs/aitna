@@ -5004,6 +5004,47 @@ def _realize_group_cycled(group, mats, mat_for, base=None, tex_c=None):
     return _join(items), bmats
 
 
+def _slab_sheets(g, mat, out):
+    """`(sheet, transform)` of each slab in `g`, for `slab_sheet`. A cutter gives none."""
+    t = type(g).__name__
+    if t == "Xf":
+        _slab_sheets(g.child, mat @ g.mat, out)
+    elif t in ("Bevel", "Offset"):
+        _slab_sheets(g.child, mat, out)
+    elif t == "Op":
+        for x in ((g.a, g.b) if g.op == "union" else (g.a,)):
+            _slab_sheets(x, mat, out)
+    elif t in ("Group", "Weld"):
+        for x in g.items:
+            _slab_sheets(x, mat, out)
+    elif t == "Extrude":
+        out.append((g.profile, mat))
+    elif t == "Shell":
+        out.append((g.child, mat))
+
+
+def slab_sheet(geo):
+    """A function from a point to the front normal of the slab sheet nearest to it, or
+    None when `geo` has no slab (`select::side`)."""
+    from mathutils.bvhtree import BVHTree
+    found, verts, tris = [], [], []
+    _slab_sheets(geo, G.Mat4(), found)
+    for g, mat in found:
+        with _own_field():
+            o = realize(g, mat)
+        if o is None:                    # the profile is an open path: a wall, no slab
+            continue
+        o.data.calc_loop_triangles()
+        n = len(verts)
+        verts += [v.co.copy() for v in o.data.vertices]
+        tris += [tuple(n + i for i in t.vertices) for t in o.data.loop_triangles]
+        bpy.data.objects.remove(o, do_unlink=True)
+    if not tris:
+        return None
+    tree = BVHTree.FromPolygons(verts, tris)
+    return lambda p: tree.find_nearest(p)[1]
+
+
 def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     """[(name, Geo)] → list of objects (None-safe), shading smoothed lightly.
     `cycles` {part_name: [MaterialDef,…]} colours an array part's COPIES per-element

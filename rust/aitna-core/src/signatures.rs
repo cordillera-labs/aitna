@@ -191,7 +191,7 @@ pub(crate) fn signature_error(
 }
 
 /// The heads that take ONE list or its values one by one (`vocab.LONE_LIST`).
-pub(crate) const LONE_LIST: &[&str] = &["skin", "stops"];
+pub(crate) const LONE_LIST: &[&str] = &["stops"];
 
 /// The E-ARG text for a head of [`LONE_LIST`] with a list and one more operand.
 pub(crate) fn lone_list_error(head: &str) -> String {

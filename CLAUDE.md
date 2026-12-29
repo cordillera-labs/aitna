@@ -126,6 +126,11 @@ cd rust && cargo test -p aitna-cli --release --test mesh_equiv_gate
                                   # it grades the binary built for its own
                                   # profile, and the SDF-heavy corpus sweep is
                                   # ~4 min release vs ~22 min debug.
+cd rust && cargo test -p aitna-cli --release --test generative_gate
+                                  # 2,000 random programs: the CLI builds what the
+                                  # checkers accept, and the IR of the kernels is the
+                                  # same. RELEASE only, ~1 min. CONTRIBUTING, "The
+                                  # `generative` baseline".
 cargo nextest run -p aitna-core   # the periodic Rust isolation check, NOT a
                                   # gate. `cargo test` runs the tests in threads
                                   # in ONE process, so they share the statics,

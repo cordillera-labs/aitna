@@ -1,3 +1,7 @@
+a_cycle_of_a_shape_and_a_solid.aitna E-SORT
+a_cycle_of_two_shapes.aitna CLEAN
+a_scale_of_a_number.aitna E-SORT
+a_transform_of_a_point.aitna E-SORT
 anchor_named_head_captures_nothing.aitna CLEAN
 anchor_port_closed_shell.aitna E-CAP
 angle_unit_solid.aitna E-SORT
@@ -70,7 +74,12 @@ faces_from_inline_operand.aitna E-BIND
 faces_from_let_named_cube.aitna CLEAN
 faces_from_part_named_scale.aitna CLEAN
 faces_smoothed_solid.aitna E-CAP
+fill_closed_catmull.aitna CLEAN
+fill_ends_from_a_param.aitna CLEAN
 fill_open_path.aitna E-CAP
+fill_open_polyline.aitna E-CAP
+fill_rim_of_a_disc.aitna CLEAN
+fill_segment_in_a_pipe.aitna E-CAP
 finish_uv_bad_mode.aitna E-DELIM
 fn_arg_named_after_head_receiving_a_number.aitna CLEAN
 fn_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
@@ -211,12 +220,15 @@ shadow_operator_head.aitna E-SHADOW-HEAD
 shadow_result_keyword.aitna W-RESULT-NAME
 shape_named_cube_is_refused_alone.aitna E-SHADOW-HEAD
 shell_surface.aitna E-SORT
+skin_is_retired.aitna E-NAME
 smoothstep_shadow_head.aitna E-SHADOW-HEAD
+square_and_plane_name_their_size.aitna CLEAN
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
 strut_of_a_call.aitna E-ARG
 strut_of_a_named_call.aitna E-ARG
 strut_profile.aitna E-ARG
+superfrustum_is_not_built.aitna E-UNBUILT
 tex_add_on_normal.aitna E-TEX-CHANNEL
 tex_add_scalar_and_colour.aitna E-SORT
 tex_anim_factor.aitna W-ANIM-MATERIAL

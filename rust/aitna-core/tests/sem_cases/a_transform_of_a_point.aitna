@@ -1,0 +1,4 @@
+s = shape {
+  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))
+  part a = cube(0.1) |> move(v)
+}

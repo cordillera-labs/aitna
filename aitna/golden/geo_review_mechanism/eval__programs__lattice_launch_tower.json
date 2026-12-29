@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 25,
+  "ok": true,
+  "parts": [
+    "feet",
+    "platform",
+    "struts",
+    "upper_joints"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lattice_launch_tower.aitna",
+  "shape": "lattice_launch_tower",
+  "tier": "mechanism"
+}
