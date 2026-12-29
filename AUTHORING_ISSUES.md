@@ -4711,6 +4711,37 @@ into the node, and let equal parts share one `meshes` entry.
 
 ---
 
+## AF-237 — the area in a material golden is not stable, and no gate compares it
+
+**Kind:** a gate that does not report a change of the reference · found by a full
+`material_equiv.py --bake-goldens` (2026-12-29, Blender 5.2.2)
+
+**STATUS — OPEN.** `fix/bake-check` (62ba8d11) adds an area check after 0.2.0.
+
+The full bake wrote 64 files. `compare_part` reports a change in two of them, and that change
+is AF-234. The 61 other asset files differ in fields that `compare_part` does not read, and
+most of them differ in digit 8 or 9 of an area. Three differ by more:
+
+| Asset | Part | Committed area | New area |
+|---|---|---|---|
+| `weld_probe` | `cut` | 1.94859 | 1.43090 |
+| `tower_crane` | `base_static` | 46.9472 | 34.2272 |
+| `conveyor_curved` | `cleat_7` | 0.0 | 0.01455 |
+
+`portal_harbor_crane` holds the same areas, in the older fields `areas` and not `total_area`.
+
+- **The code did not cause the difference.** With one Blender, the code of 67ab42c9 and the
+  code of AF-234 give the same dump for `tower_crane`, `conveyor_curved` and
+  `portal_harbor_crane`.
+- **`weld_probe` gives another value on each bake**: 3 runs of 67ab42c9 gave 3 dumps. So one
+  bake cannot say which area is right.
+- **The index names two versions of Blender**, 5.2.0 and 5.2.2, and not which asset has which.
+
+These goldens stay as they were. Repair: find why the reference is not deterministic on
+`weld_probe`, then bake all assets with one Blender, then compare the area.
+
+---
+
 ## AF-122 — an `attach` of an array with no copies is an `E-DROP`
 
 **Kind:** false report · found with AF-120 (2026-12-28) · measured in Rust
