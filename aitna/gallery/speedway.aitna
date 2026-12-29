@@ -34,9 +34,13 @@ let turf: Material = material(base_colour: texture(image: img_grass, pitch: 44),
 let dry_turf: Material = material(base_colour: texture(image: img_grass_dry, pitch: 44), roughness: 0.98)
 let leaf: Material = material(base_colour: texture(image: img_leaf, pitch: 2.6), roughness: 0.92)
 let leaf_b: Material = material(base_colour: texture(image: img_leaf_b, pitch: 2.6), roughness: 0.92)
-let forest: Material = material(base_colour: texture(image: img_leaf, pitch: 44), roughness: 0.98)
 let far_wood: Material = material(base_colour: (0.13, 0.185, 0.20), roughness: 1)
 let last_ridge: Material = material(base_colour: (0.25, 0.32, 0.37), roughness: 1)
+# the wood stands 300 m away, so its colours lie close to each other
+let wood_a: Material = material(base_colour: (0.058, 0.090, 0.046), roughness: 1)
+let wood_b: Material = material(base_colour: (0.074, 0.102, 0.046), roughness: 1)
+let wood_c: Material = material(base_colour: (0.050, 0.080, 0.050), roughness: 1)
+let wood_d: Material = material(base_colour: (0.088, 0.106, 0.050), roughness: 1)
 let near_wood: Material = material(base_colour: (0.072, 0.115, 0.075), roughness: 1)
 let paint_white: Material = material(base_colour: (0.62, 0.62, 0.60), roughness: 0.35)
 let paint_silver: Material = material(base_colour: (0.33, 0.34, 0.36), metallic: 0.5, roughness: 0.35)
@@ -339,7 +343,8 @@ fn car_badges(layout: Scalar): Group = group([
     loft(car_ring_row(0.50, 0.135), car_ring_row(0.50, 0.085)), car_hood_tag(-0.05, 0.05, 0.47, 0.53),
     mirror(axis: y) of { group([car_hood_tag(0.42, 0.62, 0.62, 0.70), car_hood_tag(0.42, 0.56, 0.72, 0.75), car_tail_tag(0.06, 0.12, 0.42, 0.54), car_tail_tag(0.15, 0.21, 0.42, 0.54), car_tail_tag(0.24, 0.30, 0.42, 0.54)]) }]) },
   map(count: car_is(layout, 2)) of { k: index -> group([
-    car_hood_tag(-0.22, 0.22, 0.32, 0.37), car_hood_tag(-0.22, 0.10, 0.40, 0.52), car_hood_tag(0.14, 0.22, 0.40, 0.52), car_hood_tag(-0.12, 0.22, 0.55, 0.62),
+    # two racing stripes over the hood
+    mirror(axis: y) of { car_hood_stripe(0.045, 0.125) },
     car_tail_tag(-0.26, 0.26, 0.44, 0.53),
     mirror(axis: y) of { group([car_tag(-0.60, -0.46, 0.60, 0.70, -0.03), car_tag(-0.78, -0.64, 0.60, 0.70, -0.03), car_tag(-0.78, -0.46, 0.54, 0.57, 0), car_tag(-0.2, 0.38, 0.165, 0.235, 0.02)]) }]) }])
 
@@ -2392,8 +2397,8 @@ speedway = shape {
     result station(s, fence_out, ride(s, w) + wall_h)
   }
   fn fence_post(): Group = group([
-    box((-0.05, -0.09, -0.1), (0.05, 0.09, fence_h)), box((-0.13, -0.16, -0.02), (0.13, 0.16, 0.03)),
-    hull([(-0.05, -0.09, fence_h), (0.05, -0.09, fence_h), (-0.05, 0.09, fence_h - 0.15), (0.05, 0.09, fence_h - 0.15), (-0.04, 1.25, fence_h + 1.15), (0.04, 1.25, fence_h + 1.15), (-0.04, 1.32, fence_h + 1.05), (0.04, 1.32, fence_h + 1.05)])])
+    box((-0.04, -0.075, -0.1), (0.04, 0.075, fence_h)), box((-0.13, -0.16, -0.02), (0.13, 0.16, 0.03)),
+    hull([(-0.04, -0.075, fence_h), (0.04, -0.075, fence_h), (-0.04, 0.075, fence_h - 0.14), (0.04, 0.075, fence_h - 0.14), (-0.03, 1.27, fence_h + 1.13), (0.03, 1.27, fence_h + 1.13), (-0.03, 1.32, fence_h + 1.06), (0.03, 1.32, fence_h + 1.06)])])
   part fence_posts = map(count: posts) of { i: index -> fence_post() |> align(fence_at(i * bay)) }
   fn cable(z: distance, inward: distance, thick: distance): Surface = loft([wall_rail(fence_out - 0.11 - inward, wall_h + z + thick), wall_rail(fence_out - 0.11 - inward - thick, wall_h + z), wall_rail(fence_out - 0.11 - inward + thick, wall_h + z), wall_rail(fence_out - 0.11 - inward, wall_h + z + thick)], ruled: true)
   part cables = group([cable(0.5, 0, 0.022), cable(1.4, 0, 0.022), cable(2.3, 0, 0.022), cable(3.2, 0, 0.022), cable(4.1, 0, 0.022), cable(5.0, 0, 0.022), cable(fence_h, 0.12, 0.022), cable(fence_h + 0.52, 0.62, 0.018), cable(fence_h + 1.04, 1.16, 0.022)])
@@ -2475,7 +2480,7 @@ speedway = shape {
   finish firs with:leaf
   # The wood at the edge of the land: rows of single trees, small in front and tall behind, with
   # gaps. A tree is a crown of seven or eleven sides, and the edge of the wood wanders in and out.
-  let crowns: count = floor(line_length(w + 300) / 7.5)
+  let crowns: count = floor(line_length(w + 300) / 5)
   # rows 2 and 3 show only their tops, so their crowns have five sides and three rings
   fn low_ring(k: index, l: index, r: distance, z: distance): Path = polyline([rim(k, l, 0, r, z), rim(k, l, 2, r, z), rim(k, l, 4, r, z), rim(k, l, 6, r, z), rim(k, l, 9, r, z), rim(k, l, 0, r, z)])
   fn back_crown(k: index, low: index): Group = group([
@@ -2484,11 +2489,11 @@ speedway = shape {
   fn wood_tree(i: index): Group = {
     let walk: distance = mod(i, crowns) * line_length(w + 300) / crowns + 9 * hash(i, 81)
     let back: index = floor(i / crowns)
-    let size: scale = 0.95 + 0.75 * hash(i, 82) * hash(i, 87) + 0.28 * back
-    result back_crown(mod(i, 13), min(1, floor(back / 2))) |> rotz(tau * hash(i, 86)) |> scale((size * (1.05 + 0.35 * hash(i, 83)), size * (1.05 + 0.35 * hash(i, 85)), size * (0.95 + 0.45 * hash(i, 84)))) |> move(spot(lap_at(walk, w + 300), w + 276 + 13 * back + 11 * hash(i, 88) + 9 * sin(tau * walk / 210) + 6 * sin(tau * walk / 67), -2.8))
+    let size: scale = 0.72 + 0.55 * hash(i, 82) * hash(i, 87) + 0.24 * back
+    result back_crown(mod(i, 13), min(1, floor(back / 2))) |> rotz(tau * hash(i, 86)) |> scale((size * (1.05 + 0.35 * hash(i, 83)), size * (1.05 + 0.35 * hash(i, 85)), size * (0.95 + 0.45 * hash(i, 84)))) |> move(spot(lap_at(walk, w + 300), w + 276 + 10 * back + 10 * hash(i, 88) + 9 * sin(tau * walk / 210) + 6 * sin(tau * walk / 67), -2.2))
   }
   part wood = map(count: 4 * crowns) of { i: index -> wood_tree(i) }
-  finish wood with:[forest, leaf_b, forest]
+  finish wood with:[wood_a, wood_b, wood_c, wood_a, wood_d, wood_b, wood_c]
   # Two ranges of hills. The height of a crest is a sum of waves that close after one lap.
   fn crest(i: index, seed_no: index): ratio = 0.52 + 0.20 * sin(tau * i * 3 / 64 + seed_no) + 0.16 * sin(tau * i * 7 / 64 + 2.1 * seed_no) + 0.12 * sin(tau * i * 13 / 64 + 0.7 * seed_no)
   fn crest_at(i: index, o: distance, high: distance, n: index): Vec3 = spot(min(knot(mod(i, 32)) + lap / 2 * floor(i / 32), lap), o, high * (crest(mod(i, 64), n) + 0.10 * (hash(mod(i, 64), n + 170) - 0.5)) - 3)
@@ -2579,16 +2584,21 @@ speedway = shape {
   # A hull with a short curve inside it takes smooth normals, so few points make a round body.
   fn body_low(tall: ratio): Solid = hull([(-0.8, -2.02, 0.26), (0.8, -2.02, 0.26), (-0.8, 2.0, 0.26), (0.8, 2.0, 0.26), (-0.89, -1.75, 0.52), (0.89, -1.75, 0.52), (-0.89, 1.75, 0.52), (0.89, 1.75, 0.52), (-0.84, -2.1, 0.5), (0.84, -2.1, 0.5), (-0.83, 2.08, 0.48), (0.83, 2.08, 0.48), (-0.56, -2.24, 0.5), (0.56, -2.24, 0.5), (-0.52, 2.27, 0.46), (0.52, 2.27, 0.46), (-0.6, -2.0, 0.24), (0.6, -2.0, 0.24), (-0.6, 2.05, 0.24), (0.6, 2.05, 0.24), (-0.87, -1.7, 0.8), (0.87, -1.7, 0.8), (-0.86, 1.35, 0.78), (0.86, 1.35, 0.78), (-0.8, -2.08 + 0.02 * tall, 0.82), (0.8, -2.08 + 0.02 * tall, 0.82), (-0.55, -2.2, 0.84), (0.55, -2.2, 0.84), (-0.78, 1.95, 0.7), (0.78, 1.95, 0.7), (-0.5, 2.2, 0.66), (0.5, 2.2, 0.66), (-0.8, -1.5, (0.94 + 0.03 * tall)), (0.8, -1.5, (0.94 + 0.03 * tall)), (-0.72, -2.05, (0.92 + 0.03 * tall)), (0.72, -2.05, (0.92 + 0.03 * tall)), (-0.79, 0.85, 0.93), (0.79, 0.85, 0.93), (-0.7, 1.7, 0.83), (0.7, 1.7, 0.83), (-0.4, 2.02, 0.8), (0.4, 2.02, 0.8), catmull([(0, 0, 0.6), (0, 0.004, 0.604)])])
   fn cabin_glass(tall: ratio): Solid = hull([(-0.8, (-1.72 - 0.42 * tall), 0.9), (0.8, (-1.72 - 0.42 * tall), 0.9), (-0.8, 1.02, 0.9), (0.8, 1.02, 0.9), (-0.66, (-1.18 - 0.80 * tall), (1.35 + 0.36 * tall)), (0.66, (-1.18 - 0.80 * tall), (1.35 + 0.36 * tall)), (-0.66, 0.12, (1.35 + 0.36 * tall)), (0.66, 0.12, (1.35 + 0.36 * tall)), (-0.5, (-1.80 - 0.42 * tall), 0.9), (0.5, (-1.80 - 0.42 * tall), 0.9), (-0.46, 1.16, 0.9), (0.46, 1.16, 0.9)])
-  # the roof and three posts on each side, in the colour of the body
-  fn car_post_at(side: scalar, y0: distance, y1: distance, wide: distance, tall: ratio): Solid = hull([(side * 0.80, y0, 0.90), (side * 0.80, y0 + wide, 0.90), (side * 0.813, y0, 0.90), (side * 0.813, y0 + wide, 0.90), (side * 0.655, y1, 1.36 + 0.36 * tall), (side * 0.655, y1 + wide * 0.7, 1.36 + 0.36 * tall), (side * 0.67, y1, 1.36 + 0.36 * tall), (side * 0.67, y1 + wide * 0.7, 1.36 + 0.36 * tall)])
+  # the roof and three posts on each side, in the colour of the body. The front and the rear posts go
+  # round the corner of the glass, so each window has a frame.
+  fn corner_post(side: scalar, y0: distance, y1: distance, back: scalar, tall: ratio): Solid = hull([(side * 0.812, y0 - back * 0.11, 0.90), (side * 0.812, y0 + back * 0.008, 0.90), (side * 0.72, y0 + back * 0.036, 0.90), (side * 0.72, y0 - back * 0.06, 0.90),
+    (side * 0.674, y1 - back * 0.10, 1.36 + 0.36 * tall), (side * 0.674, y1 + back * 0.012, 1.36 + 0.36 * tall), (side * 0.60, y1 + back * 0.014, 1.36 + 0.36 * tall), (side * 0.60, y1 - back * 0.06, 1.36 + 0.36 * tall)])
+  fn middle_post(side: scalar, y0: distance, y1: distance, tall: ratio): Solid = hull([(side * 0.78, y0, 0.90), (side * 0.78, y0 + 0.09, 0.90), (side * 0.811, y0, 0.90), (side * 0.811, y0 + 0.09, 0.90), (side * 0.645, y1, 1.36 + 0.36 * tall), (side * 0.645, y1 + 0.07, 1.36 + 0.36 * tall), (side * 0.672, y1, 1.36 + 0.36 * tall), (side * 0.672, y1 + 0.07, 1.36 + 0.36 * tall)])
+  # a mirror on a short arm that starts at the front post
+  fn side_mirror(side: scalar): Solid = hull([(side * 0.79, 0.80, 0.95), (side * 0.79, 0.88, 0.95), (side * 0.79, 0.84, 1.0), (side * 0.90, 0.76, 0.955), (side * 0.99, 0.755, 0.975), (side * 1.0, 0.755, 1.05), (side * 0.90, 0.76, 1.06), (side * 0.91, 0.84, 0.965), (side * 0.975, 0.82, 0.985), (side * 0.975, 0.82, 1.04), (side * 0.91, 0.84, 1.045)])
   fn cabin_top(tall: ratio): Group = group([hull([(-0.665, (-1.16 - 0.80 * tall), (1.34 + 0.36 * tall)), (0.665, (-1.16 - 0.80 * tall), (1.34 + 0.36 * tall)), (-0.665, 0.12, (1.34 + 0.36 * tall)), (0.665, 0.12, (1.34 + 0.36 * tall)), (-0.58, (-1.05 - 0.80 * tall), (1.405 + 0.38 * tall)), (0.58, (-1.05 - 0.80 * tall), (1.405 + 0.38 * tall)), (-0.58, 0.0, (1.405 + 0.38 * tall)), (0.58, 0.0, (1.405 + 0.38 * tall)), (-0.4, (-1.22 - 0.80 * tall), (1.35 + 0.36 * tall)), (0.4, (-1.22 - 0.80 * tall), (1.35 + 0.36 * tall)), (-0.4, 0.20, (1.35 + 0.36 * tall)), (0.4, 0.20, (1.35 + 0.36 * tall)), (-0.4, (-0.6 - 0.6 * tall), (1.43 + 0.39 * tall)), (0.4, (-0.6 - 0.6 * tall), (1.43 + 0.39 * tall)), catmull([(0, 0, 1.37 + 0.37 * tall), (0, 0.004, 1.374 + 0.37 * tall)])]),
-    map(count: 2) of { q: index -> group([car_post_at(2 * q - 1, 0.93, 0.05, 0.10, tall), car_post_at(2 * q - 1, -0.42, -0.48, 0.09, tall), car_post_at(2 * q - 1, -1.72 - 0.42 * tall, -1.17 - 0.80 * tall, 0.24, tall), box((-0.92 + 1.74 * q, 0.72, 0.93), (-0.82 + 1.74 * q, 0.86, 1.05))]) }])
+    map(count: 2) of { q: index -> group([corner_post(2 * q - 1, 1.02, 0.12, 1, tall), middle_post(2 * q - 1, -0.42, -0.48, tall), corner_post(2 * q - 1, -1.72 - 0.42 * tall, -1.18 - 0.80 * tall, -1, tall), side_mirror(2 * q - 1)]) }])
   fn wheel_pair(y: distance): Solid = prism(11, 0.325, 1.79) |> roty(pi / 2) |> move((0, y, 0.325))
   fn side_disc(y: distance, z: distance, r: distance, x: distance): Group = group([ngon(10, r) |> roty(pi / 2) |> move((x, y, z)), ngon(10, r) |> roty(-pi / 2) |> move((-x, y, z))])
   # the dark opening round a wheel, the grille and the bumper line
   fn arch_pair(y: distance): Group = side_disc(y, 0.37, 0.41, 0.891)
-  fn front_lamps(): Group = map(count: 2) of { q: index -> hull([((2 * q - 1) * 0.50, 2.2, 0.60), ((2 * q - 1) * 0.50, 2.215, 0.68), ((2 * q - 1) * 0.80, 1.97, 0.62), ((2 * q - 1) * 0.80, 1.96, 0.71), ((2 * q - 1) * 0.50, 2.1, 0.64), ((2 * q - 1) * 0.84, 1.86, 0.68)]) }
-  fn rear_lamps(): Group = map(count: 2) of { q: index -> hull([((2 * q - 1) * 0.52, -2.225, 0.68), ((2 * q - 1) * 0.52, -2.225, 0.80), ((2 * q - 1) * 0.835, -2.07, 0.68), ((2 * q - 1) * 0.825, -2.07, 0.80), ((2 * q - 1) * 0.52, -2.1, 0.74), ((2 * q - 1) * 0.865, -1.9, 0.74)]) }
+  fn front_lamps(): Group = map(count: 2) of { q: index -> hull([((2 * q - 1) * 0.5561, 2.2322, 0.53), ((2 * q - 1) * 0.5174, 2.1715, 0.53), ((2 * q - 1) * 0.6784, 2.1542, 0.53), ((2 * q - 1) * 0.6397, 2.0935, 0.53), ((2 * q - 1) * 0.8007, 2.0762, 0.53), ((2 * q - 1) * 0.7619, 2.0155, 0.53), ((2 * q - 1) * 0.5443, 2.19, 0.64), ((2 * q - 1) * 0.5007, 2.1326, 0.64), ((2 * q - 1) * 0.6609, 2.1014, 0.64), ((2 * q - 1) * 0.6174, 2.0441, 0.64), ((2 * q - 1) * 0.7776, 2.0129, 0.64), ((2 * q - 1) * 0.7341, 1.9555, 0.64)]) }
+  fn rear_lamps(): Group = map(count: 2) of { q: index -> hull([((2 * q - 1) * 0.6129, -2.2115, 0.63), ((2 * q - 1) * 0.5805, -2.1472, 0.63), ((2 * q - 1) * 0.7118, -2.1617, 0.63), ((2 * q - 1) * 0.6794, -2.0974, 0.63), ((2 * q - 1) * 0.8107, -2.1119, 0.63), ((2 * q - 1) * 0.7783, -2.0476, 0.63), ((2 * q - 1) * 0.6093, -2.1943, 0.79), ((2 * q - 1) * 0.5767, -2.1301, 0.79), ((2 * q - 1) * 0.7007, -2.1478, 0.79), ((2 * q - 1) * 0.6681, -2.0836, 0.79), ((2 * q - 1) * 0.7921, -2.1013, 0.79), ((2 * q - 1) * 0.7595, -2.0371, 0.79)]) }
   fn dark_parts(): Group = group([wheel_pair(1.35), wheel_pair(-1.35), arch_pair(1.35), arch_pair(-1.35), box((-0.42, 2.15, 0.36), (0.42, 2.275, 0.50)), box((-0.5, -2.26, 0.34), (0.5, -2.15, 0.44)), box((-0.26, -2.262, 0.60), (0.26, -2.15, 0.70))])
   let visitors: count = floor(car_bays * 7 * 82%)
   fn bay_no(i: index): index = mod(i * 7919, car_bays * 7)
