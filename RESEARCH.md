@@ -6574,6 +6574,42 @@ PR #41 found the defect. It existed before #41.
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
 
+## `wasm-opt -Oz` makes the first frame slower (2026-12-29)
+
+`build-wasm.sh` ran `wasm-opt -Oz`. The module without `wasm-opt` is faster, and `-O1` is
+as fast as that one and smaller than both.
+
+Chromium (Playwright, headless, a 4-core container), a new browser and worker for each run,
+random order, median of 7 runs. The first frame is `BuildSession` plus `realize_rest`, in
+milliseconds. A second copy of the `-Oz` and the `-O1` build is the control: two copies
+differ by at most 3.5 %. Tree `6dbadc68`, rustc 1.98.0, binaryen 134.
+
+| Model | `-Oz` | `-O1` | no `wasm-opt` |
+|---|---|---|---|
+| `planetary_gearbox` | 1017 | 743 | 739 |
+| `hexapod` | 1422 | 1171 | 1202 |
+| `solar_concentrator` | 815 | 619 | 586 |
+| `sensor_tower` | 2071 | 1831 | 1771 |
+| `faceted_gem` | 76 | 49 | 47 |
+| brotli, bytes | 1,577,873 | 1,538,766 | 1,606,106 |
+
+- **One pass is the cause: `inlining-optimizing`.** `-Oz --skip-pass=inlining-optimizing`
+  has the times of `-O1`, and its brotli size is 1.7 % below `-Oz` (binaryen 133, tree
+  `9336a486`). `-O2` runs the pass too, and it is as slow as `-Oz`.
+- **Only the cold run is slower.** A later edit on the same worker takes the same time in
+  each build. The likely cause is that V8 needs longer to optimize the larger functions.
+  This is NOT VERIFIED: nobody profiled the tiers of V8.
+- **The output does not change.** The GLB and the review of the first frame and of the full
+  build are equal byte for byte in both builds, on the 14 IDE examples.
+- **Firefox and Safari are not measured.**
+- **CI and the deployment did not run `wasm-opt` before this entry.** `ide-ci.yml` did not
+  install binaryen, and `deploy-ide.yml` installed the Ubuntu 24.04 package, version 108,
+  which the script refuses. So the deployed IDE had the module without `wasm-opt`: it had
+  the fast first frame, and 67 KB more to download than `-O1`. The slow `-Oz` module was on
+  local machines only. Both workflows now install binaryen 134, and with `CI=true` the
+  script and the size check fail when they cannot run.
+- **Without `coalesce-locals`, `wasm-opt -Oz` did not end in 60 seconds** on this module.
+
 ## The `opt-level` of the wasm profile (2026-10-24)
 
 Three results of the wasm profile benchmark (live-edit plan §2.4) are not
