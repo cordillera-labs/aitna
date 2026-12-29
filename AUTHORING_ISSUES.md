@@ -4796,7 +4796,9 @@ each copy.
 
 **Kind:** missing capability, silent · Rust exporter · **the most important finding of this asset**
 
-**STATUS — OPEN, for a ruling. CORRECTED 2026-12-29:** the first text said that an image does not
+**STATUS — RULED 2026-12-29, not built.** Step 1 below comes after release 0.2.0, and step 2 in
+0.3. The tile stays behind `uv:chart`, and the default does not change. **CORRECTED 2026-12-29:**
+the first text said that an image does not
 repeat either. That was wrong: the probe read only `TEXCOORD_0`, and its image had not loaded.
 
 ```
