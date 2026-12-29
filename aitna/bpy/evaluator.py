@@ -6244,8 +6244,13 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         if not isinstance(st, A.PartStmt):
             continue
         try:
-            with _irec.part_scope(st.name, host=env._part_seat_host(st.name)):
-                val = env.eval(st.expr)
+            # A part has ONE value. A statement above can read this part, and
+            # `_resolve_def` then holds the value already.
+            if st.name in env.cache:
+                val = env.cache[st.name]
+            else:
+                with _irec.part_scope(st.name, host=env._part_seat_host(st.name)):
+                    val = env.eval(st.expr)
         except Exception as e:
             if strict:
                 raise
