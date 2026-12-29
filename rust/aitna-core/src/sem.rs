@@ -979,6 +979,7 @@ impl Sem {
                 _ => self.walk_member(st),
             }
         }
+        self.check_endless(stmts);
         // the decode elaboration of image leaves (`checker.py::run`, texture-sort
         // plan §2.6): one pure pass per file. A message names a line when the caller
         // gave the root source text (`check_full_src`), else a byte offset.
@@ -1753,6 +1754,76 @@ impl Sem {
                     frac_pct = frac * 100.0,
                 ),
             );
+        }
+    }
+
+    /// `check_endless` — E-CONSTR for a `fn` or a shape that needs its own value each time
+    /// (AF-118). A use under a closure or an `of` can run zero times, so it can end, and
+    /// this does not read it. [`crate::vocab::MAX_NESTED`] stops those that do not.
+    fn check_endless(&mut self, stmts: &[Stmt]) {
+        self.endless_fns(stmts);
+        let mut shapes = Vec::new();
+        for st in stmts {
+            let StmtKind::Shape { name, body } = &st.kind else { continue };
+            self.endless_fns(body);
+            let mut uses = HashSet::new();
+            for m in body {
+                if let StmtKind::Named { tag: NamedTag::Part, value, .. } = &m.kind {
+                    needs(value, &mut uses);
+                }
+            }
+            shapes.push((name.as_str(), st.span, uses));
+        }
+        self.report_endless("shape", shapes);
+    }
+
+    fn endless_fns(&mut self, body: &[Stmt]) {
+        let mut fns = Vec::new();
+        for st in body {
+            let StmtKind::Fn { name, params, body, .. } = &st.kind else { continue };
+            let mut uses = HashSet::new();
+            needs(body, &mut uses);
+            // a parameter or a block local with the name hides the `fn`
+            let mut hidden: HashSet<String> = params.iter().map(|(p, _)| p.clone()).collect();
+            block_names(body, &mut hidden);
+            uses.retain(|n| !hidden.contains(n));
+            fns.push((name.as_str(), st.span, uses));
+        }
+        self.report_endless("fn", fns);
+    }
+
+    /// Report the first definition of each ring. Each row is a name, its span and the
+    /// names that it needs.
+    fn report_endless(&mut self, kind: &str, rows: Vec<(&str, Span, HashSet<String>)>) {
+        // a later declaration of a name takes its place, as in a Python dict
+        let mut at: HashMap<&str, usize> = HashMap::new();
+        let mut order: Vec<&str> = Vec::new();
+        for (i, (n, ..)) in rows.iter().enumerate() {
+            if at.insert(n, i).is_none() {
+                order.push(n);
+            }
+        }
+        let reach = |n: &str| {
+            let mut seen: HashSet<&str> = HashSet::new();
+            let mut todo = vec![n];
+            while let Some(m) = todo.pop() {
+                for u in &rows[at[m]].2 {
+                    if let Some((&u, _)) = at.get_key_value(u.as_str()) {
+                        if seen.insert(u) {
+                            todo.push(u);
+                        }
+                    }
+                }
+            }
+            seen
+        };
+        let mut told: HashSet<&str> = HashSet::new();
+        for &n in &order {
+            let mine = reach(n);
+            if mine.contains(n) && !told.contains(n) {
+                told.extend(mine.iter().filter(|m| reach(m).contains(n)));
+                self.err_at(rows[at[n]].1, "E-CONSTR", crate::vocab::endless_msg(kind, n));
+            }
         }
     }
 
@@ -11623,6 +11694,68 @@ fn subst_block(block: &Block, env: &HashMap<String, Expr>, shadow: &HashSet<Stri
         locals,
         result: Box::new(subst(&block.result, env, &bound)),
     }
+}
+
+/// `checker._needs` — add to `out` each head that the value of `e` calls every time.
+fn needs(e: &Expr, out: &mut HashSet<String>) {
+    let mut all = |es: &[&Expr]| es.iter().for_each(|x| needs(x, out));
+    match &e.kind {
+        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) | ExprKind::Name(_) => {}
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) => all(&[x]),
+        ExprKind::Bin(_, l, r) | ExprKind::Range(l, r) | ExprKind::At(l, r) | ExprKind::Subscript(l, r) => {
+            all(&[l, r])
+        }
+        ExprKind::Pipe(l, r) => {
+            all(&[l, r]);
+            if let ExprKind::Name(n) = &r.kind {
+                out.insert(n.clone());
+            }
+        }
+        ExprKind::Call { head, pos, named } => {
+            all(&pos.iter().chain(named.iter().map(|(_, x)| x)).collect::<Vec<_>>());
+            if let ExprKind::Name(n) = &head.kind {
+                out.insert(n.clone());
+            }
+        }
+        // the stamped value, and a closure after `with`, can run zero times
+        ExprKind::Clause { word, head, arg } => {
+            all(&[head]);
+            if word != "of" && !matches!(arg.kind, ExprKind::Closure { .. }) {
+                all(&[arg]);
+            }
+        }
+        ExprKind::Vec(items) | ExprKind::List(items) => all(&items.iter().collect::<Vec<_>>()),
+        // `{ let …; result … }` is a block, and a binder makes it a closure
+        ExprKind::Closure { params, body } if params.is_empty() => {
+            for st in &body.locals {
+                if let StmtKind::Let { value, .. } = &st.kind {
+                    needs(value, out);
+                }
+            }
+            needs(&body.result, out);
+        }
+        ExprKind::Closure { .. } => {}
+    }
+}
+
+/// `checker._block_names` — each name that a block inside `e` binds.
+fn block_names(e: &Expr, out: &mut HashSet<String>) {
+    if let ExprKind::Closure { body, .. } = &e.kind {
+        for st in &body.locals {
+            match &st.kind {
+                StmtKind::Let { name, value: x, .. } | StmtKind::Fn { name, body: x, .. } => {
+                    out.insert(name.clone());
+                    block_names(x, out);
+                }
+                _ => {}
+            }
+        }
+        block_names(&body.result, out);
+        return;
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    kids.iter().for_each(|k| block_names(k, out));
 }
 
 /// `checker._refs_any` — does `e` reference any name in `names` (anywhere in its

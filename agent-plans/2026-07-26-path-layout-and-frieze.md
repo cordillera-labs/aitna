@@ -679,6 +679,10 @@ fastener, an auger/screw conveyor — are all blocked on the same thing.
 3. **`transport` framing (G.1)** — a helix's frame must not wobble, and its
    correct roll is exactly the rotation-minimizing one.
 
+**Note, 2026-12-29:** Alex chose one function `φ(s)` of the position on the rail for twist. It covers
+`roll:` and the `screw`/`twist` operator of item 2. See the last section of
+[2026-12-29-field-sort.md](2026-12-29-field-sort.md). `helix` as a path (item 1) stays open.
+
 ### G.4 Open questions
 
 1. **G-a: is a computed point LIST worth having in general?** A `helix`
