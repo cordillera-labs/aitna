@@ -104,14 +104,15 @@ fn corpus_accepts() -> Vec<(String, String)> {
     out
 }
 
-/// The E-SORT/E-DOF/E-CAP/E-ARG codes `sem::check` emits for `src`, sorted
-/// (compared as a multiset against the reference's).
+/// The hard codes that `sem::check` emits for `src`, sorted (compared as a multiset
+/// against the reference's). Every `E-` code: a list of six hid a false `E-DOF-DRIVER`
+/// on `scan_pylon_cluster`.
 fn sem_codes(name: &str, src: &str) -> Vec<String> {
     let prog =
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
     let mut codes: Vec<String> = sem::check(&prog)
         .into_iter()
-        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE" | "E-UNBUILT"))
+        .filter(|d| d.code.starts_with("E-"))
         .map(|d| d.code.to_string())
         .collect();
     codes.sort();

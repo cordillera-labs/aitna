@@ -1,0 +1,47 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "blades",
+        "hub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "disc_plate",
+        "hub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "hub",
+          "blades",
+          0.015
+        ]
+      ],
+      "parts": [
+        "blades",
+        "hub"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 14,
+  "ok": true,
+  "parts": [
+    "blades",
+    "disc_plate",
+    "hub"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/dihedral_impeller.aitna",
+  "shape": "dihedral_impeller",
+  "tier": "animation"
+}
