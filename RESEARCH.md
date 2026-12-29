@@ -7244,10 +7244,15 @@ where a joint makes a seat.
 A baked raster has mipmaps, so a pattern that is finer than a pixel shows its mean. A shader takes
 one sample for each pixel, and a fine pattern then sparkles when the camera moves. `pattern.glsl`
 gives each kernel the width of the pixel in cells, and the kernel drops what the pixel cannot hold.
-Three points are easy to miss:
+Four points are easy to miss:
 
 - `smoothstep(t, lo, hi)` and `clamp` are not linear, so the value at the mean of `t` is not the mean
   of the values. A mask with 30 % rust becomes 0 % from far. `shader.rs` gives each such node its own mean.
+- The mean of each mask is not enough. The livery of `night_runner` cuts one field at two values, and
+  a cyan lies between them on almost no area. A blur of each mask gives both one half at the edge of a
+  dot, so each dot got a cyan rim that the design does not have. The kernel gate was green, because it
+  tests a point and not a pixel. The shader now takes the mean of the whole tree over eight taps, and
+  "a pixel shows the mean of the pattern inside it" tests that.
 - A normal is not linear either. The shader takes the mean of four normals in the pixel. With one
   normal, the ridges of `pattern_coupons` were black with white points.
 - The GLB viewport is not the truth here. A render at 4× the pixels shows that the bright bands on

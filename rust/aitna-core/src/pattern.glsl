@@ -162,15 +162,16 @@ float aitnaGrid(vec3 p, float w, int period) {
   p += 0.5;
   return 1.0 - aitnaPane(p.x, w) * aitnaPane(p.y, w) * aitnaPane(p.z, w);
 }
-float aitnaWave(vec2 p, float w, int period) {
-  float t = fract(p.x * AITNA_WAVE_CYCLES);
-  return 0.5 + 0.5 * sin(t * AITNA_TAU) * aitnaKeep(w);
+float aitnaWaveShape2(float x, float w) {
+  return 0.5 + 0.5 * sin(fract(x * AITNA_WAVE_CYCLES) * AITNA_TAU) * aitnaKeep(w);
 }
-float aitnaWave(vec3 p, float w, int period) {
-  float d = 2.0 * fract(p.z * AITNA_WAVE_CYCLES + 0.25) - 1.0;
+float aitnaWaveShape3(float z, float w) {
+  float d = 2.0 * fract(z * AITNA_WAVE_CYCLES + 0.25) - 1.0;
   float tri = 1.0 - abs(d);
   return mix(0.5, tri * tri * (3.0 - 2.0 * tri), aitnaKeep(w));
 }
+float aitnaWave(vec2 p, float w, int period) { return aitnaWaveShape2(p.x, w); }
+float aitnaWave(vec3 p, float w, int period) { return aitnaWaveShape3(p.z, w); }
 float aitnaGradient(vec2 p, float w, int period) { return clamp(p.x, 0.0, 1.0); }
 float aitnaGradient(vec3 p, float w, int period) { return clamp(p.z, 0.0, 1.0); }
 
@@ -185,13 +186,47 @@ float aitnaStep(float v, float lo, float hi) {
   float u = clamp((v - lo) / (hi - lo), 0.0, 1.0);
   return u * u * (3.0 - 2.0 * u);
 }
-#ifdef AITNA_EXACT
-#define AITNA_HALF(v) 0.0
-#else
-#define AITNA_HALF(v) (0.5 * fwidth(v))
-#endif
-// `smoothstep(t, lo, hi)`, averaged over the change `2e` of `t` in one pixel.
-float aitnaSmooth(float v, vec4 k, float e) {
-  float mid = aitnaStep(v, k.x, k.y);
-  return (aitnaStep(v - e, k.x, k.y) + 4.0 * mid + aitnaStep(v + e, k.x, k.y)) / 6.0;
+
+// A tree with a `smoothstep` or a `clamp` takes the mean of the WHOLE tree over the
+// pixel: a blur of its parts is wrong. Two masks that cut one field at two values then
+// both read one half at an edge, and a colour that lies between the two values shows as a
+// rim that the design does not have. So each leaf has two halves. Its CORE is costly and
+// smooth: the coordinate, the distance to a point, or the noise. The shader evaluates it
+// once, and it is linear inside the pixel. Its SHAPE is cheap and has the edges, and each
+// tap evaluates that and the operations.
+const int AITNA_TAPS = 8;
+vec2 aitnaTap(int i) {
+  // eight rooks: no two taps share a row or a column
+  return (vec2(float(i), float((i * 3 + 1) % 8)) + 0.5) / 8.0 - 0.5;
 }
+#ifdef AITNA_EXACT
+#define AITNA_DX(f) (0.0 * (f))
+#define AITNA_DY(f) (0.0 * (f))
+#else
+#define AITNA_DX(f) dFdx(f)
+#define AITNA_DY(f) dFdy(f)
+#endif
+// the width of an edge: 0 while the taps resolve a cell, then the whole pixel
+float aitnaEdge(float w) { return w * smoothstep(0.35, 1.0, w); }
+// the cells of a `checker` and a `grid`; a 2-D cell stands in the middle of the third axis
+vec3 aitnaCells(vec2 p) { return vec3(p, 0.5); }
+vec3 aitnaCells(vec3 p) { return p + 0.5; }
+vec3 aitnaPad(vec2 d) { return vec3(d, 0.0); }
+vec3 aitnaPad(vec3 d) { return d; }
+// the one coordinate that a `wave` and a `gradient` read
+float aitnaAxis(vec2 p) { return p.x; }
+float aitnaAxis(vec3 p) { return p.z; }
+float aitnaNear(vec2 p, float randomness, int period) { return aitnaF1(p, randomness, period); }
+float aitnaNear(vec3 p, float randomness, int period) { return aitnaF1(p + 0.5, randomness); }
+
+float aitnaCheckerShape(vec3 p, float w) {
+  float e = aitnaEdge(w);
+  return 0.5 - 0.5 * aitnaSquare(p.x, e) * aitnaSquare(p.y, e) * aitnaSquare(p.z, e);
+}
+float aitnaGridShape(vec3 p, float w) {
+  float e = aitnaEdge(w);
+  return 1.0 - aitnaPane(p.x, e) * aitnaPane(p.y, e) * aitnaPane(p.z, e);
+}
+float aitnaVoronoiShape(float d, float w, float mean) { return mix(mean, min(d, 1.0), aitnaKeep(w)); }
+float aitnaDotsShape(float d, float w, float mean) { return mix(mean, aitnaDisc(d, 0.0), aitnaKeep(w)); }
+float aitnaClampShape(float f) { return clamp(f, 0.0, 1.0); }

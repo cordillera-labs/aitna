@@ -73,7 +73,15 @@ struct Var {
 
 #[derive(Default)]
 struct Writer {
+    /// The leaves: `w<n>` is the pixel in the cells of a leaf, and `g<n>` its value.
+    /// With taps, `f<n>` is its core and `x<n>`, `y<n>` the change over the pixel.
+    fields: String,
+    /// The value `g<n>` of each leaf at one tap.
+    shapes: String,
+    /// The operations on them.
     body: String,
+    /// Whether this function takes the mean of its taps.
+    taps: bool,
     constants: Vec<[f32; 4]>,
     inputs: std::collections::BTreeSet<String>,
     leaves: usize,
@@ -81,6 +89,20 @@ struct Writer {
     /// The variable of each tree that this function has already written. Two
     /// channels that share a mask evaluate it once.
     memo: HashMap<String, Var>,
+}
+
+/// Whether an operation of the tree is not linear.
+fn bends(n: &TexNode) -> bool {
+    matches!(n, TexNode::Smoothstep(..) | TexNode::Clamp(..)) || n.children().into_iter().any(bends)
+}
+
+/// The mean of the field of the two cell kernels: `(tile, solid)`, as `pattern.glsl`
+/// has them.
+const VORONOI_MEAN: (&str, &str) = ("0.4294", "0.5209");
+const DOTS_MEAN: (&str, &str) = ("0.2853", "0.1118");
+
+fn is_zero(n: &TexNode) -> bool {
+    matches!(n, TexNode::Const(c) if *c == [0.0; 3])
 }
 
 fn kernel(kind: Kind) -> Option<&'static str> {
@@ -98,6 +120,29 @@ fn kernel(kind: Kind) -> Option<&'static str> {
 }
 
 impl Writer {
+    /// The text of one function from the leaves, the operations and `tail`, which adds
+    /// each result to its output. `outs` names the outputs and their zeros.
+    fn function(&mut self, tail: &str, outs: &[(&str, &str)]) -> String {
+        let mut text = std::mem::take(&mut self.fields);
+        let shapes = std::mem::take(&mut self.shapes);
+        let body = std::mem::take(&mut self.body);
+        for (out, zero) in outs {
+            let _ = writeln!(text, "  {out} = {zero};");
+        }
+        if !std::mem::take(&mut self.taps) {
+            return text + &body + tail;
+        }
+        let _ = write!(
+            text,
+            "  for (int i = 0; i < AITNA_TAPS; i++) {{\n  vec2 o = aitnaTap(i);\n\
+             {shapes}{body}{tail}  }}\n"
+        );
+        for (out, _) in outs {
+            let _ = writeln!(text, "  {out} /= float(AITNA_TAPS);");
+        }
+        text
+    }
+
     fn constant(&mut self, v: [f64; 4]) -> String {
         self.constants.push(v.map(|x| x as f32));
         format!("aitnaK[{}]", self.constants.len() - 1)
@@ -125,23 +170,80 @@ impl Writer {
         let a = self.constant([a[0], a[1], a[2], s.scale]);
         let b = self.constant([b[0], b[1], b[2], f64::from(s.period)]);
         let r = self.constant([lo, hi, 0.0, 0.0]);
-        let (q, input) = match at {
-            Reading::Solid if s.metric => ("P.yzx".to_string(), "P".to_string()),
-            Reading::Solid => ("G.yzx".into(), "G".into()),
+        // The coordinate, and how it changes over a pixel. The change comes from the
+        // coordinate with no repeat, because the repeat has a jump.
+        let (q, dq, input, flat) = match at {
+            Reading::Solid => {
+                let i = if s.metric { "P" } else { "G" };
+                (format!("{i}.yzx"), format!("D({i}.yzx)"), i.into(), false)
+            }
             // glTF's V runs down the image, and a kernel reads V up
-            Reading::Tile(k) => (
-                format!("vec2(fract(U{k}.x), fract(1.0 - U{k}.y))"),
-                format!("U{k}"),
-            ),
-            Reading::Clamp(k) => (
-                format!("clamp(vec2(U{k}.x, 1.0 - U{k}.y), 0.0, 1.0)"),
-                format!("U{k}"),
-            ),
+            Reading::Tile(k) | Reading::Clamp(k) => {
+                let uv = format!("vec2(U{k}.x, 1.0 - U{k}.y)");
+                let q = match at {
+                    Reading::Tile(_) => format!("fract({uv})"),
+                    _ => format!("clamp({uv}, 0.0, 1.0)"),
+                };
+                (q, format!("D({uv})"), format!("U{k}"), true)
+            }
         };
-        let w = format!("w{}", self.vars);
-        let _ = writeln!(self.body, "  float {w} = aitnaMax(aitnaW{input}) * {a}.w;");
+        let n = self.leaves - 1;
+        let w = format!("w{n}");
+        let _ = writeln!(
+            self.fields,
+            "  float {w} = aitnaMax(aitnaW{input}) * {a}.w;"
+        );
         self.inputs.insert(input);
-        let v = format!("aitnaTone({f}({q} * {a}.w, {w}, int({b}.w)), {a}, {b}, {r})");
+        let (q, dq) = (format!("{q} * {a}.w"), format!("{dq} * {a}.w"));
+        if self.taps {
+            // `(core, its change, shape)`; `None` is the difference of the core
+            let mean = |tile: &'static str, solid: &'static str| if flat { tile } else { solid };
+            let near = |r: &str| format!("aitnaNear({q}, {r}, int({b}.w))");
+            let cells = (format!("aitnaCells({q})"), Some(format!("aitnaPad({dq})")));
+            let axis = (format!("aitnaAxis({q})"), Some(format!("aitnaAxis({dq})")));
+            let ((core, change), shape) = match s.kind {
+                Kind::Checker => (cells, format!("aitnaCheckerShape(@, {w})")),
+                Kind::Grid => (cells, format!("aitnaGridShape(@, {w})")),
+                Kind::Dots => (
+                    (near("0.35"), None),
+                    format!("aitnaDotsShape(@, {w}, {})", mean(DOTS_MEAN.0, DOTS_MEAN.1)),
+                ),
+                Kind::Voronoi => (
+                    (near("1.0"), None),
+                    format!(
+                        "aitnaVoronoiShape(@, {w}, {})",
+                        mean(VORONOI_MEAN.0, VORONOI_MEAN.1)
+                    ),
+                ),
+                Kind::Wave => (
+                    axis,
+                    format!("aitnaWaveShape{}(@, {w})", if flat { 2 } else { 3 }),
+                ),
+                Kind::Gradient => (axis, "aitnaClampShape(@)".into()),
+                Kind::Noise => (
+                    (format!("{f}({q}, {w}, int({b}.w))"), None),
+                    "aitnaClampShape(@)".into(),
+                ),
+                Kind::MissingTexture => return None,
+            };
+            let ty = match s.kind {
+                Kind::Checker | Kind::Grid => "vec3",
+                _ => "float",
+            };
+            let change = change.unwrap_or_else(|| format!("D(f{n})"));
+            let along = |d: &str| change.replace("D(", d);
+            let _ = writeln!(
+                self.fields,
+                "  {ty} f{n} = {core}, x{n} = {}, y{n} = {};",
+                along("AITNA_DX("),
+                along("AITNA_DY(")
+            );
+            let core = format!("f{n} + x{n} * o.x + y{n} * o.y");
+            let _ = writeln!(self.shapes, "  float g{n} = {};", shape.replace('@', &core));
+        } else {
+            let _ = writeln!(self.fields, "  float g{n} = {f}({q}, {w}, int({b}.w));");
+        }
+        let v = format!("aitnaTone(g{n}, {a}, {b}, {r})");
         // a ramp has no cell that a pixel can lose
         let w = if s.kind == Kind::Gradient {
             "0.0".into()
@@ -169,6 +271,10 @@ impl Writer {
                 let v = format!("mix({}, {}, aitnaLum({}))", a.name, b.name, m.name);
                 self.var(&v, [a.widths, b.widths, m.widths].concat())
             }
+            // An author turns a leaf off with a factor 0. It must not cost its kernel.
+            TexNode::Mul(a, b) if is_zero(a) || is_zero(b) => {
+                self.node(&TexNode::Const([0.0; 3]), at)?
+            }
             TexNode::Mul(a, b) | TexNode::Add(a, b) | TexNode::Sub(a, b) => {
                 let op = match n {
                     TexNode::Mul(..) => '*',
@@ -195,7 +301,7 @@ impl Writer {
                 let k = self.constant([*lo, *hi, mean(n, at), 0.0]);
                 let l = format!("aitnaLum({})", t.name);
                 let v = match n {
-                    TexNode::Smoothstep(..) => format!("aitnaSmooth({l}, {k}, AITNA_HALF({l}))"),
+                    TexNode::Smoothstep(..) => format!("aitnaStep({l}, {k}.x, {k}.y)"),
                     _ => format!("min(max({l}, {k}.x), {k}.y)"),
                 };
                 let w = t.widths.iter().skip(1).fold(
@@ -256,6 +362,8 @@ pub fn lower(channels: &[(&str, &TexNode, Reading)]) -> Option<Lowered> {
     let mut w = Writer::default();
     let mut defines = String::new();
     let mut tail = String::new();
+    let mut outs = Vec::new();
+    w.taps = (channels.iter()).any(|(k, tree, _)| *k != "normal" && bends(tree));
     for (key, out, scalar) in [
         ("base_colour", "base", false),
         ("emission", "glow", false),
@@ -269,12 +377,13 @@ pub fn lower(channels: &[(&str, &TexNode, Reading)]) -> Option<Lowered> {
         let _ = writeln!(defines, "#define AITNA_{}", key.to_uppercase());
         // a raster holds [0, 1], so the shader gives the same range
         let _ = if scalar {
-            writeln!(tail, "  {out} = clamp(aitnaLum({v}), 0.0, 1.0);")
+            writeln!(tail, "  {out} += clamp(aitnaLum({v}), 0.0, 1.0);")
         } else {
-            writeln!(tail, "  {out} = clamp({v}, 0.0, 1.0);")
+            writeln!(tail, "  {out} += clamp({v}, 0.0, 1.0);")
         };
+        outs.push((out, if scalar { "0.0" } else { "vec3(0.0)" }));
     }
-    let surface = std::mem::take(&mut w.body);
+    let surface = w.function(&tail, &outs);
     w.memo.clear();
     let mut height = String::new();
     if let Some((_, tree, at)) = channels.iter().find(|(k, ..)| *k == "normal") {
@@ -283,7 +392,8 @@ pub fn lower(channels: &[(&str, &TexNode, Reading)]) -> Option<Lowered> {
             defines,
             "#define AITNA_NORMAL\nconst float AITNA_RELIEF = {BUMP_RELIEF_M:?};"
         );
-        height = format!("{}  return aitnaLum({v});\n", w.body);
+        // The caller takes the height at five points of the pixel, so one tap serves.
+        height = w.function(&format!("  h += aitnaLum({v});\n"), &[]);
     }
     if w.leaves == 0 || w.leaves > MAX_LEAVES || w.constants.len() > MAX_CONSTANTS {
         return None;
@@ -291,15 +401,18 @@ pub fn lower(channels: &[(&str, &TexNode, Reading)]) -> Option<Lowered> {
     const AT: &str = "vec3 P, vec3 G, vec2 U0, vec2 U1, vec2 U2, vec2 U3";
     let mut glsl = defines;
     let _ = writeln!(glsl, "uniform vec4 aitnaK[{}];", w.constants.len());
-    if !tail.is_empty() {
+    if !outs.is_empty() {
         let _ = write!(
             glsl,
             "void aitnaSurface({AT}, inout vec3 base, inout vec3 glow, inout float rough, \
-             inout float metal) {{\n{surface}{tail}}}\n"
+             inout float metal) {{\n{surface}}}\n"
         );
     }
     if !height.is_empty() {
-        let _ = write!(glsl, "float aitnaHeight({AT}) {{\n{height}}}\n");
+        let _ = write!(
+            glsl,
+            "float aitnaHeight({AT}) {{\n  float h = 0.0;\n{height}  return h;\n}}\n"
+        );
     }
     Some(Lowered {
         glsl,
@@ -378,9 +491,15 @@ mod tests {
             ],
         );
         let (red, grey) = (json!([0.6, 0.1, 0.05]), json!([0.4, 0.4, 0.42]));
+        // the livery of `night_runner`: two cuts of one field, 0.02 apart, with a colour
+        // between them that covers almost no area
+        let cut = |lo: f64| op("smoothstep", &[dots.clone(), json!(lo), json!(lo + 0.02)]);
+        let body = op("mix", &[red.clone(), json!([0.0, 1.0, 1.0]), cut(0.4)]);
+        let livery = op("mix", &[body, json!([0.02, 0.01, 0.03]), cut(0.42)]);
         for (name, v) in [
             ("mix", op("mix", &[red.clone(), grey.clone(), mask.clone()])),
             ("mix leaves", op("mix", &[red, dots, noise.clone()])),
+            ("livery", livery),
             ("mul", op("mul", &[wave.clone(), mask.clone()])),
             ("add", blend.clone()),
             ("sub", op("sub", &[json!(0.9), mask])),
@@ -490,7 +609,8 @@ mod tests {
     /// The constants of `pattern.glsl` that a cell kernel fades to.
     #[test]
     fn the_glsl_means_are_the_means_of_the_kernels() {
-        for (pattern, tile, solid) in [("voronoi", 0.4294, 0.5209), ("dots", 0.2853, 0.1118)] {
+        for (pattern, means) in [("voronoi", VORONOI_MEAN), ("dots", DOTS_MEAN)] {
+            let (tile, solid): (f64, f64) = (means.0.parse().unwrap(), means.1.parse().unwrap());
             let def = leaf(
                 pattern,
                 json!({"pitch": 1.0, "colours": [[0, 0, 0], [1, 1, 1]]}),
@@ -555,6 +675,16 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(low.glsl.matches("aitnaNoise(").count(), 1, "{}", low.glsl);
+    }
+
+    /// A factor 0 turns a leaf off, and the shader then does not evaluate it.
+    #[test]
+    fn a_leaf_with_the_factor_zero_costs_nothing() {
+        let part = |k: f64, p: &str| op("mul", &[json!(k), leaf(p, json!({"pitch": 0.05}))]);
+        let sum = op("add", &[part(0.0, "voronoi"), part(1.0, "wave")]);
+        let node = node_from_value(&sum, None).unwrap();
+        let low = lower(&[("base_colour", &node, Reading::Solid)]).unwrap();
+        assert!(!low.glsl.contains("aitnaVoronoi(") && low.glsl.contains("aitnaWave("));
     }
 
     /// What has no shader form is `None`, so the caller bakes it.

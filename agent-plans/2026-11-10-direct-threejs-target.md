@@ -229,7 +229,8 @@ This plan seeks a fast, testable path to direct Three.js today while preserving 
 **The definition stays in Rust.** `texbake.rs` defines each kernel, and `pattern.glsl` is its twin.
 A Rust test writes the values of `texbake` at fixed points to `ide/test/shader/kernels.json`, and a
 browser test evaluates the GLSL at the same points. The tolerance is 0.25/255 in linear RGB. The
-largest difference over 46 cases is 2.6e-4.
+largest difference over 48 cases is 1.1e-4. A second gate compares a pixel with the mean of 256 exact
+samples inside it.
 
 **No picture is a guess.** These take the bake of the GLB writer: an image leaf, a decal, a flow
 trace, a tree that the export reports (`W-TEX-UNITS`, `W-TEX-SPACE`, `W-TEX-TREE`), more than 12
@@ -253,7 +254,9 @@ quality, on 2f7a688a:
 | edit one `pitch:` of `night_runner` | 5.8 s | 0.8 s |
 | edit one gear of `planetary_gearbox` | 3.0 s | 0.2 s |
 
-The first frame of a rest build (no texture) is not faster: the GLB assembly was never the cost.
+The first frame is not always faster. The GLB viewport shows a small design with no texture first (0.2 s
+for `pattern_coupons`, full quality after 7 to 9 s), and the direct viewport waits for its shaders (0.6 to
+0.8 s, and that is the full quality).
 Not measured: a phone, a real GPU, the shader compile time of a Windows driver (ANGLE on Direct3D).
 
 **Open, for a ruling:**
