@@ -31,7 +31,8 @@ thread_local! {
 const EMPTY: u64 = 0xcbf2_9ce4_8422_2325;
 
 /// Run `f` and return `lanes + 1` signatures beside its result: one for each lane
-/// ([`lane`]), and then the one of everything outside the lanes.
+/// ([`lane`]), and then the one of everything outside the lanes. With lanes, a memo
+/// answers outside them ([`recording`]), so the last signature is then not complete.
 pub fn record<T>(lanes: usize, f: impl FnOnce() -> T) -> (T, Vec<u64>) {
     struct Restore(Option<Recorder>);
     impl Drop for Restore {
@@ -47,9 +48,11 @@ pub fn record<T>(lanes: usize, f: impl FnOnce() -> T) -> (T, Vec<u64>) {
     (out, signatures)
 }
 
-/// Is [`record`] active? A memo must not answer then: its answer makes no notes.
+/// Does somebody read the notes that come now? A memo must not answer then: its answer
+/// makes no notes. Where [`record`] has lanes, nobody reads a note outside them. That is
+/// the geometry of the shape, and without its memo it can take four times as long.
 pub fn recording() -> bool {
-    RECORDER.with(|r| r.borrow().is_some())
+    RECORDER.with(|r| r.borrow().as_ref().is_some_and(|r| r.home == 0 || r.lane != r.home))
 }
 
 /// Send the notes that follow to lane `k`, or to no lane.
@@ -94,5 +97,18 @@ mod tests {
         assert_ne!(s[0], s[2]);
         assert!(s[3] != s[0] && s[3] != EMPTY, "the note outside the lanes");
         assert!(!recording());
+    }
+
+    /// The geometry of a shape is outside the lanes, and it needs its memo.
+    #[test]
+    fn a_memo_answers_outside_the_lanes() {
+        record(2, || {
+            assert!(!recording());
+            lane(Some(1));
+            assert!(recording());
+            lane(None);
+            assert!(!recording());
+        });
+        record(0, || assert!(recording(), "with no lanes the notes are the signature"));
     }
 }

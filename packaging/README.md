@@ -25,6 +25,16 @@ lose a part writes no file, returns a nonzero status, and names each lost part
 with its line and the reason. `--allow-partial` writes the other parts, and
 reports each lost one as a warning. A part that denotes `∅`, because a parameter
 turns it off, is not lost.
+
+An export also stops when an image that the model uses does not load: the file
+is missing or damaged, or it is not a PNG or a JPEG. The command lists each such
+image with the reason and the parts and channels that use it. It returns a
+non-zero exit code, and it leaves an existing output file as it is. `--force`
+exports without these images: the magenta missing-texture marker is in their
+place, a `normal:` channel is left out, and the command prints a large warning.
+Each option covers its own fault: `--force` does not permit a lost part or an
+`E-` code, and `--allow-partial` does not permit a broken image. The `--json` review holds the list as `failed_images`.
+
 The browser WASM entry keeps its existing signature and virtual-workspace
 confinement. The native CLI resolves relative image files from the source
 file's directory instead of the shell's current working directory.
