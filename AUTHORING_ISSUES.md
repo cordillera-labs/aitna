@@ -5660,3 +5660,89 @@ circle into the angle, so its curve is a piece of an ellipse. The spec says "an 
 **Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
 the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
 the arc at 90° only.
+
+---
+
+## AF-239 — `smoothmin` tests its first operand only
+
+**Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, waits on ruling 4 of `agent-plans/2026-12-29-field-sort-rulings.md`.**
+
+```
+part a = smoothmin(sphere(1) |> scale((1, 1, 2)), sphere(1), k: 0.2)   # E-CAP
+part b = smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)   # accepted, and both kernels build it
+part c = smoothmin(sphere(1), quad(1, 1), k: 0.2)                      # accepted, and a flat shape has no inside
+```
+
+`checker.py` (`h == "smoothmin"`) and its twin in `sem.rs` infer `b` and never read its type. The
+rounded `weld` tests each operand.
+
+**Proposed fix.** Ask for a `Solid` on each operand, and ask for no capability. The kernels measure the
+distance to the mesh of the operand, so `Field` protects nothing.
+
+---
+
+## AF-244 — `smoothmin(a, b, k: 0)` blends by 0.05
+
+**Kind:** wrong geometry, silent, both kernels · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, waits on a ruling.** `spec/aitna_equational_rewrites.md` (Family 6) says that
+`smooth(a, b, 0) = union(a, b)` is exact. The evaluator reads `named(n, "k", 0.05) or 0.05`, and `0` is
+false in Python, so it takes the default. `eval.rs::smin_k` copies that on purpose, and
+`smoothmin_probe.aitna` pins it. So a parameter that goes to 0 gives a jump: the bulge gets smaller, and
+at 0 it is back at 0.05.
+
+**Proposed fix.** `k: 0` is the union in both evaluators. One corpus part changes, `zero_k`.
+
+---
+
+## AF-245 — a cut moves a `scale:` pattern on the part that stays
+
+**Kind:** surprising, by the letter of the spec · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Op-sem §3.8 reads `scale: s` as `s` repeats across the bounding box of the
+final part. So a cut at one end changes the box, and the grain moves on the other end. `pitch:` reads
+metres and does not move. The law CUT of `generative_field_laws.py` shows the two cases.
+
+**Proposed fix.** Say in the cheatsheet: use `pitch:` for a grain that must survive a cut. A box taken
+before the booleans is the other way, and it moves goldens.
+
+---
+
+## AF-246 — `mesh(s)` and `field(s)` pass the checkers, and no kernel builds them
+
+**Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, waits on ruling 4 of `agent-plans/2026-12-29-field-sort-rulings.md`.**
+`part p = field(sphere(1))` is clean in both checkers. Both kernels stop with
+`unsupported head 'field'`, and the export writes no file. The cheatsheet lists both words. The
+generator did not see it, because `fuzz.COVERAGE_EXCLUDED` holds the two words.
+
+**Proposed fix.** Retire both words with the capability `Field`, or give them `E-UNBUILT`, as
+`superfrustum` has.
+
+---
+
+## AF-247 — an animated size passes the checker when the argument has a name
+
+**Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, untriaged.**
+
+```
+a = shape {
+  param g: distance in 0.1..0.2 = 0.1
+  part p = cube(size: g)              # accepted. `cube(g)` is E-ANIM
+  animate g over 0.1..0.2 once
+}
+```
+
+`checker.py::_first_geom_use` reads the POSITIONAL arguments of a list of heads, and three
+labels. So a name changes the result. The same hole holds `extrude(height: g)`, `sphere(radius: g)`,
+`box(max: …)`, `bevel(g)`, `offset(g)`, `shell(thickness: g)`, `thicken(thickness: g)`,
+`weld(…, fillet: g)`, `smoothmin(…, k: g)`, `radial(radius: g)` and `linear(offset: …)`. The export
+warns with `W-ANIM-GEOM` and writes one fixed size.
+
+**Proposed fix.** Read each argument of `vocab.SIGNATURES` for each head that is not a rigid
+transform, by name and by position. Count the corpus files that become red before the change.

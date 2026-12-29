@@ -300,6 +300,10 @@ A comparison of the kernels cannot find a defect that both have, so
 - **Built model** (`generative_mesh_laws.py`, Rust only). After each operator that has a
   selector, a direction or a side, a motion, a mirror and a scale of the result move the
   geometry and the paint, and the operator did something.
+- **Fields** (`generative_field_laws.py`). `∪`, `∩` and `∖` are `min` and `max` of the exact
+  distances, a blend contains the union, and the textures obey the laws of a ring in both
+  kernels. After a change to a boolean, a blend, an `offset` or a `weld` in `realize.py`, run the
+  solid laws on Blender by hand: `blender -b -P aitna/bpy/test_field_laws.py`.
 
 `KNOWN` in that file lists the laws that do not hold yet, each with its issue. An entry
 that holds again is red.

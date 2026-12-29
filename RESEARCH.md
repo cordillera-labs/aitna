@@ -7202,3 +7202,16 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
+
+---
+
+## The bulge of `smoothmin` is `k/5`, not `k/4`, and its field is not a distance (2026-12-29)
+
+The kernels multiply the polynomial blend `h²k/4` by a gate, `clamp(1 − min/k, 0, 1)`. The gate came with
+the node graph of Blender. It is 1 inside both operands, so it looks harmless, and it is not: the
+surface lies OUTSIDE both operands, where the gate is below 1. On the plane where the two distances are
+equal, the surface is at `k/5` and not at `k/4`.
+
+The gate also makes the slope of the blended field `1 + h²/4`, at most 5/4. A program that steps along
+a ray by the value of the field passes through the surface. Without the gate the slope is at most 1.
+`generative_field_laws.py` (FORMULA) is red for each of the two kernels when the gate leaves the formula.

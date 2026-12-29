@@ -102,7 +102,7 @@ Argument order is fixed (`cyl(radius, height)`, `cone(radius_base, height)`, `bo
 every size has a full-word name that also works: `quad(width: 1, height: 0.6)`, `|> extrude(height: 0.3)`,
 `|> thicken(thickness: 0.02)`, `|> shell(thickness: 0.04)`, `|> offset(distance: 0.02)`, `|> revolve(angle: tau)`.
 Give a size by position or by name, never both. **An argument that a call does not know is E-ARG, never
-ignored**, and the message gives the legal names. **`cube(s)` / `cube(w,d,h)` is CENTRED on the origin** (spans
+ignored**, and the message gives the legal names. **`cube(s)` / `cube((w,d,h))` is CENTRED on the origin** (spans
 ±w/2,±d/2,±h/2) — like `cyl`/`cone`/`prism`/`sphere`, and UNLIKE `box` (two explicit
 corners). So a part's local origin is its geometric centre; to seat a face flush on a
 mount, model it with `box((…,0), (…,t))` so its back sits at the origin instead. The round

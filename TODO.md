@@ -259,6 +259,14 @@ The sort and its laws: [agent-plans/2026-12-29-field-sort.md](agent-plans/2026-1
 What each present feature denotes, and what does not fit:
 [agent-plans/2026-12-29-core-enumeration.md](agent-plans/2026-12-29-core-enumeration.md).
 
+**The field sort, steps 1 to 3 of its §6, are done on `feat/field-sort-foundation` (2026-12-29):** the
+draft judgments and the core terms
+([agent-plans/2026-12-29-field-sort-judgments.md](agent-plans/2026-12-29-field-sort-judgments.md)),
+the laws (`grammar_freeze/generative_field_laws.py`), and one evaluator for the textures. **Next: the
+user rules on the four questions of**
+[agent-plans/2026-12-29-field-sort-rulings.md](agent-plans/2026-12-29-field-sort-rulings.md). Step 4,
+the solid side, waits for them. Defects that the laws found: AF-239, AF-244 to AF-247.
+
 Step 1 must obey §4 of the plan: a symmetric blend of `n` pieces, and a true distance for
 each primitive. Do not build a fast version of the present order-dependent blend.
 
