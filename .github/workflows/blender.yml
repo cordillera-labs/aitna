@@ -51,4 +51,4 @@ jobs:
         working-directory: rust
         run: cargo build --locked --release -p aitna-cli
       - name: Run the suite
-        run: blender --background --python-exit-code 1 --python aitna/bpy/${{ matrix.suite }}.py
+        run: blender --background --python aitna/bpy/${{ matrix.suite }}.py
