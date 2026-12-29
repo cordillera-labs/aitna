@@ -7238,3 +7238,13 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
+
+## A point inside a straight edge has a corner of rounding noise, and a mitre divides by it (2026-12-29)
+
+A plane that cuts a curved solid crosses facets, and it leaves a point in the middle of a straight edge of a
+facet. The two directions at that point are opposite, up to the rounding of the kernel.
+`bevel.rs::corner_points` moves a corner by `(â + b̂)·w / s`: both the sum and the sine `s` are then
+rounding, and their ratio has any size and any direction. `bevel(sphere(1) ∩ box((-0.2, -2, 0.3), (0.2, 0,
+0.9)), radius: 0.01)` got a spike of 34 mm, and a lofted block one of 0.6 m. No review code saw it. A corner
+whose sine is below `STRAIGHT` (1e-3) takes the straight inset. `bevel_cuts.rs` holds the law: a cut at the
+edges of a convex solid stays inside the solid.
