@@ -6549,6 +6549,26 @@ PR #41 found the defect. It existed before #41.
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
 
+## The JSON form of `geo` costs little, except in a model with much evaluation (2026-12-29)
+
+`PartNode::geo` is a `serde_json::Value`, and `realize_part_in` decodes it to a `Geo`. This
+looks like a large cost. A count of instructions (callgrind, native, tree `13899520`) says
+that it is not, for two of three models. "JSON" is the own cost of the functions of serde
+and of `Value`; the memory that they allocate counts under "memory".
+
+| Model | Command | JSON | Memory | Mesh kernel | Exact numbers |
+|---|---|---|---|---|---|
+| `hexapod` | `review` | 1 % | 34 % | 42 % | 0 % |
+| `night_runner` | `review` | 1 % | 39 % | 35 % | 2 % |
+| `speedway`, an early draft | `export glb` | 13 % | 39 % | 2 % | 19 % |
+
+- **A decode that borrows the `Value` gave no gain that we could measure.**
+  `Geo::deserialize(v)` in place of `from_value(v.clone())` gave the same bytes and the same
+  time on the speedway of `9b19ff72`, so the change was dropped.
+- **The clip bake is the larger cost there.** `anim::bake_clip_shared` takes 40 % of the
+  instructions of that speedway export, because it evaluates the shapes again. A compile of
+  the joints without the shapes removes that work and a part of the JSON cost with it.
+
 ## `wasm-opt -Oz` makes the first frame slower (2026-12-29)
 
 `build-wasm.sh` ran `wasm-opt -Oz`. The module without `wasm-opt` is faster, and `-O1` is
