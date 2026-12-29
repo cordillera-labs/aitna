@@ -91,9 +91,12 @@ function coreClient(onCrash) {
  * built cell can report again, with a new bitmap, when the shared framing
  * moves. Answers `{ done, cancel }`; `done` never rejects and resolves to
  * `{ cancelled, firstMs, totalMs }`.
+ *
+ * The history draws its pictures with this engine too. There a cell has a `job` of its own,
+ * `each` gives each cell its own camera, and `rules: false` leaves the `where` rules alone.
  */
 export function buildSheet({ cells, job, direction, width, height, timeoutMs, direct = false,
-                             shaders = true,
+                             shaders = true, each = false, rules = true,
                              workers = poolSize(), onCell }) {
   const started = performance.now();
   const queue = [...cells];
@@ -139,7 +142,7 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
     else if (data.op === "fatal") fatal(data.error);
     else if (data.op === "done") end(false);
   };
-  painter.postMessage({ op: "init", width, height, direction });
+  painter.postMessage({ op: "init", width, height, direction, each });
 
   // Check the cell's values as source defaults. Answers a final state, or `{}`.
   async function judge(client, cell, deadline) {
@@ -172,11 +175,11 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
         client = mine;
         pool.add(mine);
       }
-      const { target, shape, ...module } = job;
+      const { target, shape, ...module } = cell.job || job;
       const deadline = performance.now() + timeoutMs;
       gen++;
       const notes = [];
-      const judged = await judge(client, cell, deadline);
+      const judged = rules ? await judge(client, cell, deadline) : {};
       if (over) return;
       if (judged.state) { close(cell.index, judged); continue; }
       if (judged.note) notes.push(judged.note);

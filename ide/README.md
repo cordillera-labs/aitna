@@ -286,6 +286,50 @@ The agent has the same sheet: `sample_sheet` builds it in the tab and answers on
 image and one text row for each cell. `set_params` sets preview values. Neither
 tool edits the source or moves a parameter that the user locked.
 
+## The history
+
+The **History** tab shows every version of the open design as a tree of pictures. A click
+shows a version in the viewport and changes nothing. **Continue from here** goes to it, and
+the next edit makes a new branch there. No version is ever changed or deleted by an edit.
+`Ctrl+Z` stays the undo of the text.
+
+A version holds the program, the imported workspace files, the values of the sliders, who
+made it, a label and a time. A camera, a selection and a joint pose are not part of it.
+
+**What makes a version.** One action makes one version, and only when its program compiles.
+`src/history/recorder.js` holds the rule. `touch(kind, key)` in `main.js` reports each action.
+
+| Action | When the version is made |
+|---|---|
+| typing, text undo and redo, a quick fix, a drag on a number | 1.5 s after the last edit, with the pointer up |
+| a slider, a field or a choice of the Variants tab | 0.6 s after the last change of that slider, with the pointer up |
+| randomize, reset, a cell of the sheet, LOCK IN | at once; a slider that waits is a version before it |
+| the gizmo, a nudge, a paint, a rewrite | at once; a name and its paint are one version |
+| one request to the agent of the panel | at the end of the request, with all its edits |
+| a tool call of an outside agent (WebMCP) | after 8 s without a call, or when a person edits |
+| a new design, a file that a person opens | the first version, or a version when the file replaces a design |
+| a first look at an old design or an example | the first version, before any edit |
+| a text that another tab wrote | when this browser opens the design again |
+
+- **A program with an error** makes no version. The workspace keeps its text. When a person
+  continues from another version, the text stays beside the version that it came from, and
+  **Bring back the unfinished text** returns it.
+- **An example** opens as it was made. Its versions go on in the user's own copy.
+- **A shared design** keeps its versions in the tab until "save a copy".
+- **Deleting a design** deletes its history too, and the question says so.
+- **Two tabs** on one design make two branches. Each version names its own parent.
+- **Full storage**: the panel says so. The new versions stay in the tab, and the next write
+  stores them. The editor drops its pictures first.
+- **Export → with history** writes one file, and **open** reads it as a new design. The
+  contract of that file is [HISTORY_FORMAT.md](HISTORY_FORMAT.md).
+
+From the keyboard: the arrow keys move, `Enter` looks, `Esc` goes back, `S` stars, `N`
+names, `A` archives, and `C` compares.
+
+The pictures come from the engine of the variation sheet, with one build worker. The editor
+draws them only for cards near the screen, when no edit and no build runs, and it stops
+at the first edit. They are a cache of at most 40 MB.
+
 ## Export
 
 `export glb` builds the current design through the SAME browser realizer the
@@ -430,6 +474,11 @@ whole run. A newer build stops a review that still runs.
 - `src/sheet/` — the variation sheet: `sampler.js` (pure: a seed to values),
   `engine.js` (the workers), `render-worker.js` (the images), `panel.js` (the view)
   and `agent.js` (the agent's tools).
+- `src/history/` — the history. Pure, with no DOM and no storage: `changes.js` (labels and
+  differences), `tree.js` (walks and places), `recorder.js` (what makes a version) and
+  `file.js` (the file). `history.js` is the API that each view reads, over the one-function
+  storage interface of `store.js`. `panel.js`, `compare.js` and `pictures.js` are the views.
+  The cases of the pure modules are JSON files in `test/fixtures/history/`.
 - `src/workspace.js` — the browser-storage seam for designs.
 - `src/share.js` — share-by-URL encode/decode (deflate-raw + base64url); plain
   JS over Web Streams, so it runs unchanged under node

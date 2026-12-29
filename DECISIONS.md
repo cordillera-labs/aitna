@@ -6222,3 +6222,19 @@ the checker accepts the word and the build refuses it, so no working program los
 
 The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
 texture that size, also a plain one.
+
+### The IDE keeps every version of a design, and one action is one version (2026-12-29)
+
+`ide/src/history/` records a tree. A version is a complete state and never changes: the program,
+its imported workspace files and the slider values. WHY complete states, and not differences:
+each version stands alone, so a damaged one costs no other, and equal texts are stored once.
+
+- **An action makes a version, not a keystroke**, and only when the program compiles. A tree
+  with a card for each keystroke or each error has no use as a map of ideas.
+- **A look is not a move.** The viewport shows another version read-only until the user chooses
+  "Continue from here". A second state that a person can edit would need a rule for conflicts.
+- **The versions name their own parents, and the current version belongs to a tab.** Two tabs, and
+  later two agents, therefore write without a lock and lose nothing.
+- **The rules are pure modules with JSON cases, over a storage interface of one function.** Another
+  host of the editor brings its own storage and runs the same cases.
+- **The file is a contract**: `ide/HISTORY_FORMAT.md`.

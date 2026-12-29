@@ -1,0 +1,494 @@
+{
+ "about": "Events in order with a clock that only `wait` moves, and the versions that follow: [state, kind, by].",
+ "cases": [
+  {
+   "name": "a typing pause is one version, not each compile",
+   "events": [
+    {
+     "do": "touch",
+     "kind": "type",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "wait",
+     "ms": 400
+    },
+    {
+     "do": "touch",
+     "kind": "type",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "b"
+    },
+    {
+     "do": "wait",
+     "ms": 1500
+    }
+   ],
+   "versions": [
+    [
+     "b",
+     "type",
+     "human"
+    ]
+   ]
+  },
+  {
+   "name": "a program with an error makes no version",
+   "events": [
+    {
+     "do": "touch",
+     "kind": "type",
+     "key": ""
+    },
+    {
+     "do": "refused"
+    },
+    {
+     "do": "wait",
+     "ms": 5000
+    }
+   ],
+   "versions": []
+  },
+  {
+   "name": "the last text that compiled is kept when an error follows it",
+   "events": [
+    {
+     "do": "touch",
+     "kind": "type",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "wait",
+     "ms": 500
+    },
+    {
+     "do": "touch",
+     "kind": "type",
+     "key": ""
+    },
+    {
+     "do": "refused"
+    },
+    {
+     "do": "wait",
+     "ms": 1500
+    }
+   ],
+   "versions": [
+    [
+     "a",
+     "type",
+     "human"
+    ]
+   ]
+  },
+  {
+   "name": "a slider makes one version after the hand lets go",
+   "events": [
+    {
+     "do": "hold",
+     "on": true
+    },
+    {
+     "do": "touch",
+     "kind": "slider",
+     "key": "bulge"
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "wait",
+     "ms": 3000
+    },
+    {
+     "do": "touch",
+     "kind": "slider",
+     "key": "bulge"
+    },
+    {
+     "do": "compiled",
+     "state": "b"
+    },
+    {
+     "do": "wait",
+     "ms": 900
+    },
+    {
+     "do": "hold",
+     "on": false
+    },
+    {
+     "do": "wait",
+     "ms": 600
+    }
+   ],
+   "versions": [
+    [
+     "b",
+     "slider",
+     "human"
+    ]
+   ]
+  },
+  {
+   "name": "two sliders are two versions",
+   "events": [
+    {
+     "do": "touch",
+     "kind": "slider",
+     "key": "bulge"
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "wait",
+     "ms": 100
+    },
+    {
+     "do": "touch",
+     "kind": "slider",
+     "key": "ribs"
+    },
+    {
+     "do": "compiled",
+     "state": "b"
+    },
+    {
+     "do": "wait",
+     "ms": 600
+    }
+   ],
+   "versions": [
+    [
+     "a",
+     "slider",
+     "human"
+    ],
+    [
+     "b",
+     "slider",
+     "human"
+    ]
+   ]
+  },
+  {
+   "name": "randomize is a version at once, and each one counts",
+   "events": [
+    {
+     "do": "touch",
+     "kind": "random",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "touch",
+     "kind": "random",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "b"
+    }
+   ],
+   "versions": [
+    [
+     "a",
+     "random",
+     "sampler"
+    ],
+    [
+     "b",
+     "random",
+     "sampler"
+    ]
+   ]
+  },
+  {
+   "name": "LOCK IN after a slider keeps both",
+   "events": [
+    {
+     "do": "touch",
+     "kind": "slider",
+     "key": "bulge"
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "touch",
+     "kind": "lock-in",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "b"
+    }
+   ],
+   "versions": [
+    [
+     "a",
+     "slider",
+     "human"
+    ],
+    [
+     "b",
+     "lock-in",
+     "human"
+    ]
+   ]
+  },
+  {
+   "name": "a request to an agent is one version",
+   "events": [
+    {
+     "do": "touch",
+     "kind": "type",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "begin",
+     "kind": "agent"
+    },
+    {
+     "do": "touch",
+     "kind": "edit",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "b"
+    },
+    {
+     "do": "touch",
+     "kind": "slider",
+     "key": "ribs"
+    },
+    {
+     "do": "compiled",
+     "state": "c"
+    },
+    {
+     "do": "wait",
+     "ms": 9000
+    },
+    {
+     "do": "end"
+    }
+   ],
+   "versions": [
+    [
+     "a",
+     "type",
+     "human"
+    ],
+    [
+     "c",
+     "agent",
+     "agent"
+    ]
+   ]
+  },
+  {
+   "name": "an agent that ends on an error keeps its last good program",
+   "events": [
+    {
+     "do": "begin",
+     "kind": "agent"
+    },
+    {
+     "do": "touch",
+     "kind": "edit",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "touch",
+     "kind": "edit",
+     "key": ""
+    },
+    {
+     "do": "refused"
+    },
+    {
+     "do": "end"
+    }
+   ],
+   "versions": [
+    [
+     "a",
+     "agent",
+     "agent"
+    ]
+   ]
+  },
+  {
+   "name": "an agent that changes nothing makes nothing",
+   "events": [
+    {
+     "do": "begin",
+     "kind": "agent"
+    },
+    {
+     "do": "end"
+    },
+    {
+     "do": "wait",
+     "ms": 5000
+    }
+   ],
+   "versions": []
+  },
+  {
+   "name": "an outside agent has no end, so a silence ends its version",
+   "events": [
+    {
+     "do": "begin",
+     "kind": "agent",
+     "idle": 8000
+    },
+    {
+     "do": "touch",
+     "kind": "edit",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "end"
+    },
+    {
+     "do": "wait",
+     "ms": 2000
+    },
+    {
+     "do": "begin",
+     "kind": "agent",
+     "idle": 8000
+    },
+    {
+     "do": "touch",
+     "kind": "edit",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "b"
+    },
+    {
+     "do": "end"
+    },
+    {
+     "do": "wait",
+     "ms": 8000
+    }
+   ],
+   "versions": [
+    [
+     "b",
+     "agent",
+     "agent"
+    ]
+   ]
+  },
+  {
+   "name": "a person who starts to type ends the version of an outside agent",
+   "events": [
+    {
+     "do": "begin",
+     "kind": "agent",
+     "idle": 8000
+    },
+    {
+     "do": "touch",
+     "kind": "edit",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "end"
+    },
+    {
+     "do": "touch",
+     "kind": "type",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "b"
+    },
+    {
+     "do": "wait",
+     "ms": 1500
+    }
+   ],
+   "versions": [
+    [
+     "a",
+     "agent",
+     "agent"
+    ],
+    [
+     "b",
+     "type",
+     "human"
+    ]
+   ]
+  },
+  {
+   "name": "flush makes the version that waits",
+   "events": [
+    {
+     "do": "touch",
+     "kind": "type",
+     "key": ""
+    },
+    {
+     "do": "compiled",
+     "state": "a"
+    },
+    {
+     "do": "flush"
+    }
+   ],
+   "versions": [
+    [
+     "a",
+     "type",
+     "human"
+    ]
+   ]
+  }
+ ]
+}

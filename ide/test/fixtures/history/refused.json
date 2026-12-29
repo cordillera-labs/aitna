@@ -1,0 +1,480 @@
+{
+ "about": "Files that a reader must refuse as a whole, and a part of the reason.",
+ "cases": [
+  {
+   "name": "another format",
+   "file": {
+    "format": "x",
+    "version": 1,
+    "name": "cup.aitna",
+    "current": "v3",
+    "texts": {
+     "t1": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+     "t2": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  part handle = torus(0.3, 0.05)\n  finish body with:steel\n}\n"
+    },
+    "versions": [
+     {
+      "id": "v1",
+      "parents": [],
+      "source": "t1",
+      "files": {},
+      "params": {},
+      "by": "human",
+      "kind": "new",
+      "label": "a new design",
+      "at": 1798000000000
+     },
+     {
+      "id": "v2",
+      "parents": [
+       "v1"
+      ],
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.8
+      },
+      "by": "sampler",
+      "kind": "random",
+      "label": "random: bulge 0.8",
+      "at": 1798000001000,
+      "star": true,
+      "name": "the round one",
+      "score": 7
+     },
+     {
+      "id": "v3",
+      "parents": [
+       "v1"
+      ],
+      "source": "t2",
+      "files": {},
+      "params": {},
+      "by": "agent",
+      "kind": "agent",
+      "label": "added a part: handle",
+      "at": 1798000002000
+     }
+    ],
+    "unfinished": [
+     {
+      "id": "v2",
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.9
+      }
+     }
+    ]
+   },
+   "error": "not an Aitna history file"
+  },
+  {
+   "name": "a newer format",
+   "file": {
+    "format": "aitna-history",
+    "version": 2,
+    "name": "cup.aitna",
+    "current": "v3",
+    "texts": {
+     "t1": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+     "t2": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  part handle = torus(0.3, 0.05)\n  finish body with:steel\n}\n"
+    },
+    "versions": [
+     {
+      "id": "v1",
+      "parents": [],
+      "source": "t1",
+      "files": {},
+      "params": {},
+      "by": "human",
+      "kind": "new",
+      "label": "a new design",
+      "at": 1798000000000
+     },
+     {
+      "id": "v2",
+      "parents": [
+       "v1"
+      ],
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.8
+      },
+      "by": "sampler",
+      "kind": "random",
+      "label": "random: bulge 0.8",
+      "at": 1798000001000,
+      "star": true,
+      "name": "the round one",
+      "score": 7
+     },
+     {
+      "id": "v3",
+      "parents": [
+       "v1"
+      ],
+      "source": "t2",
+      "files": {},
+      "params": {},
+      "by": "agent",
+      "kind": "agent",
+      "label": "added a part: handle",
+      "at": 1798000002000
+     }
+    ],
+    "unfinished": [
+     {
+      "id": "v2",
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.9
+      }
+     }
+    ]
+   },
+   "error": "newer editor"
+  },
+  {
+   "name": "a missing text",
+   "file": {
+    "format": "aitna-history",
+    "version": 1,
+    "name": "cup.aitna",
+    "current": "v3",
+    "texts": {
+     "t1": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n"
+    },
+    "versions": [
+     {
+      "id": "v1",
+      "parents": [],
+      "source": "t1",
+      "files": {},
+      "params": {},
+      "by": "human",
+      "kind": "new",
+      "label": "a new design",
+      "at": 1798000000000
+     },
+     {
+      "id": "v2",
+      "parents": [
+       "v1"
+      ],
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.8
+      },
+      "by": "sampler",
+      "kind": "random",
+      "label": "random: bulge 0.8",
+      "at": 1798000001000,
+      "star": true,
+      "name": "the round one",
+      "score": 7
+     },
+     {
+      "id": "v3",
+      "parents": [
+       "v1"
+      ],
+      "source": "t2",
+      "files": {},
+      "params": {},
+      "by": "agent",
+      "kind": "agent",
+      "label": "added a part: handle",
+      "at": 1798000002000
+     }
+    ],
+    "unfinished": [
+     {
+      "id": "v2",
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.9
+      }
+     }
+    ]
+   },
+   "error": "names a text"
+  },
+  {
+   "name": "a child before its parent",
+   "file": {
+    "format": "aitna-history",
+    "version": 1,
+    "name": "cup.aitna",
+    "current": "v3",
+    "texts": {
+     "t1": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+     "t2": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  part handle = torus(0.3, 0.05)\n  finish body with:steel\n}\n"
+    },
+    "versions": [
+     {
+      "id": "v3",
+      "parents": [
+       "v1"
+      ],
+      "source": "t2",
+      "files": {},
+      "params": {},
+      "by": "agent",
+      "kind": "agent",
+      "label": "added a part: handle",
+      "at": 1798000002000
+     },
+     {
+      "id": "v2",
+      "parents": [
+       "v1"
+      ],
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.8
+      },
+      "by": "sampler",
+      "kind": "random",
+      "label": "random: bulge 0.8",
+      "at": 1798000001000,
+      "star": true,
+      "name": "the round one",
+      "score": 7
+     },
+     {
+      "id": "v1",
+      "parents": [],
+      "source": "t1",
+      "files": {},
+      "params": {},
+      "by": "human",
+      "kind": "new",
+      "label": "a new design",
+      "at": 1798000000000
+     }
+    ],
+    "unfinished": [
+     {
+      "id": "v2",
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.9
+      }
+     }
+    ]
+   },
+   "error": "does not come before"
+  },
+  {
+   "name": "two versions with one id",
+   "file": {
+    "format": "aitna-history",
+    "version": 1,
+    "name": "cup.aitna",
+    "current": "v3",
+    "texts": {
+     "t1": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+     "t2": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  part handle = torus(0.3, 0.05)\n  finish body with:steel\n}\n"
+    },
+    "versions": [
+     {
+      "id": "v1",
+      "parents": [],
+      "source": "t1",
+      "files": {},
+      "params": {},
+      "by": "human",
+      "kind": "new",
+      "label": "a new design",
+      "at": 1798000000000
+     },
+     {
+      "id": "v2",
+      "parents": [
+       "v1"
+      ],
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.8
+      },
+      "by": "sampler",
+      "kind": "random",
+      "label": "random: bulge 0.8",
+      "at": 1798000001000,
+      "star": true,
+      "name": "the round one",
+      "score": 7
+     },
+     {
+      "id": "v2",
+      "parents": [
+       "v1"
+      ],
+      "source": "t2",
+      "files": {},
+      "params": {},
+      "by": "agent",
+      "kind": "agent",
+      "label": "added a part: handle",
+      "at": 1798000002000
+     }
+    ],
+    "unfinished": [
+     {
+      "id": "v2",
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.9
+      }
+     }
+    ]
+   },
+   "error": "id of another version"
+  },
+  {
+   "name": "no current version",
+   "file": {
+    "format": "aitna-history",
+    "version": 1,
+    "name": "cup.aitna",
+    "current": "v9",
+    "texts": {
+     "t1": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+     "t2": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  part handle = torus(0.3, 0.05)\n  finish body with:steel\n}\n"
+    },
+    "versions": [
+     {
+      "id": "v1",
+      "parents": [],
+      "source": "t1",
+      "files": {},
+      "params": {},
+      "by": "human",
+      "kind": "new",
+      "label": "a new design",
+      "at": 1798000000000
+     },
+     {
+      "id": "v2",
+      "parents": [
+       "v1"
+      ],
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.8
+      },
+      "by": "sampler",
+      "kind": "random",
+      "label": "random: bulge 0.8",
+      "at": 1798000001000,
+      "star": true,
+      "name": "the round one",
+      "score": 7
+     },
+     {
+      "id": "v3",
+      "parents": [
+       "v1"
+      ],
+      "source": "t2",
+      "files": {},
+      "params": {},
+      "by": "agent",
+      "kind": "agent",
+      "label": "added a part: handle",
+      "at": 1798000002000
+     }
+    ],
+    "unfinished": [
+     {
+      "id": "v2",
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.9
+      }
+     }
+    ]
+   },
+   "error": "current one"
+  },
+  {
+   "name": "a parameter that is a text",
+   "file": {
+    "format": "aitna-history",
+    "version": 1,
+    "name": "cup.aitna",
+    "current": "v3",
+    "texts": {
+     "t1": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+     "t2": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  part handle = torus(0.3, 0.05)\n  finish body with:steel\n}\n"
+    },
+    "versions": [
+     {
+      "id": "v1",
+      "parents": [],
+      "source": "t1",
+      "files": {},
+      "params": {},
+      "by": "human",
+      "kind": "new",
+      "label": "a new design",
+      "at": 1798000000000
+     },
+     {
+      "id": "v2",
+      "parents": [
+       "v1"
+      ],
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": "big"
+      },
+      "by": "sampler",
+      "kind": "random",
+      "label": "random: bulge 0.8",
+      "at": 1798000001000,
+      "star": true,
+      "name": "the round one",
+      "score": 7
+     },
+     {
+      "id": "v3",
+      "parents": [
+       "v1"
+      ],
+      "source": "t2",
+      "files": {},
+      "params": {},
+      "by": "agent",
+      "kind": "agent",
+      "label": "added a part: handle",
+      "at": 1798000002000
+     }
+    ],
+    "unfinished": [
+     {
+      "id": "v2",
+      "source": "t1",
+      "files": {},
+      "params": {
+       "bulge": 0.9
+      }
+     }
+    ]
+   },
+   "error": "not a number"
+  }
+ ]
+}

@@ -1240,3 +1240,11 @@ Each member of a shape is a part with a name (`p::0__bar`), and a plain copy has
 joint would name it.
 
 **Trigger:** an asset that cannot put the plain geometry in a shape of its own.
+
+### The history of the IDE: what it does not do yet (2026-12-29)
+
+- **Agents that work in parallel.** `history.record(handle, state, act, { parent, move: false })`
+  puts a version under any version and leaves the user's work alone. An agent needs a compile
+  session of its own, because the panel's agent edits the live buffer. Trigger: that task starts.
+- **A merge of two branches.** `parents` is a list for this reason. No code writes two parents.
+- **Deleting one version.** Archive hides it. Trigger: a real history that fills the storage.

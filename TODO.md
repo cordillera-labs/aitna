@@ -28,6 +28,11 @@ the frame law of a rail, a body that bends (posed form), moving sizes, and the f
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-29 — the history of a design in the IDE (branch `local/edit-tree`)
+
+BUILT, waits for review: the History tab, the store, the comparison and the history file. `ide/README.md`,
+"The history", has the table of the actions. Next: agents on branches of their own (DEFERRED).
+
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 
 BUILT, and the default of the IDE by a ruling of the user: `agent-plans/2026-11-10-direct-threejs-target.md`, §9.

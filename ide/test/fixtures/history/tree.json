@@ -1,0 +1,614 @@
+{
+ "about": "Versions and options, and the items of the tree with their places.",
+ "cases": [
+  {
+   "name": "a line of work is one column",
+   "versions": [
+    {
+     "id": "v1",
+     "parents": [],
+     "at": 1000
+    },
+    {
+     "id": "v2",
+     "parents": [
+      "v1"
+     ],
+     "at": 2000
+    },
+    {
+     "id": "v3",
+     "parents": [
+      "v2"
+     ],
+     "at": 3000
+    }
+   ],
+   "options": {},
+   "items": [
+    {
+     "id": "v1",
+     "ids": [
+      "v1"
+     ],
+     "row": 0,
+     "column": 0,
+     "parent": null
+    },
+    {
+     "id": "v2",
+     "ids": [
+      "v2"
+     ],
+     "row": 1,
+     "column": 0,
+     "parent": "v1"
+    },
+    {
+     "id": "v3",
+     "ids": [
+      "v3"
+     ],
+     "row": 2,
+     "column": 0,
+     "parent": "v2"
+    }
+   ]
+  },
+  {
+   "name": "a later branch is to the right of all of the older one",
+   "versions": [
+    {
+     "id": "v1",
+     "parents": [],
+     "at": 1000
+    },
+    {
+     "id": "v2",
+     "parents": [
+      "v1"
+     ],
+     "at": 2000
+    },
+    {
+     "id": "v3",
+     "parents": [
+      "v2"
+     ],
+     "at": 3000
+    },
+    {
+     "id": "v4",
+     "parents": [
+      "v1"
+     ],
+     "at": 4000
+    },
+    {
+     "id": "v5",
+     "parents": [
+      "v4"
+     ],
+     "at": 5000
+    },
+    {
+     "id": "v6",
+     "parents": [
+      "v2"
+     ],
+     "at": 6000
+    },
+    {
+     "id": "v7",
+     "parents": [
+      "v4"
+     ],
+     "at": 7000
+    }
+   ],
+   "options": {},
+   "items": [
+    {
+     "id": "v1",
+     "ids": [
+      "v1"
+     ],
+     "row": 0,
+     "column": 0,
+     "parent": null
+    },
+    {
+     "id": "v2",
+     "ids": [
+      "v2"
+     ],
+     "row": 1,
+     "column": 0,
+     "parent": "v1"
+    },
+    {
+     "id": "v3",
+     "ids": [
+      "v3"
+     ],
+     "row": 2,
+     "column": 0,
+     "parent": "v2"
+    },
+    {
+     "id": "v6",
+     "ids": [
+      "v6"
+     ],
+     "row": 2,
+     "column": 1,
+     "parent": "v2"
+    },
+    {
+     "id": "v4",
+     "ids": [
+      "v4"
+     ],
+     "row": 1,
+     "column": 2,
+     "parent": "v1"
+    },
+    {
+     "id": "v5",
+     "ids": [
+      "v5"
+     ],
+     "row": 2,
+     "column": 2,
+     "parent": "v4"
+    },
+    {
+     "id": "v7",
+     "ids": [
+      "v7"
+     ],
+     "row": 2,
+     "column": 3,
+     "parent": "v4"
+    }
+   ]
+  },
+  {
+   "name": "a row of plain steps folds",
+   "versions": [
+    {
+     "id": "v1",
+     "parents": [],
+     "at": 1000
+    },
+    {
+     "id": "v2",
+     "parents": [
+      "v1"
+     ],
+     "at": 2000
+    },
+    {
+     "id": "v3",
+     "parents": [
+      "v2"
+     ],
+     "at": 3000
+    },
+    {
+     "id": "v4",
+     "parents": [
+      "v3"
+     ],
+     "at": 4000
+    },
+    {
+     "id": "v5",
+     "parents": [
+      "v4"
+     ],
+     "at": 5000
+    },
+    {
+     "id": "v6",
+     "parents": [
+      "v5"
+     ],
+     "at": 6000
+    },
+    {
+     "id": "v7",
+     "parents": [
+      "v6"
+     ],
+     "at": 7000
+    },
+    {
+     "id": "v8",
+     "parents": [
+      "v7"
+     ],
+     "at": 8000
+    }
+   ],
+   "options": {
+    "fold": true,
+    "keep": [
+     "v8"
+    ]
+   },
+   "items": [
+    {
+     "id": "v1",
+     "ids": [
+      "v1"
+     ],
+     "row": 0,
+     "column": 0,
+     "parent": null
+    },
+    {
+     "id": "v2",
+     "ids": [
+      "v2",
+      "v3",
+      "v4",
+      "v5",
+      "v6",
+      "v7"
+     ],
+     "row": 1,
+     "column": 0,
+     "parent": "v1"
+    },
+    {
+     "id": "v8",
+     "ids": [
+      "v8"
+     ],
+     "row": 2,
+     "column": 0,
+     "parent": "v2"
+    }
+   ]
+  },
+  {
+   "name": "a star, a name and the current version break a fold",
+   "versions": [
+    {
+     "id": "v1",
+     "parents": [],
+     "at": 1000,
+     "star": false
+    },
+    {
+     "id": "v2",
+     "parents": [
+      "v1"
+     ],
+     "at": 2000,
+     "star": false
+    },
+    {
+     "id": "v3",
+     "parents": [
+      "v2"
+     ],
+     "at": 3000,
+     "star": false
+    },
+    {
+     "id": "v4",
+     "parents": [
+      "v3"
+     ],
+     "at": 4000,
+     "star": false
+    },
+    {
+     "id": "v5",
+     "parents": [
+      "v4"
+     ],
+     "at": 5000,
+     "star": true
+    },
+    {
+     "id": "v6",
+     "parents": [
+      "v5"
+     ],
+     "at": 6000,
+     "star": false
+    },
+    {
+     "id": "v7",
+     "parents": [
+      "v6"
+     ],
+     "at": 7000,
+     "star": false
+    },
+    {
+     "id": "v8",
+     "parents": [
+      "v7"
+     ],
+     "at": 8000,
+     "star": false
+    }
+   ],
+   "options": {
+    "fold": true,
+    "keep": [
+     "v8"
+    ]
+   },
+   "items": [
+    {
+     "id": "v1",
+     "ids": [
+      "v1"
+     ],
+     "row": 0,
+     "column": 0,
+     "parent": null
+    },
+    {
+     "id": "v2",
+     "ids": [
+      "v2",
+      "v3",
+      "v4"
+     ],
+     "row": 1,
+     "column": 0,
+     "parent": "v1"
+    },
+    {
+     "id": "v5",
+     "ids": [
+      "v5"
+     ],
+     "row": 2,
+     "column": 0,
+     "parent": "v2"
+    },
+    {
+     "id": "v6",
+     "ids": [
+      "v6"
+     ],
+     "row": 3,
+     "column": 0,
+     "parent": "v5"
+    },
+    {
+     "id": "v7",
+     "ids": [
+      "v7"
+     ],
+     "row": 4,
+     "column": 0,
+     "parent": "v6"
+    },
+    {
+     "id": "v8",
+     "ids": [
+      "v8"
+     ],
+     "row": 5,
+     "column": 0,
+     "parent": "v7"
+    }
+   ]
+  },
+  {
+   "name": "a fold that the reader opened",
+   "versions": [
+    {
+     "id": "v1",
+     "parents": [],
+     "at": 1000
+    },
+    {
+     "id": "v2",
+     "parents": [
+      "v1"
+     ],
+     "at": 2000
+    },
+    {
+     "id": "v3",
+     "parents": [
+      "v2"
+     ],
+     "at": 3000
+    },
+    {
+     "id": "v4",
+     "parents": [
+      "v3"
+     ],
+     "at": 4000
+    },
+    {
+     "id": "v5",
+     "parents": [
+      "v4"
+     ],
+     "at": 5000
+    }
+   ],
+   "options": {
+    "fold": true,
+    "unfolded": [
+     "v2"
+    ]
+   },
+   "items": [
+    {
+     "id": "v1",
+     "ids": [
+      "v1"
+     ],
+     "row": 0,
+     "column": 0,
+     "parent": null
+    },
+    {
+     "id": "v2",
+     "ids": [
+      "v2"
+     ],
+     "row": 1,
+     "column": 0,
+     "parent": "v1"
+    },
+    {
+     "id": "v3",
+     "ids": [
+      "v3"
+     ],
+     "row": 2,
+     "column": 0,
+     "parent": "v2"
+    },
+    {
+     "id": "v4",
+     "ids": [
+      "v4"
+     ],
+     "row": 3,
+     "column": 0,
+     "parent": "v3"
+    },
+    {
+     "id": "v5",
+     "ids": [
+      "v5"
+     ],
+     "row": 4,
+     "column": 0,
+     "parent": "v4"
+    }
+   ]
+  },
+  {
+   "name": "an archived end is hidden, and an archived step on the way stays",
+   "versions": [
+    {
+     "id": "v1",
+     "parents": [],
+     "at": 1000,
+     "archived": false
+    },
+    {
+     "id": "v2",
+     "parents": [
+      "v1"
+     ],
+     "at": 2000,
+     "archived": false
+    },
+    {
+     "id": "v3",
+     "parents": [
+      "v2"
+     ],
+     "at": 3000,
+     "archived": true
+    },
+    {
+     "id": "v4",
+     "parents": [
+      "v1"
+     ],
+     "at": 4000,
+     "archived": true
+    },
+    {
+     "id": "v5",
+     "parents": [
+      "v4"
+     ],
+     "at": 5000,
+     "archived": false
+    },
+    {
+     "id": "v6",
+     "parents": [
+      "v2"
+     ],
+     "at": 6000,
+     "archived": false
+    },
+    {
+     "id": "v7",
+     "parents": [
+      "v4"
+     ],
+     "at": 7000,
+     "archived": false
+    }
+   ],
+   "options": {},
+   "items": [
+    {
+     "id": "v1",
+     "ids": [
+      "v1"
+     ],
+     "row": 0,
+     "column": 0,
+     "parent": null
+    },
+    {
+     "id": "v2",
+     "ids": [
+      "v2"
+     ],
+     "row": 1,
+     "column": 0,
+     "parent": "v1"
+    },
+    {
+     "id": "v6",
+     "ids": [
+      "v6"
+     ],
+     "row": 2,
+     "column": 0,
+     "parent": "v2"
+    },
+    {
+     "id": "v4",
+     "ids": [
+      "v4"
+     ],
+     "row": 1,
+     "column": 1,
+     "parent": "v1"
+    },
+    {
+     "id": "v5",
+     "ids": [
+      "v5"
+     ],
+     "row": 2,
+     "column": 1,
+     "parent": "v4"
+    },
+    {
+     "id": "v7",
+     "ids": [
+      "v7"
+     ],
+     "row": 2,
+     "column": 2,
+     "parent": "v4"
+    }
+   ]
+  }
+ ]
+}

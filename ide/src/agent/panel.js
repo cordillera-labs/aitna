@@ -90,7 +90,7 @@ export function renderMarkdownLite(text) {
  * @param {object} o.host      the tool host (see `tools.js`)
  * @param {function} o.getContext  () -> { path, lintTier, styleLint }
  */
-export function installAgentPanel({ host, getContext = () => ({}) }) {
+export function installAgentPanel({ host, outsideHost = host, turn: turnHooks = {}, getContext = () => ({}) }) {
   const log = $("chat-log");
   const input = $("chat-input");
   const sendBtn = $("chat-send");
@@ -306,12 +306,17 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
       return;
     }
 
+    const refusal = turnHooks.refuse?.();
+    if (refusal) { addText("user", trimmed); addText("system", refusal); return; }
+
     addText("user", trimmed);
     running = true;
     controller = new AbortController();
     syncConnection();
 
-    if (cheatsheet === null) cheatsheet = (await docText("cheatsheet")) || "";
+    // Everything that this request changes is one version of the history.
+    turnHooks.begin?.();
+    if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
     const system = buildSystemPrompt(cheatsheet, getContext());
     provider.pushUser(messages, trimmed);
 
@@ -334,7 +339,7 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
         usage: (next) => { budget = next; syncConnection(); },
         error: () => { /* reported by the stop reason below */ },
       },
-    });
+    }).finally(() => turnHooks.end?.());
 
     running = false;
     controller = null;
@@ -379,7 +384,7 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
   };
 
   // The dormant second registration of the same schema (Part C item 4).
-  const webmcp = registerWebMcp(host);
+  const webmcp = registerWebMcp(outsideHost);
   if (webmcp.registered) {
     addText("system", `This browser exposes WebMCP; ${webmcp.count} IDE tools are registered for your own agent.`);
   }

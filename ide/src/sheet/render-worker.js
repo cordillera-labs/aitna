@@ -11,7 +11,10 @@
  * The union grows while variants arrive, so this worker keeps each model until
  * the sheet is complete and draws the older cells again when the framing moves.
  *
- * In:   { op: "init", width, height, direction: [x, y, z] }
+ * With `each`, a cell has a camera of its own instead: the pictures of the history do not
+ * depend on the versions that are drawn beside them.
+ *
+ * In:   { op: "init", width, height, direction: [x, y, z], each }
  *       { op: "add", index, buf }      GLB bytes of one cell, or
  *       { op: "add", index, three }    its direct snapshot (`three-target.js`)
  *       { op: "finish" }               no more cells will come
@@ -34,12 +37,14 @@ const models = new Map();   // cell index -> { root, box, outline, framing }
 const union = new THREE.Box3();
 let stage = null;           // { renderer, canvas, scene, camera, key, floor, env }
 let direction = new THREE.Vector3(0.9, -1.1, 0.65).normalize();
+let each = false;           // one camera for each cell, and not one for all
 let framing = 0;            // increases each time the union grows
 let parsing = 0;
 let finishing = false;
 let timer = null;
 
-function init({ width, height, direction: dir }) {
+function init({ width, height, direction: dir, each: own }) {
+  each = !!own;
   if (dir) direction.set(...dir).normalize();
   const canvas = new OffscreenCanvas(width, height);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -110,14 +115,14 @@ function outlineOf(root) {
   return best.map((b) => b.point);
 }
 
-// Fit the camera to every silhouette: centre them on the screen, and take the
+// Fit the camera to every silhouette of `shown`, whose box is `union`: centre them on the screen, and take the
 // smallest distance that shows them all.
-function frame() {
+function frame(shown, union) {
   const { camera, key } = stage;
   const centre = union.getCenter(new THREE.Vector3());
   const radius = Math.max(1e-4, union.getSize(new THREE.Vector3()).length() / 2);
   const { right, up } = screenAxes();
-  const points = [...models.values()].flatMap((m) => m.outline).map((p) => {
+  const points = [...shown].flatMap((m) => m.outline).map((p) => {
     const q = p.clone().sub(centre);
     return { x: q.dot(right), y: q.dot(up), z: q.dot(direction) };
   });
@@ -159,6 +164,7 @@ function draw(index) {
   const model = models.get(index);
   const { renderer, canvas, scene, camera, floor } = stage;
   const centre = model.box.getCenter(new THREE.Vector3());
+  if (each) frame([model], model.box);
   floor.position.set(centre.x, centre.y, model.box.min.z);
   scene.add(model.root);
   renderer.render(scene, camera);
@@ -232,10 +238,10 @@ async function add({ index, buf, three }) {
     const box = new THREE.Box3().setFromObject(root);
     if (box.isEmpty()) throw new Error("the model has no visible geometry");
     models.set(index, { root, box, outline: outlineOf(root), framing: null });
-    if (!union.containsBox(box)) {
+    if (!each && !union.containsBox(box)) {
       union.union(box);
       framing++;
-      frame();
+      frame(models.values(), union);
     }
   } catch (e) {
     self.postMessage({ op: "error", index, error: e.message || String(e) });

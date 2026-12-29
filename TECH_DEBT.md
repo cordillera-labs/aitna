@@ -3083,3 +3083,9 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
+
+### The labels of the history read the program line by line (2026-12-29)
+
+`ide/src/history/changes.js` finds the statements with a regular expression, so a label can be
+vague ("changed body") or name a helper shape without its shape. The label is only text, and
+the comparison shows the exact lines. Exit: the core answers a list of changed statements.

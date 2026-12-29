@@ -1,0 +1,198 @@
+/**
+ * The history (`src/history/`) without a browser: the rules on the fixtures of
+ * `test/fixtures/history/`, which another reader of the file can use too, and the version store on
+ * plain memory. `test/browser/history.test.mjs` holds the same store on IndexedDB.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { labelFor, lineDiff } from "../../src/history/changes.js";
+import { readHistory } from "../../src/history/file.js";
+import { createHistory } from "../../src/history/history.js";
+import { createRecorder } from "../../src/history/recorder.js";
+import { memoryStore, StoreError } from "../../src/history/store.js";
+import { layoutTree, lineTo, neighbour, tipsOf } from "../../src/history/tree.js";
+
+const raw = (name) => readFileSync(new URL(`../fixtures/history/${name}`, import.meta.url), "utf8");
+const cases = (name) => JSON.parse(raw(name)).cases;
+const state = (source, params = {}, files = {}) => ({ path: "cup.aitna", source, files, params });
+const SOURCE = "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  part body = ball(bulge)\n}\n";
+const fresh = async (options) => {
+  const history = createHistory(memoryStore(), options);
+  return { history, handle: await history.open("cup.aitna") };
+};
+
+for (const { name, before, after, kind, label } of cases("changes.json"))
+  test(`label: ${name}`, () => assert.equal(labelFor(before, after, kind), label));
+
+for (const { name, versions, options, items } of cases("tree.json"))
+  test(`tree: ${name}`, () => assert.deepEqual(layoutTree(versions, options).items, items));
+
+for (const { name, events, versions } of cases("recorder.json")) {
+  test(`recorder: ${name}`, () => {
+    let now = 0;
+    const timers = new Set();
+    const made = [];
+    const recorder = createRecorder({
+      commit: async (value, { kind, by }) => { made.push([value, kind, by]); },
+      later: (fn, ms) => { const timer = { at: now + ms, fn }; timers.add(timer); return timer; },
+      cancel: (timer) => timers.delete(timer),
+    });
+    for (const event of events) {
+      if (event.do === "wait") {
+        now += event.ms;
+        for (const timer of [...timers]) if (timer.at <= now) { timers.delete(timer); timer.fn(); }
+      } else if (event.do === "touch") recorder.touch(event.kind, event.key);
+      else if (event.do === "compiled") recorder.compiled(recorder.ticket(), event.state);
+      else if (event.do === "hold") recorder.hold(event.on);
+      else if (event.do === "begin") recorder.begin(event.kind, { idle: event.idle });
+      else recorder[event.do]();
+    }
+    assert.deepEqual(made, versions);
+  });
+}
+
+test("a line diff shows the changed lines with their neighbours", () => {
+  assert.deepEqual(lineDiff("a\nb\nc\nd\ne\nf", "a\nb\nc\nX\ne\nf", 1), [
+    { op: "…", count: 2 }, { op: " ", text: "c" }, { op: "-", text: "d" }, { op: "+", text: "X" },
+    { op: " ", text: "e" }, { op: "…", count: 1 }]);
+  assert.deepEqual(lineDiff("a", "a"), [{ op: "…", count: 1 }]);
+});
+
+test("A to B, back to A, then C: both branches stay after a new start", async () => {
+  const store = memoryStore();
+  const history = createHistory(store);
+  const cup = await history.open("cup.aitna");
+  const a = await history.record(cup, state(SOURCE));
+  const b = await history.record(cup, state(SOURCE, { bulge: 0.8 }), { kind: "slider" });
+  await history.go(cup, a.id);
+  const c = await history.record(cup, state(SOURCE.replace("ball", "cube"), {}, { "lid.aitna": "lid" }));
+  assert.deepEqual([b.parents, c.parents], [[a.id], [a.id]]);
+
+  const again = createHistory(store);
+  const back = await again.open("cup.aitna");
+  assert.equal(back.current, c.id);
+  assert.deepEqual(tipsOf(back.versions.values()).sort(), [b.id, c.id].sort());
+  assert.deepEqual(lineTo(back.versions.values(), c.id), [a.id, c.id]);
+  assert.deepEqual(await again.state(back, b.id), state(SOURCE, { bulge: 0.8 }));
+  assert.deepEqual(await again.state(back, c.id), state(SOURCE.replace("ball", "cube"), {}, { "lid.aitna": "lid" }));
+  const texts = await store.tx(["texts"], false, (t) => t.texts.all());
+  assert.equal(texts.length, 3, "a text that two versions share is stored once");
+});
+
+test("the same state makes no version; the same state on another branch does", async () => {
+  const { history, handle } = await fresh();
+  const a = await history.record(handle, state(SOURCE));
+  assert.equal(await history.record(handle, state(SOURCE)), null);
+  await history.record(handle, state(SOURCE, { bulge: 0.8 }));
+  const twin = await history.record(handle, state(SOURCE), { kind: "reset" });
+  assert.notEqual(twin.id, a.id);
+  assert.equal(handle.versions.size, 3);
+});
+
+test("a version under a given parent leaves the current one alone", async () => {
+  const { history, handle } = await fresh();
+  const a = await history.record(handle, state(SOURCE));
+  const b = await history.record(handle, state(SOURCE, { bulge: 0.7 }));
+  const c = await history.record(handle, state(SOURCE, { bulge: 0.9 }), { kind: "agent", by: "agent" },
+    { parent: a.id, move: false });
+  assert.deepEqual([c.parents, c.by, handle.current], [[a.id], "agent", b.id]);
+});
+
+test("two tabs that start one design make one tree", async () => {
+  const store = memoryStore();
+  const [one, two] = [createHistory(store), createHistory(store)];
+  const [x, y] = [await one.open("cup.aitna"), await two.open("cup.aitna")];
+  const a = await one.record(x, state(SOURCE));
+  const b = await two.record(y, state(SOURCE, { bulge: 0.8 }));
+  assert.equal(x.id, y.id);
+  assert.deepEqual(y.versions.get(b.id).parents, [a.id]);
+  assert.equal(y.versions.size, 2);
+});
+
+test("a refused write stores nothing, says so, and the next one stores both", async () => {
+  const store = memoryStore();
+  let refuse = true;
+  const real = store.tx;
+  store.tx = (names, write, body) => real(names, write, async (t) => {
+    const answer = await body(t);
+    if (refuse && write && names.includes("versions")) throw new StoreError("no space", true);
+    return answer;
+  });
+  const history = createHistory(store);
+  const handle = await history.open("cup.aitna");
+  await history.record(handle, state(SOURCE));
+  assert.equal(handle.problem, "full");
+  assert.deepEqual(await real(["texts"], false, (t) => t.texts.all()), []);
+  assert.equal((await history.state(handle, handle.current)).source, SOURCE, "this tab still has it");
+  refuse = false;
+  await history.record(handle, state(SOURCE, { bulge: 0.8 }));
+  assert.equal(handle.problem, "");
+  assert.equal((await createHistory(store).open("cup.aitna")).versions.size, 2);
+});
+
+test("a history file goes in and comes out with its unknown fields", async () => {
+  const file = readHistory(raw("file-v1.aitna-history"));
+  assert.equal(file.ok, true, file.error);
+  const { history } = await fresh();
+  const first = await history.read(raw("file-v1.aitna-history"), "mug.aitna");
+  assert.match(first.source, /part handle/);
+  const mug = await history.open("mug.aitna");
+  assert.deepEqual([mug.current, mug.versions.get("v2").star, mug.versions.get("v2").name], ["v3", true, "the round one"]);
+  assert.equal((await history.unfinished(mug, "v2")).params.bulge, 0.9);
+
+  const out = JSON.parse(await history.write(mug, "cup.aitna"));
+  const was = JSON.parse(raw("file-v1.aitna-history"));
+  assert.deepEqual(out.studio, was.studio);
+  assert.equal(out.versions[1].score, 7);
+  const whole = (f) => f.versions.map((v) => ({ star: false, name: "", archived: false, ...v, source: f.texts[v.source] }));
+  assert.deepEqual(whole(out), whole(was));
+  assert.deepEqual([out.format, out.version, out.name, out.current], ["aitna-history", 1, "cup.aitna", "v3"]);
+});
+
+for (const { name, file, error } of cases("refused.json")) {
+  test(`a history file is refused: ${name}`, async () => {
+    const { history } = await fresh();
+    await assert.rejects(() => history.read(JSON.stringify(file), "x.aitna"), new RegExp(error));
+    assert.equal((await history.open("x.aitna")).versions.size, 0);
+  });
+}
+
+test("deleting a design keeps the texts of the others", async () => {
+  const { history, handle } = await fresh();
+  await history.record(handle, state(SOURCE));
+  const other = await history.open("other.aitna");
+  await history.record(other, { ...state(SOURCE), path: "other.aitna" });
+  await history.record(other, { ...state("x"), path: "other.aitna" });
+  await history.remove("other.aitna");
+  assert.equal((await history.open("other.aitna")).versions.size, 0);
+  assert.equal((await history.store.tx(["texts"], false, (t) => t.texts.all())).length, 1);
+});
+
+test("the picture cache has a limit, and the versions stay", async () => {
+  let clock = 1000;
+  const { history, handle } = await fresh({ now: () => clock++, pictureBytes: 250 });
+  const ids = [];
+  for (let i = 0; i < 4; i++) {
+    ids.push((await history.record(handle, state(SOURCE, { bulge: i / 10 }))).id);
+    await history.putPicture(handle, ids[i], { size: 100 });
+  }
+  assert.deepEqual([...await history.pictureIds(handle)].sort(), ids.slice(2).sort());
+  assert.equal(handle.versions.size, 4);
+});
+
+test("300 versions: a new one and the tree stay fast", async () => {
+  const { history, handle } = await fresh();
+  const big = SOURCE + "# filler\n".repeat(1500);
+  for (let i = 0; i < 300; i++) {
+    if (i && i % 25 === 0) await history.go(handle, [...handle.versions.keys()][i >> 1]);
+    await history.record(handle, state(`${big}# ${i}`));
+  }
+  const start = performance.now();
+  await history.record(handle, state(`${big}# last`));
+  const layout = layoutTree(handle.versions.values(), { fold: true });
+  assert.ok(performance.now() - start < 100, `${performance.now() - start} ms`);
+  assert.ok(neighbour(layout, layout.items[0].id, "ArrowDown"));
+  const places = new Set(layout.items.map((i) => `${i.row}/${i.column}`));
+  assert.equal(places.size, layout.items.length, "two cards share a place");
+});
