@@ -5,9 +5,9 @@
     "no_golden": 0,
     "no_shape": 3,
     "partial": 3,
-    "pass": 2005,
+    "pass": 2205,
     "ref_fail": 0,
-    "skip": 12
+    "skip": 2
   },
   "tolerances": {
     "area_frac_abs": 0.001,

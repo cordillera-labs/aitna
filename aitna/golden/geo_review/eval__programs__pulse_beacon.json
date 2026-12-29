@@ -1,30 +1,23 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "collar"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "dome"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "feet"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "housing"
       ],
       "suppressed": false
     }

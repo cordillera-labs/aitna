@@ -98,6 +98,13 @@ pub struct Mesh {
     /// corner angles of its own, and `crate::solidify` reads them. An op that
     /// builds a new mesh or concatenates two keeps no entry of its operands.
     pub quads: Vec<u32>,
+    /// The copies of an array: `(item index, end triangle)` for each item of the
+    /// OUTERMOST `Geo::Group` that made a mesh, in item order. The triangles of
+    /// a copy run from the end of the copy before it to its own end. An item
+    /// with no mesh has no entry, and the later items keep their index. Only a
+    /// part whose `Geo` peels to a `Group` may read this record: an op above
+    /// the group does not maintain it. See [`Mesh::copy_of_triangles`].
+    pub copies: Vec<(u32, u32)>,
     /// The fingerprint of `pos` and `tris` at the moment the CSG kernel returned
     /// them, or `None`. Read it through [`Mesh::is_kernel_output`] only: the
     /// fields above are public, so an op can edit the mesh and leave the mark.
@@ -149,6 +156,19 @@ impl Mesh {
     /// An empty mesh.
     pub fn new() -> Mesh {
         Mesh::default()
+    }
+
+    /// The array item that made each triangle, from [`Mesh::copies`], or `None`
+    /// when the record does not cover the mesh.
+    pub fn copy_of_triangles(&self) -> Option<Vec<u32>> {
+        let mut out: Vec<u32> = Vec::with_capacity(self.tris.len());
+        for &(item, end) in &self.copies {
+            if (end as usize) < out.len() {
+                return None;
+            }
+            out.resize(end as usize, item);
+        }
+        (out.len() == self.tris.len()).then_some(out)
     }
 
     /// Append a vertex, returning its index.
@@ -999,7 +1019,7 @@ fn vec3(v: &Value, key: &str) -> Result<Vec3, String> {
     ])
 }
 
-fn points(v: &Value) -> Vec<Vec3> {
+pub(crate) fn points(v: &Value) -> Vec<Vec3> {
     v.as_array()
         .map(|a| {
             a.iter()
@@ -1938,13 +1958,54 @@ fn sheet_normals(m: &Mesh, f: &[u32], p0: loft::Pair, p1: loft::Pair, side: &lof
 }
 
 /// [`profile_loops_3d`], and the exact outline for a region with rounded corners
-/// ([`loft::rounded`]): its mesh keeps the sharp corners (AF-90).
+/// ([`loft::rounded`]): at the canonical step count of a loft (op-sem §3.4).
 fn loft_loops(g: Option<&Geo>) -> Result<Vec<(Vec<Vec3>, Sides)>, String> {
-    let Some((pieces, mat)) = g.and_then(loft::rounded) else { return profile_loops_3d(g) };
+    let Some((pieces, mat)) = g.and_then(|g| loft::rounded(g, false)) else { return profile_loops_3d(g) };
     let mut pts = crate::curve::sample_pieces(&pieces);
     let sides = shade::xform_sides(&shade::path_sides(&pieces, &pts), &mat);
     pts.pop();
     Ok(vec![(pts.into_iter().map(|p| mat.xform_point(p)).collect(), sides)])
+}
+
+/// Do all vertices of `m` lie in one plane (`realize.py::_mesh_plane`)?
+fn is_flat(m: &Mesh) -> bool {
+    let n = m.tris.iter().fold([0.0; 3], |n, t| {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        add(n, cross(sub(b, a), sub(c, a)))
+    });
+    let n = unit(n);
+    dot(n, n) > 0.0 && m.pos.iter().all(|&p| dot(sub(p, m.pos[0]), n).abs() <= 1e-4)
+}
+
+/// `round(r)` of the flat region `child` (`realize.py::_rounded_region`): ONE face on its
+/// exact outline. It faces the same way as the sharp region. The steps of its arcs carry the
+/// tangents of the arcs.
+fn rounded_region(g: &Geo, child: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let Some(old) = realize_in(child, mat)? else { return Ok(None) };
+    let up = |m: &Mesh| {
+        m.tris.iter().fold([0.0; 3], |n, t| {
+            let [a, b, c] = t.map(|i| m.pos[i as usize]);
+            add(n, cross(sub(b, a), sub(c, a)))
+        })
+    };
+    let (pieces, _) = loft::rounded(g, true).ok_or(loft::NO_ROUND)?;
+    let steps: Vec<usize> = pieces.iter().map(|p| loft::region_steps(p, CYL_SEG)).collect();
+    let mut pts: Vec<Vec3> = vec![crate::curve::piece_point(&pieces[0], 0.0)];
+    for (pc, &n) in pieces.iter().zip(&steps) {
+        pts.extend(&crate::curve::sample_piece(pc, n)[1..]);
+    }
+    let mut m = Mesh::new();
+    for (w, t) in pts.windows(2).zip(shade::path_sides_at(&pieces, &pts, &steps)) {
+        m.field.push_rim(w[0], w[1], t);
+    }
+    pts.pop();
+    let ring: Vec<u32> = pts.into_iter().map(|p| m.vert(p)).collect();
+    m.face(&ring);
+    m.transform(mat);
+    if dot(up(&m), up(&old)) < 0.0 {
+        m.flip();
+    }
+    Ok(Some(m))
 }
 
 /// Skin between two profiles (`realize.py::_bm_loft`). Two FILLED regions cap
@@ -2255,6 +2316,7 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
         Geo::Xf { .. } => "Xf",
         Geo::Group { .. } => "Group",
         Geo::Weld { .. } => "Weld",
+        Geo::Hull { .. } => "Hull",
         Geo::Smin { .. } => "Smin",
         Geo::Offset { .. } => "Offset",
         Geo::Bevel { .. } => "Bevel",
@@ -2922,14 +2984,16 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
 
         Geo::Group { items, .. } => {
             let mut out = Mesh::new();
-            let mut any = false;
-            for it in items {
+            let mut copies = Vec::new();
+            for (i, it) in items.iter().enumerate() {
                 if let Some(m) = realize_in(it, mat)? {
                     out.extend(&m);
-                    any = true;
+                    copies.push((i as u32, out.tris.len() as u32));
                 }
             }
-            Ok(if any { Some(out) } else { None })
+            let any = !copies.is_empty();
+            out.copies = copies;
+            Ok(any.then_some(out))
         }
 
         Geo::MeshData { verts, faces, spans } => {
@@ -3001,6 +3065,8 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
+        Geo::Bevel { child: Some(c), .. } if loft::is_rounded(g) => rounded_region(g, c, mat),
+
         Geo::Bevel {
             width,
             child,
@@ -3012,6 +3078,10 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 None => None,
             };
             let Some(m) = c else { return Ok(None) };
+            // a face of a solid is flat too, and its outline is not known exactly
+            if *segments > 1 && sel.is_none() && is_flat(&m) {
+                return Err(loft::NO_ROUND.into());
+            }
             let picked = match sel.as_deref() {
                 Some(s) => Some(crate::edges::selector_segments(s, mat)?),
                 None => None,
@@ -3203,6 +3273,8 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             }
         }
 
+        Geo::Hull { items } => hull(items, mat),
+
         Geo::Smin { a, b, k } => {
             // binary smooth-min, recursive so nested smin keeps per-pair k
             let ma = match a.as_deref() {
@@ -3260,6 +3332,96 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
 
         other => Err(format!("unsupported: Geo::{}", geo_kind(other))),
     }
+}
+
+/// The points of the operands of a [`Geo::Hull`], and what they know about curves.
+#[derive(Default)]
+struct Cloud {
+    pts: Vec<Vec3>,
+    field: NormalField,
+    /// An operand has a curved surface or a curved outline.
+    curved: bool,
+}
+
+impl Cloud {
+    fn read(&mut self, g: &Geo, mat: &Mat4) -> Result<(), String> {
+        match g {
+            Geo::Xf { mat: m, child: Some(c), .. } => {
+                self.read(c, &mat.matmul(&crate::geom::as_mat4(m)))
+            }
+            Geo::Group { items, .. } => items.iter().try_for_each(|it| self.read(it, mat)),
+            // a path has no mesh, so its own samples are its points
+            Geo::Path { pieces, .. } => {
+                let pts = path_points(g).unwrap_or_default();
+                let sides = chain_sides(Some(g), &pts, mat);
+                let at: Vec<Vec3> = pts.iter().map(|p| mat.xform_point(*p)).collect();
+                for (w, t) in at.windows(2).zip(sides) {
+                    self.field.push_rim(w[0], w[1], t);
+                }
+                self.curved |= pieces.iter().any(|p| !matches!(p, Piece::Line { .. }));
+                self.pts.extend(at);
+                Ok(())
+            }
+            Geo::Edges { .. } => {
+                self.pts.extend(crate::edges::edges_paths(g, mat)?.into_iter().flatten());
+                Ok(())
+            }
+            _ => {
+                if let Some(m) = realize_in(g, mat)? {
+                    self.pts.extend(m.tris.iter().flatten().map(|&v| m.pos[v as usize]));
+                    self.curved |= !m.field.is_empty();
+                    self.field.extend(&m.field);
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// The convex hull of the points of `items` (op-sem §3.6): a solid with planar facets, or
+/// a flat region when all points lie in one plane.
+fn hull(items: &[Geo], mat: &Mat4) -> Result<Option<Mesh>, String> {
+    use crate::hull;
+    let mut cloud = Cloud::default();
+    items.iter().try_for_each(|it| cloud.read(it, mat))?;
+    let pts = &cloud.pts;
+    if pts.is_empty() {
+        return Ok(None);
+    }
+    let (dim, size, n) = hull::span(pts);
+    let mut m = Mesh::new();
+    match dim {
+        0 | 1 => return Err(hull::NO_AREA.into()),
+        2 => {
+            let n = hull::front(n, mat);
+            let ring: Vec<u32> = hull::outline(pts, n, size).into_iter().map(|p| m.vert(p)).collect();
+            m.face(&ring);
+            m.field.rims = cloud.field.rims;
+        }
+        _ => {
+            let h = hull::convex_hull(pts);
+            let loops = hull::facets(&h, size)
+                .unwrap_or_else(|| h.faces.iter().map(|f| f.to_vec()).collect());
+            let mut at = vec![u32::MAX; h.verts.len()];
+            for lp in &loops {
+                let ring: Vec<u32> = lp
+                    .iter()
+                    .map(|&v| {
+                        if at[v] == u32::MAX {
+                            at[v] = m.vert(h.verts[v]);
+                        }
+                        at[v]
+                    })
+                    .collect();
+                m.face(&ring);
+            }
+            // the hull of flat shapes is a polytope; a curved one has no facet map
+            if cloud.curved {
+                shade::crease(&mut m, 0);
+            }
+        }
+    }
+    Ok(Some(m))
 }
 
 /// `crate::solidify::solidify` with the normal field of its result.
@@ -3738,6 +3900,37 @@ mod tests {
         assert!((got - want).abs() < 1e-9, "loft volume {got}, want {want}");
     }
 
+    /// AF-90: `round(r)` of a region reaches the mesh. The inscribed outline of a quarter
+    /// arc in 12 steps has the area `6 r² sin(7.5°)`.
+    #[test]
+    fn a_rounded_region_has_the_area_of_its_outline() {
+        let round = |w: f64, h: f64, r: f64| Geo::Bevel {
+            width: r,
+            child: Some(Box::new(Geo::Prim {
+                kind: "quad".into(),
+                params: serde_json::json!({ "w": w, "h": h }), x: None,
+            })),
+            sel: None,
+            segments: 4,
+        };
+        let area = |g: &Geo| {
+            let m = realize(g).unwrap().unwrap();
+            m.tris.iter().fold(0.0, |s, t| {
+                let [a, b, c] = t.map(|i| m.pos[i as usize]);
+                let n = cross(sub(b, a), sub(c, a));
+                assert!(n[2] > 0.0, "faces up");
+                s + 0.5 * n[2]
+            })
+        };
+        let cut = |r: f64| r * r * (4.0 - 24.0 * libm::sin(core::f64::consts::PI / 24.0));
+        for r in [0.0, 0.1, 0.3] {
+            let got = area(&round(1.0, 0.6, r));
+            assert!((got - (0.6 - cut(r))).abs() < 1e-14, "{r}: {got}");
+        }
+        // two arcs that need more than an edge have no outline
+        assert!(realize(&round(1.0, 0.6, 0.31)).is_err());
+    }
+
     /// AF-91: a square and a disc make one solid in either order. `rotz` of the disc by a
     /// part of a step also needs the finer ring to move.
     #[test]
@@ -3896,7 +4089,7 @@ mod tests {
 
     /// REGRESSION (2026-12-28). A union that a rotation turns and a second
     /// boolean then reads as its operand: the head of the former
-    /// `sensor_tower`, whose pan and tilt made 6 of the 8 `B-DETACH` builds
+    /// `sensor_tower`, whose pan and tilt made 6 of the 8 `W-DETACH` builds
     /// fail with "boolean operand b self-intersects". The rotation must not
     /// decide whether the asset builds, so every angle must build, and every
     /// angle must give the volume of the unturned solid.

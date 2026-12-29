@@ -1,0 +1,1 @@
+d = quad(1) |> bevel(0.1) |> extrude(0.1)

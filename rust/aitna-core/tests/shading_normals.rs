@@ -474,3 +474,13 @@ fn the_golden_corners_hold() {
         std::fs::write(&path, s + "\n").unwrap();
     }
 }
+
+/// The walls of an extruded rounded region are smooth over each corner arc, and tangent to
+/// the flat walls. The caps stay flat.
+#[test]
+fn an_extruded_rounded_region_has_smooth_corners() {
+    check("quad(1, 0.6) |> round(0.1) |> extrude(0.2)", 1e-9, |p, f| {
+        let core = [p[0] - p[0].clamp(-0.4, 0.4), p[1] - p[1].clamp(-0.2, 0.2), 0.0];
+        Some(if wall(f) { core } else { f })
+    });
+}

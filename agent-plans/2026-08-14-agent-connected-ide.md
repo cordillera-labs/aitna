@@ -26,16 +26,16 @@ and named:
 | # | Gap | Disposition |
 |---|---|---|
 | 1 | S-* style lint tier: the wasm `check(src, styles)` arg exists and is plumbed through the worker, but the app never sends it and no UI toggle exists | **SHIP** — cheap: a UI control + thread `styles` through recompile |
-| 2 | ~~12~~ **7 (2026-08-15)** of 16 B-* review codes are Blender-only. NOT an IDE gap: the native Rust CLI lacks the same ones (`review.rs` carries B-EMPTY/B-FLOAT/B-ZFIGHT/B-SEAT-APPROX **plus B-DROP/B-SEAT/B-LOOSE/B-SEAM/B-HIDDEN**). The IDE tier selector shows "animation"/"mechanism" but degrades to a "needs the analysis service" pill | **DEFER-WITH-REASON** + a follow-up per-code triage: the contact-family codes (B-CLASH, B-OVERLAP, B-LOOSE) look portable by the same exact-geometry recipe as B-FLOAT/B-ZFIGHT; the UV/finish codes (B-SEAM, B-FINISH-*, B-DECAL-DIST-CYL) need their own assessment. **INTERIM SHIPPED 2026-08-15**: `ide/src/main.js` (`applyLintTierAvailability`, `detectService`) disables the "animation"/"mechanism" options in both the desktop and mobile tier selectors whenever no service answers, with a title explaining why; a tier persisted from an earlier service-backed session is dropped back to "standard" once absence is confirmed. The four portable codes (`standard` tier) stay fully functional client-side. The permanently-degraded pill path (`physicalReviewUnavailable` in `rebuildMeshes`) is left in place only for the mid-session service-loss edge case, not as the steady-state serverless experience. **TRIAGE DONE 2026-08-15** — see "Part A row 2 — the B-code portability triage" below. All 12 are portable; none needs Blender. The triage corrects one thing in this row: the gap is not confined to the two upper tiers. The DEFAULT (standard) tier is also incomplete, because it owes B-CARRY, B-SEAT, B-FINISH-EMPTY, B-FINISH-AMBIGUOUS and B-DECAL-DIST-CYL, and the IDE path owes B-DROP. **PORT ROUND 1 SHIPPED
-2026-08-15**: the five S-size codes (B-DROP, B-SEAT, B-LOOSE, B-SEAM, B-HIDDEN)
-are in `review.rs`. **PORT ROUND 2 SHIPPED 2026-08-15**: B-FINISH-EMPTY and
-B-FINISH-AMBIGUOUS are in as well, so the standard rung now owes only B-CARRY
-and B-DECAL-DIST-CYL, and the `animation` rung owes B-OVERLAP, B-CLASH and
-B-DETACH. **PORT ROUND 3 SHIPPED 2026-08-15**: B-OVERLAP. **PORT ROUND 4
-SHIPPED 2026-08-15**: B-CARRY — the triage's heaviest code, and the last
-geometry hole in the DEFAULT rung. The standard rung now owes B-DECAL-DIST-CYL
-alone (it waits on the Rust decal bake), and the `animation` rung owes B-CLASH
-and B-DETACH. The tier selector's disabled options can be re-enabled per rung as
+| 2 | ~~12~~ **7 (2026-08-15)** of 16 B-* review codes are Blender-only. NOT an IDE gap: the native Rust CLI lacks the same ones (`review.rs` carries W-EMPTY/W-FLOAT/W-ZFIGHT/I-SEAT-APPROX **plus E-DROP/W-SEAT/I-LOOSE/I-SEAM/I-HIDDEN**). The IDE tier selector shows "animation"/"mechanism" but degrades to a "needs the analysis service" pill | **DEFER-WITH-REASON** + a follow-up per-code triage: the contact-family codes (W-CLASH, W-OVERLAP, I-LOOSE) look portable by the same exact-geometry recipe as W-FLOAT/W-ZFIGHT; the UV/finish codes (I-SEAM, W-FINISH-*, W-DECAL-DIST-CYL) need their own assessment. **INTERIM SHIPPED 2026-08-15**: `ide/src/main.js` (`applyLintTierAvailability`, `detectService`) disables the "animation"/"mechanism" options in both the desktop and mobile tier selectors whenever no service answers, with a title explaining why; a tier persisted from an earlier service-backed session is dropped back to "standard" once absence is confirmed. The four portable codes (`standard` tier) stay fully functional client-side. The permanently-degraded pill path (`physicalReviewUnavailable` in `rebuildMeshes`) is left in place only for the mid-session service-loss edge case, not as the steady-state serverless experience. **TRIAGE DONE 2026-08-15** — see "Part A row 2 — the B-code portability triage" below. All 12 are portable; none needs Blender. The triage corrects one thing in this row: the gap is not confined to the two upper tiers. The DEFAULT (standard) tier is also incomplete, because it owes I-CARRY, W-SEAT, W-FINISH-EMPTY, W-FINISH-AMBIGUOUS and W-DECAL-DIST-CYL, and the IDE path owes E-DROP. **PORT ROUND 1 SHIPPED
+2026-08-15**: the five S-size codes (E-DROP, W-SEAT, I-LOOSE, I-SEAM, I-HIDDEN)
+are in `review.rs`. **PORT ROUND 2 SHIPPED 2026-08-15**: W-FINISH-EMPTY and
+W-FINISH-AMBIGUOUS are in as well, so the standard rung now owes only I-CARRY
+and W-DECAL-DIST-CYL, and the `animation` rung owes W-OVERLAP, W-CLASH and
+W-DETACH. **PORT ROUND 3 SHIPPED 2026-08-15**: W-OVERLAP. **PORT ROUND 4
+SHIPPED 2026-08-15**: I-CARRY — the triage's heaviest code, and the last
+geometry hole in the DEFAULT rung. The standard rung now owes W-DECAL-DIST-CYL
+alone (it waits on the Rust decal bake), and the `animation` rung owes W-CLASH
+and W-DETACH. The tier selector's disabled options can be re-enabled per rung as
 the remaining codes land |
 | 3 | No image export at all in the IDE (the reference's headline artifact is `transpile.py` → studio-lit PNG / animated GIF via Blender) | **SHIP** a canvas-capture screenshot button (`canvas.toBlob`, no Rust work) and a client-side GIF capture of the animation loop; **DEFER** studio-render fidelity (structurally needs Blender) |
 | 4 | Docs bundle carries 2 of 8 spec files | **SHIP** — one-line additions to `sync-docs.mjs` |
@@ -67,16 +67,16 @@ cannot grade.
 Blender-bound.** Every check reads world bounding boxes, the realized
 triangles, the attach/joint graph, a posed transform, or the finish
 manifest — and the Rust core holds all five. The port needs exactly ONE
-new algorithm (a 3D convex hull, for B-CARRY) and ONE new query on the
-existing BVH (nearest point plus its face normal, for B-OVERLAP and
-B-CLASH).
+new algorithm (a 3D convex hull, for I-CARRY) and ONE new query on the
+existing BVH (nearest point plus its face normal, for W-OVERLAP and
+W-CLASH).
 
 Two corrections to the guess this row carried:
 
-* The tier split is wrong. The reference runs B-CARRY, B-SEAT and the
+* The tier split is wrong. The reference runs I-CARRY, W-SEAT and the
   three finish codes at the STANDARD tier, so the default rung is
   incomplete today, not just "animation" and "mechanism".
-* B-SEAM is not a UV code. It reads world bounding boxes and the attach
+* I-SEAM is not a UV code. It reads world bounding boxes and the attach
   relation set alone — no UV, no material, no bmesh. It belongs with the
   contact family, and it is one of the cheapest ports in the table.
 
@@ -90,42 +90,42 @@ keys (`exact2d`), and the reference's contact tolerance.
 
 | code | tier | grades | verdict | size | wasm |
 |---|---|---|---|---|---|
-| B-DROP | all (IDE) | a part the evaluator dropped, so it never reached the mesh | **PORTED 2026-08-15** | S | yes |
-| B-SEAT | standard | a hinge subject whose pivot lies outside its own bounds | **PORTED 2026-08-15** | S | yes |
-| B-HIDDEN | animation | a part every vertex of which lies inside another solid | **PORTED 2026-08-15** | S | yes |
-| B-LOOSE | animation | two parts that touch across different attach components | **PORTED 2026-08-15** | S | yes |
-| B-SEAM | animation | a static part a hand-alignment gap off another's face | **PORTED 2026-08-15** | S | yes |
-| B-FINISH-EMPTY | standard | a finish region that matched no face | **PORTED 2026-08-15** | S–M | yes |
-| B-FINISH-AMBIGUOUS | standard | a `planar` finish that matched more than one disjoint face | **PORTED 2026-08-15** | M | yes |
-| B-DECAL-DIST-CYL | standard | a distributed texture decal on a cylinder wall | **PORTED 2026-12-28** | S | yes |
-| B-OVERLAP | animation | volumes that interpenetrate at rest, with the depth | **PORTED 2026-08-15** | M | yes |
-| B-CARRY | standard | a part seated on a rotor that the joint does not carry | **PORTED 2026-08-15** | L | yes |
-| B-CLASH | animation + mechanism | parts that sweep through each other under motion | **PORTED 2026-12-28** | L | yes, with a cost budget |
-| B-DETACH | animation (geom channels) | a pair that is joined at rest and loses contact under a rebuild sweep | **PORTED 2026-12-28** | L | yes, in the review worker |
+| E-DROP | all (IDE) | a part the evaluator dropped, so it never reached the mesh | **PORTED 2026-08-15** | S | yes |
+| W-SEAT | standard | a hinge subject whose pivot lies outside its own bounds | **PORTED 2026-08-15** | S | yes |
+| I-HIDDEN | animation | a part every vertex of which lies inside another solid | **PORTED 2026-08-15** | S | yes |
+| I-LOOSE | animation | two parts that touch across different attach components | **PORTED 2026-08-15** | S | yes |
+| I-SEAM | animation | a static part a hand-alignment gap off another's face | **PORTED 2026-08-15** | S | yes |
+| W-FINISH-EMPTY | standard | a finish region that matched no face | **PORTED 2026-08-15** | S–M | yes |
+| W-FINISH-AMBIGUOUS | standard | a `planar` finish that matched more than one disjoint face | **PORTED 2026-08-15** | M | yes |
+| W-DECAL-DIST-CYL | standard | a distributed texture decal on a cylinder wall | **PORTED 2026-12-28** | S | yes |
+| W-OVERLAP | animation | volumes that interpenetrate at rest, with the depth | **PORTED 2026-08-15** | M | yes |
+| I-CARRY | standard | a part seated on a rotor that the joint does not carry | **PORTED 2026-08-15** | L | yes |
+| W-CLASH | animation + mechanism | parts that sweep through each other under motion | **PORTED 2026-12-28** | L | yes, with a cost budget |
+| W-DETACH | animation (geom channels) | a pair that is joined at rest and loses contact under a rebuild sweep | **PORTED 2026-12-28** | L | yes, in the review worker |
 
 Per-code rationale, portable codes with a recipe sketch:
 
-* **B-DROP** — `AssetIR.skips` already carries the reference's
+* **E-DROP** — `AssetIR.skips` already carries the reference's
   `EVAL_SKIPS` rows verbatim (`"{shape}:{part}: {note}"`, `compile.rs`).
   Recipe: one advisory per row, part name split from the row.
-* **B-SEAT** — the reference measures the distance from the joint pivot to
+* **W-SEAT** — the reference measures the distance from the joint pivot to
   the part's world bounding box, and fires above half the box diagonal.
   Recipe: `ir.joints` supplies `kind`/`part`/`pivot`; `rest_part_worlds`
   and the realized mesh supply the box.
-* **B-HIDDEN** — a box-containment pre-filter, then a `+Z` ray-parity test
+* **I-HIDDEN** — a box-containment pre-filter, then a `+Z` ray-parity test
   on every vertex. `review.rs` already has `solid_of` and `inside`, built
-  for the B-ZFIGHT exposure test. Recipe: reuse both, unchanged.
-* **B-LOOSE** — the same contact graph B-FLOAT already builds, minus the
+  for the W-ZFIGHT exposure test. Recipe: reuse both, unchanged.
+* **I-LOOSE** — the same contact graph W-FLOAT already builds, minus the
   pairs that share an attach component. Recipe: run `UnionFind` (already
   in `review.rs`) over the attach edges `logical_relations` collects, then
   report each touching pair whose components differ.
-* **B-SEAM** — recipe: for each unrelated static pair, take the per-axis
+* **I-SEAM** — recipe: for each unrelated static pair, take the per-axis
   bounding-box gaps; require exactly one separating axis; require that gap
   to sit in `[0.005, 0.065] × face_scale`; require at least 0.35 overlap
   on the other two axes; drop pairs comparable on both perpendicular axes
   (`asym_frac` 0.7). Every input is a world bounding box, which is
   triangulation-invariant, so the port reproduces the verdict exactly.
-* **B-FINISH-EMPTY** — `finish.rs` already resolves each finish to a
+* **W-FINISH-EMPTY** — `finish.rs` already resolves each finish to a
   triangle index set and already has the empty-match branch
   (`if idxs.is_empty()`). Recipe: emit the advisory there. One caveat
   decides correctness: the Rust selector layer REFUSES three cases the
@@ -133,18 +133,18 @@ Per-code rationale, portable codes with a recipe sketch:
   cycle). On a refused part the port must report "no answer" through
   `Review::part_errors`, never an empty match, or a refusal reads as an
   authoring defect.
-* **B-FINISH-AMBIGUOUS** — needs `_face_components`: the count of disjoint
+* **W-FINISH-AMBIGUOUS** — needs `_face_components`: the count of disjoint
   components in the selected face set. Recipe: weld by position at
   `WELD_REL`, then union-find over shared edges of the selected triangles
   — the machinery `islands_of` already holds, restricted to the selection.
-* **B-DECAL-DIST-CYL** — the predicate itself is trivial: more than one
+* **W-DECAL-DIST-CYL** — the predicate itself is trivial: more than one
   mark and a wall axis on the decal record. But the code is a CAPABILITY
   notice, not a geometric finding — it states that the Blender bake cannot
   do this shape. The Rust path refuses ALL flush decals today, a strictly
   wider refusal. Port it AFTER the Rust decal bake exists, or the same
   code fires for a different reason than the reference's, which is worse
   than not firing.
-* **B-OVERLAP** — recipe: BVH overlap as the candidate filter, then the
+* **W-OVERLAP** — recipe: BVH overlap as the candidate filter, then the
   reference's `_probe_depth` — for each surface probe of A mapped into B's
   frame, the nearest-surface offset's component ALONG the face normal, and
   the depth is the maximum over both directions. Two new pieces: the
@@ -152,7 +152,7 @@ Per-code rationale, portable codes with a recipe sketch:
   returning the location and the face normal. `review.rs`'s `Bvh` has a
   boolean `near` and a ray hit only, so the nearest query is the one real
   addition.
-* **B-CARRY** — the heaviest, and the only code needing new computational
+* **I-CARRY** — the heaviest, and the only code needing new computational
   geometry. Four of its five exemptions are already reachable: the
   zero-DOF box (the part's own basis instead of its rigged world),
   `_hinge_chain` (`ir.joints`), `_line_hits_box`, and `_axisymmetric` —
@@ -163,7 +163,7 @@ Per-code rationale, portable codes with a recipe sketch:
   reference) plus the ray-parity point test. A quickhull is a few hundred
   lines of pure geometry with no Blender dependency. Port this FIRST of
   the standard-tier debts: it is the default rung's largest hole.
-* **B-CLASH** — B-OVERLAP's probe-depth measure, repeated over posed
+* **W-CLASH** — W-OVERLAP's probe-depth measure, repeated over posed
   relative transforms. `rigmath::part_worlds` supplies the poses and
   `anim::channel_tracks` supplies the declared animation path; for the
   mechanism tier, `channel_tracks` ALREADY re-assembles at each driver
@@ -171,10 +171,10 @@ Per-code rationale, portable codes with a recipe sketch:
   `JointNode` carries `domain` and `drivers`. The remaining work is the
   low-discrepancy sampling of the DOF box, the two penetration thresholds
   (the game allowance versus surface tolerance), and the rest-pose
-  exclusion that hands overlapping pairs to B-OVERLAP. Cost is
+  exclusion that hands overlapping pairs to W-OVERLAP. Cost is
   `pairs × poses × probes`; the mechanism rung is the review's most
   expensive and needs a stated budget before it ships in a tab.
-* **B-DETACH** — the only code that REBUILDS the mesh per sample, because
+* **W-DETACH** — the only code that REBUILDS the mesh per sample, because
   it grades a geometry channel. `aitna-core` can compile at a parameter
   binding, which is the same thing `channel_tracks` does for a coupled
   driver, so the rebuild is available. The contact test is the pair
@@ -186,7 +186,7 @@ Per-code rationale, portable codes with a recipe sketch:
 **Where a verdict is uncertain, and the experiment that decides it.** No
 code's PORTABILITY is uncertain. Two numeric agreements are:
 
-* B-FINISH-AMBIGUOUS counts components over Blender POLYGONS; the port
+* W-FINISH-AMBIGUOUS counts components over Blender POLYGONS; the port
   counts them over welded triangles. The two agree when the weld is right
   and diverge when it is not. Experiment: add a per-region component-count
   column to `grammar_freeze/geo_review_equiv.py` and compare the counts
@@ -195,7 +195,7 @@ code's PORTABILITY is uncertain. Two numeric agreements are:
   the only asset that carried this code, and the cause was a ZERO-AREA
   polygon with a unit normal in the REFERENCE. Alex ruled: fix the
   reference. See "The two finish codes SHIPPED" below and DECISIONS.
-* B-OVERLAP and B-CLASH report a DEPTH, and the reference builds its probe
+* W-OVERLAP and W-CLASH report a DEPTH, and the reference builds its probe
   set from area-weighted polygons while the port has triangles. The pair
   SET should agree; the depth number will not agree to the last digit.
   Experiment: grade the pair set as the verdict and log the depth in the
@@ -209,28 +209,28 @@ review worker close this, and all three tiers of the selector work on a static
 page. A rule that the core did not complete is in the `not_run` field and on
 `pill-review`.
 
-**Suggested order, cheapest first, standard tier first**: ~~B-DROP, B-SEAT,
-B-LOOSE, B-SEAM, B-HIDDEN~~ (**DONE 2026-08-15**) → ~~B-FINISH-EMPTY and
-B-FINISH-AMBIGUOUS~~ (**DONE 2026-08-15**) →
-~~B-OVERLAP (which mints the nearest-with-normal query)~~
-(**DONE 2026-08-15**) → ~~B-CARRY (which
-mints the hull)~~ (**DONE 2026-08-15**) → ~~B-CLASH~~ → ~~B-DETACH~~ → ~~B-DECAL-DIST-CYL~~ (**DONE 2026-12-28**).
-B-DECAL-DIST-CYL waits on the Rust decal bake. The coordinator sequences this; nothing here is filed in
+**Suggested order, cheapest first, standard tier first**: ~~E-DROP, W-SEAT,
+I-LOOSE, I-SEAM, I-HIDDEN~~ (**DONE 2026-08-15**) → ~~W-FINISH-EMPTY and
+W-FINISH-AMBIGUOUS~~ (**DONE 2026-08-15**) →
+~~W-OVERLAP (which mints the nearest-with-normal query)~~
+(**DONE 2026-08-15**) → ~~I-CARRY (which
+mints the hull)~~ (**DONE 2026-08-15**) → ~~W-CLASH~~ → ~~W-DETACH~~ → ~~W-DECAL-DIST-CYL~~ (**DONE 2026-12-28**).
+W-DECAL-DIST-CYL waits on the Rust decal bake. The coordinator sequences this; nothing here is filed in
 TODO or DECISIONS yet.
 
 **The five S-size codes SHIPPED 2026-08-15** in `rust/aitna-core/src/review.rs`,
-at the reference's own tiers: B-DROP and B-SEAT at every tier (B-SEAT reading
+at the reference's own tiers: E-DROP and W-SEAT at every tier (W-SEAT reading
 the reference's standard-rung joint filter — animated hinges only below the
-animation rung), B-LOOSE, B-SEAM and B-HIDDEN at `animation` and above. The
+animation rung), I-LOOSE, I-SEAM and I-HIDDEN at `animation` and above. The
 triage's estimates held: no code needed a new algorithm, and the only new
 machinery is the attach-COMPONENT map (a union-find over the edges
 `logical_relations` already collected) and the reference's `_world_bbox`, which
 is the box of the transformed LOCAL bound box rather than the tight world AABB
 (RESEARCH.md carries that finding).
 
-`grammar_freeze/geo_review_equiv.py` now grades B-SEAT and B-DROP over the whole
+`grammar_freeze/geo_review_equiv.py` now grades W-SEAT and E-DROP over the whole
 corpus: 281 pass, 0 fail, 0 new pinned divergences — the port reproduces all
-three reference B-SEAT rows and all three B-DROP rows exactly. B-DROP is graded
+three reference W-SEAT rows and all three E-DROP rows exactly. E-DROP is graded
 through the golden's `eval_skips` column, because the reference emits that code
 from `ide_worker.py` rather than from `geo_review`.
 
@@ -244,7 +244,7 @@ carries a side or region target.
 
 Three of the triage's predictions held and one did not:
 
-* The empty-match branch is where the triage said, and `B-FINISH-EMPTY` needed
+* The empty-match branch is where the triage said, and `W-FINISH-EMPTY` needed
   no geometry beyond the resolver. The advisory is per FINISH, not per part —
   `painted` sums over every object the finish owns.
 * A REFUSAL is reported through the new `Review::finish_errors`, never as an
@@ -252,7 +252,7 @@ Three of the triage's predictions held and one did not:
   DECAL needs no refusal, because the reference's own predicate reads the
   manifest (`marks`, `axis`) and the resolved face count, both of which the port
   has. `dist_mark_probe` proves it — the port reproduces the reference's
-  `B-FINISH-EMPTY` on the distributed-decal-on-a-wall case exactly. The live
+  `W-FINISH-EMPTY` on the distributed-decal-on-a-wall case exactly. The live
   refusals are a `tubular` selector, a relief-sugar target the wire cannot
   narrow, and a pre-join array cycle.
 * `finish_errors` excuses ONLY the two finish codes on that asset, not the whole
@@ -263,20 +263,20 @@ Three of the triage's predictions held and one did not:
   See the ruling below.
 
 One rename rides on this code and has not landed yet: DECISIONS ratifies
-`B-SELECT-EMPTY` as `B-FINISH-EMPTY`'s name, covering geometry selectors as well.
+`W-SELECT-EMPTY` as `W-FINISH-EMPTY`'s name, covering geometry selectors as well.
 The port emits the CURRENT reference's spelling, because the differential grades
 against goldens baked from it. Whoever lands the rename renames both sides in one
 commit, plus `PORTED_CODES` in the harness.
 
 **The component-count experiment, and the one thing it found.** The reference
-now records `components` on its `B-FINISH-AMBIGUOUS` advisory
+now records `components` on its `W-FINISH-AMBIGUOUS` advisory
 (`render.py::apply_finishes`, evidence only), `tools/dump_review.py` carries it
 into the golden, and `geo_review_equiv` compares the counts per region
 (`component_diff`) instead of comparing only the advisory sets. The committed
 goldens predate the column, so a re-bake is what turns the comparison on;
 `component_ungraded` counts the rows waiting for it.
 
-The finding: the reference's `B-FINISH-AMBIGUOUS` evidence in this corpus was
+The finding: the reference's `W-FINISH-AMBIGUOUS` evidence in this corpus was
 ONE asset, `solar_concentrator`, and all 36 of its rows rested on ZERO-AREA
 geometry. Its reflector is `cube |> bevel(0.018)` on a plate 0.035 thick, and
 the reference's bevel leaves 8 degenerate quads at the plate's mid plane.
@@ -312,7 +312,7 @@ graded codes now the 8 above):
 | component_diff | 0 | new column |
 | component_ungraded | 36 | new column — the goldens predate it |
 
-`B-FINISH-EMPTY` agrees on the whole corpus: the reference's one row
+`W-FINISH-EMPTY` agrees on the whole corpus: the reference's one row
 (`dist_mark_probe`, the distributed-decal-on-a-wall case) is reproduced exactly,
 and no asset carries a spurious one. The three excused assets are exactly the
 refusals the triage predicted — `gear_spinner_beacon` (a pre-join array cycle),
@@ -321,15 +321,15 @@ refusal fires on no corpus asset.
 
 `--gate` refuses this run, correctly and for the stated reason: the graded code
 set moved, so the baseline needs a deliberate re-pin. That re-pin belongs in the
-same commit as the `B-FINISH-AMBIGUOUS` ruling, not before it.
+same commit as the `W-FINISH-AMBIGUOUS` ruling, not before it.
 
-**ROUND 3 SHIPPED 2026-08-15: B-OVERLAP, and the animation rung is baked.**
+**ROUND 3 SHIPPED 2026-08-15: W-OVERLAP, and the animation rung is baked.**
 
 The port is `review.rs::overlap_pairs` + `probe_depth` + `overlap_advisory`, at
 the reference's own rung (`animation` and above) and with its message bytes. It
 mints the one new query the triage named: `Bvh::nearest`, the nearest surface
 point with the winding normal of the triangle that carries it — the boolean
-`Bvh::near` widened into a measurement, standalone, and what B-CLASH will reuse.
+`Bvh::near` widened into a measurement, standalone, and what W-CLASH will reuse.
 The predicate is the reference's: BVH surface overlap as the candidate filter,
 then for each surface probe the component ALONG the face normal of the offset to
 the nearest surface, maximized over both directions, against
@@ -341,9 +341,9 @@ and its own baseline path. `--tier animation` re-points those four constants;
 every existing path — bake, `--changed`, `--seed-cache`, `--gate` — works
 unchanged. A second tree beat one merged record because the bake, the index, the
 input-hash cache and the ratchet are per-record already, and because the
-`standard` tree keeps grading the standard rung's OWN verdicts (`B-SEAT` asks
+`standard` tree keeps grading the standard rung's OWN verdicts (`W-SEAT` asks
 only the animated hinges there, so the two rungs are different questions).
-`B-OVERLAP`'s advisory names a UNION of parts and claims a set of PAIRS, so both
+`W-OVERLAP`'s advisory names a UNION of parts and claims a set of PAIRS, so both
 sides now carry the pair set as evidence (`pairs` in the golden,
 `overlap_pairs` in the Rust envelope) and the harness grades ONE ROW PER PAIR.
 The depth is logged, not graded (`overlap_depth_logged`, plus the ratio band):
@@ -356,7 +356,7 @@ else (the standard rung stayed exactly on its baseline, 281 pass / 0 fail). The
 remaining fails are four divergence classes, and every one of them is a defect
 in a rule or an implementation, not a tolerance:
 
-1. **`B-OVERLAP`'s verdict rides a 220-point SUBSAMPLE (34 EXTRA rows, and part
+1. **`W-OVERLAP`'s verdict rides a 220-point SUBSAMPLE (34 EXTRA rows, and part
    of the 40 MISSING).** `_surface_probes` DECIMATES the vertex list
    (`pts[::step]`) once a mesh carries 220 vertices, so the pair set depends on
    the mesh's vertex order. PROVEN on `carousel_lamp`: the reference reports 8
@@ -368,7 +368,7 @@ in a rule or an implementation, not a tolerance:
 2. **The candidate filter at a tangency (part of the MISSING rows).** Blender's
    `BVHTree.overlap` counts a touching or coplanar triangle pair as an overlap;
    `review.rs::tri_tri_intersect` answers `false` for a pair coplanar within f64
-   resolution, which is the same exact test `B-FLOAT`'s `tangency` pin already
+   resolution, which is the same exact test `W-FLOAT`'s `tangency` pin already
    records. Measured on `tuned_silo` (`body`+`end_cap`: the port computes the
    depth 0.15608 and the reference 0.15608, and the port suppresses the pair
    because it finds no crossing) and on `carousel_lamp`'s bulb-in-housing.
@@ -381,15 +381,15 @@ in a rule or an implementation, not a tolerance:
    `gondola_line` (0.0777 against 0), `conveyor_straight`'s two rollers (0.0026
    against 3.6e-17), `pile_driver`. Flush contact is depth 0 by the rule's own
    words, so the reference's positive number is the anomaly.
-4. **`geo_review` sees DIRECT joints only (9 EXTRA `B-SEAT`, 8 MISSING
-   `B-SEAM`).** `E.eval_joints` says it in its own docstring: an instanced
+4. **`geo_review` sees DIRECT joints only (9 EXTRA `W-SEAT`, 8 MISSING
+   `I-SEAM`).** `E.eval_joints` says it in its own docstring: an instanced
    sub-shape's joints ride the `Group{rig}` value and are harvested elsewhere.
    The port reads `AssetIR.joints`, which carries every joint at any depth. The
-   port therefore ASKS `B-SEAT` where the reference never asks (`chain_probe`,
+   port therefore ASKS `W-SEAT` where the reference never asks (`chain_probe`,
    `chain_tentacle`, `mirror_scan_rig`, `frigate`, `mining_crawler`) and EXEMPTS
-   `B-SEAM` where the reference grades (`hexapod`'s thighs). `B-CARRY` reads the
+   `I-SEAM` where the reference grades (`hexapod`'s thighs). `I-CARRY` reads the
    same list, so it inherits the question before it is written.
-5. **One PORT defect — FIXED 2026-08-15, 4 of its 5 `B-LOOSE` rows closed.** An
+5. **One PORT defect — FIXED 2026-08-15, 4 of its 5 `I-LOOSE` rows closed.** An
    attach on a GROUP leaves only per-part rows in the IR
    (`attach middle to:base.top` gives every part of `middle` the host `base`),
    and the reference's assembly graph keeps the GROUP row as well, which is what
@@ -397,13 +397,13 @@ in a rule or an implementation, not a tolerance:
    it from the signature the flattening leaves: every part under one namespace
    prefix carrying the SAME host. Two rejected repairs are recorded in RESEARCH,
    both caught by the corpus — expanding the host to its parts costs two true
-   `B-FLOAT` rows at the standard rung, and gating on "the host names no part"
+   `W-FLOAT` rows at the standard rung, and gating on "the host names no part"
    misses `orbital_dock`, whose groups attach to a part. The fifth row,
    `cargo_crane`'s `boom`+`trolley`, is NOT this class: the reference's
    `part_touch` does not join those two parts at all, so it belongs with the
    tangency class above.
 
-`B-HIDDEN`'s 5 MISSING / 3 EXTRA rows sit inside classes 2 and 3: the
+`I-HIDDEN`'s 5 MISSING / 3 EXTRA rows sit inside classes 2 and 3: the
 `conveyor_curved` rows are the existing `realizer` divergence (the port builds
 cleats the reference builds empty), and the `carousel_lamp` rows are the same
 bulb-in-housing tangency as class 2, read from the other side.
@@ -414,16 +414,16 @@ five open questions. The standard tree keeps its own baseline and stays green.
 
 **What the differential CANNOT grade, and what a bake would need.** *(This
 section states the position round 1 left, and the bake above answers it.)*
-B-LOOSE,
-B-SEAM and B-HIDDEN run at the `animation` rung and the committed goldens are
+I-LOOSE,
+I-SEAM and I-HIDDEN run at the `animation` rung and the committed goldens are
 baked at `standard`, so no golden row exists to compare against. The harness
 lists them in `UNGRADED_CODES` with that reason rather than counting an empty
 golden set as agreement. To grade them, a bake must produce a SECOND golden tree
 at the `animation` tier (`TIER = "animation"` with its own `GOLDEN_DIR`), or one
 record per asset that carries every tier's advisories. Both need Blender and a
 whole-corpus sweep. The port's own numbers at that rung, for whoever bakes it:
-over 292 corpus assets it emits 710 B-LOOSE (126 assets), 46 B-HIDDEN (20
-assets) and 13 B-SEAM (6 assets).
+over 292 corpus assets it emits 710 I-LOOSE (126 assets), 46 I-HIDDEN (20
+assets) and 13 I-SEAM (6 assets).
 
 **ROUND 3, THE FOUR RULINGS — LANDED 2026-08-15. The reference moves on all
 four; nothing is pinned for them.** Alex ruled each of the four open animation
@@ -444,12 +444,12 @@ each measurement FIXED.
    `_full_assembly_graph(...).assembly_joints` — the list `AssetIR.joints`
    publishes and the port reads — instead of `eval_joints`' direct set.
 4. **The hull answers a halfspace test** (the `_in_hull` class, which gates
-   `B-CARRY`). `realize.py::_hull_planes` + `_in_hull` are
+   `I-CARRY`). `realize.py::_hull_planes` + `_in_hull` are
    `hull.rs::Hull::contains`, predicate for predicate.
 
 **Both golden trees were re-baked whole-corpus.** The `standard` tree did not
 move at all (`new 0 changed 0`): the standard rung filters the joint list to the
-ANIMATED channels before `B-SEAT` and `B-CARRY` read it, `B-OVERLAP` does not run
+ANIMATED channels before `W-SEAT` and `I-CARRY` read it, `W-OVERLAP` does not run
 there, and no corpus part is thin enough to reach the hull defect. `--gate`
 answers `GATE: on baseline` unchanged (281 pass, 0 fail), so no re-pin is due.
 The `animation` tree moved 116 assets, and every moved row traces to one of the
@@ -457,17 +457,17 @@ four fixes:
 
 | moved | rows | fix |
 |---|---|---|
-| `B-SEAT` added | 9 (`chain_probe` 3, `chain_tentacle` 2, `frigate` 1, `mining_crawler` 1, `mirror_scan_rig` 2) | 3 |
-| `B-SEAM` removed | 8 (`hexapod` 4, `conveyor_tee` 2, `conveyor_straight` 1, `spaceship_patrol` 1) | 3 |
-| `B-CARRY` added | 3 (`kneeling_walker` 2 on `legs::N__knee`, `spaceship_patrol` 1 on `gun::traverse`) | 3 |
-| `B-OVERLAP` pairs removed | 14 (`hazard_pad_tile` 4, `sensor_dome` 2, `conveyor_curved` 2, `banked_racetrack` 1, `tuned_silo` 1, `dive_helmet` 1, `alternating_cog_ring` 1, `inner_rib_pipe` 1, `ornithopter_drone` 1) | 2 |
-| `B-OVERLAP` pairs added | 7 (`draped_cable` 6, `facing_probe` 1) | 1 |
-| `B-CLASH` removed | 3 (`mirror_scan_rig` 2, `mining_crawler` 1) | 2 |
-| `B-CLASH` added | 1 (`hangar_lamp`) | 1 |
+| `W-SEAT` added | 9 (`chain_probe` 3, `chain_tentacle` 2, `frigate` 1, `mining_crawler` 1, `mirror_scan_rig` 2) | 3 |
+| `I-SEAM` removed | 8 (`hexapod` 4, `conveyor_tee` 2, `conveyor_straight` 1, `spaceship_patrol` 1) | 3 |
+| `I-CARRY` added | 3 (`kneeling_walker` 2 on `legs::N__knee`, `spaceship_patrol` 1 on `gun::traverse`) | 3 |
+| `W-OVERLAP` pairs removed | 14 (`hazard_pad_tile` 4, `sensor_dome` 2, `conveyor_curved` 2, `banked_racetrack` 1, `tuned_silo` 1, `dive_helmet` 1, `alternating_cog_ring` 1, `inner_rib_pipe` 1, `ornithopter_drone` 1) | 2 |
+| `W-OVERLAP` pairs added | 7 (`draped_cable` 6, `facing_probe` 1) | 1 |
+| `W-CLASH` removed | 3 (`mirror_scan_rig` 2, `mining_crawler` 1) | 2 |
+| `W-CLASH` added | 1 (`hangar_lamp`) | 1 |
 
 **THE ANIMATION BASELINE IS STILL NOT WRITTEN, and the reason changed.** The
-grading went 31 FAIL to 20 FAIL: `B-SEAT` and `B-SEAM` are now clean corpus-wide,
-and `B-OVERLAP` fell from 74 divergent rows to 54. But the survivors are THREE
+grading went 31 FAIL to 20 FAIL: `W-SEAT` and `I-SEAM` are now clean corpus-wide,
+and `W-OVERLAP` fell from 74 divergent rows to 54. But the survivors are THREE
 classes, and only one of them is `tangency` — see RESEARCH.md, "What SURVIVES on
 the animation rung after the four fixes". The other two are a RULE gap in the
 reference (the candidate filter misses full containment: `softened_console`
@@ -477,12 +477,12 @@ side whose probes miss it: `pile_driver`, `harbor_crane`, `truss_probe`). Pinnin
 those under `tangency` would file two open questions under a reason that does not
 describe them, so nothing is pinned and the rung stays out of the gate.
 
-**ROUND 4 SHIPPED 2026-08-15: B-CARRY, and the standard rung is complete.**
+**ROUND 4 SHIPPED 2026-08-15: I-CARRY, and the standard rung is complete.**
 
 The port is `review.rs::carry_advisories`, at the reference's own rung
 (`standard` and above, on the reference's animated-joint filter) and with its
 message bytes. It closes the triage's "heaviest code" row: the DEFAULT rung now
-owes only `B-DECAL-DIST-CYL`, which waits on the Rust decal bake.
+owes only `W-DECAL-DIST-CYL`, which waits on the Rust decal bake.
 
 The predicate chain is the reference's, term for term. The pose it reads is the
 rotor at ZERO DOF on an unbroken chain of hinges (`_hinge_chain`), and the
@@ -506,13 +506,13 @@ exactly. `_lies_inside` needed the hull, and `hull.rs` landed ahead of it with
 the integrator notes it needed; nothing in those notes turned out wrong.
 
 **The grading.** The `standard` tree: 281 pass, 0 fail, 31 known, 0 stale. The
-four `B-CARRY` goldens — `hanging_chain` (`hanger_eye`), `gondola_line`
+four `I-CARRY` goldens — `hanging_chain` (`hanger_eye`), `gondola_line`
 (`cable`), `radar_sentry` (`arm`) and `stamp_press` (`connecting_rod`) — agree
 row for row, and no asset gains a row the reference does not have. The two rows
 `TECH_DEBT.md` calls false positives (`gondola_line`, `hanging_chain`) reproduce
 as they stand: the port grades the rule in the tree, not the rule we may want.
 The BASELINE was re-pinned, for the one reason `--gate` demands it: the graded
-code set grew by `B-CARRY`. Every count is unchanged.
+code set grew by `I-CARRY`. Every count is unchanged.
 
 The three thin-part hull probes agree through the real pipeline, all three
 FIRING on both sides after the reference's halfspace repair: `p1_shim`,
@@ -535,7 +535,7 @@ still is not written, and the reason is measured now instead of inferred.**
 pair when the surfaces CROSS **or** when an island of one part lies inside the
 other's solid, guarded by a world-AABB test and answered by the parity walk both
 already carry (`render.py::overlap_pairs`, `review.rs::overlap_pairs`;
-DECISIONS, "The `B-OVERLAP` candidate filter has two clauses"). The depth
+DECISIONS, "The `W-OVERLAP` candidate filter has two clauses"). The depth
 measure and `eps` do not change, so a false admission costs compute and never an
 advisory. The reference gained **46 pair rows across 19 assets** and lost none —
 every one a part embedded in another (studs in a plate, dials in a panel, a lens
@@ -558,15 +558,15 @@ the corpus has:
 
 | class | ruling B expected | measured |
 |---|---|---|
-| `tangency` (the filters disagree) | `orbital_dock` boom+collar, `carousel_lamp` bulb+housing, `cargo_crane`'s contact row, the `B-HIDDEN` residue | **0 `B-OVERLAP` rows.** Both filters agree on all 43. It keeps `carousel_lamp`'s 2 `B-HIDDEN` rows (one vertex 8.33e-09 from the host's surface) and `cargo_crane`'s 1 `B-LOOSE` row |
+| `tangency` (the filters disagree) | `orbital_dock` boom+collar, `carousel_lamp` bulb+housing, `cargo_crane`'s contact row, the `I-HIDDEN` residue | **0 `W-OVERLAP` rows.** Both filters agree on all 43. It keeps `carousel_lamp`'s 2 `I-HIDDEN` rows (one vertex 8.33e-09 from the host's surface) and `cargo_crane`'s 1 `I-LOOSE` row |
 | probe resolution | a shallow CORNER clip: `pile_driver` rungs, `harbor_crane` ties, `truss_probe` | **all 43**, both directions, to 0.0867 deep (`orbital_dock` 0.086693 vs 0.000000; `gondola_line` 0.077725 vs 0.000000; `mining_crawler` 0.076109 vs 0.000000). Not a corner effect |
-| `f64-exactness` | `spaceship_patrol`'s `B-CARRY` | holds, 1 row |
+| `f64-exactness` | `spaceship_patrol`'s `I-CARRY` | holds, 1 row |
 | — | — | `realizer` takes 6 rows (`conveyor_curved`, whose cleats the reference builds empty) and 3 (`tower_crane`, on the `yellow_super` mesh divergence `mesh_equiv` already pins) — 9 in all |
-| — | — | **a fourth mechanism, unnamed**: `cooling_towers`'s 2 `B-HIDDEN` rows. The lens is 0.0495 inside the housing at every vertex; the port's `+Z` parity ray grazes the UV sphere's seam (`y = -1.3e-17`) and miscounts |
+| — | — | **a fourth mechanism, unnamed**: `cooling_towers`'s 2 `I-HIDDEN` rows. The lens is 0.0495 inside the housing at every vertex; the port's `+Z` parity ray grazes the UV sphere's seam (`y = -1.3e-17`) and miscounts |
 
 Pinning that state would file a fourth mechanism under a name that does not
 describe it, so **nothing is pinned**. RESEARCH carries the full table ("Every
-surviving `B-OVERLAP` row is ONE class"), and the superseded three-class entry
+surviving `W-OVERLAP` row is ONE class"), and the superseded three-class entry
 now says which of its calls were guesses.
 
 *The gate is wired ahead of the baseline.* `geo_review_equiv_gate.rs` now runs

@@ -105,8 +105,8 @@ fn night_runner_lamps_are_not_buried_in_the_body() {
     assert_eq!(review["part_errors"], serde_json::json!({}));
     for advisory in review["advisories"].as_array().expect("advisories") {
         let code = advisory["code"].as_str().unwrap();
-        assert_ne!(code, "B-ZFIGHT", "{}", advisory["msg"]);
-        if code == "B-HIDDEN" {
+        assert_ne!(code, "W-ZFIGHT", "{}", advisory["msg"]);
+        if code == "I-HIDDEN" {
             let part = advisory["parts"][0].as_str().unwrap();
             // Open-ended pipes and rims: the review reads their hollow as solid.
             assert!(part == "afterburners" || part.ends_with("back_plate"), "{}", advisory["msg"]);

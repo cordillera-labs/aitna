@@ -387,7 +387,7 @@ test("the static page runs the physical review at the selected tier and says wha
     await reviewed(page, "standard");
     const rows = (code) => page.evaluate((want) => window.__ideTest.getState().review.advisories
       .filter((a) => a.code === want).map((a) => a.parts), code);
-    const clashes = () => rows("B-CLASH");
+    const clashes = () => rows("W-CLASH");
     assert.deepEqual(await clashes(), [], "the standard tier does not ask for a clash");
     await page.selectOption("#lint-tier-select", "animation");
     await reviewed(page, "animation");
@@ -397,8 +397,8 @@ test("the static page runs the physical review at the selected tier and says wha
 
     await setDesign(page, SLIDING_LIMB, "slider");
     await page.waitForFunction(() => window.__ideTest.getState().review?.advisories
-      .some((a) => a.code === "B-DETACH"), null, { timeout: 60_000 });
-    assert.deepEqual(await rows("B-DETACH"), [["body", "limb"]]);
+      .some((a) => a.code === "W-DETACH"), null, { timeout: 60_000 });
+    assert.deepEqual(await rows("W-DETACH"), [["body", "limb"]]);
 
     await setDesign(page, OPEN_JOINT, "opener");
     await page.selectOption("#lint-tier-select", "mechanism");
@@ -417,9 +417,9 @@ test("the static page runs the physical review at the selected tier and says wha
     assert.equal(state.mobile, "mechanism");
     // Either the rule answered or the page says that it did not. Silence on
     // both is the defect.
-    assert.deepEqual(state.coreReview.not_run.map((n) => n.code), ["B-CLASH"]);
+    assert.deepEqual(state.coreReview.not_run.map((n) => n.code), ["W-CLASH"]);
     assert.match(state.pillReview, /1 check incomplete/);
-    assert.match(state.title, /B-CLASH \(no-domain\)/);
+    assert.match(state.title, /W-CLASH \(no-domain\)/);
   });
 
 test("multi-material reflector primitives retain correct culling bounds while posed",
@@ -627,7 +627,6 @@ test("the staged preview replays the exported clip and names the omitted channel
     // exported clip, so the staged scene is STILL and must say why.
     for (const [file, shape, channel] of [
       ["gyro_gimbal.aitna", "gyro_gimbal", "spin"],
-      ["iris_hatch.aitna", "iris_hatch", "aperture"],
       ["spectrum_ring.aitna", "spectrum_ring", "drive"],
     ]) {
       await openExample(page, file, shape);

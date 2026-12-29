@@ -24,7 +24,7 @@ now writes a negative value on the same line: `revolve_seat_probe` (`wall`,
 `revolve` single-sided" is closed for every corpus lathe, closed and open. The
 paragraph "`aitna export glb` does not refuse" is closed as a warning: the
 export reports `W-FINISH-DROPPED` on stderr and in the review `advisories`. The
-pre-join array cycle itself is still not ported.
+array cycle itself is ported since AF-143.
 
 ---
 
@@ -1052,8 +1052,8 @@ after touching either checker; it is the only audit that sees a code no
 expectation manifest happens to mention.
 
 Related, smaller: `sem_parity.rs` still carries hardcoded corpus footprints for
-two info rows (`OVER_EXPECTED`, the 7 `I-ANIM-OVER` assets; the `iris_hatch`-only
-`I-RIG` arm) that `I_EXPECT` now also pins. Two sources of truth for one fact —
+two info rows (`OVER_EXPECTED`, the 6 `I-ANIM-OVER` assets, and the absence of
+`I-RIG`) that `I_EXPECT` now also pins. Two sources of truth for one fact —
 delete the hardcoded halves when the E-tier widening rewrites those guards.
 
 **A live divergence this filter hides, found 2026-08-17.** `emit` naming a
@@ -1290,7 +1290,7 @@ identical re-expression of the same solid, so the mismatch path never runs.
 instead is the alternative, and it reverses a decision `DEFERRED.md` already made,
 so take that route only with that entry amended.
 
-**Build it as `B-SELECT-EMPTY`, not as a bevel-local check** (ratified 2026-07-31,
+**Build it as `W-SELECT-EMPTY`, not as a bevel-local check** (ratified 2026-07-31,
 see `DECISIONS.md`). An empty edge selector and an empty face selector are the same
 fact, so they take one code. The severity differs by what the miss costs: a finish
 that paints nothing is an advisory, and a bevel that silently returns the unmodified
@@ -1474,7 +1474,7 @@ remove this debt, because the noise edge sits on the rim that the bevel cuts.
 
 Exit: the 2-D boolean decides incidence exactly. Under IR 6.0 the value layer
 holds the exact positions, so the incidence of the disc vertex on the sector
-edge is decidable before the clipper runs. `B-ZFIGHT` Part 3 carries exact
+edge is decidable before the clipper runs. `W-ZFIGHT` Part 3 carries exact
 planes through the realizer on `face_id` (plan §K, Q17–Q25), and an exact 2-D
 boolean belongs on that path. When the boolean is exact, delete
 `drop_noise_vertices` and keep `tests/planar_noise_edge.rs` as the guard.
@@ -1557,7 +1557,7 @@ for the contract and RESEARCH.md for the one landmine the port hit on the way.
 The material gate's identity class went to ZERO: no `slot names/order` failure
 remains, PASS 1404 → 1460.
 
-## `finish.rs` REFUSES four constructs rather than approximating them (2026-08-06)
+## `finish.rs` REFUSES three constructs rather than approximating them (2026-08-06)
 
 Each one makes the owning part report an error, so `aitna materials --json`
 records "no answer" and the differential SKIPs it instead of grading a wrong
@@ -1569,25 +1569,12 @@ one. None is a silent gap.
   image. 8 corpus files.
 * **a `tubular` selector** — the wall of a swept tube needs the bore/outer split
   by distance to the rail centreline. 2 corpus finishes.
-* **a pre-join array cycle** — `finish <plain array> with:[m0, m1, …]` paints
-  each COPY before the copies merge into one mesh (`realize.py::
-  _realize_group_cycled`), and the port has no pre-join stage. 9 corpus files —
-  `gear_spinner_beacon`'s `gallery_lamps` joined them on 2026-08-07, which is why
-  the material baseline moved SKIP 10 → 11.
 * **a relief-sugar finish that resolves to the WHOLE part** — see the provenance
   entry above; the port refuses when the answer claims nearly every triangle,
   because a relief raises MARKS on a host and never re-surfaces it.
 
-**Exit:** the decal and the tubular selector are ordinary port work. The pre-join
-cycle needs the realizer to keep an array's copies apart long enough to paint
-them, which is a realizer change, not a finish one.
-
-**`aitna export glb` does not refuse (found 2026-10-21).** The refusal above
-holds for `aitna materials`. The GLB writer exports the part anyway, with
-`aitna_default`, and exits 0 with no message. `hazard_bollard`'s
-`finish bands with:[hazard_yellow, hazard_black]` on a `map` part renders white
-in the GLB for this reason (`tools/render_parity_REPORT.md`, item 5). Until the
-pre-join cycle is ported, the export must at least report the dropped finish.
+**Exit:** the decal and the tubular selector are ordinary port work. The array
+cycle left this list with AF-143: `Mesh::copies` records the triangles of each copy.
 
 ## The GLB writes SCALAR PBR only; a procedural pattern rides in `extras` (2026-08-06)
 
@@ -1774,7 +1761,7 @@ inside a filleted weld lose their own maps.
 
 ## A DISTRIBUTED decal on a cylinder wall paints nothing
 
-The reference refuses it (`B-DECAL-DIST-CYL`) and the port reproduces the
+The reference refuses it (`W-DECAL-DIST-CYL`) and the port reproduces the
 refusal, because reproducing the refusal is what keeps `material_equiv` honest
 about `dist_mark_probe::swatch`. The flat host has a per-pixel object-space
 union for the same case; the wall does not.
@@ -1896,11 +1883,11 @@ to a corpus asset at the same time. It cannot enter the corpus before then:
 `corpus_matches_sem_expect` grades the port against the REFERENCE verdict, so
 the file would fail the suite on the day it landed.
 
-## `B-CARRY` still reads two hosts as riders
+## `I-CARRY` still reads two hosts as riders
 
 Two false positives survive both host guards — the box test
 (`realize.py::_wraps_footprint`) and the solid test (`_lies_inside`,
-`DECISIONS.md` "B-CARRY reads the rotor's solid, not its box"). Each is a real
+`DECISIONS.md` "I-CARRY reads the rotor's solid, not its box"). Each is a real
 host relation, and each fails for its own reason. Neither takes a constant this
 repo is willing to ship today.
 
@@ -1927,7 +1914,7 @@ The only column that separates the pair is `pivot_d` — the distance from the
 joint pivot to the candidate's surface, over the candidate's diagonal — and it
 separates by a factor of 1.33. That is the same shape of fitted constant against
 a local length that the 2026-08-08 measurement killed (`RESEARCH.md`, "A
-scale-relative contact ratio does not separate B-CARRY's populations"), and a
+scale-relative contact ratio does not separate I-CARRY's populations"), and a
 1.33 window is narrower than the 1.12 window that refusal rejected. No constant
 ships for it.
 
@@ -1980,10 +1967,10 @@ agrees. Until then, no consumer may treat `asset.source` as a path it can open.
 service's by per-code counts, severity, `valid`, `shapes` and `rigs` — the same
 contract `sem_parity`/`check_parity` already hold the two checkers to.
 
-Three corpus assets show the two sides placing the SAME advisory differently:
-`gripper` (`I-MIRROR` at line 17 vs 24), `chalice` (`I-DOUBLE-SIDED` at col 3 vs
-48), `iris_hatch` (`I-ANIM-OVER`, col 3 vs 28, and the message renders the domain
-as `0.0..1.0` vs `0..1`). These are PRE-EXISTING port gaps, not regressions from
+Two corpus assets show the two sides placing the SAME advisory differently:
+`gripper` (`I-MIRROR` at line 17 vs 24) and `chalice` (`I-DOUBLE-SIDED` at col 3 vs
+48). A third one, `I-ANIM-OVER` (col 3 vs 28, and the message renders the domain as
+`0.0..1.0` vs `0..1`), was seen on the `iris_hatch` of before 2026-12-28. These are PRE-EXISTING port gaps, not regressions from
 the static-IDE work — they were simply invisible while the IDE only ever showed
 the Python side.
 
@@ -2039,9 +2026,9 @@ both must refuse a node that has none.
 
 
 
-## The exact `B-ZFIGHT` kernel makes a DEBUG `aitna review` 10–30x slower than release (2026-08-13)
+## The exact `W-ZFIGHT` kernel makes a DEBUG `aitna review` 10–30x slower than release (2026-08-13)
 
-`B-ZFIGHT` now computes an exact plane per face and an exact vertical
+`W-ZFIGHT` now computes an exact plane per face and an exact vertical
 cross-section per candidate abscissa, so the review runs
 arbitrary-precision integer arithmetic per triangle
 (`rust/aitna-core/src/exact2d.rs`, `aitna/coplanar.py`). Every operation is a
@@ -2113,13 +2100,13 @@ The third class, `tangency`, is NOT a defect to fix here: a zero-clearance
 contact is undecidable between an f32 and an f64 kernel, so it is the RULE that
 needs a ruling. It waits with the rest of the review ladder (`TODO.md` item 3).
 
-## `B-ZFIGHT` decides a claim about a solid from a mesh (2026-08-13)
+## `W-ZFIGHT` decides a claim about a solid from a mesh (2026-08-13)
 
 `realize.py::zfight_advisories` and `_doubled_face_advisories` state a claim
 about a SOLID — "these two faces are coincident and both visible" — and read
 three things that belong to a MESH to decide it: whether a boolean left a
 doubled face, which side of a `1e-3` decimal bucket a plane offset falls on, and
-one exposure probe per face. `RESEARCH.md`, "`B-ZFIGHT` reads a MESH where it
+one exposure probe per face. `RESEARCH.md`, "`W-ZFIGHT` reads a MESH where it
 claims to read a solid", holds the measurements. Nine advisories over the corpus
 disagree between the two kernels for those three reasons, each pinned by name in
 `grammar_freeze/geo_review_equiv.py::KNOWN_DIVERGENCES`.
@@ -2134,12 +2121,12 @@ are RULED and IMPLEMENTED (2026-08-13); their pins retire at the next
 
 1. ~~The plane bucket wants … an exact coplanarity test~~ — DONE. A face carries
    the canonical exact plane `(A, B, C, D)`, so `2.5605` cannot land in two
-   buckets (DECISIONS, "B-ZFIGHT coplanarity is an exact predicate";
+   buckets (DECISIONS, "W-ZFIGHT coplanarity is an exact predicate";
    `aitna/coplanar.py` + `rust/aitna-core/src/exact2d.rs`). `plane-key-tie`
    (4 pins) goes with it.
 2. ~~The exposure test wants to ask about the coincident REGION~~ — DONE. The
    two parts' regions in the shared plane intersect exactly, and the probes are
-   the region's own canonical slab decomposition (DECISIONS, "B-ZFIGHT exposure
+   the region's own canonical slab decomposition (DECISIONS, "W-ZFIGHT exposure
    reads the exact coincident region"). `probe-per-face` (1 pin) goes with it.
 3. The doubled-face half wants a source that is not the kernel's triangle soup
    — the degenerate combinator is visible in the IR, which is where the rule
@@ -2155,10 +2142,10 @@ not map onto itself: the copies have no identical faces, but their caps share
 one exact plane and overlap. The cross-part half also misses a flush decal in
 the reference, because the reference applies each transform in float32
 arithmetic, which puts two denotations of one plane one ulp apart (RESEARCH,
-"`B-ZFIGHT` reads a MESH…", item 5). `test_geo.py` fails on both. The diagnosis and the design
+"`W-ZFIGHT` reads a MESH…", item 5). `test_geo.py` fails on both. The diagnosis and the design
 are in `agent-plans/2026-10-19-zfight-visibility-precision.md` §B.
 
-Until then, treat a `B-ZFIGHT` that appears or disappears under a realizer
+Until then, treat a `W-ZFIGHT` that appears or disappears under a realizer
 change as evidence about the rule.
 
 ## ~~`fold_union`'s accumulator can fail its own re-entry gate~~ — CLOSED 2026-08-13
@@ -2252,7 +2239,7 @@ direction carries a rounding residue along the normal, and the scale `w/s`
 multiplies it up. `pv[m] + 1e-18` rounds back to `pv[m]` for some vertices of
 a face and up one ULP for others, so one flat face carried one plane key per
 triangle. Measured: the wheel's cap at `x = 0.23` held 46 facets on 46
-DISTINCT exact keys, none of them the spindle's, and `B-ZFIGHT` was silent.
+DISTINCT exact keys, none of them the spindle's, and `W-ZFIGHT` was silent.
 `corner_points` now writes the vertex's OWN coordinate back along an AXIAL
 region's normal (`AXIS_COS`), which is exact rather than approximate. The cap
 now holds 21 of its 46 facets on the spindle's exact key — the same split the
@@ -2283,7 +2270,7 @@ top face sits at `z = 0.03` in f64 and keys to `(0, 0, 2⁵⁵, 1080863910568919
 and its top face sits at `z = 0.029999999329447746` — f32's `0.03` — and keys
 to `(0, 0, 2²⁹, 16106127)`. The two faces are flush, co-facing, and overlap
 over the annulus between `±0.42` and `±0.47`. The reference sees ONE plane and
-fires `B-ZFIGHT`; the port sees two and is silent. `grammar_freeze/
+fires `W-ZFIGHT`; the port sees two and is silent. `grammar_freeze/
 geo_review_equiv.py` pins this as `bevel-no-flat`, which is the wrong reason.
 
 **The exit:** quantize the realized mesh to f32 uniformly, as the reference's
@@ -2291,14 +2278,14 @@ own storage does, rather than only on the kernel boundary. The blast radius is
 every mesh metric in the corpus, so it is a deliberate regold, not a patch.
 
 **Re-measure first (2026-10-19).** Part of what this entry attributes to f32
-storage is the reference's float32 transform ARITHMETIC (RESEARCH, "`B-ZFIGHT`
+storage is the reference's float32 transform ARITHMETIC (RESEARCH, "`W-ZFIGHT`
 reads a MESH…", item 5). Part 0.1 of
 `agent-plans/2026-10-19-zfight-visibility-precision.md` applies the transform
 in f64 in the reference. Re-measure the `mixed-precision` class after it
 lands, before this ruling is taken.
 
 **Deferred to Part 2 (Alex, 2026-10-20;** DECISIONS, "Rulings on the exact
-value layer and the `B-ZFIGHT` inputs"**).** The review will read exact planes,
+value layer and the `W-ZFIGHT` inputs"**).** The review will read exact planes,
 so the final mesh precision touches only the in-plane region residue.
 
 ## ~~The GIF capture emits identical frames for a geometry-channel design~~ FIXED
@@ -2443,7 +2430,7 @@ pinned class is a key of `DIVERGENCE_REASONS`.
 
 ## The Rust evaluator refuses a comparison operator the reference evaluates (2026-10-19; CLOSED 2026-10-21)
 
-**CLOSED** by `B-ZFIGHT` Part 2 (branch `zfight/part2-exact-values`):
+**CLOSED** by `W-ZFIGHT` Part 2 (branch `zfight/part2-exact-values`):
 `eval.rs::eval_bin` evaluates `<`, `<=`, `>`, `>=`, `==`, `!=` to `1` or `0`,
 on the exact values when both are exact, else on the f64. The record below is
 the history.
@@ -2463,7 +2450,7 @@ of `agent-plans/2026-10-19-zfight-visibility-precision.md` (§J.3).
 **The exit:** decide whether a comparison is a value outside `where` (then Rust
 evaluates it as Python does, with a conformance case) or only a `where`
 predicate (then the checker refuses it elsewhere, in both kernels). **Ruled
-2026-10-20 (Alex):** the first. It closes in Part 2 of the `B-ZFIGHT` plan,
+2026-10-20 (Alex):** the first. It closes in Part 2 of the `W-ZFIGHT` plan,
 where a comparison is a discrete operation on an exact value.
 
 ## The exact value layer's Part 1: four shortcuts (2026-10-20)
@@ -2488,7 +2475,7 @@ fourth, the engine's recursion, is CLOSED: see item 2).
 4. **The corpus measurement is a proxy.** `tools/measure_exact.py` recovers
    angles and lengths from f64 and does not see 1 093 prims under a frame
    placement (plan §J.5). **The exit:** re-run it on Part 2's exact value
-   chain (DEFERRED, "The measurements that can revise the `B-ZFIGHT`
+   chain (DEFERRED, "The measurements that can revise the `W-ZFIGHT`
    constants").
 
 ## ~~A procedural pattern under `uv:box` is a 3-D field in Blender and a per-face 2-D field in the GLB (2026-10-20)~~ — CLOSED 2026-10-21
@@ -2694,8 +2681,8 @@ so in the PR. **The exit:**
 marks all 306 assets SKIP. The SKIP count rises from 0, so the ratchet fails.
 `grammar_freeze/mesh_equiv.py` has the same 1800 s limit, at two places.
 
-The debug review is slow because of the exact `B-ZFIGHT` kernel (the entry "The
-exact `B-ZFIGHT` kernel makes a DEBUG `aitna review` 10–30x slower than
+The debug review is slow because of the exact `W-ZFIGHT` kernel (the entry "The
+exact `W-ZFIGHT` kernel makes a DEBUG `aitna review` 10–30x slower than
 release"). On kalliope, with other jobs on the 4 cores, the debug gate took
 1770 s and 1961 s and passed on 2026-10-22. It timed out on 2026-10-23. So
 `cargo test -p aitna-cli` in debug fails on a loaded machine even when the
@@ -2863,7 +2850,7 @@ carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases
   kernels cut some corners into other triangles, so a corner of one has no twin in the
   other, or lies in another facet. Measured: a chamfer over a dome-and-cheek seam
   (`lib__turret`, 8 corners), slivers of a boolean, and the voxel remeshes. Blender's
-  bevel also makes crossed quads on two parts of `iris_hatch`, whose normal then has
+  bevel also made crossed quads on two parts of the old `iris_hatch`, whose normal then has
   no correct side. They were there before the normals, and the GLB does not have them.
   Exit: none planned. The GLB is the reference picture.
 - **`tangents` does not split a vertex whose triangles share no edge.** The MikkTSpace
@@ -2874,23 +2861,24 @@ carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases
 
 `clash_advisories` and `detach_advisories` run the exact measure in pure Python.
 `tower_crane` takes about 60 s at `mechanism`. `millipede_drone` takes about 100 s,
-because `B-DETACH` builds the model 9 times and its legs are an SDF. The bake is
+because `W-DETACH` builds the model 9 times and its legs are an SDF. The bake is
 offline. An IDE session with a Python service pays this cost at the two motion
 tiers, and the static page does not. **Exit:** let the service call the Rust review.
 
-## `B-CLASH` reads a lower bound in motion (2026-12-28)
+## `W-CLASH` reads a lower bound in motion (2026-12-28)
 
 The rest depth is the true one, and the depth in motion is `overlap_depth`. The rule
 therefore never overstates a clash, and it can miss one that is near the threshold.
-Two assets show it: Rust misses four true pairs of `hexapod` at the `animation` tier,
-and Python misses one of `chain_tentacle` (`grammar_freeze/clash_divergences.json`).
+Two assets showed it: Rust missed four true pairs of the first `hexapod` at the
+`animation` tier (that asset is replaced, so its pin is gone), and Python misses one of
+`chain_tentacle` (`grammar_freeze/clash_divergences.json`).
 **Exit:** ask `rest_depth` at each pose of a pair that overlaps at rest. It costs one
 search for each pose, so it needs its own measurement of the run time.
 
-## `B-OVERLAP` trusts one parity walk (2026-12-28)
+## `W-OVERLAP` trusts one parity walk (2026-12-28)
 
 RESEARCH, "The parity walk calls a point in the air inside", has the mechanism.
-`B-CLASH` confirms its witness. `B-OVERLAP` does not, in either kernel. No corpus
+`W-CLASH` confirms its witness. `W-OVERLAP` does not, in either kernel. No corpus
 row is known to be wrong. **Exit:** confirm the witness in both kernels in one change.
 
 ## A faceted wheel can clash with the ground that it rolls on (2026-12-28)
@@ -2904,7 +2892,7 @@ of a turned body (agent-plans/2026-08-01-resolution-invariant-denotation.md).
 
 The review worker compiles and realizes the design a second time, because a wasm
 instance does not share its memory with the build worker. A design whose realize
-or `B-ZFIGHT` takes longer than 30 s (`coral_heatsink`, `scatter_dist_probe`) gets
+or `W-ZFIGHT` takes longer than 30 s (`coral_heatsink`, `scatter_dist_probe`) gets
 "review not run", and the pill says so. **Exit:** the stage caches of the live-edit
 plan, step 3.
 
