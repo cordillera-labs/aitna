@@ -29,7 +29,7 @@ outline of the cut depth along the edge. Queued by Alex: `bevel(edge @ a..b, rad
 stop: S)`, where `S` is such an outline. Plain is the default, and the library holds the
 others. It needs a partial edge that builds, and an eval round for the spelling.
 
-## 2026-12-29 — QUEUED for after release 0.2.0: blended (field) form, in three steps
+## 2026-12-29 — QUEUED for after release 0.2.0: organic form, in four steps
 
 The user ruled the order. The heads are `smoothmin(a, b, k:)`, `weld(…, fillet:)` and
 `offset` of a solid. One committed asset uses them for a real model, `coral_heatsink`;
@@ -73,7 +73,36 @@ lumps.
 4. The user decides from the renders. If the models are not clearly better, or the authors
    use `loft` with equal results, the word stays reserved.
 
-### Step 3 — showcases
+### Step 3 — `deform`, `displace`, `correct` and `trajectory:` on main
+
+The user approved these four features for the plan. The syntax is NOT ratified: the user
+approves it before the build, and a blind eval tests it.
+
+They exist as an experiment on `feat/skinned-deformation-phase1` (PR #47):
+
+| Feature | Meaning |
+|---|---|
+| `deform part with: weights(…)` | a skin that follows joints; the GLB gets a `skin` |
+| `displace part with: displacement(…)` | sculpts the rest form |
+| `correct name on: part with: displacement(…) when: activate(…)` | a form that depends on the pose; the GLB gets morph targets |
+| `animate joint loop period: … trajectory: f` | motion from an authored function of time |
+
+- **Port the features; do not merge the branch.** It is 1,042 commits ahead of its base,
+  it conflicts with main in 10 files, and most of its other lines are gait tools, a work
+  log and workflows. Those stay there.
+- **The fields take literals only** (`rust/aitna-core/src/authored_deformation.rs`), so no
+  parameter can reach them. They must take ordinary expressions.
+- **The masks are too long to write.** `quality_fixtures/field_sculpted_arm.aitna` has 14
+  `displace` lines and three `correct` lines of about 200 characters each. Design a field
+  that says "near this point, this wide". Read the two field plans of 2026-11-04 first.
+- **The weights come from the joints by default.** The compiler knows the joints of the
+  chain. The author writes weights only to override them.
+- **Test the skin on a blended body.** The fixtures are swept tubes. After step 1 the
+  blend knows which operand is near a point, which can give the weights.
+- **The known limit:** a tail wave shows no fold. A deep elbow or knee still folds, also
+  with correctives (PR #46). Say so in the reference, and report a fold in the review.
+
+### Step 4 — showcases
 
 An anglerfish with a glowing lure on a jointed stalk that sways (round r6 had one,
 `angler_lure`, but the source is not in the repo), and a new `coral_heatsink` with
