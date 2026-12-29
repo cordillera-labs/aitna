@@ -533,7 +533,7 @@ the implementer's proposal. Measured on 2026-12-29: a mark accepts `disc` and
 at all. Both shapes are symmetric by themselves, so NO group with an asymmetric motif exists as a
 mark. Three steps, each useful alone:
 
-1. **Footprints:** `polygon`, `ngon`, a boolean of flat regions, and the rigid pipes and reflections
+1. **Footprints:** `polygon`, `ngon`, a curved outline, a region with holes, a boolean of flat regions, and the rigid pipes and reflections
    of all of them. The exact arrangement of regions (`exact2d.rs`, `arrange.py`) already takes any
    polygon; a flat inlay goes through it today.
 2. **Layouts:** `scatter`, a list of marks, and `alternate:`. A pinwheel or a flower of a flat leaf is
@@ -541,6 +541,12 @@ mark. Three steps, each useful alone:
    place, the turn and the scale for `scatter`.
 3. **A group of marks as a target** of `finish`, `emboss` and `engrave`. This was F-e, "not now".
    Ornament needs it: a border of two motifs is a group.
+
+**A mark that does not fit its host** (proposal, not measured). The compiler compares the outline with
+the chart, not only the centre of the mark. An outline that crosses the edge of a face is `W-LAYOUT`,
+which exists for centres, and the message gives the length that sticks out. An outline that covers a
+closed wall more than once is an error, because it meets itself. To cut a pattern at the edge on
+purpose, the author writes `∩ region`.
 
 An INLAY is then one line, `finish leaves with: maple`: a mark with no height. It follows a curved
 wall, which a rigid part does not. The palmettes of [frieze_vase](attachments/2026-07-26-symmetry/frieze_vase.aitna) stand off
