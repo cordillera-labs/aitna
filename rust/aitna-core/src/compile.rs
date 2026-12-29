@@ -10594,26 +10594,25 @@ mod tests {
     /// the matrix law directly under an x-mirror (`scale(-1,1,1)`, det = -1).
     #[test]
     fn pose_hinge_axis_is_pseudovector_under_mirror() {
-        use super::{pose_dir, pose_point};
         use crate::mat4::{DirLaw, Mat4};
         let mirror = Mat4::scale([-1.0, 1.0, 1.0]);
         assert_eq!(mirror.linear_det(), -1.0);
         // x-aligned rotation axis stays +x (mirrored wheel still rolls forward),
         // where a plain vector would flip to -x (the anti-mirror bug).
         assert_eq!(
-            pose_dir(std::slice::from_ref(&mirror), [1.0, 0.0, 0.0], DirLaw::Pseudovector),
+            mirror.xform_dir([1.0, 0.0, 0.0], DirLaw::Pseudovector),
             [1.0, 0.0, 0.0]
         );
         assert_eq!(
-            pose_dir(std::slice::from_ref(&mirror), [1.0, 0.0, 0.0], DirLaw::Vector),
+            mirror.xform_dir([1.0, 0.0, 0.0], DirLaw::Vector),
             [-1.0, 0.0, 0.0]
         );
         // a transverse axis DOES flip under the pseudovector law (det·M).
         assert_eq!(
-            pose_dir(std::slice::from_ref(&mirror), [0.0, 1.0, 0.0], DirLaw::Pseudovector),
+            mirror.xform_dir([0.0, 1.0, 0.0], DirLaw::Pseudovector),
             [0.0, -1.0, 0.0]
         );
         // pivots are points — full transform, no det factor.
-        assert_eq!(pose_point(&[mirror], [2.0, 3.0, 0.0]), [-2.0, 3.0, 0.0]);
+        assert_eq!(mirror.xform_point([2.0, 3.0, 0.0]), [-2.0, 3.0, 0.0]);
     }
 }
