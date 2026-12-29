@@ -3950,6 +3950,26 @@ mod tests {
         }
     }
 
+    /// A flat operand is refused at each place. In place, the rounding of the move gave the
+    /// flat cone a small volume, so the boolean accepted it there (generated program 340).
+    #[test]
+    fn a_flat_operand_is_refused_at_each_place() {
+        for place in ["", " |> move((0.69, 0.92, 1.09))"] {
+            let src = format!(
+                "x = shape {{\n  part a = (cone(0.18, 0, 0.22) ∪ cyl(0.3, 0.28)){place}\n}}\n"
+            );
+            let program = crate::parse(&src).unwrap();
+            let crate::ast::StmtKind::Shape { name, body } = &program[0].kind else {
+                panic!("the program is one shape");
+            };
+            let none = Default::default();
+            let ir = crate::compile::compile_static(name, body, &src, None, &none, &program);
+            let part = &ir.unwrap().parts[0];
+            let why = realize_part(&part.geo, &part.curves).unwrap_err();
+            assert!(why.contains("zero-thickness"), "{place}: {why}");
+        }
+    }
+
     /// A mirror, an uneven scale and an SDF realize in place, so the place is in the key.
     #[test]
     fn a_place_that_is_no_rigid_move_stays_in_the_key() {
