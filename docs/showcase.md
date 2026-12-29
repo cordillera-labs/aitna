@@ -49,6 +49,14 @@ of the browser editor. See [what is tested](../aitna/environments/README.md).
 [`hexapod.aitna`](../aitna/eval/programs/hexapod.aitna). One `map` makes the six
 legs. Each leg states where its foot goes, and the joint angles and the rams follow.
 
+## Walking listening station
+
+![Animation: a station with a glass dome turns on eight red and white lattice legs over a dial, and two scanners spin under the glass](images/octopod-strider.webp)
+
+[`octopod_strider.aitna`](../aitna/eval/programs/octopod_strider.aitna). One
+parameter takes it from a low spider to a tall stilt walker. The station turns on the spot,
+and a foot that stands on the dial never slips.
+
 ## Iris hatch
 
 ![Animation: curved steel blades turn outward and open a round hole over a lit shaft, then they close again](images/iris-hatch.webp)

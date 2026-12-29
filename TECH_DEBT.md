@@ -1974,21 +1974,21 @@ EXIT: send only the transitive import closure of the buffer being compiled. That
 needs the import graph, which needs the parse the compile is about to do anyway,
 so it is a caching problem rather than a new capability.
 
-## `wasm-opt` is skipped on a host with binaryen below 116
+## `wasm-opt` is skipped on a local host with binaryen below 116
 
 `build-wasm.sh` refuses `wasm-opt` below version 116: v108 drops the growable
 externref table wasm-bindgen 0.2.126 emits, and the module then dies at init
-(`WebAssembly.Table.grow(): failed to grow table`). The unoptimized binary is
-CORRECT and stays inside the brotli budget — 890,592 B against the soft
-1,048,576 B — so skipping is safe, not a silent downgrade.
+(`WebAssembly.Table.grow(): failed to grow table`). The module without `wasm-opt` is
+CORRECT, and it is about 4 % larger after brotli, so a local build prints a note and
+continues. The size check then does not run.
 
-The measured numbers in this repo therefore describe an UNOPTIMIZED module. A
-build host with binaryen 116 or newer produces a smaller one, and the deploy
-build should run on such a host.
+With `CI=true` the script and the size check fail in that case. Until 2026-12-29 they
+skipped in CI too: `ide-ci.yml` did not install binaryen, and `deploy-ide.yml` installed
+the Ubuntu package, version 108. So no size check ran in CI, and the deployed module had
+no `wasm-opt`.
 
-EXIT: none needed in the code; it is a host requirement. Record the binaryen
-version beside any published size figure.
-
+EXIT: none needed in the code. Install the version of `wasm-size-baseline.json`:
+`npm install --global --ignore-scripts binaryen@134.0.0`.
 
 ## A synthesized statement is marked by `span.end == 0`, not by a field
 
@@ -2888,18 +2888,66 @@ call each `Loft` a surface value, and read the middle of its chart. A loft throu
 or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
 `is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.
 
-## Two places do not have the keys at a jump (2026-12-28)
+## The clip of the Blender exporter has no keys at a jump (2026-12-28)
 
 The Rust GLB export writes two keys at a jump of a channel (DECISIONS, "A jump in an exported
-clip is two keys"). Two other places do not:
+clip is two keys"). `aitna/bpy/export.py --anim` does not. The glTF exporter of Blender samples
+whole frames at one rate, so a jump inside a clip slides across one frame. Its clip has no
+closing key, so the loop point is not wrong. It has no 30° rule either.
 
-* **`aitna/bpy/export.py`.** The glTF exporter of Blender samples whole frames at one rate, so
-  a jump inside a clip still slides across one frame. Its clip has no closing key, so the
-  loop point is not wrong. It has no 30° rule either. **Exit:** give the scene one frame for
-  each moment of the timeline, and write the real times into the GLB after the export.
-* **The live view of the IDE.** It draws a line between the samples of the channel tables,
-  so a jump slides across one sample. The staged preview and the export are right.
-  **Exit:** put the jumps beside the tables (`ChannelTracks::browser_json`).
+No test, gate or service reads this clip: `ide_worker.py`, the one importer, exports with
+`anim=False`. An author gets it only from a hand-run command.
+
+**Exit:** give the scene one frame for each moment of the timeline, and write the real times
+into the GLB after the export. Do it when something reads the clip, or delete `--anim`.
+
+## The clash sweep in Blender builds a large asset again for each size (2026-12-29)
+
+`W-CLASH` holds one model for each size that the sweep gives a param (DECISIONS, "A pose of
+the clash sweep has its own meshes"). The Rust review does the `mechanism` tier of `hexapod`
+in 26 s. The Blender reference takes 1222 s, and took 462 s before the sizes, on a busy
+machine with 4 cores. Only a bake of the goldens runs it, and no CI job does.
+The bake stops an asset that gives no record for 900 s (`_ASSET_STALL` in
+`grammar_freeze/geo_review_equiv.py`), and `portal_harbor_crane` takes 1020 s. Raise the limit
+with the next change of that file: each edit of it changes the input hash of every golden.
+
+**Exit:** share the parts of two models that have the same wire, before `realize` runs and
+not after the evaluation, as `anim.rs` does with its lanes.
+
+## The EXACT boolean of Blender loses a part of a face at a tangent (2026-12-29)
+
+A box and a disc of the same width, with their side faces in one plane, meet at a tangent:
+
+```
+ear = box((0.019, -0.013, -0.036), (0.028, 0.013, 0)) ∪ (cyl(0.013, 0.009) |> roty(90°) |> move((0.0235, 0, 0)))
+```
+
+Blender gives `ear` an area of 0.0036507 m², as the port does. Its mirror image in `x` has
+0.0033707 m²: one side face stops at the box, and the half disc is gone. There is no tilt and
+no cut. A union with a web and a cut after it make the error larger, and some faces fold. The
+port has one area for each of these. No gate compares an area.
+
+**Exit:** find which input of the solver differs between the two copies. `hull([box, cyl])` in
+place of the union has no tangent, and no error.
+
+## A decal in the GLB keeps the metal and the roughness of its host (2026-12-29)
+
+`texbake::bake_decal_stack` bakes the colour of a decal. The reference mixes two complete
+materials, so a decal has its own `metallic`, `roughness` and `normal` there. On a metal host
+the decal is darker in the GLB: `warning_placard` differs by ΔE00 3.2 in the mean.
+
+**Exit:** bake the stack into the metallic-roughness raster and the normal raster too.
+
+## The search for jumps compiles the whole shape for each round (2026-12-29)
+
+`anim.rs::find_jumps` needs the DOF expressions and their branches. Each of its rounds calls
+`joint_rests_begin`, which evaluates every part too. A large asset pays for that: the speedway
+(2.6 million triangles) takes 10 rounds of 4.3 s each. A `min` or a `max` in a DOF costs rounds
+also where the motion does not jump, because the branch changes there. More values in one round
+do not help: 4096 in place of 1024 took `solar_concentrator` from 17 s to 46 s.
+
+**Exit:** compile a shape for its joints alone, without the parts that no joint, instance or
+`let` of a joint reads, and compare the rests of the first value with the full compile.
 
 ## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
 
@@ -2921,6 +2969,24 @@ The asset bevels the plate first and cuts the window after it.
 **Exit:** find whether the n-gon of the EXACT solver or its triangulation (`loop_triangles`)
 is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
 that step is not the only cause. Compare the area in the mesh gate.
+
+## Two smoke scripts of the IDE fail, and CI does not run them (2026-12-29)
+
+Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
+
+- `ide/test/static-smoke.mjs`, "mobile layout is not usable": `labelledTools` is false. The
+  script expects a visible `.tool-label` in each tool button at 390 px. #50 hides these
+  labels in the mobile rule of `ide/src/style.css`. The script stops there, so the checks
+  after it do not run.
+- `ide/test/wasm-smoke.mjs`, "counts + positions within f32 cast" on five assets: the script
+  compares vertex `i` of the GLB with vertex `i` of `aitna realize --json`. Since the
+  shading normals (#65) the GLB writes a vertex again at a sharp edge, so the two lists have
+  different lengths. The script also needs `rust/target/release/aitna`, and without it the
+  error is only `ENOENT`.
+
+**Exit:** compare the corners through the indices in `wasm-smoke.mjs`, rule whether a mobile
+tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
+does not hold a contract.
 
 ## No corpus gate reads the speedway (2026-12-29)
 

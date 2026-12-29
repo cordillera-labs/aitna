@@ -6,6 +6,8 @@
  * them to a UI. In particular, a two-element choice set is NOT a range.
  */
 
+import { slideTrack } from "./slide.js";
+
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const displayNumber = (n) => Number.isInteger(n) ? String(n)
@@ -94,6 +96,20 @@ export function sampleVariant(variant, random = Math.random) {
   return variant.min + r * (variant.max - variant.min);
 }
 
+/**
+ * True for a parameter that is a hue: a ratio with the name `hue` or `…_hue`. The language has
+ * no such kind, so the name decides. The corpus uses one colour wheel, from red at 0 round
+ * to red at 1, and that is the wheel of `hsl()`.
+ */
+export const isHue = ({ name, kind }) => kind === "ratio" && /(^|_)hue$/.test(name);
+
+/** The colour of a hue, as CSS: the pure colour, because the model sets the brightness. */
+export const hueColour = (value) => `hsl(${Math.round(value * 3600) / 10} 92% 50%)`;
+
+/** The colours from `min` to `max`, as a CSS gradient for the track of a slider. */
+export const hueStrip = (min, max) => `linear-gradient(to right, ${
+  Array.from({ length: 13 }, (_, i) => hueColour(min + (max - min) * i / 12)).join()})`;
+
 /** Values that differ from authored defaults: preview changes requiring LOCK IN. */
 export function pendingVariantValues(params = {}, overrides = {}) {
   const pending = {};
@@ -150,6 +166,7 @@ function controlFor(variant, onChange) {
   if (min != null) field.min = String(min);
   if (max != null) field.max = String(max);
   field.value = String(value);
+  let paint = () => {};
 
   if (type === "range" || type === "integer-range") {
     const range = element("input", "variant-slider");
@@ -160,11 +177,18 @@ function controlFor(variant, onChange) {
     range.max = String(max);
     range.step = type === "integer-range" ? "1" : String((max - min) / 1000 || 0.001);
     range.value = String(value);
+    if (isHue(variant)) {
+      range.classList.add("variant-hue");
+      range.style.setProperty("--strip", hueStrip(min, max));
+      paint = (hue) => range.style.setProperty("--colour", hueColour(hue));
+      paint(value);
+    }
     range.addEventListener("input", () => {
       field.value = range.value;
+      paint(Number(range.value));
       onChange(name, Number(range.value));
     });
-    row.append(range);
+    row.append(slideTrack(range));
     if (type === "integer-range") {
       // Native tick marks: show all for small domains, a bounded subset for
       // large domains. Snapping still uses step=1 regardless of tick density.
@@ -194,6 +218,7 @@ function controlFor(variant, onChange) {
     onChange(name, n);
     const range = row.querySelector(".variant-slider");
     if (range) range.value = String(n);
+    paint(n);
   });
   row.append(field);
   return row;

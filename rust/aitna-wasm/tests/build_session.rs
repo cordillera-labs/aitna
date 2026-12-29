@@ -194,6 +194,51 @@ fn the_motion_steps_change_no_byte() {
     same_after_steps("compile", "x = shape {\n  param p = 1\n  part a = cube((q, 1, 1))\n  animate p loop\n}\n", "x.aitna", "{}");
 }
 
+/// The live view draws a line between two samples of a track, so a jump of a joint needs
+/// two samples of its own (AF-112). The search for them runs after the clip.
+#[test]
+fn the_tracks_get_two_samples_at_a_jump() {
+    let design = |dof: &str, mesh: &str| {
+        format!(
+            "d = shape {{\n  param a: angle in 0..tau = 0\n  part belt = cube({mesh})\n  \
+             let rail: Path = segment((0, 0, 0), (0, 1, 0))\n  \
+             joint s = slide belt to:rail -> x = {dof}\n  animate a loop period: 4\n}}\n"
+        )
+    };
+    let table = |s: &mut aitna_wasm::BuildSession| {
+        let t: Value = serde_json::from_str(&s.channel_tracks(24).unwrap()).unwrap();
+        let of = |v: &Value| -> Vec<f64> {
+            v.as_array().expect("a row").iter().map(|x| x.as_f64().unwrap()).collect()
+        };
+        let a = &t["channels"]["a"];
+        (of(&a["values"]), of(&a["joints"]["s"]))
+    };
+    // The second mesh reads the clock too, so each value needs a compile of its own.
+    for (mesh, most) in [("0.1", 6), ("0.1 + a / 100", 80)] {
+        let mut s = aitna_wasm::BuildSession::new(&design("mod(a / tau + 0.3, 1)", mesh), "d.aitna", "", "{}");
+        s.ir_wire().unwrap();
+        while !s.motion_step().is_empty() {}
+        let (before, _) = table(&mut s);
+        assert_eq!(before.len(), 24);
+        let mut steps = 0;
+        while !s.jump_step().is_empty() {
+            steps += 1;
+        }
+        assert!((1..=most).contains(&steps), "{mesh}: {steps} steps");
+        let (values, dofs) = table(&mut s);
+        assert_eq!(values.len(), 26, "{mesh}");
+        assert!(values.windows(2).all(|w| w[0] < w[1]), "{mesh}: the values rise");
+        let i = (0..25).find(|&i| dofs[i + 1] < dofs[i]).expect("a jump");
+        assert!((dofs[i] - 1.0).abs() < 1e-5 && dofs[i + 1].abs() < 1e-5, "{mesh}: {} {}", dofs[i], dofs[i + 1]);
+        assert!((values[i] / std::f64::consts::TAU - 0.7).abs() < 1e-5, "{mesh}: {}", values[i]);
+    }
+    // a motion with no jump keeps its table
+    let mut s = aitna_wasm::BuildSession::new(&design("a / tau", "0.1"), "d.aitna", "", "{}");
+    s.ir_wire().unwrap();
+    while !s.jump_step().is_empty() {}
+    assert_eq!(table(&mut s).0.len(), 24);
+}
+
 /// A clock that moves a joint AND a mesh needs one compile for each value, and each
 /// step runs one of them.
 #[test]

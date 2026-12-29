@@ -97,9 +97,38 @@ write("rgb16.png", png(W, H, 16, 2, rows_of(W, H, 3, 16), [2]))
 pal = b"".join(bytes([i * 50, 255 - i * 50, i]) for i in range(5))
 prow = [bytes(pix(x, y, 0) % 5 for x in range(W)) for y in range(H)]
 write("palette8.png", png(W, H, 8, 3, prow, [1], extra=chunk(b"PLTE", pal)))
-# Depth 4 palette and an interlaced RGB: the decoder must refuse both.
-write("palette4.png", png(W, 2, 4, 3, [bytes((W + 1) // 2)] * 2, [0], extra=chunk(b"PLTE", pal)))
-write("interlaced.png", png(W, H, 8, 2, rows_of(W, H, 3), [0], interlace=1))
+
+
+def packed(rows, depth):
+    """One sample a byte to `depth` bits a sample, the first in the high bits."""
+    out = []
+    for row in rows:
+        bits = "".join(format(v, f"0{depth}b") for v in row)
+        bits += "0" * (-len(bits) % 8)
+        out.append(bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8)))
+    return out
+
+
+# The packed forms: a palette of 4 bits and of 1 bit, and a grey of 1 bit.
+write("palette4.png", png(W, H, 4, 3, packed(prow, 4), [4], extra=chunk(b"PLTE", pal)))
+two = [bytes(v & 1 for v in r) for r in prow]
+write("palette1.png", png(W, H, 1, 3, packed(two, 1), [2], extra=chunk(b"PLTE", pal[:6])))
+write("gray1.png", png(W, H, 1, 0, packed(two, 1), [1]))
+# An Adam7 RGB: seven small images, each with filters of its own.
+raw = bytearray()
+full = rows_of(W, H, 3)
+for x0, y0, dx, dy in ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4),
+                       (1, 0, 2, 2), (0, 1, 1, 2)):
+    prev = None
+    for k, y in enumerate(range(y0, H, dy)):
+        row = b"".join(full[y][x * 3:x * 3 + 3] for x in range(x0, W, dx))
+        raw += bytes([k % 5]) + filt(k % 5, row, prev or bytes(len(row)), 3)
+        prev = row
+ihdr = struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 1)
+write("interlaced.png", b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+      + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
+# The header says Adam7 and the data has whole rows: the decoder must refuse it.
+write("corrupt.png", png(W, H, 8, 2, rows_of(W, H, 3), [0], interlace=1))
 
 # Dynamic Huffman: a 64 x 48 RGB image with some structure and some noise.
 dw, dh = 64, 48

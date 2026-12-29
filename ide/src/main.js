@@ -49,6 +49,8 @@ import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
+import { slideTrack } from "./slide.js";
+import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
@@ -1383,6 +1385,44 @@ function showPreviewExportWarning(format, proceed) {
   showModal(bg, commit);
 }
 
+// An image that does not load must not reach a file by accident: `aitna export glb` stops,
+// and the IDE asks. "Export anyway" is the `--force` of the command.
+let imageExportModal = null;
+function showImageExportWarning(failed, proceed) {
+  if (!imageExportModal) {
+    const bg = document.createElement("div");
+    bg.id = "image-export-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="image-export-title">
+        <div class="pp-modal-title" id="image-export-title"></div>
+        <pre class="image-export-list"></pre>
+        <p class="preview-export-description">The file would show the missing-texture marker
+          in place of these images.</p>
+        <div class="pp-modal-actions">
+          <button type="button" class="image-export-cancel">Cancel</button>
+          <button type="button" class="image-export-anyway">Export anyway</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    imageExportModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => {
+      if (event.target === bg) hideModal(bg);
+    });
+  }
+  const bg = imageExportModal;
+  bg.querySelector(".pp-modal-title").textContent =
+    `${failed.length} image${failed.length === 1 ? "" : "s"} did not load`;
+  bg.querySelector(".image-export-list").textContent = failed.map((f) => [f.message,
+    ...f.used_by.map((u) => `    ${u.channel} of part ${u.part}`)].join("\n")).join("\n");
+  const cancel = bg.querySelector(".image-export-cancel");
+  cancel.onclick = () => hideModal(bg);
+  bg.querySelector(".image-export-anyway").onclick = () => { hideModal(bg); proceed(); };
+  showModal(bg, cancel);
+}
+
 // The parts that the build could not write. `aitna export glb` fails for them and names
 // each one; here the file is refused in the same way, and the button is the explicit
 // `--allow-partial`.
@@ -1506,6 +1546,17 @@ async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = 
       () => exportGlb({ skipPreviewWarning: true, allowPartial: true }));
     return;
   }
+  const failed = r.review?.failedImages || [];
+  if (failed.length) {
+    pill("pill-build", `glb not exported: ${failed.length} image(s) did not load`, "err");
+    showImageExportWarning(failed, () => downloadGlb(r));
+    return;
+  }
+  downloadGlb(r);
+}
+
+// Write the bytes of one export build to a file.
+function downloadGlb(r) {
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
   // review — not just echoed from the dropdown — so a race between the
   // dropdown and an in-flight build can never mislabel the file.
@@ -1519,7 +1570,9 @@ async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   // the file holds one key more, which closes the loop
   const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
-  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`, "ok");
+  const lost = r.review?.failedImages?.length;
+  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`
+    + (lost ? ` WITHOUT ${lost} image(s)` : ""), lost ? "warn" : "ok");
 }
 
 // ------------------------------------------------------- image capture -----
@@ -2252,10 +2305,12 @@ async function recompileTimed(pipe, { background = false } = {}) {
       if (!background) setRenderState({});
       if (session) {
         await loadMotion();
-        sessionCall({ op: "session_close", gen: session });
       }
     }
     await beside;
+    // Not awaited: the build is complete, and only a jump of a joint gets better.
+    if (session && driven && !background) refineTracks(session, stillCurrent);
+    else if (session && pipe.stop === "geometry-unchanged") sessionCall({ op: "session_close", gen: session });
   }
 }
 
@@ -2316,6 +2371,21 @@ async function refreshTracks(source, overlays, rootPath = scenePath || curPath, 
   if (r.ok && pipe && motion.pending) motionFrame = pipe;
   setMotionPending(false);
   return true;
+}
+
+// Give the table two samples where a joint jumps (a `mod` that starts again). Without
+// them the joint slides back across one sample. The search can need many compiles, so it
+// is the last work of a build: it waits until the author is idle, and it stops between two
+// compiles when a newer build starts.
+async function refineTracks(session, isCurrent) {
+  if (!(await waitForIdle(isCurrent))) return;
+  for (let more = true; more;) {
+    const step = await sessionCall({ op: "session_jump_step", gen: session });
+    if (!step.ok || !isCurrent()) return;
+    ({ more } = step.value);
+  }
+  const r = await sessionCall({ op: "session_tracks", gen: session, samples: 24 });
+  if (r.ok && isCurrent()) tracks = r.value;
 }
 
 const flat = (id) => id.replaceAll("::", "__");
@@ -3847,26 +3917,11 @@ function rebuildMountOverlays() {
 // cache serves the second worker) and instantiated twice; the compile worker
 // never runs the mesher, so its memory stays small.
 const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
-let wasmReqId = 0;
-
-function makeWorkerClient(name, timeoutMs) {
-  const c = {
-    name,
-    worker: null,
-    gen: 0,                    // bumps on every (re)spawn — a reply tagged with
-                               // a stale generation is dropped, not resolved
-                               // against the wrong pending map
-    pending: new Map(),        // request id -> { gen, resolve, timer }
-    timeoutMs,
-  };
-  return c;
-}
-
 // 30 s comfortably covers the corpus's slowest sweep/boolean assets with
 // headroom. The compile loop gets a much tighter budget: a check that has not
 // answered in a few seconds is wedged, and the editor must say so.
 const compileClient = makeWorkerClient("compile", 15000);
-const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS);
+const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS, { enabled: !wasmDisabled });
 // The geometry review. It spawns with the first review, and a review that a
 // newer build made stale is stopped by a respawn: it holds no session, so the
 // only cost is one more module load.
@@ -3875,62 +3930,6 @@ const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
 // never holds the worker of the live view.
 const EXPORT_TIMEOUT_MS = 180_000;
 const exportClient = makeWorkerClient("export", EXPORT_TIMEOUT_MS);
-
-function spawnClient(c) {
-  c.gen += 1;
-  const gen = c.gen;
-  const w = new Worker(new URL("./core-worker.js", import.meta.url), { type: "module" });
-  w.onmessage = (ev) => {
-    const msg = ev.data || {};
-    const pending = c.pending.get(msg.id);
-    if (!pending || pending.gen !== gen) return;   // stale — superseded worker
-    c.pending.delete(msg.id);
-    clearTimeout(pending.timer);
-    pending.resolve(msg);
-  };
-  w.onerror = (e) => {
-    console.warn(`aitna ${c.name} worker crashed — respawning:`, e.message || e);
-    respawnClient(c);
-  };
-  c.worker = w;
-}
-
-// Kill the worker (if any), fail every request still waiting on it, then spawn
-// a fresh one. `gen` guards against a reply from the OLD worker racing in after
-// the respawn and resolving the wrong pending entry.
-function respawnClient(c, reason = `${c.name} worker restarted`) {
-  if (c.worker) { try { c.worker.terminate(); } catch { /* already dead */ } }
-  for (const pending of c.pending.values()) {
-    clearTimeout(pending.timer);
-    pending.resolve({ ok: false, error: reason });
-  }
-  c.pending.clear();
-  if (!wasmDisabled || c !== buildClient) spawnClient(c);
-}
-
-// One request. Resolves to the worker's reply — `{ok:true, …}` or
-// `{ok:false, error}` — and NEVER rejects, so every call site handles the
-// failure in one place.
-function callWorker(c, msg, transfer) {
-  if (!c.worker) return Promise.resolve({ ok: false, error: `${c.name} worker not ready` });
-  const id = ++wasmReqId;
-  const gen = c.gen;
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      console.warn(`aitna ${c.name} worker timed out after ${c.timeoutMs}ms — respawning`);
-      // resolves this (and every other pending) request
-      respawnClient(c, `the ${c.name} took more than ${c.timeoutMs / 1000} s and was stopped`);
-    }, c.timeoutMs);
-    c.pending.set(id, { gen, timer, resolve });
-    try {
-      c.worker.postMessage({ id, ...msg }, transfer || []);
-    } catch (e) {
-      clearTimeout(timer);
-      c.pending.delete(id);
-      resolve({ ok: false, error: String(e.message || e) });
-    }
-  });
-}
 
 const coreCheck = (source, path, overlays, styles = "") =>
   callWorker(compileClient, { op: "check", source, path, overlays, styles });
@@ -4134,7 +4133,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.1.0", realizeArity: 7 };
+const WASM_EXPECT = { version: "0.2.0", realizeArity: 7 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4891,7 +4890,7 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
     val.textContent = fmt(Number(input.value));
     oninput(Number(input.value));
   });
-  row.append(label, input, val);
+  row.append(label, slideTrack(input), val);
   return { row, input, val };
 }
 

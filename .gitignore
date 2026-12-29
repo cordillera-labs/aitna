@@ -42,3 +42,7 @@ grammar_freeze/.incremental_cache/
 
 # generated local Aitna GLB / multi-view iteration output
 aitna-renders/
+
+# the showcase site (ide/site/build.mjs)
+ide/dist-site/
+ide/site/node_modules/
