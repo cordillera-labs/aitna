@@ -108,7 +108,6 @@ TRAIL_OPS = {'+', '-', '*', '/', '..', '@', '<=', '>=', '==', '!=', '|>', '=',
 LEAD_OPS = {'|>', '->', '.', '=', '+', '-', '*', '/', '..', '@', '<=', '>=',
             '==', '!=', ',', ':', '∪', '∩', '∖', '•'}
 CLAUSE_WORDS = {'on', 'of', 'along', 'from', 'over', 'in', 'as', 'reversed', 'flip', 'with'}
-WORD_OPS = {'union', 'intersect', 'difference'}
 
 
 def _is_trail(t):    # cond 2
@@ -118,7 +117,7 @@ def _is_trail(t):    # cond 2
 def _is_lead(t):     # cond 3
     return (t.kind == 'LABEL'
             or (t.kind == 'OP' and t.val in LEAD_OPS)
-            or (t.kind == 'NAME' and (t.val in CLAUSE_WORDS or t.val in WORD_OPS)))
+            or (t.kind == 'NAME' and t.val in CLAUSE_WORDS))
 
 
 def resolve_logical_lines(raw):
@@ -229,29 +228,11 @@ def p_pipe(toks, i):         # Pipe <- Or ('|>' Or)*   [r7: loosest binary below
 
 
 def p_or(toks, i):
-    # Word aliases fold onto their canonical glyph AT PARSE TIME, matching
-    # parser_postfreeze.py's BOOL_WORDS and parser.rs's or_op/and_op — `union`
-    # and `∪` are the SAME operator (GRAMMAR_SPEC.md §or_expr), not a distinct
-    # spelling downstream code should re-check.
-    def t_of(t):
-        if is_op(t, '∪', '∖'):
-            return t.val
-        if is_word(t, 'union'):
-            return '∪'
-        if is_word(t, 'difference'):
-            return '∖'
-        return None
-    return _binl(toks, i, p_and, t_of)
+    return _binl(toks, i, p_and, lambda t: t.val if is_op(t, '∪', '∖') else None)
 
 
 def p_and(toks, i):
-    def t_of(t):
-        if is_op(t, '∩'):
-            return '∩'
-        if is_word(t, 'intersect'):
-            return '∩'
-        return None
-    return _binl(toks, i, p_cmp, t_of)
+    return _binl(toks, i, p_cmp, lambda t: t.val if is_op(t, '∩') else None)
 
 
 def p_cmp(toks, i):          # non-associative: at most one comparison
@@ -303,41 +284,26 @@ def p_coordmul(toks, i):     # operands are Operand (clause-free), no nested @
     return _binl(toks, i, p_operand, lambda t: t.val if is_op(t, '*', '/') else None)
 
 
-# Canonical unary-op spellings match the RD reference (parser_postfreeze): `-`
-# negates as 'neg', and the `boundary` keyword is the ASCII twin of `∂` (both
-# normalize to '∂'). Every consumer reads Unary.op on those canonical names.
-_UNARY_OP = {'-': 'neg', 'boundary': '∂'}
+# The canonical spelling of `-` matches the RD reference (parser_postfreeze): 'neg'.
+_UNARY_OP = {'-': 'neg'}
+
+
+def _prefix(toks, i, operand):    # `-` `√` `∂`, or None
+    t = toks[i]
+    r = operand(toks, i + 1) if is_op(t, '-', '√', '∂') else None
+    return r and (('unary', _UNARY_OP.get(t.val, t.val), r[0]), r[1])
 
 
 def p_unary(toks, i):
-    t = toks[i]
-    if is_op(t, '-', '√') or is_op(t, '∂') or is_word(t, 'boundary'):
-        # boundary only reads as prefix when the next token starts an operand
-        if is_word(t, 'boundary') and not _starts_operand(toks[i + 1]):
-            return p_postfix(toks, i)
-        r = p_unary(toks, i + 1)
-        if r:
-            x, j = r
-            return (('unary', _UNARY_OP.get(t.val, t.val), x), j)
-        return None
+    if is_op(toks[i], '-', '√', '∂'):
+        return _prefix(toks, i, p_unary)
     return p_postfix(toks, i)
 
 
 def p_operand(toks, i):      # postfix WITHOUT clauses, with prefix ops (§3.6)
-    t = toks[i]
-    if is_op(t, '-', '√', '∂') or (is_word(t, 'boundary') and _starts_operand(toks[i + 1])):
-        r = p_operand(toks, i + 1)
-        if r:
-            x, j = r
-            return (('unary', _UNARY_OP.get(t.val, t.val), x), j)
-        return None
+    if is_op(toks[i], '-', '√', '∂'):
+        return _prefix(toks, i, p_operand)
     return p_postfix(toks, i, clauses=False)
-
-
-def _starts_operand(t):
-    return (t.kind in ('NUM', 'STR', 'NAME', 'SORT')
-            or is_op(t, '(', '[', '{', '∅', '∂', '√')
-            or is_word(t, 'boundary'))
 
 
 CLAUSE_WORD_SET = {'on', 'along', 'from', 'with', 'of'}
@@ -981,6 +947,40 @@ def _skip_nl(toks, i):
     return i
 
 
+SIGN_HEADS = {'union': '∪', 'difference': '∖', 'intersect': '∩', 'boundary': '∂'}
+
+
+def _lower_sign_calls(node):
+    """`union(a, b, …)` is the tree of `a ∪ b ∪ …`, `boundary(a)` is the tree of `∂ a`, and a
+    pipe puts its left side first (GRAMMAR_SPEC §3.6). Raise on a form with a named argument
+    or the wrong count of values."""
+    if isinstance(node, list):
+        return [_lower_sign_calls(x) for x in node]
+    if isinstance(node, dict):
+        return {k: _lower_sign_calls(v) for k, v in node.items()}
+    if not isinstance(node, tuple):
+        return node
+    form, args = node, []
+    if node[:1] == ('pipe',):
+        form, args = node[2], [node[1]]
+        if form[0] == 'name' and form[1] in SIGN_HEADS:             # `s |> boundary`
+            form = ('call', form, [], {})
+    if (isinstance(form, tuple) and form[:1] == ('call',)
+            and form[1][0] == 'name' and form[1][1] in SIGN_HEADS):
+        _, (_, word), pos, named = form
+        op = SIGN_HEADS[word]
+        args = [_lower_sign_calls(x) for x in args + pos]
+        if named or (len(args) != 1 if op == '∂' else len(args) < 2):
+            raise SyntaxError(f'{word}(…) with {len(args)} values and the names {list(named)}')
+        if op == '∂':
+            return ('unary', op, args[0])
+        out = args[0]
+        for x in args[1:]:
+            out = ('bin', op, out, x)
+        return out
+    return tuple(_lower_sign_calls(x) for x in node)
+
+
 def p_program(toks):
     i = _skip_nl(toks, 0)
     stmts = []
@@ -1009,7 +1009,7 @@ def parse_expr(src):
     j = _skip_nl(toks, j)
     if toks[j].kind != 'EOF':
         raise SyntaxError(f'expr leftover at {toks[j].kind}:{toks[j].val!r}')
-    return node
+    return _lower_sign_calls(node)
 
 
 def parse(src):
@@ -1017,7 +1017,7 @@ def parse(src):
     toks = lex(src)
     res = p_program(toks)
     if res[0] == 'OK':
-        return res[1]
+        return _lower_sign_calls(res[1])
     if res[0] == 'UNCONSUMED':
         raise SyntaxError(f'unconsumed at {res[2].kind}:{res[2].val!r} (line {res[2].line})')
     raise SyntaxError(f'parse-fail at {res[2].kind}:{res[2].val!r} (line {res[2].line})')
