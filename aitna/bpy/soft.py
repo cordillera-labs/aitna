@@ -396,13 +396,16 @@ class Blend:
 
     def __init__(self, items, k):
         self.c, self.k = list(items), k
-        self.bounds = Bounds.join(c.bounds for c in self.c).grow(
-            0.5 * k * (1.0 - 1.0 / max(1, len(self.c))))
         self.detail = min([0.18 * k] + [c.detail for c in self.c])
         nested = [c for c in self.c if isinstance(c, Blend)]
         self.reach = max([k] + [c.reach for c in nested])
         self.parts = []                      # the pieces of the whole tree of blends
-        self.tree = self._tree(self.parts) if nested else None
+        self.tree = self._tree(self.parts)
+        # the box sets the step of the lattice, so it must not jump where two `k` meet
+        self.bounds = Bounds.join(c.bounds for c in self.parts).grow(
+            0.5 * self.reach * (1.0 - 1.0 / max(1, len(self.parts))))
+        if not nested:
+            self.tree = None
 
     def _tree(self, out):
         c = []

@@ -788,9 +788,11 @@ impl Soft {
             }
             Soft::Tris(t) => t.bounds(),
             Soft::Union(c) => c.iter().fold(Bounds::EMPTY, |b, c| b.join(c.b)),
-            Soft::Blend(c, k) => {
-                let n = c.len().max(1) as f64;
-                c.iter().fold(Bounds::EMPTY, |b, c| b.join(c.b)).grow(0.5 * k * (1.0 - 1.0 / n))
+            // `B > min − k/2·(1 − 1/n)` over all the pieces, with the greatest reach `k`. The
+            // box sets the step of the lattice, so it must not jump where two `k` meet.
+            Soft::Blend(..) => {
+                let (b, n) = self.pieces_box();
+                b.grow(0.5 * self.reach() * (1.0 - 1.0 / n.max(1) as f64))
             }
             Soft::Offset(f, d) => f.bounds().grow(d.max(0.0)),
             Soft::Close(f, ..) => f.bounds(),
@@ -865,6 +867,17 @@ impl Soft {
             out.push(c.f.leaves(p, top, least, v));
         }
         Tree::Node(*k, out)
+    }
+
+    /// The box of the pieces of the nested blends, and their number.
+    fn pieces_box(&self) -> (Bounds, usize) {
+        match self {
+            Soft::Blend(c, _) => c.iter().fold((Bounds::EMPTY, 0), |(b, n), c| {
+                let (b1, n1) = c.f.pieces_box();
+                (b.join(b1), n + n1)
+            }),
+            _ => (self.bounds(), 1),
+        }
     }
 
     /// The greatest reach of the nested blends.

@@ -304,7 +304,12 @@ option that stays correct under `mirror` and non-uniform `scale`.
     B = min over w of  Σ w_i·d_i − (k/2)·(1 − Σ w_i²),   w_i ≥ 0, Σ w_i = 1
   Two pieces give min(d₁, d₂) − h²k/4, with h = max(k − |d₁ − d₂|, 0)/k.
   · nested calls with the SAME k are ONE blend of all their pieces, so the order has no effect
-  · with another k, the outer blend reads the value B of the inner one
+  · with another k the pieces blend by the reach that both calls share, and the rest of the greater
+    k belongs to its own call. Let G(u) = ½(1 − Σ u_i²), v = w_a + w_b and m = min(k₁, k₂). Then
+    smoothmin(smoothmin(a, b, k: k₁), c, k: k₂) has
+      B = min over w of  Σ w_i·d_i − m·G(w_a, w_b, w_c) − (k₁−m)·v·G(w_a/v, w_b/v) − (k₂−m)·G(v, w_c)
+    A deeper tree has one such step between each two of its sorted k. So the solid is continuous
+    in each k
   · each other operand gives the distance to its solid; a union of pieces gives the least d_i
 
 bevel : Solid{…,Edges} → Solid{Faces}              (CONSUMES Edges; error if no Edges)

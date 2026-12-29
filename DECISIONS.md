@@ -143,7 +143,8 @@ form — it is authoring/preview + offline only.
   `spec/aitna_operational_semantics.md` §387.
 - `offset`/`round` are NOT Field-gated (single-shape offset is native to B-rep / 2-D
   contour / SDF — gating an op on one representation is a category error for a
-  multi-backend DSL); `smoothmin` IS Field-gated —
+  multi-backend DSL); `smoothmin` takes each solid too (2026-12-29, the last
+  entry of this file) —
   `spec/aitna_operational_semantics.md` §234–241.
 - Selectors name a feature by MEANING, must survive parameterization (no positional
   `[k]`, no literal world coords) — `spec/aitna_operational_semantics.md` §287,
@@ -454,9 +455,8 @@ faithful to `checker.py`'s `STYLE_PROFILES`.
 - **`weld`-`fillet:` and `smoothmin` are two distinct ops.** `weld g fillet:r` is a
   ∪-fold to one Solid with a TRUE-radius rolling-ball morphological closing;
   `smoothmin(a,b,k:…)` is a binary SDF smooth-minimum where the join BULGES (`k` is a
-  smoothness amount, not a radius, and it is Field-gated + prefix-only). Blender has no
-  native smin node — the SDF recipe is the hard-backend implementation; an SDF backend
-  gets it natively.
+  smoothness amount, not a radius, and it is prefix-only). The last entry of this file
+  (2026-12-29) has its definition.
 - **Primitive/combinator args: one uniform rule.** A named arg ALWAYS uses a colon
   (`cyl radius:0.3 height:1`); a bare word is positional (`cyl 0.3 1` ≡). The old
   space-form labels are gone (they made `cyl radius 0.14` drop height).
@@ -2343,7 +2343,8 @@ Part 7. The plan file holds the full evidence; this entry holds the rulings.
   ported from Blender source (GPL). One condition: the spike's sizing pass
   (Part 5, output 4) must not come back "huge"; if it does, the ruling
   reopens.
-- **Q-c — the SDF trio** (`weld fillet:`, `smoothmin`, closed-solid
+- **Q-c — the SDF trio** — SUPERSEDED 2026-12-29 (the last entry of this file): no grid holds a
+  distance, and `fast-surface-nets` is gone. The old ruling: (`weld fillet:`, `smoothmin`, closed-solid
   `offset`) runs on **our own SDF grid + `fast-surface-nets`**
   (MIT OR Apache-2.0), not Manifold `LevelSet`, mirroring the reference's
   own Geometry-Nodes SDF pipelines.
@@ -5762,3 +5763,28 @@ This replaces the part of AF-142 that made the export warn and return 0.
 - `check` and `review` keep `W-TEX-IMAGE` as a warning: they write no file.
 - `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
   them needs `--force`.
+
+## A tree of soft operators is one function, with rule C for a nested blend (RATIFIED by Alex 2026-12-29)
+
+Alex, on the pictures: "The new shapes on the blending work look good. The blends should use the smooth
+version without the jump, option C."
+
+- **One field, one extraction.** `smoothmin`, `weld(…, fillet:)` and `offset` of a solid evaluate as one
+  function of space (`rust/aitna-core/src/sdf.rs`, `aitna/bpy/soft.py`). A leaf has its true
+  distance, by a formula or by a search of the nearest triangle. The old kernels made a mesh after
+  each operator and sampled it again. A chain of 12 blends took 141 s and lost volume at each step
+  (AF-179); it takes 0.2 s now.
+- **The blend** of `n` pieces is `B = min over w of Σ w_i d_i − (k/2)(1 − Σ w_i²)`. For two pieces it is
+  the polynomial of before. It is symmetric, `B ≤ min`, a piece acts only within `k`, and `|∇B| ≤ 1`.
+- **A nested blend (rule C)** blends all the pieces by the reach that the calls share, and only the rest
+  of the greater `k` belongs to its own call (op-sem §3.2 has the formula). Two other rules lost. To pass
+  the value of the inner blend to the outer one makes the order count. To do so only for
+  different `k` makes the form jump, by 1.1 % of the volume in the test, where two `k` become equal.
+- **The gate near the surface is gone.** It copied a Blender node graph, and it had no reason in the
+  definition. Each blend grows a little: 1.6 % of the volume in the largest case of the corpus.
+- **`smoothmin` takes each solid,** because each solid has a distance: a stretched sphere is a good
+  piece. A flat shape or a path is `E-SORT` (AF-239).
+- **Open:** if `weld(…, fillet:)` takes each solid too (Alex wants pictures), and the ring that a blend
+  makes on a straight limb.
+
+Evidence: `agent-plans/2026-12-29-soft-form-one-field.md`.

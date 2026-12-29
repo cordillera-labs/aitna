@@ -1199,7 +1199,15 @@ and a binding of the name is `E-BIND`. It names a superquadric frustum with the 
 size, roundness, taper, bulge, bend and hollow, from the SuperFrusta paper (Ganeshan et al.,
 2025). No kernel builds it. Until then, `cone`, `loft([...])` and `hull` make the shape.
 
-**Trigger:** an asset or a tool that needs one smooth primitive with few parameters.
+RULED again 2026-12-29, after the blind eval r55 (`aitna/eval/FINDINGS.md`): "keep Superfrustrum
+reserved for now". Both kernels had the primitive on an experiment branch. 2 of the 8 authors with
+the word in their cheatsheet used it, for one part each. The blind scores of the two groups were
+equal within the noise (6.6 and 6.1 for the model). Alex adds: "Agents don't know the
+Superfrustrum. That doesn't mean it's a bad shape."
+
+**Trigger:** its value for forms that MOVE. Alex wants to see it with animation, and the experiment on
+posed forms takes that on (`agent-plans/2026-12-29-posed-form-denotation.md`). Or an asset or a tool that
+needs one smooth primitive with few parameters.
 
 ---
 
