@@ -7,6 +7,7 @@
 //! with the pin that it holds.
 //!
 //! RELEASE ONLY, like the mesh gate: the poses and the reviews take minutes in debug.
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -398,7 +399,7 @@ fn setting(i: usize) -> Vec<(&'static str, f64)> {
         .enumerate()
         .map(|(n, &(name, lo, hi))| {
             let u = ((i + 1) as f64 * (n + 2) as f64 * 0.6180339887498949).fract();
-            let u = if i % 2 == 0 { u.round() } else { u };
+            let u = if i & 1 == 0 { u.round() } else { u };
             (name, lo + (hi - lo) * u)
         })
         .collect()
@@ -429,13 +430,13 @@ fn every_size_reviews_clean() {
             "{s:?}: parts are missing"
         );
         let bad: Vec<String> = [
-            ("advisories", "[]"),
-            ("not_run", "[]"),
-            ("part_errors", "{}"),
-            ("finish_errors", "{}"),
+            ("advisories", json!([])),
+            ("not_run", json!([])),
+            ("part_errors", json!({})),
+            ("finish_errors", json!({})),
         ]
         .iter()
-        .filter(|(k, empty)| r[*k].to_string() != *empty)
+        .filter(|(k, empty)| r[*k] != *empty)
         .map(|(k, _)| format!("{s:?} {k}: {}", r[*k]))
         .collect();
         bad
