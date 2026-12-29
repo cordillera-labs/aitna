@@ -49,7 +49,7 @@ scripts behind each number here. `round/` holds the twelve programs of §0.2, as
 | R5 | Does `phase:` become an argument? | Yes, as an angle per copy, but LAST: authors write phases correctly by hand | D |
 | R6 | How does an author write a coil spring? | A path constructor: `helix(radius: 0.1, pitch: 0.03, turns: 5)` | G.3 |
 | R7, revised | The order, and what leaves this plan | Frame law and `along`; `alternate:` with the bonds and the ornament library; marks; `helix`; `phase:`. Heights and patterns as textures go to the field plan | Slices |
-| R8, new | What may a mark be? | Any flat region, turned, mirrored and laid out in any way. Today it is a `disc` or a `quad` | F |
+| R8, **RATIFIED 2026-12-29** | What may a mark be? | Any flat region, turned, mirrored and laid out in any way. Today it is a `disc` or a `quad` | F |
 | R9, new | How does a row fit a given length? | `linear(offset: 0.05) along edge` with NO `count:` takes the nearest whole number of steps and stretches them. Today both checkers accept it and no kernel builds it | H.5 |
 | R10, new | Colours that swap, and strands that cross | Two woods come with `alternate:`: `finish field with: [maple, padauk]` follows the list. Over and under is not in 0.3. Both are one sign for each map of the group, the same law as a phase | H.5 |
 
@@ -526,7 +526,9 @@ Not in 0.3. `linear … along` needs a path in space, and the smooth-loft plan
 
 ## Part F — marks
 
-**R8: a mark is any flat region on a chart.** Measured on 2026-12-29: a mark accepts `disc` and
+**R8: a mark is any flat region on a chart.** RATIFIED 2026-12-29. The entry is in DECISIONS, "A mark
+accepts any flat shape" (branch `ccr-b066933e-ni95f4` until it merges). The three steps below are
+the implementer's proposal. Measured on 2026-12-29: a mark accepts `disc` and
 `quad`. A `polygon` is `E-SORT`, an `ngon` is `E-CAP`, and `quad(…) |> rotz(pi / 4)` is not a mark
 at all. Both shapes are symmetric by themselves, so NO group with an asymmetric motif exists as a
 mark. Three steps, each useful alone:
