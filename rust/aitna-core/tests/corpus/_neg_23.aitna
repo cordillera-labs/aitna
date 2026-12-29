@@ -1,1 +1,1 @@
-p = cube(1) union sphere(1)
+p = cube(1) |> difference(sphere(1)) ∪ cube(2)

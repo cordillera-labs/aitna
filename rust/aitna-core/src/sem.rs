@@ -907,7 +907,7 @@ impl Sem {
         for st in stmts {
             match &st.kind {
                 StmtKind::Import { alias, path } => {
-                    let a = import_alias(alias.as_deref(), path);
+                    let a = modules::alias_of(alias.as_deref(), path);
                     self.flag_binding_shadows(&a, "import alias");
                     self.imports.insert(a.clone());
                     self.bind(&a, "import", Type::new(ANY));
@@ -1037,7 +1037,7 @@ impl Sem {
         let loaded = {
             let mut c = ctx.borrow_mut();
             let ModuleCtx { load_cache, load_stack, resolver, .. } = &mut *c;
-            modules::resolve_path(spec, &base, resolver.import_root.as_deref())
+            modules::resolve_path(spec, &base, resolver)
                 .and_then(|path| modules::load(&path, load_cache, load_stack, resolver))
         };
         let module = match loaded {
@@ -7212,7 +7212,19 @@ impl Sem {
             }
             _ => None,
         };
-        crate::signatures::name_hint(name, call, &scope, &exports, elsewhere, operands)
+        let library = match &self.mod_ctx {
+            Some(ctx) => ctx.borrow().resolver.library,
+            None => modules::Library::default(),
+        };
+        crate::signatures::name_hint(
+            name,
+            call,
+            &scope,
+            &exports,
+            elsewhere,
+            operands,
+            &library.index(),
+        )
     }
 
     /// `_inf_Name` (4004): resolve a value reference. A declared name shadows a
@@ -14104,15 +14116,6 @@ const TEX_OPEN: &str = "TexOpen";
 const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"];
 
 // ===================== small helpers =====================
-
-/// The import alias: an explicit `as` alias, else the path's stem.
-fn import_alias(alias: Option<&str>, path: &str) -> String {
-    if let Some(a) = alias {
-        return a.to_string();
-    }
-    let stem = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    stem.strip_suffix(".aitna").unwrap_or(stem).to_string()
-}
 
 /// The binding form recorded for a `part`/`anchor`/`surface` member.
 fn named_form(tag: NamedTag) -> Form {

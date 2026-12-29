@@ -1,1 +1,1 @@
-p = cube(1) |> difference(sphere(1)) ∪ cube(2)
+p = union([cube(1), sphere(1)])
