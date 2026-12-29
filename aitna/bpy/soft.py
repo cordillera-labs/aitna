@@ -440,6 +440,61 @@ def extract(f, h, iso=0.0):
     return _contour(f, h, iso, todo, v, n, at, ix)
 
 
+_AROUND = ((1, 1), (0, 1), (0, 0), (1, 0))      # the four cells around an edge, in turn
+_NO = 12                                        # the sheet of an edge with no cut
+# each face of a cell: its axis and side, its corners in turn, and the edge after each corner
+_FACES = [(k, side,
+           [(side << k) + (a << (k + 1) % 3) + (b << (k + 2) % 3)
+            for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))],
+           [4 * ((k + 1) % 3) + 2 * side, 4 * ((k + 2) % 3) + side + 2,
+            4 * ((k + 1) % 3) + 1 + 2 * side, 4 * ((k + 2) % 3) + side])
+          for k in range(3) for side in (0, 1)]
+
+
+def _sheets(inside, centre):
+    """The sheet of each edge of each cell: the least edge that the surface joins to it
+    (`sdf.rs::cell_sheets`). `inside` is `(m, 8)`, and `centre(cells, o)` tells if the place
+    `o` of the cells is inside."""
+    m = len(inside)
+    s = np.full((m, 12), _NO)
+    joins = []
+    for k, side, c, e in _FACES:
+        w = inside[:, c]
+        cut = w != np.roll(w, -1, 1)
+        for i in range(4):
+            s[cut[:, i], e[i]] = e[i]
+        n = cut.sum(1)
+        two = np.flatnonzero(n == 2)
+        if len(two):
+            at = np.argsort(~cut[two], 1, kind="stable")[:, :2]
+            joins.append((two, np.array(e)[at[:, 0]], np.array(e)[at[:, 1]]))
+        four = np.flatnonzero(n == 4)
+        if len(four):
+            o = np.full(3, 0.5)
+            o[k] = side
+            # the corners of the other sign than the centre stand alone
+            alone = w[four, 0] != centre(four, o)
+            for own, pairs in ((alone, ((3, 0), (1, 2))), (~alone, ((0, 1), (2, 3)))):
+                for x, y in pairs:
+                    f = four[own]
+                    joins.append((f, np.full(len(f), e[x]), np.full(len(f), e[y])))
+    for _ in range(12):
+        for f, x, y in joins:
+            z = np.minimum(s[f, x], s[f, y])
+            s[f, x] = s[f, y] = z
+    return s
+
+
+def _split(out, q):
+    """The two triangles of each quad, split along the shorter diagonal."""
+    def diag(s, t):
+        w = out[q[:, s]] - out[q[:, t]]
+        return _dot(w, w)
+    even = (diag(0, 2) <= diag(1, 3))[:, None]
+    return np.stack([np.where(even, q[:, (0, 1, 2)], q[:, (1, 2, 3)]),
+                     np.where(even, q[:, (0, 2, 3)], q[:, (1, 3, 0)])], 1)
+
+
 def _contour(f, h, iso, todo, v, n, at, ix):
     """Steps 2 to 4 of `extract`: the cut edges, the vertices, the quads."""
     unit = np.eye(3, dtype=int)
@@ -453,37 +508,52 @@ def _contour(f, h, iso, todo, v, n, at, ix):
     i, k, a, c = i[cut], k[cut], a[cut], c[cut]
     if not len(i):
         return _NONE
-    p = at(i).astype(float)
-    p[np.arange(len(p)), k] += h * a / (a - c)
-    d, g = _eval(f, p)
+    edge = at(i).astype(float)
+    edge[np.arange(len(edge)), k] += h * a / (a - c)
+    d, g = _eval(f, edge)
     gg = _dot(g, g)
-    p = np.where((gg > 1e-12)[:, None], p - g * ((d - iso) / np.maximum(gg, 1e-12))[:, None], p)
+    p = np.where((gg > 1e-12)[:, None],
+                 edge - g * ((d - iso) / np.maximum(gg, 1e-12))[:, None], edge)
     nn = g / np.sqrt(np.maximum(gg, 1e-24))[:, None]
+    inside = a < 0
+
+    # 3. one vertex for each sheet of each cell, in the order of the first use
     k1, k2 = unit[(k + 1) % 3], unit[(k + 2) % 3]
-    cells = np.stack([i - o1 * k1 - o2 * k2 for o1, o2 in ((1, 1), (0, 1), (0, 0), (1, 0))], 1)
-    key, first, inv = np.unique(ix(cells).ravel(), return_index=True, return_inverse=True)
-    # the order of the first use, as in the Rust kernel
+    cells = np.stack([i - o1 * k1 - o2 * k2 for o1, o2 in _AROUND], 1).reshape(-1, 3)
+    _, first, cell = np.unique(ix(cells), return_index=True, return_inverse=True)
+    cell = cell.ravel()
+    own = cells[first]
+    corners = np.array([(b & 1, b >> 1 & 1, b >> 2) for b in range(8)])
+    s = _sheets(v[ix(own[:, None] + corners[None])] < 0.0,
+                lambda q, o: _eval(f, at(own[q]) + o * h)[0] < iso)
+    slot = np.array([o1 + 2 * o2 for o1, o2 in _AROUND])
+    sheet = s[cell, (4 * k[:, None] + slot).ravel()]
+    _, first, inv = np.unique(cell * 13 + sheet, return_index=True, return_inverse=True)
     order = np.argsort(first)
     rank = np.empty(len(order), int)
     rank[order] = np.arange(len(order))
-    q = rank[inv].reshape(-1, 4)
-    lo = at(cells.reshape(-1, 3)[first[order]])
+    who = rank[inv.ravel()]
+    q = who.reshape(-1, 4)
+    mine = first[order]
+    lo = at(cells[mine])
+    t = s[cell[mine]]
+    many = ((t != _NO) & (t != sheet[mine][:, None])).any(1)
 
-    # 3. one vertex for each cell, nearest to its tangent planes
     nc = len(lo)
-    who = q.ravel()
     P, N = np.repeat(p, 4, 0), np.repeat(nn, 4, 0)
 
     def total(x):
         return np.stack([np.bincount(who, x[:, j], nc) for j in range(x.shape[1])], 1)
     num = np.bincount(who, minlength=nc).astype(float)
+    plain = total(np.repeat(edge, 4, 0)) / num[:, None]
     mean = total(P) / num[:, None]
     e = _dot(N, P - mean[who])
     A = total((N[:, :, None] * N[:, None, :]).reshape(-1, 9)).reshape(-1, 3, 3)
     A[:, (0, 1, 2), (0, 1, 2)] += 0.01 * num[:, None]
     x = np.linalg.solve(A, total(N * e[:, None])[:, :, None])[:, :, 0]
-    out = np.clip(mean + x, lo, lo + h)
-    live = np.arange(nc)
+    # two sheets in one cell stay apart at the means of their own cuts
+    out = np.where(many[:, None], plain, np.clip(mean + x, lo, lo + h))
+    live = np.flatnonzero(~many)
     for _ in range(3):
         d, g = _eval(f, out[live])
         d = d - iso
@@ -495,13 +565,64 @@ def _contour(f, h, iso, todo, v, n, at, ix):
         # stay in the cell, or two sheets of a thin part can cross
         out[live] = np.clip(out[live] - g * (d / gg)[:, None], lo[live], lo[live] + h)
 
-    # 4. a quad around each cut edge, split along the shorter diagonal
-    q = np.where((a < 0)[:, None], q, q[:, ::-1])
+    # 4. a quad around each cut edge. A triangle that turns 53° away from the surface is a
+    # fold, or the start of one: its vertices go back to the means of their cuts
+    turned = np.where(inside[:, None], q, q[:, ::-1])
+    back = np.zeros(nc, bool)
+    for _ in range(3):
+        t = _split(out, turned)
+        u = np.cross(out[t[:, :, 1]] - out[t[:, :, 0]], out[t[:, :, 2]] - out[t[:, :, 0]])
+        back[t[_dot(u, nn[:, None]) < 0.6 * np.sqrt(_dot(u, u))]] = True
+        out[back] = plain[back]
+    tri = _split(out, turned)
+    return _places(f, h, iso, at, i, k, inside, edge, q, out, tri)
 
-    def diag(s, t):
-        w = out[q[:, s]] - out[q[:, t]]
-        return _dot(w, w)
-    even = (diag(0, 2) <= diag(1, 3))[:, None]
-    t1 = np.where(even, q[:, (0, 1, 2)], q[:, (1, 2, 3)])
-    t2 = np.where(even, q[:, (0, 2, 3)], q[:, (1, 3, 0)])
-    return out, np.stack([t1, t2], 1).reshape(-1, 3)
+
+def _places(f, h, iso, at, i, k, inside, edge, q, out, tri):
+    """Two cells can meet in two places of one face, and then four quads have the same side.
+    Each place gets a vertex of its own between its two cuts, on the side of the corner that
+    the surface cuts off there."""
+    a, b = q.ravel(), np.roll(q, -1, 1).ravel()
+    key = np.minimum(a, b) * len(out) + np.maximum(a, b)
+    _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    sides = {}
+    for x in np.flatnonzero(cnt[inv] > 2):
+        sides.setdefault(int(inv[x]), []).append((int(x) // 4, int(x) % 4))
+    if not sides:
+        return out, tri.reshape(-1, 3)
+    extra = {}
+    unit = np.eye(3, dtype=int)
+    for e in sides.values():
+        c = np.array([x for x, _ in e])
+        ctr = f.eval((at(i[c]) + 0.5 * h * unit[k[c]]).mean(0)[None])[0][0] < iso
+        corner = i[c] + unit[k[c]] * (inside[c] == ctr)[:, None]
+        for x, (o, s) in enumerate(e):
+            two = (corner == corner[x]).all(1)
+            extra.setdefault(o, {})[s] = edge[c[two]].mean(0)
+    pos, made, new, at_cut = list(out), {}, [], []
+
+    def vert(p):
+        pos.append(p)
+        return len(pos) - 1
+    for o in sorted(extra):
+        ring = []
+        for s in range(4):
+            ring.append(int(q[o, s]))
+            if s in extra[o]:
+                p = extra[o][s]
+                w = tuple(p.tolist())
+                if w not in made:
+                    made[w] = vert(p)
+                ring.append(made[w])
+        if not inside[o]:
+            ring.reverse()
+        hub = vert(edge[o])
+        for x, y in zip(ring, ring[1:] + ring[:1]):
+            new.append((hub, x, y))
+            at_cut.append(o)
+    keep = np.ones(len(q), bool)
+    keep[list(extra)] = False
+    tris = np.concatenate([tri[keep].reshape(-1, 3), np.array(new)])
+    o = np.argsort(np.concatenate([np.repeat(np.flatnonzero(keep), 2), at_cut]), kind="stable")
+    return np.array(pos), tris[o]

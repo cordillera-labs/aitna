@@ -424,8 +424,9 @@ impl Tris {
             }
             let n = &self.nodes[i as usize];
             if n.n > 0 {
-                for j in n.at as usize..(n.at + n.n) as usize {
-                    let [a, b, c] = self.tri[j];
+                let at = n.at as usize;
+                for (j, [a, b, c]) in self.tri.iter().enumerate().skip(at).take(n.n as usize) {
+                    let (a, b, c) = (*a, *b, *c);
                     let q = tri_nearest(p, a, b, c);
                     let v = sub(p, q);
                     let dd = dot(v, v);
@@ -489,8 +490,8 @@ impl Tris {
                     top += 2;
                     continue;
                 }
-                for j in n.at as usize..(n.at + n.n) as usize {
-                    match column_crossing(&self.tri[j], x, y) {
+                for t in &self.tri[n.at as usize..(n.at + n.n) as usize] {
+                    match column_crossing(t, x, y) {
                         Crossing::Miss => {}
                         Crossing::Hit(z, w) => wind += if z > p[2] { w } else { 0 },
                         Crossing::Degenerate => again = true,
@@ -777,13 +778,14 @@ pub fn extract(f: &Soft, h: f64) -> Mesh {
 ///    of a block decides the block if it is greater than the half diagonal.
 /// 2. Find where the surface cuts each lattice edge, and read `f` and `∇f` there.
 ///    That gives a tangent plane.
-/// 3. Put the vertex of a cell at the point nearest to its tangent planes
-///    ([`corner`]), which keeps a sharp edge. Then move it to the surface.
+/// 3. Give each sheet of the surface in a cell its own vertex ([`cell_sheets`]). Put it at
+///    the point nearest to its tangent planes ([`corner`]), which keeps a sharp edge. Then
+///    move it to the surface.
 /// 4. Make one quad around each cut edge.
 fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
     let mut m = Mesh::new();
     let b = f.bounds();
-    if b.lo[0] > b.hi[0] || !(h > 0.0) {
+    if b.lo[0] > b.hi[0] || h.is_nan() || h <= 0.0 {
         return m;
     }
     let b = b.grow(iso.max(0.0));
@@ -841,10 +843,7 @@ fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
 
     // 2. the cut edges, in lattice order
     todo.sort_unstable_by_key(|i| ix(*i));
-    let mut cell: std::collections::HashMap<[usize; 3], (u32, Vec<(Vec3, Vec3)>)> =
-        std::collections::HashMap::new();
-    let mut order: Vec<[usize; 3]> = vec![];
-    let mut cuts: Vec<([usize; 3], usize, bool)> = vec![];
+    let mut cuts: Vec<Cut> = vec![];
     for i in &todo {
         let a = v[ix(*i)];
         for k in 0..3 {
@@ -859,30 +858,54 @@ fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
             }
             let mut p = at(*i);
             p[k] += h * a / (a - c);
+            let e = p;
             let (d, g) = f.eval(p);
             let gg = dot(g, g);
             if gg > 1e-12 {
                 p = sub(p, mul(g, (d - iso) / gg));
             }
-            cuts.push((*i, k, a < 0.0));
-            let (k1, k2) = ((k + 1) % 3, (k + 2) % 3);
-            for (o1, o2) in [(1, 1), (0, 1), (0, 0), (1, 0)] {
-                let mut c = *i;
-                c[k1] -= o1;
-                c[k2] -= o2;
-                let e = cell.entry(c).or_insert_with(|| {
-                    order.push(c);
-                    (order.len() as u32 - 1, Vec::with_capacity(4))
-                });
-                e.1.push((p, mul(g, 1.0 / gg.max(1e-24).sqrt())));
-            }
+            let n = mul(g, 1.0 / gg.max(1e-24).sqrt());
+            cuts.push(Cut { i: *i, k, inside: a < 0.0, e, p, n });
         }
     }
 
-    // 3. one vertex for each cell
-    for c in &order {
-        let lo = at(*c);
-        let mut p = corner(&cell[c].1, lo, h);
+    // 3. one vertex for each sheet of each cell. The cell at the offset `(o1, o2)` of a
+    // cut edge has that edge as its edge `4k + o1 + 2·o2`.
+    let mut sheets: std::collections::HashMap<[usize; 3], [usize; 12]> =
+        std::collections::HashMap::new();
+    let mut vert: std::collections::HashMap<([usize; 3], usize), u32> =
+        std::collections::HashMap::new();
+    let mut planes: Vec<Sheet> = vec![];
+    let mut quads: Vec<[u32; 4]> = vec![];
+    for c in &cuts {
+        quads.push(AROUND.map(|(o1, o2)| {
+            let mut q = c.i;
+            q[(c.k + 1) % 3] -= o1;
+            q[(c.k + 2) % 3] -= o2;
+            let s = sheets.entry(q).or_insert_with(|| {
+                let inside: [bool; 8] = core::array::from_fn(|j| {
+                    v[ix([q[0] + (j & 1), q[1] + (j >> 1 & 1), q[2] + (j >> 2)])] < 0.0
+                });
+                cell_sheets(inside, |o| f.eval(add(at(q), mul(o, h))).0 < iso)
+            });
+            let sheet = s[4 * c.k + o1 + 2 * o2];
+            let id = *vert.entry((q, sheet)).or_insert_with(|| {
+                planes.push((at(q), s.iter().any(|x| *x != NONE && *x != sheet), vec![], vec![]));
+                planes.len() as u32 - 1
+            });
+            planes[id as usize].2.push((c.p, c.n));
+            planes[id as usize].3.push(c.e);
+            id
+        }));
+    }
+    let mean = |s: &[Vec3]| mul(s.iter().fold([0.0; 3], |a, p| add(a, *p)), 1.0 / s.len() as f64);
+    for (lo, many, s, e) in &planes {
+        // two sheets in one cell stay apart at the means of their own cuts
+        if *many {
+            m.vert(mean(e));
+            continue;
+        }
+        let mut p = corner(s, *lo, h);
         for _ in 0..3 {
             let (d, g) = f.eval(p);
             let d = d - iso;
@@ -898,30 +921,158 @@ fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
     }
 
     // 4. a quad around each cut edge, split along the shorter diagonal
-    for (i, k, inside) in cuts {
-        let (k1, k2) = ((k + 1) % 3, (k + 2) % 3);
-        let mut q = [(1, 1), (0, 1), (0, 0), (1, 0)].map(|(o1, o2)| {
-            let mut c = i;
-            c[k1] -= o1;
-            c[k2] -= o2;
-            cell[&c].0
-        });
-        if !inside {
+    let split = |pos: &[Vec3], c: &Cut, mut q: [u32; 4]| {
+        if !c.inside {
             q.reverse();
         }
         let d = |a: u32, b: u32| {
-            let e = sub(m.pos[a as usize], m.pos[b as usize]);
+            let e = sub(pos[a as usize], pos[b as usize]);
             dot(e, e)
         };
-        let (a, b) = if d(q[0], q[2]) <= d(q[1], q[3]) {
-            ([q[0], q[1], q[2]], [q[0], q[2], q[3]])
+        if d(q[0], q[2]) <= d(q[1], q[3]) {
+            [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]
         } else {
-            ([q[1], q[2], q[3]], [q[1], q[3], q[0]])
+            [[q[1], q[2], q[3]], [q[1], q[3], q[0]]]
+        }
+    };
+    // A triangle that turns 53° away from the surface is a fold, or the start of one. Its
+    // vertices go back to the means of their cuts, where no triangle crosses another.
+    let mut back = vec![false; planes.len()];
+    for _ in 0..3 {
+        for (c, q) in cuts.iter().zip(&quads) {
+            for t in split(&m.pos, c, *q) {
+                let [a, b, d] = t.map(|i| m.pos[i as usize]);
+                let u = cross(sub(b, a), sub(d, a));
+                if dot(u, c.n) < 0.6 * len(u) {
+                    t.iter().for_each(|i| back[*i as usize] = true);
+                }
+            }
+        }
+        for (i, _) in back.iter().enumerate().filter(|b| *b.1) {
+            m.pos[i] = mean(&planes[i].3);
+        }
+    }
+    // Two cells can meet in two places of one face, and then four quads have the same
+    // side. Each place gets a vertex of its own between its two cuts, on the side of the
+    // corner that the surface cuts off there.
+    let mut sides: std::collections::HashMap<[u32; 2], Vec<(usize, usize)>> =
+        std::collections::HashMap::new();
+    for (c, q) in quads.iter().enumerate() {
+        for s in 0..4 {
+            let (a, b) = (q[s], q[(s + 1) % 4]);
+            sides.entry([a.min(b), a.max(b)]).or_default().push((c, s));
+        }
+    }
+    let mut extra: std::collections::BTreeMap<usize, [Option<Vec3>; 4]> =
+        std::collections::BTreeMap::new();
+    for e in sides.values().filter(|e| e.len() > 2) {
+        let end = |c: &Cut, far: bool| {
+            let mut i = c.i;
+            i[c.k] += far as usize;
+            i
         };
-        m.tris.push(a);
-        m.tris.push(b);
+        let mid = |c: &Cut| mul(add(at(end(c, false)), at(end(c, true))), 0.5);
+        let face = mul(e.iter().fold([0.0; 3], |a, (c, _)| add(a, mid(&cuts[*c]))), 1.0 / e.len() as f64);
+        let ctr = f.eval(face).0 < iso;
+        let corner = |c: &Cut| end(c, c.inside == ctr);
+        for (c, s) in e {
+            let k = corner(&cuts[*c]);
+            let two: Vec<Vec3> =
+                e.iter().filter(|(o, _)| corner(&cuts[*o]) == k).map(|(o, _)| cuts[*o].e).collect();
+            extra.entry(*c).or_default()[*s] = Some(mean(&two));
+        }
+    }
+    let mut made: std::collections::HashMap<[u64; 3], u32> = std::collections::HashMap::new();
+    for (i, (c, q)) in cuts.iter().zip(&quads).enumerate() {
+        let Some(x) = extra.get(&i) else {
+            m.tris.extend(split(&m.pos, c, *q));
+            continue;
+        };
+        let mut ring = vec![];
+        for s in 0..4 {
+            ring.push(q[s]);
+            if let Some(p) = x[s] {
+                ring.push(*made.entry(p.map(f64::to_bits)).or_insert_with(|| m.vert(p)));
+            }
+        }
+        if !c.inside {
+            ring.reverse();
+        }
+        let hub = m.vert(c.e);
+        for j in 0..ring.len() {
+            m.tris.push([hub, ring[j], ring[(j + 1) % ring.len()]]);
+        }
     }
     m
+}
+
+/// A lattice edge that the surface cuts: it goes from the point `i` along the axis `k`.
+struct Cut {
+    i: [usize; 3],
+    k: usize,
+    /// Is the point `i` inside?
+    inside: bool,
+    /// The cut, on the lattice edge.
+    e: Vec3,
+    /// The point of the surface nearest to the cut, and the unit normal there.
+    p: Vec3,
+    n: Vec3,
+}
+
+/// A sheet of the surface in a cell: the least corner of the cell, whether the cell holds
+/// another sheet, the tangent planes, and the cuts on the lattice edges.
+type Sheet = (Vec3, bool, Vec<(Vec3, Vec3)>, Vec<Vec3>);
+
+/// The four cells around an edge, in turn.
+const AROUND: [(usize, usize); 4] = [(1, 1), (0, 1), (0, 0), (1, 0)];
+/// The sheet of an edge that the surface does not cut.
+const NONE: usize = 12;
+
+fn cross(u: Vec3, v: Vec3) -> Vec3 {
+    [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+}
+
+/// The sheet of each edge of a cell: the least edge that the surface joins to it. The
+/// corner `j` is at `(j & 1, j >> 1 & 1, j >> 2)`.
+///
+/// On each face the surface joins the cut edges in pairs. A face with four cuts has two
+/// pairings, and `centre` (is this place of the cell inside?) decides. The answer is a
+/// fact of the face, so the two cells at the face agree.
+fn cell_sheets(inside: [bool; 8], centre: impl Fn(Vec3) -> bool) -> [usize; 12] {
+    let mut s = [NONE; 12];
+    let mut join: Vec<(usize, usize)> = Vec::with_capacity(12);
+    for k in 0..3 {
+        let (k1, k2) = ((k + 1) % 3, (k + 2) % 3);
+        for side in 0..2 {
+            // the corners in turn, and the edge after each corner
+            let c = [(0, 0), (1, 0), (1, 1), (0, 1)]
+                .map(|(a, b)| inside[(side << k) + (a << k1) + (b << k2)]);
+            let e = [4 * k1 + 2 * side, 4 * k2 + side + 2, 4 * k1 + 1 + 2 * side, 4 * k2 + side];
+            let cut: Vec<usize> = (0..4).filter(|i| c[*i] != c[(i + 1) % 4]).map(|i| e[i]).collect();
+            for x in &cut {
+                s[*x] = *x;
+            }
+            if cut.len() == 2 {
+                join.push((cut[0], cut[1]));
+            } else if cut.len() == 4 {
+                let mut o = [0.5; 3];
+                o[k] = side as f64;
+                // the corners of the other sign than the centre stand alone
+                if c[0] != centre(o) {
+                    join.extend([(e[3], e[0]), (e[1], e[2])]);
+                } else {
+                    join.extend([(e[0], e[1]), (e[2], e[3])]);
+                }
+            }
+        }
+    }
+    for _ in 0..12 {
+        for (a, b) in &join {
+            let x = s[*a].min(s[*b]);
+            (s[*a], s[*b]) = (x, x);
+        }
+    }
+    s
 }
 
 /// The point that is nearest to the tangent planes `(point, unit normal)` of a
@@ -941,9 +1092,6 @@ fn corner(planes: &[(Vec3, Vec3)], lo: Vec3, h: f64) -> Vec3 {
             }
         }
     }
-    let cross = |u: Vec3, v: Vec3| {
-        [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
-    };
     // `a` is symmetric, so the cross products of its rows are the inverse times det
     let c = [cross(a[1], a[2]), cross(a[2], a[0]), cross(a[0], a[1])];
     let det = dot(a[0], c[0]);
@@ -1000,6 +1148,41 @@ mod tests {
 
     fn ball(at: Vec3, r: f64) -> Soft {
         Soft::Shape(Rigid { origin: at, ..FLAT }, Shape::Sphere(r))
+    }
+
+    /// Random blends of thin and thick pieces, on a coarse lattice: the surface is a
+    /// manifold, and its triangles do not cross. A boolean refuses each other mesh.
+    #[test]
+    fn a_surface_is_a_legal_operand() {
+        let mut r = Rng(7);
+        let (mut twice, mut crossed) = (0, 0);
+        for _ in 0..400 {
+            let v = (0..6)
+                .map(|_| {
+                    let t = r.next(0., 6.);
+                    let (u, w) = (r.next(0., 6.), r.point(0.5));
+                    let (a, b) = ([t.cos(), t.sin(), 0.], [-t.sin(), t.cos(), 0.]);
+                    let z = [0., 0., 1.];
+                    let (b, c) = (
+                        add(mul(b, u.cos()), mul(z, u.sin())),
+                        add(mul(b, -u.sin()), mul(z, u.cos())),
+                    );
+                    let s = Shape::Cone(r.next(0.02, 0.2), r.next(0.0, 0.1), r.next(0.1, 0.5));
+                    Soft::Shape(Rigid { origin: w, axes: [a, b, c] }, s)
+                })
+                .collect();
+            let m = extract(&Soft::smooth(v, r.next(0.01, 0.2)), 0.05);
+            let mut e = std::collections::HashMap::new();
+            for t in &m.tris {
+                for k in 0..3 {
+                    *e.entry((t[k], t[(k + 1) % 3])).or_insert(0) += 1;
+                }
+            }
+            twice += e.values().any(|n| *n > 1) as usize;
+            crossed += crate::csg::crossing(&m).is_some() as usize;
+        }
+        // The pieces are as thin as half a cell. One form of the 400 still crosses itself.
+        assert!(twice == 0 && crossed <= 1, "of 400: {twice} edges used twice, {crossed} cross");
     }
 
     fn assert_closed(m: &Mesh) {

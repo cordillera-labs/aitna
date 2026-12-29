@@ -1347,6 +1347,13 @@ class Env:
     def _xf_double_sided(self, subj, call):
         return subj
 
+    def _call_field(self, n: A.Call):
+        # the same solid: the kernels give each solid its distance (`soft.py`)
+        return self.eval(n.pos[0])
+
+    def _xf_field(self, subj, call):
+        return subj
+
     # =================== appearance (§ materials) ===================
     def _call_material(self, n: A.Call):
         # An omitted channel holds `None` (`∅`, plan §6): this evaluator fills no

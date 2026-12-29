@@ -86,8 +86,8 @@ part of the "before" error is the gate, which the new definition does not have (
    pieces are equally far. It has no reason in the definition, so it is gone, and each
    blend grows a little.
 4. **`smoothmin` takes each solid.** The checker refused a stretched sphere and a bevelled
-   box as `E-CAP`, because `scale` and `bevel` drop `Field`. The way out, `field(…)`, is in the
-   spec, but no kernel builds it. Each solid has a distance now, so the gate is gone.
+   box as `E-CAP`, because `scale` and `bevel` drop `Field`. The way out, `field(…)`, was in the
+   spec, but no kernel built it (both build it now, as the same solid). Each solid has a distance now, so the gate is gone.
    `weld(…, fillet:)` still has the same gate. Must it go too?
 
 `S-SMOOTH` is retired, as the TODO orders.

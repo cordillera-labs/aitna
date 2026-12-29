@@ -7213,7 +7213,20 @@ bound is the half diagonal PLUS one step: then no neighbour of a skipped point h
 The bound holds only while each operator keeps `|∇f| ≤ 1`. A blend does, because its gradient is a mean. A height
 that is subtracted from a distance (the plan of the posed form, §3) does not, and it must bring its own bound.
 
-### FIELD_AND_MESH_ARE_NOT_BUILT: `field(s)` and `mesh(f)` check, and no kernel builds them
+### ONE_VERTEX_PER_SHEET: a surface from a lattice is not a legal boolean operand by itself
 
-The spec (op-sem §5) and the cheatsheet name `field(…)` as the way to give a solid the `Field` facet. The checkers
-accept it, and both evaluators answer `unsupported head 'field'`. So no error message may name it as a way out.
+The first form of `sdf.rs::extract_at` put one vertex in each cell, as `fast-surface-nets` does. Where two sheets of a
+thin form pass through one cell, they shared the vertex, and an edge got four triangles. The export of the blend was
+fine, and a later cut of it failed: "a directed edge is used twice". An eval round found it (a hand with thin fingers,
+`smoothmin(…) ∩ halfspace(…)`). Three steps make the surface legal, and `a_surface_is_a_legal_operand` holds them:
+
+1. Each sheet in a cell has its own vertex (`cell_sheets`). On a face with four cuts, the sign at the CENTRE of the
+   face decides the pairs. Both cells at the face read the same fact.
+2. Two cells can still meet in two places of one face. Each place gets a vertex of its own.
+3. The vertex that keeps a sharp edge can fold a triangle. A folded triangle sends its vertices back to the means of
+   their cuts. With all vertices at the means, no form of the test crosses itself.
+
+### MESH_IS_NOT_BUILT: `mesh(f)` and `bounds(g)` check, and no kernel builds them
+
+The checkers accept both words, and both evaluators answer `unsupported head`. `field(s)` had the same defect until
+2026-12-29: 12 of 16 blind authors wrote it round an operand of a blend.

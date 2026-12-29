@@ -1044,9 +1044,10 @@ def test_smooth_normals_do_not_move_a_box_texture():
 
 
 def _neck(o):
+    # the slab holds a row of vertices of the coarsest lattice that these tests make
     import bpy
     zs = [(o.matrix_world @ v.co).z for v in o.data.vertices
-          if abs((o.matrix_world @ v.co).x) < 0.02]
+          if abs((o.matrix_world @ v.co).x) < 0.05]
     return (max(zs) - min(zs)) if zs else 0.0
 
 def test_smoothmin_bulges():

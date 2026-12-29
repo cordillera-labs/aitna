@@ -12,7 +12,6 @@ use serde_json::Value;
 /// Heads that the checker accepts and this kernel does not build: a build of one must say so.
 const UNBUILT: &[&str] = &[
     "bounds",
-    "field",
     "mesh",
     "path",
 ];
