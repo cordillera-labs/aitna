@@ -26,6 +26,14 @@ inlined = shape {
 }
 """
 
+POS["rounded_weld_takes_each_solid"] = """
+thing = shape {
+  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
+  part p = weld(plates, fillet: 0.1)
+  part q = weld(cube((2, 2, 0.1)), sphere(0.5) |> scale((1, 2, 1)), fillet: 0.1)
+}
+"""
+
 POS["smoothmin_takes_each_solid"] = """
 thing = shape {
   let limb = sphere(0.5) |> scale((1, 2, 1))
@@ -848,7 +856,7 @@ machining = shape {
   let holes = radial(count: 4, radius: 1) of { cyl(0.1, 1) }
   part plate = cube((3, 3, 0.2)) ∖ weld(holes)
   part merged = weld(bolts)  # plain ∪-fold → one solid
-  # rounded weld (smooth union) via fillet:, needs Field elements
+  # rounded weld (a rolling-ball fillet) via fillet:
   let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
   part organic = weld(blobs, fillet: 0.2)
   # bounds + group centroid as animation anchors
@@ -1063,6 +1071,19 @@ asset = shape {
 NEG["E-ARG elbow rejects an unknown named arg"] = ("E-ARG", """
 asset = shape {
   let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), wibble: 0.2)
+  let prof: Surface = disc(0.05)
+  part p = sweep(prof) along r
+}
+""")
+NEG["weld k: is E-ARG, which names fillet:"] = ("E-ARG", """
+thing = shape {
+  let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
+  part b = weld(blobs, k: 0.2)
+}
+""")
+NEG["elbow k: is E-ARG, which names fillet:"] = ("E-ARG", """
+thing = shape {
+  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
   let prof: Surface = disc(0.05)
   part p = sweep(prof) along r
 }
@@ -3645,19 +3666,6 @@ IMPROVE["fn param named like an arg label suggests rename"] = ("I-LABEL-NAME", "
 thing = shape {
   fn knuckle(count: distance): Solid = cyl(count, 0.1)
   part p = knuckle(0.2)
-}
-""")
-IMPROVE["weld k: suggests canonical fillet:"] = ("I-FILLET", """
-thing = shape {
-  let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
-  part b = weld(blobs, k: 0.2)
-}
-""")
-IMPROVE["elbow k: suggests canonical fillet:"] = ("I-FILLET", """
-thing = shape {
-  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
-  let prof: Surface = disc(0.05)
-  part p = sweep(prof) along r
 }
 """)
 IMPROVE["redundant animate over repeats the domain (I-ANIM-OVER)"] = ("I-ANIM-OVER", """
@@ -8075,6 +8083,19 @@ t = shape {
     else:
         nfail += 1
         fails.append(("PROFILE house/art expansion", f"house={hc} art={ac}"))
+    # the CLI refuses an option that it does not know (AF-258)
+    import contextlib
+    import io
+    from . import cli
+    for args, text in [(["--jsn", "x.aitna"], "unknown option --jsn; did you mean --json?"),
+                       (["--params", "x.aitna"], "unknown option --params; the options are --library")]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = cli.main(args)
+        ok = code == 2 and text in err.getvalue()
+        npass, nfail = npass + ok, nfail + (not ok)
+        if not ok:
+            fails.append((f"aitna.cli {args}", f"{code} {err.getvalue()}"))
     for expr, word in _SIGN_WORDS:
         got = [(d.code, d.msg) for d in check_text(_CALLED.format(expr), word).errors]
         ok = got == [("E-PARSE", sign_word_msg(word))]

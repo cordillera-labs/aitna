@@ -792,8 +792,8 @@ weld g            : Group(Solid)          → Solid{Faces,Edges}   (∪-fold)
                   | Group(Surface{Planar}) → Surface{Planar,OneSided,Edges}            (planar ∪-fold)
 weld g            : Group(Solid)          → Solid          (∪-fold; exact union of the group)
 weld g fillet:r   : Group(Solid)   → Solid    (fillet:r rounds seams via a
-                    rolling-ball morphological closing — a true radius; each solid is legal.
-                    k: is a kept alias for fillet: on weld. DISTINCT from smoothmin's k smoothness.)
+                    rolling-ball morphological closing — a true radius; each solid has a distance, so none is refused.
+                    `k:` is E-ARG here. It is the smoothness of `smoothmin`, which is not a radius.)
 bounds g          : Group | shape         → Solid{Faces,Edges}   (AABB box; fit/extent handle)
 g @ center        : Group → Frame         (centroid pose — an animation pivot / anchor; also Solid @ center/axis)
 ```
