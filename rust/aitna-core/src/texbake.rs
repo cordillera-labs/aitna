@@ -760,6 +760,39 @@ pub const PX: u32 = 256;
 /// surfaces, but allocate pixels for repeated high-frequency motifs.
 pub const AUTO_MAX_PX: u32 = 1024;
 
+/// The largest raster side of a bake by texel length ([`TexRes::Texel`]).
+pub const TEXEL_MAX_PX: u32 = 4096;
+
+/// How an export chooses the size of its procedural rasters.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum TexRes {
+    /// From the frequency of each pattern, up to [`AUTO_MAX_PX`].
+    #[default]
+    Auto,
+    /// One fixed raster side.
+    Px(u32),
+    /// The length of one texel on the surface, in metres. The raster of a solid
+    /// material follows the size of its parts ([`crate::atlas::Atlas::layout_texel`]),
+    /// up to [`TEXEL_MAX_PX`]. A tile takes its automatic size.
+    Texel(f64),
+}
+
+impl TexRes {
+    /// The fixed raster side, when there is one.
+    pub fn px(self) -> Option<u32> {
+        match self {
+            TexRes::Px(n) => Some(n),
+            _ => None,
+        }
+    }
+}
+
+impl From<Option<u32>> for TexRes {
+    fn from(size: Option<u32>) -> Self {
+        size.map_or(TexRes::Auto, TexRes::Px)
+    }
+}
+
 /// Choose a power-of-two raster resolution from the *effective* procedural
 /// frequency (including `pitch:`). Each repeat needs enough independent
 /// texels that its thin features survive bilinear filtering; noise and waves
@@ -1502,6 +1535,40 @@ impl TexNode {
     /// coordinate, so it bakes per surface sample, not to a tile.
     pub fn has_pattern_leaf(&self) -> bool {
         matches!(self, TexNode::Leaf(_)) || self.children().iter().any(|c| c.has_pattern_leaf())
+    }
+
+    /// The tree with every leaf that a texel of `texel` metres cannot show as its
+    /// mean: a `pitch:` leaf whose repeat is shorter than half a texel, which
+    /// the sub-samples of a bake cannot read. Such a leaf aliases into a false coarse
+    /// pattern. The mean of each kind that has a simple one is ½ between its two
+    /// tones; the other kinds stay as they are.
+    pub fn without_finer_than(&self, texel: f64) -> TexNode {
+        let b = |n: &TexNode| Box::new(n.without_finer_than(texel));
+        match self {
+            TexNode::Leaf(s)
+                if s.metric
+                    && matches!(s.kind, Kind::Wave | Kind::Noise | Kind::Checker)
+                    && 1.0 / s.scale < 0.5 * texel =>
+            {
+                let mid = if s.kind == Kind::Noise && !s.two_tone {
+                    [0.5; 3]
+                } else {
+                    mix3(s.base, s.accent, 0.5)
+                };
+                TexNode::Const(match s.range {
+                    Some((lo, hi)) => mid.map(|c| lo + (hi - lo) * c),
+                    None => mid,
+                })
+            }
+            TexNode::Const(_) | TexNode::Leaf(_) | TexNode::Image(..) => self.clone(),
+            TexNode::Mix(x, y, m) => TexNode::Mix(b(x), b(y), b(m)),
+            TexNode::Mul(x, y) => TexNode::Mul(b(x), b(y)),
+            TexNode::Add(x, y) => TexNode::Add(b(x), b(y)),
+            TexNode::Sub(x, y) => TexNode::Sub(b(x), b(y)),
+            TexNode::Smoothstep(t, lo, hi) => TexNode::Smoothstep(b(t), *lo, *hi),
+            TexNode::Clamp(t, lo, hi) => TexNode::Clamp(b(t), *lo, *hi),
+            TexNode::Remap(t, lo, hi) => TexNode::Remap(b(t), *lo, *hi),
+        }
     }
 
     /// The tree with each procedural leaf as [`TexSpec::for_chart`] draws it.
