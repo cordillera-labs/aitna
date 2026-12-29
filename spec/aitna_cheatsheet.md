@@ -198,7 +198,7 @@ local swing plane, rotated to its compass position.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `weld(g, fillet: r)` needs it · `field(s)` adds it · `mesh(f)` drops it |
+| `Field` | `weld(g, fillet: r)` needs it (a `loft`, a `sweep` tube and each primitive have it) · `field(s)` adds it · `mesh(f)` drops it |
 | `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -867,8 +867,11 @@ weld(parts)              ∪-fold a Group(Solid) → one Solid (non-convex; cf h
 weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
 smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bulges
                          (k = smoothness, NOT a radius; ≠ weld's fillet). A stretched sphere is a
-                         good piece: `sphere(0.5) |> scale((1, 2, 1))`. For more pieces, nest the
-                         calls: with one `k` they are ONE blend, and the order has no effect.
+                         good piece: `sphere(0.5) |> scale((1, 2, 1))`. Each solid is a legal operand,
+                         also a `loft`, a cut or a bevelled box, with no `field(…)` round it.
+                         `k` is a length: two flat faces join across a gap of up to `k/2`. For
+                         fingers that must not web, keep `k` below twice the gap. For more pieces,
+                         nest the calls: with one `k` they are ONE blend, and the order has no effect.
                          For a merge of separate masses. A handle, a grip or a limb is ONE form along a
                          path: use `loft([a, b, c, …])` through its sections, or it gets lumps.
 bounds(g)                AABB box of a group → Solid (a fit/anchor handle)

@@ -1,0 +1,40 @@
+# Clay study of the standing hind leg of a big cat, about 80 cm, cut flat at the hip.
+# Z is up. The cat faces +Y. The side view (along X) shows the Z of the leg.
+
+cat_hind_leg = shape {
+  let clay: Material = material(base_colour: (0.42, 0.19, 0.11), roughness: 0.9)
+
+  # One smooth loft through horizontal sections, from the hip to the root of the paw.
+  # Each section is an ellipse: narrow in X (flattened), deep in Y.
+  let limb: Solid = loft([
+    disc(1) |> scale((0.072, 0.135, 1)) |> move((0, -0.010, 0.80)),   # flat cut at the hip
+    disc(1) |> scale((0.080, 0.148, 1)) |> move((0,  0.022, 0.73)),   # heavy thigh
+    disc(1) |> scale((0.076, 0.138, 1)) |> move((0,  0.068, 0.66)),
+    disc(1) |> scale((0.062, 0.112, 1)) |> move((0,  0.115, 0.59)),
+    disc(1) |> scale((0.052, 0.082, 1)) |> move((0,  0.142, 0.52)),   # knee
+    disc(1) |> scale((0.047, 0.092, 1)) |> move((0,  0.084, 0.45)),
+    disc(1) |> scale((0.044, 0.094, 1)) |> move((0,  0.000, 0.38)),   # calf at the back
+    disc(1) |> scale((0.030, 0.052, 1)) |> move((0, -0.088, 0.31)),   # tendon
+    disc(1) |> scale((0.037, 0.054, 1)) |> move((0, -0.122, 0.24)),   # heel joint
+    disc(1) |> scale((0.033, 0.040, 1)) |> move((0, -0.102, 0.17)),   # long foot
+    disc(1) |> scale((0.038, 0.042, 1)) |> move((0, -0.083, 0.10)),
+    disc(1) |> scale((0.052, 0.055, 1)) |> move((0, -0.064, 0.045))
+  ])
+
+  # The paw pad and four rounded toes. The soles rest on z = 0.
+  let paw: Solid = sphere(1) |> scale((0.074, 0.090, 0.048)) |> move((0, -0.038, 0.048))
+  let toe_inner_left:  Solid = sphere(1) |> scale((0.022, 0.040, 0.029)) |> move((-0.019, 0.052, 0.029))
+  let toe_inner_right: Solid = sphere(1) |> scale((0.022, 0.040, 0.029)) |> move(( 0.019, 0.052, 0.029))
+  let toe_outer_left:  Solid = sphere(1) |> scale((0.021, 0.037, 0.027)) |> move((-0.055, 0.028, 0.027))
+  let toe_outer_right: Solid = sphere(1) |> scale((0.021, 0.037, 0.027)) |> move(( 0.055, 0.028, 0.027))
+
+  # Small blends, so that the masses join and the toes stay separate forms.
+  let inner_toes = smoothmin(toe_inner_left, toe_inner_right, k: 0.008)
+  let outer_toes = smoothmin(toe_outer_left, toe_outer_right, k: 0.008)
+  let toes = smoothmin(inner_toes, outer_toes, k: 0.008)
+  let foot = smoothmin(paw, toes, k: 0.012)
+
+  part leg = smoothmin(field(limb), foot, k: 0.025)
+
+  finish leg with: clay
+}

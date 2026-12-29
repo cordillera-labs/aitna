@@ -13,7 +13,7 @@ It is step 1 of "organic form, in four steps" (TODO).
   A stretched sphere is an ellipsoid, and a solver finds its nearest point. Each other
   operand is a mesh, and a search finds its nearest triangle. No grid holds a distance.
 - **The kernel extracts the surface once**, by dual contouring. The lattice decides only
-  the topology. Each vertex goes to the exact surface, and a sharp edge stays.
+  the topology. A vertex goes to the exact surface.
 - **`weld(…, fillet: r)` needs one more surface**: the solid grown by `r`. If an operand has
   no true distance outside (a blend), the kernel measures one from its surface.
 
@@ -54,21 +54,22 @@ part of the "before" error is the gate, which the new definition does not have (
 
 | Part | Size | Volume, before | after | Mean distance, before | after | Greatest, before | after |
 |---|---|---|---|---|---|---|---|
-| `coral` | 1.94 | −4.17 % | −0.07 % | 3.4e-3 | 6.9e-5 | 2.9e-2 | 4.6e-3 |
-| `chained` | 1.18 | −1.33 % | −0.02 % | 8.4e-4 | 2.0e-5 | 6.2e-3 | 2.6e-3 |
-| `blended` | 1.18 | −1.87 % | −0.19 % | 1.2e-3 | 1.1e-4 | 8.1e-3 | 5.4e-3 |
-| `filleted` | 1.06 | +0.38 % | −0.04 % | 1.7e-3 | 8.2e-5 | 1.1e-2 | 7.0e-3 |
-| `weld_probe.piped` | 1.11 | −0.83 % | −0.01 % | 6.9e-4 | 1.1e-5 | 7.5e-3 | 7.7e-5 |
+| `coral` | 1.93 | −4.2 % | −0.11 % | 3.4e-3 | 9.0e-5 | 2.9e-2 | 6.8e-3 |
+| `chained` | 1.18 | −1.3 % | −0.04 % | 8.4e-4 | 2.5e-5 | 6.2e-3 | 3.0e-3 |
+| `blended` | 1.18 | −1.9 % | −0.25 % | 1.2e-3 | 1.4e-4 | 8.1e-3 | 8.1e-3 |
+| `filleted` | 1.06 | +0.4 % | −0.13 % | 1.7e-3 | 1.7e-4 | 1.1e-2 | 9.7e-3 |
+| `weld_probe.piped` | 1.11 | −0.8 % | −0.01 % | 6.9e-4 | 1.1e-5 | 7.5e-3 | 7.7e-5 |
 
 - **Thin tips.** The greatest distance of `coral` before, 29 mm on a form of 1.94 m, is the
-  length that the tips of the branches lost. It is 4.6 mm now.
-- **The two kernels agree.** For 12 of the 13 meshes measured, the counts are equal and
-  the vertices differ by at most 8.2e-4; for 10 of them by less than 5e-7, which is one
-  float32 rounding. `coral` differs by 8 triangles of 38,440 and 0.002 % of its volume.
+  length that the tips of the branches lost. It is 6.8 mm now.
+- **The two kernels agree.** For the 12 meshes measured the counts are equal. For 9 of them
+  the vertices differ by less than 5e-7, which is one
+  float32 rounding. `coral` has the same count, and its volume differs by 0.003 %.
 - **The reach of the change.** 62 corpus files name one of the three operators. 11 parts in
   4 files change, all in the table of times: 10 of them are parts of a probe.
-- The sharp edge of a part that blends is still the place of the greatest error. A cell
-  that holds a crease and a curved seam puts one vertex on both.
+- **A sharp edge of a blended part is not better than before.** The greatest error stays there, about
+  half a cell. A vertex that folds a triangle goes back to the mean of its cuts, and that
+  makes the surface a legal operand of a later cut (RESEARCH, ONE_VERTEX_PER_SHEET).
 
 ## 4. Open rulings
 
@@ -81,6 +82,8 @@ part of the "before" error is the gate, which the new definition does not have (
    alternatives: a head that takes `n` pieces, with nested calls always by value (no
    jump, but the order of nested calls counts again); or the distance of the inner
    solid each time (compositional, but slower, and not a formula for a shader).
+   A chain with one `k` looks tighter than before, because the old chain added a bulge at each
+   step. The saw grip of r53 shows it.
 3. **The gate.** The old `smoothmin` multiplied its bulge by `clamp((k − min)/k, 0, 1)`, from
    a Blender node graph. It took one fifth of the bulge away at the place where two
    pieces are equally far. It has no reason in the definition, so it is gone, and each
@@ -100,4 +103,10 @@ part of the "before" error is the gate, which the new definition does not have (
   wire golden, so it goes with the bake.
 - The normals of a blend still come from the angle between the faces (`shade::crease`). The
   gradient of the field is the exact normal, and the extraction already has it.
-- Step 2 of the TODO, `superfrustum`.
+
+## 6. Step 2 of the TODO: `superfrustum`
+
+Built in both kernels on the local experiment branch `local/superfrustum`, and tested in the blind eval r55
+(`aitna/eval/FINDINGS.md`). 2 of 8 authors used it, for one part each. The scores of the two
+groups are equal within the noise. All authors chose `loft([…])` for a limb. By the rule of
+the TODO, the word stays reserved. The user decides from the renders.
