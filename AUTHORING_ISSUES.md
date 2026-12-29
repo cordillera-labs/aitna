@@ -5615,8 +5615,10 @@ the arc at 90° only.
 
 **Kind:** weak error message · found while the user proposed the library hint (2026-12-29)
 
-**STATUS — steps 1, 2 and 4 are BUILT in both checkers (2026-12-29). Step 3, the standard library, is
-OPEN: it waits for the import root.** The rule is `vocab.name_hint`, and its Rust twin is
+**STATUS — all four steps are BUILT in both checkers (2026-12-29).** The library has an import root
+(`import std "M"`, op-sem §4.1) and no module yet, so step 3 gives a hint with the first module. No
+index is stored: a checker reads the exports from the sources when a name is unknown. Other words for
+an export (`coil` for `helix`) are not built; they need the first entries. The rule is `vocab.name_hint`, and its Rust twin is
 `signatures.rs::name_hint`. `tests/name_hints.json` holds both to one text. The text below is the state
 before the fix.
 
