@@ -659,6 +659,8 @@ pub fn offset_field(src: &Mesh, out: &mut Mesh) {
 pub struct Strip {
     pub tris: std::ops::Range<usize>,
     pub loop_: [u32; 4],
+    /// The outline of each cut, in the same order, from the `n0` side to the `n1` side.
+    pub cuts: Vec<[u32; 4]>,
     pub n0: Vec3,
     pub n1: Vec3,
 }
@@ -666,20 +668,21 @@ pub struct Strip {
 /// The field of a bevel. The triangles before `first_new` are the source faces,
 /// pulled in; the rest are the bevel's own: the strips, then the corner fills.
 ///
-/// * A ROUND (`segs > 1`) is a rolling-ball band, tangent to both faces. Where
+/// * A ROUND (not `flat`) is a rolling-ball band, tangent to both faces. Where
 ///   the band meets a source face it has the normal of that face. Inside the
 ///   band the samples are at equal angles, so the angle-weighted mean of the
 ///   strip's facets around a vertex is the normal of the arc. Two strips are one
 ///   band when their edges turn by less than [`CREASE_DEG`] (a round rim). A
 ///   corner fill takes the strip's normal where it touches a strip, and the mean
 ///   of its own facets elsewhere.
-/// * A CHAMFER (`segs == 1`) is a flat cut, so it keeps both of its long edges.
-///   Along a smooth rim it is a cone band: at each end its normal is the
-///   bisector of the two face normals there, because the two offsets are equal.
-///   The corner face of a chamfer is flat.
-pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip], segs: usize) {
+/// * A CHAMFER (`flat`) is one or more flat cuts, and each cut keeps both of its long
+///   edges. Along a smooth rim a cut is a cone band: at each end its normal is
+///   between the two face normals there. For one cut that is the bisector, because
+///   the two offsets are equal. Cut `k` of `n` is at `(k + ½)/n` of the angle. The
+///   corner faces of a chamfer are flat.
+pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip], flat: bool) {
     let mut field = NormalField { patches: src.field.patches.clone(), rims: Vec::new() };
-    if segs == 1 && src.field.patches.is_empty() {
+    if flat && src.field.patches.is_empty() {
         out.field = field;
         return;
     }
@@ -724,16 +727,20 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
             _ => Some(n),
         })
     };
-    if segs == 1 {
+    if flat {
         for s in strips {
-            let at = |v0: u32, v1: u32| {
-                add(best(v0, s.n0).unwrap_or(s.n0), best(v1, s.n1).unwrap_or(s.n1))
-            };
             let [b0, b1, a1, a0] = s.loop_;
-            let (n0, n1) = (at(a0, b0), at(a1, b1));
-            let p = s.loop_.map(|v| out.pos[v as usize]);
-            field.push([p[0], p[1], p[2]], [n0, n1, n1]);
-            field.push([p[0], p[2], p[3]], [n0, n1, n0]);
+            for (k, cut) in s.cuts.iter().enumerate() {
+                let t = (k as f64 + 0.5) / s.cuts.len() as f64;
+                let at = |v0: u32, v1: u32| {
+                    let (n0, n1) = (best(v0, s.n0).unwrap_or(s.n0), best(v1, s.n1).unwrap_or(s.n1));
+                    between(n0, n1, t)
+                };
+                let (n0, n1) = (at(a0, b0), at(a1, b1));
+                let p = cut.map(|v| out.pos[v as usize]);
+                field.push([p[0], p[1], p[2]], [n0, n1, n1]);
+                field.push([p[0], p[2], p[3]], [n0, n1, n0]);
+            }
         }
         out.field = field;
         return;
@@ -804,6 +811,16 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
         field.push(t.map(|v| out.pos[v as usize]), n);
     }
     out.field = field;
+}
+
+/// The direction at the part `t` of the angle from the unit normal `n0` to `n1`, not of
+/// unit length. `t = ½` is the plain sum.
+fn between(n0: Vec3, n1: Vec3, t: f64) -> Vec3 {
+    let angle = libm::acos(dot(n0, n1).clamp(-1.0, 1.0));
+    if t == 0.5 || angle < 1e-9 {
+        return add(n0, n1);
+    }
+    add(muls(n0, libm::sin((1.0 - t) * angle)), muls(n1, libm::sin(t * angle)))
 }
 
 /// The ball `(centre, radius)` whose surface passes through the points `p` with the unit

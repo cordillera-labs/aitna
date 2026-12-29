@@ -1360,7 +1360,7 @@ def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
 PROV_FALLBACKS = []
 
 
-def _polys_from_geo(obj, geo, bdir=None):
+def _polys_from_geo(obj, geo, bdir=None, made=None):
     """Boolean PROVENANCE: faces of `obj` contributed by `geo` (the operand a
     union/diff/intersect consumed). FAST PATH — read the `aitna_prov` face id layer
     the realizer stamped (see realize._stamp_prov) and keep faces whose id is in the
@@ -1369,7 +1369,8 @@ def _polys_from_geo(obj, geo, bdir=None):
     faces (id 0) exist and the id set matched none, drop to the proximity probe below."""
     if geo is None:
         return set()
-    ids = G.prov_ids(geo)
+    # `made: bevel` keeps the faces that a bevel made on the operand
+    ids = G.made_ids(geo, made) if made else G.prov_ids(geo)
     a = obj.data.attributes.get(R.PROV_ATTR)
     if ids and a is not None and a.domain == "FACE" and a.data_type == "INT":
         vals = a.data
@@ -1383,6 +1384,8 @@ def _polys_from_geo(obj, geo, bdir=None):
         PROV_FALLBACKS.append((ids, "prov-layer has unknown (0) faces; id set matched none"))
     else:
         PROV_FALLBACKS.append((ids, "prov-layer absent (remesh?) or operand untagged"))
+    if made:                                   # the surface of the operand has no such face
+        return set()
     return _polys_from_geo_proximity(obj, geo, bdir)
 
 
@@ -1504,7 +1507,7 @@ def _select_polys(obj, sel, bdir=None):
         return _polys_tubular(obj, sel.get("caps") or [],
                               sel.get("facing", "outward"), sel.get("rail"))
     if kind == "provenance":
-        polys = _polys_from_geo(obj, sel.get("geo"), bdir)
+        polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"))
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
             polys = polys & _polys_by_normal(obj, sel["normal"])
         return polys
@@ -2928,7 +2931,9 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
        standard  — DEFAULT, "a plausible static model": W-EMPTY (a part built
                    nothing) + I-CARRY on animated joints + W-ZFIGHT (coincident
                    coplanar faces — a visible defect, motion or not) +
-                   W-LOFT-CROSS (a loft that passes through itself).
+                   W-LOFT-CROSS (a loft that passes through itself) +
+                   W-CUT-WIDE (a bevel that goes through a hole) +
+                   W-CUT-MISS (an edge that a selective cut did not find).
        animation — "a plausible animated model" (legacy alias: intensive):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
                    (volume interpenetration at rest, pairs named) + I-SEAM
@@ -2977,6 +2982,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.zfight_advisories(objs))                   # all tiers
     keep(seat_approx_advisories())                     # all tiers — I-SEAT-APPROX
     keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — W-LOFT-CROSS
+    keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
+    keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
     if tier >= 2:

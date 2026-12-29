@@ -52,7 +52,7 @@ EPS = 1e-7
 
 # case -> why one kernel does not hold the law yet. An entry that holds again is red, so
 # the list may only shrink. `python` / `rust` / `check` (both checkers refuse).
-_PART_OF_A_PATH = "AF-225, a part of a path is built by no kernel"
+_PART_OF_A_PATH = "AF-225, a part of a path is built by no kernel, and both refuse it"
 _PATCH_GEOMETRY = "AF-228, a patch is a place to mount on, and no kernel builds it as a region"
 KNOWN: dict[tuple[str, str], str] = {}          # filled below `PIECES`
 
@@ -231,7 +231,7 @@ CASES = (
             f"part p = place({x}{{M}}) of {{{{ f: Frame -> cube(0.1) |> align(f) }}}}")
        for k, x in _LAYOUTS.items()]
     + [Case(f"FrameSet {k}: connect",
-            f"part p = connect({x}{{M}}, {x} |> move((0, 0, 0.8)){{M}}) with strut(cyl(0.02, 0.06))")
+            f"part p = connect({x}{{M}}, {x} |> move((0, 0, 0.8)){{M}}) with strut(cyl, 0.04)")
        for k, x in _LAYOUTS.items()]
     + [Case("FrameSet: through a name",
             "let r: FrameSet = ring(count: {n}, radius: {a}){M}\n"
@@ -357,26 +357,14 @@ for _p in PIECES:
     if "@ (" in _p.name:
         if _p.name in ("quad @ (0..1, 0..1): extrude", "quad @ (0..1, 0..1): offset"):
             KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PATCH_GEOMETRY
-    else:
-        KNOWN[_p.name, "rust"] = _PART_OF_A_PATH
-        if ") @ t" in _p.name:
-            KNOWN[_p.name, "python"] = _PART_OF_A_PATH
+    elif not _p.name.startswith("edge set"):            # a part of an edge of a solid is built
+        KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PART_OF_A_PATH
 
 # `generative_mesh_laws`, "operator: law"
-_TURN = "AF-217, a selector is read on the turned solid (fixed on fix/edge-selectors)"
-_LENGTH = "a scale does not scale the lengths of the operator (fixed on fix/scale-lengths)"
 for _law in ("POSE, a motion", "INSIDE, a motion"):
-    for _op in ("bevel, one direction of edges", "round, one direction of edges",
-                "bevel, the edges around a normal", "bevel, the rim of a face",
-                "bore, then a bevel", "sweep along the edges"):
-        KNOWN[f"{_op}: {_law}", "rust"] = _TURN
     KNOWN[f"front and back of a slab: {_law}", "rust"] = "AF-171, the side is read off the world normal"
-for _op in ("bevel, one direction of edges", "round, one direction of edges",
-            "bevel, the edges around a normal", "bevel, the rim of a face", "bevel, all edges",
-            "round, all edges", "bore, then a bevel", "bevel of a turned solid", "shell", "offset",
-            "one face, thickened", "map over faces", "section", "sweep along the edges",
-            "front and back of a slab"):
-    KNOWN[f"{_op}: POSE, a scale", "rust"] = _LENGTH
+KNOWN["sweep along the edges: POSE, a scale", "rust"] = \
+    "a scale does not scale the profile that runs along an edge set"
 
 
 def _shape(body: str, nums: dict, m: str = "") -> str:

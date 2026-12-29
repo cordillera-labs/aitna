@@ -253,7 +253,20 @@ def _edges_expr(r):
     ])
     if r.random() < 0.5:
         return f"sweep (disc {_f(r, 0.02, 0.06)}) along ({ev})"
-    return f"({solid}) |> {r.choice(['bevel', 'round'])} ({ev}) radius:{_f(r, 0.02, 0.07)}"
+    op, w = r.choice(['bevel', 'round']), _f(r, 0.02, 0.07)
+    # Its own stream, so the programs of the other generators keep their seeds.
+    q = random.Random(f"{solid}{ev}{op}{w}")
+    if q.random() < 0.4:
+        # a part of ONE edge, `edge @ lo..hi`: only an open edge has a start
+        solid = f"cube ({_f(q, 0.3, 0.9)}, {_f(q, 0.3, 0.9)}, {_f(q, 0.3, 0.9)})"
+        n1, n2 = q.choice([("(0,0,1)", "(0,-1,0)"), ("(1,0,0)", "(0,1,0)"), ("(0,0,-1)", "(-1,0,0)")])
+        lo = q.choice([0.0, _f(q, 0.05, 0.4)])
+        hi = q.choice([1.0, _f(q, 0.6, 0.95)])
+        ev = (f"((∂ (planar on ({solid}) normal:{n1})) ∩ (∂ (planar on ({solid}) normal:{n2})))"
+              f" @ {lo}..{hi}")
+    # a `bevel` takes a count of flat faces, and a `round` is an arc that takes none
+    n = f" segments:{q.randint(2, 5)}" if op == "bevel" and q.random() < 0.5 else ""
+    return f"({solid}) |> {op} ({ev}) radius:{w}{n}"
 
 
 def _detail(r):
@@ -688,7 +701,7 @@ def generate_structured(seed: int):
         lets.append(f"  let rb{u}: FrameSet = ring count:{nr} radius:{rr} "
                     f"|> move (0,0,{_f(r, 0.5, 1.2)})")
         parts.append(f"  part truss{u} = connect ra{u} rb{u} with strut "
-                     f"box (-0.03,-0.03,0) (0.03,0.03,1)")
+                     f"{r.choice(('box', 'cyl'))} 0.06")
 
     if r.random() < 0.3:                              # a FRAME-CONSUMING stamp closure
         # `place/ring … of { f: Frame -> <geo built FROM f.origin> }` — the copy consumes
@@ -1081,7 +1094,7 @@ def _bad_prim_sort(r):
         lambda: (f"box {_f(r, 0.1, 0.5)} {_f(r, 0.1, 0.5)}", "scalar box corners (the `box w d h` mistake)"),
         lambda: (f"sphere {_vec(r, 0.1, 0.5)}", "vector sphere radius"),
         lambda: (f"cyl {_vec(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}", "vector cyl radius"),
-        lambda: (f"cone {_vec(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}", "vector cone r_base"),
+        lambda: (f"cone {_vec(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}", "vector cone radius_base"),
         lambda: (f"prism {_vec(r, 3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}", "vector prism sides"),
         lambda: (f"cube (0,0,0) (1,1,1)", "cube given two corners (box's signature) — arity"),
     ])()
@@ -1160,13 +1173,19 @@ def soundness(n: int = 400):
 COVERAGE_EXCLUDED = {
     "superfrustum": "no kernel builds it (E-UNBUILT)",
     "skin": "retired, and both checkers refuse it",
+    # No generator writes these yet. `gen_signatures.py` makes a legal call of each one.
+    **{word: "only the signature cases have it" for word in (
+        "bezier", "boundary", "bounds", "field", "frame", "fuse", "mesh", "path", "point",
+        "reverse", "steps", "stops", "then", "cuts:", "made:", "up:", "alpha:", "colours:",
+        "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:",
+        "image:", "ior:", "name:", "pitch:", "range:", "transmission:")},
 }
 
 
 def _vocabulary() -> set[str]:
-    named = {f"{p.rstrip('?')}:" for table in (_vocab.COMBINATOR_PARAMS, _vocab.PIPE_OP_PARAMS)
-             for params in table.values() for p in params}
-    words = (set(_vocab.OPERATOR_HEADS) | set(_vocab.PATH_HEADS) | set(_vocab.PIPE_HEADS)
+    # the options of a head are legal by name only; an operand has a position too
+    named = {f"{p}:" for sig in _vocab.SIGNATURES.values() for p in sig.options}
+    words = (set(_vocab.OPERATOR_HEADS) | set(_vocab.PATH_HEADS) | set(_vocab.SIGNATURES)
              | set(_vocab.SCALAR_FNS) | set(_vocab.CONSTS) | set(_vocab.UNIT_OPS)
              | set(_vocab.JOINT_KINDS) | set(_vocab.JOINT_KIND_SUGAR) | set(_vocab.ANIM_MODES)
              | set(DISTRIBUTIVE_UNARY) | named)

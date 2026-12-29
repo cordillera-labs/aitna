@@ -2707,9 +2707,11 @@ function updateHoverAnnotation() {
   } else if (p.named === "radius") {
     p0 = c.clone();
     p1 = c.clone().addScaledVector(AXES[0], Math.abs(v));
-  } else if (p.named === "height") {
-    p0 = c.clone().addScaledVector(AXES[2], -Math.abs(v) / 2);
-    p1 = c.clone().addScaledVector(AXES[2], Math.abs(v) / 2);
+  } else if (p.named === "width" || p.named === "height") {
+    // the height of a flat `quad` or `rect` is along Y
+    const a = AXES[p.named === "width" ? 0 : ["quad", "rect"].includes(p.head) ? 1 : 2];
+    p0 = c.clone().addScaledVector(a, -Math.abs(v) / 2);
+    p1 = c.clone().addScaledVector(a, Math.abs(v) / 2);
   }
   const color = annotColor(p);
   dimLine.material.color.setHex(color);

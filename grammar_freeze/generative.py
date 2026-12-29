@@ -77,6 +77,8 @@ REFUSALS: tuple[tuple[str, str], ...] = (
      "the surface has no single (u, v) chart, so a seat on it has no frame"),
     (r"W-LAYOUT: \d+/\d+ frame\(s\) land off the surface",
      "the layout is larger than the face, and the kernel says how many frames miss it"),
+    (r"a closed rim has no start, so a range has no meaning",
+     "a range is a part of ONE open edge, and a rim is closed"),
 )
 
 

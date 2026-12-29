@@ -1631,8 +1631,12 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
         o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
         rx, ry = (x - cx) * facing_flip, (y - cy) * facing_flip   # inner wall faces the hole
         nrm = _norm(_add(_mul(eu, rx), _mul(ev_, ry)))
-        t_v = _norm(_add(_mul(eu, dx), _mul(ev_, dy)))  # around the tube
-        return (o, nrm, t, t_v)
+        around = _add(_mul(eu, dx), _mul(ev_, dy))      # around the tube
+        # The normal is that of the tube, and `t` and `around` are chords of its samples.
+        # They lean by up to half a step, and a frame that leans shears the part on it.
+        t_u = _norm(_sub(t, _mul(nrm, _dot(t, nrm))))
+        t_v = _norm(_cross(nrm, t_u))
+        return (o, nrm, t_u, t_v if _dot(t_v, around) > 0.0 else _mul(t_v, -1.0))
     du = DOMAIN_PERIODIC if _closed_loop(rail) else DOMAIN_BOUNDED
     return Chart(smp, E_u, E_v, metric=False,
                  domain_u=du, domain_v=DOMAIN_PERIODIC,

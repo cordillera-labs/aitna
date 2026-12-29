@@ -811,7 +811,8 @@ class Parser:
             return True
         return False
 
-    def parse_app(self) -> A.Node:
+    def parse_app(self, at: bool = True) -> A.Node:
+        """`at` is False for the operand of `∂`: `∂ p @ t` is `(∂ p) @ t` (GRAMMAR_SPEC §3.6)."""
         head = self.parse_postfix()
         # POST-FREEZE: application is parenthesised — parse_postfix has already
         # consumed the whole call (`head(a, b)`). All that can follow a head is a
@@ -835,7 +836,7 @@ class Parser:
         else:
             node = head
         # postfix @ coord (evaluation) binds after application
-        while self.at_sym("@") and not self._in_coord:
+        while at and self.at_sym("@") and not self._in_coord:
             self.next()
             coord = self.parse_at_coord()
             node = self._finish(A.At(node.line, node.col, base=node, coord=coord))
@@ -919,7 +920,7 @@ class Parser:
                 if self.at_sym("{"):
                     call.blocks[t.val] = self.parse_closure()
                 else:
-                    call.clause_expr[t.val] = self.parse_app()
+                    call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
                 self.next()
@@ -928,7 +929,7 @@ class Parser:
                         "`with { … }` is no longer a body block — use `of { … }`. "
                         "`with` now only names an APPLIED RESOURCE: `finish <r> with:<m>`, "
                         "`connect a b with <strut>`.", t.line, t.col)
-                call.clause_expr[t.val] = self.parse_app()
+                call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val == "on":
                 self.next()
@@ -949,7 +950,7 @@ class Parser:
                 if self.at_sym("{"):
                     call.blocks[t.val] = self.parse_closure()
                 else:
-                    call.clause_expr[t.val] = self.parse_app()
+                    call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
                 self.next()
@@ -958,7 +959,7 @@ class Parser:
                         "`with { … }` is no longer a body block — use `of { … }`. "
                         "`with` now only names an APPLIED RESOURCE: `finish <r> with:<m>`, "
                         "`connect a b with <strut>`.", t.line, t.col)
-                call.clause_expr[t.val] = self.parse_app()
+                call.clause_expr[t.val] = self.parse_postfix()
                 continue
             # `on <host>` — the detail/surface host (a bare value, no arg gathering)
             if t.kind == "IDENT" and t.val == "on":
@@ -1135,7 +1136,7 @@ class Parser:
             return self._finish(A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix()))
         if t.kind == "SYM" and t.val in ("∂",):
             self.next()
-            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))
+            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app(at=False)))
         if t.kind == "SYM" and t.val == "∅":
             self.next()
             return self._empty_lit(t)
@@ -1151,7 +1152,7 @@ class Parser:
             return self._finish(A.Unary(t.line, t.col, op="√", operand=operand))
         if t.kind == "IDENT" and t.val == "boundary":
             self.next()
-            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))
+            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app(at=False)))
         if t.kind == "IDENT" and t.val == "empty":
             self.next()
             return self._empty_lit(t)

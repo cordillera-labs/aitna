@@ -6392,6 +6392,238 @@ def test_revolve_offaxis_and_angled():
         FAIL.append(f"revolve-offaxis/angled: raised {type(exc).__name__}: {exc}")
 
 
+def test_scale_lengths():
+    """A `scale` scales every length (AF-137): the law is `x |> scale(s) = S·x`, so the
+    volume of the scaled part is `|det S|` times the volume of `x`, and its box is the
+    scaled box. `rust/aitna-core/tests/scale_lengths.rs` holds the same table."""
+    parts = (
+        ("extrude", "disc(0.2) |> extrude(1)"),
+        ("extrude down", "quad(0.4, 0.3) |> extrude(-0.6)"),
+        ("thicken", "disc(0.2) |> thicken(0.4)"),
+        ("bevel", "cube(1) |> bevel(0.2)"),
+        ("round", "cube(1) |> round(0.2)"),
+        ("selective bevel",
+         "sel |> bevel(∂ (planar(normal: (0, 0, 1)) on sel), radius: 0.2)"),
+        ("shell", "cube(1) |> shell(0.2)"),
+        ("offset", "cube(1) |> offset(0.2)"),
+        ("offset of a region", "quad(1, 1) |> offset(0.2) |> extrude(0.5)"),
+        ("round of a region", "quad(1, 1) |> round(0.2) |> extrude(0.5)"),
+        ("smoothmin", "smoothmin(sphere(0.5), sphere(0.5) |> move((0.6, 0, 0)), k: 0.3)"),
+        ("weld fillet",
+         "weld(group([cube(0.6), cube(0.6) |> move((0.3, 0.3, 0.3))]), fillet: 0.1)"),
+        ("fracture gap", "cube(1) |> fracture(dist: grid, nx: 2, ny: 2, nz: 1, gap: 0.1)"),
+        ("cut of an extrude", "cube(1) ∖ (disc(0.2) |> extrude(1))"),
+        ("cut by a slab group",
+         "cube(1) ∖ weld(radial(count: 3, radius: 0.25) of { quad(0.3, 0.1) |> extrude(0.4) })"),
+        ("two lengths", "quad(1, 1) |> extrude(0.6) |> bevel(0.1)"))
+
+    def measure(e):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            f"t = shape {{\n  let sel: Solid = cube(1)\n  part p = {e}\n}}"), {})
+        me = objs[0].data
+        me.calc_loop_triangles()
+        vs = [tuple(v.co) for v in me.vertices]
+        vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        return vol, [(min(c), max(c)) for c in zip(*vs)]
+
+    for nm, e in parts:
+        vol, box = measure(e)
+        for s in ((0.5, 0.5, 0.5), (3, 3, 3), (1, 1, 0.5), (0.5, 0.75, -2)):
+            got, gbox = measure(f"({e}) |> scale({s})")
+            want = vol * abs(s[0] * s[1] * s[2])
+            wbox = [tuple(sorted((a * k, b * k))) for (a, b), k in zip(box, s)]
+            ok = abs(got - want) <= 1e-4 * abs(want) and all(
+                abs(g - w) < 1e-5 for p, q in zip(gbox, wbox) for g, w in zip(p, q))
+            (PASS if ok else FAIL).append(
+                f"scale {s} of {nm}: volume {got}, want {want}; box {gbox}, want {wbox}")
+
+
+def test_made_selector():
+    """The owner of a face that a `bevel` or a `round` makes, and the selector `made:`
+    (AF-136). `rust/aitna-core/tests/made_selector.rs` holds the same table."""
+    import math as _m
+    root = _m.sqrt(2)
+    cube = 12 * 0.8 * 0.1 * root + 8 * _m.sqrt(3) / 2 * 0.01
+    # a rim of `boss`, a circle of 48 steps and radius 0.3: the chamfer goes 0.02 in or out
+    step, inner = 0.6 * _m.sin(_m.pi / 48), 0.3 * _m.cos(_m.pi / 48)
+
+    def ring(out):
+        return 48 * step * (2 + out / inner) / 2 * 0.02 * root
+    rim, seam = ring(-0.02), ring(0.02)
+    for part, sel, want in (
+            ("raw |> bevel(0.1)", "faces from raw", 6 * 0.64 + cube),
+            ("raw |> bevel(0.1)", "faces from raw(made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces(p, made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces(raw, made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces(p, made: round)", 0),
+            ("raw |> bevel(0.1)", "faces(p, normal: (0, 0, 1), made: bevel)", 0),
+            ("raw |> bevel(0.1)", "faces(p, normal: (0, 1, 1), made: bevel)", 0.08 * root),
+            ("(raw ∪ boss) |> bevel(0.02)", "faces from boss(made: bevel)", rim),
+            ("(raw ∪ boss) |> bevel(0.02) |> rotx(0.7)", "faces from boss(made: bevel)", rim),
+            ("(boss ∪ raw) |> bevel(0.02)", "faces from boss(made: bevel)", rim + seam),
+            ("(boss ∪ raw) |> bevel(0.02) |> rotx(0.7)", "faces from boss(made: bevel)",
+             rim + seam),
+            ("(raw ∖ bore) |> bevel(0.02)", "faces from bore(made: bevel)", 0),
+            ("(raw |> bevel(0.1)) ∖ bore", "faces from raw(made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces from bore", 0)):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            "t = shape {\n  let raw: Solid = cube(1)\n"
+            "  let boss: Solid = cyl(0.3, 0.8) |> move((0, 0, 0.6))\n"
+            f"  let bore: Solid = cyl(0.15, 3)\n  part p = {part}\n"
+            f"  finish ({sel}) with: material(base_colour: (1, 0, 0))\n}}"), {})
+        me = objs[0].data
+        red = {k for k, m in enumerate(me.materials) if m and m.diffuse_color[1] < 0.01}
+        got = sum(p.area for p in me.polygons if p.material_index in red)
+        (PASS if abs(got - want) < 1e-4 else FAIL).append(
+            f"made: {part}: {sel}: area {got}, want {want}")
+
+
+def test_bevel_after_flat_boolean():
+    """The bevel of an extruded 2-D boolean has the width of the source (AF-133). The caps
+    are triangles, and Blender limited the width by their inner edges, to 2e-4 for 0.002."""
+    for nm, plan in (
+            ("a disc with lobes",
+             "disc(0.489) ∪ weld(radial(count: 8, radius: 0.489) of { disc(0.055) })"),
+            ("a disc with teeth",
+             "disc(0.1) ∪ weld(radial(count: 12, radius: 0.1) of { quad(0.038, 0.02) })"),
+            ("a disc with slots",
+             "disc(0.1) ∖ weld(radial(count: 12, radius: 0.1) of { quad(0.03, 0.02) })"),
+            ("a disc with a hole", "disc(0.4) ∖ disc(0.1)")):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            f"t = shape {{\n  part p = ({plan}) |> extrude(0.16) |> bevel(0.002)\n}}"), {})
+        below = {round(0.16 - v.co.z, 6) for v in objs[0].data.vertices} - {0.0}
+        (PASS if min(below) == 0.002 else FAIL).append(
+            f"bevel after a flat boolean: {nm}: the chamfer is {min(below)} high, want 0.002")
+
+
+def test_bevel_cuts():
+    """`bevel(r, segments: n)` is n flat faces, and `edge @ lo..hi` is a part of an edge with
+    a plain stop. `rust/aitna-core/tests/bevel_cuts.rs` holds the same cases."""
+    def make(part):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            "t = shape {\n  let post: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))\n"
+            "  surface top = planar(normal: (0, 0, 1)) on post\n"
+            f"  surface front = planar(normal: (0, -1, 0)) on post\n  let span = 0.1..0.7\n"
+            f"  part p = {part}\n}}"), {})
+        return objs[0].data
+    brow = "((∂ top) ∩ (∂ front))"
+    for cut, vol, area in (
+            (f"bevel({brow} @ 0.0..0.7, radius: 0.06)", 0.036 - 0.0018 * 0.65, 0.775575),
+            (f"round({brow} @ 0.3..0.7, radius: 0.05)", 0.0357693, 0.791186),
+            (f"bevel({brow} @ 0.3..0.95, radius: 0.08)", 0.0353786, 0.784053),
+            (f"bevel({brow} @ 0.0..0.7, radius: 0.06) |> rotz(pi)", 0.036 - 0.0018 * 0.65,
+             0.775575)):
+        me = make(f"post |> {cut}")
+        me.calc_loop_triangles()
+        got = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        a = sum(p.area for p in me.polygons)
+        (PASS if abs(got - vol) < 1e-6 and abs(a - area) < 2e-5 else FAIL).append(
+            f"{cut}: volume {got}, want {vol}; area {a}, want {area}")
+    # a `group` of edges is one selector, and a range does not stop where the next one starts
+    sill = "((∂ (planar(normal: (0, 0, -1)) on post)) ∩ (∂ front))"
+    for cut, removed in (
+            ("bevel(group([brow @ 0.1..0.3, brow @ 0.6..0.9]), radius: 0.05)", 0.00125 * (0.45 + 4 * 0.05 / 3)),  # two ranges of one edge
+            ("bevel(group([brow @ 0.1..0.5, brow @ 0.3..0.7]), radius: 0.05)", 0.00125 * (0.54 + 2 * 0.05 / 3)),  # ranges that overlap are one
+            ("bevel(group([brow @ 0.1..0.5, brow @ 0.5..0.7]), radius: 0.05)", 0.00125 * (0.54 + 2 * 0.05 / 3)),  # ranges that touch are one
+            ("bevel(group([brow @ 0.1..0.5, brow @ 0.6..0.7]), radius: 0.05)", 0.0449551 ** 2 / 2 * (0.45 + 4 * 0.0449551 / 3)),  # half of the 0.09 between them is the room
+            ("bevel(group([brow @ 0.1..0.3, group([sill])]), radius: 0.05)", 0.00125 * (0.18 + 2 * 0.05 / 3 + 0.9)),  # a range and a whole edge
+            ("bevel(brow @ span, radius: 0.05)", 0.00125 * (0.54 + 2 * 0.05 / 3)),  # a named range
+            ("bevel(group([brow @ 0.1..0.3, brow]), radius: 0.05)", 0.00125 * 0.9),  # the whole edge has the range
+    ):
+        me = make("post |> " + cut.replace("brow", brow).replace("sill", sill))
+        me.calc_loop_triangles()
+        got = 0.036 - sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        (PASS if abs(got - removed) < 1e-6 else FAIL).append(
+            f"{cut}: removes {got}, want {removed}")
+    # a transform after the cut does not swap its ends, and one inside the solid comes first
+    def half(s):
+        return (f"{s} |> bevel(((∂ (planar(normal: (0, 0, 1)) on {s})) ∩ "
+                f"(∂ (planar(normal: (0, -1, 0)) on {s}))) @ 0.0..0.4, radius: 0.05)")
+    for part, first, last in (
+            (half("post"), (-0.6, -0.1, 0.1), (0.3, -0.1, 0.1)),
+            (half("post") + " |> move((2, 1, 0))", (1.4, 0.9, 0.1), (2.3, 0.9, 0.1)),
+            (half("post") + " |> rotz(pi)", (0.6, 0.1, 0.1), (-0.3, 0.1, 0.1)),
+            (half("post") + " |> scale((-2, 1, 1))", (1.2, -0.1, 0.1), (-0.6, -0.1, 0.1)),
+            (half("(post |> rotz(pi))"), (-0.3, 0.1, 0.1), (0.6, 0.1, 0.1)),
+            (half("(post |> scale((-2, 1, 1)))"), (-0.6, -0.1, 0.1), (1.2, -0.1, 0.1))):
+        vs = [v.co for v in make(part).vertices]
+        at = [any((q - Vector(p)).length < 1e-6 for q in vs) for p in (first, last)]
+        (PASS if at == [False, True] else FAIL).append(f"the ends of {part}: {at}")
+    side = "(edges(post, direction: (1, 0, 0)), radius: 0.03"
+    for op, want in (("bevel" + side + ")", 10), ("bevel" + side + ", segments: 3)", 18),
+                     ("round" + side + ")", 18)):
+        me = make(f"post |> {op}")
+        seen = {tuple(round(x, 3) + 0.0 for x in n.vector) for n in me.corner_normals}
+        (PASS if len(seen) == want else FAIL).append(
+            f"{op}: {len(seen)} directions of the normals, want {want}")
+
+
+def test_edge_selectors():
+    """An edge selector names an edge of the solid, in each pose and beside each hole (AF-214,
+    AF-217). `rust/aitna-core/tests/edge_selectors.rs` holds the same table."""
+    def volume(part):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            "t = shape {\n  let post: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))\n"
+            "  let e = (∂ (planar(normal: (0, 0, 1)) on post)) ∩ "
+            "(∂ (planar(normal: (0, -1, 0)) on post))\n"
+            "  let tilted = post |> rotx(0.5)\n  let holed = cube((0.68, 0.4, 0.7)) ∖ cyl(0.1, 3)\n"
+            "  let stepped = cube(1) ∪ (cube(0.4) |> move((0, 0, 0.5)))\n"
+            f"  part p = {part}\n}}"), {})
+        me = objs[0].data
+        me.calc_loop_triangles()
+        return sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+
+    def rim(s):
+        return f"(∂ (planar(normal: (0, 0, 1)) on {s})) ∩ (∂ (planar(normal: (0, -1, 0)) on {s}))"
+    rows = []
+    for pose in ("", " |> move((1, 2, 3))", " |> rotz(0.7)", " |> rotx(1)", " |> rotx(pi / 2)",
+                 " |> scale((-1, 1, 1))"):
+        rows += [("post |> bevel(e, radius: 0.06)" + pose, 0.0018 * 0.9),
+                 ("post |> bevel(edges(post, direction: (1, 0, 0)), radius: 0.03)" + pose,
+                  4 * 0.00045 * 0.9)]
+    rows += [(f"tilted |> bevel({rim('tilted')}, radius: 0.06)", 0.0018 * 0.9),
+             (f"holed |> bevel({rim('holed')}, radius: 0.057)", 0.057 ** 2 / 2 * 0.68),
+             ("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: 0.05)",
+              4 * 0.05 ** 2 / 2 * 0.4 - 4 * 0.05 ** 3 / 3)]
+    for part, removed in rows:
+        got = volume(part.split(" |> bevel")[0]) - volume(part)
+        (PASS if abs(got - removed) < 2e-6 else FAIL).append(
+            f"{part}: removes {got}, want {removed}")
+
+    def advisory(code, s, part):
+        src = f"t = shape {{\n  let s = {s}\n  part p = s |> {part}\n}}"
+        Rnd.clear_scene()
+        Rnd.PROGRAM = _parse_src(src)
+        objs, _ = Rnd.build(Rnd.PROGRAM, {})
+        return [a["msg"] for a in Rnd.geo_review(Rnd.main_shape(Rnd.PROGRAM), src, objs, "standard")
+                if a["code"] == code]
+    # W-CUT-WIDE names the largest width that fits beside the hole (AF-216)
+    for cut, fits in (("bevel(edges(s, direction: (1, 0, 0)), radius: 0.16)", "0.1492"),
+                      ("round(edges(s, direction: (1, 0, 0)), radius: 0.16) |> rotx(1)", "0.1492"),
+                      ("bevel(edges(s, direction: (1, 0, 0)), radius: 0.149)", None),
+                      ("bevel(0.05)", "0.0411"), ("bevel(0.04)", None)):
+        got = advisory("W-CUT-WIDE", "cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))",
+                       cut)
+        (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
+            f"{cut}: the review says that {fits} fits: {got}")
+    # W-CUT-MISS: two cuts in a chain whose edges meet, and two whose edges do not (AF-219)
+    for b, c, want in (("(1, 0, 0)", "(0, -1, 0)", True), ("(0, 0, -1)", "(0, 1, 0)", False)):
+        got = advisory("W-CUT-MISS", "cube(1)",
+                       f"bevel({rim('s')}, radius: 0.1) |> round((∂ (planar(normal: {b}) on s)) ∩ "
+                       f"(∂ (planar(normal: {c}) on s)), radius: 0.05)")
+        (PASS if want == any("1 of the 1" in m for m in got) else FAIL).append(
+            f"a second cut on {b}, {c}: {got}")
+
+
 def test_texture_space_follows_placement():
     # R13/R18: an instance pose is a PLACEMENT, so the `aitna_tex` attribute
     # (the texture-space position every texture mapping reads) leaves it out.
@@ -6505,6 +6737,11 @@ def test_boolean_texture_space():
 
 def main():
     test_boolean_texture_space()
+    test_scale_lengths()
+    test_made_selector()
+    test_bevel_after_flat_boolean()
+    test_bevel_cuts()
+    test_edge_selectors()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()

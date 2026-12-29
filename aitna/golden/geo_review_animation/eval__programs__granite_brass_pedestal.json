@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/granite_brass_pedestal.aitna",
+  "shape": "granite_brass_pedestal",
+  "tier": "animation"
+}

@@ -33,8 +33,8 @@ between two faces of a mesh whose source surface is known.
 | `loft`, `skin` | outline tangent × ruling | a section of a `skin`, because each band is a separate ruled surface |
 | `loft([a, b, c, …])` | section tangent × the derivative across the sections, both from the exact formula (op-sem §3.4) | the caps, a corner of a section, and each section when `ruled: true` |
 | `shell`, `offset` of a sheet | the child's normals on the moved copy | the rim |
-| `chamfer`, `bevel` with one segment | a flat cut. Over a round rim it is a cone band, with the bisector of the two face normals at each end | both long edges, and the corner face |
-| `round`, `bevel` with more segments | the arc: at each edge of the band the normal of the source face, inside it the angle-weighted mean of the band's facets; a corner of equal radii is part of a ball, and has the normal of that ball | — |
+| `chamfer`, `bevel` with any number of segments | each cut is flat. Over a round rim a cut is a cone band: at each end cut `k` of `n` has the direction at `(k + ½)/n` of the angle between the two face normals (the bisector for one cut) | both long edges of each cut, and the corner faces |
+| `round` | the arc: at each edge of the band the normal of the source face, inside it the angle-weighted mean of the band's facets; a corner of equal radii is part of a ball, and has the normal of that ball | — |
 | `∪ ∖ ∩`, `fracture`, `Group`, `weld` | each piece keeps the normal of the operand it came from; the wall of a cut has the tool's normal, turned over | the cut edge |
 
 An author who wants facets asks for them: `prism`, `ngon`, `polygon`, `polyline`,

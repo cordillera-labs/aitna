@@ -7,6 +7,8 @@
     "I-SEAT-APPROX",
     "W-LOFT-CROSS",
     "W-SEAT",
+    "W-CUT-WIDE",
+    "W-CUT-MISS",
     "E-DROP",
     "W-FINISH-EMPTY",
     "W-FINISH-AMBIGUOUS",
@@ -24,7 +26,7 @@
     "no_golden": 0,
     "no_shape": 3,
     "overlap_depth_logged": 0,
-    "pass": 307,
+    "pass": 317,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0

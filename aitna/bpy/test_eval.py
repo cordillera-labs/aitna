@@ -155,7 +155,7 @@ def test_eval():
     c3 = E.eval_shape(_shape('t = shape {\n  part p = cone(0.3, 0.5, 0.1)\n}'), {})[0][1]
     ok("eval: cone 3-arg trailing r_top",
        c3.params["r0"] == 0.3 and c3.params["h"] == 0.5 and c3.params["r1"] == 0.1)
-    cn = E.eval_shape(_shape('t = shape {\n  part p = cone(r_top: 0.1, height: 0.5, r_base: 0.3)\n}'), {})[0][1]
+    cn = E.eval_shape(_shape('t = shape {\n  part p = cone(radius_top: 0.1, height: 0.5, radius_base: 0.3)\n}'), {})[0][1]
     ok("eval: cone named any order", cn.params == c3.params)
 
     # polygon = explicit point list (its own prim, NOT aliased to ngon); points
@@ -1664,6 +1664,11 @@ def test_ease_word_is_the_curve():
     bez = _ez.bezier(0.1, 0, 0.2, 1)
     ok("ease word: a let hop reads the binding (`ease: tame` over `let quad`)",
        got is not None and all(abs(got(t) - bez(t)) < 1e-12 for t in (0.2, 0.5, 0.8)))
+    # `stops` reads ONE list or its values one by one, and no value is dropped
+    env = E.Env(parse("s = shape {\n  part p = cube(1)\n}\n")[0], {})
+    for call in ("stops([0, 1, 0.5])", "stops(0, 1, 0.5)"):
+        e = env.eval(parse(f"v = {call}")[0].expr)
+        ok(f"{call} reads its third value", (e(0.5), e(1.0)) == (1.0, 0.5))
 
 
 def test_animate_domain_preserved():
@@ -5749,8 +5754,6 @@ def test_region_round():
     q = _loft_value("quad(1, 0.6) |> round(0.1)")
     ok("region round: a rounded region has no corner",
        _loft_value("quad(1, 0.6) |> round(0.1) |> round(0.2)") == q)
-    ok("region round: a cut count changes nothing",
-       _loft_value("quad(1, 0.6) |> round(0.1, segments: 1)") == q)
     many = _loft_value("grid(rows: 1, cols: 2, gap: 2) of { quad(1, 0.6) } |> round(0.1)")
     ok("region round: a group rounds each region",
        isinstance(many, G.Group) and len(many.items) == 2
@@ -5785,7 +5788,7 @@ def test_region_round():
     for e in ("quad(1) |> bevel(0.1)", "quad(1) |> bevel(0.1, segments: 3)", "bevel(quad(1), 0.1)"):
         ok(f"region round: {e} is the region", _loft_value(e) == _loft_value("quad(1)"))
     for call, pipe in (("round(quad(1), 0.1)", "quad(1) |> round(0.1)"),
-                       ("round(cube(1), 0.1, segments: 2)", "cube(1) |> round(0.1, segments: 2)"),
+                       ("bevel(cube(1), 0.1, segments: 2)", "cube(1) |> bevel(0.1, segments: 2)"),
                        ("bevel(cube(1), 0.1)", "cube(1) |> bevel(0.1)"),
                        ("move(cube(1), (1, 0, 0))", "cube(1) |> move((1, 0, 0))"),
                        ("scale(cube(1), 2)", "cube(1) |> scale(2)"),
@@ -6343,8 +6346,6 @@ def test_signature_single_source():
     ok("sig: evaluator PRIM_PARAMS is the vocab table", E.PRIM_PARAMS is vocab.PRIM_PARAMS)
     ok("sig: checker prim names derive from vocab",
        all(C._PRIM_PARAMS[k] == vocab.prim_names(k) for k in vocab.PRIM_PARAMS))
-    ok("sig: checker prim arity derives from vocab",
-       all(C._PRIM_ARITY[k] == vocab.prim_arity(k) for k in vocab.PRIM_PARAMS))
 
     def valid_and_builds(label, src):
         r = check_text(src)
@@ -6360,7 +6361,7 @@ def test_signature_single_source():
     for k, call in {
         "cube": "cube(size:1)", "box": "box(min:(0,0,0), max:(1,1,1))",
         "cyl": "cyl(radius:0.3, height:1)",
-        "cone": "cone(r_base:0.5, height:1, r_top:0.2)",
+        "cone": "cone(radius_base:0.5, height:1, radius_top:0.2)",
         "prism": "prism(sides:6, radius:0.5, height:1)", "sphere": "sphere(radius:0.5)",
     }.items():
         valid_and_builds(f"prim {k}", f"t = shape {{ part p = {call} }}")
