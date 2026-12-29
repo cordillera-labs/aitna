@@ -39,6 +39,7 @@ export const STOP_REASONS = {
 
 /** Spend estimate in USD from the provider's own usage fields and price row. */
 export function estimateCost(usage, price) {
+  if (typeof usage.cost === "number") return usage.cost;
   if (!price) return 0;
   return ((usage.input || 0) * (price.input || 0)
     + (usage.output || 0) * (price.output || 0)) / 1e6;

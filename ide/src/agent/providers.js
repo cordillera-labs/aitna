@@ -1,5 +1,5 @@
 /**
- * The two Part C connectors, as PURE wire adapters.
+ * The Part C connectors, as PURE wire adapters.
  *
  *   1. Anthropic direct — `POST https://api.anthropic.com/v1/messages`, from the
  *      page, behind the explicit `anthropic-dangerous-direct-browser-access`
@@ -7,6 +7,8 @@
  *   2. OpenAI-compatible — `POST {baseUrl}/chat/completions`. One adapter covers
  *      OpenAI, OpenRouter, and a LOCAL Ollama or LM Studio, where the key is
  *      empty and the whole loop runs with no credential at all.
+ *   3. OpenRouter — the OpenAI-compatible wire at a fixed address. `openrouter.js`
+ *      gets its key.
  *
  * Nothing here performs I/O. Each adapter BUILDS a request and PARSES a
  * response; `loop.js` owns the `fetch` and the `AbortController`. That split is
@@ -23,6 +25,8 @@
  * `results` rows are `{ id, name, result }`, where `result` is whatever
  * `tools.js::dispatchTool` returned.
  */
+
+import { OPENROUTER_BASE_URL, OPENROUTER_MODELS } from "./openrouter.js";
 
 const ANTHROPIC_VERSION = "2023-06-01";
 
@@ -205,7 +209,30 @@ export function openaiProvider(config = {}) {
   };
 }
 
+// ------------------------------------------------------------- OpenRouter ----
+
+export function openrouterProvider(config = {}) {
+  // The address is fixed: an OpenRouter key goes to OpenRouter only.
+  const wire = openaiProvider({
+    ...config, model: config.model || OPENROUTER_MODELS[0], baseUrl: OPENROUTER_BASE_URL,
+  });
+  return {
+    ...wire,
+    id: "openrouter",
+    label: "OpenRouter",
+    // OpenRouter states the cost of each request in `usage.cost` (USD). The spend
+    // estimate and the hard stop use it, because this page holds no price list.
+    parseResponse(json) {
+      const parsed = wire.parseResponse(json);
+      if (typeof json?.usage?.cost === "number") parsed.usage.cost = json.usage.cost;
+      return parsed;
+    },
+  };
+}
+
 /** Build the provider named by a stored settings record. */
 export function makeProvider(settings = {}) {
-  return settings.connector === "openai" ? openaiProvider(settings) : anthropicProvider(settings);
+  if (settings.connector === "openai") return openaiProvider(settings);
+  if (settings.connector === "openrouter") return openrouterProvider(settings);
+  return anthropicProvider(settings);
 }

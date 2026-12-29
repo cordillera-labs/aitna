@@ -286,6 +286,35 @@ The agent has the same sheet: `sample_sheet` builds it in the tab and answers on
 image and one text row for each cell. `set_params` sets preview values. Neither
 tool edits the source or moves a parameter that the user locked.
 
+## The chat agent
+
+The chat tab drives the editor with a model that the visitor connects. The loop
+runs in the page, and no server of ours takes part. `src/agent/` holds it. The
+editor works without a model.
+
+| connector | what the visitor gives | where the requests go |
+|---|---|---|
+| Anthropic | an API key | `api.anthropic.com` |
+| OpenRouter | a sign-in (**Connect OpenRouter**), or a pasted key | `openrouter.ai` |
+| OpenAI-compatible | a base URL, and a key if the server needs one | the base URL; blank is `api.openai.com` |
+
+The key is in memory only. The browser stores it only when the visitor selects
+"remember this key". A key goes only to the provider that it came with. No share
+link and no export holds it.
+
+**The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
+goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
+the address bar, and exchanges the code for a key. It saves the designs before it
+leaves, and opens the same design again. The chat starts again. The form asks for a
+spending limit on the key, and OpenRouter shows it to the visitor, who can change
+it. **disconnect** erases the key from the browser. The key stays valid at
+OpenRouter until the visitor deletes it there. The sign-in needs an `https` page or
+`localhost`.
+
+**Spend.** The tool shows an estimate, and stops at the limit that the visitor
+sets. For OpenRouter the estimate is the cost that OpenRouter states. For an
+OpenAI-compatible server there is no estimate, so the limit does not stop it.
+
 ## Export
 
 `export glb` builds the current design through the SAME browser realizer the
@@ -456,7 +485,7 @@ whole run. A newer build stops a review that still runs.
 
 ## Not yet
 
-Outstanding IDE work (chat agent backend, imported sub-shapes in the tree,
+Outstanding IDE work (imported sub-shapes in the tree,
 motion-path ghosts, param-hover values, the rotate-commit pivot caveat) is
 tracked privately, not in this repo. Deliberate v0 cuts still standing:
 

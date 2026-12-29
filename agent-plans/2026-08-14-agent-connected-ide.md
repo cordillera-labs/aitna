@@ -605,7 +605,8 @@ call.
 | file | holds |
 |---|---|
 | `tools.js` | the 12-tool schema, the OpenAI conversion, the result compaction, the dispatch table |
-| `providers.js` | the two wire adapters — Anthropic Messages, OpenAI chat-completions |
+| `providers.js` | the wire adapters — Anthropic Messages, OpenAI chat-completions, and OpenRouter on the second |
+| `openrouter.js` | the OpenRouter sign-in: PKCE, the addresses, the key exchange (Part C) |
 | `loop.js` | the agentic loop, the guardrails, the spend estimate |
 | `prompt.js` | the system prompt, in readable prose (Part D) |
 | `settings.js` | the credential record, and the opt-in that gates writing a key |
@@ -696,10 +697,31 @@ anywhere except the provider:
 1. **Anthropic direct.** The API permits browser-origin calls behind an
    explicit opt-in header (`anthropic-dangerous-direct-browser-access`).
    The user pastes an API key.
-2. **OpenAI-compatible base URL + key.** One connector covers OpenAI,
-   OpenRouter, and LOCAL models — Ollama and LM Studio expose
+2. **OpenAI-compatible base URL + key.** One connector covers OpenAI
+   and LOCAL models — Ollama and LM Studio expose
    OpenAI-compatible endpoints on localhost, so a local model drives the
    IDE with no credential at all.
+
+2b. **OpenRouter with a sign-in — BUILT 2026-12-29.** A **Connect
+   OpenRouter** button runs OAuth with PKCE (S256), with no server of
+   ours. The page keeps a new verifier and a new state for each attempt
+   in `sessionStorage`. It deletes them on return. It removes the code
+   from the address bar before other code runs. The callback address
+   holds the state and no fragment, so a shared design does not go to
+   OpenRouter. A record in `sessionStorage` opens the same design after
+   the return. The form asks for a spending limit on the key (`limit`).
+   The key follows the storage rule of Part D. A visitor can also paste a
+   key. The model field is free text with suggestions. The spend estimate
+   reads `usage.cost`, which OpenRouter states for each request.
+
+   Not tested against the real service. The build environment could not
+   reach `openrouter.ai`. Search results of its documentation give the
+   `/auth` parameters, `state`, `limit`, `key_label`, the exchange body
+   and the `https`-or-`localhost` callback rule. No source states that the
+   exchange endpoint answers a browser origin. The documentation shows a
+   browser `fetch` to it. If it refuses, the page says so, and the visitor
+   pastes a key. The OpenRouter documentation advises against a key in
+   browser storage. The opt-in of Part D is off by default.
 
 3. **ChatGPT subscription (Codex OAuth) — VIABLE, spike required.**
    OpenAI's position since 2026-04 is explicit: "We want people to be
