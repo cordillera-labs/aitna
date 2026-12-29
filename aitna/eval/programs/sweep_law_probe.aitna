@@ -14,7 +14,7 @@ sweep_law_probe = shape {
   # a closed rail: a square section with a quarter turn meets itself at the seam
   part quarter_ring = sweep(quad(0.12, 0.12), twist: { s -> tau / 4 * s }) along circle(0.4) |> move((0.4, 1.5, 0))
   part kinked = sweep(disc(0.05), scale: { s -> 1 - 0.5 * s }) along polyline([(0, 0, 0), (0.4, 0, 0), (0.4, 0, 0.5)]) |> move((1.2, 1.5, 0))
-  part ribbon = sweep(segment((-0.1, 0, 0), (0.1, 0, 0)), twist: { s -> pi * s }) along mast |> move((2.2, 1.5, 0))
+  part ribbon = sweep(polyline([(-0.1, 0, 0), (0.1, 0, 0)]), twist: { s -> pi * s }) along mast |> move((2.2, 1.5, 0))
 
   # the sweep of a point is a path
   let coil: Path = sweep(point(0.15, 0, 0), scale: { s -> 1 - 0.5 * s }, twist: { s -> 2 * tau * s }) along mast
