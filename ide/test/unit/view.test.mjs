@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Orbit } from "../../src/view/orbit.js";
 import { PoseTable } from "../../src/view/pose-table.js";
-import { hueColour, isHue, panelParams, valueText } from "../../src/view/panel.js";
+import { panelParams, valueText } from "../../src/view/panel.js";
 
 test("the panel leaves the clocks out and keeps the order of the source", () => {
   const asset = { channels: [{ name: "clock" }], params: { a: {}, b: {}, clock: {} } };
@@ -52,10 +52,4 @@ test("a pose table takes the short way over the jump of atan2", () => {
     table.add([{ kind: "hinge", rest: Math.atan2(Math.sin(v), Math.cos(v)) }]);
   }
   assert.ok(Math.abs(table.at(3.27)[0] - 3.27) < 1e-9);
-});
-
-test("a ratio that is named a hue gets the colour strip", () => {
-  assert.ok(isHue({ name: "paint_hue", kind: "ratio" }) && isHue({ name: "hue", kind: "ratio" }));
-  assert.ok(!isHue({ name: "hue_shift", kind: "ratio" }) && !isHue({ name: "paint_hue", kind: "count" }));
-  assert.equal(hueColour(0.5), "hsl(180 92% 50%)");
 });

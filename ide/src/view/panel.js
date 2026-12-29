@@ -3,7 +3,7 @@
  * domains decide every control (`variants.js`), so a control cannot leave the limits
  * of the source.
  */
-import { canRandomizeVariant, describeVariant, sampleVariant } from "../variants.js";
+import { canRandomizeVariant, describeVariant, hueColour, hueStrip, isHue, sampleVariant } from "../variants.js";
 import { slideTrack } from "./slide.js";
 
 const SEGMENTS = 5;                        // a longer choice becomes a menu
@@ -31,16 +31,6 @@ export function panelParams(asset, source = "", hidden = []) {
     .filter(([name]) => !clocks.has(name))
     .sort(([a], [b]) => (at(a) === at(b) ? 0 : at(a) - at(b)));
 }
-
-/**
- * True for a parameter that is a hue: a ratio with the name `hue` or `…_hue`. The language has
- * no such kind, so the name decides. The models share one colour wheel, from red at 0 round
- * to red at 1, and that is the wheel of `hsl()`.
- */
-export const isHue = ({ name, kind }) => kind === "ratio" && /(^|_)hue$/.test(name);
-
-/** The colour of a hue, for the strip and the swatch. */
-export const hueColour = (value) => `hsl(${Math.round(value * 3600) / 10} 92% 50%)`;
 
 function element(tag, props = {}, ...children) {
   const el = Object.assign(document.createElement(tag), props);
@@ -137,8 +127,7 @@ function rangeRow({ name, title, kind, type, min, max }, id, change) {
   if (hue) {
     input.className = "hue";
     value.className = "swatch";
-    const stops = Array.from({ length: 13 }, (_, i) => hueColour(min + (max - min) * i / 12));
-    input.style.setProperty("--strip", `linear-gradient(to right, ${stops.join()})`);
+    input.style.setProperty("--strip", hueStrip(min, max));
   }
   input.oninput = () => change(name, Number(input.value));
   let start = () => {};

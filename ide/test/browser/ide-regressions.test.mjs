@@ -147,6 +147,31 @@ test("Variants drawer uses typed choices and shared, resettable model overrides"
       "reset should remove the override instead of replacing the source default");
   });
 
+test("a hue in the Variants drawer shows its colours, and follows the slider and the number",
+  { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "night_runner.aitna", "night_runner");
+    await page.evaluate(() => document.querySelector('[data-pane="variants"], #variants-tab')?.click());
+    const read = () => page.evaluate(() => {
+      const range = document.querySelector('#variants-view input[type="range"][data-param="paint_hue"]');
+      return { strip: range.style.getPropertyValue("--strip"), colour: range.style.getPropertyValue("--colour"),
+        plain: document.querySelector('#variants-view input[type="range"][data-param="wheelbase"]').className };
+    });
+    const first = await read();
+    assert.match(first.strip, /^linear-gradient\(to right, hsl\(0 92% 50%\),/);
+    assert.equal(first.colour, "hsl(334.8 92% 50%)");
+    assert.doesNotMatch(first.plain, /hue/);
+    const set = (selector, type, value) => page.evaluate(([s, e, v]) => {
+      const el = document.querySelector(`#variants-view ${s}[data-param="paint_hue"]`);
+      el.value = v;
+      el.dispatchEvent(new Event(e, { bubbles: true }));
+    }, [selector, type, value]);
+    await set('input[type="range"]', "input", "0.6");
+    assert.equal((await read()).colour, "hsl(216 92% 50%)");
+    await set("input.variant-number", "change", "0.25");
+    assert.equal((await read()).colour, "hsl(90 92% 50%)");
+  });
+
 test("randomize buttons sample declared domains without rewriting source",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
