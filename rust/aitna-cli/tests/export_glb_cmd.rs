@@ -893,7 +893,7 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     let source = dir.join("plate.aitna");
     std::fs::write(
         &source,
-        "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.002) + pattern(wave, pitch: 0.0027))
+        "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.002) + pattern(wave, pitch: 0.0027183))
          let steel: Material = material(metallic: 1, roughness: 0.2 + 0.2 * grain)
          plate = shape {
            part body = cube((0.4, 0.3, 0.01))
@@ -923,7 +923,7 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     assert_eq!((atlas(&plain)["size"].as_u64(), held(&plain)), (Some(4096), 0.25));
     assert!(!err.contains("W-TEX-DENSITY"), "{err}");
     // a coarse design keeps the raster of 1024 or less
-    std::fs::write(&source, text.replace("0.002)", "0.02)").replace("0.0027)", "0.03)")).unwrap();
+    std::fs::write(&source, text.replace("0.002)", "0.02)").replace("0.0027183)", "0.0317183)")).unwrap();
     let (ok, coarse, err) = export(&[]);
     assert!(ok && atlas(&coarse)["size"].as_u64() <= Some(1024) && held(&coarse) >= 0.25, "{err}");
     // no raster shows this grain, so the size stays and the export says it
@@ -954,5 +954,50 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
         let (ok, _, err) = export(bad);
         assert!(!ok && err.contains("--texel-size"), "{err}");
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A composed `normal:` is a bump height. Waves whose pitches divide one length share a
+/// 1-D strip that holds each line, so the file stays small.
+#[test]
+fn a_brushed_metal_holds_each_line_in_a_strip() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-{}-brushed", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("plate.aitna");
+    let program = |extra: &str| {
+        format!(
+            "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.2 / 953) + pattern(wave, pitch: 0.2 / 77)){extra}
+             plate = shape {{
+               part body = cube((0.4, 0.3, 0.01))
+               finish body with: material(metallic: 1, roughness: 0.2 + 0.2 * grain, normal: 0.1 * grain)
+             }}"
+        )
+    };
+    let export = |text: String| {
+        std::fs::write(&source, text).unwrap();
+        let out = dir.join("plate.glb");
+        let proc = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb", "--json"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&proc.stderr).into_owned();
+        assert!(proc.status.success(), "{err}");
+        let report: serde_json::Value = serde_json::from_slice(&proc.stdout).unwrap();
+        let glb = std::fs::read(&out).unwrap();
+        let normal = glb_json(&glb).0["materials"].as_array().unwrap().iter().any(|m| m["normalTexture"].is_object());
+        assert!(normal, "the bump is in the file");
+        (report["texture_bake"].clone(), glb.len(), err)
+    };
+    let (bake, bytes, err) = export(program(""));
+    let sizes: Vec<_> = bake["strips"].as_array().unwrap().iter().map(|s| s["size"].as_u64()).collect();
+    assert_eq!(sizes, [Some(4096), Some(4096)], "the roughness and the bump: {bake}");
+    assert!(bake["atlases"].is_null() && bytes < 300_000, "{bytes}");
+    assert!(err.is_empty(), "{err}");
+    // a noise in the bump is a field of the 3-D position, so the raster holds it
+    let (bake, _, _) = export(program(" + 0.1 * pattern(noise, pitch: 0.05)"));
+    assert!(bake["strips"].is_null() && bake["atlases"].is_array(), "{bake}");
     std::fs::remove_dir_all(dir).unwrap();
 }
