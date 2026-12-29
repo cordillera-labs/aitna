@@ -699,8 +699,10 @@ with a twist and a scale, each a function of the fraction `s` of the rail:
     X(s, p) = r(s) + F(s) · R(φ(s)) · diag(k₁(s), k₂(s)) · p
 
 A profile is a set of points `p`: a region gives a solid, an outline a wall. **ONE point gives a
-path.** The dimension ladder already says so (op-sem §3.4: a sweep adds one dimension), and today
-`sweep` refuses a point. So the one change is the sort rule `sweep(Point) along Path → Path{Framed}`.
+path.** That is the step of the dimension ladder (op-sem §3.4) below the ones that `sweep` has: an
+outline gives a surface, a region gives a solid. Today the checker accepts `sweep(point(…)) along p`
+with no message, and the build fails ("expected geometry, got Vec"). So the change is one sort rule,
+`sweep(Point) along Path → Path{Framed}`, on top of `twist:` and `scale:`.
 
 ```aitna
 let axis_line: Path = segment((0, 0, 0), (0, 0, 0.3))                            # spelling: open
@@ -716,7 +718,7 @@ part spring = sweep(disc(0.009)) along coil
 | a strand of a braid | the point `(1, 1)` with the pair `(k₁(s), k₂(s))`: any curve round the rail. It replaces the 13 typed points of `braided_valance` |
 | twisted column, auger, screw thread | the PROFILE takes the twist, in one step |
 
-`attachments/2026-07-26-symmetry/point_sweep.py` builds the first four from the formula. The helix agrees with
+`attachments/2026-07-26-symmetry/point_sweep.py` builds the first four from the formula. The picture is `swept_points.png` there. The helix agrees with
 its closed form to 4·10⁻¹⁶ m.
 
 **A spring needs two sweeps, not one.** A disc that stands off the axis and takes the twist stays
