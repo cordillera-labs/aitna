@@ -10,6 +10,14 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — the hexapod as a showcase (branch `feat/hexapod-showcase`)
+
+`aitna/eval/programs/hexapod.aitna` is rebuilt: solved leg kinematics, two library rams per
+leg, a moving track. `rust/aitna-cli/tests/hexapod.rs` measures the gait on the meshes. It
+exposed AF-110 to AF-118. #83 fixed AF-111, the slow first frame. AF-118 is half fixed. One
+open entry limits the asset: **AF-112**, an exported clip runs the track backwards in the last
+1/24 of the loop.
+
 ## 2026-12-28 — `hull` over any set of points (`feat/hull`)
 
 `hull` is in the Rust kernel, and it takes solids, flat regions, paths and points (AF-170,

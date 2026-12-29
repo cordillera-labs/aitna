@@ -2869,8 +2869,9 @@ tiers, and the static page does not. **Exit:** let the service call the Rust rev
 
 The rest depth is the true one, and the depth in motion is `overlap_depth`. The rule
 therefore never overstates a clash, and it can miss one that is near the threshold.
-Two assets show it: Rust misses four true pairs of `hexapod` at the `animation` tier,
-and Python misses one of `chain_tentacle` (`grammar_freeze/clash_divergences.json`).
+Two assets showed it: Rust missed four true pairs of the first `hexapod` at the
+`animation` tier (that asset is replaced, so its pin is gone), and Python misses one of
+`chain_tentacle` (`grammar_freeze/clash_divergences.json`).
 **Exit:** ask `rest_depth` at each pose of a pair that overlaps at rest. It costs one
 search for each pose, so it needs its own measurement of the run time.
 
