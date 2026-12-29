@@ -919,36 +919,62 @@ pub struct PhaseMemo {
 impl PhaseMemo {
     /// Make sure that the memo holds the rests at each value of `curve`.
     fn fill(&mut self, a: &PhaseArgs<'_>, channel: &str, curve: &[f64]) -> Result<(), String> {
-        while self.step(a, channel, curve)? {}
+        while self.step(a, channel, curve, false)? {}
+        Ok(())
+    }
+
+    /// [`PhaseMemo::fill`], and the signatures too. A record switches the memo of the
+    /// `fn` calls off, so only the search for the jumps asks for it.
+    fn fill_signed(&mut self, a: &PhaseArgs<'_>, channel: &str, curve: &[f64]) -> Result<(), String> {
+        while self.step(a, channel, curve, true)? {}
         Ok(())
     }
 
     /// Run at most ONE compile toward [`PhaseMemo::fill`]. `false` when the memo
     /// holds each value of `curve`.
-    fn step(&mut self, a: &PhaseArgs<'_>, channel: &str, curve: &[f64]) -> Result<bool, String> {
+    fn step(
+        &mut self,
+        a: &PhaseArgs<'_>,
+        channel: &str,
+        curve: &[f64],
+        signed: bool,
+    ) -> Result<bool, String> {
         let mut seen = BTreeSet::new();
         let new: Vec<f64> = curve
             .iter()
             .copied()
-            .filter(|v| seen.insert(v.to_bits()) && !self.rests.contains_key(&(channel.to_string(), v.to_bits())))
+            .filter(|v| {
+                let key = (channel.to_string(), v.to_bits());
+                let held = if signed { self.branches.contains_key(&key) } else { self.rests.contains_key(&key) };
+                seen.insert(v.to_bits()) && !held
+            })
             .collect();
         if new.is_empty() {
             return Ok(false);
         }
         // A channel that needs a compile for each value is not asked twice.
         let n = if self.alone.contains(channel) { 1 } else { new.len() };
-        // The first value goes in twice. The compile itself reads it, with many notes
-        // that are not of the DOFs, so its signature must come from a lane too.
-        let lanes = if self.alone.contains(channel) { 0 } else { n };
-        let values: Vec<_> = std::iter::once(&new[0])
-            .chain(&new[..lanes])
-            .map(|v| crate::exactnum::Num::from(*v))
-            .collect();
-        let (rests, branches) = crate::branch::record(lanes, || {
+        let compile = |values: &[f64]| {
+            let values: Vec<_> = values.iter().map(|v| crate::exactnum::Num::from(*v)).collect();
             crate::compile::joint_rests_begin(
                 a.shape, a.body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver, channel, &values,
             )
-        });
+        };
+        if !signed {
+            let rests = compile(&new[..n])?;
+            if rests.len() < n {
+                self.alone.insert(channel.to_string());
+            }
+            for (v, r) in new.iter().zip(rests) {
+                self.rests.insert((channel.to_string(), v.to_bits()), r);
+            }
+            return Ok(true);
+        }
+        // The first value goes in twice. The compile itself reads it, with many notes
+        // that are not of the DOFs, so its signature must come from a lane too.
+        let lanes = if self.alone.contains(channel) { 0 } else { n };
+        let values: Vec<f64> = std::iter::once(new[0]).chain(new[..lanes].iter().copied()).collect();
+        let (rests, branches) = crate::branch::record(lanes, || compile(&values));
         let mut rests = rests?;
         let took = if rests.len() > 1 {
             rests.remove(0);
@@ -970,7 +996,7 @@ impl PhaseMemo {
         &self.rests[&(channel.to_string(), value.to_bits())]
     }
 
-    /// The signature at one value of a curve that [`PhaseMemo::fill`] took.
+    /// The signature at one value of a curve that [`PhaseMemo::fill_signed`] took.
     fn branch(&self, channel: &str, value: f64) -> u64 {
         self.branches[&(channel.to_string(), value.to_bits())]
     }
@@ -1020,7 +1046,7 @@ impl Motion {
     pub fn step(&mut self, a: &PhaseArgs<'_>) -> Result<bool, String> {
         let _t = crate::timings::span(crate::timings::Stage::Animate);
         while let Some((name, values)) = self.todo.last() {
-            if self.memo.step(a, name, values)? {
+            if self.memo.step(a, name, values, false)? {
                 return Ok(true);
             }
             self.todo.pop();
@@ -1971,7 +1997,7 @@ fn find_jumps(
     let look = |ms: &[Moment], memo: &mut PhaseMemo| -> Result<Vec<Seen>, String> {
         let at: Vec<(f64, u64)> = ms.iter().map(|m| channel_at(c, cycles, *m)).collect();
         if coupled {
-            memo.fill(args, &c.name, &at.iter().map(|a| a.0).collect::<Vec<_>>())?;
+            memo.fill_signed(args, &c.name, &at.iter().map(|a| a.0).collect::<Vec<_>>())?;
         }
         Ok(ms
             .iter()
