@@ -1886,6 +1886,7 @@ parts along three square axes. It cannot carry these, and `aitna export glb` say
 - a scale of one operand of a `∪ − ∩`, because the shape changes. Scale the whole part;
 - a scale after a rotation that also moves, because the result is a shear;
 - a size of 0 at rest, and a channel that moves the axis of a joint.
+A pattern with a `pitch:` stretches with a part that scales in a clip. A build at that scale repeats it more often.
 
 `animate spin loop` is the override; `over 0..tau` is implied for an angle.
 E-ANIM if `spin` ever reaches a geometry arg (`cyl(spin, …)`, `cyl(radius: spin, …)`, `bevel(spin)`) — you can't resize a

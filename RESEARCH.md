@@ -7367,3 +7367,13 @@ channels together, before it makes a clip. A part that two clips move along diff
 
 A second trap is in the comparison. A boolean gives another order of vertices when the part has another scale,
 so vertex `i` of the clip is not vertex `i` of the still export. Compare by position.
+
+## Three values of a channel do not show what it moves (2026-12-29)
+
+The first form of the part motion looked at a channel at 0, 0.38 and 1. A lid with `max(0, 1 - abs(q - 0.7) / 0.2)` is
+at rest at all three, so the clip left it still and no message said so. `q * w` is still for each channel alone. The
+search now uses the keys that the clip has anyway, and most rigs pay nothing: `dof_reach::part_reach` proves that a
+channel moves joints only. Without that proof the harbour crane took 49 s and not 5 s.
+
+A whole number of turns between two keys looks like no motion. The look between two keys is therefore at another
+share of each span (`anim.rs::rough_spans`).

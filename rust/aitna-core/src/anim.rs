@@ -1447,8 +1447,10 @@ fn part_plan(
     for c in &mut all {
         let reach = reach_of(a, &imports, c);
         c.carries = reach == PartReach::Parts;
-        // An instance can take its colour from a channel, and the bucket does not tell.
-        if reach == PartReach::Paint && c.bucket != Bucket::Material {
+        // An instance can take its colour from a channel, and the bucket does not tell. A
+        // material channel of this shape paints, so it needs no compile.
+        let paints = channels.iter().any(|m| m.bucket == Bucket::Material && m.name == c.name);
+        if reach == PartReach::Paint && !paints {
             let ([lo, hi], _) = track_values(c, 2);
             for p in PROBES {
                 if memo.parts(vec![(c.name.clone(), lo + (hi - lo) * p)])?.painted {
@@ -1644,7 +1646,7 @@ fn between_keys(
     bind: &dyn Fn(Moment) -> Binding,
     memo: &PhaseMemo,
 ) -> Result<Between, Missing> {
-    let is_jump = |a: Moment, b: Moment| jumps.iter().any(|j| *j == (a, b));
+    let is_jump = |a: Moment, b: Moment| jumps.contains(&(a, b));
     let at: Vec<Binding> = line.iter().map(|m| bind(*m)).collect();
     let inner = |a: Moment, b: Moment, f: f64| Moment::at(a.u + (b.u - a.u) * f);
     let rough = rough_spans(frames, &at, memo, |k, f| {

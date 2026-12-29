@@ -462,3 +462,22 @@ fn a_region_that_moves_with_its_part_is_no_paint() {
         assert!(g.notes("W-ANIM-MATERIAL").is_empty(), "{part}: {:?}", g.notes("W-ANIM-MATERIAL"));
     }
 }
+
+/// Equal shapes at other places come from ONE realize. Each keeps a motion of its own, and
+/// the one that stands still keeps none.
+#[test]
+fn equal_parts_that_share_a_realize_move_on_their_own() {
+    let one = "cube((0.1, 0.2, 0.3)) |> round(0.02)";
+    let body = format!(
+        "let brick: Solid = {one}\n  part still = brick |> rotz(0.4) |> move((-1, 0, 0))\n  \
+         part grows = brick |> rotz(0.4) |> scale(1 + q)\n  \
+         part goes = brick |> rotz(0.4) |> move((1, 0, q))\n  \
+         part turns = brick |> rotz(0.4 + q * tau / 4) |> move((2, 0, 0))\n  \
+         part twin = brick |> rotz(0.4 + q * tau / 4) |> move((3, 0, 0))"
+    );
+    let g = exact(&shape(&body), by_q, 1e-6);
+    assert_eq!(g.paths(), ["rotation", "scale", "translation"]);
+    assert_eq!(g.review["animation"]["parts"], serde_json::json!(["goes", "grows", "turns", "twin"]));
+    let nodes = g.doc["nodes"].as_array().unwrap();
+    assert!(!nodes.iter().any(|n| n["name"] == "still__motion"));
+}

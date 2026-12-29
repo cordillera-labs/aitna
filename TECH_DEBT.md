@@ -3018,12 +3018,10 @@ can move a baked picture.
 
 ## Limits of the part motions in a clip (2026-12-29, AF-303)
 
-- **A step of the expression itself.** The clip has more keys where a channel jumps (the end of a `loop`, a
-  step ease). It does not know a jump that the geometry makes, for example `move((floor(4 * p), 0, 0))`. That
-  jump takes the time between two keys. **Exit:** compare each pair of keys with a compile between them, and
-  add keys where a straight line is wrong.
-- **A solid texture.** The wood grain or the marble of a part comes from its position. In the exact form, a
-  scale of the model leaves the grain at its size. In a clip the grain grows with the part. **Exit:** none
-  for a still texture in a GLB; the review can say it.
+- **A pattern under a scale.** A `pitch:`, the wood grain and the marble have a size in metres. A build at another
+  scale gives more cells of that size. In a clip the pattern stretches with the part, because the UVs are in the
+  mesh. **Exit:** none for a picture in a GLB; the review can say it.
+- **A step smaller than 2 %** of the whole motion of the part can slide between two keys. The search for steps and
+  quick turns looks at one point between each two keys. **Exit:** the signature of `branch.rs` for each compile.
 - **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
   loses both motions. **Exit:** two nodes, one for each step of the chain.

@@ -6480,6 +6480,9 @@ s = shape {
 the tracks of each part that a channel moves, turns or scales, about the correct point. The live view gets a
 table of the same values, and it draws the parts at the full frame rate.
 
+The bake looks at each key with all channels together, and between the keys. So a short phase of a sequence, a
+motion that needs two channels (`q * w`), a quick turn and a step (`floor(4 * q)`) are exact too.
+
 **What stays reported.** `W-ANIM-GEOM` names the channel, the parts and the reason. Examples in the corpus: the
 legs of `millipede` change their shape, and a turning part under a moving scale is a shear.
 
