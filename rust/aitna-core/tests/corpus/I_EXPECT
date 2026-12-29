@@ -114,4 +114,5 @@ eval__showcase__corkscrew.aitna I-DOUBLE-SIDED:2,I-LABEL-NAME:1
 eval__showcase__neon_loop.aitna I-DOUBLE-SIDED:3,I-LET:1
 gallery__night_runner.aitna I-ARRAY:2,I-DOUBLE-SIDED:3,I-LABEL-NAME:7,I-LET:14,I-PIVOT:2,I-UNIFORM:27
 gallery__portal_harbor_crane.aitna I-ARRAY:3,I-LABEL-NAME:4,I-LET:20,I-MOUNT:21,I-PIVOT:1,I-UNIFORM:22
+gallery__stewart_platform.aitna I-LET:6
 gallery__tread_plate.aitna I-LABEL-NAME:1,I-LET:1
