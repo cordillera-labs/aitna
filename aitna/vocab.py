@@ -209,6 +209,7 @@ SIGNATURES = {
     "sweep": _sig("profile", clauses="along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
+    "field": _sig("_", form="ONE solid: `field(s)`"),
     "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
     "double_sided": _sig("_", "front back", form="ONE surface: `s |> double_sided`"),
     "extrude": _sig("_ height", form="a profile and one height: `p |> extrude(0.2)`"),
@@ -286,7 +287,7 @@ KEEPS_THE_MESH = frozenset(
     {"move", "scale", "rotx", "roty", "rotz", "rotate", "align", "mirror",
      "point", "frame", "pivot", "axis", "path", "segment",
      "planar", "cylindrical", "conical", "spherical", "tubular", "cap", "caps", "faces", "edges",
-     "boundary", "group", "bounds", "double_sided",
+     "boundary", "group", "field", "bounds", "double_sided",
      "ring", "radial", "linear", "grid", "map", "place", "chain", "scatter", "connect",
      "material", "texture", "pattern", "mix", "smoothstep", "clamp", "remap",
      "bezier", "steps", "stops", "reverse", "then", "atan2", "mod", "min", "max", "hash", "rand"}
@@ -584,8 +585,8 @@ def is_chartable_flat_kind(kind):
 # use is E-UNBUILT, and a binding of a `RESERVED_UNBUILT` name is E-BIND. A construct that one kernel
 # builds and the other does not is a defect, and does not go here (DEFERRED).
 UNBUILT = {"superfrustum": "`cone`, `loft([...])` or `hull`",
-           "mesh": "the solid itself", "field": "the solid itself"}
-# the ones that no binding can take; a `let field = …` is legal
+           "mesh": "the solid itself"}
+# the ones that no binding can take; a `let mesh = …` is legal
 RESERVED_UNBUILT = frozenset({"superfrustum"})
 
 

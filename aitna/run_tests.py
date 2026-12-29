@@ -1949,9 +1949,9 @@ thing = shape {
 }
 """)
 
-NEG["E-UNBUILT field, which no kernel builds (AF-246)"] = ("E-UNBUILT", """
+NEG["E-UNBUILT mesh, which no kernel builds (AF-246)"] = ("E-UNBUILT", """
 thing = shape {
-  part body = field(sphere(1))
+  part body = mesh(sphere(1))
 }
 """)
 
@@ -2141,18 +2141,6 @@ NEG["E-CAP smoothmin needs field"] = ("E-CAP", """
 thing = shape {
   let plate = cube((1, 1, 0.1)) |> bevel(0.02)
   part b = smoothmin(plate, plate, k: 0.1)
-}
-""")
-
-NEG["E-CAP smoothmin reads its second operand too (AF-239)"] = ("E-CAP", """
-thing = shape {
-  part b = smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.1)
-}
-""")
-
-NEG["E-SORT smoothmin of a flat shape (AF-239)"] = ("E-SORT", """
-thing = shape {
-  part b = smoothmin(sphere(1), quad(1, 1), k: 0.1)
 }
 """)
 

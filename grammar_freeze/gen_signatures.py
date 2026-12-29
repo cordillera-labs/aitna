@@ -114,7 +114,7 @@ HEADS = {
               {"profile": ("disc(0.5)", "disc(0.6)")}),
     "section": (_S, "s, plane(normal: (0, 0, 1))", "", "", _PART, {}),
     "fill": ("let p = circle(1)\n  ", "p", "", "", _PART, {}),
-    "bounds": (_S, "s", "", "", _PART, {}),
+    "field": (_S, "s", "", "", _PART, {}), "bounds": (_S, "s", "", "", _PART, {}),
     "double_sided": (_P, "p", "", "", _PART, {"front": None, "back": None}),
     "extrude": (_P, "p, 0.2", "", "", _PART, {}), "revolve": (
         "let p = polyline([(1, 0, 0), (1, 0, 1)])\n  ", "p, pi", "", "", _PART, {}),

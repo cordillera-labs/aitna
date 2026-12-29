@@ -9428,15 +9428,16 @@ impl Sem {
                 t(SURFACE, &[PLANAR, ONESIDED])
             }
             // ---- coercions ----
-            "mesh" | "field" => {
+            "mesh" => {
                 if let Some(msg) = crate::vocab::unbuilt_error(h) {
                     self.err("E-UNBUILT", msg);
                 }
                 self.parg(pos, 0);
-                if h == "field" {
-                    return Some(t(SOLID, &[FIELD]));
-                }
                 t(SOLID, &[FACES, EDGES])
+            }
+            "field" => {
+                self.parg(pos, 0);
+                t(SOLID, &[FIELD])
             }
             "hull" => {
                 // the convex hull of a set of points (§3.6)
@@ -9509,13 +9510,10 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "smoothmin" => {
-                let ops = [self.parg(pos, 0), self.parg(pos, 1)];
+                let a = self.parg(pos, 0);
+                self.parg(pos, 1);
                 self.infer_named_and_clauses(named, clauses, &[]);
-                // sorts with no inside (`checker._NOT_A_VOLUME`)
-                let flat = [SURFACE, PATH, POINT, FRAME, FRAMESET, AXIS, "Vec"];
-                if let Some(o) = ops.iter().find(|o| flat.contains(&o.sort.as_str())) {
-                    self.err("E-SORT", format!("smoothmin blends two solids, not a {}", o.sort));
-                } else if ops.iter().any(|o| o.sort == SOLID && !o.has(FIELD)) {
+                if a.sort == SOLID && !a.has(FIELD) {
                     self.err("E-CAP", "smoothmin needs Field operands".into());
                 }
                 t(SOLID, &[FIELD])

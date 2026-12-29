@@ -121,10 +121,9 @@ pub const MIXED_CYCLE: &str = "`of [ … ]` has a shape and plain geometry in on
 pub const UNBUILT: &[(&str, &str)] = &[
     ("superfrustum", "`cone`, `loft([...])` or `hull`"),
     ("mesh", "the solid itself"),
-    ("field", "the solid itself"),
 ];
 
-/// The ones that no binding can take (`vocab.py::RESERVED_UNBUILT`); a `let field = …` is legal.
+/// The ones that no binding can take (`vocab.py::RESERVED_UNBUILT`); a `let mesh = …` is legal.
 pub const RESERVED_UNBUILT: &[&str] = &["superfrustum"];
 
 /// The E-UNBUILT text of `head`, or `None` for a word that is not in [`UNBUILT`]

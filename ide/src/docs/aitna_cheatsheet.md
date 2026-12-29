@@ -198,7 +198,7 @@ local swing plane, rotated to its compass position.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `smoothmin(a,b,k:0.2)` needs it on BOTH operands · a stretch drops it |
+| `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · a stretch drops it |
 | `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -572,7 +572,7 @@ fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)              
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
             ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
             (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
-coerce    hull(a, b, …)          (`mesh(…)` and `field(…)` are E-UNBUILT: use the solid itself)
+coerce    field(solidExpr)  ·  hull(a, b, …)          (`mesh(…)` is E-UNBUILT: use the solid itself)
 ```
 
 A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/

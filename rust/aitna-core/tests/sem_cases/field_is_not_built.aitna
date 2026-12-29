@@ -1,3 +1,0 @@
-s = shape {
-  part a = field(sphere(1))
-}

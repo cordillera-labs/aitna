@@ -930,11 +930,6 @@ BOUNDARY = [
     # a reserved head with no realizer says so
     ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
     ("mesh_is_not_built", "s = shape {\n  part a = mesh(sphere(1))\n}\n", "E-UNBUILT"),
-    ("field_is_not_built", "s = shape {\n  part a = field(sphere(1))\n}\n", "E-UNBUILT"),
-    ("smoothmin_second_operand",
-     "s = shape {\n  part a = smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)\n}\n", "E-CAP"),
-    ("smoothmin_of_a_flat_shape",
-     "s = shape {\n  part a = smoothmin(sphere(1), quad(1, 1), k: 0.2)\n}\n", "E-SORT"),
     # a bare vector is a position or a direction, so a transform of it has no one meaning
     ("a_transform_of_a_point",
      "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"

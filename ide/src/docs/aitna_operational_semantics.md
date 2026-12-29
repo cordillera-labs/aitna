@@ -299,7 +299,6 @@ option that stays correct under `mirror` and non-uniform `scale`.
 Γ ⊢ a : Solid{…,Field}   Γ ⊢ b : Solid{…,Field}
 ────────────────────────────────────────────────  smoothmin(a,b,k:_)  (Field-gated)
 Γ ⊢ smoothmin(a,b) : Solid{Field}                  (DROP Faces, Edges; k = smoothness)
-  · a Surface, a Path, a Point, a Frame or a vector has no inside, as either operand ⇒ E-SORT
 
 bevel : Solid{…,Edges} → Solid{Faces}              (CONSUMES Edges; error if no Edges)
         | Surface{Planar,Φ} → Surface{Planar,Φ}    (no effect: a region has no edge of a
@@ -725,7 +724,7 @@ it explicitly or apply `f` before grouping.
 
 ```
 mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)        E-UNBUILT
-field : Solid          → Solid{Field}           (DROP Faces,Edges)  E-UNBUILT
+field : Solid          → Solid{Field}           (DROP Faces,Edges)
 hull  : Group | value… → Solid{Field,Faces,Edges}   (one or more operands)
                        | Surface{Planar,OneSided,Edges}   (the text shows one plane, or `flat: true`)
 ```
@@ -2781,7 +2780,7 @@ E-BIND       bare assignment, or wrong binding form for the value, or a
              reserved word as the name (GRAMMAR_SPEC §1.4)
 E-UNBUILT    a word of the language that no kernel builds yet. The message names
              the spelling to use now. Today: `superfrustum`
-             (DEFERRED), `mesh` and `field`.
+             (DEFERRED) and `mesh`.
 E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)

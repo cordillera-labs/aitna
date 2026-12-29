@@ -5558,15 +5558,15 @@ the arc at 90° only.
 
 ---
 
-## AF-239 — `smoothmin` tested its first operand only
+## AF-239 — `smoothmin` tests its first operand only
 
 **Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
 
-**STATUS — FIXED (2026-12-29).** `smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)` passed, and
-the same two solids in the other order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed
-too, and a flat shape has no inside. Both checkers now test each operand, and a shape that is no solid
-is `E-SORT`. The laws SWAP of `generative_laws.py` hold it. Whether a stretched solid may blend is a
-separate ruling: the kernels can build it.
+**STATUS — OPEN here; the blend session repairs it on `feat/rust-motion-clash`.**
+`smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)` passes, and the same two solids in the other
+order are `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passes too, and a flat shape has no inside.
+That branch removes the test of `Field`, so a stretched solid blends as either operand. When it lands, add
+`smoothmin` to the laws SWAP of `generative_laws.py`.
 
 ---
 
@@ -5574,9 +5574,10 @@ separate ruling: the kernels can build it.
 
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
-**STATUS — FIXED (2026-12-29).** Both words are `E-UNBUILT`, as `superfrustum` is. A `let field = …` stays
-legal, because `night_runner.aitna` has one. `bounds(g)` has the same defect: the checkers accept it, and no
-kernel builds it. It is OPEN, because the cheatsheet recommends it as an anchor.
+**STATUS — `mesh` FIXED (2026-12-29), `field` and `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
+`superfrustum` is, and a `let mesh = …` stays legal. `feat/rust-motion-clash` builds `field(s)` in both
+kernels. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+cheatsheet recommends it as an anchor.
 
 ---
 

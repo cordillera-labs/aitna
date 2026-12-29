@@ -55,8 +55,6 @@ _RESERVED_BIND = {"on", "of", "along", "from", "over", "in", "as", "reversed",
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
 _STAMP_HEADS = vocab.STAMP_HEADS
-# sorts with no inside, so a blend or its distance has no meaning on them
-_NOT_A_VOLUME = {SURFACE, PATH, POINT, FRAME, FRAMESET, AXIS, "Vec"}
 
 # heads that GENERATE geometry: each positional argument goes into the mesh, also the shape
 # that it is made from. `vocab.builds_mesh` has the rule for every other argument.
@@ -7409,13 +7407,10 @@ class Checker:
         # (union/intersect/difference are INFIX boolean operators — `a union b` —
         #  parsed to ∪/∩/∖ and handled by the Bin boolean rule, not prefix heads.)
         if h == "smoothmin":
-            ops = (parg(0), parg(1))
+            a, b = parg(0), parg(1)
             self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin
                                               # has no geometric radius, so no I-FILLET)
-            flat = next((o.sort for o in ops if o.sort in _NOT_A_VOLUME), None)
-            if flat:
-                self.err("E-SORT", f"smoothmin blends two solids, not a {flat}", e)
-            elif any(o.sort == SOLID and not o.has(FIELD) for o in ops):
+            if a.sort == SOLID and not a.has(FIELD):
                 self.err("E-CAP", "smoothmin needs Field operands (§5)", e)
             return T(SOLID, FIELD)            # smooth-min drops Faces/Edges
         if h == "fuse":
