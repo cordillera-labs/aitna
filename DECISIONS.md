@@ -6358,6 +6358,22 @@ a face. A renderer reads float32, and so does the reference in Blender.
   sixth, `sealed_cavity`, fires as the reference does; one ulp hid it before, and Part 0.2 owns it.
 - **What stays for Part 3** (plane provenance): a plane that float32 itself cannot hold, as in `strut_caps`.
 
+## A flat sheet on a face gets the lines of a decal (2026-12-29)
+
+**Status: built.** Alex: "A flat disk on a surface feels like maybe it should just be a decal though?", and
+"Other flat shapes on a surface should get the same treatment, not just circles."
+
+- **No export changes the sheet.** A part keeps its name, its selectors and its joint, so a silent change into
+  paint is wrong. The row of `W-ZFIGHT` gives the lines of the author's own program: the `surface` line that
+  replaces the `part` line, and the `finish` that stays or the one to add.
+- **The review never shows a line that the checker refuses.** It writes the new program, checks it, compiles
+  it, and compares the parts. The mark lies exactly where the sheet was, measured on all six faces of a box.
+- **A thickness is the advice where paint cannot do the work:** an edge past the face, a see-through material,
+  another part on the sheet, a `roll:`, a joint, or a shape that no mark takes. Today a mark takes `disc` and
+  `quad` (`review/sheet.rs::decal`); a new mark shape needs its name there.
+- **The corpus has no such sheet** (0 of 361 programs), so the tests are written programs.
+- The Blender review gives the same pair with the common text. The differential grades the pair.
+
 ## Fields: the name, what an author sees, and `k: 0` (RATIFIED by Alex 2026-12-29)
 
 Alex: "yes, accept all four field sort recommendations". The page is
