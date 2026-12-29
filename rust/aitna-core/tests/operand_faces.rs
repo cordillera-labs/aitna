@@ -117,3 +117,23 @@ fn a_finish_on_one_item_of_an_array_leaves_its_twin() {
         assert!((both - a - b).abs() < 1e-6, "{made}: {both}, not {a} + {b}");
     }
 }
+
+/// A click on one item of an array offers the name of that item, though both share a mesh.
+#[test]
+fn a_click_on_one_item_of_an_array_names_that_item() {
+    let src = "t = shape {\n  let one: Solid = cube(0.2) ∖ cyl(0.05, 1)\n  \
+               let a: Solid = one |> move((-1, 0, 0))\n  \
+               let b: Solid = one |> rotz(0.4) |> move((1, 0, 0.3))\n  part p = group([a, b])\n}\n";
+    for (at, own, twin) in [
+        ([-0.93, 0.0, 0.1], "faces from a", "faces from b"),
+        ([1.07, 0.0, 0.4], "faces from b", "faces from a"),
+    ] {
+        let (got, _) = aitna_core::synthesize::synthesize_source(
+            src, "t.aitna", "p", at, None, None, &BTreeMap::new(), None, &Default::default(),
+        )
+        .expect("it answers");
+        let texts: Vec<&str> = got.iter().filter_map(|c| c.text.as_deref()).collect();
+        assert!(texts.iter().any(|t| t.contains(own)), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.contains(twin)), "{texts:?}");
+    }
+}
