@@ -16,7 +16,7 @@
     "exit_lip",
     "tile_base"
   ],
-  "pieces": 2,
+  "pieces": 3,
   "rel": "aitna/eval/programs/conveyor_curved.aitna",
   "shape": "conveyor_curved",
   "tier": "standard"

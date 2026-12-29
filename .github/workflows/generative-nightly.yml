@@ -1,0 +1,44 @@
+name: Aitna generated programs, new seeds
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 'First seed (empty: from the UTC date)'
+        required: false
+      count:
+        description: 'Number of seeds'
+        required: false
+        default: '20000'
+
+permissions:
+  contents: read
+
+jobs:
+  new-seeds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build the CLI
+        working-directory: rust
+        run: cargo build --locked --release -p aitna-cli
+      - name: New seeds
+        env:
+          PYTHONPATH: .
+          AITNA_RUST_BIN: rust/target/release/aitna
+          START: ${{ inputs.start }}
+          COUNT: ${{ inputs.count || '20000' }}
+        run: |
+          start=${START:-$(date -u +%Y%m%d)00000}
+          echo "seeds $start to $((start + COUNT - 1))"
+          python3 -m grammar_freeze.generative --new-seeds "$start" --count "$COUNT"

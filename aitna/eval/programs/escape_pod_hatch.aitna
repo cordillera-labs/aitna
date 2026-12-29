@@ -1,0 +1,92 @@
+# Escape pod hatch in a wall panel. Z is up. The room side of the wall faces -Y.
+# Play: the wheel turns, the three bolts retract, then the hatch swings open once.
+# The warning beacon turns all the time.
+
+escape_pod_hatch = shape {
+  let steel: Material = material(base_colour:(0.32, 0.34, 0.37), metallic:0.9, roughness:0.45)
+  let hatch_paint: Material = material(base_colour:(0.6, 0.62, 0.64), metallic:0.6, roughness:0.4)
+  let dark_steel: Material = material(base_colour:(0.07, 0.075, 0.08), metallic:0.9, roughness:0.4)
+  let red_paint: Material = material(base_colour:(0.6, 0.03, 0.02), roughness:0.45)
+  let amber: Material = material(base_colour:(0.8, 0.3, 0.02), emission:(1, 0.35, 0.02), emission_strength:2)
+  let amber_bright: Material = material(base_colour:(1, 0.6, 0.1), emission:(1, 0.55, 0.05), emission_strength:9)
+
+  # Wall panel with a round opening (centre at x = 0, z = 1.1)
+  let slab: Solid = box((-1.1, -0.08, 0), (1.4, 0.08, 2.3))
+  let opening: Solid = cyl(0.6, 0.4) |> rotx(pi/2) |> move((0, 0, 1.1))
+  part wall = slab ∖ opening
+
+  # Hatch door: it covers the opening and rests on the front face of the wall
+  let door_disc: Solid = cyl(0.68, 0.1) |> rotx(pi/2) |> move((0, -0.13, 1.1))
+  let strap_upper: Solid = box((-0.72, -0.21, 1.32), (-0.42, -0.18, 1.38))
+  let strap_lower: Solid = box((-0.72, -0.21, 0.82), (-0.42, -0.18, 0.88))
+  part hatch = door_disc ∪ strap_upper ∪ strap_lower
+
+  # Fixed hinge hardware on the wall
+  part bracket_upper = box((-0.82, -0.18, 1.30), (-0.75, -0.08, 1.40))
+  part bracket_lower = box((-0.82, -0.18, 0.80), (-0.75, -0.08, 0.90))
+  part pin_upper = cyl(0.035, 0.16) |> move((-0.72, -0.18, 1.35))
+  part pin_lower = cyl(0.035, 0.16) |> move((-0.72, -0.18, 0.85))
+
+  # Lock wheel at the centre of the hatch
+  let rim: Solid = sweep(disc(0.025)) along (circle(0.22)) |> rotx(pi/2) |> move((0, -0.27, 1.1))
+  let spoke_across: Solid = cube((0.44, 0.03, 0.035)) |> move((0, -0.27, 1.1))
+  let spoke_upright: Solid = cube((0.035, 0.03, 0.44)) |> move((0, -0.27, 1.1))
+  let hub: Solid = cyl(0.06, 0.11) |> rotx(pi/2) |> move((0, -0.235, 1.1))
+  part wheel = rim ∪ spoke_across ∪ spoke_upright ∪ hub
+
+  # Locking bolts, built in the locked position
+  part bolt_side = box((0.44, -0.22, 1.065), (0.76, -0.18, 1.135))
+  part bolt_top = box((-0.035, -0.22, 1.52), (0.035, -0.18, 1.86))
+  part bolt_bottom = box((-0.035, -0.22, 0.34), (0.035, -0.18, 0.68))
+
+  # Keepers on the wall that receive the bolts
+  part keeper_side = box((0.71, -0.24, 1.03), (0.80, -0.08, 1.17)) ∖ box((0.70, -0.225, 1.06), (0.77, -0.175, 1.14))
+  part keeper_top = box((-0.07, -0.24, 1.81), (0.07, -0.08, 1.90)) ∖ box((-0.04, -0.225, 1.80), (0.04, -0.175, 1.87))
+  part keeper_bottom = box((-0.07, -0.24, 0.30), (0.07, -0.08, 0.39)) ∖ box((-0.04, -0.225, 0.33), (0.04, -0.175, 0.40))
+
+  # Warning beacon on a small shelf beside the hatch
+  part shelf = box((0.96, -0.28, 1.68), (1.14, -0.08, 1.72))
+  let lamp_core: Solid = cyl(0.055, 0.12) |> move((1.05, -0.18, 1.78))
+  let lamp_lens: Solid = cube((0.06, 0.05, 0.07)) |> move((1.11, -0.18, 1.78))
+  part beacon = lamp_core ∪ lamp_lens
+
+  # The hinge axis points down, so a positive angle swings the hatch into the room
+  anchor hinge_axis = axis(segment((-0.72, -0.18, 1.35), (-0.72, -0.18, 0.85)))
+  anchor wheel_axis = axis(segment((0, -0.22, 1.1), (0, -0.32, 1.1)))
+  anchor beacon_axis = axis(segment((1.05, -0.18, 1.72), (1.05, -0.18, 1.90)))
+  anchor rail_side = segment((0, 0, 0), (-0.1, 0, 0))
+  anchor rail_top = segment((0, 0, 0), (0, 0, -0.1))
+  anchor rail_bottom = segment((0, 0, 0), (0, 0, 0.1))
+
+  joint swing = hinge hatch to:hinge_axis -> swing_angle: angle in 0..1.9 rest: 0
+  joint unlock = hinge wheel on swing to:wheel_axis -> wheel_angle: angle in 0..4.7 rest: 0
+  joint draw_side = slide bolt_side on swing to:rail_side -> side_draw: ratio in 0..1 rest: 0
+  joint draw_top = slide bolt_top on swing to:rail_top -> top_draw: ratio in 0..1 rest: 0
+  joint draw_bottom = slide bolt_bottom on swing to:rail_bottom -> bottom_draw: ratio in 0..1 rest: 0
+  joint beacon_turn = spin beacon to:beacon_axis
+
+  # One shared 4 s timeline: wheel (0-25 %), bolts (25-50 %), hatch (50-100 %)
+  animate unlock once period: 4 ease: stops([0, 1, 1, 1, 1])
+  animate draw_side once period: 4 ease: stops([0, 0, 1, 1, 1])
+  animate draw_top once period: 4 ease: stops([0, 0, 1, 1, 1])
+  animate draw_bottom once period: 4 ease: stops([0, 0, 1, 1, 1])
+  animate swing once period: 4 ease: stops([0, 0, 0.0, 0.5, 1])
+  animate beacon_turn loop period: 2
+
+  finish wall with:steel
+  finish hatch with:hatch_paint
+  finish wheel with:red_paint
+  finish bolt_side with:dark_steel
+  finish bolt_top with:dark_steel
+  finish bolt_bottom with:dark_steel
+  finish keeper_side with:dark_steel
+  finish keeper_top with:dark_steel
+  finish keeper_bottom with:dark_steel
+  finish bracket_upper with:dark_steel
+  finish bracket_lower with:dark_steel
+  finish pin_upper with:dark_steel
+  finish pin_lower with:dark_steel
+  finish shelf with:dark_steel
+  finish beacon with:amber
+  finish (faces from lamp_lens) with:amber_bright
+}

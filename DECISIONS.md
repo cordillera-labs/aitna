@@ -5585,6 +5585,74 @@ plane of the scene. BUILT 2026-12-28.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
 
+## A side of a slab belongs to its sheet, and not to the world axes (2026-12-28)
+
+**Status: a fix of a defect (AF-171, AF-81). The spec already defined the front of a sheet.** Alex
+has not ruled on the details.
+
+- **The rule** is op-sem §3.4, "`.front` and `.back` of a slab". Each kernel realizes the sheet with
+  the transforms of the slab, and compares each face with the sheet at the nearest point.
+- **Why not a mark on each face.** A solidify can mark its faces, but a boolean kernel makes new
+  ones. The nearest point works after a cut and after a `bevel`.
+- **What changed.** No committed asset of `main` used `.front` in a `finish`, so no golden moves. A
+  curved panel now gets paint on its whole side. A side can also change its name there: the front of
+  a loft follows the order of its sections.
+
+## A closed `catmull` is a smooth loop (RATIFIED by Alex 2026-12-29)
+
+**Status: BUILT, both kernels.** The law is in op-sem §3.7.1. A list whose last point is its first
+point takes its tangents across the seam (AF-173).
+
+WHY: the author writes one closed curve, and the text has no mark that asks for a corner. The old
+rule put a corner of 60° or more at the point where the list started. So two lists of the same loop
+gave two shapes, and the author could not see why. A `polyline` still gives a corner.
+
+COST: every closed `catmull` moves. The corpus has two, `catmull_elbow_probe` and `conveyor_curved`,
+and Alex saw both before the ruling.
+The frozen polyline of the D4 migration stays frozen: `travel_path_closed_catmull_deltas.json` pins
+the 18 points of one loop that the law moves.
+
+## A moved layout lands where the author put it (RATIFIED by the user, 2026-12-28)
+
+`F |> M` poses each frame of the `FrameSet` `F` as `(M · pos, linear(M) @ rot)`. Each
+reader (`place`, `connect`, a frame binder) sees one move. Before, `place` of a moved ring
+moved it twice in both kernels, and `connect` in one (AF-61).
+
+WHY a law and not only a comparison: the two kernels had the same defect, so no
+comparison of them could find it. `grammar_freeze/generative_laws.py` checks
+`C(X |> M) = M · C(X)` in each kernel by itself.
+
+## A program with an E- code is not exported (RATIFIED by the user, 2026-12-29)
+
+`aitna export glb` runs the checker first. With one or more errors it prints each one as
+`file:line:col: CODE message`, writes no file, leaves an older output file as it is, and
+returns 1. `--json` puts the same rows in `errors`. Warnings do not stop an export, and
+`--allow-partial` does not permit an error: that option is for a lost part. The IDE and the
+Blender exporter (`aitna/bpy/export.py`) refuse in the same way.
+
+WHY: `grid(rows: 4, cols: 4, spacing: (0.5, 0.8))` has no argument `spacing:`. The export
+ignored the word, wrote a wrong model and returned 0. `compile` and `realize` stay without
+the gate: the conformance suites read a wire from programs that the checker refuses.
+
+## An export that loses a part is an ERROR (RATIFIED by the user, 2026-12-28)
+
+`aitna export glb` writes no file and returns a nonzero status when a part that the source
+declares cannot be written. It names the part, the line and the reason.
+`--allow-partial` permits the other parts, and then each lost part is a warning. The IDE
+refuses the same export, shows the same rows, and has one button for the partial file.
+
+- **∅ is not a loss.** A part that a parameter turns off denotes `∅`, and the author chose
+  that (`night_runner` and `portal_harbor_crane` have eleven such parts). A boolean that
+  leaves no material of two real operands IS a loss.
+- **A part that is a curve is a loss** (the implementer's reading): a file of meshes cannot
+  hold it.
+- **A seat that failed is a warning, `W-SEAT-DROPPED`** (the implementer's reading). The
+  part is in the file, at the place where it was built.
+
+WHY: the export printed nothing and returned 0, so an incomplete model looked finished.
+Two committed assets lose a part: `parts_drawer`, which RESEARCH keeps broken on purpose,
+and `edges_probe`, which declares six curves as parts.
+
 ## A bevel belongs to its operand, and `made:` selects it (RULED by Alex 2026-12-28)
 
 A `bevel` after a boolean makes faces that lie on no operand. Rust gave them to nobody, so they kept

@@ -76,9 +76,9 @@ class SpanParser(Parser):
         self.spans = {}
         self.keep = []      # an `id()` is unique only while its node lives
 
-    def _mark(self, method):
+    def _mark(self, method, **how):
         a = self.i
-        node = getattr(Parser, method)(self)
+        node = getattr(Parser, method)(self, **how)
         if isinstance(node, A.Node):
             b = self.i - 1
             while b > a and self.toks[b].kind == "NEWLINE":
@@ -96,7 +96,7 @@ for _m in ("parse_expr", "parse_pipe", "parse_or", "parse_and", "parse_cmp",
            "parse_add", "parse_mul", "parse_app", "parse_postfix", "parse_atom",
            "parse_paren", "parse_list", "parse_closure", "parse_toplevel",
            "parse_shape_stmt", "parse_let", "parse_fn"):
-    setattr(SpanParser, _m, lambda self, _m=_m: self._mark(_m))
+    setattr(SpanParser, _m, lambda self, _m=_m, **how: self._mark(_m, **how))
 
 
 @dataclass
