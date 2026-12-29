@@ -60,7 +60,7 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
 
 test("a progressive build draws the mesh first and ends on the full-quality GLB",
   { timeout: 240_000 }, async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     const r = await page.evaluate(() => {
       const recs = window.__ideTest.pipelineTimings().filter((x) => x.path === "tex_patterns_probe.aitna");
@@ -80,7 +80,7 @@ test("a progressive build draws the mesh first and ends on the full-quality GLB"
 
 test("a newer build stops a stale one, and the old render shows as stale until then",
   { timeout: 240_000 }, async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     const r = await page.evaluate(async () => {
       const t = window.__ideTest;
@@ -128,7 +128,7 @@ test("a newer build stops a stale one, and the old render shows as stale until t
 // build draws its first frame before the old full bake would have ended.
 test("an edit cancels a full bake between two materials", { timeout: 240_000 },
   async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     // The clean build: how long the full bake takes without an interruption.
     const clean = await page.evaluate(() => {

@@ -1,5 +1,5 @@
-//! The MESH CACHE of the build session: the realized mesh of a part, kept from one
-//! edit to the next (live-edit plan, step 3).
+//! The MESH CACHE of the build session: the realized mesh of a part with its shading
+//! normals, kept from one edit to the next (live-edit plan, step 3).
 //!
 //! `aitna_core::realize::realize_part` is a function of two values, the part's `geo`
 //! and its exact `curves`. The key holds the whole of both, and a hit compares the
@@ -24,7 +24,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use aitna_core::geo::Curve;
-use aitna_core::realize::{realize_part, Mesh};
+
+use super::{realize_shaded, Shaded};
 
 /// An entry stays while one of this many last builds used it. Two is the value that
 /// serves an edit and its undo.
@@ -34,7 +35,7 @@ const KEEP_BUILDS: u64 = 2;
 /// so the limit holds at each insert and not only after a build.
 const CAP_BYTES: usize = 128 << 20;
 
-type Realized = Result<Option<Mesh>, String>;
+type Realized = Result<Option<Shaded>, String>;
 
 struct Entry {
     value: Realized,
@@ -124,7 +125,7 @@ pub(super) fn begin_build() {
     STORE.with(|s| s.borrow_mut().begin());
 }
 
-/// [`realize_part`], through the cache. A panic of the realizer passes through and
+/// [`realize_shaded`], through the cache. A panic of the realizer passes through and
 /// leaves no entry.
 pub(super) fn realize_part_cached(geo: &serde_json::Value, curves: &[Curve]) -> Realized {
     let key = key_of(geo, curves);
@@ -133,7 +134,7 @@ pub(super) fn realize_part_cached(geo: &serde_json::Value, curves: &[Curve]) -> 
     if let Some(value) = hit {
         return value;
     }
-    let value = realize_part(geo, curves);
+    let value = realize_shaded(geo, curves);
     STORE.with(|s| s.borrow_mut().put(key, &value));
     value
 }
@@ -157,8 +158,9 @@ fn size_of(value: &Realized) -> usize {
         v.capacity() * std::mem::size_of::<T>()
     }
     match value {
-        Ok(Some(m)) => {
-            heap(&m.pos)
+        Ok(Some((m, normals))) => {
+            heap(normals)
+                + heap(&m.pos)
                 + heap(&m.tris)
                 + heap(&m.prov)
                 + heap(&m.tex)
@@ -176,12 +178,13 @@ fn size_of(value: &Realized) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aitna_core::realize::Mesh;
     use serde_json::json;
 
     fn cube(m: f64) -> Realized {
         let mut mesh = Mesh::default();
         mesh.pos = vec![[m; 3]; 100];
-        Ok(Some(mesh))
+        Ok(Some((mesh, Vec::new())))
     }
 
     #[test]
