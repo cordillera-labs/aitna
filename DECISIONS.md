@@ -6151,3 +6151,14 @@ the checker accepts the word and the build refuses it, so no working program los
 
 The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
 texture that size, also a plain one.
+
+## The size of each exported texture comes from what a viewer can see (RATIFIED by Alex 2026-12-29)
+
+Alex: "yes, the new texture rule and limits are good". The rule gives texels where the picture gains by
+them, and a limit stops the total. Over the 25 models that change, the files go from 100 MB to 104 MB and
+the graphics memory from 1,283 MB to 1,256 MB. So the rule does not save in total. The largest model goes
+from 235 MB of graphics memory to 107 MB.
+
+- The normal export has a limit of 128 MB of graphics memory for one model.
+- A game engine target has a limit of 2048 pixels for one side and 64 MB. Both are settings of the export.
+- The gloss of a material counts in the loss of its bumps. Without that, a polished plate gets soft.
