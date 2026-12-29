@@ -1547,6 +1547,25 @@ widget = shape {
 - **No re-export**: a module's surface is exactly its own top-level bindings;
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
 
+**The standard library** ships with the language. Import a module by its name, with `std`
+and no path: `import std "metals"`. It has finished materials:
+
+```
+import std "metals"
+lever = shape {
+  part body = cube((0.02, 0.12, 0.01)) |> bevel(0.002)
+  finish body with: metals.brushed_brass
+}
+```
+
+- `metals.brushed_steel` · `brushed_aluminium` · `brushed_brass` · `brushed_bronze` ·
+  `brushed_copper` · `brushed_titanium`: metal with fine straight brush lines.
+- `metals.brushed((0.8, 0.7, 0.5), 0.3)`: the same finish for any metal, from its linear
+  colour and the roughness of its smooth lines (0.24 is a clean brush, 0.35 a dull one).
+- The lines run along Y on a top face and along Z on a front face, for any part. A face that
+  faces X shows no lines, and `rotz(90°)` in the part does not turn them. So build a plate
+  with its long side along Y when the lines must run the long way.
+
 ### Materials & textures — appearance is a SEPARATE layer (never inline on geometry)
 
 Geometry carries no appearance. A **Material** (and a **Texture**) is a VALUE — its
