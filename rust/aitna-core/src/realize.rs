@@ -3641,7 +3641,7 @@ pub fn realize_part(v: &Value, curves: &[Curve]) -> Result<Option<Mesh>, String>
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
-    realize(&g)
+    crate::select::with_part_ids(&g, || realize(&g))
 }
 
 /// Deserialize a wire `geo` payload and realize it. A `Path` of the wire has no
@@ -4364,7 +4364,7 @@ mod tests {
             Geo::Weld { items, .. } => {
                 for it in items {
                     assert!(
-                        !crate::select::faces_from(&composed, it).is_empty(),
+                        !crate::select::faces_from(&composed, &blades, it).is_empty(),
                         "`faces from <leaf>` must still select"
                     );
                 }

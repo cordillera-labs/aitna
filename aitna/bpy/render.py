@@ -1360,13 +1360,16 @@ def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
 PROV_FALLBACKS = []
 
 
-def _polys_from_geo(obj, geo, bdir=None, made=None):
+def _polys_from_geo(obj, geo, bdir=None, made=None, part=None):
     """Boolean PROVENANCE: faces of `obj` contributed by `geo` (the operand a
     union/diff/intersect consumed). FAST PATH — read the `aitna_prov` face id layer
     the realizer stamped (see realize._stamp_prov) and keep faces whose id is in the
     operand's source-id set: ground truth, O(faces), no re-realize. FALLBACK — if the
     layer is ABSENT (a remesh healed this mesh and dropped it) or unknown-provenance
-    faces (id 0) exist and the id set matched none, drop to the proximity probe below."""
+    faces (id 0) exist and the id set matched none, drop to the proximity probe below.
+    The probe reads the operand in the frame before its seat, so it asks only a `part`
+    that holds the operand: another part can stand there (AF-117). A relief is no node
+    of the part, and its faces answer by their id."""
     if geo is None:
         return set()
     # `made: bevel` keeps the faces that a bevel made on the operand
@@ -1384,9 +1387,17 @@ def _polys_from_geo(obj, geo, bdir=None, made=None):
         PROV_FALLBACKS.append((ids, "prov-layer has unknown (0) faces; id set matched none"))
     else:
         PROV_FALLBACKS.append((ids, "prov-layer absent (remesh?) or operand untagged"))
-    if made:                                   # the surface of the operand has no such face
-        return set()
+    if made or part is not None and not _holds(part, geo):
+        return set()                           # `made`: the operand has no such face
     return _polys_from_geo_proximity(obj, geo, bdir)
+
+
+def _holds(part, geo):
+    """Does the geometry `part` hold the operand `geo`, or a node that the same source
+    made (a mirrored or a repeated copy)?"""
+    ids = G.prov_ids(geo)
+    return any(n is geo or n == geo or G.prov_id(getattr(n, "_prov", None)) in ids
+               for n in G.walk(part))
 
 
 def _polys_from_geo_proximity(obj, geo, bdir=None):
@@ -1505,8 +1516,9 @@ def _authored_runs(finishes):
     return out
 
 
-def _select_polys(obj, sel, bdir=None):
-    """A region selector descriptor → the set of matching polygon indices on `obj`."""
+def _select_polys(obj, sel, bdir=None, part=None):
+    """A region selector descriptor → the set of matching polygon indices on `obj`.
+    `part` is the geometry that `obj` shows, where the caller knows it."""
     kind = sel.get("kind")
     if kind == "normal":
         return _polys_by_normal(obj, sel["normal"])
@@ -1516,7 +1528,7 @@ def _select_polys(obj, sel, bdir=None):
         return _polys_tubular(obj, sel.get("caps") or [],
                               sel.get("facing", "outward"), sel.get("rail"))
     if kind == "provenance":
-        polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"))
+        polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"), part)
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
             polys = polys & _polys_by_normal(obj, sel["normal"])
         return polys
@@ -1744,7 +1756,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         for ob in targets:
             idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
                     if kind == "side"
-                    else _select_polys(ob, f.target[2], bdir))
+                    else _select_polys(ob, f.target[2], bdir, (geos or {}).get(ob.name)))
             if not idxs:
                 continue
             # a flush DECAL (§3.9): bake the mark's footprint UV, then repaint each host

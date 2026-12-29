@@ -1959,6 +1959,21 @@ thing = shape {{
   part a = {_layout} of {{ cube(0.1) }}
 }}
 """)
+for _why, _defs in [
+    ("fn", "fn f(n: Scalar): Scalar = f(n: n - 1) + 1"),
+    ("two fns", "fn f(n: Scalar): Scalar = g(n)\nfn g(n: Scalar): Scalar = 2 * f(n)"),
+    ("fn in a block", "fn f(n: Scalar): Scalar = { let k = f(n - 1)\n  result k + 1 }"),
+    ("fn in a pipe", "fn f(x: Solid): Solid = x |> f"),
+    ("shape", "leg = shape {\n  part foot = cube(0.1)\n  part next = leg()\n}"),
+]:
+    NEG[f"E-CONSTR a definition with no end: {_why}"] = (
+        "E-CONSTR", _defs + "\nthing = shape {\n  part slab = cube(1)\n}\n")
+POS["a fn that uses itself under a count can end"] = """
+fn tree(n: count): Group = group([cyl(0.02, 0.2), group([map(count: min(n, 1)) of { i: index -> tree(n - 1) |> move((0, 0, 0.2)) }])])
+thing = shape {
+  part trunk = tree(3)
+}
+"""
 NEG["E-ARG a list beside a value: stops"] = ("E-ARG", """
 let v = [0, 1]
 let e = stops(v, 0.5)
