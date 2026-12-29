@@ -2043,7 +2043,7 @@ The library uses neither spelling.
 **Kind:** wrong pose, silent · found while a curved carriage was measured on a
 bench (2026-12-28) · BOTH kernels (the IR is equal, and the pose law is shared)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — OPEN, for a ruling.** Tested again on 2026-12-29: the car is still at `(0, 2, 2)`.
 
 ```
 tram = shape {
@@ -5195,7 +5195,9 @@ pass can also wait until after the first frame.
 **Kind:** gap in a gate · found when `solar_concentrator` moved from plain textures to solid
 patterns (2026-12-28)
 
-**STATUS — OPEN, untriaged.** A solid pattern bakes into an atlas (`aitna_core::atlas`), and
+**STATUS — OPEN; the first step is DONE (2026-12-29).** `texture_equiv` prints the number of texture
+trees whose atlas it does not grade, and names each asset with no graded texture: 78 trees in 15 assets,
+and 13 of these have none. The gate that compares the atlas is not built. A solid pattern bakes into an atlas (`aitna_core::atlas`), and
 `aitna textures` lists no row for it. So `texture_equiv` grades nothing of such an asset and
 prints no message. `solar_concentrator` went from 151 graded textures to 0, and its GLB
 holds four atlas images.
