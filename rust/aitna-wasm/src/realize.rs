@@ -2446,16 +2446,18 @@ impl SolidPlan {
                 }
                 size => {
                     let lay = atlas::Atlas::layout(&acc.tris, &density, size.px(), texbake::AUTO_MAX_PX);
-                    if size.px().is_some() || lay.scale >= texbake::AUTO_HOLD {
+                    let mut axes = vec![[0.0f64; 2]; self.n_parts];
+                    for &p in &parts_of_slot {
+                        for (_, n) in &rest {
+                            let k = atlas::density_axes(n, self.spans[p]);
+                            axes[p] = [axes[p][0].max(k[0]), axes[p][1].max(k[1])];
+                        }
+                    }
+                    let need = |p: &usize| axes[*p][0].max(axes[*p][1]) / density[*p];
+                    let need = parts_of_slot.iter().map(need).fold(0.0, f64::max);
+                    if size.px().is_some() || lay.scale >= need {
                         lay
                     } else {
-                        let mut axes = vec![[0.0f64; 2]; self.n_parts];
-                        for &p in &parts_of_slot {
-                            for (_, n) in &rest {
-                                let k = atlas::density_axes(n, self.spans[p], texbake::AUTO_HOLD);
-                                axes[p] = [axes[p][0].max(k[0]), axes[p][1].max(k[1])];
-                            }
-                        }
                         let mut fine = atlas::Atlas::layout_texel(
                             &acc.tris,
                             &axes,
@@ -2463,7 +2465,7 @@ impl SolidPlan {
                             texbake::FINE_MAX_ROWS,
                         );
                         // `density_held` is the share of the full density in each case
-                        fine.scale = fine.scale.min(1.0) * texbake::AUTO_HOLD;
+                        fine.scale = fine.scale.min(1.0) * need;
                         // A pattern that the largest raster cannot show gains nothing
                         // from it, and noise that no texel resolves does not compress.
                         if fine.scale >= atlas::COARSE_HELD {

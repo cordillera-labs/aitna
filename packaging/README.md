@@ -46,8 +46,8 @@ Full native filesystem `import` resolution remains a separate improvement.
 `4096`. This controls **procedural raster baking**, not the geometry or PNG
 render output resolution. `auto` chooses a bounded power-of-two size from each
 pattern's effective repeat frequency (`scale:` or `pitch:`), 256–1024 pixels.
-When 1024 pixels hold fewer than 12 texels for one repeat of the finest pattern,
-`auto` takes the smallest larger raster that holds 12, up to 4096 × 4096 in the
+When 1024 pixels hold fewer than 12 texels for one repeat of a smooth pattern, or
+20 for one repeat of `dots`, `auto` takes the smallest larger raster that holds them, up to 4096 × 4096 in the
 command and 4096 × 2048 in the browser. A pattern that this limit cannot show
 either keeps the raster of 1024, and the export warns.
 Use 2048 for close-up material studies; it increases CPU work and GLB size.

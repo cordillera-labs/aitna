@@ -811,15 +811,27 @@ pub fn density_texel(node: &texbake::TexNode, span: [f64; 3], texel: f64) -> [f6
     [along.min(cap), across.min(cap)]
 }
 
+/// The share of [`density`] that an automatic raster must hold for one leaf: 12 of the
+/// 48 texels of a repeat for a smooth pattern ([`texbake::AUTO_HOLD`]), and twice
+/// that share for one with hard edges ([`texbake::EDGE_HOLD`]), because a coarse texel blurs an edge that a viewer sees.
+pub fn hold(node: &texbake::TexNode) -> f64 {
+    use texbake::Kind::{Checker, Dots, Grid};
+    match node {
+        texbake::TexNode::Leaf(s) if matches!(s.kind, Checker | Dots | Grid) => texbake::EDGE_HOLD,
+        _ => texbake::AUTO_HOLD,
+    }
+}
+
 /// The texels per metre that hold a tree along the texture-space `X` axis and along
-/// the two others: the share `hold` of [`density`], and for a `wave` along `X` only.
-pub fn density_axes(node: &texbake::TexNode, span: [f64; 3], hold: f64) -> [f64; 2] {
+/// the two others: the share [`hold`] of the density of each leaf, and for a `wave`
+/// along `X` only.
+pub fn density_axes(node: &texbake::TexNode, span: [f64; 3]) -> [f64; 2] {
     let longest = span.iter().copied().fold(0.0f64, f64::max).max(1e-6);
     let floor = f64::from(MIN_PX) / longest;
     let mut out = [floor, floor];
     walk(node, &mut |n| {
         if matches!(n, texbake::TexNode::Leaf(_) | texbake::TexNode::Image(..)) {
-            let d = density(n, span) * hold;
+            let d = density(n, span) * hold(n);
             out[0] = out[0].max(d);
             if !matches!(n, texbake::TexNode::Leaf(s) if s.kind == texbake::Kind::Wave) {
                 out[1] = out[1].max(d);
