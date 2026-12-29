@@ -1,0 +1,144 @@
+# An anglerfish of the deep sea: a loft for the body, a hinged jaw, and a lure that glows.
+# It looks along +Y. The front of the body is close to an ellipsoid, so a function gives the
+# points of its skin: the teeth, the eyes and the warts read the same function.
+
+let front: Distance = 0.17            # from the widest section to the snout
+let back: Distance = 0.31             # from the widest section to the root of the tail
+let gape_tilt: Angle = 0.2            # the mouth looks up
+let hinge_y: Distance = -0.015
+let hinge_z: Distance = -0.02
+
+# the size of the section at `y`, as a part of the widest one
+fn girth(y: Scalar): Scalar = max(0, y / abs(y + 0.000001)) * sqrt(max(0.004, 1 - (y / front) * (y / front)))
+  + max(0, -y / abs(y + 0.000001)) * (0.16 + 0.84 * cos(min(1, abs(y) / back) * pi / 2))
+fn slice(y: Scalar, wide: Scalar, high: Scalar, part_size: Scalar): Surface = disc(1)
+  |> scale((wide * part_size, high * part_size, 1)) |> rotx(pi / 2) |> move((0, y, 0))
+fn trunk(wide: Scalar, high: Scalar): Solid = loft([
+  slice(-back, wide, high, 0.16), slice(-0.26, wide, high, girth(-0.26)), slice(-0.205, wide, high, girth(-0.205)),
+  slice(-0.15, wide, high, girth(-0.15)), slice(-0.095, wide, high, girth(-0.095)), slice(-0.045, wide, high, girth(-0.045)),
+  slice(front * sin(0.05), wide, high, cos(0.05)), slice(front * sin(0.35), wide, high, cos(0.35)),
+  slice(front * sin(0.65), wide, high, cos(0.65)), slice(front * sin(0.95), wide, high, cos(0.95)),
+  slice(front * sin(1.2), wide, high, cos(1.2)), slice(front * sin(1.42), wide, high, cos(1.42))])
+# a point of the skin: `around` is 0 at the right side and pi/2 on the back
+fn skin_at(y: Scalar, around: Scalar, wide: Scalar, high: Scalar): Vec3 =
+  (wide * girth(y) * cos(around), y, high * girth(y) * sin(around))
+
+# an ellipsoid, as a loft: a sphere with three scales is not a Field, so no soft join takes it
+fn egg(across: Scalar, long: Scalar, tall: Scalar): Solid = {
+  fn cut(turn: Scalar): Surface = disc(1) |> scale((across * cos(turn), tall * cos(turn), 1)) |> rotx(pi / 2) |> move((0, long * sin(turn), 0))
+  result loft([cut(-1.45), cut(-1.1), cut(-0.7), cut(-0.3), cut(0.1), cut(0.5), cut(0.9), cut(1.2), cut(1.45)])
+}
+
+# a needle that bends towards +Y, with its root at the origin
+fn needle(root: Scalar, long: Scalar, bend: Scalar): Solid = loft([
+  disc(root) |> move((0, 0, -long * 0.25)), disc(root * 0.92) |> move((0, bend * long * 0.06, long * 0.17)),
+  disc(root * 0.62) |> move((0, bend * long * 0.2, long * 0.58)), disc(root * 0.08) |> move((0, bend * long * 0.42, long))])
+
+# a fin that points along +X and lies in the ground plane
+fn tip(k: Scalar, long: Scalar, spread: Scalar): Vec3 = (long * cos(spread * k), long * sin(spread * k), 0)
+fn fin(long: Scalar, spread: Scalar): Solid = weld(
+  fill(polyline([(0, -0.012, 0), tip(-1, long * 0.86, spread), tip(-0.8, long * 0.8, spread), tip(-0.6, long * 0.96, spread),
+    tip(-0.4, long * 0.86, spread), tip(-0.2, long, spread), tip(0, long * 0.88, spread), tip(0.2, long, spread),
+    tip(0.4, long * 0.86, spread), tip(0.6, long * 0.96, spread), tip(0.8, long * 0.8, spread), tip(1, long * 0.86, spread),
+    (0, 0.012, 0), (0, -0.012, 0)])) |> extrude(0.0024) |> move((0, 0, -0.0012)),
+  weld(map(count: 6) of { i: index -> needle(0.0042, long * (1.04 - 0.05 * abs(i - 2.5)), 0)
+    |> roty(pi / 2) |> rotz(spread * (i - 2.5) / 2.5) }))
+
+let hide: Material = material(roughness: 0.42, normal: texture(pattern: noise, pitch: 0.012, range: (0, 1)),
+  base_colour: mix((0.05, 0.032, 0.04), (0.24, 0.13, 0.1), mask: smoothstep(pattern(noise, pitch: 0.05), 0.42, 0.62)))
+let flesh: Material = material(base_colour: (0.3, 0.035, 0.04), roughness: 0.3)
+let ivory: Material = material(base_colour: (0.75, 0.7, 0.52), roughness: 0.16)
+let web: Material = material(base_colour: (0.1, 0.045, 0.05), roughness: 0.45)
+let iris: Material = material(base_colour: (0.5, 0.42, 0.2), roughness: 0.1, metallic: 0.4)
+let black: Material = material(base_colour: (0.004, 0.004, 0.006), roughness: 0.05)
+
+anglerfish = shape {
+  param mouth_open: angle in 0..0.85 = 0.5
+  param teeth: count in 5..24 = 15
+  param tooth_length: distance in 0.01..0.06 = 0.038
+  param stalk_length: distance in 0.12..0.5 = 0.3
+  param stalk_curl: angle in 0.8..3.4 = 2.5
+  param sway: angle in -0.35..0.35 = 0
+  param lure_size: distance in 0.008..0.035 = 0.02
+  param glow_hue: ratio in 0..1 = 0.46      # 0 red, 0.33 green, 0.66 blue
+  param glow: scale in 0.1..20 = 2
+  param brow: ratio in 0..1 = 0.55
+  param fat: ratio in 0..1 = 0.5
+  param warts: count in 0..120 = 60
+
+  let wide: Scalar = 0.105 + 0.075 * fat
+  let high: Scalar = 0.125 + 0.055 * fat
+  let eye: Vec3 = skin_at(0.088, 0.62, wide, high)
+  let root: Vec3 = skin_at(0.07, pi / 2, wide, high)
+  let torso: Solid = trunk(wide, high)
+  # the brows and the foot of the stalk are ONE body with the trunk, so a fillet can join them
+  fn ridge(side: Scalar): Solid = egg(0.024 + 0.01 * brow, 0.042, 0.008 + 0.014 * brow)
+    |> roty(0.55 * side) |> rotz(-0.3 * side) |> move((side * (eye.x - 0.008), eye.y - 0.014, eye.z + 0.019 + 0.006 * brow))
+  let head: Solid = weld(torso, ridge(1), ridge(-1), sphere(0.02) |> move(root), fillet: 0.012)
+  # an ellipsoid, not a smaller trunk: `faces from gullet` must not also select the body
+  let gullet: Solid = (sphere(1) |> scale((wide * 0.86, front * 0.88, high * 0.86))) ∩ halfspace(normal: (0, 1, 0), at: (0, hinge_y - 0.03, 0))
+  let above: Solid = halfspace(normal: (0, -sin(gape_tilt), cos(gape_tilt)), at: (0, hinge_y, hinge_z))
+  let ahead: Solid = halfspace(normal: (0, cos(0.35), -sin(0.35)), at: (0, hinge_y, hinge_z))
+  part body = head ∖ (ahead ∖ above) ∖ gullet
+  part jaw = ((torso ∩ ahead) ∖ above ∖ gullet) |> move((0, -hinge_y, 0)) |> scale((1.02, 1.1, 1.03)) |> move((0, hinge_y, 0))
+
+  # the rim of the mouth: the plane of the gape cuts the ellipsoid of the head
+  fn rim(turn: Scalar, inset: Scalar): Vec3 = {
+    let rise: Scalar = front * sin(turn) * tan(gape_tilt) / high
+    let low: Scalar = (hinge_z - hinge_y * tan(gape_tilt)) / high
+    let reach: Scalar = (sqrt(low * low * rise * rise - (1 + rise * rise) * (low * low - inset * inset)) - low * rise) / (1 + rise * rise)
+    result (reach * wide * cos(turn), reach * front * sin(turn), high * (low + reach * rise))
+  }
+  fn place_at(i: Scalar): Scalar = pi * (0.1 + 0.8 * (i + 0.5) / teeth)
+  part upper_teeth = map(count: teeth) of { i: index ->
+    needle(0.0045, tooth_length * (0.45 + 0.6 * hash(i, 1)), 0.9) |> rotx(pi) |> rotz(place_at(i) - pi / 2 + 0.2 * (hash(i, 2) - 0.5)) |> move(rim(place_at(i), 0.93)) }
+  part lower_teeth = map(count: teeth) of { i: index ->
+    needle(0.005, tooth_length * (0.6 + 0.8 * hash(i, 3)), -0.8) |> rotz(place_at(i + 0.4) - pi / 2 + 0.2 * (hash(i, 4) - 0.5))
+      |> move(rim(place_at(i + 0.4), 0.93)) |> move((0, -hinge_y, 0)) |> move((0, 0.014 * sin(place_at(i + 0.4)), 0)) |> move((0, hinge_y, 0)) }
+  anchor corner = axis(segment((0.1, hinge_y, hinge_z), (-0.1, hinge_y, hinge_z)))
+  joint bite = hinge jaw to:corner -> open_jaw = mouth_open
+  joint bite_teeth = hinge lower_teeth to:corner -> open_teeth = mouth_open
+
+  part eyes = mirror(axis: x) of { sphere(0.021) |> move(eye) }
+  part pupils = mirror(axis: x) of { sphere(0.0135) |> move(eye + (0.0062, 0.0062, 0.0012)) }
+
+  # the stalk is one arc: `lean` is its angle from the vertical at the part `u` of its length
+  fn lean(u: Scalar): Scalar = -0.35 + stalk_curl * u
+  fn trail(u: Scalar): Vec3 = root + (0, stalk_length / stalk_curl * (cos(-0.35) - cos(lean(u))), stalk_length / stalk_curl * (sin(lean(u)) - sin(-0.35)))
+  fn ringlet(u: Scalar): Surface = disc(0.0135 - 0.0095 * sqrt(u)) |> rotx(-lean(u)) |> move(trail(u))
+  part stalk = loft([ringlet(0), ringlet(0.125), ringlet(0.25), ringlet(0.375), ringlet(0.5), ringlet(0.625), ringlet(0.75), ringlet(0.875), ringlet(1)])
+  part lure = sphere(lure_size) |> scale((1, 1, 1.25)) |> rotx(-lean(1)) |> move(trail(1))
+  part threads = map(count: 5) of { i: index -> needle(lure_size * 0.13, lure_size * (1.6 + 1.6 * hash(i, 7)), 0.8)
+    |> move((0, 0, lure_size * 0.95)) |> rotx(0.6 + 0.3 * hash(i, 8), about: origin) |> rotz(tau * i / 5, about: origin) |> rotx(-lean(1), about: origin) |> move(trail(1)) }
+  anchor nape = axis(segment(root + (-0.1, 0, 0), root + (0.1, 0, 0)))
+  joint sway_stalk = hinge stalk to:nape -> turn_stalk = sway
+  joint sway_lure = hinge lure to:nape -> turn_lure = sway
+  joint sway_threads = hinge threads to:nape -> turn_threads = sway
+
+  part tail_fin = fin(0.15, 0.75) |> rotx(pi / 2) |> rotz(-pi / 2) |> move((0, -back + 0.012, 0))
+  part back_fin = fin(0.1, 0.55) |> rotx(pi / 2) |> rotz(-pi / 2) |> rotx(-0.95) |> move(skin_at(-0.19, pi / 2, wide, high) + (0, 0, -0.008))
+  part belly_fin = fin(0.075, 0.5) |> rotx(pi / 2) |> rotz(-pi / 2) |> rotx(0.95) |> move(skin_at(-0.21, -pi / 2, wide, high) + (0, 0, 0.008))
+  part side_fins = mirror(axis: x) of { fin(0.13, 0.7) |> rotx(0.9) |> rotz(-0.6) |> move(skin_at(-0.085, -0.15, wide, high) + (-0.007, 0, 0)) }
+
+  part bumps = map(count: warts) of { i: index -> sphere(rand(0.003, 0.011, i, 3) * rand(0.5, 1, i, 4)) |> scale((1, 1, 0.6))
+    |> move(0.985 * skin_at(rand(-0.27, 0.1, i, 1), rand(0.15, pi - 0.15, i, 2), wide, high)) }
+
+  fn channel(third: Scalar): Scalar = 0.04 + 0.96 * max(0, cos(tau * (glow_hue - third / 3))) 
+  let light: Material = material(base_colour: (channel(0), channel(1), channel(2)), emission: (channel(0), channel(1), channel(2)), emission_strength: glow, roughness: 0.3)
+
+  finish body with: hide
+  finish (faces from gullet) with: flesh
+  finish jaw with: hide
+  finish bumps with: hide
+  finish stalk with: hide
+  finish upper_teeth with: ivory
+  finish lower_teeth with: ivory
+  finish eyes with: iris
+  finish pupils with: black
+  finish lure with: light
+  finish threads with: light
+  finish tail_fin with: web
+  finish back_fin with: web
+  finish belly_fin with: web
+  finish side_fins with: web
+}

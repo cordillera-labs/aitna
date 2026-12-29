@@ -5555,3 +5555,54 @@ circle into the angle, so its curve is a piece of an ellipse. The spec says "an 
 **Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
 the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
 the arc at 90° only.
+
+---
+
+## AF-290 — a soft join refuses a stretched sphere, and the message does not say why
+
+**Kind:** an unclear refusal · found with the `anglerfish` draft (2026-12-29)
+
+**STATUS — OPEN, untriaged.** `weld(torso, sphere(1) |> scale((0.03, 0.04, 0.02)), fillet: 0.012)` is
+`E-CAP: a rounded weld (fillet:) needs Field elements`. A `scale` with three numbers drops the `Field` facet, as the
+cheatsheet says. The message names neither the `scale` nor the element. The same ellipsoid as a `loft` of scaled
+discs passes, so the refusal is not about the shape.
+
+**Proposal.** Name the element and the `scale` in the message, and give the `loft` as the work-around. Later: an
+ellipsoid head, because a body of an animal needs many of them.
+
+---
+
+## AF-291 — `field(s)` passes the checker, and the Rust export refuses it
+
+**Kind:** a check that is not made · found with the `anglerfish` draft (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The cheatsheet says that `field(s)` adds the `Field` facet.
+`smoothmin(field(a), field(b), k: 0.03)` has no diagnostic. `aitna export glb` then says that the part is lost:
+`unsupported head 'field'`. The Blender backend is not tested here.
+
+**Proposal.** Build it in the Rust realizer, or refuse it in the checker for that target.
+
+---
+
+## AF-292 — a soft join of two parts with a joint between them moves with one of them, and says nothing
+
+**Kind:** a silent wrong pose (Rust measured) · found with the `anglerfish` draft (2026-12-29)
+
+**STATUS — OPEN, untriaged.** `joint bite = hinge jaw to:c -> a = bend`, and then
+`part skin = weld(body, jaw, fillet: 0.02)`. At `bend` = 1 the whole `skin` turns with the jaw, the half around the
+fixed body too. There is no diagnostic. The author wants a skin that joins the two parts and bends at the joint;
+today no program says that (`agent-plans/2026-12-29-posed-form-denotation.md`, on the plan's branch).
+
+**Proposal.** Until the language has that form: a warning when the operands of one boolean ride different joints.
+
+---
+
+## AF-293 — `tubular on` a loft passes the checker, and the export refuses it
+
+**Kind:** a late refusal · found with the `anglerfish` draft (2026-12-29)
+
+**STATUS — OPEN, untriaged.** `linear(count: 8, spread: 60%) on (tubular on body) of { … }`, where `body` is a `loft`
+of discs, has no diagnostic. The export gives `E-CAP: cannot mount on this surface`. `body @ (u, v)` on the same loft
+works, so the loft has the chart that a row of teeth or warts needs.
+
+**Proposal.** Let a layout lie on the wall of a loft. Until then, give the refusal in the checker.
