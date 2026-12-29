@@ -6,7 +6,13 @@ nothing in it. No word here is a word of the language. The rulings that it needs
 [2026-12-29-field-sort-rulings.md](2026-12-29-field-sort-rulings.md).
 
 Each claim about a present program was tested on release 0.2.0 (`2f7a688a`) with the two checkers
-and the two kernels. "LAW" names a law of `grammar_freeze/generative_field_laws.py`. The Rust
+and the two kernels. **Since then (2026-12-29, 14:30 UTC):** the evaluator of §6 is on `main` (#52). The user ruled rule C for
+nested blends, a blend without the gate, and `smoothmin` of each solid. `feat/rust-motion-clash` has them and
+builds `field(s)`. When it lands, the rows of §3.3, §4.2, §4.3 and §5 about these four things are history,
+and the laws FORMULA and "SYMMETRY of three blended solids" need a new expectation. #123 lets a composed
+texture stand at `normal:`.
+
+"LAW" names a law of `grammar_freeze/generative_field_laws.py`. The Rust
 kernel runs them in each pull request, and `aitna/bpy/test_field_laws.py` runs the solid ones on
 Blender by hand. The two kernels gave the same verdict on each solid law.
 

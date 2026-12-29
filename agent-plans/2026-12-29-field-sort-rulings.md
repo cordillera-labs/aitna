@@ -1,6 +1,7 @@
-# Fields: four rulings
+# Fields: three rulings, and one small one
 
-**Status: OPEN (2026-12-29).** The background is in
+**Status: 1 to 3 and `k: 0` are OPEN; the ruling on nested blends is made (2026-12-29).** "Today" means
+`main` at `a202de07`, and each example was checked on it. The background is in
 [2026-12-29-field-sort.md](2026-12-29-field-sort.md), and the detail is in
 [2026-12-29-field-sort-judgments.md](2026-12-29-field-sort-judgments.md).
 
@@ -29,7 +30,8 @@ let grain = pattern(noise, scale: 4)          # today its sort is Texture
 
 **Recommendation: yes, in the spec and in the compiler.** `Texture` stays the word that an author
 reads, for a field that a material uses. One thing must go first: today `Field` is also a tag on
-solids, and `smoothmin` asks for it. That tag can go, because no kernel needs it (see 4).
+solids. `smoothmin` stops asking for it on the blend branch. `weld(…, fillet:)` still asks, and that is
+the last place where an author meets the tag. You judge that one from the pictures of the blend branch.
 
 ## 3. Are `distance` and `inside` words of the language?
 
@@ -44,23 +46,23 @@ part a = sphere(1) |> offset(0.1)             # inside(distance(sphere(1)) - 0.1
 free `inside(…)` can give a solid that is empty or has no end. Decide again after the first
 experiment with soft bodies, with a blind test of the words.
 
-## 4. What does a blend of a blend mean?
+## 4. The small one: what is `smoothmin(a, b, k: 0)`?
 
 ```
-part body = smoothmin(smoothmin(hip, belly, k: 0.1), chest, k: 0.1)
+part body = smoothmin(hip, belly, k: softness)      # and `softness` goes to 0
 ```
 
-Today this blends two pieces, makes a mesh, and blends the third piece onto that mesh. Another order
-of the pieces gives another shape: about 1 % on three equal spheres. A long chain also loses
-volume, 2 to 4 % after nine steps.
+Both kernels read 0 as the default, 0.05, also on the blend branch. So the join gets sharper as
+`softness` gets smaller, and at 0 it jumps back to soft. The rewrite document says that 0 is the plain
+union. **Recommendation: the plain union.** One test asset changes, `smoothmin_probe`.
 
-**Recommendation: keep `smoothmin(a, b)` for two solids, and keep the nested form legal with its exact
-meaning.** Later, add a blend of a list in which the order does not matter, and let the checker
-recommend it for a nested form. An error now would leave no way to write the program above.
+## Already ruled, 2026-12-29
 
-## Two small rulings that go with the fourth
+These were questions on this page. The rulings are in DECISIONS (PR #126) and in
+`agent-plans/2026-12-29-soft-form-one-field.md` on `feat/rust-motion-clash`. They are not on `main` yet, so
+`main` still has the old shapes.
 
-- **`k: 0`.** Both kernels read it as the default, 0.05. The rewrite document says that it is the
-  plain union. **Recommendation: the plain union.** One test asset changes.
-- **The tag on solids.** `smoothmin(sphere(1) |> scale((1, 1, 2)), sphere(1), k: 0.2)` is an error, and
-  the same two solids in the other order build. **Recommendation: accept both, and remove the tag.**
+- **A blend of a blend:** nested calls share their common reach (rule C). The order does not count for one
+  `k`, and the shape does not jump when two `k` become equal. This page recommended to keep the nested
+  form as it was; rule C is better.
+- **`smoothmin` takes each solid,** also a stretched sphere, as either operand.

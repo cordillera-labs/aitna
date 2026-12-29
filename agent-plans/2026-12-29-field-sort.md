@@ -231,8 +231,7 @@ One page with an example and a recommendation for each:
 - Is `Field` the name of the sort? A reader knows it from physics and graphics. An author
   may never need to write it, as few authors write `Texture`.
 - Are `distance` and `inside` words of the language, or only of the spec?
-- `smoothmin(a, b)` of solids: keep it as sugar for the exact form with `distance`, or make
-  it an error that names the blend of `n` pieces?
+- `smoothmin` of a `smoothmin`: RULED 2026-12-29, rule C (DECISIONS, "Nested blends share one reach").
 
 ## Open question: carved ornament is a solid in a space around a surface (2026-12-29, UNRATIFIED)
 
