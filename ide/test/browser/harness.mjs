@@ -57,6 +57,7 @@ export async function startBrowserHarness() {
       const context = await browser.newContext({
         viewport: options.viewport || { width: 1280, height: 800 },
         hasTouch: !!options.hasTouch,
+        isMobile: !!options.isMobile,
       });
       // `renderer: "glb"` selects the viewport that shows the exported file; the direct
       // viewport is the default of the IDE.
