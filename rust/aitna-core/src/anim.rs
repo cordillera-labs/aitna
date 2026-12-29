@@ -2694,12 +2694,14 @@ mod tests {
     #[test]
     fn an_easing_word_is_the_curve_only_at_an_ease_position() {
         let src = "h = shape {\n  param a: ratio in 0..1 = 0\n  param b: ratio in 0..1 = 0\n  \
-                   param c: ratio in 0..1 = 0\n  let quad: Ease = bezier(0.1, 0, 0.2, 1)\n  \
+                   param c: ratio in 0..1 = 0\n  param d: ratio in 0..1 = 0\n  \
+                   let quad: Ease = bezier(0.1, 0, 0.2, 1)\n  \
                    let tame: Ease = quad\n  \
                    part body = box((0, 0, 0), (1, 1, 1)) |> move((a, b, c))\n  \
                    animate a once period: 2 ease: quad\n  \
                    animate b once period: 2 ease: (quad.in |> clamp(0, 0.4))\n  \
-                   animate c once period: 2 ease: tame\n}\n";
+                   animate c once period: 2 ease: tame\n  \
+                   animate d once period: 2 ease: (stops(0, 1, 0.5))\n}\n";
         let prog = crate::parse(src).expect("fixture parses");
         let body = prog
             .into_iter()
@@ -2716,6 +2718,7 @@ mod tests {
         let quad = crate::easing::family("quad", "inOut").unwrap();
         let quad_in = crate::easing::family("quad", "in").unwrap();
         let bez = crate::easing::bezier(0.1, 0.0, 0.2, 1.0);
+        assert_eq!((ease("d")(0.5), ease("d")(1.0)), (1.0, 0.5), "`stops` reads each value");
         for i in 0..=10 {
             let t = i as f64 / 10.0;
             assert_eq!(ease("a")(t), quad(t), "`ease: quad` is the family at {t}");

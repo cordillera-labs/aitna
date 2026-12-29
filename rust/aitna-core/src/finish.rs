@@ -970,7 +970,12 @@ pub(crate) fn resolve(
             }
             let geo: Geo = serde_json::from_value(g)
                 .map_err(|e| format!("a provenance target this port cannot read: {e}"))?;
-            let hit = select::faces_from(mesh, &geo);
+            // `made: bevel` keeps the faces that a bevel made on the operand
+            let ids = match sel.get("made").and_then(Value::as_str) {
+                Some(by) => select::made_ids(&geo, by),
+                None => select::prov_ids(&geo),
+            };
+            let hit = select::with_ids(mesh, &ids);
             if hit.is_empty() && select::has_unclaimed(mesh) {
                 // The reference falls back to a proximity probe here. This port
                 // has no way to realize the operand in the finished part's frame,

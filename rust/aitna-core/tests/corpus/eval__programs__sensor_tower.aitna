@@ -142,7 +142,7 @@ mast_section = shape {
 
   # ── Work lights below the frame ───────────────────────────────────────────
   let flood_ring: FrameSet = ring(count: 4, radius: 0.94, at: (0, 0, frame_z - 0.08), start: oct)
-  part floodlights = place(flood_ring) of { cone(r_base: 0.085, r_top: 0.05, height: 0.08) |> move((0, 0, 0.04)) }
+  part floodlights = place(flood_ring) of { cone(radius_base: 0.085, radius_top: 0.05, height: 0.08) |> move((0, 0, 0.04)) }
   part flood_lenses = place(flood_ring) of { disc(0.07) |> extrude(-0.008) }
 
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
@@ -208,7 +208,7 @@ gallery = shape {
   part wind_cups = weld(place(ring(count: 3, radius: 0, at: (0, 0, 0.03))) of { cup_arm }) ∪ (disc(0.022) |> extrude(0.06)) |> move((corner_x, -corner_y, cup_z))
   joint wind = spin wind_cups to:(axis(segment((corner_x, -corner_y, cup_z), (corner_x, -corner_y, cup_z + 0.1))))
   animate wind loop period: 2
-  part whip = pole_foot ∪ (disc(0.02) |> extrude(0.3)) ∪ (cone(r_base: 0.012, r_top: 0.004, height: 2.8) |> move((0, 0, 1.69))) |> move((corner_x, corner_y, deck_t))
+  part whip = pole_foot ∪ (disc(0.02) |> extrude(0.3)) ∪ (cone(radius_base: 0.012, radius_top: 0.004, height: 2.8) |> move((0, 0, 1.69))) |> move((corner_x, corner_y, deck_t))
 
   anchor underside = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
 
@@ -250,7 +250,7 @@ top_section = shape {
   part sector_antennas = place(ring(count: 3, radius: panel_r, at: (0, 0, panel_z), start: panel_turn)) of { panel_body ∪ panel_ports }
 
   # Microwave drums: a feed cone, a shroud and a domed radome.
-  let drum_cone: Solid = cone(r_base: 0.1, r_top: 0.235, height: 0.1) |> move((0, 0, 0.05))
+  let drum_cone: Solid = cone(radius_base: 0.1, radius_top: 0.235, height: 0.1) |> move((0, 0, 0.05))
   let drum_shell: Solid = disc(0.25) |> extrude(0.17) |> bevel(0.01) |> move((0, 0, 0.09))
   let drum_dome: Solid = (sphere(0.62) |> move((0, 0, -0.318))) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0.25))
   let drum: Solid = drum_cone ∪ drum_shell ∪ drum_dome |> roty(pi / 2)
@@ -295,7 +295,7 @@ surface_radar = shape {
   let gearbox: Solid = cube((0.3, 0.38, gear_h)) |> bevel(0.025) |> move((0, 0.03, pylon_h + gear_h / 2))
   part pylon = shaft ∪ shaft_foot ∪ ribs ∪ gearbox
 
-  let hub: Solid = cone(r_base: 0.1, r_top: 0.065, height: 0.09) |> move((0, 0, bearing_z + 0.045))
+  let hub: Solid = cone(radius_base: 0.1, radius_top: 0.065, height: 0.09) |> move((0, 0, bearing_z + 0.045))
   let array_body: Solid = cube((span, 0.15, 0.15)) |> bevel(0.03) |> move((0, 0, bearing_z + 0.155))
   let end_caps: Solid = weld(mirror(axis: x) of { cube((0.05, 0.162, 0.162)) |> bevel(0.03) |> move((span / 2 - 0.02, 0, bearing_z + 0.155)) })
   let aperture: Solid = box((-span / 2 + 0.08, 0.05, bearing_z + 0.115), (span / 2 - 0.08, 0.085, bearing_z + 0.195))

@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "block"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/anodized_valve_block.aitna",
+  "shape": "anodized_valve_block",
+  "tier": "mechanism"
+}

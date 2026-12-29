@@ -824,13 +824,13 @@ HOLDS = {
         shape(MARK + "  let v = m\n  emboss v depth: 0.01\n  finish m with:red")),
     "AF-47": pair("  let c = cube((1.2, 0.8, 0.1))\n", "(planar(normal: (0, -1, 0)) on c)",
                   "  part p = c |> (panel(rows: 2, cols: 2, gap: 0.01, depth: 0.02) on %s)"),
-    "AF-48": pair(RINGS, "cyl(0.02, 0.06)", "  part p = connect(hi, lo) with strut(%s)"),
-    "AF-48, the strut": pair(RINGS, "strut(cyl(0.02, 0.06))",
+    "AF-48": pair(RINGS, "0.06", "  part p = connect(hi, lo) with strut(cyl, %s)"),
+    "AF-48, the strut": pair(RINGS, "strut(cyl, 0.06)",
                              "  part p = connect(hi, lo) with %s"),
     "AF-48, in a `fn`": (
-        shape(RINGS + "  part p = connect(hi, lo) with strut(cyl(0.02, 0.06))"),
-        shape(RINGS + "  fn f(t: length): Solid = {\n    let v = cyl(0.02, t)\n"
-              "    result connect(hi, lo) with strut(v) }\n  part p = f(0.06)")),
+        shape(RINGS + "  part p = connect(hi, lo) with strut(cyl, 0.06)"),
+        shape(RINGS + "  fn f(t: length): Solid = {\n    let v = t\n"
+              "    result connect(hi, lo) with strut(cyl, v) }\n  part p = f(0.06)")),
     "AF-50": (shape(D + TWO % "leg(t: d + i * 0.1)", LEG),
               shape(D + "  part p = map(count: 2) of { i: index ->\n    let v = d + i * 0.1\n"
                     "    result leg(t: v) }", LEG)),
@@ -888,7 +888,13 @@ REFUSED = {
         "panel: `on` needs a face selector"),
     "a member that a `fn` receives": (
         shape(RINGS + "  fn f(s: Solid): Solid = connect(hi, lo) with strut(s)\n"
-              "  part p = f(cyl(0.02, 0.06))"), "strut(…) reads its member from"),
+              "  part p = f(cyl(0.02, 0.06))"), "write `strut(cyl, <thickness>)`"),
+    "a member that is a call": (
+        shape(RINGS + "  part p = connect(hi, lo) with strut(cyl(0.02, 0.06))"),
+        "write `strut(cyl, <thickness>)`"),
+    "a member that names a call": (
+        shape(RINGS + "  let v = cyl(0.02, 0.06)\n  part p = connect(hi, lo) with strut(v)"),
+        "write `strut(cyl, <thickness>)`"),
     "a joint on a solid": (
         shape(D + "  part q = cube(0.1)\n  part r = cube(1)\n"
               "  joint k = hinge q to:r -> s = d"), "the `to:` target gives no line"),

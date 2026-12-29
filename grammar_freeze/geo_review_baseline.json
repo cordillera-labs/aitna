@@ -7,6 +7,8 @@
     "I-SEAT-APPROX",
     "W-LOFT-CROSS",
     "W-SEAT",
+    "W-CUT-WIDE",
+    "W-CUT-MISS",
     "E-DROP",
     "W-FINISH-EMPTY",
     "W-FINISH-AMBIGUOUS",

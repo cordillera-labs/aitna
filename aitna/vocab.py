@@ -6,6 +6,8 @@ evaluate, so a "VALID" program silently lost geometry at render).
 
 Pure stdlib — no bpy, no AST — so the geometry-free checker can import it too."""
 import math
+from typing import NamedTuple
+
 from . import fmath
 
 TAU = 2.0 * math.pi
@@ -125,153 +127,343 @@ STAMP_HEADS = {"place", "map", "ring", "radial", "linear", "grid", "chain", "sca
 # rigid isometries: pose a value without changing its sort (evaluator `_xf_<head>`).
 RIGID_HEADS = {"move", "rotx", "roty", "rotz", "rotate", "align"}
 
-# --- signature single-source (anti-drift) -------------------------------------
-# The arg signature of a builtin must be encoded ONCE, or the checker (arity/sort
-# validation) and the evaluator (arg extraction) drift — e.g. `rotate` was once a
-# flat `angle x y z` scalar list that the evaluator mis-read (reading pos[1] as the
-# whole axis), so it silently did nothing. The axis is now a grouped VECTOR, like
-# `move`/`scale`: `rotate angle (x,y,z)`. Both sides derive from this table.
+class Signature(NamedTuple):
+    """The arguments of one built-in head (see `SIGNATURES`)."""
+    operands: tuple          # names in order; "" has no name, `?` is optional, "*" repeats
+    options: tuple = ()      # legal by name only
+    clauses: tuple = ()      # `head(…) <word> …`
+    blocks: tuple = ()       # `head(…) <word> { … }`
+    form: str = ""           # the legal form that a message shows
+    either: tuple = ()       # sets of names that give ONE value: a call takes one name of a set
 
-# TRANSFORM args, AFTER the piped subject. Each role is exactly one positional value:
-# angle (scalar) | vec (3-tuple) | scale (scalar or 3-tuple). `rotate` = angle + axis
-# vector. There is NO bare-scalar axis form — grouping the axis is what makes the
-# angle/axis boundary unambiguous (and killed the silent-no-op class).
-TRANSFORM_SIG = {
-    "move":  ("vec",),
-    "scale": ("scale",),
-    "rotx":  ("angle",),
-    "roty":  ("angle",),
-    "rotz":  ("angle",),
-    "rotate": ("angle", "vec"),
-    # `align (<frame>)` — the GEOMETRIC half of `attach`: orient (local +Z → the frame's
-    # normal) AND translate onto the frame's origin, as a pure transform. Unlike `attach` it
-    # creates NO parent/child relationship (the part stays independent — a resting pose, not
-    # tree membership); unlike `move` it also orients. Arg is a Frame (a `surf @ (u,v)`,
-    # `part @ center`, a `pivot`), not a bare vector.
-    "align": ("frame",),
+
+def _sig(operands="", options="", clauses="", blocks="", form="", either=""):
+    # `_` stands for an operand with no name
+    ops = tuple(o.replace("_", "", 1) if o[0] == "_" else o for o in operands.split())
+    return Signature(ops, tuple(options.split()), tuple(clauses.split()),
+                     tuple(blocks.split()), form, tuple(tuple(g.split("|")) for g in either.split()))
+
+
+_LAY = "at facing by"
+# EVERY built-in head. What a row does not list is E-ARG, in both checkers and both builds, and
+# a head with no row is an error itself, so a new head cannot start as silent. The Rust twin
+# `signatures.rs` is generated (`grammar_freeze/gen_signatures.py`). The subject of a pipe is
+# the first operand.
+SIGNATURES = {
+    # solids
+    "cube": _sig("size", form="`cube(1)`"),
+    "box": _sig("min max", form="`box((0, 0, 0), (1, 1, 1))`"),
+    "cyl": _sig("radius height", form="`cyl(0.5, 1)`"),
+    "cone": _sig("radius_base height radius_top?", form="`cone(0.5, 1)`"),
+    "prism": _sig("sides radius height", form="`prism(6, 0.5, 1)`"),
+    "sphere": _sig("radius", form="`sphere(0.5)`"),
+    "superfrustum": _sig("_ *", form="`superfrustum(…)`"),
+    "halfspace": _sig("_?", "normal at", form="`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`"),
+    # flat regions
+    "disc": _sig("radius", clauses="on", form="one radius: `disc(0.5)`"),
+    "quad": _sig("width height?", clauses="on", form="a width and a height: `quad(1, 0.6)`"),
+    "square": _sig("size", clauses="on", form="one side: `square(1)`"),
+    "plane": _sig("size?", "normal at", form="`plane(1)` or `plane(normal: (0, 0, 1))`"),
+    "ngon": _sig("sides radius", clauses="on", form="a side count and a radius: `ngon(6, 0.5)`"),
+    "polygon": _sig("_", clauses="on",
+                    form="ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`"),
+    "annulus": _sig("inner outer", clauses="on",
+                    form="an inner and an outer radius: `annulus(0.2, 0.4)`"),
+    "sector": _sig("radius a0? a1?", clauses="on",
+                   form="a radius and two angles: `sector(0.5, 0, pi)`"),
+    # paths and anchors
+    "circle": _sig("radius", form="one radius: `circle(0.5)`"),
+    "rect": _sig("width height?", form="a width and a height: `rect(1, 0.6)`"),
+    "segment": _sig("_ _", form="two points: `segment((0, 0, 0), (0, 0, 1))`"),
+    "arc": _sig("center radius a0 a1",
+                form="a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
+    "elbow": _sig("", "from via to fillet k",
+                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either="fillet|k"),
+    "polyline": _sig("_", form="ONE list of points: `polyline([a, b])`"),
+    "catmull": _sig("_", form="ONE list of points: `catmull([a, b])`"),
+    "point": _sig("_ _? _?", form="three numbers or ONE vector: `point(0, 0, 0)`"),
+    "frame": _sig("origin?", "normal up", form="`frame(origin: p, normal: n)`"),
+    "pivot": _sig("origin?", "about normal", form="`pivot(p, about: v)`", either="about|normal"),
+    "axis": _sig("_", form="ONE line or direction: `axis(segment(a, b))`"),
+    "path": _sig("_", form="ONE axis: `path(a)`"),
+    # face selectors
+    "planar": _sig("", "normal facing", "on", form="`planar(normal: (0, 0, 1)) on s`"),
+    "cylindrical": _sig("", "axis facing", "on", form="`cylindrical on s`"),
+    "conical": _sig("", "axis facing", "on", form="`conical on s`"),
+    "spherical": _sig("", "axis facing", "on", form="`spherical on s`"),
+    "tubular": _sig("", "facing", "on", form="`tubular on s`"),
+    "cap": _sig("_?", "at", "on", form="`cap(at: end) on s`"),
+    "caps": _sig("_?", "", "on", form="`caps on s`"),
+    "faces": _sig("_", "normal axis made", "from", form="ONE solid: `faces(s)` or `faces from s`", either="normal|axis"),
+    "edges": _sig("_", "direction normal", "from",
+                  form="ONE solid: `edges(s)` or `edges from s`", either="direction|normal"),
+    "boundary": _sig("_", form="ONE shape: `boundary(s)`"),
+    # one shape from others
+    "group": _sig("_", form="ONE list: `group([a, b])`"),
+    "hull": _sig("_ *", "flat", form="shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
+    "weld": _sig("_ *", "fillet k", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either="fillet|k"),
+    "fuse": _sig("_ *", "fillet k", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either="fillet|k"),
+    "bridge": _sig("_ _", form="two solids: `bridge(a, b)`"),
+    "smoothmin": _sig("_ _", "k",
+                      form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
+    "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
+    "skin": _sig("_ *", form="`skin(a, b)`"),
+    "sweep": _sig("profile", clauses="along", form="ONE profile: `sweep(p) along r`"),
+    "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
+    "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
+    "mesh": _sig("_", form="ONE solid: `mesh(s)`"),
+    "field": _sig("_", form="ONE solid: `field(s)`"),
+    "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
+    "double_sided": _sig("_", "front back", form="ONE surface: `s |> double_sided`"),
+    "extrude": _sig("_ height", form="a profile and one height: `p |> extrude(0.2)`"),
+    "thicken": _sig("_ thickness?", form="a surface and one thickness: `s |> thicken(0.04)`"),
+    "shell": _sig("_ thickness?", form="a solid and one thickness: `s |> shell(0.04)`"),
+    "offset": _sig("_ distance?", form="a shape and one distance: `s |> offset(0.02)`"),
+    "revolve": _sig("_ angle?", form="a profile and one angle: `p |> revolve(tau)`"),
+    "round": _sig("_ _?", "radius fillet",
+                  form="a shape and one radius: `s |> round(0.02)`", either="radius|fillet"),
+    "bevel": _sig("_ _?", "radius fillet segments cuts",
+                  form="a shape and one width: `s |> bevel(0.02)`", either="radius|fillet segments|cuts"),
+    # transforms
+    "move": _sig("_ _", form="ONE vector: `s |> move((1, 0, 0))`"),
+    "scale": _sig("_ _", form="one factor or ONE vector: `s |> scale(2)`"),
+    "rotx": _sig("_ _", "about", form="one angle: `s |> rotx(pi / 2)`"),
+    "roty": _sig("_ _", "about", form="one angle: `s |> roty(pi / 2)`"),
+    "rotz": _sig("_ _", "about", form="one angle: `s |> rotz(pi / 2)`"),
+    "rotate": _sig("_ _ _", "about", form="an angle and an axis vector: `s |> rotate(pi / 2, (0, 0, 1))`"),
+    "align": _sig("_ _", form="ONE frame: `s |> align(f)`"),
+    # frames and copies
+    "ring": _sig("_? _? _?", "count radius start " + _LAY, "on of", "of",
+                 form="`ring(count: 6, radius: 1) of { … }`"),
+    "radial": _sig("_? _? _?", "count radius start " + _LAY, "on of", "of",
+                   form="`radial(count: 6, radius: 1) of { … }`"),
+    "linear": _sig("_? _?", "count offset gap spread " + _LAY, "on of", "of",
+                   form="`linear(count: 3, offset: (1, 0, 0)) of { … }`"),
+    "grid": _sig("_? _? _?", "rows cols gap spread " + _LAY, "on of", "of",
+                 form="`grid(rows: 2, cols: 3, gap: 1) of { … }`"),
+    "map": _sig("_?", "count by", "on of", "of", form="`map(count: 3) of { i -> … }`"),
+    "place": _sig("_", "by", "on of", "of", form="`place(frames) of { … }`"),
+    "chain": _sig("", "count gap", "of", "of", form="`chain(count: 3) of { … }`"),
+    "scatter": _sig("", "count density seed scale yaw dist by", "on of", "of",
+                    form="`scatter(count: 9) on s of { … }`"),
+    "mirror": _sig("axis?", "normal at by", "of", "of",
+                   form="`mirror(axis: x) of { … }`", either="axis|normal"),
+    "connect": _sig("_ _", clauses="with", blocks="with",
+                    form="two frame sets: `connect(a, b) with strut(box, 0.1)`"),
+    "strut": _sig("_ thickness?", form="a profile and a thickness: `strut(box, 0.1)`"),
+    # detail
+    "panel": _sig("_", "rows cols gap depth dist count seed", "on",
+                  form="`s |> panel(rows: 2, cols: 3) on (planar on s)`"),
+    "inset": _sig("_", "size border depth", "on", form="`s |> inset(size: (1, 1)) on f`"),
+    "fracture": _sig("_", "dist count nx ny nz gap seed", form="`s |> fracture(count: 8)`"),
+    # appearance
+    "material": _sig("", "name base_colour metallic roughness emission emission_strength "
+                     "transmission ior alpha normal flow flow_width",
+                     form="`material(base_colour: (1, 0, 0))`"),
+    "texture": _sig("", "image pattern colours scale pitch range decode filter",
+                    form="`texture(pattern: checker)`", either="image|pattern scale|pitch"),
+    "pattern": _sig("_", "scale pitch", form="`pattern(noise, scale: 4)`", either="scale|pitch"),
+    "mix": _sig("_ _", "mask", form="`mix(a, b, mask: m)`"),
+    "smoothstep": _sig("_ _ _", form="`smoothstep(t, 0, 1)`"),
+    "clamp": _sig("_ _ _", form="`clamp(t, 0, 1)`"),
+    "remap": _sig("_ _ _", form="`remap(t, 0, 1)`"),
+    # easing
+    "bezier": _sig("_ _ _ _", form="4 numbers: `bezier(0.4, 0, 0.2, 1)`"),
+    "steps": _sig("_", form="one count: `steps(4)`"),
+    "stops": _sig("_ *", form="`stops([0, 0.5, 1])`"),
+    "reverse": _sig("_", form="ONE curve: `reverse(e)`"),
+    "then": _sig("_ _", form="two curves: `then(a, b)`"),
+    # numbers
+    **{h: _sig("_", form=f"one number: `{h}(x)`") for h in MATH1},
+    "atan2": _sig("_ _", form="two numbers: `atan2(y, x)`"),
+    "mod": _sig("_ _", form="two numbers: `mod(x, n)`"),
+    "min": _sig("_ _ *", form="two or more numbers: `min(a, b)`"),
+    "max": _sig("_ _ *", form="two or more numbers: `max(a, b)`"),
+    "hash": _sig("_ _?", form="an index and a stream: `hash(i, k)`"),
+    "rand": _sig("_ _ _ _?", form="two limits, an index and a stream: `rand(lo, hi, i, k)`"),
+}
+
+# a name that the language had, and its present spelling
+RENAMED_ARGS = {
+    ("material", "base_color"): "base_colour", ("texture", "colors"): "colours",
+    ("cone", "r_base"): "radius_base", ("cone", "r_top"): "radius_top",
+    **{(h, k): v for h in ("quad", "rect") for k, v in (("w", "width"), ("h", "height"))},
+}
+
+# (head, word) of a wrong argument or clause -> what to write
+_SPACING = "it spaces the copies by `radius:` and `count:`"
+_COLOURED = "for colours or a range write `texture(pattern: …, colours: …)`"
+_IMAGE_KEY = "it applies to an image: `texture(image: …)`"
+_SEAT = "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"
+_CORNER = "nothing ever read it: a bevel has ONE corner form, and it has no taper"
+_NO_RAIL = "the copies would ignore the path. Put each copy at a point of the path: " \
+           "`map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"
+ARG_HINTS = {
+    **{(h, k): _CORNER for h in ("bevel", "round") for k in ("corner", "taper")},
+    **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
+       for k in ("segments", "cuts")},
+    **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
+    ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
+    ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
+    **{(h, "along"): _NO_RAIL for h in ("linear", "grid", "map", "place", "ring", "radial",
+                                        "chain", "scatter", "mirror")},
+    **{(h, "on"): _SEAT for h in ("cube", "box", "cyl", "cone", "prism", "sphere")},
 }
 
 
-# heads that the evaluator builds as a pipe; the call form `f(x, …)` is `x |> f(…)`
-PIPE_HEADS = frozenset(TRANSFORM_SIG) | {"bevel", "round"}
+MADE_BY = ("bevel", "round")   # the ops that make faces on the edges of a solid (`made:`)
 
-
-def transform_arities(head):
-    """Valid positional arg-counts (EXCLUDING the piped subject) for a transform —
-    one value per role — derived from TRANSFORM_SIG so the checker and evaluator
-    can't disagree (`move`→{1}, `rotate`→{2})."""
-    sig = TRANSFORM_SIG.get(head)
-    return None if sig is None else {len(sig)}
-
-
-# (fewest, most) operands of a geometry head and its legal form. The subject of a pipe is an
-# operand. A surplus operand was dropped in silence (AF-94, AF-96).
-OPERANDS = {
-    "group": (1, 1, "ONE list: `group([a, b])`"),
-    "hull": (1, 1 << 30, "shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
-    "bridge": (2, 2, "two solids: `bridge(a, b)`"),
-    "smoothmin": (2, 2, "two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
-    "section": (1, 2, "a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
-    "faces": (1, 1, "ONE solid: `faces(s)` or `faces from s`"),
-    "edges": (1, 1, "ONE solid: `edges(s)` or `edges from s`"),
-    "boundary": (1, 1, "ONE shape: `boundary(s)`"),
-    "fill": (1, 1, "ONE closed shape: `fill(p)`"),
-    "mesh": (1, 1, "ONE solid: `mesh(s)`"),
-    "field": (1, 1, "ONE solid: `field(s)`"),
-    "sweep": (1, 1, "ONE profile: `sweep(p) along r`"),
-    "double_sided": (1, 1, "ONE surface: `s |> double_sided`"),
-    "extrude": (1, 2, "a profile and one height: `p |> extrude(0.2)`"),
-    "thicken": (1, 2, "a surface and one thickness: `s |> thicken(0.04)`"),
-    "shell": (1, 2, "a solid and one thickness: `s |> shell(0.04)`"),
-    "offset": (1, 2, "a shape and one distance: `s |> offset(0.02)`"),
-    "revolve": (1, 2, "a profile and one angle: `p |> revolve(tau)`"),
-    "round": (1, 2, "a shape and one radius: `s |> round(0.02)`"),
-    "bevel": (1, 2, "a shape and one width: `s |> bevel(0.02)`"),
-    # flat primitives and paths; a named parameter is an operand too (AF-97)
-    "disc": (1, 1, "one radius: `disc(0.5)`"),
-    "quad": (1, 2, "a width and a height: `quad(1, 0.6)`"),
-    "square": (1, 1, "one side: `square(1)`"),
-    "plane": (0, 1, "one size: `plane(1)`"),
-    "ngon": (2, 2, "a side count and a radius: `ngon(6, 0.5)`"),
-    "polygon": (1, 1, "ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`"),
-    "annulus": (2, 2, "an inner and an outer radius: `annulus(0.2, 0.4)`"),
-    "sector": (1, 3, "a radius and two angles: `sector(0.5, 0, pi)`"),
-    "circle": (1, 1, "one radius: `circle(0.5)`"),
-    "rect": (1, 2, "a width and a height: `rect(1, 0.6)`"),
-    "segment": (2, 2, "two points: `segment((0, 0, 0), (0, 0, 1))`"),
-    "arc": (4, 4, "a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
-    "elbow": (0, 0, "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
+# (head, argument) -> the words that it takes. Another word is E-ARG, in both checkers and both
+# builds. The word is read as written: a `let` of the same name does not replace it. The other
+# word arguments (`pattern:`, `decode:`, `axis:`, `at:` of a `cap`, …) have a refusal of their own;
+# the "word" cases of `grammar_freeze/gen_signatures.py` try a wrong word on EVERY named argument.
+WORD_ARGS = {
+    ("faces", "made"): MADE_BY,
+    ("panel", "dist"): ("grid", "voronoi", "poisson"),
+    ("fracture", "dist"): ("grid", "voronoi", "poisson"),
+    ("scatter", "dist"): ("jittered", "poisson", "voronoi"),
+    ("scatter", "yaw"): ("quarter", "free"),
+    **{(h, "facing"): ("inward", "outward") for h in
+       ("ring", "radial", "linear", "grid", "cylindrical", "conical", "spherical", "tubular")},
 }
 
 
-def operand_count(head, npos, named):
-    """The operands of a call: its positional args, and its named parameters."""
-    names = {"sweep": ("profile",), "arc": ("radius", "a0", "a1")}.get(head)
-    if names is None and head in OPERANDS:
-        names = prim_names(head) if head in PRIM_PARAMS else ()
-    return npos + sum(1 for k in named if k in (names or ()))
+def word_error(head, named):
+    """The E-ARG text for a word that an argument does not take, or None. `named` holds pairs of
+    an argument name and its word, with None for a value that is not a bare word (Rust twin:
+    `signatures.rs::word_error`)."""
+    for k, word in named:
+        legal = WORD_ARGS.get((head, k))
+        if legal and word not in legal:
+            got = f"`{word}`" if word else "a value"
+            return f"`{k}:` of `{head}` takes {' or '.join(f'`{w}`' for w in legal)}, not {got}"
+    return None
 
 
-def operand_error(head, n, clauses=()):
-    """The E-ARG text for a geometry head with `n` operands, or None when the count is
-    right. The checker and the evaluator both raise it (Rust twin: `sem.rs::operand_error`)."""
-    if head not in OPERANDS:
-        return None
-    lo, hi, form = OPERANDS[head]
+def _lev(a, b):
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1]
+
+
+def nearest_name(name, names):
+    """The legal name that `name` most likely stands for, or None: one that starts it or that it
+    starts, else one within a third of its letters."""
+    for k in names:
+        if k.startswith(name) or name.startswith(k):
+            return k
+    best = min(names, key=lambda k: _lev(name, k), default=None)
+    return best if best and _lev(name, best) <= max(1, len(name) // 3) else None
+
+
+def signature_error(head, npos, named=(), clauses=(), blocks=()):
+    """The E-ARG text for a call that its signature does not allow, or None. `npos` counts the
+    positional operands, with the subject of a pipe. The checkers and the builds all raise this
+    text (Rust twin: `signatures.rs::signature_error`)."""
+    sig = SIGNATURES[head]
+    names = [o.rstrip("?") for o in sig.operands]
+    legal = [o for o in names if o not in ("", "*")] + list(sig.options)
+    for k in named:
+        if k in legal:
+            continue
+        new = RENAMED_ARGS.get((head, k))
+        if new:
+            return f"`{k}` is spelled `{new}`"
+        near = nearest_name(k, legal)
+        hint = f"; did you mean `{near}:`?" if near else "."
+        if (head, k) in ARG_HINTS:
+            hint = f"; {ARG_HINTS[head, k]}."
+        takes = f"It takes {', '.join(f'`{o}:`' for o in legal)}." if legal \
+            else "It takes no named argument."
+        return f"`{head}` has no argument `{k}:`{hint} {takes}"
+    for word in list(clauses) + list(blocks):
+        if word not in sig.clauses + sig.blocks:
+            hint = ARG_HINTS.get((head, word), f"its form is {sig.form}")
+            return f"`{head}` takes no `{word}` clause; {hint}"
+    for i, o in enumerate(names[:npos]):
+        if o and o in named:
+            return f"`{head}` has `{o}` twice, by position and by name"
+    for group in sig.either:
+        both = [k for k in group if k in named or k in names[:npos]]
+        if len(both) > 1:
+            return f"`{head}` takes `{both[0]}:` or `{both[1]}:`, not both"
+    n = npos + sum(1 for k in named if k in names)
+    lo = sum(1 for o in sig.operands if o != "*" and not o.endswith("?"))
+    hi = None if "*" in sig.operands else len(sig.operands)
     if head in ("faces", "edges") and "from" in clauses:
         lo = hi = 0                        # `faces from s`: the clause holds the solid
-    return None if lo <= n <= hi else f"`{head}` takes {form} (got {n} operands)"
+    if n < lo or hi is not None and n > hi or head == "point" and n == 2:
+        got = f"{n - 1} after the subject" if "|>" in sig.form else f"{n} operands"
+        return f"`{head}` takes {sig.form} (got {got})"
+    return None
 
 
-def transform_arity_error(head, n):
-    """The E-ARG text for a transform that gets `n` positional args beside its
-    subject, or None when the count is right. The checker and the evaluator both
-    raise this text (Rust twin: `sem.rs::transform_arity_error`)."""
-    if head == "extrude":       # `operand_error` refuses a surplus arg
-        return None if n >= 1 else "`extrude` takes a height: `extrude(0.2)` (got 0)"
-    arities = transform_arities(head)
-    if arities is None or n in arities:
+# the heads that take ONE list or its values one by one
+LONE_LIST = ("skin", "stops")
+
+
+def lone_list_error(head):
+    """The E-ARG text for a head of `LONE_LIST` with a list and one more operand."""
+    return f"`{head}` takes ONE list, or its values one by one: put every value in the list"
+
+
+def two_sizes(head):
+    """The E-ARG text for a `bevel` or `round` with a size by position and by name."""
+    return f"`{head}` has two sizes: give it by position or as `radius:`, not both"
+
+
+def strut_error(profile):
+    """The E-ARG text for the first operand of a `strut`, or None for the word `box` or `cyl`.
+    The word is read as it is written: a call or a name of a call is no profile."""
+    word, head = getattr(profile, "id", None), getattr(profile, "head", None)
+    if word in ("box", "cyl"):
         return None
-    if head == "rotate":
-        hint = ("an angle and an axis VECTOR: `rotate a (x,y,z)` (use "
-                "rotx/roty/rotz for an axis-aligned turn)")
-    elif head == "scale":
-        hint = "one factor or one VECTOR of factors: `scale(2)` or `scale((x,y,z))`"
-    else:
-        hint = f"1 arg(s): `{head} " + ("(x,y,z)`" if head == "move" else "angle`")
-    return f"`{head}` takes {hint} (got {n})"
+    shown = f"`{word}`" if word else f"`{head}(…)`" if head else "a value"
+    return (f"`strut` takes the word `box` or `cyl` and a thickness, not {shown}: "
+            f"write `strut(cyl, <thickness>)`")
 
 
-# PRIMITIVE positional param NAMES (author-facing, for `cyl radius:… height:…`), the
-# ONE source for both the checker (named-arg + arity validation) and the evaluator
-# (`_call_*` arg lookup) — a drift here = checker-VALID, eval can't find the arg. A
-# trailing `?` marks an optional arg (cone's tip radius); `prim_names`/`prim_arity`
-# derive the stripped names and the (min,max) arity, so optionality lives ONCE too.
-PRIM_PARAMS = {
-    "cube": ["size"], "box": ["min", "max"],
-    "cyl": ["radius", "height"],
-    "cone": ["r_base", "height", "r_top?"],
-    "prism": ["sides", "radius", "height"],
-    "sphere": ["radius"],
-    # planar surfaces + closed paths — in the table so NAMED args work end to
-    # end (r26: `sector radius:… a0:… a1:…` was checker-accepted but crashed
-    # the evaluator's raw-positional read with IndexError; same named-vs-
-    # positional drift class as r25's halfspace)
-    "disc": ["radius"], "quad": ["w", "h?"], "ngon": ["sides", "radius"],
-    "annulus": ["inner", "outer"], "sector": ["radius", "a0?", "a1?"],
-    "circle": ["radius"], "rect": ["w", "h?"],
-}
+# the operand of `connect(…) with` that is no `strut(…)`
+WITH_STRUT = "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`"
+
+
+def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=()):
+    """The E-ARG text for a call of the user `fn` or `shape` `name` with an argument that has no
+    parameter, that is there twice, or (`fn`) that is missing; else None. `words` are its clause
+    words and `by_name` the DOFs of a shape (Rust twin: `signatures.rs::fn_args_error`)."""
+    legal = list(params) + list(by_name)
+    takes = f"It takes {', '.join(f'`{p}`' for p in legal)}." if legal \
+        else "It takes no argument."
+    for k in named:
+        if k not in legal:
+            near = nearest_name(k, legal)
+            hint = f"; did you mean `{near}:`?" if near else "."
+            return f"{kind} `{name}` has no parameter `{k}`{hint} {takes}"
+    for p in params[:npos]:
+        if p in named:
+            return f"{kind} `{name}` has `{p}` twice, by position and by name"
+    if npos > len(params):
+        return f"{kind} `{name}` got {npos} arguments. {takes}"
+    for word in words:
+        return f"{kind} `{name}` takes no `{word}` clause. {takes}"
+    for p in params[npos:]:
+        if kind == "fn" and p not in named:
+            return f"fn `{name}` needs `{p}`. {takes}"
+    return None
+
+
+# parameter names of the primitives, in order; a trailing `?` marks an optional one
+PRIM_PARAMS = {h: list(SIGNATURES[h].operands) for h in (
+    "cube", "box", "cyl", "cone", "prism", "sphere", "disc", "quad", "ngon", "annulus",
+    "sector", "circle", "rect")}
 
 
 def prim_names(kind):
     """The param names for a primitive, `?`-optional markers stripped."""
     return [p[:-1] if p.endswith("?") else p for p in PRIM_PARAMS[kind]]
-
-
-def prim_arity(kind):
-    """(min, max) positional arity of a primitive — min = required (un-`?`) count."""
-    ps = PRIM_PARAMS[kind]
-    return (sum(1 for p in ps if not p.endswith("?")), len(ps))
 
 
 def prim_optional(kind):
@@ -343,44 +535,6 @@ def is_chartable_flat_kind(kind):
     return bool(t and t["dim"] == 2 and t["planar"] and t["simply_connected"])
 
 
-# Named args each FRAME combinator accepts — the union of what the evaluator
-# actually reads across the bare (`_frames_for`) and `on S` (`_chart_layout`) modes.
-# Single source so the checker can reject a typo'd `name:` instead of the evaluator
-# silently ignoring it (mirrors PRIM_PARAMS / TRANSFORM_SIG). `on`/`of`/`with` are
-# clauses/blocks, not named args, so they never appear here. `place` is positional.
-COMBINATOR_PARAMS = {
-    # `facing:inward|outward` applies when the combinator MOUNTS on a direct surface (a
-    # `revolve` shell / `sweep` tube) — it picks the concave/inner side; ignored otherwise.
-    # `by:` names the stamped thing's seating PORT (§C site override): copy i
-    # seats with that port's frame on layout frame i — the attach mate law.
-    "ring":   ("count", "radius", "at", "start", "facing", "by"),
-    "radial": ("count", "radius", "at", "start", "facing", "by"),
-    "linear": ("count", "offset", "gap", "spread", "at", "facing", "by"),
-    "grid":   ("rows", "cols", "gap", "spread", "at", "facing", "by"),
-    "map":    ("count", "by"),
-    "place":  ("by",),
-}
-
-# Face/solid PIPE ops (`solid |> panel …`): the evaluator reads EVERY knob by
-# name (`named(call, "depth")`, …), so a POSITIONAL slips through silently —
-# `panel 0.2` drops the 0.2 and depth stays at its default. Listing them here
-# gives the checker the same closed-set named-arg validation the frame
-# combinators get, and flags a stray positional (checker._inf_Call).
-PIPE_OP_PARAMS = {
-    "panel":    ("rows", "cols", "gap", "depth", "dist", "count", "seed"),
-    "inset":    ("size", "border", "depth"),
-    "fracture": ("dist", "count", "nx", "ny", "nz", "gap", "seed"),
-}
-
-
-def combinator_params(head):
-    """Valid named-arg tuple for a frame combinator or a named-only face/solid
-    pipe op, or None if `head` is neither. (`place` is `()` — no named args —
-    which is distinct from None, so check membership before falling through.)"""
-    if head in COMBINATOR_PARAMS:
-        return COMBINATOR_PARAMS[head]
-    return PIPE_OP_PARAMS.get(head)
-
 # Surface SELECTORS — a native/curved face of a host, usable in BOTH positions:
 # a mount host (`… on (SEL on X …)`, consumed by chart.surface_chart) AND a material
 # finish target (`finish (SEL on X …) with:m`, consumed by evaluator._finish_target →
@@ -430,7 +584,7 @@ GEOM_PRIM_HEADS = {
 # the Rust core holds the same set.
 OPERATOR_HEADS = frozenset(
     GEOM_PRIM_HEADS
-    | set(COMBINATOR_PARAMS) | set(PIPE_OP_PARAMS)
+    | {"ring", "radial", "linear", "grid"}
     | set(SURFACE_SELECTORS)
     | {
         "cap", "caps",                                              # end-cap selector
@@ -505,11 +659,7 @@ def hull_arg_errors(named):
     checkers and both evaluators (`sem.rs::hull_arg_errors`)."""
     out = []
     for k, v in named.items():
-        if k != "flat":
-            out.append(f"`hull` has no argument `{k}:` — its one named argument is "
-                       f"`flat:`, which states that the hull is a flat region: "
-                       f"`hull(a, b, flat: true)`")
-        elif getattr(v, "id", None) not in BOOLS:
+        if k == "flat" and getattr(v, "id", None) not in BOOLS:
             out.append("`flat:` of a `hull` is the word `true` or `false`")
     return out
 

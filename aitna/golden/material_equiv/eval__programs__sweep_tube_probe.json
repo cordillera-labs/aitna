@@ -6,7 +6,7 @@
     "band__0__stud": {
       "slots": [
         {
-          "area": 0.00959315043,
+          "area": 0.00960000171,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.00959315043
+      "total_area": 0.00960000171
     },
     "band__1__stud": {
       "slots": [
         {
-          "area": 0.00959143027,
+          "area": 0.00959999903,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.00959143027
+      "total_area": 0.00959999903
     },
     "band__2__stud": {
       "slots": [
         {
-          "area": 0.00959142607,
+          "area": 0.00959999903,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.00959142607
+      "total_area": 0.00959999903
     },
     "band__3__stud": {
       "slots": [
         {
-          "area": 0.0095931505,
+          "area": 0.00960000171,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0095931505
+      "total_area": 0.00960000171
     },
     "band__4__stud": {
       "slots": [
         {
-          "area": 0.00959314558,
+          "area": 0.00959999676,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.00959314558
+      "total_area": 0.00959999676
     },
     "band__5__stud": {
       "slots": [
         {
-          "area": 0.00959142885,
+          "area": 0.00959999821,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 0.00959142885
+      "total_area": 0.00959999821
     },
     "band__6__stud": {
       "slots": [
         {
-          "area": 0.00959142783,
+          "area": 0.00959999821,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 0.00959142783
+      "total_area": 0.00959999821
     },
     "band__7__stud": {
       "slots": [
         {
-          "area": 0.00959314558,
+          "area": 0.00959999676,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,7 +201,7 @@
           }
         }
       ],
-      "total_area": 0.00959314558
+      "total_area": 0.00959999676
     },
     "v0": {
       "slots": [

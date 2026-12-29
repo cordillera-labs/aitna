@@ -914,7 +914,7 @@ class Parser:
                 if self.at_sym("{"):
                     call.blocks[t.val] = self.parse_closure()
                 else:
-                    call.clause_expr[t.val] = self.parse_app()
+                    call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
                 self.next()
@@ -923,7 +923,7 @@ class Parser:
                         "`with { … }` is no longer a body block — use `of { … }`. "
                         "`with` now only names an APPLIED RESOURCE: `finish <r> with:<m>`, "
                         "`connect a b with <strut>`.", t.line, t.col)
-                call.clause_expr[t.val] = self.parse_app()
+                call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val == "on":
                 self.next()
@@ -944,7 +944,7 @@ class Parser:
                 if self.at_sym("{"):
                     call.blocks[t.val] = self.parse_closure()
                 else:
-                    call.clause_expr[t.val] = self.parse_app()
+                    call.clause_expr[t.val] = self.parse_postfix()
                 continue
             if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
                 self.next()
@@ -953,7 +953,7 @@ class Parser:
                         "`with { … }` is no longer a body block — use `of { … }`. "
                         "`with` now only names an APPLIED RESOURCE: `finish <r> with:<m>`, "
                         "`connect a b with <strut>`.", t.line, t.col)
-                call.clause_expr[t.val] = self.parse_app()
+                call.clause_expr[t.val] = self.parse_postfix()
                 continue
             # `on <host>` — the detail/surface host (a bare value, no arg gathering)
             if t.kind == "IDENT" and t.val == "on":

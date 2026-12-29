@@ -276,6 +276,21 @@ ASSETS = [
         "aitna/eval/programs/region_round_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__region_round_probe.aitna",
     ),
+    # the keys `Bevel.faces` and `Edges.span`
+    (
+        "aitna/eval/programs/bevel_cuts_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__bevel_cuts_probe.aitna",
+    ),
+    # a `group` of ranges is the selector of one bevel
+    (
+        "aitna/eval/programs/porch_post.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__porch_post.aitna",
+    ),
+    # `faces(s, made: bevel)`: the key `made` of a provenance target
+    (
+        "aitna/eval/programs/made_faces_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__made_faces_probe.aitna",
+    ),
     # P2S5c CAP + PLANAR-CUT(faces) charts + region-finish closure. `cap_probe`:
     # the END cap of each profile-along-an-axis solid (cyl/extrude/sweep/loft/
     # revolve-sector) via `_cap_on_solid`->`_cap_chart`->`_cap_chart_from`

@@ -171,7 +171,7 @@ class _Reader:
         if blocks or clauses:
             return None
         if h in _FLAT:
-            return None if h == "plane" and named else 0.0
+            return None if h == "plane" and set(named) - {"size"} else 0.0
         if h in _KEEP and pos:
             return self.level(pos[0], fr, depth + 1)
         if h in _BUNDLE:
@@ -194,8 +194,8 @@ class _Reader:
             return self.same(pos, fr, depth)
         if h in ("polyline", "catmull") and len(pos) == 1:
             return self.level(pos[0], fr, depth + 1)
-        if h == "arc" and pos:
-            return self.level(pos[0], fr, depth + 1)
+        if h == "arc" and (pos or "center" in named):
+            return self.level(pos[0] if pos else named["center"], fr, depth + 1)
         if h == "elbow" and all(k in named for k in ("from", "via", "to")):
             return self.same([named[k] for k in ("from", "via", "to")], fr, depth)
         return None
@@ -212,8 +212,8 @@ class _Reader:
             if off is not None and self.z_of(off, fr, depth) != 0.0:
                 return None
         elif h == "mirror":
-            ax = named.get("axis")
-            if pos or "normal" in named or ax is not None \
+            ax = named.get("axis", pos[0] if pos else None)
+            if "normal" in named or ax is not None \
                     and not (isinstance(ax, A.Name) and ax.id in ("x", "y")):
                 return None
         elif h not in ("radial", "grid", "map"):

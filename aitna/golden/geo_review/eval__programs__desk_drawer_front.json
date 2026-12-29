@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "back_panel",
+    "drawer",
+    "end_panels",
+    "hangers",
+    "top"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/desk_drawer_front.aitna",
+  "shape": "desk_drawer_front",
+  "tier": "standard"
+}

@@ -2322,6 +2322,8 @@ value.
 
 ## AF-48 — `strut(v)` takes the default member
 
+**Superseded by AF-153 (2026-12-28):** the profile of a `strut` is a word, so `strut(v)` is `E-ARG`.
+
 **STATUS — FIXED (2026-12-28), both kernels.** The names of the member and of the `strut(…)` are
 followed. A member that a `fn` receives as a parameter is refused. One spelling
 stays loud and unsupported: a `strut(…)` in a `let` of a BLOCK, because a block
@@ -3246,19 +3248,15 @@ No program in the corpus, the library or the IDE examples changed its verdict. F
 
 ---
 
-## AF-98 — an unknown named argument of a geometry head is dropped in silence
+## AF-98 — an unknown named argument of a geometry head was dropped in silence
 
-**Kind:** silent wrong output, both checkers accept it · found while AF-97 was fixed (2026-12-28)
+**Kind:** silent wrong output, both checkers accepted it · found while AF-97 was fixed (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
-
-`disc(1, foo: 2)`, `quad(1, height: 2)`, `cube(1) |> round(0.1, foo: 2)`, `quad(1) |> extrude(1, foo: 2)`,
-`smoothmin(a, b, foo: 2)` and `segment(a, b, foo: 2)` give no diagnostic. So `quad(1, height: 2)` is a
-square of side 1: the parameter is `h`. The solid primitives, `elbow`, `loft` and the frame
-combinators give `E-ARG`.
-
-**Proposed fix.** Add the legal names to the table of AF-96, and refuse every other name. Measure the
-corpus first.
+**STATUS — FIXED (2026-12-28).** `vocab.SIGNATURES` lists the arguments of every built-in head, and both
+checkers and both builds refuse the rest (DECISIONS, "Nothing is ignored"). `quad(1, zzz: 2)` was a
+square of side 1. The same change covers a user `fn` and a `shape` (AF-114), a piped `weld`, `min` and
+`max` of three numbers, and a wrong name in a `finish … with:` or an `ease:`, which dropped the whole
+finish or curve in the Python build.
 
 ---
 
@@ -3632,7 +3630,10 @@ links with 8 MB (RESEARCH, "A wasm instance has a 1 MB stack").
 
 **Kind:** slow · RUST · found with AF-146 (2026-12-28)
 
-**STATUS — OPEN, untriaged.** Not new: main at `6ccf1786` gives the same times.
+**STATUS — FIXED (2026-12-28).** `Sem::infer_stamper` infers the body once, with the sort of
+the binder. Seven forms took 82 to 214 ms at depth 16 and take 2 ms; depth 28 takes 3 ms. Over
+2371 programs no finding is new or lost. In 8 of them the order of two findings changed, and it
+is the order of the Python checker now. Before the fix: main at `6ccf1786` gives the same times.
 `linear(count: 1, offset: (1, 0, 0)) of { … }` in itself, checked with `aitna check`:
 18 levels take 0.6 s, 20 levels 2.5 s, 22 levels 9.4 s. Python takes 0.1 s for 28 levels.
 The corpus nests two or three levels.
@@ -3680,7 +3681,12 @@ extension.
 
 **Kind:** both kernels, SILENT · found in the rebuild of `night_runner` (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), with AF-137, the same defect found again.** A `scale` now scales every
+length of the value below it, in both kernels (spec §3.2). `extrude`, `thicken`, `shell`, `offset`,
+`bevel`, `round` of a solid, `smoothmin`, the `fillet:` of a `weld` and the `gap:` of a `fracture` had
+the defect. `scale_lengths.rs` and `test_geo.py::test_scale_lengths` hold one table of 16 programs and
+4 scales. Two corpus assets changed: `debris_field` (`rocks`, volume −2.8 %) and `cobble_tile`
+(`cobbles`, −0.2 %), because each stone is a beveled solid that `scatter` scales.
 
 ```
 x = shape {
@@ -3696,7 +3702,7 @@ extrude distance. The Blender reference gives the same meshes, so no
 differential gate can see it. The checker reports nothing.
 
 **Proposed fix.** Apply a scale to the solid that `extrude` makes, in both kernels.
-Until then, scale the profile and write the distance.
+Before the fix, the way around was to scale the profile and write the distance.
 
 ## AF-81 — `finish part.front` on a curved panel paints a part of the front
 
@@ -3780,7 +3786,9 @@ right one, and `geo_review_equiv` failed.
 **Kind:** wrong value, silent · found while `solar_concentrator` was rebuilt
 (2026-12-28) · BOTH kernels, both checkers
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** `max` and `min` take two or more numbers and read them all, in both
+checkers and both builds. One argument is `E-ARG`, and so are three for `atan2`. The table test of
+`vocab.SIGNATURES` holds it for every head. The text below describes the state before the fix.
 
 ```
 t = shape {
@@ -3908,7 +3916,7 @@ strap, a cable duct, a pipe shoe. The boxes then overlap and the rule does not f
 
 **Kind:** false negative · found with AF-100 (2026-12-28) · measured in the Rust review
 
-**STATUS — OPEN, untriaged.**
+**STATUS — MEASURED (2026-12-29), not for 0.2.0.** The measurement is at the end.
 
 ```
 sib = shape {
@@ -3930,6 +3938,35 @@ seat between them. A scene must attach everything to its ground to pass `W-FLOAT
 wheels inside a chassis (0.008). An independent check of the exported mesh found them.
 
 **Proposed fix.** Exempt the pair of a guest and its host, and not the pair of two guests.
+
+**Measured on 2026-12-29** with a prototype in both kernels, at the `animation` tier. The
+prototype exempts a pair only when one part is a guest of the other. It covered 334 corpus
+files and 13 IDE examples, without `scatter_dist*` and `coral_heat*`.
+
+- 18 assets get 137 new pairs, and the two kernels give the same pairs. An exact boolean in
+  Blender finds a shared volume in each pair. No `W-CLASH` row changes.
+- 116 pairs are joins that the author made: a brace in a boom, a hose in a clamp, a lens in
+  its case. That number comes from a reading of the sources. Five showcases (the harbor
+  crane, the hexapod, the solar plant, the sensor tower, the iris hatch) would get a
+  `W-OVERLAP` and have no real collision in these rows.
+- 2 pairs are small and unclear: the truck wheels of `solar_concentrator` in a painted line,
+  and the cables of `sensor_tower` through a flange.
+- 19 pairs are collisions or wrong placement, and the assets need a correction:
+  - `carousel_lamp`: each shade cuts the next one (4), and each bulb is inside a solid shade (4)
+  - `port_carry_probe`: `ground` with `third__base`, `head__base` and `sign`, and
+    `third__base` with `head__base`
+  - `studded_plate`: `studs` with `fitting_a` and `fitting_b`
+  - `desk_fan`: `head__housing` with `head__hub` and `head__blades`
+  - `hull_detail_panel`: `vents` with `boxes`
+  - `vent_collar_v3`: `bolt_ring` with `fin_ring`
+  - `raw_stamp_probe`: `b_linear_on` with `b_ring_on`
+- No smaller rule was found. With the parts of one attached instance exempt too, 52 pairs
+  stay and 39 of them are joins. The depth and the share of the volume do not separate them.
+- The cost: the overlap step in Rust goes from 6.0 s to 8.1 s over all files. In Blender it
+  goes from 0.05 s to 6.8 s on `solar_concentrator`.
+
+**The option that stays open** is a suggestion, `I-OVERLAP`, for a pair of two guests. A correct
+model receives the finding, so the severity law asks for `I-`. It needs a ruling.
 
 ---
 
@@ -4084,7 +4121,9 @@ the points of the involute instead.
 **Kind:** wrong geometry in the reference, silent · found by a trial bake of
 `planetary_gearbox` (2026-12-28) · Blender backend
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28).** The reference now has the clamp rule of the port, which reads the
+outlines of a flat face and not its inner triangles (RESEARCH, "Blender clamps a bevel by the inner
+edges of a flat face").
 
 ```
 d = shape {
@@ -4171,7 +4210,8 @@ points of both flanks (1 line).
 **Kind:** the kernels paint different faces, silent · found by `material_equiv` on
 `planetary_gearbox` (2026-12-28) · Rust against the reference
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28).** The faces belong to the operand, the first one wins between two, and
+`made: bevel` selects them alone (DECISIONS, "A bevel belongs to its operand"). AF-253 is the open part.
 
 ```
 let red: Material = material(base_colour: (0.8, 0.02, 0.02))
@@ -4203,7 +4243,7 @@ its own, for example `faces from bevel` or a named bevel.
 **Kind:** wrong geometry, silent · found with AF-136 (2026-12-28) · measured in Rust; the
 reference gave the same height on the gearbox
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28)** in both kernels, with AF-80, which has the details.
 
 ```
 d = shape {
@@ -4237,7 +4277,8 @@ apply the matrix to the result. This moves each golden that has such a scale.
 **Kind:** a surprising default, silent · found by the mechanism review of all 25 designs of
 `planetary_gearbox` (2026-12-28) · measured in Rust
 
-**STATUS — OPEN, untriaged.**
+**STATUS — REPORTED (2026-12-28).** `W-SEAT-TURN` names the turn and the two ways out. The default `up`
+stays, because it is on the wire of each frame that has no `up:`.
 
 ```
 d = shape {
@@ -4348,7 +4389,8 @@ value reads the name.
 
 **Kind:** Python evaluator, material slots only · (2026-12-28)
 
-**STATUS — OPEN.** Found with AF-200. Write `part q = p` ABOVE `part p = m()`. Python evaluates
+**STATUS — FIXED (2026-12-28).** `_eval_assembly_graph` uses the value that a statement above
+read already. Found with AF-200. Write `part q = p` ABOVE `part p = m()`. Python evaluates
 `p` for `q`, and `_eval_assembly_graph` evaluates it again for its own statement. So `p::a`
 and `q::a` get two `mid`s, and one when `p` is above. Rust shares in both orders. The colours
 are the same.
@@ -4362,9 +4404,72 @@ are the same.
 
 **Kind:** kernel divergence · (2026-12-28)
 
-**STATUS — OPEN.** Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
+**STATUS — FIXED (2026-12-28).** Rust writes `::` at each level, as Python does and as a joint
+id does. Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
 has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust writes
 `p::inner__foot`. No corpus asset has the form.
+
+---
+
+## AF-153 — `strut(box, 0.1)` ignored the thickness
+
+**Kind:** silent wrong output, both kernels · found by the generated test of AF-98 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28), ruled by Alex: "strut uses the thickness".** `strut(box, t)` and
+`strut(cyl, t)` are a profile and a thickness, and `thickness: t` is legal too. Another profile is
+`E-ARG`. A `connect(…) with` something that is no `strut` is `E-ARG` too; it built the default member.
+The leg struts of `cargo_crane` go from 0.08 to 0.10.
+
+A call as the profile, `strut(cyl(r, t))`, is `E-ARG` too (ruled the same day): it used `t` and dropped
+`r`. The same holds for a name of such a call.
+
+---
+
+## AF-210 — `linear(…) along path` built a straight row, and an unknown `dist:` built the default
+
+**Kind:** silent wrong model · found while the symmetry plan was measured again (2026-12-29) ·
+both checkers, both kernels
+
+**STATUS — FIXED** on `fix/silent-layout-words`, on top of the signature table of AF-98.
+
+| Spelling | What it did | Now |
+|---|---|---|
+| `linear(count: 5) of { cube(0.02) } along seam`, and `along (seam @ 0..1) of { … }` | Python: a straight row on X, and the path had no effect. Rust: the export stopped | `E-ARG`, and the message shows `map` with `align((path @ t))` |
+| `linear(count: 5) along seam of { cube(0.02) }` | Python: a part with no geometry | the same `E-ARG` |
+| `panel(dist: hex)`, `scatter(dist: banana)`, `fracture(dist: 3)` | the default distribution | `E-ARG`, with the legal words |
+| `scatter(yaw: banana)`, `linear(facing: banana)` | the default | `E-ARG`, with the legal words |
+
+`vocab.WORD_ARGS` holds the words, and `gen_signatures.py` writes the Rust twin. A "word" case
+tries an undefined word on every named argument of every head, in both languages.
+
+**The parser defect** behind the third spelling is fixed too. The operand of a clause has no
+clause and no `@` of its own (GRAMMAR_SPEC, `operand`). The reference parser read the operand of
+`along`, `from`, `with` and `of` with `parse_app`, so it gave the `of { … }` to `seam`. It now
+uses `parse_postfix`, as for `on`. No corpus file changes its tree. Three probes in
+`same_source_equiv` hold it.
+
+---
+
+## AF-211 — twelve named arguments accept a name that nothing defines
+
+**Kind:** silent argument · found with AF-210 (2026-12-29) · both checkers
+
+**STATUS — OPEN.** The "word" cases of AF-210 found them, and `UNSEEN` in
+`grammar_freeze/gen_signatures.py` lists them. None takes a word from a fixed set.
+
+- **`by: zzword`** on `grid`, `linear`, `ring`, `radial`, `map`, `place`, `scatter`. With a body,
+  the build says that the copy has no such port. A bare `ring(…, by: zzword)` has no body, and the
+  argument does nothing.
+- **`fuse(a, b, fillet: zzword)`**: the checker is silent, and the build stops. With `k: zzword`
+  the Python build is silent too. `weld` refuses both.
+- **`texture(…, colours: zzword)`**: the checker is silent, and the build stops.
+- **`double_sided(front: zzword)`**: both are silent. The names are the author's, so this one may
+  be correct.
+
+**Proposed fix.** Resolve each value as an expression. For `by:`, look for the port in the ports
+of the stamped shape, and refuse `by:` on a layout with no body.
+
+---
 
 ## AF-120 — the GLB holds one mesh for each copy of a stamped unit
 
@@ -4842,3 +4947,195 @@ text below is the state before the fix. Both files were valid, and no review rul
 
 **Proposed rule.** A range that runs down to 0, `spread: (a, 0)`, is almost always the old spelling. The
 checker can steer to `spread: a`.
+
+## AF-252 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
+
+**Kind:** wrong geometry, small and silent · the value layer, both kernels · found with AF-137
+(2026-12-28)
+
+**STATUS — FIXED for the swept tube (2026-12-28).** The tube chart keeps `n̂`, makes `û` orthogonal to it
+and takes `v̂ = n̂ × û`. `orbital_ring`, `inner_track_ring` and `sweep_tube_probe` moved, and one wire golden.
+A LOFT chart keeps its two coordinate directions, which are not orthogonal on purpose (ruled), so
+`banked_racetrack` and `console` keep their lean, and `keeps_lengths` keeps its limit.
+
+```
+t = shape {
+  let h: Surface = tubular on (sweep(disc(0.2)) along circle(1))
+  part p = quad(0.05, 0.05) |> extrude(0.1) |> align(h @ (0.25, 0.5))
+}
+```
+
+The three axes of the frame are unit vectors, but `v̂·n̂` is 0.0654 and `û·n̂` is 0.0043. A frame of a
+sphere, of a cylinder or of a plane is exact. 0.0654 is `π/48`, half a step of the 48 steps of a
+circle: `v̂` is the chord of a facet, and `n̂` is the normal at its start. `align` then shears the part
+by 3.7°, so a box on a tube is not a box. In the corpus, `orbital_ring` (`pods`) and
+`inner_track_ring` (`guide_pads`) lean by 0.0654, `banked_racetrack` (`lights`) by 0.0436 and
+`console` (`indicator_row`) by 0.0161.
+
+The realizers allow for it: `keeps_lengths` does not read a lean below 0.1 as a scale.
+
+**Proposed fix.** Keep `n̂` and make the two tangents orthogonal to it, where the chart mints the
+frame. The matrices of the wire and the goldens of these four assets then move. The limit `LEAN` of
+`keeps_lengths` falls to a rounding error.
+
+---
+
+## AF-253 — "the chamfers around this face" has no short spelling
+
+**Kind:** gap in the language · found by a cold author in eval round r51 (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+`faces(p, made: bevel)` selects every chamfer of a part, and `normal:` keeps those within 33° of a
+direction. A chamfer of the top face is at 45° from `(0, 0, 1)`, so no single `normal:` selects the
+chamfers of one face. `anodized_valve_block` uses 16 `finish` lines: one for each side, each corner and
+each 30° of the mouth of the bore.
+
+**Proposed fix.** Let `faces(p, made: bevel)` take the face or the edges that the op cut, for example
+`made: bevel` with `on: top` or `of: ∂ top`. A bevel strip already knows its two flanks. The spelling
+needs a ruling and an eval round. A smaller step is a `within:` angle on `normal:`.
+
+---
+
+## AF-212 — `edge @ lo..hi` did not work in either kernel
+
+**Kind:** Rust refused it, Blender ignored it without a word · found with the CLI (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** Rust stopped with "`@` on this value is outside the flat-chart slice".
+Blender dropped the range and cut the whole edge. Both now cut the part, with a plain stop at an end
+inside the edge (op-sem §5). `bevel_cuts.rs` and `test_geo.py::test_bevel_cuts` hold the same cases.
+
+A range on another path (`sweep(…) along (rail @ 0.2..0.7)`) is now an error in both. Blender ignored it.
+
+## AF-213 — `corner:` and `taper:` of a bevel were accepted and ignored
+
+**Kind:** a silent ignore · found with the CLI (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** `corner:` and `taper:` are `E-ARG` on `bevel` and `round` (DECISIONS, "Nothing is
+ignored").
+
+---
+
+## AF-214 — `∂ (planar(…) on s)` takes the facets of a bore that face the same way
+
+**Kind:** a wrong selection in both kernels, silent · found with 200 random partial edges (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** `∂` of a `planar` selector takes the ONE face that the chart of the selector
+names: the outermost plane along the normal, in the own frame of the solid.
+
+```
+t = shape {
+  let b: Solid = cube((0.68, 0.4, 0.7)) ∖ cyl(0.1, 3)
+  part p = b |> bevel((∂ (planar(normal: (0, 0, 1)) on b)) ∩ (∂ (planar(normal: (0, -1, 0)) on b)), radius: 0.057)
+}
+```
+
+The chamfer is 0.0018 wide and not 0.057. `planar(normal: (0, -1, 0))` names one flat face, but `∂` of
+it reads every facet within 15° of that normal, and the wall of the bore has some. The selector then
+holds short edges of the rim of the bore, and the clamp follows the shortest one.
+
+**Proposed fix.** Let `∂` of a `planar` selector take the ONE face that the chart of the selector names,
+as `finish` does (`planarplane`).
+
+## AF-215 — Blender ends a round on an inner edge of a triangulated flat face
+
+**Kind:** the kernels differ, small · the reference is wrong · found with AF-214 (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+`(cube((0.35, 0.47, 0.7)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))) |> bevel(SEL, radius: 0.034, segments: 4)`
+on the top front edge. A boolean returns the top as triangles, and one inner edge meets the end of the
+bevel. Blender slides the arc along that inner edge, so its end leaves the plane of the side face. Rust ends the
+arc in that plane. `_bevel_limit` found the same cause for the width (AF-133).
+
+Measured on random cuts of a complete edge of a box with a square hole. The kernels differed on nine, and
+eight of them have an exact area. Rust has that area to 1e-7 in all eight. Blender is 1.0e-4 to 8.1e-4 too
+small. The ninth cut is wider than the wall to the hole (AF-216).
+
+**Proposed fix.** Give Blender a flat face with no inner edge at the ends of the cut.
+
+## AF-216 — a cut that is wider than the wall to a hole folds the face
+
+**Kind:** wrong geometry in both kernels · found with AF-215 (2026-12-28)
+
+**STATUS — OPEN, but no longer silent (2026-12-28).** The review of both kernels gives `W-CUT-WIDE`, with the
+largest width that fits. The cut itself did not change.
+
+`(cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))) |> round(SEL, radius: 0.114)` on a bottom
+edge. The hole starts 0.099 from the edge, so the new edge of the bottom face crosses it. The clamp reads each
+outline alone, and an edge of one outline does not get shorter here, so nothing limits the width. The two
+kernels then differ by 0.9 % in area. `bevel.rs` finds the crossing (`boundary_is_simple`) and keeps the old
+triangles.
+
+**Proposed fix.** Limit the width by the distance between two outlines of one face, or cut the hole wall.
+
+## AF-218 — `bevel(group([e1, e2]), radius: r)` passed the checker and did not build
+
+**Kind:** capability gap, an error with no remedy · found by two of four authors in eval round r54 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** Op-sem §5 permits `Path | Group(Path)` as the selector, and the checker takes it.
+Both evaluators took only one `Edges` value, and tried to read the group as a number. Two tests of the fix found
+two more defects: ranges of one edge that overlap or touch gave no cut, and two close ranges gave different
+solids in the two kernels. `bevel_cuts.rs` and `test_geo.py::test_bevel_cuts` hold the volumes.
+
+A plain chamfer has the defect too. `(cube((0.62, 0.5, 0.42)) ∖ cyl(0.15, 0.63)) |> bevel(0.018)` has 24 corner points
+on its faces, and Blender puts 8 of them up to 0.0025 from the exact place. The exact volume of
+`made_faces_probe::block` is 0.35019976. The port has 0.35019977 and Blender 0.35025652. `mesh_equiv.py` names the two
+parts, and `bevel_cuts.rs` holds the exact values.
+
+---
+
+## AF-219 — a second selective cut at the same corner did nothing, silent
+
+**Kind:** silent no-op in both kernels · found with AF-218 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28): it speaks.** In `post |> bevel(e, radius: 0.05) |> round(f, radius: 0.03)`, with `e`
+and `f` two edges of `post` that meet at a corner, the first cut makes `f` shorter. The second cut looks for the
+whole `f`, does not find it, and cuts nothing. The review of both kernels now gives `W-CUT-MISS` with the count of
+the edges. No corpus asset has it. An edge that follows its solid through an earlier cut is a feature that nobody
+asked for yet.
+
+---
+
+## AF-217 — a turn after a selective bevel removed the bevel, or moved it to another edge
+
+**Kind:** wrong geometry in both kernels, silent · found with AF-214 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).**
+
+`post |> bevel(e, radius: 0.06) |> rotz(0.7)` had no bevel at all, and after `rotx(pi / 2)` another edge had
+it. Both kernels found the selected edge on the TURNED solid, and compared its faces with the normal that the
+author wrote for the solid before the turn. The same occurred for `edges(s, direction: …)`. The filter now
+goes through the pose with the solid. No corpus asset changed: each one only moves after such a bevel.
+`edge_selectors.rs` and `test_geo.py::test_edge_selectors` hold the volume that each cut removes.
+
+---
+
+## AF-250 — a rounded rim bulged at each corner whose third edge stays sharp (Rust only)
+
+**Kind:** wrong geometry, small and silent · found with AF-218 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** In `s |> round(∂ top, radius: r)` two rounded edges meet at a corner, and the
+vertical edge stays sharp. The two arcs must meet in a mitre, so the profile at the corner is an arc stretched by
+`1 / sin(θ/2)`. The port put a circular arc there. A box of 1 × 0.2 × 0.2 with r 0.05 had a volume of 0.0387648, and
+the exact value is 0.0386475, which Blender has. The port now takes the arc of each edge and moves each point along
+the edge to the plane of the corner (`bevel.rs::mitre_point`). `bevel_cuts.rs` holds the exact volume of a box, a
+wedge and a prism. 14 corpus assets move, 12 of them by less than 2e-5 of their size.
+
+The corner where ALL the edges are round now has the count and almost the places of the facets of Blender
+(`bevel.rs::emit_blocks`, TECH_DEBT). Ten pins of `mesh_equiv.py` went.
+
+---
+
+## AF-251 — Blender rounds an edge that is not at 90° with a curve that is not an arc
+
+**Kind:** wrong geometry in the reference, small and silent · found with AF-250 (2026-12-28)
+
+**STATUS — OPEN, untriaged.** `extrude(polygon([(0, 0), (1, 0), (0.2, 0.5)]), 0.3)` with its three vertical edges
+rounded by 0.04 has angles of 68°, 32° and 80°. The arc that is tangent to both faces 0.04 from the edge, in 4 steps,
+gives a volume of 0.0746740. The port has that value. Blender has 0.0747249. `bmesh.ops.bevel` stretches a quarter
+circle into the angle, so its curve is a piece of an ellipse. The spec says "an exact arc", so the port is right.
+
+**Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
+the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
+the arc at 90° only.

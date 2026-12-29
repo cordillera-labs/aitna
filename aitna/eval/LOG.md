@@ -23,6 +23,24 @@ Failing codes: `E-CAP`×2
 | stepping_stone_path | static | ✅ | — |
 | workshop_fuel_locker | static | ✅ | — |
 
+## Round `r54` — 4/4 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| desk_drawer_front | animated | ✅ | — |
+| glass_paperweight | static | ✅ | — |
+| porch_post | static | ✅ | — |
+| timber_trestle | static | ✅ | — |
+
+## Round `r51` — 4/4 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| anodized_valve_block | static | ✅ | — |
+| gilded_keepsake_box | static | ✅ | — |
+| granite_brass_pedestal | static | ✅ | — |
+| worn_ammo_box | static | ✅ | — |
+
 ## Round `r50` — 1/1 valid (100%)
 
 | asset | category | valid | errors |
