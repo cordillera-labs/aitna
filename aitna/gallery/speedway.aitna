@@ -1687,12 +1687,12 @@ fn pits_car_no(i: index): index = mod(i * 37 + 11, 89) + 10
 
 # ── Smooth solids with few triangles ──────────────────────────────────────────────────────────
 # A hull that holds one CURVE takes smooth normals where two facets turn by less than 28 degrees.
-# So a hull of rings with 19 sides shades like a round body, at 1/10 of the triangles of a `disc`.
+# So a hull of rings with 15 sides shades like a round body, at 1/10 of the triangles of a `disc`.
 # The curve is short, and it lies inside the rings at the height `mark`.
 # COST. A ring is a line, because a line is cheaper to read than a region. A piece takes ONE `align`,
 # because each transform costs time again for each copy.
 fn pits_smooth(rings: Group, mark: distance): Solid = hull([rings, catmull([(0, 0, mark), (0.004, 0, mark + 0.004)])])
-fn pits_hoop(x: distance, z: distance, r: distance): Path = polyline([(x + 1 * r, 0 * r, z), (x + 0.9458 * r, 0.3247 * r, z), (x + 0.7891 * r, 0.6142 * r, z), (x + 0.5469 * r, 0.8372 * r, z), (x + 0.2455 * r, 0.9694 * r, z), (x + -0.0826 * r, 0.9966 * r, z), (x + -0.4017 * r, 0.9158 * r, z), (x + -0.6773 * r, 0.7357 * r, z), (x + -0.8795 * r, 0.4759 * r, z), (x + -0.9864 * r, 0.1646 * r, z), (x + -0.9864 * r, -0.1646 * r, z), (x + -0.8795 * r, -0.4759 * r, z), (x + -0.6773 * r, -0.7357 * r, z), (x + -0.4017 * r, -0.9158 * r, z), (x + -0.0826 * r, -0.9966 * r, z), (x + 0.2455 * r, -0.9694 * r, z), (x + 0.5469 * r, -0.8372 * r, z), (x + 0.7891 * r, -0.6142 * r, z), (x + 0.9458 * r, -0.3247 * r, z)])
+fn pits_hoop(x: distance, z: distance, r: distance): Path = polyline([(x + 1 * r, 0 * r, z), (x + 0.9135 * r, 0.4067 * r, z), (x + 0.6691 * r, 0.7431 * r, z), (x + 0.309 * r, 0.9511 * r, z), (x + -0.1045 * r, 0.9945 * r, z), (x + -0.5 * r, 0.866 * r, z), (x + -0.809 * r, 0.5878 * r, z), (x + -0.9781 * r, 0.2079 * r, z), (x + -0.9781 * r, -0.2079 * r, z), (x + -0.809 * r, -0.5878 * r, z), (x + -0.5 * r, -0.866 * r, z), (x + -0.1045 * r, -0.9945 * r, z), (x + 0.309 * r, -0.9511 * r, z), (x + 0.6691 * r, -0.7431 * r, z), (x + 0.9135 * r, -0.4067 * r, z)])
 # an oval: two half rings of radius r, each one `out` from the middle along y
 fn pits_oval(z: distance, r: distance, out: distance): Path = polyline([(1 * r, out + 0 * r, z), (0.866 * r, out + 0.5 * r, z), (0.5 * r, out + 0.866 * r, z), (0 * r, out + 1 * r, z), (-0.5 * r, out + 0.866 * r, z), (-0.866 * r, out + 0.5 * r, z), (-1 * r, out + 0 * r, z), (-1 * r, -out + 0 * r, z), (-0.866 * r, -out - 0.5 * r, z), (-0.5 * r, -out - 0.866 * r, z), (0 * r, -out - 1 * r, z), (0.5 * r, -out - 0.866 * r, z), (0.866 * r, -out - 0.5 * r, z), (1 * r, -out + 0 * r, z)])
 # a smooth sleeve with open ends, for a limb whose ends are inside other parts
@@ -1717,13 +1717,13 @@ let pits_pad_knee: Solid = pits_smooth(group([pits_hoop(0.03, -0.075, 0.036), pi
 let pits_cuff: Solid = pits_smooth(group([pits_hoop(0, 0.35, 0.062), pits_hoop(0, 0.362, 0.069), pits_hoop(0, 0.4, 0.069), pits_hoop(0, 0.412, 0.062)]), 0.38)
 let pits_belt: Solid = hull([pits_oval(0.08, 0.119, 0.066), pits_oval(0.122, 0.119, 0.066)])
 let pits_collar: Solid = pits_b(0.004, 0, 0.52, 0.11, 0.11, 0.075)
-let pits_radio: Solid = pits_soft(-0.13, -0.095, 0.035, 0.05, 0.065, 0.15, 0.014)
+let pits_radio: Solid = hull([(-0.135, -0.122, 0.03), (-0.12, -0.122, 0.03), (-0.108, -0.11, 0.03), (-0.108, -0.08, 0.03), (-0.12, -0.068, 0.03), (-0.135, -0.068, 0.03), (-0.147, -0.08, 0.03), (-0.147, -0.11, 0.03), (-0.143, -0.13, 0.042), (-0.112, -0.13, 0.042), (-0.1, -0.118, 0.042), (-0.1, -0.072, 0.042), (-0.112, -0.06, 0.042), (-0.143, -0.06, 0.042), (-0.155, -0.072, 0.042), (-0.155, -0.118, 0.042), (-0.143, -0.13, 0.175), (-0.112, -0.13, 0.175), (-0.1, -0.118, 0.175), (-0.1, -0.072, 0.175), (-0.112, -0.06, 0.175), (-0.143, -0.06, 0.175), (-0.155, -0.072, 0.175), (-0.155, -0.118, 0.175), (-0.135, -0.122, 0.19), (-0.12, -0.122, 0.19), (-0.108, -0.11, 0.19), (-0.108, -0.08, 0.19), (-0.12, -0.068, 0.19), (-0.135, -0.068, 0.19), (-0.147, -0.08, 0.19), (-0.147, -0.11, 0.19)])
 let pits_patch: Solid = box((0.1, 0.045, 0.335), (0.132, 0.125, 0.375))
 let pits_glove: Solid = hull([(0.057, 0, 0.2), (0.0403, 0.0403, 0.2), (0, 0.057, 0.2), (-0.0403, 0.0403, 0.2), (-0.057, 0, 0.2), (-0.0403, -0.0403, 0.2), (0, -0.057, 0.2), (0.0403, -0.0403, 0.2),
   (0.046, 0, 0.33), (0.0325, 0.0325, 0.33), (0, 0.046, 0.33), (-0.0325, 0.0325, 0.33), (-0.046, 0, 0.33), (-0.0325, -0.0325, 0.33), (0, -0.046, 0.33), (0.0325, -0.0325, 0.33), (0.02, 0, 0.352), (-0.02, 0, 0.352), (0, 0.02, 0.352), (0, -0.02, 0.352)])
 fn pits_foot(z: distance, heel: distance, toe: distance, half: distance): Path = polyline([(toe + 0 * half, -1 * half, z), (toe + 0.4339 * half, -0.901 * half, z), (toe + 0.7818 * half, -0.6235 * half, z), (toe + 0.9749 * half, -0.2225 * half, z), (toe + 0.9749 * half, 0.2225 * half, z), (toe + 0.7818 * half, 0.6235 * half, z), (toe + 0.4339 * half, 0.901 * half, z), (toe + 0 * half, 1 * half, z), (heel + 0 * half, 0.86 * half, z), (heel + -0.5878 * half, 0.6958 * half, z), (heel + -0.9511 * half, 0.2658 * half, z), (heel + -0.9511 * half, -0.2658 * half, z), (heel + -0.5878 * half, -0.6958 * half, z), (heel + 0 * half, -0.86 * half, z)])
-let pits_shoe: Group = group([pits_smooth(group([pits_foot(-0.068, -0.052, 0.13, 0.05), pits_foot(-0.046, -0.05, 0.133, 0.056), pits_foot(-0.0234, -0.0449, 0.1206, 0.0534), pits_foot(-0.0036, -0.0404, 0.101, 0.0456), pits_foot(0.0112, -0.037, 0.083, 0.033), pits_foot(0.0186, -0.0353, 0.073, 0.0174)]), -0.03),
-  pits_smooth(group([pits_hoop(-0.012, -0.045, 0.05), pits_hoop(-0.004, -0.01, 0.068), pits_hoop(0, 0.04, 0.076), pits_hoop(0, 0.105, 0.078), pits_hoop(0, 0.12, 0.07)]), 0.02)])
+let pits_shoe: Group = group([pits_smooth(group([pits_foot(-0.068, -0.052, 0.13, 0.051), pits_foot(-0.0402, -0.0487, 0.1314, 0.0558), pits_foot(-0.0054, -0.0408, 0.103, 0.0466), pits_foot(0.0143, -0.0363, 0.0789, 0.0283)]), -0.03),
+  pits_smooth(group([pits_hoop(-0.008, -0.03, 0.06), pits_hoop(0, 0.04, 0.076), pits_hoop(0, 0.105, 0.078), pits_hoop(0, 0.12, 0.07)]), 0.05)])
 let pits_sole: Solid = hull([pits_foot(-0.09, -0.055, 0.136, 0.054), pits_foot(-0.064, -0.056, 0.139, 0.058)])
 # a stripe down both sides of a leg: a thin band that follows the round of the leg
 fn pits_band(z: distance, r: distance, k: index): Path = polyline([(r * cos((k + 0.5) * pi + -0.26), r * sin((k + 0.5) * pi + -0.26), z), (r * cos((k + 0.5) * pi + -0.13), r * sin((k + 0.5) * pi + -0.13), z), (r * cos((k + 0.5) * pi + 0), r * sin((k + 0.5) * pi + 0), z), (r * cos((k + 0.5) * pi + 0.13), r * sin((k + 0.5) * pi + 0.13), z), (r * cos((k + 0.5) * pi + 0.26), r * sin((k + 0.5) * pi + 0.26), z)])
@@ -2235,7 +2235,7 @@ speedway = shape {
   fn lane(low: distance, high: distance): Surface = loft(rail(high, high, 0, finish_half), rail(low, low, 0, finish_half))
   fn hump(q: ratio, middle_q: ratio, reach: ratio): ratio = ease(1 - abs(q - middle_q) / reach)
   fn tone_at(q: ratio): ratio = 0.78 - 0.78 * hump(q, 25%, 20%) - 0.62 * hump(q, 60%, 19%) - 0.10 * hump(q, 43%, 9%) + 0.2 * ease((q - 82%) / 16%)
-  let strips: count = 80
+  let strips: count = 62
   let road_low: distance = 0.15
   let road_high: distance = w - 1.55
   fn strip_out(i: index): distance = road_low + (road_high - road_low) * i / strips
@@ -2476,11 +2476,16 @@ speedway = shape {
   # The wood at the edge of the land: rows of single trees, small in front and tall behind, with
   # gaps. A tree is a crown of seven or eleven sides, and the edge of the wood wanders in and out.
   let crowns: count = floor(line_length(w + 300) / 7.5)
-  fn wood_tree(i: index): Surface = {
+  # rows 2 and 3 show only their tops, so their crowns have five sides and three rings
+  fn low_ring(k: index, l: index, r: distance, z: distance): Path = polyline([rim(k, l, 0, r, z), rim(k, l, 2, r, z), rim(k, l, 4, r, z), rim(k, l, 6, r, z), rim(k, l, 9, r, z), rim(k, l, 0, r, z)])
+  fn back_crown(k: index, low: index): Group = group([
+    map(count: 1 - low) of { q: index -> far_crown(k) },
+    map(count: low) of { q: index -> loft([low_ring(k, 0, 0.4, 9.2), low_ring(k, 2, 3.1, 7.8), low_ring(k, 4, 3.8, 4.6)], ruled: true) }])
+  fn wood_tree(i: index): Group = {
     let walk: distance = mod(i, crowns) * line_length(w + 300) / crowns + 9 * hash(i, 81)
     let back: index = floor(i / crowns)
     let size: scale = 0.95 + 0.75 * hash(i, 82) * hash(i, 87) + 0.28 * back
-    result far_crown(mod(i, 13)) |> rotz(tau * hash(i, 86)) |> scale((size * (1.05 + 0.35 * hash(i, 83)), size * (1.05 + 0.35 * hash(i, 85)), size * (0.95 + 0.45 * hash(i, 84)))) |> move(spot(lap_at(walk, w + 300), w + 276 + 13 * back + 11 * hash(i, 88) + 9 * sin(tau * walk / 210) + 6 * sin(tau * walk / 67), -2.8))
+    result back_crown(mod(i, 13), min(1, floor(back / 2))) |> rotz(tau * hash(i, 86)) |> scale((size * (1.05 + 0.35 * hash(i, 83)), size * (1.05 + 0.35 * hash(i, 85)), size * (0.95 + 0.45 * hash(i, 84)))) |> move(spot(lap_at(walk, w + 300), w + 276 + 13 * back + 11 * hash(i, 88) + 9 * sin(tau * walk / 210) + 6 * sin(tau * walk / 67), -2.8))
   }
   part wood = map(count: 4 * crowns) of { i: index -> wood_tree(i) }
   finish wood with:[forest, leaf_b, forest]
@@ -2527,8 +2532,8 @@ speedway = shape {
     hull([(at_x, y - 6, z - 1), (at_x, y - 5.4, z - 1), (at_x, y - 6, z + 5), (at_x, y - 5.4, z + 5), (at_x + out * 10, y - 7.6, z - 1), (at_x + out * 10, y - 7, z - 1), (at_x + out * 10, y - 7.6, z + 0.7), (at_x + out * 10, y - 7, z + 0.7)]),
     hull([(at_x, y + 6, z - 1), (at_x, y + 5.4, z - 1), (at_x, y + 6, z + 5), (at_x, y + 5.4, z + 5), (at_x + out * 10, y + 7.6, z - 1), (at_x + out * 10, y + 7, z - 1), (at_x + out * 10, y + 7.6, z + 0.7), (at_x + out * 10, y + 7, z + 0.7)])])
   # A bank of earth over the tunnel: rounded ribs across it, from the mouth to a low round foot
-  fn bank_rib(x: distance, y: distance, z: distance, half: distance, high: distance): Path = catmull([(x, y - half - 7, z), (x, y - half - 4.2, z + 0.10 * high), (x, y - half - 1.4, z + 0.50 * high), (x, y - half * 0.62, z + 0.90 * high), (x, y, z + high), (x, y + half * 0.62, z + 0.90 * high), (x, y + half + 1.4, z + 0.50 * high), (x, y + half + 4.2, z + 0.10 * high), (x, y + half + 7, z)])
-  fn mound(at_x: distance, y: distance, z: distance, long: distance): Surface = loft([bank_rib(at_x, y, z, 5.6, 5.5), bank_rib(at_x + long * 0.18, y, z, 5.4, 5.2), bank_rib(at_x + long * 0.42, y, z, 4.6, 3.9), bank_rib(at_x + long * 0.68, y, z, 3.4, 1.8), bank_rib(at_x + long * 0.92, y, z, 2.0, 0.45), bank_rib(at_x + long * 1.18, y, z, 0.6, 0)])
+  fn bank_rib(x: distance, y: distance, z: distance, half: distance, high: distance): Path = catmull([(x, y - half - 6.5, z), (x, y - half - 1.5, z + 0.48 * high), (x, y, z + high), (x, y + half + 1.5, z + 0.48 * high), (x, y + half + 6.5, z)])
+  fn mound(at_x: distance, y: distance, z: distance, long: distance): Surface = loft([bank_rib(at_x, y, z, 5.6, 5.5), bank_rib(at_x + long * 0.3, y, z, 5.0, 4.6), bank_rib(at_x + long * 0.65, y, z, 3.4, 1.9), bank_rib(at_x + long * 1.15, y, z, 0.8, 0)])
   part tunnel_mouths = group([mouth(mouth_in, turn_r * 0.02, field_level, -1), mouth(mouth_out, 0, 0, 1)])
   part tunnel_dark = group([box((mouth_in + 0.3, turn_r * 0.02 - 3.9, field_level), (mouth_in + 0.45, turn_r * 0.02 + 3.9, field_level + 4.4)), box((mouth_out - 0.45, -3.9, 0), (mouth_out - 0.3, 3.9, 4.4))])
   part tunnel_mounds = group([mound(mouth_in + 0.46, turn_r * 0.02, field_level - 0.2, 24), mound(mouth_out - 0.46, 0, -0.2, -8)])
@@ -2589,12 +2594,19 @@ speedway = shape {
   fn bay_no(i: index): index = mod(i * 7919, car_bays * 7)
   fn parked(i: index): Vec3 = (-lot_half + 2.7 * (floor(bay_no(i) / 7) + 0.5) + 0.2 * hash(i, 131), row_y(mod(bay_no(i), 7)) + 0.5 * hash(i, 132) - 0.25, 0.10)
   fn van_ness(i: index): ratio = floor(hash(i, 133) + 38%)
-  part visitor_bodies = map(count: visitors) of { i: index -> group([body_low(0), cabin_top(van_ness(i))]) |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
+  # The three rows next to the stand have the full car. The four rows behind them, at 30 m and more
+  # from the people, have the same outline with fewer faces.
+  fn far_row(i: index): index = min(1, floor(mod(bay_no(i), 7) / 3))
+  fn far_body(tall: ratio): Solid = hull([(-0.86, -2.2, 0.35), (0.86, -2.2, 0.35), (-0.86, 2.2, 0.35), (0.86, 2.2, 0.35), (-0.92, -1.9, 0.72), (0.92, -1.9, 0.72), (-0.92, 1.9, 0.68), (0.92, 1.9, 0.68), (-0.8, -2.15, 0.95), (0.8, -2.15, 0.95), (-0.78, 1.9, 0.86), (0.78, 1.9, 0.86), (-0.85, 0.8, 0.98), (0.85, 0.8, 0.98)])
+  fn far_roof(tall: ratio): Solid = hull([(-0.62, -1.3 - 0.6 * tall, 1.36 + 0.42 * tall), (0.62, -1.3 - 0.6 * tall, 1.36 + 0.42 * tall), (-0.62, 0.1, 1.40 + 0.42 * tall), (0.62, 0.1, 1.40 + 0.42 * tall), (-0.66, -1.36 - 0.6 * tall, 1.30 + 0.42 * tall), (0.66, -1.36 - 0.6 * tall, 1.30 + 0.42 * tall), (-0.66, 0.2, 1.33 + 0.42 * tall), (0.66, 0.2, 1.33 + 0.42 * tall)])
+  fn far_wheels(y: distance): Solid = prism(8, 0.33, 1.78) |> roty(pi / 2) |> move((0, y, 0.33))
+  fn by_row(i: index, near_car: Group, far_car: Group): Group = group([map(count: 1 - far_row(i)) of { q: index -> near_car }, map(count: far_row(i)) of { q: index -> far_car }])
+  part visitor_bodies = map(count: visitors) of { i: index -> by_row(i, group([body_low(0), cabin_top(van_ness(i))]), group([far_body(0), far_roof(van_ness(i))])) |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
   part visitor_glass = map(count: visitors) of { i: index -> cabin_glass(van_ness(i)) |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
-  part visitor_wheels = map(count: visitors) of { i: index -> dark_parts() |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
-  part visitor_hubs = map(count: visitors) of { i: index -> group([side_disc(1.35, 0.325, 0.2, 0.9), side_disc(-1.35, 0.325, 0.2, 0.9)]) |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
-  part visitor_heads = map(count: visitors) of { i: index -> front_lamps() |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
-  part visitor_tails = map(count: visitors) of { i: index -> rear_lamps() |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
+  part visitor_wheels = map(count: visitors) of { i: index -> by_row(i, dark_parts(), group([far_wheels(1.35), far_wheels(-1.35)])) |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
+  part visitor_hubs = map(count: visitors) of { i: index -> map(count: 1 - far_row(i)) of { q: index -> group([side_disc(1.35, 0.325, 0.2, 0.9), side_disc(-1.35, 0.325, 0.2, 0.9)]) } |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
+  part visitor_heads = map(count: visitors) of { i: index -> map(count: 1 - far_row(i)) of { q: index -> front_lamps() } |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
+  part visitor_tails = map(count: visitors) of { i: index -> map(count: 1 - far_row(i)) of { q: index -> rear_lamps() } |> rotz(pi * floor(2 * hash(i, 134))) |> move(parked(i)) }
   finish visitor_bodies with:[paint_white, paint_silver, paint_black, paint_red, paint_grey, paint_white, paint_blue, paint_silver, paint_grey, paint_black, paint_sand]
   finish visitor_glass with:dark_glass
   finish visitor_wheels with:black

@@ -14,12 +14,13 @@ backlog, oldest entries last.
 
 `aitna/gallery/speedway.aitna` is the first environment, in its second form: textured road, wire
 fence, the stand as a building with 5,300 people, pits with crews, 46 race cars, woods and hills.
-It has no goldens, no test and no copy in the IDE examples: the look waits for the user. The first
+It has no goldens and no copy in the IDE examples. `rust/aitna-cli/tests/speedway.rs` measures each
+wheel against the road: the look waits for the user. The first
 form, for timing comparisons, is the file at commit 59f26045.
 
-Measured on a shared 4-core machine: 3.31 million triangles, 233 draws, 197 MB. The export took 21 to
-33 s with the CLI of 00f1333, while other work ran. The CLI of main is 4 to 9 times slower for an
-animated model. AF-210 to AF-230 file what the asset exposed. **AF-213** decides the road: step 1
+Measured on a shared 4-core machine: 3.01 million triangles, 233 draws, 178 MB. The export took 21 to
+26 s with the CLI of 00f1333, while other work ran. The CLI of main is 4 to 9 times slower for an
+animated model. AF-210 to AF-231 file what the asset exposed. **AF-213** decides the road: step 1
 after 0.2.0 and step 2 in 0.3 let patterns replace the embedded pictures. **AF-113** decides the size.
 
 In the browser editor, the first frame of the version before (5c561c85, 154 MB) came after 27 s with
