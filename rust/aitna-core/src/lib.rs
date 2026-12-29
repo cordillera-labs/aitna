@@ -31,6 +31,7 @@ pub mod anim;
 pub mod atlas;
 pub mod ast;
 pub mod bevel;
+pub mod branch;
 pub mod bridge;
 pub mod chart;
 pub mod checker;

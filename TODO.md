@@ -10,6 +10,32 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — `solar_concentrator` as a showcase (branch `feat/solar-concentrator-showcase`)
+
+The mirror field keeps its idea and its `drive`, and it is now a solar plant at 1:10 with 12
+params. `rust/aitna-cli/tests/solar_concentrator.rs` reflects the sun on each facet of the exported
+GLB and asks that the ray enters the receiver. AF-100 to AF-109 and AF-190 file what the asset exposed.
+With #83 the first frame in the browser takes 0.7 s, and the asset moves after 0.9 s (AF-101 and
+AF-190, both fixed). Open, for a ruling: AF-106 and AF-108. **AF-100** is the cheap one to fix
+first: `max(a, b, c)` drops `c` with no message.
+
+## 2026-12-28 — `iris_hatch` as a showcase asset (branch `feat/iris-hatch-showcase`)
+
+A powered iris on the mechanism library. `rust/aitna-cli/tests/iris_hatch.rs` measures the
+seal, the free hole, the pins in their slots and the blade clearance, and reviews random
+settings (`AITNA_IRIS_SETTINGS=200` for the long run). Open: AF-120, AF-122 to AF-129 and AF-180 to AF-183. **AF-123**
+decides the first frame of each asset that stamps a rigged unit: 1.0 s without the
+animation compiles, several seconds with them. Next: make the glass cover (`cover: 2`)
+the default. AF-121 kept it out, and that defect is fixed.
+
+## 2026-12-28 — the hexapod as a showcase (branch `feat/hexapod-showcase`)
+
+`aitna/eval/programs/hexapod.aitna` is rebuilt: solved leg kinematics, two library rams per
+leg, a moving track. `rust/aitna-cli/tests/hexapod.rs` measures the gait on the meshes. It
+exposed AF-110 to AF-118. #83 fixed AF-111, the slow first frame. AF-118 is half fixed. One
+open entry limits the asset: **AF-112**, an exported clip runs the track backwards in the last
+1/24 of the loop.
+
 ## 2026-12-28 — `hull` over any set of points (`feat/hull`)
 
 `hull` is in the Rust kernel, and it takes solids, flat regions, paths and points (AF-170,
@@ -37,7 +63,7 @@ give one result, in each kernel. It found sixteen sites that broke the law (AF-4
 AF-55). Fourteen are fixed: each kernel has one resolver from a name to its expression
 and scope (`Env::follow`, `Scope.follow`). What is left waits on a ruling: AF-49 (the
 default of a `param` that reads a `let`), AF-54 (the sort of a named `frame.normal` or
-port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is open too.
+port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is fixed.
 AF-56 to AF-60 came from the same session. AF-56 to AF-59 are fixed, with AF-38 (branch
 `fix/rust-kernel-defects`); AF-60, `at:center`, is open. AF-61 (`connect` of a
 moved FrameSet) came from the fix, and it needs a ruling.

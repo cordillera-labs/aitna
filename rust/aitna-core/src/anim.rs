@@ -53,7 +53,7 @@ pub const N_PHASES: usize = 17;
 /// which is what returns `None` and sends a caller here, and it has a Python
 /// twin there (`aitna/rigmath.py::DEFAULT_PERIOD`) — one number, stated once
 /// per language.
-pub use crate::rigmath::DEFAULT_PERIOD;
+pub use crate::rigmath::{KeyRate, DEFAULT_PERIOD, MAX_KEYS};
 
 // --------------------------------------------------------------------------- //
 //  the resolved channel                                                        //
@@ -594,9 +594,10 @@ fn material_drivers(body: &[Stmt]) -> BTreeSet<String> {
         })
         .collect();
     let mut out = BTreeSet::new();
+    let fns = crate::sem::fnmap(body);
     for st in body {
         if let StmtKind::Finish { material: Some(m), .. } = &st.kind {
-            for n in crate::sem::ref_closure(body, m) {
+            for n in crate::sem::ref_closure_thru_fns(body, m, &fns) {
                 if params.contains(&n) {
                     out.insert(n);
                 }
@@ -909,6 +910,8 @@ pub struct PhaseArgs<'a> {
 #[derive(Default)]
 pub struct PhaseMemo {
     rests: HashMap<(String, u64), HashMap<String, f64>>,
+    /// The signature ([`crate::branch`]) of the evaluation behind each of `rests`.
+    branches: HashMap<(String, u64), u64>,
     /// The channels that need a compile for each value.
     alone: BTreeSet<String>,
 }
@@ -916,33 +919,74 @@ pub struct PhaseMemo {
 impl PhaseMemo {
     /// Make sure that the memo holds the rests at each value of `curve`.
     fn fill(&mut self, a: &PhaseArgs<'_>, channel: &str, curve: &[f64]) -> Result<(), String> {
-        while self.step(a, channel, curve)? {}
+        while self.step(a, channel, curve, false)? {}
+        Ok(())
+    }
+
+    /// [`PhaseMemo::fill`], and the signatures too. A record switches the memo of the
+    /// `fn` calls off, so only the search for the jumps asks for it.
+    fn fill_signed(&mut self, a: &PhaseArgs<'_>, channel: &str, curve: &[f64]) -> Result<(), String> {
+        while self.step(a, channel, curve, true)? {}
         Ok(())
     }
 
     /// Run at most ONE compile toward [`PhaseMemo::fill`]. `false` when the memo
     /// holds each value of `curve`.
-    fn step(&mut self, a: &PhaseArgs<'_>, channel: &str, curve: &[f64]) -> Result<bool, String> {
+    fn step(
+        &mut self,
+        a: &PhaseArgs<'_>,
+        channel: &str,
+        curve: &[f64],
+        signed: bool,
+    ) -> Result<bool, String> {
         let mut seen = BTreeSet::new();
         let new: Vec<f64> = curve
             .iter()
             .copied()
-            .filter(|v| seen.insert(v.to_bits()) && !self.rests.contains_key(&(channel.to_string(), v.to_bits())))
+            .filter(|v| {
+                let key = (channel.to_string(), v.to_bits());
+                let held = if signed { self.branches.contains_key(&key) } else { self.rests.contains_key(&key) };
+                seen.insert(v.to_bits()) && !held
+            })
             .collect();
         if new.is_empty() {
             return Ok(false);
         }
         // A channel that needs a compile for each value is not asked twice.
         let n = if self.alone.contains(channel) { 1 } else { new.len() };
-        let values: Vec<_> = new[..n].iter().map(|v| crate::exactnum::Num::from(*v)).collect();
-        let rests = crate::compile::joint_rests_begin(
-            a.shape, a.body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver, channel, &values,
-        )?;
-        if rests.len() < n {
-            self.alone.insert(channel.to_string());
+        let compile = |values: &[f64]| {
+            let values: Vec<_> = values.iter().map(|v| crate::exactnum::Num::from(*v)).collect();
+            crate::compile::joint_rests_begin(
+                a.shape, a.body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver, channel, &values,
+            )
+        };
+        if !signed {
+            let rests = compile(&new[..n])?;
+            if rests.len() < n {
+                self.alone.insert(channel.to_string());
+            }
+            for (v, r) in new.iter().zip(rests) {
+                self.rests.insert((channel.to_string(), v.to_bits()), r);
+            }
+            return Ok(true);
         }
-        for (v, r) in new.iter().zip(rests) {
-            self.rests.insert((channel.to_string(), v.to_bits()), r);
+        // The first value goes in twice. The compile itself reads it, with many notes
+        // that are not of the DOFs, so its signature must come from a lane too.
+        let lanes = if self.alone.contains(channel) { 0 } else { n };
+        let values: Vec<f64> = std::iter::once(new[0]).chain(new[..lanes].iter().copied()).collect();
+        let (rests, branches) = crate::branch::record(lanes, || compile(&values));
+        let mut rests = rests?;
+        let took = if rests.len() > 1 {
+            rests.remove(0);
+            0
+        } else {
+            self.alone.insert(channel.to_string());
+            lanes
+        };
+        for ((v, r), b) in new.iter().zip(rests).zip(&branches[took..]) {
+            let key = (channel.to_string(), v.to_bits());
+            self.branches.insert(key.clone(), *b);
+            self.rests.insert(key, r);
         }
         Ok(true)
     }
@@ -950,6 +994,11 @@ impl PhaseMemo {
     /// The rests at one value of a curve that [`PhaseMemo::fill`] took.
     fn rests(&self, channel: &str, value: f64) -> &HashMap<String, f64> {
         &self.rests[&(channel.to_string(), value.to_bits())]
+    }
+
+    /// The signature at one value of a curve that [`PhaseMemo::fill_signed`] took.
+    fn branch(&self, channel: &str, value: f64) -> u64 {
+        self.branches[&(channel.to_string(), value.to_bits())]
     }
 }
 
@@ -966,9 +1015,11 @@ pub struct Motion {
 impl Motion {
     /// `ir` is the compile with `a.params`. `samples` is the size of a track and
     /// `keys` the size of the clip.
-    pub fn new(a: &PhaseArgs<'_>, ir: &AssetIR, samples: usize, keys: usize) -> Motion {
+    pub fn new(a: &PhaseArgs<'_>, ir: &AssetIR, samples: usize, keys: KeyRate) -> Motion {
         let channels = resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir);
-        let t = clip_loop(&channels, None);
+        let timed = timed_channels(&channels, None);
+        let t = loop_secs(&timed);
+        let n = ClipSpan::of(&timed).keys(keys);
         let mut todo = Vec::new();
         for c in &channels {
             // A coupled channel that feeds a material stands in the list twice.
@@ -980,7 +1031,9 @@ impl Motion {
                 values.extend(track_values(c, samples).1);
             }
             if c.bucket == Bucket::Coupled {
-                values.extend(sample_channel_closed(c, channel_cycles(c.period, t), keys.max(1)));
+                let cycles = channel_cycles(c.period, t);
+                values.extend(sample_channel_closed(c, cycles, n));
+                values.push(channel_at(c, cycles, Moment::end(1.0)).0);
             }
             if !values.is_empty() {
                 todo.push((c.name.clone(), values));
@@ -993,7 +1046,7 @@ impl Motion {
     pub fn step(&mut self, a: &PhaseArgs<'_>) -> Result<bool, String> {
         let _t = crate::timings::span(crate::timings::Stage::Animate);
         while let Some((name, values)) = self.todo.last() {
-            if self.memo.step(a, name, values)? {
+            if self.memo.step(a, name, values, false)? {
                 return Ok(true);
             }
             self.todo.pop();
@@ -1002,14 +1055,16 @@ impl Motion {
     }
 }
 
-/// The loop of the channels that move a node, or of those of one clip.
-fn clip_loop(channels: &[Channel], members: Option<&BTreeSet<String>>) -> Option<f64> {
-    let timed: Vec<&Channel> = channels
+/// The channels that move a node, or those of one clip.
+fn timed_channels<'c>(
+    channels: &'c [Channel],
+    members: Option<&BTreeSet<String>>,
+) -> Vec<&'c Channel> {
+    channels
         .iter()
         .filter(|c| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled))
         .filter(|c| members.is_none_or(|m| m.contains(&c.name)))
-        .collect();
-    loop_secs(&timed)
+        .collect()
 }
 
 /// The domain of a channel's track, and the `samples` driver values over it.
@@ -1196,6 +1251,21 @@ pub struct ChannelTracks {
     pub rig_key: String,
     pub samples: usize,
     pub channels: BTreeMap<String, ChannelTrack>,
+    /// The clip that an export of the asset holds: with [`ClipSpan::keys`] an
+    /// editor states the key count before it exports. `None` for a design that
+    /// moves no joint. The service has no such field, so the envelope of the
+    /// browser adds it ([`ChannelTracks::browser_json`]).
+    #[serde(skip)]
+    pub clip: Option<ClipSpan>,
+}
+
+impl ChannelTracks {
+    /// The envelope of the service, and `clip`.
+    pub fn browser_json(&self) -> Result<serde_json::Value, serde_json::Error> {
+        let mut v = serde_json::to_value(self)?;
+        v["clip"] = serde_json::to_value(self.clip)?;
+        Ok(v)
+    }
 }
 
 /// Sample every COUPLED channel's driven joints across the channel's domain —
@@ -1293,7 +1363,7 @@ pub fn channel_tracks_shared(
         }
         out.insert(c.name.clone(), ChannelTrack { domain, values, joints });
     }
-    Ok(ChannelTracks { rig_key, samples, channels: out })
+    Ok(ChannelTracks { rig_key, samples, channels: out, clip: loop_span(&channels) })
 }
 
 /// `service.py::channel_tracks`'s cache key, byte for byte: the sha256 of a
@@ -1374,15 +1444,59 @@ fn synth_clips(
 //  the glTF clip                                                               //
 // --------------------------------------------------------------------------- //
 
-/// Keyframes per animated property, per cycle of the shared loop. 24 is the
-/// Python export path's own `--frames` default.
+/// The keys of a PREVIEW clip: the live view of an editor bakes one for each edit
+/// and plays the channel tracks, so it pays for this count whatever the length.
 ///
-/// The clip emits `DEFAULT_KEYS + 1` keys: the extra one closes the seam at
-/// `t = duration`, where the phase has advanced a WHOLE number of cycles and the
-/// value equals key 0 again. A player then loops `0 → duration` with no jump.
-/// The `i / n` law still holds — the wrap key is the loop point, not an
-/// off-by-one.
-pub const DEFAULT_KEYS: usize = 24;
+/// An export takes [`KeyRate`], whose default follows the length of the clip. In
+/// both cases the clip emits ONE key more: it closes the seam at `t = duration`,
+/// where the phase has advanced a WHOLE number of cycles and the value equals key 0
+/// again. A player then loops `0 → duration` with no jump.
+pub const PREVIEW_KEYS: KeyRate = KeyRate::Preview;
+
+/// The length and the key grid of one clip, and the count that `rate` gives it.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct ClipSpan {
+    pub duration: f64,
+    pub grid: usize,
+}
+
+impl ClipSpan {
+    /// The clip of `channels` on their shared loop.
+    fn of(channels: &[&Channel]) -> ClipSpan {
+        let t = loop_secs(channels);
+        let cycles = channels
+            .iter()
+            .map(|c| (channel_cycles(c.period, t), c.meta.mode.as_deref() == Some("pingpong")));
+        ClipSpan { duration: clip_duration(t), grid: rigmath::key_grid(cycles) }
+    }
+
+    pub fn keys(&self, rate: KeyRate) -> usize {
+        rigmath::clip_keys(rate, self.duration, self.grid)
+    }
+
+    /// The advisory of a clip that is too long for its rate.
+    fn limited(&self, name: &str, rate: KeyRate) -> Option<Advisory> {
+        let KeyRate::PerSecond(r) = rate else { return None };
+        (self.duration * r > MAX_KEYS as f64 + 1e-6).then(|| Advisory {
+            code: "W-ANIM-KEYS".into(),
+            channel: name.into(),
+            message: format!(
+                "clip '{name}' of {} s would get {:.0} keys at {r} per second; it has the \
+                 limit of {MAX_KEYS}, {:.1} per second",
+                self.duration,
+                self.duration * r,
+                MAX_KEYS as f64 / self.duration
+            ),
+        })
+    }
+}
+
+/// The span of the whole-asset loop, or `None` when no channel moves a joint: what
+/// an editor needs to state a key count before the export.
+fn loop_span(channels: &[Channel]) -> Option<ClipSpan> {
+    let rig = timed_channels(channels, None);
+    (!rig.is_empty()).then(|| ClipSpan::of(&rig))
+}
 
 /// One joint's animated node properties. A property this joint never moves is
 /// `None` — a hinge rotates about a fixed pivot, a slide translates without
@@ -1425,6 +1539,8 @@ pub struct GltfClip {
     /// [`GltfClip::advisories`].
     pub material: Vec<String>,
     pub geom: Vec<String>,
+    /// `W-ANIM-KEYS`: this clip has fewer keys than its rate asks for.
+    pub limited: Option<Advisory>,
 }
 
 impl GltfClip {
@@ -1531,7 +1647,7 @@ pub fn bake_clip(
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
     ir: &AssetIR,
-    keys: usize,
+    keys: KeyRate,
 ) -> Result<GltfClip, String> {
     let a = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
     bake_clip_shared(&a, ir, keys, &mut PhaseMemo::default())
@@ -1542,7 +1658,7 @@ pub fn bake_clip(
 pub fn bake_clip_shared(
     a: &PhaseArgs<'_>,
     ir: &AssetIR,
-    keys: usize,
+    keys: KeyRate,
     memo: &mut PhaseMemo,
 ) -> Result<GltfClip, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
@@ -1582,7 +1698,7 @@ pub fn bake_named_clips(
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
     ir: &AssetIR,
-    keys: usize,
+    keys: KeyRate,
     specs: &[(String, Vec<String>)],
 ) -> Result<(Vec<GltfClip>, Vec<String>), String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
@@ -1736,6 +1852,269 @@ fn clip_ctx(
     }
 }
 
+// --------------------------------------------------------------------------- //
+//  the TIMELINE of a clip: its keys, and two keys at each jump                 //
+// --------------------------------------------------------------------------- //
+
+/// One moment of a clip. `u` in `[0, 1]` is the share of its loop. At the moment
+/// where a channel starts its next cycle, `before` is the END of the old cycle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Moment {
+    u: f64,
+    before: bool,
+}
+
+impl Moment {
+    fn at(u: f64) -> Moment {
+        Moment { u, before: false }
+    }
+    fn end(u: f64) -> Moment {
+        Moment { u, before: true }
+    }
+}
+
+/// The value of `c` at a moment, and the signature of its `ease:`
+/// ([`crate::branch`]).
+fn channel_at(c: &Channel, cycles: i64, m: Moment) -> (f64, u64) {
+    let (v, notes) = crate::branch::record(0, || {
+        let ease = c.ease.as_ref().map(|e| {
+            let f: &dyn Fn(f64) -> f64 = &**e;
+            f
+        });
+        let phase = m.u * cycles as f64;
+        let whole = (phase - phase.round()).abs() < 1e-9;
+        if m.before && whole && rigmath::restarts(&c.meta) {
+            return rigmath::sweep_end(&c.meta, ease);
+        }
+        rigmath::sweep_value(&c.meta, if whole { phase.round() } else { phase }, ease)
+    });
+    (v, notes[0])
+}
+
+/// The node pose of the joint of each DOF that `c` drives, at one value of `c`.
+struct Poses<'a> {
+    by: HashMap<&'a str, &'a Joint>,
+    /// The sampled rail of each `travel` joint. [`rigmath::joint_local_trs`] samples it
+    /// at each call, and the search for the jumps makes thousands of calls.
+    rails: HashMap<&'a str, Vec<[f64; 3]>>,
+}
+
+impl<'a> Poses<'a> {
+    fn of(joints: &'a [Joint]) -> Poses<'a> {
+        let rails = joints
+            .iter()
+            .filter(|j| j.kind == JointKind::Travel)
+            .filter_map(|j| Some((j.id.as_str(), crate::curve::sample_pieces(j.path_pieces.as_deref()?))))
+            .collect();
+        Poses { by: joints.iter().map(|j| (j.id.as_str(), j)).collect(), rails }
+    }
+
+    /// The pose for a COMPARISON of two DOFs of one joint.
+    fn trs(&self, joint: &str, dof: f64) -> Option<([f64; 3], rigmath::Quat)> {
+        let j = self.by.get(joint).copied()?;
+        let parent = j.parent.as_deref().and_then(|p| self.by.get(p).copied());
+        let Some((at, tangent)) =
+            self.rails.get(joint).and_then(|r| crate::pathmath::sample_polyline(r, dof))
+        else {
+            return Some(node_local_trs(j, dof, parent));
+        };
+        // the parent moves every point of the rail by one amount, so no comparison of
+        // two poses needs it
+        Some((at, rigmath::track_z_y(tangent)))
+    }
+
+    /// The angle in radians that the joint turns between two DOF values with no jump
+    /// between them. A quaternion cannot tell 350° from 10°, so a hinge gives its DOF.
+    fn turn(&self, joint: &str, a: f64, b: f64) -> f64 {
+        match self.by.get(joint).map(|j| &j.kind) {
+            Some(JointKind::Travel) => {
+                let (Some((_, p)), Some((_, q))) = (self.trs(joint, a), self.trs(joint, b)) else {
+                    return 0.0;
+                };
+                let dot = (0..4).map(|i| p[i] * q[i]).sum::<f64>().abs();
+                2.0 * libm::acos(dot.min(1.0))
+            }
+            Some(JointKind::Slide) | None => 0.0,
+            Some(_) => (a - b).abs(),
+        }
+    }
+
+    /// Does the frame of a `travel` joint turn more than [`MAX_TURN`] between two DOF
+    /// values? At neighbouring moments that is a corner of the rail, or the point where
+    /// the frame rolls over. A smaller corner is a facet of a sampled curve: a line
+    /// through it is nearer to the curve.
+    fn flips(&self, joint: &str, a: f64, b: f64) -> bool {
+        self.by.get(joint).is_some_and(|j| j.kind == JointKind::Travel)
+            && self.turn(joint, a, b) > MAX_TURN
+    }
+
+    /// Do two DOF values put the joint at two poses? A full turn does not. The bounds
+    /// (1e-7 of the length unit, 1e-6 rad) are above the rounding of an evaluation.
+    /// They judge neighbouring f64 moments, so no speed of a real motion reaches them.
+    fn differ(&self, joint: &str, a: f64, b: f64) -> bool {
+        let (Some((ta, qa)), Some((tb, qb))) = (self.trs(joint, a), self.trs(joint, b)) else {
+            return false;
+        };
+        let dot = |a: rigmath::Quat, b: rigmath::Quat| (0..4).map(|i| a[i] * b[i]).sum::<f64>();
+        // `|a - b|²` of unit quaternions is `2 - 2 dot`, exact near a dot of 1
+        let s = if dot(qa, qb) < 0.0 { -1.0 } else { 1.0 };
+        let turn: f64 = (0..4).map(|i| (qa[i] - s * qb[i]).powi(2)).sum();
+        (0..3).any(|i| (ta[i] - tb[i]).abs() > 1e-7) || turn > 2.5e-13
+    }
+}
+
+/// The most that a joint turns between two keys of a clip with a rate, 30°. A player
+/// turns the short way, so above 180° it turns backward, and well below that an eased
+/// turn is already wrong.
+const MAX_TURN: f64 = std::f64::consts::PI / 6.0;
+
+/// What [`find_jumps`] saw in one channel.
+#[derive(Default)]
+struct Jumps {
+    /// (before, after) each jump.
+    at: Vec<(Moment, Moment)>,
+    /// The largest turn between two keys with no jump between them, in radians.
+    turn: f64,
+}
+
+/// The moments of a clip of `n` keys where a joint of `c` JUMPS.
+///
+/// A jump can be in three places only. A `loop` starts its next cycle at `j / cycles`.
+/// A function inside the `ease:` or the DOF expression changes its branch
+/// ([`crate::branch`]). Or the frame of a rail turns at a point ([`Poses::flips`]). Where two neighbours show one of these, this cuts the
+/// stretch between them until its ends are neighbouring f64 numbers. A continuous
+/// motion has one pose there, whatever its speed, so it is never taken for a jump.
+fn find_jumps(
+    c: &Channel,
+    cycles: i64,
+    n: usize,
+    poses: &Poses<'_>,
+    args: &PhaseArgs<'_>,
+    memo: &mut PhaseMemo,
+) -> Result<Jumps, String> {
+    let coupled = c.bucket == Bucket::Coupled;
+    type Seen = (Moment, f64, [u64; 2]);
+    let look = |ms: &[Moment], memo: &mut PhaseMemo| -> Result<Vec<Seen>, String> {
+        let at: Vec<(f64, u64)> = ms.iter().map(|m| channel_at(c, cycles, *m)).collect();
+        if coupled {
+            memo.fill_signed(args, &c.name, &at.iter().map(|a| a.0).collect::<Vec<_>>())?;
+        }
+        Ok(ms
+            .iter()
+            .zip(at)
+            .map(|(m, (v, e))| (*m, v, [e, if coupled { memo.branch(&c.name, v) } else { 0 }]))
+            .collect())
+    };
+    let mut line: Vec<Moment> = (0..n).map(|i| Moment::at(i as f64 / n as f64)).collect();
+    line.push(Moment::end(1.0));
+    if rigmath::restarts(&c.meta) {
+        for u in (1..cycles).map(|j| j as f64 / cycles as f64) {
+            line.retain(|m| (m.u - u).abs() > 1e-12);
+            let i = line.partition_point(|m| m.u < u);
+            line.splice(i..i, [Moment::end(u), Moment::at(u)]);
+        }
+    }
+    let seen = look(&line, memo)?;
+    // the DOFs of each joint at two moments
+    let dofs = |a: f64, b: f64, memo: &PhaseMemo| -> Vec<(&str, f64, f64)> {
+        if !coupled {
+            return vec![(&c.name, a, b)];
+        }
+        let (ra, rb) = (memo.rests(&c.name, a), memo.rests(&c.name, b));
+        c.targets.iter().filter_map(|j| Some((j.as_str(), *ra.get(j)?, *rb.get(j)?))).collect()
+    };
+    let jumps = |a: &Seen, b: &Seen, memo: &PhaseMemo| {
+        // two values at one moment are the two sides of a new cycle
+        let branch = a.2 != b.2 || a.0.u == b.0.u;
+        dofs(a.1, b.1, memo)
+            .into_iter()
+            .any(|(j, a, b)| (branch && poses.differ(j, a, b)) || poses.flips(j, a, b))
+    };
+    let mut turn: f64 = 0.0;
+    let mut found: Vec<(Seen, Seen)> = Vec::new();
+    let mut open: Vec<(Seen, Seen)> = Vec::new();
+    for w in seen.windows(2) {
+        if w[0].0.u == w[1].0.u {
+            found.push((w[0], w[1]));
+        } else if w[0].2 != w[1].2 || jumps(&w[0], &w[1], memo) {
+            open.push((w[0], w[1]));
+        }
+    }
+    while !open.is_empty() {
+        // Many cuts in one round: a compile can cost more than all its lanes.
+        let cuts = if memo.alone.contains(&c.name) { 1 } else { (1024 / open.len()).clamp(1, 63) };
+        let inside = |a: f64, b: f64| -> Vec<Moment> {
+            let mut us: Vec<f64> =
+                (1..=cuts).map(|i| a + (b - a) * (i as f64 / (cuts + 1) as f64)).collect();
+            us.retain(|u| *u > a && *u < b);
+            us.dedup();
+            us.into_iter().map(Moment::at).collect()
+        };
+        let sets: Vec<Vec<Moment>> = open.iter().map(|(a, b)| inside(a.0.u, b.0.u)).collect();
+        let mut new = look(&sets.concat(), memo)?.into_iter();
+        let mut next = Vec::new();
+        for ((a, b), set) in open.into_iter().zip(sets) {
+            if set.is_empty() {
+                found.push((a, b));
+                continue;
+            }
+            // two changes of the signature are two jumps in this stretch
+            let mut row = vec![a];
+            row.extend(new.by_ref().take(set.len()));
+            row.push(b);
+            // Ends with one pose hold no jump, so a branch that changes nothing
+            // (an `atan2` that leaves its half plane) ends the search early.
+            next.extend(
+                row.windows(2)
+                    .filter(|w| jumps(&w[0], &w[1], memo))
+                    .map(|w| (w[0], w[1])),
+            );
+        }
+        open = next;
+    }
+    found.retain(|(a, b)| jumps(a, b, memo));
+    found.sort_by(|x, y| x.0 .0.u.total_cmp(&y.0 .0.u));
+    // A jump at the seam ends on the closing key, and the seam needs one only.
+    let at_seam = |m: Moment| m.u as f32 == 1.0;
+    let mut at: Vec<(Moment, Moment)> = Vec::new();
+    for (a, b) in found {
+        if !at_seam(b.0) {
+            at.push((a.0, b.0));
+        } else if at.last().is_none_or(|(_, b)| !at_seam(*b)) {
+            at.push((a.0, Moment::end(1.0)));
+        }
+    }
+    for w in seen.windows(2) {
+        let within = |(a, b): &(Moment, Moment)| a.u >= w[0].0.u && b.u <= w[1].0.u;
+        if w[0].0.u < w[1].0.u && w[0].2 == w[1].2 && !at.iter().any(within) {
+            turn = dofs(w[0].1, w[1].1, memo)
+                .into_iter()
+                .fold(turn, |m, (j, a, b)| m.max(poses.turn(j, a, b)));
+        }
+    }
+    Ok(Jumps { at, turn })
+}
+
+/// The moments of a clip: its `n` even keys, the key that closes the loop, and the two
+/// keys of each jump. The times are in seconds. The key before a jump is one f32 step
+/// before the key after it, because a glTF file holds its times as f32.
+fn timeline(n: usize, duration: f64, jumps: &[(Moment, Moment)]) -> (Vec<Moment>, Vec<f64>) {
+    let mut line: Vec<Moment> = (0..n).map(|i| Moment::at(i as f64 / n as f64)).collect();
+    line.push(Moment::end(1.0));
+    line.extend(jumps.iter().flat_map(|(a, b)| [*a, *b]));
+    line.sort_by(|a, b| a.u.total_cmp(&b.u).then(b.before.cmp(&a.before)));
+    line.dedup();
+    let mut times: Vec<f64> = line.iter().map(|m| m.u * duration).collect();
+    for k in (0..line.len() - 1).rev() {
+        let next = times[k + 1] as f32;
+        let last = jumps.iter().any(|(a, b)| *a == line[k] && *b == line[k + 1]);
+        if last || times[k] as f32 >= next {
+            times[k] = next.next_down() as f64;
+        }
+    }
+    (line, times)
+}
+
 /// Bake ONE clip out of a resolved [`ClipCtx`].
 ///
 /// `members` selects the channels that drive this clip: `None` is the
@@ -1746,7 +2125,7 @@ fn bake_from_ctx(
     ctx: &ClipCtx,
     name: &str,
     members: Option<&BTreeSet<String>>,
-    keys: usize,
+    keys: KeyRate,
     memo: &mut PhaseMemo,
 ) -> Result<GltfClip, String> {
     let ClipCtx {
@@ -1759,16 +2138,44 @@ fn bake_from_ctx(
     } = ctx;
     let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
 
-    let t = clip_loop(channels, members);
-    let duration = clip_duration(t);
-    let n = keys.max(1);
-    let samples = n + 1; // the extra key closes the loop seam
+    let timed = timed_channels(channels, members);
+    let t = loop_secs(&timed);
+    let span = ClipSpan::of(&timed);
+    let duration = span.duration;
+    let poses = Poses::of(joints);
+    let mut n = span.keys(keys);
+    // A rate gives more keys to a clip that turns more than `MAX_TURN` between two of
+    // them. One round is exact for a hinge; a `travel` can need a second one, because
+    // a rail can turn more than the 180° that two keys show.
+    let mut jumps: Vec<(Moment, Moment)>;
+    loop {
+        jumps = Vec::new();
+        if keys == KeyRate::Preview {
+            break;
+        }
+        let mut turn: f64 = 0.0;
+        for c in &timed {
+            let seen = find_jumps(c, channel_cycles(c.period, t), n, &poses, args, memo)?;
+            turn = turn.max(seen.turn);
+            for j in seen.at {
+                if !jumps.contains(&j) {
+                    jumps.push(j);
+                }
+            }
+        }
+        let more = (turn / MAX_TURN - 1e-9).ceil().max(1.0) as usize;
+        if matches!(keys, KeyRate::Count(_)) || more == 1 || n == MAX_KEYS {
+            break;
+        }
+        n = (n * more).min(MAX_KEYS);
+    }
+    let (line, times) = timeline(n, duration, &jumps);
+    let samples = line.len();
 
     let mut dof_tracks: HashMap<String, Vec<f64>> = rig_names
         .iter()
         .map(|jn| (jn.clone(), vec![rest_map.get(jn).copied().unwrap_or(0.0); samples]))
         .collect();
-    let mut curves: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut actuated: BTreeSet<String> = BTreeSet::new();
 
     for c in channels {
@@ -1776,8 +2183,28 @@ fn bake_from_ctx(
             continue;
         }
         let cyc = channel_cycles(c.period, t);
-        let curve = sample_channel_closed(c, cyc, n);
-        curves.insert(c.name.clone(), curve.clone());
+        let mut curve: Vec<f64> = line.iter().map(|m| channel_at(c, cyc, *m).0).collect();
+        // Where the end of the loop is the pose of its start (a full turn), the closing
+        // key IS the start.
+        let start = channel_at(c, cyc, Moment::at(1.0)).0;
+        let end = curve[samples - 1];
+        let same = match c.bucket {
+            Bucket::JointKeyed => !poses.differ(&c.name, start, end),
+            Bucket::Coupled => {
+                // one compile for the curve and the pose of the start
+                let all: Vec<f64> = curve.iter().copied().chain([start]).collect();
+                memo.fill(args, &c.name, &all)?;
+                let (a, b) = (memo.rests(&c.name, start), memo.rests(&c.name, end));
+                c.targets.iter().all(|j| match (a.get(j.as_str()), b.get(j.as_str())) {
+                    (Some(a), Some(b)) => !poses.differ(j, *a, *b),
+                    _ => true,
+                })
+            }
+            _ => true,
+        };
+        if same {
+            curve[samples - 1] = start;
+        }
         match c.bucket {
             Bucket::JointKeyed => {
                 dof_tracks.insert(c.name.clone(), curve);
@@ -1805,7 +2232,7 @@ fn bake_from_ctx(
             _ => {}
         }
     }
-    let by: HashMap<&str, &Joint> = joints.iter().map(|j| (j.id.as_str(), j)).collect();
+    let by = &poses.by;
     let mut tracks = Vec::new();
     for jn in &actuated {
         let Some(j) = by.get(jn.as_str()).copied() else { continue };
@@ -1860,11 +2287,7 @@ fn bake_from_ctx(
 
     // No track means no animation to write; the times axis goes with it, and
     // `GltfClip::animates` reads empty. The advisories still travel.
-    let times: Vec<f64> = if tracks.is_empty() {
-        Vec::new()
-    } else {
-        (0..samples).map(|i| (i as f64 / n as f64) * duration).collect()
-    };
+    let times = if tracks.is_empty() { Vec::new() } else { times };
     Ok(GltfClip {
         name: name.to_string(),
         duration,
@@ -1879,6 +2302,7 @@ fn bake_from_ctx(
         ),
         material: material.clone(),
         geom: geom.clone(),
+        limited: if timed.is_empty() { None } else { span.limited(name, keys) },
     })
 }
 
@@ -1993,7 +2417,7 @@ pub fn bake_material_clip(
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
     ir: &AssetIR,
-    keys: usize,
+    keys: KeyRate,
 ) -> Result<Option<MaterialClip>, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     let ctx = clip_ctx(body, program, base_dir, resolver, ir);
@@ -2003,8 +2427,9 @@ pub fn bake_material_clip(
         return Ok(None);
     }
     let t = loop_secs(&chans);
-    let duration = clip_duration(t);
-    let n = keys.max(1);
+    let span = ClipSpan::of(&chans);
+    let duration = span.duration;
+    let n = span.keys(keys);
     let samples = n + 1;
     let curves: Vec<(String, Vec<f64>)> = chans
         .iter()

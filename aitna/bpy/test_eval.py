@@ -4549,6 +4549,27 @@ carrier = shape {
        str((jmap["payload::open"].get("drivers"),
             E.assembly_drivers(sd, {"drive": 0.3}, program=nodes))))
 
+    # A driver that is read inside a `fn` body (AF-36; the Rust twin is
+    # `rust/aitna-core/tests/fn_drivers.rs`).
+    belt = parse("""
+cleat = shape {
+  param station: ratio in 0..1 = 0
+  part p = cube(0.1)
+  joint j = hinge p to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> q = station
+}
+belt = shape {
+  param drive: ratio in 0..1 = 0
+  param n: ratio in 0..1 = 0
+  fn along_rail(n: index): ratio = mod(drive + n / 6, 1)
+  fn half(n: index): ratio = along_rail(n) * 0.5
+  part lead = cleat(station: along_rail(1))
+  part arm = cube(0.1) |> move((1, 0, 0))
+  joint own = hinge arm to:(axis(segment((1, 0, 0), (2, 0, 0)))) -> a = half(2)
+}
+""")
+    got = {k: sorted(v) for k, v in E.assembly_drivers(belt[-1], {}, program=belt).items()}
+    ok("driver in a fn body reaches the joint", got == {"drive": ["lead::j", "own"]}, str(got))
+
     # Imported fn wrappers should preserve the same rig + driver semantics.
     import tempfile
     with tempfile.TemporaryDirectory() as td:

@@ -1049,8 +1049,8 @@ after touching either checker; it is the only audit that sees a code no
 expectation manifest happens to mention.
 
 Related, smaller: `sem_parity.rs` still carries hardcoded corpus footprints for
-two info rows (`OVER_EXPECTED`, the 7 `I-ANIM-OVER` assets; the `iris_hatch`-only
-`I-RIG` arm) that `I_EXPECT` now also pins. Two sources of truth for one fact —
+two info rows (`OVER_EXPECTED`, the 6 `I-ANIM-OVER` assets, and the absence of
+`I-RIG`) that `I_EXPECT` now also pins. Two sources of truth for one fact —
 delete the hardcoded halves when the E-tier widening rewrites those guards.
 
 **A live divergence this filter hides, found 2026-08-17.** `emit` naming a
@@ -1614,9 +1614,9 @@ grades the pure-math tier (member sets, per-clip timebase, rest-hold matrices,
 the two files' KEY VALUES. Three known differences make that comparison
 non-trivial rather than merely unwritten:
 
-- Blender keys `max(2, round(T · fps))` frames over `[1/fps, T]`; this writer
-  keys `DEFAULT_KEYS + 1` over `[0, T]`. The curves agree; the sample points
-  do not, so a comparator must resample.
+- Blender keys `n` frames over `[T/n, T]`; this writer keys `n + 1` over
+  `[0, T]`, with the same `n` (`clip_keys`) for one clip. The curves agree; the
+  sample points do not, so a comparator must resample.
 - Blender's `export_optimize_animation_size` DROPS every rest-hold track as
   constant, so the Blender file does not carry the cross-fade contract its own
   `bake_clips` docstring states. This writer keeps them (R2, always emit).
@@ -1964,10 +1964,10 @@ agrees. Until then, no consumer may treat `asset.source` as a path it can open.
 service's by per-code counts, severity, `valid`, `shapes` and `rigs` — the same
 contract `sem_parity`/`check_parity` already hold the two checkers to.
 
-Three corpus assets show the two sides placing the SAME advisory differently:
-`gripper` (`I-MIRROR` at line 17 vs 24), `chalice` (`I-DOUBLE-SIDED` at col 3 vs
-48), `iris_hatch` (`I-ANIM-OVER`, col 3 vs 28, and the message renders the domain
-as `0.0..1.0` vs `0..1`). These are PRE-EXISTING port gaps, not regressions from
+Two corpus assets show the two sides placing the SAME advisory differently:
+`gripper` (`I-MIRROR` at line 17 vs 24) and `chalice` (`I-DOUBLE-SIDED` at col 3 vs
+48). A third one, `I-ANIM-OVER` (col 3 vs 28, and the message renders the domain as
+`0.0..1.0` vs `0..1`), was seen on the `iris_hatch` of before 2026-12-28. These are PRE-EXISTING port gaps, not regressions from
 the static-IDE work — they were simply invisible while the IDE only ever showed
 the Python side.
 
@@ -2847,7 +2847,7 @@ carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases
   kernels cut some corners into other triangles, so a corner of one has no twin in the
   other, or lies in another facet. Measured: a chamfer over a dome-and-cheek seam
   (`lib__turret`, 8 corners), slivers of a boolean, and the voxel remeshes. Blender's
-  bevel also makes crossed quads on two parts of `iris_hatch`, whose normal then has
+  bevel also made crossed quads on two parts of the old `iris_hatch`, whose normal then has
   no correct side. They were there before the normals, and the GLB does not have them.
   Exit: none planned. The GLB is the reference picture.
 - **`tangents` does not split a vertex whose triangles share no edge.** The MikkTSpace
@@ -2866,8 +2866,9 @@ tiers, and the static page does not. **Exit:** let the service call the Rust rev
 
 The rest depth is the true one, and the depth in motion is `overlap_depth`. The rule
 therefore never overstates a clash, and it can miss one that is near the threshold.
-Two assets show it: Rust misses four true pairs of `hexapod` at the `animation` tier,
-and Python misses one of `chain_tentacle` (`grammar_freeze/clash_divergences.json`).
+Two assets showed it: Rust missed four true pairs of the first `hexapod` at the
+`animation` tier (that asset is replaced, so its pin is gone), and Python misses one of
+`chain_tentacle` (`grammar_freeze/clash_divergences.json`).
 **Exit:** ask `rest_depth` at each pose of a pair that overlaps at rest. It costs one
 search for each pose, so it needs its own measurement of the run time.
 
@@ -2899,3 +2900,16 @@ kernels. Op-sem §3.4 says that `@ center` of a Solid is its centroid. Both eval
 call each `Loft` a surface value, and read the middle of its chart. A loft through three
 or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
 `is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.
+
+## Two places do not have the keys at a jump (2026-12-28)
+
+The Rust GLB export writes two keys at a jump of a channel (DECISIONS, "A jump in an exported
+clip is two keys"). Two other places do not:
+
+* **`aitna/bpy/export.py`.** The glTF exporter of Blender samples whole frames at one rate, so
+  a jump inside a clip still slides across one frame. Its clip has no closing key, so the
+  loop point is not wrong. It has no 30° rule either. **Exit:** give the scene one frame for
+  each moment of the timeline, and write the real times into the GLB after the export.
+* **The live view of the IDE.** It draws a line between the samples of the channel tables,
+  so a jump slides across one sample. The staged preview and the export are right.
+  **Exit:** put the jumps beside the tables (`ChannelTracks::browser_json`).

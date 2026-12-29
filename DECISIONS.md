@@ -2522,7 +2522,7 @@ today, taken on purpose.
 
 **A constant channel still gets its keys.** Blender's glTF exporter runs with
 `export_optimize_animation_size=True`, which DROPS a property whose sampled
-values never change. This writer always emits `DEFAULT_KEYS + 1` keys per
+values never change. This writer always emits each key of the clip per
 animated property and reports `W-ANIM-DEAD` beside the file instead. Two
 reasons. Blender's "is this constant" epsilon is an undocumented internal
 that drifts between versions, so a port has nothing to reproduce. And the
@@ -5401,19 +5401,90 @@ A rule with no subject gives no row, so an empty list means a complete review.
 
 ## `W-DETACH`: shared VOLUME is the evidence of a joint, and exactly one part moves (2026-12-28)
 
-Alex asked for the rule in the Rust core. The Python rule asked `BVHTree.overlap`
-whether two parts are joined. That test runs on f32 and answers a flush contact
-arbitrarily, so no second kernel can reproduce it. Both kernels now read measures
-that they already share: a pair is joined when it interpenetrates at rest by
-`W-OVERLAP`'s measure and threshold, and it is apart when `W-FLOAT`'s contact test
-finds nothing. The contract is the module note of `review/detach.rs`.
+## A pose of the clash sweep has its own meshes (2026-12-28)
 
-- **Flush contact is not a joint (RATIFIED by Alex 2026-12-28).** A lift that stands
-  on the floor leaves it by design, and a correct model must reach zero warnings. The
-  seat law supports the test: it gives a seated part a specific depth in its host.
-- **The rule belongs to the tier.** Python ran it only for `--geo-check intensive`,
-  the old name of `animation`, and only when no joint moved. It now runs at both
-  motion tiers, for every geometry channel.
+**Ruled:** a false collision warning is not acceptable. A fix must not hide a real one. So
+when a param feeds the geometry AND a joint, `W-CLASH` builds the parts again at each pose
+(AF-64). It does not leave the param out of the sweep.
+
+The sweep moved the joint to the new size and kept the meshes of the default size. A car
+that travels `turn * reach` then went through a wall that the program puts at `reach`.
+
+THE BASELINE IS IN THE SAME MODEL. A pose of the domain box is compared with the sizes held
+and the other drivers at rest. A seat that gets deeper with the size is therefore silent. A
+param that is a size and the only motion of a pair has no such rest, and a declared
+animation is motion. There the baseline has the new meshes at the DOFs of the review, so a
+stroke that stretches a hose still clashes. The contract is in `review/clash.rs`.
+
+THE COST is counted per shape of a part, not per pose. Over the 328 corpus and library files
+the mechanism review took the same time (260 s and 261 s of one core). The harbor crane is
+the one file that got slower, from 10.5 s to 17 s: with AF-36 its sizes are swept for the
+first time, and 2546 part shapes are built. No limit on the number of sizes is set. An asset
+with a slow part whose size also drives a joint would need one, and the review must then
+name what it left out in `not_run`.
+
+## The keys of an exported clip follow its length (2026-12-28)
+
+**Ruled:** the author can set the number of keyframes, in the command line and in the IDE.
+
+`rigmath::clip_keys` is the one rule, and `aitna/rigmath.py::clip_keys` is its twin. An
+export takes 24 keys for each second of a clip, and 24 at least. `--keys-per-second N`
+changes the rate and keeps the minimum. `--keys N` is an exact count for each clip. The two
+together are refused. The wasm exporter takes the same option as JSON, and the Blender
+exporter has the same flags. A clip has 2400 keys at most (100 s at the default rate), and
+`W-ANIM-KEYS` names a clip that the limit cuts. The key that closes the loop comes on top,
+and so do the keys of the jumps (next entry).
+
+A RATE ALSO KEEPS EACH TURN BELOW 30° (2026-12-28). A player turns the short way, so above
+180° between two keys it turns backward, and an eased turn is wrong well before that. The
+bake multiplies the keys of a clip until no joint turns more than 30° between two of them.
+Three corpus conveyors, `block_and_tackle` and `solar_concentrator` need it. An exact count
+stays as the author gave it.
+
+A RATE GOES UP TO THE GRID when that costs a quarter more at most. The grid is the least
+count with a key on each extreme of each channel: a `pingpong` with `c` cycles turns at
+`(2k + 1) / 2c` of the loop. An exact count is never changed.
+
+THE LIVE VIEW KEEPS 24. A build session bakes `PREVIEW_KEYS` for a clip of any length, with
+no search for a jump: the search held the motion of `solar_concentrator` back. The session, and
+the view plays the channel tables. The export and the staged preview run on a worker of
+their own, so a long export does not hold an edit.
+
+What the default costs, over the 88 corpus and gallery assets with a clip: the files grow
+from 35.8 MB to 37.5 MB in total, the median clip goes from 24 to 72 keys, and the harbor
+crane from 24 to 576. The time hardly grows, because one compile gives the rests at all the
+keys (#83): the crane exports in 4.6 s at 24 keys per second, 4.4 s at 12 and 5.9 s at 60.
+
+WHY 24 AND NOT 12. Over 80 assets with a continuous motion, against 60 keys per second, the
+largest error is 0.70 % of the size of the asset at 24, 1.36 % at 12 and 2.45 % at 8 (median
+0.003 %, 0.013 % and 0.031 %). The time and the size give no reason to take less.
+
+## A jump in an exported clip is two keys (2026-12-28)
+
+**Ruled:** at a jump of a channel the clip has one key with the value before and one with
+the value after, as close in time as f32 key times permit. The rule reads the denotation and
+no threshold on the sampled motion (AF-112).
+
+- **The end of a loop.** The closing key has the value at the END of the domain, not the one
+  at its start. Where both are one pose (a full turn) nothing changes. Where they differ the
+  player jumps at the loop point, which is what `loop` says.
+- **Inside a clip** a jump can be in three places only: a `loop` that starts its next cycle, a
+  function that changes its branch, and a corner of a `travel` rail. `branch.rs` notes the
+  branch that each `mod`, `floor`, `ceil`, `tan`, `atan2`, comparison and stepped ease takes.
+  Where two neighbour keys have different notes, `anim.rs::find_jumps` cuts the stretch
+  between them down to neighbouring f64 moments and compares the poses there. A continuous
+  motion has one pose at that distance, whatever its speed.
+- **A rail corner** counts from 30° up. A smaller one is a facet of a sampled curve, and a
+  line through it is nearer to the curve.
+- `hash` and `rand` are noise, so they note nothing.
+
+The largest error of the twelve assets that change, in % of their size, against a clip with 240 keys per
+second: `belt_curve` 91 to 2.3, `cleat_belt` 51 to 0, `orbital_dock` 41 to 0.04,
+`conveyor_straight` 41 to 0, `gantry_dolly` 40 to 0.005, `block_and_tackle` 79 to 0.8,
+`planetary_gearbox` 15 to 0, `conveyor_tee` 15 to 0, `hexapod` 10 to 0.008, `conveyor_curved`
+7.7 to 0.9, `solar_concentrator` 0.39 to 0.06 (from the 30° rule), `radar_sentry` 0.004 to 0.
+The other 97 of 109 animated assets export the same bytes. The search costs under 1.5 s for
+each asset but `block_and_tackle`, which goes from 0.1 s to 3 s: 13 links on one rail.
 
 ## The kernel's own output skips the crossing test, and a review rule reports it (RATIFIED by Alex 2026-12-28)
 
@@ -5438,6 +5509,40 @@ This amends "A same-slab extrusion group composes in 2-D", which kept
   a correct model can receive, so it is `I-SELF-CROSS` ("Zero errors and warnings is an
   achievable state"). Six corpus parts have one, and all six are rounding: at most
   4.6e-8 deep.
+- **Only a review measures it (2026-12-28).** `csg::to_kernel` runs `csg::crossing` on
+  a kernel output inside `csg::measuring` alone, and `review::realize_parts` is its one
+  caller. A build gives the same mesh without the test, for three reasons. `crossing`
+  reads the operand by shared reference and returns a value, so it changes no input of
+  the boolean. The value goes to the thread-local `ADMITTED` and to nothing else, so it
+  refuses no operand. `ADMITTED` has one reader, `realize_parts`, which clears it before
+  each part, so no value of an earlier build reaches a review. The closed test on each
+  operand and the full gate on every other operand stay. MEASURED: the realize of
+  `sensor_tower` went from 1573 ms to 822 ms (native). The rows of the corpus all come
+  from finished parts, so a unit test holds the case of a crossing that only an operand
+  has.
+
+## The mesh cache keys a part by its whole payload (2026-12-28)
+
+The build session of the IDE keeps the realized mesh of a part from one edit to the
+next (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
+
+- **The key is the input, not a hash of it.** `realize_part` reads the part's `geo` and
+  its exact `curves`. The key holds the text of both, and a hit compares all of it. So
+  the cache needs no invalidation, and a hit is the mesh that a new realize gives.
+  The mesh holds its record of array copies (`Mesh::copies`), so the paint of a material
+  list reads the same record after a hit. The copy limit refuses the program in the
+  evaluator, before a part exists, so it puts nothing in the store.
+- **The key holds the outer placement.** The realizer moves the operands of a boolean
+  before it cuts them, and the kernel reads f32 positions. The same shape at another
+  placement can get other low bits and other triangles. So two equal parts of one asset
+  are two entries, and the cache speeds up an edit and not a first build. To share them,
+  the realizer must cut in the frame of the part, which changes the output bytes of
+  every build. That is a separate decision.
+- **Two limits.** An entry leaves when the last 2 builds did not use it, which serves an
+  edit and its undo. The store holds at most 128 MB, and an entry larger than that is not
+  stored. The memory of a wasm instance never shrinks.
+- **Only the session reads it.** The one-call entries, the CLI and the review realize each
+  part. The review measures each boolean as it runs, so a hit would hide a crossing.
 
 ## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28, NOT BUILT)
 

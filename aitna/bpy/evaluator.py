@@ -3869,6 +3869,7 @@ class Env:
                                    words, dofs)
         if msg is not None:
             raise EvalError(f"E-ARG: {msg}")
+        fns = refgraph.fnmap(self.sd) if self.sd else {}    # or the body of a `fn`
         params: Dict[str, float] = {}
         parent_refs: Dict[str, set] = {}
         arg_recs: List[dict] = []
@@ -3879,7 +3880,7 @@ class Env:
             if ae is None:
                 ae = pst.default
             params[pst.name] = self.eval(ae) if ae is not None else 0.0
-            refs = (refgraph.ref_closure(self.sd, ae, dm)
+            refs = (refgraph.ref_closure(self.sd, ae, dm, fns)
                     if (ae is not None and self.sd is not None) else set())
             parent_refs[pst.name] = refs & pnames
             if _irec.active() is not None:
@@ -6186,8 +6187,13 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         if not isinstance(st, A.PartStmt):
             continue
         try:
-            with _irec.part_scope(st.name, host=env._part_seat_host(st.name)):
-                val = env.eval(st.expr)
+            # A part has ONE value. A statement above can read this part, and
+            # `_resolve_def` then holds the value already.
+            if st.name in env.cache:
+                val = env.cache[st.name]
+            else:
+                with _irec.part_scope(st.name, host=env._part_seat_host(st.name)):
+                    val = env.eval(st.expr)
         except Exception as e:
             if strict:
                 raise
@@ -6857,7 +6863,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
     than rebuilding parallel pre-joint state.
     """
     _, dead_joint_names, _ = _resolve_part_relations(sd)
-    dm = refgraph.defmap(sd)
+    dm, fns = refgraph.defmap(sd), refgraph.fnmap(sd)
     subj_names = relation_resolution.attach_subject_names(sd)
     pnames = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
     all_parts = ({s.name for s in sd.body if isinstance(s, A.PartStmt)}
@@ -7026,7 +7032,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                     pivot, axis = s[0], s[1]
                     pivx = axx = None            # a path sample is INEXACT
         if st.dof_expr is not None:
-            drivers = refgraph.ref_closure(sd, st.dof_expr) & pnames
+            drivers = refgraph.ref_closure(sd, st.dof_expr, dm, fns) & pnames
         dof_kind, dom = st.dof_kind or None, st.dof_domain
         if isinstance(st.dof_expr, A.Name):
             p = next((m for m in sd.body if isinstance(m, A.ParamStmt)
@@ -7725,12 +7731,12 @@ def material_drivers(sd: A.ShapeDef, program=None, base_dir=None) -> set:
     `with:` material expr (transitively through file/shape lets) drives that material.
     The render path re-evaluates the material manifest per frame at the swept value
     and keyframes the Principled inputs (§ materials — material-channel animation)."""
-    dm = refgraph.defmap(sd)
+    dm, fns = refgraph.defmap(sd), refgraph.fnmap(sd)
     params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
     out: set = set()
     for st in sd.body:
         if isinstance(st, A.FinishStmt) and st.material is not None:
-            out |= (refgraph.ref_closure(sd, st.material, dm) & params)
+            out |= (refgraph.ref_closure(sd, st.material, dm, fns) & params)
     return out
 
 
