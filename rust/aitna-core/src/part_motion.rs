@@ -64,6 +64,7 @@ impl PartTrack {
 }
 
 /// What one compile says about the parts, against the compile at rest.
+#[derive(PartialEq)]
 pub struct Snapshot {
     /// `D` of each part that is not where it is at rest.
     pub moved: BTreeMap<String, Mat4>,
@@ -82,6 +83,11 @@ pub const BROKEN: &str = "the program does not compile at a value of it";
 pub const PARTS: &str = "the list of the parts changes with it";
 
 impl Snapshot {
+    /// The parts that are not as at rest.
+    pub fn parts(&self) -> impl Iterator<Item = &str> {
+        self.moved.keys().chain(self.lost.keys()).map(String::as_str)
+    }
+
     /// The program has no parts at this value.
     pub fn broken() -> Snapshot {
         Snapshot {

@@ -930,9 +930,18 @@ pub struct PhaseMemo {
     /// Per channel, a value and the rests of a FULL compile there. Each compile of a
     /// `slim` body gives them again, or the body is not used.
     known: HashMap<String, Known>,
-    /// The parts of a FULL compile at a binding of some channels, against those at rest.
+    /// The parts of a compile at a binding of some channels, against those at rest.
     parts: HashMap<Vec<(String, u64)>, Snapshot>,
+    /// The bindings of `parts` that a FULL compile gave, until `slim_parts` is known.
+    full: Vec<Binding>,
+    /// The shape without the parts that no channel reaches
+    /// ([`crate::dof_reach::parts_only`]), and its compile at rest. `Some(None)` where the
+    /// full shape is compiled.
+    slim_parts: Option<Option<(Vec<Stmt>, AssetIR)>>,
 }
+
+/// The full compiles that a slim body must give again before the memo uses it.
+const PROOFS: usize = 4;
 
 struct Known {
     value: f64,
@@ -1339,16 +1348,41 @@ impl PhaseMemo {
 
     /// The compile that [`Missing`] asks for.
     fn take_parts(&mut self, a: &PhaseArgs<'_>, rest: &AssetIR, at: Binding) {
-        let mut params = a.params.clone();
-        for (name, v) in &at {
-            params.insert(name.clone(), crate::exactnum::Num::from(*v));
+        if self.slim_parts.is_none() && self.full.len() >= PROOFS {
+            // A still part proves nothing, so wait for a part that moves.
+            let full = std::mem::take(&mut self.full);
+            if full.iter().any(|b| self.parts[&parts_key(b)].parts().next().is_some()) {
+                self.slim_parts = Some(self.prove_slim(a, &full));
+            } else {
+                self.full = full;
+            }
         }
-        let ir = crate::compile::compile_static_with_params(
-            a.shape, a.body, a.src, a.source, &params, a.program, a.base_dir, a.resolver,
-        );
-        // The rest pose compiles, so a refusal here costs this motion and not the clip.
-        let snap = ir.map_or_else(|_| Snapshot::broken(), |ir| part_motion::snapshot(rest, &ir));
+        let snap = match &self.slim_parts {
+            Some(Some((body, rest))) => compile_parts(a, body, rest, &at),
+            _ => compile_parts(a, a.body, rest, &at),
+        };
         self.parts.insert(parts_key(&at), snap);
+        if self.slim_parts.is_none() {
+            self.full.push(at);
+        }
+    }
+
+    /// The slim body, when it says the same about the parts as each full compile at `full`.
+    fn prove_slim(&self, a: &PhaseArgs<'_>, full: &[Binding]) -> Option<(Vec<Stmt>, AssetIR)> {
+        let animated = |st: &'_ Stmt| match &st.kind {
+            StmtKind::Animate { name, .. } => Some(name.clone()),
+            _ => None,
+        };
+        let names: Vec<String> = a.body.iter().filter_map(animated).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let body = crate::dof_reach::parts_only(a.body, &names)?;
+        let rest = crate::compile::compile_static_with_params(
+            a.shape, &body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver,
+        )
+        .ok()?;
+        let tests = full.iter().rev().take(2 * PROOFS);
+        let same = |b: &Binding| compile_parts(a, &body, &rest, b) == self.parts[&parts_key(b)];
+        tests.clone().all(same).then_some((body, rest))
     }
 
     /// Run `f` until it has each compile that it asks for.
@@ -1371,6 +1405,19 @@ impl PhaseMemo {
             }
         }
     }
+}
+
+/// What the shape `body` does to its parts at `at`, against its compile `rest` at rest.
+fn compile_parts(a: &PhaseArgs<'_>, body: &[Stmt], rest: &AssetIR, at: &Binding) -> Snapshot {
+    let mut params = a.params.clone();
+    for (name, v) in at {
+        params.insert(name.clone(), crate::exactnum::Num::from(*v));
+    }
+    let ir = crate::compile::compile_static_with_params(
+        a.shape, body, a.src, a.source, &params, a.program, a.base_dir, a.resolver,
+    );
+    // The rest pose compiles, so a refusal here costs this motion and not the clip.
+    ir.map_or_else(|_| Snapshot::broken(), |ir| part_motion::snapshot(rest, &ir))
 }
 
 fn parts_key(at: &Binding) -> Vec<(String, u64)> {

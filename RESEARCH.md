@@ -7445,3 +7445,9 @@ channel moves joints only. Without that proof the harbour crane took 49 s and no
 
 A whole number of turns between two keys looks like no motion. The look between two keys is therefore at another
 share of each span (`anim.rs::rough_spans`).
+
+The static read had a hole of its own. A call names its `fn` at the head, and `expr_mentions` skips the head, because
+a builtin can have the name of a param. So `move(at(0.4))` with `fn at(x: length): Vec3 = (x, 0, q)` seemed not to
+read `q`, and the part stood still with no message. `dof_reach::reads` looks at the head too. A proof that skips work
+needs a test that does the work: `each_way_from_the_param_to_a_part_is_in_the_clip` builds random programs and compares
+each clip with full builds.

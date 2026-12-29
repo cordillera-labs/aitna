@@ -479,6 +479,114 @@ pub fn joints_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Option<V
     Some(body.iter().zip(keep).filter(|(st, k)| *k || lazy(st)).map(|(st, _)| st.clone()).collect())
 }
 
+/// The body of a shape without the parts that `params` cannot reach, for a compile that is
+/// read for what the params do to the parts. `None` when no part goes.
+///
+/// It keeps each statement that reads one of `params`, directly or through another name,
+/// and all that these read. What seats a part that stays (an `attach`, a joint) stays with
+/// it, and so does a relief on it. A part that rides on one that moves reads its name.
+///
+/// This reads names and does not resolve them, so the caller must compare some results
+/// with those of a full compile.
+pub fn parts_only(body: &[Stmt], params: &[&str]) -> Option<Vec<Stmt>> {
+    let name = |st: &Stmt| match &st.kind {
+        StmtKind::Named { name, .. }
+        | StmtKind::Let { name, .. }
+        | StmtKind::Fn { name, .. }
+        | StmtKind::Param { name, .. } => Some(name.clone()),
+        _ => None,
+    };
+    // `mentions`, and the calls of a `fn` that reads one of the names
+    let mentions = |st: &Stmt, names: &HashSet<String>| {
+        let mut yes = mentions(st, names);
+        stmt_exprs(st, &mut |e| yes |= reads(e, names));
+        yes
+    };
+    let seated = |st: &Stmt, out: &mut HashSet<String>| match &st.kind {
+        StmtKind::Attach { subject: e, .. }
+        | StmtKind::Joint { of: e, .. }
+        | StmtKind::Relief { subject: e, .. } => words(e, out),
+        _ => {}
+    };
+    // the names whose value the params can change
+    let mut moves: HashSet<String> = params.iter().map(|p| p.to_string()).collect();
+    loop {
+        let before = moves.len();
+        for st in body {
+            if mentions(st, &moves) {
+                moves.extend(name(st));
+                seated(st, &mut moves);
+            }
+        }
+        if moves.len() == before {
+            break;
+        }
+    }
+    let part = |st: &Stmt| matches!(&st.kind, StmtKind::Named { tag: NamedTag::Part, .. });
+    let optional = |st: &Stmt| {
+        matches!(
+            &st.kind,
+            StmtKind::Named { .. }
+                | StmtKind::Attach { .. }
+                | StmtKind::Joint { .. }
+                | StmtKind::Relief { .. }
+                | StmtKind::Finish { .. }
+                | StmtKind::Let { .. }
+                | StmtKind::Fn { .. }
+        )
+    };
+    // All the names that `st` reads, through other names too: a relief names a mark, and
+    // the mark is a surface on its host.
+    let deep = |st: &Stmt| {
+        let mut out = HashSet::new();
+        stmt_exprs(st, &mut |e| words(e, &mut out));
+        loop {
+            let mut more = out.clone();
+            for st in body.iter().filter(|st| name(st).is_some_and(|n| out.contains(&n))) {
+                stmt_exprs(st, &mut |e| words(e, &mut more));
+            }
+            if more.len() == out.len() {
+                return out;
+            }
+            out = more;
+        }
+    };
+    let reliefs: Vec<(usize, HashSet<String>)> = (body.iter().enumerate())
+        .filter(|(_, st)| matches!(st.kind, StmtKind::Relief { .. }))
+        .map(|(i, st)| (i, deep(st)))
+        .collect();
+    let mut keep: Vec<bool> = body
+        .iter()
+        .map(|st| !optional(st) || mentions(st, &moves) || name(st).is_some_and(|n| moves.contains(&n)))
+        .collect();
+    let mut read: HashSet<String> = moves;
+    let mut done = vec![false; body.len()];
+    while keep != done {
+        for (i, st) in body.iter().enumerate() {
+            if keep[i] && !std::mem::replace(&mut done[i], true) {
+                stmt_exprs(st, &mut |e| words(e, &mut read));
+            }
+        }
+        for (i, st) in body.iter().enumerate() {
+            keep[i] |= match &st.kind {
+                StmtKind::Attach { subject: e, .. } => reads(e, &read),
+                // another joint rides `on` it by its name
+                StmtKind::Joint { name, of: e, .. } => read.contains(name) || reads(e, &read),
+                _ => name(st).is_some_and(|n| read.contains(&n)),
+            };
+        }
+        for (i, names) in &reliefs {
+            let hosts = |(st, k): (&Stmt, &bool)| *k && part(st) && name(st).is_some_and(|n| names.contains(&n));
+            keep[*i] |= body.iter().zip(&keep).any(hosts);
+        }
+    }
+    if body.iter().zip(&keep).all(|(st, k)| *k || !part(st)) {
+        return None;
+    }
+    let lazy = |st: &Stmt| matches!(&st.kind, StmtKind::Let { .. } | StmtKind::Fn { .. });
+    Some(body.iter().zip(keep).filter(|(st, k)| *k || lazy(st)).map(|(st, _)| st.clone()).collect())
+}
+
 /// Call `f` on each expression that a statement holds.
 fn stmt_exprs(st: &Stmt, f: &mut dyn FnMut(&Expr)) {
     fn domain(d: &Domain, f: &mut dyn FnMut(&Expr)) {
