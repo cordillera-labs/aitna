@@ -7264,3 +7264,13 @@ The first run of `viewport-compare.mjs` gave a mean difference of 0.09 of 255 fo
 camera of an imported design was still far away, and the panels of the IDE lay over the canvas, so
 the model filled a few pixels. The tool now fits the camera, hides the panels and counts the pixels that the
 model covers. The browser test asks for a minimum of those pixels, and for a large difference with an empty view.
+
+## A point inside a straight edge has a corner of rounding noise, and a mitre divides by it (2026-12-29)
+
+A plane that cuts a curved solid crosses facets, and it leaves a point in the middle of a straight edge of a
+facet. The two directions at that point are opposite, up to the rounding of the kernel.
+`bevel.rs::corner_points` moves a corner by `(â + b̂)·w / s`: both the sum and the sine `s` are then
+rounding, and their ratio has any size and any direction. `bevel(sphere(1) ∩ box((-0.2, -2, 0.3), (0.2, 0,
+0.9)), radius: 0.01)` got a spike of 34 mm, and a lofted block one of 0.6 m. No review code saw it. A corner
+whose sine is below `STRAIGHT` (1e-3) takes the straight inset. `bevel_cuts.rs` holds the law: a cut at the
+edges of a convex solid stays inside the solid.
