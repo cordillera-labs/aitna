@@ -2472,7 +2472,7 @@ speedway = shape {
   # Two ranges of hills. The height of a crest is a sum of waves that close after one lap.
   fn crest(i: index, seed_no: index): ratio = 0.52 + 0.20 * sin(tau * i * 3 / 64 + seed_no) + 0.16 * sin(tau * i * 7 / 64 + 2.1 * seed_no) + 0.12 * sin(tau * i * 13 / 64 + 0.7 * seed_no)
   fn crest_at(i: index, o: distance, high: distance, n: index): Vec3 = spot(min(knot(mod(i, 32)) + lap / 2 * floor(i / 32), lap), o, high * (crest(mod(i, 64), n) + 0.10 * (hash(mod(i, 64), n + 170) - 0.5)) - 3)
-  fn crest_line(o: distance, high: distance, n: index): Path = polyline([crest_at(0, o, high, n), crest_at(1, o, high, n), crest_at(2, o, high, n), crest_at(3, o, high, n), crest_at(4, o, high, n), crest_at(5, o, high, n),
+  fn crest_line(o: distance, high: distance, n: index): Path = catmull([crest_at(0, o, high, n), crest_at(1, o, high, n), crest_at(2, o, high, n), crest_at(3, o, high, n), crest_at(4, o, high, n), crest_at(5, o, high, n),
     crest_at(6, o, high, n), crest_at(7, o, high, n), crest_at(8, o, high, n), crest_at(9, o, high, n), crest_at(10, o, high, n), crest_at(11, o, high, n),
     crest_at(12, o, high, n), crest_at(13, o, high, n), crest_at(14, o, high, n), crest_at(15, o, high, n), crest_at(16, o, high, n), crest_at(17, o, high, n),
     crest_at(18, o, high, n), crest_at(19, o, high, n), crest_at(20, o, high, n), crest_at(21, o, high, n), crest_at(22, o, high, n), crest_at(23, o, high, n),
