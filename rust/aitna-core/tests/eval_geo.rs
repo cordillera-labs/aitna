@@ -1158,6 +1158,20 @@ fn hull_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// A `segment` as a section, a profile and a rail, moved and not (AF-193, AF-282).
+#[test]
+fn segment_fields_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__segment_fields_probe.aitna", "segment_fields_probe");
+}
+#[test]
+fn segment_fields_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__segment_fields_probe.aitna",
+        "segment_fields_probe",
+        "aitna/eval/programs/segment_fields_probe.aitna",
+    );
+}
+
 /// `round(r)` of a flat region: the seats on its chart, its cap and its center, byte-exact.
 #[test]
 fn region_round_probe_full_ir_matches_golden_modulo_provenance() {
