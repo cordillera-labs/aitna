@@ -632,7 +632,8 @@ the B-* advisories — never a triangle. Diagnostics cap at 40 rows, parts
 at 60, with a row that states the remainder.
 
 **Guardrail defaults:** 25 tool calls per turn, 30 model round trips per
-turn, 8192 `max_tokens` per response, a $1.00 cumulative hard stop. The
+turn, a $1.00 cumulative hard stop. `max_tokens` per response is 16000
+for Anthropic and OpenRouter, and 8192 for an OpenAI-compatible server. The
 first and last are visitor-settable in the panel. The running spend
 estimate reads the provider's own `usage` fields against the model's
 list price. The interrupt button aborts the `fetch` through an
@@ -649,10 +650,18 @@ rest of the IDE is unaffected.
 
 **Connector 1, Anthropic direct.** `POST api.anthropic.com/v1/messages`
 with the `anthropic-dangerous-direct-browser-access: true` opt-in the
-browser origin requires. Models: `claude-sonnet-5` (default),
-`claude-opus-5`, `claude-haiku-4-5-20251001`. The assistant turn is
-echoed back VERBATIM, which is what keeps a thinking block legal on the
-continuation.
+browser origin requires. Models: `claude-sonnet-5-6` (default),
+`claude-opus-5-6`, `claude-haiku-5-5`. A settings record with an older
+id gets the listed model of the same family. The assistant turn goes
+back VERBATIM, and one conversation keeps ONE system prompt: the current
+models refuse a history that changed before a thinking block. A later
+change of the open design goes into the next user message. A change of
+the connector starts a new conversation.
+
+**Stop reasons.** A refusal runs no tool call, and the refused answer
+does not enter the history. A response that `max_tokens` cut off runs no
+tool call, and each call gets an error result. The panel names each stop
+reason to the visitor.
 
 **Connector 2, OpenAI-compatible.** Base URL plus an OPTIONAL key, so a
 localhost Ollama or LM Studio drives the IDE with no credential at all.

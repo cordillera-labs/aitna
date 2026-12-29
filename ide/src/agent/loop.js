@@ -23,7 +23,7 @@ import { TOOL_SPECS, dispatchTool } from "./tools.js";
 export const DEFAULT_LIMITS = {
   maxToolCalls: 25,        // tool calls in one visitor turn
   maxSteps: 30,            // model round trips in one visitor turn
-  maxTokens: 8192,         // per model response
+  maxTokens: 8192,         // per model response, unless the provider states its own
   hardStopUsd: 1.0,        // cumulative session spend estimate the visitor sets
 };
 
@@ -34,6 +34,8 @@ export const STOP_REASONS = {
   HARD_STOP: "hard-stop",
   INTERRUPTED: "interrupted",
   REFUSAL: "refusal",
+  MAX_TOKENS: "max-tokens",
+  CONTEXT_FULL: "context-full",
   ERROR: "error",
 };
 
@@ -41,9 +43,14 @@ export const STOP_REASONS = {
 export function estimateCost(usage, price) {
   if (typeof usage.cost === "number") return usage.cost;
   if (!price) return 0;
-  return ((usage.input || 0) * (price.input || 0)
-    + (usage.output || 0) * (price.output || 0)) / 1e6;
+  const row = price.long && (usage.input || 0) > price.long.above ? price.long : price;
+  return ((usage.input || 0) * (row.input || 0)
+    + (usage.output || 0) * (row.output || 0)) / 1e6;
 }
+
+/** The stop reasons of the two wire shapes that end a turn without an answer. */
+const REFUSED = ["refusal", "content_filter"];
+const CUT_OFF = ["max_tokens", "length"];
 
 const emit = (events, type, payload) => { try { events?.[type]?.(payload); } catch { /* a UI sink must never break the loop */ } };
 
@@ -67,7 +74,11 @@ export async function runAgentTurn({
   provider, fetchImpl, system, messages, host,
   limits = {}, signal, events = {}, budget = { usd: 0, input: 0, output: 0 },
 }) {
-  const cfg = { ...DEFAULT_LIMITS, ...limits };
+  const cfg = {
+    ...DEFAULT_LIMITS,
+    ...(provider.maxTokens ? { maxTokens: provider.maxTokens } : {}),
+    ...limits,
+  };
   const tools = TOOL_SPECS;
   let steps = 0;
   let toolCalls = 0;
@@ -115,11 +126,33 @@ export async function runAgentTurn({
     budget.usd += estimateCost(parsed.usage, provider.price);
     emit(events, "usage", { ...budget });
 
+    if (parsed.error || parsed.stopReason === "error") {
+      const detail = String(parsed.error || "the provider stopped with an error").slice(0, 400);
+      emit(events, "error", { message: detail });
+      return finish(STOP_REASONS.ERROR, detail);
+    }
+
+    // A safety decline is a normal HTTP 200 with an empty or partial answer. The
+    // partial answer does not enter the history, and none of its calls run.
+    if (REFUSED.includes(parsed.stopReason)) {
+      return finish(STOP_REASONS.REFUSAL, parsed.stopCategory);
+    }
+
     provider.pushAssistant(messages, parsed);
     if (parsed.text) emit(events, "assistant", { text: parsed.text });
 
-    // A safety decline is a normal HTTP 200 with an empty or partial answer.
-    if (parsed.stopReason === "refusal") return finish(STOP_REASONS.REFUSAL);
+    const full = parsed.stopReason === "model_context_window_exceeded";
+    if (full || CUT_OFF.includes(parsed.stopReason)) {
+      // The last call can be incomplete, so none runs. Each call still gets a result:
+      // the history must answer every call.
+      if (parsed.toolCalls.length) {
+        provider.pushToolResults(messages, parsed.toolCalls.map((call) => ({
+          id: call.id, name: call.name,
+          result: { ok: false, error: "the response was cut off, so this call did not run" },
+        })));
+      }
+      return finish(full ? STOP_REASONS.CONTEXT_FULL : STOP_REASONS.MAX_TOKENS);
+    }
     if (!parsed.toolCalls.length) return finish(STOP_REASONS.DONE);
 
     const results = [];

@@ -13,7 +13,7 @@
  */
 
 import { docText } from "../docs/index.js";
-import { buildSystemPrompt } from "./prompt.js";
+import { makeConversationPrompt } from "./prompt.js";
 import { makeProvider, ANTHROPIC_MODELS } from "./providers.js";
 import {
   OPENROUTER_MODELS, DEFAULT_KEY_LIMIT_USD, canUseOAuth, exchangeCode, startAuthorization,
@@ -115,6 +115,7 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
   let controller = null;
   let running = false;
   let cheatsheet = null;
+  let prompt = null;   // the pinned system prompt of this conversation
 
   // ---- transcript ---------------------------------------------------------
   const scroll = () => { log.scrollTop = log.scrollHeight; };
@@ -363,6 +364,7 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
     // The two wire shapes do not read each other's history.
     if (moved && messages.length) {
       messages = [];
+      prompt = null;
       addText("system", "The provider changed, so the model starts a new conversation.");
     }
     syncConnection();
@@ -417,8 +419,9 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
     syncConnection();
 
     if (cheatsheet === null) cheatsheet = (await docText("cheatsheet")) || "";
-    const system = buildSystemPrompt(cheatsheet, getContext());
-    provider.pushUser(messages, trimmed);
+    prompt ??= makeConversationPrompt(cheatsheet);
+    const { system, text: stated } = prompt(trimmed, getContext());
+    provider.pushUser(messages, stated);
 
     const pending = new Map();
     const result = await runAgentTurn({
@@ -452,7 +455,15 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
       [STOP_REASONS.HARD_STOP]:
         `Stopped at the hard spend stop of $${settings.hardStopUsd}. Raise it in settings to continue.`,
       [STOP_REASONS.INTERRUPTED]: "Interrupted at a tool boundary.",
-      [STOP_REASONS.REFUSAL]: "The model declined this request.",
+      [STOP_REASONS.REFUSAL]:
+        `The model declined this request (stop reason: refusal${result.detail ? `, ${result.detail}` : ""}). `
+        + "The refused answer is not part of the conversation. Press **clear** before you ask "
+        + "in another way, because the request is still in the history.",
+      [STOP_REASONS.MAX_TOKENS]:
+        "The answer reached the output limit and is not complete (stop reason: max_tokens). "
+        + "No unfinished tool call ran. Say \"continue\" to go on, or ask for a smaller step.",
+      [STOP_REASONS.CONTEXT_FULL]:
+        "The conversation is too long for the model. Press **clear** to start a new one.",
       [STOP_REASONS.ERROR]: `The provider call failed: ${result.detail || "unknown error"}`,
     }[result.stop];
     if (note) addText("system", note);
@@ -478,6 +489,7 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
   };
   clearBtn.onclick = () => {
     messages = [];
+    prompt = null;
     budget = { usd: 0, input: 0, output: 0 };
     log.innerHTML = "";
     syncConnection();
