@@ -3953,6 +3953,24 @@ class Checker:
                         _combine(rb[1], k, lambda a, b: a * b))
         return None
 
+    def _check_along(self, e: A.Call):
+        """`linear(…) along path`: the arguments that a row on a path takes, and the rail."""
+        rail = e.clause_expr.get("along")
+        msg = vocab.along_error(e.named, rail is not None, e.clause_expr.get("on") is not None)
+        if msg:
+            self.err("E-ARG", msg, e)
+        if rail is None:
+            return
+        step = e.named.get("offset", e.pos[1] if len(e.pos) > 1 else None)
+        if isinstance(step, (A.VecLit, A.Range)):
+            self.err("E-ARG", vocab.ALONG_OFFSET, step)
+        rt = self.infer(rail)
+        if rt.sort == PATH and not rt.has(FRAMED):
+            self.err("E-CAP", "the path of a row (along …) must be a Framed Path (§9.4)", e)
+        elif rt.sort not in (PATH, "Any"):
+            self.err("E-SORT", f"`linear … along` takes a Path, not a {rt.sort}"
+                     f"{self._sibling_hint(rail, 'Path')}.", e)
+
     def _range_component(self, it) -> bool:
         """Is a surface/path coord component a RANGE band — a literal `a..b` or a
         name/expr whose inferred sort is Range (a bound range, §3.6)?"""
@@ -6549,7 +6567,7 @@ class Checker:
         # normalized-vs-absolute unit pun with charted `spread:` when that
         # happens.
         if h in ("grid", "linear") and e.clause_expr.get("on") is None \
-                and "spread" in e.named:
+                and e.clause_expr.get("along") is None and "spread" in e.named:
             self.err("E-ARG", f"bare `{h}` has no bounded [0,1] domain to "
                      f"normalize `spread:` against — that's the charted "
                      f"form's ratio-fill (`{h} … on <surface> spread:(…)`); "
@@ -7511,6 +7529,8 @@ class Checker:
             return group_of(T(SOLID, FIELD, FACES, EDGES))
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
+            if h == "linear":
+                self._check_along(e)
             if h == "map" and e.pos and self.infer(e.pos[0]).sort == FRAMESET:
                 # step 6 (§F.5): checked clean, died at eval — the eval steer,
                 # now at check time. `map` is the value functor; `place` poses.

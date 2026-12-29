@@ -520,6 +520,11 @@ grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (2-D pitch o
             belongs in `spread:` instead
 linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (bare `at:` is the place of COPY 0, a
             3-axis point; the row is not centred on it; bare `spread:` refused — same reason as grid)
+          linear(count:12) along path of { rivet }      a row that FOLLOWS a path: +X of a copy along the path,
+            +Y to the left, +Z up. The copies fill the path, both ends included; a closed path has no double copy.
+            `offset:0.04` = the distance between two copies ALONG the path, about its middle. `up:(0,0,1)` = each
+            copy stands upright on a slope (posts, trees); `roll:90°` = a turn about the path. Not `at:`/`gap:`.
+            Left and right feet: `linear(count:14) along route of [boot, boot |> scale((1,-1,1))]`
 ring      ring(count:6, radius:2, at:(0,0,1), start:(pi/4)) → FrameSet  (or positional: ring(6, 2); start:θ rotates the ring)
 place     place(fs) of { pod }  ·  place(fs) of { f: Frame -> stud(f) }  ·  fs = ANY bare combinator (place(linear(…)/grid(…)/radial(…)))
             `place` poses `fs`'s own frames — it takes no `on S` clause (the chart that made those

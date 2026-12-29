@@ -300,7 +300,7 @@ fn seam_turns(l: &Layout<'_>, drivers: &HashSet<&str>, names: &Names<'_>) -> Opt
 }
 
 /// `format!("{:.3g}")` of Python for a number of turns.
-fn three_digits(x: f64) -> String {
+pub(crate) fn three_digits(x: f64) -> String {
     if x == 0.0 {
         return "0".into();
     }

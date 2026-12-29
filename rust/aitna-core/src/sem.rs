@@ -5301,6 +5301,27 @@ impl Sem {
         }
     }
 
+    /// `_check_along`: the arguments that a row on a path takes, and the rail.
+    fn check_along(&mut self, pos: &[Expr], named: &[(String, Expr)], clauses: &[(String, Expr)]) {
+        let rail = Self::clause(clauses, "along");
+        let on = Self::clause(clauses, "on").is_some();
+        if let Some(msg) = crate::signatures::along_error(named, rail.is_some(), on) {
+            self.err("E-ARG", msg);
+        }
+        let Some(rail) = rail else { return };
+        let step = named.iter().find(|(k, _)| k == "offset").map(|(_, v)| v).or(pos.get(1));
+        if let Some(s) = step.filter(|s| matches!(s.kind, ExprKind::Vec(_) | ExprKind::Range(..))) {
+            self.err_at(s.span, "E-ARG", crate::signatures::ALONG_OFFSET.into());
+        }
+        let rt = self.infer(rail);
+        if rt.sort == PATH && !rt.has(FRAMED) {
+            self.err("E-CAP", "the path of a row (along …) must be a Framed Path (§9.4)".into());
+        } else if rt.sort != PATH && rt.sort != ANY {
+            let hint = sibling_hint(rail, "Path");
+            self.err("E-SORT", format!("`linear … along` takes a Path, not a {}{hint}.", rt.sort));
+        }
+    }
+
     /// The defining expression of a shape-body `let name = …` (honouring shadows:
     /// a param/arg of the same name is NOT that let). Used by [`Sem::range_bounds`]
     /// to reach a bound range's endpoints. (The reference also consults top-level
@@ -8340,6 +8361,7 @@ impl Sem {
         // (also a name-only refusal with no backstop).
         if matches!(h, "grid" | "linear")
             && Self::clause(clauses, "on").is_none()
+            && Self::clause(clauses, "along").is_none()
             && named.iter().any(|(n, _)| n == "spread")
         {
             self.err_at(
@@ -9676,6 +9698,9 @@ impl Sem {
                 group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
             }
             "radial" | "grid" | "linear" | "map" | "place" | "chain" | "connect" => {
+                if h == "linear" {
+                    self.check_along(pos, named, clauses);
+                }
                 // `chain` is a sequential fold — `of { seg }` (one body), NOT a
                 // per-copy `of [ … ]` kind cycle (a fold has no cycle semantics).
                 if h == "chain" {

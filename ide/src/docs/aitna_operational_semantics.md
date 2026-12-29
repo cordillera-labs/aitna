@@ -1147,6 +1147,30 @@ free**: a `Group{rig}` element poses through the chart frame (§5 rest pose), so
 pivots/axes map by `χ_S` — a button's slide-depress runs along `n̂` (depresses *into* the
 deck).
 
+**A row on a path.** A framed path is a 1-D domain, as a charted surface is a 2-D one:
+
+```
+Γ ⊢ P : Path{Framed}      Γ ⊢ e : T
+─────────────────────────────────────────────
+Γ ⊢ linear(count: n, …) along P of { e } : Group{Uniform} of T
+```
+
+Copy `j` has its origin at `P @ uⱼ` and the basis `(X, Y, Z)`. With no `offset:`, `uⱼ = j/(n − 1)`, and
+`uⱼ = j/n` on a closed path; one copy sits at `u = ½`. With `offset: d`, `uⱼ = ½ + (j − (n − 1)/2)·d/L`,
+where `L` is the arc length of `P`. A row that is longer than `L` is refused at the build.
+
+- `X` is the unit tangent of `P` at `uⱼ`, exact from the pieces of `P` (§3.7.1).
+- `Y` is the chord of the ribbon `sweep(segment((−h, 0, 0), (h, 0, 0))) along P` at `uⱼ`, with its part
+  along `X` removed, and `Z = X × Y`. So a row on the path and a row on that ribbon have one law.
+- With `up: v`, `Z = v/‖v‖`, `X` is the tangent with its part along `Z` removed, and `Y = Z × X`. Where
+  the path runs along `v` there is no `X`, and the build refuses the row.
+- `roll: θ` turns `Y` and `Z` about `X`. `up:` and `roll:` together are `E-ARG`.
+
+`at:`, `gap:`, `spread:`, `facing:` and an `offset:` that is a vector are `E-ARG` with `along`, and so is
+`on S` beside it. `up:` and `roll:` without `along` are `E-ARG`. An edge selection as `P` is refused at
+the build: it can hold several paths. The result carries the rig of `e`, as each layout does. No other
+layout takes `along` (`evaluator.py::_rail_frames`, `compile.rs::rail_stamps`).
+
 **`place` and `map` refuse `on S` (`E-ARG`).** `C` in the rule above is `{grid, linear,
 ring, radial}` — the four heads that DEFINE a chart layout. `place` is the sole consumer
 of the `FrameSet` `C` produces; it poses that FrameSet's own frames and reads nothing

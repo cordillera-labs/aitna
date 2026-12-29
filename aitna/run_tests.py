@@ -1183,16 +1183,6 @@ asset = shape {
 }
 """
 
-NEG["E-ARG only `sweep` follows a path: `linear … along p of {…}`"] = ("E-ARG", """
-asset = shape {
-  let p: Path = segment((0, 0, 0), (1, 0, 0))
-  part a = linear(count: 5) along p of { cube(0.02) }
-}""")
-NEG["E-ARG only `sweep` follows a path: `linear … along (p @ a..b) of {…}`"] = ("E-ARG", """
-asset = shape {
-  let p: Path = segment((0, 0, 0), (1, 0, 0))
-  part a = linear(count: 5) along (p @ 0.2..0.8) of { cube(0.02) }
-}""")
 NEG["E-ARG only `sweep` follows a path: `grid … of {…} along p`"] = ("E-ARG", """
 asset = shape {
   let p: Path = segment((0, 0, 0), (1, 0, 0))
@@ -4559,6 +4549,80 @@ torus = shape {
 NO_LINT["polyline revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
 cup = shape {
   part c = polyline([(0.05, 0, 0), (0.06, 0, 0), (0.06, 0, 0.09), (0.05, 0, 0.08)]) |> revolve(tau)
+}
+""")
+
+# ---- a row on a path: `linear(…) along path` (the symmetry plan, slice 1) ----
+POS["along a row that fills a path"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5) along p of { cube(0.1) }
+}
+"""
+POS["along a step, an up and a list"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, offset: 0.2, up: (0, 0, 1)) along p of [cube(0.1), sphere(0.1)]
+}
+"""
+POS["along a row with a roll"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, roll: 90°) along p of { i: index -> cube(0.1 + i * 0.01) }
+}
+"""
+POS["along as the frames of a place"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = place(linear(count: 5) along p) of { cube(0.1) }
+}
+"""
+NEG["along and on together"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5) along p on (planar(normal: (0, 0, 1)) on cube(1)) of { cube(0.1) }
+}
+""")
+NEG["along reads no `at:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, at: (0, 0, 1)) along p of { cube(0.1) }
+}
+""")
+NEG["along reads no `spread:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, spread: 0.2) along p of { cube(0.1) }
+}
+""")
+NEG["along takes a distance as `offset:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, offset: (0.1, 0, 0)) along p of { cube(0.1) }
+}
+""")
+NEG["along takes `up:` or `roll:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, up: (0, 0, 1), roll: 1) along p of { cube(0.1) }
+}
+""")
+NEG["`up:` needs a path"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, offset: (0.1, 0, 0), up: (0, 0, 1)) of { cube(0.1) }
+}
+""")
+NEG["along takes a path and not a region"] = ("E-SORT", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5) along disc(1) of { cube(0.1) }
+}
+""")
+NEG["`grid` does not follow a path"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = grid(rows: 2, cols: 2, gap: 1) along p of { cube(0.1) }
 }
 """)
 
