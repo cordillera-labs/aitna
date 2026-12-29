@@ -76,11 +76,10 @@ pub struct Diagnostic {
 }
 
 /// The F17 reserved clause words — unbindable as names *anywhere*. Mirrors
-/// `_RESERVED_BIND` in `aitna/checker.py` (`boundary`/`empty` are deliberately
-/// NOT here — they are bindable, with a shadow lint the reference owns).
+/// `_RESERVED_BIND` in `aitna/checker.py` (`union`, `boundary` and `empty` are
+/// NOT here: they are bindable, as each built-in head is).
 const RESERVED_BIND: &[&str] = &[
     "on", "of", "along", "from", "over", "in", "as", "reversed", "flip", "with",
-    "union", "intersect", "difference",
 ];
 
 /// Check one parsed program, returning every diagnostic (in source order).
