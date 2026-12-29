@@ -1947,8 +1947,8 @@ fn compile_body<'a>(
     // `stem` AFTER `stem` was seated onto the vessel, so a lazily-resolving `Env`
     // that had already memoized the un-seated `stem` reports a pivot 0.5 m low.
     let seat_mats = attach_seat_pass(
-        shape, body, src, &mut env, &mut rel, &mut parts, &mut h_joints, &mut skips,
-        &mut inst_ports, &dists,
+        shape, body, src, &mut env, &mut rel, &mut parts, &mut h_joints, &mut h_finishes,
+        &mut skips, &mut inst_ports, &dists,
     )?;
 
     // A seated INSTANCE carries its whole rig to the host: the reference bakes the
@@ -1966,6 +1966,10 @@ fn compile_body<'a>(
             for j in h_joints.iter_mut().filter(|j| ids.contains(j.id.as_str())) {
                 pose_joint_node(mat, j);
             }
+            let prefix = format!("{}::", block.st_name);
+            pose_finishes(&mut h_finishes, |owner| {
+                (owner == block.st_name || owner.starts_with(&prefix)).then_some(mat)
+            });
         }
     }
 
@@ -2825,6 +2829,8 @@ fn attach_seat_pass(
     // The harvested instance joints. A DISTRIBUTED seat bakes into them per copy,
     // exactly as the reference's `_pose_rig` does inside `_distribute_attach`.
     h_joints: &mut [JointNode],
+    // The finishes of the harvested instances, whose regions ride the same seats.
+    h_finishes: &mut [Value],
     skips: &mut Vec<String>,
     inst_ports: &mut InstPorts,
     dists: &HashMap<String, StampDist>,
@@ -2975,6 +2981,9 @@ fn attach_seat_pass(
                         }
                         pose_joint_node(ti, j);
                     }
+                    pose_finishes(h_finishes, |owner| {
+                        owner.starts_with(&prefix).then(|| tis.get(stamp_copy_index(owner)))?
+                    });
                     // D11.5: the per-copy seats above are baked in the HOST's local
                     // frame — register an IDENTITY local seat so the stamped part
                     // still rides its host's final world seat through the same
@@ -3207,47 +3216,82 @@ fn seat_skip(err: &str) -> Option<String> {
     reference_raises.then(|| format!("EvalError: {err}"))
 }
 
-/// `_seat_plane` (`evaluator.py:4880`) applied to an already-built finish region.
-///
-/// A `planar on P` / `cap on P` face is charted in P's OWN frame; if P is attached,
-/// its realized faces are SEATED on the host, so the un-seated plane misses the
-/// plane-membership match. The region descriptor carries its owner in slot 1, which
-/// is the same `owner`/`cowner` the reference passes, so composing here is exactly
-/// the reference's per-plane call — point by the full transform, normal by the
-/// COVECTOR law (a plane normal is a gradient: `M⁻ᵀ·n`, not `M·n`).
-fn seat_finish_region(target: &mut Value, seat_mats: &HashMap<String, Mat4>) {
-    if seat_mats.is_empty() {
+/// `_pose_finish_region`: a finish target after its part moved by `mat` — a pipe, a stamper
+/// copy, an instance pose or an `attach` seat (AF-234). A region that a sub-shape froze is in
+/// the frame of the sub-shape, and the geometry moves, so each vector of the region moves by
+/// its own law (opsem §3.2.1): a plane is a point and a covector, the axis of a wall is a
+/// vector, a rail is points, and the footprint of a decal is a frame with extents. A `whole`
+/// region and the geometry of a `provenance` region name faces and no place, so they stay.
+fn pose_finish_region(target: &mut Value, mat: &Mat4) {
+    if mat.m == Mat4::IDENT.m || target.get(0).and_then(Value::as_str) != Some("region") {
         return;
     }
-    let Some(arr) = target.as_array() else { return };
-    if arr.first().and_then(Value::as_str) != Some("region") {
-        return;
-    }
-    let Some(owner) = arr.get(1).and_then(Value::as_str) else { return };
-    let Some(mat) = seat_mats.get(owner).cloned() else { return };
-    let seat_pair = |sel: &mut Value| {
-        let (Some(p), Some(n)) = (
-            sel.get("point").and_then(json_v3),
-            sel.get("normal").and_then(json_v3),
-        ) else {
-            return;
-        };
-        let p = mat.xform_point(p);
-        let n = mat.xform_dir(n, DirLaw::Covector);
-        sel["point"] = json!([p[0], p[1], p[2]]);
-        sel["normal"] = json!([n[0], n[1], n[2]]);
-    };
-    let Some(sel) = target.get_mut(2) else { return };
-    match sel.get("kind").and_then(Value::as_str) {
-        Some("planarplane") => seat_pair(sel),
-        Some("capplanes") => {
-            if let Some(planes) = sel.get_mut("planes").and_then(Value::as_array_mut) {
-                for pl in planes.iter_mut() {
-                    seat_pair(pl);
-                }
-            }
+    let point = |v: &mut Value| {
+        if let Some(p) = json_v3(v) {
+            *v = json!(mat.xform_point(p));
         }
+    };
+    let dir = |v: &mut Value, law: DirLaw| {
+        if let Some(d) = json_v3(v) {
+            *v = json!(mat.xform_dir(d, law));
+        }
+    };
+    let plane = |p: &mut Value| {
+        point(&mut p["point"]);
+        dir(&mut p["normal"], DirLaw::Covector);
+    };
+    let Some(sel) = target.get_mut(2).filter(|s| s.is_object()) else { return };
+    match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
+        "planarplane" => plane(sel),
+        "capplanes" => {
+            sel["planes"].as_array_mut().into_iter().flatten().for_each(plane);
+        }
+        "lateral" => dir(&mut sel["axis"], DirLaw::Vector),
+        "tubular" => {
+            for cap in sel["caps"].as_array_mut().into_iter().flatten() {
+                point(&mut cap[0]);
+                dir(&mut cap[1], DirLaw::Covector);
+            }
+            sel["rail"].as_array_mut().into_iter().flatten().for_each(point);
+        }
+        // a family, or a narrowed provenance
+        _ if sel.get("normal").is_some() => dir(&mut sel["normal"], DirLaw::Covector),
         _ => {}
+    }
+    if let Some(decal) = sel.get_mut("decal").filter(|d| d.is_object()) {
+        dir(&mut decal["axis"], DirLaw::Vector);
+        decal["marks"].as_array_mut().into_iter().flatten().for_each(|m| pose_footprint(m, mat));
+    }
+}
+
+/// `_pose_footprint`: the footprint of a decal under `mat`, a unit frame and extents that
+/// take the scale.
+fn pose_footprint(m: &mut Value, mat: &Mat4) {
+    let mut unit = |k: &str, law: DirLaw| -> f64 {
+        let Some(v) = json_v3(&m[k]).map(|v| mat.xform_dir(v, law)) else { return 1.0 };
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let turned = (len - 1.0).abs() > 1e-12 && len > 0.0;
+        m[k] = json!(if turned { v.map(|c| c / len) } else { v });
+        if turned { len } else { 1.0 }
+    };
+    let su = unit("tu", DirLaw::Vector);
+    let sv = unit("tv", DirLaw::Vector);
+    unit("n", DirLaw::Covector);
+    if let Some(o) = json_v3(&m["o"]) {
+        m["o"] = json!(mat.xform_point(o));
+    }
+    for (k, s) in [("hw", su), ("hh", sv), ("ztol", if sv > su { sv } else { su })] {
+        if let Some(x) = m[k].as_f64() {
+            m[k] = json!(x * s);
+        }
+    }
+}
+
+/// [`pose_finish_region`] on each finish record that `owns` selects by the owner of its region.
+fn pose_finishes<'m>(finishes: &mut [Value], owns: impl Fn(&str) -> Option<&'m Mat4>) {
+    for f in finishes {
+        let Some(mat) = f["target"].get(1).and_then(Value::as_str).and_then(&owns) else { continue };
+        pose_finish_region(&mut f["target"], mat);
     }
 }
 
@@ -6523,7 +6567,9 @@ fn shape_finishes(
         // attach seat into a charted plane. Gated on the shape carrying an
         // `attach` at all — `seat_mats` is empty otherwise, exactly like the
         // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
-        seat_finish_region(&mut target, seat_mats);
+        if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
+            pose_finish_region(&mut target, mat);
+        }
         out.push(Geo::Finish {
             target,
             material: Some(Box::new(mat)),
@@ -7705,6 +7751,19 @@ fn harvest_copy(
     for gf in &sub.finishes[..grandchild] {
         let f: Geo = serde_json::from_value(gf.clone()).map_err(|e| e.to_string())?;
         finishes.push(serde_json::to_value(ns_finish(&f, &ns_keep)).map_err(|e| e.to_string())?);
+    }
+    // The regions are in the frame of the sub-shape, and `mats` moves its parts (AF-234).
+    let copy = prefix.strip_suffix("__").or_else(|| prefix.strip_suffix("::"));
+    for f in &mut finishes {
+        let target = &mut f["target"];
+        if let (Some(copy), true) = (copy, target[1].is_null() && target[2]["normal"].is_array()) {
+            // the normal of a narrowed `faces from X` is that of ONE copy or instance, so the
+            // search for the faces stays in it (`_ns_finish`)
+            target[1] = json!(copy);
+        }
+        for m in &mats {
+            pose_finish_region(target, m);
+        }
     }
 
     // `local_owner` (`evaluator.py:4426`): the sub-rig's `part_owner` dict, re-keyed

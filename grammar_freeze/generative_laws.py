@@ -365,7 +365,6 @@ for _p in PIECES:
 # `generative_mesh_laws`, "operator: law"
 _TURN = "AF-217, a selector is read on the turned solid (fixed on fix/edge-selectors)"
 _LENGTH = "a scale does not scale the lengths of the operator (fixed on fix/scale-lengths)"
-_PAINT = "AF-234, the finish region of an instance does not ride its pose"
 for _law in ("POSE, a motion", "INSIDE, a motion"):
     for _op in ("bevel, one direction of edges", "round, one direction of edges",
                 "bevel, the edges around a normal", "bevel, the rim of a face",
@@ -378,10 +377,6 @@ for _op in ("bevel, one direction of edges", "round, one direction of edges",
             "one face, thickened", "map over faces", "section", "sweep along the edges",
             "front and back of a slab"):
     KNOWN[f"{_op}: POSE, a scale", "rust"] = _LENGTH
-for _op, _laws in (("a flat face", ("a motion", "a scale")), ("a cylinder wall", ("a motion",)),
-                   ("a side face", ("a motion", "a scale", "a mirror"))):
-    for _law in _laws:
-        KNOWN[f"finish, {_op}: POSE, {_law}", "rust"] = _PAINT
 
 
 def _shape(body: str, nums: dict, m: str = "") -> str:

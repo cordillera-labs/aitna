@@ -4165,7 +4165,7 @@ the rig, or refuse the mixed list in both checkers.
 **Kind:** wrong appearance, both kernels; only the review speaks · found by
 `generative_mesh_laws` (2026-12-29)
 
-**STATUS — OPEN, pinned in `generative_laws.KNOWN`.**
+**STATUS — FIXED (2026-12-29), both kernels.**
 
 ```
 unit = shape {
@@ -4183,5 +4183,13 @@ the frame of the assembly. The face keeps its paint only when the pose keeps its
 get the paint too. A direct part does not have the defect, because its region is evaluated on
 the posed solid.
 
-**Proposed fix.** Pose the region with the copy in `ns_finish` (`compile.rs::harvest_copy`) and
-in `_pose_rig`, as `seat_pair` does for an attached host. Goldens of `material_equiv` can move.
+**Fix.** Each pose of an instance poses its finish regions, in `_pose_rig` and in
+`compile.rs::harvest_copy`, and each vector moves by its own law (`_pose_finish_region`): the
+plane of a flat face, the axis of a wall, the normal of a family, the rail of a tube, the
+footprint of a decal. Three more cases had the same cause:
+
+- An attached instance in Rust kept its plane in the old frame. Python posed that one.
+- An attached array posed its parts per copy and not its regions, in both kernels.
+- The axis of a wall did not turn with an attached part, in both kernels.
+
+One committed asset changes: `gauge_pod`.
