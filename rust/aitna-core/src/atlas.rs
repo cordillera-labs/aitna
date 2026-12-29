@@ -896,6 +896,33 @@ mod tests {
     }
 
     #[test]
+    fn a_layout_by_texel_length_is_fine_on_the_grain_axis_only() {
+        // A plate of 0.4 m by 0.3 m, with a brush line each 1 mm along X.
+        let tris = quad(0, [0.0; 3], [0.4, 0.0, 0.0], [0.0, 0.3, 0.0]);
+        let line = |x: f64| 0.5 + 0.5 * (std::f64::consts::TAU * x / 0.001).sin();
+        let at = Atlas::layout_texel(&tris, &[[10_000.0, 200.0]], 4096);
+        assert!(at.scale >= 1.0, "the raster holds the density: {}", at.scale);
+        assert!(at.rows < at.size, "{} rows of {}", at.rows, at.size);
+        let lin = at.bake_linear(&tris, |_, p, _| [line(p[0]), p[1], 0.0]);
+        assert_eq!(lin.len(), (at.size * at.rows) as usize);
+        // Read the raster at points inside the first triangle, through its own UV.
+        let [a, b, c] = at.corner_uv[0];
+        for k in 1..40 {
+            let (s, t) = (f64::from(k) / 41.0, 0.3 * f64::from(k) / 41.0);
+            let (s, t) = (s - t, t);
+            let uv = [0, 1].map(|i| a[i] + s * (b[i] - a[i]) + t * (c[i] - a[i]));
+            let (i, j) = (uv[0] * f64::from(at.size), uv[1] * f64::from(at.rows));
+            // the centre of the texel, back on the plate
+            let x = 0.4 * (s + t) + 0.4 * (i.floor() + 0.5 - i) / f64::from(at.size) / (b[0] - a[0]);
+            let got = lin[j as usize * at.size as usize + i as usize];
+            assert!((got[0] - line(x)).abs() < 0.12, "x {x}: {} for {}", got[0], line(x));
+            assert!((got[1] - 0.3 * t).abs() < 0.01, "y {}: {}", 0.3 * t, got[1]);
+        }
+        // At the limit the layout says how much longer the texel is.
+        assert!(Atlas::layout_texel(&tris, &[[10_000.0, 200.0]], 1024).scale < 0.5);
+    }
+
+    #[test]
     fn the_normal_slope_is_per_metre_whatever_the_atlas_and_the_part() {
         // A height ramp of 1 per metre along X on a quad of 2 m and on a quad
         // of 0.2 m, each at two atlas sizes: one slope everywhere,

@@ -7248,3 +7248,20 @@ rounding, and their ratio has any size and any direction. `bevel(sphere(1) ∩ b
 0.9)), radius: 0.01)` got a spike of 34 mm, and a lofted block one of 0.6 m. No review code saw it. A corner
 whose sine is below `STRAIGHT` (1e-3) takes the straight inset. `bevel_cuts.rs` holds the law: a cut at the
 edges of a convex solid stays inside the solid.
+
+## A wave bump that is finer than the camera sees makes a highlight that stretches (2026-12-29)
+
+A brushed metal stretches its highlight across the grain. The usual way to draw this is an
+anisotropic lobe, which core glTF does not have. `normal: texture(pattern: wave, pitch: 0.0006,
+range: (0, 0.02))` gives the same look: the bump tilts the normals along X only, by a slope of about
+0.2, so one pixel holds a fan of normals across the grain. In Cycles the highlight of a plate changes
+from a round spot to a band. It is seen in a path tracer only. A renderer that reads a mip level of
+the normal map gets the mean normal and loses the fan at a distance.
+
+Two facts about the raster go with it:
+
+- A raster with square texels cannot hold a grain. A plate of 0.4 m with lines of 0.2 mm asks for
+  12 texels per line, and 4096² holds 3 % of that. The grain varies along X only, so fine texels on X
+  and coarse ones across hold it in 4096 × 1024 (`atlas::layout_texel`).
+- Waves whose pitches are in a simple ratio repeat on a part. A growth of 1.37 from one pitch to the
+  next does not.
