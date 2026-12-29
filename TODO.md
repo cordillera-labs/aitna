@@ -77,7 +77,13 @@ lumps.
 
 An anglerfish with a glowing lure on a jointed stalk that sways (round r6 had one,
 `angler_lure`, but the source is not in the repo), and a new `coral_heatsink` with
-materials. The user judges the renders.
+materials. The user judges the renders, and sees an early version of the fish before the
+detail work.
+
+The fish has parameters for the opening of the jaw, the number of teeth, the length of the
+stalk, the colour of the glow and the brow. The result includes a sheet of about 12
+different fish from the one file, as for the hypercar. Step 1 comes first, because a
+slider needs a fast rebuild.
 
 ## 2026-12-28 — QUEUED: bring the generative tester up to date, and build in Rust
 
