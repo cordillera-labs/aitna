@@ -5190,7 +5190,7 @@ of solid slots that `texture_equiv` leaves out, so that a loss of coverage is vi
 
 ---
 
-## AF-210 — a patch of a face passes the checker, and the Rust realizer refuses to thicken it
+## AF-242 — a patch of a face passes the checker, and the Rust realizer refuses to thicken it
 
 **Kind:** Rust realizer, checker is silent · found in the minimal examples of the README (2026-12-29)
 
@@ -5215,7 +5215,7 @@ names `surf @ (a..b, c..d)` and gives the `attach` form.
 
 ---
 
-## AF-211 — the cheatsheet calls the `at:` of a `ring` an axis, and it is a point
+## AF-243 — the cheatsheet calls the `at:` of a `ring` an axis, and it is a point
 
 **Kind:** docs, wrong · found in the minimal examples of the README (2026-12-29)
 
