@@ -42,8 +42,10 @@ scripts behind each number here. `round/` holds the twelve programs of §0.2, as
 |---|---|---|---|
 | R1 | Four pieces of code frame a path, and they disagree. Unify them? | Yes: the law of `sweep` for all. `travel` and `path @ t` change their roll, and the rig goldens change | G.1 |
 | R2 | How does a layout follow a path? | `linear(count: 12) along seam of { … }`. A copy has +X along the path, +Y to the left, +Z up | A |
-| R3, revised twice | How does an author write a pattern of a symmetry group? | By COMPOSITION, with no name of a group: a motif, rows, and a list that alternates. All 24 build today in 2 to 4 lines. One new argument: `alternate: rows`, `columns` or `chessboard` on `grid`, because the list alone depends on whether `cols` is odd | H |
-| R4, revised twice | Which plain names, and where? | `pinwheel`, `flower`, `face`, `flipped` as LIBRARY functions, so the language gets no word. `bond:` with `running`, `hex`, `herringbone`, `basket`. No `glide:`, no `turn:`: this changes the ruling of 2026-07-26 that `turn:half` is in | B, C, H.3 |
+| R3, **RATIFIED 2026-12-29** | How does an author write a pattern of a symmetry group? | By COMPOSITION, with no name of a group: a motif, rows, and a list that alternates. All 24 build today in 2 to 4 lines. One new argument: `alternate: rows`, `columns` or `chessboard` on `grid`, because the list alone depends on whether `cols` is odd | H |
+| R4a, **RATIFIED 2026-12-29** | Which plain names, and where? | `pinwheel`, `flower`, `face`, `flipped` as LIBRARY functions, so the language gets no word | H.3 |
+| R4b | Which bond words? | `bond:` with `running`, `hex`, `herringbone`, `basket` | C, H.4 |
+| R4c, OPEN | Does `turn: half` stay in, as ruled on 2026-07-26? | Not as a layout word: `of [link, link \|> rotz(0.25◌)]` says it, in turns. The user has not decided | B |
 | R5 | Does `phase:` become an argument? | Yes, as an angle per copy, but LAST: authors write phases correctly by hand | D |
 | R6 | How does an author write a coil spring? | A path constructor: `helix(radius: 0.1, pitch: 0.03, turns: 5)` | G.3 |
 | R7, revised | The order, and what leaves this plan | Frame law and `along`; `alternate:` with the bonds and the ornament library; marks; `helix`; `phase:`. Heights and patterns as textures go to the field plan | Slices |
@@ -224,7 +226,7 @@ part lamps  = linear(count: 7, up: (0, 0, 1)) along hill of { lamp() }    # each
 
 ```aitna
 part trail = linear(count: 14) along route of [boot, boot |> scale((1, -1, 1))]
-part run   = linear(count: 6, offset: (0, 0, -pitch)) of [link, link |> rotz(pi / 2)]
+part run   = linear(count: 6, offset: (0, 0, -pitch)) of [link, link |> rotz(0.25◌)]
 ```
 
 The compiler reads the generator `G` from the list: entry 2 is entry 1 under one rigid map. This
@@ -237,6 +239,14 @@ also wrong for its own example: `hanging_chain` turns by a QUARTER.
 - **The cheatsheet gets one line:** "`scale((-1, 1, 1))` makes ONE mirrored copy".
 - **`shift: half`** is not a separate argument. `bond: running` is that shift.
 - The same list gives every group that needs a glide (Part H.3).
+
+**Turns as the unit of an angle are a different question, and they are built.** The user asked
+whether a turn saves conversions in the engine, after Casey Muratori's "Turns are Better than
+Radians". It does, and the exact layer uses it: `rotz(0.25◌)`, `rotz(90°)` and `rotz(pi / 2)` all
+become `["turns", 1/4]` on the wire, and `cospi`/`sinpi` give exactly 0 and ±1 there
+(DECISIONS, Q6). A typed `1.5707963267948966` gives `6.1e-17` in the matrix instead of 0. So a
+quarter turn is exact whether a layout word or a list says it, and `turn: half` would gain nothing
+in the engine. The angle of a moving joint is still a float in radians (`rigmath`, `pose.mjs`).
 
 | Question | Answer |
 |---|---|

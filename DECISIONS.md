@@ -5507,3 +5507,23 @@ plane of the scene. BUILT 2026-12-28.
 - **`W-FLOAT` stays a warning.** Of the 46, 25 are probes that lay out loose pieces.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
+
+## Symmetric ornament is a composition, with `alternate:` and plain names in a library (RATIFIED by Alex, 2026-12-29, NOT BUILT)
+
+An author writes a pattern of a symmetry group as a motif, rows, and a list that alternates. The
+language gets no name of a group: Alex wants "useful names … as opposed to the technical jargon
+like P2MG. Or a compositional thing that composes, semantic names."
+
+- **`alternate: rows`, `columns` or `chessboard`** on `grid` says how the list of `of [a, b]` runs
+  over the copies. Without it the list keeps its order, as today.
+- **`pinwheel`, `flower`, `face` and `flipped`** are functions of a library module, not words of the
+  language.
+
+**Why.** Motif, rows and alternation reach all 17 wallpaper and all 7 frieze groups, and each one
+builds today (`agent-plans/attachments/2026-07-26-symmetry/compose.py`, `gen_composed.py`). The list
+alone depends on parity: with 9 columns two pinwheels make a chessboard, and with 10 they make
+stripes, with no message.
+
+The design is Part H of
+[2026-07-26-path-layout-and-frieze.md](agent-plans/2026-07-26-path-layout-and-frieze.md). A cold
+round tests the spelling. The other rulings of that plan are open, `turn: half` included.
