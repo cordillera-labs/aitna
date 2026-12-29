@@ -6475,3 +6475,24 @@ chest and got four equal reviews. Only the equal text showed that no setting was
 
 **Proposed fix.** `review` refuses an unknown flag with exit code 2, and reads `--params` as
 `export glb` does. The other subcommands need the same check.
+
+---
+
+## AF-259 — two far pieces in one part waste the texture atlas, and nothing says so
+
+**Kind:** a trap in the export · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The two sides of a drawer were one part: two boards of 12 mm, 0.77 m apart. `Atlas::layout`
+groups the triangles by the part and by the axis of the normal. So the faces of the two boards that point up share one
+chart, and that chart spans the empty 0.77 m. With `--texel-size 0.2mm` the raster stopped at 4096 px, and
+its texels were 0.59 mm. With a part for each board, and the same surface, they are 0.24 mm.
+
+**Repro.** Export `part p = box((0, 0, 0), (0.012, 0.45, 0.15)) ∪ box((0.77, 0, 0), (0.782, 0.45, 0.15))` with a
+`pitch: 0.001` noise and `--texel-size 0.2mm`. The texels are 0.33 mm. Then export the two boxes
+as two parts: 0.22 mm.
+
+**Proposal.** The layout packs the separate pieces of a part as charts of their own, so no author has to know it.
+The texture work takes this as a change of its own, after the repair of Blender's atlas and the budget rule. It
+changes `aitna/bpy/bake.py` too. No lint is necessary then.
+
+**Work-around.** Make a part for each piece.

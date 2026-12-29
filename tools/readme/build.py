@@ -41,6 +41,10 @@ MACHINES = {
         "file": {"quality": 60, "whole": True},
         "shot": {"theme": "dark", "scale": 3.05, "exposure": -0.25, "size": [640, 480], "frames": 72,
                  "camera": {"at": [-4.4, -8.8, 4.0], "look": [0.05, 0, 1.1], "lens": 78}}},
+    "bombe-chest": {
+        "source": "aitna/gallery/bombe_chest.aitna", "seconds": 8, "file": {"quality": 60},
+        "shot": {"scale": 2.0, "exposure": -0.6, "size": [640, 480], "frames": 80,
+                 "camera": {"at": [-3.6, -8.2, 3.9], "look": [0, -0.35, 0.86], "lens": 104}}},
     "hexapod": {
         "source": "aitna/eval/programs/hexapod.aitna", "seconds": 4, "file": SMALL,
         "shot": {"scale": 1.4, "exposure": -0.4, "size": [640, 480], "frames": 60,

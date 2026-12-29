@@ -1,0 +1,159 @@
+# A chest whose front is one bulging block. The drawer fronts are cuts of that block, and
+# the brass is cut from thin layers over it, so each piece follows the same curve.
+fn sec(w: Scalar, d: Scalar, bow: Scalar): Surface = fill(catmull([
+  (-w / 2, 0, 0), (-w / 2 - 0.004, -d * 0.45, 0), (-w / 2 + 0.008, -d + 0.05, 0), (-w / 2 + 0.05, -d + 0.004, 0),
+  (-w * 0.32, -d - bow * 0.1, 0), (-w * 0.17, -d - bow * 0.7, 0), (0, -d - bow, 0), (w * 0.17, -d - bow * 0.7, 0),
+  (w * 0.32, -d - bow * 0.1, 0), (w / 2 - 0.05, -d + 0.004, 0), (w / 2 - 0.008, -d + 0.05, 0), (w / 2 + 0.004, -d * 0.45, 0),
+  (w / 2, 0, 0), (w * 0.25, 0.03, 0), (-w * 0.25, 0.03, 0), (-w / 2, 0, 0)]))
+
+# Two trunks, each a frame whose normal is the length of the tree. The block of the body and
+# the three drawer fronts are cut from ONE trunk, so the grain runs on from piece to piece.
+fn wood(trunk: Frame, year: Scalar, light: Vec, dark: Vec, gloss: Scalar): Material = material(
+  roughness: gloss,
+  base_colour: mix(light, dark, mask: 0.8 * smoothstep(pattern(rings, pitch: year, frame: trunk,
+      phase: 1.7 * remap(pattern(noise, pitch: 0.11, stretch: 5, frame: trunk), -1, 1)), 0.3, 0.92))
+    * remap(pattern(noise, pitch: 0.2, stretch: 4, frame: trunk), 0.55, 1.4)
+    * (1 - 0.5 * smoothstep(pattern(noise, pitch: 0.006, stretch: 22, frame: trunk), 0.46, 0.66)))
+let walnut: Frame = frame(origin: (0, -0.3, 0.42), normal: (1, 0.03, 0.05))
+let kingwood: Material = wood(walnut, 0.011, (0.27, 0.095, 0.036), (0.06, 0.014, 0.008), 0.22)
+let upright: Material = wood(frame(origin: (0.3, -0.2, 0), normal: (0, 0.06, 1)), 0.009, (0.27, 0.095, 0.036), (0.06, 0.014, 0.008), 0.22)
+# A pale wood: a flat ground, and fine dark pores that gather in a thin line where a year
+# starts. The years have different widths. `pores` is 0.9 for oak, 0.4 for ash and 0.05 for maple.
+fn pale(trunk: Frame, year: Scalar, light: Vec, dark: Vec, ring_tone: Scalar, pores: Scalar): Material = pale_of(light, dark, ring_tone, pores, trunk,
+  pattern(rings, pitch: year, frame: trunk, phase: 1.6 * pattern(noise, pitch: 0.028, stretch: 30, frame: trunk)
+    + 0.35 * pattern(noise, pitch: 0.012, stretch: 16, frame: trunk)))
+# the pale wood whose years are `age`: 0 where a year starts, and 1 where it ends
+fn pale_of(light: Vec, dark: Vec, ring_tone: Scalar, pores: Scalar, trunk: Frame, age: Texture): Material = material(roughness: 0.55,
+  base_colour: mix(light, dark, mask: clamp(ring_tone * (1 - smoothstep(age, 0, 0.2))
+      + pores * smoothstep(pattern(noise, pitch: 0.0009, stretch: 170, frame: trunk), 0.47, 0.6) * (1 - 0.95 * smoothstep(age, 0.08, 0.3))
+        * smoothstep(pattern(noise, pitch: 0.012, stretch: 9, frame: trunk), 0.36, 0.6), 0, 1))
+    * remap(pattern(noise, pitch: 0.15, stretch: 4, frame: trunk), 0.92, 1.08))
+let oak: Material = pale(frame(origin: (0, 0.1, 0.1), normal: (0.05, 1, 0)), 0.0075, (0.5, 0.33, 0.165), (0.17, 0.08, 0.025), 0.16, 0.9)
+let lining: Material = pale(frame(origin: (0.1, 0.1, 0.1), normal: (1, 0.05, 0)), 0.0075, (0.4, 0.24, 0.11), (0.13, 0.06, 0.02), 0.16, 0.9)
+let brass: Material = material(base_colour: (0.86, 0.58, 0.22), metallic: 1.0, roughness: 0.24)
+# veins: the crests of slanted bands that a noise moves by many bands
+fn vein(band: Scalar, lean: Vec, lo: Scalar): Texture = smoothstep(pattern(wave, pitch: band, frame: frame(normal: lean),
+  phase: 4 * pattern(noise, pitch: 0.17) + 0.8 * pattern(noise, pitch: 0.03)), lo, 1)
+let marble: Material = material(roughness: 0.14, base_colour: mix(mix((0.05, 0.012, 0.01), (0.2, 0.05, 0.035), mask: smoothstep(pattern(noise, pitch: 0.05), 0.42, 0.6)),
+  (0.62, 0.5, 0.42), mask: clamp(0.9 * vein(0.21, (1, 0.6, 0.3), 0.93) + 0.5 * vein(0.09, (0.5, -1, 0.2), 0.95), 0, 1)))
+
+fn body(b: Scalar): Solid = loft([
+    sec(1.02 - b * 0.35, 0.43 - b * 0.3, 0.03) |> move((0, 0, 0.15)),
+    sec(1.05 + b * 0.1, 0.45, 0.035) |> move((0, 0, 0.325)),
+    sec(1.08 + b * 0.8, 0.47 + b * 0.4, 0.045) |> move((0, 0, 0.5)),
+    sec(1.08 + b, 0.47 + b * 0.45, 0.045) |> move((0, 0, 0.675)),
+    sec(1.06 + b * 0.2, 0.46, 0.035) |> move((0, 0, 0.85))])
+# how far the front of the block stands forward beside a drawer, at the height z
+fn rise(z: Scalar, base: Scalar): Scalar = min(max((z - base) / 0.175, 0), 1)
+fn reach(b: Scalar, z: Scalar): Scalar = 0.43 - b * 0.3 + (0.02 + b * 0.3) * rise(z, 0.15) + (0.02 + b * 0.4) * rise(z, 0.325)
+  + b * 0.05 * rise(z, 0.5) - (0.01 + b * 0.45) * rise(z, 0.675)
+# the part of `piece` between two copies of the block, `lo` and `hi` in front of it
+fn layer(piece: Solid, s: Solid, lo: Scalar, hi: Scalar): Solid = piece ∩ move(s, (0, -hi, 0)) ∖ move(s, (0, -lo, 0))
+# a pin through the front at (x, z)
+fn pin(r: Scalar, x: Scalar, z: Scalar): Solid = cyl(r, 0.6) |> rotx(pi / 2) |> move((x, -0.55, z))
+
+# One dovetail across the width of a drawer: it leaves the shoulder at y = 0 with the width
+# `neck`, points to -y and gets wider by the angle `flare` on each side.
+fn tail(neck: Scalar, flare: Scalar): Solid = polygon([(0.004, -neck / 2 + 0.004 * tan(flare)), (0.004, neck / 2 - 0.004 * tan(flare)),
+  (-0.05, neck / 2 + 0.05 * tan(flare)), (-0.05, -neck / 2 - 0.05 * tan(flare))]) |> extrude(1) |> rotate(tau / 3, (1, 1, 1)) |> move((-0.5, 0, 0))
+
+# The sides carry the tails. The front and the back are what the sides leave, so each joint
+# fits at any size. The front hides the ends of the tails behind `lap` of wood.
+drawer = shape {
+  param b: ratio in 0..0.2 = 0.12
+  param low: distance = 0.64
+  param high: distance = 0.81
+  param edge: distance in 0.001..0.006 = 0.003
+  param tails: count in <2, 3, 4, 5> = 4
+  param flare: angle in deg(5)..deg(14) = deg(10)
+  param lap: distance in 0.004..0.01 = 0.006
+  let s: Solid = body(b)
+  let thick: Scalar = 0.026
+  let pitch: Scalar = (high - low - 0.024) / tails
+  let neck: Scalar = pitch - 0.007 - 2 * (thick - lap) * tan(flare)
+  fn level(i: Scalar): Scalar = low + 0.007 + pitch * (i + 0.5)
+  let mid: Scalar = (low + high) / 2
+  let grip: Scalar = mid + 0.012
+  fn face(inset: Scalar): Solid = box((-0.398 + inset, -1, low + inset), (0.398 - inset, -0.3, high - inset))
+  # a step at the edge, `edge` deep and wide, that follows the block
+  let blank: Solid = layer(face(0), s, -thick, -edge) ∪ layer(face(edge), s, -0.018, 0)
+  let wedge: Solid = tail(neck, flare)
+  let front_tails: Solid = weld(map(count: tails) of { i: index -> wedge |> move((0, thick - reach(b, level(i)), level(i))) })
+  let back_tails: Solid = weld(map(count: tails) of { i: index -> wedge |> rotz(pi) |> move((0, -0.042, level(i))) })
+  # a piece from one side of the drawer to the other
+  fn across(half: Scalar, back: Scalar, z0: Scalar, z1: Scalar): Solid = box((-half, -1, z0), (half, back, z1))
+  # the two side boards, each `inside` to `outside` from the middle, up to `back`
+  fn boards(inside: Scalar, outside: Scalar, back: Scalar): Solid = across(outside, back, low + 0.002, high - 0.012) ∖ across(inside, 1, low, high)
+  # the ends of the boards that reach into the front, with `lap` of wood before them
+  fn ends(inside: Scalar, outside: Scalar): Solid = boards(inside, outside, -0.3) ∩ move(s, (0, lap, 0)) ∩ front_tails
+  fn back_ends(inside: Scalar, outside: Scalar): Solid = (boards(inside, outside, -0.03) ∖ across(1, -0.044, 0, 1)) ∩ back_tails
+  # the sockets have 0.2 mm of room beside the boards
+  part front = blank ∖ ends(0.3858, 0.4)
+  part back = (across(0.398, -0.03, low + 0.002, high - 0.012) ∖ across(1, -0.042, 0, 1)) ∖ back_ends(0.3858, 0.4)
+  let groove: Solid = across(0.391, -0.042, low + 0.013, low + 0.019)
+  let cheeks: Solid = ((boards(0.386, 0.3975, -0.042) ∩ move(s, (0, thick, 0))) ∪ ends(0.386, 0.3975) ∪ back_ends(0.386, 0.3975))
+    ∖ groove
+  # two parts: one texture for both would hold the empty space between them
+  part left = cheeks ∖ box((0, -2, 0), (1, 1, 2))
+  part right = cheeks ∖ box((-1, -2, 0), (0, 1, 2))
+  part floor = groove ∩ move(s, (0, thick, 0))
+  part line = layer(across(0.385, -0.25, low + 0.013, high - 0.013) ∖ across(0.381, 0, low + 0.017, high - 0.017), s, -0.001, 0.0016)
+  let ear: Solid = pin(0.0085, 0.052, grip) ∪ pin(0.0085, -0.052, grip)
+  let bow: Solid = (pin(0.056, 0, grip) ∖ pin(0.049, 0, grip)) ∩ box((-0.4, -1, low), (0.4, 0, grip))
+  part ears = layer(weld(ear |> move((0.25, 0, 0)), ear |> move((-0.25, 0, 0))), s, -0.001, 0.016)
+  part bail = layer(weld(bow |> move((0.25, 0, 0)), bow |> move((-0.25, 0, 0))), s, 0.007, 0.013)
+  part shield = layer((pin(0.02, 0, grip) ∪ pin(0.013, 0, mid - 0.012)) ∖ pin(0.0045, 0, grip) ∖ box((-0.0022, -1, mid - 0.012), (0.0022, 0, grip)), s, -0.001, 0.004)
+  finish front with: kingwood
+  finish left with: oak
+  finish right with: oak
+  finish back with: lining
+  finish floor with: lining
+  finish line with: brass
+  finish ears with: brass
+  finish bail with: brass
+  finish shield with: brass
+}
+
+bombe_chest = shape {
+  param bulge: ratio in 0..1 = 0.6
+  param edge: distance in 0.001..0.006 = 0.003  # the edges of the top and of the drawer fronts
+  param tails: count in <2, 3, 4, 5> = 4       # the dovetails at each corner of a drawer
+  param flare: angle in deg(5)..deg(14) = deg(10)
+  param open_top: distance in 0..0.3 = 0
+  param open_middle: distance in 0..0.3 = 0
+  param open_bottom: distance in 0..0.3 = 0
+  param show: ratio in 0..1 = 1                 # 1: the clock opens the drawers in turn; 0: only the sliders do
+  param clock: angle in 0..tau = 0
+  fn pull(slider: distance, turn: angle): distance = slider + show * (0.3 - slider) * 0.8 * max(sin(clock - turn), 0) * abs(sin(clock - turn))
+  let top_at: distance = pull(open_top, 0)
+  let middle_at: distance = pull(open_middle, tau / 3)
+  let bottom_at: distance = pull(open_bottom, 2 * tau / 3)
+  let b: Scalar = bulge * 0.2
+  let block: Solid = body(b) ∖ box((-1, 0, 0), (1, 1, 1))
+  let holes: Solid = weld(box((-0.4, -1, 0.268), (0.4, -0.02, 0.442)), box((-0.4, -1, 0.453), (0.4, -0.02, 0.627)), box((-0.4, -1, 0.638), (0.4, -0.02, 0.812)))
+  let arch: Solid = cyl(0.5, 2) |> scale((0.7, 0.14, 1)) |> rotx(pi / 2) |> move((0, 0, 0.15))
+  part carcass = block ∖ holes ∖ arch
+  finish carcass with: kingwood
+  let slab: Solid = sec(1.11 + b * 0.5, 0.49, 0.04) |> extrude(0.028) |> move((0, 0.005, 0.85))
+  part top = round(slab, 2 * edge)
+  finish top with: marble
+
+  fn leg(x: Scalar, y: Scalar, s: Scalar, t: Scalar): Solid = loft([
+    disc(0.042) |> move((x, y, 0.2)), disc(0.036) |> move((x + 0.006 * s, y + 0.006 * t, 0.15)), disc(0.024) |> move((x - 0.004 * s, y - 0.004 * t, 0.1)),
+    disc(0.017) |> move((x - 0.004 * s, y - 0.004 * t, 0.05)), disc(0.02) |> move((x + 0.016 * s, y + 0.016 * t, 0))])
+  let lx: Scalar = 0.455 - b * 0.17
+  let ly: Scalar = 0.375 - b * 0.3
+  let legs: Solid = weld(leg(lx, -ly, 1, -1), leg(-lx, -ly, -1, -1), leg(lx, -0.05, 1, 0), leg(-lx, -0.05, -1, 0))
+  part feet = legs ∖ block ∖ box((-1, -1, -0.1), (1, 1, 0.035))
+  part shoes = legs ∩ box((-1, -1, 0), (1, 1, 0.034))
+  finish feet with: upright
+  finish shoes with: brass
+
+  part upper = drawer(b: b, low: 0.64, high: 0.81, edge: edge, tails: tails, flare: flare)
+  part middle = drawer(b: b, low: 0.455, high: 0.625, edge: edge, tails: tails, flare: flare)
+  part lower = drawer(b: b, low: 0.27, high: 0.44, edge: edge, tails: tails, flare: flare)
+  joint pull_top = slide upper to: segment((0, 0, 0), (0, -1, 0)) -> a = top_at
+  joint pull_middle = slide middle to: segment((0, 0, 0), (0, -1, 0)) -> a = middle_at
+  joint pull_bottom = slide lower to: segment((0, 0, 0), (0, -1, 0)) -> a = bottom_at
+  animate clock loop period: 8
+}

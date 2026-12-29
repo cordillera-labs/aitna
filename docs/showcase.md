@@ -28,6 +28,17 @@ every tooth, roller and bolt.
 the plate: three shifts and three turns. Each leg finds its own length and its own angles. The
 review found no collision at the poses that it sampled over all six sliders.
 
+## Chest of drawers
+
+![Animation: the three drawers of a dark wooden chest with a red marble top slide open and shut in turn, and show pale sides with dovetails](images/bombe-chest.webp)
+
+![A close view of an open drawer: the dark pins of the curved front lock between the pale oak tails of the side](images/bombe-chest-corner.webp)
+
+[`bombe_chest.aitna`](../aitna/gallery/bombe_chest.aitna), 159 lines. The body, the drawer fronts and the
+brass are cuts of one bulging block. One tree trunk runs through that block, so the
+growth rings cross from the body to a drawer and back. There is no image file: patterns draw the wood and the
+marble. The dovetails follow the curve, and two parameters set their number and their angle.
+
 ## Racetrack
 
 ![Three race cars and a silver pace car on the start line at dusk, beside a full grandstand](images/speedway.webp)

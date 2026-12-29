@@ -42,13 +42,13 @@ fn body(b: Scalar): Solid = loft([
     sec(1.05 + b * 0.1, 0.45, 0.035) |> move((0, 0, 0.325)),
     sec(1.08 + b * 0.8, 0.47 + b * 0.4, 0.045) |> move((0, 0, 0.5)),
     sec(1.08 + b, 0.47 + b * 0.45, 0.045) |> move((0, 0, 0.675)),
-    sec(1.06 + b * 0.2, 0.46, 0.035) |> move((0, 0, 0.85))]) ∖ box((-1, 0, 0), (1, 1, 1))
+    sec(1.06 + b * 0.2, 0.46, 0.035) |> move((0, 0, 0.85))])
 # how far the front of the block stands forward beside a drawer, at the height z
 fn rise(z: Scalar, base: Scalar): Scalar = min(max((z - base) / 0.175, 0), 1)
 fn reach(b: Scalar, z: Scalar): Scalar = 0.43 - b * 0.3 + (0.02 + b * 0.3) * rise(z, 0.15) + (0.02 + b * 0.4) * rise(z, 0.325)
   + b * 0.05 * rise(z, 0.5) - (0.01 + b * 0.45) * rise(z, 0.675)
-# the part of `s` between two copies of it, `lo` and `hi` in front of it
-fn layer(s: Solid, lo: Scalar, hi: Scalar): Solid = move(s, (0, -hi, 0)) ∖ move(s, (0, -lo, 0))
+# the part of `piece` between two copies of the block, `lo` and `hi` in front of it
+fn layer(piece: Solid, s: Solid, lo: Scalar, hi: Scalar): Solid = piece ∩ move(s, (0, -hi, 0)) ∖ move(s, (0, -lo, 0))
 # a pin through the front at (x, z)
 fn pin(r: Scalar, x: Scalar, z: Scalar): Solid = cyl(r, 0.6) |> rotx(pi / 2) |> move((x, -0.55, z))
 
@@ -76,29 +76,33 @@ drawer = shape {
   let grip: Scalar = mid + 0.012
   fn face(inset: Scalar): Solid = box((-0.398 + inset, -1, low + inset), (0.398 - inset, -0.3, high - inset))
   # a step at the edge, `edge` deep and wide, that follows the block
-  let blank: Solid = (layer(s, -thick, -edge) ∩ face(0)) ∪ (layer(s, -0.018, 0) ∩ face(edge))
+  let blank: Solid = layer(face(0), s, -thick, -edge) ∪ layer(face(edge), s, -0.018, 0)
   let wedge: Solid = tail(neck, flare)
   let front_tails: Solid = weld(map(count: tails) of { i: index -> wedge |> move((0, thick - reach(b, level(i)), level(i))) })
   let back_tails: Solid = weld(map(count: tails) of { i: index -> wedge |> rotz(pi) |> move((0, -0.042, level(i))) })
-  let core: Solid = move(s, (0, thick, 0)) ∩ box((-1, -1, 0), (1, -0.042, 1))
-  let bottom: Solid = core ∩ box((-0.391, -1, low + 0.013), (0.391, 0, low + 0.019))
-  let tenons: Solid = move(s, (0, lap, 0)) ∩ (core ∪ front_tails ∪ back_tails) ∩ box((-1, -1, low + 0.002), (1, -0.03, high - 0.012))
-  fn joined(inside: Scalar, outside: Scalar): Solid = tenons ∩ (box((-outside, -1, 0), (outside, 0, 1)) ∖ box((-inside, -2, -1), (inside, 1, 2)))
+  # a piece from one side of the drawer to the other
+  fn across(half: Scalar, back: Scalar, z0: Scalar, z1: Scalar): Solid = box((-half, -1, z0), (half, back, z1))
+  # the two side boards, each `inside` to `outside` from the middle, up to `back`
+  fn boards(inside: Scalar, outside: Scalar, back: Scalar): Solid = across(outside, back, low + 0.002, high - 0.012) ∖ across(inside, 1, low, high)
+  # the ends of the boards that reach into the front, with `lap` of wood before them
+  fn ends(inside: Scalar, outside: Scalar): Solid = boards(inside, outside, -0.3) ∩ move(s, (0, lap, 0)) ∩ front_tails
+  fn back_ends(inside: Scalar, outside: Scalar): Solid = (boards(inside, outside, -0.03) ∖ across(1, -0.044, 0, 1)) ∩ back_tails
   # the sockets have 0.2 mm of room beside the boards
-  let sockets: Solid = joined(0.3858, 0.4)
+  part front = blank ∖ ends(0.3858, 0.4)
+  part back = (across(0.398, -0.03, low + 0.002, high - 0.012) ∖ across(1, -0.042, 0, 1)) ∖ back_ends(0.3858, 0.4)
+  let groove: Solid = across(0.391, -0.042, low + 0.013, low + 0.019)
+  let cheeks: Solid = ((boards(0.386, 0.3975, -0.042) ∩ move(s, (0, thick, 0))) ∪ ends(0.386, 0.3975) ∪ back_ends(0.386, 0.3975))
+    ∖ groove
   # two parts: one texture for both would hold the empty space between them
-  let boards: Solid = joined(0.386, 0.3975) ∖ bottom
-  part left = boards ∖ box((0, -2, 0), (1, 1, 2))
-  part right = boards ∖ box((-1, -2, 0), (0, 1, 2))
-  part front = blank ∖ sockets
-  part back = box((-0.398, -0.042, low + 0.002), (0.398, -0.03, high - 0.012)) ∖ sockets
-  part floor = bottom
-  part line = layer(s, -0.001, 0.0016) ∩ (box((-0.385, -1, low + 0.013), (0.385, -0.25, high - 0.013)) ∖ box((-0.381, -1, low + 0.017), (0.381, -0.25, high - 0.017)))
+  part left = cheeks ∖ box((0, -2, 0), (1, 1, 2))
+  part right = cheeks ∖ box((-1, -2, 0), (0, 1, 2))
+  part floor = groove ∩ move(s, (0, thick, 0))
+  part line = layer(across(0.385, -0.25, low + 0.013, high - 0.013) ∖ across(0.381, 0, low + 0.017, high - 0.017), s, -0.001, 0.0016)
   let ear: Solid = pin(0.0085, 0.052, grip) ∪ pin(0.0085, -0.052, grip)
-  let bow: Solid = (pin(0.056, 0, grip) ∖ pin(0.049, 0, grip))
-  part ears = layer(s, -0.001, 0.016) ∩ weld(ear |> move((0.25, 0, 0)), ear |> move((-0.25, 0, 0)))
-  part bail = layer(s, 0.007, 0.013) ∩ weld(bow |> move((0.25, 0, 0)), bow |> move((-0.25, 0, 0))) ∩ box((-0.4, -1, low), (0.4, 0, grip))
-  part shield = layer(s, -0.001, 0.004) ∩ ((pin(0.02, 0, grip) ∪ pin(0.013, 0, mid - 0.012)) ∖ pin(0.0045, 0, grip) ∖ box((-0.0022, -1, mid - 0.012), (0.0022, 0, grip)))
+  let bow: Solid = (pin(0.056, 0, grip) ∖ pin(0.049, 0, grip)) ∩ box((-0.4, -1, low), (0.4, 0, grip))
+  part ears = layer(weld(ear |> move((0.25, 0, 0)), ear |> move((-0.25, 0, 0))), s, -0.001, 0.016)
+  part bail = layer(weld(bow |> move((0.25, 0, 0)), bow |> move((-0.25, 0, 0))), s, 0.007, 0.013)
+  part shield = layer((pin(0.02, 0, grip) ∪ pin(0.013, 0, mid - 0.012)) ∖ pin(0.0045, 0, grip) ∖ box((-0.0022, -1, mid - 0.012), (0.0022, 0, grip)), s, -0.001, 0.004)
   finish front with: kingwood
   finish left with: oak
   finish right with: oak
@@ -125,7 +129,7 @@ bombe_chest = shape {
   let middle_at: distance = pull(open_middle, tau / 3)
   let bottom_at: distance = pull(open_bottom, 2 * tau / 3)
   let b: Scalar = bulge * 0.2
-  let block: Solid = body(b)
+  let block: Solid = body(b) ∖ box((-1, 0, 0), (1, 1, 1))
   let holes: Solid = weld(box((-0.4, -1, 0.268), (0.4, -0.02, 0.442)), box((-0.4, -1, 0.453), (0.4, -0.02, 0.627)), box((-0.4, -1, 0.638), (0.4, -0.02, 0.812)))
   let arch: Solid = cyl(0.5, 2) |> scale((0.7, 0.14, 1)) |> rotx(pi / 2) |> move((0, 0, 0.15))
   part carcass = block ∖ holes ∖ arch
