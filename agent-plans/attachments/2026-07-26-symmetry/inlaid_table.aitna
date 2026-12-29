@@ -1,4 +1,4 @@
-# An inlaid table. The field is p4g in two woods: the right-hand leaves in maple and their mirror
+# An inlaid table. The field is a chessboard of pinwheels (p4g) in two woods: the right-hand leaves in maple and their mirror
 # images in padauk. An oval cuts it. The border is a frieze (p2mg) with a rosette on each corner.
 let walnut: Material = material(base_colour: (0.075, 0.032, 0.014), roughness: 0.32)
 let maple: Material = material(base_colour: (0.62, 0.40, 0.18), roughness: 0.3)

@@ -1,0 +1,12 @@
+# Plain names for symmetric ornament, as ordinary functions. No new word of the language.
+#   MOTIF   pinwheel(n, leaf)   flower(n, leaf)   pair(leaf)   face(leaf)   flipped(leaf)
+#   ROWS    straight, staggered, hexagonal, each with a second motif for every other row
+fn flipped(thing: Shape): Shape = thing |> scale((-1, 1, 1))              # ONE copy, left for right
+fn upended(thing: Shape): Shape = thing |> scale((1, -1, 1))              # ONE copy, top for bottom
+fn pinwheel(n: count, thing: Shape): Group = radial(count: n, radius: 0) of { thing }
+fn face(thing: Shape): Group = mirror(axis: x) of { thing }
+fn flower(n: count, thing: Shape): Group = radial(count: n, radius: 0) of { mirror(axis: y) of { thing } }
+fn row(n: count, pitch: distance, first: Shape, second: Shape): Group = linear(count: n, offset: (pitch, 0, 0)) of [first, second]
+fn straight(rows_n: count, rise: distance, first: Shape, second: Shape): Group = linear(count: rows_n, offset: (0, rise, 0)) of [first, second]
+fn staggered(rows_n: count, rise: distance, pitch: distance, first: Shape, second: Shape): Group = linear(count: rows_n, offset: (0, rise, 0)) of [first, second |> move((pitch / 2, 0, 0))]
+fn hexagonal(rows_n: count, pitch: distance, first: Shape, second: Shape): Group = staggered(rows_n, pitch * sqrt(3) / 2, pitch, first, second)
