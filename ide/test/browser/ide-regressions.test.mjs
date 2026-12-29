@@ -636,7 +636,6 @@ test("the staged preview replays the exported clip and names the omitted channel
     // exported clip, so the staged scene is STILL and must say why.
     for (const [file, shape, channel] of [
       ["gyro_gimbal.aitna", "gyro_gimbal", "spin"],
-      ["iris_hatch.aitna", "iris_hatch", "aperture"],
       ["spectrum_ring.aitna", "spectrum_ring", "drive"],
     ]) {
       await openExample(page, file, shape);

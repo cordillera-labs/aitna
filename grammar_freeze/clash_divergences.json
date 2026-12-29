@@ -6,14 +6,6 @@
     "clash-cap-diagonal": [
      ["arm__0__link", "root"]
     ]
-   },
-   "aitna/eval/programs/hexapod.aitna": {
-    "clash-cap-diagonal": [
-     ["legs__1__shin", "legs__1__thigh"],
-     ["legs__2__shin", "legs__2__thigh"],
-     ["legs__4__shin", "legs__4__thigh"],
-     ["legs__5__shin", "legs__5__thigh"]
-    ]
    }
   }
  }
