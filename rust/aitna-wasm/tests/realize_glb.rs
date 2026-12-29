@@ -171,10 +171,10 @@ fn weld_probe_parts_match_cli() {
         ("loose", 104, 200),
         ("grouped", 586, 1160),
         ("ring_fold", 384, 752),
-        ("filleted", 5128, 10252),
+        ("filleted", 5096, 10188),
         ("fillet_zero", 104, 200),
         ("fused", 490, 972),
-        ("piped", 34374, 68740),
+        ("piped", 38132, 76256),
         ("mixed", 682, 1348),
         ("cut", 200, 396),
     ];
@@ -201,11 +201,11 @@ fn weld_probe_parts_match_cli() {
 fn smoothmin_probe_parts_match_cli() {
     let (glb, _) = realize("eval__programs__smoothmin_probe.aitna");
     let want: &[(&str, usize, usize)] = &[
-        ("blended", 5000, 9996),
-        ("default_k", 12208, 24412),
-        ("zero_k", 12200, 24396),
-        ("piped", 24812, 49620),
-        ("chained", 47245, 94488),
+        ("blended", 5008, 10012),
+        ("default_k", 12192, 24380),
+        ("zero_k", 12192, 24380),
+        ("piped", 24892, 49780),
+        ("chained", 41122, 82240),
     ];
     let got = glb_parts(&glb);
     let got_ref: Vec<(&str, usize, usize)> =
@@ -904,11 +904,15 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// again at a sharp edge: 44 656 vertices for 42 052. The two textured assets
 /// already wrote one vertex per triangle corner. Read through the indices, every
 /// triangle corner has the POSITION and the TEXCOORD_0 bytes of the previous pin.
+///
+/// Re-pinned a fifth time, deliberately, for the one field of the soft operators
+/// (DECISIONS, "A tree of soft operators is one function"): the two parts of
+/// `weld_probe` with a fillet have another mesh. The other two assets do not move.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 2_087_104, 0x29be_65a5_df3c_e759),
+        ("eval__programs__weld_probe.aitna", 2_257_600, 0xb1a8_3443_06eb_dc25),
         ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
         ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
     ];

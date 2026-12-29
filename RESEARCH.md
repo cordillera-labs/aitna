@@ -7266,7 +7266,7 @@ fine, and a later cut of it failed: "a directed edge is used twice". An eval rou
    A triangle that still turns 18° from EACH normal of its three cells sends its vertices back to the means of their
    cuts. Do not test against the normal of one cut: at a sharp edge that normal can be the one of the other face.
 
-With these steps none of 400 random blends of parts as thin as half a cell crosses itself. Without step 4, 2 of them do.
+With these steps none of 400 random blends of parts as thin as half a cell crosses itself. With a limit of 60° in step 4, 39 of them do.
 
 ### MESH_IS_NOT_BUILT: `mesh(f)` and `bounds(g)` check, and no kernel builds them
 
