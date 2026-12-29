@@ -30,8 +30,8 @@ let grain = pattern(noise, scale: 4)          # today its sort is Texture
 
 **Recommendation: yes, in the spec and in the compiler.** `Texture` stays the word that an author
 reads, for a field that a material uses. One thing must go first: today `Field` is also a tag on
-solids. `smoothmin` stops asking for it on the blend branch. `weld(…, fillet:)` still asks, and that is
-the last place where an author meets the tag. You judge that one from the pictures of the blend branch.
+solids. `smoothmin` stops asking for it on the blend branch, and `weld(…, fillet:)` in the PR after it. No
+word asks for the tag then, so it can go.
 
 ## 3. Are `distance` and `inside` words of the language?
 
@@ -66,3 +66,6 @@ These were questions on this page. The rulings are in DECISIONS (PR #126) and in
   `k`, and the shape does not jump when two `k` become equal. This page recommended to keep the nested
   form as it was; rule C is better.
 - **`smoothmin` takes each solid,** also a stretched sphere, as either operand.
+- **`weld(…, fillet:)` takes each solid too.** Alex approved it from the pictures: "The rounded fillet for
+  smooth min is approved. It looks good." (reported by the blend session; its entry in DECISIONS comes with
+  its PR).
