@@ -31,7 +31,7 @@
     "lower_portholes__0__flange": {
       "slots": [
         {
-          "area": 0.927732994,
+          "area": 0.927732995,
           "area_fraction": 1.0,
           "name": "aitna_finish.015",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.927732994
+      "total_area": 0.927732995
     },
     "lower_portholes__0__pane": {
       "slots": [
@@ -110,7 +110,7 @@
     "lower_portholes__1__flange": {
       "slots": [
         {
-          "area": 0.927733024,
+          "area": 0.927732927,
           "area_fraction": 1.0,
           "name": "aitna_finish.018",
           "pbr": {
@@ -130,7 +130,7 @@
           }
         }
       ],
-      "total_area": 0.927733024
+      "total_area": 0.927732927
     },
     "lower_portholes__1__pane": {
       "slots": [
@@ -189,7 +189,7 @@
     "lower_portholes__2__flange": {
       "slots": [
         {
-          "area": 0.927733095,
+          "area": 0.927733145,
           "area_fraction": 1.0,
           "name": "aitna_finish.021",
           "pbr": {
@@ -209,7 +209,7 @@
           }
         }
       ],
-      "total_area": 0.927733095
+      "total_area": 0.927733145
     },
     "lower_portholes__2__pane": {
       "slots": [
@@ -268,7 +268,7 @@
     "lower_portholes__3__flange": {
       "slots": [
         {
-          "area": 0.92773301,
+          "area": 0.927732927,
           "area_fraction": 1.0,
           "name": "aitna_finish.024",
           "pbr": {
@@ -288,12 +288,12 @@
           }
         }
       ],
-      "total_area": 0.92773301
+      "total_area": 0.927732927
     },
     "lower_portholes__3__pane": {
       "slots": [
         {
-          "area": 0.460118655,
+          "area": 0.460118697,
           "area_fraction": 1.0,
           "name": "aitna_finish.025",
           "pbr": {
@@ -317,7 +317,7 @@
           }
         }
       ],
-      "total_area": 0.460118655
+      "total_area": 0.460118697
     },
     "lower_portholes__4__bolts": {
       "slots": [
@@ -347,7 +347,7 @@
     "lower_portholes__4__flange": {
       "slots": [
         {
-          "area": 0.92773305,
+          "area": 0.927732994,
           "area_fraction": 1.0,
           "name": "aitna_finish.027",
           "pbr": {
@@ -367,12 +367,12 @@
           }
         }
       ],
-      "total_area": 0.92773305
+      "total_area": 0.927732994
     },
     "lower_portholes__4__pane": {
       "slots": [
         {
-          "area": 0.460118607,
+          "area": 0.460118609,
           "area_fraction": 1.0,
           "name": "aitna_finish.028",
           "pbr": {
@@ -396,7 +396,7 @@
           }
         }
       ],
-      "total_area": 0.460118607
+      "total_area": 0.460118609
     },
     "pressure_hull": {
       "slots": [
@@ -476,7 +476,7 @@
     "upper_portholes__0__flange": {
       "slots": [
         {
-          "area": 0.927733132,
+          "area": 0.927733126,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -496,12 +496,12 @@
           }
         }
       ],
-      "total_area": 0.927733132
+      "total_area": 0.927733126
     },
     "upper_portholes__0__pane": {
       "slots": [
         {
-          "area": 0.460118524,
+          "area": 0.460118525,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -525,7 +525,7 @@
           }
         }
       ],
-      "total_area": 0.460118524
+      "total_area": 0.460118525
     },
     "upper_portholes__1__bolts": {
       "slots": [
@@ -555,7 +555,7 @@
     "upper_portholes__1__flange": {
       "slots": [
         {
-          "area": 0.927733013,
+          "area": 0.927733039,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -575,7 +575,7 @@
           }
         }
       ],
-      "total_area": 0.927733013
+      "total_area": 0.927733039
     },
     "upper_portholes__1__pane": {
       "slots": [
@@ -634,7 +634,7 @@
     "upper_portholes__2__flange": {
       "slots": [
         {
-          "area": 0.927732974,
+          "area": 0.927733038,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -654,7 +654,7 @@
           }
         }
       ],
-      "total_area": 0.927732974
+      "total_area": 0.927733038
     },
     "upper_portholes__2__pane": {
       "slots": [
@@ -713,7 +713,7 @@
     "upper_portholes__3__flange": {
       "slots": [
         {
-          "area": 0.927732982,
+          "area": 0.927733037,
           "area_fraction": 1.0,
           "name": "aitna_finish.009",
           "pbr": {
@@ -733,7 +733,7 @@
           }
         }
       ],
-      "total_area": 0.927732982
+      "total_area": 0.927733037
     },
     "upper_portholes__3__pane": {
       "slots": [
@@ -792,7 +792,7 @@
     "upper_portholes__4__flange": {
       "slots": [
         {
-          "area": 0.927732916,
+          "area": 0.92773304,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -812,12 +812,12 @@
           }
         }
       ],
-      "total_area": 0.927732916
+      "total_area": 0.92773304
     },
     "upper_portholes__4__pane": {
       "slots": [
         {
-          "area": 0.460118568,
+          "area": 0.460118569,
           "area_fraction": 1.0,
           "name": "aitna_finish.013",
           "pbr": {
@@ -841,7 +841,7 @@
           }
         }
       ],
-      "total_area": 0.460118568
+      "total_area": 0.460118569
     }
   },
   "shape": "deep_sea_observatory"

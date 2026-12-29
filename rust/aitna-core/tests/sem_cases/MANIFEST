@@ -21,7 +21,12 @@ arith_solid_plus.aitna E-SORT
 arith_texture_divide.aitna E-SORT
 arith_texture_neg.aitna E-SORT
 attach_1d_anchor.aitna E-DOF
+attach_at_center.aitna E-ARG
+attach_at_number.aitna E-ARG
+attach_at_unknown.aitna E-NAME
 attach_by_face_projected_tangent_seat.aitna I-SEAT-TANGENT
+attach_named_axis_port.aitna E-DOF
+attach_roll_unknown.aitna E-NAME
 attach_to_frameset.aitna E-SORT
 bare_at_2tuple.aitna E-ARG
 bare_builtin_head_as_value.aitna E-NAME

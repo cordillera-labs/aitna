@@ -35,7 +35,7 @@
     "beacon_post": {
       "slots": [
         {
-          "area": 0.0809831415,
+          "area": 0.0809831412,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -55,7 +55,7 @@
           }
         }
       ],
-      "total_area": 0.0809831415
+      "total_area": 0.0809831412
     },
     "cleats__0__hardware": {
       "slots": [
