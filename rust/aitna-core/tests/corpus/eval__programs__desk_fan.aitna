@@ -7,7 +7,7 @@ fan_head = shape {
 
   part hub = cyl(radius:0.02, height:0.015)
   part blades = weld(place(ring(count:3, radius:0)) of { blade() })
-  part rotor = hub union blades
+  part rotor = union(hub, blades)
 
   joint whirl = spin rotor to:axle
 }

@@ -320,6 +320,8 @@ class Program:
             pair = (n.lo, n.hi) if isinstance(n, A.Range) else (n.left, n.right)
             l, r = map(self.span, pair)
             s = (l[0], r[1]) if l and r else None
+            if s and self.toks[r[0] - 1].val in ("(", ","):
+                s = None        # `union(a, b)`: the parser lowered a call form
         return s
 
     # -- the walk

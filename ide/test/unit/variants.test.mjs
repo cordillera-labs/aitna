@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  canRandomizeVariant, describeVariant, pendingVariantValues, sampleVariant,
+  canRandomizeVariant, describeVariant, hueColour, isHue, pendingVariantValues, sampleVariant,
 } from "../../src/variants.js";
 
 test("choice sets retain identity even with exactly two values", () => {
@@ -106,4 +106,10 @@ test("pending previews include only values differing from authored defaults, eve
     {teeth: 16, height: 1.75, rim: 0.5, unknown: 123}), {height: 1.75});
   assert.deepEqual(pendingVariantValues(params,
     {teeth: 20, height: 1.75}), {teeth: 20, height: 1.75});
+});
+
+test("a ratio that is named a hue gets the colour strip", () => {
+  assert.ok(isHue({ name: "paint_hue", kind: "ratio" }) && isHue({ name: "hue", kind: "ratio" }));
+  assert.ok(!isHue({ name: "hue_shift", kind: "ratio" }) && !isHue({ name: "paint_hue", kind: "count" }));
+  assert.equal(hueColour(0.5), "hsl(180 92% 50%)");
 });
