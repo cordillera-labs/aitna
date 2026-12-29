@@ -27,6 +27,7 @@ from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
                     FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, is_shape)
+import functools
 import math as _math
 from . import fmath as _fmath
 from . import units as _units
@@ -2935,6 +2936,12 @@ class Checker:
                      f"about anchors): the rig animates them all at once.",
                      geom[1][1])
 
+    def _infer_lone_list(self, e, h):
+        """Infer the operands of `e`; a list beside another operand is E-ARG (`LONE_LIST`)."""
+        sorts = [self.infer(p).sort for p in e.pos]
+        if h in vocab.LONE_LIST and len(sorts) > 1 and GROUP in sorts:
+            self.err("E-ARG", vocab.lone_list_error(h), e)
+
     def _scalar_folder(self, sd: A.ShapeDef, exact: bool = False):
         """Best-effort literal folder at the shape's REST environment (param
         defaults + `let` values + constants), over arithmetic / comparisons /
@@ -3011,8 +3018,9 @@ class Checker:
                 try:
                     if fn1 is not None and len(args) == 1:
                         return fn1(args[0])
-                    if fn2 is not None and len(args) == 2:
-                        return fn2(args[0], args[1])
+                    if fn2 is not None and (len(args) == 2 or n.head in ("min", "max")
+                                            and len(args) > 2):
+                        return functools.reduce(fn2, args)     # `min` and `max` read them all
                 except (ValueError, ZeroDivisionError):
                     return None
             return None
@@ -6701,8 +6709,7 @@ class Checker:
                              f"[0,1] — control-point time should be monotonic", e.pos[ix])
             return T(EASE)
         if h in ("steps", "stops"):
-            for p in e.pos:
-                self.infer(p)
+            self._infer_lone_list(e, h)
             return T(EASE)
         if h in ("remap", "clamp", "smoothstep") and e.pos:
             # each map is one meaning on two sorts (plan §2.7, DECISIONS
@@ -7404,7 +7411,7 @@ class Checker:
             # a selected face of a solid is solid-incident (its rim is a solid edge)
             return T(SURFACE, PLANAR, ONESIDED, EDGES, INCIDENT)
         if h == "skin":
-            for p in e.pos: self.infer(p)
+            self._infer_lone_list(e, h)
             return T(SURFACE)
         if h == "mate":
             self._infer_named(e)

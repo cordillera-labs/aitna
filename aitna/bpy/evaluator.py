@@ -1070,9 +1070,7 @@ class Env:
         if h == "steps":
             return _easing.steps(int(self.eval(n.pos[0])))
         if h == "stops":
-            v0 = self.eval(n.pos[0]) if n.pos else None
-            vals = v0 if isinstance(v0, list) else [self.eval(p) for p in n.pos]
-            return _easing.stops(vals)
+            return _easing.stops(self._lone_list(n))
         if h == "reverse":
             return _easing.reverse(self.eval(n.pos[0]))
         if h in ("remap", "clamp", "smoothstep"):
@@ -3378,12 +3376,16 @@ class Env:
     def _call_skin(self, n: A.Call):
         # `skin [p0, p1, …]` (a list) or `skin p0 p1 …` (variadic) → the profiles to
         # skin a surface through, in order.
-        if len(n.pos) == 1:
-            v = self.eval(n.pos[0])
-            profs = list(v) if isinstance(v, (list, tuple)) else [v]
-        else:
-            profs = [self.eval(p) for p in n.pos]
-        return G.Skin(profs)
+        return G.Skin(self._lone_list(n))
+
+    def _lone_list(self, n: A.Call):
+        """The values of a call that takes ONE list or its values one by one."""
+        vals = [self.eval(p) for p in n.pos]
+        if len(vals) == 1:
+            return list(vals[0]) if isinstance(vals[0], (list, tuple)) else vals
+        if any(isinstance(v, list) for v in vals):
+            raise EvalError(f"E-ARG: {_vocab.lone_list_error(n.head)}")
+        return vals
 
     def _call_faces(self, n: A.Call):
         # `faces s` (or `faces from X`) → the solid's faces as mountable Surfaces, in a

@@ -1928,6 +1928,7 @@ Constructors:
   bezier(x1,y1,x2,y2)   # CSS cubic-bezier; control TIME x1,x2 ∈ [0,1] (else W-EASE)
   steps(n)              # n discrete stages (servo snap)
   stops([v0, v1, …])    # piecewise-linear through these output values, EVENLY spaced
+                        #   ONE list, or the values one by one: `stops(v0, v1, …)`
                         #   over [0,1] (e.g. [0,0,1,1] = dwell, sweep, dwell)
 Curve algebra (Ease → Ease):
   reverse(e)             # e(1−t) (mirror in time)
@@ -2126,7 +2127,9 @@ names as param/let/DOF names — your declaration would win (shadowing the const
 W-NAME-CONST); pick another name.
 `√` is sugar for `sqrt`, glued to its operand: `√2` · `√leg_span` · `√(a+b)`.
 Scalar functions (all return a number, usable in any coordinate/size expression):
-`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil`. (`mod(x, n)`
+`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil`.
+`min` and `max` take two or more numbers and read them all: `max(a, b, c)`. `atan2` and
+`mod` take two, and the others take one. Another count is `E-ARG`. (`mod(x, n)`
 = x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no
 infix `%`.) `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
 integer-ish work: `Index` is a KIND, not an integer type, so an ordinal is an exact

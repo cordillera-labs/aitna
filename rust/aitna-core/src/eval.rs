@@ -29,7 +29,9 @@ use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::mat4::Mat4;
 use crate::relief::{self, MarkGeom};
-use crate::signatures::{call_parts, fn_args_error, signature_error, strut_error, two_sizes, UserCall, WITH_STRUT};
+use crate::signatures::{call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
+    WITH_STRUT,
+};
 use crate::vocab;
 
 /// One `emboss`/`engrave` graft: wrap the owner part's geo in `Op(op, host, mesh)`
@@ -6033,10 +6035,14 @@ pub(crate) fn piped_call(l: &Expr, r: &Expr) -> Option<Expr> {
 pub(crate) fn check_signature(call: &Expr, piped: usize) -> Result<(), String> {
     let Some((head, pos, named, words)) = call_parts(call) else { return Ok(()) };
     let ExprKind::Name(head) = &head.kind else { return Ok(()) };
-    match signature_error(head, pos.len() + piped, named, &words) {
-        Some(msg) => Err(format!("E-ARG: {msg}")),
-        None => Ok(()),
+    if let Some(msg) = signature_error(head, pos.len() + piped, named, &words) {
+        return Err(format!("E-ARG: {msg}"));
     }
+    let list = pos.iter().any(|p| matches!(p.kind, ExprKind::List(_)));
+    if list && pos.len() + piped > 1 && LONE_LIST.contains(&head.as_str()) {
+        return Err(format!("E-ARG: {}", lone_list_error(head)));
+    }
+    Ok(())
 }
 
 /// Positional argument `i` of a call of `head`, or an error when the call does

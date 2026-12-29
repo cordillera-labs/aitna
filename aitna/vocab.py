@@ -366,6 +366,15 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
     return None
 
 
+# the heads that take ONE list or its values one by one
+LONE_LIST = ("skin", "stops")
+
+
+def lone_list_error(head):
+    """The E-ARG text for a head of `LONE_LIST` with a list and one more operand."""
+    return f"`{head}` takes ONE list, or its values one by one: put every value in the list"
+
+
 def two_sizes(head):
     """The E-ARG text for a `bevel` or `round` with a size by position and by name."""
     return f"`{head}` has two sizes: give it by position or as `radius:`, not both"

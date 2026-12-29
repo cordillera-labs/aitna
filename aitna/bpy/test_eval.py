@@ -1659,6 +1659,11 @@ def test_ease_word_is_the_curve():
     bez = _ez.bezier(0.1, 0, 0.2, 1)
     ok("ease word: a let hop reads the binding (`ease: tame` over `let quad`)",
        got is not None and all(abs(got(t) - bez(t)) < 1e-12 for t in (0.2, 0.5, 0.8)))
+    # `stops` reads ONE list or its values one by one, and no value is dropped
+    env = E.Env(parse("s = shape {\n  part p = cube(1)\n}\n")[0], {})
+    for call in ("stops([0, 1, 0.5])", "stops(0, 1, 0.5)"):
+        e = env.eval(parse(f"v = {call}")[0].expr)
+        ok(f"{call} reads its third value", (e(0.5), e(1.0)) == (1.0, 0.5))
 
 
 def test_animate_domain_preserved():

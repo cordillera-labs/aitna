@@ -246,6 +246,18 @@ def _split(text):
     return out + ([cur.strip()] if cur.strip() else [])
 
 
+_C = "cube(1) |> move((0, {}, 0))"
+_CIRCLE = "circle({}) |> move((0, 0, 2))"
+# head with `*` -> (the operands before, two values of one more operand): both must be read
+MORE = {
+    **{h: ("a, b", _C.format("0.6"), _C.format("0.7")) for h in ("hull", "weld", "fuse")},
+    "skin": ("a, b", _CIRCLE.format("1"), _CIRCLE.format("2")),
+    "stops": ("0, 1", "0.2", "0.3"),
+    "min": ("1, 2", "0.2", "0.3"), "max": ("0.1, 0.2", "0.3", "0.4"),
+}
+assert set(MORE) == {h for h, s in vocab.SIGNATURES.items() if "*" in s.operands} - {"superfrustum"}
+
+
 def cases():
     """[{head, kind, src}], and {head, kind: "reads", name, src, other} for a listed name."""
     out = []
@@ -272,6 +284,15 @@ def cases():
             if not clause:
                 word = next(w for w in ("along", "from") if w not in sig.clauses)
                 add("clause", piped, pos, named, f"{word} segment((0, 0, 0), (0, 0, 1))")
+        if head in MORE:               # one more operand is read, or refused beside a list
+            before, one, other = MORE[head]
+            srcs = [prog(_call(head, _split(before) + [v], [], "")) for v in (one, other)]
+            if head != "stops":        # the IR holds only its name; `test_eval` reads the curve
+                out.append({"head": head, "kind": "reads", "name": "*", "src": srcs[0],
+                            "other": srcs[1]})
+            if head in vocab.LONE_LIST:
+                for piped in (False, True):
+                    add("list", piped, [f"[{before}]", one], [], "")
         for name in [n for n in names if n not in ("", "*")] + list(sig.options):
             pair = values.get(name, ("0.2", "0.3"))
             if pair is None:

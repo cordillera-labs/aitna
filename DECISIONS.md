@@ -5498,6 +5498,10 @@ table of AF-96, which counted operands only.
   version, and no kernel ever read them. A bevel has one corner form, the one that the realizers
   build. To accept a word and build the same shape is the defect that this ruling forbids. If a
   second corner form comes, the name comes back with it.
+- **`min` and `max` read every argument** (AF-100). Alex: "The max issue is severe and should be fixed
+  before 0.2." They take two or more numbers. The constant folds of the checkers read them all too,
+  so a lint and the build decide on one value.
+- **A list is the only operand of `stops` and `skin`.** `stops([0, 1], 0.5)` lost the `0.5`.
 - **One value has one name in a call.** `edges(direction:, normal:)`, `mirror(axis:, normal:)` and
   `pivot(about:, normal:)` used one of the two and dropped the other. `planar` takes `normal:` only.
 

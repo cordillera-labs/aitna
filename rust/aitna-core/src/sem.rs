@@ -130,7 +130,9 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signatures::{fn_args_error, operand_names, signature_error, strut_error, two_sizes, UserCall, WITH_STRUT};
+use crate::signatures::{fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+    UserCall, LONE_LIST, WITH_STRUT,
+};
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
@@ -8635,9 +8637,7 @@ impl Sem {
                 Type::new(EASE)
             }
             "steps" | "stops" => {
-                for p in pos {
-                    self.infer(p);
-                }
+                self.infer_lone_list(h, pos);
                 Type::new(EASE)
             }
             // each map is one meaning on two sorts (plan §2.7, DECISIONS
@@ -8994,23 +8994,6 @@ impl Sem {
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
             | "turns" | "floor" | "ceil" | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
                 let argts: Vec<Type> = pos.iter().map(|p| self.infer(p)).collect();
-                // arity from the SAME source the evaluator dispatches from
-                // (`vocab.MATH1` = 1-arg, `MATH2` = 2+, `MATHV` = variadic range).
-                let n = pos.len();
-                if MATH1.contains(&h) && n != 1 {
-                    self.err("E-ARG", format!("`{h}` takes 1 scalar arg, got {n}"));
-                } else if MATH2.contains(&h) && n < 2 {
-                    let hint = if n == 1 {
-                        format!(" — a space makes `(a,b)` ONE vector arg; write it glued: `{h}(a,b)`")
-                    } else {
-                        String::new()
-                    };
-                    self.err("E-ARG", format!("`{h}` takes 2+ scalar args, got {n}{hint}"));
-                } else if let Some((lo, hi)) = mathv_arity(h) {
-                    if !(lo <= n && n <= hi) {
-                        self.err("E-ARG", format!("`{h}` takes {lo}–{hi} scalar args, got {n}"));
-                    }
-                }
                 for pt in &argts {
                     if pt.sort != ANY && pt.sort != crate::types::EMPTY && !is_numeric(&pt.sort) {
                         self.err("E-SORT", format!("`{h}` takes scalar args, got {}", pt.sort));
@@ -9504,9 +9487,7 @@ impl Sem {
                 t(SURFACE, &[PLANAR, ONESIDED, EDGES, INCIDENT])
             }
             "skin" => {
-                for p in pos {
-                    self.infer(p);
-                }
+                self.infer_lone_list(h, pos);
                 Type::new(SURFACE)
             }
             "mate" => {
@@ -10460,6 +10441,14 @@ impl Sem {
             self.infer(a);
         }
         self.infer_named_and_clauses(named, clauses, skip_named);
+    }
+
+    /// Infer the operands of `h`; a list beside another operand is E-ARG ([`LONE_LIST`]).
+    fn infer_lone_list(&mut self, h: &str, pos: &[Expr]) {
+        let lists = pos.iter().filter(|p| self.infer(p).sort == GROUP).count();
+        if LONE_LIST.contains(&h) && pos.len() > 1 && lists > 0 {
+            self.err("E-ARG", lone_list_error(h));
+        }
     }
 
     /// Recurse into named-arg values and clause args, skipping any **enum-keyword
@@ -13135,15 +13124,6 @@ fn all_scalar_literal_leaves(e: &Expr) -> Option<bool> {
 }
 
 
-/// The `(min, max)` scalar arity of a variadic math head (`vocab.MATHV`).
-fn mathv_arity(h: &str) -> Option<(usize, usize)> {
-    match h {
-        "hash" => Some((1, 2)),
-        "rand" => Some((3, 4)),
-        _ => None,
-    }
-}
-
 /// The image-format magic-byte signatures for an inline `data:` image URI's MIME
 /// (`_inf_texture`, checker.py 4499) — a well-formed base64 payload whose bytes
 /// don't start with one of these is a mislabelled / truncated paste (E-ARG).
@@ -13275,6 +13255,11 @@ fn math1_eval(h: &str, x: f64) -> Option<FoldVal> {
     }
 }
 
+/// `n` arguments of a [`MATH2`] head fold: `min` and `max` read two or more, the others two.
+fn folds_two(h: &str, n: usize) -> bool {
+    MATH2.contains(&h) && (n == 2 || n > 2 && matches!(h, "min" | "max"))
+}
+
 /// A [`MATH2`] head applied to two folded scalars; `None` on `mod` by zero
 /// (Python `ZeroDivisionError` → `None`).
 fn math2_eval(h: &str, a: f64, b: f64) -> Option<FoldVal> {
@@ -13381,8 +13366,12 @@ fn scalar_fold(
             }
             if MATH1.contains(&h.as_str()) && args.len() == 1 {
                 math1_eval(h, args[0])
-            } else if MATH2.contains(&h.as_str()) && args.len() == 2 {
-                math2_eval(h, args[0], args[1])
+            } else if folds_two(h, args.len()) {
+                let mut out = args[0];
+                for &b in &args[1..] {
+                    out = fold_num(math2_eval(h, out, b)?);
+                }
+                Some(FoldVal::Num(out))
             } else {
                 None
             }
@@ -13579,10 +13568,13 @@ fn scalar_fold_x(
             }
             if MATH1.contains(&h.as_str()) && args.len() == 1 {
                 math1_x(h, args.pop()?)
-            } else if MATH2.contains(&h.as_str()) && args.len() == 2 {
-                let b = args.pop()?;
-                let a = args.pop()?;
-                math2_x(h, a, b)
+            } else if folds_two(h, args.len()) {
+                let mut args = args.into_iter();
+                let mut out = args.next()?;
+                for b in args {
+                    out = foldx_num(math2_x(h, out, b)?);
+                }
+                Some(FoldX::Num(out))
             } else {
                 None
             }
@@ -16498,6 +16490,7 @@ mod tests {
         assert!(codes("d = cube(1) |> move((0,0,1))").is_empty());
         assert!(codes("d = cos(1)").is_empty());
         assert!(codes("d = min(1, 2)").is_empty());
+        assert!(codes("d = min(1, 2, 3)").is_empty());
         assert!(codes("e = bezier(0, 0, 1, 1)").is_empty());
     }
 
@@ -16540,7 +16533,7 @@ mod tests {
         // a `data:` image that isn't a base64 IMAGE URI is E-ARG.
         assert_eq!(codes("d = texture(image:\"data:text/plain,hello\")"), vec!["E-ARG"]);
         // malformed base64 payload.
-        assert_eq!(codes("d = texture(image:\"data:image/png;base64,@@@@\")"), vec!["E-ARG"]);
+        assert_eq!(codes("d = texture(image:\"data:image/png;base64,    /// `cap(at:end)`, `texture(pattern:checker)`, `double_sided front:red`). The    /// `cap(at:end)`, `texture(pattern:checker)`, `double_sided front:red`). The\")"), vec!["E-ARG"]);
         // well-formed base64 but not PNG bytes (wrong magic).
         assert_eq!(codes("d = texture(image:\"data:image/png;base64,AAAA\")"), vec!["E-ARG"]);
     }

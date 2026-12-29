@@ -2562,6 +2562,11 @@ decide on the exact values of exact operands. With an INEXACT operand they decid
 on the f64 of the lowered operand. A program whose f64 arithmetic decided
 differently changes meaning (ruling Q7): `floor(0.3 / 0.1)` is `3`.
 
+**The number of arguments.** `min` and `max` take two or more numbers and fold over all of them
+from the left: `max(a, b, c) = max(max(a, b), c)`. On a tie the first argument is the result.
+`atan2` and `mod` take exactly two, `hash` one or two, `rand` three or four, and every other
+scalar function one. Another count is `E-ARG`, in the checker and in the build.
+
 **The lowering** of an exact value is its correctly rounded f64: round to
 nearest, ties to even; a value that rounds above the largest finite f64 is
 `±inf`; the exact zero lowers to `+0.0`. The result is unique, so two kernels
@@ -2856,6 +2861,8 @@ sine | quad | cubic | back | bounce
 e.in | e.out | e.inOut                  : Ease → Ease    family view (reflection/composition of a base)
 bezier(x1, y1, x2, y2)                  : 4×Scalar → Ease  cubic-Bézier easing (control x's SHOULD lie in [0,1])
 steps(n)                                : Count → Ease    n discrete stages
+stops([v0, …, vk])                      : ONE list, or the values one by one → Ease
+                                          (a list beside another operand is E-ARG)
 linear(s0, s1@p1, …, sk)                : stops → Ease    piecewise multi-stop (CSS linear()): value sk at time pk
 ```
 

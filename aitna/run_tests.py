@@ -1878,6 +1878,10 @@ thing = shape {{
   part a = {_layout} of {{ cube(0.1) }}
 }}
 """)
+NEG["E-ARG a list beside a value: stops"] = ("E-ARG", """
+let v = [0, 1]
+let e = stops(v, 0.5)
+""")
 POS["an array at the copy limit"] = """
 thing = shape {
   part a = grid(rows: 100, cols: 100, gap: 1) of { cube(0.1) }
@@ -3224,6 +3228,13 @@ scanner = shape {
   part head = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2)) |> rotx(tilt) |> rotz(spin)
 }
 """)
+LINT["where false by the third number of max (W-WHERE-REST)"] = ("W-WHERE-REST", """
+thing = shape {
+  param w: length in 0..1 = 0.5
+  where max(0.1, 0.2, w) < 0.4
+  part a = cube(w)
+}
+""")
 LINT["where constraint false at rest defaults (W-WHERE-REST)"] = ("W-WHERE-REST", """
 squat_tank = shape {
   param body_w: distance in 0.1..1 = 0.8
@@ -3755,6 +3766,11 @@ wallface = shape {
 NO_IMPROVE["I-HOLLOW an off-centre contained cut stays silent even with literal box corners"] = ("I-HOLLOW", """
 wallface = shape {
   part panel = box((-1, -0.5, 0), (1, 0.5, 1)) ∖ box((0.2, -0.3, 0.2), (0.6, 0.3, 0.6))
+}
+""")
+NO_IMPROVE["I-HOLLOW the third number of max makes a through-cut"] = ("I-HOLLOW", """
+wallface = shape {
+  part panel = box((-1, -1, -1), (1, 1, 1)) ∖ box((-0.5, -0.5, -0.5), (0.5, 0.5, max(0.1, 0.2, 3)))
 }
 """)
 NO_IMPROVE["about: silences I-PIVOT (any value)"] = ("I-PIVOT", """

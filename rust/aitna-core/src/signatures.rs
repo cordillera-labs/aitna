@@ -176,6 +176,14 @@ pub(crate) fn signature_error(
     Some(format!("`{head}` takes {} (got {got})", sig.form))
 }
 
+/// The heads that take ONE list or its values one by one (`vocab.LONE_LIST`).
+pub(crate) const LONE_LIST: &[&str] = &["skin", "stops"];
+
+/// The E-ARG text for a head of [`LONE_LIST`] with a list and one more operand.
+pub(crate) fn lone_list_error(head: &str) -> String {
+    format!("`{head}` takes ONE list, or its values one by one: put every value in the list")
+}
+
 /// The E-ARG text for a `bevel` or `round` with a size by position and by name.
 pub(crate) fn two_sizes(head: &str) -> String {
     format!("`{head}` has two sizes: give it by position or as `radius:`, not both")
