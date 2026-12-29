@@ -1055,7 +1055,10 @@ fn is_breakpoint(
 pub const PROBE_CAP: usize = 4096;
 
 /// [`aitna/coplanar.py::coincident_region`] — the exact coincident region of
-/// two parts in one plane. `None` when the two regions do not overlap in area.
+/// two parts in one plane. `None` when the two regions do not overlap in area, or
+/// when no piece of the overlap is wider than ONE f32 STEP at the largest coordinate
+/// of the two parts in this plane. A mesh file holds f32 positions, so such an overlap
+/// is the rounding of two edges that meet, and no render shows it.
 /// Otherwise the canonical probe points (world space, canonical order,
 /// truncated to [`PROBE_CAP`]) and the region's world area.
 pub fn coincident_region(
@@ -1173,6 +1176,7 @@ pub fn coincident_region(
 
     let mut area = Rat::zero();
     let mut probes: Vec<Vec3> = Vec::new();
+    let mut width = 0.0f64;
     for i in 0..breaks.len() - 1 {
         let x0 = &breaks[i];
         let x1 = &breaks[i + 1];
@@ -1183,12 +1187,14 @@ pub fn coincident_region(
                 continue;
             }
             area = area.add(&dx.mul(&hi.sub(&lo)));
+            width = width.max(dx.to_f64().min(hi.sub(&lo).to_f64()));
             if probes.len() < PROBE_CAP {
                 probes.push(unproject(key, frame, &xm, &lo.add(&hi).half()));
             }
         }
     }
-    if probes.is_empty() {
+    let far = tris_a.iter().chain(tris_b).flatten().flatten().fold(0.0f64, |m, x| m.max(x.abs()));
+    if width <= far * f64::from(f32::EPSILON) {
         return None;
     }
     // The projection drops the dominant axis, so the projected area is the true
@@ -1314,6 +1320,27 @@ mod tests {
         let key = face_plane(&[[0., 0., 0.], [1., 0., 0.], [1., 1., 0.]]).unwrap();
         assert!(coincident_region(&key, &sq(0., 0., 1., 1.), &sq(2., 2., 3., 3.)).is_none());
         assert!(coincident_region(&key, &sq(0., 0., 1., 1.), &sq(1., 0., 2., 1.)).is_none());
+    }
+
+    /// The overlap of two rails that meet is one rounding step wide, and no file holds
+    /// it. A strip of a tenth of a millimetre on one metre is a real overlap, in each
+    /// direction and at each angle.
+    #[test]
+    fn a_region_that_is_only_rounding_is_no_region() {
+        let key = face_plane(&[[0., 0., 0.], [1., 0., 0.], [1., 1., 0.]]).unwrap();
+        let strip = |w: f64| coincident_region(&key, &sq(0., 0., 1., 1.), &sq(1. - w, 0., 2., 1.));
+        let flat = |w: f64| coincident_region(&key, &sq(0., 0., 1., 1.), &sq(0., 1. - w, 1., 2.));
+        for w in [1.2e-16, 1e-9] {
+            assert!(strip(w).is_none(), "{w}");
+            assert!(flat(w).is_none(), "{w}");
+        }
+        for w in [1e-6, 1e-4] {
+            assert!((strip(w).unwrap().1 - w).abs() < 1e-12, "{w}");
+            assert!((flat(w).unwrap().1 - w).abs() < 1e-12, "{w}");
+        }
+        let slant = |w: f64| vec![[[0., 0., 0.], [1. + w, 1., 0.], [1., 1. + w, 0.]]];
+        assert!(coincident_region(&key, &sq(0., 0., 2., 2.), &slant(1e-4)).is_some());
+        assert!(coincident_region(&key, &sq(0., 0., 2., 2.), &slant(1e-10)).is_none());
     }
 
     #[test]

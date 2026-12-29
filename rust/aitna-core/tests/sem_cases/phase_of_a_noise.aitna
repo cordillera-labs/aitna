@@ -1,0 +1,4 @@
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: noise, phase: 0.5)
+}

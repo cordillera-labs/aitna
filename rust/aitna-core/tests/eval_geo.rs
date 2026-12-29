@@ -1790,6 +1790,20 @@ fn tex_patterns_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// GREEN — wood: `rings`, `frame:`, `stretch:` and the operation `phase`.
+#[test]
+fn tex_wood_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__tex_wood_probe.aitna", "tex_wood_probe");
+}
+#[test]
+fn tex_wood_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__tex_wood_probe.aitna",
+        "tex_wood_probe",
+        "aitna/eval/programs/tex_wood_probe.aitna",
+    );
+}
+
 /// GREEN — ONE material with a `texture(...)` on EVERY texturable channel
 /// (base_color/emission color chans, metallic/roughness scalar-tex chans, normal
 /// texture-only), so the single MaterialDef wire holds 5 TextureDef sub-values

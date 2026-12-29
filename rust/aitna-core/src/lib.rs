@@ -125,6 +125,7 @@ mod signature_table;
 mod signcall;
 mod std_library;
 mod signatures;
+pub use signatures::nearest_name;
 pub mod solidify;
 mod symmetry;
 /// Blender-free face-selector synthesis for IDE paint authoring.

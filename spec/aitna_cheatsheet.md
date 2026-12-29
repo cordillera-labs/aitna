@@ -1611,7 +1611,8 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # its default in every export, and the checker says so (W-ANIM-MATERIAL).
 # Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
 # Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
-# gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
+# gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded) ·
+# rings (growth rings about the NORMAL of `frame:`: 0 to 1 in each ring, then a sharp drop).
 # DIRECTION: a `wave` changes along ONE axis, the X of its texture space, so its bands
 # are slices of constant X (about `scale` bands across the region). Under uv:box (the
 # default) a pattern is SOLID: a field of the part's own position, the same in the
@@ -1624,6 +1625,24 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # face; world Y on a face that faces ±X). A `uv:chart` pattern repeats with no seam:
 # noise, voronoi and dots round `scale:` to a whole number of cells per chart unit
 # (a wave to whole cycles). A fine `pitch:` wave on a large part stays sharp in the GLB.
+# `frame:` turns a SOLID pattern: the pattern changes along the NORMAL of the frame, and
+# the frame is in the part's own coordinates, like the pattern. It goes in `texture(…)`
+# and `pattern(…)`. Bands that lie flat, one every 2 cm:
+#   texture(pattern:wave, pitch:0.02, frame:frame(normal:(0,0,1)))
+# With `pitch:` the frame's origin moves the pattern too. With `scale:` only its directions
+# count. An image, a flat decal and a finish with `uv:chart` take no `frame:` or `stretch:`
+# (`E-ARG`): they are flat.
+# `stretch:25` makes a solid pattern 25 times LONGER along that normal: a fibre, a brush mark.
+# `phase:` moves the bands of a `wave` or of `rings` by a scalar field or a number, 1 for one
+# whole band (another pattern is `E-ARG`). A noise there makes the bands wander: wood, marble.
+# WOOD: the normal of ONE frame is the trunk. Each part cut from it shows its own grain, rings
+# on the end and long lines on a side. `remap(noise, -1, 1)` puts the noise about 0:
+let trunk: Frame = frame(origin:(0,0.3,-0.1), normal:(1,0,0))
+let wander: Texture = 1.6 * remap(pattern(noise, pitch:0.09, stretch:5, frame:trunk), -1, 1)
+let year: Texture = smoothstep(pattern(rings, pitch:0.008, frame:trunk, phase:wander), 0.35, 0.92)
+let fibre: Texture = smoothstep(pattern(noise, pitch:0.0016, stretch:30, frame:trunk), 0.42, 0.66)
+let oak: Material = material(roughness:0.5,
+  base_colour:mix((0.5,0.26,0.1), (0.2,0.08,0.03), mask:0.75 * year) * (1 - 0.5 * fibre))
 # LONG OR CURVED SURFACE (a road, a pipe, a hull): a solid pattern is one picture for the
 # whole part, so a grain of 10 cm on a road of 1 km is lost. `finish lane with:asphalt uv:chart`
 # on a loft, a sweep or a revolve repeats a small tile in metres. Use `pitch:`. The tile holds
@@ -1643,7 +1662,7 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # below); a Material takes no operator (E-SORT).
 # `pattern(kind, scale:8)` / `pattern(kind, pitch:0.01)` = the RAW [0,1] value of a
 # pattern, for a MASK. One positional kind word (same set as `pattern:` above); only
-# `scale:` OR `pitch:` after it (no `colours:`, no `range:` — those are `E-ARG`). It is
+# `scale:` OR `pitch:`, `frame:`, `stretch:` and `phase:` after it (no `colours:`, no `range:` — `E-ARG`). It is
 # `texture(pattern:kind, …, range:(0,1))`. Use it when you want the field itself.
 # `texture(pattern:wave, scale:8)` with no range is NOT the raw field: a colourless
 # checker/grid/dots/voronoi/wave defaults to the grey range (0.75, 0.18).

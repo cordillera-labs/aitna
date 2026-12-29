@@ -41,12 +41,14 @@ fn at(m: &M, p: [f32; 3]) -> [f64; 3] {
     [0, 1, 2].map(|r| (0..3).map(|c| m[4 * c + r] * f64::from(p[c])).sum::<f64>() + m[12 + r])
 }
 
-/// The corners of a triangle list: `pos` and `index` are the offsets in `bytes`.
-fn corners(bytes: &[u8], pos: usize, index: usize, count: usize) -> Vec<[f32; 3]> {
+/// The corners of a triangle list: `pos` and `index` are the offsets in `bytes`, and an
+/// index has `width` bytes.
+fn corners(bytes: &[u8], pos: usize, index: usize, width: usize, count: usize) -> Vec<[f32; 3]> {
     let word = |o: usize| <[u8; 4]>::try_from(&bytes[o..o + 4]).unwrap();
     (0..count)
         .map(|i| {
-            let v = u32::from_le_bytes(word(index + 4 * i)) as usize;
+            let at = index + width * i;
+            let v = bytes[at..at + width].iter().rev().fold(0, |v, b| v << 8 | usize::from(*b));
             [0, 1, 2].map(|k| f32::from_le_bytes(word(pos + 12 * v + 4 * k)))
         })
         .collect()
@@ -63,7 +65,8 @@ fn glb_corners(doc: &Value, bin: &[u8], n: &Value, world: &M) -> Vec<[f64; 3]> {
     let of = |p: &Value| {
         let idx = acc(&p["indices"]);
         let count = idx["count"].as_u64().unwrap() as usize;
-        corners(bin, off(acc(&p["attributes"]["POSITION"])), off(idx), count)
+        let width = if idx["componentType"] == 5123 { 2 } else { 4 };
+        corners(bin, off(acc(&p["attributes"]["POSITION"])), off(idx), width, count)
     };
     prims.as_array().unwrap().iter().flat_map(of).map(|p| at(world, p)).collect()
 }
@@ -123,7 +126,7 @@ fn the_rest_pose_of_a_snapshot_is_that_of_the_glb() {
                 panic!("{name} {id}: the caller knows no key, so each part has its buffers")
             };
             let n = |v: &Value| v.as_u64().unwrap() as usize;
-            let got = corners(&data, n(&pos["offset"]), n(&g["index"]), n(&g["indices"]));
+            let got = corners(&data, n(&pos["offset"]), n(&g["index"]), 4, n(&g["indices"]));
             assert_eq!(got.len(), want.len(), "{name} {id}");
             for (p, w) in got.into_iter().zip(want) {
                 // the GLB is Y-up, and the snapshot is Z-up

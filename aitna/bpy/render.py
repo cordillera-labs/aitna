@@ -526,8 +526,8 @@ def _tex_record(t, bdir=None):
         out = {"kind": pat, "scale": s, "colors": two}
     elif pat == "wave":
         out = {"kind": "wave", "scale": s / math.pi, "colors": two}
-    elif pat == "noise":
-        out = {"kind": "noise", "scale": s, "colors": two if len(cols) >= 2 else None}
+    elif pat in ("noise", "rings"):
+        out = {"kind": pat, "scale": s, "colors": two if len(cols) >= 2 else None}
     else:
         out = {"kind": "gradient", "scale": None, "colors": two if len(cols) >= 2 else None}
     rng = getattr(t, "range", None)
@@ -537,6 +537,10 @@ def _tex_record(t, bdir=None):
             out["colors"] = [[lo, lo, lo], [hi, hi, hi]]
         else:
             out["range"] = [lo, hi]
+    if t.frame is not None:
+        out["frame"] = [list(v) for v in t.frame]
+    if t.stretch != 1.0:
+        out["stretch"] = t.stretch
     return out
 
 
@@ -927,7 +931,7 @@ def _reads_tile(mdef):
     """True when `uv:chart` on a surface with no chart gives this material the TILE
     reading (op-sem, "The metre tile"): the 2-D reading over the box projection, with
     each `pitch:` leaf in metres, as an image leaf there. It needs a procedural leaf. A
-    `pitch:` leaf with no tile of its own (inside a composed texture, or a `gradient`)
+    `pitch:` leaf with no tile of its own (inside a composed texture, a `gradient` or `rings`)
     keeps the solid reading for the whole material. `finish.rs::reads_tile` is the Rust
     twin."""
     pattern = False
@@ -2619,7 +2623,8 @@ def _contact_analysis(objs, cap=600):
     MESH (not the IR), so `weld`/boolean/combinator effects are already baked in and
     counted correctly by construction. Returns a dict:
       pieces     — count of geometrically contiguous chunks (islands merged by contact),
-                   or None (unknown) above `cap` islands (bounds the O(N^2) pass);
+                   or None (unknown) above `cap` islands (bounds the O(N^2) pass,
+                   which then reads whole parts);
       islands    — raw loose-part count;
       part_touch — {part -> set of OTHER parts whose islands it touches}.
     Contact is vertex-to-FACE nearest (a part resting on another's face interior) OR
@@ -2633,11 +2638,19 @@ def _contact_analysis(objs, cap=600):
     if N <= 1:
         return {"pieces": N, "islands": N, "part_touch": part_touch}
     if N > cap:
-        return {"pieces": None, "islands": N, "part_touch": part_touch}
+        # Two parts touch exactly when an island of one touches an island of the other,
+        # so whole parts give the same graph with far fewer pairs. Only the piece count
+        # needs the islands.
+        islands = []
+        for o in objs:
+            verts, tris, tree = R.tri_soup(o)
+            if tree is not None:
+                islands.append(([Vector(v) for v in verts], tris,
+                                *_soup_box((verts,)), tree, o.name))
     allmin = Vector((min(i[2].x for i in islands), min(i[2].y for i in islands), min(i[2].z for i in islands)))
     allmax = Vector((max(i[3].x for i in islands), max(i[3].y for i in islands), max(i[3].z for i in islands)))
     eps = max(1e-4, 0.003 * (allmax - allmin).length)
-    par = list(range(N))
+    par = list(range(len(islands)))
 
     def find(a):
         while par[a] != a:
@@ -2662,8 +2675,8 @@ def _contact_analysis(objs, cap=600):
                     return True
         return False
 
-    for i in range(N):
-        for j in range(i + 1, N):
+    for i in range(len(islands)):
+        for j in range(i + 1, len(islands)):
             if not aabb_touch(i, j) or not surfaces_touch(i, j):
                 continue
             par[find(i)] = find(j)
@@ -2671,7 +2684,8 @@ def _contact_analysis(objs, cap=600):
             if oi != oj:                             # cross-part contact → part graph edge
                 part_touch.setdefault(oi, set()).add(oj)
                 part_touch.setdefault(oj, set()).add(oi)
-    return {"pieces": len({find(i) for i in range(N)}), "islands": N, "part_touch": part_touch}
+    pieces = len({find(i) for i in range(N)}) if N <= cap else None
+    return {"pieces": pieces, "islands": N, "part_touch": part_touch}
 
 
 def connected_pieces(objs, cap=600):
@@ -2805,7 +2819,8 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
     already ran it for the piece-count stat)."""
     if len(objs) < 2:
         return []
-    part_touch = (analysis or _contact_analysis(objs))["part_touch"]
+    analysis = analysis or _contact_analysis(objs)
+    part_touch = analysis["part_touch"]
     related, artic, comp = _logical_relations(sd)
     out = []
     world = {o.name: [o.matrix_world @ v.co for v in o.data.vertices] for o in objs}
@@ -2824,7 +2839,7 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
                     f"part '{p}' touches no other part and has no attach/joint — it "
                     f"floats free; `attach` it to a host (or leave it if it is "
                     f"deliberately a separate piece)"})
-    if intensive:
+    if intensive and analysis["pieces"] is not None:    # TECH_DEBT: the limit on pieces
         seen = set()
         for p, others in part_touch.items():
             for q in others:

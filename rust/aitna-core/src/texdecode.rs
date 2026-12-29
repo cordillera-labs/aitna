@@ -273,6 +273,12 @@ impl<'a, 'm> Walk<'a, 'm> {
                 }
                 return;
             }
+            Some(("texture" | "pattern", _, named)) if named.iter().any(|(k, _)| k == "phase") => {
+                for (_, f) in named.iter().filter(|(k, _)| k == "phase") {
+                    self.visit_at(f, SCALAR, scopes, cur_upto, seen.clone());
+                }
+                return;
+            }
             Some((h @ ("smoothstep" | "clamp" | "remap"), pos, _)) => {
                 if let Some(t) = pos.first() {
                     let k = if h == "remap" { kind } else { SCALAR };

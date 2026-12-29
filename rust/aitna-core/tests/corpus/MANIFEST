@@ -354,6 +354,7 @@ eval__programs__tex_image_probe.aitna ACCEPT
 eval__programs__tex_patterns_probe.aitna ACCEPT
 eval__programs__tex_ring_probe.aitna ACCEPT
 eval__programs__tex_uv_probe.aitna ACCEPT
+eval__programs__tex_wood_probe.aitna ACCEPT
 eval__programs__tilted_mount.aitna ACCEPT
 eval__programs__timber_trestle.aitna ACCEPT
 eval__programs__tower_crane.aitna ACCEPT
