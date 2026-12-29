@@ -1,0 +1,87 @@
+# Build the showcase site (ide/site) and deploy it to GitHub Pages.
+#
+# Manual trigger only. A person must first set Settings > Pages > Source to
+# "GitHub Actions"; until then the configure step fails.
+# The output does not depend on the host: ide/dist-site also works on Cloudflare
+# (agent-plans/2026-08-08-static-serverless-ide.md §8 prefers that for a launch).
+name: deploy-site
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:bookworm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pages: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      CHROMIUM_PATH: /usr/bin/chromium
+    steps:
+      - name: Install build and headless-browser prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config libssl-dev python3 chromium \
+            brotli
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+        id: pages
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        env:
+          RUSTUP_VERSION: '1.29.1'
+        with:
+          # The version of rust/aitna-wasm/wasm-size-baseline.json, as in ide-ci.yml.
+          toolchain: 1.98.0
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the JavaScript tools (wasm-opt comes with the site's)
+        working-directory: ide
+        run: |
+          npm ci
+          cd site && npm ci
+      - name: Install lockfile-matched wasm-bindgen CLI
+        run: |
+          set -euo pipefail
+          version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
+          test -n "$version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - name: Build the compiler
+        run: PATH="$PWD/ide/site/node_modules/.bin:$PATH" rust/aitna-wasm/build-wasm.sh
+      - name: Build the site
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: node ide/site/build.mjs --url "$SITE_URL"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ide/dist-site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
