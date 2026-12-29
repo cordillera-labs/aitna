@@ -80,14 +80,17 @@ The user's requirement: a pure and exact denotation, a function of space, pose a
 GLB is one target, and a shader is a later one. So `deform … weights(…)` and authored
 morphs from PR #47 do not come to main as syntax; they describe a GLB.
 
-1. The experiment of §6: a tail, a stalk and an elbow, written by hand, with no change to
+1. The experiment of §7: a tail, a stalk and an elbow, written by hand, with no change to
    the language. Measure the GLB against the exact form.
-2. The user rules on the open questions of §7. A blind eval finds the words.
+2. The user rules on the open questions of §8. A blind eval finds the words.
 3. Build it. Reuse the skin and morph writer of `feat/skinned-deformation-phase1`
    (`rust/aitna-core/src/skinning.rs`, `rust/aitna-wasm/src/realize.rs`) as the GLB
    lowering. `trajectory:` comes over almost as it is.
 
-Step 1 must obey §3 of the plan: a symmetric blend of `n` pieces, and a true distance for
+Displacement, colour, roughness and the response to a pose are ONE field sort, read through
+maps between spaces (§3 of the plan). Do not add a second scalar algebra for them.
+
+Step 1 must obey §4 of the plan: a symmetric blend of `n` pieces, and a true distance for
 each primitive. Do not build a fast version of the present order-dependent blend.
 
 ### Step 4 — showcases

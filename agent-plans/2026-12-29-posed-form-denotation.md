@@ -45,25 +45,83 @@ What the features of the branch become:
 | On the branch | Here |
 |---|---|
 | `deform … weights(…)` | nothing to write; a lowering computes weights |
-| `displace` | one more piece in the blend, on the joint that carries it |
+| `displace` | a field on the surface of one piece (§3); a large form is one more piece |
 | `correct … when: activate(…)` | a dimension that is an expression of a joint value |
 | `trajectory:` | unchanged: `q` is already a function of `t` |
 
-**Appearance obeys the same rule.** Each piece has its own rest coordinates `T_i(q)⁻¹ x`.
-The colour at `x` is the mix of the colours of the pieces, each read at its own rest
-coordinates, with the mix factors of the blend. So a pattern rides on the flesh, and no
-map from the posed surface to a rest surface is part of the meaning.
+## 3. One field, over mapped spaces
 
-## 3. What "exact" demands
+The user's direction (2026-12-29): the single field over mapped coordinate spaces is the
+base of displacement and form here. The field model is that of
+[2026-11-04-unified-surface-fields-and-pose-responses.md](2026-11-04-unified-surface-fields-and-pose-responses.md)
+and its architecture note. This section connects it to §2.
 
-1. **`d_i` is the true distance, for each primitive.** The blend reads the distance off
+**A field is a function `f : D → V`** from a space `D` to a typed value `V`: a distance, a
+colour, a number from 0 to 1. **A map `φ : E → D`** goes between two spaces. A use of `f` in
+the space `E` is `f ∘ φ`. That is the one operation; each feature is a choice of `D`, `φ`
+and the consumer of `V`.
+
+The spaces and the maps already exist, or §2 defines them:
+
+| From | To | The map |
+|---|---|---|
+| time | pose | `q(t)`, from `animate` |
+| the world at pose `q` | the rest space of piece `i` | `T_i(q)⁻¹`, from the rig |
+| the rest space of a piece | a stock frame | the `frame:` of a solid pattern |
+| the rest space of a piece | its surface | `π_i`, the nearest point |
+| the surface of a piece | a chart `(u, v)` | `chart.rs`, `aitna/bpy/chart.py` |
+
+So one field value has many consumers. Let `m` be a mask with spots on the skin:
+
+- **Colour:** the mix of two colours by `m`.
+- **Roughness:** a number plus a multiple of `m`.
+- **Height:** `h = 2 mm · m`. The spots stand out from the skin, at the place of the paint,
+  because both read `m` at the same address.
+- **The width of a blend:** `k` can be a field too, so a join can be soft on one side.
+- **A pose response** is a field on the space of poses, for example `0.02 · jaw`. The
+  product with `m` is a field on both spaces.
+
+**Displacement is exact in the distance form.** With a height `h` on the surface of piece
+`i`, the piece becomes
+
+```text
+d'_i(y) = d_i(y) − h(π_i(y))
+```
+
+The plan of 2026-11-04 moves each surface point along its normal, `X(u) + h(u) N(u)`. **The
+two define the same surface** while `|h|` is smaller than the distance from the surface to
+its medial axis: the point `X(u) + h(u) N(u)` then has `X(u)` as its nearest point, at the
+signed distance `h(u)`. Past that limit `π_i` is not unique and the normals cross, so the
+checker must refuse the height or report it. One limit serves both forms.
+
+**Appearance on a blend.** Each piece reads its colour at its own rest coordinates. The
+colour at `x` is the mix of the pieces, with the mix factors of the blend. A pattern thus
+rides on the flesh, and no map from the posed surface back to a rest surface is necessary.
+
+**A form cannot read itself.** A field that defines the form can read the rest space, the
+chart, the pose and the time. It cannot read the curvature or the normal of the final
+form. A colour can, because it comes after the form.
+
+**Large and small forms.** A cheek is a piece. A wrinkle is a field on a piece. The author
+chooses; both are terms of the same `F`.
+
+**One evaluator.** `Texture` is the first sort of this kind, with one mapping law
+(DECISIONS; the plan of 2026-10-18). Its kernels, the masks of PR #47 and the footprints of
+relief all have their own scalar algebra now. The new work must extend the one that
+`Texture` has. `emboss` and `engrave` stay booleans with side walls, not heights.
+
+## 4. What "exact" demands
+
+1. **`d_i` is the true distance, for each primitive.** An operator then gives a new field
+   by an exact formula (§3, §2). The result is exact as a definition, and it is no longer
+   the distance to the new surface. The blend reads the distance off
    the surface too. If two targets use different fields for the same ellipsoid, they blend
    it to different forms. A cheap false distance is a defect, not an approximation.
    An ellipsoid has a true distance with no short formula; a solver finds it to the
    precision of the target.
 2. **One blend of `n` pieces, not a chain of pairs.** The present formula, `min(a, b) −
    h²k/4`, depends on the order. For three equal spheres (radius 0.3, 0.35 from the
-   centre, `k` 0.3) the height of the surface changes with the order; see §6.
+   centre, `k` 0.3) the height of the surface changes with the order; see §7.
    The author of a set of pieces means no order. `B` must be symmetric.
 3. **The nested blend needs a ruling.** The kernels extract a mesh from the inner blend
    and measure distances to that mesh again. A direct evaluation gives the inner value to
@@ -75,7 +133,7 @@ map from the posed surface to a rest surface is part of the meaning.
    (`rust/aitna-core/src/sdf.rs`, `smin`) copies a node graph of Blender. Keep it only if
    it has a reason in the definition.
 
-## 4. The targets are lowerings, and each one has a measured error
+## 5. The targets are lowerings, and each one has a measured error
 
 | Target | What it computes | Error |
 |---|---|---|
@@ -90,6 +148,10 @@ too large, and it reports the error that stays, with the joint and the angle. A 
 from sampled poses is evidence, not a proof; say so in the report. A form that changes
 its topology with the pose has no GLB of this kind, and the export must refuse it.
 
+**A shader needs a bound on the slope of `F`.** A ray may step by `F / L`, where `L` is an
+upper bound of `|∇F|`. A height with a steep slope raises `L`. The field algebra must
+carry this bound for each leaf and each operation, or the shader steps through the form.
+
 **Not every solid has a formula for its distance.** A boolean of pieces, a `hull`, a
 `loft` and a sweep along a curve need a solver or a grid. The denotation is exact for
 them too; the lowering is not. A first version can accept only pieces with an exact
@@ -98,18 +160,23 @@ evaluator, and refuse the rest with a reason.
 **`weld(…, fillet:)`** has an exact definition by sets (grow by `r`, then shrink by `r`),
 but no pointwise formula. It is a poor base for a shader. `smoothmin` is the base here.
 
-## 5. Laws to test, without a second kernel
+## 6. Laws to test, without a second kernel
 
 - One rigid motion of all the pieces moves the solid by the same motion.
 - The order of the pieces does not change the solid.
 - For `k → 0` the solid is the plain union.
 - The solid at time `t` is the same from a direct evaluation and from playback.
 - Two lowerings of one program agree within the sum of their errors.
+- A field read through a map is the field of the mapped point, for each consumer: the
+  painted spot and the raised spot have the same edge.
+- Pullback agrees with the operations: `(f + g) ∘ φ = f ∘ φ + g ∘ φ`.
 
-## 6. The first experiment (nothing in the language changes)
+## 7. The first experiment (nothing in the language changes)
 
 Write `F` by hand, in a test tool, for: the raptor tail, a stalk of an anglerfish with
 four joints and a bulb, and one elbow.
+
+Give the tail one mask of spots, used for the colour and for a height.
 
 1. Extract the exact form at 25 poses.
 2. Derive the weights, export one GLB with a skin, and measure the error at each pose.
@@ -120,7 +187,7 @@ four joints and a bulb, and one elbow.
 **Go on if** the tail and the stalk stay inside the export ε with a few morph targets.
 The elbow has no pass mark: its number tells us what the review must say.
 
-Measured already, for §3.2 (height of the surface, three orders of the same three
+Measured already, for §4.2 (height of the surface, three orders of the same three
 spheres):
 
 | Point | order 1, 2, 3 | order 2, 3, 1 | order 1, 3, 2 |
@@ -132,13 +199,16 @@ spheres):
 So the order changes the height by 6 % away from the centre. The table has the pointwise
 formula, with the inner value given to the outer blend, and without the gate of `smin`.
 
-## 7. Open questions
+## 8. Open questions
 
 - The symmetric blend: which function? A sum of exponentials is symmetric, but each piece
   then acts at any distance. A function with limited reach is better for a local edit.
 - Which pieces blend? The proposal of 2026-08-14 is: only pieces with a joint between
   them, and all others meet as a plain union. The words for an exception are open.
-- Fine detail, such as wrinkles, is a poor fit for pieces. A field on the surface of one
-  piece may be the answer; the two field plans of 2026-11-04 apply.
+- A height near a join: each piece has its own surface, and the blend mixes the two
+  displaced pieces. A wrinkle that crosses a join needs one address on both pieces. A
+  mask in a shared rest space gives one; a mask in a chart does not.
+- The name of the general sort. `Texture` is the present name, and a height or a response
+  to a pose is not a texture to a reader.
 - The change to the present meaning of nested `smoothmin` moves goldens.
 - The words. They come after the experiment, from a blind eval.
