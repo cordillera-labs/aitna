@@ -610,13 +610,12 @@ class Checker:
 
     # -- distributed charted marks (§4): `<layout> on S of { <profile> }` --------
     def _check_mark_host(self, host, e):
-        """A mark lies in a flat development of its host. The word of a selector shows that a
-        face has none; the build refuses the other hosts (a loft, a bent sweep)."""
+        """A mark lies on a flat face or on the wall of a cylinder, a cone or a sphere. The word
+        of the selector shows another face; the build refuses a face that has no selector."""
         head = self._mount_curved_head(host)
-        sel = vocab.surface_selector(head)
-        if sel is not None and not sel["metric"]:
-            self.err("E-CAP", "a mark lies on a flat face, a flat cap or the wall of a cylinder, "
-                     f"and a `{head}` face has no flat development (§3.9)", e)
+        if head == "tubular":
+            self.err("E-CAP", "a mark lies on a flat face, or on the wall of a cylinder, a cone "
+                     "or a sphere, and a `tubular` face is none of these (§3.9)", e)
 
     def _distributed_mark_type(self, e: A.Call) -> Optional[Type]:
         """A `grid/linear/ring/radial … on S of { <shape> }` whose body is a flat shape is a

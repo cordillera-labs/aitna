@@ -102,6 +102,8 @@ def _xform_dir(mat, d):
 
 class Chart:
     """χ_S plus its placement metadata.  `sample(u,v)` → (origin, n̂, t̂_u, t̂_v)."""
+    anchor = None       # `(u, v)` on the face, for the chart of a sticker (`sticker_chart`)
+
     def __init__(self, sample, E_u, E_v, *, charted=True, reason="",
                  metric=True, metric_reason="", simply=True, contains=None,
                  domain_u=DOMAIN_BOUNDED, domain_v=DOMAIN_BOUNDED,
@@ -2129,5 +2131,6 @@ def sticker_chart(ch, u, v):
             t = (math.sqrt(x * x + down * down) * k - r0) / dr
             return -1e-9 <= t <= 1.0 + 1e-9
     out = Chart(smp, 1.0, 1.0, metric=True, contains=lambda _x, _y: True)
+    out.anchor = (u, v)
     out.locate, out.reach, out.holds = locate, reach, holds or (lambda _x, _y: True)
     return out

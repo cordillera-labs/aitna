@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 import contextlib
 import copy
+import functools
 import math
 from fractions import Fraction
 from .. import fmath
@@ -4823,7 +4824,7 @@ class Env:
         ch = _chart.surface_chart(self, host, self._enum_word(n, "facing", "outward"))
         if not ch.charted:
             raise EvalError(f"E-CAP: cannot mark this face — {ch.reason}")
-        if not ch.metric:
+        if not ch.metric and _chart.sticker_chart(ch, 0.5, 0.5) is None:
             raise EvalError(_no_mark_here(ch))
         coords = self._chart_layout(n, ch)
         self._layout_overflow(n, ch, coords)
@@ -5602,8 +5603,52 @@ def _no_mark_here(ch):
     """The error for a mark on a face that has no flat development. The reason of the chart can
     end in advice for a mounting (`spread`), which does not help a mark."""
     why = ch.metric_reason.removesuffix(" — use `spread`").removesuffix("; use `spread`")
-    return ("E-CAP: a mark lies on a flat face, a flat cap or the wall of a cylinder, and "
-            f"{why} (§3.9)")
+    return ("E-CAP: a mark lies on a flat face, or on the wall of a cylinder, a cone or a "
+            f"sphere, and {why} (§3.9)")
+
+
+def _placed_marks(ch, mark, name, relief):
+    """`(chart, mark)` for each anchor of `mark` on the face `ch`. A face with a flat
+    development holds all of them in one chart. On a cone or a sphere each anchor has its own
+    (`chart.sticker_chart`), and the place of the shape about its anchor is in metres there."""
+    if ch.metric:
+        return [(ch, m) for m in mark.instances(ch)]
+    out = []
+    for i, (u, v) in enumerate(mark.positions()):
+        st = _chart.sticker_chart(ch, u, v)
+        if st is None:
+            raise EvalError(_no_mark_here(ch))
+        one = replace(mark, u=0.0, v=0.0, anchors=None,
+                      variants=mark.variants and [mark.variants[i]],
+                      thetas=mark.thetas and [mark.thetas[i]])
+        m_i = one.instances(st)[0]
+        pts = [p for c in _loops_in_chart(m_i) for p in c]
+        far = max(math.hypot(*p) for p in pts)
+        if far > 0.999 * st.reach:
+            raise EvalError(
+                f"E-CAP: the mark '{name}' reaches {far:.3g} m from its anchor and would meet "
+                f"itself on this face, where at most {st.reach:.3g} m fits. Make it smaller, or "
+                f"lay a row of marks around the body (§3.9)")
+        if relief and not all(st.holds(*p) for p in pts):
+            raise EvalError(
+                f"E-CAP: the mark '{name}' goes past the edge of its face, and a relief has no "
+                f"surface there. Move its anchor, or make it smaller (§3.9)")
+        out.append((st, m_i))
+    return out
+
+
+def _loops_in_chart(mark):
+    """The outline of a mark in the plane of its chart, in metres from the corner `(0, 0)`."""
+    cs, sn = fmath.cos(mark.theta), fmath.sin(mark.theta)
+    if mark.kind == "region":
+        loops = mark.params["coarse"]
+    elif mark.kind == "disc":
+        r = float(mark.params["r"])
+        loops = [[(r * fmath.cos(TAU * i / 48), r * fmath.sin(TAU * i / 48)) for i in range(48)]]
+    else:
+        w, h = 0.5 * float(mark.params["w"]), 0.5 * float(mark.params["h"])
+        loops = [[(-w, -h), (w, -h), (w, h), (-w, h)]]
+    return [[(mark.u + x * cs - y * sn, mark.v + x * sn + y * cs) for x, y in c] for c in loops]
 
 
 def _relief_footprint(ch, mark, depth, kind):
@@ -5640,7 +5685,10 @@ def _relief_footprint(ch, mark, depth, kind):
           "ztol": dev + 1e-5, "ndot": ndot}
     if mark.kind == "region":
         fp["loops"], fp["coarse"] = mark.params["loops"], mark.params["coarse"]
-    # where the mark lies in the plane of the chart: marks on one host compare there
+    # where the mark lies in the plane of the chart: marks on one host compare there. The
+    # plane of a sticker belongs to its anchor
+    if ch.anchor is not None:
+        fp["sticker"] = ch
     turn = E_u if ch.domain_u == _chart.DOMAIN_PERIODIC else 0.0
     fp["plane"] = (mark.host, mark.u * E_u, mark.v * E_v, th, turn)
     return fp
@@ -5937,6 +5985,16 @@ def _fp_relation(a, b):
     a curved host, or two flat faces at a slight angle — the classifier decides
     only what the tangent slab decides: clear of each other's slab is disjoint,
     anything else is an interaction (grouped, never refused)."""
+    if "sticker" in a and "sticker" in b and a["plane"][0] == b["plane"][0]:
+        # two marks that are far apart: the outline of one can go round the far point of the other
+        x, y = b["sticker"].locate(a["o"])
+        x0, y0 = b["plane"][1], b["plane"][2]
+        if math.hypot(x - x0, y - y0) > math.hypot(a["hw"], a["hh"]) \
+                + math.hypot(b["hw"], b["hh"]):
+            return "disjoint"
+        m = G.COINCIDENCE_EPS_FRAC * max(a["hw"], a["hh"], b["hw"], b["hh"])
+        return _region_relation(_loops_on_sticker(a, b["sticker"]),
+                                _loops_on_sticker(b, b["sticker"]), m)
     if a["n"][0] * b["n"][0] + a["n"][1] * b["n"][1] + a["n"][2] * b["n"][2] \
             < min(a["ndot"], b["ndot"]):
         return "disjoint"
@@ -5995,6 +6053,28 @@ def _loops_in(a, b):
     vx, vy = dot(a["tv"], b["tu"]), dot(a["tv"], b["tv"])
     return [[(cx + x * ux + y * vx, cy + x * uy + y * vy) for x, y in c]
             for c in _fp_loops(a)]
+
+
+def _loops_on_sticker(fp, st):
+    """The loops of footprint `fp` in the chart `st` of a sticker on the same face. A straight
+    edge of one chart is a curve in the other, so a long edge gives more points."""
+    _, x0, y0, th, _ = fp["plane"]
+    cs, sn = fmath.cos(th), fmath.sin(th)
+    loops = [[(x0 + x * cs - y * sn, y0 + x * sn + y * cs) for x, y in c]
+             for c in _fp_loops(fp)]
+    own = fp["sticker"]
+    if own.anchor == st.anchor:
+        return loops
+    step = max(fp["hw"], fp["hh"]) / 8.0
+    out = []
+    for c in loops:
+        pts = []
+        for p, q in zip(c, c[1:] + c[:1]):
+            n = max(1, math.ceil(math.hypot(q[0] - p[0], q[1] - p[1]) / step))
+            pts += [(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n)
+                    for k in range(n)]
+        out.append([st.locate(own.sample(*p)[0]) for p in pts])
+    return out
 
 
 def _loops_on_chart(a, b):
@@ -6078,8 +6158,6 @@ def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
     ch = _chart.surface_chart(env, mark.host)
     if not ch.charted:
         raise EvalError(f"E-CAP: cannot mark this face — {ch.reason}")
-    if not ch.metric:
-        raise EvalError(_no_mark_here(ch))
     depth = float(env.eval(st.depth))
     if depth <= 0:
         raise EvalError(f"{st.kind} depth must be positive")
@@ -6087,10 +6165,10 @@ def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
         raise EvalError(f"{st.kind} on '{owner}' — the host is an instanced/"
                         f"stamped group; mark inside the sub-shape instead")
     records = []
-    for m_i in mark.instances(ch):
+    for c_i, m_i in _placed_marks(ch, mark, name, True):
         records.append({"st": st, "name": name, "kind": st.kind, "mark": m_i,
-                        "owner": owner, "ch": ch, "depth": depth,
-                        "fp": _relief_footprint(ch, m_i, depth, st.kind)})
+                        "owner": owner, "ch": c_i, "depth": depth,
+                        "fp": _relief_footprint(c_i, m_i, depth, st.kind)})
     return records
 
 
@@ -6158,7 +6236,8 @@ def _apply_reliefs(sd, env, raw_parts, part_ix, strict):
     for g in groups:
         members = [rel[i] for i in g]
         try:
-            if len(members) == 1 and members[0]["mark"].kind != "region":
+            if len(members) == 1 and members[0]["mark"].kind != "region" \
+                    and members[0]["ch"].anchor is None:
                 _apply_single_relief(members[0], raw_parts, part_ix)
             else:
                 _apply_relief_group(env, members, raw_parts, part_ix)
@@ -6235,9 +6314,18 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
     tangent frame). Produces ≤2 solids for the whole group."""
     m0 = members[0]
     same_host = all(m["mark"].host == m0["mark"].host for m in members)
-    region = any(m["mark"].kind == "region" for m in members)
+    sticker = m0["ch"] if same_host and m0["ch"].anchor is not None else None
+    region = sticker is not None or any(m["mark"].kind == "region" for m in members)
     fps2d, lift = None, None
-    if same_host:
+    if sticker is not None:
+        ox = oy = 0.0
+        fps2d = [{"loops": _loops_on_sticker(m["fp"], sticker), "dz": m["fp"]["dz"],
+                  "spans": m.get("spans", [_span_of(m["st"])])} for m in members]
+
+        def lift(x, y, z):
+            o, nrm, _tu, _tv = sticker.sample(x, y)
+            return (o[0] + nrm[0] * z, o[1] + nrm[1] * z, o[2] + nrm[2] * z)
+    elif same_host:
         ch = m0["ch"]
         E_u = ch.E_u if abs(ch.E_u) > 1e-9 else 1e-9
         E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
@@ -6302,7 +6390,13 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
         cavg_u = sum(_arrange._loops(f)[0][0][0] for f in fps2d) / len(fps2d)
         E_u = ch.E_u if abs(ch.E_u) > 1e-9 else 1e-9
         E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
-        R = _curv_radius(ch, (cavg_u + ox) / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
+        if sticker is not None:
+            near = [p for fp in fps2d for c in fp["loops"] for p in c]
+            R = min((r for x, y in near[::max(1, len(near) // 16)] for d in ((0.1, 0.0), (0.0, 0.1))
+                     if (r := _curv_radius(ch, x, y, (d[0] * span2d, d[1] * span2d)))),
+                    default=None)
+        else:
+            R = _curv_radius(ch, (cavg_u + ox) / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
         if R:
             sag = R * (1.0 - fmath.cos(math.pi / _HOST_SEG))
             step = R * (TAU / 96.0)
@@ -6319,7 +6413,27 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
         edge = lambda k: (k + _STRIP_PHASE) * step                       # noqa: E731
         cuts = [((edge(k), y0), (edge(k), y1))
                 for k in range(math.floor(min(xs) / step) - 1, math.ceil(max(xs) / step) + 1)]
+        if sticker is not None:
+            # a face with two curvatures, or with one that is not along `ŷ`: triangles
+            x0, x1 = min(xs) - 0.01 * span2d, max(xs) + 0.01 * span2d
+            cuts += [((x0, edge(k)), (x1, edge(k)))
+                     for k in range(math.floor(min(ys) / step) - 1, math.ceil(max(ys) / step) + 1)]
+            cuts += [((max(x0, y0 - k * step), max(y0, x0 + k * step)),
+                      (min(x1, y1 - k * step), min(y1, x1 + k * step)))
+                     for k in range(math.floor((y0 - x1) / step), math.ceil((y1 - x0) / step) + 1)
+                     if max(x0, y0 - k * step) < min(x1, y1 - k * step)]
 
+    if sticker is not None and cuts:
+        flat = functools.lru_cache(None)(flat)
+
+        def lift(x, y, z):
+            i, j = math.floor(x / step - _STRIP_PHASE), math.floor(y / step - _STRIP_PHASE)
+            t, s = x / step - _STRIP_PHASE - i, y / step - _STRIP_PHASE - j
+            a, c = flat(edge(i), edge(j), z), flat(edge(i + 1), edge(j + 1), z)
+            b = flat(edge(i + 1), edge(j), z) if t >= s else flat(edge(i), edge(j + 1), z)
+            hi, lo = max(t, s), min(t, s)
+            return tuple(a[q] * (1.0 - hi) + b[q] * (hi - lo) + c[q] * lo for q in range(3))
+    elif cuts:
         def lift(x, y, z):
             k = math.floor(x / step - _STRIP_PHASE)
             t = x / step - _STRIP_PHASE - k
