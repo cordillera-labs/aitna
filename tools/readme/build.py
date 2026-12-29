@@ -75,6 +75,11 @@ STILL = {"theme": "light", "exposure": -0.6, "samples": 64, "fit": True,
          "camera": {"at": [-6.2, -9.4, 4.2], "look": [0, 0, 0], "lens": 60}}
 STILLS = {name: f"aitna/eval/programs/{name}.aitna"
           for name in ("maintenance_gantry", "work_lamp", "chipped_fire_extinguisher")}
+CLOSE = {  # a close view at given params: the source, the params, the studio job
+    "bombe-chest-corner": ("aitna/gallery/bombe_chest.aitna", {"open_top": 0.24, "show": 0}, {
+        "fit": False, "scale": 2.0, "size": [960, 645],
+        "camera": {"at": [-4.0, -2.9, 2.6], "look": [-0.85, -1.3, 1.45], "lens": 110}}),
+}
 GROUPS = {  # one picture of many small models: its columns, its theme, its models
     "parts-library": (4, "light", [f"aitna/assets/lib/{name}.aitna" for name in (
         "clevis_hinge", "double_clevis", "u_joint", "ball_socket",
@@ -193,6 +198,10 @@ def stills(cli, work):
     single = {name.replace("_", "-"): shot(source, [960, 640]) for name, source in STILLS.items()}
     groups = {name: (columns, [shot(source, [420, 360], theme=theme) for source in sources])
               for name, (columns, theme, sources) in GROUPS.items()}
+    for name, (source, params, job) in CLOSE.items():
+        glb, single[name] = work / f"{name}.glb", work / f"{name}.png"
+        export(cli, ROOT / source, glb, "--params", json.dumps(params))
+        jobs.append({**STILL, "glb": str(glb), "out": str(single[name]), **job})
     blender(jobs, work, "stills")
     for name, path in single.items():
         Image.open(path).convert("RGB").save(OUT / f"{name}.webp", quality=90, method=6)
