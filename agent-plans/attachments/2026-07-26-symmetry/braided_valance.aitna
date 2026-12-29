@@ -18,7 +18,7 @@ braided_valance = shape {
   let edge: Path = catmull([(-0.9, 0, -0.12), (-0.78, 0, -0.27), (-0.6, 0, -0.34), (-0.42, 0, -0.27), (-0.3, 0, -0.17), (-0.18, 0, -0.28), (0, 0, -0.37), (0.18, 0, -0.28), (0.3, 0, -0.17), (0.42, 0, -0.27), (0.6, 0, -0.34), (0.78, 0, -0.27), (0.9, 0, -0.12)])
   let rod_line: Path = segment((-0.9, 0, 0.1), (0.9, 0, 0.1))
   part cloth = loft(edge, rod_line) |> thicken(0.006)
-  part rod = cyl(0.018, 1.98) |> roty(pi / 2) |> move((0, 0, 0.1))
+  part rod = cyl(0.018, 1.98) |> roty(0.25◌) |> move((0, 0, 0.1))
   part finials = mirror(axis: x) of { sphere(0.036) |> move((1.01, 0, 0.1)) }
   # one strand over one period. Three strands are ONE strand and a step of a third.
   let a: distance = 0.0105
@@ -27,7 +27,7 @@ braided_valance = shape {
   let strand: Solid = sweep(disc(0.0051)) along (catmull([(-6 * q, 0, 0), (-5 * q, -a / 2, -0.87 * h), (-4 * q, -0.87 * a, -0.87 * h), (-3 * q, -a, 0), (-2 * q, -0.87 * a, 0.87 * h), (-q, -a / 2, 0.87 * h),
     (0, 0, 0), (q, a / 2, -0.87 * h), (2 * q, 0.87 * a, -0.87 * h), (3 * q, a, 0), (4 * q, 0.87 * a, 0.87 * h), (5 * q, a / 2, 0.87 * h), (6 * q, 0, 0)]))
   let tape: Surface = sweep(segment((-0.01, 0, 0), (0.01, 0, 0))) along edge
-  part braid = linear(count: 102) on tape of { strand |> rotx(pi / 2) |> move((0, 0, 0.004)) }
+  part braid = linear(count: 102) on tape of { strand |> rotx(0.25◌) |> move((0, 0, 0.004)) }
   # gravity: `move` takes the place on the edge and keeps the tassel upright
   part fringe = map(count: tassels) of { i: index -> tassel() |> move((edge @ ((i + 0.5) / tassels))) }
   finish cloth with: velvet

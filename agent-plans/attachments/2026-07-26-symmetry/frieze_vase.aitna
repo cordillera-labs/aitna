@@ -11,9 +11,9 @@ frieze_vase = shape {
   part body = wall |> thicken(-0.008)
   part foot = disc(0.085) |> extrude(0.012) |> move((0, 0, -0.006))
   # p1m1: a palmette. The wall runs u around and v up, so +Y of a copy is up.
-  let palmette: Shape = group([petal(0.062, 0.0085) |> rotz(pi / 2) |> move((0, 0.031, 0)),
-    mirror(axis: x) of { petal(0.054, 0.0075) |> rotz(pi / 2) |> move((0, 0.027, 0)) |> rotz(-0.5) },
-    mirror(axis: x) of { petal(0.042, 0.0065) |> rotz(pi / 2) |> move((0, 0.021, 0)) |> rotz(-1.0) }])
+  let palmette: Shape = group([petal(0.062, 0.0085) |> rotz(0.25◌) |> move((0, 0.031, 0)),
+    mirror(axis: x) of { petal(0.054, 0.0075) |> rotz(0.25◌) |> move((0, 0.027, 0)) |> rotz(-0.5) },
+    mirror(axis: x) of { petal(0.042, 0.0065) |> rotz(0.25◌) |> move((0, 0.021, 0)) |> rotz(-1.0) }])
   part palmettes = linear(count: 14) on (wall @ (0..1, 0.475..0.476)) of { palmette }
   # p11g: a running leaf. The list is the glide.
   let runner: Solid = petal(0.04, 0.007) |> rotz(0.6) |> move((0, 0.008, 0))
@@ -21,7 +21,7 @@ frieze_vase = shape {
   # p2: a key with a half turn at its middle
   let hook: Path = polyline([(0, 0, 0), (0.007, 0, 0), (0.007, 0.007, 0), (-0.004, 0.007, 0), (-0.004, 0.013, 0), (0.014, 0.013, 0)])
   let key: Solid = sweep(quad(0.0034, 0.005)) along hook
-  part keys = linear(count: 34) on (wall @ (0..1, 0.40..0.401)) of { group([key, key |> rotz(pi)]) }
+  part keys = linear(count: 34) on (wall @ (0..1, 0.40..0.401)) of { group([key, key |> rotz(0.5◌)]) }
   # gadroons: a row of lobes that follows the wall
   part gadroons = linear(count: 26) on (wall @ (0..1, 0.19..0.191)) of { sphere(1) |> scale((0.0118, 0.045, 0.007)) }
   finish body with: glaze

@@ -8,7 +8,7 @@ hex_grille = shape {
   let web: distance = 0.014
   let rise: distance = pitch * sqrt(3) / 2
   part cells = map(count: row_count) of { r: index ->
-    linear(count: col_count - mod(r, 2), offset: (pitch, 0, 0)) of { (ngon(6, pitch / sqrt(3)) ∖ ngon(6, (pitch - web) / sqrt(3))) |> rotz(pi / 6) |> extrude(0.04) }
+    linear(count: col_count - mod(r, 2), offset: (pitch, 0, 0)) of { (ngon(6, pitch / sqrt(3)) ∖ ngon(6, (pitch - web) / sqrt(3))) |> rotz((1/12)◌) |> extrude(0.04) }
       |> move(((mod(r, 2) - (col_count - 1)) * pitch / 2, (r - (row_count - 1) / 2) * rise, 0)) }
   part frame_ring = ((quad((col_count + 0.35) * pitch, (row_count - 1) * rise + 1.6 * pitch) |> round(0.03)) ∖ (quad(col_count * pitch, (row_count - 1) * rise + 1.25 * pitch) |> round(0.02))) |> extrude(0.055)
   finish cells with: brass

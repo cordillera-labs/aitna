@@ -4,7 +4,7 @@ let hull_paint: Material = material(base_colour: (0.70, 0.33, 0.03), roughness: 
 let gunmetal: Material = material(base_colour: (0.09, 0.10, 0.115), metallic: 0.7, roughness: 0.4)
 leg = shape {
   param phase: angle = 0
-  part shin = weld([cyl(0.035, 0.46) |> move((0, 0, -0.23)), cyl(0.06, 0.09) |> rotx(pi / 2), cyl(0.05, 0.04) |> move((0, 0, -0.46))])
+  part shin = weld([cyl(0.035, 0.46) |> move((0, 0, -0.23)), cyl(0.06, 0.09) |> rotx(0.25◌), cyl(0.05, 0.04) |> move((0, 0, -0.46))])
   joint swing = hinge shin to:(axis(segment((0, -0.07, 0), (0, 0.07, 0)))) -> a = 0.36 * cos(phase)
   let foot_rise: distance = 0.07 * max(0, sin(phase))
   joint raise = slide shin on swing to:(segment((0, 0, 0), (0, 0, 1))) -> s = foot_rise
@@ -19,7 +19,7 @@ strider_walks = shape {
   part cab = cube((0.3, 0.36, 0.14)) |> bevel(0.03) |> move((body_length / 2 - 0.2, 0, 0.13))
   # a trot: the diagonal pairs step together
   part legs = mirror(axis: y) of { side: index ->
-    linear(count: 2, offset: (wheelbase, 0, 0), at: (-wheelbase / 2, 0.31, -0.02)) of { row: index -> leg(phase: gait + (side + row) * pi) } }
+    linear(count: 2, offset: (wheelbase, 0, 0), at: (-wheelbase / 2, 0.31, -0.02)) of { row: index -> leg(phase: gait + (side + row) * 0.5◌) } }
   finish hull_body with: hull_paint
   finish cab with: gunmetal
 }

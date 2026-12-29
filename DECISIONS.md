@@ -5526,4 +5526,9 @@ stripes, with no message.
 
 The design is Part H of
 [2026-07-26-path-layout-and-frieze.md](agent-plans/2026-07-26-path-layout-and-frieze.md). A cold
-round tests the spelling. The other rulings of that plan are open, `turn: half` included.
+round tests the spelling. The other rulings of that plan are open.
+
+**`turn: half` is dropped (Alex, the same day).** It was ruled in on 2026-07-26 as a word of a
+layout, for legibility. The list says it, with the angle in turns: `of [link, link |> rotz(0.25◌)]`.
+Examples of a rotation by a part of a turn use `◌`. The exact layer stores turns already, so the
+word would add no precision and no speed.

@@ -45,7 +45,7 @@ scripts behind each number here. `round/` holds the twelve programs of §0.2, as
 | R3, **RATIFIED 2026-12-29** | How does an author write a pattern of a symmetry group? | By COMPOSITION, with no name of a group: a motif, rows, and a list that alternates. All 24 build today in 2 to 4 lines. One new argument: `alternate: rows`, `columns` or `chessboard` on `grid`, because the list alone depends on whether `cols` is odd | H |
 | R4a, **RATIFIED 2026-12-29** | Which plain names, and where? | `pinwheel`, `flower`, `face`, `flipped` as LIBRARY functions, so the language gets no word | H.3 |
 | R4b | Which bond words? | `bond:` with `running`, `hex`, `herringbone`, `basket` | C, H.4 |
-| R4c, OPEN | Does `turn: half` stay in, as ruled on 2026-07-26? | Not as a layout word: `of [link, link \|> rotz(0.25◌)]` says it, in turns. The user has not decided | B |
+| R4c, **RATIFIED 2026-12-29** | Does `turn: half` stay in, as ruled on 2026-07-26? | No, it is dropped. A list says it, and the angle is written in turns with `◌`: `of [link, link \|> rotz(0.25◌)]` | B |
 | R5 | Does `phase:` become an argument? | Yes, as an angle per copy, but LAST: authors write phases correctly by hand | D |
 | R6 | How does an author write a coil spring? | A path constructor: `helix(radius: 0.1, pitch: 0.03, turns: 5)` | G.3 |
 | R7, revised | The order, and what leaves this plan | Frame law and `along`; `alternate:` with the bonds and the ornament library; marks; `helix`; `phase:`. Heights and patterns as textures go to the field plan | Slices |
@@ -80,7 +80,7 @@ Each row was run with `aitna check`, a Rust export and the Python IR.
   where `ribbon` is a segment swept along the path. There is no index and no sign.
 - **Two sides of a curved seam:** `linear(count: 8) on ribbon of { mirror(axis: y) of { bolt } }`.
   The body is in the frame of the station, so the mirror is local.
-- **Links that turn:** `linear(…) of [link, link \|> rotz(pi / 2)]`.
+- **Links that turn:** `linear(…) of [link, link \|> rotz(0.25◌)]`.
 - **Dihedral pairs:** `radial(…) of { mirror(axis: y) of { blade } }`
   ([dihedral_impeller](attachments/2026-07-26-symmetry/dihedral_impeller.aitna)).
 
@@ -820,7 +820,7 @@ proposed for this revision (phase and running bond, `along`, glide, woven bonds,
 
 | Slice | Contents | Acceptance asset | Lint or check |
 |---|---|---|---|
-| **0, no syntax** | `I-CYCLE`; `W-PHASE-SEAM` on hand arithmetic; `I-INERT` for a bare call and through nested stampers (DEFERRED); the cheatsheet line on one mirrored copy; the composition set; repair `millipede_drone` | [dihedral_impeller](attachments/2026-07-26-symmetry/dihedral_impeller.aitna), [millipede_declared](attachments/2026-07-26-symmetry/millipede_declared.aitna) | the two codes |
+| **0, no syntax** | `I-CYCLE`; `W-PHASE-SEAM` on hand arithmetic; `I-INERT` for a bare call and through nested stampers (DEFERRED); the cheatsheet line on one mirrored copy; examples that turn a part write the angle with `◌` (`hanging_chain` first); the composition set; repair `millipede_drone` | [dihedral_impeller](attachments/2026-07-26-symmetry/dihedral_impeller.aitna), [millipede_declared](attachments/2026-07-26-symmetry/millipede_declared.aitna) | the two codes |
 | **1** | One frame law, then `along` with `up:` and `roll:` | [footprint_trail](attachments/2026-07-26-symmetry/footprint_trail.aitna) with `along`; a rivet arch | `W-RAIL-SEAM`; no step of 180° on the arch |
 | **2** | `alternate:`, `bond: running` and `hex` on `grid`, `dist: hex`; the ornament library; fit without `count:` (R9) | the 24 programs of `gen_composed.py`, and the same on a cylinder with one `grid` each; [hex_grille](attachments/2026-07-26-symmetry/hex_grille.aitna); [brick_wall](attachments/2026-07-26-symmetry/brick_wall.aitna) | `W-ALTERNATE`, `W-MOTIF-OVERLAP`, `W-SYMMETRY-CHART` |
 | **3** | Marks of any flat region, in any layout, and groups of marks (R8) | [inlaid_table](attachments/2026-07-26-symmetry/inlaid_table.aitna) and [frieze_vase](attachments/2026-07-26-symmetry/frieze_vase.aitna) with marks | the old `E-SORT` and `E-CAP` go |

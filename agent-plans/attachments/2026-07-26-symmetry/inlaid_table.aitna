@@ -10,7 +10,7 @@ fn leaf(long: distance, bow: distance): Surface = {
   result (disc(r) |> move((0, r - bow, 0))) ∩ (disc(r) |> move((0, bow - r, 0)))
 }
 fn inlay(flat: Shape): Shape = flat |> extrude(deep) |> move((0, 0, thick - deep))
-fn four(flat: Surface): Surface = flat ∪ (flat |> rotz(pi / 2)) ∪ (flat |> rotz(pi)) ∪ (flat |> rotz(3 * pi / 2))
+fn four(flat: Surface): Surface = flat ∪ (flat |> rotz(0.25◌)) ∪ (flat |> rotz(0.5◌)) ∪ (flat |> rotz(0.75◌))
 
 inlaid_table = shape {
   let pitch: distance = 0.09
@@ -32,9 +32,9 @@ inlaid_table = shape {
   let half_y: distance = short_n * step / 2 + 0.04
   let sprig: Surface = (leaf(0.034, 0.007) |> rotz(0.75) |> move((0, 0.008, 0))) ∪ (leaf(0.034, 0.007) |> rotz(-0.75) |> move((step / 2, -0.008, 0)))
   # `mirror` of a row would be shorter, but `weld` refuses a group of groups, so one index makes both sides
-  let border_long: Group = map(count: 2 * long_n) of { i: index -> sprig |> move(((mod(i, long_n) - (long_n - 0.5) / 2) * step, half_y, 0)) |> rotz(pi * floor(i / long_n), about: origin) }
-  let border_short: Group = map(count: 2 * short_n) of { i: index -> sprig |> move(((mod(i, short_n) - (short_n - 0.5) / 2) * step, half_x, 0)) |> rotz(pi / 2 + pi * floor(i / short_n), about: origin) }
-  let star: Surface = four(leaf(0.022, 0.0055) |> move((0.0135, 0, 0))) ∪ (four(leaf(0.017, 0.004) |> move((0.0115, 0, 0))) |> rotz(pi / 4))
+  let border_long: Group = map(count: 2 * long_n) of { i: index -> sprig |> move(((mod(i, long_n) - (long_n - 0.5) / 2) * step, half_y, 0)) |> rotz(0.5◌ * floor(i / long_n), about: origin) }
+  let border_short: Group = map(count: 2 * short_n) of { i: index -> sprig |> move(((mod(i, short_n) - (short_n - 0.5) / 2) * step, half_x, 0)) |> rotz(0.25◌ + 0.5◌ * floor(i / short_n), about: origin) }
+  let star: Surface = four(leaf(0.022, 0.0055) |> move((0.0135, 0, 0))) ∪ (four(leaf(0.017, 0.004) |> move((0.0115, 0, 0))) |> rotz(0.125◌))
   let corners: Group = map(count: 4) of { i: index -> star |> move(((1 - 2 * mod(i, 2)) * half_x, (1 - 2 * floor(i / 2)) * half_y, 0)) }
   fn line(inset: distance): Surface = quad(2 * (half_x + inset), 2 * (half_y + inset)) ∖ quad(2 * (half_x + inset) - 0.006, 2 * (half_y + inset) - 0.006)
   let lines: Surface = line(-0.03) ∪ line(0.034) ∪ oval_line
