@@ -104,7 +104,7 @@ orbital_dock = shape {
   finish spoke_y with:material(base_colour: (0.26, 0.27, 0.32), metallic: 0.7, roughness: 0.4)
   # comms cluster on the forward collar: three whip antennas + a horn
   part whips = ring(count: 3, radius: 0.3) of { cyl(0.012, 0.7) |> move((0, 0, 0.35)) }
-  part horn = cone(r_base: 0.09, height: 0.16, r_top: 0.03) |> move((0, 0, 0.08))
+  part horn = cone(radius_base: 0.09, height: 0.16, radius_top: 0.03) |> move((0, 0, 0.08))
   # the spine's wall chart is the mounting surface for everything radial
   let skin_chart = cylindrical(axis: (0, 0, 1), facing: outward) on spine
   anchor top_cap = (planar(normal: (0, 0, 1)) on spine) @ center

@@ -31,6 +31,7 @@ pub mod anim;
 pub mod atlas;
 pub mod ast;
 pub mod bevel;
+pub mod branch;
 pub mod bridge;
 pub mod chart;
 pub mod checker;
@@ -119,6 +120,8 @@ pub mod seat_declines;
 pub mod select;
 pub mod sem;
 pub mod shade;
+mod signature_table;
+mod signatures;
 pub mod solidify;
 /// Blender-free face-selector synthesis for IDE paint authoring.
 pub mod synthesize;

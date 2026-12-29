@@ -432,11 +432,16 @@ src @ t        : Path{Framed} | Solid{Spine} → Frame   (arc-length fraction t�
   (the honest centre of a bent tube; its bbox centre can fall off the geometry). A sweep
   Solid is sampled via its intrinsic rail; `@center` stays the bbox centroid for ALL sorts.
 
-bevel sel? r [segments:n corner:mitre] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
+f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/z, rotate, align,
+                      bevel, round, offset, shell, extrude, thicken, revolve,
+                      weld, hull, loft, sweep (with its `along`), fill, bridge, section and every other head
+                      with a subject. The operands of `f` stay: x |> weld(b) = weld(x, b)
+an argument that the signature of f does not list ⇒ E-ARG, in the checker and in the build:
+                      an unknown name, a surplus operand, an unknown clause, one value given twice.
+                      `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`
+bevel sel? r [segments:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
                       n flat faces with sharp edges for each edge (default 1). They touch the
                       arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
-f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/z, rotate, align,
-                      bevel, round, offset, shell, extrude, thicken, revolve
 round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
                       sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
                       a Path|Group selector must carry Incident (a solid edge) ⇒ else E-CAP
@@ -445,8 +450,6 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       overlap or touch are one range. The solid must have each edge that sel names:
                       one that it does not have gets no cut, and the review gives `W-CUT-MISS`
                       `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
-                      `corner:` on `round` (its arcs meet in a ball), another word than `mitre` on
-                      `bevel`, and `taper:` ⇒ E-ARG
                       A width that takes a new edge of a face through a hole of that face makes no
                       correct face. The build continues, and the review gives `W-CUT-WIDE` with the
                       largest width that fits.
@@ -2602,6 +2605,11 @@ decide on the exact values of exact operands. With an INEXACT operand they decid
 on the f64 of the lowered operand. A program whose f64 arithmetic decided
 differently changes meaning (ruling Q7): `floor(0.3 / 0.1)` is `3`.
 
+**The number of arguments.** `min` and `max` take two or more numbers and fold over all of them
+from the left: `max(a, b, c) = max(max(a, b), c)`. On a tie the first argument is the result.
+`atan2` and `mod` take exactly two, `hash` one or two, `rand` three or four, and every other
+scalar function one. Another count is `E-ARG`, in the checker and in the build.
+
 **The lowering** of an exact value is its correctly rounded f64: round to
 nearest, ties to even; a value that rounds above the largest finite f64 is
 `±inf`; the exact zero lowers to `+0.0`. The result is unique, so two kernels
@@ -2898,6 +2906,8 @@ sine | quad | cubic | back | bounce
 e.in | e.out | e.inOut                  : Ease → Ease    family view (reflection/composition of a base)
 bezier(x1, y1, x2, y2)                  : 4×Scalar → Ease  cubic-Bézier easing (control x's SHOULD lie in [0,1])
 steps(n)                                : Count → Ease    n discrete stages
+stops([v0, …, vk])                      : ONE list, or the values one by one → Ease
+                                          (a list beside another operand is E-ARG)
 linear(s0, s1@p1, …, sk)                : stops → Ease    piecewise multi-stop (CSS linear()): value sk at time pk
 ```
 

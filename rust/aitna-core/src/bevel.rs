@@ -11,7 +11,7 @@
 //! `realize.py::_bevel` sets width (floored at 1e-4), segments, and
 //! `limit_method = "ANGLE"` at 40°. `_bevel_selective` sets `offset_type =
 //! "OFFSET"`, `profile = 0.5`, `clamp_overlap`, and resolves its edges by a
-//! 5-decimal position key. `corner:`/`taper:` are evaluator-dropped. So the
+//! 5-decimal position key. So the
 //! whole surface is: pick edges, offset by `width`, cut `segments` steps across.
 //!
 //! # The construction
@@ -1678,6 +1678,7 @@ const PULL: f64 = 0.48;
 /// `n`-gon at the apex fill the rest.
 fn emit_blocks(out: &mut Mesh, lp: &[u32], dirs: &[Vec3], apex: Vec3, c: Vec3, w: f64, segs: usize) {
     let (n, m, half) = (lp.len() / segs, segs / 2, segs as f64 / 2.0);
+    let even = segs.is_multiple_of(2);
     let slerp = |a: Vec3, b: Vec3, t: f64| {
         let angle = libm::acos(dot(a, b).clamp(-1.0, 1.0));
         if angle < 1e-9 {
@@ -1700,11 +1701,11 @@ fn emit_blocks(out: &mut Mesh, lp: &[u32], dirs: &[Vec3], apex: Vec3, c: Vec3, w
                     lp[i * segs + k]
                 } else if k == 0 {
                     lp[(i * segs + n * segs - j) % (n * segs)]
-                } else if segs % 2 == 0 && j == m && k == m && apex_at.is_some() {
-                    apex_at.unwrap()
-                } else if segs % 2 == 0 && j == m && i > 0 {
+                } else if let Some(id) = apex_at.filter(|_| j == m && k == m) {
+                    id
+                } else if even && j == m && i > 0 {
                     at[&(before, k, m)] // the line that two blocks share
-                } else if segs % 2 == 0 && k == m && i == n - 1 {
+                } else if even && k == m && i == n - 1 {
                     at[&(0, m, j)]
                 } else {
                     let (u, v) = (k as f64 / half, j as f64 / half);
@@ -1723,7 +1724,7 @@ fn emit_blocks(out: &mut Mesh, lp: &[u32], dirs: &[Vec3], apex: Vec3, c: Vec3, w
                     out.pos.push(add(c, muls(unit(d), w)));
                     (out.pos.len() - 1) as u32
                 };
-                if segs % 2 == 0 && j == m && k == m {
+                if even && j == m && k == m {
                     apex_at = Some(id);
                 }
                 at.insert((i, j, k), id);
@@ -1736,12 +1737,12 @@ fn emit_blocks(out: &mut Mesh, lp: &[u32], dirs: &[Vec3], apex: Vec3, c: Vec3, w
             for k in 0..m {
                 emit_poly(out, &[at[&(i, j, k)], at[&(i, j, k + 1)], at[&(i, j + 1, k + 1)], at[&(i, j + 1, k)]]);
             }
-            if segs % 2 == 1 {
+            if !even {
                 emit_poly(out, &[at[&(i, j, m)], at[&(next, m, j)], at[&(next, m, j + 1)], at[&(i, j + 1, m)]]);
             }
         }
     }
-    if segs % 2 == 1 {
+    if !even {
         out.face(&(0..n).map(|i| at[&(i, m, m)]).collect::<Vec<_>>());
     }
 }

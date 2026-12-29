@@ -24,7 +24,7 @@ gilded_keepsake_box = shape {
     |> move((0, 0, foot_height + box_height / 2))
 
   # A short tapered foot, narrow at the ground.
-  let foot: Solid = cone(r_base: foot_radius * 0.75, height: foot_height, r_top: foot_radius)
+  let foot: Solid = cone(radius_base: foot_radius * 0.75, height: foot_height, radius_top: foot_radius)
 
   part feet = mirror(axis: y) of {
     mirror(axis: x) of {

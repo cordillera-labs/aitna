@@ -22,8 +22,8 @@ edges_probe = shape {
   # filtered forms
   part wire_dir = edges(cage, direction: (0, 0, 1)) |> move((1.2, 0, 0))
   part wire_norm = edges(cage, normal: (0, 0, 1)) |> move((2.4, 0, 0))
-  # both given: `direction:` wins, and `normal:` is not even evaluated into `vec`
-  part wire_both = edges(cage, direction: (1, 0, 0), normal: (0, 1, 0)) |> move((3.6, 0, 0))
+  # a second family; a call takes `direction:` or `normal:`, never both
+  part wire_both = edges(cage, direction: (1, 0, 0)) |> move((3.6, 0, 0))
   # the `from` clause spelling of the same read
   part wire_from = (edges from cage) |> move((0, 1.2, 0))
   # the corpus shape: an edge set as a SWEEP RAIL. It must ride through

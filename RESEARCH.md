@@ -3426,7 +3426,7 @@ accumulates, so the emitted offsets run `0 … −1` monotonically. Under the RE
 sampler the flow raster takes, `o` and `o ± 1` sample identically, so the
 unwrapped representative is the same picture and a continuous curve. The fold
 aliases only if the band advances more than half the texture between two keys,
-which needs more than 12 cycles per loop at `DEFAULT_KEYS = 24` — the Nyquist
+which needs more than 12 cycles per loop at 24 keys — the Nyquist
 limit every other sampled curve already has.
 
 The same asset shows the second half of the rule: the flow raster ships on the
@@ -6988,6 +6988,23 @@ as inside. A ray that clips the corner of a thin tube does the same at any wall 
 `W-CLASH`, `W-OVERLAP` and `I-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
 
+## Iris blades with edges of one radius cannot meet (2026-12-28)
+
+All blades of an iris turn by one angle θ, each about its own pin. Blade k + 1 seen from
+blade k does not turn then. Each of its points moves along a circle of radius
+`D = 2 · Rp · sin(π / N)`, the distance between two pins (`Rp` is the radius of the pin
+circle, `N` the count). `iris_hatch.aitna` uses this law three times:
+
+- **An edge that is an arc of radius `D` through the centre never closes its gap.** The
+  tip of the next blade runs along that arc. Measured on the meshes at nine apertures and
+  four sizes: the distance between two blades stays at the `clearance` within 0.02 mm. The
+  arc is necessary for the angle θ_open only. Beyond it the edge goes straight, or the
+  blades of a large `N` curl away from their pins and the arms cross.
+- **A cover for the gap must reach under the NEXT blade against the opening sense.** The
+  mirror image of that lip runs into its neighbour as soon as the iris moves.
+- **Flat blades that overlap in a cycle cannot cover the centre.** At the point where all
+  the tips meet, each blade would lie above the next. One blade must carry a cap.
+
 ## A wasm instance has a 1 MB stack, and a deep walk that passes natively ends it (2026-12-28)
 
 `wasm-ld` gives a module 1 MB of stack. A native main thread has 8 MB. A program at the
@@ -7003,6 +7020,14 @@ pass, run that test on a module you just built.
 
 Python needs about 6 frames per level, so `parser_postfreeze.parse` raises the recursion
 limit of the process to 10000 for the passes that follow it.
+
+## The glTF exporter of Blender multiplies by `fps_base` (2026-12-28)
+
+Blender plays a scene at `fps / fps_base` frames per second. Its glTF exporter reads the time
+of a key as `frame / (fps * fps_base)` (`io_scene_gltf2`, Blender 5.2). The two agree only at
+`fps_base = 1`. `export.py` set the base for Blender's own law, so a clip whose rate is not a
+whole number had the wrong length: 30 keys over 8 s became 7.03 s. `_set_rate` sets it for the
+exporter, because that scene is only exported.
 
 ## A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (2026-12-28)
 
@@ -7035,6 +7060,61 @@ the table that poses the coupled joints (`tracks`). Four things follow.
 - **A build that stops also stops the motion of the build before it**, because the worker
   drops the older generation. `recompile` clears the badge in its `finally`.
 
+## `match parg(…) { Ok(v) => …, Err(_) => default }` hides an error in the argument (2026-12-28)
+
+`Env::parg` in `eval.rs` returns `Err` for an argument that is missing AND for one that does not
+evaluate. So the optional tip of `cone(0.5, 1, 1 / 0)` became 0, and the height of `quad(1, 1 / 0)`
+became its width, without a word. `Env::opt_arg` tells the two apart. Use it for every optional
+operand.
+
+## A word that a checker accepts and no kernel reads looks correct in every test (2026-12-28)
+
+`bevel(…, corner: mitre)` was in the spec, the cheatsheet, the checker and two assets, and nothing
+read it. The two kernels agreed, the goldens agreed, and the review was clean, because all of them
+compare one build with another build of the SAME source. Only a pair of sources that differ in
+one argument can show it. `gen_signatures.py` makes that pair for each listed name.
+
+## Two worktrees that share one cargo target directory can give the wrong binary (2026-12-28)
+
+A build of worktree B with the `CARGO_TARGET_DIR` of worktree A finished at once and gave
+the wasm of A. Cargo compares the dates of the sources with the date of the last build,
+and the sources of B were older than the build of A. `clippy` passed for the same reason:
+it did not read B. The sign was a byte-equal bundle size. Give each worktree a target
+directory of its own.
+
+## `SOLIDIFY` leans when the mesh is far from the origin (2026-12-28)
+
+The modifier moves each vertex along a direction that it computes itself, not along
+`vertex.normal`. The error of that direction grows with the distance from the origin over the
+size of a face. A flat ring of 0.0049 to 0.0054 with the thickness 1, in a bare Blender 5.2:
+
+| z of the ring | error of a radius, of the wall |
+|---|---|
+| 0 | 4e-7 |
+| 0.03 | 0.5 % |
+| 0.3 | 9 % |
+| 3 | 23 % |
+
+`_solidify_mod` keeps the topology of the modifier and places the new skin itself: `p + n·t`
+for a flat profile, else the displacement that the vertex gets around the origin. Two traps:
+
+- **The thickness must be float32, as the coordinates are.** A slab from -0.08 with the
+  height 0.08 ended at 1.8e-9 with an f64 thickness. A pocket that ends at 0 was then a
+  closed void in it, not an opening (`vent_tile`).
+- **`_planar_boolean` needs nothing.** It cuts its slab at the middle plane, where the errors
+  of the two sides cancel. Measured at z = 3: 4e-7 of the wall.
+
+## A kept result hides which branch an evaluation took (2026-12-28)
+
+`branch.rs` finds a jump of a DOF from the branch that each `mod` or `floor` took. A memo
+that answers a call makes no notes, so the same expression at two keys had two different
+records. `Env::memo_key` therefore gives no key while `branch::recording()` is true. A new
+cache on the path of a DOF expression must do the same.
+
+The first value of `joint_rests_begin` goes through the whole compile, with the notes of the
+geometry in it. `PhaseMemo::step` passes that value a second time, so that its record comes
+from a lane like the others.
+
 ## A length in a node belongs to the frame of that node (2026-12-28)
 
 Both realizers push the matrix `M` of a transform down to the leaves. The arm of `extrude`,
@@ -7051,7 +7131,7 @@ its own frame, and `M` moves the result. A new node that holds a length must go 
 (Rust) and `_holds_length` (Blender). `compose_same_slab_group` has the same test, because it makes
 its extrusion outside the dispatcher.
 
-Do not test for `MᵀM = I`. A frame of a swept tube has unit axes that lean by up to `π/48` (AF-210).
+Do not test for `MᵀM = I`. A frame of a swept tube has unit axes that lean by up to `π/48` (AF-252).
 Such a frame is no scale, and four corpus assets have one.
 
 ## Blender clamps a bevel by the inner edges of a flat face (2026-12-28)

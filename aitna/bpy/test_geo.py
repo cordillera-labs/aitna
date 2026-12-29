@@ -1341,6 +1341,61 @@ top = shape {
 """
 
 
+def test_thin_wall_far_from_the_origin():
+    """SOLIDIFY moves the new skin in a direction whose error grows with the distance
+    from the origin, so a thin extrusion leaned (AF-71). The bound is float32 storage."""
+    from aitna.parser_postfreeze import parse as _parse
+    turn = (math.cos(0.7), math.sin(0.7))
+    for pose, at, (c, s) in (
+            ("move((0.1, 1.5, 0.3))", (0.1, 1.5, 0.3), (1.0, 0.0)),
+            ("move((0, 0, 3))", (0.0, 0.0, 3.0), (1.0, 0.0)),
+            ("rotx(0.7, about: origin) |> move((0.1, 1.5, 0.3))", (0.1, 1.5, 0.3), turn)):
+        for h in (1.0, -0.5):
+            src = (f"t = shape {{\n  part a = annulus(0.0049, 0.0054) |> extrude({h}) "
+                   f"|> {pose}\n}}\n")
+            worst = 1.0
+            try:
+                Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+                nodes = _parse(src)
+                Rnd.PROGRAM = nodes
+                objs, _rig = Rnd.build(nodes, {})
+                worst = 0.0
+                for v in objs[0].data.vertices:
+                    x, y, z = (v.co[d] - at[d] for d in range(3))
+                    y, z = c * y + s * z, c * z - s * y
+                    r = math.hypot(x, y)
+                    worst = max(worst, min(abs(r - 0.0049), abs(r - 0.0054)),
+                                min(abs(z), abs(z - h)))
+            except Exception as exc:
+                FAIL.append(f"thin wall: raised {type(exc).__name__}: {exc}")
+            (PASS if worst < 5e-7 else FAIL).append(
+                f"thin wall: extrude({h}) |> {pose} keeps its radii ({worst:.1e})")
+
+
+def test_flush_extrusions_stay_flush():
+    """A slab from -0.08 with the height 0.08 ends at 0, as a pocket from -0.022 with
+    the height 0.022 does. The pocket is then open, one body with one hollow."""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+t = shape {
+  let slab: Solid = quad(1, 1) |> extrude(0.08) |> move((0, 0, -0.08))
+  part a = slab ∖ (quad(0.6, 0.4) |> extrude(0.022) |> move((0, 0, -0.022)))
+}
+"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        nodes = _parse(src)
+        Rnd.PROGRAM = nodes
+        objs, _rig = Rnd.build(nodes, {})
+        me = objs[0].data
+        top = max(v.co.z for v in me.vertices)
+        area = sum(p.area for p in me.polygons if p.normal.z > 0.5 and p.center.z > -0.01)
+        (PASS if abs(area - 0.76) < 1e-6 and top == 0.0 else FAIL).append(
+            f"flush extrusions: the pocket is open (rim {area}, top {top})")
+    except Exception as exc:
+        FAIL.append(f"flush extrusions: raised {type(exc).__name__}: {exc}")
+
+
 def test_finish_subpart():
     """`finish u.body` paints that part of a PLAIN instance, as `finish rams.body`
     paints it in each copy of an array (AF-63)."""
@@ -1493,6 +1548,47 @@ t = shape {
 """
 
 
+# A param that is a size AND drives a joint (AF-64).
+CLASH_SIZE = """
+t = shape {
+  param reach: distance in 0.5..2 = 1
+  param turn: ratio in 0..1 = 0
+  part wall = box((reach + 0.1, -0.5, -0.5), (reach + 0.2, 0.5, 0.5))
+  part car = cube(0.1)
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = turn * %s
+}
+"""
+CLASH_RAM = """
+t = shape {
+  param ext: ratio in 0..1 = 0
+  part wall = box((0.6, -0.5, -0.5), (0.7, 0.5, 0.5))
+  part hose = box((0, -0.02, 0.2), (0.1 + ext, 0.02, 0.24))
+  part ram = cube(0.1)
+  joint go = slide ram to:(segment((0, 0, 0), (1, 0, 0))) -> s = ext
+  animate ext pingpong
+}
+"""
+CLASH_SUNK = """
+t = shape {
+  param reach: distance in 0.5..2 = 1
+  param turn: ratio in 0..1 = 0
+  part rail = box((-1, -0.5, -1), (4, 0.5, 0))
+  part car = cube(0.4 * reach) |> move((0, 0, 0.1 * reach))
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = turn * reach
+}
+"""
+CLASH_WAVE = """
+t = shape {
+  param size: angle in 0..tau = 0
+  param turn: ratio in 0..1 = 0
+  let reach: distance = 1.2 - 0.7 * cos(size)
+  part wall = box((reach + 0.1, -0.5, -0.5), (reach + 0.2, 0.5, 0.5))
+  part car = cube(0.1)
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = (turn * 0.5 + 0.5) * reach
+}
+"""
+
+
 def test_clash_baseline():
     check("motion clash: a seated carriage that travels is silent",
           CLASH_SEATED.format(h=0.1, z=0.05), "mechanism", absent=("W-CLASH",))
@@ -1502,6 +1598,18 @@ def test_clash_baseline():
           CLASH_WHEEL, "mechanism", absent=("W-CLASH",))
     check("motion clash: a channel of 12 cycles is not held still",
           CLASH_FAST, "animation", present=("W-CLASH",))
+    check("motion clash: a size moves the meshes with the joint",
+          CLASH_SIZE % "reach", "mechanism", absent=("W-CLASH",))
+    for travel in ("(reach + 0.1)", "1.4"):
+        check(f"motion clash: a travel of {travel} reaches the wall",
+              CLASH_SIZE % travel, "mechanism", present=("W-CLASH",))
+    for tier in ("animation", "mechanism"):
+        check(f"motion clash: a stroke that rebuilds a part still clashes ({tier})",
+              CLASH_RAM, tier, present=("W-CLASH",))
+    check("motion clash: a seat that grows with the size is silent",
+          CLASH_SUNK, "mechanism", absent=("W-CLASH",))
+    check("motion clash: a periodic size is a size",
+          CLASH_WAVE, "mechanism", absent=("W-CLASH",))
 
 
 # --- W-DETACH: a GEOMETRY channel that drives a limb off its body.
@@ -6675,6 +6783,8 @@ def main():
     test_subshape_finish_inherit_override()
     test_subshape_finish_names_and_seat()
     test_finish_subpart()
+    test_thin_wall_far_from_the_origin()
+    test_flush_extrusions_stay_flush()
     test_coupled_material_channel()
     test_material_channel_anim()
     test_material_cycle_anim()

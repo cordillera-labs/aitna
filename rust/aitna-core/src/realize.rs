@@ -491,7 +491,7 @@ impl Mesh {
     }
 
     /// The fingerprint of the positions and the triangles (FNV-1a).
-    fn fingerprint(&self) -> u64 {
+    pub(crate) fn fingerprint(&self) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325u64;
         let mut put = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23);
         self.pos.iter().flatten().for_each(|c| put(c.to_bits()));
@@ -2965,7 +2965,7 @@ const UNIT_EPS: f64 = 1e-6;
 
 /// How far two unit axes can lean. A frame of a sampled chart takes `v` along a chord of a
 /// facet and the normal from the surface, so they lean by half a step: `π/48 = 0.0654`
-/// (AF-210). That is no scale.
+/// (AF-252). That is no scale.
 const LEAN: f64 = 0.1;
 
 /// Does `mat` keep a length? A scale changes the length of an axis of its linear part `M`,

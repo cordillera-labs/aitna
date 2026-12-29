@@ -317,6 +317,34 @@ step 4 (workers).
 About a third of the rest is the round trip of a part through JSON (`serde`): the IR
 holds each part as a JSON value, and the seat pass reads it back.
 
+### 2.3.2 The mesh cache (2026-12-28, a 4-core container, evidence only)
+
+The session build of the first frame (`realize_rest`) in Node, on the wasm of the
+IDE. A cell holds two runs, in milliseconds. "Before" is the branch without the cache.
+
+| Edit | Before | With the cache | Parts from the cache |
+|---|---|---|---|
+| `sensor_tower`, first build | 1829, 1769 | 1785, 1858 | 0 of 35 |
+| `sensor_tower`, `alert` | 1508, 1488 | 193, 212 | 35 of 35 |
+| `night_runner`, `paint_hue` | 1418, 1575 | 575, 605 | 63 of 63 |
+| `night_runner`, a new `wheelbase` | 1370-1629 | 1361-1665 | 5 of 63 |
+| `night_runner`, back to a `wheelbase` of 2 builds ago | 1370, 1372 | 588, 489 | 63 of 63 |
+| `portal_harbor_crane`, `tower_height` | 335, 308 | 215, 202 | 109 of 116 |
+| `portal_harbor_crane`, `portal_height` | 332, 254 | 348, 323 | 56 of 116 |
+
+The cache does not make a first build faster, nor an edit that moves or reshapes most
+parts. **The memory of the wasm instance:** `sensor_tower` 31 MB before and 39 MB with the
+cache; `night_runner` 88 MB before and 181 MB after a series of `wheelbase` values, where
+it holds three builds. The store itself holds 9.8 MB for `sensor_tower`, and 42.9, 85.8
+and 118.4 MB for one, two and three builds of `night_runner`. Three full builds are about
+129 MB, so the cap of 128 MB drops the oldest entries there.
+
+The proof: 805 slider series (a, b, a, b) over 338 programs of the corpus and of the IDE
+examples, where each build equals a build with an empty cache. The test drives 840 series
+over 373 programs. The other 35 programs make no mesh: 24 parser cases, 3 library modules
+and 8 flat corpus copies that find no library. The IDE examples hold their libraries, so
+they cover 5 of the 8.
+
 ### 2.4 Bundle size and the wasm profile (2026-10-24, `kalliope`, evidence only)
 
 The IDE wasm bundle was 1.31 MB after brotli, against the soft budget of
@@ -537,7 +565,8 @@ Each step is measured against §1 before the next one starts.
    is a function of its input, and its output can be cached by a content hash
    of that input:
    - a part's mesh, keyed by the hash of its IR subtree and the realize
-     settings;
+     settings (BUILT 2026-12-28 for the build session, with the whole input as the
+     key; DECISIONS, "The mesh cache keys a part by its whole payload");
    - a material's bake, keyed by its texture tree, its charts and the bake
      size;
    - a review pair's verdict, keyed by the two parts' hashes.

@@ -26,7 +26,7 @@ sweep_scanner = shape {
   part rigid_head = head_body ∪ dish_arm
   # Sensor dish: parabolic stand-in as a shallow cone frustum, at the arm's
   # reach; tilts on its own hinge (nested on the spin joint) and rotates with it.
-  part sensor_dish = cone(r_base: dish_radius, height: 0.08, r_top: 0.04) |> move((dish_arm_reach, 0, head_z))
+  part sensor_dish = cone(radius_base: dish_radius, height: 0.08, radius_top: 0.04) |> move((dish_arm_reach, 0, head_z))
   # -------------------------------------------------------------------------
   # Joints
   # -------------------------------------------------------------------------

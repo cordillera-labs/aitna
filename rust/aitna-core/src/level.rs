@@ -245,7 +245,9 @@ impl Reader {
         }
         let first = pos.first().copied();
         match h {
-            _ if FLAT.contains(&h) => (h != "plane" || args.is_empty()).then_some(0.0),
+            _ if FLAT.contains(&h) => {
+                (h != "plane" || args.iter().all(|(k, _)| k == "size")).then_some(0.0)
+            },
             _ if KEEP.contains(&h) => self.level(first?, env, depth + 1),
             _ if BUNDLE.contains(&h) => self.same(pos.iter().copied(), env, depth),
             "move" if pos.len() == 2 && args.is_empty() => {
@@ -269,7 +271,7 @@ impl Reader {
             "point" if pos.len() == 1 => self.level(pos[0], env, depth + 1),
             "segment" => self.same(pos.iter().copied(), env, depth),
             "polyline" | "catmull" if pos.len() == 1 => self.level(pos[0], env, depth + 1),
-            "arc" => self.level(first?, env, depth + 1),
+            "arc" => self.level(first.or(named(args, "center"))?, env, depth + 1),
             "elbow" => {
                 let k = [named(args, "from")?, named(args, "via")?, named(args, "to")?];
                 self.same(k, env, depth)
@@ -301,9 +303,9 @@ impl Reader {
                 }
             }
             "mirror" => {
-                let ax = named(args, "axis");
+                let ax = named(args, "axis").or(pos.first());
                 let xy = |e: &Expr| matches!(&e.kind, ExprKind::Name(n) if n == "x" || n == "y");
-                if !pos.is_empty() || named(args, "normal").is_some() || ax.is_some_and(|e| !xy(e)) {
+                if named(args, "normal").is_some() || ax.is_some_and(|e| !xy(e)) {
                     return None;
                 }
             }

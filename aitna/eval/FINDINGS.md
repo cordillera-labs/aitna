@@ -2695,7 +2695,7 @@ selector works after a `move` or a boolean; `normal:` of a finish keeps the face
 
 **A gap that stays open.** "The chamfers around the top face" has no short spelling. A chamfer at 45°
 is outside the 33° of `normal: (0, 0, 1)`, so the author wrote one finish for each direction, 16 in
-all. Filed as AF-211.
+all. Filed as AF-253.
 
 ## Round r54 — a cut of n flat faces, and a cut along a part of an edge
 
