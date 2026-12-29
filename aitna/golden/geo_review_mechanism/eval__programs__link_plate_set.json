@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "diamond_link",
+    "hex_link",
+    "round_link"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/link_plate_set.aitna",
+  "shape": "link_plate_set",
+  "tier": "mechanism"
+}

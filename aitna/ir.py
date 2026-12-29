@@ -1169,15 +1169,12 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         same_file = any(n is sub for n in (program or []))
         if not same_file and not src_path:
             return None
-        sparams = [s for s in sub.body if isinstance(s, A.ParamStmt)]
-        bind = {}
-        for i, pst in enumerate(sparams):
-            ae = named.get(pst.name)
-            if ae is None and i < len(pos):
-                ae = pos[i]
-            if ae is None:
-                ae = pst.default
-            bind[pst.name] = scope.eval(ae) if ae is not None else 0.0
+        given = {}
+        for i, pst in enumerate(s for s in sub.body if isinstance(s, A.ParamStmt)):
+            ae = named.get(pst.name, pos[i] if i < len(pos) else None)
+            if ae is not None:
+                given[pst.name] = scope.eval(ae)
+        bind = E.bind_params(sub, given, prog, bdir)
         return compile_ir(sub, bind, program=prog, base_dir=bdir, source=src_path or source,
                           source_root=source_root)
 

@@ -5537,23 +5537,52 @@ This amends "A same-slab extrusion group composes in 2-D", which kept
   from finished parts, so a unit test holds the case of a crossing that only an operand
   has.
 
-## The mesh cache keys a part by its whole payload (2026-12-28)
+## A part is realized in its own frame (2026-12-29)
 
-The build session of the IDE keeps the realized mesh of a part from one edit to the
-next (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
+The `Xf` nodes on the outside of a part say where it is, and the nodes below say what it
+is. `realize_part_in` (`rust/aitna-core/src/realize.rs`) realizes the shape in its own
+frame, and then the pose moves the finished mesh. `own_frame` makes the split
+`place = pose · s·I`, with `s` the uniform scale. The scale stays inside, because a shape
+can hold a length that no matrix scales (`round`, `shell`).
 
-- **The key is the input, not a hash of it.** `realize_part` reads the part's `geo` and
-  its exact `curves`. The key holds the text of both, and a hit compares all of it. So
-  the cache needs no invalidation, and a hit is the mesh that a new realize gives.
+- **WHY.** The boolean kernel reads f32 positions. When a boolean ran at the place of the
+  part, each place rounded the operands in its own way, and one shape got other triangles
+  at another place. `round` made that visible: `round(0.025)` on a box with a cone gave
+  1836, 1816 or 1796 triangles at the heights 0, 1 and 2.02, and the surfaces differed by
+  up to 0.019. Now each place has the mesh of the shape. Equal shapes also share one
+  realize.
+- **Three kinds realize in place, as before:** a mirror, an uneven scale, and a shape that
+  the SDF mesher can run in (`Smin`, `Offset`, a filleted `Weld`). Its sampling grid stands
+  in the frame that it runs in.
+- **A pose that keeps the axes rounds a kernel output to f32 again.** Two parts can share a
+  plane, for example the top of a mount at 1.35 + 0.04 and the top of a mast at 1.39.
+  In place, the kernel gave both one f32 height, and `W-ZFIGHT` compares exact planes. A
+  move of the finished mesh in f64 is 1e-9 away from it, and `sensor_mast_array` lost two
+  true rows. A turned boolean has no such positions and keeps its f64 ones.
+- **What moved.** No surface moves by more than 1e-6, except where `round` depended on the
+  place (`scan_pylon_cluster`, 0.0011). Some parts have another triangle list. No golden
+  changed. One baseline did: the generated program 340 holds a cone of height 0. In place,
+  the rounding of the move gave that cone a volume, and the boolean accepted it. The
+  boolean now refuses it at each place, as it did at the origin.
+
+## The mesh cache keys a shape by its whole payload (2026-12-29)
+
+The build session of the IDE keeps the realized mesh of a shape from one edit to the next
+(`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
+
+- **The key is the input, not a hash of it.** `shape_key` holds the text of the shape's
+  `geo`, its uniform scale and its exact `curves`, and a hit compares all of it. So the
+  cache needs no invalidation, and a hit is the mesh that a new realize gives.
   The mesh holds its record of array copies (`Mesh::copies`), so the paint of a material
   list reads the same record after a hit. The copy limit refuses the program in the
   evaluator, before a part exists, so it puts nothing in the store.
-- **The key holds the outer placement.** The realizer moves the operands of a boolean
-  before it cuts them, and the kernel reads f32 positions. The same shape at another
-  placement can get other low bits and other triangles. So two equal parts of one asset
-  are two entries, and the cache speeds up an edit and not a first build. To share them,
-  the realizer must cut in the frame of the part, which changes the output bytes of
-  every build. That is a separate decision.
+- **The face ids are a function of the shape too.** `select::part_ids` tells equal nodes of
+  two operands apart, and it reads the shape alone, because the shape occurs one time in its
+  part. So equal shapes have equal ids, and a paint finds its own copy.
+- **The shading normals have an entry of their own.** They read the placed mesh, so their key
+  is the whole payload of the part.
+- **The place is not in the key** (the section above). A part that only moves is a hit, and
+  equal parts of one asset are one entry, so a first build gains too.
 - **Two limits.** An entry leaves when the last 2 builds did not use it, which serves an
   edit and its undo. The store holds at most 128 MB, and an entry larger than that is not
   stored. The memory of a wasm instance never shrinks.
@@ -5588,7 +5617,7 @@ materials with equal values. The plan is
 
 The table is in
 [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md).
-`W-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
+`B-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
 plane of the scene. BUILT 2026-12-28.
 
 - **The stage is metadata.** Each record of the JSON has `stage`: `check`, `build` or
@@ -5600,6 +5629,18 @@ plane of the scene. BUILT 2026-12-28.
 - **`W-FLOAT` stays a warning.** Of the 46, 25 are probes that lay out loose pieces.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
+
+## The material gate grades the total area of a part at 5 % (RATIFIED by Alex 2026-12-28)
+
+This amends R5 (2026-08-06), which removed area from the grading of
+`grammar_freeze/material_equiv.py`.
+
+- **The rule.** `compare_part` fails a part when its total area differs by more than 5 %
+  between the golden and the Rust kernel. The area of one slot stays ungraded, as R5 says.
+- **Why.** R5 removed the area because two correct kernels differ on a curved surface. That
+  difference is at most 2.8 % on the corpus. With no bound at all, `tower_crane::base_static`
+  and `weld_probe::cut` kept goldens that were 27 % wrong, and the gate was green.
+- **What it does not do.** It is a gross check. `mesh_equiv` owns the shape of the mesh.
 
 ## The checker takes a target; GLB is the default and the primary one (DIRECTION RATIFIED by Alex 2026-12-29, NOT BUILT)
 

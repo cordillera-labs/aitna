@@ -35,7 +35,7 @@
     "head__collar": {
       "slots": [
         {
-          "area": 0.0814886737,
+          "area": 0.0814886738,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -55,7 +55,7 @@
           }
         }
       ],
-      "total_area": 0.0814886737
+      "total_area": 0.0814886738
     },
     "head__high_crossbar": {
       "slots": [
