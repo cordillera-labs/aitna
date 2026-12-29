@@ -36,7 +36,7 @@ You write what the parts are and how they relate. Aitna computes where they go, 
 * **Faces have names, not numbers.** You select a face by its direction, or by the cut that made it. A mount keeps its place when the shape changes.
 * **Parts mate at ports.** A shape names the frames where other parts attach. You can import a shape from another file and mount it with no hand-computed transform.
 * **One clock can drive a machine.** Joints take their angle from an expression, so a crank, its rod and its piston stay together.
-* **A review finds collisions.** `aitna review` checks the parts at rest, along the animation, or over the full range of each joint. Contact is legal, but a part that passes through another is not.
+* **A review finds collisions.** `aitna review --tier=animation` checks the parts along the animation, and `--tier=mechanism` over the range of each joint. Contact is legal, but a part that moves through another is not.
 * **Materials are fields.** One mask can drive colour, metal and roughness together.
 * **One compiler, no runtime.** A Rust command writes static or animated GLB files with baked textures. It needs no Blender, no Python and no GPU. The same compiler runs in the browser as WebAssembly.
 
@@ -199,8 +199,8 @@ The fix is the longer rod. With `0.18`, the same command prints nothing.
 
 **The review has three tiers.** Each tier includes the one before it:
 
-* `standard` checks the parts at rest: overlaps, loose parts, and coincident faces that would flicker.
-* `animation` adds the declared motion: no part passes through another along its path.
+* `standard`, the default, checks a still model: coincident faces that would flicker, and parts that touch nothing.
+* `animation` adds overlaps between parts at rest, and the declared motion: no part moves through another along its path.
 * `mechanism` adds the reachable configuration space: it samples the joints over their full domains,
   together and at their ends, also where no animation goes.
 
