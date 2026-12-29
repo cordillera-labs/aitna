@@ -60,7 +60,7 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
 
 test("a progressive build draws the mesh first and ends on the full-quality GLB",
   { timeout: 240_000 }, async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     const r = await page.evaluate(() => {
       const recs = window.__ideTest.pipelineTimings().filter((x) => x.path === "tex_patterns_probe.aitna");
@@ -80,7 +80,7 @@ test("a progressive build draws the mesh first and ends on the full-quality GLB"
 
 test("a newer build stops a stale one, and the old render shows as stale until then",
   { timeout: 240_000 }, async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     const r = await page.evaluate(async () => {
       const t = window.__ideTest;
@@ -128,7 +128,7 @@ test("a newer build stops a stale one, and the old render shows as stale until t
 // build draws its first frame before the old full bake would have ended.
 test("an edit cancels a full bake between two materials", { timeout: 240_000 },
   async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     // The clean build: how long the full bake takes without an interruption.
     const clean = await page.evaluate(() => {
@@ -362,6 +362,78 @@ test("the motion goes on through an edit that keeps the rig", { timeout: 240_000
   });
   assert.ok(r.pending > 0, "the edit makes a new table");
   assert.equal(r.still, 0, "the rig stood still during the edit");
+});
+
+// AF-112: a table with even samples only draws a line through a jump, so the belt slides
+// back across one sample.
+test("a joint that jumps does not slide back in the live view", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openDesign(page, "belt.aitna", `belt = shape {
+  param a: angle in 0..tau = 0
+  part cleat = cube(0.1)
+  let rail: Path = segment((0, 0, 0), (0, 1, 0))
+  joint s = slide cleat to:rail -> x = mod(a / tau + 0.3, 1)
+  animate a loop period: 4
+}
+`);
+  await page.waitForFunction(() => window.__ideTest.tracksTest()?.channels.a.values.length > 24, null,
+    { timeout: 60_000 });
+  const { values, joints } = await page.evaluate(() => window.__ideTest.tracksTest().channels.a);
+  const i = joints.s.findIndex((x, k) => joints.s[k + 1] < x);
+  assert.ok(joints.s[i] > 0.9999 && joints.s[i + 1] < 1e-4, `${joints.s[i]} -> ${joints.s[i + 1]}`);
+  assert.ok(values[i + 1] - values[i] < 1e-5, "the two samples stand together");
+});
+
+test("an export asks before it leaves out an image that does not load", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openDesign(page, "logo.aitna", `logo = shape {
+  part plate = cube(0.1)
+  finish plate with:texture(image: "no_such_logo.png")
+}
+`);
+  let files = 0;
+  page.on("download", () => { files++; });
+  const ask = async () => {
+    await page.evaluate(() => document.getElementById("export-glb-btn").click());
+    await page.waitForSelector("#image-export-modal-bg:not([hidden])", { timeout: 60_000 });
+    return page.evaluate(() => document.querySelector("#image-export-modal-bg").textContent);
+  };
+  const text = await ask();
+  assert.match(text, /no_such_logo\.png/);
+  assert.match(text, /base_colour of part plate/);
+  await page.click(".image-export-cancel");
+  await page.waitForTimeout(300);
+  assert.equal(files, 0, "Cancel writes no file");
+  await ask();
+  await Promise.all([page.waitForEvent("download"), page.click(".image-export-anyway")]);
+  assert.match(await page.evaluate(() => document.getElementById("pill-build").textContent), /WITHOUT 1 image/);
+});
+
+// AF-118: a stack overflow in the module ends the build worker, and each later build fails.
+test("a design that nests too deep leaves the compiler alive", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  const chain = (n, body) => `fn f0(x: Scalar): Scalar = x\n${Array.from({ length: n },
+    (_, i) => `fn f${i + 1}(x: Scalar): Scalar = ${body(`f${i}(x)`)}`).join("\n")}
+deep = shape {
+  part p = cube(f${n}(1))
+}
+`;
+  await openDesign(page, "deep.aitna", "deep = shape {\n  part p = cube(1)\n}\n");
+  for (const source of [chain(3000, (f) => `${f} + 1`), chain(200, (f) => `${f}${" + 1".repeat(400)}`)]) {
+    const reply = await page.evaluate(async (src) => {
+      const t = window.__ideTest;
+      const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+      const drops = () => JSON.stringify(t.dropsTest());
+      t.setSource(src);
+      for (let i = 0; i < 1000 && !drops().includes("E-CONSTR"); i++) await sleep(10);
+      const seen = drops();
+      t.setSource("deep = shape {\n  part p = cube(1)\n  part q = cube(1) |> move((2, 0, 0))\n}\n");
+      for (let i = 0; i < 6000 && !(t.getMeshParts().length === 2 && !t.isBuilding()); i++) await sleep(10);
+      return { seen, parts: t.getMeshParts().length };
+    }, source);
+    assert.match(reply.seen, /E-CONSTR: the evaluation/);
+    assert.equal(reply.parts, 2, "the next build works");
+  }
 });
 
 // AF-160: the markers of the last build stay until the next one. A shorter source must

@@ -83,7 +83,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage:\n  \
          aitna parse [--json] <file>...   parse Aitna source (--json: dump the AST)\n  \
-         aitna check [--json] [--styles[=rules]] <file>...   parse + semantic-check\n                                          (--json: envelope per file; --styles: opt in the S-* tier,\n                                          alone = all, or =house,bevel,… a comma-list of rules/profiles)\n  \
+         aitna check [--json] [--styles[=rules]] <file>...   parse + semantic-check\n                                          (--json: envelope per file; --styles: opt in the S-* tier,\n                                          alone = all, or =house,bevel,… a comma-list of rules/profiles;\n                                          returns 1 on an error, but 0 with --json: read the envelope)\n  \
          aitna module-info --json <file|dir>...  dump a module's export surface + drivable\n                                          signatures (a dir → NDJSON, one line per *.aitna)\n  \
          aitna compile [--json] <file|dir>...  parse + compile each source file's top-level\n                                          shapes to the IR wire (a dir → NDJSON, one line per\n                                          shape; a per-shape compile error SKIPs, never aborts)\n  \
          aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n  \
@@ -93,17 +93,39 @@ fn usage() -> ExitCode {
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH)\n  \
-         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--allow-partial] [--timings[=PATH]]\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (a part that cannot be written is an error and no file is\n  \
                                written; --allow-partial writes the other parts)\n  \
                                (--timings: the stage times as JSON, on stderr or in PATH)\n  \
-         aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n"
+         aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n  \
+         aitna --version                  print the version\n"
     );
     ExitCode::from(2)
 }
 
+/// The stack of the thread that runs a command. The compiler descends once for each nested
+/// definition and expression, and the main thread has 8 MiB. The system gives the pages
+/// when they are used.
+const STACK: usize = 256 << 20;
+
 fn main() -> ExitCode {
+    let work = || {
+        aitna_core::eval::set_stack_budget(STACK - (STACK >> 2));
+        run()
+    };
+    let thread = std::thread::Builder::new().stack_size(STACK).spawn(work);
+    match thread.map(|t| t.join()) {
+        Ok(Ok(code)) => code,
+        Ok(Err(_)) => ExitCode::from(101), // it panicked, and the message is on stderr
+        Err(e) => {
+            eprintln!("aitna: no thread for the command: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> ExitCode {
     // A debug switch of the evaluator (`aitna_core::fn_memo`): the output is the
     // same in each mode, and `verify` panics where a kept result is wrong.
     match std::env::var("AITNA_FN_MEMO").as_deref() {
@@ -134,8 +156,12 @@ fn main() -> ExitCode {
         "anim" => cmd_anim(rest),
         "dump" => cmd_dump(rest),
         "export" => cmd_export(rest),
+        "-V" | "--version" | "version" => {
+            println!("aitna {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
         "-h" | "--help" | "help" => {
-            usage();
+            let _ = usage();
             ExitCode::SUCCESS
         }
         other => {
@@ -695,7 +721,7 @@ fn cmd_textures(args: &[String]) -> ExitCode {
 /// (`texbake::sample_node_at`). A case with `"chart": true` draws each leaf as a
 /// `uv:chart` tile does (`texbake::TexNode::for_chart`). The output is ONE JSON line,
 /// `{"aitna_texture_trees": 1, "bump_relief_m", "cases": [{"name", "values",
-/// "w", "h", "rgb", "notes"}]}`. `values` holds `sample_node` at each point, as exact `f64`s.
+/// "w", "h", "rgb", "notes", "reads"}]}`. `reads` is `TexNode::reads`. `values` holds `sample_node` at each point, as exact `f64`s.
 /// `rgb` is `bake_node` at `px`, base64. A tree the builder refuses carries
 /// `"error"` and no values. `grammar_freeze/texture_equiv.py` is the reader.
 fn cmd_texture_trees(file: &Path) -> ExitCode {
@@ -780,7 +806,11 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
             .get("color")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(true);
-        let mut rec = serde_json::json!({"name": name, "values": values, "notes": notes});
+        let reads = node.reads(solid.is_some());
+        let mut rec = serde_json::json!({
+            "name": name, "values": values, "notes": notes,
+            "reads": {"chart": reads.chart, "space": reads.space},
+        });
         if px > 0 {
             let img = texbake::bake_node(&node, px.min(1024), color);
             rec["w"] = serde_json::json!(img.w);
@@ -944,7 +974,7 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
                         rec["kind"] = serde_json::json!("image");
                     }
                     Some(spec) => {
-                        let img = texbake::bake(&spec, texbake::PX, color);
+                        let img = texbake::bake_node(&spec.clone().into(), texbake::PX, color);
                         rec["kind"] = serde_json::json!(spec.kind.name());
                         rec["w"] = serde_json::json!(img.w);
                         rec["h"] = serde_json::json!(img.h);
@@ -1916,13 +1946,30 @@ fn cmd_check(args: &[String]) -> ExitCode {
                     let env = serde_json::json!({"parsed": true, "diags": objs});
                     println!("{env}");
                 } else {
-                    let n = shape.len() + sem.len();
-                    let mut codes: Vec<&str> = shape.iter().map(|d| d.code.label()).collect();
-                    codes.extend(sem.iter().map(|d| d.code));
-                    if n == 0 {
-                        println!("{path}: OK — no diagnostics");
-                    } else {
-                        println!("{path}: {n} diagnostic(s) — {}", codes.join(", "));
+                    // One line for each finding, in source order, in the form
+                    // `path:line:col`, which editors and agents can open.
+                    let li = LineIndex::new(&src);
+                    let mut found: Vec<(u32, u32, &str, &str)> = shape
+                        .iter()
+                        .map(|d| (d.span, d.code.label(), d.msg.as_str()))
+                        .chain(sem.iter().map(|d| (d.span, d.code, d.msg.as_str())))
+                        .map(|(span, code, msg)| {
+                            let (line, col) = li.line_col(span.start);
+                            (line, col, code, msg)
+                        })
+                        .collect();
+                    found.sort_by_key(|f| (f.0, f.1));
+                    let errors = found.iter().filter(|f| f.2.starts_with("E-")).count();
+                    // The verdict of the reference (`aitna.cli`): an error blocks,
+                    // a warning or an improvement does not.
+                    had_error |= errors > 0;
+                    match (errors, found.len()) {
+                        (0, 0) => println!("{path}: OK — no diagnostics"),
+                        (0, n) => println!("{path}: OK — {n} note(s)"),
+                        (e, _) => println!("{path}: INVALID — {e} error(s)"),
+                    }
+                    for (line, col, code, msg) in found {
+                        println!("  {path}:{line}:{col} {code} {msg}");
                     }
                 }
             }
@@ -1948,9 +1995,9 @@ fn cmd_check(args: &[String]) -> ExitCode {
                     let (line, col) = li.line_col(e.span().start);
                     println!("{path}: REJECT ({line}:{col}) — {e}");
                 }
-                // A parse reject is a legitimate verdict for `check` (the harness
-                // reads the envelope), not a process error — mirror `cmd_parse`'s
-                // exit convention only for the non-JSON path.
+                // With `--json` the envelope holds the verdict, and the exit code
+                // is 0 for a parse reject and for a checker error alike: the
+                // harnesses read the envelope. The text form returns 1.
                 if !as_json {
                     had_error = true;
                 }
@@ -2056,7 +2103,7 @@ fn check_errors(src: &str, path: &str) -> Vec<serde_json::Value> {
 
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--allow-partial] [--json] [--timings[=PATH]]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
         return ExitCode::from(2);
     }
     let mut source: Option<&str> = None;
@@ -2069,11 +2116,18 @@ fn cmd_export(args: &[String]) -> ExitCode {
     let mut json = false;
     let mut allow_partial = false;
     let mut timings: Option<TimingsSink> = None;
+    let mut force = false;
     let mut i = 1;
     while i < args.len() {
         let a = args[i].as_str();
         if matches!(a, "-h" | "--help") {
-            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--allow-partial] [--json] [--timings[=PATH]]");
+            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
+                 The export stops when an image that the model uses does not load, when a\n\
+                 part cannot be written, and when the source has an error.\n  \
+                 --force          export without the images: the missing-texture marker shows\n                   \
+                 in their place. It covers images only.\n  \
+                 --allow-partial  export the other parts. It covers lost parts only.\n\
+                 No option permits an error in the source.");
             return ExitCode::SUCCESS;
         }
         if matches!(
@@ -2135,6 +2189,8 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         if a == "--json" {
             json = true;
+        } else if a == "--force" {
+            force = true;
         } else if a == "--allow-partial" {
             allow_partial = true;
         } else if let Some(sink) = TimingsSink::parse(a) {
@@ -2281,15 +2337,45 @@ fn cmd_export(args: &[String]) -> ExitCode {
     if parts.is_empty() {
         eprintln!("aitna export glb: no parts to export");
     }
-    if parts.is_empty() || !(lost.is_empty() || partial) {
-        // Fail CLOSED: do not write a successful-looking but incomplete GLB.
-        if !lost.is_empty() && lost.len() < parts.len() {
+    // The images that do not load. An author must not ship the marker by accident.
+    let failed: Vec<String> = report
+        .get("failed_images")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            let uses: Vec<String> = f["used_by"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|u| format!("    {} of part {}", text(u, "channel"), text(u, "part")))
+                .collect();
+            format!("  {}\n{}", text(f, "message"), uses.join("\n"))
+        })
+        .collect();
+    let no_image = !failed.is_empty() && !force;
+    let no_part = parts.is_empty() || !(lost.is_empty() || partial);
+    if !failed.is_empty() && (no_part || no_image) {
+        let grade = if force { "warning" } else { "error" };
+        eprintln!("aitna export glb: {grade}: {} image(s) did not load:", failed.len());
+        eprintln!("{}", failed.join("\n"));
+    }
+    // Fail CLOSED: do not write a successful-looking but incomplete GLB. Each fault names
+    // its own option, and one option does not permit the other fault.
+    if no_part || no_image {
+        if no_part && !lost.is_empty() && lost.len() < parts.len() {
             eprintln!(
                 "aitna export glb: no file is written. Repair the part, or write the rest \
                  ({} of {} parts) with --allow-partial",
                 parts.len() - lost.len(),
                 parts.len()
             );
+        }
+        if no_image {
+            eprintln!("aitna export glb: no file is written. Use --force to export without these images");
+        }
+        if json {
+            println!("{report_text}");
         }
         return ExitCode::FAILURE;
     }
@@ -2334,6 +2420,12 @@ fn cmd_export(args: &[String]) -> ExitCode {
             format!(" [{}]", at.join(", "))
         };
         eprintln!("aitna export glb: warning {}: {}{at}", text("code"), text("message"));
+    }
+    if !failed.is_empty() {
+        let bar = "!".repeat(72);
+        eprintln!("{bar}\nWARNING: this file is NOT complete. {} image(s) did not load:", failed.len());
+        eprintln!("{}", failed.join("\n"));
+        eprintln!("The missing-texture marker is in their place, and a normal map is left out.\n{bar}");
     }
     if json {
         println!("{report_text}");

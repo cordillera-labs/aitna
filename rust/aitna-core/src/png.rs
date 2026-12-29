@@ -21,8 +21,8 @@
 //! [`decode_rgb8`] reads the PNG of an author's `texture(image: …)` leaf into
 //! 8-bit RGB, so a composed texture can sample it (the texture-sort plan, §2.6).
 //! It inflates all three DEFLATE block types and checks the Adler-32 and the
-//! chunk CRCs. It reads colour types 0, 2, 3, 4 and 6 at bit depth 8 or 16, and
-//! it refuses an interlaced image or a depth under 8 with a clear message.
+//! chunk CRCs. It reads each colour type at each bit depth that PNG permits, with
+//! and without the Adam7 interlace.
 //! The image size is checked against [`MAX_DIM`] BEFORE any allocation.
 //!
 //! Nothing in this module is Aitna-specific. It is stdlib-only in spirit: no
@@ -269,6 +269,17 @@ pub fn encode_rgb8(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
 /// The largest width or height the decoder accepts. A 4096 × 4096 RGB image is
 /// 48 MiB, which keeps a decode inside the memory of the wasm module.
 pub const MAX_DIM: u32 = 4096;
+
+/// The seven passes of an interlaced PNG: the first column and row, and the steps.
+const ADAM7: [(usize, usize, usize, usize); 7] = [
+    (0, 0, 8, 8),
+    (4, 0, 8, 8),
+    (0, 4, 4, 8),
+    (2, 0, 4, 4),
+    (0, 2, 2, 4),
+    (1, 0, 2, 2),
+    (0, 1, 1, 2),
+];
 
 /// A decoded image: 8-bit RGB, row-major, the FIRST row stored in the file first.
 /// The alpha channel of the file, if any, is dropped (the texture-sort plan, R4).
@@ -553,16 +564,17 @@ fn unfilter(kind: u8, row: &mut [u8], prev: &[u8], bpp: usize) -> Result<(), Str
 /// Decode a PNG file to 8-bit RGB.
 ///
 /// Colour types 0 (grey), 2 (RGB), 3 (palette), 4 (grey and alpha) and 6 (RGB
-/// and alpha); bit depth 8, or 16 with the high byte kept. A grey image fills
-/// all three components with the grey. Alpha and `tRNS` are ignored. An
-/// interlaced image, a depth under 8, a size over [`MAX_DIM`], a bad CRC or
-/// Adler-32 and a stream that does not parse are each an `Err`.
+/// and alpha), at each bit depth of the format. A 16-bit sample keeps its high
+/// byte. A grey sample of `d < 8` bits is scaled by `255 / (2^d - 1)`, which is
+/// a whole number. A grey image fills all three components with the grey. Alpha
+/// and `tRNS` are ignored. A size over [`MAX_DIM`], a bad CRC or Adler-32 and a
+/// stream that does not parse are each an `Err`.
 pub fn decode_rgb8(data: &[u8]) -> Result<Decoded, String> {
     if data.len() < 8 || data[..8] != [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] {
         return Err("not a PNG file (bad signature)".into());
     }
     let mut off = 8usize;
-    let mut ihdr: Option<(u32, u32, u8, u8)> = None;
+    let mut ihdr: Option<(u32, u32, u8, u8, bool)> = None;
     let mut palette: Vec<[u8; 3]> = Vec::new();
     let mut idat: Vec<u8> = Vec::new();
     let mut ended = false;
@@ -603,8 +615,8 @@ pub fn decode_rgb8(data: &[u8]) -> Result<Decoded, String> {
                 if comp != 0 || filt != 0 {
                     return Err("the PNG compression or filter method is not 0".into());
                 }
-                if interlace != 0 {
-                    return Err("an interlaced (Adam7) PNG is not supported".into());
+                if interlace > 1 {
+                    return Err(format!("the PNG interlace method {interlace} is not valid"));
                 }
                 let depth_ok = match ctype {
                     0 => matches!(depth, 1 | 2 | 4 | 8 | 16),
@@ -617,12 +629,7 @@ pub fn decode_rgb8(data: &[u8]) -> Result<Decoded, String> {
                         "the bit depth {depth} is not valid for colour type {ctype}"
                     ));
                 }
-                if depth < 8 {
-                    return Err(format!(
-                        "a PNG of bit depth {depth} is not supported (use 8)"
-                    ));
-                }
-                ihdr = Some((w, h, depth, ctype));
+                ihdr = Some((w, h, depth, ctype, interlace == 1));
             }
             b"PLTE" => {
                 if !body.len().is_multiple_of(3) || body.len() > 768 {
@@ -644,7 +651,7 @@ pub fn decode_rgb8(data: &[u8]) -> Result<Decoded, String> {
         }
         off = end;
     }
-    let (w, h, depth, ctype) = ihdr.ok_or("the PNG has no IHDR chunk")?;
+    let (w, h, depth, ctype, adam7) = ihdr.ok_or("the PNG has no IHDR chunk")?;
     if !ended {
         return Err("the PNG has no IEND chunk".into());
     }
@@ -657,36 +664,55 @@ pub fn decode_rgb8(data: &[u8]) -> Result<Decoded, String> {
         2 => 3,
         _ => 4,
     };
-    let step = depth as usize / 8;
-    let bpp = channels * step;
+    let depth = depth as usize;
     let (wu, hu) = (w as usize, h as usize);
-    let stride = wu * bpp;
-    let raw = unzlib(&idat, hu * (stride + 1))?;
-    if raw.len() != hu * (stride + 1) {
+    // The passes of the file, without those that hold no pixel: (x0, y0, dx, dy), and
+    // the columns and rows of each. A file with no interlace has one.
+    let whole = [(0, 0, 1, 1)];
+    let passes = (if adam7 { &ADAM7[..] } else { &whole[..] })
+        .iter()
+        .map(|&(x0, y0, dx, dy)| {
+            let size = (wu.saturating_sub(x0).div_ceil(dx), hu.saturating_sub(y0).div_ceil(dy));
+            ((x0, y0, dx, dy), size)
+        })
+        .filter(|(_, (cols, rows))| *cols > 0 && *rows > 0);
+    let stride = |cols: usize| (cols * channels * depth).div_ceil(8);
+    let size = passes.clone().map(|(_, (cols, rows))| rows * (stride(cols) + 1)).sum();
+    let raw = unzlib(&idat, size)?;
+    if raw.len() != size {
         return Err("the image data is shorter than its header says".into());
     }
-    let mut cur = vec![0u8; stride];
-    let mut prev = vec![0u8; stride];
-    let mut rgb = Vec::with_capacity(wu * hu * 3);
-    for y in 0..hu {
-        let line = &raw[y * (stride + 1)..(y + 1) * (stride + 1)];
-        cur.copy_from_slice(&line[1..]);
-        unfilter(line[0], &mut cur, &prev, bpp)?;
-        for px in cur.chunks(bpp) {
-            // Only the high byte of a 16-bit sample is kept.
-            let s = |k: usize| px[k * step];
-            match ctype {
-                0 | 4 => rgb.extend_from_slice(&[s(0); 3]),
-                2 | 6 => rgb.extend_from_slice(&[s(0), s(1), s(2)]),
-                _ => {
-                    let c = palette
-                        .get(px[0] as usize)
-                        .ok_or("a palette index is outside the PLTE chunk")?;
-                    rgb.extend_from_slice(c);
-                }
+    // The filters see bytes, so a pixel of less than one byte counts as one.
+    let bpp = (channels * depth).div_ceil(8);
+    let mut rgb = vec![0u8; wu * hu * 3];
+    let mut lines = &raw[..];
+    for ((x0, y0, dx, dy), (cols, rows)) in passes {
+        let mut prev = vec![0u8; stride(cols)];
+        for y in 0..rows {
+            let (line, rest) = lines.split_at(stride(cols) + 1);
+            lines = rest;
+            let mut cur = line[1..].to_vec();
+            unfilter(line[0], &mut cur, &prev, bpp)?;
+            for x in 0..cols {
+                // The first pixel of a packed byte is in its HIGH bits.
+                let s = |k: usize| match depth {
+                    8 => cur[x * channels + k],
+                    16 => cur[(x * channels + k) * 2],
+                    d => (cur[x * d / 8] >> (8 - d - x * d % 8)) & ((1 << d) - 1),
+                };
+                let texel = match ctype {
+                    0 if depth < 8 => [s(0) * (255 / ((1 << depth) - 1)) as u8; 3],
+                    0 | 4 => [s(0); 3],
+                    2 | 6 => [s(0), s(1), s(2)],
+                    _ => *palette
+                        .get(s(0) as usize)
+                        .ok_or("a palette index is outside the PLTE chunk")?,
+                };
+                let at = ((y0 + y * dy) * wu + x0 + x * dx) * 3;
+                rgb[at..at + 3].copy_from_slice(&texel);
             }
+            prev = cur;
         }
-        std::mem::swap(&mut cur, &mut prev);
     }
     Ok(Decoded { w, h, rgb })
 }
@@ -915,6 +941,26 @@ mod tests {
         assert_eq!(d.rgb, pal);
     }
 
+    /// The forms that paint programs write to save space, and Adam7 (AF-222).
+    /// `aitna-wasm/tests/png_forms.rs` compares every form with a second decoder.
+    #[test]
+    fn decoder_reads_packed_and_interlaced_files() {
+        let whole = decode_rgb8(include_bytes!("../tests/png_fixtures/palette8.png")).unwrap();
+        let d = decode_rgb8(include_bytes!("../tests/png_fixtures/palette4.png")).unwrap();
+        assert_eq!(d, whole);
+        let d = decode_rgb8(include_bytes!("../tests/png_fixtures/interlaced.png")).unwrap();
+        assert_eq!((d.w, d.h), (13, 9));
+        assert_eq!(d.rgb, expect_rgb(13, 9));
+        let bit = |x, y| (pix(x, y, 0) % 5) & 1;
+        let one = decode_rgb8(include_bytes!("../tests/png_fixtures/palette1.png")).unwrap();
+        let grey = decode_rgb8(include_bytes!("../tests/png_fixtures/gray1.png")).unwrap();
+        for (i, (p, g)) in one.rgb.chunks(3).zip(grey.rgb.chunks(3)).enumerate() {
+            let b = bit(i as u32 % 13, i as u32 / 13);
+            assert_eq!(p, [b * 50, 255 - b * 50, b]);
+            assert_eq!(g, [b * 255; 3]);
+        }
+    }
+
     #[test]
     fn decoder_reads_a_stored_block() {
         // A zlib stream whose one block is STORED (BTYPE 0), built by hand.
@@ -949,8 +995,10 @@ mod tests {
     #[test]
     fn decoder_refuses_what_it_cannot_read() {
         let err = |d: &[u8]| decode_rgb8(d).unwrap_err();
-        assert!(err(include_bytes!("../tests/png_fixtures/interlaced.png")).contains("interlaced"));
-        assert!(err(include_bytes!("../tests/png_fixtures/palette4.png")).contains("bit depth 4"));
+        let head = |tail| png_with(2, 2, tail, &zlib(&[0; 6]));
+        assert!(err(include_bytes!("../tests/png_fixtures/corrupt.png")).contains("shorter"));
+        assert!(err(&head([4, 2, 0, 0, 0])).contains("bit depth 4"));
+        assert!(err(&head([8, 0, 0, 0, 2])).contains("interlace method 2"));
         assert!(err(b"not a png at all").contains("signature"));
     }
 

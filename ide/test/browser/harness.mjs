@@ -58,6 +58,13 @@ export async function startBrowserHarness() {
         viewport: options.viewport || { width: 1280, height: 800 },
         hasTouch: !!options.hasTouch,
       });
+      // `renderer: "glb"` selects the viewport that shows the exported file; the direct
+      // viewport is the default of the IDE.
+      if (options.renderer) {
+        await context.addInitScript((mode) => {
+          localStorage.setItem("aitna-ide-viewport-renderer", mode);
+        }, options.renderer);
+      }
       const page = await context.newPage();
       const errors = [];
       page.on("console", (message) => {

@@ -46,11 +46,11 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
-# continue a statement across a newline (clause words) or are word-operator
-# aliases, so binding one as a name is ambiguous for the parser. `boundary` /
-# `empty` are NOT here (they're bindable, with a W-SHADOW lint).
+# continue a statement across a newline, so binding one as a name is ambiguous for
+# the parser. `union` / `boundary` / `empty` are NOT here: they are bindable, as each
+# built-in head is.
 _RESERVED_BIND = {"on", "of", "along", "from", "over", "in", "as", "reversed",
-                  "flip", "with", "union", "intersect", "difference"}
+                  "flip", "with"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -290,6 +290,9 @@ TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "
 # internal: no message prints it. Absent payload facet = UNRESOLVED. `TexTree`
 # marks a value composed by an operation (`mix`).
 TEX_SCALAR, TEX_COLOUR, TEX_TREE = "TexScalar", "TexColour", "TexTree"
+# A Texture that only its annotation gives, as the result of `fn h(): Texture`. An
+# annotation hides the payload, so the checker must not refuse a product of it (AF-292).
+TEX_OPEN = "TexOpen"
 # The named heads that compose textures (plan §2.0). `*`, `+` and `-` compose
 # them too, as infix operators. The Rust twin is `sem::TEX_OP_HEADS`.
 TEX_OP_HEADS = ("mix", "smoothstep", "clamp", "remap")
@@ -357,6 +360,43 @@ STYLE_PROFILES = {
     "art": {"bevel", "smooth"},
     "house": {"namedargs", "consts", "annotate", "naming", "magic", "sqrt"},
 }
+
+
+def _needs(e, out: set):
+    """Add to `out` each head that the value of `e` calls every time. A closure and what an
+    `of` stamps can run zero times, so they are not read."""
+    if isinstance(e, A.Closure):
+        return
+    if isinstance(e, A.Call):
+        out.add(e.head)
+        for x in [*e.pos, *e.named.values(), *(v for k, v in e.clause_expr.items() if k != "of")]:
+            _needs(x, out)
+        return
+    if isinstance(e, A.Pipe) and isinstance(e.right, A.Name):
+        out.add(e.right.id)
+    if isinstance(e, A.FnStmt):
+        return
+    for x in vars(e).values():
+        for y in x if isinstance(x, (list, tuple)) else (x,):
+            if isinstance(y, A.Node):
+                _needs(y, out)
+
+
+def _block_names(e) -> set:
+    """Each name that a block inside `e` binds."""
+    out = set()
+    todo = [e]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, (list, tuple)):
+            todo += x
+        elif isinstance(x, dict):
+            todo += x.values()
+        elif isinstance(x, A.Node):
+            if isinstance(x, (A.LetStmt, A.FnStmt)):
+                out.add(x.name)
+            todo += vars(x).values()
+    return out
 
 
 class Checker:
@@ -744,6 +784,7 @@ class Checker:
             elif isinstance(st, A.ExprStmt):
                 self.check_bare(st)
                 self.infer(st.expr)
+        self.check_endless(stmts)
         # record this file's own export surface (top-level let/fn/shape types) so
         # an importer can type its qualified member accesses.
         for st in stmts:
@@ -825,6 +866,8 @@ class Checker:
             return T(SURFACE, PLANAR, ONESIDED, EDGES, CLOSED)
         if srt == PATH:
             return T(PATH, CLOSED, PLANAR, FRAMED)
+        if srt == TEXTURE:
+            return T(TEXTURE, TEX_OPEN)
         if srt in (POINT, FRAME, FRAMESET, GROUP):
             return T(srt)
         if srt in (SCALAR, VEC, BOOL) or srt in NUMERIC:
@@ -1778,54 +1821,22 @@ class Checker:
                     f"Path (or annotate `: Surface`)")
         return ""
 
-    # near-miss name resolution: known wrong→right aliases + a fuzzy fallback over the
-    # builtin heads, so an unresolved name points at the op the author meant.
-    _ALIASES = {"smin": "smoothmin", "subtract": "difference", "minus": "difference",
-                "sub": "difference", "add": "union", "combine": "union",
-                "chamfer": "bevel", "fillet": "round", "cylinder": "cyl",
-                "rectangle": "rect", "circ": "circle", "rot": "rotate"}
-    _BUILTIN_HEADS = frozenset(
-        {"cube", "box", "cyl", "cone", "prism", "sphere", "disc", "quad", "ngon",
-         "polygon", "annulus", "sector", "plane", "circle", "rect",
-         "extrude", "revolve", "thicken", "shell", "offset", "round", "bevel",
-         "sweep", "loft", "bridge", "hull", "section", "fill", "faces", "edges", "double_sided",
-         "union", "intersect", "difference", "weld", "smoothmin",
-         "mirror", "panel", "inset", "fracture", "connect", "scale",
-         "point", "segment", "axis", "pivot", "group", "material", "texture", "pattern", "mix",
-         "smoothstep", "clamp", "remap", "finish"}
-        | vocab.STAMP_HEADS | vocab.RIGID_HEADS | vocab.PATH_HEADS | set(vocab.SCALAR_FNS))
-
-    @staticmethod
-    def _lev(a: str, b: str) -> int:
-        m, n = len(a), len(b)
-        prev = list(range(n + 1))
-        for i in range(1, m + 1):
-            cur = [i] + [0] * n
-            for j in range(1, n + 1):
-                cost = 0 if a[i - 1] == b[j - 1] else 1
-                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
-            prev = cur
-        return prev[n]
-
-    def _did_you_mean(self, name: str) -> str:
-        """' — did you mean `X`?' for an unresolved head, via an alias table then a
-        Levenshtein(≤2) match over the builtin heads, else ''."""
-        if name == "e":       # freed for author names; Euler moved (agent-forward
-            return " — Euler's constant is `euler` / `ℯ` (bare `e` is a free author name; declare it if you meant a variable)"
-        if name in self._ALIASES:
-            return f" — did you mean `{self._ALIASES[name]}`?"
-        if name in self._BUILTIN_HEADS:
-            return ""        # a real head used wrong (not a typo) — don't self-suggest
-        if len(name) < 3:
-            return ""                          # too short: ≤2 edits matches everything
-        best, bd = None, 99
-        for h in self._BUILTIN_HEADS:
-            if h == name or abs(len(h) - len(name)) > 2:
-                continue
-            d = self._lev(name, h)
-            if d < bd or (d == bd and best is not None and h < best):
-                bd, best = d, h
-        return f" — did you mean `{best}`?" if best is not None and bd <= 2 else ""
+    def _name_hint(self, name: str, call: bool, pos=()) -> str:
+        """The end of an E-NAME text (`vocab.name_hint`)."""
+        modules = {}
+        for alias in self.modules:
+            mod = self.module_defs.get(alias)
+            if mod is None:
+                return ""           # the name can be in the import that did not load
+            calls = {n.name for n in mod.nodes if isinstance(n, (A.FnStmt, A.ShapeDef))}
+            modules[alias] = {k: k in calls for k in self.modules[alias]}
+        scope = {k: form in ("fn", "shape") for s in self.scopes for k, (form, _t) in s.items()
+                 if form != "import"}
+        elsewhere = any(getattr(st, "name", None) == name
+                        for sd in self.shape_defs.values() for st in sd.body)
+        two = len(pos) == 2 and all(isinstance(p, A.Name) for p in pos)
+        return vocab.name_hint(name, call, scope, modules, elsewhere,
+                               [p.id for p in pos] if two else None, _modules.std_index())
 
     def suggest_finish_override(self, sd: A.ShapeDef):
         """N-FINISH-OVERRIDE (notice): two `finish` statements with the IDENTICAL
@@ -5007,6 +5018,49 @@ class Checker:
                          st)
 
     # ---- value-binding cycle detection ----
+    def check_endless(self, stmts: List[A.Node]):
+        """E-CONSTR for a `fn` or a shape that needs its own value each time (AF-118). The
+        language has no conditional, but a stamp can make zero copies, so a use under a
+        closure or an `of` can end. Those are not read here (`vocab.MAX_NESTED` stops
+        them when they do not)."""
+        def report(kind, nodes, uses):
+            # `nodes`: name -> statement; `uses`: name -> the names that it needs
+            reach = {}
+            for n in nodes:
+                seen, todo = set(), list(uses[n])
+                while todo:
+                    m = todo.pop()
+                    if m in nodes and m not in seen:
+                        seen.add(m)
+                        todo += uses[m]
+                reach[n] = seen
+            told = set()
+            for n, st in nodes.items():
+                if n in reach[n] and n not in told:
+                    told |= {m for m in reach[n] if n in reach[m]}     # one for each ring
+                    self.err("E-CONSTR", vocab.endless_msg(kind, n), st)
+
+        def fns(body):
+            nodes = {st.name: st for st in body if isinstance(st, A.FnStmt)}
+            uses = {}
+            for n, st in nodes.items():
+                uses[n] = set()
+                _needs(st.body, uses[n])
+                # a parameter or a block local with the name hides the `fn`
+                uses[n] -= {p for p, _ in st.params} | _block_names(st.body)
+            report("fn", nodes, uses)
+
+        fns(stmts)
+        shapes = {st.name: st for st in stmts if isinstance(st, A.ShapeDef)}
+        uses = {}
+        for n, sd in shapes.items():
+            fns(sd.body)
+            uses[n] = set()
+            for st in sd.body:
+                if isinstance(st, A.PartStmt):
+                    _needs(st.expr, uses[n])
+        report("shape", shapes, uses)
+
     def check_binding_cycles(self, sd: A.ShapeDef):
         # All value-producing bindings share one namespace in the evaluator's defmap
         # (§11/§12): let / part / surface. A reference resolves to the binding of that
@@ -5188,7 +5242,7 @@ class Checker:
             self.err("E-ARG", "texture needs a source, e.g. "
                      "`texture image:\"path.png\"` or `texture pattern:checker`", e)
             return T(TEXTURE)
-        self.err("E-NAME", f"unresolved name '{e.id}'{self._did_you_mean(e.id)}", e)
+        self.err("E-NAME", f"unresolved name '{e.id}'{self._name_hint(e.id, False)}", e)
         return ANY
 
     def _inf_VecLit(self, e):
@@ -5678,6 +5732,10 @@ class Checker:
                 return T(VEC)
             if lt.sort in NUMERIC and rt.sort in NUMERIC:
                 return T(_units.kind_join(e.op, lt.sort, rt.sort))
+            # an unknown operand gives an unknown result: it can be a Vec or a
+            # Texture, and `Scalar` was a guess that the next check read as a fact
+            if (all(t.sort == "Any" or t.sort in NUMERIC for t in (lt, rt))):
+                return ANY
             return T(SCALAR)
         return ANY
 
@@ -5746,11 +5804,15 @@ class Checker:
             self.err("E-SORT", f"'{op}' combines a Texture with {other} — a texture "
                      f"operand is a Texture, a number or a colour (r,g,b)", node)
             return T(TEXTURE)
+        opened = [TEX_OPEN] if any(t.sort == "Any" or TEX_OPEN in t.facets
+                                   for t in (lt, rt)) else []
         if op == "*":
             if lp == TEX_SCALAR:
                 res = rp
             elif rp == TEX_SCALAR:
                 res = lp
+            elif opened:
+                res = None
             else:
                 self.err("E-SORT",
                          "'*' on textures needs one SCALAR factor — a number, a "
@@ -5768,7 +5830,7 @@ class Checker:
                          f"colour (g, g, g)", node)
                 return T(TEXTURE, TEX_TREE)
             res = self._tex_sum_payload(lp, rp)
-        return T(TEXTURE, TEX_TREE, *([res] if res else []))
+        return T(TEXTURE, TEX_TREE, *([res] if res else opened))
 
     def _inf_range_arith(self, e: A.Bin, lt: Type, rt: Type, lr: bool, rr: bool) -> Type:
         """`+ - * /` where at least one operand is a Range (§3.6). Endpoint-wise:
@@ -7395,7 +7457,8 @@ class Checker:
 
         # boolean keyword forms
         # (union/intersect/difference are INFIX boolean operators — `a union b` —
-        #  parsed to ∪/∩/∖ and handled by the Bin boolean rule, not prefix heads.)
+        #  or a call form `union(a, b)`; the parser lowers both to ∪/∩/∖, and the Bin
+        #  boolean rule handles them.)
         if h == "smoothmin":
             a, b = parg(0), parg(1)
             self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin
@@ -7706,7 +7769,7 @@ class Checker:
             for p in e.pos: self.infer(p)
             return ANY
         # unknown head — could be a typo
-        self.err("E-NAME", f"unknown operator or function '{h}'{self._did_you_mean(h)}", e)
+        self.err("E-NAME", f"unknown operator or function '{h}'{self._name_hint(h, True, e.pos)}", e)
         for p in e.pos: self.infer(p)
         return ANY
 

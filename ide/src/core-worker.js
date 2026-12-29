@@ -46,6 +46,9 @@
 //   op "session_motion_step" { gen } — make some of the joint rests that the
 //                        tracks and the clip read, at most one compile;
 //                        answers `{ more }`
+//   op "session_jump_step" { gen } — search the tracks for the jumps of the
+//                        joints, at most one compile; `value.more` as above.
+//                        `session_tracks` then has two samples at each jump
 //   op "session_tracks"  { gen, samples } — the `tracks` envelope
 //   op "session_realize" { gen, stage: "rest" | "mesh" | "preview" | "full",
 //                        target, size }
@@ -109,22 +112,8 @@ function realize(mod, { source, path, params, overlays, target, keys }) {
   return realizeReply(out);
 }
 
-// The reply for one `RealizeOut` (the one-call realize or a session stage).
-// `final` is `false` for a PREVIEW of the build session (the untextured mesh
-// or the small preview bake): the IDE shows it and never exports it.
-function realizeReply(out) {
-  const review = JSON.parse(out.review());
-  const glb = out.glb();
-  // An older bundle has no `timings` accessor; the record is then absent.
-  let timings = null;
-  if (typeof out.timings === "function") {
-    try { timings = JSON.parse(out.timings()); } catch { timings = null; }
-  }
-  const final = typeof out.is_final === "function" ? out.is_final() : true;
-  out.free();
-  if (review.error || !glb.length) {
-    return { ok: false, error: review.error || "the realizer produced no mesh" };
-  }
+// The advisories of a review: the error of each part, and the notes of the realizer.
+function advisoriesOf(review) {
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
     code: "E-DROP", stage: "build", msg: p.error, parts: [p.name], line: p.line || 0,
   }));
@@ -144,6 +133,26 @@ function realizeReply(out) {
       channel: a.channel || "",
     });
   }
+  return advisories;
+}
+
+// The reply for one `RealizeOut` (the one-call realize or a session stage).
+// `final` is `false` for a PREVIEW of the build session (the untextured mesh
+// or the small preview bake): the IDE shows it and never exports it.
+function realizeReply(out) {
+  const review = JSON.parse(out.review());
+  const glb = out.glb();
+  // An older bundle has no `timings` accessor; the record is then absent.
+  let timings = null;
+  if (typeof out.timings === "function") {
+    try { timings = JSON.parse(out.timings()); } catch { timings = null; }
+  }
+  const final = typeof out.is_final === "function" ? out.is_final() : true;
+  out.free();
+  if (review.error || !glb.length) {
+    return { ok: false, error: review.error || "the realizer produced no mesh" };
+  }
+  const advisories = advisoriesOf(review);
   return {
     ok: true,
     buf: glb.buffer,
@@ -165,8 +174,33 @@ function realizeReply(out) {
       animation: review.animation || null,
       // What a first frame leaves out (`BuildSession::realize_rest`).
       omits: review.omits || [],
+      // Each image that does not load, with the parts and channels that use it.
+      failedImages: review.failed_images || [],
     },
     transfer: [glb.buffer],
+  };
+}
+
+
+// The reply for one snapshot of the direct viewport (`ThreeSceneOut`): a manifest,
+// and one buffer with the bytes that the main thread does not have. `three-target.js`
+// reads both.
+function threeReply(out) {
+  const { review, ...manifest } = JSON.parse(out.manifest());
+  const data = out.data();
+  const timings = JSON.parse(out.timings());
+  out.free();
+  return {
+    ok: true,
+    three: { manifest, data },
+    timings,
+    final: !review.omits.length,
+    review: {
+      parts: review.parts.filter((p) => !p.error).length,
+      advisories: advisoriesOf(review),
+      omits: review.omits,
+    },
+    transfer: [data.buffer],
   };
 }
 
@@ -250,6 +284,10 @@ function sessionOp(mod, msg) {
     return { ok: true, value: {} };
   }
   if (!s) return STALE;
+  if (op === "session_three") {
+    return threeReply(s.realize_three(msg.stage, msg.size || 0, JSON.stringify(msg.known || []),
+      msg.shaders !== false));
+  }
   // The motion (the tracks and the clip) is STAGED as the full bake below is: one
   // message for each compile, so a newer edit waits for at most one.
   if (op === "session_motion_step") {
@@ -257,6 +295,7 @@ function sessionOp(mod, msg) {
     if (t) (session.motionTimings ||= []).push(JSON.parse(t));
     return { ok: true, value: { more: !!t } };
   }
+  if (op === "session_jump_step") return { ok: true, value: { more: !!s.jump_step?.() } };
   if (op === "session_tracks") {
     const value = JSON.parse(s.channel_tracks(msg.samples || 0));
     if (value.error) return { ok: false, error: value.error };
@@ -295,8 +334,8 @@ function sessionOp(mod, msg) {
   return { ok: false, error: `unknown op ${op}` };
 }
 
-const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_tracks",
-  "session_realize", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
+const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_jump_step", "session_tracks",
+  "session_realize", "session_three", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 self.onmessage = async (ev) => {
   const msg = ev.data || {};
@@ -360,7 +399,8 @@ self.onmessage = async (ev) => {
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
         realize_arity: mod.realize_glb_with_overlays.length,
-        session: typeof mod.BuildSession?.prototype?.realize_rest === "function" } });
+        session: typeof mod.BuildSession?.prototype?.realize_rest === "function",
+        three: typeof mod.BuildSession?.prototype?.realize_three === "function" } });
       return;
     } else {
       self.postMessage({ id, ok: false, error: `unknown op ${op}` });
@@ -375,8 +415,12 @@ self.onmessage = async (ev) => {
     }
     self.postMessage({ id, ok: true, value });
   } catch (e) {
-    const error = (e && e.message) || String(e);
+    const text = (e && e.message) || String(e);
+    // A trap stops the module in the middle of a call: its stack pointer and its borrows
+    // stay as they were, so each later call can fail. The IDE starts a new worker.
+    const dead = e instanceof RangeError || e instanceof WebAssembly.RuntimeError;
+    const error = dead ? `the compiler stopped and starts again (${text})` : text;
     console.warn(`aitna core worker: ${op} failed:`, error);
-    self.postMessage({ id, ok: false, error });
+    self.postMessage({ id, ok: false, error, dead });
   }
 };

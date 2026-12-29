@@ -244,6 +244,7 @@
     "aitna/eval/programs/scuffed_deck_plate.aitna",
     "aitna/eval/programs/seat_inset_probe.aitna",
     "aitna/eval/programs/seat_joint_probe.aitna",
+    "aitna/eval/programs/segment_fields_probe.aitna",
     "aitna/eval/programs/segment_probe.aitna",
     "aitna/eval/programs/semaphore_signal.aitna",
     "aitna/eval/programs/sensor_boom.aitna",
@@ -338,6 +339,7 @@
     "aitna/gallery/portal_harbor_crane.aitna",
     "aitna/gallery/riven_monolith.aitna",
     "aitna/gallery/spectrum_ring.aitna",
+    "aitna/gallery/stewart_platform.aitna",
     "aitna/gallery/tread_plate.aitna"
   ],
   "blender": [
@@ -532,7 +534,7 @@
     "aitna/eval/programs/nested_finish_probe.aitna": "6b8de190782aadf28f9254f251f086e5897d3d134399e96fb7107e6770e82208",
     "aitna/eval/programs/nested_mirror_probe.aitna": "546f1a86dff3deaecbdfe07a33288448dab4e492b5e4ab43a94162d3c6c0b5c8",
     "aitna/eval/programs/oblique_mirror_probe.aitna": "e79404e7d977394773b0152de3abc3e242996bf52ee94abc3f0c9c2d0357e105",
-    "aitna/eval/programs/octopod_strider.aitna": "4a813e190b3112f80c9c061e78d89ce1285f4e19f241c35d041e11b7d104d3e4",
+    "aitna/eval/programs/octopod_strider.aitna": "cb48506a0c4f9a64a9dcc2c86026cfce8b74d0e9c51798116a65db466a3596a2",
     "aitna/eval/programs/offset_probe.aitna": "ebb8736dca3ff2c48f9baf91338e4edcbb8707a7364619ed9213562e0dd489a7",
     "aitna/eval/programs/offset_vent_joiner.aitna": "c4c0173974be36e739cb997a028a68c26a63b946a613a5aa42bd9f567d111d79",
     "aitna/eval/programs/orbital_dock.aitna": "c66e32bd2eec1b6a88f5bcd3ee24c03b91dff4fda9637ce4ef8cc2a937e0447c",
@@ -587,6 +589,7 @@
     "aitna/eval/programs/scuffed_deck_plate.aitna": "9ae6c33a24e37c2b40cf9be7a0e0aa30c786f67a2ab0cc14cae48b51007eaf75",
     "aitna/eval/programs/seat_inset_probe.aitna": "a81d7a5f74e22c8f17f1f997d69385ff6e8eb928c53bf96d17a50a6cff875c57",
     "aitna/eval/programs/seat_joint_probe.aitna": "94ab6920a1eddc114942581f0613c0bfa93cd9e35c39a1040e44d14e30114655",
+    "aitna/eval/programs/segment_fields_probe.aitna": "6a10c0f07b514442dc0ef0a96dd769cb5c8cc986cc145ff3a1dca2f4861be1f0",
     "aitna/eval/programs/segment_probe.aitna": "d0f80859f346fc74d0889f7576156ff1a61886d7bc044c6c0940b17628825097",
     "aitna/eval/programs/semaphore_signal.aitna": "109932a1a522e4ff7f24bc73d34116076f43b5c76665ad8df6facd98883e8550",
     "aitna/eval/programs/sensor_boom.aitna": "7c87e6fb355f7459a7c015d9a67da4f7854dce58311ebc7a33d79a65679199a7",
@@ -675,12 +678,13 @@
     "aitna/gallery/gyro_gimbal.aitna": "bc059075a508738db55c80e64be70be935a975376f4f4c7ec7bb1fb2b7ce4700",
     "aitna/gallery/hazard_bollard.aitna": "eb2378c876d8e4863bc0df5b543bb37a0e86f229e95deab410e44bbba4d7de02",
     "aitna/gallery/neon_lattice_spire.aitna": "1f6c524ca3a199610a969a6ad534c5e8db0a261652d2bb79f1dbc16e5286f3c9",
-    "aitna/gallery/night_runner.aitna": "c9a23aee6c0ca7547ccbea12c2809451c806da0bb10d1de8a505bdb57789ee83",
+    "aitna/gallery/night_runner.aitna": "42a280cffa366fabaf645c538afe31510632be9123460d65241f9c1aaa6c8f32",
     "aitna/gallery/pattern_coupons.aitna": "e71697f3f43c1d4ca9f7339740b7e308cf3a4d5dd5bea2f680cd8e54ccd1521e",
     "aitna/gallery/planetary_gearbox.aitna": "47719da853ed12379868e3ab48625f9f84f90b581457c83b49a148016f859b87",
     "aitna/gallery/portal_harbor_crane.aitna": "d7bf8201fd75a8ffd05b37bb5274943f3f8872f3477696be2e94ce5f9e03db06",
     "aitna/gallery/riven_monolith.aitna": "3c551493665aafcd7a4e8f740152d49b11083ce808a4b1683f26ab065110a33d",
     "aitna/gallery/spectrum_ring.aitna": "ef78c115361594bb87a5edc17cc1ed71de370b3803246bd58835f63a30967a2b",
+    "aitna/gallery/stewart_platform.aitna": "459c31333aeedd9dce0f16947fb73b7a6ad580338c3a600b2c70ff0f358dcbed",
     "aitna/gallery/tread_plate.aitna": "929b6b025527d65d286f3bc252c3cacd82ce29cfa2b8e24631cf39a4ba2b3455"
   },
   "no_shape": [

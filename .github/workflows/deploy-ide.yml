@@ -28,31 +28,35 @@ jobs:
             ca-certificates curl git sudo build-essential pkg-config libssl-dev
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         # Shared older x64 runners need the non-SSE4.1 rustup bootstrap.
         env:
           RUSTUP_VERSION: '1.29.1'
         with:
+          # The version of rust/aitna-wasm/wasm-size-baseline.json, as in ide-ci.yml.
+          toolchain: 1.98.0
           targets: wasm32-unknown-unknown
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
-
-      # wasm-bindgen CLI must match the crate version in rust/Cargo.lock
-      # (build-wasm.sh refuses a mismatch). binaryen supplies wasm-opt.
-      - name: Install wasm tools
-        run: |
-          BINDGEN_VER=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
-          cargo install wasm-bindgen-cli --version "$BINDGEN_VER" --locked
-          sudo apt-get update && sudo apt-get install -y binaryen brotli
-
-      - name: Build wasm bundle
-        run: rust/aitna-wasm/build-wasm.sh
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      # wasm-bindgen CLI must match the crate version in rust/Cargo.lock
+      # (build-wasm.sh refuses a mismatch). binaryen supplies wasm-opt, in the version of
+      # the size baseline: the Ubuntu package is version 108, which build-wasm.sh refuses.
+      - name: Install wasm tools
+        run: |
+          BINDGEN_VER=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
+          cargo install wasm-bindgen-cli --version "$BINDGEN_VER" --locked
+          sudo apt-get update && sudo apt-get install -y brotli
+          npm install --global --ignore-scripts binaryen@134.0.0
+
+      - name: Build wasm bundle
+        run: rust/aitna-wasm/build-wasm.sh
 
       - name: Build IDE
         working-directory: ide
@@ -63,7 +67,7 @@ jobs:
           test -f dist/_headers
 
       - name: Deploy to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

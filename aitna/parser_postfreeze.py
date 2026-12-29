@@ -14,6 +14,7 @@ scaffolding, now spent — proven at the time by `migrate_check` (AST) and
 cutover this file becomes `aitna/parser.py`.
 """
 from __future__ import annotations
+import dataclasses
 import sys
 from typing import List
 from .lexer_postfreeze import Tok, lex
@@ -86,11 +87,106 @@ def unit_no_operand_msg(op: str) -> str:
 
 BINOPS_OR = {"∪", "∖"}   # `•` is intentionally NOT an operator (reserved, e.g. for a
                           # future dot product); smooth-min is the prefix `smoothmin(a,b,k:)`
-# ASCII word aliases for the boolean infix operators (easier to type than the
-# symbols); the parser maps them to the canonical symbol so the rest of the
-# pipeline only ever sees `∪`/`∩`/`∖`.
-BOOL_WORDS = {"union": "∪", "difference": "∖", "intersect": "∩"}
+# The call form of an operator sign (GRAMMAR_SPEC §3.6): `union(a, b)` is `a ∪ b`, and
+# `boundary(a)` is `∂ a`. The parser lowers it, so the pipeline only ever sees the sign.
+SIGN_HEADS = {"union": "∪", "difference": "∖", "intersect": "∩", "boundary": "∂"}
 CMP = {"<", ">", "<=", ">=", "==", "!="}
+
+
+# How the AST holds `import std "surfaces"`: the path `std:surfaces` (GRAMMAR_SPEC §3).
+STD = "std:"
+
+
+def std_path_msg(path: str) -> str:
+    """The text for `import "std:surfaces"`, the inner form of a library import."""
+    return f'write `import std "{path[len(STD):]}"` for a module of the standard library'
+
+
+def sign_forms(word: str) -> str:
+    """The two forms of an operator, as each error text shows them."""
+    return (f"write `{word}(a)` or `∂ a`" if word == "boundary"
+            else f"write `{word}(a, b)` or `a {SIGN_HEADS[word]} b`")
+
+
+def sign_word_msg(word: str) -> str:
+    """The text for `a union b` and `boundary a`, which retired on 2026-12-29. `signcall.rs`
+    holds the same texts as this function and the three below."""
+    return f"`{word}` is a function — {sign_forms(word)}"
+
+
+def sign_call_msg(word: str, got: int, named: str, one_list: bool) -> str:
+    """The text for a call form that has no reading."""
+    if named:
+        blend = " (a smooth blend is `smoothmin(a, b, k: 0.01)`)" \
+            if word == "union" and named == "k" else ""
+        return f"`{word}` takes no argument `{named}:` — {sign_forms(word)}{blend}"
+    if word == "boundary":
+        return f"`boundary` takes ONE value, got {got} — {sign_forms(word)}"
+    if one_list:
+        return (f"`{word}` takes its values as arguments, not as one list — "
+                f"write `{word}(a, b)`, not `{word}([a, b])`")
+    return f"`{word}` takes two or more values, got {got} — {sign_forms(word)}"
+
+
+def sign_clause_msg(word: str, clause: str) -> str:
+    """The text for `union(a, b) on s`."""
+    return f"`{word}(…)` takes no `{clause}` clause — it is the value of an operator, as `(a ∪ b)` is"
+
+
+def sign_pipe_msg(word: str, op: str) -> str:
+    """The text for `s |> difference(b) ∪ c`: the `∪` binds first, so the call has one value."""
+    return (f"`{op}` binds before `|>`, so this `{word}(…)` does not get the value on the "
+            f"left of the pipe — write `(s |> {word}(b)) {op} c`")
+
+
+def _lower_sign_calls(node, bad: list):
+    """Rewrite each `union(a, b, …)` below `node` to the tree of `a ∪ b ∪ …`, and each
+    `boundary(a)` to the tree of `∂ a`.
+
+    The call form has no meaning of its own, so no pass after the parser sees it. A pipe
+    puts its left side first: `body |> difference(hole)` is `body ∖ hole`. Each node of
+    the fold takes the span of the whole form, because a part of `union(a, b, c)` is not
+    an expression. `bad` receives `(line, col, message)` for a form with no reading."""
+    if isinstance(node, (list, tuple)):
+        return type(node)(_lower_sign_calls(x, bad) for x in node)
+    if isinstance(node, dict):
+        return {k: _lower_sign_calls(v, bad) for k, v in node.items()}
+    if not isinstance(node, A.Node):
+        return node
+    form, first = node, []
+    if isinstance(node, A.Pipe):
+        right, op = node.right, ""
+        while isinstance(right, A.Bin):
+            right, op = right.left, right.op
+        if isinstance(right, A.Name) and right.id in SIGN_HEADS and not op:
+            right = A.Call(right.line, right.col, head=right.id)        # `s |> boundary`
+        if isinstance(right, A.Call) and right.head in SIGN_HEADS:
+            if not op:
+                form, first = right, [node.left]
+            elif len(right.pos) == 1 and not right.named and right.head != "boundary":
+                bad.append((right.line, right.col, sign_pipe_msg(right.head, op)))
+                return node
+    if isinstance(form, A.Call) and form.head in SIGN_HEADS:
+        op = SIGN_HEADS[form.head]
+        args = [_lower_sign_calls(x, bad) for x in first + form.pos]
+        if form.named or (len(args) != 1 if op == "∂" else len(args) < 2):
+            bad.append((form.line, form.col, sign_call_msg(
+                form.head, len(args), next(iter(form.named), ""),
+                isinstance(args[0], A.ListLit) if args else False)))
+            return node
+        span = {"line": node.line, "col": node.col,
+                "end_line": node.end_line, "end_col": node.end_col}
+        if op == "∂":
+            return A.Unary(op=op, operand=args[0], **span)
+        out = args[0]
+        for x in args[1:]:
+            out = A.Bin(op=op, left=out, right=x, **span)
+        return out
+    for f in dataclasses.fields(node):
+        v = getattr(node, f.name)
+        if isinstance(v, (A.Node, list, tuple, dict)):
+            setattr(node, f.name, _lower_sign_calls(v, bad))
+    return node
 
 
 class Parser:
@@ -139,6 +235,7 @@ class Parser:
         elif t.kind == "EOF" or (t.kind == "SYM" and t.val == "}"):
             pass
         else:
+            self._reject_sign_line()
             raise ParseError(
                 f"unexpected '{t.val or t.kind}' after a complete statement — one "
                 f"statement per line; start a new statement on its own line.",
@@ -191,6 +288,12 @@ class Parser:
         while self.peek().kind != "EOF":
             stmts.append(self.parse_toplevel())
             self._end_stmt()
+        if any(t.kind == "IDENT" and t.val in SIGN_HEADS for t in self.toks):
+            bad = []
+            stmts = _lower_sign_calls(stmts, bad)
+            if bad:
+                line, col, msg = min(bad)
+                raise ParseError(msg, line, col)
         return stmts
 
     def parse_toplevel(self) -> A.Node:
@@ -214,6 +317,7 @@ class Parser:
         # expression is a parse REJECT (grammar_peg + the Rust port both reject
         # it; see oracle NEGATIVES 'bare top-level expr'). The pre-freeze source
         # parser still accepts it as an ExprStmt; this migrating parser does not.
+        self._reject_sign_line()
         raise ParseError(
             f"unexpected '{t.val or t.kind}' at top level — a top-level "
             f"statement must be import / fn / let / a `name = …` binding",
@@ -221,12 +325,20 @@ class Parser:
 
     def parse_import(self) -> A.Node:
         t = self.next()  # import
-        # the path is a quoted string literal: import "lib/parts" as p
+        # the path is a quoted string literal: import "lib/parts" as p. The word `std`
+        # before it names the standard library: import std "surfaces" as sf
+        std = self.at_word("std")
+        if std:
+            self.next()
         pt = self.peek()
         if pt.kind != "STR":
             raise ParseError("import path must be a quoted string, "
                              'e.g. import "lib/parts" as p', pt.line, pt.col)
         path = self.next().val
+        if std:
+            path = STD + path
+        elif path.startswith(STD):
+            raise ParseError(std_path_msg(path), pt.line, pt.col)
         alias = ""
         if self.at_word("as"):
             self.next()
@@ -302,6 +414,7 @@ class Parser:
             nm = self.next().val; self.expect_sym("=")
             return self._finish(A.ExprStmt(t.line, t.col, expr=A.Bin(t.line, t.col, op="bare=",
                               left=A.Name(t.line, t.col, id=nm), right=self.parse_expr())))
+        self._reject_sign_line()
         raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
 
     def parse_param(self) -> A.Node:
@@ -743,8 +856,6 @@ class Parser:
             t = self.peek()
             if t.kind == "SYM" and t.val in BINOPS_OR:
                 op = self.next().val
-            elif t.kind == "IDENT" and t.val in ("union", "difference"):
-                op = BOOL_WORDS[self.next().val]      # word → canonical symbol
             else:
                 break
             right = self.parse_and()
@@ -757,8 +868,6 @@ class Parser:
             t = self.peek()
             if t.kind == "SYM" and t.val == "∩":
                 op = self.next().val
-            elif t.kind == "IDENT" and t.val == "intersect":
-                op = BOOL_WORDS[self.next().val]      # → "∩"
             else:
                 break
             right = self.parse_cmp()
@@ -831,6 +940,10 @@ class Parser:
             self._finish(call)
             node = call if (call.clause_expr or call.blocks) else head
         elif not self._no_juxt and isinstance(head, A.Call):
+            t = self.peek()
+            if (head.head in SIGN_HEADS and t.kind == "IDENT"
+                    and t.val in self._FOLLOW_CLAUSE_WORDS):
+                raise ParseError(sign_clause_msg(head.head, t.val), head.line, head.col)
             self._gather_clauses(head)
             node = head
         else:
@@ -853,8 +966,7 @@ class Parser:
     # next statement's keyword (STMT_KW — without this, a missing-NEWLINE
     # run-on like `part p = cube(1) part q = …` would be misdiagnosed as a
     # missing-paren call instead of `_end_stmt`'s one-statement-per-line
-    # error), and the infix boolean word aliases (BOOL_WORDS — `cube(1) union
-    # sphere(1)` must reach `parse_or`, not get flagged here). Everything else
+    # error). Everything else
     # — SYM operators, NEWLINE/EOF/`)`/`]`/`}`/`,` — already falls through
     # untouched because it isn't IDENT/KEYARG/NUM/SORT/a spaced `(`/`[`.
     _FOLLOW_CLAUSE_WORDS = CLAUSE_BLOCK | CLAUSE_EXPR | {"on"}
@@ -864,6 +976,22 @@ class Parser:
     # plain value. Used only to classify the node already built (a type check,
     # not a backward token scan — no lookback, no per-head table).
     _CALLABLE_NODE = (A.Name, A.Call, A.FieldAcc, A.At)
+
+    def _reject_sign_word(self, before: str = ""):
+        """`a union b`, and `boundary a` when `before` is the bare name `boundary`: the
+        words of the operators are functions."""
+        t = self.peek()
+        operand = (t.kind in ("IDENT", "NUM", "SORT", "STR")
+                   or t.kind == "SYM" and t.val in ("(", "[", "∅", "∂", "√"))
+        word = before if before in SIGN_HEADS and operand else t.val
+        if operand and word in SIGN_HEADS and (word == before or word != "boundary"):
+            raise ParseError(sign_word_msg(word), t.line, t.col)
+
+    def _reject_sign_line(self):
+        """The same for a line that starts with the word. A call there is written right, and
+        the fault is its place."""
+        if not (self.peek(1).val == "(" and not self.peek(1).ws):
+            self._reject_sign_word()
 
     def _reject_juxtaposition(self, node: A.Node):
         """POST-FREEZE: application is parenthesised (§3.7). Two DISTINCT
@@ -895,8 +1023,9 @@ class Parser:
         if t.kind == "KEYARG" and t.val == "rest":
             return
         if t.kind == "IDENT" and (t.val in self._FOLLOW_CLAUSE_WORDS
-                                   or t.val in STMT_KW or t.val in BOOL_WORDS):
+                                   or t.val in STMT_KW):
             return
+        self._reject_sign_word(node.id if isinstance(node, A.Name) else "")
         if (t.kind in ("IDENT", "KEYARG", "NUM", "SORT")
                 or (t.kind == "SYM" and t.val in ("(", "[") and t.ws)):
             disp = f"{t.val}:" if t.kind == "KEYARG" else (t.val or t.kind)
@@ -905,7 +1034,8 @@ class Parser:
                 f"`head(a, b)` or `head(k: v)`.",
                 t.line, t.col)
         if (t.kind == "SYM" and t.val in ("(", "[") and not t.ws
-                and not isinstance(node, self._CALLABLE_NODE)):
+                and (not isinstance(node, self._CALLABLE_NODE)
+                     or isinstance(node, A.Call) and node.head in SIGN_HEADS)):
             raise ParseError(applied_value_msg(t.val), t.line, t.col)
 
     def _gather_clauses(self, call: A.Call):
@@ -1002,9 +1132,9 @@ class Parser:
                 break
             if t.kind == "EOF":
                 break
-            if t.kind == "IDENT" and (t.val in STMT_KW or t.val in BOOL_WORDS
+            if t.kind == "IDENT" and (t.val in STMT_KW
                                       or (self._block_depth > 0 and t.val == "result")):
-                break   # stop at statement keywords, infix boolean words, and (in a
+                break   # stop at statement keywords and (in a
                         # {} body) the `result` delimiter — don't eat them as args
             # an identifier that is the target of `=` begins the NEXT binding
             # (`… expr⏎  next = …`) — never absorb it as a juxtaposed argument.
@@ -1026,7 +1156,10 @@ class Parser:
         if not self.at_sym(")"):
             self._call_arg(pos, named)
             while self.at_sym(","):
-                self.next(); self._call_arg(pos, named)
+                self.next()
+                if self.at_sym(")"):        # a trailing comma (GRAMMAR_SPEC §3.7)
+                    break
+                self._call_arg(pos, named)
         self.expect_sym(")")
         return pos, named
 
@@ -1150,9 +1283,6 @@ class Parser:
             # ASCII twin (`sqrt(x)` stays a Call; the glyph is a unary op).
             operand = self.parse_postfix()
             return self._finish(A.Unary(t.line, t.col, op="√", operand=operand))
-        if t.kind == "IDENT" and t.val == "boundary":
-            self.next()
-            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app(at=False)))
         if t.kind == "IDENT" and t.val == "empty":
             self.next()
             return self._empty_lit(t)
@@ -1270,8 +1400,7 @@ MAX_BRACKETS = 64
 MAX_OPERATORS = 500
 # A tree at both limits needs about 12 Python frames per bracket and 6 per operator.
 _RECURSION_LIMIT = 10000
-_DEEP_WORDS = {"union", "difference", "intersect", "boundary",
-               "of", "on", "along", "from", "with"}
+_DEEP_WORDS = {"of", "on", "along", "from", "with"}
 
 
 def too_deep_msg(kind: str, depth: int, limit: int) -> str:
@@ -1287,16 +1416,22 @@ def _check_depth(toks):
     The operator depth is an upper bound of the depth of the tree: the operators and
     clause words between two separators (`,` or a statement end), plus the deepest
     operand among them, plus the same count for each bracket pair around it. A bracket
-    pair is one level, and so is each further pair on one operand (`f(a)(b)`)."""
-    # per open bracket: operators, pairs on this operand, deepest operand, deepest part
-    levels = [[0, 0, 0, 0]]
+    pair is one level, and so is each further pair on one operand (`f(a)(b)`). A comma in
+    the call form of a boolean is an operator: `union(a, b, c)` is `(a ∪ b) ∪ c`."""
+    # per open bracket: operators, pairs on this operand, deepest operand, deepest part,
+    # and 1 in the call form of a boolean
+    levels = [[0, 0, 0, 0, 0]]
+    word = False              # the token before is a word of `SIGN_HEADS`
     outside = 0               # the operators of the levels around the innermost one
     brackets, operators = (0, None), (0, None)      # (depth, first token over the limit)
     for t in toks:
         top = levels[-1]
         if t.kind == "NEWLINE" or (t.kind == "SYM" and t.val == ","):
-            levels[-1] = [0, 0, 0, max(top[3], top[0] + top[2])]
-            continue
+            fold = top[4] if t.kind == "SYM" else 0
+            top[:] = [0, 0, 0, max(top[3], top[0] + top[2]) + fold, top[4]]
+            if not fold:
+                word = False
+                continue
         if t.kind == "SYM" and t.val in (")", "]", "}"):
             if len(levels) > 1:
                 levels.pop()
@@ -1307,7 +1442,7 @@ def _check_depth(toks):
         elif t.kind == "SYM" and t.val in ("(", "[", "{"):
             top[1] += 1
             outside += top[0] + top[1]
-            top = [0, 0, 0, 0]
+            top = [0, 0, 0, 0, int(word and t.val == "(" and not t.ws)]
             levels.append(top)
         elif (t.val in _DEEP_WORDS if t.kind == "IDENT"
               else t.kind == "SYM" and t.val not in (":", "=")):
@@ -1317,7 +1452,8 @@ def _check_depth(toks):
         d = len(levels) - 1
         brackets = (max(brackets[0], d),
                     brackets[1] or (t if d > MAX_BRACKETS else None))
-        d = outside + top[0] + max(top[1], top[2])
+        word = t.kind == "IDENT" and t.val in SIGN_HEADS
+        d = outside + max(top[3], top[0] + max(top[1], top[2]))
         operators = (max(operators[0], d),
                      operators[1] or (t if d > MAX_OPERATORS else None))
     for kind, (depth, t), limit in (("brackets", brackets, MAX_BRACKETS),

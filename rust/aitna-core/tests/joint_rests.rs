@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use aitna_core::ast::{Stmt, StmtKind};
 use aitna_core::compile::{compile_static_with_params, joint_rests, Params};
-use aitna_core::dof_reach::{dof_only, Blocker};
+use aitna_core::dof_reach::{dof_only, joints_only, Blocker};
 use aitna_core::exactnum::Num;
 use aitna_core::modules::Resolver;
 use aitna_core::timings::{collect, native_clock, Stage};
@@ -77,7 +77,7 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
     }
     files.sort();
     let values = probe_values();
-    let (mut animated, mut reused, mut full, mut clocks_full) = (0, 0, 0, 0);
+    let (mut animated, mut reused, mut full, mut clocks_full, mut slims) = (0, 0, 0, 0, 0);
     let mut blockers: BTreeMap<String, u32> = BTreeMap::new();
     for path in &files {
         let src = std::fs::read_to_string(path).unwrap();
@@ -98,6 +98,12 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
             for param in ir.drivers.keys() {
                 let (got, compiles) = a.sampled(param, &values);
                 assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
+                // The bake compares one value and then trusts the body with no geometry.
+                if let (Some(slim), Ok(_)) = (joints_only(body, &prog, &[param.as_str()]), &got) {
+                    let b = Asset { body: &slim, params: Params::new(), ..a };
+                    assert_eq!(b.sampled(param, &values).0, got, "{}::{name} at {param}, slim", path.display());
+                    slims += 1;
+                }
                 let refused = dof_only(body, &prog, &[param.as_str()]).err();
                 // The first value can fail, before a refused param asks for the second.
                 if compiles == 1 && !(got.is_err() && refused.is_some()) {
@@ -125,6 +131,7 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
     // Each clock of the corpus needs one compile. A new asset can break this with a
     // clock that moves geometry AND a joint; then say so here.
     assert_eq!(clocks_full, 0, "the clocks that need a compile per key");
+    assert!(slims >= 50, "the corpus has parts that no joint needs: {slims}");
     assert!(full >= 10, "the corpus has params that need N compiles: {full}");
 }
 
@@ -465,4 +472,43 @@ fn the_record_counts_the_compiles() {
     };
     assert_eq!(count("part g = arm(x: p)"), (6, 1));
     assert_eq!(count("part g = arm(size: 1 + p * p)"), (0, 7));
+}
+
+/// The compile for the joints alone leaves out each statement that no joint needs.
+#[test]
+fn the_joints_alone_need_few_statements() {
+    let src = "wing = shape {\n  part w = cube(0.1)\n}\n\
+               s = shape {\n  param a: angle in 0..tau = 0\n  param k: ratio in 0..2 = 1\n  \
+               let rail: Path = segment((0, 0, 0), (0, 1, 0))\n  \
+               let made = wing()\n  \
+               fn block(x: distance): Solid = cube(x)\n  \
+               part post = block(0.2)\n  \
+               surface top = planar(normal: (0, 0, 1)) on post\n  \
+               part arm = cube(0.1)\n  \
+               part rider = cube(0.1)\n  \
+               part crowd = block(k)\n  \
+               part hat = cube(0.1)\n  \
+               part one = made\n  \
+               part pair = mirror(axis: x) of { wing }\n  \
+               attach arm to:(top @ center)\n  \
+               attach hat to:(top @ center)\n  \
+               joint turn = hinge arm to:axis(line(1)) -> t = a\n  \
+               joint run = slide rider to:rail -> r = a / tau\n  \
+               finish crowd with:material(base_colour: (1, 0, 0))\n  \
+               finish arm with:material(base_colour: (1, 0, 0))\n}\n";
+    let prog = prog_of(src);
+    let body = shape_of(&prog, "s");
+    let slim = joints_only(body, &prog, &["a"]).expect("the crowd goes");
+    let names: Vec<&str> = slim
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Named { name, .. } => Some(name.as_str()),
+            StmtKind::Attach { .. } => Some("attach"),
+            StmtKind::Finish { .. } => Some("finish"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, ["post", "top", "arm", "rider", "one", "pair", "attach"]);
+    // `k` reaches geometry, so the full shape answers
+    assert!(joints_only(body, &prog, &["k"]).is_none());
 }

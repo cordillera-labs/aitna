@@ -1974,21 +1974,21 @@ EXIT: send only the transitive import closure of the buffer being compiled. That
 needs the import graph, which needs the parse the compile is about to do anyway,
 so it is a caching problem rather than a new capability.
 
-## `wasm-opt` is skipped on a host with binaryen below 116
+## `wasm-opt` is skipped on a local host with binaryen below 116
 
 `build-wasm.sh` refuses `wasm-opt` below version 116: v108 drops the growable
 externref table wasm-bindgen 0.2.126 emits, and the module then dies at init
-(`WebAssembly.Table.grow(): failed to grow table`). The unoptimized binary is
-CORRECT and stays inside the brotli budget — 890,592 B against the soft
-1,048,576 B — so skipping is safe, not a silent downgrade.
+(`WebAssembly.Table.grow(): failed to grow table`). The module without `wasm-opt` is
+CORRECT, and it is about 4 % larger after brotli, so a local build prints a note and
+continues. The size check then does not run.
 
-The measured numbers in this repo therefore describe an UNOPTIMIZED module. A
-build host with binaryen 116 or newer produces a smaller one, and the deploy
-build should run on such a host.
+With `CI=true` the script and the size check fail in that case. Until 2026-12-29 they
+skipped in CI too: `ide-ci.yml` did not install binaryen, and `deploy-ide.yml` installed
+the Ubuntu package, version 108. So no size check ran in CI, and the deployed module had
+no `wasm-opt`.
 
-EXIT: none needed in the code; it is a host requirement. Record the binaryen
-version beside any published size figure.
-
+EXIT: none needed in the code. Install the version of `wasm-size-baseline.json`:
+`npm install --global --ignore-scripts binaryen@134.0.0`.
 
 ## A synthesized statement is marked by `span.end == 0`, not by a field
 
@@ -2845,7 +2845,8 @@ carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases
 
 `clash_advisories` and `detach_advisories` run the exact measure in pure Python.
 `tower_crane` takes about 60 s at `mechanism`. `millipede_drone` takes about 100 s,
-because `W-DETACH` builds the model 9 times and its legs are an SDF. The bake is
+because `W-DETACH` builds the model 9 times and its legs are an SDF. `W-LEAN` adds 22 s to
+`gondola_line` and less than 5 s to each of the 44 other rail files that were timed. The bake is
 offline. An IDE session with a Python service pays this cost at the two motion
 tiers, and the static page does not. **Exit:** let the service call the Rust review.
 
@@ -2888,15 +2889,129 @@ call each `Loft` a surface value, and read the middle of its chart. A loft throu
 or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
 `is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.
 
-## Two places do not have the keys at a jump (2026-12-28)
+## The clip of the Blender exporter has no keys at a jump (2026-12-28)
 
 The Rust GLB export writes two keys at a jump of a channel (DECISIONS, "A jump in an exported
-clip is two keys"). Two other places do not:
+clip is two keys"). `aitna/bpy/export.py --anim` does not. The glTF exporter of Blender samples
+whole frames at one rate, so a jump inside a clip slides across one frame. Its clip has no
+closing key, so the loop point is not wrong. It has no 30° rule either.
 
-* **`aitna/bpy/export.py`.** The glTF exporter of Blender samples whole frames at one rate, so
-  a jump inside a clip still slides across one frame. Its clip has no closing key, so the
-  loop point is not wrong. It has no 30° rule either. **Exit:** give the scene one frame for
-  each moment of the timeline, and write the real times into the GLB after the export.
-* **The live view of the IDE.** It draws a line between the samples of the channel tables,
-  so a jump slides across one sample. The staged preview and the export are right.
-  **Exit:** put the jumps beside the tables (`ChannelTracks::browser_json`).
+No test, gate or service reads this clip: `ide_worker.py`, the one importer, exports with
+`anim=False`. An author gets it only from a hand-run command.
+
+**Exit:** give the scene one frame for each moment of the timeline, and write the real times
+into the GLB after the export. Do it when something reads the clip, or delete `--anim`.
+
+## The clash sweep in Blender builds a large asset again for each size (2026-12-29)
+
+`W-CLASH` holds one model for each size that the sweep gives a param (DECISIONS, "A pose of
+the clash sweep has its own meshes"). The Rust review does the `mechanism` tier of `hexapod`
+in 26 s. The Blender reference takes 1222 s, and took 462 s before the sizes, on a busy
+machine with 4 cores. Only a bake of the goldens runs it, and no CI job does.
+The bake stops an asset that gives no record for 900 s (`_ASSET_STALL` in
+`grammar_freeze/geo_review_equiv.py`), and `portal_harbor_crane` takes 1020 s. Raise the limit
+with the next change of that file: each edit of it changes the input hash of every golden.
+
+**Exit:** share the parts of two models that have the same wire, before `realize` runs and
+not after the evaluation, as `anim.rs` does with its lanes.
+
+## The EXACT boolean of Blender loses a part of a face at a tangent (2026-12-29)
+
+A box and a disc of the same width, with their side faces in one plane, meet at a tangent:
+
+```
+ear = box((0.019, -0.013, -0.036), (0.028, 0.013, 0)) ∪ (cyl(0.013, 0.009) |> roty(90°) |> move((0.0235, 0, 0)))
+```
+
+Blender gives `ear` an area of 0.0036507 m², as the port does. Its mirror image in `x` has
+0.0033707 m²: one side face stops at the box, and the half disc is gone. There is no tilt and
+no cut. A union with a web and a cut after it make the error larger, and some faces fold. The
+port has one area for each of these. No gate compares an area.
+
+**Exit:** find which input of the solver differs between the two copies. `hull([box, cyl])` in
+place of the union has no tangent, and no error.
+
+## A decal in the GLB keeps the metal and the roughness of its host (2026-12-29)
+
+`texbake::bake_decal_stack` bakes the colour of a decal. The reference mixes two complete
+materials, so a decal has its own `metallic`, `roughness` and `normal` there. On a metal host
+the decal is darker in the GLB: `warning_placard` differs by ΔE00 3.2 in the mean.
+
+**Exit:** bake the stack into the metallic-roughness raster and the normal raster too.
+
+## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
+
+The reference builds extra triangles of zero volume on some flat faces. The mesh gate sees
+them only through `closed`, `euler` and `probe_dist`, because it does not compare the area.
+Measured on a fork of `stewart_platform` that was a weld of two boxes with discs, united with
+a web that shares their side planes, then cut by a pin hole: the area of the reference is up
+to 46 % over the area of the port at a tilt, and the volume is equal to 1e-6. The Rust mesh,
+and so each export, is correct. Such a fold also makes a false `W-CLASH`, because the midpoint
+of its edge lies in the pin, and the winding number confirms a point on the surface.
+
+The same fork as one hull with a slot and a hole has no fold at each tilt, so the asset uses
+that form.
+
+A second case of the same class: `outline ∖ disc |> extrude |> bevel` moves one point of the
+beveled rim by about 1 mm on a 0.4 plate, near the seam that joins the hole to the outline.
+The asset bevels the plate first and cuts the window after it.
+
+**Exit:** find whether the n-gon of the EXACT solver or its triangulation (`loop_triangles`)
+is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
+that step is not the only cause. Compare the area in the mesh gate.
+
+## Two smoke scripts of the IDE fail, and CI does not run them (2026-12-29)
+
+Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
+
+- `ide/test/static-smoke.mjs`, "mobile layout is not usable": `labelledTools` is false. The
+  script expects a visible `.tool-label` in each tool button at 390 px. #50 hides these
+  labels in the mobile rule of `ide/src/style.css`. The script stops there, so the checks
+  after it do not run.
+- `ide/test/wasm-smoke.mjs`, "counts + positions within f32 cast" on five assets: the script
+  compares vertex `i` of the GLB with vertex `i` of `aitna realize --json`. Since the
+  shading normals (#65) the GLB writes a vertex again at a sharp edge, so the two lists have
+  different lengths. The script also needs `rust/target/release/aitna`, and without it the
+  error is only `ENOENT`.
+
+**Exit:** compare the corners through the indices in `wasm-smoke.mjs`, rule whether a mobile
+tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
+does not hold a contract.
+
+## No corpus gate reads the speedway (2026-12-29)
+
+`aitna/environments/speedway.aitna` is outside each corpus glob. At the default size its wire is
+800 MB: Rust needs 16 s and 3.9 GB for it, and the Python reference needs 486 s. Tests such as
+`fn_memo_corpus` compile each gallery file three times in a debug build, and nobody has tried that with this asset.
+
+So nothing compares its Blender mesh, materials, clips and review tiers with the port. Its own test
+measures the wheels on the road, and a second test compares the wires of a small form. The nightly workflow runs both.
+
+**Exit:** a group that repeats becomes one definition on the wire (AF-113, AF-262). Then the wire is
+small, the asset moves to `aitna/gallery`, and it gets goldens as each other asset has.
+
+## The Python reference scans the file for each call (2026-12-29)
+
+`_local_shape` in `aitna/bpy/evaluator.py` looks through all statements of the file, to find
+whether a call names a shape. The speedway has about 800 statements. In a trial script, a table of
+the names for each module took the compile of its small form from 261 s to 174 s, while other work ran.
+
+**Exit:** that table, in a commit of its own with the Python gate.
+
+## `cargo clippy -D warnings` fails with rustc 1.100.1 (2026-12-29)
+
+The gate in CLAUDE.md is red with rustc 1.100.1 and clippy 0.1.100. No workflow runs clippy, so nothing
+in CI shows it. There are seven errors from three lints:
+
+| lint | where |
+|---|---|
+| `clippy::approx_constant` (the golden ratio as a literal) | `aitna-core`: `eval.rs:6240`, `relief.rs:957`, `sem.rs:11064`, `sem.rs:11065`, `sem.rs:11089` |
+| `clippy::needless_bool` | `aitna-core`: `exact_field.rs:190` |
+| `unused_must_use` (`usage()` returns an `ExitCode`, and `--help` drops it on purpose) | `aitna-cli`: `main.rs:138` |
+
+Clippy stops at the first crate that fails, so the seventh error shows only after the first six are
+gone. With the three lints allowed, the whole workspace and its tests are clean.
+
+**Exit:** `let _ = usage();`, the boolean as one expression, and for the literals either the constant
+of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
+can move a baked picture.

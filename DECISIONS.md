@@ -5483,6 +5483,16 @@ no threshold on the sampled motion (AF-112).
 - **A rail corner** counts from 30° up. A smaller one is a facet of a sampled curve, and a
   line through it is nearer to the curve.
 - `hash` and `rand` are noise, so they note nothing.
+- **The search compiles the joints alone.** `dof_reach::joints_only` leaves out each part, finish and
+  relief that no joint reads, where the clock reaches nothing but DOFs. Each such compile also gives
+  the rests at one value that a full compile gave. If one bit differs, the full shape answers. The
+  speedway (167 parts) exports in 26 s in place of 98 s, with the same bytes.
+- **The live view of the IDE** poses a coupled joint from a table of 24 samples. After the
+  build, when the author is idle, `Motion::jump_step` puts two more samples into the table at
+  each jump. It stops at 1/2²⁰ of the domain and not at neighbouring f64 values: a sample of a
+  table is always a true one, so nothing depends on the last bits. One step takes 0.5 s at
+  most on the corpus, and a newer edit waits for one step. Until the search ends (3 s at most
+  on the corpus) the joint slides across one sample.
 
 The largest error of the twelve assets that change, in % of their size, against a clip with 240 keys per
 second: `belt_curve` 91 to 2.3, `cleat_belt` 51 to 0, `orbital_dock` 41 to 0.04,
@@ -5888,3 +5898,57 @@ the thickness".
 - A call as the profile is `E-ARG`, and the message names `strut(cyl, <thickness>)`. Alex: "yes, make
   the strut form an error". `strut(cyl(r, t))` used `t` and dropped `r`.
 - The profile is a word, as it is written. So `let v = cyl(r, t)` and `strut(v)` is `E-ARG` too.
+
+## An export stops at an image that does not load (RATIFIED by Alex 2026-12-29)
+
+Alex: "Yes, the glb export command should stop with an error when an image can't be loaded. Maybe
+it could get a force option to export it without the broken image. [...] But you're not going to do
+that by accident. And even with force, it would still give a big warning."
+
+This replaces the part of AF-142 that made the export warn and return 0.
+
+- **`aitna export glb`** lists every image that the model uses and that does not load, with the
+  reason and each part and channel. It returns a non-zero exit code, and it does not touch the
+  output file. This covers a channel, a decal and an image inside a composed texture.
+- **`--force`** writes the file and prints the list as a large warning. The missing-texture marker
+  stays in place of the image. A channel holds a texture or a plain value and not both, so there is
+  no plain value to use. A `normal:` channel is left out.
+- Each option covers its own fault. `--force` does not permit a lost part, `--allow-partial` does
+  not permit a broken image, and neither permits an error in the source. A program with both
+  faults lists both.
+- **The IDE** shows the same list before the download, and "Export anyway" is its `--force`.
+- `check` and `review` keep `W-TEX-IMAGE` as a warning: they write no file.
+- `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
+  them needs `--force`.
+
+## Definitions nest at most 256 deep, and a `fn` with no end is an error (2026-12-29)
+
+**Status: a fix of a crash (AF-118).** Alex has not ruled on the number.
+
+- **Why a count and not the stack.** Two kernels must accept the same programs, and their stacks
+  differ. 256 is six times the depth of the deepest corpus program, and each kernel can hold it.
+- **Why the checker refuses only a use on every path.** The language has no conditional, but a
+  stamp can make zero copies. So `map(count: min(n, 1)) of { i -> tree(n - 1) }` ends, and it stays
+  legal. A use outside a closure and an `of` runs each time, and such a program has no value.
+
+## `W-LEAN`: a load on a rail that is turned the wrong way about its direction of motion (RATIFIED by Alex 2026-12-29)
+
+Alex approved the name, on the condition that the rule is not specific to the racetrack where the
+defect was seen. It is a rule about a path and the rotation of what moves along it.
+
+- **The subject** is the load of each `travel` and `slide` joint. The rule knows no vehicle, no
+  wheel and no road. A tray that slides on a tilted deck gives the same row.
+- **The verdict** is the correction and not the depth: the load cuts the surface, and one narrow
+  interval of turns about the direction of motion makes it fit. RESEARCH, "The depth at rest does
+  not find a vehicle that leans the wrong way", holds the measurement.
+- **It is a `W-`,** because no correct model of the corpus gets it.
+- **Not covered:** a wrong turn about the two other axes, and a load that cuts nothing.
+
+The contract is the module note of `rust/aitna-core/src/review/lean.rs`.
+
+## The `standard` tier names the overlap that it does not measure (RATIFIED by Alex 2026-12-29)
+
+`W-OVERLAP` runs from the `animation` tier up. When two unrelated parts meet, a review at `standard`
+has a `not_run` row for it, with the reason `tier`. Without the row, a report with no finding reads
+as "no part goes through another part". The row is on about 3 of 10 corpus models, and the IDE then
+shows "1 check incomplete" at its default tier. Alex accepts that.

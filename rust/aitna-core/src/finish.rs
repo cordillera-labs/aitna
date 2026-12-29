@@ -705,6 +705,12 @@ impl Decal {
         }
     }
 
+    /// Is the host the wall of a cylinder? Its developed coordinate runs in the reading
+    /// direction, and that of a flat face runs against it.
+    pub fn on_wall(&self) -> bool {
+        self.axis.is_some()
+    }
+
     fn read(d: &Value, mdef: &Value) -> Option<Decal> {
         let marks: Vec<Mark> = d
             .get("marks")?
@@ -968,13 +974,13 @@ pub(crate) fn resolve(
             if !holds_subtree(part_geo, &g) {
                 return Ok(Vec::new());
             }
-            let geo: Geo = serde_json::from_value(g)
-                .map_err(|e| format!("a provenance target this port cannot read: {e}"))?;
-            // `made: bevel` keeps the faces that a bevel made on the operand
-            let ids = match sel.get("made").and_then(Value::as_str) {
-                Some(by) => select::made_ids(&geo, by),
-                None => select::prov_ids(&geo),
+            let decode = |v: Value| -> Result<Geo, String> {
+                serde_json::from_value(v)
+                    .map_err(|e| format!("a provenance target this port cannot read: {e}"))
             };
+            // `made: bevel` keeps the faces that a bevel made on the operand
+            let made = sel.get("made").and_then(Value::as_str);
+            let ids = select::target_ids(&decode(part_geo.clone())?, &decode(g)?, made);
             let hit = select::with_ids(mesh, &ids);
             if hit.is_empty() && select::has_unclaimed(mesh) {
                 // The reference falls back to a proximity probe here. This port

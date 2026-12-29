@@ -49,9 +49,14 @@ import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
+import { slideTrack } from "./slide.js";
+import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
+import { DirectScene } from "./three-target.js";
+import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
+  from "./renderer-setting.js";
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -62,6 +67,9 @@ import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 // worker (a wasm panic that unwound past `catch_unwind`, an infinite loop in
 // a pathological program) parked forever.
 const WASM_WORKER_TIMEOUT_MS = 30000;
+let viewportRenderer = initialViewportRenderer(localStorage.getItem(VIEWPORT_RENDERER_KEY));
+// null until the generated Wasm bundle reports whether it supports direct scenes.
+let directThreeCapability = null;
 
 // A design that arrived over a SHARE LINK is source from a stranger — the
 // visitor never typed it (plan §6.6). The 30 s budget above was sized for the
@@ -1383,6 +1391,44 @@ function showPreviewExportWarning(format, proceed) {
   showModal(bg, commit);
 }
 
+// An image that does not load must not reach a file by accident: `aitna export glb` stops,
+// and the IDE asks. "Export anyway" is the `--force` of the command.
+let imageExportModal = null;
+function showImageExportWarning(failed, proceed) {
+  if (!imageExportModal) {
+    const bg = document.createElement("div");
+    bg.id = "image-export-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="image-export-title">
+        <div class="pp-modal-title" id="image-export-title"></div>
+        <pre class="image-export-list"></pre>
+        <p class="preview-export-description">The file would show the missing-texture marker
+          in place of these images.</p>
+        <div class="pp-modal-actions">
+          <button type="button" class="image-export-cancel">Cancel</button>
+          <button type="button" class="image-export-anyway">Export anyway</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    imageExportModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => {
+      if (event.target === bg) hideModal(bg);
+    });
+  }
+  const bg = imageExportModal;
+  bg.querySelector(".pp-modal-title").textContent =
+    `${failed.length} image${failed.length === 1 ? "" : "s"} did not load`;
+  bg.querySelector(".image-export-list").textContent = failed.map((f) => [f.message,
+    ...f.used_by.map((u) => `    ${u.channel} of part ${u.part}`)].join("\n")).join("\n");
+  const cancel = bg.querySelector(".image-export-cancel");
+  cancel.onclick = () => hideModal(bg);
+  bg.querySelector(".image-export-anyway").onclick = () => { hideModal(bg); proceed(); };
+  showModal(bg, cancel);
+}
+
 // The parts that the build could not write. `aitna export glb` fails for them and names
 // each one; here the file is refused in the same way, and the button is the explicit
 // `--allow-partial`.
@@ -1506,6 +1552,17 @@ async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = 
       () => exportGlb({ skipPreviewWarning: true, allowPartial: true }));
     return;
   }
+  const failed = r.review?.failedImages || [];
+  if (failed.length) {
+    pill("pill-build", `glb not exported: ${failed.length} image(s) did not load`, "err");
+    showImageExportWarning(failed, () => downloadGlb(r));
+    return;
+  }
+  downloadGlb(r);
+}
+
+// Write the bytes of one export build to a file.
+function downloadGlb(r) {
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
   // review — not just echoed from the dropdown — so a race between the
   // dropdown and an in-flight build can never mislabel the file.
@@ -1519,7 +1576,9 @@ async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   // the file holds one key more, which closes the loop
   const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
-  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`, "ok");
+  const lost = r.review?.failedImages?.length;
+  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`
+    + (lost ? ` WITHOUT ${lost} image(s)` : ""), lost ? "warn" : "ok");
 }
 
 // ------------------------------------------------------- image capture -----
@@ -2252,10 +2311,12 @@ async function recompileTimed(pipe, { background = false } = {}) {
       if (!background) setRenderState({});
       if (session) {
         await loadMotion();
-        sessionCall({ op: "session_close", gen: session });
       }
     }
     await beside;
+    // Not awaited: the build is complete, and only a jump of a joint gets better.
+    if (session && driven && !background) refineTracks(session, stillCurrent);
+    else if (session && pipe.stop === "geometry-unchanged") sessionCall({ op: "session_close", gen: session });
   }
 }
 
@@ -2316,6 +2377,21 @@ async function refreshTracks(source, overlays, rootPath = scenePath || curPath, 
   if (r.ok && pipe && motion.pending) motionFrame = pipe;
   setMotionPending(false);
   return true;
+}
+
+// Give the table two samples where a joint jumps (a `mod` that starts again). Without
+// them the joint slides back across one sample. The search can need many compiles, so it
+// is the last work of a build: it waits until the author is idle, and it stops between two
+// compiles when a newer build starts.
+async function refineTracks(session, isCurrent) {
+  if (!(await waitForIdle(isCurrent))) return;
+  for (let more = true; more;) {
+    const step = await sessionCall({ op: "session_jump_step", gen: session });
+    if (!step.ok || !isCurrent()) return;
+    ({ more } = step.value);
+  }
+  const r = await sessionCall({ op: "session_tracks", gen: session, samples: 24 });
+  if (r.ok && isCurrent()) tracks = r.value;
 }
 
 const flat = (id) => id.replaceAll("::", "__");
@@ -3847,26 +3923,11 @@ function rebuildMountOverlays() {
 // cache serves the second worker) and instantiated twice; the compile worker
 // never runs the mesher, so its memory stays small.
 const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
-let wasmReqId = 0;
-
-function makeWorkerClient(name, timeoutMs) {
-  const c = {
-    name,
-    worker: null,
-    gen: 0,                    // bumps on every (re)spawn — a reply tagged with
-                               // a stale generation is dropped, not resolved
-                               // against the wrong pending map
-    pending: new Map(),        // request id -> { gen, resolve, timer }
-    timeoutMs,
-  };
-  return c;
-}
-
 // 30 s comfortably covers the corpus's slowest sweep/boolean assets with
 // headroom. The compile loop gets a much tighter budget: a check that has not
 // answered in a few seconds is wedged, and the editor must say so.
 const compileClient = makeWorkerClient("compile", 15000);
-const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS);
+const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS, { enabled: !wasmDisabled });
 // The geometry review. It spawns with the first review, and a review that a
 // newer build made stale is stopped by a respawn: it holds no session, so the
 // only cost is one more module load.
@@ -3875,62 +3936,6 @@ const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
 // never holds the worker of the live view.
 const EXPORT_TIMEOUT_MS = 180_000;
 const exportClient = makeWorkerClient("export", EXPORT_TIMEOUT_MS);
-
-function spawnClient(c) {
-  c.gen += 1;
-  const gen = c.gen;
-  const w = new Worker(new URL("./core-worker.js", import.meta.url), { type: "module" });
-  w.onmessage = (ev) => {
-    const msg = ev.data || {};
-    const pending = c.pending.get(msg.id);
-    if (!pending || pending.gen !== gen) return;   // stale — superseded worker
-    c.pending.delete(msg.id);
-    clearTimeout(pending.timer);
-    pending.resolve(msg);
-  };
-  w.onerror = (e) => {
-    console.warn(`aitna ${c.name} worker crashed — respawning:`, e.message || e);
-    respawnClient(c);
-  };
-  c.worker = w;
-}
-
-// Kill the worker (if any), fail every request still waiting on it, then spawn
-// a fresh one. `gen` guards against a reply from the OLD worker racing in after
-// the respawn and resolving the wrong pending entry.
-function respawnClient(c, reason = `${c.name} worker restarted`) {
-  if (c.worker) { try { c.worker.terminate(); } catch { /* already dead */ } }
-  for (const pending of c.pending.values()) {
-    clearTimeout(pending.timer);
-    pending.resolve({ ok: false, error: reason });
-  }
-  c.pending.clear();
-  if (!wasmDisabled || c !== buildClient) spawnClient(c);
-}
-
-// One request. Resolves to the worker's reply — `{ok:true, …}` or
-// `{ok:false, error}` — and NEVER rejects, so every call site handles the
-// failure in one place.
-function callWorker(c, msg, transfer) {
-  if (!c.worker) return Promise.resolve({ ok: false, error: `${c.name} worker not ready` });
-  const id = ++wasmReqId;
-  const gen = c.gen;
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      console.warn(`aitna ${c.name} worker timed out after ${c.timeoutMs}ms — respawning`);
-      // resolves this (and every other pending) request
-      respawnClient(c, `the ${c.name} took more than ${c.timeoutMs / 1000} s and was stopped`);
-    }, c.timeoutMs);
-    c.pending.set(id, { gen, timer, resolve });
-    try {
-      c.worker.postMessage({ id, ...msg }, transfer || []);
-    } catch (e) {
-      clearTimeout(timer);
-      c.pending.delete(id);
-      resolve({ ok: false, error: String(e.message || e) });
-    }
-  });
-}
 
 const coreCheck = (source, path, overlays, styles = "") =>
   callWorker(compileClient, { op: "check", source, path, overlays, styles });
@@ -4000,6 +4005,40 @@ function synthesizeViaCore(body) {
 // parameter, so a server-built GLB is always `generic`.
 const TARGET_KEY = "aitna-ide-target";
 let exportTarget = "generic";
+// Viewport renderer is independent of the GLB export consumer profile.
+function syncViewportRendererControls() {
+  const unavailable = wasmDisabled || directThreeCapability === false;
+  for (const id of ["renderer-select", "mobile-renderer-select"]) {
+    const select = $(id);
+    if (!select) continue;
+    select.value = viewportRenderer;
+    const option = [...select.options].find((item) => item.value === "three");
+    if (option) {
+      option.disabled = unavailable;
+      option.title = unavailable ? "The browser bundle has no build session" : "";
+    }
+  }
+}
+
+// Recompile against the same source and IR, forcing a backend-specific scene
+// replacement even if the geometry hash is unchanged. Incrementing buildGen
+// through recompile() also cancels any older async build.
+function setViewportRenderer(mode) {
+  if (!isViewportRenderer(mode)) { syncViewportRendererControls(); return; }
+  if (mode === "three" && (wasmDisabled || directThreeCapability === false)) {
+    pill("pill-build", "the direct viewport needs a newer browser bundle", "err");
+    syncViewportRendererControls();
+    return;
+  }
+  if (mode === viewportRenderer) { syncViewportRendererControls(); return; }
+  viewportRenderer = mode;
+  localStorage.setItem(VIEWPORT_RENDERER_KEY, mode);
+  syncViewportRendererControls();
+  renderedFinal = false;
+  renderedGeoHash = null;
+  if (scenePath || curPath) recompile();
+}
+
 
 // The KEY option of an export, in the words of the core: `{ per_second: N }` or
 // `{ count: N }` (the CLI's `--keys-per-second` and `--keys`). It never reaches the
@@ -4134,7 +4173,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.1.0", realizeArity: 7 };
+const WASM_EXPECT = { version: "0.2.0", realizeArity: 7 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4158,6 +4197,8 @@ async function loadCore() {
   // `?no-session` pins the one-call path, so a test can compare the two.
   sessionSupported = !!r.value.session && !wasmDisabled
     && !new URLSearchParams(location.search).has("no-session");
+  directThreeCapability = sessionSupported && !!r.value.three;
+  syncViewportRendererControls();
   if (version !== WASM_EXPECT.version || arity !== WASM_EXPECT.realizeArity) {
     const msg = `stale wasm bundle: version ${version} / realize arity ${arity}, `
       + `expected ${WASM_EXPECT.version} / ${WASM_EXPECT.realizeArity}`;
@@ -4206,6 +4247,18 @@ async function sessionRealize(gen, stage, target = exportTarget, size = undefine
   if (r.stale) return { failed: true, stale: true, reason: "stale build" };
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null, final: r.final !== false };
+}
+
+
+// One stage of the direct viewport: "rest", "preview" or "full"
+// (`BuildSession::realize_three`). The worker sends the bytes of the resources
+// that `known` does not name.
+async function sessionRealizeThree(gen, stage, known) {
+  const r = await sessionCall({ op: "session_three", gen, stage, size: PREVIEW_BAKE_PX, known,
+    shaders: patternShaders });
+  if (r.stale) return { failed: true, stale: true, reason: "stale build" };
+  if (!r.ok) return { failed: true, reason: r.error || "the direct viewport refused this scene" };
+  return { three: r.three, review: r.review, timings: r.timings, final: r.final };
 }
 
 // The full stage as a STAGED bake (live-edit plan, step 2 follow-up): one worker
@@ -4283,8 +4336,9 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   building = true;
   const want = expectedPath;
   const requestedLintTier = lintTier;
+  const requestedRenderer = viewportRenderer;
   const requestIsCurrent = () => want === (scenePath || curPath)
-    && requestedLintTier === lintTier && isCurrent();
+    && requestedLintTier === lintTier && requestedRenderer === viewportRenderer && isCurrent();
   const stale = () => { if (pipe) pipe.stop = "stale"; };
   if (!requestIsCurrent()) {
     buildCount--;
@@ -4300,6 +4354,19 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     // With a service, an animation/mechanical review is Blender's. Without one,
     // the Rust core reviews the local model (`runCoreReview`, below).
     const useLocal = !needsPhysicalService || !serviceUp;
+    // The direct viewport cannot show each scene (`rebuildThree`). The GLB viewport
+    // then shows this build, and the pill says so.
+    let asExported = "";
+    if (requestedRenderer === "three") {
+      const shown = await rebuildThree({ pipe, background, session, hash, loadMotion,
+        source, path: corePath(want), overlays, isCurrent: requestIsCurrent });
+      if (shown.done && !background) {
+        runCoreReview(source, corePath(want), paramVals, overlays, requestedLintTier);
+      }
+      if (!shown.instead) return;
+      asExported = shown.instead;
+      if (pipe) pipe.fell_back = asExported;
+    }
     const progressive = useLocal && !!session && !background;
     const local = useLocal
       ? await timedCall(pipe, "realize", () => (session
@@ -4339,7 +4406,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       review = r.headers.get("X-Aitna-Review");
     }
     if (!requestIsCurrent()) { stale(); return; }
-    const show = { pipe, background, hash };
+    const show = { pipe, background, hash, asExported };
     // The core reviews the FINAL frame of a local foreground build. A preview
     // frame has the same geometry, and an edit often replaces it.
     const reviewFinal = () => {
@@ -4389,10 +4456,134 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   }
 }
 
+
+// ---- the direct viewport -----------------------------------------------------
+// The same stages as the GLB viewport, with fewer of them: a procedural pattern is a
+// shader, so the first frame of most designs is the final one. A slot that needs a
+// raster (an image, a decal, a flow trace) waits for the "preview" and the "full" stage.
+//
+// Answers `{ done: true }` when the final frame is up, `{}` when a newer build replaced
+// this one, and `{ instead: reason }` when the GLB viewport must show this build: the
+// bundle has no snapshot, or the scene has something that this viewport cannot show.
+const directScene = new DirectScene();
+// False when the driver of this browser refused a pattern shader. Each pattern then
+// bakes, as in the GLB viewport, until the page loads again.
+let patternShaders = true;
+
+// Compile the shaders of a scene that is not on screen yet. False when the driver
+// refuses one: Three.js reports that at the first use, so this function makes it.
+async function compileScene(root) {
+  await renderer.compileAsync(root, camera, scene);
+  let good = true;
+  const report = renderer.debug.onShaderError;
+  renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+    good = false;
+    console.warn("pattern shader refused:", gl.getShaderInfoLog(fragment)
+      || gl.getShaderInfoLog(vertex) || gl.getProgramInfoLog(program));
+  };
+  try {
+    root.traverse((o) => {
+      for (const m of [o.material].flat()) {
+        if (m) renderer.properties.get(m).currentProgram?.getUniforms();
+      }
+    });
+  } finally {
+    renderer.debug.onShaderError = report;
+  }
+  return good;
+}
+
+async function rebuildThree({ pipe, background, session, hash, loadMotion, source, path,
+                              overlays, isCurrent }) {
+  const stale = () => { if (pipe) pipe.stop = "stale"; return {}; };
+  if (directThreeCapability !== true || !buildClient.worker) {
+    return { instead: "no build session in this bundle" };
+  }
+  if (!session) {
+    // a rebuild with no recompile in front of it, as after a change of the review tier
+    session = ++buildGen;
+    const mine = isCurrent;
+    isCurrent = () => session === buildGen && mine();
+    const opened = await sessionCall({ op: "session_open", gen: session, source, path,
+      params: { ...paramVals }, overlays });
+    if (opened.stale || !isCurrent()) return stale();
+    if (!opened.ok) return { instead: opened.error || "the build session did not open" };
+  }
+  const stages = background ? ["full"] : ["rest", "preview", "full"];
+  for (let at = 0; at < stages.length; at++) {
+    const stage = stages[at];
+    if (stage === "full" && !background && !(await waitForIdle(isCurrent))) return stale();
+    const sfx = stage === "rest" || background ? "" : `_${stage}`;
+    const r = await timedCall(pipe, `realize_three${sfx}`,
+      () => sessionRealizeThree(session, stage, directScene.known()));
+    if (r.stale || !isCurrent()) return stale();
+    if (r.failed) return { instead: r.reason };
+    const swapped = await showThreeModel(r.three, r.review,
+      { pipe, background, hash, final: r.final, sfx, isCurrent });
+    if (swapped === "no-shaders") {
+      patternShaders = false;
+      at -= 1;            // the same stage again, with a bake for each pattern
+      continue;
+    }
+    if (!swapped) return stale();
+    if (stage === (background ? "full" : "rest") && loadMotion) await loadMotion();
+    if (!isCurrent()) return stale();
+    // a preview raster is never final
+    if (r.final && stage !== "preview") return { done: true };
+  }
+  return { done: true };
+}
+
+// Build the scene of a snapshot, compile its new shaders, then swap it in. The
+// model on screen stays until then. False when a newer build replaced this one, and
+// "no-shaders" when the driver refused a pattern.
+async function showThreeModel(three, review, { pipe, background, hash, final, sfx, isCurrent }) {
+  const start = performance.now();
+  const built = await directScene.build(three);
+  const made = performance.now();
+  const good = !isCurrent() || !built.fresh || await compileScene(built.root);
+  if (!isCurrent() || !good) {
+    directScene.abandon(built);
+    return isCurrent() ? "no-shaders" : false;
+  }
+  const compiled = performance.now();
+  const old = modelRoot;
+  modelRoot = built.root;
+  partMeshes.clear();
+  for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
+  scene.remove(old);
+  scene.add(modelRoot);
+  // the scene of the direct viewport releases its own resources, here in `commit`
+  if (!old.userData?.directThree) disposeGroup(old);
+  directScene.commit(built);
+  renderedGeoHash = hash;
+  renderedFinal = final;
+  if (pipe) {
+    pipe.calls[`three_build${sfx}`] = made - start;
+    pipe.calls[`three_compile${sfx}`] = compiled - made;
+    pipe.calls[`scene_swap${sfx}`] = performance.now() - compiled;
+    pipe.three_bytes = built.bytes;
+    pipe.three_reused = built.reused;
+    pipe.frame_final = final;
+    if (pipelineFrame && pipelineFrame !== pipe) closePipelineRecord(pipelineFrame, "superseded");
+    markPipeline(pipe, `scene_swap${sfx}_end`);
+    pipelineFrame = pipe;
+  }
+  if (!background) {
+    pill("pill-build", final ? "model ready" : "model ready · preview textures", "ok");
+  }
+  setRenderState({ preview: !final });
+  pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts`);
+  takeBuildReview(review, { background });
+  if (!fitted) { fitCamera(); fitted = true; }
+  modelSphere = sphereOf(modelRoot);
+  return true;
+}
+
 // Load one GLB and swap it into the viewport. `final` is false for a preview
 // stage of the progressive render; `stage` names the stage in the pipeline
 // record ("mesh" is the first frame, which the P1 metric reads).
-async function showModel(buf, review, { pipe, background, hash, final, stage }) {
+async function showModel(buf, review, { pipe, background, hash, final, stage, asExported = "" }) {
   const loadStart = performance.now();
   const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
   const parseMs = performance.now() - loadStart;
@@ -4480,7 +4671,9 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
   // The implementation/cache backend is not useful author-facing state.
   // A stable, plain-language confirmation is.
   if (!background) {
-    pill("pill-build", final ? "model ready" : "model ready · preview textures", "ok");
+    pill("pill-build", (final ? "model ready" : "model ready · preview textures")
+      + (asExported ? " · as exported" : ""), "ok");
+    if (asExported) $("pill-build").title = `The direct viewport cannot show this build: ${asExported}`;
   }
   setRenderState({ preview: !final });
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
@@ -4490,6 +4683,10 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
 }
 
 function disposeGroup(g) {
+  if (g.userData?.directThree) {
+    directScene.clear();
+    return;
+  }
   g.traverse((o) => {
     if (o.isMesh) {
       o.geometry?.dispose();
@@ -4891,7 +5088,7 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
     val.textContent = fmt(Number(input.value));
     oninput(Number(input.value));
   });
-  row.append(label, input, val);
+  row.append(label, slideTrack(input), val);
   return { row, input, val };
 }
 
@@ -6286,6 +6483,9 @@ const sheetHost = {
     return {
       job: { source: getSourceForPath(root), path: corePath(root), overlays: getOverlays(),
         shape: asset.shape, target: STAGED_PROFILE },
+      // the cells follow the viewport; `shaders` is false when this driver refused one
+      direct: viewportRenderer === "three" && directThreeCapability === true,
+      shaders: patternShaders,
       direction: eye.toArray(),            // the sheet looks from the visitor's own side
       // The budget of one cell. The cells share the machine with each other and
       // with the live build, so a cell takes longer than the same live build. The
@@ -6324,6 +6524,14 @@ window.__ideTest = {
     return loadEditorBuffer(path, source);
   },
   recompile,
+  // Fit the camera to the model, `closer` times nearer, with the model shown or not:
+  // `tools/viewport-compare.mjs` takes one picture of each.
+  frameModelTest({ closer = 1, model = true } = {}) {
+    fitCamera();
+    camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
+    controls3d.update();
+    modelRoot.visible = model;
+  },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
   // True while a build (a foreground one or a geometry-channel one) runs.
@@ -6446,6 +6654,8 @@ window.__ideTest = {
   },
   // The tracks table of the last build (`/api/tracks`).
   tracksTest: () => tracks,
+  // The parts that the last compile dropped, as the editor marks them.
+  dropsTest: () => dropDiags.map((d) => d.message || d.msg || ""),
   motionState: () => ({ pending: motion.pending,
     badge: document.getElementById("motion-state")?.textContent || "" }),
   // Scrub a channel deterministically for animation regressions. Production
@@ -6580,6 +6790,8 @@ window.__ideTest = {
     isShared: isShared(curPath),
     sharedBannerVisible: !$("shared-banner")?.hidden,
     exportTarget,
+    viewportRenderer,
+    activeViewportRenderer: modelRoot.userData?.directThree ? "three" : "glb",
     lintTier,
     editorTab: layout.editorTab,
     editorHidden: layout.editorHidden,
@@ -7202,12 +7414,19 @@ ws.onExternalChange((path) => {
   ts.onchange = () => {
     exportTarget = ts.value;
     localStorage.setItem(TARGET_KEY, exportTarget);
+    // the direct viewport shows no lowering for a target
+    if (modelRoot.userData?.directThree) return;
     // The GEOMETRY is unchanged, so the geo-hash short circuit would skip the
     // rebuild — ask for it directly.
     rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
   };
 })();
 
+syncViewportRendererControls();
+for (const id of ["renderer-select", "mobile-renderer-select"]) {
+  const select = $(id);
+  if (select) select.onchange = () => setViewportRenderer(select.value);
+}
 for (const prefix of ["", "mobile-"]) {
   const value = $(`${prefix}keys-value`);
   const mode = $(`${prefix}keys-mode`);
@@ -7255,6 +7474,7 @@ function setMobileMenu(open) {
     const desktopTarget = $("target-select");
     mobileTarget.innerHTML = desktopTarget.innerHTML;
     mobileTarget.value = desktopTarget.value;
+    syncViewportRendererControls();
     syncLintTierControls();
     syncMobileStatus();
   }

@@ -7,6 +7,66 @@ let harness;
 before(async () => { harness = await startBrowserHarness(); });
 after(async () => { await harness?.close(); });
 
+test("settings switch the viewport between GLB and direct Three.js, without changing export",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "chalice.aitna", "chalice");
+
+    const before = await page.evaluate(() => window.__ideTest.getState());
+    assert.equal(before.viewportRenderer, "three");
+    assert.equal(before.activeViewportRenderer, "three");
+    const originalProfile = before.exportTarget;
+    const originalSource = before.source;
+
+    await page.locator("#settings-menu > summary").click();
+    await page.selectOption("#renderer-select", "glb");
+    await page.waitForFunction(() => {
+      const state = window.__ideTest.getState();
+      return state.viewportRenderer === "glb" && state.activeViewportRenderer === "glb";
+    }, null, { timeout: 120_000 });
+    const exported = await page.evaluate(() => ({
+      mode: window.__ideTest.getState().viewportRenderer,
+      profile: window.__ideTest.getState().exportTarget,
+      source: window.__ideTest.getState().source,
+      saved: localStorage.getItem("aitna-ide-viewport-renderer"),
+      meshCount: window.__ideTest.getMeshParts().length,
+    }));
+    assert.equal(exported.saved, "glb");
+    assert.equal(exported.profile, originalProfile);
+    assert.equal(exported.source, originalSource);
+    assert.ok(exported.meshCount > 0, "the GLB viewport must display actual geometry");
+
+    await page.selectOption("#renderer-select", "three");
+    await page.waitForFunction(() => {
+      const state = window.__ideTest.getState();
+      return state.viewportRenderer === "three" && state.activeViewportRenderer === "three";
+    }, null, { timeout: 120_000 });
+    await page.reload();
+    await page.waitForFunction(() => !!window.__ideTest?.getState, null, { timeout: 30_000 });
+    const afterReload = await page.evaluate(() => ({
+      mode: window.__ideTest.getState().viewportRenderer,
+      saved: localStorage.getItem("aitna-ide-viewport-renderer"),
+      desktop: document.getElementById("renderer-select").value,
+      mobile: document.getElementById("mobile-renderer-select").value,
+    }));
+    assert.deepEqual(afterReload, {
+      mode: "three", saved: "three", desktop: "three", mobile: "three",
+    });
+  });
+
+test("mobile settings also change and persist the viewport renderer",
+  { timeout: 120_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 390, height: 760 } });
+    await page.locator("#mobile-menu-btn").click();
+    await page.selectOption("#mobile-renderer-select", "glb");
+    const mode = await page.evaluate(() => ({
+      mobile: document.getElementById("mobile-renderer-select").value,
+      desktop: document.getElementById("renderer-select").value,
+      saved: localStorage.getItem("aitna-ide-viewport-renderer"),
+    }));
+    assert.deepEqual(mode, { mobile: "glb", desktop: "glb", saved: "glb" });
+  });
+
 test("selecting a part in an example preserves source and focuses its declaration",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
@@ -145,6 +205,31 @@ test("Variants drawer uses typed choices and shared, resettable model overrides"
     assert.equal(reset.source, initial.before);
     assert.equal(Object.hasOwn(reset.share.payload.view.params, "tooth_count"), false,
       "reset should remove the override instead of replacing the source default");
+  });
+
+test("a hue in the Variants drawer shows its colours, and follows the slider and the number",
+  { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "night_runner.aitna", "night_runner");
+    await page.evaluate(() => document.querySelector('[data-pane="variants"], #variants-tab')?.click());
+    const read = () => page.evaluate(() => {
+      const range = document.querySelector('#variants-view input[type="range"][data-param="paint_hue"]');
+      return { strip: range.style.getPropertyValue("--strip"), colour: range.style.getPropertyValue("--colour"),
+        plain: document.querySelector('#variants-view input[type="range"][data-param="wheelbase"]').className };
+    });
+    const first = await read();
+    assert.match(first.strip, /^linear-gradient\(to right, hsl\(0 92% 50%\),/);
+    assert.equal(first.colour, "hsl(334.8 92% 50%)");
+    assert.doesNotMatch(first.plain, /hue/);
+    const set = (selector, type, value) => page.evaluate(([s, e, v]) => {
+      const el = document.querySelector(`#variants-view ${s}[data-param="paint_hue"]`);
+      el.value = v;
+      el.dispatchEvent(new Event(e, { bubbles: true }));
+    }, [selector, type, value]);
+    await set('input[type="range"]', "input", "0.6");
+    assert.equal((await read()).colour, "hsl(216 92% 50%)");
+    await set("input.variant-number", "change", "0.25");
+    assert.equal((await read()).colour, "hsl(90 92% 50%)");
   });
 
 test("randomize buttons sample declared domains without rewriting source",
@@ -423,7 +508,7 @@ test("the static page runs the physical review at the selected tier and says wha
 
 test("multi-material reflector primitives retain correct culling bounds while posed",
   { timeout: 240_000 }, async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openExample(page, "solar_concentrator.aitna", "solar_concentrator", 113);
     // The first frame does not wait for the motion, so wait for the tracks. A fixed
     // delay read the rest pose on a busy machine.
@@ -765,6 +850,48 @@ test("mobile Variants controls remain usable when parameters are declared",
     }));
     assert.equal(pending.enabled, true);
     assert.match(pending.value, /preview change/);
+  });
+
+test("a finger scrolls past the sliders of the IDE, and a sideways drag moves one",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
+    await openExample(page, "night_runner.aitna", "night_runner");
+    await page.click("#mode-variants");
+    const cdp = await page.context().newCDPSession(page);
+    const range = page.locator('#variants-view input[type="range"]');
+    const touch = (type, points) => cdp.send("Input.dispatchTouchEvent",
+      { type, touchPoints: points.map(([x, y]) => ({ x, y, id: 0 })) });
+    const swipe = async (x0, y0, x1, y1) => {
+      await touch("touchStart", [[x0, y0]]);
+      for (let k = 1; k <= 12; k++) {
+        await touch("touchMove", [[x0 + (x1 - x0) * k / 12, y0 + (y1 - y0) * k / 12]]);
+        await page.waitForTimeout(16);
+      }
+      await touch("touchEnd", []);
+      await page.waitForTimeout(300);
+    };
+    const values = () => range.evaluateAll((all) => all.map((el) => el.value).join());
+    const top = () => page.evaluate(() => {
+      const first = document.querySelector("#variants-view input[type=range]");
+      return Math.round(first.getBoundingClientRect().top);
+    });
+    const before = await values();
+    for (const i of [1, 3]) {
+      await range.nth(i).scrollIntoViewIfNeeded();
+      const box = await range.nth(i).boundingBox();
+      const y = box.y + box.height / 2;
+      const from = await top();
+      await swipe(box.x + box.width * 0.1, y, box.x + box.width * 0.1 + 6, y - 90);
+      assert.notEqual(await top(), from, "the vertical swipe did not scroll the drawer");
+    }
+    assert.equal(await values(), before, "a scroll changed a slider");
+
+    await range.nth(1).scrollIntoViewIfNeeded();
+    const box = await range.nth(1).boundingBox();
+    const y = box.y + box.height / 2;
+    const was = Number(await range.nth(1).inputValue());
+    await swipe(box.x + box.width * 0.6, y, box.x + box.width * 0.3, y + 4);
+    assert.ok(Number(await range.nth(1).inputValue()) < was, "a sideways drag did not move the slider");
   });
 
 test("phone touch tools and Structure tree suppress native selection without blocking code editing",

@@ -16,8 +16,8 @@
 > (Alex, 2026-07-13).** The grammar is now specified as a **PEG over a token
 > stream that carries the adjacency and contextual-word distinctions as
 > distinct terminals** (`IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK`,
-> `BOUNDARY_PREFIX`, `EMPTY_LIT`) — so the previously prose-only
-> disambiguations (glued call/subscript, the `boundary`/`empty` word rules,
+> `EMPTY_LIT`) — so the previously prose-only
+> disambiguations (glued call/subscript, the `empty` word rule,
 > the blind-greedy coord/animate laws) are now grammar/lexer facts a
 > generator can consume directly, not side conditions. This is the
 > **Category-C resolution (§9)**: the spec is the input to an auto-generated
@@ -79,10 +79,10 @@
 ### 1.1 Source
 
 UTF-8 text. Identifiers are unicode by class (§1.3). The operator symbols
-have ASCII twins (policy: memory `aitna-unicode-policy`): `∪`/`union`,
-`∩`/`intersect`, `∖`/`difference`, `∂`/`boundary`, `∅`/`empty`, `√`/`sqrt(…)`, `°`/`deg(…)`, and `◌`/`turns(…)` (the twin of the prefix
-operator `√` and of each postfix unit operator is the ordinary function
-head). The named constants `π`/`pi`, `τ`/`tau`, `ℯ`/`euler`, `φ`/`phi`,
+have ASCII twins (policy: memory `aitna-unicode-policy`): `∅`/`empty`, and a function for each
+operator: `∪`/`union(a, b)`, `∩`/`intersect(a, b)`, `∖`/`difference(a, b)`, `∂`/`boundary(a)`
+(§3.6), `√`/`sqrt(…)`, `°`/`deg(…)` and `◌`/`turns(…)`. No word is an infix or a prefix
+operator. The named constants `π`/`pi`, `τ`/`tau`, `ℯ`/`euler`, `φ`/`phi`,
 `ϖ`/`varpi` are **ordinary identifiers** resolved in CONSTS — they need no
 lexical special case (see §1.3, identifiers law).
 
@@ -152,11 +152,6 @@ LPAREN / LBRACK
           a '(' / '[' that is NOT glued — preceded by whitespace, a NEWLINE,
           an operator, a comma, a label, or the start of input: the
           grouping/vector and list-literal openers.
-BOUNDARY_PREFIX
-          the word `boundary` when the next token can start an operand
-          (the §3.6 prefix-word rule). The lexer emits this contextual
-          terminal instead of IDENT so the ∂-prefix reading is a grammar
-          fact; `boundary` elsewhere stays an ordinary IDENT.
 EMPTY_LIT
           the word `empty` (the ∅ twin, §1.4) — emitted for the lexeme
           unconditionally, so the typed-empty rule `empty(Solid)` is
@@ -248,15 +243,9 @@ Lexical laws:
   lexer's glued-open flag all realize the SAME two-terminal split. `call_args`
   and `subscript` require the IMMEDIATE form; atom-position grouping/list take
   either.
-- **`boundary` and `empty` are contextual terminals** (Category-C
-  formalization). Applying the fixed symbol-blind rules of §3.6 / §1.4 at lex
-  time, the lexer emits `BOUNDARY_PREFIX` for `boundary` in operator position
-  (next token starts an operand) and `EMPTY_LIT` for the lexeme `empty`; both
-  are handled the way a tree-sitter external scanner resolves a contextual
-  keyword. This keeps the parser free of symbol-table feedback (§6) while
-  letting the grammar name the operator/atom reading directly, so the priority
-  over the glued-`(`/`[` rules is structural (a `BOUNDARY_PREFIX` is not an
-  `atom`, so it can be neither called nor subscripted).
+- **`empty` is a contextual terminal** (Category-C formalization). The lexer emits
+  `EMPTY_LIT` for the lexeme `empty`, the way a tree-sitter external scanner resolves a
+  contextual keyword. This keeps the parser free of symbol-table feedback (§6).
 
 ### 1.4 Reserved words (namespace law, decided 2026-07-12; F17 folded 2026-07-13)
 
@@ -275,15 +264,14 @@ animate  emboss  engrave  emit  import  where  result
 ```
 
 2. The **line-initial continuation words** — the logical-line rule's cond-3 set (§1.6): the
-   clause words `on of along from over in as reversed flip with` and the
-   word-operator aliases `union intersect difference` (13 total). Forbidden as
+   clause words `on of along from over in as reversed flip with` (10 total). Forbidden as
    binding names because a line-initial occurrence has a FIXED grammatical
    meaning — it continues the previous logical line (§1.6) — that a binding
    cannot override, so a value named `on` would be *layout-dependent* (silently
    glued onto the preceding line depending on what came before it). Forbidding
    them removes that wart (F17, decided 2026-07-13); none is a good identifier
    anyway, and the corpus binds none of them (sweep confirms at freeze). They
-   keep their contextual clause/operator meaning unchanged.
+   keep their contextual clause meaning unchanged.
 
 3. The words of the language that **no kernel builds yet** (`vocab.py::UNBUILT`): today
    `superfrustum`. A use is `E-UNBUILT`. The name stays free for the construct, so a program
@@ -291,7 +279,7 @@ animate  emboss  engrave  emit  import  where  result
 
 Everything else — operation heads (`cyl`, `hull`, `sweep`, …), constants
 (`pi`, `tau`, …), joint kinds (`hinge`, `spin`, `slide`, `travel`), the
-operator words `boundary` and `empty`, and enum words (`x`, `y`, `z`, easing
+words of the operators (`union`, `intersect`, `difference`, `boundary`), `empty`, and enum words (`x`, `y`, `z`, easing
 names, anim modes) — is **unreserved**. These contextual words have their
 special meaning only in the grammatical positions given below and are ordinary
 IDENTs everywhere else; a user binding shadows any unreserved word within its
@@ -312,12 +300,9 @@ too: `cap … on X` is the selector beside a `part cap`. The one position where 
 bound head word is the binding is the operand of `faces from h(normal: …)` (or
 `axis:`): that operand is the NAME `h` with a face filter, for every head.
 
-Two fixed word rules stay **symbol-blind** (they fire binding or no binding —
-§3.6; both warn W-SHADOW at a binding site, and neither word is cond-3, so
-both remain bindable):
+One fixed word rule stays **symbol-blind** (it fires binding or no binding, and it warns
+W-SHADOW at a binding site; the word is not cond-3, so it remains bindable):
 
-- The word `boundary` in operator position reads as the prefix operator
-  (`BOUNDARY_PREFIX`) by the fixed lexical rule of §3.6.
 - The word `empty` in atom position always reads as the empty literal
   (`EMPTY_LIT`; it takes an optional parenthesized sort — `empty(Solid)`, F12),
   because resolving it by lookup would need the symbol-table feedback §6
@@ -374,14 +359,12 @@ context holds, in which case it is whitespace:
    nested inside parens — `fn f() = ({ … })` — keeps its statement
    separators), or
 2. the last token on the line is a binary operator — `+ - * / .. @`,
-   `<= >= == !=`, `∪ ∩ ∖`, or the word aliases `union intersect
-   difference` — or `|>`, `=`, `->`, `,`, the annotation colon `:`
+   `<= >= == !=`, `∪ ∩ ∖` — or `|>`, `=`, `->`, `,`, the annotation colon `:`
    (spaced — no statement can end with one), or **any LABEL**.
    Carve-out: a trailing bare `<` or `>` does **not** continue (they
    open/close choice sets; wrap a comparison after its operand instead).
 3. the first token of the **immediately next physical line** is `|>`,
-   `->`, `.`, `=`, a binary operator from the cond-2 set (including the
-   word aliases), **any LABEL**, or a bare clause word:
+   `->`, `.`, `=`, a binary operator from the cond-2 set, **any LABEL**, or a bare clause word:
    `on  of  along  from  over  in  as  reversed  flip  with`.
 
 Policies (all decided at red-team r1):
@@ -441,8 +424,9 @@ over the limit.
 
 The **operator depth** of a stretch of tokens between two separators (`,` or a `NEWLINE`)
 is the number of its operators plus the depth of its deepest operand. An operator is each
-operator token of §1.3 except `:` and `=`, and each of the words `union`, `intersect`,
-`difference`, `boundary`, `of`, `on`, `along`, `from` and `with`. A bracket pair adds one
+operator token of §1.3 except `:` and `=`, and each of the words `of`, `on`, `along`,
+`from` and `with`. In the call form of a
+boolean (§3.6) each `,` is an operator too, because `union(a, b, c)` is `(a ∪ b) ∪ c`. A bracket pair adds one
 level to its operand, plus the depth of what it holds, and each further pair on the same
 operand adds one more. So the depth is an upper bound of the depth of the tree.
 
@@ -465,7 +449,8 @@ toplevel       ::= import_stmt
                  | shape_def
                  | value_def                 (* name = expr — a top-level let *)
 
-import_stmt    ::= 'import' STR ('as' IDENT)?
+import_stmt    ::= 'import' 'std'? STR ('as' IDENT)?       (* 'std' only here: the word is
+                                                               no keyword (op-sem §4.1) *)
 shape_def      ::= IDENT '=' 'shape' '{' shape_body '}'
 value_def      ::= IDENT '=' expr
 ```
@@ -659,8 +644,8 @@ pipe_expr      ::= or_expr ('|>' or_expr)*                 (* r7: loosest binary
                                                               above '..' — every
                                                               infix chain binds
                                                               before the pipe *)
-or_expr        ::= and_expr (('∪' | '∖' | 'union' | 'difference') and_expr)*
-and_expr       ::= cmp_expr (('∩' | 'intersect') cmp_expr)*
+or_expr        ::= and_expr (('∪' | '∖') and_expr)*
+and_expr       ::= cmp_expr ('∩' cmp_expr)*
 cmp_expr       ::= add_expr (('<'|'>'|'<='|'>='|'=='|'!=') add_expr)?
                                                             (* non-associative:
                                                                no chained comparisons *)
@@ -682,7 +667,7 @@ coord_mul      ::= operand (('*' | '/') operand)*
                                            grammatical (as today) and left to
                                            the checker's sort rules *)
 unary          ::= '-' unary
-                 | ('∂' | BOUNDARY_PREFIX) unary
+                 | '∂' unary
                  | '√' unary
                  | postfix
 postfix        ::= atom postfix_op*
@@ -691,7 +676,7 @@ postfix_op     ::= call_args                                (* f(…) — IMMEDI
                  | '.' IDENT                                (* field / port read *)
                  | call_clause                              (* §3.7 *)
 subscript      ::= IMMEDIATE_LBRACK expr ']'
-operand        ::= ('-' | BOUNDARY_PREFIX | '√') operand
+operand        ::= ('-' | '∂' | '√') operand
                  | atom (call_args | subscript | '.' IDENT)*
                                                             (* postfix WITHOUT clauses —
                                                                all clause/statement
@@ -702,6 +687,11 @@ operand        ::= ('-' | BOUNDARY_PREFIX | '√') operand
 atom           ::= NUM IMMEDIATE_UNIT? | STR | IDENT | SORT
                  | '∅' | empty_lit
                  | paren | list_lit | closure
+                 | sign_call
+sign_call      ::= ('union' | 'difference' | 'intersect') call_args
+                                                            (* two or more positional
+                                                               arguments *)
+                 | 'boundary' call_args                     (* one positional argument *)
 empty_lit      ::= EMPTY_LIT (IMMEDIATE_LPAREN SORT ')')?   (* bare `empty` = ∅ twin
                                                                (untyped); `empty(Solid)`
                                                                = typed empty — F12,
@@ -720,6 +710,30 @@ list_lit       ::= (LBRACK | IMMEDIATE_LBRACK) (expr (',' expr)* ','?)? ']'
                                                                either — subscript
                                                                REQUIRES IMMEDIATE_LBRACK *)
 ```
+
+**The call form of the operator signs** (ratified 2026-12-29). `union(a, b, …)` denotes
+`a ∪ b ∪ …`, `difference(a, b, …)` denotes `a ∖ b ∖ …`, `intersect(a, b, …)` denotes
+`a ∩ b ∩ …`, and `boundary(a)` denotes `∂ a`. A fold goes from the left. The form has no
+meaning of its own: the parser lowers it to the tree of the sign, so the wire is equal and
+every rule of the sign holds.
+
+- **The words are function heads, and nothing else.** The infix forms `a union b`,
+  `a difference b` and `a intersect b` and the prefix form `boundary a` retired with this
+  rule. The parser rejects each one, and the message shows the two forms that stay: "write
+  `union(a, b)` or `a ∪ b`". So each sign has one written twin, and it is a function.
+- **A word starts no continuation** (§1.6). A line that starts or ends with `union` follows
+  the rules of any other name.
+- **The names are not reserved** (§1.4). A value can have one, as with each other head. A
+  callable binding can not (`E-SHADOW-HEAD`), so `union(…)` always means the operator.
+- **A pipe puts its left side first**, as for each other head: `body |> difference(hole)`
+  is `body ∖ hole`, and `top |> boundary` is `∂ top`. The call must be the complete right
+  side. In `body |> difference(hole) ∪ rib` the `∪` binds first, so the parser rejects it;
+  the spelling is `(body |> difference(hole)) ∪ rib`.
+- **The form is a value**, as `(a ∪ b)` is: it takes no clause and no second argument list.
+- **The parser rejects** a form with a named argument, a boolean with fewer than two
+  values, and a `boundary` with a count other than one. The left side of a pipe counts.
+- **Each node of the fold has the source span of the whole form** (of the whole pipe, when
+  a pipe supplies the first value), because a part of `union(a, b, c)` is no expression.
 
 **The postfix angle units** (ratified 2026-10-20). `x°` denotes `deg(x)` and
 `x◌` denotes `turns(x)`: degrees and full turns, in radians. The operand is a
@@ -819,25 +833,6 @@ Whitespace notes (the *only* two that remain, both at the token level):
 Unary binds looser than postfix: `-deg(20)` and `√x.len` negate/root the
 whole postfix value (`√(x.len)`, `-(deg(20))`).
 
-Prefix-word rule (now a contextual terminal — red-team M6, formalized
-Category-C): the lexer emits `BOUNDARY_PREFIX` (not IDENT) for the word
-`boundary` exactly when the next token can **start an operand**
-(`NUM STR IDENT SORT ( [ { ∅ ∂ √` or `boundary` itself — but NOT the word
-operators `union intersect difference`, which keep their infix reading so
-the word and symbol twins agree); followed by anything else — in particular
-`-` — it stays an ordinary IDENT. So `boundary - x` is subtraction on a
-binding named `boundary`; the boundary-of-a-negation reading is written
-`∂(-x)` (geometrically meaningless anyway). Because `BOUNDARY_PREFIX` is a
-distinct terminal that only `unary`/`operand` consume — never an `atom`, so
-never a postfix base — it **cannot** be called or subscripted: `boundary(x)`
-is `∂(x)` and `boundary[0]` is `∂[0]` (the boundary of the list `[0]`) with no
-competing derivation, since the glued-`(`/`[` postfix rules need an `atom`
-base and `BOUNDARY_PREFIX` is not one. Glued `boundary[0]` and spaced
-`boundary [0]` are the same `∂[0]`. This replaces the r5/F2 prose "priority
-over the glued-`(`/`[` rules" with a terminal fact — the priority is now
-structural. The symbol `∂` is never ambiguous. The `empty` atom rule (§1.4)
-is the same contextual-terminal pattern (`EMPTY_LIT`).
-
 ### 3.7 Calls, arguments, clauses
 
 ```
@@ -904,7 +899,7 @@ expr_no_initial_result
 ```
 
 **Block-initial `result` is always the marker** (symbol-blind fixed rule, like
-§1.4's `boundary`/`empty` rules — red-team r5/F1). A `block_body` whose first
+§1.4's `empty` rule — red-team r5/F1). A `block_body` whose first
 significant token is `result` ALWAYS takes the return-marker arm; the bare arm
 (`expr_no_initial_result`) is `expr` forbidden from *beginning* with the token
 `result`. Without this the zero-local form is ambiguous at the one operator that
@@ -953,13 +948,13 @@ implementation resolves it structurally. *(Q4 resolved: accept the scan.)*
 |---|---|---|
 | range | `..` | left (syntactic); chained `Range..X` rejected by checker — B1 |
 | pipe | `\|>` | left *(r7: loosest binary above `..`)* |
-| union | `∪` `∖` (`union`, `difference`) | left |
-| intersect | `∩` (`intersect`) | left |
+| union | `∪` `∖` | left |
+| intersect | `∩` | left |
 | compare | `<` `>` `<=` `>=` `==` `!=` | none (no chains) |
 | additive | `+` `-` | left |
 | multiplicative | `*` `/` | left |
 | at | `@` (coordinate side restricted & greedy, §3.6) | left |
-| unary | `-` `∂`/`boundary` `√` (prefix) | right |
+| unary | `-` `∂` `√` (prefix) | right |
 | postfix | `f(…)` `x[i]` `.field` clauses | left |
 | postfix unit | `°` `◌` (glued, on a NUM or a grouping) | none (one unit) |
 
@@ -983,8 +978,8 @@ carried exactly that bug undetected). `@` still binds tighter than `|>` —
 - `spin` → `hinge` + cyclic DOF + auto-`loop` (§3.4).
 - `√x` → `sqrt(x)`.
 - `x°` → `deg(x)`; `x◌` → `turns(x)`.
-- Operator words → symbols (`union` → `∪`, etc.; `boundary` under the
-  prefix-word rule of §3.6).
+- The call form of an operator → its sign: `union(a, b)` → `a ∪ b`, `boundary(a)` → `∂ a`
+  (§3.6).
 - `empty(Sort)` → typed empty literal; bare `empty`/`∅` untyped (F12).
 - LABEL clause words on statements (`to:`/`by:`/…) are statement grammar,
   not call arguments.
@@ -1083,7 +1078,6 @@ parser** — the parse of a token stream is independent of declared names
 (no C-typedef-style lexer hack), before and after the freeze. The places
 this bites are resolved in the **lexer** as fixed symbol-blind rules that
 emit ordinary or contextual terminals — the logical-line rule's continuation words (§1.6),
-the `boundary` prefix-word rule (now the `BOUNDARY_PREFIX` terminal, §3.6),
 the `empty` literal (the `EMPTY_LIT` terminal, §1.4), and the animate
 mode/start-set rule (now the `bare_dom_*` factoring, §3.2) — all
 symbol-blind, with W-SHADOW pressure at the binding site where a binding
@@ -1243,7 +1237,7 @@ parser generator with no side conditions:
   behaviour.
 - **Contextual terminals ⇒ no symbol-table feedback.** The lexer emits
   `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK` (glued call/subscript vs spaced
-  grouping/list), `BOUNDARY_PREFIX` (the `∂` word reading), and `EMPTY_LIT`
+  grouping/list), and `EMPTY_LIT`
   (the `∅` word), plus the LABEL colon and glued `%`. Every place the parse
   "depends on context" is a place the lexer produced a different terminal —
   the parser itself is a pure function of the token stream (§6).

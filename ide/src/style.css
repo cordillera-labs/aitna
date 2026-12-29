@@ -72,6 +72,28 @@ textarea:focus-visible {
 .export-popover label { align-self: center; color: var(--dim); font-size: 12px; }
 .export-popover button:first-child, .export-popover button:last-child { grid-column: 1 / -1; }
 .export-popover select { min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--edge); }
+/* Renderer selection is a viewport setting, not an export profile. */
+#settings-menu { position: relative; margin: 0; }
+#settings-menu > summary {
+  list-style: none; cursor: pointer; color: var(--accent); background: var(--bg);
+  border: 1px solid var(--edge); padding: 3px 12px; white-space: nowrap;
+}
+#settings-menu > summary::-webkit-details-marker { display: none; }
+#settings-menu > summary::after { content: " ▾"; color: var(--dim); }
+#settings-menu[open] > summary { border-color: var(--accent); }
+.settings-popover {
+  position: absolute; z-index: 90; top: calc(100% + 6px); right: 0;
+  display: grid; gap: 7px; min-width: 280px; padding: 12px;
+  background: var(--panel); border: 1px solid var(--accent);
+  box-shadow: 0 10px 28px #000a;
+}
+.settings-popover label { font-size: 12px; color: var(--dim); }
+.settings-popover select {
+  width: 100%; background: var(--bg); color: var(--text);
+  border: 1px solid var(--edge); padding: 5px; font: inherit;
+}
+.settings-note { margin: 0; color: var(--dim); font-size: 11px; white-space: normal; }
+
 .keys-control { display: flex; gap: 5px; min-width: 0; }
 .keys-control input {
   width: 56px; min-width: 0; background: var(--bg); color: var(--text);
@@ -286,7 +308,22 @@ body.resizing #gl { pointer-events: none; }
   font: 10px/1.2 var(--mono); letter-spacing: .08em; color: var(--dim);
 }
 .variant-value-row { display: flex; gap: 10px; align-items: center; }
+/* A finger scrolls past a slider; a sideways drag moves it (`slide.js`). */
+.slide { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; touch-action: pan-y; }
+@media (pointer: coarse) { .slide { min-height: 34px; } .slide input { pointer-events: none; } }
 .variant-slider { flex: 1 1 auto; width: 0; accent-color: var(--accent); cursor: pointer; }
+.variant-hue { appearance: none; height: 20px; margin: 0; background: none; }
+.variant-hue::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: var(--strip); }
+.variant-hue::-moz-range-track { height: 10px; border-radius: 5px; background: var(--strip); }
+.variant-hue::-webkit-slider-thumb {
+  appearance: none; box-sizing: border-box; width: 18px; height: 18px; margin-top: -4px;
+  border: 3px solid #fff; border-radius: 50%; background: var(--colour); box-shadow: 0 0 0 1px #0008;
+}
+.variant-hue::-moz-range-thumb {
+  box-sizing: border-box; width: 18px; height: 18px;
+  border: 3px solid #fff; border-radius: 50%; background: var(--colour); box-shadow: 0 0 0 1px #0008;
+}
+.variant-hue:disabled { opacity: .45; cursor: default; }
 .variant-number {
   flex: 0 0 78px; width: 78px; min-width: 0;
   padding: 4px 5px; color: var(--text); background: var(--panel);
@@ -594,6 +631,7 @@ body.staged #viewport-context { display: none; }
   flex: 0 0 92px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; color: var(--text); font-size: 12px;
 }
+.ctl-row .slide { min-width: auto; }
 .ctl-row input[type="range"] { flex: 1; accent-color: var(--accent); height: 14px; }
 .ctl-row .val { flex: 0 0 44px; text-align: right; color: var(--dim); font-size: 11px; }
 .ctl-row button.play {
@@ -692,8 +730,9 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   background: color-mix(in srgb, var(--bg) 70%, transparent);
   display: flex; align-items: center; justify-content: center;
 }
-#pp-modal-bg[hidden], #share-modal-bg[hidden], #preview-export-modal-bg[hidden], #lost-parts-modal-bg[hidden] { display: none; }
-#preview-export-modal-bg, #lost-parts-modal-bg {
+#pp-modal-bg[hidden], #share-modal-bg[hidden], #preview-export-modal-bg[hidden], #image-export-modal-bg[hidden],
+#lost-parts-modal-bg[hidden] { display: none; }
+#preview-export-modal-bg, #image-export-modal-bg, #lost-parts-modal-bg {
   position: fixed; inset: 0; z-index: 70;
   background: color-mix(in srgb, var(--bg) 77%, transparent);
   display: flex; justify-content: center; align-items: center;
@@ -702,7 +741,8 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 .preview-export-description { color: var(--text); line-height: 1.55; margin: 9px 0; }
 .preview-export-modal .pp-modal-actions { flex-wrap: wrap; }
 .preview-export-commit { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border-color: var(--accent); font-weight: 700; }
-.preview-export-anyway, .lost-parts-anyway { color: var(--warn); }
+.preview-export-anyway, .image-export-anyway, .lost-parts-anyway { color: var(--warn); }
+.image-export-list { max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lost-parts-list { color: var(--text); line-height: 1.55; margin: 9px 0; padding-left: 18px; overflow-wrap: anywhere; }
 
 .pp-modal {
@@ -931,7 +971,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
     text-overflow: ellipsis;
   }
   #ws-note, #new-btn, #import-btn, #delete-btn, #export-menu, #lint-tier-control,
-  #style-lint-control, #share-btn, #build-health, #docs-toggle { display: none !important; }
+  #style-lint-control, #share-btn, #settings-menu, #build-health, #docs-toggle { display: none !important; }
   #mobile-view-modes {
     display: flex; grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0;
   }
@@ -961,6 +1001,10 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     color: var(--dim); border: 1px solid var(--edge); background: var(--bg);
     font-size: 12px;
+  }
+  #mobile-renderer-select {
+    max-width: 58%; min-width: 0; background: var(--panel); color: var(--text);
+    border: 1px solid var(--edge); padding: 4px; font: inherit;
   }
   .mobile-target-label:has(.keys-control) { grid-column: 1 / -1; }
   #mobile-target-select {
@@ -1108,7 +1152,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   .pp-cand { min-height: 42px; padding: 6px; }
   .pp-actions button { min-height: 34px; }
   .pp-modal { width: min(320px, calc(100vw - 28px)); }
-  #pp-modal-bg, #share-modal-bg, #preview-export-modal-bg, #lost-parts-modal-bg {
+  #pp-modal-bg, #share-modal-bg, #preview-export-modal-bg, #image-export-modal-bg, #lost-parts-modal-bg {
     align-items: flex-start; overflow-y: auto; padding: 60px 14px 14px;
   }
   .pp-modal, .share-modal, .preview-export-modal {

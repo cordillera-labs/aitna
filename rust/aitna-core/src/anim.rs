@@ -914,6 +914,20 @@ pub struct PhaseMemo {
     branches: HashMap<(String, u64), u64>,
     /// The channels that need a compile for each value.
     alone: BTreeSet<String>,
+    /// Per channel, the shape without the statements that no joint needs
+    /// ([`crate::dof_reach::joints_only`]). `None` where the full shape is compiled.
+    slim: HashMap<String, Option<Vec<Stmt>>>,
+    /// Per channel, a value and the rests of a FULL compile there. Each compile of a
+    /// `slim` body gives them again, or the body is not used.
+    known: HashMap<String, Known>,
+}
+
+struct Known {
+    value: f64,
+    rests: HashMap<String, f64>,
+    /// Did the memo bind the value itself? The compile of the caller reads the exact
+    /// number of the author, and its rests can differ in the last bit.
+    bound: bool,
 }
 
 impl PhaseMemo {
@@ -930,8 +944,63 @@ impl PhaseMemo {
         Ok(())
     }
 
+    /// The compile that the caller has is a full compile at the value that each channel
+    /// has at rest.
+    fn learn(&mut self, a: &PhaseArgs<'_>, ir: &AssetIR) {
+        let params = ir.params.as_object().into_iter().flatten();
+        for (name, p) in params.filter(|(n, _)| ir.drivers.contains_key(*n)) {
+            let bound = a.params.get(name).map(|v| v.f());
+            if let Some(v) = bound.or_else(|| p["default"].as_f64()) {
+                let rests = ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
+                self.known.entry(name.clone()).or_insert(Known { value: v, rests, bound: false });
+            }
+        }
+    }
+
+    fn known_at(&mut self, channel: &str, value: f64, rests: &HashMap<String, f64>) {
+        let known = || Known { value, rests: rests.clone(), bound: true };
+        self.known.entry(channel.to_string()).or_insert_with(known);
+    }
+
+    /// The rests at `new` from ONE compile of the joints alone, with the signatures when
+    /// `signed`. `None` where only the full shape can answer.
+    #[allow(clippy::type_complexity)]
+    fn slim_step(
+        &mut self,
+        a: &PhaseArgs<'_>,
+        channel: &str,
+        new: &[f64],
+        signed: bool,
+    ) -> Option<(Vec<HashMap<String, f64>>, Vec<u64>)> {
+        let known = self.known.get(channel)?;
+        let slim = self.slim.entry(channel.to_string()).or_insert_with(|| {
+            crate::dof_reach::joints_only(a.body, a.program, &[channel])
+        });
+        let body = slim.as_ref()?;
+        let values: Vec<f64> = std::iter::once(known.value).chain(new.iter().copied()).collect();
+        let run = || compile_rests(a, body, channel, &values);
+        let (rests, branches) = match signed {
+            true => crate::branch::record(new.len(), run),
+            false => (run(), Vec::new()),
+        };
+        match rests {
+            Ok(mut rests) if rests.len() == values.len() && rests[0] == known.rests => {
+                rests.remove(0);
+                Some((rests, branches))
+            }
+            _ => {
+                // The full compile that follows gives a value to compare again.
+                if self.known.remove(channel).is_some_and(|k| k.bound) {
+                    *slim = None;
+                }
+                None
+            }
+        }
+    }
+
     /// Run at most ONE compile toward [`PhaseMemo::fill`]. `false` when the memo
-    /// holds each value of `curve`.
+    /// holds each value of `curve`. (The first compile of the joints alone can fail its
+    /// comparison. The full compile then follows in the same step.)
     fn step(
         &mut self,
         a: &PhaseArgs<'_>,
@@ -952,19 +1021,27 @@ impl PhaseMemo {
         if new.is_empty() {
             return Ok(false);
         }
+        if !self.alone.contains(channel) {
+            if let Some((rests, branches)) = self.slim_step(a, channel, &new, signed) {
+                for (i, (v, r)) in new.iter().zip(rests).enumerate() {
+                    let key = (channel.to_string(), v.to_bits());
+                    if signed {
+                        self.branches.insert(key.clone(), branches[i]);
+                    }
+                    self.rests.insert(key, r);
+                }
+                return Ok(true);
+            }
+        }
         // A channel that needs a compile for each value is not asked twice.
         let n = if self.alone.contains(channel) { 1 } else { new.len() };
-        let compile = |values: &[f64]| {
-            let values: Vec<_> = values.iter().map(|v| crate::exactnum::Num::from(*v)).collect();
-            crate::compile::joint_rests_begin(
-                a.shape, a.body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver, channel, &values,
-            )
-        };
+        let compile = |values: &[f64]| compile_rests(a, a.body, channel, values);
         if !signed {
             let rests = compile(&new[..n])?;
             if rests.len() < n {
                 self.alone.insert(channel.to_string());
             }
+            self.known_at(channel, new[0], &rests[0]);
             for (v, r) in new.iter().zip(rests) {
                 self.rests.insert((channel.to_string(), v.to_bits()), r);
             }
@@ -976,14 +1053,17 @@ impl PhaseMemo {
         let values: Vec<f64> = std::iter::once(new[0]).chain(new[..lanes].iter().copied()).collect();
         let (rests, branches) = crate::branch::record(lanes, || compile(&values));
         let mut rests = rests?;
-        let took = if rests.len() > 1 {
+        self.known_at(channel, new[0], &rests[0]);
+        if lanes > 0 {
             rests.remove(0);
-            0
-        } else {
-            self.alone.insert(channel.to_string());
-            lanes
-        };
-        for ((v, r), b) in new.iter().zip(rests).zip(&branches[took..]) {
+            if rests.is_empty() {
+                // The signature outside the lanes is not complete, so the next step
+                // compiles this value again, with no lanes.
+                self.alone.insert(channel.to_string());
+                return Ok(true);
+            }
+        }
+        for ((v, r), b) in new.iter().zip(rests).zip(&branches) {
             let key = (channel.to_string(), v.to_bits());
             self.branches.insert(key.clone(), *b);
             self.rests.insert(key, r);
@@ -1002,6 +1082,19 @@ impl PhaseMemo {
     }
 }
 
+/// One compile of `body`, a body of the shape of `a`, for its joint rests.
+fn compile_rests(
+    a: &PhaseArgs<'_>,
+    body: &[Stmt],
+    channel: &str,
+    values: &[f64],
+) -> Result<Vec<HashMap<String, f64>>, String> {
+    let values: Vec<_> = values.iter().map(|v| crate::exactnum::Num::from(*v)).collect();
+    crate::compile::joint_rests_begin(
+        a.shape, body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver, channel, &values,
+    )
+}
+
 /// The joint rests that the tracks ([`channel_tracks_shared`]) and the whole-asset
 /// clip ([`bake_clip_shared`]) of one build read, made ONCE for both and one compile
 /// at a time. The IDE asks for one step in each message of its build worker, so a
@@ -1010,6 +1103,20 @@ pub struct Motion {
     /// Each coupled channel, with the values of its track and then of its clip.
     todo: Vec<(String, Vec<f64>)>,
     pub memo: PhaseMemo,
+    jumps: Vec<TrackJumps>,
+}
+
+/// The search for the jumps in the table of one channel ([`Motion::jump_step`]).
+struct TrackJumps {
+    channel: String,
+    targets: Vec<String>,
+    /// The values that the search looks at next, in rows. Each pair of neighbours in a
+    /// row is a stretch that can hold a jump.
+    rows: Vec<Vec<f64>>,
+    /// A stretch of this length is short enough.
+    least: f64,
+    /// The two ends of each stretch that jumps.
+    found: Vec<(f64, f64)>,
 }
 
 impl Motion {
@@ -1019,14 +1126,23 @@ impl Motion {
         let channels = resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir);
         let clips = clip_sets(&channels);
         let mut todo = Vec::new();
+        let mut jumps = Vec::new();
         for c in &channels {
             // A coupled channel that feeds a material stands in the list twice.
             if c.bucket == Bucket::Material {
                 continue;
             }
             let mut values = Vec::new();
-            if ir.drivers.contains_key(&c.name) {
-                values.extend(track_values(c, samples).1);
+            if let Some(targets) = ir.drivers.get(&c.name) {
+                let ([lo, hi], row) = track_values(c, samples);
+                values.extend(&row);
+                jumps.push(TrackJumps {
+                    channel: c.name.clone(),
+                    targets: targets.clone(),
+                    rows: vec![row],
+                    least: (hi - lo).abs() * TRACK_JUMP,
+                    found: Vec::new(),
+                });
             }
             if c.bucket == Bucket::Coupled {
                 let (t, once, n) = clips
@@ -1044,7 +1160,9 @@ impl Motion {
                 todo.push((c.name.clone(), values));
             }
         }
-        Motion { todo, memo: PhaseMemo::default() }
+        let mut memo = PhaseMemo::default();
+        memo.learn(a, ir);
+        Motion { todo, memo, jumps }
     }
 
     /// Run at most one compile. `false` when nothing is left to do.
@@ -1057,6 +1175,76 @@ impl Motion {
             self.todo.pop();
         }
         Ok(false)
+    }
+
+    /// Search the tables for the values where a joint JUMPS: at most one compile.
+    /// `false` when the search is done, and [`Motion::add_jumps`] then has all of them.
+    ///
+    /// A client draws a line between two samples of a table, so a jump slides across
+    /// one of them. The search cuts each stretch whose ends took different branches
+    /// ([`crate::branch`]) down to [`TRACK_JUMP`]. The clip needs the exact moment
+    /// ([`find_jumps`]). A table does not, because each sample that it gets is a true one.
+    pub fn jump_step(&mut self, a: &PhaseArgs<'_>) -> Result<bool, String> {
+        let _t = crate::timings::span(crate::timings::Stage::Animate);
+        for j in &mut self.jumps {
+            while !j.rows.is_empty() {
+                if self.memo.step(a, &j.channel, &j.rows.concat(), true)? {
+                    return Ok(true);
+                }
+                j.cut(&self.memo);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Put the jumps that [`Motion::jump_step`] found into the tables of `t`: the two
+    /// ends of a jump are two more samples.
+    pub fn add_jumps(&self, t: &mut ChannelTracks) {
+        for j in &self.jumps {
+            let Some(track) = t.channels.get_mut(&j.channel) else { continue };
+            for v in j.found.iter().flat_map(|(a, b)| [*a, *b]) {
+                let i = track.values.partition_point(|x| *x < v);
+                if track.values.get(i) == Some(&v) {
+                    continue;
+                }
+                let rests = self.memo.rests(&j.channel, v);
+                // a joint that no rest names holds its place, as in the table
+                for (joint, dofs) in &mut track.joints {
+                    dofs.insert(i, rests.get(joint).map_or(dofs[0], |x| round9(*x)));
+                }
+                track.values.insert(i, v);
+            }
+        }
+    }
+}
+
+/// The length of a jump in a table, as a part of the domain of its channel: one frame in
+/// a million can fall inside it.
+const TRACK_JUMP: f64 = 1.0 / (1u64 << 20) as f64;
+
+impl TrackJumps {
+    /// Keep the stretches of the rows that can hold a jump, and cut each of them again.
+    fn cut(&mut self, memo: &PhaseMemo) {
+        let at = |v: f64| memo.rests(&self.channel, v);
+        let jumps = |a: f64, b: f64| {
+            memo.branch(&self.channel, a) != memo.branch(&self.channel, b)
+                && self.targets.iter().any(|j| match (at(a).get(j), at(b).get(j)) {
+                    (Some(a), Some(b)) => (a - b).abs() > 1e-7,
+                    _ => false,
+                })
+        };
+        let pairs = self.rows.iter().flat_map(|r| r.windows(2)).map(|w| (w[0], w[1]));
+        let open: Vec<(f64, f64)> = pairs.filter(|w| jumps(w.0, w.1)).collect();
+        let (short, long): (Vec<_>, Vec<_>) =
+            open.into_iter().partition(|(a, b)| b - a <= self.least);
+        // As in `find_jumps`, with fewer lanes: a newer edit waits for one round.
+        let cuts = if memo.alone.contains(&self.channel) { 1 } else { (256 / long.len().max(1)).clamp(1, 63) };
+        let row = |a: f64, b: f64| -> Vec<f64> {
+            let cut = |i: usize| a + (b - a) * (i as f64 / (cuts + 1) as f64);
+            (0..=cuts).map(cut).chain([b]).collect()
+        };
+        self.rows = long.into_iter().map(|(a, b)| row(a, b)).collect();
+        self.found.extend(short);
     }
 }
 
@@ -1342,6 +1530,7 @@ pub fn channel_tracks_shared(
     memo: &mut PhaseMemo,
 ) -> Result<ChannelTracks, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
+    memo.learn(a, ir);
     let rest_map: HashMap<String, f64> =
         ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
     let channels = resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir);
@@ -1688,6 +1877,7 @@ pub fn bake_clip_shared(
     memo: &mut PhaseMemo,
 ) -> Result<GltfClip, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
+    memo.learn(a, ir);
     let ctx = clip_ctx(a.body, a.program, a.base_dir, a.resolver, ir);
     bake_from_ctx(a, &ctx, "loop", None, keys, memo)
 }
@@ -1703,6 +1893,7 @@ pub fn bake_clips_shared(
     memo: &mut PhaseMemo,
 ) -> Result<Vec<GltfClip>, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
+    memo.learn(a, ir);
     let ctx = clip_ctx(a.body, a.program, a.base_dir, a.resolver, ir);
     let sets = clip_sets(&ctx.channels);
     if !sets.iter().any(|(name, _)| *name == "once") {
@@ -1775,6 +1966,7 @@ pub fn bake_named_clips(
     // Every clip of one bake shares the rests.
     let args = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
     let mut memo = PhaseMemo::default();
+    memo.learn(&args, ir);
     let rig_channels: BTreeSet<String> = ctx
         .channels
         .iter()

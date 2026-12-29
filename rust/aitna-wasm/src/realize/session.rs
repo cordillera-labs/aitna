@@ -10,7 +10,7 @@
 //! | Method | Equals, byte for byte |
 //! |---|---|
 //! | [`BuildSession::ir_wire`] | [`crate::ir_wire`] on the same input |
-//! | [`BuildSession::channel_tracks`] | [`crate::channel_tracks`] on the same input |
+//! | [`BuildSession::channel_tracks`] | [`crate::channel_tracks`] on the same input, before [`BuildSession::jump_step`] |
 //! | [`BuildSession::realize_full`] | [`super::realize_glb_with_overlays`] with no clip list and 24 keys |
 //!
 //! The session is the LIVE view: it bakes [`PREVIEW_KEYS`] for a clip of any
@@ -65,6 +65,7 @@ use aitna_core::ir::AssetIR;
 use aitna_core::profile::Profile;
 use wasm_bindgen::prelude::*;
 
+use super::three::{build_three_scene, Rasters};
 use super::{
     assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clips, mesh_cache,
     parse_profile, realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut,
@@ -231,6 +232,32 @@ fn entry_args<'a>(
 }
 
 impl BuildSession {
+    /// Run one step of the motion. `false` when the session has no motion, when `step`
+    /// has nothing left to do, and when it fails.
+    fn with_motion(
+        &mut self,
+        step: impl FnOnce(&mut Motion, &PhaseArgs<'_>) -> Result<bool, String>,
+    ) -> bool {
+        if self.params.is_err() || self.workspace.is_err() || self.entry_name().is_err() {
+            return false;
+        }
+        self.compiled();
+        let Some((a, ir)) = entry_args(
+            &self.prog,
+            &self.ir,
+            &self.params,
+            &self.workspace,
+            &self.src,
+            &self.path,
+        ) else {
+            return false;
+        };
+        let motion = self
+            .motion
+            .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, PREVIEW_KEYS));
+        step(motion, &a).unwrap_or(false)
+    }
+
     /// Parse the source once. The result stays in the session.
     fn parsed(&mut self) -> &Result<Vec<Stmt>, String> {
         let src = &self.src;
@@ -484,24 +511,21 @@ impl BuildSession {
 
     /// The body of [`BuildSession::motion_step`]: `true` when it did something.
     fn step_motion(&mut self) -> bool {
-        if self.params.is_err() || self.workspace.is_err() || self.entry_name().is_err() {
-            return false;
+        self.with_motion(|m, a| m.step(a))
+    }
+
+    /// Search the tracks for the jumps of the coupled joints: at most one compile.
+    /// Returns what [`BuildSession::motion_step`] returns. After the last step,
+    /// [`BuildSession::channel_tracks`] has two samples at each jump. No clip reads
+    /// them, so the IDE takes these steps last.
+    pub fn jump_step(&mut self) -> String {
+        let (more, t) =
+            aitna_core::timings::collect(crate::clock, || self.with_motion(|m, a| m.jump_step(a)));
+        if more {
+            t.to_json().to_string()
+        } else {
+            String::new()
         }
-        self.compiled();
-        let Some((a, ir)) = entry_args(
-            &self.prog,
-            &self.ir,
-            &self.params,
-            &self.workspace,
-            &self.src,
-            &self.path,
-        ) else {
-            return false;
-        };
-        let motion = self
-            .motion
-            .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, PREVIEW_KEYS));
-        motion.step(&a).unwrap_or(false)
     }
 
     /// The `/api/tracks` envelope, equal to [`crate::channel_tracks`] on the
@@ -538,7 +562,10 @@ impl BuildSession {
             let tracks =
                 aitna_core::anim::channel_tracks_shared(&a, &self.path, n, ir, &mut motion.memo);
             Ok(match tracks {
-                Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
+                Ok(mut t) => {
+                    motion.add_jumps(&mut t);
+                    t.browser_json().map_err(|e| JsError::new(&e.to_string()))?
+                }
                 Err(msg) => serde_json::json!({ "error": msg }),
             })
         })
@@ -618,6 +645,52 @@ impl BuildSession {
                 self.write(prof, None, warm)
             }
         })
+    }
+
+    /// The direct Three.js snapshot of this session ([`super::three`]), for the
+    /// live viewport. `stage` is `"rest"` (no raster), `"preview"` (each raster at
+    /// `size`) or `"full"`. `known_json` is the list of the resource keys that the
+    /// caller shows now: the snapshot sends the bytes of the others only. With
+    /// `shaders` false each pattern bakes, for a driver that refuses a shader. The
+    /// `omits` list of the review holds `"textures"` when a slot waits for its
+    /// raster, and the caller then asks for the next stage.
+    pub fn realize_three(
+        &mut self,
+        stage: &str,
+        size: u32,
+        known_json: &str,
+        shaders: bool,
+    ) -> Result<super::ThreeSceneOut, JsError> {
+        let rasters = match stage {
+            "rest" => Rasters::None,
+            "preview" => Rasters::Preview(size.clamp(16, 2048)),
+            "full" => Rasters::Full,
+            _ => return Err(JsError::new(&format!("three: unknown stage `{stage}`"))),
+        };
+        let known: Vec<String> = serde_json::from_str(known_json)
+            .map_err(|e| JsError::new(&format!("three: known keys: {e}")))?;
+        let known = known.into_iter().collect();
+        let (out, t) = aitna_core::timings::collect(crate::clock, || {
+            if let Err(out) = self.prepare_parts(None) {
+                return Err(out.refusal());
+            }
+            let (Some(Ok(ir)), Some(real), Ok((_, base_dir))) =
+                (&self.ir, &self.realized, &self.workspace)
+            else {
+                unreachable!("prepared")
+            };
+            build_three_scene(
+                &ir.shape,
+                real,
+                Some(base_dir.as_path()),
+                rasters,
+                &known,
+                shaders,
+            )
+        });
+        let mut out = out.map_err(|e| JsError::new(&e))?;
+        out.timings = t.to_json().to_string();
+        Ok(out)
     }
 
     /// The FIRST FRAME: the GLB at the rest pose, with no texture channel and no

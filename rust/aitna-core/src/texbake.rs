@@ -443,7 +443,7 @@ fn mix3(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
 
 /// The pattern, evaluated at one point of the texture's coordinate space.
 /// Returns LINEAR RGB.
-pub fn sample(spec: &TexSpec, x: f64, y: f64) -> [f64; 3] {
+pub(crate) fn sample(spec: &TexSpec, x: f64, y: f64) -> [f64; 3] {
     let s = spec.scale;
     let c = match spec.kind {
         Kind::Checker | Kind::MissingTexture => {
@@ -661,7 +661,7 @@ pub fn solid_coord(spec: &TexSpec, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) ->
 
 /// The SOLID reading of a leaf at the kernel coordinate `q` ([`solid_coord`]).
 /// Returns LINEAR RGB. The colour and `range:` rules are those of [`sample`].
-pub fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
+pub(crate) fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
     let lattice = matches!(
         spec.kind,
         Kind::Checker
@@ -784,16 +784,11 @@ pub fn auto_resolution(spec: &TexSpec) -> u32 {
 /// at 7 px a cell, at 4× the sample count and no size cost.
 const SS: u32 = 2;
 
-/// Bake one unit cell of the pattern.
+/// Bake one unit cell of a per-sample function of the region coordinate.
 ///
 /// `color` picks the transfer function: a colour channel writes sRGB, a data
 /// channel (roughness, metallic) writes linear, because glTF reads the two
 /// differently and a mislabelled channel is a silent gamma error.
-pub fn bake(spec: &TexSpec, px: u32, color: bool) -> Image {
-    bake_with(px, color, |x, y| sample(spec, x, y))
-}
-
-/// [`bake`] for any per-sample function of the region coordinate.
 fn bake_with(px: u32, color: bool, f: impl Fn(f64, f64) -> [f64; 3]) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     // High-resolution tiles need fewer subpixel samples, and a 2048-pixel
@@ -849,7 +844,73 @@ pub struct DecalLayer<'a> {
     pub tu: [f64; 3],
     pub tv: [f64; 3],
     pub color: [f64; 3],
-    pub pattern: Option<&'a TexSpec>,
+    /// The texture of the layer, in the metres of its footprint.
+    pub pattern: Option<&'a TexNode>,
+    /// The picture of an `image:` decal. It replaces `color` and `pattern`.
+    pub image: Option<&'a DecalImage>,
+}
+
+/// The picture of an `image:` decal: it fills the footprint ONCE, and its alpha cuts the
+/// mask (`render.py::_decal_image_nodes`).
+pub struct DecalImage {
+    pub w: u32,
+    pub h: u32,
+    /// `w · h · 4` bytes, RGBA, the top row first.
+    pub rgba: Vec<u8>,
+    pub decode: Decode,
+    pub nearest: bool,
+    /// Does the picture run against the `u` of the footprint? It does on a flat face
+    /// ([`crate::finish::Decal::on_wall`]).
+    pub flip: bool,
+}
+
+impl DecalImage {
+    /// The colour and the alpha at the footprint point `(x, y)`, each in `-1..=1` with `y`
+    /// up. Outside the picture the alpha is 0. The filter blends colour times alpha, so a
+    /// transparent texel gives no fringe of its own colour.
+    fn at(&self, x: f64, y: f64) -> ([f64; 3], f64) {
+        let x = if self.flip { -x } else { x };
+        let (u, v) = (
+            (0.5 + 0.5 * x) * self.w as f64,
+            (0.5 - 0.5 * y) * self.h as f64,
+        );
+        let texel = |i: f64, j: f64| -> [f64; 4] {
+            if i < 0.0 || j < 0.0 || i >= self.w as f64 || j >= self.h as f64 {
+                return [0.0; 4];
+            }
+            let o = (j as usize * self.w as usize + i as usize) * 4;
+            let a = self.rgba[o + 3] as f64 / 255.0;
+            let c = |k: usize| self.decode.value(self.rgba[o + k]) * a;
+            [c(0), c(1), c(2), a]
+        };
+        let p = if self.nearest {
+            texel(u.floor(), v.floor())
+        } else {
+            // Texel `i` has its centre at `i + 0.5`. The border takes the edge texel.
+            let near = |t: f64, n: u32| t.clamp(0.5, n as f64 - 0.5) - 0.5;
+            let (fu, fv) = (near(u, self.w), near(v, self.h));
+            let (i, j) = (fu.floor(), fv.floor());
+            let (tx, ty) = (fu - i, fv - j);
+            let mut p = [0.0; 4];
+            for (di, dj, k) in [
+                (0.0, 0.0, (1.0 - tx) * (1.0 - ty)),
+                (1.0, 0.0, tx * (1.0 - ty)),
+                (0.0, 1.0, (1.0 - tx) * ty),
+                (1.0, 1.0, tx * ty),
+            ] {
+                if k > 0.0 {
+                    let t = texel(i + di, j + dj);
+                    (0..4).for_each(|c| p[c] += t[c] * k);
+                }
+            }
+            p
+        };
+        let out = x.abs() > 1.0 || y.abs() > 1.0 || p[3] <= 0.0;
+        if out {
+            return ([0.0; 3], 0.0);
+        }
+        ([p[0] / p[3], p[1] / p[3], p[2] / p[3]], p[3])
+    }
 }
 
 /// The sentinel `finish::Decal::footprint_uv` writes for a corner banished
@@ -992,10 +1053,12 @@ pub fn bake_decal_stack(layers: &[DecalLayer], host: [f64; 3], margin: f64, px: 
                         // coordinates the reference's `uv_mode="decal"` reads,
                         // in model units, so its scale means repeats per metre
                         // there.
-                        let lc = match layer.pattern {
-                            Some(spec) => sample(spec, lu, lv),
-                            None => layer.color,
+                        let (lc, alpha) = match (layer.image, layer.pattern) {
+                            (Some(im), _) => im.at(lu / layer.hw, lv / layer.hh),
+                            (None, Some(node)) => (sample_node(node, lu, lv), 1.0),
+                            (None, None) => (layer.color, 1.0),
                         };
+                        let mask = mask * alpha;
                         for k in 0..3 {
                             c[k] += (lc[k] - c[k]) * mask;
                         }
@@ -1040,6 +1103,17 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// What an exporter says about an image that it cannot use. A path is there in full, and
+/// inline data by its first characters.
+pub fn image_failure(spec: &str, why: &str) -> String {
+    let label: String = if spec.starts_with("data:") && spec.chars().count() > 60 {
+        spec.chars().take(60).chain(['…']).collect()
+    } else {
+        spec.to_string()
+    };
+    format!("the image `{label}` did not load: {why}")
 }
 
 /// An `image:` texture's own bytes, ready to ride in the GLB buffer, with the
@@ -1204,15 +1278,6 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
 ///
 /// A colour on a scalar channel reduces by [`luminance`] (DECISIONS, ruling
 /// R3), which is also what the Blender reference wires (`RGBToBW`).
-pub fn bake_mr(rough: Option<&TexSpec>, metal: Option<&TexSpec>, px: u32) -> Image {
-    bake_mr_with(
-        rough.map(|s| move |x: f64, y: f64| sample(s, x, y)),
-        metal.map(|s| move |x: f64, y: f64| sample(s, x, y)),
-        px,
-    )
-}
-
-/// [`bake_mr`] for any per-sample functions of the region coordinate.
 fn bake_mr_with<F, G>(rough: Option<F>, metal: Option<G>, px: u32) -> Image
 where
     F: Fn(f64, f64) -> [f64; 3],
@@ -1279,6 +1344,18 @@ pub enum Decode {
     Linear,
 }
 
+impl Decode {
+    /// The value that a byte of the file denotes.
+    fn value(self, byte: u8) -> f64 {
+        let c = byte as f64 / 255.0;
+        match self {
+            Decode::Linear => c,
+            Decode::Srgb if c <= 0.04045 => c / 12.92,
+            Decode::Srgb => libm::pow((c + 0.055) / 1.055, 2.4),
+        }
+    }
+}
+
 /// How an image leaf reconstructs a value between texels (plan §2.6, R6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
@@ -1315,12 +1392,7 @@ impl ImageGrid {
     pub fn from_decoded(d: png::Decoded, decode: Decode) -> ImageGrid {
         let mut lut = [0.0f64; 256];
         for (i, v) in lut.iter_mut().enumerate() {
-            let c = i as f64 / 255.0;
-            *v = match decode {
-                Decode::Linear => c,
-                Decode::Srgb if c <= 0.04045 => c / 12.92,
-                Decode::Srgb => libm::pow((c + 0.055) / 1.055, 2.4),
-            };
+            *v = decode.value(i as u8);
         }
         ImageGrid {
             w: d.w,
@@ -1393,6 +1465,21 @@ pub enum TexNode {
     Remap(Box<TexNode>, f64, f64),
 }
 
+impl From<TexSpec> for TexNode {
+    fn from(spec: TexSpec) -> TexNode {
+        TexNode::Leaf(spec)
+    }
+}
+
+/// The inputs of a surface sample that a texture reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reads {
+    /// The 2-D surface coordinate (`uv` or `puv`).
+    pub chart: bool,
+    /// The position in the texture space of the part (`solid`).
+    pub space: bool,
+}
+
 impl TexNode {
     /// The texture operands of a node (an operation's tree arguments; a leaf
     /// and a constant have none).
@@ -1405,18 +1492,26 @@ impl TexNode {
         }
     }
 
-    /// True when the tree holds a leaf (a pattern or an image); a tree with
-    /// none has the same value at every point.
-    pub fn has_leaf(&self) -> bool {
-        matches!(self, TexNode::Leaf(_) | TexNode::Image(..))
-            || self.children().iter().any(|c| c.has_leaf())
+    /// The inputs that the value depends on: the union over the leaves (ruling S2).
+    /// `solid` selects the reading of a procedural leaf, as [`Sample::solid`] does.
+    pub fn reads(&self, solid: bool) -> Reads {
+        let mut r = Reads {
+            chart: matches!(self, TexNode::Image(..)) || matches!(self, TexNode::Leaf(_)) && !solid,
+            space: matches!(self, TexNode::Leaf(_)) && solid,
+        };
+        for c in self.children() {
+            let k = c.reads(solid);
+            r = Reads {
+                chart: r.chart || k.chart,
+                space: r.space || k.space,
+            };
+        }
+        r
     }
 
-    /// True when the tree holds a PROCEDURAL leaf (a pattern, or the marker of
-    /// an image that did not load). Such a tree reads more than the image
-    /// coordinate, so it bakes per surface sample, not to a tile.
-    pub fn has_pattern_leaf(&self) -> bool {
-        matches!(self, TexNode::Leaf(_)) || self.children().iter().any(|c| c.has_pattern_leaf())
+    /// The value of a texture that reads nothing: it is the same at every point.
+    pub fn constant(&self) -> Option<[f64; 3]> {
+        (self.reads(true) == Reads::default()).then(|| sample_node(self, 0.0, 0.0))
     }
 
     /// The tree with each procedural leaf as [`TexSpec::for_chart`] draws it.
@@ -1643,9 +1738,7 @@ impl TreeBuilder<'_> {
                 Err("a JPEG image inside a composed texture is not supported yet; use a PNG".into())
             }
             Err(e) => {
-                let label: String = image.chars().take(60).collect();
-                self.notes
-                    .push(format!("the image `{label}` did not load: {e}"));
+                self.notes.push(image_failure(image, e));
                 region_spec_from_def(t, false)
                     .map(TexNode::Leaf)
                     .ok_or_else(|| "a texture leaf has no pattern".to_string())
@@ -1766,13 +1859,13 @@ pub fn sample_node_at(n: &TexNode, s: &Sample) -> [f64; 3] {
     }
 }
 
-/// [`bake`] for a whole tree: the same grid, supersampling and transfer.
+/// Bake one unit cell of a texture, a lone leaf or a whole tree.
 pub fn bake_node(node: &TexNode, px: u32, color: bool) -> Image {
     bake_with(px, color, |x, y| sample_node(node, x, y))
 }
 
-/// [`bake_mr`] for two trees: G is the roughness and B the metallic, each the
-/// luminance `L` of its tree's triple. A channel with no tree writes 1.0.
+/// The packed metallic-roughness cell of two textures: G is the roughness and
+/// B the metallic, each the luminance `L` of its tree's triple. A channel with no tree writes 1.0.
 pub fn bake_mr_nodes(rough: Option<&TexNode>, metal: Option<&TexNode>, px: u32) -> Image {
     let r = rough.map(|n| move |x: f64, y: f64| sample_node(n, x, y));
     let m = metal.map(|n| move |x: f64, y: f64| sample_node(n, x, y));
@@ -1802,12 +1895,7 @@ fn tile_sample(x: f64, y: f64) -> Sample {
     }
 }
 
-/// The tile of a procedural leaf: [`bake`] with row `j` at `v = 1 − (j + ½)/px`.
-pub fn bake_tile(spec: &TexSpec, px: u32, color: bool) -> Image {
-    bake_with(px, color, |x, y| sample(spec, x, 1.0 - y))
-}
-
-/// The tile of a tree: [`bake_node`] with each procedural leaf at
+/// The tile of a texture: [`bake_node`] with each procedural leaf at
 /// `v = 1 − (j + ½)/px` and each image leaf at its own row.
 pub fn bake_node_tile(node: &TexNode, px: u32, color: bool) -> Image {
     bake_with(px, color, |x, y| sample_node_at(node, &tile_sample(x, y)))
@@ -1820,14 +1908,20 @@ pub fn bake_mr_nodes_tile(rough: Option<&TexNode>, metal: Option<&TexNode>, px: 
     bake_mr_with(r, m, px)
 }
 
-/// The normal-map tile of a procedural height leaf. The height `h(u, v)` is
-/// read at `v = 1 − (j + ½)/px`, and the bitangent is `+v`, up the image, as a
-/// glTF importer builds it. `unit_m` is the length in metres of one unit of
+/// The normal-map tile of a height texture. The height `h(u, v)` is read at
+/// `v = 1 − (j + ½)/px`, and the bitangent is `+v`, up the image, as a glTF importer builds it. `unit_m` is the length in metres of one unit of
 /// the tile coordinate, so the slope is per metre ([`BUMP_RELIEF_M`]).
-pub fn bake_normal_tile(spec: &TexSpec, px: u32, unit_m: f64) -> Image {
+pub fn bake_normal_tile(node: &TexNode, px: u32, unit_m: f64) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     let eps = 0.5 / px as f64;
-    let height = |u: f64, v: f64| luminance(sample(spec, u, v));
+    let height = |u: f64, v: f64| {
+        let s = Sample {
+            uv: [u, 1.0 - v],
+            puv: [u, v],
+            solid: None,
+        };
+        luminance(sample_node_at(node, &s))
+    };
     for j in 0..px {
         for i in 0..px {
             let u = (i as f64 + 0.5) / px as f64;
@@ -1866,15 +1960,15 @@ pub fn normal_rgb(slope_u: f64, slope_v: f64) -> [u8; 3] {
     [-slope_u / length, -slope_v / length, 1.0 / length].map(|value| linear8(value * 0.5 + 0.5))
 }
 
-/// Convert an authored procedural height field to a glTF tangent-space normal
-/// texture. The height is the [`luminance`] of the pattern, and the gradient is
+/// Convert a height texture to a glTF tangent-space normal texture. The height
+/// is the [`luminance`] of the texture, and the gradient is
 /// a central difference per UV unit of `unit_m` metres, so the result does not
 /// depend on `px`. Row 0 is `v = 0`, so `v` runs DOWN the image, and glTF's green
 /// axis points up it: the slope along the bitangent is `-dh/dv`.
-pub fn bake_normal(spec: &TexSpec, px: u32, unit_m: f64) -> Image {
+pub fn bake_normal(node: &TexNode, px: u32, unit_m: f64) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     let eps = 0.5 / px as f64;
-    let height = |u: f64, v: f64| luminance(sample(spec, u, v));
+    let height = |u: f64, v: f64| luminance(sample_node(node, u, v));
     for y in 0..px {
         for x in 0..px {
             let u = (x as f64 + 0.5) / px as f64;
@@ -2101,7 +2195,7 @@ mod tests {
         s.base = [0.5; 3];
         s.accent = [0.5; 3];
         s.two_tone = true;
-        let map = super::bake_normal(&s, 8, 1.0);
+        let map = super::bake_normal(&s.clone().into(), 8, 1.0);
         assert_eq!(&map.rgb[0..3], &[128, 128, 255]);
     }
 
@@ -2181,13 +2275,13 @@ mod tests {
         // rises faster per metre, so its slope is larger.
         let s = spec("gradient", 1.0);
         let at = |unit_m: f64| {
-            let m = bake_normal(&s, 64, unit_m);
+            let m = bake_normal(&s.clone().into(), 64, unit_m);
             let i = (32 * 64 + 16) * 3;
             (i32::from(m.rgb[i]) - 128).abs()
         };
         let (big, small) = (at(0.05), at(0.005));
         assert!(small > 5 * big.max(1), "{small} vs {big}");
-        let flat = bake_normal(&s, 64, 1.0);
+        let flat = bake_normal(&s.clone().into(), 64, 1.0);
         assert!((i32::from(flat.rgb[(32 * 64 + 16) * 3]) - 128).abs() <= 1);
     }
 
@@ -2270,7 +2364,7 @@ mod tests {
         // ramp's ends, every resolution must encode the same normal.
         let s = spec("gradient", 1.0);
         let centre = |px: u32| {
-            let map = super::bake_normal(&s, px, 0.01);
+            let map = super::bake_normal(&s.clone().into(), px, 0.01);
             let i = ((px / 2) * px + px / 4) as usize * 3;
             [map.rgb[i], map.rgb[i + 1], map.rgb[i + 2]]
         };
@@ -2592,7 +2686,7 @@ mod tests {
 
     #[test]
     fn a_bake_round_trips_through_the_png_encoder() {
-        let img = bake(&spec("checker", 4.0), 32, true);
+        let img = bake_node(&spec("checker", 4.0).into(), 32, true);
         assert_eq!(img.rgb.len(), 32 * 32 * 3);
         let png = img.png();
         assert_eq!(&png[..4], &[0x89, b'P', b'N', b'G']);
@@ -2654,6 +2748,27 @@ mod tests {
         (frame.max_v - v) / (frame.max_v - frame.min_v)
     }
 
+    /// The alpha of a decal picture cuts the mask, and a transparent texel gives no fringe
+    /// of its own colour. Outside the footprint the host shows.
+    #[test]
+    fn the_alpha_of_a_decal_picture_cuts_it() {
+        let rgba = [0, 255, 0, 0, 255, 0, 0, 255].to_vec();
+        let mut im = DecalImage {
+            w: 2,
+            h: 1,
+            rgba,
+            decode: Decode::Srgb,
+            nearest: false,
+            flip: false,
+        };
+        assert_eq!(im.at(-0.9, 0.0), ([0.0; 3], 0.0));
+        assert_eq!(im.at(0.9, 0.0), ([1.0, 0.0, 0.0], 1.0));
+        assert_eq!(im.at(0.0, 0.0), ([1.0, 0.0, 0.0], 0.5));
+        assert_eq!(im.at(1.1, 0.0).1, 0.0);
+        im.flip = true;
+        assert_eq!(im.at(-0.9, 0.0).1, 1.0);
+    }
+
     /// `gallery/decal_placard`'s ring: a big HAZARD disc, then a smaller STEEL
     /// disc painted back over its centre, both marks at the SAME anchor (the
     /// author places `ring_o` and `ring_i` at the same `@ (22%, 42%)`, so both
@@ -2685,6 +2800,7 @@ mod tests {
             tv,
             color: hazard,
             pattern: None,
+            image: None,
         };
         let inner = DecalLayer {
             is_disc: true,
@@ -2695,6 +2811,7 @@ mod tests {
             tv,
             color: steel,
             pattern: None,
+            image: None,
         };
         let margin = 1.25;
         let layers = [outer, inner];
@@ -2759,6 +2876,7 @@ mod tests {
             tv,
             color: red,
             pattern: None,
+            image: None,
         };
         let far = DecalLayer {
             is_disc: true,
@@ -2769,6 +2887,7 @@ mod tests {
             tv,
             color: dark,
             pattern: None,
+            image: None,
         };
         let margin = 1.25;
         let layers = [near, far];
@@ -2865,9 +2984,9 @@ mod tree_tests {
                 )
             )
         );
-        assert!(leaf.has_pattern_leaf());
+        assert!(leaf.reads(true).space && leaf.reads(false).chart);
         let img = build(&image_leaf("srgb", "nearest"));
-        assert!(!img.has_pattern_leaf());
+        assert!(!img.reads(true).space && img.reads(true).chart);
     }
 
     fn image_leaf(decode: &str, filter: &str) -> Value {
@@ -3372,25 +3491,6 @@ mod tree_tests {
             deep = mix_of(json!(0), json!(1), deep);
         }
         assert!(node_from_value(&deep, None).unwrap_err().contains("deeper"));
-    }
-
-    #[test]
-    fn baking_a_leaf_tree_is_byte_identical_to_the_spec_bake() {
-        let leaf = json!({"$": "TextureDef", "pattern": "wave", "scale": 6.0,
-                          "colours": [[0.9, 0.2, 0.1], [0.1, 0.3, 0.8]]});
-        let spec = region_spec_from_def(&leaf, true).unwrap();
-        let node = build(&leaf);
-        for color in [true, false] {
-            assert_eq!(bake(&spec, 64, color).rgb, bake_node(&node, 64, color).rgb);
-        }
-        assert_eq!(
-            bake_mr(Some(&spec), None, 32).rgb,
-            bake_mr_nodes(Some(&node), None, 32).rgb
-        );
-        assert_eq!(
-            bake_mr(None, Some(&spec), 32).rgb,
-            bake_mr_nodes(None, Some(&node), 32).rgb
-        );
     }
 
     #[test]

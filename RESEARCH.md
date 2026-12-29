@@ -1105,9 +1105,17 @@ order-independent (hoist into `let x: String = …`). Raster only.
 ### A failed image import renders MAGENTA/black missing-texture, not a silent flat colour
 
 EEVEE-only (Workbench flat still shows the base colour). Intentional — a broken
-texture path is loud. The GLB export also reports `W-TEX-IMAGE` with the path (AF-142).
+texture path is loud. `aitna export glb` stops at such an image, and `--force` writes the
+marker (DECISIONS, "An export stops at an image that does not load").
 `bpy.data.images.load` does NOT refuse a file that is not an image: it returns a
 datablock of size (0, 0), so `_load_image` reads the size.
+
+Two decoders read an image in the Rust export. The `image` crate judges a plain image, and
+`png.rs` reads the texels for a composed texture. `png.rs` refused a depth under 8, an
+interlaced file and a side over 4096. The marker that stands for a refused image is a
+PATTERN, so the slot became a SOLID bake (`solid_trees`), and that path dropped the message
+(AF-222). `png.rs` now reads each form of PNG, and a channel with a message never takes the
+solid path. Test a new image form against both decoders (`tests/png_forms.rs`).
 
 ### `scale:` vs `pitch:` and the noise-scale silent no-op
 
@@ -4333,6 +4341,31 @@ new vector agreed with the Rust vector to six digits, and Rust had never seen th
 fix. A name of the enclosing scope is evaluated outside the chain of calls, or its
 identity would depend on who reads it first.
 
+## Equal nodes of two operands shared one face identity
+
+Found 2026-12-28 on the hexapod (AF-110), fixed 2026-12-29. The IR wire has no source spans, so the
+Rust identity of a face is a hash of the STRUCTURE of its node. A `finish … region` target is matched
+by structure too, but the set of its ids holds each node BELOW it. Two bevelled slabs of different
+thickness hold the same `quad`, so `faces from` one slab also took the flat faces of the other.
+`select.rs::part_ids` now names the parent as well, for a node that occurs more than one time in the
+part. `realize_part` holds these ids for the time of one realization, by the address of the node, and
+`target_ids` reads the same ids back. Two rules follow:
+
+- Realize a part through `realize_part`, or its ids and those of `target_ids` can differ.
+- A copy of a node that the realizer makes has another address, so it gets the structural id.
+  `target_ids` holds that id too.
+
+The defect needed two operands with a shared leaf, and no GLB of the 349 programs of the corpus
+changed with the fix.
+
+## A `segment` is a tuple as a value and a `Path` as a field
+
+The reference holds a `segment` as `("segment", a, b)`, so an axis can read its ends. `geo_to_json`
+wrote that tuple as a bare array for a section or a profile, and the Rust reader has no such node
+(AF-282). `evaluator.py::_seg_path` now makes the `Path` where the segment becomes a field. In the
+other direction, Rust put an `Xf` round a moved segment, and the reference moves the two ends
+(AF-193, `eval.rs::apply_mat_place`). `segment_fields_probe` holds each field in both kernels.
+
 ## The first corner of a non-convex face can point the wrong way
 
 Found 2026-12-28. `coplanar.face_plane` took the normal of a polygon from its
@@ -6541,6 +6574,42 @@ PR #41 found the defect. It existed before #41.
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
 
+## `wasm-opt -Oz` makes the first frame slower (2026-12-29)
+
+`build-wasm.sh` ran `wasm-opt -Oz`. The module without `wasm-opt` is faster, and `-O1` is
+as fast as that one and smaller than both.
+
+Chromium (Playwright, headless, a 4-core container), a new browser and worker for each run,
+random order, median of 7 runs. The first frame is `BuildSession` plus `realize_rest`, in
+milliseconds. A second copy of the `-Oz` and the `-O1` build is the control: two copies
+differ by at most 3.5 %. Tree `6dbadc68`, rustc 1.98.0, binaryen 134.
+
+| Model | `-Oz` | `-O1` | no `wasm-opt` |
+|---|---|---|---|
+| `planetary_gearbox` | 1017 | 743 | 739 |
+| `hexapod` | 1422 | 1171 | 1202 |
+| `solar_concentrator` | 815 | 619 | 586 |
+| `sensor_tower` | 2071 | 1831 | 1771 |
+| `faceted_gem` | 76 | 49 | 47 |
+| brotli, bytes | 1,577,873 | 1,538,766 | 1,606,106 |
+
+- **One pass is the cause: `inlining-optimizing`.** `-Oz --skip-pass=inlining-optimizing`
+  has the times of `-O1`, and its brotli size is 1.7 % below `-Oz` (binaryen 133, tree
+  `9336a486`). `-O2` runs the pass too, and it is as slow as `-Oz`.
+- **Only the cold run is slower.** A later edit on the same worker takes the same time in
+  each build. The likely cause is that V8 needs longer to optimize the larger functions.
+  This is NOT VERIFIED: nobody profiled the tiers of V8.
+- **The output does not change.** The GLB and the review of the first frame and of the full
+  build are equal byte for byte in both builds, on the 14 IDE examples.
+- **Firefox and Safari are not measured.**
+- **CI and the deployment did not run `wasm-opt` before this entry.** `ide-ci.yml` did not
+  install binaryen, and `deploy-ide.yml` installed the Ubuntu 24.04 package, version 108,
+  which the script refuses. So the deployed IDE had the module without `wasm-opt`: it had
+  the fast first frame, and 67 KB more to download than `-O1`. The slow `-Oz` module was on
+  local machines only. Both workflows now install binaryen 134, and with `CI=true` the
+  script and the size check fail when they cannot run.
+- **Without `coalesce-locals`, `wasm-opt -Oz` did not end in 60 seconds** on this module.
+
 ## The `opt-level` of the wasm profile (2026-10-24)
 
 Three results of the wasm profile benchmark (live-edit plan §2.4) are not
@@ -7194,3 +7263,95 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
+
+## The stack of the evaluator (2026-12-29)
+
+`Env::eval` recurses through each `let`, `fn` and expression, and a stack overflow ends the
+process. Two things stop it (AF-118):
+
+- `eval::nested` counts the definitions, as the reference does (`vocab.MAX_NESTED`, 256). The
+  deepest corpus program (`iris_hatch`) has 40 open calls of `eval` in all.
+- `eval::stack_level` refuses when the stack is near its end. The count alone is not enough: one
+  definition can hold 64 brackets, and one call of `eval` takes up to 13 KB in a release build.
+  A new walk that goes through the bodies of the `fn`s must call it too. The facts of the `fn`
+  memo did not, and a chain of 5000 `fn`s ended the browser there.
+
+**A wasm module has TWO stacks.** The module owns one (`-zstack-size`, 16 MiB), and its addresses
+show how much is left. The engine owns the other, about 1 MB in a worker, and nothing shows it.
+A chain of small calls ends the second one first, so `stack_level` also counts the open calls in
+wasm: 600 at most. Measure this limit in a real browser. Node held 1000 calls, and Chromium
+stopped at 750. A `RangeError` there leaves the module in a state that no later call can trust,
+so the IDE then starts a new worker (`core-worker.js`, `dead`).
+
+The CLI runs its command on a thread with 256 MiB, because a main thread has 8.
+
+## A pattern in a shader has no mipmap (2026-12-29)
+
+A baked raster has mipmaps, so a pattern that is finer than a pixel shows its mean. A shader takes
+one sample for each pixel, and a fine pattern then sparkles when the camera moves. `pattern.glsl`
+gives each kernel the width of the pixel in cells, and the kernel drops what the pixel cannot hold.
+Four points are easy to miss:
+
+- `smoothstep(t, lo, hi)` and `clamp` are not linear, so the value at the mean of `t` is not the mean
+  of the values. A mask with 30 % rust becomes 0 % from far. `shader.rs` gives each such node its own mean.
+- The mean of each mask is not enough. The livery of `night_runner` cuts one field at two values, and
+  a cyan lies between them on almost no area. A blur of each mask gives both one half at the edge of a
+  dot, so each dot got a cyan rim that the design does not have. The kernel gate was green, because it
+  tests a point and not a pixel. The shader now takes the mean of the whole tree over eight taps, and
+  "a pixel shows the mean of the pattern inside it" tests that.
+- A normal is not linear either. The shader takes the mean of four normals in the pixel. With one
+  normal, the ridges of `pattern_coupons` were black with white points.
+- The GLB viewport is not the truth here. A render at 4× the pixels shows that the bright bands on
+  those ridges are an alias of the mipmaps. Compare both viewports with such a render, not with each other.
+
+## A comparison of two viewports can compare the panels (2026-12-29)
+
+The first run of `viewport-compare.mjs` gave a mean difference of 0.09 of 255 for each asset. The
+camera of an imported design was still far away, and the panels of the IDE lay over the canvas, so
+the model filled a few pixels. The tool now fits the camera, hides the panels and counts the pixels that the
+model covers. The browser test asks for a minimum of those pixels, and for a large difference with an empty view.
+
+## A point inside a straight edge has a corner of rounding noise, and a mitre divides by it (2026-12-29)
+
+A plane that cuts a curved solid crosses facets, and it leaves a point in the middle of a straight edge of a
+facet. The two directions at that point are opposite, up to the rounding of the kernel.
+`bevel.rs::corner_points` moves a corner by `(â + b̂)·w / s`: both the sum and the sine `s` are then
+rounding, and their ratio has any size and any direction. `bevel(sphere(1) ∩ box((-0.2, -2, 0.3), (0.2, 0,
+0.9)), radius: 0.01)` got a spike of 34 mm, and a lofted block one of 0.6 m. No review code saw it. A corner
+whose sine is below `STRAIGHT` (1e-3) takes the straight inset. `bevel_cuts.rs` holds the law: a cut at the
+edges of a convex solid stays inside the solid.
+
+## The depth at rest does not find a vehicle that leans the wrong way, and the angle that fits does (2026-12-29)
+
+The pace car of the speedway had the wrong sign on its lean joint, and no rule fired (AF-240).
+`W-CLASH` subtracts the depth at rest, and `W-OVERLAP` asks unrelated parts only. The first idea was
+a rule for the depth at rest of a jointed part against a part that is not in its joint chain.
+
+**Measured at the `animation` tier over 354 programs:** 69 of them hold such a jointed pair, 271
+pairs in total. Nearly all are joins that the author made: a pin in a bore, a wheel on its axle, a
+carriage round its tube. Neither the depth, the joint kind nor the place in the joint tree separates them from the car.
+
+**What separates them is the correction.** Turn the load of the rail about its direction of motion,
+and note the angles at which it fits. A join fits at no angle. A part that strikes something with one
+side is free over a wide range. A load that must stand flat fits in ONE narrow interval. `W-LEAN`
+asks for that interval, and its middle is the angle to write in the message: -10° on the straight and
+-44° in the turn, two times the bank of 5° and of 22°.
+
+Three traps, each measured on the speedway:
+
+- **One wheel is not a car.** A single part comes free at any turn that lifts it. The rule turns the
+  whole load of the joint.
+- **One strip is not a road.** The road has a part for each lane. Against one lane the car rolls away
+  on the other side, so all the parts together must close the interval.
+- **A cleat that crosses the end of a side rail has a narrow interval too** (`conveyor_tee`). There
+  the motion makes the depth, and `W-CLASH` has the pair, so the rule leaves it.
+
+`thicken(-0.2)` in the small form of AF-240 grows UP from the road and buries the car at each lean.
+The fixtures use `thicken(0.2)`.
+
+## A GLB has more vertices than the mesh, and a check that pairs them gives NaN (2026-12-29)
+
+`build_glb` writes a vertex once for each different shading normal at it. A sharp cube has 24 vertices in the
+GLB and 8 in the mesh. `ide/test/wasm-smoke.mjs` compared vertex `i` with vertex `i`, read past the end of the
+shorter list, and reported `worst NaN` on each asset. The GLB was correct. Nobody saw it, because no CI job ran
+the script. It now compares each TRIANGLE, corner by corner, and `ide-ci.yml` runs it.
