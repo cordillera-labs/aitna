@@ -6457,6 +6457,19 @@ and a very small `k` goes to it.
 
 ---
 
+## AF-245 — a cut moves a `scale:` pattern on the part that stays
+
+**Kind:** surprising, by the letter of the spec · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Op-sem §3.8 reads `scale: s` as `s` repeats across the bounding box of the
+final part. So a cut at one end changes the box, and the grain moves on the other end. `pitch:` reads
+metres and does not move. The law CUT of `generative_field_laws.py` shows the two cases.
+
+**Proposed fix.** Say in the cheatsheet: use `pitch:` for a grain that must survive a cut. A box taken
+before the booleans is the other way, and it moves goldens.
+
+---
+
 ## AF-248 — `weld(…, k: r)` is accepted, and no kernel reads the `k:`
 
 **Kind:** an argument with no effect, silent, both kernels · found with AF-244 (2026-12-29)
