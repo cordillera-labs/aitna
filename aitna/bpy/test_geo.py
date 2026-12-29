@@ -5207,7 +5207,7 @@ t = shape {
 """)
         o = b.get("ball")
         skip = next((s for s in EV.EVAL_SKIPS if s[1].startswith("emboss")), None)
-        if not (o is not None and skip is not None and "METRIC" in skip[2]):
+        if not (o is not None and skip is not None and "a mark lies on a flat face" in skip[2]):
             fails.append(f"sphere-gate: ball={o is not None} skip={skip}")
     except Exception as exc:
         fails.append(f"sphere-gate raised {type(exc).__name__}: {exc}")
