@@ -52,8 +52,7 @@ With the bundle of 00f1333, the first frame in the browser editor came after 28.
 software graphics. The worker timeout is 30 s, so a slower computer can fail to open the asset. Each
 of the 14 sections has its own crowd: 5,328 of the 5,400 people are different, and no section has two
 equal ones. That costs 3.4 s of export time against three kinds of section, and it rules out a shared
-mesh for a section. A shared body or head stays possible. Shared meshes come first; the timeout stays. The `W-LOFT-CROSS` on the fence cables is a false
-report (AF-280).
+mesh for a section. A shared body or head stays possible. Shared meshes come first; the timeout stays.
 
 ## 2026-12-29 — the generative tester builds in Rust (branch `feat/generative-rust-lane`)
 

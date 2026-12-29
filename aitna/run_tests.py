@@ -8107,6 +8107,19 @@ t = shape {
     else:
         nfail += 1
         fails.append(("PROFILE house/art expansion", f"house={hc} art={ac}"))
+    # the CLI refuses an option that it does not know (AF-258)
+    import contextlib
+    import io
+    from . import cli
+    for args, text in [(["--jsn", "x.aitna"], "unknown option --jsn; did you mean --json?"),
+                       (["--params", "x.aitna"], "unknown option --params; the options are --library")]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = cli.main(args)
+        ok = code == 2 and text in err.getvalue()
+        npass, nfail = npass + ok, nfail + (not ok)
+        if not ok:
+            fails.append((f"aitna.cli {args}", f"{code} {err.getvalue()}"))
     for expr, word in _SIGN_WORDS:
         got = [(d.code, d.msg) for d in check_text(_CALLED.format(expr), word).errors]
         ok = got == [("E-PARSE", sign_word_msg(word))]
