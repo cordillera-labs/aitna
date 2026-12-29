@@ -167,6 +167,10 @@ jobs:
         with:
           name: aitna-debian-package
           path: dist
+      # The notes of the exact commit that this run publishes.
+      - uses: actions/checkout@v4
+        with:
+          path: source
       - name: Publish or refresh this commit's immutable version
         id: release
         env:
@@ -181,10 +185,21 @@ jobs:
             gh release upload "$AITNA_TAG" dist/*.deb dist/*.sha256 --clobber
             gh release edit "$AITNA_TAG" --latest
           else
+            # A new commit needs a new version number: a second commit with the
+            # number of a published release stops here.
+            number="${AITNA_VERSION%%+*}"
+            used="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name' \
+              | grep -F "cli-v$number+" || true)"
+            test -z "$used" || {
+              echo "Version $number is published as $used. Increase the version in rust/aitna-cli/Cargo.toml." >&2
+              exit 1
+            }
+            notes="source/packaging/release-notes/$number.md"
+            test -s "$notes" || { echo "Write the release notes in packaging/release-notes/$number.md" >&2; exit 1; }
             gh release create "$AITNA_TAG" dist/*.deb dist/*.sha256 \
               --target "$GITHUB_SHA" \
-              --title "Aitna CLI $AITNA_VERSION" \
-              --notes "Native Linux amd64 CLI from releases/latest at $GITHUB_SHA. Install the .deb with apt; run aitna export glb SOURCE.aitna -o OUTPUT.glb. The browser WASM build is independent." \
+              --title "Aitna CLI $number" \
+              --notes-file "$notes" \
               --latest
           fi
 
