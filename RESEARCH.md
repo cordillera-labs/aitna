@@ -7265,3 +7265,6 @@ Two facts about the raster go with it:
   and coarse ones across hold it in 4096 × 1024 (`atlas::layout_texel`).
 - Waves whose pitches are in a simple ratio repeat on a part. A growth of 1.37 from one pitch to the
   next does not.
+- One raster covers every part that uses a material. The steel parts of `planetary_gearbox` ask for
+  0.2 mm with `--texel-size`, and they hold 0.76 mm at 4096 px. The export prints a warning. A raster
+  for each part would hold more, and it is not built.
