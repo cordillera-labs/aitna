@@ -3057,8 +3057,6 @@ the corner is then chipped by about one step.
 
 **Exit:** refine the hidden lattice only in the cells near such a slot, or compute the line where the grown
 surfaces meet and measure the distance to it. A half step everywhere costs four times the triangles.
-<<<<<<< HEAD
-=======
 
 ## The contact tolerance grows with the scene, and `I-LOOSE` stops at 600 pieces (2026-12-29)
 
@@ -3085,4 +3083,3 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
->>>>>>> origin/main
