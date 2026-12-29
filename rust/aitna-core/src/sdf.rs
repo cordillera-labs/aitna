@@ -32,10 +32,28 @@
 //! * the gradient is `Σ w_i ∇d_i`, so `|∇B| ≤ 1`. [`extract`] skips empty space
 //!   with this bound.
 //!
+//! # Nested blends
+//!
+//! Let `G(u) = ½(1 − Σ u_i²)` for weights `u` with the sum 1, so that
+//! `B_k = min Σ w_i d_i − k·G(w)`. For the tree `smoothmin(smoothmin(a, b, k: k₁), c, k: k₂)`
+//! let `v = w_a + w_b` and `m = min(k₁, k₂)`:
+//!
+//! ```text
+//! B = min over w ∈ Δ of  Σ w_i d_i − m·G(w_a, w_b, w_c)
+//!                        − (k₁ − m)·v·G(w_a/v, w_b/v) − (k₂ − m)·G(v, w_c)
+//! ```
+//!
+//! The reach that both calls share blends all the pieces as one. Only the rest of the
+//! greater reach belongs to its own call. In a deeper tree each step between two sorted
+//! reaches has one term for each group of calls that reach so far ([`Tree::groups`]). Each
+//! term is convex, so the form is continuous in each `k`, it has no crease, and the laws of
+//! the blend hold ([`blend_tree`]). The outer blend cannot read the VALUE of the inner one:
+//! the form would then jump where two reaches become equal.
+//!
 //! # Nested operators
 //!
 //! * A `smoothmin` directly inside a `smoothmin` of the same `k` adds its pieces to
-//!   the outer blend. With another `k` it gives its value to the outer blend.
+//!   the outer blend. "Nested blends" has the rule for another `k`.
 //! * A union without a fillet gives the least of its pieces.
 //! * `offset` and `weld(…, fillet:)` are operations on sets of points, so they need
 //!   a true distance. [`Soft::distance`] makes one where the operand has none.
@@ -564,6 +582,190 @@ pub fn blend(v: &mut [Jet], k: f64) -> Jet {
     (least + (val - 0.5 * k * (1.0 - sq)), g)
 }
 
+/// A tree of pieces, for a nested blend: a leaf holds the index of its piece, and a node
+/// holds its reach.
+#[derive(Clone, Debug)]
+pub enum Tree {
+    Leaf(usize),
+    Node(f64, Vec<Tree>),
+}
+
+impl Tree {
+    fn pieces(&self, out: &mut Vec<usize>) {
+        match self {
+            Tree::Leaf(i) => out.push(*i),
+            Tree::Node(_, c) => c.iter().for_each(|c| c.pieces(out)),
+        }
+    }
+    /// Keep the pieces with a new index in `at`. A node with one member is that member.
+    fn keep(&self, at: &[Option<usize>]) -> Option<Tree> {
+        match self {
+            Tree::Leaf(i) => at[*i].map(Tree::Leaf),
+            Tree::Node(k, c) => {
+                let mut c: Vec<Tree> = c.iter().filter_map(|c| c.keep(at)).collect();
+                if c.len() > 1 { Some(Tree::Node(*k, c)) } else { c.pop() }
+            }
+        }
+    }
+    fn reaches(&self, out: &mut Vec<f64>) {
+        if let Tree::Node(k, c) = self {
+            out.push(*k);
+            c.iter().for_each(|c| c.reaches(out));
+        }
+    }
+    /// The groups at the level `t`, each as the pieces of its members. A node is on if its
+    /// reach is at least `t`, and nodes that are on and touch are one group.
+    fn groups(&self, t: f64, out: &mut Vec<Vec<Vec<usize>>>) {
+        let Tree::Node(k, c) = self else { return };
+        if *k >= t {
+            let mut own = vec![];
+            c.iter().for_each(|c| c.members(t, &mut own, out));
+            out.push(own);
+        } else {
+            c.iter().for_each(|c| c.groups(t, out));
+        }
+    }
+    fn members(&self, t: f64, own: &mut Vec<Vec<usize>>, out: &mut Vec<Vec<Vec<usize>>>) {
+        match self {
+            Tree::Node(k, c) if *k >= t => c.iter().for_each(|c| c.members(t, own, out)),
+            _ => {
+                let mut p = vec![];
+                self.pieces(&mut p);
+                own.push(p);
+                self.groups(t, out);
+            }
+        }
+    }
+}
+
+/// The blend of a tree of pieces with the values `v` (the module docs, "Nested blends").
+/// One reach has the closed form of [`blend`]. Else the sum is convex, and Newton with a
+/// barrier that falls to `1e-8` of the greatest reach finds the one minimum.
+pub fn blend_tree(t: &Tree, v: &[Jet]) -> Jet {
+    let least = v.iter().fold(f64::INFINITY, |a, j| a.min(j.0));
+    let mut ks = vec![];
+    t.reaches(&mut ks);
+    let top = ks.iter().fold(0.0, |a: f64, k| a.max(*k));
+    // a piece out of the greatest reach has no weight
+    let mut near: Vec<Jet> = vec![];
+    let at: Vec<Option<usize>> = v
+        .iter()
+        .map(|j| {
+            (j.0 < least + top).then(|| {
+                near.push(*j);
+                near.len() - 1
+            })
+        })
+        .collect();
+    let Some(t) = t.keep(&at) else { return (f64::INFINITY, [0.0; 3]) };
+    ks.clear();
+    t.reaches(&mut ks);
+    ks.sort_unstable_by(f64::total_cmp);
+    ks.dedup();
+    if ks.len() <= 1 {
+        return if ks.is_empty() { near[0] } else { blend(&mut near, ks[0]) };
+    }
+    let n = near.len();
+    let mut last = 0.0;
+    let mut groups: Vec<Group> = vec![];
+    for k in &ks {
+        let mut g = vec![];
+        t.groups(*k, &mut g);
+        groups.extend(g.into_iter().map(|g| ((*k - last) / top, g)));
+        last = *k;
+    }
+    let d: Vec<f64> = near.iter().map(|j| (j.0 - least) / top).collect();
+    let mut w = vec![1.0 / n as f64; n];
+    let (mut g, mut h) = (vec![0.0; n], vec![0.0; n * n]);
+    let mut mu = 0.1;
+    while mu > 1e-8 {
+        for _ in 0..30 {
+            tree_terms(&groups, &d, &w, &mut g, &mut h);
+            for i in 0..n {
+                g[i] -= mu / w[i];
+                h[i * n + i] += mu / (w[i] * w[i]);
+            }
+            let p = newton_step(&mut h, &g, n);
+            // stay inside: no weight reaches 0
+            let mut a = 1.0f64;
+            let mut fall = 0.0;
+            for i in 0..n {
+                if p[i] < 0.0 {
+                    a = a.min(-0.95 * w[i] / p[i]);
+                }
+                fall -= p[i] * g[i];
+            }
+            for i in 0..n {
+                w[i] += a * p[i];
+            }
+            if a == 1.0 && fall < 0.05 * mu {
+                break;
+            }
+        }
+        mu *= 0.05;
+    }
+    let value = tree_terms(&groups, &d, &w, &mut g, &mut h);
+    let grad = near.iter().zip(&w).fold([0.0; 3], |g, (j, w)| add(g, mul(j.1, *w)));
+    (least + (value * top).min(0.0), grad)
+}
+
+/// A group at one level: the step of the reach, and the pieces of each member.
+type Group = (f64, Vec<Vec<usize>>);
+
+/// The sum that [`blend_tree`] makes least, its gradient `g` and its second derivatives `h`.
+fn tree_terms(groups: &[Group], d: &[f64], w: &[f64], g: &mut [f64], h: &mut [f64]) -> f64 {
+    let n = d.len();
+    g.copy_from_slice(d);
+    h.fill(0.0);
+    let mut f: f64 = d.iter().zip(w).map(|(a, b)| a * b).sum();
+    for (step, group) in groups {
+        let s: Vec<f64> = group.iter().map(|m| m.iter().map(|i| w[*i]).sum()).collect();
+        let vol: f64 = s.iter().sum();
+        let sq: f64 = s.iter().map(|x| x * x).sum();
+        f += 0.5 * step * (sq / vol - vol);
+        for (i, (a, x)) in group.iter().zip(&s).enumerate() {
+            for p in a {
+                g[*p] += step * (x / vol - 0.5 * sq / (vol * vol) - 0.5);
+                for (j, (b, y)) in group.iter().zip(&s).enumerate() {
+                    let same = if i == j { 1.0 / vol } else { 0.0 };
+                    let c = step * (same - (x + y) / (vol * vol) + sq / (vol * vol * vol));
+                    for q in b {
+                        h[p * n + q] += c;
+                    }
+                }
+            }
+        }
+    }
+    f
+}
+
+/// `p` with `H p + λ·1 = −g` and `Σ p = 0`, for a positive definite `h`.
+fn newton_step(h: &mut [f64], g: &[f64], n: usize) -> Vec<f64> {
+    let mut a: Vec<f64> = g.iter().map(|x| -x).collect();
+    let mut b = vec![1.0; n];
+    for c in 0..n {
+        for r in c + 1..n {
+            let f = h[r * n + c] / h[c * n + c];
+            for k in c..n {
+                h[r * n + k] -= f * h[c * n + k];
+            }
+            a[r] -= f * a[c];
+            b[r] -= f * b[c];
+        }
+    }
+    for c in (0..n).rev() {
+        for x in [&mut a, &mut b] {
+            let mut y = x[c];
+            for k in c + 1..n {
+                y -= h[c * n + k] * x[k];
+            }
+            x[c] = y / h[c * n + c];
+        }
+    }
+    let l = a.iter().sum::<f64>() / b.iter().sum::<f64>();
+    a.iter().zip(&b).map(|(a, b)| a - l * b).collect()
+}
+
 impl Child {
     pub fn new(f: Soft) -> Child {
         let b = f.bounds();
@@ -614,6 +816,11 @@ impl Soft {
                 }
                 best
             }
+            Soft::Blend(c, _) if c.iter().any(|c| matches!(c.f, Soft::Blend(..))) => {
+                let (mut v, mut least) = (vec![], f64::INFINITY);
+                let t = self.leaves(p, self.reach(), &mut least, &mut v);
+                blend_tree(&t, &v)
+            }
             Soft::Blend(c, k) => {
                 let mut near = Vec::with_capacity(c.len());
                 let mut least = f64::INFINITY;
@@ -638,6 +845,33 @@ impl Soft {
                 let b = t.eval(p);
                 if a.0 <= b.0 + r { a } else { (b.0 + r, b.1) }
             }
+        }
+    }
+
+    /// The pieces of nested blends at `p`, with the tree of their reaches.
+    fn leaves(&self, p: Vec3, top: f64, least: &mut f64, v: &mut Vec<Jet>) -> Tree {
+        let Soft::Blend(c, k) = self else {
+            let j = self.eval(p);
+            *least = least.min(j.0);
+            v.push(j);
+            return Tree::Leaf(v.len() - 1);
+        };
+        let mut out = vec![];
+        for c in c {
+            let (cut, far) = (*least + top, c.b.dist_sq(p));
+            if far > 0.0 && (cut <= 0.0 || far >= cut * cut) {
+                continue;
+            }
+            out.push(c.f.leaves(p, top, least, v));
+        }
+        Tree::Node(*k, out)
+    }
+
+    /// The greatest reach of the nested blends.
+    fn reach(&self) -> f64 {
+        match self {
+            Soft::Blend(c, k) => c.iter().fold(*k, |a, c| a.max(c.f.reach())),
+            _ => 0.0,
         }
     }
 
@@ -1209,6 +1443,66 @@ mod tests {
         for (e, n) in &edges {
             assert_eq!(edges.get(&(e.1, e.0)), Some(n), "open edge {e:?}");
         }
+    }
+
+    fn random_tree(r: &mut Rng, depth: usize, n: &mut usize, ks: &[f64]) -> Tree {
+        if depth == 0 {
+            *n += 1;
+            return Tree::Leaf(*n - 1);
+        }
+        let deep = r.next(0., 2.) as usize;
+        let c = (0..2).map(|i| {
+            let d = if i == deep { depth - 1 } else { (r.next(0., 2.) as usize).min(depth - 1) };
+            random_tree(r, d, n, ks)
+        });
+        let c = c.collect();
+        Tree::Node(ks[r.next(0., ks.len() as f64) as usize], c)
+    }
+
+    /// Trees of depth 2 to 6: `B ≤ min`, the order of solids, the slope, a shift of all the
+    /// distances, the flat blend for one `k`, and no jump where two `k` meet.
+    #[test]
+    fn a_nested_blend_obeys_the_laws_at_each_depth() {
+        let mut r = Rng(11);
+        let mut worst = [0f64; 7];
+        for i in 0..3000 {
+            let depth = 2 + i % 5;
+            let ks: Vec<f64> = (0..4).map(|_| r.next(0.05, 1.0)).collect();
+            let mut n = 0;
+            let t = random_tree(&mut r, depth, &mut n, &ks);
+            let v: Vec<Jet> = (0..n).map(|_| (r.next(-0.3, 0.3), r.point(0.5))).collect();
+            let top = ks.iter().fold(0.0, |a: f64, k| a.max(*k));
+            let least = v.iter().fold(f64::INFINITY, |a, j| a.min(j.0));
+            let b = blend_tree(&t, &v).0;
+            let mut on = |k: usize, x: f64| worst[k] = worst[k].max(x);
+            on(0, b - least);
+            on(1, least - 0.5 * top - b);
+            let (j, e) = (r.next(0., n as f64) as usize, r.next(0., 0.3));
+            let mut u = v.clone();
+            u[j].0 += e;
+            let up = blend_tree(&t, &u).0;
+            on(2, b - up);
+            on(3, up - b - e);
+            u = v.iter().map(|j| (j.0 + e, j.1)).collect();
+            on(4, (blend_tree(&t, &u).0 - b - e).abs());
+            // one reach
+            fn with(t: &Tree, f: &dyn Fn(f64) -> f64) -> Tree {
+                match t {
+                    Tree::Leaf(i) => Tree::Leaf(*i),
+                    Tree::Node(k, c) => Tree::Node(f(*k), c.iter().map(|c| with(c, f)).collect()),
+                }
+            }
+            let flat = blend(&mut v.clone(), 0.4).0;
+            // reaches that are almost equal give almost the flat blend
+            let odd = with(&t, &|k| 0.4 * (1.0 + 1e-7 * k));
+            on(5, (blend_tree(&odd, &v).0 - flat).abs());
+            // two reaches change places
+            let (lo, hi) = (with(&t, &|k| if k == ks[0] { ks[1] * (1.0 - 1e-7) } else { k }),
+                            with(&t, &|k| if k == ks[0] { ks[1] * (1.0 + 1e-7) } else { k }));
+            on(6, (blend_tree(&lo, &v).0 - blend_tree(&hi, &v).0).abs());
+        }
+        // above min, below min − k/2, the order, the slope, the shift, one reach, the jump
+        assert!(worst.iter().all(|x| *x < 1e-6), "{worst:?}");
     }
 
     #[test]

@@ -257,6 +257,118 @@ def blend(d, g, k):
     return np.where(one, least, least + val), grad
 
 
+def _keep(t, at):
+    """The tree `t` (a piece index, or `(k, members)`) with only the pieces in the dict `at`,
+    under their new index. A node with one member is that member."""
+    if not isinstance(t, tuple):
+        return at.get(t)
+    c = [x for x in (_keep(c, at) for c in t[1]) if x is not None]
+    return (t[0], c) if len(c) > 1 else c[0] if c else None
+
+
+def _reaches(t):
+    return {t[0]}.union(*map(_reaches, t[1])) if isinstance(t, tuple) else set()
+
+
+def _pieces(t):
+    return [i for c in t[1] for i in _pieces(c)] if isinstance(t, tuple) else [t]
+
+
+def _groups(t, level, out):
+    """The groups at a level, each as the pieces of its members (`sdf.rs::Tree::groups`)."""
+    def members(t, own):
+        if isinstance(t, tuple) and t[0] >= level:
+            for c in t[1]:
+                members(c, own)
+        else:
+            own.append(_pieces(t))
+            _groups(t, level, out)
+    if isinstance(t, tuple):
+        if t[0] >= level:
+            own = []
+            for c in t[1]:
+                members(c, own)
+            out.append(own)
+        else:
+            for c in t[1]:
+                _groups(c, level, out)
+
+
+def blend_tree(t, d, g):
+    """The blend of a tree of pieces: `sdf.rs::blend_tree` over `n` points. `d` is `(m, n)`."""
+    least = d.min(0)
+    near = d < least + max(_reaches(t))
+    val, grad = least.copy(), np.zeros(g.shape[1:])
+    pts = np.flatnonzero(np.isfinite(least))
+    # the points with the same pieces in reach have the same tree
+    sets, inv = np.unique(near[:, pts], axis=1, return_inverse=True)
+    for j in range(sets.shape[1]):
+        p, ids = pts[inv.ravel() == j], np.flatnonzero(sets[:, j])
+        s = _keep(t, {int(i): x for x, i in enumerate(ids)})
+        ks = sorted(_reaches(s))
+        dd, gg = d[np.ix_(ids, p)], g[np.ix_(ids, p)]
+        if not ks:
+            val[p], grad[p] = dd[0], gg[0]
+        elif len(ks) == 1:
+            val[p], grad[p] = blend(dd, gg, ks[0])
+        else:
+            top, w = max(_reaches(t)), None
+            terms = []
+            for k, last in zip(ks, [0.0] + ks):
+                own = []
+                _groups(s, k, own)
+                for o in own:
+                    m = np.zeros((len(o), len(ids)))
+                    for x, q in enumerate(o):
+                        m[x, q] = 1.0
+                    terms.append(((k - last) / top, m))
+            f, w = _least(terms, ((dd - least[p]) / top).T)
+            val[p] = least[p] + np.minimum(f * top, 0.0)
+            grad[p] = np.einsum("nm,mni->ni", w, gg)
+    return val, grad
+
+
+def _least(terms, d):
+    """Newton with a falling barrier, for the points `d` `(n, m)`: the least value and its
+    weights."""
+    n, m = d.shape
+
+    def total(w, d):
+        f, g = (w * d).sum(1), d.copy()
+        h = np.zeros((len(w), m, m))
+        for step, a in terms:
+            s = w @ a.T
+            on = a.any(0)
+            vol, sq = s.sum(1), (s * s).sum(1)
+            f = f + 0.5 * step * (sq / vol - vol)
+            x = s @ a                                       # the weight of the member of each piece
+            g += step * on * (x / vol[:, None] - (0.5 * sq / vol ** 2 + 0.5)[:, None])
+            h += step * (np.outer(on, on) * (-(x[:, :, None] + x[:, None, :])
+                                             / (vol ** 2)[:, None, None]
+                                             + (sq / vol ** 3)[:, None, None])
+                         + (a.T @ a) / vol[:, None, None])
+        return f, g, h
+    w, mu = np.full((n, m), 1.0 / m), 0.1
+    diag = np.arange(m)
+    while mu > 1e-8:
+        live = np.arange(n)
+        for _ in range(30):
+            _, g, h = total(w[live], d[live])
+            g -= mu / w[live]
+            h[:, diag, diag] += mu / w[live] ** 2
+            x = np.linalg.solve(h, np.stack([-g, np.ones_like(g)], 2))
+            p = x[:, :, 0] - x[:, :, 1] * (x[:, :, 0].sum(1) / x[:, :, 1].sum(1))[:, None]
+            # stay inside: no weight reaches 0
+            a = np.where(p < 0, -0.95 * w[live] / np.where(p < 0, p, -1.0), 1.0)
+            a = np.minimum(a.min(1), 1.0)
+            w[live] += a[:, None] * p
+            live = live[~((a == 1.0) & (-(p * g).sum(1) < 0.05 * mu))]
+            if not len(live):
+                break
+        mu *= 0.05
+    return total(w, d)[0], w
+
+
 class Union:
     """The least of the pieces: the plain union."""
     exact = False
@@ -287,18 +399,38 @@ class Blend:
         self.bounds = Bounds.join(c.bounds for c in self.c).grow(
             0.5 * k * (1.0 - 1.0 / max(1, len(self.c))))
         self.detail = min([0.18 * k] + [c.detail for c in self.c])
+        nested = [c for c in self.c if isinstance(c, Blend)]
+        self.reach = max([k] + [c.reach for c in nested])
+        self.parts = []                      # the pieces of the whole tree of blends
+        self.tree = self._tree(self.parts) if nested else None
+
+    def _tree(self, out):
+        c = []
+        for x in self.c:
+            if isinstance(x, Blend):
+                c.append(x._tree(out))
+            else:
+                out.append(x)
+                c.append(len(out) - 1)
+        return (self.k, c)
 
     def eval(self, p):
-        d = np.full((len(self.c), len(p)), np.inf)
-        g = np.zeros((len(self.c), len(p), 3))
+        if self.tree is not None:
+            return blend_tree(self.tree, *self._values(self.parts, self.reach, p))
+        return blend(*self._values(self.c, self.k, p), self.k)
+
+    @staticmethod
+    def _values(parts, reach, p):
+        d = np.full((len(parts), len(p)), np.inf)
+        g = np.zeros((len(parts), len(p), 3))
         least = np.full(len(p), np.inf)
-        for j, c in enumerate(self.c):
-            cut, out = least + self.k, c.bounds.dist_sq(p)
+        for j, c in enumerate(parts):
+            cut, out = least + reach, c.bounds.dist_sq(p)
             i = np.flatnonzero((out <= 0.0) | ((cut > 0.0) & (out < cut * cut)))
             if len(i):
                 d[j, i], g[j, i] = c.eval(p[i])
                 least[i] = np.minimum(least[i], d[j, i])
-        return blend(d, g, self.k)
+        return d, g
 
 
 class Offset:
