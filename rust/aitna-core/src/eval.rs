@@ -3858,7 +3858,15 @@ impl<'a> Env<'a> {
         match &e.kind {
             ExprKind::Pipe(l, r) => {
                 self.check_piped(l, 0)?;
-                return self.check_piped(r, 1);
+                self.check_piped(r, 1)?;
+                // the subject is an operand, so the call form shows a list beside another one
+                return match &piped_call(l, r).map(|c| c.kind) {
+                    Some(ExprKind::Call { head, pos, .. }) => match &head.kind {
+                        ExprKind::Name(h) if self.maybe_fn(h).is_none() => refuse_list_beside(h, pos),
+                        _ => Ok(()),
+                    },
+                    _ => Ok(()),
+                };
             }
             ExprKind::At(l, _) | ExprKind::Field(l, _) => return self.check_piped(l, 0),
             ExprKind::Clause { word, arg, .. } if word != "from" => self.check_piped(arg, 0)?,
@@ -4168,6 +4176,7 @@ impl<'a> Env<'a> {
         if let Some(msg) = signature_error(head, pos.len(), named, &[]) {
             return Err(format!("E-ARG: {msg}"));
         }
+        refuse_list_beside(head, pos)?;
         match head {
             "cube" => {
                 let a = self.parg(pos, named, 0, "size")?;
@@ -6038,8 +6047,13 @@ pub(crate) fn check_signature(call: &Expr, piped: usize) -> Result<(), String> {
     if let Some(msg) = signature_error(head, pos.len() + piped, named, &words) {
         return Err(format!("E-ARG: {msg}"));
     }
+    refuse_list_beside(head, pos)
+}
+
+/// E-ARG for a list beside another operand of a head of [`LONE_LIST`].
+fn refuse_list_beside(head: &str, pos: &[Expr]) -> Result<(), String> {
     let list = pos.iter().any(|p| matches!(p.kind, ExprKind::List(_)));
-    if list && pos.len() + piped > 1 && LONE_LIST.contains(&head.as_str()) {
+    if list && pos.len() > 1 && LONE_LIST.contains(&head) {
         return Err(format!("E-ARG: {}", lone_list_error(head)));
     }
     Ok(())
