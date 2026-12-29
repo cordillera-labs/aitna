@@ -309,10 +309,18 @@ class Form:
         return out
 
     def grad(self, x, q, h=1e-6):
+        """The gradient of F. On the inner side of a bend the nearest point skips from one
+        piece of a centre line to the next, so the address of the mask, and F with it,
+        has a jump of some micrometres. A difference across it is not a slope. The
+        differences to the two sides then disagree, and the one nearer to the mix of
+        the normals is the slope."""
+        f0, near = self.f(x, q), self.evaluate(x, q)[2]
         g = np.empty_like(x)
         for c in range(3):
             o = np.zeros(3); o[c] = h
-            g[:, c] = (self.f(x + o, q) - self.f(x - o, q)) / (2 * h)
+            up, down = (self.f(x + o, q) - f0) / h, (f0 - self.f(x - o, q)) / h
+            one = np.where(np.abs(up - near[:, c]) < np.abs(down - near[:, c]), up, down)
+            g[:, c] = np.where(np.abs(up - down) > 0.05, one, (up + down) / 2)
         return g
 
     def project(self, x, q, steps=40, tol=1e-9):
