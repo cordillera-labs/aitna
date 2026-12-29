@@ -437,7 +437,7 @@ impl BuildSession {
             mat_clips,
             Some(base_dir.as_path()),
             prof,
-            texture_size,
+            texture_size.into(),
             false,
             warm,
         )
@@ -672,7 +672,7 @@ impl BuildSession {
                     &[],
                     Some(base_dir.as_path()),
                     prof,
-                    None,
+                    aitna_core::texbake::TexRes::Auto,
                     false,
                     None,
                 )
