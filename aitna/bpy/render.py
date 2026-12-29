@@ -3122,6 +3122,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                                 f"volumes overlap by the depth shown (flush contact "
                                 f"doesn't count); trim with a boolean, bore a real "
                                 f"clearance, or re-anchor.")})
+        out.extend(guest_overlap_advisories(sd, objs, _artic))
         # I-SEAM — a STATIC part hand-aligned a tiny gap off another's face with no
         # relation (the "attach, don't raw-move" footgun). Skip articulated parts
         # (rig-governed; I-CARRY/W-DETACH cover them) and already-attached pairs.
@@ -3435,7 +3436,7 @@ def _contact_bands(asoup, bsoup, bbox):
     return pa, pb
 
 
-def overlap_pairs(objs, artic=(), comp=None):
+def overlap_pairs(objs, artic=(), comp=None, ask=None, floor=5e-4):
     """Part-pairs whose VOLUMES interpenetrate at the (posed) rest, as
     `(name_a, name_b, depth)`. Flush contact is depth 0 and does NOT count: an
     attach seat / a sliding running fit is the correct authored relation, and
@@ -3484,7 +3485,10 @@ def overlap_pairs(objs, artic=(), comp=None):
     buried parts too, and the two advisories name different remedies. See
     DECISIONS.md, "The `W-OVERLAP` candidate filter has two clauses" and "The
     `W-OVERLAP` depth is an exact order-free measure"; the Rust port is
-    `review.rs::overlap_pairs`, clause for clause."""
+    `review.rs::overlap_pairs`, clause for clause.
+
+    `ask(a, b)` replaces the UNRELATED test, and `floor` the share of the smaller part
+    that the depth must pass: `I-OVERLAP` measures its pairs here."""
     meshes = [o for o in objs if getattr(o, "data", None) is not None
               and hasattr(o.data, "vertices") and len(o.data.vertices)]
     world = {o.name: R._bvh_world(o) for o in meshes}
@@ -3541,11 +3545,13 @@ def overlap_pairs(objs, artic=(), comp=None):
         ca, cb = comp.get(a.name), comp.get(b.name)
         return ca is None or cb is None or ca != cb
 
+    ask = ask or unrelated
+
     out = []
     for i in range(len(meshes)):
         for k in range(i + 1, len(meshes)):
             a, b = meshes[i], meshes[k]
-            if not unrelated(a, b):
+            if not ask(a, b):
                 continue
             if not boxes_meet(a, b):
                 continue
@@ -3553,7 +3559,7 @@ def overlap_pairs(objs, artic=(), comp=None):
             if not band_a:                          # clause 2 — containment
                 if not (islands_inside(a, b) or islands_inside(b, a)):
                     continue
-            eps = max(1e-6, 5e-4 * min(_local_diag(a), _local_diag(b)))
+            eps = max(1e-6, floor * min(_local_diag(a), _local_diag(b)))
             # A ray of the parity walk that clips a thin wall counts one of its two
             # hits, and a point in the air then reads as inside. So a pair that fires
             # is measured again, and each witness needs the winding number too, as in
@@ -3568,6 +3574,64 @@ def overlap_pairs(objs, artic=(), comp=None):
                     break
             if depth > eps:
                 out.append((a.name, b.name, depth))
+    return out
+
+
+# `I-OVERLAP` — the floor of the shared depth, as a share of the smaller part. It is
+# above what a seat may move a guest: the lift of a flush seat is 5e-4 of a size
+# (`geo.COINCIDENCE_EPS_FRAC`).
+GUEST_EPS_REL = 2e-3
+
+
+def _guests(sd):
+    """part → `(host, unit)` for each guest: the host that the author named for the part
+    (`_explicit_hosts`), and what the author attached as ONE thing. The parts of one copy
+    of an instance are one unit, and two copies are two."""
+    hosts = _explicit_hosts(sd)
+    try:
+        edges = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).assembly_edges
+    except Exception:
+        return {}
+    inst = {e.child: e.parent for e in edges if e.kind == "instance-part"}
+    out = {}
+    for part, host in hosts.items():
+        unit = part
+        if part in inst:
+            head = inst[part] + "__"
+            unit = head + re.match(r"(?:[0-9]+__)*", part[len(head):]).group()
+        out[part] = (host, unit)
+    return out
+
+
+def guest_overlap_advisories(sd, objs, artic):
+    """I-OVERLAP — two guests of ONE host share a volume (AF-106). No seat puts them
+    there: a seat sinks a guest into its HOST, so a pair of a guest and its host is never
+    asked. One row per host, with a count. A suggestion: most such pairs are joins that
+    the author made (a brace in a boom), and some are collisions.
+    The Rust port is `review.rs::guest_overlaps`."""
+    guests = _guests(sd)
+
+    def siblings(a, b):
+        if a.name in artic or b.name in artic:
+            return False
+        ga, gb = guests.get(a.name), guests.get(b.name)
+        return ga is not None and gb is not None and ga[0] == gb[0] and ga[1] != gb[1]
+
+    by = {}
+    for a, b, d in overlap_pairs(objs, ask=siblings, floor=GUEST_EPS_REL):
+        by.setdefault(guests[a][0], []).append((a, b, d))
+    out = []
+    for host in sorted(by):
+        prs = sorted(by[host], key=lambda pr: -pr[2])
+        named = ", ".join(f"'{a}'+'{b}' (~{d:.4f})" for a, b, d in prs[:3]) \
+            + (", …" if len(prs) > 3 else "")
+        out.append({"code": "I-OVERLAP",
+                    "parts": sorted({p for pr in prs for p in pr[:2]}),
+                    "msg": (f"{len(prs)} pair(s) of parts on '{host}' go into each other "
+                            f"({named}). That a part sinks a little into its HOST is "
+                            f"intended and is not counted here; these are parts beside "
+                            f"each other. Leave it if they are joined on purpose, else "
+                            f"move one of them.")})
     return out
 
 

@@ -1473,6 +1473,15 @@ t = shape {
   part block = cube((0.3, 0.3, 0.2)) |> move((0, 0, 0.15))
 }
 """
+OV_GUESTS = """
+t = shape {
+  part base = cube((1, 1, 0.1))
+  part a = cube(0.2) |> move((0, 0, %s))
+  part b = cube(0.2) |> move((%s, 0, %s))
+  attach a to:((planar(normal: (0, 0, 1)) on base) @ center)
+  attach b to:((planar(normal: (0, 0, 1)) on base) @ center)
+}
+"""
 OV_BURIED = """
 t = shape {
   part floor = cube((1, 1, 0.1))
@@ -1524,6 +1533,15 @@ def test_overlap_semantics():
     check("overlap fires for a part that cuts the wall under the thin roof",
           THIN_ROOF % "0.2", "intensive", present=("W-OVERLAP",))
     check_coaxial_depth("overlap: coaxial studs with coincident walls overlap")
+    # I-OVERLAP (AF-106): two guests of one host, and never a guest and its host
+    check("guest overlap: two guests that share a volume get a suggestion",
+          OV_GUESTS % (0.1, 0.15, 0.1), "intensive", present=("I-OVERLAP",), absent=("W-OVERLAP",))
+    check("guest overlap: not in the standard tier",
+          OV_GUESTS % (0.1, 0.15, 0.1), "standard", absent=("I-OVERLAP",))
+    check("guest overlap: two guests side by side are clean",
+          OV_GUESTS % (0.1, 0.2, 0.1), "intensive", absent=("I-OVERLAP", "W-OVERLAP"))
+    check("guest overlap: a guest that sinks into its host is clean",
+          OV_GUESTS % (0.05, 0.2, 0.05), "intensive", absent=("I-OVERLAP", "W-OVERLAP"))
 
 
 def test_motion_clash():

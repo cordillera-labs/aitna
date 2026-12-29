@@ -287,6 +287,49 @@ pub(super) mod tests {
         assert_eq!(rows(&run(&src(0.5), Tier::Standard, true)), vec![]);
     }
 
+    /// `I-OVERLAP` (AF-106): one row per host, for guests that share a volume. A guest that
+    /// sinks into its host is what a seat does, and guests that touch share nothing.
+    #[test]
+    fn two_guests_of_one_host_that_overlap_are_one_suggestion() {
+        let found = |guests: &str, tier: Tier| -> Vec<(Vec<String>, String)> {
+            let src = format!("bolt = shape {{
+  part head = cube(0.1) |> move((0, 0, 0.05))
+  part shank = cube((0.06, 0.06, 0.3))
+}}
+t = shape {{
+  part base = cube((1, 1, 0.1))
+{guests}}}");
+            let r = run(&src, tier, true);
+            assert!(r.advisories.iter().all(|a| a.code != "W-OVERLAP"), "{:?}", r.advisories);
+            r.advisories.into_iter().filter(|a| a.code == "I-OVERLAP").map(|a| (a.parts, a.msg)).collect()
+        };
+        let top = "to:((planar(normal: (0, 0, 1)) on base) @ center)";
+        let two = |x: f64, sink: f64| {
+            format!("  part a = cube(0.2) |> move((0, 0, {z}))
+  part b = cube(0.2) |> move(({x}, 0, {z}))
+  attach a {top}
+  attach b {top}
+", z = 0.1 - sink)
+        };
+        let rows = found(&two(0.15, 0.0), Tier::Animation);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, ["a", "b"]);
+        assert!(rows[0].1.starts_with("1 pair(s) of parts on 'base' go into each other"), "{}", rows[0].1);
+        assert!(rows[0].1.contains("sinks a little into its HOST is intended"));
+        assert_eq!(found(&two(0.15, 0.0), Tier::Standard), []);
+        // side by side, and also sunk into the host by a quarter of their height
+        for sink in [0.0, 0.05] {
+            assert_eq!(found(&two(0.2, sink), Tier::Animation), [], "sink {sink}");
+        }
+        // the parts of one instance are one guest; two copies are two guests
+        assert_eq!(found(&format!("  part a = bolt()\n  attach a {top}\n"), Tier::Animation), []);
+        let circle = found(
+            &format!("  part ring = radial(6) of {{ bolt() |> move((0.09, 0, 0)) }}\n  attach ring {top}\n"),
+            Tier::Animation,
+        );
+        assert_eq!(circle.len(), 1, "one row for the bolt circle: {circle:?}");
+    }
+
     /// The announcement reaches both readers with the same facts.
     #[test]
     fn a_row_names_its_code_and_its_reason_twice() {

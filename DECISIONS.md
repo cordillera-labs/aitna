@@ -6222,3 +6222,22 @@ the checker accepts the word and the build refuses it, so no working program los
 
 The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
 texture that size, also a plain one.
+
+## `I-OVERLAP`: two guests of one host that share a volume (2026-12-29)
+
+**Status: built.** Alex agreed to the check on one condition: it must never report what a seat does
+on purpose. A seat sinks a part into its host, or lifts it, by a small amount.
+
+- **The subject** is two parts that the author attached to the SAME host (AF-106). A guest and its
+  host are never a pair, so no depth of a seat can give a row. The parts of one copy of an instance
+  are one guest, because the author attached them as one thing. A part that a joint moves is exempt,
+  as in `W-OVERLAP`.
+- **The measure** is that of `W-OVERLAP`. The floor is higher: 2e-3 of the smaller part, against
+  5e-4. The lift of a flush seat is 5e-4 of a size, so two guests that meet at an edge of the host
+  stay silent. Blocks that stand side by side on a drum also stay silent, with the inset of the seat.
+- **It is an `I-`,** because a correct model gets it. A brace that enters a boom is a join.
+- **One row for each host,** with the number of pairs and the names of the three deepest. A bolt
+  circle that overlaps is one finding.
+- **The message** says in one sentence that a part which sinks a little into its host is intended.
+- **The corpus:** 12 rows on 9 assets of 364, at the `animation` tier. The review of an instance
+  does not look inside it: the review of the sub-shape itself does.

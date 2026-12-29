@@ -3960,7 +3960,8 @@ strap, a cable duct, a pipe shoe. The boxes then overlap and the rule does not f
 
 **Kind:** false negative · found with AF-100 (2026-12-28) · measured in the Rust review
 
-**STATUS — MEASURED (2026-12-29), not for 0.2.0.** The measurement is at the end.
+**STATUS — BUILT on 2026-12-29 as the suggestion `I-OVERLAP`** (DECISIONS, "`I-OVERLAP`: two
+guests of one host that share a volume"). The first measurement is at the end.
 
 ```
 sib = shape {
@@ -4009,8 +4010,9 @@ files and 13 IDE examples, without `scatter_dist*` and `coral_heat*`.
 - The cost: the overlap step in Rust goes from 6.0 s to 8.1 s over all files. In Blender it
   goes from 0.05 s to 6.8 s on `solar_concentrator`.
 
-**The option that stays open** is a suggestion, `I-OVERLAP`, for a pair of two guests. A correct
-model receives the finding, so the severity law asks for `I-`. It needs a ruling.
+**What was built** is narrower than the prototype: the two parts have the SAME host, and the
+parts of one instance are one guest. An author who attaches a brace and a boom to one host still gets a row.
+The row is a suggestion, and there is one row for each host.
 
 ---
 

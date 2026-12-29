@@ -181,9 +181,9 @@ STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CRO
                   "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY",
                   "W-DECAL-DIST-CYL")
 
-# What the animation rung ADDS. The reference runs these six from `animation`
+# What the animation rung ADDS. The reference runs these from `animation`
 # up, so only the animation tree can grade them.
-ANIMATION_CODES = ("I-LOOSE", "I-SEAM", "I-HIDDEN", "W-OVERLAP", "W-CLASH",
+ANIMATION_CODES = ("I-LOOSE", "I-SEAM", "I-HIDDEN", "W-OVERLAP", "I-OVERLAP", "W-CLASH",
                    "W-DETACH", "W-LEAN")
 
 # The port has every code of the reference. This map names a code that the port

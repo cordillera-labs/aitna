@@ -26,6 +26,7 @@
 //! | `I-SEAM` | animation | `realize.py::seam_advisories` |
 //! | `I-HIDDEN` | animation | `realize.py::hidden_advisories` |
 //! | `W-OVERLAP` | animation | `render.py::overlap_pairs` + `_overlap_depth` |
+//! | `I-OVERLAP` | animation | `render.py::guest_overlap_advisories` |
 //! | `W-CLASH` | animation | `render.py::clash_advisories` (`review/clash.rs`) |
 //! | `W-LEAN` | animation | `render.py::lean_advisories` (`review/lean.rs`) |
 //! | `W-DETACH` | animation | `render.py::detach_advisories` (`review/detach.rs`) |
@@ -1793,21 +1794,29 @@ fn carry_advisories(
 /// carries you. The GROUP attach edges are absent too — the reference's map is
 /// keyed by the child the author named, and a group edge names no child.
 fn explicit_hosts(ir: &AssetIR, body: &[Stmt]) -> HashSet<String> {
-    let mut out: HashSet<String> = HashSet::new();
-    for p in &ir.parts {
-        if p.attach_parent.as_deref().is_some_and(|h| !h.is_empty()) {
-            out.insert(obj_name(&p.id));
+    host_map(ir, body).into_keys().collect()
+}
+
+/// `part → the host that the author named for it` ([`explicit_hosts`]).
+fn host_map(ir: &AssetIR, body: &[Stmt]) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    let mut put = |part: &str, host: &str| {
+        if !host.is_empty() {
+            out.entry(obj_name(part)).or_insert_with(|| obj_name(host));
         }
+    };
+    for p in &ir.parts {
+        put(&p.id, p.attach_parent.as_deref().unwrap_or(""));
     }
     let rel = crate::relations::analyze_shape_relations(body);
     for (part, _stmt, host) in &rel.opaque_attach_warnings {
-        if !host.is_empty() {
-            out.insert(obj_name(part));
-        }
+        put(part, host);
     }
     for (part, hosts) in crate::relations::stamped_host_parts(body) {
-        if hosts.iter().any(|h| !h.is_empty()) {
-            out.insert(obj_name(&part));
+        let mut hosts: Vec<&String> = hosts.iter().collect();
+        hosts.sort();
+        for host in hosts {
+            put(&part, host);
         }
     }
     out
@@ -2376,6 +2385,22 @@ fn overlap_pairs(
     artic: &HashSet<String>,
     comp: &HashMap<String, usize>,
 ) -> Vec<(String, String, f64)> {
+    pairs_that_share_volume(parts, diags, OVERLAP_EPS_REL, &|a, b| {
+        !artic.contains(a)
+            && !artic.contains(b)
+            && !matches!((comp.get(a), comp.get(b)), (Some(x), Some(y)) if x == y)
+    })
+}
+
+/// The pairs that `ask` admits and that share a volume deeper than `floor` of the smaller
+/// part: the measure of `W-OVERLAP` ([`overlap_pairs`]) and `I-OVERLAP`
+/// ([`guest_overlaps`]).
+fn pairs_that_share_volume(
+    parts: &[(String, Mesh)],
+    diags: &[f64],
+    floor: f64,
+    ask: &dyn Fn(&str, &str) -> bool,
+) -> Vec<(String, String, f64)> {
     let n = parts.len();
     let live: Vec<usize> = (0..n).filter(|&i| !parts[i].1.pos.is_empty()).collect();
     let mut solids: Vec<Option<Island>> = Vec::new();
@@ -2384,17 +2409,9 @@ fn overlap_pairs(
     reps.resize_with(n, || None);
     let mut out = Vec::new();
     for (ii, &i) in live.iter().enumerate() {
-        if artic.contains(&parts[i].0) {
-            continue;
-        }
         for &k in &live[ii + 1..] {
-            if artic.contains(&parts[k].0) {
+            if !ask(&parts[i].0, &parts[k].0) {
                 continue;
-            }
-            if let (Some(a), Some(b)) = (comp.get(&parts[i].0), comp.get(&parts[k].0)) {
-                if a == b {
-                    continue;
-                }
             }
             if solids[i].is_none() {
                 solids[i] = Some(solid_of(&parts[i].1));
@@ -2430,7 +2447,7 @@ fn overlap_pairs(
                     continue;
                 }
             }
-            let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * diags[i].min(diags[k]));
+            let eps = OVERLAP_EPS_FLOOR.max(floor * diags[i].min(diags[k]));
             let (si, sk) = (
                 solids[i].as_ref().expect("just built"),
                 solids[k].as_ref().expect("just built"),
@@ -2453,6 +2470,67 @@ fn overlap_pairs(
         }
     }
     out
+}
+
+/// `I-OVERLAP` — the floor of the shared depth, as a share of the smaller part. It is
+/// above what a seat may move a guest: the lift of a flush seat is 5e-4 of a size
+/// (`render.py::GUEST_EPS_REL`).
+const GUEST_EPS_REL: f64 = 2e-3;
+
+/// `part → (host, unit)` for each guest: the host that the author named for the part
+/// (`_explicit_hosts`), and what the author attached as ONE thing. The parts of one copy
+/// of an instance are one unit, and two copies are two.
+fn guests(ir: &AssetIR, body: &[Stmt]) -> HashMap<String, (String, String)> {
+    let hosts = host_map(ir, body);
+    ir.parts
+        .iter()
+        .filter_map(|p| {
+            let name = obj_name(&p.id);
+            let host = hosts.get(&name)?.clone();
+            let unit = match &p.instance {
+                None => name.clone(),
+                Some(inst) => {
+                    let inst = obj_name(inst);
+                    let tail = name.strip_prefix(&inst)?.strip_prefix("__")?;
+                    let mut end = 0;
+                    while let Some(i) = tail[end..].find("__") {
+                        if i == 0 || !tail[end..end + i].bytes().all(|c| c.is_ascii_digit()) {
+                            break;
+                        }
+                        end += i + 2;
+                    }
+                    format!("{inst}__{}", &tail[..end])
+                }
+            };
+            Some((name, (host, unit)))
+        })
+        .collect()
+}
+
+/// `I-OVERLAP` — two guests of ONE host share a volume. No seat puts them there: a seat
+/// sinks a guest into its HOST, so a pair of a guest and its host is never asked. One row
+/// per host. The reference is `render.py::guest_overlap_advisories`.
+fn guest_overlaps(
+    parts: &[(String, Mesh)],
+    diags: &[f64],
+    artic: &HashSet<String>,
+    guests: &HashMap<String, (String, String)>,
+) -> Vec<Advisory> {
+    let pairs = pairs_that_share_volume(parts, diags, GUEST_EPS_REL, &|a, b| {
+        !artic.contains(a)
+            && !artic.contains(b)
+            && matches!((guests.get(a), guests.get(b)), (Some(x), Some(y)) if x.0 == y.0 && x.1 != y.1)
+    });
+    let mut by: BTreeMap<String, Vec<(String, String, f64)>> = BTreeMap::new();
+    for p in pairs {
+        by.entry(guests[&p.0].0.clone()).or_default().push(p);
+    }
+    by.into_iter()
+        .map(|(host, mut pairs)| {
+            pairs.sort_by(|a, b| b.2.total_cmp(&a.2));
+            guest_overlap_advisory(&host, &pairs)
+        })
+        .collect()
 }
 
 /// The `not_run` row of `W-OVERLAP` at the `standard` tier, which does not run the
@@ -2529,6 +2607,29 @@ fn overlap_advisory(pairs: &[(String, String, f64)]) -> Option<Advisory> {
             pairs.len()
         ),
     })
+}
+
+/// One row for the guests of one host. The count comes first, and at most three pairs
+/// have a name: a bolt circle that overlaps is one finding.
+fn guest_overlap_advisory(host: &str, pairs: &[(String, String, f64)]) -> Advisory {
+    let named: Vec<String> =
+        pairs.iter().take(3).map(|(a, b, d)| format!("'{a}'+'{b}' (~{d:.4})")).collect();
+    let mut parts: Vec<String> =
+        pairs.iter().flat_map(|(a, b, _)| [a.clone(), b.clone()]).collect();
+    parts.sort();
+    parts.dedup();
+    Advisory {
+        code: "I-OVERLAP".into(),
+        parts,
+        msg: format!(
+            "{} pair(s) of parts on '{host}' go into each other ({}{}). That a part sinks a \
+             little into its HOST is intended and is not counted here; these are parts beside \
+             each other. Leave it if they are joined on purpose, else move one of them.",
+            pairs.len(),
+            named.join(", "),
+            if pairs.len() > 3 { ", …" } else { "" }
+        ),
+    }
 }
 
 // ------------------------------------------------ W-FINISH-EMPTY / -AMBIGUOUS --
@@ -2975,6 +3076,7 @@ pub fn review(
         pairs.sort_by(|a, b| b.2.total_cmp(&a.2));
         advisories.extend(overlap_advisory(&pairs));
         out.overlap_pairs = pairs;
+        advisories.extend(guest_overlaps(&parts, &diags, &artic, &guests(ir, body)));
     }
     let channels = motion
         .filter(|_| tier >= Tier::Animation)
