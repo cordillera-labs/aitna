@@ -1996,8 +1996,8 @@ instance now takes its pose from `Env::apply_transform`, the reader that every
 other subject uses. A path port is now in the port record, and `travel` accepts a
 `segment` (a direct `travel … to:<segment>` had no path either).
 Still open, in Rust: a path port that a second instance forwards (`anchor s =
-g.stroke`, read as `m.s`), and `path(axis(…))`, a head that the Rust evaluator
-does not have. Still open, in BOTH kernels, for a ruling: only a `segment` port
+g.stroke`, read as `m.s`).
+The Rust evaluator has the head `path(axis(…))` since 2026-12-29. Still open, in BOTH kernels, for a ruling: only a `segment` port
 rides the pose of its instance. An `arc`, `polyline` or `catmull` port stays where
 the sub-shape wrote it (`_pose_anchor_value`), so `guide() |> move(…)` leaves its
 rail behind. Rust now agrees with the reference on this. No corpus asset uses either spelling, so `ir_equiv`
@@ -3314,7 +3314,14 @@ Blender does not. For a `quad` part both report it.
 **Kind:** wrong material, silent · found while the hexapod got its worn edges
 (2026-12-28) · Rust; the Blender reference is right
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** The two slabs hold the same `quad(0.4, 0.2)`, and the identity of
+a face in Rust was the structure of its node. So `faces from steel` also took the flat faces of the
+outer slab. A node that occurs more than one time in a part now has an identity that names its parent
+too (`select.rs::part_ids`; RESEARCH, "Equal nodes of two operands shared one face identity"). Rust
+gives PAINT 0.1555 and STEEL 0.0179. No GLB of the corpus changed. What stays: the rims of the two
+slabs lie in the same planes, and no rule says which operand owns a face that both have. Blender
+gives all of it to `steel`, and Rust gives the two short sides, 0.0019 m², to the outer slab.
+
 
 ```
 fn slab_of(thick: Scalar, chamfer: Scalar): Solid = quad(0.4, 0.2) |> extrude(thick) |> move((0, 0, -thick / 2)) |> bevel(chamfer)
@@ -3448,7 +3455,9 @@ a parameter and one of its calls keeps the argument.
 
 **Kind:** a tool that does not see the slow assets · found with AF-111 (2026-12-28) · IDE
 
-**STATUS — OPEN, untriaged.** `ide/tools/pipeline-timings.mjs browser` reports `hexapod`,
+**STATUS — FIXED (2026-12-29).** The report opens a program that imports by a path as one file
+(`inline-imports.mjs`, `workspaceFiles`). Only `spaceship_patrol` is still skipped, by name: its library
+file imports another file. Before, `ide/tools/pipeline-timings.mjs browser` reported `hexapod`,
 `sensor_tower` and `portal_harbor_crane` as `skipped` ("imports a file that the flat browser
 workspace cannot hold"). These are the three heaviest assets that the IDE ships, and it opens
 them as folded sources.
@@ -3478,7 +3487,8 @@ variety from a second harmonic.
 **Kind:** wrong material, silent, and on another part · found by `material_equiv` on the
 hexapod (2026-12-28) · Blender backend; Rust is right
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29),** with both parts of the proposed fix. The node has an identity, and a
+part that does not hold the operand has none of its faces.
 
 ```
 d = shape {
@@ -5018,7 +5028,7 @@ hatch had 94 of these reports.
 
 **Kind:** gap in a tool · found with AF-123 (2026-12-28) · IDE tools
 
-**STATUS — OPEN, untriaged.** The crane, the hatch and the sensor tower are the heaviest
+**STATUS — FIXED (2026-12-29), with AF-115.** The crane, the hatch and the sensor tower are the heaviest
 programs, and the browser report leaves all of them out ("skipped"). `inline-imports.mjs`
 makes one file of a program and its imports, and the report could open that file.
 

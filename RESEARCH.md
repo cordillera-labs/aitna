@@ -4341,6 +4341,31 @@ new vector agreed with the Rust vector to six digits, and Rust had never seen th
 fix. A name of the enclosing scope is evaluated outside the chain of calls, or its
 identity would depend on who reads it first.
 
+## Equal nodes of two operands shared one face identity
+
+Found 2026-12-28 on the hexapod (AF-110), fixed 2026-12-29. The IR wire has no source spans, so the
+Rust identity of a face is a hash of the STRUCTURE of its node. A `finish … region` target is matched
+by structure too, but the set of its ids holds each node BELOW it. Two bevelled slabs of different
+thickness hold the same `quad`, so `faces from` one slab also took the flat faces of the other.
+`select.rs::part_ids` now names the parent as well, for a node that occurs more than one time in the
+part. `realize_part` holds these ids for the time of one realization, by the address of the node, and
+`target_ids` reads the same ids back. Two rules follow:
+
+- Realize a part through `realize_part`, or its ids and those of `target_ids` can differ.
+- A copy of a node that the realizer makes has another address, so it gets the structural id.
+  `target_ids` holds that id too.
+
+The defect needed two operands with a shared leaf, and no GLB of the 349 programs of the corpus
+changed with the fix.
+
+## A `segment` is a tuple as a value and a `Path` as a field
+
+The reference holds a `segment` as `("segment", a, b)`, so an axis can read its ends. `geo_to_json`
+wrote that tuple as a bare array for a section or a profile, and the Rust reader has no such node
+(AF-282). `evaluator.py::_seg_path` now makes the `Path` where the segment becomes a field. In the
+other direction, Rust put an `Xf` round a moved segment, and the reference moves the two ends
+(AF-193, `eval.rs::apply_mat_place`). `segment_fields_probe` holds each field in both kernels.
+
 ## The first corner of a non-convex face can point the wrong way
 
 Found 2026-12-28. `coplanar.face_plane` took the normal of a polygon from its
