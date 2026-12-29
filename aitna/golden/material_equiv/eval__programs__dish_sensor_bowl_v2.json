@@ -8,7 +8,7 @@
     "bowl_wall": {
       "slots": [
         {
-          "area": 3.67620126,
+          "area": 3.6762013,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -28,7 +28,7 @@
           }
         }
       ],
-      "total_area": 3.67620126
+      "total_area": 3.6762013
     },
     "sensor_bumps": {
       "slots": [

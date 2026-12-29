@@ -1,0 +1,87 @@
+# A small equipment case with ball-like rounded edges and corners.
+# Z is up. The front of the case faces -Y. The hinge of the lid is at +Y.
+flight_case_soft = shape {
+  param case_width:  distance in 0.5..0.75  = 0.6
+  param case_depth:  distance in 0.36..0.48 = 0.4
+  param case_height: distance in 0.28..0.36 = 0.32
+  param corner_r:    distance in 0.055..0.075 = 0.07
+
+  let wall = 0.012
+  let seam_z = 0.02
+  let seam_gap = 0.004
+  let top_z = case_height / 2
+  let front_y = -case_depth / 2
+  let back_y = case_depth / 2
+
+  let hollow_body: Solid = cube((case_width, case_depth, case_height)) |> round(corner_r) |> shell(wall)
+
+  # Seal: a flat ring that fills the seam between the two halves.
+  let seal_outline: Surface = quad(case_width - 0.008, case_depth - 0.008) |> round(corner_r - 0.004)
+  let seal_opening: Surface = quad(case_width - 2 * wall, case_depth - 2 * wall) |> round(corner_r - wall)
+  let seal: Solid = (seal_outline ∖ seal_opening) |> extrude(seam_gap) |> move((0, 0, seam_z))
+
+  # Lid hinge knuckles on the back face.
+  let knuckle_x = case_width * 0.28
+  let hinge_y = back_y + 0.002
+  let hinge_z = seam_z + seam_gap / 2
+  fn knuckle(x: distance): Solid = cyl(0.009, 0.07) |> roty(pi/2) |> move((x, hinge_y, hinge_z))
+
+  # Latches: the pivot is below the seam, and the strike plate is above it.
+  let latch_x = case_width * 0.25
+  let latch_pivot_y = front_y - 0.008
+  let latch_pivot_z = seam_z - 0.03
+  fn strike(x: distance): Solid = box((x - 0.022, front_y - 0.007, seam_z + 0.012), (x + 0.022, front_y + 0.002, seam_z + 0.028))
+  fn latch(x: distance): Solid = {
+    let barrel: Solid = cyl(0.009, 0.066) |> roty(pi/2) |> move((x, latch_pivot_y, latch_pivot_z))
+    let tongue: Solid = box((x - 0.027, front_y - 0.016, latch_pivot_z), (x + 0.027, front_y - 0.007, seam_z + 0.034))
+    let pull_lip: Solid = box((x - 0.027, front_y - 0.022, seam_z + 0.024), (x + 0.027, front_y - 0.015, seam_z + 0.034))
+    result barrel ∪ tongue ∪ pull_lip
+  }
+
+  # Carry handle: two lugs on the lid and a U-shaped bar with a grip.
+  let handle_half = 0.11
+  let handle_rise = 0.07
+  let handle_pivot_z = top_z + 0.018
+  fn lug(x: distance): Solid = box((x - 0.016, -0.018, top_z - 0.004), (x + 0.016, 0.018, handle_pivot_z + 0.012))
+
+  let handle_rail: Path = polyline([
+    (-handle_half, 0, handle_pivot_z),
+    (-handle_half, 0, handle_pivot_z + handle_rise - 0.03),
+    (-handle_half + 0.03, 0, handle_pivot_z + handle_rise),
+    (handle_half - 0.03, 0, handle_pivot_z + handle_rise),
+    (handle_half, 0, handle_pivot_z + handle_rise - 0.03),
+    (handle_half, 0, handle_pivot_z)
+  ])
+  let handle_bar: Solid = sweep(disc(0.01)) along (handle_rail)
+  let grip: Solid = cyl(0.017, 0.13) |> roty(pi/2) |> move((0, 0, handle_pivot_z + handle_rise))
+
+  part base = ((hollow_body ∩ halfspace(normal: (0, 0, -1), at: (0, 0, seam_z)))
+    ∪ seal ∪ knuckle(-knuckle_x) ∪ knuckle(knuckle_x))
+  part lid = ((hollow_body ∩ halfspace(normal: (0, 0, 1), at: (0, 0, seam_z + seam_gap)))
+    ∪ lug(-handle_half) ∪ lug(handle_half) ∪ strike(-latch_x) ∪ strike(latch_x))
+  part carry_handle = handle_bar ∪ grip
+  part left_latch = latch(-latch_x)
+  part right_latch = latch(latch_x)
+
+  # The order of the segment endpoints sets the positive direction of each joint.
+  anchor lid_axis = axis(segment((knuckle_x, hinge_y, hinge_z), (-knuckle_x, hinge_y, hinge_z)))
+  anchor handle_axis = axis(segment((handle_half, 0, handle_pivot_z), (-handle_half, 0, handle_pivot_z)))
+  anchor left_latch_axis = axis(segment((-latch_x - 0.03, latch_pivot_y, latch_pivot_z), (-latch_x + 0.03, latch_pivot_y, latch_pivot_z)))
+  anchor right_latch_axis = axis(segment((latch_x - 0.03, latch_pivot_y, latch_pivot_z), (latch_x + 0.03, latch_pivot_y, latch_pivot_z)))
+
+  joint lid_swing = hinge lid to:lid_axis -> lid_open: angle in 0..1.9 rest: 0
+  joint handle_swing = hinge carry_handle on lid_swing to:handle_axis -> handle_fold: angle in 0..1.5 rest: 0
+  joint left_flip = hinge left_latch to:left_latch_axis -> left_release: angle in 0..2.2 rest: 0
+  joint right_flip = hinge right_latch to:right_latch_axis -> right_release: angle in 0..2.2 rest: 0
+
+  let shell_paint: Material = material(base_colour: (0.09, 0.13, 0.08), roughness: 0.55)
+  let hardware: Material = material(base_colour: (0.55, 0.57, 0.6), metallic: 1.0, roughness: 0.35)
+  let grip_rubber: Material = material(base_colour: (0.02, 0.02, 0.022), roughness: 0.85)
+
+  finish base with:shell_paint
+  finish lid with:shell_paint
+  finish carry_handle with:grip_rubber
+  finish left_latch with:hardware
+  finish right_latch with:hardware
+  finish (faces from seal) with:grip_rubber
+}

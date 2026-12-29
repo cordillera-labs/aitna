@@ -6,7 +6,7 @@
     "head__hub": {
       "slots": [
         {
-          "area": 0.210620144,
+          "area": 0.210620143,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.210620144
+      "total_area": 0.210620143
     },
     "head__shades__0__bulb": {
       "slots": [

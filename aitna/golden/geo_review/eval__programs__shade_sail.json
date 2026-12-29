@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "cloth",
+    "pole_back",
+    "pole_left",
+    "pole_right"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/shade_sail.aitna",
+  "shape": "shade_sail",
+  "tier": "standard"
+}

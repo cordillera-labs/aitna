@@ -6,7 +6,7 @@
     "base_static": {
       "slots": [
         {
-          "area": 46.9472,
+          "area": 34.2271997,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 46.9472
+      "total_area": 34.2271997
     },
     "beacon_housing": {
       "slots": [
@@ -185,7 +185,7 @@
     "hook": {
       "slots": [
         {
-          "area": 0.964419034,
+          "area": 0.9644191,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -205,7 +205,7 @@
           }
         }
       ],
-      "total_area": 0.964419034
+      "total_area": 0.9644191
     },
     "hook_cables": {
       "slots": [
@@ -285,7 +285,7 @@
     "yellow_super": {
       "slots": [
         {
-          "area": 76.6299892,
+          "area": 79.587763,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -305,7 +305,7 @@
           }
         }
       ],
-      "total_area": 76.6299892
+      "total_area": 79.587763
     }
   },
   "shape": "tower_crane"

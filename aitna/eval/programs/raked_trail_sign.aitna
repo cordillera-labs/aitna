@@ -1,0 +1,49 @@
+# A trail sign. Two upright posts of equal height stand in the ground.
+# One thin pill-shaped board lies against them and leans back 25 degrees.
+# The front of the sign faces -Y. The ground is the plane z = 0.
+
+raked_trail_sign = shape {
+  param post_height: distance in 0.8..1.6 = 1.1     # ground to the highest point of a post
+  param post_spacing: distance in 0.5..0.8 = 0.7    # centre to centre
+  param board_length: distance in 1.1..1.6 = 1.3    # tip to tip
+  param board_height: distance in 0.24..0.4 = 0.3   # measured up the slope
+
+  let lean: angle = deg(25)                         # board angle from the vertical
+  let post_width: distance = 0.09
+  let post_depth: distance = 0.09
+  let buried_depth: distance = 0.35
+  let board_thickness: distance = 0.03
+  let end_radius: distance = board_height / 2
+
+  # Each post top has a slanted cut, so that the board lies flat on it.
+  # The cut plane contains the top back edge of the post. The halfspace keeps
+  # the side below and behind that plane.
+  let slant_cutter: Solid = halfspace(normal: (0, cos(lean), -sin(lean)),
+                                      at: (0, post_depth / 2, post_height))
+  let post_blank: Solid = box((-post_width / 2, -post_depth / 2, -buried_depth),
+                              (post_width / 2, post_depth / 2, post_height))
+  let post: Solid = post_blank ∩ slant_cutter
+
+  part posts = mirror(axis:x) of { post |> move((post_spacing / 2, 0, 0)) }
+
+  # The height of the centre of the slanted face, at y = 0.
+  let seat_height: distance = post_height - post_depth * cos(lean) / (2 * sin(lean))
+
+  # The outline lies flat: two discs, and the convex hull between them.
+  let end_offset: distance = board_length / 2 - end_radius
+  let board_outline: Surface = hull([disc(end_radius) |> move((-end_offset, 0, 0)),
+                                     disc(end_radius) |> move((end_offset, 0, 0))])
+
+  # The back face of the board starts at z = 0. The rotation stands the board up
+  # and leans it back. The move puts the back face in the plane of the cut.
+  part board = board_outline
+    |> extrude(board_thickness)
+    |> rotx(pi / 2 - lean)
+    |> move((0, 0, seat_height))
+
+  let post_wood: Material = material(base_colour: (0.16, 0.09, 0.045), roughness: 0.85)
+  let board_wood: Material = material(base_colour: (0.42, 0.26, 0.11), roughness: 0.7)
+
+  finish posts with:post_wood
+  finish board with:board_wood
+}

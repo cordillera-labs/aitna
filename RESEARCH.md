@@ -7027,28 +7027,6 @@ were too small by 1.1e-5 and 5.6e-5. The Rust hull holds every point of its oper
 (`tests/hull_op.rs`). The mesh gate allows 1e-4, so both pass. If a hull part fails the gate
 on its volume, compare the vertex counts before you look for a defect in `hull.rs`.
 
-## `--bake-check` says "reproduces exactly" and compares within the tolerance (2026-12-28)
-
-A full bake moved about 45 mesh, material and animation goldens of assets that no change had
-touched, and `--bake-check --only <asset>` then said that each committed file "reproduces
-exactly". That looked like state that leaks from one asset to the next. It is not.
-`mesh_equiv.py` and `material_equiv.py` print that text when `compare_part` finds nothing
-outside the GATE tolerance, and the material gate does not grade `area` at all. An exact
-comparison gave these results:
-
-- **No order effect was found.** Each tested asset gives its moved value as the first asset of
-  a fresh process, again after itself and after other assets, and on the code before the change.
-- **The goldens are old.** The oldest commit of the shallow clone (`b56f4c5b`) gives the moved
-  mesh and material values too. Rust agrees with the new areas and not with the committed
-  ones: 34.2272 and not 46.9472 for `tower_crane::base_static`. The rest pose of
-  `maintenance_gantry` in `anim_equiv` moved with a later code change.
-- **Two assets really change from run to run:** the tangent unions of `fuel_depot` (see the
-  entry on the EXACT boolean) and one overlap depth of `raw_stamp_probe` at the `animation`
-  tier, in the ninth decimal.
-
-So a green `--bake-check` does not mean that the file is current. Read `git diff` after a bake,
-and compare a moved file with a bake of the code before the change.
-
 ## A ray that restarts after each hit misses the second face of a thin wall (2026-12-28)
 
 `inside` casts a ray and restarts it `1e-4` after each hit, in both kernels. A ray through
@@ -7056,6 +7034,30 @@ a wall thinner than that counts one hit of two, so a point in the AIR behind the
 as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
 `W-CLASH`, `W-OVERLAP` and `I-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
+
+## A golden can be old and green, and one bake cannot prove that it is old (2026-12-28)
+
+**A tolerance hides an old golden.** A realizer change moved 43 mesh and material goldens on
+`main`, and nobody baked again. `--bake-check` graded them with the gate tolerance and said
+"reproduces exactly". It now says "within tolerance", and it names each golden that is not equal
+to the fresh bake, with the largest move.
+
+**Blender is not deterministic on more assets than `fuel_depot`.** Two full bakes of one commit
+on one machine gave different values for `sensor_tower` (area, 9e-5 relative), `water_tower_kit`
+(1e-6), and `hangar_lamp`, `indicator_console` and `smoothmin_probe` (1e-8). `fuel_depot` also
+changed the genus of `tank_left`. So bake twice before you commit a moved golden. When the two
+bakes differ from each other as much as from the golden, the golden is not old: keep it.
+
+**No state leaks from one asset to the next.** Each tested asset gives its moved value as the
+first asset of a fresh process, and again after other assets. Rust agrees with the new areas:
+34.2272 and not 46.9472 for `tower_crane::base_static`. Blender gives two values for one overlap
+depth of `raw_stamp_probe` at the `animation` tier, in the ninth decimal. The review goldens
+therefore hold a depth at six digits.
+
+**A bake after each wave of changes to the Blender backend finds old goldens.** On 2026-12-29 two
+bakes agreed on 116 mesh and material goldens that differed from the committed ones, by 1e-9 to
+1e-2. The code of the day before gave the committed values on the same machine, so the changes in
+`aitna/bpy/` moved them. No gate was red, because each move is inside the tolerance.
 
 ## Iris blades with edges of one radius cannot meet (2026-12-28)
 
@@ -7320,6 +7322,26 @@ rounding, and their ratio has any size and any direction. `bevel(sphere(1) ∩ b
 0.9)), radius: 0.01)` got a spike of 34 mm, and a lofted block one of 0.6 m. No review code saw it. A corner
 whose sine is below `STRAIGHT` (1e-3) takes the straight inset. `bevel_cuts.rs` holds the law: a cut at the
 edges of a convex solid stays inside the solid.
+
+## A wave bump that is finer than the camera sees makes a highlight that stretches (2026-12-29)
+
+A brushed metal stretches its highlight across the grain. The usual way to draw this is an
+anisotropic lobe, which core glTF does not have. `normal: texture(pattern: wave, pitch: 0.0006,
+range: (0, 0.02))` gives the same look: the bump tilts the normals along X only, by a slope of about
+0.2, so one pixel holds a fan of normals across the grain. In Cycles the highlight of a plate changes
+from a round spot to a band. It is seen in a path tracer only. A renderer that reads a mip level of
+the normal map gets the mean normal and loses the fan at a distance.
+
+Two facts about the raster go with it:
+
+- A raster with square texels cannot hold a grain. A plate of 0.4 m with lines of 0.2 mm asks for
+  12 texels per line, and 4096² holds 3 % of that. The grain varies along X only, so fine texels on X
+  and coarse ones across hold it in 4096 × 1024 (`atlas::layout_texel`).
+- Waves whose pitches are in a simple ratio repeat on a part. A growth of 1.37 from one pitch to the
+  next does not.
+- One raster covers every part that uses a material. The steel parts of `planetary_gearbox` ask for
+  0.2 mm with `--texel-size`, and they hold 0.76 mm at 4096 px. The export prints a warning. A raster
+  for each part would hold more, and it is not built.
 
 ## The depth at rest does not find a vehicle that leans the wrong way, and the angle that fits does (2026-12-29)
 

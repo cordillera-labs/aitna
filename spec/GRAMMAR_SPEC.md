@@ -274,8 +274,8 @@ animate  emboss  engrave  emit  import  where  result
    keep their contextual clause meaning unchanged.
 
 3. The words of the language that **no kernel builds yet** (`vocab.py::UNBUILT`): today
-   `superfrustum`. A use is `E-UNBUILT`. The name stays free for the construct, so a program
-   cannot take it.
+   `superfrustum` and `mesh`. A use is `E-UNBUILT`. The name `superfrustum` stays free for
+   the construct, so a program cannot take it. A program can bind `mesh` as a value.
 
 Everything else — operation heads (`cyl`, `hull`, `sweep`, …), constants
 (`pi`, `tau`, …), joint kinds (`hinge`, `spin`, `slide`, `travel`), the

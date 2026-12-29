@@ -265,7 +265,10 @@ UNGRADED_CODES = dict(_UNGRADED_AT["standard"])
 NO_SHAPE = "no top-level shape (a library module)"
 
 BLENDER = os.environ.get("BLENDER", "blender")
+# The longest time without a record before the bake stops an asset. The mechanism tier builds
+# the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255).
 _ASSET_STALL = 900.0
+_ASSET_STALL_AT = {"mechanism": 7200.0}
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s reason
 
@@ -623,6 +626,7 @@ def run_bake(rels: list[str], on_record=None) -> dict:
 
     pending = list(rels)
     total = len(pending)
+    limit = _ASSET_STALL_AT.get(TIER, _ASSET_STALL)
     while pending:
         chunk, rest = pending[:_CHUNK], pending[_CHUNK:]
         cmd = [BLENDER, "--background", "--factory-startup", "--python",
@@ -638,18 +642,18 @@ def run_bake(rels: list[str], on_record=None) -> dict:
             if now != size:
                 size, mark = now, time.monotonic()
                 _drain()
-            elif time.monotonic() - mark > _ASSET_STALL:
+            elif time.monotonic() - mark > limit:
                 proc.kill()
                 stalled = True
                 break
         _o, err = proc.communicate()
-        tail = ([f"no record for {_ASSET_STALL:.0f}s — killed"] if stalled
+        tail = ([f"no record for {limit:.0f}s — killed"] if stalled
                 else (err.strip().splitlines()[-1:] if proc.returncode else []))
         _drain()
         remaining = [r for r in chunk if r not in done]
         if remaining:
             victim = remaining[0]
-            done[victim] = {"rel": victim, "ok": False,
+            done[victim] = {"rel": victim, "ok": False, "aborted": True,
                             "error": "blender aborted: "
                                      + (tail[0][:160] if tail else "no output")}
             if on_record is not None:
@@ -662,6 +666,24 @@ def run_bake(rels: list[str], on_record=None) -> dict:
         print(f"  … {len(done)}/{total} assets", flush=True)
     shutil.rmtree(tmp, ignore_errors=True)
     return done
+
+
+def kept(rec: dict) -> bool:
+    """Whether a stopped bake leaves the golden of its asset as it is. The record of a stop
+    says nothing about the asset, so it must not replace a review."""
+    path = os.path.join(GOLDEN_DIR, slug_of(rec["rel"]) + ".json")
+    if not rec.get("aborted") or not os.path.exists(path):
+        return False
+    with open(path) as fh:
+        return bool(json.load(fh).get("ok"))
+
+
+def _report_kept(rels) -> int:
+    """The exit code of a bake: 1 when it left an asset without a new golden."""
+    for r in rels:
+        print(f"!! {r}: Blender stopped, so the OLD golden stays. Bake this asset again.",
+              file=sys.stderr)
+    return 1 if rels else 0
 
 
 def bake_goldens(write: bool, only: str | None = None) -> int:
@@ -680,21 +702,28 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
     changed, new = [], []
     if write:
         os.makedirs(GOLDEN_DIR, exist_ok=True)
+    stopped = [r for r in rels if r in recs and kept(recs[r])]
     for rel in rels:
+        if rel in stopped:
+            hashes.pop(rel, None)       # the next `--changed` bakes it
+            continue
         rec = recs.get(rel, {"rel": rel, "ok": False, "error": "no record"})
         path = os.path.join(GOLDEN_DIR, slug_of(rel) + ".json")
         body = json.dumps(_golden_of(rec), indent=2, sort_keys=True) + "\n"
         old = open(path).read() if os.path.exists(path) else None
+        # a file from before the rounding is the same golden, and it stays as it is
+        same = old is not None and json.dumps(
+            _round_depths(json.loads(old)), indent=2, sort_keys=True) + "\n" == body
         if old is None:
             new.append(rel)
-        elif old != body:
+        elif not same:
             changed.append(rel)
-        if write:
+        if write and not same:
             with open(path, "w") as fh:
                 fh.write(body)
 
     ref_fail = {r: recs[r].get("error") for r in rels
-                if not recs.get(r, {}).get("ok")
+                if r not in stopped and not recs.get(r, {}).get("ok")
                 and recs.get(r, {}).get("error") != NO_SHAPE}
     no_shape = [r for r in rels if recs.get(r, {}).get("error") == NO_SHAPE]
     index = index_doc(
@@ -715,7 +744,7 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
     if not write and (changed or new):
         print("bake-check: the goldens MOVED — re-bake deliberately and review the diff.")
         return 1
-    return 0
+    return _report_kept(stopped)
 
 
 def index_doc(assets, blender, ref_fail, no_shape, input_hash) -> dict:
@@ -814,9 +843,16 @@ def bake_changed() -> int:
 
     doc = _filtered(idx, rels)
     recs: dict[str, dict] = {}
+    stopped: list[str] = []
 
     def on_record(rec: dict) -> None:
         rel = rec["rel"]
+        if kept(rec):
+            stopped.append(rel)
+            hashes.pop(rel, None)       # the next `--changed` bakes it
+            doc["input_hash"].pop(rel, None)
+            BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+            return
         recs[rel] = rec
         path = os.path.join(GOLDEN_DIR, slug_of(rel) + ".json")
         with open(path, "w") as fh:
@@ -847,7 +883,7 @@ def bake_changed() -> int:
     if to_bake:
         print("  COMMIT the moved goldens + index, then re-pin the baseline "
               "(--update-baseline) in the same commit.")
-    return 0
+    return _report_kept(stopped)
 
 
 def seed_cache() -> int:
@@ -888,12 +924,31 @@ def seed_cache() -> int:
     return 0
 
 
+# An overlap depth is logged and never graded. Blender gives it in two values from run to run
+# on `raw_stamp_probe` (3.5e-9 relative), so the golden holds six digits.
+DEPTH_SIG = 6
+
+
+def _round_depths(doc: dict) -> dict:
+    """`doc` with each overlap and clash depth at `DEPTH_SIG` digits."""
+    def r(x):
+        return float(f"{x:.{DEPTH_SIG}g}") if isinstance(x, float) else x
+    out = []
+    for a in doc.get("advisories") or []:
+        a = dict(a)
+        if a.get("pairs") is not None:
+            a["pairs"] = [[p, q, r(d)] for p, q, d in a["pairs"]]
+        a.update({k: r(a[k]) for k in ("depth", "rest") if k in a})
+        out.append(a)
+    return dict(doc, advisories=out) if "advisories" in doc else doc
+
+
 def _golden_of(rec: dict) -> dict:
     """The committed shape of one asset's record. Only what a verdict reads,
     plus the diagnosis columns — no timings, no Blender build string per asset."""
     if not rec.get("ok"):
         return {"rel": rec["rel"], "ok": False, "error": rec.get("error", "?")}
-    return {
+    return _round_depths({
         "rel": rec["rel"],
         "ok": True,
         "shape": rec.get("shape"),
@@ -905,7 +960,7 @@ def _golden_of(rec: dict) -> dict:
         "islands": rec.get("islands"),
         "pieces": rec.get("pieces"),
         "eval_skips": rec.get("eval_skips", []),
-    }
+    })
 
 
 def load_goldens() -> dict:
