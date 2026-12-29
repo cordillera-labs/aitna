@@ -407,7 +407,7 @@ speedway = shape {
   part tyre_walls = map(count: 40) of { i: index ->
     let side: scalar = 2 * mod(i, 2) - 1
     let turn: angle = floor(i / 2) * 9° - 85.5°
-    result tyre_stack(side * (pit_half - 3.4 + 4.6 * cos(turn) - 0.8), pit_y(4.4) + 3.0 * sin(turn), apron_z)
+    result tyre_stack(side * (pit_half - 3.4 + 4.6 * cos(turn) - 2), pit_y(4.4) + 3.0 * sin(turn), apron_z)
   }
   finish tyre_walls with:[black, black, black, black, white, white, black, black, black, black, red, red]
 
@@ -428,7 +428,7 @@ speedway = shape {
     let car_no: index = mod(i * 37 + 11, 89) + 10
     fn face(): Group = group([digit_bars(floor(car_no / 10)) |> move((-0.62, 0, 0)), digit_bars(mod(car_no, 10)) |> move((0.62, 0, 0))])
     let z: distance = apron_z + 4.4 + (pylon_rows - i - 0.5) * row_h
-    result group([face() |> move((0, pylon_y - 1.78, z)), face() |> rotz(pi) |> move((0, pylon_y + 1.78, z))])
+    result place(ring(count: 4, radius: 0)) of { face() |> move((0, -1.78, 0)) } |> move((0, pylon_y, z))
   }
   let score: Material = material(base_colour: (0.7, 0.4, 0.05), emission: (1, 0.55, 0.08), emission_strength: 1.6 + 3 * night)
   finish pylon with:black
