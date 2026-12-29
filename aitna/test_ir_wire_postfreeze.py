@@ -462,6 +462,11 @@ ASSETS = [
         "aitna/eval/programs/tex_ring_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__tex_ring_probe.aitna",
     ),
+    # `tex_wood_probe`: `rings`, `frame:`, `stretch:` and `phase:` (appearance plan §5.5).
+    (
+        "aitna/eval/programs/tex_wood_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__tex_wood_probe.aitna",
+    ),
     # `tex_flow_probe`: `flow` + `flow_width` — the travelling-emissive trace,
     # SCALAR MaterialDef channels (not texture channels) carried as plain numbers.
     (

@@ -386,9 +386,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      `decode` differs from that reading (`W-TEX-DECODE`).
      **`frame`** is a field of a pattern leaf only: `[origin, normal, up]`, three vectors
      in the object space of the part, the last two unit and orthogonal (operational
-     semantics, "A stated frame"). The wire holds the key only when the author states a
-     frame. A reader that does not know the key draws the field in the default frame, so
-     the key needs a new major.
+     semantics, "A stated frame"). **`stretch`** is a number above 0 on the same leaf. The
+     wire holds each key only when the author states it. **`rings`** is a new word of
+     `pattern`, and **`phase`** a new `op` of a `TexOp`, `args: [leaf, field]`, whose leaf is a
+     `wave` or a `rings` pattern. A reader that does not know them refuses `phase`, but it
+     draws the first three WRONG and says nothing: it ignores the two keys, and it reads an
+     unknown pattern as `gradient`. So they need a new major.
   4. **Nullable material channels.** A `MaterialDef` channel the author did not
      state is `null` (the value `∅`, plan §6). `material()` and
      `material(metallic: 0)` are two different values on the wire. A consumer
