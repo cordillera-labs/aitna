@@ -1,0 +1,14 @@
+# A sample library for `gen_std.py` and `std_import.rs`. It does not ship.
+import "metal" as metal
+
+let shank: Distance = 0.2
+
+fn coil(r: Distance): Solid = cyl(r, shank)
+
+fn steel(): Material = metal.dark
+
+nut = shape {
+  param width: distance = 0.3
+  part body = cube(width) ∖ cyl(0.05, 1)
+  finish body with: metal.dark
+}

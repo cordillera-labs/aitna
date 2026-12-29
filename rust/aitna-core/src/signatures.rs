@@ -146,6 +146,7 @@ pub(crate) fn name_hint(
     modules: &BTreeMap<String, Callable>,
     elsewhere: bool,
     operands: Option<[&str; 2]>,
+    library: &BTreeMap<String, Callable>,
 ) -> String {
     if name == "e" {
         return " — Euler's constant is `euler` / `ℯ` (bare `e` is a free author name; declare it \
@@ -184,6 +185,14 @@ pub(crate) fn name_hint(
     }
     if elsewhere {
         return String::new();
+    }
+    let shelf: Vec<String> = library
+        .iter()
+        .filter(|(_, exports)| exports.contains_key(name))
+        .map(|(m, _)| format!("`import std \"{m}\"` and `{m}.{name}`"))
+        .collect();
+    if !shelf.is_empty() {
+        return format!(" — `{name}` is in the standard library; write {}", shelf.join(" or "));
     }
     let mine = |m: &Callable| -> Vec<String> {
         m.iter().filter(|(k, f)| **f == call && is_typo(name, k)).map(|(k, _)| k.clone()).collect()
@@ -425,6 +434,7 @@ mod tests {
                 &modules,
                 r["elsewhere"].as_bool().unwrap(),
                 r["operands"].as_array().map(|o| [o[0].as_str().unwrap(), o[1].as_str().unwrap()]),
+                &BTreeMap::new(),
             );
             assert_eq!(got, r["text"].as_str().unwrap(), "{r}");
         }
