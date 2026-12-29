@@ -47,7 +47,7 @@ scripts behind each number here. `round/` holds the twelve programs of §0.2, as
 | R4b, **RATIFIED 2026-12-29** | Which bond words? | `bond:` with `running`, `hex`, `herringbone`, `basket` | C, H.4 |
 | R4c, **RATIFIED 2026-12-29** | Does `turn: half` stay in, as ruled on 2026-07-26? | No, it is dropped. A list says it, and the angle is written in turns with `◌`: `of [link, link \|> rotz(0.25◌)]` | B |
 | R5, **RATIFIED 2026-12-29** | Does `phase:` become an argument? | Yes, as an angle per copy, but LAST: authors write phases correctly by hand | D |
-| R6, OPEN, revised | How does an author write a coil spring? | No `helix`. A swept POINT is a path, and the twist of a sweep makes it a helix: `sweep(point(0.1, 0, 0), twist: { s -> 5◌ * s }) along axis_line`. Then sweep a disc along it | G.3 |
+| R6, revised, **RATIFIED 2026-12-29**, spelling open | How does an author write a coil spring? | No `helix` operator. A swept POINT is a path, and the twist of a sweep makes it a helix: `sweep(point(0.1, 0, 0), twist: { s -> 5◌ * s }) along axis_line`. Then sweep a disc along it. `helix` is a LIBRARY function over that sweep, imported as `pinwheel` is | G.3 |
 | R7, **RATIFIED 2026-12-29** but for springs | The order, and what leaves this plan | Frame law and `along`; `alternate:` with the bonds and the ornament library; marks; `phase:`. Springs come with the twist and the scale of a sweep (field-sort plan). Heights and patterns as textures go to the field plan | Slices |
 | R8, **RATIFIED 2026-12-29** | What may a mark be? | Any flat region, turned, mirrored and laid out in any way. Today it is a `disc` or a `quad` | F |
 | R9, **RATIFIED 2026-12-29** | How does a row fit a given length? | `linear(offset: 0.05) along edge` with NO `count:` takes the nearest whole number of steps and stretches them. Today both checkers accept it and no kernel builds it | H.5 |
@@ -691,7 +691,7 @@ part differently: this is a major version, and it should share a release with an
 
 ### G.2 and G.3 — helix and screw
 
-**R6, revised after a remark of the user:** "it seems like we can compose simpler primitives into
+**R6, RATIFIED 2026-12-29 (DECISIONS), after a remark of the user:** "it seems like we can compose simpler primitives into
 things like helices and springs and twisted paths instead of doing like one-off functions." That is
 right, and it needs no new primitive. The field-sort plan (2026-12-29) has the ratified law of a sweep
 with a twist and a scale, each a function of the fraction `s` of the rail:
@@ -706,8 +706,8 @@ with no message, and the build fails ("expected geometry, got Vec"). So the chan
 
 ```aitna
 let axis_line: Path = segment((0, 0, 0), (0, 0, 0.3))                            # spelling: open
-let coil: Path = sweep(point(0.07, 0, 0), twist: { s -> 7◌ * s }) along axis_line
-part spring = sweep(disc(0.009)) along coil
+let helix_line: Path = sweep(point(0.07, 0, 0), twist: { s -> 7◌ * s }) along axis_line
+part spring = sweep(disc(0.009)) along helix_line
 ```
 
 | Form | How |
@@ -733,7 +733,7 @@ helix from a straight rail and a linear twist keeps an exact form; the other cur
 |---|---|
 | G-a a computed list of points | Yes, in its own plan ([value-returning map](2026-08-16-value-returning-map.md)). A swept point covers each curve round a rail before that |
 | G-b the seed | `roll:`, on `sweep`, `travel` and `along`. A closed rail spreads the rest of the turn, as `sweep` does |
-| G-c parameters | None. The rail gives the height, the twist the turns, the point the radius, the scale the taper. A library function `coil(radius, height, turns)` can name the common case |
+| G-c parameters | None. The rail gives the height, the twist the turns, the point the radius, the scale the taper. The library function `helix` names the common case; its parameters wait for the spelling of `twist:` |
 | G-d `travel` | It takes the one law |
 
 ---
@@ -865,7 +865,7 @@ proposed for this revision (phase and running bond, `along`, glide, woven bonds,
 | **1** | One frame law, then `along` with `up:` and `roll:` | [footprint_trail](attachments/2026-07-26-symmetry/footprint_trail.aitna) with `along`; a rivet arch | `W-RAIL-SEAM`; no step of 180° on the arch |
 | **2** | `alternate:`, `bond: running` and `hex` on `grid`, `dist: hex`; the ornament library; fit without `count:` (R9) | the 24 programs of `gen_composed.py`, and the same on a cylinder with one `grid` each; [hex_grille](attachments/2026-07-26-symmetry/hex_grille.aitna); [brick_wall](attachments/2026-07-26-symmetry/brick_wall.aitna) | `W-ALTERNATE`, `W-MOTIF-OVERLAP`, `W-SYMMETRY-CHART` |
 | **3** | Marks of any flat region, in any layout, and groups of marks (R8) | [inlaid_table](attachments/2026-07-26-symmetry/inlaid_table.aitna) and [frieze_vase](attachments/2026-07-26-symmetry/frieze_vase.aitna) with marks | the old `E-SORT` and `E-CAP` go |
-| **4** | a point as the profile of a sweep. It WAITS for `twist:` and `scale:` of the field-sort plan | a coil spring with its turns as a `param`; the strand of `braided_valance` | the fold test of `sweep`; the message on a level wire |
+| **4** | a point as the profile of a sweep, and `helix` in the library. It WAITS for `twist:` and `scale:` of the field-sort plan | a coil spring with its turns as a `param`; the strand of `braided_valance` | the fold test of `sweep`; the message on a level wire |
 | **5** | `bond: herringbone`, `basket` | a deck, a floor | `I-BOND`; `E-ARG` when the brick is not `k : 1` |
 | **6** | `phase:` | [strider_walks](attachments/2026-07-26-symmetry/strider_walks.aitna) | `E-PHASE`; `W-PHASE-SEAM` reads the argument |
 | with the field sort | a flat composition as a pattern; one baked cell with `UV = B⁻¹·(u, v)`; heights | the vase, painted | the proof that a motif is inside its region |

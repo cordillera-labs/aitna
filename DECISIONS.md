@@ -5537,7 +5537,7 @@ word would add no precision and no speed.
 
 Alex accepted these recommendations of
 [2026-07-26-path-layout-and-frieze.md](agent-plans/2026-07-26-path-layout-and-frieze.md) ("the other
-8 mostly look good, except possibly the springs"). The plan holds the reasons and the evidence.
+8 mostly look good, except possibly the springs"; springs are the last item). The plan holds the reasons and the evidence.
 
 - **One frame law** for each reader of a path: that of `sweep`. `travel` and `path @ t` change their
   roll on steep paths, and the rig goldens change with them (R1).
@@ -5549,5 +5549,6 @@ Alex accepted these recommendations of
   and under is not in 0.3 (R10).
 - **The order for 0.3:** lints and docs, paths, patterns, marks (R7).
 
-**Springs are open.** Alex prefers to compose them from simpler primitives. The plan proposes no
-`helix`: a swept point is a path, and the twist of a sweep makes that path a helix (Part G.3).
+**Springs are composed (R6).** The sweep of a point is a path, and the twist of that sweep makes it a
+helix. `helix` is a library function over that sweep, not an operator. The entry "The sweep of a point
+is a path, and `helix` is a library function" of the same date owns the decision (Part G.3).
