@@ -98,10 +98,10 @@ or a slot that does not take what the algebra gives.
 |---|---|---|
 | `smoothmin(a, b, k:)` | `inside(B(distance a, distance b))` | LEAK. The formula has a gate that copies a node graph of Blender (`sdf.rs`, `smin`) |
 | `smoothmin` of three shapes | one blend of three distances | NONE. The rewrite document lists it as "not associative": the order changes the form |
-| `smoothmin` of a stretched sphere | the distance of the stretched set | GAP. Tested: `E-CAP`. The set has a distance; one evaluator does not |
+| `smoothmin` of a stretched sphere | the distance of the stretched set | GAP. FIXED 2026-12-29: each solid is a legal operand, on both sides (AF-239) |
 | `weld(…, fillet: r)` | growth by `r`, then shrinkage by `r` | FITS |
 | `offset` of a solid | growth by a ball | FITS |
-| `mesh(f)`, `field(s)` | the identity on the set | LEAK. They name two representations. The brief defends them as "a geometric operation", before the decision that a sample is not semantics |
+| `mesh(f)`, `field(s)` | the identity on the set | LEAK. Since 2026-12-29 `mesh` is `E-UNBUILT`, and `field(s)` builds as the same solid (AF-246). They name two representations. The brief defends them as "a geometric operation", before the decision that a sample is not semantics |
 | The cell size of the grid follows `k` | none; it is resolution | LEAK. A `k` of 0.3 gives cells of 54 mm |
 
 **DECISIONS already has the argument against the `Field` gate.** For `offset` it says: "gating
@@ -122,7 +122,7 @@ near the accuracy of its grid). The defect is the same, and its size is not.
 | `-> s = f(grip)` | a field that reads `Param` | FITS |
 | `animate`, `Ease`, the modes | a map from `Time` to a parameter or a joint | FITS |
 | A pulse of a whole colour from a joint value | a field that reads `Pose` | FITS. Tested: accepted |
-| A dimension that reads an animated value | a shape that reads `Time` or `Pose` | LEAK. Tested: `E-ANIM`, because a GLB cannot rebuild a mesh |
+| A dimension that reads an animated value | a shape that reads `Time` or `Pose` | LEAK. Tested: `E-ANIM`, because a GLB cannot rebuild a mesh. Since 2026-12-29 by name too, `cube(size: g)` (AF-247) |
 | Two animated transforms in one shape | two maps | LEAK. Tested: `W-ANIM-MULTI`, only one moves in a render |
 | No `period:` gives 1.6 s | a stated default | FITS |
 

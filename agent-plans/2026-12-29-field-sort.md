@@ -20,8 +20,9 @@ denotes a motion, and a pose is a value that the checker can evaluate.
 Three conditions follow:
 
 1. **Each sugar has a core term.** The spec writes that term. The two spellings give the
-   same IR, as `rot(θ, about: p)` and its three matrices do now (op-sem §3.2). The
-   generative tester checks the pair.
+   same value at each point, and the generative tester checks the pair. Some pairs also give the
+   same IR, as `rot(θ, about: p)` and its three matrices do now (op-sem §3.2). The textures do not:
+   `range:` is a field of a leaf, and `remap` is a node.
 2. **A form with no core term is not sugar.** It is a new primitive, and it needs a
    denotation, its laws and a ruling. "The GLB writer can do it" is not a denotation.
 3. **An error speaks in the words of the author.** A person who writes `texture(…)` reads an
@@ -48,7 +49,7 @@ The full list, with a verdict for each feature, is
 - **The word `Field` has a second meaning.** It is a capability of `Solid`: `smoothmin`
   needs it, and a scale that is not uniform drops it. Mathematically each solid has a
   distance, also a stretched one. So the capability speaks of an evaluator, not of the
-  solid. That is why `smoothmin` refuses a stretched sphere.
+  solid. Until 2026-12-29 `smoothmin` refused a stretched sphere for that reason. It takes each solid now.
 
 ## 2. Two algebras and two bridges
 
@@ -69,12 +70,16 @@ gives `inside(f) ⊇ inside(g)`, and:
 
 ```text
 inside(min(f, g)) = inside(f) ∪ inside(g)
-inside(max(f, g)) = inside(f) ∩ inside(g)
+inside(max(f, g)) = inside(f) ∩ inside(g)          up to a set with no volume
 ```
+
+Two cubes that touch share a square, and a square is not a solid. The draft judgments
+([2026-12-29-field-sort-judgments.md](2026-12-29-field-sort-judgments.md), §2.3) write the exact law.
 
 So the ordered part of the field algebra carries the boolean algebra of the solids. A
 blend is a function `B(f₁, …, fₙ) ≤ min(f₁, …, fₙ)`: it contains the union and fills the
-joins. This is one law to test for each blend, old or new.
+joins. This is one law to test for each blend, old or new. Four more are necessary: a lower
+bound, symmetry, the order in each argument, and `k = 0` (the draft judgments, §2.4).
 
 **It settles the nested blend.** Inside the field algebra, a blend of a blend uses the
 values, and a shader can compute it. A blend of two *solids* takes `distance` of each one
@@ -98,6 +103,7 @@ time and of named parameters, and each input is a facet.
 | `Pose{jaw}` | the value of a named joint | a correction at an elbow |
 | `Param{size}` | a named parameter of the program | a slider |
 | `Time` | the time | a pulse of light |
+| `Extent` | the bounding box of the final part | each solid pattern with `scale:` |
 
 - **A plain value reads nothing**, so `0.02` fits each slot for a distance. The ruling that
   refuses a constant as the first operand of `smoothstep` stays (DECISIONS 2026-10-21).
@@ -163,7 +169,7 @@ The compiler computes this row from the parts of the field:
 |---|---|
 | `Bounded{lo, hi}` | a mask (0 to 1), a height (the limit of §3 of the posed-form plan) |
 | `Slope{L}`, an upper bound of the gradient | a shader that marches rays |
-| `Distance`, the field is a true distance | an exact `offset`, `thicken`, `shell` |
+| `Outside`, `Inside`: a true distance on that side | an exact `offset`, outward or inward. `min` keeps the first one only, and `max` the second one only |
 | `Smooth` | a normal from the gradient, a shading normal |
 
 `offset(s, d)` is then `inside(distance(s) − d)`. It is exact on a true distance, and only
@@ -203,22 +209,29 @@ one mapping at the finish, the decode of an image, and `*` that lifts.
 
 1. **On paper:** write the core term of each present texture, material, blend and motion form
    (§0), and list those that have none. Then write the laws of §2 and §3 as judgments beside op-sem §2 and §3. List
-   each use of the capability `Field` and give it a new name, for example `Distance`.
-2. **Laws in the generative tester:** the two order laws, the blend law, and pullback.
-3. **One evaluator** for the present `Texture`, with no change of output (goldens hold).
+   each use of the capability `Field`. DONE as a draft:
+   [2026-12-29-field-sort-judgments.md](2026-12-29-field-sort-judgments.md). It proposes to remove
+   the capability and not to rename it, because each solid has a distance.
+2. **Laws in the generative tester:** the two order laws, the blend law, and pullback. DONE:
+   `grammar_freeze/generative_field_laws.py`.
+3. **One evaluator** for the present `Texture`, with no change of output (goldens hold). DONE:
+   `texbake::sample_node_at`, with `TexNode::reads`.
 4. **The solid side:** `distance`, `inside` and the symmetric blend, for the experiment of
    the posed-form plan.
 5. **Heights**, then paths and poses. A blind eval decides each spelling.
 
 ## 7. Rulings that it needs
 
+**RULED by Alex, 2026-12-29 (DECISIONS):** the two rows show only in a message; `Field` is the name;
+`distance` and `inside` are words of the spec only; `smoothmin(a, b, k: 0)` is the plain union. The
+questions stay here for the record.
+
 - The two rows, `Reads` and `Gives`: does an author ever see them, or only in an error
   such as "this field reads the time, and a count has no time"?
 - Is `Field` the name of the sort? A reader knows it from physics and graphics. An author
   may never need to write it, as few authors write `Texture`.
 - Are `distance` and `inside` words of the language, or only of the spec?
-- `smoothmin(a, b)` of solids: keep it as sugar for the exact form with `distance`, or make
-  it an error that names the blend of `n` pieces?
+- `smoothmin` of a `smoothmin`: RULED 2026-12-29, rule C (DECISIONS, "Nested blends share one reach").
 
 ## Open question: carved ornament is a solid in a space around a surface (2026-12-29, UNRATIFIED)
 
