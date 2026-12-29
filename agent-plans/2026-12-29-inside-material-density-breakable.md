@@ -24,11 +24,14 @@ Today a solid has one material, and a solid texture (wood) makes its cut faces c
 Density:
 
 - **D1** `material(base_colour: …, density: 610)`
-- **D2** `finish chest with: oak, density: 610`
+- **D2** `finish chest with: oak density: 610`
+
+`scatter(density:)` exists and means copies for each area, so the name has two meanings in two
+heads. The eval must show if an author confuses them.
 
 Inside and surface:
 
-- **S1** a clause: `finish chest with: paint, inside: oak`
+- **S1** a clause: `finish chest with: paint inside: oak`
 - **S2** a value: `let painted_oak: Material = coat(oak, paint)`, then `finish chest with: painted_oak`
 - **S3** two statements: `finish chest with: oak`, then `finish (faces(chest, made: surface)) with: paint`
 
