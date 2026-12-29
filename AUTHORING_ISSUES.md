@@ -5713,6 +5713,59 @@ stopped asset must not write a golden.
 
 **Work-around.** Set `_ASSET_STALL` to 9000 for that run.
 
+## AF-292 — a texture that a `fn` returns became a number in arithmetic (FIXED 2026-12-29)
+
+**Kind:** a wrong refusal, both checkers · found with the brushed steel material
+
+```
+fn h(p: Scalar): Texture = pattern(wave, pitch: p)
+let s: Texture = 0.5 * h(0.1)
+let m = material(roughness: smoothstep(s, 0.3, 0.7))   # E-SORT: must be a texture
+```
+
+**Why.** `ann_type` read the result sort `Texture` as unknown (`Any`), and arithmetic with an unknown
+operand gave `Scalar`. The next check read that guess as a fact. The evaluators were correct.
+
+**The repair.** A declared `Texture` stays a Texture, with the facet `TexOpen`: the annotation does not
+say if it is a scalar field or a colour, so a product of it is accepted. An unknown operand gives an
+unknown result, for each sort. The FUNCTION law of `generative_laws.py` holds it: a value from a `fn` is
+the value, with a result sort and with none.
+
+**What it costs.** An operand with no known sort no longer makes a `Scalar`, so an error that only that
+guess found is now found by the evaluator.
+
+## AF-293 — a `wave` of `pitch: p` repeats at 0.987 p
+
+**Kind:** a wrong length in each kernel · found with the brushed steel material (2026-12-29)
+
+**STATUS — OPEN.** The repair moves each picture that uses a pitch wave, so it needs a ruling.
+
+The cheatsheet says that `pitch: 0.006` gives a brush line every 6 mm. The period is `p·π²/10`: 5.92 mm.
+`pitch: 0.0007` gives 0.691 mm. A `noise` has cells of exactly `p`, so a wave and a noise of one pitch do
+not share a period.
+
+**Why.** `WAVE_CYCLES = 10/π²` (`texbake.rs`) is the band frequency of Blender's Wave node. It is correct
+for `scale:`, which counts repeats of the node. A `pitch:` is a length, and the factor stays in it.
+
+**Proposal.** Put the factor in the conversion from `pitch:` to `scale`, for `wave` only, so that a period
+is `p`. Do it one time, with the other changes of the texture output of 0.3.
+
+## AF-294 — a fine texture falls to a coarse raster with no message
+
+**Kind:** a silent loss · found with the brushed steel material (2026-12-29)
+
+**STATUS — OPEN.** A warning is built on the local branch `feat/finished-materials`; its code name waits.
+
+A roughness of two waves, of 0.7 mm and 0.39117 mm, on a plate of 0.4 m: the default export holds 1.3 %
+of the texels that the pattern asks for, and prints nothing. The lines are gone or alias into false wide
+stripes. `texture_bake.atlases[].density_held` of the `--json` review holds the number.
+
+**Why.** The raster of a slot stops at 1024 px and covers each part with that material. One wave of one
+pitch goes in a 1-D strip and is exact; a sum of waves does not.
+
+**Proposal.** Warn when a raster holds too few texels for one repeat of a pattern, with the name of the
+material and `--texel-size`. The output does not change.
+
 ---
 
 ## AF-257 — a `bevel` of a whole part gets narrower and says nothing
