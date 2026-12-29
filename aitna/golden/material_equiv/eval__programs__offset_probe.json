@@ -6,7 +6,7 @@
     "grown": {
       "slots": [
         {
-          "area": 1.18825329,
+          "area": 1.19681996,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 1.18825329
+      "total_area": 1.19681996
     },
     "grown_piped": {
       "slots": [
         {
-          "area": 1.1882209,
+          "area": 1.19681999,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 1.1882209
+      "total_area": 1.19681999
     },
     "nested": {
       "slots": [
         {
-          "area": 1.24813129,
+          "area": 1.25297466,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 1.24813129
+      "total_area": 1.25297466
     },
     "shrunk": {
       "slots": [
         {
-          "area": 0.316863566,
+          "area": 0.321371207,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.316863566
+      "total_area": 0.321371207
     },
     "zero_call": {
       "slots": [

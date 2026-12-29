@@ -6,7 +6,7 @@
     "cut": {
       "slots": [
         {
-          "area": 1.94859248,
+          "area": 1.43090201,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 1.94859248
+      "total_area": 1.43090201
     },
     "fillet_zero": {
       "slots": [
@@ -56,7 +56,7 @@
     "filleted": {
       "slots": [
         {
-          "area": 1.32377098,
+          "area": 1.39143063,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 1.32377098
+      "total_area": 1.39143063
     },
     "fused": {
       "slots": [
@@ -181,7 +181,7 @@
     "piped": {
       "slots": [
         {
-          "area": 1.53930796,
+          "area": 1.56790201,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,7 +201,7 @@
           }
         }
       ],
-      "total_area": 1.53930796
+      "total_area": 1.56790201
     },
     "ring_fold": {
       "slots": [
