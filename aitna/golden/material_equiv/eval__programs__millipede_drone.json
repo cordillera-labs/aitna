@@ -31,7 +31,7 @@
     "legs": {
       "slots": [
         {
-          "area": 0.391871914,
+          "area": 0.391871915,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.391871914
+      "total_area": 0.391871915
     },
     "spine": {
       "slots": [
