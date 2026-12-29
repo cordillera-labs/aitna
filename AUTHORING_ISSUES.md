@@ -5588,3 +5588,25 @@ The rule is correct for a stroke that stretches a hose, and it cannot tell the t
 depth of the model of the review. An overlap that is as deep at rest is not made by the motion.
 
 **Work-around.** Drill the eye: `annulus(r_hole, r_eye) |> extrude(l)`.
+
+---
+
+## AF-255 — the mechanism golden of one asset takes 47 min to bake, and the bake stops it at 15 min
+
+**Kind:** a tool limit, reference only · found with `octopod_strider` (2026-12-29)
+
+**STATUS — OPEN.** The golden is baked, with a longer limit for that one run.
+
+`geo_review_equiv.py --tier mechanism --bake-goldens` stops an asset that gives no record for 900 s
+(`_ASSET_STALL`), and then writes a golden with an error in it. `octopod_strider` took 2814 s on 4 loaded
+cores. Rust takes 23 s for the same review. A full bake of the corpus thus gives a wrong golden for this
+asset, and prints one line about it.
+
+**Why.** `stature` changes the shape of most of the 162 parts, so the sweep of `W-CLASH` builds them again
+for each size. In a sample of 40 s from the later part of the run, `realize` below `_clash_solids` took
+92 %. To key the built parts by their geometry alone, and not by name and geometry, did not help: 2722 s.
+
+**Proposal.** Give a limit for each tier, or let the worker report each model of the sweep as progress. A
+stopped asset must not write a golden.
+
+**Work-around.** Set `_ASSET_STALL` to 9000 for that run.
