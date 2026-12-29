@@ -11,7 +11,7 @@ fn build(part: &str) -> Result<Mesh, String> {
     let src = format!(
         "t = shape {{\n  let post: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))\n  \
          surface top = planar(normal: (0, 0, 1)) on post\n  \
-         surface front = planar(normal: (0, -1, 0)) on post\n  part p = {part}\n}}\n"
+         surface front = planar(normal: (0, -1, 0)) on post\n  let span = 0.1..0.7\n  part p = {part}\n}}\n"
     );
     let prog = aitna_core::parse(&src).expect("the source parses");
     let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
@@ -128,6 +128,7 @@ fn a_group_of_edges_is_one_selector() {
         ("bevel(group([brow @ 0.1..0.5, brow @ 0.5..0.7]), radius: 0.05)", 0.00125 * (0.54 + 2.0 * 0.05 / 3.0)), // ranges that touch are one
         ("bevel(group([brow @ 0.1..0.5, brow @ 0.6..0.7]), radius: 0.05)", 0.0449551 * 0.0449551 / 2.0 * (0.45 + 4.0 * 0.0449551 / 3.0)), // half of the 0.09 between them is the room
         ("bevel(group([brow @ 0.1..0.3, group([sill])]), radius: 0.05)", 0.00125 * (0.18 + 2.0 * 0.05 / 3.0 + 0.9)), // a range and a whole edge
+        ("bevel(brow @ span, radius: 0.05)", 0.00125 * (0.54 + 2.0 * 0.05 / 3.0)), // a range with a name
         ("bevel(group([brow @ 0.1..0.3, brow]), radius: 0.05)", 0.00125 * 0.9), // the whole edge has the range
     ] {
         let cut = cut.replace("brow", "((∂ top) ∩ (∂ front))");

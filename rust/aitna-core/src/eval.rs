@@ -521,6 +521,8 @@ pub(crate) const AXIS_ARG_MSG: &str =
     "axis(…) needs a straight line — a `segment(a, b)` or a direction `(x, y, z)`";
 
 /// `evaluator.py::STRUT_ARG_MSG`.
+const ONE_EDGE: &str = "`@ lo..hi` takes a part of an EDGE of a solid, one time \
+                        (`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)";
 const STRUT_ARG_MSG: &str =
     "strut(…) reads its member from `box(t)` or `cyl(r, t)` — a parameter does not hold one";
 
@@ -1990,17 +1992,25 @@ impl<'a> Env<'a> {
                 }
             }
         }
-        if matches!(&baseval, Val::Geo(g) if matches!(**g, Geo::Edges { .. }))
-            && !matches!(coord.kind, ExprKind::Range(..))
-        {
-            return Err("`edge @ t` as a POINT is not built: only the mesh knows where the \
-                        edge is. A range is a selector, `edge @ 0.3..0.7`; for a point use \
-                        a face, `top @ (u, v)`".into());
-        }
-        // `edge @ lo..hi` — a part of an edge of a solid
-        if let (Val::Geo(g), ExprKind::Range(lo, hi)) = (&baseval, &coord.kind) {
-            if let Geo::Edges { child, by, vec, other, index, span: None } = &**g {
-                let (lo, hi) = (self.eval(lo)?.as_f64()?, self.eval(hi)?.as_f64()?);
+        // `edge @ lo..hi` — a part of an edge of a solid. The range can have a name.
+        let node = self.follow(coord).0;
+        let (is_vec, is_range) =
+            (matches!(node.kind, ExprKind::Vec(_)), matches!(node.kind, ExprKind::Range(..)));
+        if let Val::Geo(g) = &baseval {
+            if let Geo::Edges { child, by, vec, other, index, span } = &**g {
+                let part = match self.eval(coord)? {
+                    Val::Vec(v) if !is_vec && v.len() == 2 => [v[0], v[1]],
+                    _ => {
+                        return Err("`edge @ t` as a POINT is not built: only the mesh knows where \
+                                    the edge is. A range is a selector, `edge @ 0.3..0.7`; for a \
+                                    point use a face, `top @ (u, v)`"
+                            .into())
+                    }
+                };
+                let [lo, hi] = part;
+                if span.is_some() {
+                    return Err(ONE_EDGE.into());
+                }
                 if !(0.0 <= lo && lo < hi && hi <= 1.0) {
                     return Err(format!(
                         "`@ {lo}..{hi}` of an edge: the range goes up, inside 0..1"
@@ -2012,11 +2022,12 @@ impl<'a> Env<'a> {
                     vec: *vec,
                     other: other.clone(),
                     index: *index,
-                    span: Some([lo, hi]),
+                    span: Some(part),
                 })));
             }
-            return Err("`@ lo..hi` takes a part of an EDGE of a solid, one time \
-                        (`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)".into());
+            if is_range {
+                return Err(ONE_EDGE.into());
+            }
         }
         Err(format!(
             "`@` on this value is outside the flat-chart slice: {baseval:?}"

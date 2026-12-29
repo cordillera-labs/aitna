@@ -3928,13 +3928,6 @@ has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust wri
 
 ---
 
-**Proposed fix.** Follow the name of a part in `instance_of` and in `combinator_of`. Two
-points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
-Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
-it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
-
----
-
 ## AF-210 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
 
 **Kind:** wrong geometry, small and silent · the value layer, both kernels · found with AF-137
