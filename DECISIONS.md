@@ -5521,3 +5521,22 @@ Three rules follow from "no silent wrong model":
   points of the racetrack by 12 to 94 mm.
 
 The merge of equal vertices is not an option: it is exact, and each export has it.
+
+### A boolean has a call form: `union(a, b)`, `difference(a, b)`, `intersect(a, b)` (2026-12-29)
+
+RATIFIED by the user on 2026-12-29: "Yes, function style should be accepted as well." The
+infix words (`a difference b`) and the signs (`a ∖ b`) stay. The sign stays the canonical form
+in the docs and in the output of the rewrites.
+
+The call form has no meaning of its own. The parser lowers it to the same tree as the sign, so
+the wire is equal byte for byte:
+
+- `union(a, b, c)` is `a ∪ b ∪ c`, `intersect(a, b, c)` is `a ∩ b ∩ c`, and `difference(a, b, c)`
+  is `a ∖ b ∖ c`. The fold goes from the left.
+- It accepts each sort that the sign accepts, and it gives the same errors.
+- It takes two or more positional arguments. One argument, or a named argument, is an error.
+- The pipe puts its left side first, as for each head: `body |> difference(hole)` is `body ∖ hole`.
+- After a value, the word stays infix: `a union (b)` does not change.
+
+Why: other languages write a boolean in this way, so authors and agents try it, and it can mean
+one thing only. It was an error before, so no program changes its meaning.

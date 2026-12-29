@@ -59,6 +59,11 @@ measurements. The tile stays behind `uv:chart`, and the default does not change.
 2. In 0.3, with the symmetry work: a composed texture keeps its pitch and bakes one tile
    when its leaves have a common tile.
 
+## 2026-12-29 — QUEUED for after 0.2.0: the call form of a boolean
+
+`union(a, b)`, `difference(a, b)` and `intersect(a, b)` (DECISIONS, "A boolean has a call
+form"). Both parsers, the grammar spec and the cheatsheet, on the branch of the name hints.
+
 ## 2026-12-29 — QUEUED for after 0.2.0: an unknown name points to the library (AF-241)
 
 Alex asked that a name which the standard library has gives a hint with its `import` line. First
