@@ -1061,7 +1061,11 @@ fn assemble(
                         "rest_hold": c.rest_hold.iter().map(|t| t.joint.clone()).collect::<Vec<_>>(),
                     }))
                     .collect::<Vec<_>>());
-                for (i, c) in animated.iter().enumerate().filter(|(_, c)| !c.parts.is_empty()) {
+                for (i, c) in animated
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| !c.parts.is_empty())
+                {
                     review["animation"]["clips"][i]["parts"] = serde_json::json!(moved(c));
                 }
             }
@@ -1167,10 +1171,13 @@ fn assemble(
 fn lost_motion(clips: &[GltfClip]) -> Vec<(String, String)> {
     let mut rows: Vec<(&str, &str, Vec<&str>)> = Vec::new();
     for l in clips.iter().flat_map(|c| &c.lost) {
-        let at = rows.iter().position(|r| r.0 == l.channel && r.1 == l.why).unwrap_or_else(|| {
-            rows.push((&l.channel, l.why, Vec::new()));
-            rows.len() - 1
-        });
+        let at = rows
+            .iter()
+            .position(|r| r.0 == l.channel && r.1 == l.why)
+            .unwrap_or_else(|| {
+                rows.push((&l.channel, l.why, Vec::new()));
+                rows.len() - 1
+            });
         if !l.part.is_empty() && !rows[at].2.contains(&l.part.as_str()) {
             rows[at].2.push(&l.part);
         }
@@ -1202,7 +1209,10 @@ fn lost_motion(clips: &[GltfClip]) -> Vec<(String, String)> {
     // A channel that no compile shows a reason for: it moves no part that has a mesh.
     for g in clips.iter().flat_map(|c| &c.geom) {
         if !out.iter().any(|(c, _)| c == g) {
-            out.push((g.clone(), format!("`{g}` moves no part of the file at a key of the clip")));
+            out.push((
+                g.clone(),
+                format!("`{g}` moves no part of the file at a key of the clip"),
+            ));
         }
     }
     out
@@ -4235,16 +4245,28 @@ fn write_animation(
                 let at = |p: &aitna_core::part_motion::Trs| {
                     yup(std::array::from_fn(|i| p.t[i] + off[i]))
                 };
-                put("translation", "VEC3", poses.iter().flat_map(at).map(|x| x as f32).collect());
+                put(
+                    "translation",
+                    "VEC3",
+                    poses.iter().flat_map(at).map(|x| x as f32).collect(),
+                );
             }
             if r {
                 let at = |p: &aitna_core::part_motion::Trs| gltf_quat(yup_quat(p.q));
-                put("rotation", "VEC4", poses.iter().flat_map(at).map(|x| x as f32).collect());
+                put(
+                    "rotation",
+                    "VEC4",
+                    poses.iter().flat_map(at).map(|x| x as f32).collect(),
+                );
             }
             if s {
                 // The axes change places, and no factor changes its sign.
                 let at = |p: &aitna_core::part_motion::Trs| [p.s[0], p.s[2], p.s[1]];
-                put("scale", "VEC3", poses.iter().flat_map(at).map(|x| x as f32).collect());
+                put(
+                    "scale",
+                    "VEC3",
+                    poses.iter().flat_map(at).map(|x| x as f32).collect(),
+                );
             }
         };
 
@@ -4253,7 +4275,15 @@ fn write_animation(
                 emit(&mut buf, bin, &mut samplers, &mut channels, input, tr);
             }
             for tr in &clip.parts {
-                emit_part(&mut buf, bin, &mut samplers, &mut channels, input, false, tr);
+                emit_part(
+                    &mut buf,
+                    bin,
+                    &mut samplers,
+                    &mut channels,
+                    input,
+                    false,
+                    tr,
+                );
             }
         }
         if !(clip.rest_hold.is_empty() && clip.parts_hold.is_empty()) && clip.animates() {
