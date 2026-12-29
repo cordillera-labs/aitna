@@ -14,7 +14,6 @@ const UNBUILT: &[&str] = &[
     "bounds",
     "field",
     "mesh",
-    "path",
 ];
 
 /// The arguments of `vocab.WORD_ARGS`: a build refuses a wrong word too.

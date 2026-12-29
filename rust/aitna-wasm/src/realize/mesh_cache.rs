@@ -10,6 +10,9 @@
 //! hit, and equal parts of one asset are one entry (DECISIONS, "The mesh cache keys a
 //! shape by its whole payload").
 //!
+//! The SHADING NORMALS of a part have an entry of their own. They are a function of the
+//! placed mesh, so their key is the whole payload of the part.
+//!
 //! The store is one for each thread, because a [`super::BuildSession`] lives for one
 //! edit only. Two limits bound it: an entry leaves when the last [`KEEP_BUILDS`]
 //! builds did not use it, and the store holds at most [`CAP_BYTES`]. An entry larger
@@ -22,9 +25,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use aitna_core::geo::Curve;
-#[cfg(test)]
-use aitna_core::realize::Mesh;
-use aitna_core::realize::{realize_part_in, Placed, Realized};
+use aitna_core::realize::{realize_part_in, shape_key, Mesh, Realized};
+
+use super::Shaded;
 
 /// An entry stays while one of this many last builds used it. Two is the value that
 /// serves an edit and its undo.
@@ -34,8 +37,17 @@ const KEEP_BUILDS: u64 = 2;
 /// so the limit holds at each insert and not only after a build.
 const CAP_BYTES: usize = 128 << 20;
 
+type Normals = Vec<[[f64; 3]; 3]>;
+
+/// What an entry holds. The keys of the two kinds differ in their first byte.
+#[derive(Clone, Debug, PartialEq)]
+enum Kept {
+    Shape(Realized),
+    Normals(Normals),
+}
+
 struct Entry {
-    value: Realized,
+    value: Kept,
     bytes: usize,
     /// The build that used the entry last.
     build: u64,
@@ -62,14 +74,14 @@ impl Store {
         }
     }
 
-    fn get(&mut self, key: &[u8]) -> Option<Realized> {
+    fn get(&mut self, key: &[u8]) -> Option<Kept> {
         self.tick += 1;
         let e = self.entries.get_mut(key)?;
         (e.build, e.tick) = (self.build, self.tick);
         Some(e.value.clone())
     }
 
-    fn put(&mut self, key: Vec<u8>, value: &Realized) {
+    fn put(&mut self, key: Vec<u8>, value: &Kept) {
         let bytes = key.len() + size_of(value);
         if bytes > self.cap {
             return;
@@ -122,44 +134,63 @@ pub(super) fn begin_build() {
     STORE.with(|s| s.borrow_mut().begin());
 }
 
-/// `aitna_core::realize::realize_part_in`, through the cache. A panic of the realizer
-/// passes through and leaves no entry.
+/// [`super::realize_shaded`], through the cache. A panic of the realizer passes through and
+/// leaves no entry.
 pub(super) fn realize_part_cached(
     geo: &serde_json::Value,
     curves: &[Curve],
-) -> Result<Option<Placed>, String> {
-    realize_part_in(geo, curves, &mut |key, make| {
+) -> Result<Option<Shaded>, String> {
+    let placed = realize_part_in(geo, curves, &mut |key, make| {
         let key = key();
         let hit = STORE.with(|s| s.borrow_mut().get(&key));
         aitna_core::timings::note_mesh_cache(hit.is_some());
-        if let Some(value) = hit {
+        if let Some(Kept::Shape(value)) = hit {
             return value;
         }
         let value = make();
-        STORE.with(|s| s.borrow_mut().put(key, &value));
+        STORE.with(|s| s.borrow_mut().put(key, &Kept::Shape(value.clone())));
         value
-    })
+    })?;
+    Ok(placed.map(|p| {
+        let key = normals_key(geo, curves);
+        if let Some(Kept::Normals(n)) = STORE.with(|s| s.borrow_mut().get(&key)) {
+            return (p, n);
+        }
+        let n = aitna_core::shade::corner_normals(&p.mesh);
+        STORE.with(|s| s.borrow_mut().put(key, &Kept::Normals(n.clone())));
+        (p, n)
+    }))
 }
 
-/// The heap bytes of a result.
-fn size_of(value: &Realized) -> usize {
-    fn heap<T>(v: &Vec<T>) -> usize {
-        v.capacity() * std::mem::size_of::<T>()
-    }
+/// The key of the normals of a part: the word that no JSON text starts with, and the whole
+/// payload.
+fn normals_key(geo: &serde_json::Value, curves: &[Curve]) -> Vec<u8> {
+    let mut key = b"normals\n".to_vec();
+    key.extend_from_slice(&shape_key(1.0, geo, curves));
+    key
+}
+
+fn heap<T>(v: &Vec<T>) -> usize {
+    v.capacity() * std::mem::size_of::<T>()
+}
+
+/// The heap bytes of an entry.
+fn size_of(value: &Kept) -> usize {
+    let mesh = |m: &Mesh| {
+        heap(&m.pos)
+            + heap(&m.tris)
+            + heap(&m.prov)
+            + heap(&m.tex)
+            + heap(&m.tex_maps)
+            + heap(&m.field.patches)
+            + heap(&m.field.rims)
+            + heap(&m.quads)
+            + heap(&m.copies)
+    };
     match value {
-        Ok(Some(m)) => {
-            heap(&m.pos)
-                + heap(&m.tris)
-                + heap(&m.prov)
-                + heap(&m.tex)
-                + heap(&m.tex_maps)
-                + heap(&m.field.patches)
-                + heap(&m.field.rims)
-                + heap(&m.quads)
-                + heap(&m.copies)
-        }
-        Ok(None) => 0,
-        Err(msg) => msg.len(),
+        Kept::Shape(Ok(m)) => m.as_ref().map_or(0, mesh),
+        Kept::Shape(Err(msg)) => msg.len(),
+        Kept::Normals(n) => heap(n),
     }
 }
 
@@ -167,10 +198,10 @@ fn size_of(value: &Realized) -> usize {
 mod tests {
     use super::*;
 
-    fn cube(m: f64) -> Realized {
+    fn cube(m: f64) -> Kept {
         let mut mesh = Mesh::default();
         mesh.pos = vec![[m; 3]; 100];
-        Ok(Some(mesh))
+        Kept::Shape(Ok(Some(mesh)))
     }
 
     #[test]
@@ -193,10 +224,11 @@ mod tests {
     #[test]
     fn an_entry_over_the_cap_is_not_stored() {
         let mut s = Store::new(1000);
-        s.put(b"small".to_vec(), &Err("no".into()));
+        let no = Kept::Shape(Err("no".into()));
+        s.put(b"small".to_vec(), &no);
         s.put(b"big".to_vec(), &cube(1.0));
         assert!(s.get(b"big").is_none());
-        assert_eq!(s.get(b"small"), Some(Err("no".into())));
+        assert_eq!(s.get(b"small"), Some(no));
     }
 
     #[test]

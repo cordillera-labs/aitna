@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 
 use super::merge::Merge;
+use super::pack::PackedPart;
 use super::PartOut;
 use aitna_core::ir::AssetIR;
 use aitna_core::mat4::Mat4;
@@ -64,34 +65,19 @@ fn same_cut(a: &PartOut, b: &PartOut) -> bool {
     cut && same_tris
 }
 
-/// What the first copy of a shape wrote, for the copies after it. The values are those of
-/// the corners of a textured part, and of the vertices of any other part.
+/// What the first copy of a shape wrote: its buffers, and the accessor of each. A later
+/// copy points to a UV set or to tangents only when its own are EQUAL, so no rule must say
+/// which projection reads the shape alone.
 pub(super) struct Written {
-    pub textured: bool,
-    /// The vertices of the corners; `None` for a part that is not textured.
+    pub packed: PackedPart,
+    /// The vertices of the corners of `packed`; `None` for a part that is not textured.
     pub merge: Option<Merge>,
-    pub pos: Vec<[f32; 3]>,
-    pub normals: Vec<[f32; 3]>,
-    pub pos_acc: usize,
-    pub nrm_acc: usize,
+    pub pos: usize,
+    pub normals: usize,
     /// The index accessor of each material slot; `None` for an empty slot.
     pub indices: Vec<Option<usize>>,
-    /// The UV sets, `None` when a set of the first copy reads its place or its own atlas.
-    pub uvs: Option<Uvs>,
-    pub tangents: Option<Tangents>,
-}
-
-/// The UV sets of a part: the accessor and the values of each `TEXCOORD_n`.
-pub(super) struct Uvs {
-    pub accs: Vec<usize>,
-    pub sets: Vec<Vec<[f32; 2]>>,
-}
-
-/// The tangents of a part, and the UV set that the normal map of each slot reads.
-pub(super) struct Tangents {
-    pub sets: Vec<Option<usize>>,
-    pub acc: usize,
-    pub values: Vec<[f32; 4]>,
+    pub uvs: Vec<usize>,
+    pub tangents: Option<usize>,
 }
 
 /// The rotation `Rᵀ·n` of a normal into the frame of the shape. `pose` is rigid, so its

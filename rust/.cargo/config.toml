@@ -5,4 +5,4 @@
 RUST_MIN_STACK = "16777216"
 
 [target.wasm32-unknown-unknown]
-rustflags = ["-C", "link-arg=-zstack-size=8388608"]
+rustflags = ["-C", "link-arg=-zstack-size=16777216"]

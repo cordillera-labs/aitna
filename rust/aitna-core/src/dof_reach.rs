@@ -195,6 +195,163 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
     Ok(Reach { lets, names: tainted, carriers, paints })
 }
 
+/// The body of a shape without the statements that no joint needs, for a compile that is
+/// read for its joint rests alone. `None` when [`dof_only`] refuses `params`, or when no
+/// part goes: then the full body is the one to compile.
+///
+/// It keeps each joint, each instance (its shape can hold joints) and all that these
+/// read, directly or through another name. An `attach` goes with its subject. A `finish`
+/// and a relief change no joint, so they stay only where they read one of `params`.
+///
+/// This reads names and does not resolve them, so the caller must compare the rests of
+/// one value with those of a full compile.
+pub fn joints_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Option<Vec<Stmt>> {
+    let reach = dof_only(body, program, params).ok()?;
+    let cx = Decls { body, program };
+    // the `let`s and the `fn`s that an instance comes through
+    let mut through: HashSet<String> = HashSet::new();
+    loop {
+        let before = through.len();
+        for st in body.iter().chain(program) {
+            if let StmtKind::Let { name, value: e, .. } | StmtKind::Fn { name, body: e, .. } = &st.kind {
+                if cx.has_instance(e, &through) {
+                    through.insert(name.clone());
+                }
+            }
+        }
+        if through.len() == before {
+            break;
+        }
+    }
+    let mut read: HashSet<String> = HashSet::new();
+    let mut keep: Vec<bool> = Vec::with_capacity(body.len());
+    for (i, st) in body.iter().enumerate() {
+        keep.push(match &st.kind {
+            StmtKind::Named { value, .. } => cx.has_instance(value, &through) || reach.carriers.contains(&i),
+            StmtKind::Attach { subject, .. } => cx.has_instance(subject, &through) || reach.carriers.contains(&i),
+            StmtKind::Finish { .. } | StmtKind::Relief { .. } => mentions(st, &reach.names),
+            // Nothing evaluates a `let` or a `fn` until something reads it.
+            StmtKind::Let { .. } | StmtKind::Fn { .. } => false,
+            _ => true,
+        });
+    }
+    let mut done = vec![false; body.len()];
+    loop {
+        let before = read.len();
+        for (i, st) in body.iter().enumerate() {
+            keep[i] |= match &st.kind {
+                StmtKind::Named { name, .. } | StmtKind::Let { name, .. } | StmtKind::Fn { name, .. } => {
+                    read.contains(name)
+                }
+                StmtKind::Attach { subject, .. } => expr_mentions(subject, &read),
+                _ => false,
+            };
+            if keep[i] && !std::mem::replace(&mut done[i], true) {
+                stmt_exprs(st, &mut |e| words(e, &mut read));
+            }
+        }
+        if read.len() == before && keep == done {
+            break;
+        }
+    }
+    let part = |st: &Stmt| matches!(&st.kind, StmtKind::Named { tag: NamedTag::Part, .. });
+    if body.iter().zip(&keep).all(|(st, k)| *k || !part(st)) {
+        return None;
+    }
+    let lazy = |st: &Stmt| matches!(&st.kind, StmtKind::Let { .. } | StmtKind::Fn { .. });
+    Some(body.iter().zip(keep).filter(|(st, k)| *k || lazy(st)).map(|(st, _)| st.clone()).collect())
+}
+
+/// Call `f` on each expression that a statement holds.
+fn stmt_exprs(st: &Stmt, f: &mut dyn FnMut(&Expr)) {
+    fn domain(d: &Domain, f: &mut dyn FnMut(&Expr)) {
+        match d {
+            Domain::Range(e) => f(e),
+            Domain::Choice(es) => es.iter().for_each(f),
+        }
+    }
+    match &st.kind {
+        StmtKind::Let { value: e, .. }
+        | StmtKind::Named { value: e, .. }
+        | StmtKind::Def { value: e, .. }
+        | StmtKind::Fn { body: e, .. }
+        | StmtKind::Where(e)
+        | StmtKind::Emit(e) => f(e),
+        StmtKind::Param { domain: d, default, .. } => {
+            d.iter().for_each(|d| domain(d, f));
+            default.iter().for_each(f);
+        }
+        StmtKind::Finish { subject, material, .. } => {
+            f(subject);
+            material.iter().for_each(f);
+        }
+        StmtKind::Relief { subject, depth, material, .. } => {
+            f(subject);
+            depth.iter().chain(material).for_each(f);
+        }
+        StmtKind::Attach { subject, to, by, at, roll, .. } => {
+            f(subject);
+            to.iter().chain(by).chain(at).chain(roll).for_each(f);
+        }
+        StmtKind::Joint { of, on, to, by, dof, .. } => {
+            f(of);
+            on.iter().chain(to).chain(by).for_each(&mut *f);
+            match dof {
+                Some(Dof::Coupled { expr, .. }) => f(expr),
+                Some(Dof::Param { domain: d, rest, .. }) => {
+                    d.iter().for_each(|d| domain(d, f));
+                    rest.iter().for_each(f);
+                }
+                None => {}
+            }
+        }
+        StmtKind::Animate { domain, period, rate, ease, .. } => {
+            domain.iter().chain(period).chain(rate).chain(ease).for_each(f);
+        }
+        StmtKind::Import { .. } => {}
+        StmtKind::Shape { body, .. } => body.iter().for_each(|s| stmt_exprs(s, f)),
+    }
+}
+
+/// Call `f` on `e` and on each expression inside it.
+fn each_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+    f(e);
+    match &e.kind {
+        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) | ExprKind::Name(_) => {}
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) => each_expr(x, f),
+        ExprKind::Bin(_, l, r)
+        | ExprKind::Range(l, r)
+        | ExprKind::At(l, r)
+        | ExprKind::Pipe(l, r)
+        | ExprKind::Subscript(l, r)
+        | ExprKind::Clause { head: l, arg: r, .. } => {
+            each_expr(l, f);
+            each_expr(r, f);
+        }
+        ExprKind::Call { head, pos, named } => {
+            each_expr(head, f);
+            pos.iter().chain(named.iter().map(|(_, x)| x)).for_each(|x| each_expr(x, f));
+        }
+        ExprKind::Vec(items) | ExprKind::List(items) => items.iter().for_each(|x| each_expr(x, f)),
+        ExprKind::Closure { body, .. } => {
+            for st in &body.locals {
+                stmt_exprs(st, &mut |x| each_expr(x, f));
+            }
+            each_expr(&body.result, f);
+        }
+    }
+}
+
+/// Each word in `e` that can stand for a name, the heads of the calls included. A name
+/// that a closure hides is there too: one name too many keeps a statement.
+fn words(e: &Expr, out: &mut HashSet<String>) {
+    each_expr(e, &mut |x| {
+        if let ExprKind::Str(s) | ExprKind::Sort(s) | ExprKind::Name(s) = &x.kind {
+            out.insert(s.clone());
+        }
+    });
+}
+
 /// The `let`s of a stamp block that read one of `names`, added to `names`.
 pub(crate) fn block_reach(locals: &[Stmt], names: &mut HashSet<String>) {
     for st in locals {
@@ -220,6 +377,7 @@ impl Decls<'_> {
     ///
     /// `open` holds the `fn`s around `e`: a recursive `fn` is not arithmetic.
     fn scalar(&self, e: &Expr, open: &mut Vec<String>) -> bool {
+        let Ok(_in) = crate::eval::stack_level() else { return false };
         match &e.kind {
             ExprKind::Num(_) | ExprKind::Name(_) => true,
             ExprKind::Unary(op, x) => matches!(op.as_str(), "-" | "neg" | "√" | "°" | "◌") && self.scalar(x, open),
@@ -315,6 +473,16 @@ impl Decls<'_> {
             }
             _ => false,
         }
+    }
+
+    /// Does `e` name a shape, with arguments or as a bare word (`of { wing }`), or one of
+    /// `through`?
+    fn has_instance(&self, e: &Expr, through: &HashSet<String>) -> bool {
+        let mut found = false;
+        each_expr(e, &mut |x| {
+            found |= self.names_shape(x) || matches!(&x.kind, ExprKind::Name(n) if through.contains(n));
+        });
+        found
     }
 
     /// Can the head of a call name a shape of this file or of an import?
