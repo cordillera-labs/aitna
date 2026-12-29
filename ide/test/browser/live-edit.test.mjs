@@ -384,6 +384,31 @@ test("a joint that jumps does not slide back in the live view", { timeout: 240_0
   assert.ok(values[i + 1] - values[i] < 1e-5, "the two samples stand together");
 });
 
+test("an export asks before it leaves out an image that does not load", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openDesign(page, "logo.aitna", `logo = shape {
+  part plate = cube(0.1)
+  finish plate with:texture(image: "no_such_logo.png")
+}
+`);
+  let files = 0;
+  page.on("download", () => { files++; });
+  const ask = async () => {
+    await page.evaluate(() => document.getElementById("export-glb-btn").click());
+    await page.waitForSelector("#image-export-modal-bg:not([hidden])", { timeout: 60_000 });
+    return page.evaluate(() => document.querySelector("#image-export-modal-bg").textContent);
+  };
+  const text = await ask();
+  assert.match(text, /no_such_logo\.png/);
+  assert.match(text, /base_colour of part plate/);
+  await page.click(".image-export-cancel");
+  await page.waitForTimeout(300);
+  assert.equal(files, 0, "Cancel writes no file");
+  await ask();
+  await Promise.all([page.waitForEvent("download"), page.click(".image-export-anyway")]);
+  assert.match(await page.evaluate(() => document.getElementById("pill-build").textContent), /WITHOUT 1 image/);
+});
+
 // AF-160: the markers of the last build stay until the next one. A shorter source must
 // not make them throw, because the checker error of that source would then not show.
 test("a checker error shows when old build markers lie past the end of the source",

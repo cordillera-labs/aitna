@@ -93,7 +93,7 @@ fn usage() -> ExitCode {
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH)\n  \
-         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--timings[=PATH]]\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--force] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (--timings: the stage times as JSON, on stderr or in PATH)\n  \
          aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n"
@@ -2026,7 +2026,7 @@ fn cmd_parse(args: &[String]) -> ExitCode {
 /// launch Blender, Node, a web browser, or a wasm runtime.
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--json] [--timings[=PATH]]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--json] [--timings[=PATH]]");
         return ExitCode::from(2);
     }
     let mut source: Option<&str> = None;
@@ -2038,11 +2038,16 @@ fn cmd_export(args: &[String]) -> ExitCode {
     let mut params = String::new();
     let mut json = false;
     let mut timings: Option<TimingsSink> = None;
+    let mut force = false;
     let mut i = 1;
     while i < args.len() {
         let a = args[i].as_str();
         if matches!(a, "-h" | "--help") {
-            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--json] [--timings[=PATH]]");
+            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--json] [--timings[=PATH]]\n\n\
+                 The export stops when an image that the model uses does not load.\n  \
+                 --force  export without those images: the missing-texture marker shows in\n           \
+                 their place. It covers images only. A part that fails and an error in\n           \
+                 the source stay errors.");
             return ExitCode::SUCCESS;
         }
         if matches!(
@@ -2104,6 +2109,8 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         if a == "--json" {
             json = true;
+        } else if a == "--force" {
+            force = true;
         } else if let Some(sink) = TimingsSink::parse(a) {
             timings = Some(sink);
         } else if a.starts_with('-') {
@@ -2226,6 +2233,32 @@ fn cmd_export(args: &[String]) -> ExitCode {
         // Fail CLOSED: do not write a successful-looking but incomplete GLB.
         return ExitCode::FAILURE;
     }
+    // The images that do not load. An author must not ship the marker by accident.
+    let failed: Vec<String> = report
+        .get("failed_images")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            let text = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or("?").to_string();
+            let uses: Vec<String> = f["used_by"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|u| format!("    {} of part {}", text(u, "channel"), text(u, "part")))
+                .collect();
+            format!("  {}\n{}", text(f, "message"), uses.join("\n"))
+        })
+        .collect();
+    if !failed.is_empty() && !force {
+        eprintln!("aitna export glb: error: {} image(s) did not load:", failed.len());
+        eprintln!("{}", failed.join("\n"));
+        eprintln!("No file was written. Use --force to export without these images.");
+        if json {
+            println!("{report_text}");
+        }
+        return ExitCode::FAILURE;
+    }
     let glb = built.glb();
     let valid = glb.len() >= 28
         && &glb[0..4] == b"glTF"
@@ -2267,6 +2300,12 @@ fn cmd_export(args: &[String]) -> ExitCode {
             format!(" [{}]", at.join(", "))
         };
         eprintln!("aitna export glb: warning {}: {}{at}", text("code"), text("message"));
+    }
+    if !failed.is_empty() {
+        let bar = "!".repeat(72);
+        eprintln!("{bar}\nWARNING: this file is NOT complete. {} image(s) did not load:", failed.len());
+        eprintln!("{}", failed.join("\n"));
+        eprintln!("The missing-texture marker is in their place, and a normal map is left out.\n{bar}");
     }
     if json {
         println!("{report_text}");

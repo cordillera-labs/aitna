@@ -2926,3 +2926,27 @@ with the next change of that file: each edit of it changes the input hash of eve
 
 **Exit:** share the parts of two models that have the same wire, before `realize` runs and
 not after the evaluation, as `anim.rs` does with its lanes.
+
+## The EXACT boolean of Blender loses a part of a face at a tangent (2026-12-29)
+
+A box and a disc of the same width, with their side faces in one plane, meet at a tangent:
+
+```
+ear = box((0.019, -0.013, -0.036), (0.028, 0.013, 0)) ∪ (cyl(0.013, 0.009) |> roty(90°) |> move((0.0235, 0, 0)))
+```
+
+Blender gives `ear` an area of 0.0036507 m², as the port does. Its mirror image in `x` has
+0.0033707 m²: one side face stops at the box, and the half disc is gone. There is no tilt and
+no cut. A union with a web and a cut after it make the error larger, and some faces fold. The
+port has one area for each of these. No gate compares an area.
+
+**Exit:** find which input of the solver differs between the two copies. `hull([box, cyl])` in
+place of the union has no tangent, and no error.
+
+## A decal in the GLB keeps the metal and the roughness of its host (2026-12-29)
+
+`texbake::bake_decal_stack` bakes the colour of a decal. The reference mixes two complete
+materials, so a decal has its own `metallic`, `roughness` and `normal` there. On a metal host
+the decal is darker in the GLB: `warning_placard` differs by ΔE00 3.2 in the mean.
+
+**Exit:** bake the stack into the metallic-roughness raster and the normal raster too.

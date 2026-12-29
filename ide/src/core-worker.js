@@ -168,6 +168,8 @@ function realizeReply(out) {
       animation: review.animation || null,
       // What a first frame leaves out (`BuildSession::realize_rest`).
       omits: review.omits || [],
+      // Each image that does not load, with the parts and channels that use it.
+      failedImages: review.failed_images || [],
     },
     transfer: [glb.buffer],
   };

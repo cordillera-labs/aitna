@@ -175,7 +175,7 @@ function runOne(cli, file, limitMs, scratch) {
   rmSync(`${rec}.reached`, { force: true });
   return new Promise((resolve) => {
     const t0 = performance.now();
-    const child = spawn(cli, ["export", "glb", file, "-o", glb, `--timings=${rec}`],
+    const child = spawn(cli, ["export", "glb", file, "-o", glb, "--force", `--timings=${rec}`],
       { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
     child.stderr.on("data", (d) => { stderr += d; });

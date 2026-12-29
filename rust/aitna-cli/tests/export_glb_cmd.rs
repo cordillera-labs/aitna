@@ -398,3 +398,167 @@ fn a_wrong_key_option_writes_nothing() {
         assert!(!result.stderr.is_empty(), "{args:?}");
     }
 }
+
+/// Export `source` from a new directory that `files` fill. `old` is in the output file
+/// before the export. Returns the process and what the output file holds after it.
+fn export_with(
+    name: &str,
+    files: &[(&str, &[u8])],
+    source: &str,
+    args: &[&str],
+    old: Option<&[u8]>,
+) -> (std::process::Output, Option<Vec<u8>>) {
+    let dir = std::env::temp_dir().join(format!("aitna-image-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, bytes) in files {
+        std::fs::write(dir.join(file), bytes).unwrap();
+    }
+    std::fs::write(dir.join("im.aitna"), source).unwrap();
+    let out = dir.join("im.glb");
+    if let Some(old) = old {
+        std::fs::write(&out, old).unwrap();
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb"])
+        .arg(dir.join("im.aitna"))
+        .arg("-o")
+        .arg(&out)
+        .args(args)
+        .output()
+        .unwrap();
+    let file = std::fs::read(&out).ok();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (result, file)
+}
+
+/// A part `a` with a finish, and a flat mark `tag` with a decal.
+fn finished(finish: &str) -> String {
+    format!(
+        "im = shape {{\n  part a = box((-1, -1, 0), (1, 1, 1))\n  \
+         surface top = planar(normal: (0, 0, 1)) on a\n  \
+         surface tag = (quad(0.6, 0.6) on top) @ center\n  {finish}\n}}\n"
+    )
+}
+
+const CUT_PNG: &[u8] = b"\x89PNG\r\n\x1a\ncut";
+const CUT_JPEG: &[u8] = b"\xff\xd8\xff\xe0cut";
+
+#[test]
+fn an_image_that_does_not_load_stops_the_export() {
+    let files: &[(&str, &[u8])] = &[
+        ("cut.png", CUT_PNG),
+        ("cut.jpg", CUT_JPEG),
+        ("pic.webp", b"RIFF\0\0\0\0WEBPVP8 "),
+    ];
+    for (k, (finish, file, channel)) in [
+        ("finish a with:texture(image: \"gone.png\")", "gone.png", "base_colour"),
+        ("finish a with:texture(image: \"cut.png\")", "cut.png", "base_colour"),
+        ("finish a with:texture(image: \"cut.jpg\")", "cut.jpg", "base_colour"),
+        ("finish a with:texture(image: \"pic.webp\")", "pic.webp", "base_colour"),
+        ("finish a with:material(normal: texture(image: \"gone.png\"))", "gone.png", "normal"),
+        ("finish tag with:texture(image: \"cut.png\")", "cut.png", "decal"),
+        (
+            "finish a with:material(roughness: mix(0.2, 0.8, mask: texture(image: \"cut.jpg\", decode: linear)))",
+            "cut.jpg",
+            "roughness",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let old: &[u8] = b"the last good file";
+        let (r, left) = export_with(&format!("stop{k}"), files, &finished(finish), &[], Some(old));
+        let err = String::from_utf8_lossy(&r.stderr);
+        assert!(!r.status.success(), "{finish}: {err}");
+        assert_eq!(left.as_deref(), Some(old), "{finish}: the old file stays");
+        assert!(err.contains(file) && err.contains(&format!("{channel} of part a")), "{finish}: {err}");
+        assert!(err.trim_end().lines().last().unwrap().contains("--force"), "{err}");
+
+        let (r, left) = export_with(&format!("force{k}"), files, &finished(finish), &["--force"], None);
+        let err = String::from_utf8_lossy(&r.stderr);
+        assert!(r.status.success(), "{finish}: {err}");
+        assert!(left.unwrap().starts_with(b"glTF"));
+        assert!(err.contains("WARNING: this file is NOT complete") && err.contains(file), "{err}");
+    }
+}
+
+#[test]
+fn each_broken_image_is_in_the_list_and_in_the_json() {
+    let source = finished(
+        "finish a with:material(base_colour: texture(image: \"one.png\"), roughness: texture(image: \"two.png\"))\n  \
+         part b = cube(0.2) |> move((3, 0, 0))\n  finish b with:texture(image: \"one.png\")",
+    );
+    for args in [&["--json"][..], &["--json", "--force"]] {
+        let (r, file) = export_with("list", &[("two.png", CUT_PNG)], &source, args, None);
+        assert_eq!(
+            (r.status.success(), file.is_some()),
+            (args.len() == 2, args.len() == 2)
+        );
+        let review: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+        let rows = review["failed_images"].as_array().unwrap();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(rows[0]["message"].as_str().unwrap().contains("one.png"));
+        assert_eq!(
+            rows[0]["used_by"],
+            serde_json::json!([{"part": "a", "channel": "base_colour"}, {"part": "b", "channel": "base_colour"}])
+        );
+        assert_eq!(
+            rows[1]["used_by"],
+            serde_json::json!([{"part": "a", "channel": "roughness"}])
+        );
+    }
+}
+
+/// `--force` is for images. A part that fails and an error in the source stop the export.
+#[test]
+fn force_covers_images_only() {
+    let image = "finish a with:texture(image: \"gone.png\")";
+    for (name, more) in [
+        ("part", "part b = quad(1, 1) ∪ (quad(1, 1) |> rotx(90°))"),
+        ("source", "part b = cube(no_such_name)"),
+    ] {
+        let source = finished(&format!("{image}\n  {more}"));
+        let (r, file) = export_with(name, &[], &source, &["--force"], None);
+        assert!(
+            !r.status.success() && file.is_none(),
+            "{name}: {}",
+            String::from_utf8_lossy(&r.stderr)
+        );
+    }
+    let help = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb", "-h"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&help.stderr).contains("covers images only"));
+}
+
+/// The picture of a flush decal is in the GLB (AF-222). The export showed the
+/// missing-texture marker for an image that loads.
+#[test]
+fn a_decal_shows_its_picture() {
+    let png = aitna_core::png::encode_rgb8(2, 1, &[200, 0, 0, 0, 0, 200]);
+    let (r, file) = export_with(
+        "decal",
+        &[("two.png", &png)],
+        &finished("finish tag with:texture(image: \"two.png\", filter: nearest)"),
+        &[],
+        None,
+    );
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let file = file.unwrap();
+    let (doc, bin) = glb_json(&file);
+    let view = doc["images"][0]["bufferView"].as_u64().unwrap() as usize;
+    let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+    let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+    let texel = |x: u32| {
+        let i = ((img.h / 2 * img.w + x) * 3) as usize;
+        [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]
+    };
+    // on a flat face the picture runs against the `u` of the footprint
+    assert_eq!(
+        (texel(img.w / 4), texel(img.w * 3 / 4)),
+        ([0, 0, 200], [200, 0, 0])
+    );
+}

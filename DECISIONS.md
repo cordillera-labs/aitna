@@ -5636,3 +5636,23 @@ the thickness".
 - A call as the profile is `E-ARG`, and the message names `strut(cyl, <thickness>)`. Alex: "yes, make
   the strut form an error". `strut(cyl(r, t))` used `t` and dropped `r`.
 - The profile is a word, as it is written. So `let v = cyl(r, t)` and `strut(v)` is `E-ARG` too.
+
+## An export stops at an image that does not load (RATIFIED by Alex 2026-12-29)
+
+Alex: "Yes, the glb export command should stop with an error when an image can't be loaded. Maybe
+it could get a force option to export it without the broken image. [...] But you're not going to do
+that by accident. And even with force, it would still give a big warning."
+
+This replaces the part of AF-142 that made the export warn and return 0.
+
+- **`aitna export glb`** lists every image that the model uses and that does not load, with the
+  reason and each part and channel. It returns a non-zero exit code, and it does not touch the
+  output file. This covers a channel, a decal and an image inside a composed texture.
+- **`--force`** writes the file and prints the list as a large warning. The missing-texture marker
+  stays in place of the image. A channel holds a texture or a plain value and not both, so there is
+  no plain value to use. A `normal:` channel is left out.
+- `--force` covers images only. A failed part and an error in the source stay errors.
+- **The IDE** shows the same list before the download, and "Export anyway" is its `--force`.
+- `check` and `review` keep `W-TEX-IMAGE` as a warning: they write no file.
+- `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
+  them needs `--force`.

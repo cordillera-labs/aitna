@@ -32,7 +32,7 @@
 //! goes through `libm` (ruling Q-e), and the one lossy step here — the f64 →
 //! f32 position cast glTF requires — is IEEE round-to-nearest on every target.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use aitna_core::anim::{
@@ -999,6 +999,17 @@ fn assemble(
             "message": why,
         }));
     }
+    // An export must not ship these by accident: `aitna export glb` refuses, and the
+    // IDE asks first (DECISIONS, "An export stops at an image that does not load").
+    if !report.failed_images.is_empty() {
+        let rows = report.failed_images.iter().map(|(why, uses)| {
+            let uses = uses
+                .iter()
+                .map(|(p, c)| serde_json::json!({"part": p, "channel": c}));
+            serde_json::json!({"message": why, "used_by": uses.collect::<Vec<_>>()})
+        });
+        review["failed_images"] = rows.collect();
+    }
     notes.extend(finish_notes.iter().cloned());
     for n in &mut notes {
         n["stage"] = "build".into();
@@ -1511,6 +1522,7 @@ fn tree_channel(
     match texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg)) {
         Ok(built) => {
             for n in built.notes {
+                sets.failed_images.push((label.to_string(), n.clone()));
                 sets.tree_notes.push((label.to_string(), n));
             }
             let mut record = v.clone();
@@ -1646,6 +1658,9 @@ struct MetricSets {
     /// `(slot.channel, reason)` for each image leaf of a channel or a decal that
     /// does not load (`W-TEX-IMAGE`).
     image_notes: Vec<(String, String)>,
+    /// `(slot.channel, reason)` for each image that does not load: those of
+    /// `image_notes`, and those inside a composed texture.
+    failed_images: Vec<(String, String)>,
 }
 
 /// One extra UV set of a GLB: a metric tile length, or a 1-D strip.
@@ -2301,9 +2316,30 @@ fn image_problem(def: &serde_json::Value, base_dir: Option<&Path>) -> Option<Str
         }
         None => String::from("the file does not exist"),
     };
-    let label: String = spec.chars().take(60).collect();
-    let more = if spec.chars().count() > 60 { "…" } else { "" };
-    Some(format!("the image `{label}{more}` did not load: {why}"))
+    Some(texbake::image_failure(spec, &why))
+}
+
+/// The picture of the `image:` decal `d`, or `None` when it has none or it does not load.
+fn decal_image(
+    d: &aitna_core::finish::Decal,
+    base_dir: Option<&Path>,
+) -> Option<aitna_core::texbake::DecalImage> {
+    use aitna_core::texbake;
+    let tex = d.tex.as_ref()?;
+    let word = |k: &str| tex.get(k).and_then(serde_json::Value::as_str);
+    let (bytes, _) = texbake::embedded_image(word("image").filter(|s| !s.is_empty())?, base_dir)?;
+    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    Some(texbake::DecalImage {
+        w: img.width(),
+        h: img.height(),
+        rgba: img.into_raw(),
+        decode: match word("decode") {
+            Some("linear") => texbake::Decode::Linear,
+            _ => texbake::Decode::Srgb,
+        },
+        nearest: word("filter") == Some("nearest"),
+        flip: !d.on_wall(),
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2341,16 +2377,19 @@ fn gltf_material(
                 "normal" => "the channel is not written",
                 _ => "the channel shows the missing-texture marker",
             };
+            let at = format!("{}.{key}", slot.name);
             sets.image_notes
-                .push((format!("{}.{key}", slot.name), format!("{why}; {shows}")));
+                .push((at.clone(), format!("{why}; {shows}")));
+            sets.failed_images.push((at, why));
         }
     }
     for d in slot.decal.iter().filter_map(|d| d.tex.as_ref()) {
         if let Some(why) = image_problem(d, base_dir) {
-            sets.image_notes.push((
-                format!("{}.decal", slot.name),
-                format!("{why}; the decal shows the missing-texture marker"),
-            ));
+            let at = format!("{}.decal", slot.name);
+            let shows = "the decal shows the missing-texture marker";
+            sets.image_notes
+                .push((at.clone(), format!("{why}; {shows}")));
+            sets.failed_images.push((at, why));
         }
     }
     // A `uv:chart` TILE repeats, so each procedural leaf takes a period of the
@@ -2471,11 +2510,17 @@ fn gltf_material(
                     .and_then(|t| texbake::region_spec_from_def(t, false))
             })
             .collect();
+        let pictures: Vec<Option<texbake::DecalImage>> = slot
+            .decal
+            .iter()
+            .map(|d| decal_image(d, base_dir))
+            .collect();
         let layers: Vec<texbake::DecalLayer> = slot
             .decal
             .iter()
             .zip(specs.iter())
-            .map(|(d, spec)| {
+            .zip(&pictures)
+            .map(|((d, spec), picture)| {
                 let (o, tu, tv) = d.frame();
                 texbake::DecalLayer {
                     is_disc: d.kind == "disc",
@@ -2486,6 +2531,7 @@ fn gltf_material(
                     tv,
                     color: d.color,
                     pattern: spec.as_ref(),
+                    image: picture.as_ref(),
                 }
             })
             .collect();
@@ -2494,6 +2540,10 @@ fn gltf_material(
                 .iter()
                 .flatten()
                 .map(texbake::auto_resolution)
+                .chain(pictures.iter().flatten().map(|p| {
+                    let side = p.w.max(p.h).min(texbake::AUTO_MAX_PX);
+                    side.next_power_of_two().max(texbake::PX)
+                }))
                 .max()
                 .unwrap_or(texbake::PX)
         });
@@ -3122,6 +3172,8 @@ fn build_glb(
     let mut glass_extensions: Vec<String> = Vec::new();
     let mut triplanar_slots: Vec<String> = Vec::new();
     let mut metric_sets = MetricSets::default();
+    // the parts that show each material
+    let mut users: HashMap<String, Vec<String>> = HashMap::new();
     // What the pointer pass needs about each emitted material: which slot it
     // came from (by identity token) and whether it carries a flow raster whose
     // UV offset a channel can drive. Index 0 is the neutral default, which no
@@ -3209,6 +3261,10 @@ fn build_glb(
                     if !owned[si] {
                         return 0;
                     }
+                    users
+                        .entry(slot.name.clone())
+                        .or_default()
+                        .push(p.part_id.clone());
                     *mat_index.entry(slot.name.clone()).or_insert_with(|| {
                         // A slot with a texture channel bakes its rasters
                         // here; an untextured slot is document assembly.
@@ -3391,6 +3447,7 @@ fn build_glb(
                                     tv,
                                     color: d.color,
                                     pattern: None,
+                                    image: None,
                                 }
                             })
                             .collect()
@@ -3696,6 +3753,13 @@ fn build_glb(
     report.tex_units_slots = metric_sets.tex_units_slots;
     report.tree_notes = metric_sets.tree_notes;
     report.image_notes = metric_sets.image_notes;
+    for (at, why) in metric_sets.failed_images {
+        let (slot, channel) = at.rsplit_once('.').unwrap_or((&at, ""));
+        let uses = report.failed_images.entry(why).or_default();
+        for part in users.get(slot).into_iter().flatten() {
+            uses.insert((part.clone(), channel.to_string()));
+        }
+    }
     let mut atlases: Vec<serde_json::Value> = solid
         .iter()
         .filter_map(|(name, b)| {
@@ -4008,6 +4072,9 @@ struct ExportReport {
     /// `(slot.channel, reason)` for each image leaf of a channel or a decal that
     /// does not load (`W-TEX-IMAGE`).
     image_notes: Vec<(String, String)>,
+    /// Why each image that does not load failed, with each part and channel that
+    /// uses it (the `failed_images` of the review).
+    failed_images: BTreeMap<String, BTreeSet<(String, String)>>,
     /// One record per SOLID atlas: the material, the size, the charts and the
     /// folds the unwrap opened a chart for (`SolidBake`).
     atlases: Vec<serde_json::Value>,

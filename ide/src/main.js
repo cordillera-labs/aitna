@@ -1383,6 +1383,44 @@ function showPreviewExportWarning(format, proceed) {
   showModal(bg, commit);
 }
 
+// An image that does not load must not reach a file by accident: `aitna export glb` stops,
+// and the IDE asks. "Export anyway" is the `--force` of the command.
+let imageExportModal = null;
+function showImageExportWarning(failed, proceed) {
+  if (!imageExportModal) {
+    const bg = document.createElement("div");
+    bg.id = "image-export-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="image-export-title">
+        <div class="pp-modal-title" id="image-export-title"></div>
+        <pre class="image-export-list"></pre>
+        <p class="preview-export-description">The file would show the missing-texture marker
+          in place of these images.</p>
+        <div class="pp-modal-actions">
+          <button type="button" class="image-export-cancel">Cancel</button>
+          <button type="button" class="image-export-anyway">Export anyway</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    imageExportModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => {
+      if (event.target === bg) hideModal(bg);
+    });
+  }
+  const bg = imageExportModal;
+  bg.querySelector(".pp-modal-title").textContent =
+    `${failed.length} image${failed.length === 1 ? "" : "s"} did not load`;
+  bg.querySelector(".image-export-list").textContent = failed.map((f) => [f.message,
+    ...f.used_by.map((u) => `    ${u.channel} of part ${u.part}`)].join("\n")).join("\n");
+  const cancel = bg.querySelector(".image-export-cancel");
+  cancel.onclick = () => hideModal(bg);
+  bg.querySelector(".image-export-anyway").onclick = () => { hideModal(bg); proceed(); };
+  showModal(bg, cancel);
+}
+
 // Ctrl-S / the save button: export the buffer as a `.aitna` file. Autosave
 // already persisted it, so this is the DURABLE copy — the only one that
 // survives the user clearing site data.
@@ -1442,6 +1480,17 @@ async function exportGlb({ skipPreviewWarning = false } = {}) {
       `glb export refused: ${r?.reason || "the realizer refused this build"}`.slice(0, 90), "err");
     return;
   }
+  const failed = r.review?.failedImages || [];
+  if (failed.length) {
+    pill("pill-build", `glb not exported: ${failed.length} image(s) did not load`, "err");
+    showImageExportWarning(failed, () => downloadGlb(r));
+    return;
+  }
+  downloadGlb(r);
+}
+
+// Write the bytes of one export build to a file.
+function downloadGlb(r) {
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
   // review — not just echoed from the dropdown — so a race between the
   // dropdown and an in-flight build can never mislabel the file.
@@ -1455,7 +1504,9 @@ async function exportGlb({ skipPreviewWarning = false } = {}) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   // the file holds one key more, which closes the loop
   const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
-  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`, "ok");
+  const lost = r.review?.failedImages?.length;
+  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`
+    + (lost ? ` WITHOUT ${lost} image(s)` : ""), lost ? "warn" : "ok");
 }
 
 // ------------------------------------------------------- image capture -----
