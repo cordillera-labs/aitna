@@ -105,7 +105,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("steps", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one count: `steps(4)`", either: &[] }),
     ("stops", Signature { operands: &["", "*"], options: &[], clauses: &[], blocks: &[], form: "`stops([0, 0.5, 1])`", either: &[] }),
     ("strut", Signature { operands: &["", "thickness?"], options: &[], clauses: &[], blocks: &[], form: "a profile and a thickness: `strut(box, 0.1)`", either: &[] }),
-    ("sweep", Signature { operands: &["profile"], options: &["scale", "twist"], clauses: &["along"], blocks: &[], form: "ONE profile: `sweep(p) along r`", either: &[] }),
+    ("sweep", Signature { operands: &["profile"], options: &["scale", "twist", "up"], clauses: &["along"], blocks: &[], form: "ONE profile: `sweep(p) along r`", either: &[] }),
     ("tan", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `tan(x)`", either: &[] }),
     ("texture", Signature { operands: &[], options: &["image", "pattern", "colours", "scale", "pitch", "range", "decode", "filter"], clauses: &[], blocks: &[], form: "`texture(pattern: checker)`", either: &[&["image", "pattern"], &["scale", "pitch"]] }),
     ("then", Signature { operands: &["", ""], options: &[], clauses: &[], blocks: &[], form: "two curves: `then(a, b)`", either: &[] }),

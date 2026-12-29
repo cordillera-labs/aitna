@@ -47,7 +47,7 @@ fn bob_at(p: angle): distance = bob * cos(2 * p)
 
 # ---- shape vocabulary -------------------------------------------------------
 fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
-fn hose(r: Scalar, run: Path): Solid = sweep(ngon(6, r * soft)) along run
+fn hose(r: Scalar, run: Path): Solid = sweep(ngon(6, r * soft), up: (1, 0, 0)) along run
 # THE PLATE FRAME. A link is a stack of plates and pins across the leg, so it is drawn
 # flat: x runs out along the leg, y runs up, and z is the width. `upright` stands the
 # stack up. Each piece then costs one move.

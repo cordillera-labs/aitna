@@ -1362,6 +1362,7 @@ fn bm_sweep(
     prof: Option<&Geo>,
     rail: &[Vec3],
     rail_sides: &[(Vec3, Vec3)],
+    up: Option<Vec3>,
     check: bool,
 ) -> Result<Mesh, String> {
     if rail.len() < 2 {
@@ -1375,7 +1376,7 @@ fn bm_sweep(
     let (verts2d, loops, caps, sides) = profile_section(prof)?;
     let mut m = Mesh::new();
     // a closed rail repeats its first frame, which no ring needs
-    let frames = &frame_law::rail_frames(rail, rail_sides.first().map(|s| s.0))[..pts.len()];
+    let frames = &frame_law::rail_frames(rail, rail_sides.first().map(|s| s.0), up)[..pts.len()];
     let rings: Vec<Vec<u32>> = frames
         .iter()
         .map(|(p, u, v)| {
@@ -1460,6 +1461,7 @@ fn law_sweep(
     rail: &[Vec3],
     rail_sides: &[(Vec3, Vec3)],
     law: &[sweep_law::Row],
+    up: Option<Vec3>,
 ) -> Result<Mesh, String> {
     let closed = closed_loop(rail);
     let fr = sweep_law::fractions(rail);
@@ -1467,7 +1469,7 @@ fn law_sweep(
     let (verts2d, loops, caps, sides) = profile_section(prof)?;
     let ((verts2d, loops, sides), cuts) = sweep_law::refine(&rows, (verts2d, loops, sides));
     let caps = sweep_law::cut_caps(caps, &cuts);
-    let poses = sweep_law::poses(&rows, &fr, &frame_law::rail_frames(rail, rail_sides.first().map(|s| s.0)));
+    let poses = sweep_law::poses(&rows, &fr, &frame_law::rail_frames(rail, rail_sides.first().map(|s| s.0), up));
     let rings: Vec<Vec<Vec3>> =
         rows.iter().zip(&poses).map(|((r, _), f)| sweep_law::ring(r, f, &verts2d)).collect();
     let to = closed.then(|| sweep_law::closing(&rows, &verts2d, &loops)).transpose()?;
@@ -3151,7 +3153,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
-        Geo::Sweep { profile, rail, law } => {
+        Geo::Sweep { profile, rail, law, up } => {
             // An `Edges` rail is a GROUP of rails (M2): the sweep maps over each
             // assembled polyline, so a twelve-edge wireframe stays twelve tubes.
             // `edges_paths` already bakes `mat` into world coordinates, so the
@@ -3164,7 +3166,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                     if pts.len() < 2 {
                         continue;
                     }
-                    let piece = bm_sweep(profile.as_deref(), &pts, &edge_sides(&pts), false)?;
+                    let piece = bm_sweep(profile.as_deref(), &pts, &edge_sides(&pts), None, false)?;
                     acc.extend(&piece);
                 }
                 return Ok(if acc.tris.is_empty() { None } else { Some(acc) });
@@ -3185,9 +3187,9 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 None => Default::default(),
             };
             let mut m = if law.is_empty() {
-                bm_sweep(profile.as_deref(), &rail_pts, &sides, true)?
+                bm_sweep(profile.as_deref(), &rail_pts, &sides, *up, true)?
             } else {
-                law_sweep(profile.as_deref(), &rail_pts, &sides, law)?
+                law_sweep(profile.as_deref(), &rail_pts, &sides, law, *up)?
             };
             m.transform(mat);
             Ok(Some(m))
@@ -4203,7 +4205,7 @@ mod tests {
 
     /// `bm_sweep` along the polyline `rail`.
     fn swept(prof: Option<&Geo>, rail: &[Vec3], check: bool) -> Result<Mesh, String> {
-        bm_sweep(prof, rail, &shade::path_sides(&[], rail), check)
+        bm_sweep(prof, rail, &shade::path_sides(&[], rail), None, check)
     }
 
     /// A rail arc of radius `rho`, sampled `n+1` times over a quarter turn in

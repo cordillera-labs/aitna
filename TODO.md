@@ -232,8 +232,8 @@ Alex chose the direction on 2026-12-29: `k(s)`, a number or a pair, scales any p
 rail, and `φ(s)` turns it. The design, its
 limits and its open points are in the last section of
 [agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md). The spelling is ruled and both kernels have it, on `feat/sweep-scale-twist`.
-It waits for the ruling on the start frame (DECISIONS, "The frame of a direction") and for the common
-IR bump. Next: the library function `helix`, a chart for a wall whose section changes, and the carved leg as the test.
+The start frame, `up:` and `W-FRAME-JUMP` are ruled and built there. The two new wire fields wait for
+IR 8.0. Next: the library function `helix`, a chart for a wall whose section changes, and the carved leg as the test.
 
 ### BUILT: the review sees a load that leans the wrong way (AF-240, #121)
 

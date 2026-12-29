@@ -1017,8 +1017,7 @@ who wants a corner writes a `polyline`. A `[a, b, a]` list has two different poi
 is not a loop. The sections of a `loft([…])` stay an open list, because that body has two
 end caps (§3.4). Implementations: `pathmath._catmull_net`, `pathmath::catmull_ends`.
 
-**The frame of a direction** (UNRATIFIED: it replaces "the default seed is world up at every
-slope"). One function gives the X and the Y of a frame whose Z is the unit direction `t = (a, b, c)`:
+**The frame of a direction.** One function gives the X and the Y of a frame whose Z is the unit direction `t = (a, b, c)`:
 
 | `t` | X | Y |
 |---|---|---|
@@ -1031,6 +1030,13 @@ stands as the author drew it from above, and it tilts with the rail. On a flatte
 up. At `t = +ẑ` the frame is the identity, so `sweep(p) along` a straight rail from the origin
 straight up is `extrude(p, h)`. The limit 0.9 is 25.8° from the vertical. No frame that depends on
 `t` alone is continuous on the whole sphere, so a limit must exist somewhere.
+
+**With `up: u` the function is not read.** Then `X = u × t / |u × t|` and `Y = t × X`, so Y is the part of `u` across the
+rail, at every slope. This is the frame of `frame(normal: t, up: u)`. A `u` along `±t` has no answer: `E-ARG`, with a
+direction that has one. A sweep along an edge set takes no `up:`.
+
+A place of the source with no `up:` that reads both parts of the table makes frames that jump. The review reports it
+as `W-FRAME-JUMP` (`review/jump.rs`).
 
 Three consumers read this function: the first section of a `sweep`, the first frame of a path for
 `path @ s`, and a `frame(normal: n)` with no `up:`. Implementations: `aitna/frame_law.py::axes`,
@@ -2881,8 +2887,8 @@ E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (�
 W-RANGE      param value legal but outside its kind's natural band
              (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
 W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
-W-SEAT-TURN  a joint to a `pivot`/`frame` with the normal +Z and no `up:` — the default `up`
-             is +X, so the seat turns the part by -90° about +Z
+W-FRAME-JUMP (review) one place of the source makes frames on both sides of the limit of the
+             frame law (§3.7.1), by its copies, its callers or a param — state it with `up:`
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
 W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, measured at
              the block anchor (frame centres, not footprint): flat face → frames fall off

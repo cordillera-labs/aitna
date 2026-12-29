@@ -26,7 +26,7 @@ fn len(a: V3) -> f64 {
     dot(a, a).sqrt()
 }
 
-fn unit(a: V3) -> V3 {
+pub fn unit(a: V3) -> V3 {
     let n = len(a);
     if n > 1e-12 {
         a.map(|c| c / n)
@@ -92,17 +92,54 @@ fn tangents(pts: &[V3], closed: bool) -> Vec<V3> {
         .collect()
 }
 
+/// The sine of the smallest angle between `up:` and the rail.
+const PARALLEL: f64 = 1e-6;
+
+/// The frame of `t` whose Y follows `up`. `None` when `up` points along `t`.
+pub fn axes_up(t: V3, up: V3) -> Option<(V3, V3)> {
+    let x = cross(unit(up), t);
+    if len(up) <= 1e-12 || len(x) < PARALLEL {
+        return None;
+    }
+    let x = unit(x);
+    Some((x, cross(t, x)))
+}
+
+fn first(t: V3, up: Option<V3>) -> (V3, V3) {
+    up.and_then(|up| axes_up(t, up)).unwrap_or_else(|| axes(t))
+}
+
+/// The direction in which a rail starts: `start`, or on a closed rail the tangent at the seam.
+pub fn rail_start(pts: &[V3], start: V3) -> V3 {
+    if is_loop(pts) {
+        tangents(&pts[..pts.len() - 1], true)[0]
+    } else {
+        start
+    }
+}
+
+/// The message for an `up:` with no answer, with a direction that has one.
+pub fn parallel_up(up: V3, t: V3) -> String {
+    let i = (0..3).fold(0, |i, k| if t[k].abs() < t[i].abs() { k } else { i });
+    let fix = [0, 1, 2].map(|k| if k == i { "1" } else { "0" }).join(", ");
+    let up = up.map(|c| c.to_string()).join(", ");
+    format!(
+        "E-ARG: `up: ({up})` of a `sweep` points along the rail at its start, so it gives the \
+         profile no direction. Write a direction across the rail, for example `up: ({fix})`"
+    )
+}
+
 /// The frame `(P, X, Y)` at each point of the polyline `pts`. `start` is the exact direction of an
 /// OPEN rail at its start; the first chord stands in for it. On a CLOSED rail (the last point
 /// repeats the first) the turn that is left after one round is spread by arc length, and the last
-/// frame is the first one.
-pub fn rail_frames(pts: &[V3], start: Option<V3>) -> Vec<(V3, V3, V3)> {
+/// frame is the first one. With `up` the first frame is [`axes_up`], and not [`axes`].
+pub fn rail_frames(pts: &[V3], start: Option<V3>, up: Option<V3>) -> Vec<(V3, V3, V3)> {
     let closed = is_loop(pts);
     let pts = if closed { &pts[..pts.len() - 1] } else { pts };
     let tg = tangents(pts, closed);
     let mut f = match start {
-        Some(t) if !closed && len(cross(t, tg[0])) > 1e-9 => turn(axes(t), t, tg[0]),
-        _ => axes(tg[0]),
+        Some(t) if !closed && len(cross(t, tg[0])) > 1e-9 => turn(first(t, up), t, tg[0]),
+        _ => first(tg[0], up),
     };
     let mut out = vec![(pts[0], f.0, f.1)];
     for i in 1..pts.len() {
@@ -184,7 +221,7 @@ mod tests {
     fn an_arch_carries_its_frame() {
         let on = |a: f64| [0.5 * a.cos(), 0.0, 0.5 * a.sin()];
         let pts: Vec<V3> = (0..=180).map(|i| on((i as f64).to_radians())).collect();
-        let frames = rail_frames(&pts, Some([0.0, 0.0, 1.0]));
+        let frames = rail_frames(&pts, Some([0.0, 0.0, 1.0]), None);
         let at = |k: usize| {
             let a = (15.0 * k as f64).to_radians();
             frame_at(&pts, &frames, k as f64 / 12.0, [-a.sin(), 0.0, a.cos()]).0

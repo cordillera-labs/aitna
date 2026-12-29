@@ -1243,7 +1243,6 @@ class Checker:
         self.check_where_rest(sd)
         self.check_dof_units(sd)
         self.check_travel_seg(sd)
-        self.check_seat_turn(sd)
         self.check_style(sd)
         self.pop()
 
@@ -3297,40 +3296,6 @@ class Checker:
                      f"and the pieces articulate (belt-cleat idiom). Sharp "
                      f"corners (end rollers) are wrap points and don't count — "
                      f"rigid pieces pivot there legitimately.", st)
-
-    def check_seat_turn(self, sd: A.ShapeDef):
-        """W-SEAT-TURN — a joint seats its part on a `pivot`/`frame` that has no `up:`, and
-        the default turns the part by a quarter turn (AF-138). A bare joint to a Frame is a
-        mount: the part takes the axes of the frame. With the normal +Z the author expects no
-        turn, but the default `up` is +X, so the +X of the part points to -Y. Not fired where
-        no seat is made (`on`, `by:`, `travel`, one axis of a frame) or for another normal,
-        where a turn is the purpose."""
-        fold = self._scalar_folder(sd)
-        lets = {st.name: st.expr
-                for st in sd.body if isinstance(st, (A.LetStmt, A.AnchorStmt))}
-        for st in sd.body:
-            if not isinstance(st, A.JointStmt) or st.jkind == "travel" \
-                    or st.on is not None or st.by is not None:
-                continue
-            f, seen = st.to, set()
-            while isinstance(f, A.Name) and f.id in lets and f.id not in seen:
-                seen.add(f.id)
-                f = lets[f.id]
-            if not isinstance(f, A.Call) or f.head not in ("pivot", "frame") \
-                    or "up" in f.named or f.clause_expr:
-                continue
-            n = f.named.get("about") if f.head == "pivot" else None
-            n = n if n is not None else f.named.get("normal")
-            v = (0.0, 0.0, 1.0) if n is None and f.head == "pivot" \
-                else self._fold_v3(fold, n)
-            if v is None or v[0] != 0.0 or v[1] != 0.0 or v[2] <= 0.0:
-                continue
-            self.err("W-SEAT-TURN",
-                     f"joint '{st.name}' seats its part on a `{f.head}` with no `up:`. The "
-                     "default turns the part by -90° about +Z: its +X points to -Y. To keep the "
-                     "part as it is built, write `frame(origin: …, normal: (0, 0, 1), "
-                     "up: (0, 1, 0))`, or turn about a line, `to: axis(…)`. To keep the turn, "
-                     "write `up: (1, 0, 0)`", st)
 
     def check_where_rest(self, sd: A.ShapeDef):
         """W-WHERE-REST — a `where` constraint that is FALSE at the shape's own
@@ -7329,6 +7294,10 @@ class Checker:
             for name in ("scale", "twist"):
                 if name in e.named:
                     self._check_rail_fn(name, e.named[name])
+            if "up" in e.named:
+                t = self.infer(e.named["up"])
+                if t.sort not in (VEC, POINT, "Any"):
+                    self.err("E-SORT", f"{vocab.SWEEP_UP}; got {t.sort}", e.named["up"])
             rail = e.clause_expr.get("along")
             if rail is not None:
                 rt = self.infer(rail)

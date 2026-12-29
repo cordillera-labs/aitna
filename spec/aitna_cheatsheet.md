@@ -299,12 +299,13 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             `s` is the position on the rail, 0 at its start and 1 at its end, a fraction of the length (as in `rail @ s`). The scale acts first, in
             the plane where you draw the profile (X and Y, the rail goes through its origin), and the twist then turns the result about
             the rail. A scale of 0 at an end closes the solid in a point; inside the rail it is an error.
-            WHERE THE PROFILE STANDS: on a steep rail the section stands as you drew it from above and tilts with the rail (X on +X, Y on +Y
-            for a rail straight up, so it is the same as `extrude`). On a flatter rail its Y points up and its X is level. The START of the
-            rail decides ("steep" = within 25° of vertical); after that the section turns only as the rail bends. `rail @ s` and
-            `frame(normal: n)` with no `up:` follow the same rule. `twist: 30°` with no closure turns the whole profile by 30°. On a closed
-            rail the last section must be the first. A flat stroke on a wall (a letter): draw its path in z = 0, where X lies flat in each
-            direction, then stand it up: `sweep(segment((-w, 0, 0), (w, 0, 0))) along path |> rotx(pi / 2)`.
+            WHERE THE PROFILE STANDS: a rail that starts within 25.8° of vertical keeps the profile as you drew it from above and tilts it
+            with the rail, and a flatter rail has the Y of the profile up. So a sweep straight up is `extrude`. After the start the section
+            turns only as the rail bends. `rail @ s` and `frame(normal: n)` follow the same rule.
+            SAY IT YOURSELF: `sweep(p, up: (0, 1, 0)) along rail` puts the Y of the profile toward that direction, at every slope. Write it when one
+            line makes steep AND flat rails (a slider, copies, a `fn` for struts): without it the profile jumps (W-FRAME-JUMP). `up:` along
+            the rail is an error; a `frame` takes `up:` too.
+            `twist: 30°` with no closure turns the whole profile by 30°. On a closed rail the last section must be the first.
             THE SWEEP OF A POINT is a path, so a helix is `sweep(point(0.2, 0, 0), twist: { s -> 5 * tau * s }) along rail`, and a spring is
             `sweep(disc(0.02))` along that. A disc that stands off the axis and turns is NOT a spring: its sections stay normal to the rail.
 fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a
@@ -1438,9 +1439,8 @@ a `slide` DOF MULTIPLIES the rail vector: `slide … to:(segment(a, b)) -> s` mo
 anchor `to:` a joint by SORT — hinge: an Axis (`axis(segment(a, b))`, pivot=midpoint); slide: a Path rail
         (`segment(a, b)`); either also takes a Frame:
         pivot((0,0,.2), about:(0,1,0))       sugar for `frame(origin:(..), normal:(..))` — pivot=origin, axis=normal
-          ⚠ a Frame SEATS the part: its +X, +Y, +Z go to the frame's right, up, normal. With no `up:`
-          and the normal +Z, `up` is +X, so the part turns by -90° (W-SEAT-TURN). To spin a part
-          where you built it: `to:(axis((0,0,1)))`, or `frame(…, up:(0,1,0))`.
+          ⚠ a Frame SEATS the part: its +X, +Y, +Z go to the frame's right, up, normal. With the
+          normal +Z and no `up:` the part keeps the axes that you built it with.
         joint pitch = hinge barrel to:(pivot((0,0,.2), about:(0,1,0))) -> a: angle in -.4..8 rest: .2
         rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism/revolve
           axis, bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal —

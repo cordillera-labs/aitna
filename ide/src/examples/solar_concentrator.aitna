@@ -149,7 +149,7 @@ solar_concentrator = shape {
   param accent_hue: ratio in 0..1 = 0.06  # the paint of the drive heads, the cover and the entrance
 
   # ---- vocabulary ----
-  fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r * soft)) along (segment(a * soft, b * soft))
+  fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r * soft), up: (0, 1, 1)) along (segment(a * soft, b * soft))
   fn band(bore: Scalar, rim: Scalar, z: Scalar, tall: Scalar): Solid = annulus(bore * soft, rim * soft) |> extrude(tall * soft) |> move((0, 0, z * soft))
   fn hoop(r: Scalar, z: Scalar, thick: Scalar): Solid = sweep(ngon(6, thick * soft)) along (circle(r * soft)) |> move((0, 0, z * soft))
   fn polar(bearing: angle, r: Scalar, z: Scalar): Vec = (r * cos(bearing), r * sin(bearing), z) * soft

@@ -524,11 +524,11 @@ def _bm_sector(r, a0, a1, seg=None, _loc=None):
     return bm
 
 
-def _section_frames(pts, closed=False, start=None):
+def _section_frames(pts, closed=False, start=None, up=None):
     """The frames of the section at each point of a rail (`frame_law.rail_frames`). `pts` holds a
     closed rail without its repeated point."""
     ring = [tuple(p) for p in pts]
-    out = _frame_law.rail_frames(ring + ring[:1] if closed else ring, start)
+    out = _frame_law.rail_frames(ring + ring[:1] if closed else ring, start, up)
     return [(P, Vector(u), Vector(v)) for P, (_, u, v) in zip(pts, out)]
 
 
@@ -840,7 +840,7 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
             out += [p, *cuts.get((p, q), ()), *reversed(cuts.get((q, p), ()))]
         return out
     faces = [with_cuts(f) for f in faces]
-    poses = _law.poses(rows, fr, _frame_law.rail_frames(rail_pts, rail_sides[0][0]))
+    poses = _law.poses(rows, fr, _frame_law.rail_frames(rail_pts, rail_sides[0][0], g.up))
     rings = [_law.ring(r, f, verts2d) for r, f in zip(rows, poses)]
     to = _law.closing(rows, verts2d, loops) if closed else None
     wall = _law.Wall(rows, rings, _law.smooth_rows(rows, rail_sides, _shade.smooth_join, closed), to)

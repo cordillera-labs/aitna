@@ -4314,8 +4314,9 @@ apply the matrix to the result. This moves each golden that has such a scale.
 **Kind:** a surprising default, silent · found by the mechanism review of all 25 designs of
 `planetary_gearbox` (2026-12-28) · measured in Rust
 
-**STATUS — REPORTED (2026-12-28).** `W-SEAT-TURN` names the turn and the two ways out. The default `up`
-stays, because it is on the wire of each frame that has no `up:`.
+**STATUS — FIXED (2026-12-29).** The frame law changed (DECISIONS, "The first direction of a swept profile"):
+a frame with the normal +Z and no `up:` is the identity, so `a` keeps its axes. `W-SEAT-TURN`, which
+reported the turn, has no subject any more and is gone.
 
 ```
 d = shape {
@@ -6469,4 +6470,6 @@ four authored `sweep` calls have such a profile, in three files:
 The other profiles there are a disc, an annulus, a square, or an n-gon that is a thin bar. So the
 warning would find two real defects, both made by the change of the frame and not by an author.
 
-**Work-around.** Give the ribbon a `twist: 90°`, or draw the rail in the z = 0 plane and turn the result.
+`W-FRAME-JUMP` finds the digits: one line made steep and flat starts. It does not find a single ribbon.
+
+**Work-around.** State the direction with `up:`, or draw the rail in the z = 0 plane and turn the result.

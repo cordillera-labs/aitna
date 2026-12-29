@@ -6056,29 +6056,29 @@ shows "1 check incomplete" at its default tier. Alex accepts that.
 
 Op-sem §3.3 has the law, its limits, and the samples that the IR holds.
 
-## The frame of a direction: as drawn on a steep rail, Y up on a flatter one (UNRATIFIED)
+## The first direction of a swept profile: as drawn on a steep rail, Y up on a flatter one (RATIFIED by Alex 2026-12-29)
 
-**Status: a proposal, built locally. NOT approved.** Alex asked on 2026-12-29 if the rule can be continuous. With
-"as drawn" for a rail up and "Y up" for a level rail in each heading, no rule can: the two frames differ by `φ + 90°` at the compass
-heading `φ`, which winds one time round the circle. So each half of the sphere has at least one bad direction. The options are the jump at 25.8°
-with a warning and an explicit `up:`, a gradual turn from 25° to 50° with one bad direction, and the shortest turn
-from vertical everywhere, which never gives Y up. It replaces one sentence of the
-ratified frame rule: "the default seed is world up at every slope". Alex ruled that the start frame changes
-to ONE law, one formula and one plain sentence, "intuitive to agents and mathematically sensible".
+Alex: "For the direction rule, I guess the jump rule is acceptable as long as any situation where it
+does jump is given a warning that steers towards the up vector. To resolve it explicitly."
 
-*On a steep rail the section stands as you drew it from above and tilts with the rail. On a flatter
-rail its Y points up.* Op-sem §3.7.1, "The frame of a direction", has the formula.
+- **The rule.** A rail that starts within 25.8° of vertical keeps the profile as drawn, tilted by the
+  shortest rotation. A rail that starts flatter has the Y of the profile up. So a sweep straight up
+  equals an extrude, and a level road never lies on its side.
+- **`sweep(p, up: (0, 1, 0)) along rail`** states the direction. The Y of the profile then follows
+  `up:`. The rule does not apply, and only a rail along ±`up` has no answer. That is an error.
+- **Each case where the rule jumps gets a warning.** One source line that makes rails on both sides of
+  the limit jumps: a param over its range, a clip, or the copies of a layout. The warning names the
+  param and the value (or the two copies), and it gives the line with `up:` to write.
+- **Why a jump and not a smooth rule.** Round the compass, the angle between "Y up" and "as drawn"
+  makes one full turn at each steepness. So no continuous rule gives both. The gradual rule has the
+  fewest bad directions, but it gives each rail between 25° and 50° a roll that nobody wrote.
 
-- **Why.** The old frame of a rail straight up put the X of the profile on world −Y. In round r56 one blind author assumed X on X,
-  and the blades of the propeller stood 90° wrong with no message. With this law that program is right as written.
-- **Two laws follow.** `sweep(p) along` a straight rail up is `extrude(p, h)`. A copy at `rail @ s` stands as the section
-  stands there. `generative_mesh_laws.SAME_FORM` holds both.
-- **The rule is read one time, at the start.** After that the frame is transported, so a rail that crosses
-  the limit has no step.
-- **What it costs.** The two halves disagree in the XZ plane: a rail that starts up has the X of the
-  profile in that plane, and a rail that starts sideways has its Y there. The old rule had the same
-  disagreement in the YZ plane. No rule avoids it: with "as drawn" for a rail up and "Y up" for a level
-  rail, the two frames differ by a quarter turn for a level rail along X. A flat stroke in a wall is therefore drawn in the
-  z = 0 plane, where each direction is level, and then stood up.
-- **Rejected: X level at every slope.** It has no limit angle, but the frame jumps at the vertical itself,
-  which is the most common rail.
+What the build adds to this record (2026-12-29):
+
+- **The formula and the plain sentence** are in op-sem §3.7.1, "The frame of a direction". A `frame(normal: n)` and a `path @ s`
+  with no `up:` read the same function as a sweep, one time at the start of a rail. `generative_mesh_laws.SAME_FORM`
+  holds the two laws that follow: a sweep straight up is an extrude, and a copy at `rail @ s` stands as the section stands there.
+- **The warning is `W-FRAME-JUMP`**, a rule of the review in the Rust kernel at each tier. The contract is the module note of
+  `review/jump.rs`. The Python reference has no twin, because the rule compiles the program many times.
+- **`W-SEAT-TURN` is gone.** It reported that a `pivot` with no `up:` turns the part by a quarter turn (AF-138). The
+  new frame of +Z is the identity, so the part does not turn.

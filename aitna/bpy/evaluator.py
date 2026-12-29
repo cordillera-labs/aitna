@@ -1809,10 +1809,10 @@ class Env:
         if not isinstance(body, G.Sweep):
             body, mat = base, G.Mat4()
         own = self._geo_path_pts(body)
-        if len(own) < 3:
+        if len(own) < 3 and getattr(body, "up", None) is None:
             x, y = _frame_law.axes(self._path_at(body, own, s)[1])
         else:
-            frames = _chart._rail_frames(self, body, own)
+            frames = _chart._rail_frames(self, body, own, getattr(body, "up", None))
             x, y = _frame_law.frame_at(own, frames, s, self._path_at(body, own, s)[1])
         if body is base:
             return ("frame", point, tangent, y, x)
@@ -2683,9 +2683,9 @@ class Env:
         prof = _seg_path(self._parg(n, 0, "profile"))
         rail = self.eval(n.clause_expr["along"])
         if isinstance(rail, G.Edges):
-            if n.named.keys() & {"scale", "twist"}:
-                raise EvalError("E-ARG: `sweep` along an edge set takes no `scale:` and no `twist:`; "
-                                "sweep along one path")
+            if n.named.keys() & {"scale", "twist", "up"}:
+                raise EvalError("E-ARG: `sweep` along an edge set takes no `scale:`, no `twist:` and no "
+                                "`up:`; sweep along one path")
             # edges as a rail: a multi-path edge value sweeps EACH assembled path (M2 —
             # the group-map rule); a single loop → one tube. The realizer expands it.
             return G.Sweep(prof, rail)
@@ -2696,18 +2696,29 @@ class Env:
             if pts is None:
                 raise EvalError("sweep needs a Path rail (`along <path>`)")
             rail = G.Path(pts)
+        up = self._sweep_up(n, rail)
         if isinstance(prof, tuple) and prof and prof[0] != "segment":
-            return self._sweep_point(n, self._v3(prof), rail)
+            return self._sweep_point(n, self._v3(prof), rail, up)
         law = self._sweep_law(n, rail.pts, _law.TURN)
-        return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law)
+        return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law, up)
 
-    def _sweep_point(self, n, p, rail):
+    def _sweep_up(self, n, rail):
+        """The `up:` of a sweep, or None. One along the start of the rail has no answer."""
+        if "up" not in n.named:
+            return None
+        up = tuple(float(c) for c in self._v3(self.eval(n.named["up"])))
+        t = _chart._rail_start(self, rail, rail.pts)
+        if _frame_law.axes_up(t, up) is None:
+            raise EvalError(_frame_law.parallel_up(up, t))
+        return up
+
+    def _sweep_point(self, n, p, rail, up):
         """The sweep of a point is a path: the smooth curve through its places on the rail."""
         pts = rail.pts
         fr = _law.fractions(pts)
         rows = _law.merge(self._sweep_law(n, pts, 4 * _law.TURN, True) or
                           [(0.0, 1.0, 1.0, 0.0), (1.0, 1.0, 1.0, 0.0)], fr)
-        frames = _chart._rail_frames(self, rail, pts)
+        frames = _chart._rail_frames(self, rail, pts, up)
         ctrl = [_law.ring(r, f, [p[:2]])[0] for r, f in zip(rows, _law.poses(rows, fr, frames))]
         return G.Path(self._catmull_rom(ctrl),
                       pieces=[G.Cubic(*c) for c in _pathmath.catmull_pieces(ctrl)])

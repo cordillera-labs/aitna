@@ -3146,19 +3146,6 @@ console = shape {
 """
 # a FLAT XY prim (disc/quad/ngon/flat polygon) revolved directly about +Z lathes a flat
 # washer — steer to a polyline/catmull generatrix in the XZ plane.
-LINT["the default up of a pivot turns the part"] = ("W-SEAT-TURN", """
-g = shape {
-  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
-  joint j = hinge a to:pivot((0, 0, 0.2)) -> q: angle in 0..1 rest: 0
-}
-""")
-LINT["a named frame with no up turns the part"] = ("W-SEAT-TURN", """
-g = shape {
-  let root: Frame = frame(origin: (0, 0, 0.2), normal: (0, 0, 1))
-  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
-  joint j = hinge a to:root -> q: angle in 0..1 rest: 0
-}
-""")
 LINT["bevel of a flat region has no effect"] = ("W-BEVEL-FLAT", """
 g = shape {
   part p = quad(1) |> bevel(0.1) |> extrude(0.1)
@@ -4569,22 +4556,6 @@ hatch = shape {
   anchor hinge_axis = axis(segment((0, 0, 0), (0, 0, 0.6)))
   joint swing = hinge door to:hinge_axis -> a: angle in 0..1.2 rest: 0
   animate a loop
-}
-""")
-NO_LINT["an up, an axis, one axis of a frame, a stacked joint and a tilted normal are no silent turn"] = (
-    "W-SEAT-TURN", """
-g = shape {
-  let root: Frame = pivot((0, 0, 0.2))
-  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
-  part b = box((0, 1, 0), (1, 1.1, 0.1))
-  part c = box((0, 2, 0), (1, 2.1, 0.1))
-  part d = box((0, 3, 0), (1, 3.1, 0.1))
-  part e = box((0, 4, 0), (1, 4.1, 0.1))
-  joint ja = hinge a to:frame(origin: (0, 0, 0.2), normal: (0, 0, 1), up: (0, 1, 0)) -> qa: angle in 0..1 rest: 0
-  joint jb = hinge b to:axis((0, 0, 1)) -> qb: angle in 0..1 rest: 0
-  joint jc = hinge c to:root.normal -> qc: angle in 0..1 rest: 0
-  joint jd = hinge d on ja to:root -> qd: angle in 0..1 rest: 0
-  joint je = hinge e to:pivot((0, 0, 0), about: (0, 1, 0)) -> qe: angle in 0..1 rest: 0
 }
 """)
 NO_LINT["bevel after extrude cuts the solid"] = ("W-BEVEL-FLAT", """

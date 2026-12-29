@@ -144,6 +144,10 @@ SAME_FORM = {
         f"  part p = {_L} |> extrude(0.2) |> align(r @ 0)\n}}\n",
         f"a = shape {{\n  part p = {_L} |> extrude(0.2) "
         f"|> align(frame(origin: (0, 0, 0), normal: (0.7, 0.4, 0.6)))\n}}\n"),
+    **{f"a section with `up:` stands in the frame with the same `up:`, {name}": (
+        f"a = shape {{ part p = sweep({_L}, up: (0.3, 1, 0.2)) along segment((0, 0, 0), {to}) }}\n",
+        f"a = shape {{\n  part p = {_L} |> extrude({math.hypot(*to)!r}) "
+        f"|> align(frame(origin: (0, 0, 0), normal: {to}, up: (0.3, 1, 0.2)))\n}}\n") for name, to in _RAILS.items()},
     "the copies on an arch turn with it": (
         f"a = shape {{\n  let r: Path = {_ARCH}\n  part p = map(count: 13) of {{ i: index -> "
         f"{_L} |> extrude(0.01) |> align(r @ (i / 12)) }}\n}}\n",

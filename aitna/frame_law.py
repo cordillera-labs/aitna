@@ -11,6 +11,7 @@ import math
 
 from . import fmath
 
+PARALLEL = 1e-6  # the sine of the smallest angle between `up:` and the rail
 STEEP = 0.9     # from this |t.z| on, a direction is steep: 25.8° from vertical, between 22.5° and 30°
 
 
@@ -46,6 +47,24 @@ def axes(t):
     return (x, y, 0.0), (-c * y, c * x, a * y - b * x)
 
 
+def axes_up(t, up):
+    """The frame of `t` whose Y follows `up`. None when `up` points along `t`."""
+    x = _cross(_unit(up), t)
+    if _len(up) <= 1e-12 or _len(x) < PARALLEL:
+        return None
+    x = _unit(x)
+    return x, _cross(t, x)
+
+
+def parallel_up(up, t):
+    """The message for an `up:` with no answer, with a direction that has one."""
+    i = min(range(3), key=lambda k: abs(t[k]))
+    fix = ", ".join("1" if k == i else "0" for k in range(3))
+    return (f"E-ARG: `up: ({', '.join(f'{c:g}' for c in up)})` of a `sweep` points along the rail at its "
+            f"start, so it gives the profile no direction. Write a direction across the rail, "
+            f"for example `up: ({fix})`")
+
+
 def rotate(vec, axis, ang):
     """`vec` turned about the unit `axis` (Rodrigues)."""
     c, s = fmath.cos(ang), fmath.sin(ang)
@@ -79,19 +98,23 @@ def tangents(pts, closed):
     return [_unit(one(i)) for i in range(n)]
 
 
-def rail_frames(pts, start=None):
+def _first(t, up):
+    return axes(t) if up is None else axes_up(t, up) or axes(t)
+
+
+def rail_frames(pts, start=None, up=None):
     """The frame `(P, X, Y)` at each point of the polyline `pts`. `start` is the exact direction of
     an OPEN rail at its start; the first chord stands in for it. On a CLOSED rail (the last point
     repeats the first) the turn that is left after one round is spread by arc length, and the last
-    frame is the first one."""
+    frame is the first one. With `up` the first frame is `axes_up`, and not `axes`."""
     closed = is_loop(pts)
     if closed:
         pts = pts[:-1]
     tg = tangents(pts, closed)
     if closed or start is None or _len(_cross(start, tg[0])) <= 1e-9:
-        u, v = axes(tg[0])
+        u, v = _first(tg[0], up)
     else:
-        u, v = turn(axes(start), start, tg[0])
+        u, v = turn(_first(start, up), start, tg[0])
     out = [(pts[0], u, v)]
     for i in range(1, len(pts)):
         u, v = turn((u, v), tg[i - 1], tg[i])

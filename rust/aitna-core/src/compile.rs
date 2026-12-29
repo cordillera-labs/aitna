@@ -1659,6 +1659,7 @@ fn compile_body<'a>(
                     .flatten();
                 let _rec_part =
                     crate::instance_records::part_scope(name, rec_host.as_deref());
+                let _read_part = crate::frame_reads::part(name);
                 // A combinator (`mirror(…) of {closure}`) or a direct instance
                 // (`sub(args) |> …`) harvests into `::`-keyed nodes; its parts land
                 // inline (declaration order), the rest is stashed for the merge.
@@ -3958,6 +3959,9 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                 Some(e) => Some(eval_v3x(e, env)?),
                 None => None,
             };
+            if up.is_none() {
+                note_frame(expr.span, &normal);
+            }
             make_frame_x_or_f64(&origin, &normal, up.as_ref())
                 .map(|(g, x)| (g, x.map(|x| XAnchor::Frame(Rc::new(x)))))
         }
@@ -3977,6 +3981,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                 Some(e) => eval_v3x(e, env)?,
                 None => z_axis3(),
             };
+            note_frame(expr.span, &normal);
             make_frame_x_or_f64(&origin, &normal, None)
                 .map(|(g, x)| (g, x.map(|x| XAnchor::Frame(Rc::new(x)))))
         }
@@ -4034,6 +4039,11 @@ fn zero3() -> [Num; 3] {
 
 fn z_axis3() -> [Num; 3] {
     [Num::int(0), Num::int(0), Num::int(1)]
+}
+
+fn note_frame(span: crate::token::Span, n: &[Num; 3]) {
+    let t = crate::frame_law::unit([n[0].f(), n[1].f(), n[2].f()]);
+    crate::frame_reads::note(crate::frame_reads::Kind::Frame, span, t);
 }
 
 /// An anchor frame: EXACT when its inputs and every step are (ruling Q15,

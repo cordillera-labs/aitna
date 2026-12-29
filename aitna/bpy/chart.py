@@ -1498,7 +1498,7 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
         return tube
     # parallel-transport section frames at each rail point (matches the realizer's
     # frame law). chord = +X.
-    frames = _rail_frames(ev, sweep.rail, pts)
+    frames = _rail_frames(ev, sweep.rail, pts, sweep.up)
     seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
     total = sum(seglen) or 1.0            # the WALK total (`at_u` steps this)
     # E_u is the DENOTATION — the rail's exact arc length (`exact_or_sampled_length`)
@@ -1587,7 +1587,7 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
     cx = sum(x for x, _ in sec2d) / n               # section centroid (for the normal)
     cy = sum(y for _, y in sec2d) / n
 
-    frames = _rail_frames(ev, sweep.rail, rail)     # (P, e_u, e_v) per rail point
+    frames = _rail_frames(ev, sweep.rail, rail, sweep.up)     # (P, e_u, e_v) per rail point
     seglen = [math.dist(a, b) for a, b in zip(rail, rail[1:])]
     total = sum(seglen) or 1.0                      # the WALK totals — `rail_at`
     per = [math.dist(sec2d[i], sec2d[(i + 1) % n]) for i in range(n)]
@@ -1673,9 +1673,16 @@ def _tubular_on_sweep(ev, host, facing="outward"):
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
-def _rail_frames(ev, rail, pts):
+def _rail_start(ev, rail, pts):
+    """The direction in which a sweep along `rail` starts: that of the frame law."""
+    if _frame_law.is_loop(pts):
+        return _frame_law.tangents(pts[:-1], True)[0]
+    return ev._path_at(rail, pts, 0.0)[1]
+
+
+def _rail_frames(ev, rail, pts, up=None):
     """The frames of a sweep along `rail`, at each point of `pts`: those of the realizer."""
-    return _frame_law.rail_frames(pts, ev._path_at(rail, pts, 0.0)[1])
+    return _frame_law.rail_frames(pts, ev._path_at(rail, pts, 0.0)[1], up)
 
 
 def _revolve_shell(ev, rev, facing="outward"):

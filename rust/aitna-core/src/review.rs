@@ -87,6 +87,7 @@ use crate::synthesize::point_tri_dist2;
 mod clash;
 mod coverage;
 mod detach;
+mod jump;
 mod lean;
 
 pub use clash::{Clash, ClashSamples};
@@ -3000,6 +3001,9 @@ pub fn review(
     } else {
         out.not_run = coverage::no_source(ir, tier);
     }
+    let (rows, not_run) = jump::jump(ir, motion);
+    advisories.extend(rows);
+    out.not_run.extend(not_run);
     if tier == Tier::Standard {
         out.not_run.extend(unasked_overlap(&parts, &diags, &artic, &comp));
     }

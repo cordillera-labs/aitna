@@ -43,7 +43,7 @@ fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
 # evaluates in a fraction of the time.
 let soft: Scalar = varpi / varpi
 # A bar starts a hair past a, so two bars that meet at a node share no vertex.
-fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r * soft)) along (segment(a * (0.996 * soft) + b * 0.004, b * soft))
+fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r * soft), up: (1, 0, 1)) along (segment(a * (0.996 * soft) + b * 0.004, b * soft))
 fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
 # a post, tapered from a lower section to an upper section
 fn taper(foot: Vec, foot_w: Scalar, foot_d: Scalar, head: Vec, head_w: Scalar, head_d: Scalar): Solid = loft(

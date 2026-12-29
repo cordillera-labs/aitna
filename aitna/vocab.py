@@ -206,7 +206,7 @@ SIGNATURES = {
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
-    "sweep": _sig("profile", "scale twist", "along", form="ONE profile: `sweep(p) along r`"),
+    "sweep": _sig("profile", "scale twist up", "along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
     "field": _sig("_", form="ONE solid: `field(s)`"),
@@ -514,6 +514,10 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
 
 SMOOTHSTEP_ORDER = ("smoothstep takes the value FIRST and then two numbers — `smoothstep(x, lo, hi)`; here "
                     "the value is a literal and a bound is not (a shader puts the edges first)")
+
+
+SWEEP_UP = ("`up:` of a `sweep` is a direction, for example `up: (0, 1, 0)`: the Y of the profile "
+            "follows it")
 
 
 def rail_fn_error(name):

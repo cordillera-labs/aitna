@@ -655,7 +655,7 @@ night_runner = shape {
       |> extrude(0.008) |> move((-front_x, 0, 0)) |> roty(0.16) |> move((front_x, 0, sill_z + 0.02 + 0.10 * i)) } } }
 
   # ---- seams and neon: thin tubes on the curves of the body ----
-  fn trace(rail: Path, r: Scalar) = sweep(ngon(6, r)) along rail
+  fn trace(rail: Path, r: Scalar) = sweep(ngon(6, r), up: (0, 1, 0)) along rail
   # the rim of a wheel opening, on the skin; q runs from one foot to the other
   fn arch_pt(hub_x: Scalar, hub_z: Scalar, r: Scalar, a: Scalar, lift: Scalar): Point = {
     let x: Scalar = hub_x - r * cos(a)
