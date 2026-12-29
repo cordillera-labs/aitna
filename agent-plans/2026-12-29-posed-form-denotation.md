@@ -208,7 +208,6 @@ formula, with the inner value given to the outer blend, and without the gate of 
 - A height near a join: each piece has its own surface, and the blend mixes the two
   displaced pieces. A wrinkle that crosses a join needs one address on both pieces. A
   mask in a shared rest space gives one; a mask in a chart does not.
-- The name of the general sort. `Texture` is the present name, and a height or a response
-  to a pose is not a texture to a reader.
+- The general sort, its name and its laws: [2026-12-29-field-sort.md](2026-12-29-field-sort.md).
 - The change to the present meaning of nested `smoothmin` moves goldens.
 - The words. They come after the experiment, from a blind eval.
