@@ -5524,9 +5524,12 @@ The merge of equal vertices is not an option: it is exact, and each export has i
 
 ### A boolean has a call form: `union(a, b)`, `difference(a, b)`, `intersect(a, b)` (2026-12-29)
 
-RATIFIED by the user on 2026-12-29: "Yes, function style should be accepted as well." The
-infix words (`a difference b`) and the signs (`a ∖ b`) stay. The sign stays the canonical form
-in the docs and in the output of the rewrites.
+RATIFIED by the user on 2026-12-29: "Yes, function style should be accepted as well." The sign
+(`a ∖ b`) stays the canonical form in the docs and in the output of the rewrites.
+
+**The infix words retire in the same change** (RATIFIED by the user on 2026-12-29). `a union b`,
+`a difference b`, `a intersect b` and the prefix word `boundary a` become errors. Each error
+shows the two forms that stay: "write `union(a, b)` or `a ∪ b`", "write `boundary(a)` or `∂ a`".
 
 The call form has no meaning of its own. The parser lowers it to the same tree as the sign, so
 the wire is equal byte for byte:
@@ -5536,7 +5539,11 @@ the wire is equal byte for byte:
 - It accepts each sort that the sign accepts, and it gives the same errors.
 - It takes two or more positional arguments. One argument, or a named argument, is an error.
 - The pipe puts its left side first, as for each head: `body |> difference(hole)` is `body ∖ hole`.
-- After a value, the word stays infix: `a union (b)` does not change.
 
 Why: other languages write a boolean in this way, so authors and agents try it, and it can mean
 one thing only. It was an error before, so no program changes its meaning.
+
+Why the infix words go: each sign then has one written twin, and that twin is a function, as
+`sqrt`, `deg` and `turns` are. `a union b intersect c` binds the `intersect` first, and nothing in
+the text shows it. The 741 `.aitna` sources held 715 boolean signs and one infix word
+(`desk_fan.aitna`).

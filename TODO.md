@@ -63,6 +63,7 @@ measurements. The tile stays behind `uv:chart`, and the default does not change.
 
 `union(a, b)`, `difference(a, b)` and `intersect(a, b)` (DECISIONS, "A boolean has a call
 form"). Both parsers, the grammar spec and the cheatsheet, on the branch of the name hints.
+The infix words and the prefix word `boundary` retire in the same change.
 
 ## 2026-12-29 — QUEUED for after 0.2.0: an unknown name points to the library (AF-241)
 
