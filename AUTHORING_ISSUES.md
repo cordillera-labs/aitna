@@ -2490,7 +2490,9 @@ two ranges.
 
 ## AF-54 — the Python checker refuses a named `frame.normal` as a hinge target
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** A name does not change the result (`test_naming_law.py`), so the
+naming law gives the answer for both faults. In both checkers, `to:v` has the type of the member that
+`v` names. The hinge is accepted, and the bare `attach` over a named axis port is an `E-DOF`.
 
 ```
 x = shape {

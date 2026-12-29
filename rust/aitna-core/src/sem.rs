@@ -589,6 +589,8 @@ struct Sem {
     /// `gantry.track` types through the shape `gantry` instances). Populated in
     /// the top-level pre-bind pass.
     shape_defs: HashMap<String, Vec<Stmt>>,
+    /// The value of each file-scope `let`.
+    file_lets: HashMap<String, Expr>,
     /// The shape body currently being checked (E-DOF `check_dof_units` reads the
     /// sibling param/let/joint declarations to resolve a coupled DOF's kind).
     /// `None` at top level.
@@ -704,6 +706,7 @@ impl Sem {
             shape_sigs: HashMap::new(),
             imports: HashSet::new(),
             shape_defs: HashMap::new(),
+            file_lets: HashMap::new(),
             shape_body: None,
             top_lets: HashMap::new(),
             top_fns: HashMap::new(),
@@ -926,6 +929,9 @@ impl Sem {
                     self.bind(name, "fn", ann_type(ret.as_deref()))
                 }
                 StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => {
+                    if let StmtKind::Let { value, .. } = &st.kind {
+                        self.file_lets.insert(name.clone(), value.clone());
+                    }
                     self.flag_binding_shadows(name, "let");
                     self.bind(name, "let", Type::new(ANY))
                 }
@@ -6086,6 +6092,22 @@ impl Sem {
         );
     }
 
+    /// The member (`f.normal`, `a.pin`) that the `let`s give the name, or `None`
+    /// (`checker.py::_named_member`, AF-54): `to:v` has the type of `to:f.normal`.
+    fn named_member(&self, expr: &Expr) -> Option<Expr> {
+        let body = self.shape_body.as_deref().unwrap_or_default();
+        let own: HashSet<&str> = body.iter().filter_map(crate::relations::declared_name).collect();
+        let mut lets: HashMap<&str, &Expr> = self
+            .file_lets
+            .iter()
+            .map(|(n, e)| (n.as_str(), e))
+            .filter(|(n, _)| !own.contains(n))
+            .collect();
+        lets.extend(letmap(body));
+        let e = follow(expr, &lets);
+        matches!(e.kind, ExprKind::Field(..)).then(|| e.clone())
+    }
+
     /// `anchor_type` (checker.py 3287): the best-effort sort of an anchor target.
     /// A bound Name resolves through the symbol table; a `.port` field access
     /// resolves through role-name heuristics (`.rail`→Path, `.axis`→Axis, …); any
@@ -6093,7 +6115,10 @@ impl Sem {
     /// the reference's safety valve against a false E-DOF).
     fn anchor_type(&mut self, expr: &Expr) -> Option<Type> {
         match &expr.kind {
-            ExprKind::Name(id) => self.lookup(id).map(|(_, ty)| ty),
+            ExprKind::Name(id) => match self.named_member(expr) {
+                Some(member) => self.anchor_type(&member),
+                None => self.lookup(id).map(|(_, ty)| ty),
+            },
             ExprKind::Field(base, name) => {
                 // a DECLARED port read off a local instance resolves to its
                 // declaration's sort — naming a Frame port `rail` must not re-sort
@@ -6284,9 +6309,10 @@ impl Sem {
             _ => None,
         })?;
         // unwrap pipes: `X() |> move(…)` — ports ride pipes.
-        let mut e = value;
+        let lets = letmap(body); // `let v = leg()`, `part a = v`
+        let mut e = follow(value, &lets);
         while let ExprKind::Pipe(l, _) = &e.kind {
-            e = l;
+            e = follow(l, &lets);
         }
         let head = match &e.kind {
             ExprKind::Name(h) => Some(h.as_str()),

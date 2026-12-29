@@ -441,6 +441,7 @@ class Checker:
         self.imports: set = set()
         self.shape_sigs: Dict[str, set] = {}   # shape name -> drivable param/DOF names
         self.shape_defs: Dict[str, A.ShapeDef] = {}   # shape name -> def (instance lints)
+        self.file_lets: Dict[str, A.Node] = {}        # name -> value of a file-scope `let`
         self._elem_override: Dict[int, Type] = {}   # node id -> forced type (group map-lift)
         # `map (faces s) of { f: … -> … }` closure node id -> the TRUE per-element
         # type (faces/edges already compute it, sans Closed) — overrides the
@@ -721,6 +722,7 @@ class Checker:
         for st in stmts:
             self._walk_range_chains(st)
             self._walk_unit_divisors(st)
+        self.file_lets = {st.name: st.expr for st in stmts if isinstance(st, A.LetStmt)}
         # pre-bind top-level fns/lets/imports so order doesn't matter
         for st in stmts:
             # Every FILE-SCOPE binding runs the SAME shadow battery a shape-body
@@ -4144,9 +4146,10 @@ class Checker:
                    and s.name == name), None)
         if pd is None:
             return None
-        e = pd.expr
+        lets = refgraph.letmap(self._sd)                # `let v = leg()`, `part a = v`
+        e = refgraph.follow(pd.expr, lets)
         while isinstance(e, A.Pipe):
-            e = e.left
+            e = refgraph.follow(e.left, lets)
         if isinstance(e, A.Call) and e.head == "@apply" and e.pos \
                 and isinstance(e.pos[0], A.FieldAcc) \
                 and isinstance(e.pos[0].base, A.Name):
@@ -4186,10 +4189,23 @@ class Checker:
                 return SURFACE           # an unsampled region port
         return None
 
+    def _named_member(self, expr: A.Name) -> Optional[A.FieldAcc]:
+        """The member (`f.normal`, `a.pin`) that the `let`s give the name, or None. A name
+        does not change the result, so `to:v` has the type of `to:f.normal` (AF-54)."""
+        body = self._sd.body if self._sd is not None else []
+        own = {getattr(m, "name", None) for m in body}
+        lets = {**{n: e for n, e in self.file_lets.items() if n not in own},
+                **(refgraph.letmap(self._sd) if self._sd is not None else {})}
+        e = refgraph.follow(expr, lets)
+        return e if isinstance(e, A.FieldAcc) else None
+
     def anchor_type(self, expr: A.Node) -> Optional[Type]:
         if expr is None:
             return None
         if isinstance(expr, A.Name):
+            member = self._named_member(expr)
+            if member is not None:
+                return self.anchor_type(member)
             b = self.lookup(expr.id)
             if b:
                 return b[1]
