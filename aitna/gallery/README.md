@@ -129,7 +129,7 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
 ## A whole environment
 
 - **speedway** — an oval racetrack in one file, at real scale, with its stand, pits, race cars and
-  about 5,300 people. It shows Aitna as a language for a place and not only for an object.
+  about 5,400 people. It shows Aitna as a language for a place and not only for an object.
   - **Two coordinates place everything:** `s`, the distance along the lap, and `out`, the distance
     up the banking. `lap` turns a short oval into a superspeedway, and each object follows.
   - **The road is strips between rails, edge to edge.** Ten tones of asphalt make the racing
