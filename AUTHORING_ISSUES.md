@@ -5558,46 +5558,38 @@ the arc at 90° only.
 
 ---
 
-## AF-290 — a soft join refuses a stretched sphere, and the message does not say why
-
-**Kind:** an unclear refusal · found with the `anglerfish` draft (2026-12-29)
-
-**STATUS — OPEN, untriaged.** `weld(torso, sphere(1) |> scale((0.03, 0.04, 0.02)), fillet: 0.012)` is
-`E-CAP: a rounded weld (fillet:) needs Field elements`. A `scale` with three numbers drops the `Field` facet, as the
-cheatsheet says. The message names neither the `scale` nor the element. The same ellipsoid as a `loft` of scaled
-discs passes, so the refusal is not about the shape.
-
-**Proposal.** Name the element and the `scale` in the message, and give the `loft` as the work-around. Later: an
-ellipsoid head, because a body of an animal needs many of them.
-
----
-
-## AF-291 — `field(s)` passes the checker, and the Rust export refuses it
-
-**Kind:** a check that is not made · found with the `anglerfish` draft (2026-12-29)
-
-**STATUS — OPEN, untriaged.** The cheatsheet says that `field(s)` adds the `Field` facet.
-`smoothmin(field(a), field(b), k: 0.03)` has no diagnostic. `aitna export glb` then says that the part is lost:
-`unsupported head 'field'`. The Blender backend is not tested here.
-
-**Proposal.** Build it in the Rust realizer, or refuse it in the checker for that target.
-
----
-
-## AF-292 — a soft join of two parts with a joint between them moves with one of them, and says nothing
+## AF-300 — a soft join of two parts with a joint between them moves with one of them, and says nothing
 
 **Kind:** a silent wrong pose (Rust measured) · found with the `anglerfish` draft (2026-12-29)
 
-**STATUS — OPEN, untriaged.** `joint bite = hinge jaw to:c -> a = bend`, and then
-`part skin = weld(body, jaw, fillet: 0.02)`. At `bend` = 1 the whole `skin` turns with the jaw, the half around the
-fixed body too. There is no diagnostic. The author wants a skin that joins the two parts and bends at the joint;
-today no program says that (`agent-plans/2026-12-29-posed-form-denotation.md`, on the plan's branch).
+**STATUS — OPEN, untriaged.**
 
-**Proposal.** Until the language has that form: a warning when the operands of one boolean ride different joints.
+```
+part body = torso
+part jaw = sphere(0.1) |> move((0, 0.2, 0))
+joint bite = hinge jaw to:c -> a = bend
+part skin = weld(body, jaw, fillet: 0.02)
+```
+
+At `bend` = 1 the whole `skin` turns with the jaw, the half around the fixed body too. There is no diagnostic. The
+author wants a skin that joins the two parts and bends at the joint. Today no program says that
+(`agent-plans/2026-12-29-posed-form-denotation.md`, on the branch of the plan).
+
+**Proposal.** A warning at the boolean when its operands ride different joints, or one rides a joint and the other
+does not. It names the joint, the part that the result rides, and what to write. For this program:
+
+> `W-JOIN-ACROSS`: `skin` joins `body`, which stands still, and `jaw`, which `bite` turns. The result is one stiff
+> part, and all of it turns with `jaw`. To keep both motions, keep two parts. Give `body` its own soft join with
+> `weld(torso, …, fillet: 0.02)`, and let `jaw` overlap it. To make one stiff part on purpose, build both from a
+> `let` and hinge the result.
+
+The rule holds for `∪`, `∩`, `∖`, `weld`, `smoothmin` and `hull`. A cut needs care: `body ∖ jaw` at rest makes a
+seat for the jaw and is often correct, so the warning must not fire if the result does not move. The code name is a
+proposal. When the language has the join that bends, the message names that form in place of the two parts.
 
 ---
 
-## AF-293 — `tubular on` a loft passes the checker, and the export refuses it
+## AF-301 — a row on the wall of a loft passes the checker, and the export refuses it
 
 **Kind:** a late refusal · found with the `anglerfish` draft (2026-12-29)
 
