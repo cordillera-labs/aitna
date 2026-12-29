@@ -2045,7 +2045,7 @@ fn timings_ride_beside_the_output_and_change_none_of_it() {
 #[test]
 fn a_part_that_the_compile_drops_is_in_the_review() {
     let src = corpus("eval__programs__parts_drawer.aitna");
-    let out = aitna_wasm::realize_glb_native(&src, "parts_drawer.aitna", "", None, None, None);
+    let out = aitna_wasm::realize_glb_native(&src, "parts_drawer.aitna", "", None, None, None, None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     let lost: Vec<&str> = review["parts"]
         .as_array()
