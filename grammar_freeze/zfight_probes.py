@@ -125,16 +125,7 @@ EXPECT: dict[str, dict] = {
             "exit": PART3,
         },
     },
-    "shared_edge_rails": {
-        "truth": [],
-        "ref": None,
-        "on": {
-            "class": "FP", "observed": [["block", "rail"]],
-            "cause": VERTEX_ROUNDING + " The rail face is y = 0.13999999999999999 "
-                     "and the block face is y = 0.14.",
-            "exit": PART3,
-        },
-    },
+    "shared_edge_rails": {"truth": [], "ref": None, "on": None},
     "cleat_flush_rail": {
         "truth": [["cleat", "rail"]],
         "ref": None,

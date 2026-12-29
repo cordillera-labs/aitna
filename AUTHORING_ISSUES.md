@@ -6271,6 +6271,11 @@ for 77 parts: trees, a wall, a car park. Nobody attaches a tree to a sheet of gr
 earlier version also had 19 `W-ZFIGHT`. They were real, and the asset has none now, but an
 author must find them between the others.
 
+**The false rows are gone (2026-12-29).** Above 600 separate pieces the review measured no contact, and
+it reported each unrelated part above the ground. It measures whole parts there now, in both kernels,
+and the speedway gets no `W-FLOAT`. What stays open is the opposite: the tolerance is 9.3 m on this
+scene (TECH_DEBT, "The contact tolerance grows with the scene").
+
 **Proposed fix.** A part that says that it is the ground (a word on the part, for a ruling).
 Things that stand on it or over it do not float.
 
@@ -6358,7 +6363,11 @@ one small curve: it shades smooth, and that looks like a side effect and not a p
 
 **Kind:** false advisory · Rust review (`review.rs::loft_cross_advisories`)
 
-**STATUS — OPEN, untriaged.** A thin tube around the track is a loft whose sections are closed
+**STATUS — FIXED (2026-12-29), both kernels.** The review takes the vertices at one position as one
+vertex, so the two sides of the seam are neighbours. The Python kernel gave no report for this ring,
+because Blender holds f32 positions, but its test had the same gap.
+
+A thin tube around the track is a loft whose sections are closed
 curves, and whose last section is the first one again. The review says that its wall passes through
 itself. It does not. The mesh of this ring has 240 triangles, each edge has two faces, and the signed
 volume is positive:
