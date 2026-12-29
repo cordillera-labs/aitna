@@ -5765,3 +5765,32 @@ pitch goes in a 1-D strip and is exact; a sum of waves does not.
 
 **Proposal.** Warn when a raster holds too few texels for one repeat of a pattern, with the name of the
 material and `--texel-size`. The output does not change.
+
+---
+
+## AF-257 — a `bevel` of a whole part gets narrower and says nothing
+
+**Kind:** a silent change of size (measured in Rust; Blender has the same limit) · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The message waits on Alex.
+
+```aitna
+t = shape { part p = bevel(sphere(1) ∩ box((-0.4, -2, 0.3), (0.4, 0, 0.9)), radius: 0.03) }
+```
+
+The cut is about 0.005 wide, and `radius: 0.01` gives the same part, to the last digit of the volume. `aitna
+check` and `aitna review` give no row.
+
+**Why.** One limit holds for all edges of the part (`bevel.rs`, "the clamp"), as in Blender: the shortest
+piece of any edge sets it. A plane that cuts a curved solid leaves some very short pieces. The rule
+"nothing is ignored in silence" does not hold here.
+
+**Proposal.** `W-CUT-NARROW`, a warning of the review when the limit takes more than 5 % of the width:
+
+> part 'p' has a `bevel` of width 0.03, and it gets 0.005: the edge at (-0.4, -0.86, 0.32) is only 0.007 long.
+> All edges of one cut share the smallest width. Make the cut smaller, or name the edges to cut.
+
+The name of the edge comes first when a selector gives one. A later step is a limit for each edge, or no
+limit from a piece that continues a longer edge.
+
+**Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
