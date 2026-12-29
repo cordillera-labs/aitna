@@ -3403,7 +3403,10 @@ links with 8 MB (RESEARCH, "A wasm instance has a 1 MB stack").
 
 **Kind:** slow · RUST · found with AF-146 (2026-12-28)
 
-**STATUS — OPEN, untriaged.** Not new: main at `6ccf1786` gives the same times.
+**STATUS — FIXED (2026-12-28).** `Sem::infer_stamper` infers the body once, with the sort of
+the binder. Seven forms took 82 to 214 ms at depth 16 and take 2 ms; depth 28 takes 3 ms. Over
+2371 programs no finding is new or lost. In 8 of them the order of two findings changed, and it
+is the order of the Python checker now. Before the fix: main at `6ccf1786` gives the same times.
 `linear(count: 1, offset: (1, 0, 0)) of { … }` in itself, checked with `aitna check`:
 18 levels take 0.6 s, 20 levels 2.5 s, 22 levels 9.4 s. Python takes 0.1 s for 28 levels.
 The corpus nests two or three levels.
@@ -3899,7 +3902,8 @@ value reads the name.
 
 **Kind:** Python evaluator, material slots only · (2026-12-28)
 
-**STATUS — OPEN.** Found with AF-200. Write `part q = p` ABOVE `part p = m()`. Python evaluates
+**STATUS — FIXED (2026-12-28).** `_eval_assembly_graph` uses the value that a statement above
+read already. Found with AF-200. Write `part q = p` ABOVE `part p = m()`. Python evaluates
 `p` for `q`, and `_eval_assembly_graph` evaluates it again for its own statement. So `p::a`
 and `q::a` get two `mid`s, and one when `p` is above. Rust shares in both orders. The colours
 are the same.
@@ -3913,6 +3917,7 @@ are the same.
 
 **Kind:** kernel divergence · (2026-12-28)
 
-**STATUS — OPEN.** Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
+**STATUS — FIXED (2026-12-28).** Rust writes `::` at each level, as Python does and as a joint
+id does. Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
 has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust writes
 `p::inner__foot`. No corpus asset has the form.
