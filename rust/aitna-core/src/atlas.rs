@@ -84,8 +84,13 @@ pub struct Tri {
 /// The layout of one material's atlas. See the module documentation.
 #[derive(Clone, Debug)]
 pub struct Atlas {
-    /// The atlas is `size × size` texels.
+    /// The columns of the raster. A square atlas has `size × size` texels.
     pub size: u32,
+    /// The rows of the raster: `size`, or fewer for a layout by texel length
+    /// ([`Atlas::layout_texel`]), which drops the empty part of the square.
+    pub rows: u32,
+    /// The sub-samples of [`Atlas::bake_linear`] along `u` and along `v`.
+    subsamples: [u32; 2],
     /// Per triangle, per corner: the atlas coordinate (glTF convention).
     pub corner_uv: Vec<[[f64; 2]; 3]>,
     /// The number of charts.
@@ -94,6 +99,9 @@ pub struct Atlas {
     /// atlas holds the whole ask. Below 1 the atlas size cap shrank every chart
     /// by this factor, and a fine grain bakes soft by the same factor.
     pub scale: f64,
+    /// The share of the texels that show each pattern ([`density_axes`]) on its worst
+    /// axis; 1 when all of them are there. The caller sets it.
+    pub pattern_held: f64,
     /// The number of triangles that overlapped their group in its plane and
     /// took a new chart.
     pub folds: usize,
@@ -173,8 +181,24 @@ fn overlaps(a: &[[f64; 2]; 3], b: &[[f64; 2]; 3], eps: f64) -> bool {
     true
 }
 
+/// The texels per metre on the two axes of a chart, from what the patterns ask for on each;
+/// 0 is an axis with no pattern. `least` keeps some texels in a chart with no pattern.
+///
+/// Texels are SQUARE when both axes have a pattern. A viewer with no anisotropic filter
+/// reads the mip level of the finer axis on both, so a long texel blurs each pattern along
+/// it at a distance. With no pattern on one axis there is nothing to blur, and
+/// [`LONG_TEXEL`] saves the room.
+fn chart_density(k: [f64; 2], least: f64) -> [f64; 2] {
+    let most = k[0].max(k[1]);
+    k.map(|v| if v > 0.0 { most } else { most / LONG_TEXEL }.max(least))
+}
+
+/// How much longer a texel is along an axis with no pattern.
+const LONG_TEXEL: f64 = 8.0;
+
 struct Chart {
-    part: usize,
+    /// The texel density along each chart axis, in texels per metre.
+    k: [f64; 2],
     tris: Vec<usize>,
     lo: [f64; 2],
     hi: [f64; 2],
@@ -184,16 +208,15 @@ struct Chart {
 }
 
 /// One shelf placement of every chart at the scale `lam`, or `None` when the
-/// charts do not fit in `n × n` texels. Returns the texel origin of each chart.
-fn pack(charts: &[Chart], density: &[f64], lam: f64, n: u32) -> Option<Vec<(u32, u32)>> {
+/// charts do not fit in `n` columns and `rows` rows. Returns the texel origin of each chart.
+fn pack(charts: &[Chart], lam: f64, n: u32, rows: u32) -> Option<Vec<(u32, u32)>> {
     let m = 2 * MARGIN;
     let dims: Vec<(u32, u32)> = charts
         .iter()
         .map(|c| {
-            let k = density[c.part] * lam;
-            let w = ((c.hi[0] - c.lo[0]) * k).ceil().max(1.0);
-            let h = ((c.hi[1] - c.lo[1]) * k).ceil().max(1.0);
-            if w > f64::from(n) || h > f64::from(n) {
+            let w = ((c.hi[0] - c.lo[0]) * (c.k[0] * lam)).ceil().max(1.0);
+            let h = ((c.hi[1] - c.lo[1]) * (c.k[1] * lam)).ceil().max(1.0);
+            if w > f64::from(n) || h > f64::from(rows) {
                 (n + 1, n + 1)
             } else {
                 (w as u32 + m, h as u32 + m)
@@ -218,7 +241,7 @@ fn pack(charts: &[Chart], density: &[f64], lam: f64, n: u32) -> Option<Vec<(u32,
         x += w;
         shelf = shelf.max(h);
     }
-    (y + shelf <= n).then_some(at)
+    (y + shelf <= rows).then_some(at)
 }
 
 impl Atlas {
@@ -227,6 +250,36 @@ impl Atlas {
     /// the power of two that holds every chart at its density, between
     /// [`MIN_PX`] and `max_px`.
     pub fn layout(tris: &[Tri], density: &[f64], fixed: Option<u32>, max_px: u32) -> Atlas {
+        let square: Vec<[f64; 3]> = density.iter().map(|&d| [d; 3]).collect();
+        Atlas::build(tris, &square, fixed, max_px, u32::MAX, false)
+    }
+
+    /// Lay out `tris` for a texel LENGTH. `density[p]` is the density part `p`
+    /// asks for along each texture-space axis, in texels per metre. A directional pattern varies along `X`
+    /// ([`texbake::sample3`]), so a brushed grain needs fine texels on one axis
+    /// only, and the raster holds it without the cost of a fine square.
+    ///
+    /// The size is the smallest power of two that holds every chart at its
+    /// density, up to `max_px` columns and `max_rows` rows; at the cap, [`Atlas::scale`] says how much
+    /// coarser the texels are. The raster drops its empty rows, and a bake takes
+    /// 4 sub-samples along `u`, the axis of the fine grain, and 2 along `v`.
+    pub fn layout_texel(
+        tris: &[Tri],
+        density: &[[f64; 3]],
+        max_px: u32,
+        max_rows: u32,
+    ) -> Atlas {
+        Atlas::build(tris, density, None, max_px, max_rows, true)
+    }
+
+    fn build(
+        tris: &[Tri],
+        density: &[[f64; 3]],
+        fixed: Option<u32>,
+        max_px: u32,
+        max_rows: u32,
+        by_texel: bool,
+    ) -> Atlas {
         // 1–3. groups and charts, in a fixed order.
         let mut groups: BTreeMap<(usize, u8, bool), Vec<usize>> = BTreeMap::new();
         for (i, t) in tris.iter().enumerate() {
@@ -295,8 +348,21 @@ impl Atlas {
                         if charts.len() > first {
                             folds += 1;
                         }
+                        let [x, y, z] = density[*part];
                         charts.push(Chart {
-                            part: *part,
+                            // the axes that `project` keeps
+                            k: {
+                                let k = match axis {
+                                    0 => [y, z],
+                                    1 => [x, z],
+                                    _ => [x, y],
+                                };
+                                if by_texel {
+                                    chart_density(k, 8.0 / ext)
+                                } else {
+                                    k
+                                }
+                            },
                             tris: Vec::new(),
                             lo: [f64::INFINITY; 2],
                             hi: [f64::NEG_INFINITY; 2],
@@ -320,13 +386,12 @@ impl Atlas {
         }
 
         // 4. the size and the scale.
-        let n = fixed.unwrap_or_else(|| {
+        let mut n = fixed.unwrap_or_else(|| {
             let area: f64 = charts
                 .iter()
                 .map(|c| {
-                    let k = density[c.part];
-                    ((c.hi[0] - c.lo[0]) * k + f64::from(2 * MARGIN))
-                        * ((c.hi[1] - c.lo[1]) * k + f64::from(2 * MARGIN))
+                    ((c.hi[0] - c.lo[0]) * c.k[0] + f64::from(2 * MARGIN))
+                        * ((c.hi[1] - c.lo[1]) * c.k[1] + f64::from(2 * MARGIN))
                 })
                 .sum();
             let side = (area.sqrt() * 1.25).ceil().min(f64::from(max_px)) as u32;
@@ -334,40 +399,61 @@ impl Atlas {
                 .next_power_of_two()
                 .clamp(MIN_PX, max_px.max(MIN_PX))
         });
+        if by_texel {
+            n = MIN_PX;
+            while n < max_px && pack(&charts, 1.0, n, n.min(max_rows)).is_none() {
+                n *= 2;
+            }
+        }
         let mut hi = 1.0f64;
         let mut tries = 0;
-        while pack(&charts, density, hi, n).is_some() && tries < 64 {
+        while !by_texel && pack(&charts, hi, n, n.min(max_rows)).is_some() && tries < 64 {
             hi *= 2.0;
             tries += 1;
         }
         let mut lo = 0.0f64;
         for _ in 0..48 {
             let mid = 0.5 * (lo + hi);
-            if pack(&charts, density, mid, n).is_some() {
+            if pack(&charts, mid, n, n.min(max_rows)).is_some() {
                 lo = mid;
             } else {
                 hi = mid;
             }
         }
-        let lam = lo;
-        let at = pack(&charts, density, lam, n).unwrap_or_else(|| vec![(0, 0); charts.len()]);
+        let lam = if by_texel && pack(&charts, 1.0, n, n.min(max_rows)).is_some() {
+            1.0
+        } else {
+            lo
+        };
+        let at = pack(&charts, lam, n, n.min(max_rows)).unwrap_or_else(|| vec![(0, 0); charts.len()]);
 
         // 5. the corner coordinates and the coverage.
         let mut corner_px: Vec<[[f64; 2]; 3]> = vec![[[0.0; 2]; 3]; tris.len()];
         for (c, &(ox, oy)) in charts.iter().zip(&at) {
-            let k = density[c.part] * lam;
+            let k = [c.k[0] * lam, c.k[1] * lam];
             for &i in &c.tris {
                 for kk in 0..3 {
                     let q = flat[i][kk];
                     corner_px[i][kk] = [
-                        f64::from(ox + MARGIN) + (q[0] - c.lo[0]) * k,
-                        f64::from(oy + MARGIN) + (q[1] - c.lo[1]) * k,
+                        f64::from(ox + MARGIN) + (q[0] - c.lo[0]) * k[0],
+                        f64::from(oy + MARGIN) + (q[1] - c.lo[1]) * k[1],
                     ];
                 }
             }
         }
         let nn = n as usize;
-        let mut cover = vec![NONE; nn * nn];
+        let rows = if by_texel {
+            let used = corner_px
+                .iter()
+                .flatten()
+                .fold(0.0f64, |m, c| m.max(c[1]))
+                .ceil() as u32
+                + MARGIN;
+            used.next_power_of_two().clamp(MARGIN * 4, n)
+        } else {
+            n
+        };
+        let mut cover = vec![NONE; nn * rows as usize];
         for (i, t) in corner_px.iter().enumerate() {
             let a = area2(t);
             if a.abs() <= 1e-18 {
@@ -388,7 +474,7 @@ impl Atlas {
             let i0 = ((x0 - 0.5).floor().max(0.0)) as usize;
             let j0 = ((y0 - 0.5).floor().max(0.0)) as usize;
             let i1 = ((x1 - 0.5).ceil().min(f64::from(n - 1))) as usize;
-            let j1 = ((y1 - 0.5).ceil().min(f64::from(n - 1))) as usize;
+            let j1 = ((y1 - 0.5).ceil().min(f64::from(rows - 1))) as usize;
             for j in j0..=j1 {
                 for ii in i0..=i1 {
                     let p = [ii as f64 + 0.5, j as f64 + 0.5];
@@ -401,13 +487,20 @@ impl Atlas {
         }
         let corner_uv = corner_px
             .iter()
-            .map(|t| t.map(|c| [c[0] / f64::from(n), c[1] / f64::from(n)]))
+            .map(|t| t.map(|c| [c[0] / f64::from(n), c[1] / f64::from(rows)]))
             .collect();
         Atlas {
             size: n,
+            rows,
+            subsamples: if by_texel {
+                [4, 2]
+            } else {
+                [SUBSAMPLES; 2]
+            },
             corner_uv,
             charts: charts.len(),
             scale: lam,
+            pattern_held: 1.0,
             folds,
             cover,
         }
@@ -415,8 +508,8 @@ impl Atlas {
 
     /// The pixel corners of triangle `i`.
     fn corner_px(&self, i: usize) -> [[f64; 2]; 3] {
-        let n = f64::from(self.size);
-        self.corner_uv[i].map(|c| [c[0] * n, c[1] * n])
+        let (n, m) = (f64::from(self.size), f64::from(self.rows));
+        self.corner_uv[i].map(|c| [c[0] * n, c[1] * m])
     }
 
     /// Bake one field over the atlas: `f(tri, p_tex, uv)` at each texel's own
@@ -424,14 +517,15 @@ impl Atlas {
     pub fn bake_linear(
         &self,
         tris: &[Tri],
-        f: impl Fn(&Tri, [f64; 3], [f64; 2]) -> [f64; 3],
+        f: impl Fn(&Tri, [f64; 3], [f64; 2]) -> [f64; 3] + Sync,
     ) -> Vec<[f64; 3]> {
         let n = self.size as usize;
-        let ss = SUBSAMPLES;
-        let mut out = vec![[0.0f64; 3]; n * n];
-        let mut set = vec![false; n * n];
-        let mut cache: Option<(usize, [[f64; 2]; 3], f64)> = None;
-        for j in 0..n {
+        let rows = self.rows as usize;
+        let [su, sv] = self.subsamples;
+        let mut out = vec![[0.0f64; 3]; n * rows];
+        let mut set = vec![false; n * rows];
+        each_row(&mut out, &mut set, n, |j, out, set| {
+            let mut cache: Option<(usize, [[f64; 2]; 3], f64)> = None;
             for i in 0..n {
                 let t = self.cover[j * n + i];
                 if t == NONE {
@@ -449,11 +543,11 @@ impl Atlas {
                 };
                 let tri = &tris[t];
                 let mut acc = [0.0f64; 3];
-                for sj in 0..ss {
-                    for si in 0..ss {
+                for sj in 0..sv {
+                    for si in 0..su {
                         let p = [
-                            i as f64 + (si as f64 + 0.5) / ss as f64,
-                            j as f64 + (sj as f64 + 0.5) / ss as f64,
+                            i as f64 + (si as f64 + 0.5) / su as f64,
+                            j as f64 + (sj as f64 + 0.5) / sv as f64,
                         ];
                         let l = bary(&px, a, p);
                         let c = f(tri, interp3(&tri.tex, l), interp2(&tri.uv, l));
@@ -462,12 +556,12 @@ impl Atlas {
                         }
                     }
                 }
-                let w = (ss * ss) as f64;
-                out[j * n + i] = [acc[0] / w, acc[1] / w, acc[2] / w];
-                set[j * n + i] = true;
+                let w = (su * sv) as f64;
+                out[i] = [acc[0] / w, acc[1] / w, acc[2] / w];
+                set[i] = true;
             }
-        }
-        dilate(&mut out, &mut set, n);
+        });
+        dilate(&mut out, &mut set, n, rows);
         out
     }
 
@@ -486,9 +580,10 @@ impl Atlas {
         h: impl Fn(&Tri, [f64; 3], [f64; 2]) -> f64,
     ) -> Image {
         let n = self.size as usize;
-        let mut slope = vec![[0.0f64; 3]; n * n];
-        let mut set = vec![false; n * n];
-        for j in 0..n {
+        let rows = self.rows as usize;
+        let mut slope = vec![[0.0f64; 3]; n * rows];
+        let mut set = vec![false; n * rows];
+        for j in 0..rows {
             for i in 0..n {
                 let t = self.cover[j * n + i];
                 if t == NONE {
@@ -528,14 +623,14 @@ impl Atlas {
                 set[j * n + i] = true;
             }
         }
-        dilate(&mut slope, &mut set, n);
-        let mut rgb = Vec::with_capacity(n * n * 3);
+        dilate(&mut slope, &mut set, n, rows);
+        let mut rgb = Vec::with_capacity(n * rows * 3);
         for s in &slope {
             rgb.extend_from_slice(&texbake::normal_rgb(s[0], s[1]));
         }
         Image {
             w: self.size,
-            h: self.size,
+            h: self.rows,
             rgb,
         }
     }
@@ -564,12 +659,46 @@ fn interp2(c: &[[f64; 2]; 3], l: [f64; 3]) -> [f64; 2] {
     ]
 }
 
+/// Call `f(row, values, coverage)` for each row of `n` texels. A row reads no other
+/// row, so the native build shares them between the cores, and the result is the
+/// same as in one thread.
+fn each_row(
+    out: &mut [[f64; 3]],
+    set: &mut [bool],
+    n: usize,
+    f: impl Fn(usize, &mut [[f64; 3]], &mut [bool]) + Sync,
+) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let cores = std::thread::available_parallelism().map_or(1, |c| c.get());
+        let jobs: Vec<_> = out
+            .chunks_mut(n)
+            .zip(set.chunks_mut(n))
+            .enumerate()
+            .collect();
+        let queue = std::sync::Mutex::new(jobs.into_iter());
+        std::thread::scope(|scope| {
+            for _ in 0..cores {
+                scope.spawn(|| loop {
+                    let job = queue.lock().map(|mut q| q.next());
+                    let Ok(Some((j, (o, s)))) = job else { break };
+                    f(j, o, s);
+                });
+            }
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    for (j, (o, s)) in out.chunks_mut(n).zip(set.chunks_mut(n)).enumerate() {
+        f(j, o, s);
+    }
+}
+
 /// Fill the texels no triangle covers: [`MARGIN`] rings of the mean of their
 /// set 8-neighbours, then the mean of every set texel.
-fn dilate(v: &mut [[f64; 3]], set: &mut [bool], n: usize) {
+fn dilate(v: &mut [[f64; 3]], set: &mut [bool], n: usize, rows: usize) {
     for _ in 0..MARGIN {
         let mut add: Vec<(usize, [f64; 3])> = Vec::new();
-        for j in 0..n {
+        for j in 0..rows {
             for i in 0..n {
                 if set[j * n + i] {
                     continue;
@@ -579,7 +708,7 @@ fn dilate(v: &mut [[f64; 3]], set: &mut [bool], n: usize) {
                 for dj in -1i64..=1 {
                     for di in -1i64..=1 {
                         let (x, y) = (i as i64 + di, j as i64 + dj);
-                        if x < 0 || y < 0 || x >= n as i64 || y >= n as i64 {
+                        if x < 0 || y < 0 || x >= n as i64 || y >= rows as i64 {
                             continue;
                         }
                         let k = y as usize * n + x as usize;
@@ -626,7 +755,7 @@ fn dilate(v: &mut [[f64; 3]], set: &mut [bool], n: usize) {
 }
 
 /// A linear raster as an 8-bit [`Image`]: sRGB for a colour slot, linear for
-/// a data slot.
+/// a data slot. `size` is the number of columns.
 pub fn encode(lin: &[[f64; 3]], size: u32, color: bool) -> Image {
     let mut rgb = Vec::with_capacity(lin.len() * 3);
     for c in lin {
@@ -640,8 +769,21 @@ pub fn encode(lin: &[[f64; 3]], size: u32, color: bool) -> Image {
     }
     Image {
         w: size,
-        h: size,
+        h: lin.len() as u32 / size,
         rgb,
+    }
+}
+
+/// An atlas is COARSE when [`Atlas::pattern_held`] is below this: fewer than 4 of the 12
+/// texels that show one repeat of a smooth pattern. Below 2 the repeat is not there.
+pub const COARSE: f64 = 1.0 / 3.0;
+
+/// The texels that [`density`] asks for in one repeat of a pattern.
+fn texels_per_repeat(kind: texbake::Kind) -> f64 {
+    match kind {
+        texbake::Kind::Noise | texbake::Kind::Wave | texbake::Kind::Rings => 48.0,
+        texbake::Kind::Grid | texbake::Kind::Dots | texbake::Kind::Voronoi => 40.0,
+        _ => 28.0,
     }
 }
 
@@ -662,11 +804,7 @@ pub fn density(node: &texbake::TexNode, span: [f64; 3]) -> f64 {
     let mut d = f64::from(MIN_PX) / longest;
     walk(node, &mut |n| match n {
         texbake::TexNode::Leaf(spec) => {
-            let per = match spec.kind {
-                texbake::Kind::Noise | texbake::Kind::Wave | texbake::Kind::Rings => 48.0,
-                texbake::Kind::Grid | texbake::Kind::Dots | texbake::Kind::Voronoi => 40.0,
-                _ => 28.0,
-            };
+            let per = texels_per_repeat(spec.kind);
             let repeat = if spec.metric {
                 1.0 / spec.scale.max(1e-12)
             } else {
@@ -680,6 +818,58 @@ pub fn density(node: &texbake::TexNode, span: [f64; 3]) -> f64 {
         _ => {}
     });
     d
+}
+
+/// The densities (texels per metre) for texels of the length `texel`, on each axis along
+/// which the tree changes ([`texbake::TexSpec::rates`]).
+pub fn density_texel(node: &texbake::TexNode, span: [f64; 3], texel: f64) -> [f64; 3] {
+    axes_of(node, span, |_| 1.0).map(|k| if k > 0.0 { 1.0 / texel } else { 0.0 })
+}
+
+/// The share of [`density`] that an automatic raster must hold for one leaf: 12 of the
+/// 48 texels of a repeat for a smooth pattern ([`texbake::AUTO_HOLD`]), and twice
+/// that share for one with hard edges ([`texbake::EDGE_HOLD`]), because a coarse texel blurs an edge that a viewer sees.
+pub fn hold(node: &texbake::TexNode) -> f64 {
+    use texbake::Kind::{Checker, Dots, Grid};
+    match node {
+        texbake::TexNode::Leaf(s) if matches!(s.kind, Checker | Dots | Grid) => texbake::EDGE_HOLD,
+        _ => texbake::AUTO_HOLD,
+    }
+}
+
+/// The texels per metre that hold a tree along each texture-space axis, 0 on an axis with
+/// no pattern: the share [`hold`] of the density of each leaf, at the rate that the leaf
+/// changes along the axis ([`texbake::TexSpec::rates`]).
+pub fn density_axes(node: &texbake::TexNode, span: [f64; 3]) -> [f64; 3] {
+    axes_of(node, span, hold)
+}
+
+/// The texels per metre that hold the share `share` of each leaf, by axis.
+fn axes_of(
+    node: &texbake::TexNode,
+    span: [f64; 3],
+    share: impl Fn(&texbake::TexNode) -> f64,
+) -> [f64; 3] {
+    let mut out = [0.0f64; 3];
+    walk(node, &mut |n| match n {
+        texbake::TexNode::Leaf(s) => {
+            for (k, rate) in s.rates().into_iter().enumerate().filter(|(_, r)| *r > 0.0) {
+                // a `scale:` leaf repeats over the box of the part, on each axis by its
+                // own side, and a flat sheet has no pattern on the axis with no extent
+                let side = if s.metric { 1.0 } else { span[k] };
+                if side > 1e-9 {
+                    let d = texels_per_repeat(s.kind) * s.scale * rate / side;
+                    out[k] = out[k].max(d * share(n));
+                }
+            }
+        }
+        texbake::TexNode::Image(..) => {
+            let d = density(n, span) * share(n);
+            out = out.map(|k| k.max(d));
+        }
+        _ => {}
+    });
+    out
 }
 
 fn walk(n: &texbake::TexNode, f: &mut impl FnMut(&texbake::TexNode)) {
@@ -772,6 +962,92 @@ mod tests {
             (c[0] - 2.0).abs() < 0.05 && (c[1] - 1.0).abs() < 0.05,
             "{c:?}"
         );
+    }
+
+    #[test]
+    fn a_layout_by_texel_length_is_fine_on_the_grain_axis_only() {
+        // A plate of 0.4 m by 0.3 m, with a brush line each 1 mm along X.
+        let tris = quad(0, [0.0; 3], [0.4, 0.0, 0.0], [0.0, 0.3, 0.0]);
+        let line = |x: f64| 0.5 + 0.5 * (std::f64::consts::TAU * x / 0.001).sin();
+        let at = Atlas::layout_texel(&tris, &[[10_000.0, 0.0, 0.0]], 4096, 4096);
+        assert!(at.scale >= 1.0, "the raster holds the density: {}", at.scale);
+        assert!(at.rows < at.size, "{} rows of {}", at.rows, at.size);
+        let lin = at.bake_linear(&tris, |_, p, _| [line(p[0]), p[1], 0.0]);
+        assert_eq!(lin.len(), (at.size * at.rows) as usize);
+        // Read the raster at points inside the first triangle, through its own UV.
+        let [a, b, c] = at.corner_uv[0];
+        for k in 1..40 {
+            let (s, t) = (f64::from(k) / 41.0, 0.3 * f64::from(k) / 41.0);
+            let (s, t) = (s - t, t);
+            let uv = [0, 1].map(|i| a[i] + s * (b[i] - a[i]) + t * (c[i] - a[i]));
+            let (i, j) = (uv[0] * f64::from(at.size), uv[1] * f64::from(at.rows));
+            // the centre of the texel, back on the plate
+            let x = 0.4 * (s + t) + 0.4 * (i.floor() + 0.5 - i) / f64::from(at.size) / (b[0] - a[0]);
+            let got = lin[j as usize * at.size as usize + i as usize];
+            assert!((got[0] - line(x)).abs() < 0.12, "x {x}: {} for {}", got[0], line(x));
+            assert!((got[1] - 0.3 * t).abs() < 0.01, "y {}: {}", 0.3 * t, got[1]);
+        }
+        // The limit of the rows holds too, and it costs density.
+        let low = Atlas::layout_texel(&tris, &[[10_000.0, 5_000.0, 5_000.0]], 4096, 1024);
+        assert!(low.rows <= 1024 && low.scale < 1.0, "{} rows, {}", low.rows, low.scale);
+        // A pattern on both axes gets square texels, or its mip levels blur.
+        let both = Atlas::layout_texel(&tris, &[[2_000.0, 500.0, 500.0]], 4096, 4096);
+        let texel = |at: &Atlas, i: usize, px: u32| {
+            (at.corner_uv[0][1][i] - at.corner_uv[0][0][i]).abs().max(
+                (at.corner_uv[0][2][i] - at.corner_uv[0][0][i]).abs()) * f64::from(px)
+        };
+        let (u, v) = (texel(&both, 0, both.size) / 0.4, texel(&both, 1, both.rows) / 0.3);
+        assert!((u / v - 1.0).abs() < 0.01, "{u} and {v} texels per metre");
+        // At the limit the layout says how much longer the texel is.
+        assert!(Atlas::layout_texel(&tris, &[[10_000.0, 0.0, 0.0]], 1024, 1024).scale < 0.5);
+    }
+
+    #[test]
+    fn a_thin_part_asks_for_fine_texels_on_its_thin_side_only() {
+        // `scale: 5` on a table top of 1.5 × 0.6 × 0.06 m: 5 cells on each axis of the box
+        let def = serde_json::json!({"pattern": "noise", "scale": 5, "colours": []});
+        let node = texbake::TexNode::Leaf(texbake::spec_from_def(&def, false).unwrap());
+        let got = density_axes(&node, [1.5, 0.6, 0.06]);
+        let want = |side: f64| 12.0 * 5.0 / side;
+        for (k, side) in got.iter().zip([1.5, 0.6, 0.06]) {
+            assert!((k - want(side)).abs() < 1e-6, "{side} m: {k}");
+        }
+        // a flat sheet: the axis with no extent asks for nothing
+        assert_eq!(density_axes(&node, [1.5, 0.6, 0.0])[2], 0.0);
+    }
+
+    #[test]
+    fn the_fine_texels_follow_the_frame_of_a_pattern() {
+        let axes = |v: serde_json::Value| {
+            let node = texbake::TexNode::Leaf(texbake::region_spec_from_def(&v, false).unwrap());
+            density_axes(&node, [1.0; 3])
+        };
+        let full = 12.0 / 0.01;
+        let near = |got: [f64; 3], want: [f64; 3]| {
+            let ok = got.iter().zip(want).all(|(g, w)| (g - w * full).abs() < 1e-6 * full);
+            assert!(ok, "{got:?} for {want:?} of {full}");
+        };
+        let up = [[0.0; 3], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        // a wave changes along the normal of its frame only, and `X` is the default
+        let wave = |f: serde_json::Value, stretch: f64| {
+            axes(serde_json::json!({"pattern": "wave", "pitch": 0.01, "colours": [],
+                "frame": f, "stretch": stretch}))
+        };
+        near(wave(serde_json::Value::Null, 1.0), [1.0, 0.0, 0.0]);
+        near(wave(serde_json::json!(up), 1.0), [0.0, 0.0, 1.0]);
+        near(wave(serde_json::json!(up), 4.0), [0.0, 0.0, 0.25]);
+        // a rounded right angle leaves no pattern on the other axes
+        let turned = [[0.0; 3], [6e-17, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        assert_eq!(wave(serde_json::json!(turned), 1.0)[0], 0.0);
+        // rings change across the trunk; a fibre is long along it; a turn of an even
+        // pattern changes nothing
+        let leaf = |kind: &str, f: [[f64; 3]; 3], stretch: f64| {
+            axes(serde_json::json!({"pattern": kind, "pitch": 0.01, "colours": [],
+                "frame": f, "stretch": stretch}))
+        };
+        near(leaf("rings", up, 1.0), [1.0, 1.0, 0.0]);
+        near(leaf("noise", up, 20.0), [1.0, 1.0, 0.05]);
+        near(leaf("noise", [[0.0; 3], [0.6, 0.0, 0.8], [0.0, 1.0, 0.0]], 1.0), [1.0; 3]);
     }
 
     #[test]

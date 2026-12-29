@@ -1635,6 +1635,11 @@ let year: Texture = smoothstep(pattern(rings, pitch:0.008, frame:trunk, phase:wa
 let fibre: Texture = smoothstep(pattern(noise, pitch:0.0016, stretch:30, frame:trunk), 0.42, 0.66)
 let oak: Material = material(roughness:0.5,
   base_colour:mix((0.5,0.26,0.1), (0.2,0.08,0.03), mask:0.75 * year) * (1 - 0.5 * fibre))
+# LONG OR CURVED SURFACE (a road, a pipe, a hull): a solid pattern is one picture for the
+# whole part, so a grain of 10 cm on a road of 1 km is lost. `finish lane with:asphalt uv:chart`
+# on a loft, a sweep or a revolve repeats a small tile in metres. Use `pitch:`. The tile holds
+# 8 cells of noise, voronoi or dots, so a clear pattern shows its repeat each 8 * pitch.
+# A composed texture (`mix`, `*`, …) with a `pitch:` leaf has no tile yet and stays solid.
 # PHASE: a pattern is a function of the texture coordinate alone, so two leaves with
 # the same pattern and the same `scale:` (or `pitch:`) on one region line up exactly
 # (a gloss checker over a colour checker). One mask with two ends says it in one place:
@@ -1753,7 +1758,8 @@ asset = shape {
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
                                            #   geometry-following, seam-correct wrap around a wall,
                                            #   square tiles (metric tier = any flat face/cap + cylinder
-                                           #   wall). Falls back to box on tubes/boolean faces. Prefer
+                                           #   wall). Falls back to box on tubes/boolean faces
+                                           #   (in metres on a loft, sweep or revolve). Prefer
                                            #   uv:chart for a checker/grid/image that should ride the
                                            #   surface; box for a material look (wood, noise, rust).
                                            #   Under uv:chart a pattern tiles its [0,1] cell: a whole

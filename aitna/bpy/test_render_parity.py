@@ -19,8 +19,10 @@ two whose GLB has a defect outside textures (`hazard_bollard`: a `finish … wit
 […]` cycle on a `map` part is absent from the GLB; `rusted_oil_drum`: an inward
 revolve the importer culls; TECH_DEBT has both), plus `rp_plain`, the untextured
 scene check, `tread_plate` (a plate with five cuts: the texture-space map through
-the EXACT boolean), `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall) and
-`rp_bump_large` (the strength of `normal:` on a 1.2 m part), and `rp_framed` (`frame:`).
+the EXACT boolean), `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall),
+`rp_bump_large` (the strength of `normal:` on a 1.2 m part), `rp_framed` (`frame:`) and
+`rp_sheet_tiles` (a `pitch:` pattern under `uv:chart` on a loft, a sweep, a revolve and a
+flat face).
 """
 import os
 import sys
@@ -48,6 +50,7 @@ SLICE = [
     os.path.join(TOOLS, "rp_chart_seams.aitna"),
     os.path.join(TOOLS, "rp_bump_large.aitna"),
     os.path.join(TOOLS, "rp_framed.aitna"),
+    os.path.join(TOOLS, "rp_sheet_tiles.aitna"),
 ] + [os.path.join(PROGRAMS, f"{n}.aitna") for n in (
     "tex_patterns_probe", "tex_ring_probe", "brushed_steel_panel", "camo_supply_crate",
     "checker_tile_floor", "chipped_fire_extinguisher", "grimy_workbench",

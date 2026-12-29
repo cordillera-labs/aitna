@@ -58,6 +58,51 @@ pub fn projection_mode(mdef: &Value, uv: Option<&str>) -> &'static str {
     }
 }
 
+/// True when `uv:chart` on a surface with no chart gives this material the TILE
+/// reading (op-sem §8, "The metre tile"): the 2-D reading over the box
+/// projection, with each `pitch:` leaf in metres, as an image leaf there. It
+/// needs a procedural leaf. A `pitch:` leaf with no tile of its own (inside a
+/// composed texture, a `gradient` or `rings`) keeps the solid reading, in which its
+/// pitch is metric; a slot has ONE reading, so the whole material keeps it.
+/// `render.py::_reads_tile` is the Python twin.
+fn reads_tile(mdef: &Value) -> bool {
+    let mut pattern = false;
+    for t in ["base_colour", "metallic", "roughness", "emission", "normal"]
+        .iter()
+        .filter_map(|k| mdef.get(*k))
+    {
+        let tree = crate::texbake::is_tree(t);
+        for l in crate::texbake::tree_leaves(t) {
+            if l.get("image").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+                continue;
+            }
+            pattern = true;
+            if crate::texbake::image_tile_m(l).is_some()
+                && (tree || crate::texbake::spec_from_def(l, false).is_none_or(|s| s.tile_m.is_none()))
+            {
+                return false;
+            }
+        }
+    }
+    pattern
+}
+
+/// True when a loft, a sweep or a revolve is somewhere in the value `geo`: a
+/// surface that `uv:chart` has no chart for. `render.py::_holds_sheet` is the
+/// Python twin.
+fn holds_sheet(geo: &Value) -> bool {
+    match geo {
+        Value::Object(o) => {
+            matches!(
+                o.get("$").and_then(Value::as_str),
+                Some("Loft" | "LoftN" | "Skin" | "Sweep" | "Revolve")
+            ) || o.values().any(holds_sheet)
+        }
+        Value::Array(a) => a.iter().any(holds_sheet),
+        _ => false,
+    }
+}
+
 /// One material slot on one part: the datablock NAME and the PBR record a glTF
 /// exporter reads off the Principled BSDF.
 #[derive(Clone, Debug, PartialEq)]
@@ -74,7 +119,8 @@ pub struct Slot {
     /// The PBR record, in `grammar_freeze/material_equiv.py`'s golden schema.
     pub pbr: Value,
     /// Which coordinate source this slot's textures read: `"box"`, `"chart"`,
-    /// `"generated"` or `"triplanar"` ([`projection_mode`]).
+    /// `"generated"` or `"triplanar"` ([`projection_mode`]), or `"tile"`: the
+    /// 2-D reading over the box projection ([`reads_tile`]).
     /// It is the second leg of the material cache key, so it is a property of
     /// the slot and not of the part.
     pub uv_mode: &'static str,
@@ -1417,18 +1463,37 @@ pub fn apply_finishes(
         let kind = target.first().and_then(Value::as_str).unwrap_or("");
         let uv = f.get("uv").and_then(Value::as_str);
         let mat = table.get(mdef, projection_mode(mdef, uv));
-        let cyc: Vec<usize> = f
+        let cycle: &[Value] = f
             .get("cycle")
             .and_then(Value::as_array)
-            .map(|a| a.iter().map(|m| table.get(m, projection_mode(m, uv))).collect())
-            .unwrap_or_default();
+            .map_or(&[], Vec::as_slice);
+        let cyc: Vec<usize> = cycle
+            .iter()
+            .map(|m| table.get(m, projection_mode(m, uv)))
+            .collect();
+        // `uv:chart` on a part, or on a region with no chart: the TILE slot of
+        // the material (of entry `k` of the cycle), when the part has a loft,
+        // a sweep or a revolve. It is made at its first use, as the chart slot is.
+        let want_chart = uv == Some("chart");
+        let tile_of = |table: &mut Table, geo: &Value, k: Option<usize>| -> usize {
+            let (def, plain) = match k {
+                Some(k) => (&cycle[k], cyc[k]),
+                None => (mdef, mat),
+            };
+            if want_chart && reads_tile(&crate::geo::complete_json(def)) && holds_sheet(geo) {
+                table.get(def, "tile")
+            } else {
+                plain
+            }
+        };
 
         if kind == "all" {
             for (i, p) in parts.iter().enumerate() {
                 if skip.contains(p.name) {
                     continue;
                 }
-                let si = state[i].slot_for(mat);
+                let m = tile_of(&mut table, p.geo, None);
+                let si = state[i].slot_for(m);
                 for t in state[i].tri.iter_mut() {
                     *t = si;
                 }
@@ -1452,11 +1517,8 @@ pub fn apply_finishes(
                 matches = owned(Some(&format!("{array}__{sub}"))).into_iter().map(|i| (0, i)).collect();
             }
             for (ci, i) in matches {
-                let m = if cyc.is_empty() {
-                    mat
-                } else {
-                    cyc[ci % cyc.len()]
-                };
+                let k = (!cyc.is_empty()).then(|| ci % cyc.len());
+                let m = tile_of(&mut table, parts[i].geo, k);
                 state[i].paint(m);
             }
             continue;
@@ -1464,15 +1526,14 @@ pub fn apply_finishes(
         if kind == "part" {
             let name = target.get(1).and_then(Value::as_str);
             for i in owned(name) {
-                if cyc.is_empty() {
-                    state[i].paint(mat);
-                } else {
+                let k = (!cyc.is_empty()).then(|| {
                     let ci = name
                         .and_then(|n| copy_idx(parts[i].name, &export_name(n)))
                         .unwrap_or(0);
-                    let m = cyc[ci % cyc.len()];
-                    state[i].paint(m);
-                }
+                    ci % cyc.len()
+                });
+                let m = tile_of(&mut table, parts[i].geo, k);
+                state[i].paint(m);
             }
             continue;
         }
@@ -1480,7 +1541,6 @@ pub fn apply_finishes(
         // side / region — paint only the resolved faces.
         let owner = target.get(1).and_then(Value::as_str);
         let sel = target.get(2).cloned().unwrap_or(Value::Null);
-        let want_chart = f.get("uv").and_then(Value::as_str) == Some("chart");
         let mut chart_mat: Option<usize> = None;
         for i in owned(owner) {
             let idxs = match resolve(parts[i].mesh, parts[i].geo, kind, &sel) {
@@ -1549,6 +1609,8 @@ pub fn apply_finishes(
                             state[i].uv[t * 3 + k] = *c;
                         }
                     }
+                } else {
+                    use_mat = tile_of(&mut table, parts[i].geo, None);
                 }
             }
             let si = state[i].slot_for(use_mat);

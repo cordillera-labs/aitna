@@ -115,7 +115,7 @@ struct ShaderSlot {
 
 /// The shader of a slot, or `None` when the slot needs the bake. The rules of the
 /// reading are those of the bake: [`solid_trees`] for the SOLID reading, and
-/// [`gltf_material`] for the tile of a `uv:chart` slot.
+/// [`gltf_material`] for the tile of a `chart` or a `tile` slot.
 ///
 /// A slot takes the bake as a WHOLE, so its channels never mix two methods, and
 /// the review of the slot is the one that the export gives.
@@ -134,7 +134,10 @@ fn shader_of(
             return None;
         }
         channels.extend(trees.into_iter().map(|(k, n)| (k, n, Reading::Solid)));
-    } else if slot.uv_mode == "chart" {
+    } else if matches!(slot.uv_mode, "chart" | "tile") {
+        // Set 0 holds the chart, or the box projection of a `tile` slot, and only a
+        // chart repeats its unit cell (`TexNode::for_chart`).
+        let chart = slot.uv_mode == "chart";
         for (key, def) in &slot.tex {
             if texbake::is_tree(def) {
                 // The export reports both: a composed `normal:` or `emission:` has
@@ -146,12 +149,14 @@ fn shader_of(
                     return None;
                 }
                 let node = texbake::node_from_value(def, None).ok()?;
-                channels.push((key, node.for_chart(), Reading::Tile(0)));
+                let node = if chart { node.for_chart() } else { node };
+                channels.push((key, node, Reading::Tile(0)));
             } else {
                 if def.get("image").is_some_and(|i| !i.is_null()) {
                     return None;
                 }
-                let spec = texbake::spec_from_def(def, false)?.for_chart();
+                let spec = texbake::spec_from_def(def, false)?;
+                let spec = if chart { spec.for_chart() } else { spec };
                 let set = match spec.tile_m {
                     Some(t) => sets.set_index(UvSet::Tile(t)),
                     None => 0,
@@ -269,7 +274,7 @@ fn materials_of(
     let solid = if rasters == Rasters::None {
         HashMap::new()
     } else {
-        let mut plan = solid_plan(parts, base_dir, size);
+        let mut plan = solid_plan(parts, base_dir, size.into());
         plan.pending.retain(|name, _| !shaders.contains_key(name));
         plan.payer.retain(|_, name| !shaders.contains_key(name));
         plan.bake_all();
@@ -667,6 +672,33 @@ mod tests {
             [0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0]
         );
         assert_eq!(at(&attrs[1], 3), [0.0, -1.0, 0.0]);
+    }
+
+    /// `uv:chart` on a loft, a sweep or a revolve is a `tile` slot. A shader draws it in the
+    /// metric UV set of the GLB, and the default solid slot reads no such set.
+    #[test]
+    fn a_tile_slot_has_a_shader_in_metres() {
+        let slot = |uv_mode| aitna_core::finish::Slot {
+            name: "road".into(),
+            mid: String::new(),
+            pbr: serde_json::json!({}),
+            uv_mode,
+            tex: vec![(
+                "base_colour".into(),
+                serde_json::json!({ "$": "TextureDef", "pattern": "noise", "pitch": 0.1 }),
+            )],
+            flow: None,
+            decal: Vec::new(),
+        };
+        for (mode, sets) in [("tile", 1), ("box", 0)] {
+            let mut metric = MetricSets::default();
+            let s = shader_of(&slot(mode), None, &mut metric).expect("a shader");
+            assert_eq!(s.channels, ["base_colour"]);
+            assert_eq!(metric.tiles.len(), sets, "{mode}");
+        }
+        let mut metric = MetricSets::default();
+        shader_of(&slot("tile"), None, &mut metric);
+        assert!(matches!(metric.tiles[0], UvSet::Tile(t) if (t - 0.8).abs() < 1e-12));
     }
 
     /// The bytes of a part travel once: a snapshot leaves out what the caller has.

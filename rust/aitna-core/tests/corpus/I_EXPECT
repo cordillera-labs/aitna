@@ -1,7 +1,6 @@
 assets__lib__double_clevis.aitna I-PIVOT:1
 assets__lib__hinge_walker.aitna I-LABEL-NAME:1
 assets__lib__piston_ram.aitna I-PIVOT:1
-environments__speedway.aitna I-UNUSED-PARAM:1
 eval__programs__airlock_keypad.aitna I-RATIO:1
 eval__programs__align_probe.aitna I-LET:1
 eval__programs__archive_drawers.aitna I-ARRAY:1,I-COUPLE:1,I-MOUNT:3
