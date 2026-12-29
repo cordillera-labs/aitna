@@ -6239,5 +6239,5 @@ on purpose. A seat sinks a part into its host, or lifts it, by a small amount.
 - **One row for each host,** with the number of pairs and the names of the three deepest. A bolt
   circle that overlaps is one finding.
 - **The message** says in one sentence that a part which sinks a little into its host is intended.
-- **The corpus:** 12 rows on 9 assets of 364, at the `animation` tier. The review of an instance
+- **The corpus:** 11 rows on 9 assets of 348, at the `animation` tier. The review of an instance
   does not look inside it: the review of the sub-shape itself does.
