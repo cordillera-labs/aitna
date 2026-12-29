@@ -63,6 +63,18 @@ NEGATIVES = [
     ('two units',                 'd = 45°°'),
     ('unit with no operand',      'd = ◌0.25'),
     ('arguments after a unit',    'd = 45°(3)'),
+    ('a boolean call of one value',    'p = union(cube(1))'),
+    ('a boolean call of a list',       'p = union([cube(1), sphere(1)])'),
+    ('a boolean call with a name',     'p = union(cube(1), sphere(1), k: 0.1)'),
+    ('a sign after a piped boolean',   'p = cube(1) |> difference(sphere(1)) ∪ cube(2)'),
+    ('a boolean call with a space',    'p = union (cube(1), sphere(1))'),
+    ('an infix word',                  'p = cube(1) union sphere(1)'),
+    ('an infix word and a grouping',   'p = cube(1) difference (sphere(1))'),
+    ('an infix word at a line end',    'p = cube(1) intersect\n  sphere(1)'),
+    ('an infix word at a line start',  'p = cube(1)\n  union sphere(1)'),
+    ('a prefix word',                  'd = boundary quad(1)'),
+    ('a prefix word and a grouping',   'd = boundary (quad(1))'),
+    ('a boundary of two values',       'd = boundary(quad(1), quad(2))'),
 ]
 
 # TIER-2 BOUNDARY cases: the frozen grammar must ACCEPT (permissive parse) AND

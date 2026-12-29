@@ -1,0 +1,2 @@
+p = cube(1)
+  union sphere(1)
