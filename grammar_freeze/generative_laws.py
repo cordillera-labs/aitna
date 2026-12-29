@@ -540,7 +540,7 @@ _OPERANDS = ("sphere(1)", "cube(1)", "(sphere(1) |> scale((1, 1, 2)))", "(cube(1
 def verdict_pairs() -> dict[str, tuple[str, str]]:
     """law -> two programs that each checker must refuse with the same codes, or accept.
 
-      SWAP  a rounded weld and a union have no first operand
+      SWAP  a rounded weld, a union and a blend have no first operand
       NAME  `cube(g)` and `cube(size: g)` are one call, also when `g` is animated"""
     from aitna import vocab
     from grammar_freeze.gen_signatures import HEADS, _split, _with_g
@@ -548,8 +548,7 @@ def verdict_pairs() -> dict[str, tuple[str, str]]:
     out = {}
     for i, a in enumerate(_OPERANDS):
         for b in _OPERANDS[i + 1:]:
-            # `smoothmin` tests its first operand only; its session repairs that (AF-239)
-            for form in ("weld([{}, {}], fillet: 0.1)", "{} ∪ {}"):
+            for form in ("weld([{}, {}], fillet: 0.1)", "{} ∪ {}", "smoothmin({}, {}, k: 0.1)"):
                 out[f"SWAP, {form.format(a, b)}"] = shape(form.format(a, b)), shape(form.format(b, a))
     anim = "  param g: scale in 0.1..0.9 = 0.2\n  animate g loop\n"
     for head, sig in vocab.SIGNATURES.items():

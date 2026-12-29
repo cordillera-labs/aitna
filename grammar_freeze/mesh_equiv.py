@@ -202,12 +202,9 @@ INTEGER topology metrics Blender itself does not reproduce run to run (measured,
 not assumed — see that dict's comment). Volume, AABB and the probe distances stay
 gated on them; only the integers are excused, by name, with the reason.
 
-Expected first occupants of `KNOWN_DIVERGENCES`: the SDF trio (`weld … fillet:`,
-`smoothmin`, closed-solid `offset` — 21/2/2 corpus uses). The reference runs them
-as hand-rolled Geometry-Nodes SDF pipelines; the port runs its own grid +
-`fast-surface-nets` (Q-c). Two different isosurface extractions of one implicit
-field agree in TOPOLOGY, not to 1e-4 in volume. Those are a pinned, reviewed,
-per-part waiver — not a reason to loosen the table for every asset.
+The SDF trio (`weld … fillet:`, `smoothmin`, closed-solid `offset`) needed a waiver until
+2026-12-29, because each kernel had its own isosurface extraction. The two kernels take the
+same steps now (`sdf.rs`, `aitna/bpy/soft.py`), so the trio has the tolerance of all parts.
 
 
 THE SAMPLING RECIPE (canonical, deterministic, no RNG)
@@ -393,14 +390,9 @@ KNOWN_DIVERGENCES.update(_AF_215)
 # The SDF wave (2026-08-05, plan Part 6): the trio (`weld … fillet:`,
 # `smoothmin`, closed-solid `offset`) plus the weld `_join`-parity fallout.
 # Five reviewed classes, every number below MEASURED on the graded run.
-# S1 is the docstring's reserved treatment: two isosurface extractions of
-# one implicit field (reference = OpenVDB voxel remesh, port = own grid +
-# fast-surface-nets, ruling Q-c) agree in topology, not to 1e-4 in volume —
-# the measured spread is 6e-4..1e-2 relative, with sub-voxel aabb/probe
-# residuals. S2, S3 and S5 are retired (see below).
-_SDF_S1 = ("SDF discretization (ruling Q-c): two isosurface extractions of "
-           "one implicit field — reference OpenVDB remesh vs the port's grid "
-           "+ fast-surface-nets. Volume 6e-4..1e-2 rel, aabb/probe sub-voxel")
+# S1, the two different isosurface extractions of one field, left this table 2026-12-29
+# with its 11 parts: the two kernels take the same steps now (`sdf.rs`, `soft.py`), so
+# their meshes agree to a float32 rounding. S2, S3 and S5 are retired (see below).
 # `_SDF_S2` (weld_probe::cut), `_SDF_S3` (tower_crane::base_static) and `_SDF_S5`
 # (conveyor_curved's cleats) left this table 2026-10-22. All three were ONE
 # reference defect: a `weld` that is a boolean operand reached the EXACT solver as a
@@ -411,30 +403,7 @@ _SDF_S4 = ("tangent contact: the exact kernel keeps the vane/drum shells "
            "disjoint (6 components) where Blender's f32 EXACT solver fuses "
            "them (2); volume and probes agree")
 _SDF_WAVE = {}
-for _p, _ms in (
-    ("blended", ("volume", "aabb", "probe_dist")),
-    ("chained", ("volume", "aabb", "closed", "probe_dist")),
-    ("default_k", ("volume", "aabb", "probe_dist")),
-    ("piped", ("volume", "aabb", "probe_dist")),
-    ("zero_k", ("volume", "aabb", "probe_dist")),
-):
-    for _m in _ms:
-        _SDF_WAVE[('aitna/eval/programs/smoothmin_probe.aitna', _p, _m)] = _SDF_S1
 for _rel, _p, _ms, _r in (
-    ('aitna/eval/programs/coral_heatsink.aitna', 'coral',
-     ("volume", "aabb", "closed", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/offset_probe.aitna', 'grown',
-     ("volume", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/offset_probe.aitna', 'grown_piped',
-     ("volume", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/offset_probe.aitna', 'nested',
-     ("volume", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/offset_probe.aitna', 'shrunk',
-     ("volume", "aabb", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/weld_probe.aitna', 'filleted',
-     ("volume", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/weld_probe.aitna', 'piped',
-     ("volume", "aabb", "probe_dist"), _SDF_S1),
     ('aitna/eval/programs/scanner_pylon.aitna', 'head',
      ("components", "closed", "euler"), _SDF_S4),
 ):
