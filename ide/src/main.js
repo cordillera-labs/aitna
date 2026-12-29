@@ -4048,6 +4048,20 @@ const KEYS_KEY = "aitna-ide-export-keys";
 const PREVIEW_KEYS = { preview: true };
 const KEY_MODES = ["per_second", "count"];
 let exportKeys = { per_second: 24 };
+// The TEXTURE SIZE option of an export (the CLI's `--texture-size`), or 0 for the automatic size
+// with the limit of the target. The live view keeps its own size.
+const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
+const TEXTURE_SIZES = [256, 512, 1024, 2048];
+let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
+if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
+function setExportTextureSize(size) {
+  exportTextureSize = TEXTURE_SIZES.includes(size) ? size : 0;
+  localStorage.setItem(TEXTURE_SIZE_KEY, String(exportTextureSize));
+  for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+    const select = $(id);
+    if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
+  }
+}
 try {
   const saved = JSON.parse(localStorage.getItem(KEYS_KEY));
   const mode = KEY_MODES.find((m) => Number.isFinite(saved?.[m]));
@@ -4174,7 +4188,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.2.0", realizeArity: 7 };
+const WASM_EXPECT = { version: "0.2.0", realizeArity: 8 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4224,20 +4238,20 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, size } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, size,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
-// The build that an EXPORT writes: the key option of the visitor, on a worker of its
+// The build that an EXPORT writes: the key and texture options of the visitor, on a worker of its
 // own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
-  wasmRealize(source, path, overlays, target, { keys, client: exportClient });
+  wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
 // untextured preview, or the full GLB when nothing needs a raster),
@@ -7528,6 +7542,11 @@ for (const prefix of ["", "mobile-"]) {
   mode.onchange = () => setExportKeys(mode.value, 24);
 }
 syncKeyControls();
+setExportTextureSize(exportTextureSize);
+for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+  const select = $(id);
+  if (select) select.onchange = () => setExportTextureSize(Number(select.value));
+}
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {

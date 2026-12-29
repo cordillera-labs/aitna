@@ -26,15 +26,32 @@ pub struct Budget {
     pub memory: u64,
     /// The bytes of those rasters in the file.
     pub file: u64,
+    /// The most columns of one raster.
+    pub side: u32,
+}
+
+impl Budget {
+    /// An export with no target, or for a viewer: the full detail.
+    pub const FULL: Budget = Budget {
+        loss: 5.0,
+        memory: 128 << 20,
+        file: 16 << 20,
+        side: texbake::FINE_MAX_PX,
+    };
+
+    /// An export for a game engine, which shows many models at once. The engine makes every
+    /// lower quality from the mip levels of this one, and none makes a higher one.
+    pub const ENGINE: Budget = Budget {
+        loss: 5.0,
+        memory: 64 << 20,
+        file: 16 << 20,
+        side: 2048,
+    };
 }
 
 impl Default for Budget {
     fn default() -> Self {
-        Budget {
-            loss: 5.0,
-            memory: 128 << 20,
-            file: 16 << 20,
-        }
+        Budget::FULL
     }
 }
 
@@ -45,6 +62,11 @@ pub const VIEW_PIXELS: f64 = 1500.0;
 /// The points of [`loss`]. With 600, the loss of a hard edge moved by 10 % when the order
 /// of the points changed, and that changed sizes.
 const POINTS: usize = 1500;
+
+/// The points of one pixel. They have different places along both axes, so an edge that moves
+/// takes them one by one. A 3 × 3 grid gave a hard edge a third of the pixel at once, and a loss of
+/// 30 for a texel of half a pixel.
+const PIXEL_POINTS: usize = 16;
 
 /// The tiles of [`file_bytes`], and the texels along one side of each.
 const TILES: usize = 4;
@@ -227,8 +249,8 @@ pub fn loss(tris: &[Tri], texel: &[[f64; 2]], pixel: f64, f: Field) -> f64 {
         let (at, [u, v]) = point(&sums, i, POINTS);
         let at = order[at];
         let t = texel[at];
-        if t[0].max(t[1]) <= 0.25 * pixel {
-            continue; // the pixel averages many texels
+        if t[0].max(t[1]) <= 0.05 * pixel {
+            continue; // the pixel averages hundreds of texels
         }
         let Some(face) = Face::new(&tris[at]) else {
             continue;
@@ -252,27 +274,29 @@ pub fn loss(tris: &[Tri], texel: &[[f64; 2]], pixel: f64, f: Field) -> f64 {
             _ => v,
         };
         let (mut truth, mut shown) = ([0.0; 3], [0.0; 3]);
-        for a in -1..=1 {
-            for b in -1..=1 {
-                let q = [p[0] + f64::from(a) * step[0], p[1] + f64::from(b) * step[1]];
-                let s = match f {
-                    Field::Height(h) => face.normal(h, q, step),
-                    Field::Colour(f) | Field::Data(f) => face.read(f, q),
-                };
-                let g = [(q[0] - origin[0]) / t[0], (q[1] - origin[1]) / t[1]];
-                let (gx, gy) = (g[0].floor(), g[1].floor());
-                let (fx, fy) = (g[0] - gx, g[1] - gy);
-                let mut c = |dx: i64, dy: i64| cell((gx as i64 + dx, gy as i64 + dy));
-                let (c00, c10, c01, c11) = (c(0, 0), c(1, 0), c(0, 1), c(1, 1));
-                let r = [0, 1, 2].map(|k| {
-                    (c00[k] * (1.0 - fx) + c10[k] * fx) * (1.0 - fy)
-                        + (c01[k] * (1.0 - fx) + c11[k] * fx) * fy
-                });
-                let (s, r) = (light(s), light(r));
-                for k in 0..3 {
-                    truth[k] += s[k] / 9.0;
-                    shown[k] += r[k] / 9.0;
-                }
+        for k in 0..PIXEL_POINTS {
+            let off = [
+                (k as f64 + 0.5) / PIXEL_POINTS as f64,
+                spread(k, 0.618_033_988_749_894_9),
+            ];
+            let q = [0, 1].map(|a| p[a] + (off[a] - 0.5) * pixel);
+            let s = match f {
+                Field::Height(h) => face.normal(h, q, step),
+                Field::Colour(f) | Field::Data(f) => face.read(f, q),
+            };
+            let g = [(q[0] - origin[0]) / t[0], (q[1] - origin[1]) / t[1]];
+            let (gx, gy) = (g[0].floor(), g[1].floor());
+            let (fx, fy) = (g[0] - gx, g[1] - gy);
+            let mut c = |dx: i64, dy: i64| cell((gx as i64 + dx, gy as i64 + dy));
+            let (c00, c10, c01, c11) = (c(0, 0), c(1, 0), c(0, 1), c(1, 1));
+            let r = [0, 1, 2].map(|k| {
+                (c00[k] * (1.0 - fx) + c10[k] * fx) * (1.0 - fy)
+                    + (c01[k] * (1.0 - fx) + c11[k] * fx) * fy
+            });
+            let (s, r) = (light(s), light(r));
+            for k in 0..3 {
+                truth[k] += s[k] / PIXEL_POINTS as f64;
+                shown[k] += r[k] / PIXEL_POINTS as f64;
             }
         }
         let code = |v: f64| match f {
@@ -463,7 +487,7 @@ mod tests {
         // the same stripes with little contrast lose nothing that anybody sees
         assert!(of(&t, 0.004, pixel, Field::Colour(&weak)) < 1.0);
         // a pixel that covers many texels
-        assert_eq!(of(&t, 0.004, 0.02, Field::Colour(&strong)), 0.0);
+        assert!(of(&t, 0.004, 0.05, Field::Colour(&strong)) < 0.1 * coarse);
     }
 
     #[test]
@@ -545,6 +569,7 @@ mod tests {
             loss: 5.0,
             memory: 60,
             file: 100,
+            side: 4096,
         };
         let sizes = |a: f64, b: f64, c: f64| vec![level(a, 5, 1), level(b, 20, 4), level(c, 40, 8)];
         let all = [
@@ -572,6 +597,7 @@ mod tests {
             loss: 5.0,
             memory: 1000,
             file: 30,
+            side: 4096,
         };
         // noise: much of the file, little of the memory
         let noise = vec![level(9.0, 5, 8), level(4.0, 20, 32)];

@@ -220,8 +220,13 @@ pub fn realize_glb_with_overlays(
     clips_json: Option<String>,
     profile: Option<String>,
     keys_json: Option<String>,
+    texture_size: Option<u32>,
 ) -> RealizeOut {
     timed(|| {
+        let texture_size = texture_size.into();
+        if let Some(e) = bad_texture_size(texture_size) {
+            return e;
+        }
         let params = match parse_params(params_json) {
             Ok(p) => p,
             Err(e) => return e,
@@ -264,10 +269,18 @@ pub fn realize_glb_with_overlays(
             Some(base_dir.as_path()),
             &resolver,
             prof,
-            aitna_core::texbake::TexRes::Auto,
+            texture_size,
             keys,
         )
     })
+}
+
+/// The refusal of a fixed raster side that no export takes.
+fn bad_texture_size(size: aitna_core::texbake::TexRes) -> Option<RealizeOut> {
+    let bad = size
+        .px()
+        .is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048 | 4096));
+    bad.then(|| fail("texture-size: expected auto, 256, 512, 1024, 2048, or 4096".into()))
 }
 
 /// Native CLI entry: same compiler/GLB writer as the browser, with the
@@ -285,11 +298,8 @@ pub fn realize_glb_native(
 ) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
-        if texture_size
-            .px()
-            .is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048 | 4096))
-        {
-            return fail("texture-size: expected auto, 256, 512, 1024, 2048, or 4096".into());
+        if let Some(e) = bad_texture_size(texture_size) {
+            return e;
         }
         let params = match parse_params(params_json) {
             Ok(p) => p,
@@ -1096,7 +1106,7 @@ fn assemble(
     if !matches!(texture_size, aitna_core::texbake::TexRes::Texel(_)) {
         // An automatic size knows what a viewer loses: a pattern that nobody sees is
         // no fault.
-        let limit = aitna_core::raster_budget::Budget::default().loss;
+        let limit = prof.textures.loss;
         let mut coarse: Vec<(&str, f64)> = report
             .atlases
             .iter()
@@ -1389,9 +1399,14 @@ struct BakeWarm {
 
 impl BakeWarm {
     /// Plan the staged bake of `parts` at the automatic texture size.
-    fn new(parts: &[PartOut], base_dir: Option<&Path>) -> BakeWarm {
+    fn new(parts: &[PartOut], base_dir: Option<&Path>, prof: &Profile) -> BakeWarm {
         BakeWarm {
-            plan: solid_plan(parts, base_dir, aitna_core::texbake::TexRes::Auto),
+            plan: solid_plan(
+                parts,
+                base_dir,
+                aitna_core::texbake::TexRes::Auto,
+                prof.textures,
+            ),
             uv_unit: uv_units(parts),
             memo: HashMap::new(),
         }
@@ -2196,6 +2211,8 @@ struct SolidPlan {
     out: HashMap<String, SolidBake>,
     /// The diagonal of the placed model, in metres.
     diagonal: f64,
+    /// The limits of the automatic sizes, which the target of the export gives.
+    budget: aitna_core::raster_budget::Budget,
     /// The automatic sizes, once they are chosen ([`SolidPlan::choose`]).
     chosen: Option<Chosen>,
 }
@@ -2322,8 +2339,9 @@ fn solid_bakes(
     parts: &[PartOut],
     base_dir: Option<&Path>,
     texture_size: aitna_core::texbake::TexRes,
+    budget: aitna_core::raster_budget::Budget,
 ) -> SolidPlan {
-    let mut plan = solid_plan(parts, base_dir, texture_size);
+    let mut plan = solid_plan(parts, base_dir, texture_size, budget);
     plan.bake_all();
     plan
 }
@@ -2333,6 +2351,7 @@ fn solid_plan(
     parts: &[PartOut],
     base_dir: Option<&Path>,
     texture_size: aitna_core::texbake::TexRes,
+    budget: aitna_core::raster_budget::Budget,
 ) -> SolidPlan {
     use aitna_core::{atlas, texbake};
     let mut accs: BTreeMap<String, SolidAcc> = BTreeMap::new();
@@ -2466,6 +2485,7 @@ fn solid_plan(
             .map(|k| (model.1[k] - model.0[k]).max(0.0).powi(2))
             .sum::<f64>()
             .sqrt(),
+        budget,
         chosen: None,
     }
 }
@@ -2480,7 +2500,7 @@ impl SolidPlan {
         if self.chosen.is_some() || self.texture_size != texbake::TexRes::Auto {
             return;
         }
-        let budget = rb::Budget::default();
+        let budget = self.budget;
         let pixel = self.diagonal / rb::VIEW_PIXELS;
         struct Row<'a> {
             name: &'a String,
@@ -2545,9 +2565,7 @@ impl SolidPlan {
                 layouts: vec![lay],
             };
             let mut px = 2 * row.layouts[0].size;
-            while row.levels.last().is_some_and(|l| l.loss > budget.loss)
-                && px <= texbake::FINE_MAX_PX
-            {
+            while row.levels.last().is_some_and(|l| l.loss > budget.loss) && px <= budget.side {
                 let mut lay = atlas::Atlas::grown(
                     &acc.tris,
                     &axes,
@@ -3669,7 +3687,10 @@ fn build_glb(
             bank.memo = w.memo;
             (w.plan, w.uv_unit)
         }
-        None => (solid_bakes(parts, base_dir, texture_size), uv_units(parts)),
+        None => (
+            solid_bakes(parts, base_dir, texture_size, prof.textures),
+            uv_units(parts),
+        ),
     };
     let (solid, chosen) = (plan.out, plan.chosen);
 
@@ -4006,7 +4027,7 @@ fn build_glb(
     atlases.sort_by(|a, b| a["material"].as_str().cmp(&b["material"].as_str()));
     report.atlases = atlases;
     report.budget = chosen.filter(|c| !c.loss.is_empty()).map(|c| {
-        let limit = aitna_core::raster_budget::Budget::default();
+        let limit = prof.textures;
         let refused = c.refused.iter().map(|(name, (size, rows))| {
             serde_json::json!({
                 "material": name, "loss": tenth(c.loss[name]), "size": size, "rows": rows,
@@ -4018,6 +4039,7 @@ fn build_glb(
             "memory_limit": limit.memory,
             "file_estimate": c.file,
             "file_limit": limit.file,
+            "side_limit": limit.side,
             "refused": refused.collect::<Vec<_>>(),
         })
     });
@@ -4700,7 +4722,10 @@ mini = shape {{
 
     /// The automatic sizes of `src`: for each material, by its patterns, the columns, the
     /// rows and the loss; then the plan's choice.
-    fn sizes(src: &str) -> (BTreeMap<String, (u32, u32, u64)>, Chosen) {
+    fn sizes(
+        src: &str,
+        budget: aitna_core::raster_budget::Budget,
+    ) -> (BTreeMap<String, (u32, u32, u64)>, Chosen) {
         let prog = aitna_core::parse(src).unwrap();
         let entry = entry_index(&prog, "mini.aitna").unwrap();
         let (name, body) = shape_at(&prog, entry);
@@ -4718,7 +4743,7 @@ mini = shape {{
         )
         .unwrap();
         let real = realize_parts(&ir, body, src, None, realize_shaded);
-        let mut plan = solid_plan(&real.parts, None, aitna_core::texbake::TexRes::Auto);
+        let mut plan = solid_plan(&real.parts, None, aitna_core::texbake::TexRes::Auto, budget);
         plan.choose();
         let chosen = plan.chosen.take().unwrap();
         let rows = chosen.layouts.iter().map(|(name, lay)| {
@@ -4747,17 +4772,23 @@ mini = shape {{
             )
         };
         let budget = aitna_core::raster_budget::Budget::default();
-        let (few, spent) = sizes(&shape(&mut (0..2)));
+        let (few, spent) = sizes(&shape(&mut (0..2)), budget);
         assert!(few.values().all(|v| v.0 > 1024), "{few:?}");
         assert!(spent.refused.is_empty());
 
-        let (sizes_up, up) = sizes(&shape(&mut (0..8)));
-        let (sizes_down, _) = sizes(&shape(&mut (0..8).rev()));
+        let (sizes_up, up) = sizes(&shape(&mut (0..8)), budget);
+        let (sizes_down, _) = sizes(&shape(&mut (0..8).rev()), budget);
         assert_eq!(sizes_up, sizes_down);
         assert!(up.memory <= budget.memory && up.file <= budget.file);
         let small = sizes_up.values().filter(|v| v.0 == 1024).count();
         assert!(small > 0 && small < 8, "{sizes_up:?}");
         assert!(!up.refused.is_empty());
+
+        // a game engine: a smaller share, and no side above its limit
+        let engine = aitna_core::raster_budget::Budget::ENGINE;
+        let (sizes_engine, spent) = sizes(&shape(&mut (0..8)), engine);
+        assert!(spent.memory <= engine.memory && spent.memory < up.memory);
+        assert!(sizes_engine.values().all(|v| v.0 <= engine.side));
     }
 
     /// A detail that nobody sees keeps the raster of 1024, whatever its frequency.
@@ -4769,7 +4800,14 @@ mini = shape {{
                  material(base_colour: texture(pattern: checker, pitch: 0.02, colours: [(0.5, 0.5, 0.5), {hi}]))\n}}\n"
             )
         };
-        let size = |hi: &str| sizes(&src(hi)).0.into_values().next().unwrap().0;
+        let size = |hi: &str| {
+            sizes(&src(hi), Default::default())
+                .0
+                .into_values()
+                .next()
+                .unwrap()
+                .0
+        };
         assert_eq!(size("(0.52, 0.52, 0.52)"), 1024);
         assert!(size("(0, 0, 0)") > 1024);
     }

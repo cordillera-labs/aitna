@@ -290,6 +290,8 @@ tool edits the source or moves a parameter that the user locked.
 
 `export glb` builds the current design through the SAME browser realizer the
 viewport uses, at the profile `#target-select` holds, and downloads the bytes.
+`#texture-size-select` is the `--texture-size` of the command. "automatic" has a lower limit
+for a game-engine target. The choice reaches the exported file and not the live view.
 It refuses — never a stale or partial file — while a build is running, while
 the checker has an error, or before the first compile finishes; the refusal
 states which. The file name always comes from the design's own name, for both

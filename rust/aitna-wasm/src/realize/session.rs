@@ -595,7 +595,7 @@ impl BuildSession {
             return 0;
         };
         let units = raster_units(&real.parts);
-        let warm = BakeWarm::new(&real.parts, Some(base_dir.as_path()));
+        let warm = BakeWarm::new(&real.parts, Some(base_dir.as_path()), prof);
         let n = units.len() as u32;
         self.staged = Some(Staged {
             warm,

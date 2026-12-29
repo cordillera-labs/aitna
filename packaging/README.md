@@ -53,6 +53,10 @@ above a loss of 5. All these rasters share a budget for the file: 128 MB of grap
 and 16 MB in the file. The material that gains the most for its share goes first. These
 three numbers are defaults, and a later release can change them.
 
+A target of a game engine (`--target unity`, `unreal` or `godot`) has a lower limit: 2048 pixels for one side and
+64 MB. An engine makes its lower texture qualities from the mip levels of this file. For more
+or less detail, give `--texture-size`.
+
 The export prints one line with what it spent, the time of the bake, and each material that the budget holds
 back. The command and the browser choose the same sizes, because the rule reads the design and no
 clock. `--texture-size` with a number and `--texel-size` replace the rule, budget included. A

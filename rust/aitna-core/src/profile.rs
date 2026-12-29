@@ -30,14 +30,16 @@
 //! opens a GLB carrying that channel meets a live import error, not a silently
 //! ignored extension, so the writer must not emit it for `godot`.
 //!
-//! # What is NOT modelled here
+//! # The one quality knob
 //!
-//! Quality knobs. A profile states what a consumer CAN READ, never how good the
-//! output should look (open question Q3 in the plan: bake resolution and
-//! texture embedding stay a separate knob until a case forces otherwise).
+//! A profile states what a consumer CAN READ. [`Profile::textures`] is the one exception, by a
+//! ruling of 2026-12-29: a target of a game engine starts with a lower limit of the automatic
+//! texture size. A size that the author gives wins over it.
+
+use crate::raster_budget::Budget;
 
 /// One target consumer, and what it reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
     /// The `--target` word. Coarse on purpose: one row per ENGINE, not per
     /// engine version (plan Q1 — start coarse).
@@ -58,6 +60,8 @@ pub struct Profile {
     pub emissive_strength: bool,
     /// `extras` survive the import and a consumer can read them back.
     pub extras: bool,
+    /// The limits of the automatic texture sizes. The numbers are not ruled.
+    pub textures: Budget,
     /// The one fact a reader needs about this row that a boolean cannot hold.
     pub note: &'static str,
 }
@@ -81,6 +85,7 @@ pub const GENERIC: Profile = Profile {
     texture_transform: false,
     emissive_strength: true,
     extras: false,
+    textures: Budget::FULL,
     note: "core glTF 2.0 only; a generic viewer (model-viewer class) reads no \
            pointer channel and no texture transform",
 };
@@ -96,6 +101,7 @@ pub const PROFILES: &[Profile] = &[
         texture_transform: true,
         emissive_strength: true,
         extras: true,
+        textures: Budget::FULL,
         note: "three.js core GLTFLoader has NO pointer support — only the \
                third-party needle-tools plugin adds it; node TRS and morph \
                weights are the motion it reads",
@@ -108,6 +114,7 @@ pub const PROFILES: &[Profile] = &[
         texture_transform: true,
         emissive_strength: true,
         extras: true,
+        textures: Budget::FULL,
         note: "native KHR_animation_pointer since Babylon 6.0 (2023), including \
                UV transforms",
     },
@@ -119,6 +126,7 @@ pub const PROFILES: &[Profile] = &[
         texture_transform: true,
         emissive_strength: true,
         extras: true,
+        textures: Budget::ENGINE,
         note: "UnityGLTF (Khronos-maintained) reads pointer on import; glTFast, \
                the other common importer, does not",
     },
@@ -130,6 +138,7 @@ pub const PROFILES: &[Profile] = &[
         texture_transform: false,
         emissive_strength: true,
         extras: false,
+        textures: Budget::ENGINE,
         note: "no pointer support shipped as of mid-2025; texture transform and \
                extras are partial, so both read false here",
     },
@@ -141,6 +150,7 @@ pub const PROFILES: &[Profile] = &[
         texture_transform: true,
         emissive_strength: true,
         extras: true,
+        textures: Budget::ENGINE,
         note: "Godot 4.4 imports pointer, but issue #104728 (open on 4.4.1) \
                fails to resolve a UV-offset pointer track — a flow band emitted \
                that way is a live import error, not a skipped channel",
@@ -153,6 +163,7 @@ pub const PROFILES: &[Profile] = &[
         texture_transform: true,
         emissive_strength: true,
         extras: false,
+        textures: Budget::FULL,
         note: "the Blender importer's pointer support is EXPERIMENTAL (~4.3, \
                open bugs) and this is the round-trip target a person hand-edits \
                after import — fragility costs the most here",
@@ -180,6 +191,15 @@ mod tests {
         assert_eq!(g, &GENERIC);
         assert!(!g.takes_pointer());
         assert!(!g.texture_transform, "the floor is core glTF 2.0");
+    }
+
+    #[test]
+    fn only_a_game_engine_has_a_lower_texture_limit() {
+        for p in PROFILES {
+            let engine = matches!(p.name, "unity" | "unreal" | "godot");
+            let limit = if engine { Budget::ENGINE } else { Budget::FULL };
+            assert_eq!(p.textures, limit, "{}", p.name);
+        }
     }
 
     #[test]
