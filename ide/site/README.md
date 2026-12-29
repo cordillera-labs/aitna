@@ -29,6 +29,24 @@ Settings, Pages, Source to "GitHub Actions".
 The header comment of `src/view/aitna-view.js` lists the levels and the attributes. The host of
 the files must allow requests from the page that embeds them (CORS).
 
+## An entry of `models.json`
+
+| Key | Meaning |
+|---|---|
+| `name`, `source` | the address of the page, and the file below the repository root |
+| `title`, `text`, `alt` | the words of the page, the link preview and the picture |
+| `view`, `start` | the direction of the first camera, and the second of the loop to start at |
+| `choices` | a name for each option of a choice parameter, in the order of the source |
+| `first` | the controls to show at once. "More" shows the others. With no list, all show |
+| `manual` | the parameters that set the clock aside (below) |
+
+The build stops when `choices` names a parameter that the source does not have, or another
+number of options. A name in the source itself (`in <crates, mast>`) shows without an entry.
+
+The index shows posters. A model loads and moves while the pointer or the focus is on it. An
+animated WebP does the same job worse: at 640 pixels and 15 frames per second it took 1.1 to
+1.9 MB, and most of the models take 0.3 to 0.6 MB.
+
 ## Sliders that move joints
 
 A new mesh takes 1 s or more, but a new pose does not need one. The compiler says which case it

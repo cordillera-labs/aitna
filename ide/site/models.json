@@ -16,7 +16,11 @@
       "title": "Hexapod",
       "text": "A six-legged walker on a moving track. One clock moves every leg, and each leg solves its own joints from the path of its foot.",
       "alt": "An orange robot with six legs walks on a moving track.",
-      "view": [-6.0, 8.6, 3.5]
+      "view": [-6.0, 8.6, 3.5],
+      "choices": {
+        "payload": ["Crates", "Mast", "Tanks"],
+        "head": ["Camera", "With lidar"]
+      }
     },
     {
       "name": "iris_hatch",
@@ -25,7 +29,11 @@
       "text": "A powered iris in a floor, over a lit shaft. One value turns the blades, the slotted ring, the ram and the beacons.",
       "alt": "A round hatch in a floor, with curved steel blades that open over a lit shaft.",
       "view": [-2.0, -6.2, 7.3],
-      "start": 1.4
+      "start": 1.4,
+      "choices": {
+        "actuator": ["Ram", "Motor"],
+        "cover": ["None", "Grating", "Glass"]
+      }
     },
     {
       "name": "solar_concentrator",
@@ -34,7 +42,10 @@
       "text": "A field of mirrors follows the sun from morning to evening. Each mirror aims itself at the receiver on the tower.",
       "alt": "Rings of mirrors on the ground round a tower with a bright receiver, beside storage tanks.",
       "view": [6.0, -7.5, 4.6],
-      "start": 5
+      "start": 5,
+      "choices": {
+        "storage": ["None", "One pair", "Two pairs"]
+      }
     },
     {
       "name": "portal_harbor_crane",
@@ -42,7 +53,13 @@
       "title": "Portal harbor crane",
       "text": "A dockside crane moves ore from a barge to a hopper. The load stays level while the boom goes in and out.",
       "alt": "A yellow harbor crane on rails between a barge and a hopper.",
-      "view": [8.0, -5.5, 3.6]
+      "view": [8.0, -5.5, 3.6],
+      "choices": {
+        "tool": ["Grab", "Container", "Hook"],
+        "cab_side": ["Left", "Right"],
+        "harbor": ["Hidden", "Shown"],
+        "loaded": ["Empty", "Loaded"]
+      }
     },
     {
       "name": "sensor_tower",
@@ -58,7 +75,17 @@
       "title": "Night Runner",
       "text": "One file, 22 parameters and a different hypercar for each set of values: body, wheels, wing, lamps, paint and light lines.",
       "alt": "A low hypercar with a dark glass canopy and thin light lines.",
-      "view": [-7.4, -9.3, 2.2]
+      "view": [-7.4, -9.3, 2.2],
+      "choices": {
+        "body_style": ["Coupe", "Long tail", "Racer"],
+        "wheel_style": ["Twin blade", "Turbine", "Aero", "Split Y"],
+        "paint_style": ["Halftone", "Speckle", "Cells", "Tiger"],
+        "wing_style": ["None", "Low", "High", "Double"],
+        "lamp_style": ["Blade", "Claws", "Pixels"],
+        "tail_style": ["Blade", "Loop", "Bar code"],
+        "neon_style": ["Sill", "Arches", "Body line", "All"]
+      },
+      "first": ["body_style", "nose_length", "roof_height", "paint_hue", "accent_hue", "wheel_style", "paint_style", "wing_style"]
     }
   ]
 }

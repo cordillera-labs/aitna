@@ -28,7 +28,7 @@ let running = false;
 // from another site gets a local worker that imports the script.
 function createWorker() {
   const url = new URL(coreWorkerUrl, import.meta.url);
-  if (url.origin === location.origin) return new Worker(url, { type: "module" });
+  if (url.origin === self.origin) return new Worker(url, { type: "module" });
   const shim = new Blob([`import ${JSON.stringify(url.href)};`], { type: "text/javascript" });
   return new Worker(URL.createObjectURL(shim), { type: "module" });
 }

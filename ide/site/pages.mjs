@@ -62,7 +62,7 @@ export function indexPage(site) {
   <h1>${ABOUT}</h1>
   <ul>
 ${site.models.map((m, i) => `    <li><a href="${m.name}/">
-      ${viewer(m, "", " passive", poster(m, "", i ? "(min-width: 900px) 50vw, 100vw" : "100vw", i ? ' loading="lazy"' : ' fetchpriority="high"'))}
+      ${viewer(m, "", " passive hover", poster(m, "", i ? "(min-width: 900px) 50vw, 100vw" : "100vw", i ? ' loading="lazy"' : ' fetchpriority="high"'))}
       <h2>${esc(m.title)}</h2>
     </a></li>`).join("\n")}
   </ul>
@@ -76,7 +76,7 @@ export function modelPage(site, m) {
     image: { path: `${m.name}/preview.jpg`, alt: m.alt },
     body: `${header(site, "../")}
 <main class="model">
-  ${viewer(m, "../", ` level="sliders" source="../${m.code}" name="${m.name}"${m.manual ? ` manual="${Object.entries(m.manual).map((pair) => pair.join(":")).join()}"` : ""}`, poster(m, "../", "(min-width: 760px) 75vw, 100vw", ' fetchpriority="high"'))}
+  ${viewer(m, "../", ` level="sliders" source="../${m.code}" name="${m.name}"${m.manual ? ` manual="${Object.entries(m.manual).map((pair) => pair.join(":")).join()}"` : ""}${m.first ? ` first="${m.first.join()}"` : ""}`, poster(m, "../", "(min-width: 760px) 75vw, 100vw", ' fetchpriority="high"'))}
   <div class="about">
     <h1>${esc(m.title)}</h1>
     <p>${esc(m.text)}</p>

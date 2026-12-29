@@ -51,7 +51,7 @@ async function makeModels() {
   const lane = async () => {
     for (let m; (m = queue.shift());) {
       await promisify(execFile)(process.execPath,
-        [join(HERE, "model.mjs"), m.name, resolve(ROOT, m.source), work], { maxBuffer: 1 << 26 });
+        [join(HERE, "model.mjs"), m.name, resolve(ROOT, m.source), work, JSON.stringify(m.choices || {})], { maxBuffer: 1 << 26 });
       m.glb = asset(`${m.name}.glbz`, readFileSync(join(work, `${m.name}.glbz`)));
       m.code = asset(`${m.name}.aitna`, readFileSync(join(work, `${m.name}.aitna`)));
       m.lines = readFileSync(resolve(ROOT, m.source), "utf8").trimEnd().split("\n").length;

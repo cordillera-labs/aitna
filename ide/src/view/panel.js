@@ -6,6 +6,7 @@
 import { canRandomizeVariant, describeVariant, sampleVariant } from "../variants.js";
 
 const SEGMENTS = 5;                        // a longer choice becomes a menu
+const LINE = 34;                           // letters that fit in one row of segments
 
 /** The text of a value: an angle in degrees, a number with the digits that `span`, the width of its range, needs. */
 export function valueText(kind, value, span = 1) {
@@ -41,9 +42,10 @@ let ids = 0;
 /**
  * Build the controls. `onChange(values, slider)` gets the values that differ from the source,
  * and the range slider that moved, `{ name, value, domain }`, or null for another change.
- * `onAim(slider)` says that the reader is about to move that slider.
+ * `onAim(slider)` says that the reader is about to move that slider. `first` names the
+ * controls to show at once; a button shows the others. With no names, all show.
  */
-export function createPanel(container, params, { onChange, onAim = () => {}, random = Math.random }) {
+export function createPanel(container, params, { onChange, onAim = () => {}, first = [], random = Math.random }) {
   const values = {};
   const rows = new Map();
   const set = (name, value) => {
@@ -59,18 +61,39 @@ export function createPanel(container, params, { onChange, onAim = () => {}, ran
   const change = (name, value) => { set(name, value); onChange({ ...values }, sliderOf(name, value)); };
 
   const list = element("div", { className: "params" });
+  const rest = [];
+  const short = first.length > 0;
   for (const [name, meta] of params) {
     const variant = describeVariant(name, meta);
     if (variant.error || !["choice", "range", "integer-range"].includes(variant.type)) continue;
     const id = `p${++ids}`;
     const row = variant.type === "choice" ? choiceRow(variant, id, change) : rangeRow(variant, id, change);
     rows.set(name, { variant, show: row.show });
+    if (short && !first.includes(name)) rest.push(row.el);
     list.append(row.el);
     if (variant.type === "range") {
       const aim = () => onAim({ ...values }, sliderOf(name, values[name] ?? variant.defaultValue));
       for (const event of ["pointerenter", "pointerdown", "focusin"]) row.el.addEventListener(event, aim);
     }
     row.show(variant.value);
+  }
+
+  // The first controls keep the order of the source, and the others follow them.
+  let more = "";
+  if (rest.length) {
+    more = element("button", { type: "button", className: "more" });
+    const open = (on) => {
+      more.setAttribute("aria-expanded", on);
+      more.textContent = on ? "Fewer" : `${rest.length} more`;
+      for (const el of rest) el.hidden = !on;
+    };
+    more.onclick = () => {
+      const on = more.getAttribute("aria-expanded") !== "true";
+      open(on);
+      if (on) rest[0].scrollIntoView({ block: "nearest" });
+    };
+    list.append(...rest);
+    open(false);
   }
 
   const dice = element("button", { type: "button", textContent: "Random" });
@@ -86,7 +109,7 @@ export function createPanel(container, params, { onChange, onAim = () => {}, ran
     onChange({}, null);
   };
   const status = element("p", { className: "status", role: "status" });
-  container.replaceChildren(list, element("div", { className: "actions" }, dice, reset), status);
+  container.replaceChildren(list, more, element("div", { className: "actions" }, dice, reset), status);
   dice.disabled = !rows.size;
   return { count: rows.size, say(text, bad = false) { status.textContent = text; status.classList.toggle("bad", bad); } };
 }
@@ -117,6 +140,8 @@ function choiceRow({ name, title, kind, options }, id, change) {
       show(v) { select.selectedIndex = options.findIndex((o) => o.value === v); },
     };
   }
+  // Every segment has the same width, so the longest name decides.
+  const wide = options.length * Math.max(...options.map((o) => text(o).length)) > LINE;
   const radios = options.map((o) => {
     const input = element("input", { type: "radio", name: id });
     input.onchange = () => change(name, o.value);
@@ -124,7 +149,7 @@ function choiceRow({ name, title, kind, options }, id, change) {
   });
   return {
     el: element("fieldset", { className: "row" }, element("legend", { textContent: title }),
-      element("div", { className: "choice" }, ...options.map((o, i) =>
+      element("div", { className: wide ? "choice wide" : "choice" }, ...options.map((o, i) =>
         element("label", {}, radios[i], element("span", { textContent: text(o) }))))),
     show(v) { options.forEach((o, i) => { radios[i].checked = o.value === v; }); },
   };

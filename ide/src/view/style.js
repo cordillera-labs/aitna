@@ -64,6 +64,10 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius
 .choice input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .choice span { display: block; padding: 6px 4px; text-align: center; color: var(--quiet); font-variant-numeric: tabular-nums; }
 .choice input:checked + span { color: light-dark(#fff, #14161a); background: var(--ink); border-radius: 4px; }
+.choice.wide { display: grid; grid-template-columns: 1fr 1fr; }
+.choice.wide label:nth-child(odd) { border-left: 0; }
+.choice.wide label:nth-child(n + 3) { border-top: 1px solid var(--line); }
+.more { align-self: start; margin-top: 12px; font: inherit; color: var(--ink); background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
 select, .actions button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
 .actions { display: flex; gap: 8px; padding-top: 18px; }
 .actions button { flex: 1; }
@@ -71,6 +75,10 @@ select, .actions button { font: inherit; color: inherit; background: none; borde
 .actions button:not(:disabled):hover { border-color: var(--ink); }
 .status { margin: 10px 0 0; min-height: 1.4em; font-size: 13px; color: var(--quiet); white-space: pre-wrap; max-height: 8em; overflow: auto; }
 .status.bad { color: light-dark(#a3261b, #ff9c8f); }
-@media (pointer: coarse) { input[type="range"] { height: 36px; } .choice span, select, .actions button { padding-block: 10px; } }
+@media (pointer: coarse) { input[type="range"] { height: 36px; } .choice span, .choice.wide { display: grid; grid-template-columns: 1fr 1fr; }
+.choice.wide label:nth-child(odd) { border-left: 0; }
+.choice.wide label:nth-child(n + 3) { border-top: 1px solid var(--line); }
+.more { align-self: start; margin-top: 12px; font: inherit; color: var(--ink); background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
+select, .actions button { padding-block: 10px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `);

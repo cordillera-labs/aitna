@@ -21,7 +21,11 @@
  *             model by hand. For a model whose clock and whose sliders move the same joints.
  *             The first slider then pauses the clock, and Play gives the joints back to it.
  *             These parameters have no control of their own.
+ *   first     "name,name,…": the controls to show at once. A button shows the others. With no
+ *             names, all the controls show.
  *   still     do not move before the reader asks. `prefers-reduced-motion` does the same.
+ *   hover     show the poster. The model loads and moves while the pointer or the focus is on
+ *             the element or on the link around it. A finger does not hover, so it gets the poster.
  *   passive   no input at all: use it inside a link.
  *
  * The image child is the poster. It shows until the model is there, its shape is the
@@ -59,6 +63,7 @@ class AitnaView extends HTMLElement {
   #abort = null;
   #wantsPlay = null;                       // null until the reader presses the button
   #refit = false;
+  #hot = false;                            // the pointer or the focus is here (`hover`)
   #byHand = false;                         // the sliders hold the joints, not the clip
   #values = {};                            // the values of the panel that differ from the source
   #clipOf = "{}";                          // the values that the clip on screen was made for
@@ -72,7 +77,10 @@ class AitnaView extends HTMLElement {
   }
 
   get level() { return ["sliders", "code"].includes(this.getAttribute("level")) ? "sliders" : "window"; }
-  get playing() { return this.#wantsPlay ?? !(this.hasAttribute("still") || calm?.matches); }
+  get playing() {
+    if (this.hasAttribute("hover")) return this.#hot;
+    return this.#wantsPlay ?? !(this.hasAttribute("still") || calm?.matches);
+  }
 
   connectedCallback() {
     this.#abort = new AbortController();
@@ -100,11 +108,25 @@ class AitnaView extends HTMLElement {
     }, { signal });
     calm?.addEventListener("change", () => this.#play(this.#wantsPlay), { signal });
 
+    const hover = this.hasAttribute("hover");
+    if (hover) {
+      const target = this.closest("a") || this;
+      const enter = (e) => {
+        if (calm?.matches || e.pointerType === "touch") return;
+        this.#hot = true;
+        this.#load();
+        this.#view?.setPlaying(true);
+      };
+      const leave = () => { this.#hot = false; this.#view?.setPlaying(false); };
+      for (const type of ["pointerenter", "focusin"]) target.addEventListener(type, enter, { signal });
+      for (const type of ["pointerleave", "focusout"]) target.addEventListener(type, leave, { signal });
+    }
+
     // Near the viewport: load. Far from it: release the memory of the GPU, and the canvas
     // keeps its last picture. An element with sliders holds the values of the reader, so
     // it stays.
     const near = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) this.#load();
+      if (e.isIntersecting) { if (!hover) this.#load(); }
       else if (this.level === "window") this.#unload();
     }, { rootMargin: NEAR });
     const seen = new IntersectionObserver(([e]) => {
@@ -216,6 +238,7 @@ class AitnaView extends HTMLElement {
       // Sliders can pose a model that has no clock, or one that says how to set its clock aside.
       const posable = !asset.channels.length || Object.keys(manual).length > 0;
       this.#panel = createPanel(box, panelParams(asset, source, Object.keys(manual)), {
+        first: (this.getAttribute("first") || "").split(",").map((s) => s.trim()).filter(Boolean),
         onAim: (values, slider) => { if (posable) this.#live.aim({ ...values, ...manual }, slider); },
         onChange: (values, slider) => {
           asked = performance.now();
@@ -270,8 +293,7 @@ class AitnaView extends HTMLElement {
     } else this.#live.build({});
   }
 
-  /** Set the time in seconds. For the build of the posters and for tests. */
-  seek(time) { this.#view?.seek(time); }
+  /** For the build of the posters and for tests. */
   snapshot(width, height, background) { return this.#view.snapshot(width, height, background); }
   get frameAspect() { return this.#view.aspect; }
 }
