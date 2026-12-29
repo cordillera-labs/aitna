@@ -144,3 +144,24 @@ fn a_corner_of_a_rail_gets_two_keys() {
     assert_eq!(ride("rect(1, 0.6)"), (101, 4));
     assert_eq!(ride("circle(0.4)"), (97, 0));
 }
+
+/// Each round of the search compiles the whole shape once, so the count of the compiles
+/// is what a large asset pays for. It is small, and it does not follow the count of keys.
+#[test]
+fn the_search_compiles_a_few_times() {
+    for (dof, keys, most) in [
+        ("a / tau", 97, 1),
+        ("mod(a / tau + 0.3, 1)", 99, 10),
+        // the branch changes and the motion does not jump
+        ("min(a, 2) + max(a, 3)", 97, 10),
+    ] {
+        let src = format!("  joint s = slide belt to:rail -> x = {dof}\n  animate a loop period: 4");
+        let (c, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, || clip(&src, RATE));
+        assert_eq!(c.times.len(), keys, "{dof}");
+        let t = t.to_json();
+        let of = |s: &&serde_json::Value| s["stage"] == "evaluate";
+        let n = t["stages"].as_array().unwrap().iter().find(of).unwrap()["calls"].as_u64().unwrap();
+        // the compile that `clip` makes is not of the search
+        assert!(n <= most + 1, "{dof}: {n} compiles");
+    }
+}
