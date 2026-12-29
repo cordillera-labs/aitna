@@ -2912,13 +2912,17 @@ port has one area for each of these. No gate compares an area.
 **Exit:** find which input of the solver differs between the two copies. `hull([box, cyl])` in
 place of the union has no tangent, and no error.
 
-## A decal in the GLB keeps the metal and the roughness of its host (2026-12-29)
+## A pattern of the host stops at a face that holds a decal, in the GLB (2026-12-29)
 
-`decal::Stack::bake` bakes the colour of a decal. The reference mixes two complete
-materials, so a decal has its own `metallic`, `roughness` and `normal` there. On a metal host
-the decal is darker in the GLB: `warning_placard` differs by ΔE00 3.2 in the mean.
+The composite of a decal (`decal::Stack::bake`) starts from ONE value of the host for each channel.
+So a face with a decal shows the flat colour of its host, and the pattern of the host is absent
+there. A host with a texture on `metallic:`, `roughness:`, `normal:` or `emission:` keeps that
+texture, and the decal then shows it too. The reference mixes two complete materials. No asset of the
+corpus has a decal on a patterned host.
 
-**Exit:** bake the stack into the metallic-roughness raster and the normal raster too.
+**Exit:** give `Stack::bake` the host as a function of the point: the plane of the development gives
+the point in space, and the solid sampler of the host reads it there. `alpha:` and `transmission:` of
+a decal need the same step, because the slot has one value for each.
 
 ## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
 

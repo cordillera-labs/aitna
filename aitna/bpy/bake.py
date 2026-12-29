@@ -231,8 +231,8 @@ def _lum(c):
 
 # ====================================================== the image nodes ==
 
-def _new_image(name, n, colour):
-    img = bpy.data.images.new(name, n, n, alpha=False, float_buffer=True)
+def _new_image(name, n, colour, rows=None):
+    img = bpy.data.images.new(name, n, rows or n, alpha=False, float_buffer=True)
     try:
         img.colorspace_settings.name = "Linear Rec.709" if colour else "Non-Color"
     except TypeError:
@@ -241,11 +241,11 @@ def _new_image(name, n, colour):
 
 
 def _write_image(img, rgb_top_first):
-    """Write an (n, n, 3) linear array, row 0 the TOP row, into `img`."""
-    n = rgb_top_first.shape[0]
-    if tuple(img.size) != (n, n):
-        img.scale(n, n)
-    rgba = np.ones((n, n, 4), dtype=np.float32)
+    """Write an (h, w, 3) linear array, row 0 the TOP row, into `img`."""
+    h, w = rgb_top_first.shape[:2]
+    if tuple(img.size) != (w, h):
+        img.scale(w, h)
+    rgba = np.ones((h, w, 4), dtype=np.float32)
     rgba[:, :, :3] = rgb_top_first[::-1]                 # Blender stores the bottom row first
     img.pixels.foreach_set(rgba.ravel())
     img.update()
@@ -406,16 +406,23 @@ def footprint_socket(nt, value, kind, uv_name, decal, bdir, load_image, record):
     node_tree = tree_of(value, bdir, load_image, decode)
     hw = max(float(decal["hw"]), 1e-6) * DECAL_MARGIN
     hh = max(float(decal["hh"]), 1e-6) * DECAL_MARGIN
-    px = tile_px(node_tree)
-    idx = (np.arange(px) + 0.5) / px
-    xx, yy = np.meshgrid(idx, idx)
+    # `tile_px` is the size for ONE unit of the coordinate, and a footprint can be longer. The
+    # texels are square: a GPU picks one mip level from the finer axis, and blurs the other.
+    unit = tile_px(node_tree)
+    if any(n[0] == "image" for n in _walk(node_tree)):
+        w = h = unit
+    else:
+        px = min(4096, unit * 2 ** max(0, math.ceil(math.log2(2.0 * max(hw, hh)))))
+        short = max(4, round(px * 2.0 ** round(math.log2(min(hw, hh) / max(hw, hh)))))
+        w, h = (px, short) if hw >= hh else (short, px)
+    xx, yy = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)
     lu = -hw + xx.ravel() * 2.0 * hw
     lv = hh - yy.ravel() * 2.0 * hh                      # row 0 is the top
-    c = _eval(node_tree, (xx.ravel(), yy.ravel()), (lu, lv)).reshape(px, px, 3)
+    c = _eval(node_tree, (xx.ravel(), yy.ravel()), (lu, lv)).reshape(h, w, 3)
     if kind != "colour":
-        lum = _lum(c.reshape(-1, 3)).reshape(px, px)
+        lum = _lum(c.reshape(-1, 3)).reshape(h, w)
         c = np.repeat(lum[:, :, None], 3, axis=2)
-    img = _new_image(f"aitna_decal_{kind}", px, kind == "colour")
+    img = _new_image(f"aitna_decal_{kind}", w, kind == "colour", h)
     _write_image(img, c)
     mapping = nt.nodes.new("ShaderNodeMapping")
     mapping.vector_type = "POINT"

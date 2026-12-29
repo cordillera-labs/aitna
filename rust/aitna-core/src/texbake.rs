@@ -873,7 +873,7 @@ pub fn srgb(c: f64) -> u8 {
     (v * 255.0 + 0.5) as u8
 }
 
-fn linear8(c: f64) -> u8 {
+pub fn linear8(c: f64) -> u8 {
     (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 

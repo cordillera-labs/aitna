@@ -15,7 +15,7 @@ use crate::mat4::Vec3;
 use crate::outline2::{distance, Loops};
 use crate::realize::Mesh;
 use crate::relief::P2;
-use crate::texbake::{srgb, Decode, Image, AUTO_MAX_PX, FINE_MAX_ROWS};
+use crate::texbake::{linear8, normal_rgb, slope_of, srgb, Decode, Image, AUTO_MAX_PX, FINE_MAX_ROWS};
 use serde_json::Value;
 use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
@@ -23,7 +23,7 @@ use std::rc::Rc;
 /// How much bigger than its marks the raster is. The margin carries the HOST material out to
 /// the border of the image, and the sampler clamps to that border, so each face outside the
 /// marks shows the host.
-const MARGIN: f64 = 1.25;
+pub const MARGIN: f64 = 1.25;
 
 /// The fewest texels across the smallest mark. A raster of [`AUTO_MAX_PX`] that holds less
 /// gives way to a larger one.
@@ -43,6 +43,8 @@ pub struct Decal {
     pub color: [f64; 3],
     /// The decal material's own base-colour texture, when it has one.
     pub tex: Option<Value>,
+    /// The whole `MaterialDef`: a decal covers each channel of its host.
+    pub mat: Value,
     marks: Vec<Mark>,
     /// The axis of the wall that holds the marks. A flat face has none.
     axis: Option<Vec3>,
@@ -120,6 +122,7 @@ impl Decal {
         Some(Decal {
             color: v3(bc).unwrap_or([0.8, 0.8, 0.8]),
             tex: bc.filter(|v| crate::finish::is_texture(v)).cloned(),
+            mat: mdef.clone(),
             marks,
             axis,
         })
@@ -421,6 +424,39 @@ impl Stack {
         host: [f64; 3],
         paint: impl Fn(usize, P2, P2) -> ([f64; 3], f64),
     ) -> Vec<[f64; 3]> {
+        self.composite((w, h), host, |k, _, at, part| paint(k, at, part))
+    }
+
+    /// The normal texture of the layers, in the tangent frame of the raster. The host is flat,
+    /// and `height(layer, at, part)` is the height of a layer at a footprint coordinate, in units
+    /// of [`BUMP_RELIEF_M`](crate::texbake::BUMP_RELIEF_M). `alpha` is how much it covers.
+    pub fn bake_normal(
+        &self,
+        (w, h): (u32, u32),
+        height: impl Fn(usize, P2, P2) -> f64,
+        alpha: impl Fn(usize, P2) -> f64,
+    ) -> Image {
+        let texel = ((self.hi.0 - self.lo.0) / f64::from(w)).max((self.hi.1 - self.lo.1) / f64::from(h));
+        let e = 0.5 * texel;
+        let px = self.composite((w, h), [0.0; 3], |k, spot, (x, y), part| {
+            let slope = |a: f64, b: f64| slope_of((b - a) / (2.0 * e), 1.0);
+            let (ex, ey) = (e / spot.hw.max(1e-12), e / spot.hh.max(1e-12));
+            let at = |i: f64, j: f64| {
+                height(k, (x + i * e, y + j * e), (part.0 + i * ex, part.1 + j * ey))
+            };
+            let (dx, dy) = (slope(at(-1.0, 0.0), at(1.0, 0.0)), slope(at(0.0, -1.0), at(0.0, 1.0)));
+            let (ax, ay) = (spot.ax, spot.ay);
+            ([dx * ax.0 + dy * ay.0, dx * ax.1 + dy * ay.1, 0.0], alpha(k, part))
+        });
+        Image { w, h, rgb: px.iter().flat_map(|s| normal_rgb(s[0], s[1])).collect() }
+    }
+
+    fn composite(
+        &self,
+        (w, h): (u32, u32),
+        host: [f64; 3],
+        paint: impl Fn(usize, &Spot, P2, P2) -> ([f64; 3], f64),
+    ) -> Vec<[f64; 3]> {
         const SS: usize = 2;
         let (du, dv) = ((self.hi.0 - self.lo.0) / f64::from(w), (self.hi.1 - self.lo.1) / f64::from(h));
         let sample = du.max(dv) / SS as f64;
@@ -460,7 +496,7 @@ impl Stack {
                                 continue;
                             }
                             let part = (x / spot.hw.max(1e-12), y / spot.hh.max(1e-12));
-                            let (v, alpha) = paint(*k, (x, y), part);
+                            let (v, alpha) = paint(*k, spot, (x, y), part);
                             for n in 0..3 {
                                 c[n] += (v[n] - c[n]) * cover * alpha;
                             }
@@ -502,6 +538,11 @@ fn extent(wide: &[P2], turn: f64) -> P2 {
 /// A baked composite as an sRGB image.
 pub fn color_image((w, h): (u32, u32), px: &[[f64; 3]]) -> Image {
     Image { w, h, rgb: px.iter().flat_map(|c| c.map(srgb)).collect() }
+}
+
+/// A baked composite as an image of linear values.
+pub fn data_image((w, h): (u32, u32), px: &[[f64; 3]]) -> Image {
+    Image { w, h, rgb: px.iter().flat_map(|c| c.map(linear8)).collect() }
 }
 
 /// The picture of an `image:` decal: it fills the footprint ONCE, and its alpha cuts the

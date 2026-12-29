@@ -22,7 +22,7 @@ scene check, `tread_plate` (a plate with five cuts: the texture-space map throug
 the EXACT boolean), `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall),
 `rp_bump_large` (the strength of `normal:` on a 1.2 m part), `rp_framed` (`frame:`) and
 `rp_sheet_tiles` (a `pitch:` pattern under `uv:chart` on a loft, a sweep, a revolve and a
-flat face).
+flat face), `rp_decal` (each channel of a decal) and `warning_placard` (a picture as a decal).
 """
 import os
 import sys
@@ -51,11 +51,12 @@ SLICE = [
     os.path.join(TOOLS, "rp_bump_large.aitna"),
     os.path.join(TOOLS, "rp_framed.aitna"),
     os.path.join(TOOLS, "rp_sheet_tiles.aitna"),
+    os.path.join(TOOLS, "rp_decal.aitna"),
 ] + [os.path.join(PROGRAMS, f"{n}.aitna") for n in (
     "tex_patterns_probe", "tex_ring_probe", "brushed_steel_panel", "camo_supply_crate",
     "checker_tile_floor", "chipped_fire_extinguisher", "grimy_workbench",
     "rusty_water_tank", "rusty_water_tank_v2", "woodland_camo_jerrycan",
-    "worn_tool_chest")] + [os.path.join(GALLERY, "tread_plate.aitna")]
+    "worn_tool_chest", "warning_placard")] + [os.path.join(GALLERY, "tread_plate.aitna")]
 
 # The gate's render: smaller and with fewer EEVEE samples than the measurement
 # (`tools/render_parity.py`, 1024 px and 64 samples), to fit in the test matrix on

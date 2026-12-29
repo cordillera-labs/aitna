@@ -2663,6 +2663,156 @@ fn decal_image(
     })
 }
 
+/// One channel of a decal: a value, or a texture in the footprint coordinate.
+enum DecalPaint {
+    Flat([f64; 3]),
+    Tex(aitna_core::texbake::TexNode),
+}
+
+impl DecalPaint {
+    /// The value at the footprint point `at`, in metres. A pattern reads the metres, so its
+    /// `scale:` is repeats for each metre, and an image fills the box of the mark and its
+    /// margin (`bake.py::footprint_socket`). `part` is the point as a part of the half extents.
+    fn at(&self, at: (f64, f64), part: (f64, f64)) -> [f64; 3] {
+        use aitna_core::texbake::{sample_node_at, Sample};
+        let along = |p: f64| 0.5 + 0.5 * p / aitna_core::decal::MARGIN;
+        match self {
+            DecalPaint::Flat(c) => *c,
+            DecalPaint::Tex(n) => {
+                let uv = [along(part.0), along(-part.1)];
+                sample_node_at(n, &Sample { uv, puv: [at.0, at.1], solid: None })
+            }
+        }
+    }
+    /// The same on a scalar channel: the luminance of a texture (the slot law, plan §2.5).
+    fn scalar(&self, at: (f64, f64), part: (f64, f64)) -> f64 {
+        match self {
+            DecalPaint::Flat(c) => c[0],
+            tex => aitna_core::texbake::luminance(tex.at(at, part)).clamp(0.0, 1.0),
+        }
+    }
+}
+
+/// The material of one decal, channel by channel. It covers each channel of its host.
+struct DecalLayer {
+    color: DecalPaint,
+    metallic: DecalPaint,
+    roughness: DecalPaint,
+    emission: DecalPaint,
+    /// The height of a `normal:` texture.
+    normal: Option<DecalPaint>,
+}
+
+impl DecalLayer {
+    fn nodes(&self) -> impl Iterator<Item = &aitna_core::texbake::TexNode> {
+        [&self.color, &self.metallic, &self.roughness, &self.emission]
+            .into_iter()
+            .chain(&self.normal)
+            .filter_map(|p| match p {
+                DecalPaint::Tex(n) => Some(n),
+                DecalPaint::Flat(_) => None,
+            })
+    }
+}
+
+fn decal_layers(
+    slot: &aitna_core::finish::Slot,
+    base_dir: Option<&Path>,
+    sets: &mut MetricSets,
+) -> Vec<DecalLayer> {
+    let mut layers = Vec::with_capacity(slot.decal.len());
+    for d in &slot.decal {
+        let pbr = aitna_core::finish::material_pbr(&d.mat, base_dir);
+        let mut tex = |key: &str| {
+            let v = d.mat.get(key).filter(|v| aitna_core::finish::is_texture(v))?;
+            let label = format!("{}.decal.{key}", slot.name);
+            // `true`: the footprint coordinate is in metres, so a `pitch:` is a true length
+            Some(DecalPaint::Tex(tree_channel(v, &label, base_dir, sets, true, false).node))
+        };
+        let num = |key: &str, dflt: f64| {
+            DecalPaint::Flat([pbr.get(key).and_then(serde_json::Value::as_f64).unwrap_or(dflt); 3])
+        };
+        // a picture has its own path ([`decal_image`]), and it reports its own file
+        let picture = d.tex.as_ref().is_some_and(|t| t.get("image").is_some_and(|i| !i.is_null()));
+        layers.push(DecalLayer {
+            color: (!picture).then(|| tex("base_colour")).flatten().unwrap_or(DecalPaint::Flat(d.color)),
+            metallic: tex("metallic").unwrap_or_else(|| num("metallic", 0.0)),
+            roughness: tex("roughness").unwrap_or_else(|| num("roughness", 0.5)),
+            emission: tex("emission").unwrap_or_else(|| DecalPaint::Flat(glow(&pbr))),
+            normal: tex("normal"),
+        });
+    }
+    layers
+}
+
+/// The light that a material gives, as colour times strength. A trace (`flow:`) gives none.
+fn glow(pbr: &serde_json::Value) -> [f64; 3] {
+    let s = pbr.get("emission_strength").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    let c = pbr.get("emission_color").and_then(serde_json::Value::as_array);
+    let at = |k: usize| c.and_then(|c| c.get(k)?.as_f64()).unwrap_or(0.0) * s;
+    [at(0), at(1), at(2)]
+}
+
+/// The textures that a decal adds to its slot beside the colour, as texture indices.
+#[derive(Default)]
+struct DecalMaps {
+    mr: Option<usize>,
+    normal: Option<usize>,
+    /// The texture, and the strength that multiplies it.
+    emission: Option<(usize, f64)>,
+}
+
+/// Composite the channels of the decals over those of the host. A channel that is one value
+/// on the host and on each decal needs no raster. The host gives one value for each channel:
+/// a host with a texture on `metallic:` or `roughness:` keeps it, and the decal then shows
+/// that texture too (TECH_DEBT).
+fn decal_maps(
+    slot: &aitna_core::finish::Slot,
+    layers: &[DecalLayer],
+    stack: &aitna_core::decal::Stack,
+    size: (u32, u32),
+    alpha: impl Fn(usize, (f64, f64)) -> f64,
+    add: &mut dyn FnMut(Vec<u8>) -> usize,
+) -> DecalMaps {
+    use aitna_core::decal::{color_image, data_image};
+    let same = |p: &DecalPaint, c: [f64; 3]| matches!(p, DecalPaint::Flat(v) if *v == c);
+    let host_tex = |key: &str| slot.tex.iter().any(|(k, _)| k == key);
+    let num = |key: &str, dflt: f64| {
+        slot.pbr.get(key).and_then(serde_json::Value::as_f64).unwrap_or(dflt)
+    };
+    let (metal, rough) = (num("metallic", 0.0), num("roughness", 0.5));
+    let mut maps = DecalMaps::default();
+    let differ = |l: &DecalLayer| !same(&l.metallic, [metal; 3]) || !same(&l.roughness, [rough; 3]);
+    if !host_tex("metallic") && !host_tex("roughness") && layers.iter().any(differ) {
+        let px = stack.bake(size, [0.0, rough, metal], |k, at, part| {
+            let l = &layers[k];
+            ([0.0, l.roughness.scalar(at, part), l.metallic.scalar(at, part)], alpha(k, part))
+        });
+        maps.mr = Some(add(data_image(size, &px).png()));
+    }
+    if !host_tex("normal") && layers.iter().any(|l| l.normal.is_some()) {
+        let img = stack.bake_normal(
+            size,
+            |k, at, part| layers[k].normal.as_ref().map_or(0.0, |n| n.scalar(at, part)),
+            &alpha,
+        );
+        maps.normal = Some(add(img.png()));
+    }
+    let host = glow(&slot.pbr);
+    if slot.flow.is_none() && !host_tex("emission") && layers.iter().any(|l| !same(&l.emission, host)) {
+        let peak = |c: [f64; 3]| c[0].max(c[1]).max(c[2]);
+        let strength = layers.iter().fold(peak(host).max(1.0), |m, l| match &l.emission {
+            DecalPaint::Flat(c) => m.max(peak(*c)),
+            DecalPaint::Tex(_) => m,
+        });
+        let px = stack.bake(size, host.map(|c| c / strength), |k, at, part| {
+            (layers[k].emission.at(at, part).map(|c| c / strength), alpha(k, part))
+        });
+        maps.emission = Some((add(color_image(size, &px).png()), strength));
+    }
+    maps
+}
+
 #[allow(clippy::too_many_arguments)]
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
@@ -2779,6 +2929,7 @@ fn gltf_material(
         }
     }
     let mut tree_records: Vec<(&str, serde_json::Value)> = Vec::new();
+    let mut cover = DecalMaps::default();
     let base_tree = tree_of("base_colour").map(|v| {
         tree_channel(
             v,
@@ -2826,16 +2977,7 @@ fn gltf_material(
                 [f(0), f(1), f(2)]
             })
             .unwrap_or([0.8, 0.8, 0.8]);
-        let patterns: Vec<Option<texbake::TexNode>> = slot
-            .decal
-            .iter()
-            .map(|d| {
-                d.tex
-                    .as_ref()
-                    .and_then(|t| texbake::region_spec_from_def(t, false))
-                    .map(texbake::TexNode::Leaf)
-            })
-            .collect();
+        let layers = decal_layers(slot, base_dir, sets);
         let pictures: Vec<Option<aitna_core::decal::Picture>> = slot
             .decal
             .iter()
@@ -2843,9 +2985,9 @@ fn gltf_material(
             .collect();
         let stack = aitna_core::decal::Stack::new(&slot.decal);
         let detail = || {
-            patterns
+            layers
                 .iter()
-                .flatten()
+                .flat_map(DecalLayer::nodes)
                 .filter_map(|n| tree_px(n, None))
                 .chain(pictures.iter().flatten().map(|p| {
                     let side = p.w.max(p.h).min(texbake::AUTO_MAX_PX);
@@ -2855,14 +2997,14 @@ fn gltf_material(
                 .unwrap_or(texbake::PX)
         };
         let size = texture_size.map_or_else(|| stack.size(detail()), |px| (px, px));
-        // The decal's own texture reads the footprint coordinate that the reference's
-        // `uv_mode="decal"` reads, in metres, so its scale means repeats per metre there.
-        let paint = |k: usize, (x, y): (f64, f64), part: (f64, f64)| match (&pictures[k], &patterns[k]) {
-            (Some(p), _) => p.at(part.0, part.1),
-            (None, Some(node)) => (texbake::sample_node(node, x, y), 1.0),
-            (None, None) => (slot.decal[k].color, 1.0),
+        // The alpha of a picture cuts the whole decal, not its colour alone.
+        let alpha = |k: usize, part: (f64, f64)| pictures[k].as_ref().map_or(1.0, |p| p.at(part.0, part.1).1);
+        let paint = |k: usize, at: (f64, f64), part: (f64, f64)| match &pictures[k] {
+            Some(p) => p.at(part.0, part.1),
+            None => (layers[k].color.at(at, part), 1.0),
         };
         let img = aitna_core::decal::color_image(size, &stack.bake(size, host, paint));
+        cover = decal_maps(slot, &layers, &stack, size, alpha, &mut |png| bank.add_decal(png, bin, views));
         // A decal must NOT tile: the footprint is one place on the host.
         Some((bank.add_decal(img.png(), bin, views), None))
     };
@@ -3075,12 +3217,18 @@ fn gltf_material(
     } else if let Some(t) = base_tex {
         mat["pbrMetallicRoughness"]["baseColorTexture"] = sets.texture_info(t);
     }
-    if let Some((i, scale)) = mr_strip {
+    if let Some(i) = cover.mr {
+        mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = serde_json::json!({ "index": i });
+        mat["pbrMetallicRoughness"]["metallicFactor"] = serde_json::json!(1.0);
+        mat["pbrMetallicRoughness"]["roughnessFactor"] = serde_json::json!(1.0);
+    } else if let Some((i, scale)) = mr_strip {
         mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = sets.strip_info(i, scale);
     } else if let Some(t) = mr_tex {
         mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = sets.texture_info(t);
     }
-    if let Some(normal_def) = has_tex("normal") {
+    if let Some(i) = cover.normal {
+        mat["normalTexture"] = serde_json::json!({ "index": i });
+    } else if let Some(normal_def) = has_tex("normal") {
         let normal_strip = solid.and_then(|b| b.strips.get("normal"));
         let t = if let Some(st) = normal_strip {
             let png = bank.solid_png(
@@ -3246,6 +3394,14 @@ fn gltf_material(
         if let Some(x) = strength.filter(|x| (x - 1.0).abs() > 1e-9) {
             mat["extensions"]["KHR_materials_emissive_strength"] =
                 serde_json::json!({ "emissiveStrength": x });
+        }
+    }
+    if let Some((i, strength)) = cover.emission {
+        mat["emissiveTexture"] = serde_json::json!({ "index": i });
+        mat["emissiveFactor"] = serde_json::json!([1.0, 1.0, 1.0]);
+        if strength > 1.0 {
+            mat["extensions"]["KHR_materials_emissive_strength"] =
+                serde_json::json!({ "emissiveStrength": strength });
         }
     }
     // The semantic record of a composed channel is its tree (plan §8.1).

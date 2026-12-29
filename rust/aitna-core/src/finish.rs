@@ -236,7 +236,7 @@ pub(crate) fn vec3(v: &Value) -> Option<[f64; 3]> {
     Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
 }
 
-pub(crate) fn is_texture(v: &Value) -> bool {
+pub fn is_texture(v: &Value) -> bool {
     v.get("$").and_then(Value::as_str) == Some("TextureDef")
 }
 
@@ -395,7 +395,7 @@ fn channel(v: &Value, base_dir: Option<&Path>, as_color: bool) -> Value {
 
 /// One `MaterialDef` → the PBR record `material_equiv` bakes off the Principled
 /// BSDF the reference builds for it.
-fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
+pub fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
     let em = m.get("emission").cloned().unwrap_or(Value::Null);
     let flow = m.get("flow").cloned().unwrap_or(Value::Null);
     let strength = f64_at(m, "emission_strength", 0.0);

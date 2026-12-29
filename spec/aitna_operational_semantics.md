@@ -1637,10 +1637,11 @@ Its consumers are:
     the triangles of the face do not matter, and a mark can lie across the back of a
     wall. The decal mixes OVER
     the host face's CURRENT material (a prior finish, bare clay, or an earlier
-    decal — stacked decals layer in source order). Where the mask is 0 the base
-    shows through unchanged. Metric host only (flat/cap/cylinder wall); a
-    non-metric/uncharted host paints nothing (`W-FINISH-EMPTY`, mirroring
-    relief's build-time drop). `finish` and a relief are thus **orthogonal
+    decal — stacked decals layer in source order). Where the mask is 1 the
+    decal covers EACH channel of the base: colour, metal, roughness, light and
+    bump. Where the mask is 0 the base shows through unchanged. The host is a flat
+    face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
+    for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
     un-raised path.
 

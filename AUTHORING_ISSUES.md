@@ -6566,10 +6566,17 @@ probe = shape {
 It is `E-CAP` now, as it is for `emboss`. The checker refuses `conical`, `spherical` and `tubular`, and
 the build refuses the other hosts (a part that is a sheet). How a mark lies on such a host is an open question.
 
-## AF-337 — the metal and the normal of a decal are those of its host in the GLB
+## AF-337 — a decal has the metal, the roughness and the light of its host in the GLB
 
 **Kind:** wrong output · Rust exporter
 
-**STATUS — OPEN.** TECH_DEBT, "A decal in the GLB keeps the metal and the roughness of its host". A
-pattern on the HOST has a like limit: the raster of the decal holds the flat colour of the host, so the
-pattern stops at the border of the face that holds the decal.
+**STATUS — DONE 2026-12-29.** Held by `a_decal_has_its_own_metal_light_and_bump` and by the render
+gate (`rp_decal`, `warning_placard`).
+
+The GLB wrote the colour of a decal, and the host gave the other channels. So paint on a steel plate
+looked like dark metal, and a decal with `emission:` gave no light. The export writes a raster for each channel
+that differs. The mean difference from the Blender render went from ΔE00 3.25 to 0.71 for
+`warning_placard`, and from 7.44 to 0.35 for `rp_decal`.
+
+A pattern on the HOST still stops at the face that holds the decal: TECH_DEBT, "A pattern of the host
+stops at a face that holds a decal, in the GLB".

@@ -903,6 +903,50 @@ fn a_decal_shows_its_picture() {
     );
 }
 
+/// A decal covers each channel of its host: the metal, the roughness, the light and the bump.
+/// A channel that is one value on both writes no texture.
+#[test]
+fn a_decal_has_its_own_metal_light_and_bump() {
+    let material = |finish: &str| {
+        let src = finished(finish);
+        let (ok, stderr, file) = export_source("im", &src, &[]);
+        assert!(ok, "{stderr}");
+        let file = file.unwrap();
+        let (doc, bin) = glb_json(&file);
+        let mats = doc["materials"].as_array().unwrap();
+        let m = mats.iter().find(|m| m["pbrMetallicRoughness"]["baseColorTexture"].is_object());
+        let m = m.expect("the decal slot").clone();
+        let middle = |t: &serde_json::Value| {
+            let img = doc["textures"][t["index"].as_u64().unwrap() as usize]["source"].as_u64();
+            let view = doc["images"][img.unwrap() as usize]["bufferView"].as_u64().unwrap() as usize;
+            let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+            let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+            let px = |x: u32, y: u32| {
+                let i = ((y * img.w + x) * 3) as usize;
+                [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]
+            };
+            (px(0, 0), px(img.w / 2, img.h / 2))
+        };
+        let pbr = &m["pbrMetallicRoughness"]["metallicRoughnessTexture"];
+        let read = |t: &serde_json::Value| t.is_object().then(|| middle(t));
+        (read(pbr), read(&m["emissiveTexture"]), read(&m["normalTexture"]), m)
+    };
+    let host = "finish a with: material(metallic: 1, roughness: 0.2)\n  finish tag with: material";
+    let (mr, light, bump, m) = material(&format!(
+        "{host}(metallic: 0, roughness: 0.6, emission: (1, 0, 0), emission_strength: 4, \
+         normal: texture(pattern: checker, scale: 9, colours: [(0, 0, 0), (1, 1, 1)]))"
+    ));
+    // roughness in G and metal in B: the host at the border, the decal in the middle
+    assert_eq!(mr, Some(([0, 51, 255], [0, 153, 0])));
+    assert_eq!(light, Some(([0, 0, 0], [255, 0, 0])));
+    let strength = &m["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"];
+    assert_eq!(strength, 4.0);
+    assert_eq!(bump.expect("a bump").0, [128, 128, 255]);
+    let (mr, light, bump, _) = material(&format!("{host}(metallic: 1, roughness: 0.2)"));
+    assert_eq!((mr, light, bump), (None, None, None));
+}
+
 /// The default raster grows for a fine pattern, up to a limit, and a raster that is too
 /// coarse is a warning. `--texel-size` states the detail as a length.
 #[test]

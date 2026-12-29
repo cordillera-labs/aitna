@@ -5750,6 +5750,9 @@ build, each with its reason:
 - *A host without a flat development is an error of the build,* `E-CAP`, for a decal as for a
   relief. It was a row of the review, and the export painted nothing. The curved hosts wait for a
   ruling. `W-DECAL-DIST-CYL` retired with this, because its case builds.
+- *A decal covers each channel of its host* in the GLB too: metal, roughness, light and bump, and not
+  only the colour. A channel that is one value on both writes no texture, so the file grows only
+  where the materials differ.
 
 ## The direct viewport is the default, and an export is as sharp (RATIFIED by the user, 2026-12-29)
 
