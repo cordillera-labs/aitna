@@ -333,3 +333,8 @@ Work item 3 of the plan, built on this branch with no change of output.
 **What does not go through it:** a lone image. The GLB takes the bytes of the file as they are, and
 the packed roughness resizes them. To sample them again would change the output. `flow:` has its own
 raster.
+
+**A shader form of the same tree** is on `feat/direct-threejs-target` (`aitna-core/src/shader.rs`). That
+branch reports that each kernel has a GLSL ES 3.0 form: 46 cases at 24 points differ by at most 2.6e-4
+in linear RGB. The limit is the float32 coordinate. Above 32768 cells across a part, the slot bakes.
+This is the measurement of that branch, and it was not repeated here.
