@@ -3926,11 +3926,6 @@ has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust wri
 
 ---
 
-**Proposed fix.** Follow the name of a part in `instance_of` and in `combinator_of`. Two
-points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
-Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
-it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
-
 ## AF-112 — a clip closes on its first key, so a conveyor runs backwards
 
 **Kind:** wrong motion in the export, silent · found on the track of the hexapod
