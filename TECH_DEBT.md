@@ -2969,3 +2969,13 @@ The asset bevels the plate first and cuts the window after it.
 **Exit:** find whether the n-gon of the EXACT solver or its triangulation (`loop_triangles`)
 is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
 that step is not the only cause. Compare the area in the mesh gate.
+
+## `--texel-size` is in the Rust exporter only (2026-12-29)
+
+`aitna export glb --texel-size LENGTH` lays out the raster by a texel length
+(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
+default layout only, so `grammar_freeze/texture_equiv.py` grades the default layout only.
+Blender renders the pattern itself and needs no raster, so its picture does not change.
+
+**Exit:** port `layout_texel` and `density_texel` to `bake.py`, and give `texture_equiv.py` a
+texel length, if the Python side gets an export that a user runs.

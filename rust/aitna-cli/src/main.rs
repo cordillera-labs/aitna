@@ -2418,6 +2418,23 @@ fn cmd_export(args: &[String]) -> ExitCode {
         };
         eprintln!("aitna export glb: warning {}: {}{at}", text("code"), text("message"));
     }
+    // The author asked for a texel length. Say so when the largest raster holds a longer one.
+    if let aitna_core::texbake::TexRes::Texel(asked) = texture_size {
+        for row in report["texture_bake"]["atlases"].as_array().into_iter().flatten() {
+            let held = row["density_held"].as_f64().unwrap_or(1.0);
+            if held < 0.99 {
+                eprintln!(
+                    "aitna export glb: warning: material `{}` holds texels of {:.2} mm, not {:.2} mm: \
+                     the raster is at its limit of {} px. Give the large part its own material, or \
+                     ask for a longer texel",
+                    text(row, "material"),
+                    1e3 * asked / held,
+                    1e3 * asked,
+                    aitna_core::texbake::TEXEL_MAX_PX,
+                );
+            }
+        }
+    }
     if !failed.is_empty() {
         let bar = "!".repeat(72);
         eprintln!("{bar}\nWARNING: this file is NOT complete. {} image(s) did not load:", failed.len());

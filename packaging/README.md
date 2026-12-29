@@ -42,13 +42,22 @@ Full native filesystem `import` resolution remains a separate improvement.
 
 ### Texture resolution and material export
 
-`--texture-size` accepts `auto` (default), `256`, `512`, `1024`, or
-`2048`. This controls **procedural raster baking**, not the geometry or PNG
+`--texture-size` accepts `auto` (default), `256`, `512`, `1024`, `2048`, or
+`4096`. This controls **procedural raster baking**, not the geometry or PNG
 render output resolution. `auto` chooses a bounded power-of-two size from each
 pattern's effective repeat frequency (`scale:` or `pitch:`), 256–1024 pixels.
 Use 2048 for close-up material studies; it increases CPU work and GLB size.
-High-resolution baked rasters use one sample per output pixel; lower-resolution
-ones retain 2×2 supersampling for thin pattern edges.
+A repeated tile of 1024 pixels or more uses one sample per output pixel, and a
+smaller one uses 2×2. A raster on the unwrap of a part uses 2×2 at each size.
+
+`--texel-size LENGTH`, for example `--texel-size 0.2mm`, states the detail as a
+length instead. The raster then follows the size of the part, up to 4096 pixels.
+A `wave` varies along X only, so a brushed grain gets fine texels on that axis and
+coarse ones on the other. A `wave`, `noise` or `checker` leaf that is finer than
+half a texel bakes as its mean, because its samples would make a false pattern.
+When the limit of the raster makes the texels longer than the length, the export
+says so with the length that it holds. Use one of the two options. The time and
+the size of the file increase with the detail.
 
 Image-backed `base_colour` textures keep their original PNG/JPEG image bytes.
 Image-backed and procedural `roughness`/`metallic` textures are combined into
