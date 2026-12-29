@@ -771,7 +771,8 @@ mod tests {
         assert!(ids.contains(&prov_id(&u)));
         assert!(ids.contains(&prov_id(&a)));
         assert!(ids.contains(&prov_id(&c)));
-        assert_eq!(ids.len(), 3);
+        // the id of the node, and one for the faces that a bevel or a round makes on it
+        assert_eq!(ids.len(), 3 * (1 + MADE_BY.len()));
     }
 
     #[test]

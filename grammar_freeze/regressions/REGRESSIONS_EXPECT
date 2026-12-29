@@ -31,6 +31,6 @@ s_namedargs | py=E-NAME | rust=E-NAME
 s_naming | py= | rust=
 s_smooth | py= | rust=
 s_sqrt | py= | rust=
-spin_desugar | py=W-ANIM-PERIOD | rust=W-ANIM-PERIOD
+spin_desugar | py=W-ANIM-PERIOD,W-SEAT-TURN | rust=W-ANIM-PERIOD,W-SEAT-TURN
 travel_bare_dof | py= | rust=
 where_nonbool_predicate | py=E-CONSTR | rust=E-CONSTR
