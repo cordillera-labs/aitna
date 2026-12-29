@@ -84,6 +84,33 @@ Ruled by Alex (DECISIONS, "The standard library ships finished materials"). It j
 5. **The format.** Core glTF reads PNG and JPEG. Check from the documents of Unity, Godot and
    three.js how each reads KTX2 and WebP, before a choice.
 
+### Why a procedural material looks low in resolution, measured on 2026-12-29
+
+Alex reports this from other tools too. `Texels per metre` is the root of (texels × UV area / world
+area) over a primitive of the GLB, with the default options:
+
+| Model and channel | Raster | Area | Texel |
+|---|---|---|---|
+| `hazard_bollard`, colour | 1024 | 1.95 m² | 2.1 mm |
+| `hazard_bollard`, roughness | 1024 | 0.64 m² | 1.3 mm |
+| `planetary_gearbox`, normal | 1024 | 0.91 m² | 1.9 mm |
+| `stewart_platform`, normal | 1024 | 1.27 m² | 2.1 mm |
+| `planetary_gearbox`, roughness (one repeated tile) | 128 | 1.65 m² | 0.03 mm |
+
+- **A bake on a unique unwrap spreads one raster over the whole part.** The cap is
+  `AUTO_MAX_PX = 1024`, and `auto_resolution` reads the frequency of the pattern and never the size
+  of the part. So a scratch thinner than 2 mm cannot exist in the first three models.
+- **At 1024 and more the supersampling is off** (`bake_with`, `ss = 1`), so fine detail aliases.
+- **A repeated tile has detail but shows its repeat,** and it cannot carry wear at an edge.
+
+**Proposed.** (1) Let the author state the detail as a length, and choose the raster from the size of
+the part. (2) Split a material by scale: a fine repeated tile for the normal and the roughness, and a
+unique raster for the slow changes of colour and wear. Core glTF gives each texture its own UV set,
+so this needs no extension. One channel cannot hold both layers, and that is the hard part of the
+design. (3) Give a library material detail at each scale, from the shape of a stain to the grain.
+(4) Filter the pattern itself to the size of the texel, and do not only add samples.
+(5) Report the texel size of each part in the export, and warn when a pattern is finer than it.
+
 ## 2026-12-29 — IDEA for the Variants drawer: the number of designs in a file
 
 Alex proposed this: each model is a generator, so the drawer can say how many designs it holds.
