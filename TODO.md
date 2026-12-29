@@ -73,34 +73,22 @@ lumps.
 4. The user decides from the renders. If the models are not clearly better, or the authors
    use `loft` with equal results, the word stays reserved.
 
-### Step 3 — `deform`, `displace`, `correct` and `trajectory:` on main
+### Step 3 — posed form as one exact function
 
-The user approved these four features for the plan. The syntax is NOT ratified: the user
-approves it before the build, and a blind eval tests it.
+The plan is [agent-plans/2026-12-29-posed-form-denotation.md](agent-plans/2026-12-29-posed-form-denotation.md).
+The user's requirement: a pure and exact denotation, a function of space, pose and time.
+GLB is one target, and a shader is a later one. So `deform … weights(…)` and authored
+morphs from PR #47 do not come to main as syntax; they describe a GLB.
 
-They exist as an experiment on `feat/skinned-deformation-phase1` (PR #47):
+1. The experiment of §6: a tail, a stalk and an elbow, written by hand, with no change to
+   the language. Measure the GLB against the exact form.
+2. The user rules on the open questions of §7. A blind eval finds the words.
+3. Build it. Reuse the skin and morph writer of `feat/skinned-deformation-phase1`
+   (`rust/aitna-core/src/skinning.rs`, `rust/aitna-wasm/src/realize.rs`) as the GLB
+   lowering. `trajectory:` comes over almost as it is.
 
-| Feature | Meaning |
-|---|---|
-| `deform part with: weights(…)` | a skin that follows joints; the GLB gets a `skin` |
-| `displace part with: displacement(…)` | sculpts the rest form |
-| `correct name on: part with: displacement(…) when: activate(…)` | a form that depends on the pose; the GLB gets morph targets |
-| `animate joint loop period: … trajectory: f` | motion from an authored function of time |
-
-- **Port the features; do not merge the branch.** It is 1,042 commits ahead of its base,
-  it conflicts with main in 10 files, and most of its other lines are gait tools, a work
-  log and workflows. Those stay there.
-- **The fields take literals only** (`rust/aitna-core/src/authored_deformation.rs`), so no
-  parameter can reach them. They must take ordinary expressions.
-- **The masks are too long to write.** `quality_fixtures/field_sculpted_arm.aitna` has 14
-  `displace` lines and three `correct` lines of about 200 characters each. Design a field
-  that says "near this point, this wide". Read the two field plans of 2026-11-04 first.
-- **The weights come from the joints by default.** The compiler knows the joints of the
-  chain. The author writes weights only to override them.
-- **Test the skin on a blended body.** The fixtures are swept tubes. After step 1 the
-  blend knows which operand is near a point, which can give the weights.
-- **The known limit:** a tail wave shows no fold. A deep elbow or knee still folds, also
-  with correctives (PR #46). Say so in the reference, and report a fold in the review.
+Step 1 must obey §3 of the plan: a symmetric blend of `n` pieces, and a true distance for
+each primitive. Do not build a fast version of the present order-dependent blend.
 
 ### Step 4 — showcases
 
