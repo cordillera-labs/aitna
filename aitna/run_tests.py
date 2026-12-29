@@ -4562,6 +4562,168 @@ cup = shape {
 }
 """)
 
+# ---- symmetry written by hand (the symmetry plan, slice 0; `symmetry_lints.py`) ----
+IMPROVE["I-CYCLE a list in place of mod(i, 2)"] = ("I-CYCLE", """
+t = shape {
+  part a = linear(count: 6, offset: (0, 0.3, 0)) of { i: index -> cube(0.1) |> rotz(mod(i, 2) * 45°) }
+}
+""")
+IMPROVE["I-CYCLE of three, in a ring"] = ("I-CYCLE", """
+t = shape {
+  part a = ring(count: 6, radius: 1) of { k: index -> cube((0.1, 0.1, 0.1 + 0.05 * mod(k, 3))) }
+}
+""")
+IMPROVE["I-INERT through a mirror of a row"] = ("I-INERT", """
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = mirror(axis: x) of { linear(count: 3, offset: (0, 0.4, 0)) of { flap(lift: gait) } |> move((1, 0, 0)) }
+}
+""")
+IMPROVE["I-INERT an entry of a list"] = ("I-INERT", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = ring(count: 4, radius: 1) of [leg(phase: gait), flap(lift: gait)]
+}
+""")
+IMPROVE["I-INERT a chain of a segment with a free joint"] = ("I-INERT", """
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  part a = chain(count: 4) of { flap() }
+}
+""")
+LINT["W-PHASE-SEAM a wave that does not close on a ring"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = ring(count: 6, radius: 1) of { i: index -> leg(phase: gait + i * 1.6 * tau / 6) }
+}
+""")
+LINT["W-PHASE-SEAM through a let, on a ring of five"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = radial(count: 5, radius: 1) of { i: index ->
+    let p: angle = gait + mod(i, 2) * pi
+    result leg(phase: p) }
+}
+""")
+LINT["W-PHASE-SEAM a quarter turn between two sides"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = mirror(axis: x) of { i: index -> leg(phase: gait + i * 0.25◌) |> move((1, 0, 0)) }
+}
+""")
+LINT["W-PHASE-SEAM the frames of a place"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = place(ring(count: 4, radius: 1) |> rotz(tau / 8)) of { i: index -> leg(phase: i * 1 + gait) }
+}
+""")
+NO_LINT["I-CYCLE a body that reads the index elsewhere has no list"] = ("I-CYCLE", """
+t = shape {
+  part a = linear(count: 6, offset: (0, 0.3, 0)) of { i: index -> cube(0.1 + 0.001 * i) |> rotz(mod(i, 2) * 45°) }
+}
+""")
+NO_LINT["I-CYCLE `map` takes no list"] = ("I-CYCLE", """
+t = shape {
+  part a = map(count: 6) of { i: index -> cube(0.1) |> move((mod(i, 2), 0, 0)) }
+}
+""")
+NO_LINT["I-CYCLE two periods in one body"] = ("I-CYCLE", """
+t = shape {
+  part a = linear(count: 6, offset: (0, 0.3, 0)) of { i: index -> cube(0.1 + 0.01 * mod(i, 3)) |> rotz(mod(i, 2) * 45°) }
+}
+""")
+NO_LINT["I-INERT a row of free joints waits for the engine"] = ("I-INERT", """
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  part a = linear(count: 4, offset: (0, 0.4, 0)) of { flap() }
+}
+""")
+NO_LINT["W-PHASE-SEAM two whole waves close"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = ring(count: 6, radius: 1) of { i: index -> leg(phase: gait - i * 2 * tau / 6) }
+}
+""")
+NO_LINT["W-PHASE-SEAM a half turn between two sides"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = mirror(axis: x) of { i: index -> leg(phase: gait + i * 180°) |> move((1, 0, 0)) }
+}
+""")
+NO_LINT["W-PHASE-SEAM a row has no seam"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = linear(count: 4, offset: (0, 1, 0)) of { i: index -> leg(phase: gait + i * 0.7) }
+}
+""")
+
 NEG["E-REL-OVERRIDE replacing a live joint with dependents is invalid"] = ("E-REL-OVERRIDE", """
 mount = shape {
   part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.4))

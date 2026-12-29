@@ -9,14 +9,6 @@
       "suppressed": false
     },
     {
-      "code": "I-SEAM",
-      "parts": [
-        "head",
-        "legs"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "W-FLOAT",
       "parts": [
         "head"
@@ -29,19 +21,12 @@
         [
           "spine",
           "legs",
-          0.05855626655724565
+          0.0585562665572456
         ]
       ],
       "parts": [
         "legs",
         "spine"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-ZFIGHT",
-      "parts": [
-        "legs"
       ],
       "suppressed": false
     }

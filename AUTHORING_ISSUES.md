@@ -5741,3 +5741,35 @@ The name of the edge comes first when a selector gives one. A later step is a li
 limit from a piece that continues a longer edge.
 
 **Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+---
+
+## AF-290 — `I-ARRAY` calls two layouts equal when only their `of` bodies differ
+
+**Kind:** wrong advice, both checkers · found with the fixtures of slice 0 of the symmetry plan (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Three parts with the same head and arguments and three different bodies get
+"parts a, b, c are structurally identical modulo a transform":
+
+```
+t = shape {
+  part a = mirror(axis: x) of { cube(0.1) |> move((1, 0, 0)) }
+  part b = mirror(axis: x) of { sphere(0.2) |> move((2, 0, 0)) }
+  part c = mirror(axis: x) of { cyl(0.1, 3) |> move((3, 0, 0)) }
+}
+```
+
+The signature that the lint compares (`checker._exact_sig`) does not hold the operand of `of`.
+
+**Proposed fix.** Put the clauses and the blocks of a call into the signature, in both checkers.
+
+---
+
+## AF-291 — `map(count: 4) of [a, b]` checks clean and does not build
+
+**Kind:** the checkers accept what the kernel refuses · found with AF-290 (2026-12-29)
+
+**STATUS — OPEN, untriaged.** `aitna export glb` stops: "`map … of` expects a `{ … }` block or an `[a, b, …]`
+list". The message names the form that the author wrote. Each other layout cycles through the list.
+
+**Proposed fix.** Let `map` cycle through the list as `linear` does, or refuse it in the checkers.

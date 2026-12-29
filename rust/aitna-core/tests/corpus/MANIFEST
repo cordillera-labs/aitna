@@ -132,6 +132,7 @@ eval__programs__deep_sea_observatory.aitna ACCEPT
 eval__programs__desk_drawer_front.aitna ACCEPT
 eval__programs__desk_fan.aitna ACCEPT
 eval__programs__diced_cargo_ingot.aitna ACCEPT
+eval__programs__dihedral_impeller.aitna ACCEPT
 eval__programs__dish_sensor_bowl.aitna ACCEPT
 eval__programs__dish_sensor_bowl_v2.aitna ACCEPT
 eval__programs__dist_mark_probe.aitna ACCEPT
@@ -226,6 +227,7 @@ eval__programs__map_probe.aitna ACCEPT
 eval__programs__marker_bollard.aitna ACCEPT
 eval__programs__mast_platform.aitna ACCEPT
 eval__programs__mathfn_probe.aitna ACCEPT
+eval__programs__millipede_declared.aitna ACCEPT
 eval__programs__millipede_drone.aitna ACCEPT
 eval__programs__mining_crawler.aitna ACCEPT
 eval__programs__mirror_geo_probe.aitna ACCEPT
