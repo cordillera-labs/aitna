@@ -27,6 +27,7 @@
 //! | `I-HIDDEN` | animation | `realize.py::hidden_advisories` |
 //! | `W-OVERLAP` | animation | `render.py::overlap_pairs` + `_overlap_depth` |
 //! | `W-CLASH` | animation | `render.py::clash_advisories` (`review/clash.rs`) |
+//! | `W-LEAN` | animation | `render.py::lean_advisories` (`review/lean.rs`) |
 //! | `W-DETACH` | animation | `render.py::detach_advisories` (`review/detach.rs`) |
 //! | `W-DECAL-DIST-CYL` | all | `render.py::apply_finishes` |
 //! | `W-FINISH-EMPTY` | all | `render.py::apply_finishes` (the miss list) |
@@ -86,6 +87,7 @@ use crate::synthesize::point_tri_dist2;
 mod clash;
 mod coverage;
 mod detach;
+mod lean;
 
 pub use clash::{Clash, ClashSamples};
 pub use coverage::{Motion, NotRun, Reason};
@@ -2930,6 +2932,9 @@ pub fn review(
             Ok(plan) => {
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
                 let swept = clash::sweep(ir, &locals, &plan, tier, ceiling);
+                let (rows, left) = lean::lean(ir, &locals, Some(&plan), &swept.hits, ceiling);
+                advisories.extend(rows.iter().map(lean::advisory));
+                out.not_run.extend(left);
                 advisories.extend(swept.hits.iter().map(|c| clash::advisory(c, tier)));
                 out.clashes = swept.hits;
                 out.not_run.extend(clash::refusal(swept.refused, ceiling));
@@ -3111,6 +3116,26 @@ impl Bvh {
         let mut nodes: Vec<BvhNode> = Vec::new();
         build_node(&boxes, &mut order, 0, tris.len(), &mut nodes);
         Some(Bvh { nodes, order })
+    }
+
+    /// Does the box of any triangle of `self` meet the box `lo..hi`?
+    fn meets(&self, mine: &Island, lo: Vec3, hi: Vec3) -> bool {
+        let mut stack = vec![0usize];
+        while let Some(i) = stack.pop() {
+            let n = &self.nodes[i];
+            if !boxes_touch(n.lo, n.hi, lo, hi, 0.0) {
+                continue;
+            }
+            if n.count == 0 {
+                stack.extend([n.left, n.right]);
+            } else if self.order[n.start..n.start + n.count].iter().any(|&t| {
+                let (a, b) = aabb(&tri_of(mine, t));
+                boxes_touch(a, b, lo, hi, 0.0)
+            }) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Does any triangle of `self` intersect any triangle of `other`?
