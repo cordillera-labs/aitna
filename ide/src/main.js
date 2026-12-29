@@ -1441,6 +1441,22 @@ function exportSource({ skipPreviewWarning = false } = {}) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Why the checker forbids an export, or null. `aitna export glb` refuses a program with an
+// error, and so does the IDE. The code pane can hold an imported file while the scene stays
+// on the design that imports it, so the design itself is checked too.
+async function exportCheckError(source, path, overlays) {
+  if (!lastCheck || !lastCheck.parsed
+      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    return "fix the checker errors first";
+  }
+  if ((scenePath || curPath) === curPath) return null;
+  const r = await coreCheck(source, path, overlays);
+  if (!r.ok) return `checker: ${r.error}`;
+  const bad = r.value.diagnostics.find((d) => d.severity === "error");
+  if (!bad && r.value.parsed) return null;
+  return `${displayName(scenePath)}: ${bad ? `${bad.code} ${bad.msg}` : "it does not parse"}`;
+}
+
 // The "export glb" button: build the current design in the browser realizer
 // at the TARGET CONSUMER PROFILE the visitor picked (`exportTarget`,
 // `#target-select`) and download the bytes. Refuses PLAINLY rather than
@@ -1460,18 +1476,18 @@ async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = 
     pill("pill-build", "glb export refused: a build is already running — wait for it to finish", "err");
     return;
   }
-  if (!lastCheck || !lastCheck.parsed
-      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
-    pill("pill-build", "glb export refused: fix the checker errors first", "err");
+  const source = getSourceForPath(scenePath || curPath);
+  const overlays = getOverlays();
+  const path = corePath(scenePath || curPath);
+  const refused = await exportCheckError(source, path, overlays);
+  if (refused) {
+    pill("pill-build", `glb export refused: ${refused}`.slice(0, 160), "err");
     return;
   }
   if (!asset) {
     pill("pill-build", "glb export refused: no compiled model yet", "err");
     return;
   }
-  const source = getSourceForPath(scenePath || curPath);
-  const overlays = getOverlays();
-  const path = corePath(scenePath || curPath);
   pill("pill-build", "exporting glb…", "busy");
   const r = await wasmRealize(source, path, overlays);
   if (!r || r.failed) {
@@ -6191,6 +6207,12 @@ sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
   openFile,
+  // Show another file in the code pane and keep the scene, as a click on a part of an
+  // imported file does.
+  showInCodePane: (path, source) => {
+    stashCurrentBuffer();
+    return loadEditorBuffer(path, source);
+  },
   recompile,
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
@@ -6255,14 +6277,12 @@ window.__ideTest = {
   async exportGlbBytesTest({ bytes = false, allowPartial = false } = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
-    if (!lastCheck || !lastCheck.parsed
-        || lastCheck.diagnostics.some((d) => d.severity === "error")) {
-      return { ok: false, reason: "fix the checker errors first" };
-    }
-    if (!asset) return { ok: false, reason: "no compiled model yet" };
     const source = getSourceForPath(scenePath || curPath);
     const overlays = getOverlays();
     const path = corePath(scenePath || curPath);
+    const refused = await exportCheckError(source, path, overlays);
+    if (refused) return { ok: false, reason: refused };
+    if (!asset) return { ok: false, reason: "no compiled model yet" };
     const r = await wasmRealize(source, path, overlays);
     if (!r || r.failed) return { ok: false, reason: r?.reason || "the realizer refused this build" };
     const lost = lostParts(r.review);

@@ -44,6 +44,7 @@ SKILL = os.path.dirname(os.path.dirname(HERE))   # repo root (holds aitna/, spec
 if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 
+from aitna.checker import check_file  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.bpy import render as RD                   # noqa: E402
 from aitna import rigmath as _rigmath                # noqa: E402
@@ -224,6 +225,14 @@ def export(path, root_name, anim, nla=False):
 
 def main():
     o = _args()
+    # As `aitna export glb`: a program with an error has no meaning to export.
+    errors = [d for d in check_file(o["file"]).diagnostics if d.severity == "error"]
+    if errors:
+        for d in errors:
+            print(f"{o['file']}:{d.line}:{d.col}: {d.code} {d.msg}", file=sys.stderr)
+        print(f"FAILED: the checker reports {len(errors)} error(s); no file is written",
+              file=sys.stderr)
+        sys.exit(1)
     RD.BASE_DIR = os.path.dirname(os.path.abspath(o["file"]))
     RD.MAIN_SHAPE = os.path.splitext(os.path.basename(o["file"]))[0]
     src = open(o["file"]).read()

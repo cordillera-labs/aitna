@@ -281,13 +281,52 @@ fn a_lost_part_fails_the_export() {
     }
 }
 
-/// A part that the COMPILE drops never becomes a part of the IR. The export names it too.
+/// The checker refuses the program, so the export does too, with each error at its place. An
+/// ignored argument gives a model that is wrong and looks finished. `--allow-partial` is for
+/// a lost part, not for an error. The file that is there already stays.
 #[test]
-fn a_part_that_the_compile_drops_fails_the_export() {
-    let src = std::fs::read_to_string(asset("parts_drawer.aitna")).unwrap();
-    let (ok, stderr, file) = export_source("parts_drawer", &src, &[]);
-    assert!(!ok && file.is_none(), "{stderr}");
-    assert_eq!(stderr.matches("carcass").count(), 1, "one row for the part: {stderr}");
+fn a_program_with_an_error_is_not_exported() {
+    let src = "x = shape {\n  part seats = grid(rows: 4, cols: 4, spacing: (0.5, 0.8)) of \
+               { cube(0.3) }\n  part b = cube(1, bogus: 2)\n}\n";
+    let dir = std::env::temp_dir().join(format!("aitna-errors-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, out) = (dir.join("x.aitna"), dir.join("x.glb"));
+    std::fs::write(&file, src).unwrap();
+    std::fs::write(&out, "an older export").unwrap();
+    for flags in [&[][..], &["--allow-partial"], &["--json"]] {
+        let run = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb"])
+            .arg(&file)
+            .arg("-o")
+            .arg(&out)
+            .args(flags)
+            .output()
+            .expect("launch aitna");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("x.aitna:2:16: E-ARG `grid` has no argument `spacing:`"), "{stderr}");
+        assert!(stderr.contains("x.aitna:3:12: E-ARG"), "{stderr}");
+        assert_eq!(std::fs::read(&out).unwrap(), b"an older export");
+        if flags == ["--json"] {
+            let doc: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+            let at: Vec<_> = doc["errors"].as_array().unwrap().iter()
+                .map(|e| (e["code"].as_str().unwrap(), e["line"].as_u64().unwrap()))
+                .collect();
+            assert_eq!(at, [("E-ARG", 2), ("E-ARG", 3)]);
+        } else {
+            assert!(run.stdout.is_empty());
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A warning does not stop an export.
+#[test]
+fn a_program_with_a_warning_is_exported() {
+    // `desk_fan` has W-ANIM-PERIOD
+    let src = std::fs::read_to_string(asset("desk_fan.aitna")).unwrap();
+    let (ok, stderr, file) = export_source("desk_fan", &src, &[]);
+    assert!(ok && file.is_some(), "{stderr}");
 }
 
 /// `--allow-partial` permits some parts, not none.

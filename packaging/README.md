@@ -18,7 +18,9 @@ the same GLB writer. It does **not** execute WASM, Blender or Node.
     aitna export glb model.aitna --allow-partial -o model.glb
     aitna export glb model.aitna --texture-size 2048 -o model-detail.glb
 
-Output defaults to the source name with a .glb extension. An export that would
+Output defaults to the source name with a .glb extension. The export checks the
+program first: with an `E-` code it prints each error with its line, writes no
+file and returns a nonzero status. An export that would
 lose a part writes no file, returns a nonzero status, and names each lost part
 with its line and the reason. `--allow-partial` writes the other parts, and
 reports each lost one as a warning. A part that denotes `∅`, because a parameter

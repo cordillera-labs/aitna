@@ -5484,6 +5484,18 @@ WHY a law and not only a comparison: the two kernels had the same defect, so no
 comparison of them could find it. `grammar_freeze/generative_laws.py` checks
 `C(X |> M) = M · C(X)` in each kernel by itself.
 
+## A program with an E- code is not exported (RATIFIED by the user, 2026-12-29)
+
+`aitna export glb` runs the checker first. With one or more errors it prints each one as
+`file:line:col: CODE message`, writes no file, leaves an older output file as it is, and
+returns 1. `--json` puts the same rows in `errors`. Warnings do not stop an export, and
+`--allow-partial` does not permit an error: that option is for a lost part. The IDE and the
+Blender exporter (`aitna/bpy/export.py`) refuse in the same way.
+
+WHY: `grid(rows: 4, cols: 4, spacing: (0.5, 0.8))` has no argument `spacing:`. The export
+ignored the word, wrote a wrong model and returned 0. `compile` and `realize` stay without
+the gate: the conformance suites read a wire from programs that the checker refuses.
+
 ## An export that loses a part is an ERROR (RATIFIED by the user, 2026-12-28)
 
 `aitna export glb` writes no file and returns a nonzero status when a part that the source

@@ -369,13 +369,13 @@ _PAINT = "AF-234, the finish region of an instance does not ride its pose"
 for _law in ("POSE, a motion", "INSIDE, a motion"):
     for _op in ("bevel, one direction of edges", "round, one direction of edges",
                 "bevel, the edges around a normal", "bevel, the rim of a face",
-                "bore, then a bevel", "faces, thickened", "sweep along the edges"):
+                "bore, then a bevel", "sweep along the edges"):
         KNOWN[f"{_op}: {_law}", "rust"] = _TURN
     KNOWN[f"front and back of a slab: {_law}", "rust"] = "AF-171, the side is read off the world normal"
 for _op in ("bevel, one direction of edges", "round, one direction of edges",
             "bevel, the edges around a normal", "bevel, the rim of a face", "bevel, all edges",
             "round, all edges", "bore, then a bevel", "bevel of a turned solid", "shell", "offset",
-            "faces, thickened", "map over faces", "section", "sweep along the edges",
+            "one face, thickened", "map over faces", "section", "sweep along the edges",
             "front and back of a slab"):
     KNOWN[f"{_op}: POSE, a scale", "rust"] = _LENGTH
 for _op, _laws in (("a flat face", ("a motion", "a scale")), ("a cylinder wall", ("a motion",)),

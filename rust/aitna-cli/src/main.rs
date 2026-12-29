@@ -2026,6 +2026,34 @@ fn cmd_parse(args: &[String]) -> ExitCode {
 ///
 /// The host-target aitna-wasm rlib contains the exporter. The CLI does not
 /// launch Blender, Node, a web browser, or a wasm runtime.
+/// The diagnostics that make a program invalid (`sem::severity` is "error"), each once, in
+/// the order of the source. Empty for a text that does not parse.
+fn check_errors(src: &str, path: &str) -> Vec<serde_json::Value> {
+    let Ok(prog) = aitna_core::parse(src) else { return Vec::new() };
+    let base_dir = Path::new(path).parent().unwrap_or_else(|| Path::new("."));
+    let li = LineIndex::new(src);
+    let shape = aitna_core::checker::check(&prog);
+    let sem = aitna_core::sem::check_in_with_styles_src(
+        &prog,
+        base_dir,
+        aitna_core::modules::Resolver::default(),
+        &[],
+        Some(src),
+    );
+    let mut rows: Vec<(u32, &str, String)> =
+        shape.iter().map(|d| (d.span.start, d.code.label(), d.msg.clone())).collect();
+    rows.extend(sem.iter().map(|d| (d.span.start, d.code, d.msg.clone())));
+    rows.retain(|(_, code, _)| aitna_core::sem::severity(code) == "error");
+    rows.sort();
+    rows.dedup();
+    rows.into_iter()
+        .map(|(at, code, msg)| {
+            let (line, col) = li.line_col(at);
+            serde_json::json!({ "code": code, "msg": msg, "line": line, "col": col })
+        })
+        .collect()
+}
+
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
         eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--allow-partial] [--json] [--timings[=PATH]]");
@@ -2127,6 +2155,27 @@ fn cmd_export(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // A program that the checker refuses has no meaning to export: a name that it does not
+    // know is an ignored argument, and the model is then wrong. A text that does not parse
+    // goes on, and the build reports it.
+    let errors = check_errors(&text, source);
+    if !errors.is_empty() {
+        for e in &errors {
+            eprintln!(
+                "{source}:{}:{}: {} {}",
+                e["line"], e["col"], e["code"].as_str().unwrap_or("?"), e["msg"].as_str().unwrap_or("")
+            );
+        }
+        eprintln!(
+            "aitna export glb: the checker reports {} error{}; no file is written",
+            errors.len(),
+            if errors.len() == 1 { "" } else { "s" }
+        );
+        if json {
+            println!("{}", serde_json::json!({ "errors": errors }));
+        }
+        return ExitCode::FAILURE;
+    }
     let clips_json = (!clips.is_empty()).then(|| serde_json::Value::Array(clips).to_string());
     // With `--timings=PATH`, `PATH.reached` lists each stage when it first
     // starts, so a build that is killed at a time limit still says how far it
