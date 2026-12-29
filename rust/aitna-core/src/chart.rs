@@ -1092,86 +1092,10 @@ fn lerp_dir(a: V3, b: V3, f: f64) -> V3 {
     ]
 }
 
-/// `_rotate` (`chart.py:835`): Rodrigues rotation of `vec` about unit `axis` by
-/// `ang`. `cos`/`sin` are already 0-ULP. The add/mul order mirrors the reference.
-fn rotate(vec: V3, axis: V3, ang: f64) -> V3 {
-    let (c, s) = (libm::cos(ang), libm::sin(ang));
-    add(
-        add(mul(vec, c), mul(cross(axis, vec), s)),
-        mul(axis, dot(axis, vec) * (1.0 - c)),
-    )
-}
-
-/// `_section_frames` (`chart.py:803`): parallel-transport frames `(origin, chord
-/// +X, up +Y)` along a rail — a twin of the realizer's, so a ribbon/tube chart
-/// sits on the realized mesh. `_len(axis)` + `atan2` + Rodrigues (naive sqrt for
-/// the axis length; `atan2` is 0-ULP).
-///
-/// On a CLOSED rail (the last point repeats the first) the tangents wrap, and the
-/// twist that a loop out of one plane collects is spread along the rail by arc
-/// length, as the realizer does. The last frame is then the first frame.
-fn section_frames(pts: &[V3]) -> Vec<(V3, V3, V3)> {
-    let closed = closed_loop3(pts);
-    let pts = if closed { &pts[..pts.len() - 1] } else { pts };
-    let n = pts.len();
-    let tg: Vec<V3> = (0..n)
-        .map(|i| {
-            let d = if closed {
-                sub(pts[(i + 1) % n], pts[(i + n - 1) % n])
-            } else if i == 0 {
-                sub(pts[1], pts[0])
-            } else if i == n - 1 {
-                sub(pts[n - 1], pts[n - 2])
-            } else {
-                sub(pts[i + 1], pts[i - 1])
-            };
-            norm(d)
-        })
-        .collect();
-    let t0 = tg[0];
-    let ref_ = if t0[2].abs() < 0.9 {
-        [0.0, 0.0, 1.0]
-    } else {
-        [1.0, 0.0, 0.0]
-    };
-    let mut u = norm(cross(ref_, t0));
-    let mut v = norm(cross(t0, u));
-    let mut out = vec![(pts[0], u, v)];
-    for i in 1..n {
-        let (tp, tc) = (tg[i - 1], tg[i]);
-        let axis = cross(tp, tc);
-        if length(axis) > 1e-9 {
-            let ang = libm::atan2(length(axis), dot(tp, tc));
-            let na = norm(axis);
-            u = rotate(u, na, ang);
-            v = rotate(v, na, ang);
-        }
-        out.push((pts[i], u, v));
-    }
-    if !closed {
-        return out;
-    }
-    let mut u_end = out[n - 1].1;
-    let axis = cross(tg[n - 1], t0);
-    if length(axis) > 1e-9 {
-        let ang = libm::atan2(length(axis), dot(tg[n - 1], t0));
-        u_end = rotate(u_end, norm(axis), ang);
-    }
-    let drift = libm::atan2(dot(cross(u_end, out[0].1), t0), dot(u_end, out[0].1));
-    if drift.abs() >= 1e-9 {
-        let seg: Vec<f64> = (0..n).map(|i| dist3(pts[(i + 1) % n], pts[i])).collect();
-        let s = neumaier_sum(seg.iter().copied());
-        let total = if s == 0.0 { 1.0 } else { s };
-        let mut acc = 0.0;
-        for i in 0..n {
-            let roll = drift * (acc / total);
-            let (p, ui, vi) = out[i];
-            out[i] = (p, rotate(ui, tg[i], roll), rotate(vi, tg[i], roll));
-            acc += seg[i];
-        }
-    }
-    out.push(out[0]);
-    out
+/// The frames of a sweep along `rail`, at each point of `pts`: those of the realizer.
+pub(crate) fn rail_frames(rail: Option<&Geo>, pts: &[V3]) -> Vec<(V3, V3, V3)> {
+    let start = curve::path_sample_at(rail.and_then(geo_path_pieces), 0.0).map(|s| s.1);
+    crate::frame_law::rail_frames(pts, start)
 }
 
 /// Arc-length walk of a ribbon rail: `at_u` (`chart.py:661`) → (point, chord, tangent).
@@ -1217,7 +1141,7 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Char
     if let Some(tube) = sweep_tube_chart(profile, rail, facing) {
         return tube;
     }
-    let frames = section_frames(&pts);
+    let frames = rail_frames(rail, &pts);
     let seglen: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
     // `total` is the WALK total — `at_u` steps this, sampled, deliberately.
     let total = {
@@ -1363,7 +1287,7 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
     let cx = neumaier_sum(sec2d.iter().map(|p| p[0])) / (n as f64);
     let cy = neumaier_sum(sec2d.iter().map(|p| p[1])) / (n as f64);
 
-    let frames = section_frames(&rail_pts);
+    let frames = rail_frames(rail, &rail_pts);
     // `seglen`/`total` are the WALK totals — `rail_at` steps this, sampled.
     let seglen: Vec<f64> = rail_pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
     let total = {
@@ -2378,32 +2302,6 @@ mod piece_coherence {
                 Piece::Cubic { .. } => "Cubic",
             })
             .collect()
-    }
-
-    /// The chart of a tube uses the frames of its wall, on an open rail and round the
-    /// seam of a closed one. The tilted loop is not in one plane, so its wall turns (AF-177).
-    #[test]
-    fn a_tube_chart_has_the_frames_of_the_wall() {
-        use crate::vecnorm::dist3;
-        let points = "(0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0), (0.05, -0.5, -0.15)";
-        for (rail, closed) in [
-            ("circle(1)".to_string(), true),
-            (format!("catmull([(0.6, 0, 0.1), {points}, (0.6, 0, 0.1)])"), true),
-            (format!("catmull([(0.6, 0, 0.1), {points}])"), false),
-        ] {
-            let (pts, _) = parts(&path(&rail));
-            let ring = if closed { &pts[..pts.len() - 1] } else { &pts[..] };
-            let mut wall = crate::realize::section_frames(ring, closed);
-            if closed {
-                wall.push(wall[0]);
-            }
-            let chart = super::section_frames(&pts);
-            assert_eq!(chart.len(), wall.len());
-            for (i, (c, w)) in chart.iter().zip(&wall).enumerate() {
-                let off = dist3(c.1, w.1).max(dist3(c.2, w.2));
-                assert!(off < 1e-9, "{rail}: frame {i}");
-            }
-        }
     }
 
     /// The frame `(point, section x, section y)` of a tube along the EXACT closed

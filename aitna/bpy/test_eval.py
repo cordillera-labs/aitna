@@ -2580,10 +2580,9 @@ t = shape {
        lin(plain) == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
        and pos(plain) == (0.0, 0.0, 0.1), f"{lin(plain)} @ {pos(plain)}")
 
-    # by:<axis> — the +Z axis coerces via _make_frame(pivot, dir): with |n_z|>0.9
-    # the ref is +X, giving right=(0,-1,0), up=(1,0,0) — the historical co-align
-    # seat is a +90° yaw with the pivot (the segment MIDPOINT, z=0.05) dropped on
-    # the face point. Pinned bytes: this must NOT change when the Frame mate lands.
+    # by:<axis> — the +Z axis coerces via _make_frame(pivot, dir) to the identity
+    # basis (`frame_law.axes`): the co-align seat has no yaw, and the pivot (the segment
+    # MIDPOINT, z=0.05) drops on the face point.
     hnd = seat("""
 t = shape {
   part tbl = cube((1, 1, 0.2))
@@ -2591,8 +2590,8 @@ t = shape {
   attach blk to:((planar(normal: (0, 0, 1)) on tbl) @ (0.5, 0.5)) by:axis(segment((0, 0, 0), (0, 0, 0.1)))
 }
 """)
-    ok("by:<axis>: coerced handle keeps the historical co-align seat (no mate)",
-       lin(hnd) == [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    ok("by:<axis>: a coerced handle seats with no yaw (no mate)",
+       lin(hnd) == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
        and pos(hnd) == (0.0, 0.0, 0.05), f"{lin(hnd)} @ {pos(hnd)}")
 
 
@@ -6951,9 +6950,9 @@ saddle = shape {
   part pipe = sweep(disc(0.3)) along catmull([(0,0,0), (0,0,0.5), (0,0,1)])
   part pad = plate()
   attach pad to:(tubular on pipe) at:(0.5, 0.5) by:sole
-""")[1]
-    ok("a NON-tier-1 host (a swept tube) falls back to §E, silently", x == 0.32,
-       f"y={x!r}")
+""")[0]
+    ok("a NON-tier-1 host (a swept tube) falls back to §E, silently", x == -0.32,
+       f"x={x!r}")
 
     p = seat("""
   part barrel = cyl(0.5, 2.0)

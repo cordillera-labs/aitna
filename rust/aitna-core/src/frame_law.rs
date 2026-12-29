@@ -1,0 +1,197 @@
+//! The frame of a direction, and the frames along a rail (op-sem §3.8), the twin of
+//! `aitna/frame_law.py`.
+//!
+//! One law for the section of a `sweep`, for `rail @ s`, and for a `frame(normal: …)` with no
+//! `up:`. [`axes`] gives the X and the Y of the frame whose Z is the unit direction `t`. A rail reads
+//! it ONE time, at its start; [`rail_frames`] then carries the frame along by the smallest turns.
+
+type V3 = [f64; 3];
+
+/// From this `|t.z|` on, a direction is steep: 25.8° from vertical, between 22.5° and 30°.
+pub const STEEP: f64 = 0.9;
+
+fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn len(a: V3) -> f64 {
+    dot(a, a).sqrt()
+}
+
+fn unit(a: V3) -> V3 {
+    let n = len(a);
+    if n > 1e-12 {
+        a.map(|c| c / n)
+    } else {
+        [0.0, 0.0, 1.0]
+    }
+}
+
+/// On a steep direction the frame is the shortest rotation from vertical, so it keeps the plan as
+/// the author drew it. On a flatter one X is level and Y points up.
+pub fn axes(t: V3) -> (V3, V3) {
+    let [a, b, c] = t;
+    if c.abs() >= STEEP {
+        let s = if c < 0.0 { -1.0 } else { 1.0 };
+        let k = 1.0 + c.abs();
+        let ab = a * b / k;
+        // `0.0 - q` and not `-q`: a zero has the sign +
+        return (
+            [1.0 - a * a / k, 0.0 - ab, 0.0 - s * a],
+            [0.0 - s * ab, s * (1.0 - b * b / k), 0.0 - b],
+        );
+    }
+    let n = (a * a + b * b).sqrt();
+    let n = if n == 0.0 { 1.0 } else { n }; // a normal of length 0 has no frame
+    let (x, y) = (-b / n, a / n);
+    ([x, y, 0.0], [-c * y, c * x, a * y - b * x])
+}
+
+/// `vec` turned about the unit `axis` (Rodrigues).
+fn rotate(vec: V3, axis: V3, ang: f64) -> V3 {
+    let (c, s) = (libm::cos(ang), libm::sin(ang));
+    let (k, d) = (cross(axis, vec), dot(axis, vec) * (1.0 - c));
+    std::array::from_fn(|i| vec[i] * c + k[i] * s + axis[i] * d)
+}
+
+/// `(x, y)` after the smallest turn that takes the direction `t0` to `t1`.
+fn turn((x, y): (V3, V3), t0: V3, t1: V3) -> (V3, V3) {
+    let axis = cross(t0, t1);
+    let n = len(axis);
+    if n <= 1e-9 {
+        return (x, y);
+    }
+    let (axis, ang) = (unit(axis), libm::atan2(n, dot(t0, t1)));
+    (rotate(x, axis, ang), rotate(y, axis, ang))
+}
+
+pub fn is_loop(pts: &[V3]) -> bool {
+    pts.len() > 2 && crate::vecnorm::dist3(pts[0], pts[pts.len() - 1]) < 1e-6
+}
+
+/// The direction at each point by the central difference. A closed rail, given without its
+/// repeated point, wraps.
+fn tangents(pts: &[V3], closed: bool) -> Vec<V3> {
+    let n = pts.len();
+    (0..n)
+        .map(|i| {
+            unit(if closed {
+                sub(pts[(i + 1) % n], pts[(i + n - 1) % n])
+            } else {
+                sub(pts[(i + 1).min(n - 1)], pts[i.saturating_sub(1)])
+            })
+        })
+        .collect()
+}
+
+/// The frame `(P, X, Y)` at each point of the polyline `pts`. `start` is the exact direction of an
+/// OPEN rail at its start; the first chord stands in for it. On a CLOSED rail (the last point
+/// repeats the first) the turn that is left after one round is spread by arc length, and the last
+/// frame is the first one.
+pub fn rail_frames(pts: &[V3], start: Option<V3>) -> Vec<(V3, V3, V3)> {
+    let closed = is_loop(pts);
+    let pts = if closed { &pts[..pts.len() - 1] } else { pts };
+    let tg = tangents(pts, closed);
+    let mut f = match start {
+        Some(t) if !closed && len(cross(t, tg[0])) > 1e-9 => turn(axes(t), t, tg[0]),
+        _ => axes(tg[0]),
+    };
+    let mut out = vec![(pts[0], f.0, f.1)];
+    for i in 1..pts.len() {
+        f = turn(f, tg[i - 1], tg[i]);
+        out.push((pts[i], f.0, f.1));
+    }
+    if !closed {
+        return out;
+    }
+    let (n, u0) = (pts.len(), out[0].1);
+    let end = turn(f, tg[n - 1], tg[0]).0;
+    let drift = libm::atan2(dot(cross(end, u0), tg[0]), dot(end, u0));
+    if drift.abs() >= 1e-9 {
+        let seg: Vec<f64> =
+            (0..n).map(|i| crate::vecnorm::dist3(pts[(i + 1) % n], pts[i])).collect();
+        let total = Some(seg.iter().sum::<f64>()).filter(|s| *s != 0.0).unwrap_or(1.0);
+        let mut acc = 0.0;
+        for (i, f) in out.iter_mut().enumerate() {
+            let roll = drift * (acc / total);
+            *f = (f.0, rotate(f.1, tg[i], roll), rotate(f.2, tg[i], roll));
+            acc += seg[i];
+        }
+    }
+    out.push(out[0]);
+    out
+}
+
+/// The `(X, Y)` that `frames` carries to the fraction `s` of the length of `pts`, where the rail
+/// has the direction `t`.
+pub fn frame_at(pts: &[V3], frames: &[(V3, V3, V3)], s: f64, t: V3) -> (V3, V3) {
+    let seg: Vec<f64> = pts.windows(2).map(|w| crate::vecnorm::dist3(w[0], w[1])).collect();
+    let (mut left, mut i) = (s * seg.iter().sum::<f64>(), 0);
+    while i < seg.len() - 1 && left > seg[i] {
+        left -= seg[i];
+        i += 1;
+    }
+    let f = if seg[i] > 1e-12 { (left / seg[i]).clamp(0.0, 1.0) } else { 0.0 };
+    let (p, q) = (frames[i].1, frames[i + 1].1);
+    let x: V3 = std::array::from_fn(|c| p[c] + (q[c] - p[c]) * f);
+    let x = posed(x, t);
+    (x, cross(t, x))
+}
+
+/// The unit part of `x` normal to the direction `t`.
+pub fn posed(x: V3, t: V3) -> V3 {
+    let d = dot(x, t);
+    unit(std::array::from_fn(|c| x[c] - t[c] * d))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn angle(a: V3, b: V3) -> f64 {
+        libm::atan2(len(cross(a, b)), dot(a, b)).to_degrees()
+    }
+
+    #[test]
+    fn the_frame_of_a_direction_keeps_the_plan_and_the_up() {
+        assert_eq!(axes([0.0, 0.0, 1.0]), ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]));
+        assert_eq!(axes([0.0, 0.0, -1.0]), ([1.0, 0.0, 0.0], [0.0, -1.0, 0.0]));
+        assert_eq!(axes([1.0, 0.0, 0.0]), ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]));
+        for i in 0..2000 {
+            let (h, p) = (i as f64 * 0.7, i as f64 * std::f64::consts::PI / 2000.0);
+            let t = [p.sin() * h.cos(), p.sin() * h.sin(), p.cos()];
+            let (x, y) = axes(t);
+            assert!((len(x) - 1.0).abs() < 1e-12 && (len(y) - 1.0).abs() < 1e-12, "{t:?}");
+            assert!(len(sub(cross(x, y), t)) < 1e-12, "{t:?}: right-handed");
+            if t[2].abs() < STEEP {
+                assert!(x[2] == 0.0 && y[2] > 0.0, "{t:?}: X is level and Y is up");
+            } else {
+                assert!(angle(x, [1.0, 0.0, 0.0]) < 26.0, "{t:?}: X stays near X");
+            }
+        }
+    }
+
+    /// AF-212: an arch turns by equal steps, with no jump where it becomes steep.
+    #[test]
+    fn an_arch_carries_its_frame() {
+        let on = |a: f64| [0.5 * a.cos(), 0.0, 0.5 * a.sin()];
+        let pts: Vec<V3> = (0..=180).map(|i| on((i as f64).to_radians())).collect();
+        let frames = rail_frames(&pts, Some([0.0, 0.0, 1.0]));
+        let at = |k: usize| {
+            let a = (15.0 * k as f64).to_radians();
+            frame_at(&pts, &frames, k as f64 / 12.0, [-a.sin(), 0.0, a.cos()]).0
+        };
+        assert!(angle(at(0), [1.0, 0.0, 0.0]) < 1e-9);
+        for k in 0..12 {
+            assert!((angle(at(k), at(k + 1)) - 15.0).abs() < 1e-6, "step {k}");
+        }
+    }
+}

@@ -4273,19 +4273,17 @@ fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 /// `evaluator.py::_make_frame`: orthonormal basis from origin + normal (+ up).
 fn make_frame(origin: [f64; 3], normal: [f64; 3], up: Option<[f64; 3]>) -> Result<AnchorGeom, String> {
     let n = norm3(normal);
-    let reference = up.unwrap_or(if n[2].abs() < 0.9 {
-        [0.0, 0.0, 1.0]
-    } else {
-        [1.0, 0.0, 0.0]
-    });
-    let c = cross3(reference, n);
-    if up.is_some() && c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
-        return Err(
-            "frame `up:` is parallel to `normal:` — the in-plane basis is degenerate".into(),
-        );
-    }
-    let right = norm3(c);
-    let u = cross3(n, right);
+    let (right, u) = match up {
+        None => crate::frame_law::axes(n),
+        Some(up) => {
+            let c = cross3(up, n);
+            if c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
+                return Err("frame `up:` is parallel to `normal:` — the in-plane basis is degenerate".into());
+            }
+            let right = norm3(c);
+            (right, cross3(n, right)) // completes the right-handed basis
+        }
+    };
     Ok(AnchorGeom::Frame {
         origin,
         normal: n,

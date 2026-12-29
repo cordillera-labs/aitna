@@ -1335,6 +1335,28 @@ fn unit3x(v: &[Exact; 3]) -> Option<[Exact; 3]> {
     Some([v[0].div(&l).ok()?, v[1].div(&l).ok()?, v[2].div(&l).ok()?])
 }
 
+/// `frame_law::axes` of an exact unit direction, or `None` when a step leaves the first scope.
+/// The test of the steep part reads the lowering.
+fn frame_axes_x(t: &[Exact; 3]) -> Option<([Exact; 3], [Exact; 3])> {
+    let zero = Exact::zero();
+    if t[2].lower().abs() < crate::frame_law::STEEP {
+        let right = unit3x(&cross3x(&[zero.clone(), zero, Exact::one()], t)?)?;
+        let u = cross3x(t, &right)?;
+        return Some((right, u));
+    }
+    let down = t[2].sign() < 0;
+    let turn = |e: Exact| if down { e.neg() } else { e };
+    let [a, b, _] = t;
+    let steep = || -> Result<_, Inexact> {
+        let k = Exact::one().add(&turn(t[2].clone()))?;
+        let ab = a.mul(b)?.div(&k)?;
+        let x = [Exact::one().sub(&a.mul(a)?.div(&k)?)?, ab.neg(), turn(a.neg())];
+        let y = [turn(ab.neg()), turn(Exact::one().sub(&b.mul(b)?.div(&k)?)?), b.neg()];
+        Ok((x, y))
+    };
+    steep().ok()
+}
+
 /// The EXACT frame of `_make_frame` (`exactnum.py::make_frame_x`, the
 /// normative steps), `Ok(None)` when an input or a step leaves the first
 /// scope, `Err` when `up` is parallel to `normal`.
@@ -1352,19 +1374,15 @@ pub fn make_frame_x(
         None => None,
     };
     let Some(n) = unit3x(&nv) else { return Ok(None) };
-    let reference = match &uv {
-        Some(u) => u.clone(),
-        None if n[2].lower().abs() < 0.9 => [Exact::zero(), Exact::zero(), Exact::one()],
-        None => [Exact::one(), Exact::zero(), Exact::zero()],
+    let Some(up) = uv else {
+        return Ok(frame_axes_x(&n).map(|(right, u)| [o, n, u, right]));
     };
-    let Some(c) = cross3x(&reference, &n) else { return Ok(None) };
-    if uv.is_some() {
-        let a = |e: &Exact| if e.sign() < 0 { e.neg() } else { e.clone() };
-        let s = a(&c[0]).add(&a(&c[1])).and_then(|s| s.add(&a(&c[2])));
-        let Ok(s) = s else { return Ok(None) };
-        if s.lower() < 1e-9 {
-            return Err(FrameParallel);
-        }
+    let Some(c) = cross3x(&up, &n) else { return Ok(None) };
+    let a = |e: &Exact| if e.sign() < 0 { e.neg() } else { e.clone() };
+    let s = a(&c[0]).add(&a(&c[1])).and_then(|s| s.add(&a(&c[2])));
+    let Ok(s) = s else { return Ok(None) };
+    if s.lower() < 1e-9 {
+        return Err(FrameParallel);
     }
     let Some(right) = unit3x(&c) else { return Ok(None) };
     let Some(u) = cross3x(&n, &right) else { return Ok(None) };

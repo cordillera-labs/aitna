@@ -2121,7 +2121,7 @@ impl<'a> Env<'a> {
                             if let Some((p, tan)) =
                                 exact.or_else(|| crate::pathmath::sample_polyline(&pts, t.f()))
                             {
-                                return Ok(make_frame_val(p, tan));
+                                return Ok(rail_frame(g, &pts, t.f(), p, tan));
                             }
                         }
                     }
@@ -2689,6 +2689,7 @@ impl<'a> Env<'a> {
         &mut self,
         named: &[(String, Expr)],
         p: [f64; 3],
+        rail: &Geo,
         pts: &[[f64; 3]],
     ) -> Result<Val, String> {
         let fr = sweep_law::fractions(pts);
@@ -2697,7 +2698,7 @@ impl<'a> Env<'a> {
             law = vec![[0.0, 1.0, 1.0, 0.0], [1.0, 1.0, 1.0, 0.0]];
         }
         let rows = sweep_law::merge(&law, &fr);
-        let poses = sweep_law::poses(&rows, &fr, &crate::realize::rail_frames(pts));
+        let poses = sweep_law::poses(&rows, &fr, &chart::rail_frames(Some(rail), pts));
         let ctrl: Vec<[f64; 3]> = rows
             .iter()
             .zip(&poses)
@@ -2821,7 +2822,7 @@ impl<'a> Env<'a> {
                     };
                     let on = chart::geo_path_pts(&rail).unwrap_or_default();
                     if let Val::Vec(_) | Val::Frame { .. } = &profile {
-                        return self.sweep_point(named, profile.v3()?, &on);
+                        return self.sweep_point(named, profile.v3()?, &rail, &on);
                     }
                     let mut law = self.sweep_law(named, &on, sweep_law::TURN, false)?;
                     if sweep_law::is_plain(&law) {
@@ -6733,6 +6734,30 @@ fn make_frame_val(origin: [f64; 3], normal: [f64; 3]) -> Val {
     make_frame_val_up(origin, normal, None).expect("default reference axis is never degenerate")
 }
 
+/// `rail @ s`: the frame that a section swept along the rail has at `s`, with the tangent as its Z.
+/// A swept solid that was posed carries the frame of its own rail with it
+/// (`evaluator.py::_rail_frame`).
+fn rail_frame(base: &Geo, pts: &[[f64; 3]], s: f64, origin: [f64; 3], normal: [f64; 3]) -> Val {
+    let (body, mat) = chart::peel_xf(base);
+    let swept = matches!(body, Geo::Sweep { .. });
+    let own = if swept { chart::geo_path_pts(body) } else { None };
+    let (body, own) = own.as_ref().map_or((base, pts), |own| (body, &own[..]));
+    let tangent = curve::path_sample_at(chart::geo_path_pieces(body), s)
+        .or_else(|| crate::pathmath::sample_polyline(own, s))
+        .map_or(normal, |p| p.1);
+    let (x, y) = if own.len() < 3 {
+        crate::frame_law::axes(tangent)
+    } else {
+        let frames = chart::rail_frames(Some(body), own);
+        crate::frame_law::frame_at(own, &frames, s, tangent)
+    };
+    if !swept {
+        return Val::Frame { origin, normal, up: y, right: x, x: None };
+    }
+    let right = crate::frame_law::posed(mat.xform_dir(x, crate::mat4::DirLaw::Vector), normal);
+    Val::Frame { origin, normal, up: fcross3(normal, right), right, x: None }
+}
+
 /// `_make_frame` with an EXPLICIT `up:` — the authored rest-roll form. An `up`
 /// parallel to the normal yields a zero in-plane basis, which the reference rejects
 /// loudly rather than silently emitting a degenerate frame.
@@ -6742,13 +6767,12 @@ fn make_frame_val_up(
     up: Option<[f64; 3]>,
 ) -> Result<Val, String> {
     let n = fnorm3(normal);
-    let reference = up.unwrap_or(if n[2].abs() < 0.9 {
-        [0.0, 0.0, 1.0]
-    } else {
-        [1.0, 0.0, 0.0]
-    });
-    let c = fcross3(reference, n);
-    if up.is_some() && c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
+    let Some(up) = up else {
+        let (right, up) = crate::frame_law::axes(n);
+        return Ok(Val::Frame { origin, normal: n, up, right, x: None });
+    };
+    let c = fcross3(up, n);
+    if c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
         return Err(
             "frame `up:` is parallel to `normal:` — the in-plane basis is degenerate. \
              Pick an `up` transverse to the normal (it sets the port's rest roll)"

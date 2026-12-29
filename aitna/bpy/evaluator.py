@@ -28,6 +28,7 @@ from .. import instance_records as _irec
 from .. import vocab as _vocab
 from .. import pathmath as _pathmath
 from .. import sweep_law as _law
+from .. import frame_law as _frame_law
 from . import geo as G
 from . import curve as _curve
 from .. import units as _units
@@ -979,7 +980,7 @@ class Env:
                 if isinstance(tv, XN.NUM_TYPES):
                     s = self._path_at(base, pts, float(tv))
                     if s:
-                        return self._make_frame(s[0], s[1])
+                        return self._rail_frame(base, pts, float(tv), *s)
             return base
         if part is None or base.span is not None:
             raise EvalError("`@ lo..hi` takes a part of an EDGE of a solid, one time "
@@ -1786,10 +1787,11 @@ class Env:
         origin, normal = XN.lower(origin), XN.lower(normal)
         up = XN.lower(up) if up is not None else None
         n = self._norm3(normal)
-        ref = up if up is not None else (
-            (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
-        c = self._cross3(ref, n)
-        if up is not None and abs(c[0]) + abs(c[1]) + abs(c[2]) < 1e-9:
+        if up is None:
+            right, u = _frame_law.axes(n)
+            return ("frame", origin, n, u, right)
+        c = self._cross3(up, n)
+        if abs(c[0]) + abs(c[1]) + abs(c[2]) < 1e-9:
             # up ∥ normal would silently yield a ZERO in-plane basis — and
             # up/right ARE the port's rest-roll authoring under the mate law.
             raise EvalError(
@@ -1799,6 +1801,23 @@ class Env:
         right = self._norm3(c)
         u = self._cross3(n, right)               # completes the right-handed basis
         return ("frame", origin, n, u, right)
+
+    def _rail_frame(self, base, pts, s, point, tangent):
+        """`rail @ s`: the frame that a section swept along the rail has at `s`, with the tangent
+        as its Z. A swept solid that was posed carries the frame of its own rail with it."""
+        body, mat = _chart._peel_xf(base)
+        if not isinstance(body, G.Sweep):
+            body, mat = base, G.Mat4()
+        own = self._geo_path_pts(body)
+        if len(own) < 3:
+            x, y = _frame_law.axes(self._path_at(body, own, s)[1])
+        else:
+            frames = _chart._rail_frames(self, body, own)
+            x, y = _frame_law.frame_at(own, frames, s, self._path_at(body, own, s)[1])
+        if body is base:
+            return ("frame", point, tangent, y, x)
+        x = _frame_law.posed(mat.xform_dir(x), tangent)
+        return ("frame", point, tangent, self._cross3(tangent, x), x)
 
     def _frame_mat(self, frame):
         _, origin, normal, up, right = frame
@@ -2678,16 +2697,17 @@ class Env:
                 raise EvalError("sweep needs a Path rail (`along <path>`)")
             rail = G.Path(pts)
         if isinstance(prof, tuple) and prof and prof[0] != "segment":
-            return self._sweep_point(n, self._v3(prof), rail.pts)
+            return self._sweep_point(n, self._v3(prof), rail)
         law = self._sweep_law(n, rail.pts, _law.TURN)
         return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law)
 
-    def _sweep_point(self, n, p, pts):
+    def _sweep_point(self, n, p, rail):
         """The sweep of a point is a path: the smooth curve through its places on the rail."""
+        pts = rail.pts
         fr = _law.fractions(pts)
         rows = _law.merge(self._sweep_law(n, pts, 4 * _law.TURN, True) or
                           [(0.0, 1.0, 1.0, 0.0), (1.0, 1.0, 1.0, 0.0)], fr)
-        frames = _chart._section_frames(pts)
+        frames = _chart._rail_frames(self, rail, pts)
         ctrl = [_law.ring(r, f, [p[:2]])[0] for r, f in zip(rows, _law.poses(rows, fr, frames))]
         return G.Path(self._catmull_rom(ctrl),
                       pieces=[G.Cubic(*c) for c in _pathmath.catmull_pieces(ctrl)])

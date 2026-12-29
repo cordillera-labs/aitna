@@ -1149,28 +1149,24 @@ pub fn dot3(a: V3, b: V3) -> f64 {
 /// `_make_frame` (`evaluator.py:1011`) — an orthonormal basis at `origin`
 /// facing `normal`.
 ///
-/// With no `up`, the transverse reference is picked by a **strict**
-/// `abs(n[2]) < 0.9`: below the boundary use `+Z`, at or above it use `+X`. The
-/// comparison is on the NORMALIZED normal and the strictness is observable — a
-/// normal that lands on exactly `0.9` takes the `+X` branch and yields a
-/// different (still valid) rest roll.
+/// With no `up`, the basis is [`crate::frame_law::axes`] of the NORMALIZED normal.
 ///
 /// An explicit `up` parallel to the normal is rejected: the cross product is
 /// zero, so the in-plane basis would silently collapse. The degeneracy test is
 /// an L1 norm against a strict `< 1e-9`, and it only runs when `up` was given.
 pub fn make_frame(origin: V3, normal: V3, up: Option<V3>) -> Result<Frame, String> {
     let n = norm3(normal);
-    let reference = up.unwrap_or(if n[2].abs() < 0.9 {
-        [0.0, 0.0, 1.0]
-    } else {
-        [1.0, 0.0, 0.0]
-    });
-    let c = cross3(reference, n);
-    if up.is_some() && c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
-        return Err(ERR_UP_PARALLEL.into());
-    }
-    let right = norm3(c);
-    let u = cross3(n, right); // completes the right-handed basis
+    let (right, u) = match up {
+        None => crate::frame_law::axes(n),
+        Some(up) => {
+            let c = cross3(up, n);
+            if c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
+                return Err(ERR_UP_PARALLEL.into());
+            }
+            let right = norm3(c);
+            (right, cross3(n, right)) // completes the right-handed basis
+        }
+    };
     Ok(Frame {
         origin,
         normal: n,
@@ -1519,20 +1515,20 @@ mod tests {
     const MF_AT_OUT: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
         normal: [0.4358898943540673, 0.0, 0.9],
-        up: [0.9, 0.0, -0.4358898943540673],
-        right: [0.0, -1.0, 0.0],
+        up: [0.0, 1.0, 0.0],
+        right: [0.9, 0.0, -0.4358898943540673],
     };
     const MF_BELOW_OUT: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
         normal: [0.43588989435406755, 0.0, 0.8999999999999999],
-        up: [-0.8999999999999999, 0.0, 0.43588989435406755],
-        right: [0.0, 1.0, 0.0],
+        up: [-0.8999999999999999, -0.0, 0.43588989435406755],
+        right: [-0.0, 1.0, 0.0],
     };
     const MF_NEG_OUT: Frame = Frame {
         origin: [0.0, 0.0, 0.0],
         normal: [0.4358898943540673, 0.0, -0.9],
-        up: [0.9, 0.0, 0.4358898943540673],
-        right: [-0.0, 1.0, 0.0],
+        up: [0.0, -1.0, 0.0],
+        right: [0.9, 0.0, 0.4358898943540673],
     };
     /// A normal with `n[2] <= -0.9` AND a nonzero `y` — needed because `MF_NEG_IN` has `y == 0`,
     /// where both branches of the transverse pick happen to yield the same basis.
@@ -1541,8 +1537,8 @@ mod tests {
     const MF_NEG_Y_OUT: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
         normal: [0.06619033923214952, 0.09928550884822426, -0.9928550884822427],
-        up: [0.9978070149043515, -0.006586184916860406, 0.06586184916860408],
-        right: [-0.0, 0.9950371902099892, 0.0995037190209989],
+        up: [0.0032976514697340997, -0.9950535227953988, -0.09928550884822426],
+        right: [0.997801565686844, -0.0032976514697340997, 0.06619033923214952],
     };
     /// What DROPPING the `abs()` would have produced (`-0.9928… < 0.9` is true, so the `+Z`
     /// reference is taken instead).
@@ -1556,14 +1552,14 @@ mod tests {
     const MF_PLUS_Z: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
         normal: [0.0, 0.0, 1.0],
-        up: [1.0, 0.0, -0.0],
-        right: [0.0, -1.0, 0.0],
+        up: [0.0, 1.0, 0.0],
+        right: [1.0, 0.0, 0.0],
     };
     const MF_TILTED: Frame = Frame {
         origin: [0.5, -0.25, 4.0],
         normal: [0.08889132764189396, -0.5037175233040658, 0.8592828338716416],
         up: [-0.14933075420669598, 0.8462076071712773, 0.5115007442942001],
-        right: [0.9847835588179369, 0.17378533390904768, -0.0],
+        right: [0.9847835588179369, 0.17378533390904768, 0.0],
     };
     const MF_UP_PLUS_Y: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
@@ -1599,13 +1595,13 @@ mod tests {
         origin: [1.5, -2.25, 0.125],
         normal: [0.08889132764189396, -0.5037175233040658, 0.8592828338716416],
         up: [-0.14933075420669598, 0.8462076071712773, 0.5115007442942001],
-        right: [0.9847835588179369, 0.17378533390904768, -0.0],
+        right: [0.9847835588179369, 0.17378533390904768, 0.0],
     };
     const ROLL_BASE: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
         normal: [0.08889132764189396, -0.5037175233040658, 0.8592828338716416],
         up: [-0.14933075420669598, 0.8462076071712773, 0.5115007442942001],
-        right: [0.9847835588179369, 0.17378533390904768, -0.0],
+        right: [0.9847835588179369, 0.17378533390904768, 0.0],
     };
     /// A generic `to:` target.
     const TGT_FRAME: Frame = Frame {
@@ -1631,11 +1627,11 @@ mod tests {
     const FM_T: [f64; 16] = [
         0.9847835588179369, -0.14933075420669598, 0.08889132764189397, 1.5,
         0.17378533390904768, 0.8462076071712773, -0.5037175233040659, -2.25,
-        -0.0, 0.5115007442942001, 0.8592828338716417, 0.125,
+        0.0, 0.5115007442942001, 0.8592828338716417, 0.125,
         0.0, 0.0, 0.0, 1.0,
     ];
     const FI_T: [f64; 16] = [
-        0.9847835588179369, 0.17378533390904768, -0.0, -1.086158336931548,
+        0.9847835588179369, 0.17378533390904768, 0.0, -1.086158336931548,
         -0.14933075420669598, 0.8462076071712773, 0.5115007442942001, 2.064025654408643,
         0.08889132764189397, -0.5037175233040659, 0.8592828338716417, -1.3741117731309447,
         0.0, 0.0, 0.0, 1.0,
@@ -1672,7 +1668,7 @@ mod tests {
         origin: [1.5, -2.25, 0.125],
         normal: [-0.08889132764189396, 0.5037175233040658, -0.8592828338716416],
         up: [0.14933075420669598, -0.8462076071712773, -0.5115007442942001],
-        right: [0.9847835588179369, 0.17378533390904768, -0.0],
+        right: [0.9847835588179369, 0.17378533390904768, 0.0],
     };
 
     const SRC_NONE: Frame = Frame {
@@ -1685,7 +1681,7 @@ mod tests {
         origin: [1.0, 2.0, 3.0],
         normal: [0.08889132764189396, -0.5037175233040658, 0.8592828338716416],
         up: [-0.14933075420669598, 0.8462076071712773, 0.5115007442942001],
-        right: [0.9847835588179369, 0.17378533390904768, -0.0],
+        right: [0.9847835588179369, 0.17378533390904768, 0.0],
     };
     const SRC_POINT: Frame = Frame {
         origin: [1.5, -2.25, 0.125],
@@ -1948,10 +1944,10 @@ mod tests {
     /// The `abs(n[2]) < 0.9` boundary, from both sides. Both inputs have a
     /// length that computes to exactly `1.0`, so `n == normal` and the test
     /// really straddles `0.9`:
-    ///   * `n[2] == 0.9` — NOT `< 0.9` — takes the `+X` reference
-    ///   * `n[2] == nextafter(0.9, 0)` — `< 0.9` — takes the `+Z` reference
+    ///   * `n[2] == 0.9` — NOT `< 0.9` — is steep
+    ///   * `n[2] == nextafter(0.9, 0)` — `< 0.9` — is flat
     ///
-    /// The two bases differ visibly (`right` flips from `-Y` to `+Y`), so
+    /// The two bases differ visibly (`right` goes from near `+X` to `+Y`), so
     /// relaxing the `<` to `<=` swaps them and fails.
     #[test]
     fn make_frame_transverse_pick_is_strict_at_0_9() {
@@ -1964,15 +1960,11 @@ mod tests {
         assert_ne!(MF_AT_OUT.right, MF_BELOW_OUT.right);
     }
 
-    /// The test is on `abs(n[2])`, so the negative side of the boundary takes
-    /// the same `+X` branch — and leaves a `-0.0` in `right`. Dropping the
-    /// `abs` sends `n[2] = -0.9` down the `+Z` branch instead.
+    /// The test is on `abs(n[2])`, so the negative side of the boundary is steep
+    /// too. Dropping the `abs` makes `n[2] = -0.9` flat.
     #[test]
     fn make_frame_boundary_is_on_the_absolute_value() {
         bits_frame(&make_frame([0.0; 3], MF_NEG_IN, None).unwrap(), &MF_NEG_OUT);
-        assert!(MF_NEG_OUT.right[0].is_sign_negative());
-        // MF_NEG_IN has y == 0, where BOTH branches happen to give the same
-        // basis — so it alone cannot catch a dropped `abs()`. MF_NEG_Y_IN can.
         let f = make_frame([1.0, 2.0, 3.0], MF_NEG_Y_IN, None).unwrap();
         bits_frame(&f, &MF_NEG_Y_OUT);
         assert!(
@@ -1985,8 +1977,7 @@ mod tests {
 
     #[test]
     fn make_frame_default_reference() {
-        // n = +Z: `abs(1.0) < 0.9` is FALSE, so the reference is +X, not +Z —
-        // the frame is NOT the identity basis.
+        // n = +Z: the frame is the identity basis
         bits_frame(
             &make_frame([1.0, 2.0, 3.0], [0.0, 0.0, 1.0], None).unwrap(),
             &MF_PLUS_Z,
@@ -2150,13 +2141,11 @@ mod tests {
 
     // ───────────── _attach_source_frame / _coerce_source_frame ─────────────
 
-    /// No `by:` → the part's own default frame. The explicit `up:(0,1,0)` is
-    /// load-bearing: `make_frame(o, +Z, None)` would pick `+X` (see
-    /// `MF_PLUS_Z`) and hand back a basis rotated 90° in-plane.
+    /// No `by:` → the part's own default frame.
     #[test]
     fn attach_source_frame_default_pins_up_to_plus_y() {
         bits_frame(&attach_source_frame(None).unwrap(), &SRC_NONE);
-        assert_ne!(SRC_NONE.right, MF_PLUS_Z.right);
+        assert_eq!(SRC_NONE.right, MF_PLUS_Z.right);
     }
 
     #[test]
