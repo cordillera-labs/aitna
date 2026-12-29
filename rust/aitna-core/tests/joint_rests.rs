@@ -442,8 +442,8 @@ fn an_instance_whose_param_moves_more_than_dofs_needs_a_compile_per_value() {
         "part g = arm(x: 0, size: 0.1 + p * p)",
         "part g = mid(z: p)",
         "part g = ring(count: 2, radius: 1) of { i -> mid(z: p * i) }",
-        // the default of the sub-shape reads a name of THIS shape
-        "part g = loose(p: 0.5)",
+        // the default of the sub-shape reads the param that the call moves
+        "part g = loose(p: p)",
         // the harvest does not take the second of two equal subjects
         "part g = arm(x: p)\n  joint j = hinge arm(x: p) to:(segment((0, 0, 0), (0, 0, 1))) -> t = q",
     ] {
