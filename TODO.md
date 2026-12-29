@@ -29,7 +29,30 @@ outline of the cut depth along the edge. Queued by Alex: `bevel(edge @ a..b, rad
 stop: S)`, where `S` is such an outline. Plain is the default, and the library holds the
 others. It needs a partial edge that builds, and an eval round for the spelling.
 
-## 2026-12-29 — QUEUED for after release 0.2.0: is `superfrustum` a good primitive for organic form?
+## 2026-12-29 — QUEUED for after release 0.2.0: blended (field) form, in three steps
+
+The user ruled the order. The heads are `smoothmin(a, b, k:)`, `weld(…, fillet:)` and
+`offset` of a solid. One committed asset uses them for a real model, `coral_heatsink`;
+the others are probes.
+
+### Step 1 — one field for one blend, and two checker defects
+
+- **The export is slow.** `coral_heatsink` takes 36 s, and 99 % of it is the `sdf` stage
+  (10 calls, measured with `--timings` at 9998b370 on a loaded 4-core machine).
+- **Each blend samples a mesh.** `rust/aitna-core/src/sdf.rs` makes a mesh from the grid
+  after each operation, and the next operation makes a grid from that mesh. So the grid
+  error can grow with the depth, and a thin tip shows bumps.
+- **The proposal:** evaluate the tree of blends as one function, with an exact distance
+  for each primitive and a grid only for an operand that has none. Then extract the
+  surface one time. Measure the time, the error against the exact surface, and the thin
+  tips. The meshes move, so the goldens and the tolerance need a review.
+- **A stretched sphere is refused.** `smoothmin(sphere(0.5) |> scale((1, 2, 1)), b, k: 0.1)`
+  is `E-CAP`, and `field(…)` round the operand is the way out. It is the most usual
+  organic piece. Accept it, or name `field(…)` in the message.
+- **`S-SMOOTH` tells an author not to use `smoothmin`** because of a flat low-poly look.
+  Aitna has no house style. Retire the hint.
+
+### Step 2 — is `superfrustum` a good primitive for organic form?
 
 `superfrustum` is a reserved word that no kernel builds (`E-UNBUILT`). The question is
 if an author makes better organic models with it. `loft([...])` is good for a form along
@@ -49,6 +72,12 @@ lumps.
 3. Compare the renders blind, and count how many authors used the primitive without a hint.
 4. The user decides from the renders. If the models are not clearly better, or the authors
    use `loft` with equal results, the word stays reserved.
+
+### Step 3 — showcases
+
+An anglerfish with a glowing lure on a jointed stalk that sways (round r6 had one,
+`angler_lure`, but the source is not in the repo), and a new `coral_heatsink` with
+materials. The user judges the renders.
 
 ## 2026-12-28 — QUEUED: bring the generative tester up to date, and build in Rust
 
