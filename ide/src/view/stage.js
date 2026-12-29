@@ -168,8 +168,15 @@ export class View {
     }
     this.drop();
     const joints = new Map();
-    root.traverse((o) => { if (o.userData.aitna_joint_id) joints.set(o.userData.aitna_joint_id, o); });
-    this.model = { root, mixer, clip, joints, extras: gltf.scene.userData || {} };
+    const moving = [];                        // the parts that move with no joint, at rest
+    root.traverse((o) => {
+      if (o.userData.aitna_joint_id) joints.set(o.userData.aitna_joint_id, o);
+      if (o.userData.aitna_motion_of) {
+        moving.push({ node: o, position: o.position.clone(), quaternion: o.quaternion.clone(),
+          scale: o.scale.clone() });
+      }
+    });
+    this.model = { root, mixer, clip, joints, moving, extras: gltf.scene.userData || {} };
     this.held = null;
     this.scene.add(root);
     this.scene.environment = gl().environment;
@@ -225,6 +232,12 @@ export class View {
       m.decompose(to.position, to.quaternion, new THREE.Vector3());
       targets.push(to);
     }
+    // The file is the build for these values, so its other parts go to their rest pose.
+    for (const rest of this.model.moving) {
+      const { node } = rest;
+      targets.push({ ...rest, position0: node.position.clone(),
+        quaternion0: node.quaternion.clone(), scale0: node.scale.clone() });
+    }
     this.held = { targets, seconds, at: 0 };
     this.approach(0);
     this.redraw();
@@ -235,9 +248,10 @@ export class View {
     if (!held || held.at >= 1) return false;
     held.at = held.seconds ? Math.min(1, held.at + dt / held.seconds) : 1;
     const k = held.at * (2 - held.at);
-    for (const { node, position0, position, quaternion0, quaternion } of held.targets) {
+    for (const { node, position0, position, quaternion0, quaternion, scale0, scale } of held.targets) {
       node.position.lerpVectors(position0, position, k);
       node.quaternion.slerpQuaternions(quaternion0, quaternion, k);
+      if (scale) node.scale.lerpVectors(scale0, scale, k);
     }
     return true;
   }

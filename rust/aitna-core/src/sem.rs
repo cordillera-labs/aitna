@@ -621,6 +621,10 @@ struct Sem {
     /// namespace alone and the value environment never binds it (`checker.py`
     /// `_dof_only`, RESEARCH.md "A joint does NOT bind its name").
     shape_dof_only: HashMap<String, String>,
+    /// Inside a coupled driver, or the `on` of a joint. `check_joint_dof` reported the
+    /// DOF names of a driver, and `on` reads the joint, so `infer_name` reports neither
+    /// (`checker.py` `_dof_driver`).
+    in_dof_driver: bool,
     /// Per-node element-type override for the group functor-map (`_elem_override`
     /// in the reference, `_inf_Call` 4744): when a per-element unary op is mapped
     /// over a `Group{Uniform}`, the group operand's node is temporarily forced to
@@ -711,6 +715,7 @@ impl Sem {
             ease_words: HashSet::new(),
             shape_joint_names: HashSet::new(),
             shape_dof_only: HashMap::new(),
+            in_dof_driver: false,
             elem_override: HashMap::new(),
             base_dir: None,
             root_src: None,
@@ -1133,7 +1138,8 @@ impl Sem {
                 };
                 if !dof_name.is_empty()
                     && !dof_only.contains_key(dof_name)
-                    && self.lookup(dof_name).is_none()
+                    // a joint is no value, so its name does not hide the DOF
+                    && self.lookup(dof_name).is_none_or(|(form, _)| form == "joint")
                 {
                     dof_only.insert(dof_name.clone(), name.clone());
                 }
@@ -3471,8 +3477,9 @@ impl Sem {
 
     /// `check_anim_composition` (checker.py 2316) — W-ANIM-MULTI. Two or more
     /// animated params that each drive a rigid TRANSFORM (`move`/`rotx`/… — not a
-    /// joint DOF) are each a per-frame geometry-rebuild channel, and the renderer
-    /// composes only ONE per pass; the extra channels silently don't animate.
+    /// joint DOF) are each a per-frame geometry-rebuild channel, and the Blender
+    /// renderer composes only ONE per pass; the extra channels silently don't animate.
+    /// The GLB export of this crate carries them as node motion (AF-303).
     /// Joints don't have this limit (the rig drives any number at once), so a
     /// channel that IS a joint's own name / DOF name / coupled-DOF driver is
     /// exempt. Fires only at 2+ qualifying transform channels.
@@ -3522,10 +3529,11 @@ impl Sem {
                 "W-ANIM-MULTI",
                 format!(
                     "{} animated params ({names}) each drive a rigid transform, not a \
-                     joint — only ONE animates per render (a transform channel rebuilds \
-                     the mesh per frame and they can't compose). For multi-axis motion \
-                     drive JOINTS (hinge/slide about anchors): the rig animates them all \
-                     at once.",
+                     joint — a Blender render animates only ONE of them (it rebuilds the \
+                     mesh per frame, and two rebuilds can't compose); a GLB export \
+                     carries them as node motion. For multi-axis motion drive JOINTS \
+                     (hinge/slide about anchors): the rig animates them all at once, in \
+                     each target.",
                     geom.len()
                 ),
             );
@@ -5117,9 +5125,15 @@ impl Sem {
                 // `check_joint` (3357) resolves `of`, `to`, `on`; `by:` is a port
                 // name (like attach), never resolved locally.
                 self.infer(of);
-                for e in [on, to].into_iter().flatten() {
+                // `on scan` names the JOINT, also when its DOF has the same name.
+                self.in_dof_driver = true;
+                on.iter().for_each(|e| {
                     self.infer(e);
-                }
+                });
+                self.in_dof_driver = false;
+                to.iter().for_each(|e| {
+                    self.infer(e);
+                });
                 // The reference's control-flow prefix (3362-3391): the `by:` /
                 // instance-call E-REL-SUBJECT gates, then the D9 port-spelling law —
                 // each a hard `return` that SKIPS the DOF-accounting tail
@@ -5273,7 +5287,9 @@ impl Sem {
     fn walk_dof(&mut self, d: &Dof) {
         match d {
             Dof::Coupled { name, expr } => {
+                self.in_dof_driver = true;
                 self.infer(expr);
+                self.in_dof_driver = false;
                 self.bind(name, "dof", Type::new(SCALAR));
             }
             Dof::Param { name, kind, domain, rest } => {
@@ -7351,7 +7367,24 @@ impl Sem {
         if id == "x" || id == "y" || id == "z" {
             return Type::new(SCALAR); // axis specifier, not a variable
         }
-        if let Some((_, ty)) = self.lookup(id) {
+        if let Some((form, ty)) = self.lookup(id) {
+            // E-DOF-DRIVER, the other half (AF-302; `checker.py` `_err_dof_value`):
+            // an expression that is not a joint's driver reads a DOF NAME.
+            if form == "dof" && !self.in_dof_driver {
+                let whose = match self.shape_dof_only.get(id) {
+                    Some(owner) => format!(" of joint '{owner}'"),
+                    None => String::new(),
+                };
+                self.err(
+                    "E-DOF-DRIVER",
+                    format!(
+                        "`{id}` names the DOF{whose} — a DOF name is not a value \
+                         binding, so nothing binds it at build time. Bind the value under \
+                         a `param` (`param {id}_value: …`), couple the joint to that \
+                         param (`-> {id} = {id}_value`), and read the param here (§10)"
+                    ),
+                );
+            }
             return ty; // a DECLARED name shadows built-ins
         }
         if BOOLS.contains(&id) {
