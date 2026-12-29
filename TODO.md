@@ -1597,7 +1597,7 @@ case onto ONE head-agnostic message — "arguments go in parentheses — write
 which head was written. Retired the per-head `_ARG_SPLIT_HINT`/
 `_lookback_head`/`_compound_arg_error` machinery this replaced. The exclusion
 set that keeps the widened trigger from misfiring on legal grammar (clause
-words, statement keywords, the boolean word aliases, the DOF `rest:` clause)
+words, statement keywords, the DOF `rest:` clause)
 was derived by tracing every live call site that lands a token there, not
 guessed, and is pinned by a corpus sweep plus adversarial probes (see
 DECISIONS.md and this slice's session report for the full derivation).
