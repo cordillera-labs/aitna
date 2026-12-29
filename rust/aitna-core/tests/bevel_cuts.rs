@@ -251,10 +251,10 @@ fn a_chamfer_beside_a_boss_and_a_bore_has_the_exact_volume() {
     assert!((got - want).abs() < 3e-8, "volume {got}, want {want}");
 }
 
-/// A box cuts a plate from a curved block, and the cut leaves slivers that are almost lines.
-/// The normal of a sliver is rounding noise, and the mitre put a point 0.6 m outside.
+/// A box cuts a plate from a lofted block, and the cut leaves points inside straight edges.
+/// The mitre at such a point was rounding noise, and it put a point 0.6 m outside.
 #[test]
-fn a_bevel_beside_a_sliver_stays_in_the_solid() {
+fn a_bevel_of_a_cut_from_a_lofted_block_stays_in_it() {
     for (low, high) in [(0.27, 0.4), (0.27, 0.44), (0.27, 0.3), (0.28, 0.44)] {
         let m = build_program(&format!(
             "fn sec(w: Scalar, d: Scalar, bow: Scalar): Surface = fill(catmull([
@@ -276,4 +276,30 @@ t = shape {{
             assert!(inside, "a corner of the bevel at {q:?}");
         }
     }
+}
+
+/// The law of the class: a cut at the edges of a convex solid takes material away, so no point
+/// of the result is outside the solid. The solid is a ball in a box, so the test is exact.
+#[test]
+fn a_cut_of_a_convex_solid_stays_in_it() {
+    let mut out = Vec::new();
+    for x in [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5] {
+        for (low, high) in [(0.1, 0.6), (0.2, 0.7), (0.15, 0.55), (0.3, 0.9)] {
+            for cut in ["bevel", "round"] {
+                for r in [0.003, 0.01] {
+                    let src = format!("(sphere(1) ∩ box((-{x}, -2, {low}), ({x}, 0, {high}))) |> {cut}({r})");
+                    let m = build(&src).unwrap();
+                    let far = |q: &[f64; 3]| {
+                        let ball = q.iter().map(|c| c * c).sum::<f64>().sqrt() - 1.0;
+                        [ball, q[0].abs() - x, q[1], low - q[2], q[2] - high].into_iter().fold(f64::MIN, f64::max)
+                    };
+                    let worst = m.pos.iter().map(far).fold(f64::MIN, f64::max);
+                    if worst > 1e-6 {
+                        out.push(format!("{worst:.6} {src}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(out.is_empty(), "{} cuts leave the solid:\n{}", out.len(), out.join("\n"));
 }

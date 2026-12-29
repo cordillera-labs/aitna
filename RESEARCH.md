@@ -7239,10 +7239,12 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
 
-## A sliver region has a normal of rounding noise, and a mitre divides by it (2026-12-29)
+## A point inside a straight edge has a corner of rounding noise, and a mitre divides by it (2026-12-29)
 
-`bevel.rs::corner_points` moves a corner by `w / s`, where `s` is the sine of the corner against the
-normal of its REGION. A boolean of a curved solid leaves regions that are almost a line. The normal of such a
-region is rounding noise, so `s` was about 300 times too small, and a bevel of 3 mm put
-a point 0.6 m outside the solid. No review code saw it. The sine of the region is now used only when
-it agrees with the corner's own cross product to a factor of 2.
+A plane that cuts a curved solid crosses facets, and it leaves a point in the middle of a straight edge of a
+facet. The two directions at that point are opposite, up to the rounding of the kernel.
+`bevel.rs::corner_points` moves a corner by `(â + b̂)·w / s`: both the sum and the sine `s` are then
+rounding, and their ratio has any size and any direction. `bevel(sphere(1) ∩ box((-0.2, -2, 0.3), (0.2, 0,
+0.9)), radius: 0.01)` got a spike of 34 mm, and a lofted block one of 0.6 m. No review code saw it. A corner
+whose sine is below `STRAIGHT` (1e-3) takes the straight inset. `bevel_cuts.rs` holds the law: a cut at the
+edges of a convex solid stays inside the solid.
