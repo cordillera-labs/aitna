@@ -5712,3 +5712,24 @@ for each size. In a sample of 40 s from the later part of the run, `realize` bel
 stopped asset must not write a golden.
 
 **Work-around.** Set `_ASSET_STALL` to 9000 for that run.
+
+## AF-290 — a texture that a `fn` returns became a number in arithmetic (FIXED 2026-12-29)
+
+**Kind:** a wrong refusal, both checkers · found with the brushed steel material
+
+```
+fn h(p: Scalar): Texture = pattern(wave, pitch: p)
+let s: Texture = 0.5 * h(0.1)
+let m = material(roughness: smoothstep(s, 0.3, 0.7))   # E-SORT: must be a texture
+```
+
+**Why.** `ann_type` read the result sort `Texture` as unknown (`Any`), and arithmetic with an unknown
+operand gave `Scalar`. The next check read that guess as a fact. The evaluators were correct.
+
+**The repair.** A declared `Texture` stays a Texture, with the facet `TexOpen`: the annotation does not
+say if it is a scalar field or a colour, so a product of it is accepted. An unknown operand gives an
+unknown result, for each sort. The FUNCTION law of `generative_laws.py` holds it: a value from a `fn` is
+the value, with a result sort and with none.
+
+**What it costs.** An operand with no known sort no longer makes a `Scalar`, so an error that only that
+guess found is now found by the evaluator.
