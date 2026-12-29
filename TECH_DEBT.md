@@ -2941,3 +2941,21 @@ whether a call names a shape. The speedway has about 800 statements. In a trial 
 the names for each module took the compile of its small form from 261 s to 174 s, while other work ran.
 
 **Exit:** that table, in a commit of its own with the Python gate.
+
+## `cargo clippy -D warnings` fails with rustc 1.100.1 (2026-12-29)
+
+The gate in CLAUDE.md is red with rustc 1.100.1 and clippy 0.1.100. No workflow runs clippy, so nothing
+in CI shows it. There are seven errors from three lints:
+
+| lint | where |
+|---|---|
+| `clippy::approx_constant` (the golden ratio as a literal) | `aitna-core`: `eval.rs:6240`, `relief.rs:957`, `sem.rs:11064`, `sem.rs:11065`, `sem.rs:11089` |
+| `clippy::needless_bool` | `aitna-core`: `exact_field.rs:190` |
+| `unused_must_use` (`usage()` returns an `ExitCode`, and `--help` drops it on purpose) | `aitna-cli`: `main.rs:138` |
+
+Clippy stops at the first crate that fails, so the seventh error shows only after the first six are
+gone. With the three lints allowed, the whole workspace and its tests are clean.
+
+**Exit:** `let _ = usage();`, the boolean as one expression, and for the literals either the constant
+of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
+can move a baked picture.
