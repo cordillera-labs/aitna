@@ -4380,7 +4380,10 @@ with `rig = shape {`.
 **Kind:** gap in the gates · found when `texture_equiv --gate` was red on `main` for `sensor_tower`
 (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** `.github/workflows/gates.yml` runs the material, texture and animation
+gates, the generated files, the Python gate, the tests of `aitna-core`, and clippy. No job ran any of
+them on a pull request before, except single tests of `aitna-core`. Two generators found a difference and exited 0
+(`gen_conformance`, `gen_ast`); they exit 1 now.
 
 The gate compared 15 textures in Python with 19 in Rust. The product was right. The Python harvest
 compiled an asset without its folder, so an `import` did not resolve and its parts were skipped. The
