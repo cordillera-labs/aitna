@@ -247,8 +247,11 @@ Two questions are new:
 7. **A straight joint must not swell.** With `k` = 80 mm, a constant reach makes a ring of
    23.5 mm at each joint of a straight tail. With the reach `k (1 − |Σ w_i n_i|²)`, where
    `w_i` are the mix factors and `n_i` the normals of the pieces, the ring is 0.2 mm.
-   *Recommendation:* the second one. The slope of `F` is then up to about 1.3 and not 1,
-   so the shader uses a step of 0.75.
+   *Recommendation:* the second one, for the forms of this report. **Correction, 2026-12-29:**
+   this text gave the largest slope of `F` as about 1.3. That value holds only near the
+   surface. A later measurement by another session gave up to 10.7 near the medial axis of a
+   piece, where the normals turn quickly. So a step of 0.75 is safe for a ray from outside and
+   not for a use of `F` deep inside a form. A bound for the whole space is open.
 8. **Stiff pieces, or one line that bends.** With the same four joints, stiff pieces turn
    by up to 36.3° at one place, and a kink is visible. One tube on a bent line turns by at
    most 2.9° between two stations. *Recommendation:* permit one tube whose centre line
@@ -258,7 +261,7 @@ Two questions are new:
 
 - The three forms are written by hand. The tail tapers and has a fixed hip, so it is not
   the same solid as the raptor asset.
-- The slope bound is measured, not proved.
+- The slope bound is measured near the surface only, and not proved (question 7).
 - Each form keeps its topology over the pose range. No code here refuses a form that does
   not.
 - One loop of the pose is fitted. A file for a free pose needs a morph weight that reads

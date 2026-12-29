@@ -100,6 +100,14 @@ The two examples are `proposed/muscle.txt` and `proposed/tentacle.txt`. The othe
 eval gets `today/muscle_loft.aitna` and `today/tentacle_loft.aitna`: the same two forms and the
 same amount of help. That eval did not run.
 
+## A second superfrustum exists
+
+Another session has a superfrustum for its smooth blends (its branch, not merged). It is a
+different design. Its shape comes from a mesh and has no distance formula, it has no `bulge`,
+its default roundness is 0.5, and its origin is the centre. The one here is an exact distance,
+it stands on `z = 0`, and a pose moves it. The name stays reserved. A ruling on the word must
+choose one of the two.
+
 ## How to run
 
 ```bash
