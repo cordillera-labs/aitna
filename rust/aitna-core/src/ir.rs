@@ -61,7 +61,9 @@ use serde_json::Value;
 // holds `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp` has the
 // operation `phase` (`aitna_asset_ir.md`, "Texture and material values"). MAJOR because
 // a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
-// surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
+// surface and reports nothing. A `travel` joint has the keys `rail_turn` and `rail_uneven`,
+// and a part on its carriage no longer holds the pose of its instance (AF-39). A 7.0 wire IS
+// an 8.0 wire under a new header.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -72,7 +74,7 @@ use serde_json::Value;
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 8;
 /// Wire minor — an additive optional field bumps this.
-/// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
+/// 8.0: BREAKING — the pattern frame and the travel rail, above.
 /// 7.0: BREAKING — the node `LoftN` above.
 /// 6.0: BREAKING — the exact value layer above.
 /// 5.0: BREAKING — the six `TexOp` operations above.

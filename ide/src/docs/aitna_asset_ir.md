@@ -152,7 +152,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   one major before it ships. The major closed with the CLI release 0.2.0. **8.0** a
   pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
   has the operation `phase` ("Texture and material values" below). MAJOR because a 7.x
-  reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a new header.
+  reader draws them wrong and reports nothing. 8.0 also has the optional keys `rail_turn`
+  and `rail_uneven` of a `travel` joint (see "Travel curves" below), and the geometry of a
+  part on the carriage of a posed instance no longer holds the pose. A 7.x reader ignores
+  the keys and rolls the carriage wrongly. A 7.0 wire is an 8.0 wire under a new header.
   No release holds 8.0 yet, so a later incompatible change joins it. The next CLI release
   closes it.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
