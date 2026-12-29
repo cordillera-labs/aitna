@@ -1,0 +1,54 @@
+name: Aitna Blender suites
+
+# The suites that need the reference backend. Blender comes from PyPI
+# (`tools/blender/install.sh`) and renders with the software drivers of Mesa.
+
+on:
+  pull_request:
+    paths:
+      - 'aitna/**'
+      - 'rust/**'
+      - 'tools/blender/**'
+      - '.github/workflows/blender.yml'
+  push:                       # TEMPORARY: to measure the jobs before the pull request
+    branches: [ci/blender-suites]
+  workflow_dispatch:
+
+concurrency:
+  group: aitna-blender-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: blender ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false        # each suite says its own result
+      matrix:
+        suite: [test_geo, test_rig_parity, test_mechanisms, test_render_parity]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'          # the `bpy` wheel needs it
+      - name: Install Blender
+        run: sudo env "PATH=$PATH" bash tools/blender/install.sh
+      # Only the render parity compares with the file that the Rust CLI writes.
+      - uses: dtolnay/rust-toolchain@stable
+        if: matrix.suite == 'test_render_parity'
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.suite == 'test_render_parity'
+        with:
+          workspaces: rust
+          shared-key: gates-release
+      - name: Build the CLI
+        if: matrix.suite == 'test_render_parity'
+        working-directory: rust
+        run: cargo build --locked --release -p aitna-cli
+      - name: Run the suite
+        run: blender --background --python-exit-code 1 --python aitna/bpy/${{ matrix.suite }}.py
