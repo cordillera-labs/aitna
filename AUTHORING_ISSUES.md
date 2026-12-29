@@ -5459,7 +5459,7 @@ these records. Rust was right. The probe now runs in `instance_records.suspended
 
 **Kind:** wrong placement, silent, both kernels · found with AF-173 (2026-12-29)
 
-**STATUS — FIXED, both kernels (2026-12-29).** The law is in op-sem §3.7.1, "The frames of a sweep". The
+**STATUS — FIXED, both kernels (2026-12-29).** The law is in op-sem §3.7.1, "The frames along a rail". The
 chart has the closed branch of the realizer, and the tests grade it against the exact surface. The text
 below is the state before the fix. One of 24 pads of `inner_track_ring` moves 14 mm, and five of 16 pods
 of `orbital_ring` move 1 mm to 5 mm.
@@ -6417,3 +6417,33 @@ The name of the edge comes first when a selector gives one. A later step is a li
 limit from a piece that continues a longer edge.
 
 **Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+---
+
+## AF-310 — a flat profile on a curved rail that starts straight up can stand edge-on, and nothing says so
+
+**Kind:** a proposal for a diagnostic · found with the frame law of a sweep (2026-12-29)
+
+**STATUS — OPEN, not built.** It waits for a count that is larger than one design.
+
+A profile with no quarter-turn symmetry, for example a ribbon, needs the right side toward the bend. On a rail that starts
+level, "Y is up" tells the author which side that is. On a steep start the author sees the section from above, and the bend
+comes later. The digits of the `speedway` show the cost. One function draws each stroke in the XZ plane. A digit
+that starts sideways was right, and a digit that starts straight up stood edge-on to the reader.
+
+**Proposal.** A `W-` for a sweep with a curved rail, a steep start, a profile that a quarter turn changes,
+and no `twist:`.
+
+**The count over the corpus** (364 files, 9058 sweeps, 6808 of them on a curved rail, 2317 of these with a steep start). Only
+four authored `sweep` calls have such a profile, in three files:
+
+| File | The call | Was it right as written? |
+|---|---|---|
+| `speedway` | the stroke of the painted digits, 330 copies | no: it is now drawn flat and stood up |
+| `neon_loop` | the deck | no: its profile is now drawn along Y |
+| `segment_fields_probe` | the ribbon `fin` | yes |
+
+The other profiles there are a disc, an annulus, a square, or an n-gon that is a thin bar. So the
+warning would find two real defects, both made by the change of the frame and not by an author.
+
+**Work-around.** Give the ribbon a `twist: 90°`, or draw the rail in the z = 0 plane and turn the result.

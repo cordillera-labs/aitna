@@ -299,9 +299,12 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             `s` is the position on the rail, 0 at its start and 1 at its end, a fraction of the length (as in `rail @ s`). The scale acts first, in
             the plane where you draw the profile (X and Y, the rail goes through its origin), and the twist then turns the result about
             the rail. A scale of 0 at an end closes the solid in a point; inside the rail it is an error.
-            WHERE THE PROFILE STANDS: on a rail that starts along +Z, the profile's X is world -Y and its Y is world +X; add `pi / 2` to
-            `twist:` to put X on world +X. On a rail that starts level, X is level and Y is up. Along the rail the section turns only as the
-            rail bends. `twist: 30°` with no closure is one turn of the whole profile. On a closed rail the last section must be the first.
+            WHERE THE PROFILE STANDS: on a steep rail the section stands as you drew it from above and tilts with the rail (X on +X, Y on +Y
+            for a rail straight up, so it is the same as `extrude`). On a flatter rail its Y points up and its X is level. The START of the
+            rail decides ("steep" = within 25° of vertical); after that the section turns only as the rail bends. `rail @ s` and
+            `frame(normal: n)` with no `up:` follow the same rule. `twist: 30°` with no closure turns the whole profile by 30°. On a closed
+            rail the last section must be the first. A flat stroke on a wall (a letter): draw its path in z = 0, where X lies flat in each
+            direction, then stand it up: `sweep(segment((-w, 0, 0), (w, 0, 0))) along path |> rotx(pi / 2)`.
             THE SWEEP OF A POINT is a path, so a helix is `sweep(point(0.2, 0, 0), twist: { s -> 5 * tau * s }) along rail`, and a spring is
             `sweep(disc(0.02))` along that. A disc that stands off the axis and turns is NOT a spring: its sections stay normal to the rail.
 fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a

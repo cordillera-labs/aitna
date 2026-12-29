@@ -1531,24 +1531,24 @@ mod tests {
         right: [0.9, 0.0, 0.4358898943540673],
     };
     /// A normal with `n[2] <= -0.9` AND a nonzero `y` — needed because `MF_NEG_IN` has `y == 0`,
-    /// where both branches of the transverse pick happen to yield the same basis.
+    /// where both formulas happen to yield the same `up`.
     const MF_NEG_Y_IN: V3 = [0.2, 0.3, -3.0];
-    /// Takes the `+X` reference because the test is `abs(n[2]) < 0.9`.
+    /// Steep, because the test is on `abs(n[2])`.
     const MF_NEG_Y_OUT: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
         normal: [0.06619033923214952, 0.09928550884822426, -0.9928550884822427],
         up: [0.0032976514697340997, -0.9950535227953988, -0.09928550884822426],
         right: [0.997801565686844, -0.0032976514697340997, 0.06619033923214952],
     };
-    /// What DROPPING the `abs()` would have produced (`-0.9928… < 0.9` is true, so the `+Z`
-    /// reference is taken instead).
+    /// What DROPPING the `abs()` would have produced (`-0.9928… < 0.9` is true, so the
+    /// flat formula is taken instead).
     const MF_NEG_Y_NO_ABS: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
         normal: [0.06619033923214952, 0.09928550884822426, -0.9928550884822427],
         up: [0.5507369124043172, 0.8261053686064758, 0.1193263310209354],
         right: [-0.8320502943378436, 0.5547001962252291, 0.0],
     };
-    /// `n = +Z`: `abs(1.0) < 0.9` is FALSE, so the reference axis is +X.
+    /// `n = +Z`: steep, and the basis is the identity.
     const MF_PLUS_Z: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
         normal: [0.0, 0.0, 1.0],

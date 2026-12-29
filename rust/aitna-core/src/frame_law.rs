@@ -1,4 +1,4 @@
-//! The frame of a direction, and the frames along a rail (op-sem §3.8), the twin of
+//! The frame of a direction, and the frames along a rail (op-sem §3.7.1), the twin of
 //! `aitna/frame_law.py`.
 //!
 //! One law for the section of a `sweep`, for `rail @ s`, and for a `frame(normal: …)` with no

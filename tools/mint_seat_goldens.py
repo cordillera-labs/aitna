@@ -182,10 +182,10 @@ cframe("MF_NEG_OUT", E._make_frame((0.0, 0.0, 0.0), MF_NEG))
 MF_NEG_Y = (0.2, 0.3, -3.0)
 cv3("MF_NEG_Y_IN", MF_NEG_Y,
     "A normal with `n[2] <= -0.9` AND a nonzero `y` — needed because "
-    "`MF_NEG_IN` has `y == 0`, where both branches of the transverse pick "
-    "happen to yield the same basis.")
+    "`MF_NEG_IN` has `y == 0`, where both formulas "
+    "happen to yield the same `up`.")
 cframe("MF_NEG_Y_OUT", E._make_frame((1.0, 2.0, 3.0), MF_NEG_Y),
-       "Takes the `+X` reference because the test is `abs(n[2]) < 0.9`.")
+       "Steep, because the test is on `abs(n[2])`.")
 
 
 def _make_frame_no_abs(origin, normal):
@@ -198,9 +198,9 @@ def _make_frame_no_abs(origin, normal):
 
 cframe("MF_NEG_Y_NO_ABS", _make_frame_no_abs((1.0, 2.0, 3.0), MF_NEG_Y),
        "What DROPPING the `abs()` would have produced (`-0.9928… < 0.9` is "
-       "true, so the `+Z` reference is taken instead).")
+       "true, so the flat formula is taken instead).")
 cframe("MF_PLUS_Z", E._make_frame((1.0, 2.0, 3.0), (0.0, 0.0, 1.0)),
-       "`n = +Z`: `abs(1.0) < 0.9` is FALSE, so the reference axis is +X.")
+       "`n = +Z`: steep, and the basis is the identity.")
 cframe("MF_TILTED", E._make_frame((0.5, -0.25, 4.0), (0.3, -1.7, 2.9)))
 cframe("MF_UP_PLUS_Y", E._make_frame((1.0, 2.0, 3.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0)))
 cframe("MF_UP_SKEW", E._make_frame((1.0, 2.0, 3.0), (0.3, -1.7, 2.9), (0.11, 0.92, -0.4)))

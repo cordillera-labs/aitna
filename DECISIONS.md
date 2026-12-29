@@ -5957,3 +5957,44 @@ The contract is the module note of `rust/aitna-core/src/review/lean.rs`.
 has a `not_run` row for it, with the reason `tier`. Without the row, a report with no finding reads
 as "no part goes through another part". The row is on about 3 of 10 corpus models, and the IDE then
 shows "1 check incomplete" at its default tier. Alex accepts that.
+
+## The section of a sweep is a function of the position on the rail (RATIFIED by Alex 2026-12-29)
+
+    sweep(p, scale: { s -> … }, twist: { s -> … }) along rail
+
+- **The spelling is a closure of `s`,** and an `Ease` or a constant is legal in the same place. The three
+  denote one function of `s`. The blind round r56 compared three spellings (`aitna/eval/FINDINGS.md`). A closure is the
+  only one that says a pair of different laws, or a law with a maximum in the middle, directly.
+- **`s` runs from 0 to 1,** a fraction of the length, as in `rail @ s`. There is no second variable in metres.
+- **`clamp`, `remap` and `smoothstep` take plain numbers,** so a closure can use them. See the amendment of the
+  entry about the three maps.
+- **No `screw` operator.** A `twist:` on a straight rail is the screw.
+
+Op-sem §3.3 has the law, its limits, and the samples that the IR holds.
+
+## The frame of a direction: as drawn on a steep rail, Y up on a flatter one (UNRATIFIED)
+
+**Status: a proposal, built locally. NOT approved.** Alex asked on 2026-12-29 if the rule can be continuous. With
+"as drawn" for a rail up and "Y up" for a level rail in each heading, no rule can: the two frames differ by `φ + 90°` at the compass
+heading `φ`, which winds one time round the circle. So each half of the sphere has at least one bad direction. The options are the jump at 25.8°
+with a warning and an explicit `up:`, a gradual turn from 25° to 50° with one bad direction, and the shortest turn
+from vertical everywhere, which never gives Y up. It replaces one sentence of the
+ratified frame rule: "the default seed is world up at every slope". Alex ruled that the start frame changes
+to ONE law, one formula and one plain sentence, "intuitive to agents and mathematically sensible".
+
+*On a steep rail the section stands as you drew it from above and tilts with the rail. On a flatter
+rail its Y points up.* Op-sem §3.7.1, "The frame of a direction", has the formula.
+
+- **Why.** The old frame of a rail straight up put the X of the profile on world −Y. In round r56 one blind author assumed X on X,
+  and the blades of the propeller stood 90° wrong with no message. With this law that program is right as written.
+- **Two laws follow.** `sweep(p) along` a straight rail up is `extrude(p, h)`. A copy at `rail @ s` stands as the section
+  stands there. `generative_mesh_laws.SAME_FORM` holds both.
+- **The rule is read one time, at the start.** After that the frame is transported, so a rail that crosses
+  the limit has no step.
+- **What it costs.** The two halves disagree in the XZ plane: a rail that starts up has the X of the
+  profile in that plane, and a rail that starts sideways has its Y there. The old rule had the same
+  disagreement in the YZ plane. No rule avoids it: with "as drawn" for a rail up and "Y up" for a level
+  rail, the two frames differ by a quarter turn for a level rail along X. A flat stroke in a wall is therefore drawn in the
+  z = 0 plane, where each direction is level, and then stood up.
+- **Rejected: X level at every slope.** It has no limit angle, but the frame jumps at the vertical itself,
+  which is the most common rail.

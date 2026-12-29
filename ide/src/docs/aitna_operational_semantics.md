@@ -370,11 +370,11 @@ edges  : Solid{Edges}|Surface{Edges} → Group(Path{Framed})
 section: Solid → Surface{Planar,OneSided}
 ```
 
-**The section of a `sweep` along its rail** (the spelling is UNRATIFIED). `scale:` is a function
+**The section of a `sweep` along its rail.** `scale:` is a function
 `k = (k₁, k₂)` and `twist:` a function `φ` of `s`, the fraction of the length of the rail. A
 closure `{ s -> … }`, an `Ease` and a constant each denote such a function; one number means
-`k₁ = k₂`. With the rail `r(s)` and its transported frame `F(s) = [u(s) v(s)]` (§5, "The frames of
-a sweep"), a point `p` of the profile goes to
+`k₁ = k₂`. With the rail `r(s)` and its transported frame `F(s) = [u(s) v(s)]` (§3.7.1, "The frames
+along a rail"), a point `p` of the profile goes to
 
     X(s, p) = r(s) + F(s) · R(φ(s)) · diag(k₁(s), k₂(s)) · p
 
@@ -1017,14 +1017,33 @@ who wants a corner writes a `polyline`. A `[a, b, a]` list has two different poi
 is not a loop. The sections of a `loft([…])` stay an open list, because that body has two
 end caps (§3.4). Implementations: `pathmath._catmull_net`, `pathmath::catmull_ends`.
 
-**The frames of a sweep.** A `sweep` carries its section along the rail in one list of
-frames: the first frame has its X on `ẑ × t` (`x̂ × t` on a steep rail), and each next frame
-is the last one after the smallest turn that brings its tangent to the next tangent. On a
+**The frame of a direction** (UNRATIFIED: it replaces "the default seed is world up at every
+slope"). One function gives the X and the Y of a frame whose Z is the unit direction `t = (a, b, c)`:
+
+| `t` | X | Y |
+|---|---|---|
+| steep and up, `c ≥ 0.9` | `(1 − a²/(1+c), −ab/(1+c), −a)` | `(−ab/(1+c), 1 − b²/(1+c), −b)` |
+| steep and down, `c ≤ −0.9` | `(1 − a²/(1−c), −ab/(1−c), a)` | `(ab/(1−c), −(1 − b²/(1−c)), −b)` |
+| flatter | `ẑ × t / |ẑ × t|`, which is level | `t × X`, which points up |
+
+The steep form is the shortest rotation that takes the vertical to `t`. So on a steep rail a section
+stands as the author drew it from above, and it tilts with the rail. On a flatter rail its Y points
+up. At `t = +ẑ` the frame is the identity, so `sweep(p) along` a straight rail from the origin
+straight up is `extrude(p, h)`. The limit 0.9 is 25.8° from the vertical. No frame that depends on
+`t` alone is continuous on the whole sphere, so a limit must exist somewhere.
+
+Three consumers read this function: the first section of a `sweep`, the first frame of a path for
+`path @ s`, and a `frame(normal: n)` with no `up:`. Implementations: `aitna/frame_law.py::axes`,
+`frame_law.rs::axes`.
+
+**The frames along a rail.** A rail reads the function ONE time, at its exact start direction. Each next frame
+is the last one after the smallest turn that brings its tangent to the next tangent. So a rail that
+crosses the limit after its start has no step there. On a
 CLOSED rail the tangent at the seam reads both neighbours, and the turn that is left after
 one round is spread along the rail by arc length. So the last frame is the first one.
-**A mount on the wall reads the same frames as the wall**: its point and its normal are on
-the surface that the sweep makes, at the seam too. Implementations: `_section_frames` in
-`realize.py` and `chart.py`, `section_frames` in `realize.rs` and `chart.rs`.
+**`path @ s`, a row of copies along the path, and a mount on the wall read the same frames as the wall**:
+a copy at `rail @ s` stands as the section of a `sweep` along the rail stands there. Implementations:
+`rail_frames` and `frame_at` of the same two modules.
 
 **Baking a transform into the pieces.** A curve reaches the WIRE in world space
 (`JointNode.path_pieces`), so the carried transform is applied to the pieces at
@@ -2723,9 +2742,9 @@ exactly:
 - the `Frame` binder of a layout copy (`ring(…) of { f: Frame -> … }`) whose
   matrix is exact;
 - `frame(origin:, normal:, up:)` and `pivot(p, about:)` of exact inputs. The
-  frame is `n = normal / |normal|`; the reference is `up`, else `+Z` when
-  `|n_z| < 0.9` (decided on the lowering), else `+X`;
-  `right = (ref × n) / |ref × n|` and `up = n × right`. A norm that is not
+  frame is `n = normal / |normal|`. With `up`, `right = (up × n) / |up × n|` and
+  `up = n × right`. With no `up` they are the X and the Y of "The frame of a direction"
+  (§3.7.1), and the test of the limit reads the lowering. A norm that is not
   exact makes the frame INEXACT;
 - `solid @ center` and `about: center`, from the exact bounds of a box, a
   quad, a cylinder, a prism, a cone, a sphere, a disc, an n-gon, an annulus, a

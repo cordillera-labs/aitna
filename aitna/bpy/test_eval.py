@@ -2595,6 +2595,26 @@ t = shape {
        and pos(hnd) == (0.0, 0.0, 0.05), f"{lin(hnd)} @ {pos(hnd)}")
 
 
+def test_rail_frames_follow_the_section():
+    # `rail @ s` is the frame that carries the section of a sweep there: as drawn at a steep start,
+    # Y up at a flat one, and an arch turns its copies by equal steps (AF-212).
+    def frame(rail, s):
+        m = dict(E.eval_shape(_shape(
+            f"t = shape {{ let r: Path = {rail}\n  part p = cube(0.1) |> align(r @ {s}) }}"), {}))["p"].mat.m
+        return [m[0], m[4], m[8]], [m[1], m[5], m[9]]
+
+    def near(a, b):
+        return all(abs(p - q) < 1e-6 for p, q in zip(a, b))
+    ok("rail up: the frame is the identity",
+       frame("segment((0, 0, 0), (0, 0, 2))", 0.5) == ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]))
+    x, y = frame("segment((0, 0, 0), (2, 0, 0))", 0.5)
+    ok("level rail: X is level and Y is up", near(x, (0, 1, 0)) and near(y, (0, 0, 1)), f"{x} {y}")
+    arch = "arc((0, 0, 0), 0.5, 0, pi) |> rotx(pi / 2)"
+    got = [frame(arch, f"({k} / 12)")[0] for k in range(13)]
+    want = [(math.cos(math.radians(15 * k)), 0.0, math.sin(math.radians(15 * k))) for k in range(13)]
+    ok("an arch turns each copy by 15 degrees", all(map(near, got, want)), f"{got}")
+
+
 def test_attach_mate_pylon_chain():
     # Stepped-pylon v2 (plan §7 step 3): tiers stack FLUSH by mating inline
     # selector ports — no hand-computed z ladder. Chained targets ride the
@@ -7768,6 +7788,7 @@ CASES = (
     test_attach_by_anchor_distributes,
     test_attach_frame_mate,
     test_attach_nonframe_by_inert,
+    test_rail_frames_follow_the_section,
     test_attach_mate_pylon_chain,
     test_attach_anonymous_instance_subject,
     test_attach_mate_pylon_v3_instance_ports,

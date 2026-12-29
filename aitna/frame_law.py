@@ -1,4 +1,4 @@
-"""The frame of a direction, and the frames along a rail (op-sem §3.8). Pure Python, no bpy.
+"""The frame of a direction, and the frames along a rail (op-sem §3.7.1). Pure Python, no bpy.
 
 One law for the section of a `sweep`, for `rail @ s`, and for a `frame(normal: …)` with no `up:`.
 `axes(t)` gives the X and the Y of the frame whose Z is the unit direction `t`. A rail reads it ONE

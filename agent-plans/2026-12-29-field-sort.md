@@ -333,7 +333,14 @@ value is an error. An open ribbon with a half turn is a Möbius band. It has one
 **A straight rail needs sections too.** Today a segment has two rings. With a twist or a scale the
 sampler must split it: a point at the reach `ρ` departs from the chord by `ρ (1 − cos(Δφ / 2))`.
 
-**Open, for a blind eval and then a ruling:**
+**Ruled by Alex on 2026-12-29, after the blind round r56** (DECISIONS, "The section of a sweep is a function of the
+position on the rail"): the spelling is a closure of `s`, with an `Ease` or a constant legal in the same place; `s` runs from
+0 to 1 only; the maps `clamp`, `remap` and `smoothstep` take plain numbers; the start frame changes to
+one law. BUILT in both kernels on `feat/sweep-scale-twist`. The start frame waits for its ruling (DECISIONS, "The
+frame of a direction"). The optional field `Sweep.law` and the new frame change the format, so they go
+into the common IR bump. Not built: a chart for a wall whose section changes, the library function `helix`, and the carved leg.
+
+**The questions before the round were:**
 1. The spelling: arguments `scale:` and `twist:` of `sweep`, and a closure, an Ease, or both.
 2. Does `s` run from 0 to 1 only, or may an author also read the distance in metres? A thread has
    a pitch in metres, and `path @ s` uses the fraction.

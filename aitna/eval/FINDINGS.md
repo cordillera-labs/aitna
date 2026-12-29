@@ -2814,12 +2814,13 @@ construct and went back to the hand-written sections that it must replace.
 - (c) reads well, but it promises more than the ruling: a closure can return a `disc` for one `s` and a `quad` for another. The
   checker must then refuse most of what the form permits.
 - `stops([…])` is the shortest text for a law that the author reads from a drawing. `clamp`, `remap` and `smoothstep`
-  refuse a number (DECISIONS 2026-10-21), so a closure writes `min(1, s / 0.12)` and an `Ease` writes `smoothstep(linear, 0, 0.12)`.
+  refused a number at the time of the round (they take one now), so a closure wrote `min(1, s / 0.12)` and an `Ease` wrote `smoothstep(linear, 0, 0.12)`.
 
 **What the authors had to guess.**
 1. **Where X and Y of the profile stand on the rail** (5 of the 7 authors who used the new form). (a) `aircraft_propeller` assumed
    X to X on a vertical rail. It is X to world -Y, so the program was valid and its blades stood 90° wrong. The cheatsheet
-   now gives the rule. The corpus copy has the quarter turn, and `eval-rounds/r56/` has the original.
+   now gives the rule. The frame then changed
+   to X on X for a rail straight up (DECISIONS), so the program of this author is right as written, and the corpus holds it.
 2. Whether two turns on a rail of two points are smooth (4 authors). They are: the law makes its own stations.
 3. How to write a spiral rail (3 authors wrote 11 to 13 points by hand). The sweep of a point answers it.
 
