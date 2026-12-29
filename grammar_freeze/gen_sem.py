@@ -276,9 +276,9 @@ BOUNDARY = [
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: mix(0.2, 0.9, 0.5, mask: 0.5))\n}\n",
      "E-ARG"),
-    ("mix_on_normal",
+    ("mix_on_emission",
      "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))\n}\n",
+     "  finish p with: material(emission: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))\n}\n",
      "E-TEX-CHANNEL"),
     ("mix_on_emission_by_let",
      "d = shape {\n  let m = mix((1, 0, 0), (0, 0, 1), mask: 0.5)\n  part p = cube(1)\n"
