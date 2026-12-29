@@ -683,12 +683,7 @@ fn bake_animation_shared(
     ir: &aitna_core::ir::AssetIR,
     memo: &mut aitna_core::anim::PhaseMemo,
 ) -> Animation {
-    animation_of(&mut || {
-        Ok((
-            bake_clips_shared(a, ir, DEFAULT_KEYS, memo)?,
-            Vec::new(),
-        ))
-    })
+    animation_of(&mut || Ok((bake_clips_shared(a, ir, DEFAULT_KEYS, memo)?, Vec::new())))
 }
 
 /// The APPEARANCE clip of `ir` for the profile `prof`.

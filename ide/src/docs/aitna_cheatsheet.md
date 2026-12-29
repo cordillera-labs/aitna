@@ -832,6 +832,8 @@ weld(parts)              ∪-fold a Group(Solid) → one Solid (non-convex; cf h
 weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
 smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two field solids — the join bulges
                          (k = smoothness, NOT a radius; Field-gated; ≠ weld's fillet)
+                         For a merge of separate masses. A handle, a grip or a limb is ONE form along a
+                         path: use `loft([a, b, c, …])` through its sections, or it gets lumps.
 bounds(g)                AABB box of a group → Solid (a fit/anchor handle)
 g @ center               group centroid → Frame (animation pivot; also solid @ center/axis)
 ```
@@ -1788,7 +1790,10 @@ asset = shape {
 - **`double_sided(front:X, back:Y)`**: `X`/`Y` are required side-HANDLE labels (NOT
   materials, and not the selectors). You select the faces with the fixed side words
   `finish part.front` / `finish part.back`. Needs a `thicken`/`extrude` first so the
-  two faces physically exist.
+  two faces physically exist. The sides turn with the part: `front` of a flat shape is the
+  side that looked along `+Z` when you drew it. For a `loft([a, b, c])` the front follows the
+  ORDER of the sections, so the outer skin can be `.back`. Reverse the list, `loft([c, b, a])`,
+  to turn the front round (`thicken` then grows to the other side too).
 
 ### Animation, end to end (two ways — they don't mix in one channel)
 

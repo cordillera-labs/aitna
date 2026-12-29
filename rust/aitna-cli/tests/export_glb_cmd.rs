@@ -304,7 +304,10 @@ fn a_once_channel_gets_a_clip_that_says_so() {
     std::fs::create_dir_all(&dir).unwrap();
     let rail = "slide {p} to:segment((0, 0, 0), (0, 0, 1)) -> {d}: distance in 0..1 rest: 0";
     let joint = |j: &str, p: &str, d: &str| {
-        format!("  joint {j} = {}\n", rail.replace("{p}", p).replace("{d}", d))
+        format!(
+            "  joint {j} = {}\n",
+            rail.replace("{p}", p).replace("{d}", d)
+        )
     };
     let base = format!(
         "s = shape {{\n  part a = cube(0.2)\n  part b = cube(0.2) |> move((1, 0, 0))\n  \
@@ -343,11 +346,20 @@ fn a_once_channel_gets_a_clip_that_says_so() {
                 )
             })
             .collect();
-        (clips, String::from_utf8_lossy(&r.stderr).contains("I-ANIM-ONCE"))
+        (
+            clips,
+            String::from_utf8_lossy(&r.stderr).contains("I-ANIM-ONCE"),
+        )
     };
     let (clips, note) = export(["once", "once", "pingpong"]);
     // the `once` clip ends with its longest channel, and not at the lcm of the periods
-    assert_eq!(clips, vec![("loop".into(), false, 1, 5.0), ("once".into(), true, 2, 3.0)]);
+    assert_eq!(
+        clips,
+        vec![
+            ("loop".into(), false, 1, 5.0),
+            ("once".into(), true, 2, 3.0)
+        ]
+    );
     assert!(note);
     let (clips, note) = export(["pingpong", "loop", "pingpong"]);
     assert_eq!(clips, vec![("loop".into(), false, 3, 30.0)]);

@@ -2732,3 +2732,9 @@ build `section`, mapped `faces` and `inset`. They move to the corpus when it doe
 One committed source is not as its author wrote it: `river_kayak` has the cockpit at -0.147 and
 not at -0.15. At -0.15 the cut leaves Blender vertices that the weld of `mesh_equiv` merges, and the
 gate reads an open mesh (RESEARCH, "A cutter whose mesh lines run along those of the skin").
+
+### What the user ruled on two features (2026-12-28)
+
+- `square` stays, as sugar for `quad`, as `cube` is for `box`. Rust did not build it in this round.
+- `superfrustum` is parked and not retired. No kernel builds it. It becomes a reserved word that
+  the checkers refuse with a reason.
