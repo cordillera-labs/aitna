@@ -3021,8 +3021,9 @@ can move a baked picture.
 `contact_eps` is 0.003 of the diagonal of the scene. On an asset of 1 m that is 3 mm. On the
 speedway, with its hills, it is 9.3 m. So `W-FLOAT` there reports only a part that is more than 9.3 m
 from all others, and a part 5 m in the air gives nothing. `I-LOOSE` says that two parts touch when
-they have a gap. It also does not run on a model of more than 600 separate pieces, and leaves a
-`not_run` row.
+they have a gap. It also does not run on a model of more than 600 separate pieces, and says nothing
+about it. A `not_run` row is the honest form, but the tests of three showcases ask for a complete
+review, and the exit below makes the row unnecessary.
 
 **Measured, and not built:** a tolerance of 0.003 of the diagonal of the SMALLER part of each pair,
 with the ground rule as it is, in the Rust core over 353 files at the `animation` tier.

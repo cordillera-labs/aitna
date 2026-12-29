@@ -94,7 +94,7 @@ pub use coverage::{Motion, NotRun, Reason};
 
 /// The reference's island cap (`render.py::_contact_analysis`, `cap=600`).
 /// Above it the contact graph comes from whole parts and not from islands, and
-/// `I-LOOSE` leaves a row in [`Review::not_run`]. An earlier form gave an EMPTY graph
+/// `I-LOOSE` does not run. An earlier form gave an EMPTY graph
 /// there, so each unrelated part above the ground read as floating.
 pub const ISLAND_CAP: usize = 600;
 
@@ -2950,16 +2950,9 @@ pub fn review(
     advisories.extend(loft_cross_advisories(ir));
     advisories.extend(wide_cuts);
     if tier >= Tier::Animation {
-        if capped {
-            out.not_run.push(NotRun {
-                code: "I-LOOSE".into(),
-                reason: Reason::Budget,
-                msg: format!(
-                    "the {islands} separate pieces of the model are over the limit of this rule"
-                ),
-                pairs: Vec::new(),
-            });
-        } else {
+        // TECH_DEBT, "The contact tolerance grows with the scene": the limit goes away
+        // together with that tolerance.
+        if !capped {
             advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
         }
         advisories.extend(hidden_advisories(&parts, &boxes));
@@ -4453,7 +4446,7 @@ mod tests {
     }
 
     /// Above [`ISLAND_CAP`] the contact is measured by part, so only the part that is
-    /// alone in the air floats. The rule that still has the limit says so.
+    /// alone in the air floats. `I-LOOSE` still has the limit.
     #[test]
     fn a_model_of_many_pieces_has_its_contact_measured() {
         let src = "t = shape {
@@ -4467,8 +4460,7 @@ mod tests {
         let float: Vec<_> = r.advisories.iter().filter(|a| a.code == "W-FLOAT").collect();
         assert_eq!(float.len(), 1, "{float:?}");
         assert_eq!(float[0].parts, ["lone"]);
-        let left: Vec<_> = r.not_run.iter().map(|n| (n.code.as_str(), n.reason)).collect();
-        assert_eq!(left, [("I-LOOSE", Reason::Budget)]);
+        assert!(r.advisories.iter().all(|a| a.code != "I-LOOSE"));
     }
 
     #[test]

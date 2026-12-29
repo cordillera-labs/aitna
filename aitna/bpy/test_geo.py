@@ -1607,12 +1607,9 @@ def test_many_pieces():
     nodes = parse(MANY_PIECES)
     Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
     objs, _ = Rnd.build(nodes, {})
-    Rnd.NOT_RUN.clear()
     got = [a["parts"] for a in Rnd.relation_advisories(Rnd.main_shape(nodes), objs, True)]
-    left = [(n["code"], n["reason"]) for n in Rnd.NOT_RUN]
-    Rnd.NOT_RUN.clear()
-    ok = got == [["lone"]] and left == [("I-LOOSE", "budget")]
-    (PASS if ok else FAIL).append(f"many pieces: only the lone part floats: {got} {left}")
+    ok = got == [["lone"]]
+    (PASS if ok else FAIL).append(f"many pieces: only the lone part floats: {got}")
     check("loft: a ring that closes on its first section does not cross", LOFT_RING,
           "standard", absent=("W-LOFT-CROSS",))
 

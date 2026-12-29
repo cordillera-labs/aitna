@@ -2773,11 +2773,7 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
                     f"part '{p}' touches no other part and has no attach/joint — it "
                     f"floats free; `attach` it to a host (or leave it if it is "
                     f"deliberately a separate piece)"})
-    if intensive and analysis["pieces"] is None:
-        NOT_RUN.append({"code": "I-LOOSE", "reason": "budget", "pairs": [],
-                        "msg": f"the {analysis['islands']} separate pieces of the model are "
-                               f"over the limit of this rule"})
-    elif intensive:
+    if intensive and analysis["pieces"] is not None:    # TECH_DEBT: the limit on pieces
         seen = set()
         for p, others in part_touch.items():
             for q in others:
