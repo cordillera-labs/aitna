@@ -1621,6 +1621,11 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # face; world Y on a face that faces ±X). A `uv:chart` pattern repeats with no seam:
 # noise, voronoi and dots round `scale:` to a whole number of cells per chart unit
 # (a wave to whole cycles). A fine `pitch:` wave on a large part stays sharp in the GLB.
+# LONG OR CURVED SURFACE (a road, a pipe, a hull): a solid pattern is one picture for the
+# whole part, so a grain of 10 cm on a road of 1 km is lost. `finish lane with:asphalt uv:chart`
+# on a loft, a sweep or a revolve repeats a small tile in metres. Use `pitch:`. The tile holds
+# 8 cells of noise, voronoi or dots, so a clear pattern shows its repeat each 8 * pitch.
+# A composed texture (`mix`, `*`, …) with a `pitch:` leaf has no tile yet and stays solid.
 # PHASE: a pattern is a function of the texture coordinate alone, so two leaves with
 # the same pattern and the same `scale:` (or `pitch:`) on one region line up exactly
 # (a gloss checker over a colour checker). One mask with two ends says it in one place:
@@ -1739,7 +1744,8 @@ asset = shape {
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
                                            #   geometry-following, seam-correct wrap around a wall,
                                            #   square tiles (metric tier = any flat face/cap + cylinder
-                                           #   wall). Falls back to box on tubes/boolean faces. Prefer
+                                           #   wall). Falls back to box on tubes/boolean faces
+                                           #   (in metres on a loft, sweep or revolve). Prefer
                                            #   uv:chart for a checker/grid/image that should ride the
                                            #   surface; box for a material look (wood, noise, rust).
                                            #   Under uv:chart a pattern tiles its [0,1] cell: a whole

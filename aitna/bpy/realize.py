@@ -1866,6 +1866,7 @@ def _solidify_mod(obj, name, thickness, even=False, mat=None):
     k = len(co)
     lo, hi = ([f(v[d] for v in co) for d in range(3)] for f in (min, max)) if k else ((), ())
     centre = [(a + b) * 0.5 for a, b in zip(lo, hi)]
+    snap = _tex_snapshot(obj)
     near = [tuple(v[d] - centre[d] for d in range(3)) for v in co]
     verts = obj.data.vertices
     verts.foreach_set("co", [x for v in near for x in v])
@@ -1895,8 +1896,39 @@ def _solidify_mod(obj, name, thickness, even=False, mat=None):
         skin = [tuple(p[d] + (s[d] - q[d]) for d in range(3)) for p, s, q in zip(co, skin, near)]
     halves = (skin, co) if first else (co, skin)
     verts.foreach_set("co", [x for half in halves for v in half for x in v])
+    _skin_tex(obj, snap, skin, first)
     obj.data.update()
     return obj
+
+
+def _skin_tex(obj, snap, skin, first):
+    """Give the new skin of a SOLIDIFY its own texture-space position. The modifier copies
+    the value of the original vertex, so the rim between the two had one value across the
+    thickness and showed streaks. `snap` is `_tex_snapshot` from before the modifier. With
+    no ONE affine map from position to texture space the copied values stay."""
+    a = _tex_attr(obj)
+    if a is None or snap is None or len(a.data) != 2 * len(snap[0]):
+        return
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    co, tex = snap
+    x, y = co - co.mean(axis=0), tex - tex.mean(axis=0)
+    _, sing, e = np.linalg.svd(x, full_matrices=False)
+    rank = int((sing > max(sing[0], 1e-12) * 1e-5).sum())
+    if len(sing) < 3 or rank < 2:
+        return
+    # the image of each principal direction of the vertices
+    im = np.stack([(x @ d) @ y / ((x @ d) @ (x @ d)) if k < rank else np.zeros(3)
+                   for k, d in enumerate(e)])
+    if rank == 2:
+        # a flat sheet does not fix the map along its normal. A placement is a rotation
+        # with a scale, so the cross product of the other two images gives it.
+        size = math.sqrt(np.linalg.norm(im[0]) * np.linalg.norm(im[1]))
+        hand = 1.0 if np.dot(np.cross(e[0], e[1]), e[2]) > 0 else -1.0
+        im[2] = np.cross(im[0], im[1]) * (hand / max(size, 1e-12))
+    if np.abs(x @ e.T @ im - y).max() > _TEX_TOL:
+        return
+    moved = tex + (np.asarray(skin, dtype=float) - co) @ e.T @ im
+    a.data.foreach_set("vector", np.concatenate((moved, tex) if first else (tex, moved)).ravel())
 
 
 def _solidify(obj, t, mat=None):
