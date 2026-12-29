@@ -119,8 +119,9 @@ The infix words and the prefix word `boundary` retire in the same change.
 
 ## 2026-12-29 — IN WORK: the direct Three.js viewport (PR #52)
 
-Approved by the user on 2026-12-29. The branch `feat/direct-threejs-target` comes up to main, and
-the GLB viewport stays the default. Measured with the CLI on 0.2.0: the texture bake takes 3.2 of
+Approved by the user on 2026-12-29. The branch `feat/direct-threejs-target` comes up to main. The user
+ruled later that day that it becomes the default, and that an export gets larger textures for fine
+patterns (DECISIONS, "The direct viewport is the default, and an export is as sharp"). Measured with the CLI on 0.2.0: the texture bake takes 3.2 of
 4.7 s for `night_runner`, 3.8 of 5.3 s for `sensor_tower` and 0.9 of 1.4 s for the gearbox, and
 `glb_write` takes less than 3 %. So the gain comes from patterns that the fragment shader computes,
 and from a scene that replaces only the changed parts. The user also asked for sharp vector paint:

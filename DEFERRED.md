@@ -1221,7 +1221,13 @@ and a binding of the name is `E-BIND`. It names a superquadric frustum with the 
 size, roundness, taper, bulge, bend and hollow, from the SuperFrusta paper (Ganeshan et al.,
 2025). No kernel builds it. Until then, `cone`, `loft([...])` and `hull` make the shape.
 
-**Trigger:** an asset or a tool that needs one smooth primitive with few parameters.
+The blind eval r55 (2026-12-29) gave the primitive to 8 of 16 authors. Two used it, one call each, and the
+scores of the two groups were equal within the noise. The user, 2026-12-29: "keep Superfrustrum reserved
+for now. What I am interested in at this point is seeing how that might work with animation options. Agents
+don't know the Superfrustrum. That doesn't mean it's a bad shape." So the eval does not close the question.
+
+**Trigger:** the experiment with a MOVING superfrustum (a muscle, a squash, a bent stalk) shows a better
+result than `loft([...])`, or an asset or a tool needs one smooth primitive with few parameters.
 
 ---
 

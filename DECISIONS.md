@@ -5641,6 +5641,29 @@ group of shapes, and not only a polygon. The question comes from Part F of the
 error for a mark that does not fit its host. Target: 0.3. Today such a mark gives `E-SORT` or
 `E-CAP`. The marquetry of the furniture showcase needs this.
 
+## The direct viewport is the default, and an export is as sharp (RATIFIED by the user, 2026-12-29)
+
+The user: "Direct preview looks better and runs faster, so I think we should make it as a default. And
+exports should get bigger textures for finer patterns. It would be silly for the preview to look better
+than exports."
+
+- The IDE shows the direct Three.js viewport (PR #52) by default. The viewport of the GLB stays as a
+  choice, because it shows the file as an engine gets it.
+- The size of a texture atlas in an export follows the finest pattern on it. This is the default, and not
+  only an option. The largest size and the cost for each asset are not ruled; the measurement comes first.
+
+## Nested blends share one reach: rule C (RATIFIED by the user, 2026-12-29)
+
+The user: "The new shapes on the blending work look good. The blends should use the smooth version
+without the jump, option C."
+
+- The reach that two nested calls of `smoothmin` share blends all their pieces as one. Only the rest of
+  the larger reach belongs to its own call. So the form is continuous in each `k`. The formula, the laws
+  and the times are in `agent-plans/2026-12-29-soft-form-one-field.md` §4 on `feat/rust-motion-clash`.
+- The new meshes of the four changed corpus files are approved, so their goldens may be baked again.
+- Open: if `weld(…, fillet:)` takes each solid, as `smoothmin` does now. The user judges from pictures.
+- `superfrustum` stays reserved (DEFERRED).
+
 ## The sweep of a point is a path, and `helix` is a library function (RATIFIED by Alex, 2026-12-29)
 
 `sweep` of a point along a rail denotes a path, by the same law of scale and twist as any other
