@@ -299,6 +299,7 @@ option that stays correct under `mirror` and non-uniform `scale`.
 Γ ⊢ a : Solid{…}   Γ ⊢ b : Solid{…}
 ────────────────────────────────────────────────  smoothmin(a,b,k:_)  (any solid has a distance)
 Γ ⊢ smoothmin(a,b) : Solid{Field}                  (DROP Faces, Edges; k = smoothness)
+    a call with no `k:` has 0.05, and `smoothmin(a, b, k: 0)` = `a ∪ b`, exactly
 
   Let d_i be the signed distance to piece i, negative inside. The solid is { x : B(x) ≤ 0 }:
     B = min over w of  Σ w_i·d_i − (k/2)·(1 − Σ w_i²),   w_i ≥ 0, Σ w_i = 1

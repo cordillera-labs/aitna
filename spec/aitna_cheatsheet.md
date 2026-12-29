@@ -876,6 +876,7 @@ smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bul
                          (k = smoothness, NOT a radius; ≠ weld's fillet). A stretched sphere is a
                          good piece: `sphere(0.5) |> scale((1, 2, 1))`. Each solid is a legal operand,
                          also a `loft`, a cut or a bevelled box, with no `field(…)` round it.
+                         With no `k:` it is 0.05, and `k: 0` is the plain union.
                          `k` is a length: two flat faces join across a gap of up to `k/2`. For
                          fingers that must not web, keep `k` below twice the gap. For more pieces,
                          nest the calls: with one `k` they are ONE blend, and the order has no effect.
