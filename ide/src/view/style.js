@@ -48,6 +48,7 @@ slot[name="code"] { grid-area: code; }
   .sliders .frame { height: 100%; aspect-ratio: auto; }
   .panel { min-height: 0; padding: 24px 28px 20px 4px; }
   .params { overflow-y: auto; min-height: 0; margin: 0 -14px 0 -6px; padding: 4px 14px 4px 6px; scrollbar-width: thin; }
+  .params.on { mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
 }
 .params { display: grid; gap: 14px; align-content: start; }
 .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
