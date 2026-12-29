@@ -5152,3 +5152,22 @@ part `cables` of `speedway` has nine such tubes. Not checked: the Python kernel.
 
 **Proposed fix.** The test must treat the first and the last section as neighbours when they are the
 same curve.
+
+## AF-231 — `a.y` on a `Vec3` passes both checkers, and the Rust evaluator refuses it
+
+**Kind:** checker gap · both checkers accept, Rust refuses at build
+
+**STATUS — OPEN, untriaged.** This program has no diagnostic, and `aitna export glb` stops:
+
+```aitna
+a = shape {
+  fn low(a: Vec3): distance = a.y
+  part p = box((0, 0, 0), (1, low((1, 2, 3)), 1))
+}
+```
+
+The message is `cannot evaluate Field(Expr { kind: Name("a"), … }, "y")`. The author needed a cross
+product for the frame of a car on the banking. The escape: give `frame` the direction of travel as its
+normal, and turn the car into that frame.
+
+**Proposed fix.** Evaluate `.x`, `.y` and `.z` of a vector, or refuse them in the checker.

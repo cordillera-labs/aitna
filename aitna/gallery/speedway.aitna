@@ -2645,14 +2645,31 @@ speedway = shape {
   fn road_s(i: index): distance = mod(race_s(i), lap)
   fn race_s(i: index): distance = pack_start(floor(mod(i, field) / 8)) - 7.4 * floor(mod(i, 8) / 2) - 3.1 * mod(i, 2) - 2.6 * hash(i, 201)
   fn race_out(i: index): distance = w * (30% + 25% * mod(i, 2)) + 0.9 * (hash(i, 202) - 0.5)
-  fn car_at(i: index): Frame = {
-    let s: distance = road_s(i)
-    let p: index = in_pit(i)
-    result frame(origin: (1 - p) * spot(s, race_out(i), ride(s, race_out(i)) + 0.004) + p * stall_of(i),
-      normal: (0, 0, 1) - (1 - p) * slope_at(s) * outward(s), up: (1 - p) * ((0, 0, -slope_at(s)) - outward(s)) + p * (0, 1, 0))
+  # THE FRAME OF THE ROAD. The road is a curve through the knots of `rail`, not the exact oval, so a
+  # thing that stands on it takes its place, heading and lean from the same curve. `lane_knot` is the
+  # number of the knot at s, with its fraction. The road is straight across, so one step of 1 m
+  # toward the infield gives the lean. Every car on the track stands on `road_at`.
+  fn lane_knot(s: distance): scalar = {
+    let m: distance = mod(s, lap / 2)
+    result 32 * floor(mod(s, lap) / (lap / 2)) + 6 * unit(m / (straight / 2)) + 20 * unit((m - straight / 2) / (pi * turn_r)) + 6 * unit((m - straight / 2 - pi * turn_r) / (straight / 2))
   }
-  fn on_grid(item: Group): Group = map(count: field + parked_cars) of { i: index -> item |> align(car_at(i)) }
-  fn three_kinds(a: Group, b: Group, c: Group): Group = map(count: field + parked_cars) of { i: index -> car_choose(i, a, b, c) |> align(car_at(i)) }
+  fn lane_point(k: index, out: distance): Vec3 = at(mod(k, 64), out, out, 0, 0)
+  fn road_point(k: index, t: ratio, out: distance): Vec3 = 0.5 * ((2 * t * t - t - t * t * t) * lane_point(k - 1, out) + (2 - 5 * t * t + 3 * t * t * t) * lane_point(k, out) + (t + 4 * t * t - 3 * t * t * t) * lane_point(k + 1, out) + (t * t * t - t * t) * lane_point(k + 2, out))
+  fn road_ahead(k: index, t: ratio, out: distance): Vec3 = 0.5 * ((4 * t - 1 - 3 * t * t) * lane_point(k - 1, out) + (9 * t * t - 10 * t) * lane_point(k, out) + (1 + 8 * t - 9 * t * t) * lane_point(k + 1, out) + (3 * t * t - 2 * t) * lane_point(k + 2, out))
+  # +Z of this frame points along the lap and +Y to the infield, so `roty(-90°)` turns a car into it
+  fn road_at(s: distance, out: distance, lift: distance): Frame = {
+    let k: index = floor(lane_knot(s))
+    let t: ratio = lane_knot(s) - k
+    let here: Vec3 = road_point(k, t, out)
+    result frame(origin: here + (0, 0, lift), normal: road_ahead(k, t, out), up: road_point(k, t, out - 1) - here)
+  }
+  fn stall_at(i: index): Frame = frame(origin: stall_of(i), normal: (0, 0, 1), up: (0, 1, 0))
+  # copy i < field stands on the road, and each later copy stands in a stall
+  fn placed(i: index, item: Group): Group = group([
+    map(count: 1 - in_pit(i)) of { k: index -> item |> roty(-90°) |> align(road_at(road_s(i), race_out(i), 0.002)) },
+    map(count: in_pit(i)) of { k: index -> item |> align(stall_at(i)) }])
+  fn on_grid(item: Group): Group = map(count: field + parked_cars) of { i: index -> placed(i, item) }
+  fn three_kinds(a: Group, b: Group, c: Group): Group = map(count: field + parked_cars) of { i: index -> placed(i, car_choose(i, a, b, c)) }
   fn car_no(i: index): index = mod((i + (1 - in_pit(i)) * 22 - in_pit(i) * field) * 37 + 11, 89) + 10
   let shell_0: Group = car_shell(0)
   let shell_1: Group = car_shell(1)
@@ -2692,8 +2709,8 @@ speedway = shape {
   part race_dirt = on_grid(one_dirt)
   finish race_drivers with: [car_white, car_red, car_blue, car_yellow, car_white]
   finish race_dirt with: car_dust
-  part race_numbers = map(count: field + parked_cars) of { i: index -> car_number(car_no(i)) |> align(car_at(i)) }
-  part race_plates = map(count: field + parked_cars) of { i: index -> car_number_edge(car_no(i)) |> align(car_at(i)) }
+  part race_numbers = map(count: field + parked_cars) of { i: index -> placed(i, car_number(car_no(i))) }
+  part race_plates = map(count: field + parked_cars) of { i: index -> placed(i, car_number_edge(car_no(i))) }
   finish race_shells with: [car_blue, car_yellow, car_white, car_ink_black, car_green, car_orange, car_red]
   finish race_seconds with: [car_white, car_navy, car_red, car_yellow, car_white, car_blue, car_ink_black]
   finish race_accents with: [car_yellow, car_red, car_navy, car_orange, car_yellow, car_white, car_white]
@@ -2712,7 +2729,7 @@ speedway = shape {
   let pace_line: Path = rail(pace_out, pace_out, 0.004, 0)
   part leader = pace_car() |> rotz(-pi / 2) |> rotx(-pi / 2)
   joint lap_run = travel leader to:pace_line -> t = pace
-  joint lean = hinge leader on lap_run to:(axis(segment((0, 0, -1), (0, 0, 1)))) -> roll = atan(slope_at(lap_at(pace * line_length(pace_out), pace_out)))
+  joint lean = hinge leader on lap_run to:(axis(segment((0, 0, 1), (0, 0, -1)))) -> roll = atan(slope_at(lap_at(pace * line_length(pace_out), pace_out)))
   animate pace loop period: 36
 
   # ── The grandstand: sections side by side along the wall. The building is `stand_*` above ─────
