@@ -6079,11 +6079,11 @@ rig = shape {
 }
 """
 
-# AF-290: a declared result sort is a fact, and the result of an unannotated fn is unknown.
+# AF-292: a declared result sort is a fact, and the result of an unannotated fn is unknown.
 # Neither one is a number, so arithmetic must not make a `Scalar` of it.
 for _ret in ("", ": Texture"):
     for _v in ("0.5 * h(0.1)", "h(0.1) + h(0.2)", "h(0.1) * h(0.2)", "h(0.1) * texture(pattern: noise)"):
-        POS[f"AF-290 {_v} of a fn{_ret}"] = f"""
+        POS[f"AF-292 {_v} of a fn{_ret}"] = f"""
 fn h(p: Scalar){_ret} = pattern(wave, pitch: p)
 let v: Texture = {_v}
 x = shape {{
@@ -6091,11 +6091,11 @@ x = shape {{
   finish body with: material(roughness: smoothstep(v, 0.3, 0.7))
 }}
 """
-NEG["E-SORT a Texture that a fn returns is not a number (AF-290)"] = ("E-SORT", """
+NEG["E-SORT a Texture that a fn returns is not a number (AF-292)"] = ("E-SORT", """
 fn h(): Texture = pattern(wave, pitch: 0.1)
 x = shape { part body = cube(1) ∪ (2 * h()) }
 """)
-NEG["E-TEX-CHANNEL a sum of two fn results on normal (AF-290)"] = ("E-TEX-CHANNEL", """
+NEG["E-TEX-CHANNEL a sum of two fn results on normal (AF-292)"] = ("E-TEX-CHANNEL", """
 fn h(): Texture = pattern(wave, pitch: 0.1)
 x = shape {
   part body = cube(1)

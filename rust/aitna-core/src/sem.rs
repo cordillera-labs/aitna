@@ -14099,7 +14099,7 @@ fn pm_sustained_turn_fraction(
 const TEX_SCALAR: &str = "TexScalar";
 const TEX_COLOUR: &str = "TexColour";
 const TEX_TREE: &str = "TexTree";
-/// `checker.TEX_OPEN`: a Texture that only its annotation gives (AF-290).
+/// `checker.TEX_OPEN`: a Texture that only its annotation gives (AF-292).
 const TEX_OPEN: &str = "TexOpen";
 const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"];
 

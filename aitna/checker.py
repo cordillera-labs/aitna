@@ -291,7 +291,7 @@ TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "
 # marks a value composed by an operation (`mix`).
 TEX_SCALAR, TEX_COLOUR, TEX_TREE = "TexScalar", "TexColour", "TexTree"
 # A Texture that only its annotation gives, as the result of `fn h(): Texture`. An
-# annotation hides the payload, so the checker must not refuse a product of it (AF-290).
+# annotation hides the payload, so the checker must not refuse a product of it (AF-292).
 TEX_OPEN = "TexOpen"
 # The named heads that compose textures (plan §2.0). `*`, `+` and `-` compose
 # them too, as infix operators. The Rust twin is `sem::TEX_OP_HEADS`.

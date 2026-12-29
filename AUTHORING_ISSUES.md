@@ -5713,7 +5713,7 @@ stopped asset must not write a golden.
 
 **Work-around.** Set `_ASSET_STALL` to 9000 for that run.
 
-## AF-290 — a texture that a `fn` returns became a number in arithmetic (FIXED 2026-12-29)
+## AF-292 — a texture that a `fn` returns became a number in arithmetic (FIXED 2026-12-29)
 
 **Kind:** a wrong refusal, both checkers · found with the brushed steel material
 
