@@ -835,6 +835,12 @@ BOUNDARY = [
      "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
      "  joint turn = hinge hub to:ax -> drive: angle in 0..tau\n"
      "  joint follow = hinge vane on turn to:ax -> a = drive\n}\n", "E-DOF-DRIVER"),
+    # the other half (AF-302): the size of a part reads a DOF name.
+    ("dof_name_in_a_size",
+     "s = shape {\n  part hub = cyl(1, 2)\n"
+     "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
+     "  joint turn = hinge hub to:ax -> q: ratio in 0..1 rest: 0\n"
+     "  part post = cyl(1, 2 + q)\n}\n", "E-DOF-DRIVER"),
     # W-REVOLVE-FLAT (a `revolve` whose profile is FLAT in the spin plane —
     # revolving it directly lathes a flat washer). The centred case (a bare
     # `disc`/`sector` on the axis) earns the warning; the off-axis KNOWN-offset

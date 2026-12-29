@@ -5211,6 +5211,34 @@ t = shape {
 }
 """)
 
+NEG["E-DOF-DRIVER the size of a part reads a joint's DOF name (AF-302)"] = ("E-DOF-DRIVER", """
+t = shape {
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q: angle in 0..2 rest: 0
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))
+}
+""")
+
+POS["one param drives the joint and the size, the repair for AF-302"] = """
+t = shape {
+  param bend: angle in 0..2 = 0
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q = bend
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + bend), 0.1))
+}
+"""
+
+POS["a function argument that has the name of a DOF is a value"] = """
+t = shape {
+  part hub = cyl(0.2, 0.1)
+  joint turn = spin hub to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> q: angle in 0..tau rest: 0
+  fn wide(q: Ratio) = cyl(0.1, 0.2 * (1 + q))
+  part post = wide(0.5)
+}
+"""
+
 POS["a follower coupled to a real param is the repair E-DOF-DRIVER steers to"] = """
 t = shape {
   param drive: angle in 0..tau = 0

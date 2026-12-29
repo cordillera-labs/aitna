@@ -45,7 +45,7 @@ import {
 import { createSheetPanel } from "./sheet/panel.js";
 import { sampleSheet } from "./sheet/agent.js";
 import { refuseValues, variantAccepts } from "./sheet/sampler.js";
-import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
+import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
@@ -1610,6 +1610,21 @@ function captureView() {
     : { renderer, scene, camera, poses: true };
 }
 
+// The world matrix of each part that is not at rest: the pose of its joint, and the
+// motion of a channel that moves the part itself. `phaseOf` gives the phase of a channel.
+function placedParts(dofs, phaseOf) {
+  const pw = partWorlds(asset.joints, owner, dofs);
+  for (const st of channels.values()) {
+    const table = tracks?.parts?.[st.name];
+    if (!table) continue;
+    for (const [id, m] of partMotion(table, sweepValue(st.meta, phaseOf(st)))) {
+      const joint = pw.get(flat(id));
+      pw.set(flat(id), joint ? matmul(joint, m) : m);
+    }
+  }
+  return pw;
+}
+
 function renderCaptureFrame(phaseOverride, view = captureView()) {
   if (view.poses && asset) {
     const dofs = {};
@@ -1621,7 +1636,7 @@ function renderCaptureFrame(phaseOverride, view = captureView()) {
       if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
     }
     Object.assign(dofs, dofOverrides);
-    const pw = partWorlds(asset.joints, owner, dofs);
+    const pw = placedParts(dofs, (st) => phaseOverride?.get(st.name) ?? st.phase);
     for (const [name, meshes] of partMeshes) {
       const m = pw.get(name);
       for (const mesh of meshes) {
@@ -2276,8 +2291,11 @@ async function recompileTimed(pipe, { background = false } = {}) {
     const driven = Object.keys(asset.drivers || {}).length > 0;
     const newRig = oldRig !== rigShape(asset);
     if (newRig) tracks = null;
-    setMotionPending(driven, { quiet: background });
+    // A rebuild for a channel that has no table finds no table either.
+    const moves = driven || (movesParts(asset) && !(background && tracks));
+    setMotionPending(moves, { quiet: background });
     const loadMotion = () => {
+      if (!moves) return Promise.resolve(false);
       motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent);
       return motion.done;
     };
@@ -2350,6 +2368,11 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 const rigShape = (a) => JSON.stringify([a.drivers,
   a.joints.map((j) => [j.id, j.kind, j.dof, j.rest, j.domain, j.parent]),
   a.channels.map((c) => [c.name, c.domain, c.mode])]);
+
+// Can a channel move a part with no joint? The compiler says which ones do, with the
+// tables. This is the question before they arrive.
+const movesParts = (a) => (a.channels || []).some((c) => (
+  !a.joints.some((j) => j.id === c.name || j.dof === c.name)));
 
 // The table of the coupled joints. `session` is the generation of the build session
 // that holds this compile (`recompileTimed`), or null for the one-call request to
@@ -4950,7 +4973,7 @@ function stagedCoverageText() {
   const silent = stagedSilentChannels();
   if (!silent.length) return "";
   return `${silent.length} channel${silent.length === 1 ? " is" : "s are"} `
-    + `not in the exported clip: ${silent.join(", ")}`;
+    + `not fully in the exported clip: ${silent.join(", ")}`;
 }
 
 function updateStagedCoverage() {
@@ -5786,9 +5809,9 @@ function syncCaptureButtons() {
 }
 
 // ------------------------------------------------------------ pose loop ----
-// A channel can drive a joint directly or through a baked track. Everything
-// else is a parameter used by realization (for example Spectrum Ring's
-// `drive` changes the height and emission of its radial bars). Rebuilding that
+// A channel can drive a joint directly or through a baked track, and it can move a
+// part with no joint (`tracks.parts`). Everything else is a parameter used by
+// realization, and `tracks.rebuild` names it. Rebuilding that
 // geometry every display frame would swamp the worker, so retain smooth
 // frame-rate posing and sample geometry channels at 8 Hz instead.
 const GEOMETRY_CHANNEL_INTERVAL_MS = 125;
@@ -5799,13 +5822,13 @@ let lastGeometryChannelBuild = 0;
 
 // A channel that drives a joint is not one of them while its table is on its way.
 function isGeometryChannel(st) {
-  if (st.direct || tracks?.channels?.[st.name]) return false;
+  if (st.direct || tracks?.channels?.[st.name] || tracks?.parts?.[st.name]) return false;
   return !awaitsMotion(st);
 }
 
 function awaitsMotion(st) {
-  return (motion.pending || motion.held) && !st.direct && !!asset?.drivers?.[st.name]
-    && !tracks?.channels?.[st.name];
+  return (motion.pending || motion.held) && !st.direct && !tracks?.channels?.[st.name]
+    && !tracks?.parts?.[st.name] && !tracks?.rebuild?.includes(st.name);
 }
 
 function queueGeometryChannel(st, value, immediate = false) {
@@ -5888,7 +5911,7 @@ function tick(now) {
       queueGeometryChannel(st, v);
     }
     Object.assign(dofs, dofOverrides);
-    const pw = partWorlds(asset.joints, owner, dofs);
+    const pw = placedParts(dofs, (st) => st.phase);
     window.__ide = { asset, owner, tracks, dofs, pw, partMeshes };
     if (selectedTarget?.kind === "part") {
       const sel = pw.get(flat(selectedTarget.id));

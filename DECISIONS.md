@@ -121,6 +121,21 @@ to → carry-on-a-morph is `cinematic`, not realtime). Per-frame procedural rebu
 (topology-changing morphs, n-gon side count, combinator copy count) has NO realtime
 form — it is authoring/preview + offline only.
 
+**Built 2026-12-29 (AF-303, AF-272), in the Rust GLB writer and in both live viewports.**
+`part_motion.rs` decides what a node can carry, from the compiled part and not from the source.
+A part is a chain of transforms over a core. `M(v)` is the product of that chain at the channel
+value `v`. If the core is the same at each value, the motion is `D(v) = M(v)·M(v₀)⁻¹`, where `v₀`
+is the value of the build. `part_motion::frame` finds one rigid frame `B` for each part, for which
+`D(v)·B = T·R·S`: its origin is the point that moves least, and its axes are the axes of the scale.
+The outer node of the part has the tracks of `T`, `R` and `S`. The mesh node below it has `B⁻¹`.
+The vertices do not change.
+
+`W-ANIM-GEOM` reports a channel that no such frame carries, with the reason and the parts: another
+shape, a shear, a size of 0 at rest, a moving joint axis. It is a warning and not the error for a
+lost part. `W-SEAT-DROPPED` is a warning for the same reason: the part IS in the file, at the place
+of the build. Only its motion is absent. The Blender export skips all of these channels with a
+note, and a Blender render builds the mesh for each frame.
+
 ## Language decisions owned by spec/ (pointers)
 
 - Grammar-freeze batch — parenthesized expression calls (replace juxtaposition;
@@ -3309,6 +3324,10 @@ read — and `dof_frozen_probe` is retired: the spelling it pinned is now the
 reach the evaluator's freeze path from source any more, so that path is
 DEFENSIVE-only (TECH_DEBT.md records the stale baked goldens the retirement
 leaves for the next Blender bake wave).
+
+**2026-12-29 (AF-302): the rule covers each expression.** The size of a part that reads a DOF name
+passed the checker, and the build then stopped with "unbound name". The checker gives the same code
+for it, at the name.
 
 ## W-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter
 

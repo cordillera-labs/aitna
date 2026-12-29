@@ -3015,3 +3015,15 @@ gone. With the three lints allowed, the whole workspace and its tests are clean.
 **Exit:** `let _ = usage();`, the boolean as one expression, and for the literals either the constant
 of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
 can move a baked picture.
+
+## Limits of the part motions in a clip (2026-12-29, AF-303)
+
+- **A step of the expression itself.** The clip has more keys where a channel jumps (the end of a `loop`, a
+  step ease). It does not know a jump that the geometry makes, for example `move((floor(4 * p), 0, 0))`. That
+  jump takes the time between two keys. **Exit:** compare each pair of keys with a compile between them, and
+  add keys where a straight line is wrong.
+- **A solid texture.** The wood grain or the marble of a part comes from its position. In the exact form, a
+  scale of the model leaves the grain at its size. In a clip the grain grows with the part. **Exit:** none
+  for a still texture in a GLB; the review can say it.
+- **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
+  loses both motions. **Exit:** two nodes, one for each step of the chain.

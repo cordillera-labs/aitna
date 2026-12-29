@@ -1,0 +1,481 @@
+//! The motion of a PART that no joint moves: an animated param that a `move`, a
+//! `rot*`, a `scale` or an `align` reads, as the TRS of one glTF node (DECISIONS,
+//! "Animation lowers to node-TRS + morph weights").
+//!
+//! The compiled geometry of a part is a chain of `Xf` nodes over a CORE. Let `M(v)` be
+//! the product of that chain at the value `v` of the channel. Where the core is the same
+//! at each value, the form at `v` is `D(v) = M(v)·M(v₀)⁻¹` times the form at the rest
+//! value `v₀`, whose mesh the file holds. `D(v)` is all that moves, so the mesh is never
+//! built again (E-ANIM). Where the core changes, the channel changes the SHAPE, and a
+//! node cannot carry that.
+//!
+//! A glTF node holds `T·R·S`, and `D(v)` can stretch along axes that are not those of the
+//! file: `x |> scale((1, s, 1)) |> rotz(0.3)`. So the node gets a FRAME `B`, one rigid
+//! motion for the whole clip: `D(v)·B = T(v)·R(v)·S(v)`, and a child node with `B⁻¹`
+//! holds the mesh, whose vertices stay as they are. The columns of the rotation of `B`
+//! are eigenvectors of `AᵀA`, for the linear part `A` of each `D(v)`. If no rotation
+//! serves all the values, the motion shears, and the part is refused with that reason.
+//!
+//! The origin of `B` is the point that the motion moves least. For a scale that is its
+//! pivot, so the translation stays constant and a player that reads two keys gives the
+//! exact form between them.
+
+use std::collections::BTreeMap;
+
+use serde_json::Value;
+
+use crate::ir::AssetIR;
+use crate::mat4::Mat4;
+use crate::rigmath::{quat_to_mat4, Quat};
+
+/// One pose of a node: `T(t)·R(q)·S(s)`. `q` is `(w, x, y, z)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Trs {
+    pub t: [f64; 3],
+    pub q: Quat,
+    pub s: [f64; 3],
+}
+
+impl Trs {
+    pub fn matrix(&self) -> Mat4 {
+        Mat4::translate(self.t).matmul(&quat_to_mat4(self.q)).matmul(&Mat4::scale(self.s))
+    }
+}
+
+/// The node of one part.
+#[derive(Clone, Debug)]
+pub struct PartTrack {
+    /// The RAW part id, as in the IR.
+    pub part: String,
+    /// `B`, the pose of the node at rest. Its scale is 1.
+    pub frame: Trs,
+    pub poses: Vec<Trs>,
+}
+
+impl PartTrack {
+    pub fn moves(&self) -> [bool; 3] {
+        let p = &self.poses;
+        [
+            p.iter().any(|k| k.t != p[0].t),
+            p.iter().any(|k| k.q != p[0].q),
+            p.iter().any(|k| k.s != p[0].s),
+        ]
+    }
+}
+
+/// What one compile says about the parts, against the compile at rest.
+pub struct Snapshot {
+    /// `D` of each part that is not where it is at rest.
+    pub moved: BTreeMap<String, Mat4>,
+    /// Why a part, or the asset, is more than moved.
+    pub lost: BTreeMap<String, &'static str>,
+    /// A material changes too.
+    pub painted: bool,
+}
+
+pub const SHAPE: &str = "its shape changes, and not only its place, turn or size";
+pub const FLAT: &str = "its size is zero at rest, so the file has no mesh to scale";
+pub const SHEAR: &str = "the scale and a turn together shear it, and one node cannot shear";
+pub const PIVOT: &str = "the pivot, the axis or the rail of a joint changes with it";
+pub const BROKEN: &str = "the program does not compile at a value of it";
+pub const PARTS: &str = "the list of the parts changes with it";
+
+impl Snapshot {
+    /// The program has no parts at this value.
+    pub fn broken() -> Snapshot {
+        Snapshot {
+            moved: BTreeMap::new(),
+            lost: BTreeMap::from([(String::new(), BROKEN)]),
+            painted: false,
+        }
+    }
+}
+
+/// The chain of placements of a part as one matrix, and the core below it.
+fn peel(mut geo: &Value) -> (Mat4, &Value) {
+    let mut m = Mat4::IDENT;
+    while geo["$"] == "Xf" {
+        let entries: Option<Vec<f64>> =
+            geo["mat"]["m"].as_array().and_then(|a| a.iter().map(Value::as_f64).collect());
+        let Some(Ok(k)) = entries.map(<[f64; 16]>::try_from) else { break };
+        m = m.matmul(&Mat4::of(k));
+        geo = &geo["child"];
+    }
+    (m, geo)
+}
+
+/// Compare the compile `ir` with the compile `rest` of the same shape.
+pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
+    let painted = rest.finishes != ir.finishes;
+    let mut out = Snapshot { moved: BTreeMap::new(), lost: BTreeMap::new(), painted };
+    let same_parts = rest.parts.len() == ir.parts.len()
+        && rest.parts.iter().zip(&ir.parts).all(|(a, b)| a.id == b.id && a.owner == b.owner);
+    if !same_parts {
+        out.lost.insert(String::new(), PARTS);
+        return out;
+    }
+    let same_rig = rest.joints.len() == ir.joints.len()
+        && rest.joints.iter().zip(&ir.joints).all(|(a, b)| {
+            (&a.id, &a.kind, &a.parent, &a.pivot, &a.axis, &a.path_pieces)
+                == (&b.id, &b.kind, &b.parent, &b.pivot, &b.axis, &b.path_pieces)
+        });
+    if !same_rig {
+        out.lost.insert(String::new(), PIVOT);
+        return out;
+    }
+    for (a, b) in rest.parts.iter().zip(&ir.parts) {
+        if a.geo == b.geo && a.curves == b.curves {
+            continue;
+        }
+        let ((ma, ca), (mb, cb)) = (peel(&a.geo), peel(&b.geo));
+        // The curves of a part are in the frame of the asset, so they move with it.
+        // They give the shading normals of the mesh, and the mesh is the one at rest.
+        if ca != cb {
+            out.lost.insert(a.id.clone(), SHAPE);
+        } else if ma.linear_det().abs() < 1e-15 {
+            out.lost.insert(a.id.clone(), FLAT);
+        } else if ma != mb {
+            out.moved.insert(a.id.clone(), Mat4::of(mb.m).matmul(&Mat4::of(ma.m).inverse()));
+        }
+    }
+    out
+}
+
+type M3 = [[f64; 3]; 3];
+
+fn linear(m: &Mat4) -> M3 {
+    let r = m.rows();
+    [[r[0][0], r[0][1], r[0][2]], [r[1][0], r[1][1], r[1][2]], [r[2][0], r[2][1], r[2][2]]]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn col(m: &M3, j: usize) -> [f64; 3] {
+    [m[0][j], m[1][j], m[2][j]]
+}
+
+fn mul(a: &M3, b: &M3) -> M3 {
+    std::array::from_fn(|i| std::array::from_fn(|j| dot(a[i], col(b, j))))
+}
+
+fn transposed(a: &M3) -> M3 {
+    std::array::from_fn(|i| col(a, i))
+}
+
+const EYE: M3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+/// The eigenvectors of a symmetric matrix, as the columns of a rotation (Jacobi).
+fn eigenvectors(mut a: M3) -> M3 {
+    let mut v = EYE;
+    for _ in 0..32 {
+        let (p, q) = [(0, 1), (0, 2), (1, 2)]
+            .into_iter()
+            .max_by(|x, y| a[x.0][x.1].abs().total_cmp(&a[y.0][y.1].abs()))
+            .expect("three pairs");
+        if a[p][q].abs() < 1e-300 {
+            break;
+        }
+        let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+        let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
+        let t = if theta == 0.0 { 1.0 } else { t };
+        let c = 1.0 / (t * t + 1.0).sqrt();
+        let mut j = EYE;
+        (j[p][p], j[q][q], j[p][q], j[q][p]) = (c, c, t * c, -t * c);
+        a = mul(&transposed(&j), &mul(&a, &j));
+        v = mul(&v, &j);
+    }
+    v
+}
+
+/// The largest cosine between two columns of `A·Q`: 0 where `Q` serves `A`.
+fn skew(a: &M3, q: &M3) -> f64 {
+    let c = mul(a, q);
+    let size = (0..3).map(|j| dot(col(&c, j), col(&c, j))).fold(0.0, f64::max);
+    [(0, 1), (0, 2), (1, 2)]
+        .into_iter()
+        .map(|(i, j)| dot(col(&c, i), col(&c, j)).abs() / size.max(1e-300))
+        .fold(0.0, f64::max)
+}
+
+/// One rotation whose axes every one of `maps` stretches and turns, and never shears.
+fn stretch_axes(maps: &[M3]) -> Option<M3> {
+    let serves = |q: &M3| maps.iter().all(|a| skew(a, q) < 1e-9);
+    if serves(&EYE) {
+        return Some(EYE);
+    }
+    // One map can stretch two axes by one factor and leave them open. A sum of the maps
+    // with unequal shares closes them, where any rotation serves all.
+    let mut sum = [[0.0; 3]; 3];
+    for (k, a) in maps.iter().enumerate() {
+        let g = mul(&transposed(a), a);
+        let share = 1.0 + 0.618_033_988_749_894_9 * k as f64 % 1.0;
+        for (s, g) in sum.iter_mut().flatten().zip(g.iter().flatten()) {
+            *s += share * g;
+        }
+    }
+    let v = eigenvectors(sum);
+    // Each axis in the order and the direction that is nearest to the axes of the file.
+    let mut left = vec![0, 1, 2];
+    let mut q = EYE;
+    for i in 0..3 {
+        let k = (0..left.len())
+            .max_by(|x, y| v[i][left[*x]].abs().total_cmp(&v[i][left[*y]].abs()))
+            .expect("an axis is left");
+        let c = col(&v, left.remove(k));
+        let sign = if c[i] < 0.0 { -1.0 } else { 1.0 };
+        for r in 0..3 {
+            q[r][i] = sign * c[r];
+        }
+    }
+    if dot(cross(col(&q, 0), col(&q, 1)), col(&q, 2)) < 0.0 {
+        for row in &mut q {
+            row[2] = -row[2];
+        }
+    }
+    serves(&q).then_some(q)
+}
+
+/// The rotation of a matrix with orthonormal columns.
+fn quat_of(m: &M3) -> Quat {
+    let d = [m[0][0], m[1][1], m[2][2]];
+    let tr = d[0] + d[1] + d[2];
+    let mut q = [0.0; 4];
+    if tr > 0.0 {
+        let s = 2.0 * (tr + 1.0).sqrt();
+        q = [s / 4.0, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s];
+    } else {
+        let i = (0..3).max_by(|a, b| d[*a].total_cmp(&d[*b])).expect("three axes");
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        let s = 2.0 * (1.0 + d[i] - d[j] - d[k]).max(0.0).sqrt();
+        q[0] = (m[k][j] - m[j][k]) / s;
+        q[i + 1] = s / 4.0;
+        q[j + 1] = (m[j][i] + m[i][j]) / s;
+        q[k + 1] = (m[k][i] + m[i][k]) / s;
+    }
+    let n = q.iter().map(|x| x * x).sum::<f64>().sqrt();
+    q.map(|x| x / n)
+}
+
+/// `A·Q` as a rotation and three factors. A factor may be zero or negative: of the
+/// rotations that fit, this takes the one nearest to `near`, the rotation of the key
+/// before, so a scale that passes through zero does not turn the part over.
+fn split(a: &M3, q: &M3, near: &M3) -> (M3, [f64; 3]) {
+    let c = mul(a, q);
+    let len: [f64; 3] = std::array::from_fn(|j| dot(col(&c, j), col(&c, j)).sqrt());
+    let big = len.iter().fold(0.0f64, |m, l| m.max(*l));
+    let mut axes: [Option<[f64; 3]>; 3] = std::array::from_fn(|j| {
+        (len[j] > 1e-9 * big.max(1e-300)).then(|| {
+            let u = col(&c, j).map(|x| x / len[j]);
+            if dot(u, col(near, j)) < 0.0 { u.map(|x| -x) } else { u }
+        })
+    });
+    // A factor of zero leaves its axis open.
+    for j in 0..3 {
+        if axes[j].is_none() {
+            let (k, l) = ((j + 1) % 3, (j + 2) % 3);
+            let mut u = match (axes[k], axes[l]) {
+                (Some(x), Some(y)) => cross(x, y),
+                _ => col(near, j),
+            };
+            for o in axes.iter().flatten() {
+                let d = dot(u, *o);
+                u = std::array::from_fn(|i| u[i] - d * o[i]);
+            }
+            let n = dot(u, u).sqrt();
+            axes[j] = Some(if n > 1e-6 { u.map(|x| x / n) } else { col(near, j) });
+        }
+    }
+    let mut r: M3 = EYE;
+    for (i, row) in r.iter_mut().enumerate() {
+        *row = std::array::from_fn(|j| axes[j].expect("filled above")[i]);
+    }
+    // A turn of more than 90° between two keys can give a left-handed set: turn the axis
+    // that is least sure.
+    if dot(cross(col(&r, 0), col(&r, 1)), col(&r, 2)) < 0.0 {
+        let j = (0..3)
+            .min_by(|x, y| dot(col(&r, *x), col(near, *x)).abs().total_cmp(&dot(col(&r, *y), col(near, *y)).abs()))
+            .expect("three axes");
+        for row in &mut r {
+            row[j] = -row[j];
+        }
+    }
+    let s = std::array::from_fn(|j| dot(col(&c, j), col(&r, j)));
+    (r, s)
+}
+
+/// The point that `maps` move least: `(A − A₀)·o = t₀ − t` in the least squares, and of
+/// those points the one nearest to `about`.
+fn pivot(maps: &[Mat4], about: [f64; 3]) -> [f64; 3] {
+    let at = |m: &Mat4| m.xform_point(about);
+    let (a0, p0) = (linear(&maps[0]), at(&maps[0]));
+    let mut n = [[0.0; 3]; 3];
+    let mut b = [0.0; 3];
+    for m in &maps[1..] {
+        let (a, p) = (linear(m), at(m));
+        let d: M3 = std::array::from_fn(|i| std::array::from_fn(|j| a[i][j] - a0[i][j]));
+        let g = mul(&transposed(&d), &d);
+        for i in 0..3 {
+            for j in 0..3 {
+                n[i][j] += g[i][j];
+            }
+            b[i] -= dot(col(&d, i), [p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]]);
+        }
+    }
+    // the pseudo-inverse of the normal equations
+    let v = eigenvectors(n);
+    let val: [f64; 3] = std::array::from_fn(|j| {
+        let c = col(&v, j);
+        dot(c, [dot(n[0], c), dot(n[1], c), dot(n[2], c)])
+    });
+    let big = val.iter().fold(0.0f64, |m, x| m.max(*x));
+    let mut o = about;
+    for (j, &size) in val.iter().enumerate() {
+        if size > 1e-12 * big && size > 1e-24 {
+            let c = col(&v, j);
+            let k = dot(c, b) / size;
+            o = std::array::from_fn(|i| o[i] + k * c[i]);
+        }
+    }
+    o
+}
+
+/// The frame `B` of the node of a part that moves by `maps`. `about` is a point of the
+/// part, for a motion with no pivot of its own. All the clips of an asset share it.
+pub fn frame(maps: &[Mat4], about: [f64; 3]) -> Result<Trs, &'static str> {
+    let linears: Vec<M3> = maps.iter().map(linear).collect();
+    let q = stretch_axes(&linears).ok_or(SHEAR)?;
+    Ok(Trs { t: pivot(maps, about), q: quat_of(&q), s: [1.0; 3] })
+}
+
+/// The node over `frame` of a part whose form at key `k` is `maps[k]` times the form at
+/// rest.
+pub fn track(part: &str, frame: Trs, maps: &[Mat4]) -> Result<PartTrack, &'static str> {
+    let linears: Vec<M3> = maps.iter().map(linear).collect();
+    let q = linear(&quat_to_mat4(frame.q));
+    if linears.iter().any(|a| skew(a, &q) > 1e-9) {
+        return Err(SHEAR);
+    }
+    let o = frame.t;
+    let mut near = q;
+    let mut poses: Vec<Trs> = Vec::with_capacity(maps.len());
+    for (m, a) in maps.iter().zip(&linears) {
+        let (r, s) = split(a, &q, &near);
+        near = r;
+        let mut quat = quat_of(&r);
+        let before = poses.last().map_or(frame.q, |p| p.q);
+        if (0..4).map(|i| before[i] * quat[i]).sum::<f64>() < 0.0 {
+            quat = quat.map(|x| -x);
+        }
+        poses.push(Trs { t: m.xform_point(o), q: quat, s });
+    }
+    settle(&mut poses);
+    Ok(PartTrack { part: part.to_string(), frame, poses })
+}
+
+/// Give a value that changes by rounding alone one value, so no key track is written
+/// for it. The bound is 1e-12 of the size of the value, or of one metre or one unit.
+fn settle(poses: &mut [Trs]) {
+    fn still<const N: usize>(p: &mut [Trs], get: impl Fn(&mut Trs) -> &mut [f64; N]) {
+        let first = *get(&mut p[0]);
+        let bound = 1e-12 * first.iter().fold(1.0f64, |m, x| m.max(x.abs()));
+        let same = (0..p.len()).all(|k| (0..N).all(|i| (get(&mut p[k])[i] - first[i]).abs() <= bound));
+        if same {
+            (0..p.len()).for_each(|k| *get(&mut p[k]) = first);
+        }
+    }
+    still(poses, |p| &mut p.t);
+    still(poses, |p| &mut p.q);
+    still(poses, |p| &mut p.s);
+}
+
+/// The angle in radians between two poses.
+pub fn turn(a: &Trs, b: &Trs) -> f64 {
+    let d = (0..4).map(|i| a.q[i] * b.q[i]).sum::<f64>().abs();
+    2.0 * libm::acos(d.min(1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn near(a: &Mat4, b: &Mat4, by: f64) {
+        for (x, y) in a.m.iter().zip(&b.m) {
+            assert!((x - y).abs() < by, "{a:?}\n{b:?}");
+        }
+    }
+
+    /// Each pose of the node, over its frame, is the map again.
+    fn holds(maps: &[Mat4]) -> PartTrack {
+        let t = track("p", frame(maps, [0.3, -0.2, 0.1]).unwrap(), maps).expect("a node carries it");
+        let back = t.frame.matrix().inverse();
+        for (m, p) in maps.iter().zip(&t.poses) {
+            near(&p.matrix().matmul(&back), m, 1e-9);
+        }
+        t
+    }
+
+    fn about(c: [f64; 3], m: Mat4) -> Mat4 {
+        Mat4::translate(c).matmul(&m).matmul(&Mat4::translate(c.map(|x| -x)))
+    }
+
+    const KEYS: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+
+    #[test]
+    fn a_scale_keeps_its_pivot_and_its_axes() {
+        let c = [0.1, 0.2, 0.3];
+        let maps = KEYS.map(|k| about(c, Mat4::scale([1.0, 1.0 + k, 1.0 - 0.5 * k])));
+        let t = holds(&maps);
+        assert_eq!(t.moves(), [false, false, true]);
+        // x does not scale, so any x is a pivot, and the node takes the nearest one
+        assert!((t.frame.t[1] - 0.2).abs() < 1e-12 && (t.frame.t[2] - 0.3).abs() < 1e-12);
+        assert!((t.poses[4].s[1] - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_scale_along_turned_axes_turns_the_node_and_not_the_keys() {
+        let r = Mat4::axis_angle([1.0, 2.0, 0.5], 0.7);
+        let maps = KEYS.map(|k| {
+            r.matmul(&Mat4::scale([1.0 + k, 1.0, 1.0 - 0.3 * k])).matmul(&r.inverse())
+        });
+        assert_eq!(holds(&maps).moves(), [false, false, true]);
+    }
+
+    #[test]
+    fn a_turn_and_a_move_and_a_scale_together() {
+        let maps = KEYS.map(|k| {
+            Mat4::translate([k, 0.0, k * k])
+                .matmul(&Mat4::rot('z', 3.0 * k))
+                .matmul(&Mat4::scale([1.0 + k, 1.0, 1.0]))
+        });
+        assert_eq!(holds(&maps).moves(), [true, true, true]);
+    }
+
+    #[test]
+    fn a_scale_passes_through_zero_and_below() {
+        let maps = [1.0, 0.5, 0.0, -0.5, -1.0].map(|s| Mat4::scale([s, 1.0, 1.0]));
+        let t = holds(&maps);
+        assert_eq!(t.moves(), [false, false, true]);
+        assert!((t.poses[4].s[0] + 1.0).abs() < 1e-12);
+        holds(&[1.0, 0.5, 0.0].map(Mat4::scale_uniform));
+    }
+
+    #[test]
+    fn a_scale_after_a_turn_that_moves_is_a_shear() {
+        let maps = KEYS.map(|k| Mat4::scale([1.0 + k, 1.0, 1.0]).matmul(&Mat4::rot('z', k)));
+        assert_eq!(frame(&maps, [0.0; 3]).unwrap_err(), SHEAR);
+    }
+
+    #[test]
+    fn a_turn_keeps_the_pivot_of_the_author() {
+        let c = [1.0, 2.0, 0.0];
+        let t = holds(&KEYS.map(|k| about(c, Mat4::rot('z', k))));
+        assert_eq!(t.moves(), [false, true, false]);
+        assert!((t.frame.t[0] - 1.0).abs() < 1e-9 && (t.frame.t[1] - 2.0).abs() < 1e-9);
+    }
+}
