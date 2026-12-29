@@ -1,0 +1,25 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "base",
+        "sleeve"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "base",
+    "riser",
+    "seat",
+    "sleeve"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/height_adjustable_perch.aitna",
+  "shape": "height_adjustable_perch",
+  "tier": "animation"
+}

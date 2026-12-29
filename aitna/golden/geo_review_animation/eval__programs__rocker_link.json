@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "link"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/rocker_link.aitna",
+  "shape": "rocker_link",
+  "tier": "animation"
+}
