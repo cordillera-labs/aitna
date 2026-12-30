@@ -81,7 +81,7 @@ NEGATIVES = [
     ('spaced prefix minus',            'd = - 0.25'),
     ('spaced minus after an operator', 'd = 2 * - (1 + 2)'),
     ('spaced second minus',            'd = a - - b'),
-    ('spaced minus after `result`',    'd = f({ result - x })'),
+    ('spaced minus after `result`',    'p = map(count: 2) of { i -> result - x }'),
 ]
 
 # TIER-2 BOUNDARY cases: the frozen grammar must ACCEPT (permissive parse) AND

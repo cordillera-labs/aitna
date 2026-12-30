@@ -64,11 +64,15 @@ def unit_glue_msg(op: str, operand: str) -> str:
     return (f"`{op}` must be glued to its operand — write `{operand}{op}`, with no space.")
 
 
-def minus_glue_msg(t) -> str:
+def minus_glue_msg(t, after_result=False) -> str:
     """The E-PARSE text for a prefix `-` with a space before its operand (`- x`), which starts
-    with the token `t`."""
+    with the token `t`. After the word `result` of a block, the author can mean a subtraction."""
     shown = t.val if t.kind in ("NUM", "IDENT") else "(…)" if t.val == "(" else "x"
-    return f"a prefix `-` must be glued to its operand — write `-{shown}`, with no space."
+    text = f"a prefix `-` must be glued to its operand — write `-{shown}`, with no space."
+    if after_result:
+        text += (" The word `result` starts the value of a block. To subtract from a value with that "
+                 "name, give it another name.")
+    return text
 
 
 def unit_operand_msg(op: str, name: str = "") -> str:
@@ -1270,10 +1274,12 @@ class Parser:
             self.next()
             return self._finish(A.Str(t.line, t.col, val=t.val))
         if t.kind == "SYM" and t.val == "-":
+            before = self.toks[self.i - 1] if self.i else None
             self.next()
             x = self.peek()
             if x.ws and x.kind not in ("EOF", "NEWLINE"):
-                raise ParseError(minus_glue_msg(x), t.line, t.col)
+                raise ParseError(minus_glue_msg(x, before is not None and before.val == "result"),
+                                 t.line, t.col)
             # unary minus binds looser than a glued call/postfix so `-deg(20)`,
             # `-cos(θ)`, `-foo.bar` negate the WHOLE value, not just the head.
             return self._finish(A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix()))

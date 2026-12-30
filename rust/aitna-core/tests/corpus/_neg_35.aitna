@@ -1,1 +1,1 @@
-d = f({ result - x })
+p = map(count: 2) of { i -> result - x }

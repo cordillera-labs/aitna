@@ -210,9 +210,13 @@ impl ParseError {
         };
         if let Some((i, shown)) = spaced_minus(e.location, toks, spans) {
             let (start, end) = spans[i];
-            let message = format!(
+            let mut message = format!(
                 "a prefix `-` must be glued to its operand — write `-{shown}`, with no space."
             );
+            if i > 0 && matches!(toks[i - 1], Tok::Name("result")) {
+                message += " The word `result` starts the value of a block. To subtract from a value \
+                            with that name, give it another name.";
+            }
             return ParseError::Refused { span: Span { start, end }, message };
         }
         if let Some((op, why)) = stray_unit(&e, toks) {
@@ -1769,7 +1773,7 @@ mod tests {
             ("1 - - 2", 4, "write `-2`, with no space"),
             ("f(k: - √2)", 5, "write `-x`, with no space"),
             ("(- # why\n 2)", 1, "write `-2`, with no space"),
-            ("g({ result - x })", 11, "write `-x`, with no space"),
+            ("g({ result - x })", 11, "write `-x`, with no space. The word `result` starts the value"),
         ] {
             let src = format!("d = {expr}");
             let e = parse(&src).expect_err(expr);
