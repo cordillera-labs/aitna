@@ -17,6 +17,7 @@
  *
  * This module is PURE of the DOM: `test/unit/agent-session.test.mjs` runs sessions with a fake worker.
  */
+import { buildModel } from "../build-model.js";
 import { editMessage, rewriteMessage } from "../core-edit.js";
 import { partWorlds, phaseOfValue, sweepValue } from "../pose.mjs";
 import { refuseHeld, refuseValues } from "../sheet/sampler.js";
@@ -110,13 +111,9 @@ export function createSession({ start, deps, controller = new AbortController() 
     const { shaders, direct: canDirect } = deps.look();
     const job = { source, path, overlays: overlays(), params: { ...params, ...values } };
     const make = (useDirect) => onWorker(async (call) => {
-      const opened = await call({ op: "session_open", gen: 1, ...job });
-      if (!opened.ok) return opened;
-      let reply = useDirect ? await call({ op: "session_three", gen: 1, stage: "preview", size: 256, known: [], shaders })
-        : { ok: false };
-      if (!reply.ok) reply = await call({ op: "session_realize", gen: 1, stage: "preview", target: "three", size: 256 });
-      return reply.ok ? { ...reply, drops: opened.value.drops || [],
-        pose: posed && reply.three ? poseOf(opened.value.asset) : [] } : reply;
+      const reply = await buildModel(call, job, { direct: useDirect, shaders });
+      return reply.ok ? { ...reply, drops: reply.opened.drops || [],
+        pose: posed && reply.three ? poseOf(reply.opened.asset) : [] } : reply;
     });
     let reply = await make(direct && canDirect);
     if (!reply.ok) return failed(reply.error);
