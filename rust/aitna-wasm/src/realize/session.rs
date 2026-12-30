@@ -239,7 +239,7 @@ impl BuildSession {
     /// has nothing left to do, and when it fails.
     fn with_motion(
         &mut self,
-        step: impl FnOnce(&mut Motion, &PhaseArgs<'_>) -> Result<bool, String>,
+        step: impl FnOnce(&mut Motion, &PhaseArgs<'_>, &AssetIR) -> Result<bool, String>,
     ) -> bool {
         if self.params.is_err() || self.workspace.is_err() || self.entry_name().is_err() {
             return false;
@@ -258,7 +258,7 @@ impl BuildSession {
         let motion = self
             .motion
             .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, PREVIEW_KEYS));
-        step(motion, &a).unwrap_or(false)
+        step(motion, &a, ir).unwrap_or(false)
     }
 
     /// Parse the source once. The result stays in the session.
@@ -515,7 +515,7 @@ impl BuildSession {
 
     /// The body of [`BuildSession::motion_step`]: `true` when it did something.
     fn step_motion(&mut self) -> bool {
-        self.with_motion(|m, a| m.step(a))
+        self.with_motion(|m, a, ir| m.step(a, ir))
     }
 
     /// Search the tracks for the jumps of the coupled joints: at most one compile.
@@ -523,8 +523,9 @@ impl BuildSession {
     /// [`BuildSession::channel_tracks`] has two samples at each jump. No clip reads
     /// them, so the IDE takes these steps last.
     pub fn jump_step(&mut self) -> String {
-        let (more, t) =
-            aitna_core::timings::collect(crate::clock, || self.with_motion(|m, a| m.jump_step(a)));
+        let (more, t) = aitna_core::timings::collect(crate::clock, || {
+            self.with_motion(|m, a, _| m.jump_step(a))
+        });
         if more {
             t.to_json().to_string()
         } else {

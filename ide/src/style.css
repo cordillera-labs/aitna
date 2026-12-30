@@ -901,6 +901,11 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   color: var(--dim); margin: 6px 0;
 }
 .chat-setup-actions { display: flex; gap: 6px; }
+/* A row has `display: flex`, which wins over the `hidden` attribute without this. */
+#chat-setup [hidden] { display: none; }
+.chat-setup-openrouter { margin-bottom: 6px; font-size: 11px; }
+.chat-setup-state { color: var(--dim); margin-bottom: 6px; }
+.chat-setup-connect { display: block; width: 100%; margin-bottom: 2px; padding: 5px; font-size: 12px; }
 
 /* One tool call is one collapsed line; click it for the compact result JSON. */
 .chat-tool { margin: 0 0 6px; font-size: 11px; }
