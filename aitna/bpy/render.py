@@ -32,6 +32,7 @@ if SKILL not in sys.path:
 import re                                            # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
+from aitna import picks as PK                           # noqa: E402
 from aitna.checker import scan_suppressions          # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
@@ -2876,7 +2877,7 @@ def main():
     BASE_DIR = os.path.dirname(os.path.abspath(o["file"]))
     MAIN_SHAPE = os.path.splitext(os.path.basename(o["file"]))[0]
     src = open(o["file"]).read()
-    nodes = parse(src)
+    nodes = PK.program(parse(src), BASE_DIR)
     PROGRAM = nodes
     sd = main_shape(nodes)
     # No pre-pass: instanced/imported sub-shape rigs ride the evaluated VALUE, so
@@ -2886,6 +2887,11 @@ def main():
     NOT_RUN.clear()
     if GEO_TIERS.get(o["geo"], 1) >= 2:    # it rebuilds the scene, so it runs first
         for a in unsuppressed(detach_advisories(sd, nodes), src):
+            print(f"{a['code']}: {a['msg']}")
+    if GEO_TIERS.get(o["geo"], 1) and PK.has_picks([sd]):    # it rebuilds the scene too
+        clear_scene()
+        objs, _ = build(nodes, {})
+        for a in option_advisories(src, o["geo"], sd.name, geo_review(sd, src, objs, o["geo"])):
             print(f"{a['code']}: {a['msg']}")
     clear_scene()
     setup_render(o["res"])
@@ -3046,6 +3052,32 @@ def unsuppressed(advs, src):
             if not any(sup.covers(a["code"], ln)
                        for ln in ([plines[p] for p in a["parts"] if p in plines]
                                   or [0]))]
+
+
+def option_advisories(src, mode, name, base):
+    """The review of each OPTION that the build does not have, for each pick of the shape
+    `name` (`param handle: Solid in <knob, lever> = knob`), one pick at a time: the count of
+    the builds is the sum of the options and not their product. A row of `base`, the review of
+    the build itself, is not repeated. The Rust twin is `review/options.rs`.
+
+    IT CLEARS THE SCENE AND BUILDS THE MODEL FOR EACH OPTION."""
+    global PROGRAM
+    kept, raw, out = PROGRAM, parse(src), []
+    told = {(a["code"], tuple(a["parts"]), a["msg"]) for a in base}
+    try:
+        for param, option in PK.other_options(raw, name):
+            PROGRAM, numbers = PK.prepare(raw, BASE_DIR, name, {param: option})
+            sd = next(n for n in PROGRAM if isinstance(n, A.ShapeDef) and n.name == name)
+            clear_scene()
+            objs, _ = build(PROGRAM, numbers)
+            rows = [{"code": "E-DROP", "parts": [p], "msg": f"part '{p}' dropped at eval — {e}"}
+                    for _s, p, e in dict.fromkeys(E.EVAL_SKIPS)]
+            for a in rows + geo_review(sd, src, objs, mode):
+                if (a["code"], tuple(a["parts"]), a["msg"]) not in told:
+                    out.append({**a, "msg": f"with `{param}` = `{option}`: {a['msg']}"})
+    finally:
+        PROGRAM = kept
+    return out
 
 
 def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):

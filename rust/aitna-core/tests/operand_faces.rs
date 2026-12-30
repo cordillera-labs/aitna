@@ -80,7 +80,7 @@ fn a_click_on_one_boss_names_that_boss() {
     let src = format!("t = shape {{\n{BOSSES}  part p = cube((1, 0.5, 0.2)) ∪ a ∪ b\n}}\n");
     for (x, own, twin) in [(-0.3, "faces from a", "faces from b"), (0.3, "faces from b", "faces from a")] {
         let (got, _) = aitna_core::synthesize::synthesize_source(
-            &src, "t.aitna", "p", [x, 0.0, 0.5], None, None, &BTreeMap::new(), None, &Default::default(),
+            &src, "t.aitna", "p", [x, 0.0, 0.5], None, None, "", None, &Default::default(),
         )
         .expect("it answers");
         let texts: Vec<&str> = got.iter().filter_map(|c| c.text.as_deref()).collect();
@@ -129,7 +129,7 @@ fn a_click_on_one_item_of_an_array_names_that_item() {
         ([1.07, 0.0, 0.4], "faces from b", "faces from a"),
     ] {
         let (got, _) = aitna_core::synthesize::synthesize_source(
-            src, "t.aitna", "p", at, None, None, &BTreeMap::new(), None, &Default::default(),
+            src, "t.aitna", "p", at, None, None, "", None, &Default::default(),
         )
         .expect("it answers");
         let texts: Vec<&str> = got.iter().filter_map(|c| c.text.as_deref()).collect();

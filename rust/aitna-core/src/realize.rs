@@ -1256,8 +1256,9 @@ fn chain_sides(base: Option<&Geo>, pts: &[Vec3], mat: &Mat4) -> Sides {
 
 /// The denoted tangents of each step of a boundary loop of a flat region.
 fn loop_sides(m: &Mesh, l: &[usize]) -> Sides {
+    let rims = shade::RimReader::new(&m.field);
     (0..l.len())
-        .map(|k| m.field.side(m.pos[l[k]], m.pos[l[(k + 1) % l.len()]]))
+        .map(|k| rims.side(m.pos[l[k]], m.pos[l[(k + 1) % l.len()]]))
         .collect()
 }
 

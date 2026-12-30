@@ -2915,7 +2915,7 @@
       "ref_verts": 144,
       "volume": 5.65394032e-05
     },
-    "wheel_front_left__spokes": {
+    "wheel_front_left__spokes__bars": {
       "aabb": [
         -1.6171447,
         0.879999995,
@@ -3643,7 +3643,7 @@
       "ref_verts": 144,
       "volume": 5.65394173e-05
     },
-    "wheel_front_right__spokes": {
+    "wheel_front_right__spokes__bars": {
       "aabb": [
         -1.6171447,
         -0.940999985,
@@ -4371,7 +4371,7 @@
       "ref_verts": 144,
       "volume": 7.62031485e-05
     },
-    "wheel_rear_left__spokes": {
+    "wheel_rear_left__spokes__bars": {
       "aabb": [
         1.13021231,
         0.865400016,
@@ -5099,7 +5099,7 @@
       "ref_verts": 144,
       "volume": 7.62031443e-05
     },
-    "wheel_rear_right__spokes": {
+    "wheel_rear_right__spokes__bars": {
       "aabb": [
         1.13021231,
         -0.93900001,
