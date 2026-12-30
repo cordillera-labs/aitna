@@ -6,7 +6,7 @@
     "collar": {
       "slots": [
         {
-          "area": 1.80173861,
+          "area": 1.80173847,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 1.80173861
+      "total_area": 1.80173847
     },
     "dish": {
       "slots": [
         {
-          "area": 1.28179136,
+          "area": 1.28179137,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 1.28179136
+      "total_area": 1.28179137
     },
     "head_assembly": {
       "slots": [

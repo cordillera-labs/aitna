@@ -177,8 +177,16 @@ Rules this contract fixes:
      realize --json`.
 
 
-THE AREA METRIC (ratified R5, 2026-08-06)
--------------------------------------------
+THE AREA METRIC (ratified R5, 2026-08-06; amended 2026-12-28)
+--------------------------------------------------------------
+AMENDMENT. The gate also grades the TOTAL area of a part, at 5 % relative. R5
+removed area from the grading completely, and golden files that were wrong by 27 %
+then stayed in the tree for two months with a green gate. The argument of R5 is
+about wobble, and wobble is small: over the whole corpus the largest correct
+difference between the two kernels is 2.8 %. A move of more than 5 % is a lost
+face, a doubled face or an old golden. The text below is R5 as ratified, and it
+stays true for the area of ONE SLOT, which the gate does not grade.
+
 The gate's JOB is `materials == denote(ir).finishes` — the ASSIGNMENT of a
 material to a face, not the shape of the mesh underneath it. Absolute `area`
 mixes those two questions: a face's world-space area moves with any curved-
@@ -215,7 +223,8 @@ The fix: grade by SHAPE, not uniformly.
 The golden still RECORDS `area` and `total_area` per part (no rebake needed —
 `area_fraction` was always derived from them, `material_metrics` below), so a
 future instrument that DOES want absolute area has the number without a
-re-bake. Only the GATE's comparator (`compare_part`) changed.
+re-bake. Only the GATE's comparator (`compare_part`) changed. The amendment above
+is that instrument.
 
 THE TOLERANCE TABLE
 --------------------
@@ -226,9 +235,12 @@ THE TOLERANCE TABLE
                                                     reorder breaks a palette table.
   slot COUNT          exact                        a missing/extra slot is a
                                                     missing/extra glTF primitive.
-  area                NOT GRADED                   `mesh_equiv`'s question, not
-                                                    this gate's — see "THE AREA
-                                                    METRIC" above (ratified R5).
+  total_area          rel 5e-2, EVERY PART         a gross check: a lost face, a
+                                                    doubled face, an old golden.
+                                                    See the amendment in "THE AREA
+                                                    METRIC" above.
+  slot area           NOT GRADED                   `mesh_equiv`'s question, not
+                                                    this gate's (ratified R5).
                                                     Still recorded in the golden.
   area_fraction       abs 1e-3, MULTI-SLOT ONLY    a single slot's fraction is
                                                     trivially 1.0 (see "THE AREA
@@ -299,12 +311,9 @@ BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "material_equiv_baseline.json")
 
 # ------------------------------------------------------------- the tolerances
-TOL_AREA_REL = 1.0e-3            # UNUSED by compare_part (ratified R5: absolute
-                                  # area is mesh_equiv's question, not this
-                                  # gate's) — kept as a named constant only
-                                  # because bake-drift diffing in bake_goldens
-                                  # still wants a documented number to point at
-                                  # if a future consumer grades area directly.
+TOL_AREA_REL = 5.0e-2            # the TOTAL area of a part (R5 as amended on
+                                  # 2026-12-28): a gross check, above the
+                                  # largest correct kernel difference (2.8 %)
 TOL_AREA_FRAC_ABS = 1.0e-3       # multi-slot parts only — see compare_part
 TOL_SCALAR_ABS = 1.0e-4
 TOL_TEX_SCALE_REL = 1.0e-3
@@ -460,13 +469,17 @@ def compare_part(ref: dict, cand: dict) -> list[tuple[str, str]]:
     if rnames != cnames:
         out.append(("slot_names", f"slot names/order ref={rnames!r} cand={cnames!r}"))
         return out          # a name/order mismatch makes per-slot comparison meaningless
-    # Ratified R5: area is graded by PART SHAPE, not uniformly (see "THE AREA
-    # METRIC" module docstring section). A single-slot part's fraction is
-    # trivially 1.0 (nothing to assign between), so absolute area — which is
-    # mesh_equiv's question, not this gate's — is the only thing left to grade,
-    # and it is deliberately NOT graded here. A multi-slot part grades the
-    # FRACTION only: a ratio of two areas from the SAME kernel run cancels a
-    # common-mode mesh-wobble term and isolates the assignment signal.
+    # The total area is a GROSS check (R5 as amended, see "THE AREA METRIC" in the
+    # module docstring). The bound is far above the wobble between the kernels.
+    ra, ca = ref["total_area"], cand["total_area"]
+    if abs(ca - ra) > TOL_AREA_REL * max(ra, ca):
+        out.append(("total_area",
+                    f"total_area ref={ra:.6g} cand={ca:.6g} "
+                    f"rel={abs(ca - ra) / max(ra, ca):.3g}"))
+    # Ratified R5: the area of one slot is not graded. A single-slot part's
+    # fraction is trivially 1.0. A multi-slot part grades the FRACTION: a ratio of
+    # two areas from the SAME kernel run cancels a common-mode mesh-wobble term
+    # and isolates the assignment signal.
     multi_slot = len(rslots) > 1
     for i, (rs, cs) in enumerate(zip(rslots, cslots)):
         tag = f"[{i}:{rs['name']}]"
@@ -511,9 +524,8 @@ def _ref_part() -> dict:
 
 def _ref_part_single() -> dict:
     """A synthetic ONE-slot part — its `area_fraction` is trivially 1.0, so
-    the sabotage cases against it (below) prove area/fraction are correctly
-    NOT graded for a single-slot part (ratified R5), while name/pbr still
-    are."""
+    the cases against it (below) prove that the fraction is not graded for a
+    single-slot part (ratified R5), while the total area, name and pbr are."""
     return material_metrics({
         "slots": [
             {"name": "steel_panel", "pbr": {
@@ -552,14 +564,20 @@ def selftest() -> list[str]:
     c["slots"].pop()
     case("slot dropped", c, True, "slot_count")
 
-    # Ratified R5: absolute `area` is NOT graded (mesh_equiv's question), on a
-    # multi-slot part or a single one. A large absolute-area move with the
-    # FRACTION held fixed (both slots scaled the same way — a common-mode mesh
-    # wobble) must PASS.
-    c = copy.deepcopy(ref)
-    c["slots"][0]["area"] = ref["slots"][0]["area"] * 1.1
-    c["slots"][1]["area"] = ref["slots"][1]["area"] * 1.1
-    case("both areas moved 10% together (fraction unchanged)", c, False)
+    # Ratified R5: the area of one slot is NOT graded (mesh_equiv's question).
+    # The amendment grades the TOTAL at 5 %: a wobble of 4 % with the fraction held
+    # fixed must PASS, and a move of 10 % must fail.
+    def scaled(part: dict, k: float) -> dict:
+        c = copy.deepcopy(part)
+        for s in c["slots"]:
+            s["area"] *= k
+        c["total_area"] *= k
+        return c
+
+    case("all areas moved 4% together (fraction unchanged)", scaled(ref, 1.04), False)
+    case("all areas moved 10% together", scaled(ref, 1.1), True, "total_area")
+    case("all areas fell 10% together", scaled(ref, 0.9), True, "total_area")
+    case("no area at all", scaled(ref, 0.0), True, "total_area")
 
     # The signal this gate exists for: a face MIS-ASSIGNED from one slot to
     # another moves the FRACTION even though the part's total area is exactly
@@ -612,8 +630,8 @@ def selftest() -> list[str]:
     case("corrupted golden base_color[0]", c, True,
          "pbr[1:aitna_clay].base_color")
 
-    # Single-slot part (ratified R5): area/area_fraction are NOT graded at all
-    # — a lone slot's fraction is identically 1.0 — but NAME and PBR still are.
+    # Single-slot part: the fraction is identically 1.0 and is not graded (R5).
+    # The total area, the NAME and the PBR are graded.
     ref1 = _ref_part_single()
 
     def case1(name: str, cand: dict, want_fail: bool, want_field: str | None = None):
@@ -627,9 +645,8 @@ def selftest() -> list[str]:
 
     case1("single-slot identical", copy.deepcopy(ref1), False)
 
-    c = copy.deepcopy(ref1)
-    c["slots"][0]["area"] = ref1["slots"][0]["area"] * 3.0     # huge move
-    case1("single-slot area moved 200% — NOT graded", c, False)
+    case1("single-slot area moved 3%", scaled(ref1, 1.03), False)
+    case1("single-slot area moved 200%", scaled(ref1, 3.0), True, "total_area")
 
     c = copy.deepcopy(ref1)
     c["slots"][0]["name"] = "steel_panel_2"
@@ -690,8 +707,8 @@ def load_index() -> dict | None:
         return None
 
 
-def write_golden(rel: str, rec: dict) -> None:
-    _write_json(golden_path(rel), {
+def golden_doc(rel: str, rec: dict) -> dict:
+    return {
         "_": ("Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: "
               "PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens "
               "(needs Blender 5.x). A moved number is a reviewed claim about what "
@@ -699,7 +716,11 @@ def write_golden(rel: str, rec: dict) -> None:
         "asset": rel, "shape": rec.get("shape"),
         "eval_skips": rec.get("eval_skips", []),
         "parts": rec["parts"],
-    })
+    }
+
+
+def write_golden(rel: str, rec: dict) -> None:
+    _write_json(golden_path(rel), golden_doc(rel, rec))
 
 
 # ============================================================ the Blender bake ==
@@ -1109,7 +1130,8 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
             if len(drift) > 60:
                 print(f"  [+{len(drift) - 60} more]")
             return 1
-        print("  bake-check: every committed golden reproduces exactly")
+        from grammar_freeze import bake_report as BR
+        BR.print_verdict((r, load_golden(r), golden_doc(r, golden_recs[r])) for r in ok)
         return 0
 
     if only is not None:

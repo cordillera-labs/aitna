@@ -526,8 +526,8 @@ def _tex_record(t, bdir=None):
         out = {"kind": pat, "scale": s, "colors": two}
     elif pat == "wave":
         out = {"kind": "wave", "scale": s / math.pi, "colors": two}
-    elif pat == "noise":
-        out = {"kind": "noise", "scale": s, "colors": two if len(cols) >= 2 else None}
+    elif pat in ("noise", "rings"):
+        out = {"kind": pat, "scale": s, "colors": two if len(cols) >= 2 else None}
     else:
         out = {"kind": "gradient", "scale": None, "colors": two if len(cols) >= 2 else None}
     rng = getattr(t, "range", None)
@@ -537,6 +537,10 @@ def _tex_record(t, bdir=None):
             out["colors"] = [[lo, lo, lo], [hi, hi, hi]]
         else:
             out["range"] = [lo, hi]
+    if t.frame is not None:
+        out["frame"] = [list(v) for v in t.frame]
+    if t.stretch != 1.0:
+        out["stretch"] = t.stretch
     return out
 
 
@@ -545,11 +549,14 @@ def _baked_socket(nt, value, kind, uv_mode, bdir, uv_name=None, decal=None, chan
     Aitna's own field (`bake.py`), never a native pattern node (composed-
     surface-appearance plan §10.2). `kind` is `colour`, `scalar` or `height`.
     `uv:box`, `generated` and `triplanar` bake per texel on the material's
-    unwrap; `uv:chart` bakes the unit cell; a single decal bakes its footprint.
+    unwrap; `uv:chart` bakes the unit cell; `tile` (`uv:chart` on a surface
+    with no chart) bakes the metric tile of a `pitch:` leaf; a single decal bakes its footprint.
     A distributed decal (`decal` None in decal mode) takes the SOLID bake."""
     rec = _tex_record(value, bdir)
     if uv_mode == "chart":
         return BK.chart_socket(nt, value, kind, bdir, _load_image, rec)
+    if uv_mode == "tile":
+        return BK.tile_socket(nt, value, kind, bdir, _load_image, rec)
     if uv_mode == "decal" and decal is not None:
         return BK.footprint_socket(nt, value, kind, uv_name or _DECAL_UV, decal, bdir,
                                    _load_image, rec)
@@ -919,6 +926,45 @@ def _projection_mode(mdef, uv):
                       for k in ("base_colour", "metallic", "roughness", "emission", "normal")
                       for t in _tex_leaves(getattr(mdef, k, None)))
     return uv if uv in ("generated", "triplanar") and reads_image else "box"
+
+
+def _reads_tile(mdef):
+    """True when `uv:chart` on a surface with no chart gives this material the TILE
+    reading (op-sem, "The metre tile"): the 2-D reading over the box projection, with
+    each `pitch:` leaf in metres, as an image leaf there. It needs a procedural leaf. A
+    `pitch:` leaf with no tile of its own (inside a composed texture, a `gradient` or `rings`)
+    keeps the solid reading for the whole material. `finish.rs::reads_tile` is the Rust
+    twin."""
+    pattern = False
+    for k in ("base_colour", "metallic", "roughness", "emission", "normal"):
+        t = getattr(mdef, k, None)
+        for leaf in _tex_leaves(t):
+            if not isinstance(leaf, G.TextureDef) or leaf.image:
+                continue
+            pattern = True
+            if leaf.pitch and (isinstance(t, G.TexOp) or BK.metric_spec(leaf) is None):
+                return False
+    return pattern
+
+
+def _holds_sheet(geo):
+    """True when a loft, a sweep or a revolve is somewhere in the value `geo`: a surface
+    that `uv:chart` has no chart for. `finish.rs::holds_sheet` is the Rust twin."""
+    seen, stack = set(), [geo]
+    while stack:
+        v = stack.pop()
+        if id(v) in seen:
+            continue
+        seen.add(id(v))
+        if isinstance(v, (G.Loft, G.LoftN, G.Skin, G.Sweep, G.Revolve)):
+            return True
+        if isinstance(v, dict):
+            stack.extend(v.values())
+        elif isinstance(v, (list, tuple)):
+            stack.extend(v)
+        elif dataclasses.is_dataclass(v):
+            stack.extend(vars(v).values())
+    return False
 
 
 def build_finish_material(mdef, bdir=None, uv_mode="box"):
@@ -1703,13 +1749,29 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         mat = build_finish_material(f.material, bdir, _projection_mode(f.material, uv))
         cyc = ([build_finish_material(m, bdir, _projection_mode(m, uv)) for m in f.cycle]
                if f.cycle else None)
+        plain = list(cyc) if cyc else None
         fin_mat[id(f)] = cyc if f.cycle else mat
+        want_chart = uv == "chart"
+
+        def tile_of(ob, k=None):
+            """`uv:chart` on a part, or on a region with no chart: the TILE material (of
+            entry `k` of the cycle), when the part has a loft, a sweep or a revolve."""
+            mdef = f.material if k is None else f.cycle[k]
+            if want_chart and _reads_tile(mdef) and _holds_sheet((geos or {}).get(ob.name)):
+                m = build_finish_material(mdef, bdir, "tile")
+                if k is None:                  # the material a channel animation keys
+                    fin_mat[id(f)] = m
+                else:
+                    fin_mat[id(f)][k] = m
+                return m
+            return mat if k is None else plain[k]
+
         kind = f.target[0]
         if kind == "all":                 # shape-wide base coat (lowest specificity)
             for ob in objs:
                 if ob.name in skip:        # a cycled array keeps its per-element colours
                     continue
-                si = slot_for(ob, mat)
+                si = slot_for(ob, tile_of(ob))
                 for p in ob.data.polygons:
                     p.material_index = si
             continue
@@ -1726,7 +1788,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                       f"single-part instance flattens to one solid, so finish "
                       f"'{array}' itself (skipped)")
             for ci, ob in matches:
-                paint(ob, cyc[ci % len(cyc)] if cyc else mat)
+                paint(ob, tile_of(ob, ci % len(cyc) if cyc else None))
             continue
         if kind == "part":                # whole-object recolour (cycle = per COPY)
             objs_for = owned(f.target[1])
@@ -1738,9 +1800,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             for ob in objs_for:
                 if cyc:                   # rigged array: every sub-part of copy i → cyc[i]
                     ci = _copy_idx(ob.name, f.target[1])
-                    paint(ob, cyc[(ci or 0) % len(cyc)])
+                    paint(ob, tile_of(ob, (ci or 0) % len(cyc)))
                 else:
-                    paint(ob, mat)
+                    paint(ob, tile_of(ob))
             continue
         # side / region — paint only the resolved faces
         owner = f.target[1]
@@ -1805,9 +1867,12 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             # uv:chart → bake the region's own chart UVs; on success paint with the
             # chart-reading material, else fall back to this finish's box material.
             use_mat = mat
-            if getattr(f, "uv", "") == "chart" and _bake_chart_uv(ob, idxs, f.target[2], kind):
-                chart_mat = chart_mat or build_finish_material(f.material, bdir, "chart")
-                use_mat = chart_mat
+            if want_chart:
+                if _bake_chart_uv(ob, idxs, f.target[2], kind):
+                    chart_mat = chart_mat or build_finish_material(f.material, bdir, "chart")
+                    use_mat = chart_mat
+                else:
+                    use_mat = tile_of(ob)
             si = slot_for(ob, use_mat)
             polys = ob.data.polygons
             for i in idxs:
@@ -1940,6 +2005,7 @@ def build(nodes, params):
     # flat base colour only, so it skips the pixels (`bake.ALWAYS` forces them).
     global BAKE_ATLASES
     BAKE_ATLASES = BK.bake_pending(objs, pixels=SHADED or BK.ALWAYS)
+    BK.write_box_uvs(objs)
     _project_by_face(objs)
     # Material-channel-animation plan: for each finish (indexed by its ORDINAL in the
     # full, value-invariant `finishes` list = sub-shape ++ own), the bpy material(s) it
@@ -2558,7 +2624,8 @@ def _contact_analysis(objs, cap=600):
     MESH (not the IR), so `weld`/boolean/combinator effects are already baked in and
     counted correctly by construction. Returns a dict:
       pieces     — count of geometrically contiguous chunks (islands merged by contact),
-                   or None (unknown) above `cap` islands (bounds the O(N^2) pass);
+                   or None (unknown) above `cap` islands (bounds the O(N^2) pass,
+                   which then reads whole parts);
       islands    — raw loose-part count;
       part_touch — {part -> set of OTHER parts whose islands it touches}.
     Contact is vertex-to-FACE nearest (a part resting on another's face interior) OR
@@ -2572,11 +2639,19 @@ def _contact_analysis(objs, cap=600):
     if N <= 1:
         return {"pieces": N, "islands": N, "part_touch": part_touch}
     if N > cap:
-        return {"pieces": None, "islands": N, "part_touch": part_touch}
+        # Two parts touch exactly when an island of one touches an island of the other,
+        # so whole parts give the same graph with far fewer pairs. Only the piece count
+        # needs the islands.
+        islands = []
+        for o in objs:
+            verts, tris, tree = R.tri_soup(o)
+            if tree is not None:
+                islands.append(([Vector(v) for v in verts], tris,
+                                *_soup_box((verts,)), tree, o.name))
     allmin = Vector((min(i[2].x for i in islands), min(i[2].y for i in islands), min(i[2].z for i in islands)))
     allmax = Vector((max(i[3].x for i in islands), max(i[3].y for i in islands), max(i[3].z for i in islands)))
     eps = max(1e-4, 0.003 * (allmax - allmin).length)
-    par = list(range(N))
+    par = list(range(len(islands)))
 
     def find(a):
         while par[a] != a:
@@ -2601,8 +2676,8 @@ def _contact_analysis(objs, cap=600):
                     return True
         return False
 
-    for i in range(N):
-        for j in range(i + 1, N):
+    for i in range(len(islands)):
+        for j in range(i + 1, len(islands)):
             if not aabb_touch(i, j) or not surfaces_touch(i, j):
                 continue
             par[find(i)] = find(j)
@@ -2610,7 +2685,8 @@ def _contact_analysis(objs, cap=600):
             if oi != oj:                             # cross-part contact → part graph edge
                 part_touch.setdefault(oi, set()).add(oj)
                 part_touch.setdefault(oj, set()).add(oi)
-    return {"pieces": len({find(i) for i in range(N)}), "islands": N, "part_touch": part_touch}
+    pieces = len({find(i) for i in range(N)}) if N <= cap else None
+    return {"pieces": pieces, "islands": N, "part_touch": part_touch}
 
 
 def connected_pieces(objs, cap=600):
@@ -2744,7 +2820,8 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
     already ran it for the piece-count stat)."""
     if len(objs) < 2:
         return []
-    part_touch = (analysis or _contact_analysis(objs))["part_touch"]
+    analysis = analysis or _contact_analysis(objs)
+    part_touch = analysis["part_touch"]
     related, artic, comp = _logical_relations(sd)
     out = []
     world = {o.name: [o.matrix_world @ v.co for v in o.data.vertices] for o in objs}
@@ -2763,7 +2840,7 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
                     f"part '{p}' touches no other part and has no attach/joint — it "
                     f"floats free; `attach` it to a host (or leave it if it is "
                     f"deliberately a separate piece)"})
-    if intensive:
+    if intensive and analysis["pieces"] is not None:    # TECH_DEBT: the limit on pieces
         seen = set()
         for p, others in part_touch.items():
             for q in others:

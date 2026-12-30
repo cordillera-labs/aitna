@@ -131,7 +131,7 @@
     "stand": {
       "slots": [
         {
-          "area": 0.5958916,
+          "area": 0.595891568,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.5958916
+      "total_area": 0.595891568
     }
   },
   "shape": "solar_tracker"

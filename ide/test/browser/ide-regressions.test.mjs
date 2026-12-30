@@ -217,6 +217,9 @@ test("a hue in the Variants drawer shows its colours, and follows the slider and
       return { strip: range.style.getPropertyValue("--strip"), colour: range.style.getPropertyValue("--colour"),
         plain: document.querySelector('#variants-view input[type="range"][data-param="wheelbase"]').className };
     });
+    // 3·5·4·4·4·4·3·3·4 whole-number settings (TODO, the design count)
+    assert.equal(await page.textContent("#variants-view .variant-designs"),
+      "138,240 designs, with 13 sliders on each one");
     const first = await read();
     assert.match(first.strip, /^linear-gradient\(to right, hsl\(0 92% 50%\),/);
     assert.equal(first.colour, "hsl(334.8 92% 50%)");
@@ -1100,4 +1103,42 @@ test("the export states its key count, obeys it, and remembers it", { timeout: 2
   await page.reload();
   await page.waitForFunction(() => document.getElementById("keys-mode").value === "count"
     && document.getElementById("keys-value").value === "37");
+});
+
+// ------------------------------- the texture size of an export, by target --
+test("a game-engine target bakes smaller textures, and the visitor's size wins", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  // three materials that each lose much at 1024 px
+  const parts = [1, 2, 3].map((i) => `  part p${i} = cube((1, 1, 0.02)) |> move((${1.5 * i}, 0, 0))
+  finish p${i} with: material(base_colour: texture(pattern: checker, pitch: 0.01${i}, colours: [(0, 0, 0), (1, 1, 1)]))`);
+  await page.evaluate(([name, src]) => window.__ideTest.importDesign(name, src),
+    ["plates.aitna", `plates = shape {\n${parts.join("\n")}\n}\n`]);
+  await page.evaluate(() => window.__ideTest.openFile("plates.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().path?.endsWith("plates.aitna")
+    && window.__ideTest.getState().asset && !window.__ideTest.isBuilding());
+  // the sides of the PNG images in the exported file
+  const sides = () => page.evaluate(async () => {
+    for (;;) {
+      const r = await window.__ideTest.exportGlbBytesTest({ bytes: true });
+      if (!r.ok && /already running/.test(r.reason)) {
+        await new Promise((done) => setTimeout(done, 200));
+        continue;
+      }
+      if (!r.ok) throw new Error(r.reason);
+      const view = new DataView(new Uint8Array(r.bytes).buffer);
+      const n = view.getUint32(12, true);
+      const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(view.buffer, 20, n)));
+      return doc.images.map((im) => view.getUint32(28 + n + (doc.bufferViews[im.bufferView].byteOffset || 0) + 16));
+    }
+  });
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+  const most = (list) => Math.max(...list);
+  assert.equal(most(await sides()), 4096, "no engine: the full detail");
+  await page.locator("#target-select").selectOption("godot");
+  assert.equal(most(await sides()), 2048, "a game engine: a lower limit");
+  await page.locator("#texture-size-select").selectOption("512");
+  assert.equal(most(await sides()), 512);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("texture-size-select").value === "512"
+    && document.getElementById("mobile-texture-size-select").value === "512");
 });

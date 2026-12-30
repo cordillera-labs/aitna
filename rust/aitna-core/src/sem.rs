@@ -130,7 +130,7 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signatures::{fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+use crate::signatures::{builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
     UserCall, LONE_LIST, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
@@ -198,7 +198,6 @@ pub fn expand_styles(styles: &[&str]) -> HashSet<String> {
             }
             "art" => {
                 out.insert("bevel".to_string());
-                out.insert("smooth".to_string());
             }
             "house" => {
                 for s in ["namedargs", "consts", "annotate", "naming", "magic", "sqrt"] {
@@ -1222,7 +1221,7 @@ impl Sem {
         self.check_travel_seg(body);
         // W-SEAT-TURN (`check_seat_turn`): the default `up` of a `pivot` turns the part.
         self.check_seat_turn(body);
-        // S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
+        // S-NAMING / S-ANNOTATE / S-SQRT / S-NAMEDARGS / S-CONSTS /
         // S-MAGIC (`check_style`, checker.py 1182, call site 892): opt-in style
         // conventions. Runs LAST in the driver, mirroring the reference. Every
         // code is `S-*`, so `err()`'s opt-in gate suppresses it under the default
@@ -1235,7 +1234,7 @@ impl Sem {
     }
 
     /// `check_style` (checker.py 1182) — the opt-in style-convention pass
-    /// (S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
+    /// (S-NAMING / S-ANNOTATE / S-SQRT / S-NAMEDARGS / S-CONSTS /
     /// S-MAGIC). Faithful port: bindings are checked for name length + missing
     /// annotation, then a single AST walk over every statement's defining
     /// expression (plus a coupled joint's `dof_expr`) fires the per-node style
@@ -1320,7 +1319,7 @@ impl Sem {
     }
 
     /// `_style_walk` (checker.py 1219) — the recursive per-node half of the style
-    /// pass: fires S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS and tallies literal
+    /// pass: fires S-SQRT / S-NAMEDARGS / S-CONSTS and tallies literal
     /// frequencies (`lit`) for the deferred S-MAGIC report. Recurses exactly like
     /// the reference's dataclass walk (pos/named values, then every child Expr —
     /// never a `Name` call head, which is a plain string in the reference model).
@@ -1344,15 +1343,6 @@ impl Sem {
                                 "S-SQRT",
                                 "use the √ shorthand for square root: `√x` or `√(…)` \
                                  (must sit directly against a number or `(`)."
-                                    .to_string(),
-                            );
-                        }
-                        if h == "smoothmin" {
-                            self.err(
-                                "S-SMOOTH",
-                                "smoothmin (field blend) conflicts with the flat-shaded \
-                                 low-poly look — prefer a hard boolean or a low-DOF \
-                                 primitive (DESIGN.md)."
                                     .to_string(),
                             );
                         }
@@ -3643,7 +3633,7 @@ impl Sem {
         self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
         // 7. E-ANIM — a runtime channel must feed ONLY rigid transforms, never geometry.
         let tainted = taint_set(body, st_name);
-        if let Some(bad) = first_geom_use(body, &tainted) {
+        if let Some(bad) = first_geom_use(body, &tainted, |h| self.head_shadowed(h)) {
             self.err(
                 "E-ANIM",
                 format!(
@@ -4926,6 +4916,7 @@ impl Sem {
                     }
                 }
                 self.check_pitch_mapping(subject, material.as_ref(), uv.as_deref());
+                self.check_frame_mapping(subject, material.as_ref(), uv.as_deref());
                 // `check_finish` (4738): a `uv:` mode outside the closed delimiter
                 // set (box / triplanar / generated / chart) is E-DELIM. `uv` is a
                 // parsed keyword, not an expression — no inference needed.
@@ -5115,6 +5106,7 @@ impl Sem {
                                 by.as_ref(),
                             ) {
                                 self.lint_by_face_projection(Some(toe), by.as_ref(), Some(subject));
+                                self.check_attach_at(at.as_ref(), roll.as_ref());
                                 self.check_attach_dof(Some(toe), at.as_ref(), roll.as_ref());
                             }
                         }
@@ -5358,7 +5350,7 @@ impl Sem {
         if head != "conical" && head != "spherical" {
             return;
         }
-        if let Some(start) = self.pitch_leaf(m, 0) {
+        if let Some(start) = self.pitch_leaf(m, 0, "pitch") {
             let at = crate::texdecode::position(self.root_src.as_deref(), start);
             self.err(
                 "E-TEX-METRIC",
@@ -5396,14 +5388,41 @@ impl Sem {
         }
     }
 
-    /// The byte offset of the first `pitch:` leaf `e` reaches.
-    fn pitch_leaf(&self, e: &Expr, depth: u32) -> Option<u32> {
+    /// `_check_frame_mapping`: a leaf with `frame:` or `stretch:` is a field in space.
+    /// `uv:chart` and a flush decal (a mark that no `emboss` or `engrave` raises) read a
+    /// pattern in 2-D, where neither has a meaning.
+    fn check_frame_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) {
+        let decal = matches!(&subject.kind, ExprKind::Name(n) if self.is_charted_binding(n)
+            && !self.shape_body.iter().flat_map(|b| b.iter()).any(|s| {
+                matches!(&s.kind, StmtKind::Relief { subject: raised, .. }
+                    if matches!(&raised.kind, ExprKind::Name(t) if *t == *n))
+            }));
+        let Some(m) = material.filter(|_| decal || uv == Some("chart")) else { return };
+        let (place, fix) =
+            if decal { ("a flat decal", "") } else { ("`uv:chart`", ", or use `uv:box`") };
+        for key in ["frame", "stretch"] {
+            if let Some(start) = self.pitch_leaf(m, 0, key) {
+                let at = crate::texdecode::position(self.root_src.as_deref(), start);
+                self.err(
+                    "E-ARG",
+                    format!(
+                        "the `{key}:` texture at {at} is a field in space, but {place} reads a \
+                         pattern along the surface. Remove `{key}:`{fix}"
+                    ),
+                );
+                return;
+            }
+        }
+    }
+
+    /// The byte offset of the first leaf with the argument `key` that `e` reaches.
+    fn pitch_leaf(&self, e: &Expr, depth: u32, key: &str) -> Option<u32> {
         if depth > 32 {
             return None;
         }
         match &e.kind {
-            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1)),
-            ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1)),
+            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1, key)),
+            ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1, key)),
             ExprKind::Call { head, pos, named } => {
                 let h = match &head.kind {
                     ExprKind::Name(n) => n.as_str(),
@@ -5411,19 +5430,21 @@ impl Sem {
                 };
                 match h {
                     "texture" | "pattern" => {
-                        named.iter().any(|(k, _)| k == "pitch").then_some(e.span.start)
+                        named.iter().any(|(k, _)| k == key).then_some(e.span.start).or_else(|| {
+                            self.pitch_leaf(named_get(named, "phase")?, depth + 1, key)
+                        })
                     }
                     "material" | "mix" | "smoothstep" | "clamp" | "remap" => pos
                         .iter()
                         .chain(named.iter().map(|(_, v)| v))
-                        .find_map(|a| self.pitch_leaf(a, depth + 1)),
+                        .find_map(|a| self.pitch_leaf(a, depth + 1, key)),
                     _ => None,
                 }
             }
             // the lifted ring operations (plan step 2) hold a texture tree too
             ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*") => self
-                .pitch_leaf(l, depth + 1)
-                .or_else(|| self.pitch_leaf(r, depth + 1)),
+                .pitch_leaf(l, depth + 1, key)
+                .or_else(|| self.pitch_leaf(r, depth + 1, key)),
             _ => None,
         }
     }
@@ -6085,6 +6106,12 @@ impl Sem {
         );
     }
 
+    /// The member (`f.normal`, `a.pin`) that the name stands for, or `None`
+    /// (`checker.py::_named_member`, AF-54): `to:v` has the type of `to:f.normal`.
+    fn named_member(&self, expr: &Expr) -> Option<Expr> {
+        Some(self.written(expr, false)).filter(|e| matches!(e.kind, ExprKind::Field(..)))
+    }
+
     /// `anchor_type` (checker.py 3287): the best-effort sort of an anchor target.
     /// A bound Name resolves through the symbol table; a `.port` field access
     /// resolves through role-name heuristics (`.rail`→Path, `.axis`→Axis, …); any
@@ -6092,7 +6119,10 @@ impl Sem {
     /// the reference's safety valve against a false E-DOF).
     fn anchor_type(&mut self, expr: &Expr) -> Option<Type> {
         match &expr.kind {
-            ExprKind::Name(id) => self.lookup(id).map(|(_, ty)| ty),
+            ExprKind::Name(id) => match self.named_member(expr) {
+                Some(member) => self.anchor_type(&member),
+                None => self.lookup(id).map(|(_, ty)| ty),
+            },
             ExprKind::Field(base, name) => {
                 // a DECLARED port read off a local instance resolves to its
                 // declaration's sort — naming a Frame port `rail` must not re-sort
@@ -6283,9 +6313,10 @@ impl Sem {
             _ => None,
         })?;
         // unwrap pipes: `X() |> move(…)` — ports ride pipes.
-        let mut e = value;
+        let lets = letmap(body); // `let v = leg()`, `part a = v`
+        let mut e = follow(value, &lets);
         while let ExprKind::Pipe(l, _) = &e.kind {
-            e = l;
+            e = follow(l, &lets);
         }
         let head = match &e.kind {
             ExprKind::Name(h) => Some(h.as_str()),
@@ -6306,6 +6337,20 @@ impl Sem {
             return None;
         }
         crate::types::dim(&ty.sort)
+    }
+
+    /// `_check_attach_at`: each name of `at:` and `roll:` resolves, and `at:` is a pair.
+    fn check_attach_at(&mut self, at: Option<&Expr>, roll: Option<&Expr>) {
+        if let Some(at) = at {
+            let word = matches!(&at.kind, ExprKind::Name(w)
+                if matches!(w.as_str(), "center" | "centre") && self.lookup(w).is_none());
+            if word || !matches!(self.infer(at).sort.as_ref(), VEC | ANY) {
+                self.err_at(at.span, "E-ARG", crate::vocab::ATTACH_AT.into());
+            }
+        }
+        if let Some(roll) = roll {
+            self.infer(roll);
+        }
     }
 
     /// `check_attach` (3820) — the DOF-by-dimension accounting: 3-D → E-SORT (a
@@ -9555,6 +9600,9 @@ impl Sem {
             }
             // ---- coercions ----
             "mesh" => {
+                if let Some(msg) = crate::vocab::unbuilt_error(h) {
+                    self.err("E-UNBUILT", msg);
+                }
                 self.parg(pos, 0);
                 t(SOLID, &[FACES, EDGES])
             }
@@ -9633,12 +9681,18 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "smoothmin" => {
-                let a = self.parg(pos, 0);
-                self.parg(pos, 1);
-                self.infer_named_and_clauses(named, clauses, &[]);
-                if a.sort == SOLID && !a.has(FIELD) {
-                    self.err("E-CAP", "smoothmin needs Field operands".into());
+                // each solid has a distance, so no capability is necessary; a flat shape or
+                // a path has no inside
+                let ab = [self.parg(pos, 0), self.parg(pos, 1)];
+                if ab.iter().any(|o| o.sort == SURFACE || o.sort == PATH) {
+                    self.err(
+                        "E-SORT",
+                        "smoothmin blends two solids, and a flat shape or a path has no \
+                         inside: write `extrude(h)` or `thicken(t)` first"
+                            .into(),
+                    );
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 t(SOLID, &[FIELD])
             }
             "fuse" => {
@@ -9713,6 +9767,12 @@ impl Sem {
                     let ptt = self.infer(p);
                     if first.is_none() {
                         first = Some(ptt);
+                    }
+                }
+                // `let v = [a, b]`: the type of `v` is the group of its items (AF-25)
+                if let ([p @ Expr { kind: ExprKind::Name(_), .. }], Some(ty)) = (pos, &first) {
+                    if matches!(self.written(p, false).kind, ExprKind::List(_)) {
+                        return Some(ty.clone());
                     }
                 }
                 group_of(first.unwrap_or_else(|| Type::new(ANY)), &[])
@@ -10292,7 +10352,7 @@ impl Sem {
                     if !TEXTURE_PATTERNS.contains(&id.as_str()) {
                         self.err(
                             "E-ARG",
-                            format!("unknown texture pattern '{id}' (one of checker, dots, gradient, grid, noise, voronoi, wave)"),
+                            format!("unknown texture pattern '{id}' (one of checker, dots, gradient, grid, noise, rings, voronoi, wave)"),
                         );
                     }
                 }
@@ -10301,7 +10361,7 @@ impl Sem {
                 }
             }
         }
-        self.check_tex_scale_pitch("texture", named);
+        self.check_tex_scale_pitch("texture", pat, named);
         self.check_tex_image_keys(named, img.is_some() && pat.is_none());
         if let Some(rv) = get("range") {
             if !matches!(&rv.kind, ExprKind::Vec(items) if items.len() == 2) {
@@ -10343,10 +10403,76 @@ impl Sem {
         }
     }
 
-    /// `_check_tex_scale_pitch`: the `scale:` / `pitch:` rules shared by
-    /// `texture(...)` and `pattern(...)`.
-    fn check_tex_scale_pitch(&mut self, head: &str, named: &[(String, Expr)]) {
+    /// `_check_tex_scale_pitch`: the rules of the numbers, the `frame:` and the `phase:`
+    /// of `texture(...)` and `pattern(...)`.
+    fn check_tex_scale_pitch(&mut self, head: &str, kind: Option<&Expr>, named: &[(String, Expr)]) {
         let get = |key: &str| named.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        let image = get("image").is_some() && get("pattern").is_none();
+        if let Some(sv) = get("stretch") {
+            if !matches!(self.infer(sv).sort.as_str(), s if is_numeric(s) || s == ANY) {
+                self.err_at(
+                    sv.span,
+                    "E-SORT",
+                    format!(
+                        "{head} stretch: must be a number, how many times longer the pattern is \
+                         along the normal of its frame"
+                    ),
+                );
+            } else if matches!(&sv.kind, ExprKind::Num(s) if s.parse::<f64>().map(|x| x <= 0.0).unwrap_or(false)) {
+                self.err_at(
+                    sv.span,
+                    "E-ARG",
+                    format!("{head} stretch: must be more than 0 (25 = 25 times longer along the normal of the frame)"),
+                );
+            }
+            if image {
+                self.err_at(sv.span, "E-ARG", "`stretch:` applies to a pattern, not to an image".into());
+            }
+        }
+        if let Some(fv) = get("phase") {
+            let (ok, pay) = self.tex_arg_payload(fv);
+            if !ok || pay == Some(TEX_COLOUR) || matches!(&fv.kind, ExprKind::Vec(_)) {
+                self.err_at(
+                    fv.span,
+                    "E-SORT",
+                    format!("{head} phase: must be a scalar field or a number — it moves the bands, 1 for one whole band"),
+                );
+            }
+            let other = kind.and_then(|k| match &k.kind {
+                ExprKind::Name(id) if TEXTURE_PATTERNS.contains(&id.as_str()) && !PHASED.contains(&id.as_str()) => {
+                    Some(format!("`{id}`"))
+                }
+                _ => None,
+            });
+            if let Some(what) = image.then(|| "an image".to_string()).or(other) {
+                self.err_at(
+                    fv.span,
+                    "E-ARG",
+                    format!("`phase:` moves the bands of a `wave` or of `rings`; {what} has none"),
+                );
+            }
+        }
+        if let Some(fv) = get("frame") {
+            if !matches!(self.infer(fv).sort.as_str(), "Frame" | ANY) {
+                self.err_at(
+                    fv.span,
+                    "E-SORT",
+                    format!(
+                        "{head} frame: must be a Frame — the pattern changes along its normal, \
+                         e.g. `frame(normal: (0, 0, 1))`"
+                    ),
+                );
+            }
+            if image {
+                self.err_at(
+                    fv.span,
+                    "E-ARG",
+                    "`frame:` applies to a pattern: an image is flat, and `uv:` on the finish \
+                     projects it"
+                        .into(),
+                );
+            }
+        }
         if let Some(sc) = get("scale") {
             if !matches!(self.infer(sc).sort.as_str(), s if is_numeric(s) || s == ANY) {
                 self.err("E-SORT", format!("{head} scale: must be a number"));
@@ -10380,19 +10506,19 @@ impl Sem {
                     if !TEXTURE_PATTERNS.contains(&id.as_str()) {
                         self.err(
                             "E-ARG",
-                            format!("unknown pattern '{id}' (one of checker, dots, gradient, grid, noise, voronoi, wave)"),
+                            format!("unknown pattern '{id}' (one of checker, dots, gradient, grid, noise, rings, voronoi, wave)"),
                         );
                     }
                 }
                 _ => {
                     self.err(
                         "E-SORT",
-                        "pattern kind must be a bare name (checker, dots, gradient, grid, noise, voronoi, wave)".into(),
+                        "pattern kind must be a bare name (checker, dots, gradient, grid, noise, rings, voronoi, wave)".into(),
                     );
                 }
             }
         }
-        self.check_tex_scale_pitch("pattern", named);
+        self.check_tex_scale_pitch("pattern", pos.first(), named);
         Type::new(TEXTURE).with_facets([TEX_SCALAR])
     }
 
@@ -11187,8 +11313,8 @@ const CONST_VALS: &[(&str, f64)] = &[
     ("π", std::f64::consts::PI),
     ("tau", std::f64::consts::TAU),
     ("τ", std::f64::consts::TAU),
-    ("phi", 1.618_033_988_749_895),
-    ("φ", 1.618_033_988_749_895),
+    ("phi", std::f64::consts::GOLDEN_RATIO),
+    ("φ", std::f64::consts::GOLDEN_RATIO),
     ("euler", std::f64::consts::E),
     ("ℯ", std::f64::consts::E),
     ("plastic", 1.324_717_957_244_746),
@@ -11212,7 +11338,7 @@ const NAMED_VALUES: &[(f64, &str)] = &[
     (std::f64::consts::FRAC_PI_3, "pi/3"),
     (std::f64::consts::FRAC_PI_4, "pi/4"),
     (std::f64::consts::FRAC_PI_6, "pi/6"),
-    (1.618_033_988_749_895, "phi"),
+    (std::f64::consts::GOLDEN_RATIO, "phi"),
     (std::f64::consts::E, "euler"),
     (1.324_717_957_244_746, "plastic"),
     (1.465_571_231_876_768, "supergolden"),
@@ -12287,18 +12413,15 @@ fn rigid_scan(
 /// directly-constructed AST — kept faithful anyway; unit-tested via a built stmt.)
 const ANIM_MODES: &[&str] = &["loop", "once", "pingpong"];
 
-/// Heads whose POSITIONAL args (or topology labels) generate geometry
-/// (`checker._GEOM_PRIM_HEADS`): a value feeding one is baked at build time, so it
-/// can't be a runtime animation channel (→ E-ANIM).
+/// Heads that generate geometry (`checker._GEOM_PRIM_HEADS`): each positional arg goes
+/// into the mesh, also the shape that it is made from. `signatures::builds_mesh_named`
+/// and `builds_mesh_operand` have the rule for every other argument.
 const GEOM_PRIM_HEADS: &[&str] = &[
     "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace", "disc", "quad",
     "square", "ngon", "polygon", "plane", "sector", "circle", "rect", "polyline", "catmull", "arc",
     "elbow", "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill", "hull",
     "skin", "panel", "inset", "section", "fracture",
 ];
-/// Topology-count labels (`checker._GEOM_TOPO_LABELS`) — a NAMED arg feeding one of
-/// these is a geometry generator on ANY call head, not just a `_GEOM_PRIM_HEADS` one.
-const GEOM_TOPO_LABELS: &[&str] = &["count", "sides", "rows", "cols"];
 
 /// Replication combinators (`checker._REPL_HEADS`): a limb stamped around a hub, so
 /// an animated transform reached THROUGH one is almost certainly an attached
@@ -12981,9 +13104,25 @@ fn common_prefix(names: &[&str]) -> String {
     first[..end].to_string()
 }
 
+/// The calls on the right of a pipe (`checker._piped_calls`): their subject is not in `pos`.
+fn piped_calls(e: &Expr, out: &mut Vec<*const Expr>) {
+    if let ExprKind::Pipe(_, right) = &e.kind {
+        let mut call: &Expr = right;
+        while let ExprKind::Clause { head, .. } = &call.kind {
+            call = head;
+        }
+        out.push(call);
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for c in kids {
+        piped_calls(c, out);
+    }
+}
+
 /// `checker._first_geom_use` — the first call head through which a tainted value
-/// reaches a GEOMETRY argument (a `_GEOM_PRIM_HEADS` positional, or a
-/// `_GEOM_TOPO_LABELS` named arg on any head), scanning the value expressions of
+/// reaches a GEOMETRY argument (a `_GEOM_PRIM_HEADS` positional, or what
+/// `vocab.builds_mesh` says), scanning the value expressions of
 /// every `let`/`part`/`anchor`/`surface` plus every coupled joint DOF. `None` if
 /// the channel only ever feeds transforms. The returned head borrows from `body`.
 /// Does `body` rebind `name` as a `fn`? The AST half of DECLARED-WINS
@@ -13091,7 +13230,11 @@ fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> Option<Stri
     None
 }
 
-fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a str> {
+fn first_geom_use<'a>(
+    body: &'a [Stmt],
+    tainted: &HashSet<String>,
+    shadowed: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
     let mut roots: Vec<&Expr> = Vec::new();
     for s in body {
         match &s.kind {
@@ -13103,25 +13246,38 @@ fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a
     for root in roots {
         let mut calls = Vec::new();
         walk_calls(root, &mut calls);
+        let mut piped = Vec::new();
+        piped_calls(root, &mut piped);
         for call in calls {
             let ExprKind::Call { head, pos, named } = &call.kind else {
                 continue;
             };
-            // a non-`Name` head reads as "" (matches nothing in _GEOM_PRIM_HEADS),
-            // but the topology-label check still runs — faithful to the Python
-            // `call.head` string field being falsy, not absent.
+            // a non-`Name` head reads as "" (matches no built-in head), but the
+            // count labels still apply — faithful to the Python `call.head` string
+            // field being falsy, not absent.
             let head_s: &str = match &head.kind {
                 ExprKind::Name(s) => s.as_str(),
                 _ => "",
             };
             let mut geom: Vec<&Expr> = Vec::new();
-            if GEOM_PRIM_HEADS.contains(&head_s) && !head_shadowed_in(body, head_s) {
-                geom.extend(pos.iter());
-            }
+            // a head of the file: only its counts are known
+            let own = shadowed(head_s);
             for (label, v) in named {
-                if GEOM_TOPO_LABELS.contains(&label.as_str()) {
+                if builds_mesh_named(if own { "" } else { head_s }, label) {
                     geom.push(v);
                 }
+            }
+            if own {
+                // its operands are its own
+            } else if GEOM_PRIM_HEADS.contains(&head_s) {
+                geom.extend(pos.iter());
+            } else {
+                let shift = usize::from(piped.contains(&std::ptr::from_ref(call)));
+                geom.extend(
+                    (pos.iter().enumerate())
+                        .filter(|(i, _)| builds_mesh_operand(head_s, i + shift))
+                        .map(|(_, p)| p),
+                );
             }
             if geom.iter().any(|g| refs_any(g, tainted)) {
                 return Some(head_s);
@@ -14246,7 +14402,9 @@ const TEX_COLOUR: &str = "TexColour";
 const TEX_TREE: &str = "TexTree";
 /// `checker.TEX_OPEN`: a Texture that only its annotation gives (AF-292).
 const TEX_OPEN: &str = "TexOpen";
-const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"];
+const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"];
+/// The patterns with bands that `phase:` can move.
+const PHASED: &[&str] = &["wave", "rings"];
 
 // ===================== small helpers =====================
 

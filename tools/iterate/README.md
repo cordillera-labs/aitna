@@ -46,7 +46,7 @@ environment cubemap, so it is not photometric PBR reference output.
 
 ## Performance and reliability
 
-`--texture-size` selects procedural material bake resolution in the native
+`--texture-size` limits the procedural material bake resolution in the native
 exporter; `--size` sets the PNG camera-view resolution. They are independent,
 and the texture setting is part of the export cache key. This option requires
 a newer Aitna CLI supporting `--texture-size` (PR #7); existing CLI versions

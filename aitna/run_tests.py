@@ -26,6 +26,14 @@ inlined = shape {
 }
 """
 
+POS["smoothmin_takes_each_solid"] = """
+thing = shape {
+  let limb = sphere(0.5) |> scale((1, 2, 1))
+  let plate = cube((1, 1, 0.1)) |> bevel(0.02)
+  part b = smoothmin(limb, plate, k: 0.1)
+}
+"""
+
 POS["string_let_reused_for_image"] = """
 let logo: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"
 
@@ -2006,6 +2014,12 @@ thing = shape {
 }
 """)
 
+NEG["E-UNBUILT mesh, which no kernel builds (AF-246)"] = ("E-UNBUILT", """
+thing = shape {
+  part body = mesh(sphere(1))
+}
+""")
+
 NEG["E-SHADOW-HEAD the word of an operator as a fn"] = ("E-SHADOW-HEAD", """
 fn union(a: Solid): Solid = a
 
@@ -2063,6 +2077,22 @@ thing = shape {
 }
 """)
 
+NEG["E-ANIM a named size is geometry too (AF-247)"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop
+  part p = cube(size: k)
+}
+""")
+
+NEG["E-ANIM the size of a piped operator (AF-247)"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.01..0.1 = 0.05
+  animate k loop
+  part p = cube(1) |> offset(k)
+}
+""")
+
 NEG["E-NAME animate unknown channel"] = ("E-NAME", """
 thing = shape {
   animate ghost loop
@@ -2095,6 +2125,38 @@ thing = shape {
 }
 """)
 
+_ON_TOP = """
+x = shape {
+  let center2 = (0.2, 0.2)
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  part q = cube(0.2)
+  attach q to:top %s
+}
+"""
+NEG["E-ARG attach at:center is no pair (AF-60)"] = ("E-ARG", _ON_TOP % "at:center")
+NEG["E-ARG attach at: takes no number (AF-60)"] = ("E-ARG", _ON_TOP % "at:0.5")
+NEG["E-NAME a name in the at: of an attach (AF-60)"] = ("E-NAME", _ON_TOP % "at:(0.5, half)")
+NEG["E-NAME a name in the roll: of an attach (AF-60)"] = ("E-NAME", _ON_TOP % "at:(0.5, 0.5) roll:half")
+POS["attach at: a named pair (AF-60)"] = _ON_TOP % "at:center2"
+_NAMED_AXIS = """
+leg = shape {
+  part p = cube(0.1)
+  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))
+}
+x = shape {
+  param d: angle in 0..1 = 0
+  part a = leg()
+  part q = cube(0.1)
+  let f = frame(origin: (0, 0, 1), normal: (0, 1, 0))
+  let v = %s
+  %s
+}
+"""
+POS["a named direction of a frame is a hinge line (AF-54)"] = \
+    _NAMED_AXIS % ("f.normal", "joint k = hinge q to:v -> s = d")
+NEG["E-DOF a bare attach over a named axis port (AF-54)"] = (
+    "E-DOF", _NAMED_AXIS % ("a.pin", "attach q to:v"))
 NEG["E-CONSTR period must be positive"] = ("E-CONSTR", """
 thing = shape {
   param spin: angle in 0..tau = 0
@@ -2172,10 +2234,9 @@ thing = shape {
 }
 """)
 
-NEG["E-CAP smoothmin needs field"] = ("E-CAP", """
+NEG["E-SORT smoothmin of a flat shape (AF-239)"] = ("E-SORT", """
 thing = shape {
-  let plate = cube((1, 1, 0.1)) |> bevel(0.02)
-  part b = smoothmin(plate, plate, k: 0.1)
+  part b = smoothmin(sphere(1), quad(1, 1), k: 0.2)
 }
 """)
 
@@ -3497,11 +3558,6 @@ STYLE["chamfer hard solids (bevel)"] = ("bevel", "S-BEVEL", """
 thing = shape {
   part deck = cube((3, 3, 0.3))
   part col = box((-0.1, -0.1, 0), (0.1, 0.1, 1))
-}
-""")
-STYLE["flag smooth blends (smooth)"] = ("smooth", "S-SMOOTH", """
-thing = shape {
-  part b = smoothmin(sphere(0.6), sphere(0.5), k: 0.2)
 }
 """)
 STYLE["name positional args (namedargs)"] = ("namedargs", "S-NAMEDARGS", """
@@ -6041,6 +6097,44 @@ d = shape {
   finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart
 }
 """)
+NEG["E-ARG frame under uv:chart, through a let"] = ("E-ARG", """
+let t = pattern(wave, pitch: 0.1, frame: frame(normal: (0, 0, 1)))
+d = shape {
+  part b = cyl(1, 1)
+  finish (cylindrical() on b) with: t uv:chart
+}
+""")
+NEG["E-ARG phase of a pattern with no bands"] = ("E-ARG", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: voronoi, phase: 0.5)
+}
+""")
+NEG["E-ARG stretch inside a phase, under uv:chart"] = ("E-ARG", """
+let t = pattern(wave, pitch: 0.1, phase: pattern(noise, pitch: 0.2, stretch: 4))
+d = shape {
+  part b = cyl(1, 1)
+  finish (cylindrical() on b) with: t uv:chart
+}
+""")
+NEG["E-SORT phase is a coloured texture"] = ("E-SORT", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: wave, phase: texture(pattern: noise, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+""")
+NEG["E-ARG frame of an image"] = ("E-ARG", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(image: "x.png", frame: b @ center)
+}
+""")
+NEG["E-SORT frame of a texture is a tuple"] = ("E-SORT", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: wave, frame: (0, 0, 1))
+}
+""")
 # R10 (texture-sort plan §2.8): the `colour` key rename is a hard switch with no
 # alias. The checker refuses each old key and names the one-edit fix.
 NEG["E-ARG material base_color is the old key"] = ("E-ARG", """
@@ -6059,6 +6153,21 @@ POS["pitch under uv:chart on a cylinder is metric"] = """
 d = shape {
   part b = cyl(0.5, 2)
   finish (cylindrical(axis: (0, 0, 1)) on b) with: material(roughness: texture(pattern: noise, pitch: 0.01)) uv:chart
+}
+"""
+POS["rings, a stretch, and a phase field through a let"] = """
+let trunk = frame(normal: (1, 0, 0))
+let wander = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+d = shape {
+  part b = cube(1)
+  finish b with: material(roughness: smoothstep(pattern(rings, pitch: 0.01, frame: trunk, phase: wander), 0.4, 0.9))
+}
+"""
+POS["frame of a texture and of a pattern"] = """
+d = shape {
+  part b = cube(1)
+  finish b with: material(base_colour: texture(pattern: wave, pitch: 0.1, frame: b @ center),
+                          roughness: pattern(noise, scale: 4, frame: frame(normal: (0, 1, 1))))
 }
 """
 POS["scale under uv:chart on a sphere is fine"] = """
@@ -7961,6 +8070,19 @@ t = shape {
     else:
         nfail += 1
         fails.append(("PROFILE house/art expansion", f"house={hc} art={ac}"))
+    # the CLI refuses an option that it does not know (AF-258)
+    import contextlib
+    import io
+    from . import cli
+    for args, text in [(["--jsn", "x.aitna"], "unknown option --jsn; did you mean --json?"),
+                       (["--params", "x.aitna"], "unknown option --params; the options are --library")]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = cli.main(args)
+        ok = code == 2 and text in err.getvalue()
+        npass, nfail = npass + ok, nfail + (not ok)
+        if not ok:
+            fails.append((f"aitna.cli {args}", f"{code} {err.getvalue()}"))
     for expr, word in _SIGN_WORDS:
         got = [(d.code, d.msg) for d in check_text(_CALLED.format(expr), word).errors]
         ok = got == [("E-PARSE", sign_word_msg(word))]

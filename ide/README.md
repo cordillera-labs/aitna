@@ -229,6 +229,12 @@ incorrectly continuous version of geometry parameter controls. Animated
 channels still use their existing posing controls; non-animated parameters
 that drive joints are also available in Variants.
 
+The line below the title says how many designs the file holds: "138,240 designs, with 13 sliders
+on each one". It multiplies the choices, the switches and the whole-number ranges of the shape. A
+continuous parameter is named and not counted. With a `where` in the file or in an import the line
+says "Up to", and a parameter that only a joint reads is a pose, so it is left out. The number counts
+settings: two of them can look the same.
+
 The dice buttons use fresh randomness. The seeded sampler is the variation sheet,
 below. A saved-variant gallery and constraint-aware exploration
 (`agent-plans/2026-08-18-parameter-space-sampling.md`) are not built.
@@ -284,6 +290,8 @@ tool edits the source or moves a parameter that the user locked.
 
 `export glb` builds the current design through the SAME browser realizer the
 viewport uses, at the profile `#target-select` holds, and downloads the bytes.
+`#texture-size-select` is the `--texture-size` of the command: the largest size. "automatic" has a lower limit
+for a game-engine target. The choice reaches the exported file and not the live view.
 It refuses — never a stale or partial file — while a build is running, while
 the checker has an error, or before the first compile finishes; the refusal
 states which. The file name always comes from the design's own name, for both
@@ -356,7 +364,7 @@ file. Use the staged preview to see the file. The notes on an exported clip (`W-
 with a GLB, so the direct viewport does not give them.
 
 `node ide/tools/viewport-compare.mjs OUT FILE.aitna` takes the pictures of both viewports and
-their times. `test/browser/direct-viewport.test.mjs` holds the picture and the reuse, and
+their times. It fails when the model covers fewer than 1000 pixels of a view. `test/browser/direct-viewport.test.mjs` holds the picture and the reuse, and
 `test/browser/shader-kernels.test.mjs` holds the shader kernels to those of the bake.
 
 ## How the loop works

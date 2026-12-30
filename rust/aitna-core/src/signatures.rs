@@ -6,7 +6,8 @@
 
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
-    ARG_HINTS, CONST_NAMES, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, SIGNATURES, WORD_ARGS,
+    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS,
+    SIGNATURES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,6 +39,24 @@ pub(crate) fn signature(head: &str) -> Option<&'static Signature> {
 pub(crate) fn operand_names(head: &str) -> Vec<&'static str> {
     let ops = signature(head).map_or(&[][..], |s| s.operands);
     ops.iter().map(|o| o.trim_end_matches('?')).collect()
+}
+
+/// Does the argument `name` of the built-in `head` go into the mesh (`vocab.builds_mesh`)?
+/// A head that is not built in has only its counts.
+pub(crate) fn builds_mesh_named(head: &str, name: &str) -> bool {
+    TOPOLOGY_ARGS.contains(&name) || signature(head).is_some() && !KEEPS_THE_MESH.contains(&head)
+}
+
+/// Does the operand `i` of the built-in `head` go into the mesh (`vocab.builds_mesh`)? The
+/// subject of a pipe is operand 0. An operand with no name is a shape, and not a size.
+pub(crate) fn builds_mesh_operand(head: &str, i: usize) -> bool {
+    if COUNT_OPERANDS.iter().any(|&(h, n)| h == head && i < n) {
+        return true;
+    }
+    !KEEPS_THE_MESH.contains(&head)
+        && signature(head)
+            .and_then(|s| s.operands.get(i))
+            .is_some_and(|o| !matches!(*o, "" | "*"))
 }
 
 /// A call without its trailing clauses: the head, the arguments, and the clause words.
@@ -95,7 +114,7 @@ fn lev(a: &str, b: &str) -> usize {
 }
 
 /// The legal name that `name` most likely stands for (`vocab.nearest_name`).
-pub(crate) fn nearest_name<'a>(name: &str, names: &[&'a str]) -> Option<&'a str> {
+pub fn nearest_name<'a>(name: &str, names: &[&'a str]) -> Option<&'a str> {
     if let Some(k) = names
         .iter()
         .find(|k| k.starts_with(name) || name.starts_with(**k))

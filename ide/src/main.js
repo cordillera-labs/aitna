@@ -46,6 +46,7 @@ import { createSheetPanel } from "./sheet/panel.js";
 import { sampleSheet } from "./sheet/agent.js";
 import { refuseValues, variantAccepts } from "./sheet/sampler.js";
 import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
+import { countDesigns, designText, importsOf } from "./design-count.js";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
@@ -4047,6 +4048,20 @@ const KEYS_KEY = "aitna-ide-export-keys";
 const PREVIEW_KEYS = { preview: true };
 const KEY_MODES = ["per_second", "count"];
 let exportKeys = { per_second: 24 };
+// The TEXTURE SIZE option of an export (the CLI's `--texture-size`), or 0 for the automatic size
+// with the limit of the target. The live view keeps its own size.
+const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
+const TEXTURE_SIZES = [256, 512, 1024, 2048];
+let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
+if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
+function setExportTextureSize(size) {
+  exportTextureSize = TEXTURE_SIZES.includes(size) ? size : 0;
+  localStorage.setItem(TEXTURE_SIZE_KEY, String(exportTextureSize));
+  for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+    const select = $(id);
+    if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
+  }
+}
 try {
   const saved = JSON.parse(localStorage.getItem(KEYS_KEY));
   const mode = KEY_MODES.find((m) => Number.isFinite(saved?.[m]));
@@ -4173,7 +4188,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.2.0", realizeArity: 7 };
+const WASM_EXPECT = { version: "0.2.0", realizeArity: 8 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4223,20 +4238,20 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, size } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, size,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
-// The build that an EXPORT writes: the key option of the visitor, on a worker of its
+// The build that an EXPORT writes: the key and texture options of the visitor, on a worker of its
 // own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
-  wasmRealize(source, path, overlays, target, { keys, client: exportClient });
+  wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
 // untextured preview, or the full GLB when nothing needs a raster),
@@ -4456,6 +4471,45 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   }
 }
 
+// The place of a part's vertices, glTF Y-up, or null when they are in place. The node of a
+// part is the offset of its joint (less the pivot; a travel joint has none), then the place.
+function placeOfNode(node, partId) {
+  const part = asset?.parts.find((p) => p.id === partId);
+  const joint = part?.owner && asset.joints.find((j) => j.id === part.owner);
+  const place = node.matrix.clone();
+  if (joint && joint.kind !== "travel") {
+    const [x, y, z] = joint.pivot;
+    place.premultiply(new THREE.Matrix4().makeTranslation(x, z, -y));
+  }
+  const still = new THREE.Matrix4();
+  return place.elements.every((e, i) => Math.abs(e - still.elements[i]) < 1e-9) ? null : place;
+}
+
+// Equal parts of a GLB share the vertices of their shape, and the node of each part holds
+// its place. The rest of the IDE reads geometry in world coordinates at dof 0, so a placed
+// part gets its own moved copy of the vertices. The material primitives of one part share
+// that copy. The shape is already in Z-up here.
+function placedGeometry(mesh, buffers) {
+  let node = mesh;
+  while (node && node.userData?.aitna_part_id === undefined) node = node.parent;
+  const source = mesh.geometry;
+  const place = node && placeOfNode(node, node.userData.aitna_part_id);
+  if (!place) return source;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setIndex(source.index);
+  const moved = buffers.get(node);
+  for (const [name, value] of Object.entries(source.attributes)) {
+    const moves = name === "position" || name === "normal" || name === "tangent";
+    geometry.setAttribute(name, moves ? moved?.[name] ?? value.clone() : value);
+  }
+  if (!moved) {
+    // the place in Z-up: turn to Y-up, place, turn back
+    place.premultiply(YUP_TO_ZUP).multiply(YUP_TO_ZUP.clone().invert());
+    geometry.applyMatrix4(place);
+    buffers.set(node, geometry.attributes);
+  }
+  return geometry;
+}
 
 // ---- the direct viewport -----------------------------------------------------
 // The same stages as the GLB viewport, with fewer of them: a procedural pattern is a
@@ -4610,6 +4664,7 @@ async function showModel(buf, review, { pipe, background, hash, final, stage, as
   // later material primitives and an isolated finish can blink as the camera
   // zooms even though its triangles are still in the right place.
   const converted = new Set();
+  const placedBuffers = new Map();
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
@@ -4638,9 +4693,10 @@ async function showModel(buf, review, { pipe, background, hash, final, stage, as
       o.geometry.applyMatrix4(yupToZup);
       converted.add(positionBuffer);
     }
-    o.geometry.computeBoundingBox();
-    o.geometry.computeBoundingSphere();
-    const m = new THREE.Mesh(o.geometry, o.material);
+    const geometry = placedGeometry(o, placedBuffers);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    const m = new THREE.Mesh(geometry, o.material);
     m.matrixAutoUpdate = false;
     m.userData.partId = partId;
     m.userData.partName = name;
@@ -5289,6 +5345,26 @@ async function lockInVariantDefaults() {
 // its key, so an equal pane stays in the document: a rebuild between
 // pointer-down and pointer-up loses the click. `paramVals` also holds the
 // animated values, which the pane does not show, so the key omits them.
+/** The programs that a program imports, at any depth, from the workspace. */
+function importedSources(source) {
+  const files = getOverlays();
+  const seen = new Map();
+  const visit = (text) => {
+    for (const path of importsOf(text)) {
+      const name = path.replace(/\.aitna$/, "").split("/").pop();
+      const file = Object.keys(files).find((key) => key.replace(/\.aitna$/, "").split("/").pop() === name);
+      if (!file || seen.has(file)) continue;
+      seen.set(file, files[file]);
+      visit(files[file]);
+    }
+  };
+  visit(source);
+  return [...seen.values()];
+}
+function designsLine(params) {
+  const source = getSourceForPath(scenePath || curPath);
+  return designText(countDesigns(params, source, importedSources(source)));
+}
 let variantPaneKey = null;
 function renderVariantPane() {
   sheetPanel?.refresh();
@@ -5296,7 +5372,8 @@ function renderVariantPane() {
   if (!container) return;
   const params = variantParams();
   const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
-  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting]);
+  const designs = designsLine(params);
+  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting, designs]);
   if (key === variantPaneKey && container.childElementCount) return;
   variantPaneKey = key;
   renderVariants(container, params, paramVals, {
@@ -5311,7 +5388,7 @@ function renderVariantPane() {
       setPaneView("source", true);
       if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
     },
-  }, { lockedNames: variantLockSet(), busy: variantCommitting });
+  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs });
 }
 
 const fmtVec = (v) => Array.isArray(v)
@@ -6532,6 +6609,75 @@ window.__ideTest = {
     controls3d.update();
     modelRoot.visible = model;
   },
+  // One picture of the model at the current pose, for a comparison of two viewports.
+  // The pose, the camera and the picture belong to one task, so a slow frame cannot
+  // give an old picture. `view` is the camera of an earlier call. With no `view`, the camera
+  // fits the posed model, or it stands `near` times the size of the model from the
+  // point of the surface that is nearest to the centre of that picture: a camera that only moves
+  // to the centre of the box ends inside the model, or looks at air. `mask` comes from a flat render of the model alone: it
+  // does not depend on a light, a material or the background. Rows run top-down.
+  viewportPictureTest({ closer = 1.7, near = 0, view = null } = {}) {
+    renderCaptureFrame(null, captureView());   // poses the parts
+    modelRoot.updateMatrixWorld(true);
+    // `update` with damping on carries the rest of an earlier motion into this view
+    const damping = controls3d.enableDamping;
+    controls3d.enableDamping = false;
+    controls3d.update();
+    if (view) {
+      controls3d.target.set(...view.target);
+      camera.position.set(...view.pos);
+    } else {
+      fitCamera();
+      camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
+    }
+    controls3d.update();
+    if (near && !view) {
+      camera.updateMatrixWorld();
+      const ray = new THREE.Raycaster();
+      let hit = null;
+      // rings of rays from the centre outwards
+      for (let r = 0; r < 24 && !hit; r++) {
+        for (let k = 0; k < Math.max(1, 6 * r) && !hit; k++) {
+          const a = (2 * Math.PI * k) / Math.max(1, 6 * r);
+          ray.setFromCamera(new THREE.Vector2(Math.cos(a), Math.sin(a)).multiplyScalar(r / 24), camera);
+          [hit] = ray.intersectObject(modelRoot, true);
+        }
+      }
+      if (hit) {
+        const size = new THREE.Box3().setFromObject(modelRoot).getSize(new THREE.Vector3()).length();
+        controls3d.target.copy(hit.point);
+        camera.position.copy(hit.point).addScaledVector(ray.ray.direction, -near * size);
+        controls3d.update();
+      }
+    }
+    controls3d.enableDamping = damping;
+    followClipPlanes(camera, controls3d.target, modelSphere);
+    const box = new THREE.Box3().setFromObject(modelRoot);
+    return withCaptureSize(camera, (w, h) => {
+      const picture = () => {
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        c.getContext("2d").putImageData(new ImageData(readFrameRgba(w, h), w, h), 0, 0);
+        return c.toDataURL("image/png").split(",")[1];
+      };
+      renderCaptureFrame(null, captureView());
+      const png = picture();
+      const shown = scene.children.map((c) => c.visible);
+      const { background, overrideMaterial } = scene;
+      const flat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide,
+        toneMapped: false });
+      scene.children.forEach((c) => { c.visible = c === modelRoot; });
+      scene.background = new THREE.Color(0x000000);
+      scene.overrideMaterial = flat;
+      renderer.render(scene, camera);
+      const mask = picture();
+      Object.assign(scene, { background, overrideMaterial });
+      scene.children.forEach((c, i) => { c.visible = shown[i]; });
+      flat.dispose();
+      return { png, mask, view: { pos: camera.position.toArray(), target: controls3d.target.toArray() },
+        box: [...box.min.toArray(), ...box.max.toArray()] };
+    });
+  },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
   // True while a build (a foreground one or a geometry-channel one) runs.
@@ -7437,6 +7583,11 @@ for (const prefix of ["", "mobile-"]) {
   mode.onchange = () => setExportKeys(mode.value, 24);
 }
 syncKeyControls();
+setExportTextureSize(exportTextureSize);
+for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+  const select = $(id);
+  if (select) select.onchange = () => setExportTextureSize(Number(select.value));
+}
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {

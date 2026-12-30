@@ -532,6 +532,64 @@ def run(binary: str, seeds: list[int], verbose: bool) -> dict[tuple[str, str], s
     return bad
 
 
+# --------------------------------------------------------------------- the laws of a verdict
+_OPERANDS = ("sphere(1)", "cube(1)", "(sphere(1) |> scale((1, 1, 2)))", "(cube(1) |> bevel(0.1))",
+             "quad(1, 1)", "circle(1)", "(sphere(1) ∪ cube(1))")
+
+
+def verdict_pairs() -> dict[str, tuple[str, str]]:
+    """law -> two programs that each checker must refuse with the same codes, or accept.
+
+      SWAP  a rounded weld, a union and a blend have no first operand
+      NAME  `cube(g)` and `cube(size: g)` are one call, also when `g` is animated"""
+    from aitna import vocab
+    from grammar_freeze.gen_signatures import HEADS, _split, _with_g
+    shape = lambda e, pre="": f"law = shape {{\n{pre}  part p = {e}\n}}\n"
+    out = {}
+    for i, a in enumerate(_OPERANDS):
+        for b in _OPERANDS[i + 1:]:
+            for form in ("weld([{}, {}], fillet: 0.1)", "{} ∪ {}", "smoothmin({}, {}, k: 0.1)"):
+                out[f"SWAP, {form.format(a, b)}"] = shape(form.format(a, b)), shape(form.format(b, a))
+    anim = "  param g: scale in 0.1..0.9 = 0.2\n  animate g loop\n"
+    for head, sig in vocab.SIGNATURES.items():
+        pre, pos, named, clause, wrap, _ = HEADS[head]
+        args, last = _split(pos), len(_split(pos)) - 1
+        name = sig.operands[last].rstrip("?") if 0 <= last < len(sig.operands) else ""
+        if name in ("", "*") or not _with_g(args[last]) or "}\n" in pre:
+            continue
+        for what, value in (("a number", args[last]), ("an animated value", _with_g(args[last]))):
+            calls = []
+            for arg in (value, f"{name}: {value}"):
+                call = f"{head}({', '.join(args[:last] + [arg] + _split(named))}) {clause}"
+                calls.append(f"law = shape {{\n{anim}  {pre}{wrap.replace('{e}', call)}\n}}\n")
+            out[f"NAME, `{name}:` of `{head}`, {what}"] = tuple(calls)
+    return out
+
+
+def verdicts(binary: str, verbose: bool) -> dict[tuple[str, str], str]:
+    from aitna.checker import check_text
+    pairs = verdict_pairs()
+    with tempfile.TemporaryDirectory(prefix="aitna_verdicts_") as tmp:
+        files = []
+        for i, src in enumerate(s for pair in pairs.values() for s in pair):
+            files.append(os.path.join(tmp, f"{i:04d}.aitna"))
+            with open(files[-1], "w") as fh:
+                fh.write(src)
+        lines = subprocess.run([binary, "check", "--json", *files], capture_output=True, text=True,
+                               check=True).stdout.splitlines()
+    rust = iter([sorted({d["code"] for d in json.loads(ln)["diags"] if d["code"].startswith("E-")})
+                 for ln in lines])
+    bad = {}
+    for law, pair in pairs.items():
+        python = [sorted({d.code for d in check_text(s, "law").errors}) for s in pair]
+        for kernel, (a, b) in (("rust", (next(rust), next(rust))), ("python", python)):
+            if a != b:
+                bad[law, kernel] = f"one form gives {a or 'no error'}, and the other {b or 'no error'}"
+                if verbose:
+                    print(f"{kernel}: {law}\n  {bad[law, kernel]}\n{pair[1]}")
+    return bad
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="python3 -m grammar_freeze.generative_laws")
     ap.add_argument("--seed", type=int, help="one seed (default: 0 to 7)")
@@ -550,6 +608,7 @@ def main() -> int:
     from grammar_freeze import generative_mesh_laws as MESH
     bad = run(os.path.abspath(binary), seeds, a.verbose)
     bad.update(MESH.run(os.path.abspath(binary), seeds[:3], a.verbose))
+    bad.update(verdicts(os.path.abspath(binary), a.verbose))
     red = 0
     for key, why in bad.items():
         if key not in KNOWN:
@@ -559,7 +618,7 @@ def main() -> int:
         if key not in bad:
             red += 1
             print(f"HOLDS NOW, delete it from KNOWN: {key[1]} {key[0]}")
-    print(f"{len(CASES) + len(PIECES) + MESH.laws()} laws, {len(seeds)} seed(s), two kernels: "
+    print(f"{len(CASES) + len(PIECES) + MESH.laws() + len(verdict_pairs())} laws, {len(seeds)} seed(s), two kernels: "
           f"{red} red, {len(bad.keys() & KNOWN.keys())} known")
     return 1 if red else 0
 

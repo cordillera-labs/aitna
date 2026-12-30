@@ -54,7 +54,7 @@ fn same(label: &str, src: &str, path: &str, params: &str, overlays: &str, profil
     let old_tracks = aitna_wasm::channel_tracks(src, path, params, overlays, 24)
         .unwrap_or_else(|_| panic!("{label}: channel_tracks threw"));
     let old =
-        aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone(), Some(r#"{"preview": true}"#.into()));
+        aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone(), Some(r#"{"preview": true}"#.into()), None);
 
     let mut s = aitna_wasm::BuildSession::new(src, path, params, overlays);
     let ir = s
@@ -148,7 +148,7 @@ fn same_after_steps(label: &str, src: &str, path: &str, overlays: &str) {
         let of = |s: &&Value| s["stage"] == "evaluate";
         stages.expect("stages").iter().find(of).expect("evaluate")["calls"].as_u64().unwrap()
     };
-    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None, Some(r#"{"preview": true}"#.into()));
+    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None, Some(r#"{"preview": true}"#.into()), None);
     let old_tracks = aitna_wasm::channel_tracks(src, path, "", overlays, 24).unwrap();
     let mut s = aitna_wasm::BuildSession::new(src, path, "", overlays);
     s.ir_wire().unwrap();
@@ -288,7 +288,7 @@ fn a_texture_bake_matches() {
 fn a_staged_bake_is_the_one_call_bake() {
     let name = "eval__programs__tex_patterns_probe.aitna";
     let src = corpus(name);
-    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()));
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()), None);
 
     // Stages in order, one of them twice.
     let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
@@ -323,7 +323,7 @@ fn a_staged_bake_is_the_one_call_bake() {
         "",
         "{}",
         None,
-        Some("three".to_string()), Some(r#"{"preview": true}"#.into()));
+        Some("three".to_string()), Some(r#"{"preview": true}"#.into()), None);
     let three = s.bake_finish(Some("three".to_string()));
     assert_eq!(three.glb(), other.glb(), "a plan for another profile");
 }
@@ -333,7 +333,7 @@ fn a_staged_bake_is_the_one_call_bake() {
 fn a_staged_bake_reports_a_refusal() {
     let mut s = aitna_wasm::BuildSession::new("shape {", "x.aitna", "", "{}");
     assert_eq!(s.bake_begin(None), 0);
-    let old = aitna_wasm::realize_glb_with_overlays("shape {", "x.aitna", "", "{}", None, None, Some(r#"{"preview": true}"#.into()));
+    let old = aitna_wasm::realize_glb_with_overlays("shape {", "x.aitna", "", "{}", None, None, Some(r#"{"preview": true}"#.into()), None);
     assert_eq!(s.bake_finish(None).review(), old.review());
 }
 
@@ -373,7 +373,7 @@ fn an_untextured_asset_is_final_at_the_mesh_stage() {
         mesh.is_final(),
         "no slot needs a raster, so the mesh stage is the full GLB"
     );
-    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()));
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()), None);
     assert_eq!(mesh.glb(), old.glb());
 }
 
@@ -458,11 +458,11 @@ fn refusals_match() {
     // test cannot make: `JsError::new` calls into JavaScript.)
     let src = "s = shape {\n  part body = cube(0.1)\n}\n";
     let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "not json", "{}");
-    let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "not json", "{}", None, None, Some(r#"{"preview": true}"#.into()));
+    let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "not json", "{}", None, None, Some(r#"{"preview": true}"#.into()), None);
     assert_eq!(s.realize_full(None).review(), old.review());
     // An unknown profile.
     let old =
-        aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()), Some(r#"{"preview": true}"#.into()));
+        aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()), Some(r#"{"preview": true}"#.into()), None);
     let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "", "{}");
     assert_eq!(s.realize_full(Some("nope".into())).review(), old.review());
 }
@@ -505,16 +505,24 @@ fn every_corpus_program_matches_the_one_call_path() {
     }
 }
 
-/// The GLB, the review and the cache counters `(hits, misses)` of a first frame.
-fn first_frame(src: &str, name: &str, params: &str) -> (Vec<u8>, String, (u64, u64)) {
-    let out = aitna_wasm::BuildSession::new(src, name, params, "{}").realize_rest(None);
+/// The GLB, the review, the cache counters `(hits, misses)` and the direct snapshot (the
+/// manifest and the data) of a first frame.
+type Frame = (Vec<u8>, String, (u64, u64), Option<(String, Vec<u8>)>);
+
+fn first_frame(src: &str, name: &str, params: &str) -> Frame {
+    let mut session = aitna_wasm::BuildSession::new(src, name, params, "{}");
+    let out = session.realize_rest(None);
+    // A refusal is a `JsError`, and that type panics outside of a browser.
+    let three = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        session.realize_three("rest", 0, "[]", true).ok().map(|o| (o.manifest(), o.data()))
+    }));
     let t: Value = serde_json::from_str(&out.timings()).unwrap_or_default();
     let n = |k: &str| t["mesh_cache"][k].as_u64().unwrap_or(0);
-    (out.glb().to_vec(), out.review(), (n("hits"), n("misses")))
+    (out.glb().to_vec(), out.review(), (n("hits"), n("misses")), three.ok().flatten())
 }
 
 /// [`first_frame`] with an empty mesh cache: the cache is one for each thread.
-fn clean_frame(src: &str, name: &str, params: &str) -> (Vec<u8>, String, (u64, u64)) {
+fn clean_frame(src: &str, name: &str, params: &str) -> Frame {
     let (src, name, params) = (src.to_string(), name.to_string(), params.to_string());
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -531,10 +539,12 @@ fn there_and_back(name: &str, src: &str, series: &[String; 2]) -> u64 {
     let mut n = 0;
     let mut parts = 0;
     for (i, params) in [&series[0], &series[1], &series[0], &series[1]].into_iter().enumerate() {
-        let (glb, review, (hits, misses)) = first_frame(src, name, params);
+        let (glb, review, (hits, misses), three) = first_frame(src, name, params);
         let clean = clean_frame(src, name, params);
         assert!(glb == clean.0, "{name} {params}, build {i}: the GLB differs");
         assert_eq!(review, clean.1, "{name} {params}, build {i}: the review");
+        assert!(three == clean.3, "{name} {params}, build {i}: the snapshot differs");
+        assert!(three.is_some() || glb.is_empty(), "{name} {params}: a GLB and no snapshot");
         assert_eq!(hits + misses, clean.2 .0 + clean.2 .1, "{name}: each part counts once");
         if i > 1 {
             assert_eq!(misses, 0, "{name} {params}, build {i}: a value of before is a hit");

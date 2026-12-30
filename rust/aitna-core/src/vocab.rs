@@ -58,6 +58,10 @@ pub fn hash01(args: &[f64]) -> f64 {
 /// the process ended.
 pub const MAX_COPIES: usize = 10_000;
 
+/// The `at:` of an `attach` that is no `(u, v)` pair (`vocab.py::ATTACH_AT`, AF-60).
+pub const ATTACH_AT: &str =
+    "attach `at:` takes a `(u, v)` pair; for the center of the face write `at:(0.5, 0.5)`";
+
 /// The most definitions that one evaluation is inside at one time: a `let`, a `param`, a
 /// `part`, the body of a `fn` and an instance each count as one. The reference holds the
 /// same value (`vocab.MAX_NESTED`). The deepest corpus program has fewer than 20.
@@ -141,8 +145,14 @@ pub const MIXED_CYCLE: &str = "`of [ … ]` has a shape and plain geometry in on
                                and list `stud`";
 
 /// The words of the language that NO kernel builds, each with the spelling to use now
-/// (`vocab.py::UNBUILT`). A use is E-UNBUILT, and a binding of the name is E-BIND.
-pub const UNBUILT: &[(&str, &str)] = &[("superfrustum", "`cone`, `loft([...])` or `hull`")];
+/// (`vocab.py::UNBUILT`). A use is E-UNBUILT, and a binding of a [`RESERVED_UNBUILT`] name is E-BIND.
+pub const UNBUILT: &[(&str, &str)] = &[
+    ("superfrustum", "`cone`, `loft([...])` or `hull`"),
+    ("mesh", "the solid itself"),
+];
+
+/// The ones that no binding can take (`vocab.py::RESERVED_UNBUILT`); a `let mesh = …` is legal.
+pub const RESERVED_UNBUILT: &[&str] = &["superfrustum"];
 
 /// The E-UNBUILT text of `head`, or `None` for a word that is not in [`UNBUILT`]
 /// (`vocab.py::unbuilt_error`).

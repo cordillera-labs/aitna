@@ -68,8 +68,27 @@ def _reflex_face_fails() -> int:
     return fails
 
 
+def _rounding_fails():
+    """An overlap that is one rounding step wide is no region, and a thin strip is one.
+    The Rust twin is `a_region_that_is_only_rounding_is_no_region`."""
+    def sq(x0, y0, x1, y1):
+        return [((x0, y0, 0.), (x1, y0, 0.), (x1, y1, 0.)),
+                ((x0, y0, 0.), (x1, y1, 0.), (x0, y1, 0.))]
+    key = C.face_plane(sq(0., 0., 1., 1.)[0])[0]
+    fails = 0
+    for w, want in ((1.2e-16, False), (1e-9, False), (1e-6, True), (1e-4, True)):
+        for name, a, b in (
+                ("strip", sq(0., 0., 1., 1.), sq(1. - w, 0., 2., 1.)),
+                ("flat", sq(0., 0., 1., 1.), sq(0., 1. - w, 1., 2.)),
+                ("slant", sq(0., 0., 2., 2.), [((0., 0., 0.), (1. + w, 1., 0.), (1., 1. + w, 0.))])):
+            if (C.coincident_region(key, a, b) is not None) != want:
+                print(f"  FAIL  {name} of width {w}: a region is {'missing' if want else 'given'}")
+                fails += 1
+    return fails
+
+
 def main(argv=None):
-    fails = _reflex_face_fails()
+    fails = _reflex_face_fails() + _rounding_fails()
     with open(CASES) as fh:
         doc = json.load(fh)
     for case in doc["cases"]:

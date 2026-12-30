@@ -95,6 +95,9 @@ freeze the contract and guard its two seams instead:
 
 ### E-ANIM is the load-bearing invariant that makes a browser renderer feasible
 
+> **Amended 2026-12-29:** a rule of the GLB target, not of the language. See "The checker
+> takes a target; GLB is the default and the primary one".
+
 Animated params may feed ONLY rigid transforms / material channels — meshes NEVER
 rebuild during animation. Consequence: static meshes + a rig manifest wire over
 once, and the client drives joints with ZERO Blender round-trips; only a
@@ -103,6 +106,9 @@ run client-side. (The frame law is now a pure pose function `aitna/rigmath.py`,
 consumed by realize/render and JS-ported for the client — no longer Blender-defined.)
 
 ### Animation lowers to node-TRS + morph weights; per-frame rebuild is offline-only
+
+> **Amended 2026-12-29:** a rule of the GLB target, not of the language. See "The checker
+> takes a target; GLB is the default and the primary one".
 
 The canonical animation IR is what a game engine runs: node-TRS channels
 (translation/rotation/scale) + skinning + morph-target weights + parent edges. The
@@ -143,7 +149,8 @@ form — it is authoring/preview + offline only.
   `spec/aitna_operational_semantics.md` §387.
 - `offset`/`round` are NOT Field-gated (single-shape offset is native to B-rep / 2-D
   contour / SDF — gating an op on one representation is a category error for a
-  multi-backend DSL); `smoothmin` IS Field-gated —
+  multi-backend DSL); `smoothmin` takes each solid too (2026-12-29, the last
+  entry of this file) —
   `spec/aitna_operational_semantics.md` §234–241.
 - Selectors name a feature by MEANING, must survive parameterization (no positional
   `[k]`, no literal world coords) — `spec/aitna_operational_semantics.md` §287,
@@ -454,9 +461,8 @@ faithful to `checker.py`'s `STYLE_PROFILES`.
 - **`weld`-`fillet:` and `smoothmin` are two distinct ops.** `weld g fillet:r` is a
   ∪-fold to one Solid with a TRUE-radius rolling-ball morphological closing;
   `smoothmin(a,b,k:…)` is a binary SDF smooth-minimum where the join BULGES (`k` is a
-  smoothness amount, not a radius, and it is Field-gated + prefix-only). Blender has no
-  native smin node — the SDF recipe is the hard-backend implementation; an SDF backend
-  gets it natively.
+  smoothness amount, not a radius, and it is prefix-only). The last entry of this file
+  (2026-12-29) has its definition.
 - **Primitive/combinator args: one uniform rule.** A named arg ALWAYS uses a colon
   (`cyl radius:0.3 height:1`); a bare word is positional (`cyl 0.3 1` ≡). The old
   space-form labels are gone (they made `cyl radius 0.14` drop height).
@@ -2343,7 +2349,8 @@ Part 7. The plan file holds the full evidence; this entry holds the rulings.
   ported from Blender source (GPL). One condition: the spike's sizing pass
   (Part 5, output 4) must not come back "huge"; if it does, the ruling
   reopens.
-- **Q-c — the SDF trio** (`weld fillet:`, `smoothmin`, closed-solid
+- **Q-c — the SDF trio** — SUPERSEDED 2026-12-29 (the last entry of this file): no grid holds a
+  distance, and `fast-surface-nets` is gone. The old ruling: (`weld fillet:`, `smoothmin`, closed-solid
   `offset`) runs on **our own SDF grid + `fast-surface-nets`**
   (MIT OR Apache-2.0), not Manifold `LevelSet`, mirroring the reference's
   own Geometry-Nodes SDF pipelines.
@@ -5531,23 +5538,97 @@ This amends "A same-slab extrusion group composes in 2-D", which kept
   from finished parts, so a unit test holds the case of a crossing that only an operand
   has.
 
-## The mesh cache keys a part by its whole payload (2026-12-28)
+## A part is realized in its own frame (2026-12-29)
 
-The build session of the IDE keeps the realized mesh of a part from one edit to the
-next (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
+The `Xf` nodes on the outside of a part say where it is, and the nodes below say what it
+is. `realize_part_in` (`rust/aitna-core/src/realize.rs`) realizes the shape in its own
+frame, and then the pose moves the finished mesh. `own_frame` makes the split
+`place = pose · s·I`, with `s` the uniform scale. The scale stays inside, because a shape
+can hold a length that no matrix scales (`round`, `shell`).
 
-- **The key is the input, not a hash of it.** `realize_part` reads the part's `geo` and
-  its exact `curves`. The key holds the text of both, and a hit compares all of it. So
-  the cache needs no invalidation, and a hit is the mesh that a new realize gives.
+- **WHY.** The boolean kernel reads f32 positions. When a boolean ran at the place of the
+  part, each place rounded the operands in its own way, and one shape got other triangles
+  at another place. `round` made that visible: `round(0.025)` on a box with a cone gave
+  1836, 1816 or 1796 triangles at the heights 0, 1 and 2.02, and the surfaces differed by
+  up to 0.019. Now each place has the mesh of the shape. Equal shapes also share one
+  realize.
+- **Three kinds realize in place, as before:** a mirror, an uneven scale, and a shape that
+  the SDF mesher can run in (`Smin`, `Offset`, a filleted `Weld`). Its sampling grid stands
+  in the frame that it runs in.
+- **A pose that keeps the axes rounds a kernel output to f32 again.** Two parts can share a
+  plane, for example the top of a mount at 1.35 + 0.04 and the top of a mast at 1.39.
+  In place, the kernel gave both one f32 height, and `W-ZFIGHT` compares exact planes. A
+  move of the finished mesh in f64 is 1e-9 away from it, and `sensor_mast_array` lost two
+  true rows. A turned boolean has no such positions and keeps its f64 ones.
+- **What moved.** No surface moves by more than 1e-6, except where `round` depended on the
+  place (`scan_pylon_cluster`, 0.0011). Some parts have another triangle list. No golden
+  changed. One baseline did: the generated program 340 holds a cone of height 0. In place,
+  the rounding of the move gave that cone a volume, and the boolean accepted it. The
+  boolean now refuses it at each place, as it did at the origin.
+
+## Copies of a part share their vertices in the GLB (2026-12-29)
+
+Equal parts write their vertices one time (AF-113). The first copy writes them in the frame
+of the shape, each later copy points to the same accessors, and the node of each part holds
+its place (`rust/aitna-wasm/src/realize/share.rs`).
+
+- **The rule reads the source.** Two parts are copies when `ShapeOf::key` is equal, the key
+  of the section above. The bytes cannot say it: two placed copies differ in their last
+  bits. A tolerance is not necessary, because the IR states numbers exactly.
+- **Each part keeps its node, its name and its materials.** A tool finds a part by these.
+  Copies whose materials differ, also by the name only, share the accessors and have two
+  mesh entries. A merge of equal materials is a separate option.
+- **A UV set and the tangents are shared only when they are equal.** Each copy computes its
+  own, in the frame of the shape, and the writer compares them with those of the first copy.
+  So no rule must say which projection reads the shape alone. A rule did, and it missed that
+  two copies can have two `uv:` words. A chart and a decal read the placed positions, and a
+  solid atlas has a region for each part, so there a copy writes its own.
+- **A part with no equal is written as before,** in place, with the same bytes.
+- **The node is the only source of the place.** Any glTF reader gets the part from the node
+  transforms, and no extra repeats it. The IDE poses parts itself and reads geometry in
+  world coordinates at dof 0, so it moves the vertices of a copy when it loads the file. It
+  gets the place from the node and the pivot of the owning joint.
+- **A mirrored copy is another shape.** Its mesh is written mirrored, so no node has a
+  negative scale. Two mirrored copies at two places do not share.
+- **What it does not do.** Each part is still one draw call. Copies INSIDE one part (an array
+  in a `part`) stay one mesh, because a mesh of core glTF has no copies in it.
+
+## Equal corners of a textured part are one vertex (2026-12-29)
+
+A textured part wrote one vertex for each corner of each triangle. Now two corners are one
+vertex when every attribute has the same bits: position, normal, tangent and each UV set
+(`rust/aitna-wasm/src/realize/merge.rs`). A reader that follows the indices gets the same
+bits at each corner, so no picture changes. With the short indices below, each of 346
+programs has a smaller file; the largest gain of a showcase is `night_runner`, 14.2 to
+9.0 MB.
+
+- **No tolerance.** A tolerance moves a surface or a texture, and it must be ruled for each
+  attribute. 0.0 and -0.0 are different bits, so they do not merge.
+- **An index has 16 bits** when the largest index of its primitive is below 65,535, and 32
+  bits if not. 65,535 is the restart value of a 16-bit list, so it is never an index.
+- **The vertices of a part without a texture do not change.** It had an indexed vertex array before, which
+  splits a vertex where the normals differ by more than `SAME_NORMAL`.
+- **A copy (section above) uses the vertices of the first copy** when its own UV sets and
+  tangents have one value at each of them. If not, it writes all its vertices.
+
+## The mesh cache keys a shape by its whole payload (2026-12-29)
+
+The build session of the IDE keeps the realized mesh of a shape from one edit to the next
+(`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
+
+- **The key is the input, not a hash of it.** `shape_key` holds the text of the shape's
+  `geo`, its uniform scale and its exact `curves`, and a hit compares all of it. So the
+  cache needs no invalidation, and a hit is the mesh that a new realize gives.
   The mesh holds its record of array copies (`Mesh::copies`), so the paint of a material
   list reads the same record after a hit. The copy limit refuses the program in the
   evaluator, before a part exists, so it puts nothing in the store.
-- **The key holds the outer placement.** The realizer moves the operands of a boolean
-  before it cuts them, and the kernel reads f32 positions. The same shape at another
-  placement can get other low bits and other triangles. So two equal parts of one asset
-  are two entries, and the cache speeds up an edit and not a first build. To share them,
-  the realizer must cut in the frame of the part, which changes the output bytes of
-  every build. That is a separate decision.
+- **The face ids are a function of the shape too.** `select::part_ids` tells equal nodes of
+  two operands apart, and it reads the shape alone, because the shape occurs one time in its
+  part. So equal shapes have equal ids, and a paint finds its own copy.
+- **The shading normals have an entry of their own.** They read the placed mesh, so their key
+  is the whole payload of the part.
+- **The place is not in the key** (the section above). A part that only moves is a hit, and
+  equal parts of one asset are one entry, so a first build gains too.
 - **Two limits.** An entry leaves when the last 2 builds did not use it, which serves an
   edit and its undo. The store holds at most 128 MB, and an entry larger than that is not
   stored. The memory of a wasm instance never shrinks.
@@ -5582,7 +5663,7 @@ materials with equal values. The plan is
 
 The table is in
 [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md).
-`W-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
+`B-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
 plane of the scene. BUILT 2026-12-28.
 
 - **The stage is metadata.** Each record of the JSON has `stage`: `check`, `build` or
@@ -5594,6 +5675,199 @@ plane of the scene. BUILT 2026-12-28.
 - **`W-FLOAT` stays a warning.** Of the 46, 25 are probes that lay out loose pieces.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
+
+## The material gate grades the total area of a part at 5 % (RATIFIED by Alex 2026-12-28)
+
+This amends R5 (2026-08-06), which removed area from the grading of
+`grammar_freeze/material_equiv.py`.
+
+- **The rule.** `compare_part` fails a part when its total area differs by more than 5 %
+  between the golden and the Rust kernel. The area of one slot stays ungraded, as R5 says.
+- **Why.** R5 removed the area because two correct kernels differ on a curved surface. That
+  difference is at most 2.8 % on the corpus. With no bound at all, `tower_crane::base_static`
+  and `weld_probe::cut` kept goldens that were 27 % wrong, and the gate was green.
+- **What it does not do.** It is a gross check. `mesh_equiv` owns the shape of the mesh.
+
+## The checker takes a target; GLB is the default and the primary one (DIRECTION RATIFIED by Alex 2026-12-29, NOT BUILT)
+
+The exact pose function defines an animation: a shape at a pose, and a pose at a time. A GLB
+is a lowering of it. "GLB export lowers per TARGET CONSUMER PROFILE" already says this for
+materials. This entry extends it to motion, and it amends the two entries on `E-ANIM` and on
+node-TRS under "Architecture".
+
+**GLB stays the primary target.** Game engines read it. So the checker takes a target, and it
+still refuses a program that the target cannot carry.
+
+- **Two kinds of error** (brief §3.4). An *intrinsic* error is wrong for each target, such as
+  a distance plus a colour. A *target* error is right as a meaning, and the target cannot
+  carry it, such as a count of parts that changes with the time in a GLB.
+- **`E-ANIM` on a geometry argument is a target error of GLB.** So is `W-ANIM-MULTI` for the
+  target that has the limit.
+
+The details below are the implementer's proposal. Alex has not ruled on them.
+
+- **With no target, the checker uses GLB.** Each program and each message stays as it is
+  today, and no author learns about a limit at the export.
+- **The word is `--target`**, as in `aitna export glb --target PROFILE`. The IDE has the same
+  choice.
+- **A target error names the target** and the nearest form that the target carries.
+- **An accepted program must have a kernel that builds it.** A target with no realizer is not
+  in the list. So the rule moves only when a first target can show an animated dimension.
+- **GLB can grow.** A dimension that keeps the topology can become a scale channel or morph
+  targets, with a measured error. Then GLB accepts it. A change of topology stays refused.
+
+## A shape that only a simulation can give is out of scope (2026-12-29, Alex)
+
+A crumpled can or a heap of cloth depends on its history: the forces, their order and the
+contacts. Alex ruled that this is the work of a physics engine and not of a modeling language.
+A program denotes a form, and such a form has no statement shorter than the run that made it.
+
+A form with a stated law stays in scope: a catenary, a taut or an elastic thread, a membrane
+between bones. The program states the constraint, and the form follows from it
+([filament plan](agent-plans/2026-08-14-filament-connectors.md),
+[soft-tissue plan](agent-plans/2026-08-14-soft-tissue-envelopes.md), both not ratified).
+
+Aitna can still give a physics engine what it needs, for example the rest length and the
+attachment points of a cable. The engine then does the simulation.
+
+## A mark accepts any flat shape (RATIFIED by Alex, 2026-12-29)
+
+An inlay and an engraving accept any flat shape: a curved outline, a shape with holes, and a
+group of shapes, and not only a polygon. The question comes from Part F of the
+[symmetry plan](agent-plans/2026-07-26-path-layout-and-frieze.md), which owns the design and the
+error for a mark that does not fit its host. Target: 0.3. Today such a mark gives `E-SORT` or
+`E-CAP`. The marquetry of the furniture showcase needs this.
+
+## The direct viewport is the default, and an export is as sharp (RATIFIED by the user, 2026-12-29)
+
+The user: "Direct preview looks better and runs faster, so I think we should make it as a default. And
+exports should get bigger textures for finer patterns. It would be silly for the preview to look better
+than exports."
+
+- The IDE shows the direct Three.js viewport (PR #52) by default. The viewport of the GLB stays as a
+  choice, because it shows the file as an engine gets it.
+- The size of a texture atlas in an export follows the finest pattern on it. This is the default, and not
+  only an option. The largest size and the cost for each asset are not ruled; the measurement comes first.
+
+## Bodies that bend and sizes that move are in the language, and each target says what it can carry (RATIFIED by the user, 2026-12-29)
+
+The user approved both, with one condition: "if it's something that can't be animated in GLB, we need to
+reserve it for a non-GLB animation export, which just renders frame by frame or something. [...] we need to
+explicitly not support that in a GLB to export target. Unless we can find a way to fake the GLB to make it
+look like the shape is changing size without actually changing size. Using the morph weights or
+displacement or something like that it does support."
+
+- **The denotation has no limit from a target.** A size can follow a clock or a pose, and a body can bend.
+- **The GLB target carries what node channels, morph weights and joints can show.** The export measures the
+  error of that lowering. It does not write a motion that it cannot carry, and the error names the motion
+  and the reason. So the message is about the target and not about the program.
+- **A second target renders the motion frame by frame,** because it can build the model again for each
+  frame. It accepts each motion. It suits an offline render, and it is not built.
+- A player never builds a mesh, so this keeps the property that `E-ANIM` protects.
+
+The designs are `agent-plans/2026-12-29-posed-form-denotation.md` and
+`agent-plans/2026-12-29-moving-sizes.md` (on `experiment/posed-form`). Moving sizes come first.
+
+## The words for wood: `rings`, `stretch` and `phase` (RATIFIED by the user, 2026-12-29)
+
+The user: "rings, stretch and phase approved". They are the spellings of the wood grain in the draft of the
+bombé chest (`feat/bombe-chest`).
+
+## `weld(…, fillet:)` takes each solid (RATIFIED by the user, 2026-12-29)
+
+The user: "The rounded fillet for smooth min is approved. It looks good." So a weld with a rounded seam
+takes each solid, as `smoothmin` does, and the tag `Field` has no use left in a head.
+
+## A composed texture on `normal:`, and the first brushed steel (RATIFIED by the user, 2026-12-29)
+
+The user: "Version B looks good enough to be the first material. Combined textures are acceptable, and
+it's perfectly reasonable to me. Like, that's the whole reason that we are unifying the field algebra,
+because doing a composed field is very straightforward and useful."
+
+- `normal:` accepts a composed texture, and reads it as the height of a bump.
+- Version B of the brushed steel is the first material of the standard library. Other metals follow.
+- The grade of that steel is the bar for the others. The user said that the brass "looks really low res
+  in comparison to that steel now".
+- The names in the library still wait for the blind eval that S6 asks for.
+
+## Nested blends share one reach: rule C (RATIFIED by the user, 2026-12-29)
+
+The user: "The new shapes on the blending work look good. The blends should use the smooth version
+without the jump, option C."
+
+- The reach that two nested calls of `smoothmin` share blends all their pieces as one. Only the rest of
+  the larger reach belongs to its own call. So the form is continuous in each `k`. The formula, the laws
+  and the times are in `agent-plans/2026-12-29-soft-form-one-field.md` §4 on `feat/rust-motion-clash`.
+- The new meshes of the four changed corpus files are approved, so their goldens may be baked again.
+- Open: if `weld(…, fillet:)` takes each solid, as `smoothmin` does now. The user judges from pictures.
+- `superfrustum` stays reserved (DEFERRED).
+
+## The sweep of a point is a path, and `helix` is a library function (RATIFIED by Alex, 2026-12-29)
+
+`sweep` of a point along a rail denotes a path, by the same law of scale and twist as any other
+profile. The language gets no `helix` or `screw` operator. A `helix` is common enough to have a
+name, so a library module defines it in Aitna from that sweep, and an author imports it, as for
+`pinwheel` and `flower`. The law and its limits are in
+[the field plan](agent-plans/2026-12-29-field-sort.md), "The scale of a sweep is a field on its
+path". It is built with the scale and the twist, after 0.2.0; the spelling waits for the blind eval.
+
+## The standard library ships finished materials (RATIFIED by Alex, 2026-12-29)
+
+The library of S6 holds complete PBR materials and not only pattern functions: brushed steel,
+concrete, wood and others, each with its colour, roughness, metallic and bump channels set. Alex
+set the bar: they must look very good, at the grade of a 4K asset. A material is a function where
+that reaches the bar. An image is allowed where it does not. The file format of an image is open:
+it is whatever the game engines read well. A large image need not be in the binary.
+
+What this record does not settle is in TODO.md, "Finished materials in the standard library".
+
+## Instancing and lossy compression are export options, and the target decides (RATIFIED by Alex, 2026-12-29)
+
+An export can write equal copies once (`EXT_mesh_gpu_instancing`) and can compress the geometry
+with loss. Both are off by default. A named export target
+([the target plan](agent-plans/2026-08-06-target-consumer-profiles.md)) knows what its engine
+reads, so a target for an engine that does not read one of them has it off.
+
+Three rules follow from "no silent wrong model":
+
+- An option that the named target does not support is an error, and the message names both.
+- An instanced file lists the extension as REQUIRED. If the file lists it as used, a reader that
+  does not know it draws one copy of a crowd and reports nothing.
+- Lossy compression takes a bound on the error in metres. The defaults of the usual tools moved
+  points of the racetrack by 12 to 94 mm.
+
+The merge of equal vertices is not an option: it is exact, and each export has it.
+
+### A boolean has a call form: `union(a, b)`, `difference(a, b)`, `intersect(a, b)` (2026-12-29)
+
+RATIFIED by the user on 2026-12-29: "Yes, function style should be accepted as well." The sign
+(`a ∖ b`) stays the canonical form in the docs and in the output of the rewrites.
+
+**The infix words retire in the same change** (RATIFIED by the user on 2026-12-29). `a union b`,
+`a difference b`, `a intersect b` and the prefix word `boundary a` become errors. Each error
+shows the two forms that stay: "write `union(a, b)` or `a ∪ b`", "write `boundary(a)` or `∂ a`".
+
+The call form has no meaning of its own. The parser lowers it to the same tree as the sign, so
+the wire is equal byte for byte:
+
+- `union(a, b, c)` is `a ∪ b ∪ c`, `intersect(a, b, c)` is `a ∩ b ∩ c`, and `difference(a, b, c)`
+  is `a ∖ b ∖ c`. The fold goes from the left.
+- It accepts each sort that the sign accepts, and it gives the same errors.
+- It takes two or more positional arguments. One argument, or a named argument, is an error.
+- The pipe puts its left side first, as for each head: `body |> difference(hole)` is `body ∖ hole`.
+
+Why: other languages write a boolean in this way, so authors and agents try it, and it can mean
+one thing only. It was an error before, so no program changes its meaning.
+
+Why the infix words go: each sign then has one written twin, and that twin is a function, as
+`sqrt`, `deg` and `turns` are. `a union b intersect c` binds the `intersect` first, and nothing in
+the text shows it. The 741 `.aitna` sources held 715 boolean signs and one infix word
+(`desk_fan.aitna`).
+
+**The four words are free as the names of values** (RATIFIED by the user on 2026-12-29). The spec
+reserves a word only when it continues a line, and these words no longer do. So
+`param union = 0.02` is legal. A shape, `fn` or other callable with such a name stays an error
+(`E-SHADOW-HEAD`), because it would hide the function.
 
 ## A side of a slab belongs to its sheet, and not to the world axes (2026-12-28)
 
@@ -5763,6 +6037,45 @@ This replaces the part of AF-142 that made the export warn and return 0.
 - `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
   them needs `--force`.
 
+## A tree of soft operators is one function, with rule C for a nested blend (RATIFIED by Alex 2026-12-29)
+
+Alex, on the pictures: "The new shapes on the blending work look good. The blends should use the smooth
+version without the jump, option C."
+
+- **One field, one extraction.** `smoothmin`, `weld(…, fillet:)` and `offset` of a solid evaluate as one
+  function of space (`rust/aitna-core/src/sdf.rs`, `aitna/bpy/soft.py`). A leaf has its true
+  distance, by a formula or by a search of the nearest triangle. The old kernels made a mesh after
+  each operator and sampled it again. A chain of 12 blends took 141 s and lost volume at each step
+  (AF-179); it takes 0.2 s now.
+- **The blend** of `n` pieces is `B = min over w of Σ w_i d_i − (k/2)(1 − Σ w_i²)`. For two pieces it is
+  the polynomial of before. It is symmetric, `B ≤ min`, a piece acts only within `k`, and `|∇B| ≤ 1`.
+- **A nested blend (rule C)** blends all the pieces by the reach that the calls share, and only the rest
+  of the greater `k` belongs to its own call (op-sem §3.2 has the formula). Two other rules lost. To pass
+  the value of the inner blend to the outer one makes the order count. To do so only for
+  different `k` makes the form jump, by 1.1 % of the volume in the test, where two `k` become equal.
+- **The gate near the surface is gone.** It copied a Blender node graph, and it had no reason in the
+  definition. A blend grows a little: 1.7 % of the volume in `smoothmin_probe`, which includes the volume that the
+  old kernels lost.
+- **`smoothmin` takes each solid,** because each solid has a distance: a stretched sphere is a good
+  piece. A flat shape or a path is `E-SORT` (AF-239).
+- **Open:** the ring that a blend makes on a straight limb.
+
+Evidence: `agent-plans/2026-12-29-soft-form-one-field.md`.
+
+## `uv:chart` on a loft, a sweep or a revolve is a tile in metres (RATIFIED by Alex 2026-12-29)
+
+A procedural pattern on a long surface was one atlas of at most 1024 texels, so a grain of 10 cm on
+a road of 1 km was lost. An image with a `pitch:` already repeated there.
+
+- **`uv:chart`** gives a pattern on such a part the projection that an image has: the box projection
+  in metres, with a tile that repeats. The op-sem has the law ("The metre tile").
+- **The default does not change.** With no `uv:` word a pattern is a solid field (ruling S1). On a
+  banked road the two readings differ, so the author asks for the tile.
+- **A part counts when a loft, a sweep or a revolve is anywhere in its value**, so a hole in a road
+  does not change the texture of the road.
+- **Later:** a composed texture that keeps its pitch and bakes one tile when its leaves have a
+  common tile (0.3), and a period that is longer than 8 cells.
+
 ## Definitions nest at most 256 deep, and a `fn` with no end is an error (2026-12-29)
 
 **Status: a fix of a crash (AF-118).** Alex has not ruled on the number.
@@ -5794,3 +6107,118 @@ The contract is the module note of `rust/aitna-core/src/review/lean.rs`.
 has a `not_run` row for it, with the reason `tier`. Without the row, a report with no finding reads
 as "no part goes through another part". The row is on about 3 of 10 corpus models, and the IDE then
 shows "1 check incomplete" at its default tier. Alex accepts that.
+
+## The first direction of a swept profile: as drawn on a steep rail, Y up on a flatter one (RATIFIED by Alex 2026-12-29)
+
+Alex: "For the direction rule, I guess the jump rule is acceptable as long as any situation where it
+does jump is given a warning that steers towards the up vector. To resolve it explicitly."
+
+- **The rule.** A rail that starts within 25.8° of vertical keeps the profile as drawn, tilted by the
+  shortest rotation. A rail that starts flatter has the Y of the profile up. So a sweep straight up
+  equals an extrude, and a level road never lies on its side.
+- **`sweep(p, up: (0, 1, 0)) along rail`** states the direction. The Y of the profile then follows
+  `up:`. The rule does not apply, and only a rail along ±`up` has no answer. That is an error.
+- **Each case where the rule jumps gets a warning.** One source line that makes rails on both sides of
+  the limit jumps: a param over its range, a clip, or the copies of a layout. The warning names the
+  param and the value (or the two copies), and it gives the line with `up:` to write.
+- **Why a jump and not a smooth rule.** Round the compass, the angle between "Y up" and "as drawn"
+  makes one full turn at each steepness. So no continuous rule gives both. The gradual rule has the
+  fewest bad directions, but it gives each rail between 25° and 50° a roll that nobody wrote.
+
+## Game-engine targets start with smaller textures, and the author can set the size (RATIFIED by Alex 2026-12-29)
+
+Alex: "exports should get a lower texture limit default, but the other thing about game engines is that
+they often have texture quality settings themselves. So a game engine might even want multiple export
+settings. So game engine export probably wants a configurable texture resolution setting."
+
+- A named target of a game engine (`unity`, `unreal`, `godot`) has a lower default limit of the
+  texture size than an export with no target. An export with no target keeps the full detail.
+- The limit is an option of the export, in the CLI and in the IDE, for each target. A value that the
+  author gives wins over the default of the target.
+- The default numbers, the name of the option, and one command that writes more than one quality level
+  are open. An engine makes the smaller levels from the largest one itself, so the plan must say what
+  a second level in the file set gives that the engine does not.
+
+## A copy of a shape with a `travel` joint moves as one piece (RATIFIED by Alex 2026-12-29)
+
+An instance that is moved, turned or attached takes its track AND the part that rides on it, once. The
+part stays on its own track, and the param of each copy still drives it. Before, the pose counted
+twice for the riding part (AF-39). The wire changes for such a part, so the change is part of IR 8.0.
+
+## A flush seat gets an inset only if a measurement shows flicker (RATIFIED by Alex 2026-12-29)
+
+Alex: "inset only if there's real flicker. Since Blender does it, it might be worth considering if
+it's a best practice." The seating-depth law leaves a flat face on a flat host exactly in contact. The
+Blender backend then lifts the part by 5e-4 of the host (`realize.apply_seat_lift`, which is our code
+and not a feature of Blender), and the Rust exporter does not. The measurement decides which of the two stays.
+
+## Fields: the name, what an author sees, and `k: 0` (RATIFIED by Alex 2026-12-29)
+
+Alex: "yes, accept all four field sort recommendations". The page is
+`agent-plans/2026-12-29-field-sort-rulings.md` on `feat/field-sort-foundation`.
+
+- **What a field reads and gives shows only in a message.** An error or a warning says it in plain
+  words: "this texture changes with the time, and a GLB material cannot". An author never writes a
+  list of inputs.
+- **`Field` is the name of the sort**, in the spec and in the compiler. `Texture` stays the word that
+  an author reads for a field that a material uses. The tag `Field` on solids goes first.
+- **`distance(s)` and `inside(f)` are words of the spec only.** The present words cover each case that
+  has a build, and a free `inside(…)` can give a solid that is empty or has no end. The question opens
+  again after the first experiment with soft bodies, with a blind test of the words.
+- **`smoothmin(a, b, k: 0)` is the plain union.** Both kernels read 0 as the default 0.05, so a join
+  that gets sharper as `k` goes to 0 jumped back to soft at 0.
+
+## A flat shape that lies on a face is a decal (RATIFIED by Alex 2026-12-29)
+
+Alex: "A flat disk on a surface feels like maybe it should just be a decal though?", and then: "Other
+flat shapes on a surface should get the same treatment, not just circles. This is also a general
+problem with decals. I think the decal implementation is like not actually fully done because it
+doesn't support more complex geometry."
+
+- No kernel lifts a flat sheet off its host. `W-ZFIGHT` gives the lines of the decal for that program,
+  for each flat shape. The compiler does not rewrite the sheet, because a part has a name, a joint and
+  selectors that a decal does not have.
+- The decal gets the rest of its build: each flat shape ("A mark accepts any flat shape" above), its
+  own metal and roughness in the GLB, and layouts on a cylinder wall. How a decal lies on a surface with
+  two curvatures is open.
+
+## Only a solid that flickers sinks, and only in the export (RATIFIED by Alex 2026-12-29)
+
+The question was: "is it okay to sink solid parts a tiny amount at export, only where they really
+flicker?" Alex: "yes to both". It completes "A flush seat gets an inset only if a measurement shows
+flicker".
+
+- A solid guest whose face lies in one plane with a visible face of its host sinks by a tiny amount in
+  the exported mesh. Both kernels use one rule. The IR, the review and the measurements keep the exact
+  model.
+- Each other part keeps its exact place. The lift of each flush guest in the Blender backend
+  (`realize.apply_seat_lift`) goes.
+- The author gets a row that names the pair. The export does not move a part in silence.
+
+## Two symmetry changes go to main: #119 and #135 (RATIFIED by Alex 2026-12-29)
+
+Alex: "yes to both, merge #119 and #135 once green". #119 gives warnings for symmetry that an author
+writes by hand and that has an error or a shorter form. #135 gives `linear(…) along path`.
+
+## Contact is touch or overlap, with no share of a size (RATIFIED by Alex 2026-12-29)
+
+The question was: switch to the "really touching" rule and fix the two models it caught? Alex:
+"1, 2, 4, 5 approved".
+
+- Two parts are in contact when their meshes touch or overlap. The only tolerance is what the meshes
+  lose there: the chord error of the curved faces that meet, plus the rounding. It is not a share of the
+  scene (0.003 of its diagonal, since `f1ba6db3`) and not a share of a part. RESEARCH, "`I-CARRY`'s
+  contact tolerance scaled with HALF the rotor's z-extent", has the case against a share of a part.
+- Measured on 357 programs: 99 rows of `I-LOOSE` go, and each was false. The result is the same at scale
+  0.01, 1 and 100. The write-up is `agent-plans/2026-12-29-contact-tolerance.md`.
+- The ground rule of `W-FLOAT` keeps its tolerance for now. It is known to be too large on a landscape.
+
+## `field(s)` retires (RATIFIED by Alex 2026-12-29)
+
+Each solid has a distance, so the word has no effect. It gives an error that says to remove it. In 0.2.0
+the checker accepts the word and the build refuses it, so no working program loses anything.
+
+## `--texture-size N` is the largest size, not the size of each texture (RATIFIED by Alex 2026-12-29)
+
+The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
+texture that size, also a plain one.

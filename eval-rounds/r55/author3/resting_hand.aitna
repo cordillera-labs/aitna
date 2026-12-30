@@ -1,0 +1,101 @@
+# A relaxed right hand, life size, cut at the wrist and standing on the cut.
+# Units are metres. The palm looks toward +Y, the fingers point up +Z,
+# and the thumb rests out toward +X.
+
+let clay: Material = material(base_colour:(0.45, 0.19, 0.10), roughness:0.85)
+
+resting_hand = shape {
+  # One blend radius for the whole skin. A larger value webs the fingers together.
+  let skin_blend = 0.007
+
+  # Palm: one smooth form from below the cut to the knuckles.
+  let palm: Solid = loft([
+    quad(0.060, 0.042) |> round(0.019) |> move((0, 0, -0.012)),
+    quad(0.064, 0.042) |> round(0.019) |> move((0, 0.000, 0.018)),
+    quad(0.078, 0.035) |> round(0.016) |> move((0.000, 0.001, 0.047)),
+    quad(0.086, 0.027) |> round(0.012) |> move((-0.001, 0.000, 0.072)),
+    quad(0.081, 0.020) |> round(0.009) |> move((-0.001, 0.000, 0.091))
+  ])
+
+  # Pads. They stand proud of the palm, so the middle of the palm stays hollow.
+  let thumb_pad: Solid = sphere(1) |> scale((0.018, 0.015, 0.032)) |> roty(deg(34)) |> move((0.022, 0.013, 0.037))
+  let heel_pad: Solid = sphere(1) |> scale((0.013, 0.012, 0.031)) |> roty(deg(-8)) |> move((-0.025, 0.010, 0.040))
+  let knuckle_pad: Solid = sphere(1) |> scale((0.038, 0.008, 0.010)) |> move((-0.001, 0.007, 0.081))
+
+  # Fingers. Each section turns a little more toward the palm side than the one below.
+  # The total curl grows: index 30, middle 42, ring 54, little 66 degrees.
+  let index_stem: Solid = loft([
+    disc(0.0105) |> move((0.0290, 0.0000, 0.0720)),
+    disc(0.0102) |> move((0.0305, 0.0000, 0.0900)),
+    disc(0.0095) |> rotx(deg(-7.5)) |> move((0.0320, 0.0012, 0.1080)),
+    disc(0.0089) |> rotx(deg(-15)) |> move((0.0335, 0.0047, 0.1257)),
+    disc(0.0082) |> rotx(deg(-22.5)) |> move((0.0355, 0.0105, 0.1427)),
+    disc(0.0073) |> rotx(deg(-30)) |> move((0.0380, 0.0184, 0.1588))
+  ])
+  let index_tip: Solid = sphere(0.0073) |> move((0.0379, 0.0180, 0.1581))
+
+  let middle_stem: Solid = loft([
+    disc(0.0108) |> move((0.0087, 0.0000, 0.0740)),
+    disc(0.0105) |> move((0.0090, 0.0000, 0.0940)),
+    disc(0.0097) |> rotx(deg(-10.5)) |> move((0.0093, 0.0018, 0.1139)),
+    disc(0.0091) |> rotx(deg(-21)) |> move((0.0096, 0.0072, 0.1332)),
+    disc(0.0084) |> rotx(deg(-31.5)) |> move((0.0098, 0.0161, 0.1511)),
+    disc(0.0074) |> rotx(deg(-42)) |> move((0.0100, 0.0281, 0.1671))
+  ])
+  let middle_tip: Solid = sphere(0.0074) |> move((0.0100, 0.0275, 0.1665))
+
+  let ring_stem: Solid = loft([
+    disc(0.0103) |> move((-0.0115, 0.0000, 0.0725)),
+    disc(0.0100) |> move((-0.0122, 0.0000, 0.0910)),
+    disc(0.0093) |> rotx(deg(-13.5)) |> move((-0.0135, 0.0022, 0.1094)),
+    disc(0.0087) |> rotx(deg(-27)) |> move((-0.0150, 0.0086, 0.1268)),
+    disc(0.0080) |> rotx(deg(-40.5)) |> move((-0.0165, 0.0189, 0.1421)),
+    disc(0.0071) |> rotx(deg(-54)) |> move((-0.0180, 0.0325, 0.1547))
+  ])
+  let ring_tip: Solid = sphere(0.0071) |> move((-0.0179, 0.0319, 0.1543))
+
+  let little_stem: Solid = loft([
+    disc(0.0093) |> move((-0.0300, 0.0000, 0.0680)),
+    disc(0.0090) |> move((-0.0320, 0.0000, 0.0830)),
+    disc(0.0082) |> rotx(deg(-16.5)) |> move((-0.0345, 0.0022, 0.0978)),
+    disc(0.0076) |> rotx(deg(-33)) |> move((-0.0370, 0.0084, 0.1115)),
+    disc(0.0070) |> rotx(deg(-49.5)) |> move((-0.0400, 0.0183, 0.1228)),
+    disc(0.0062) |> rotx(deg(-66)) |> move((-0.0430, 0.0310, 0.1308))
+  ])
+  let little_tip: Solid = sphere(0.0062) |> move((-0.0427, 0.0303, 0.1305))
+
+  # Thumb: it leaves the thick pad and rests out to the side.
+  let thumb_stem: Solid = loft([
+    disc(0.0155) |> rotx(deg(-9)) |> roty(deg(42)) |> move((0.018, 0.006, 0.028)),
+    disc(0.0142) |> rotx(deg(-11)) |> roty(deg(43)) |> move((0.034, 0.010, 0.046)),
+    disc(0.0122) |> rotx(deg(-14)) |> roty(deg(39)) |> move((0.049, 0.014, 0.062)),
+    disc(0.0110) |> rotx(deg(-19)) |> roty(deg(30)) |> move((0.060, 0.019, 0.078)),
+    disc(0.0088) |> rotx(deg(-25)) |> roty(deg(24)) |> move((0.067, 0.026, 0.093))
+  ])
+  let thumb_tip: Solid = sphere(0.0088) |> move((0.0667, 0.0257, 0.0923))
+
+  let index_finger: Solid = field(index_stem ∪ index_tip)
+  let middle_finger: Solid = field(middle_stem ∪ middle_tip)
+  let ring_finger: Solid = field(ring_stem ∪ ring_tip)
+  let little_finger: Solid = field(little_stem ∪ little_tip)
+  let thumb: Solid = field(thumb_stem ∪ thumb_tip)
+
+  # All nested blends use the same k, so they act as one blend.
+  let palm_mass: Solid = smoothmin(
+    smoothmin(field(palm), field(thumb_pad), k: skin_blend),
+    smoothmin(field(heel_pad), field(knuckle_pad), k: skin_blend),
+    k: skin_blend)
+  let finger_mass: Solid = smoothmin(
+    smoothmin(index_finger, middle_finger, k: skin_blend),
+    smoothmin(ring_finger, little_finger, k: skin_blend),
+    k: skin_blend)
+  let whole_skin: Solid = smoothmin(
+    smoothmin(palm_mass, finger_mass, k: skin_blend),
+    thumb,
+    k: skin_blend)
+
+  # The flat cut at the wrist is the base that the sculpture stands on.
+  part hand = whole_skin ∩ halfspace(normal:(0, 0, 1), at:(0, 0, 0))
+
+  finish hand with:clay
+}

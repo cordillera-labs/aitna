@@ -109,7 +109,9 @@ function readGlb(bytes) {
     const prims = doc.meshes[n.mesh].primitives.map((pr) => {
       const ia = doc.accessors[pr.indices];
       const at = doc.bufferViews[ia.bufferView].byteOffset;
-      return Array.from({ length: ia.count }, (_, k) => pos[bdv.getUint32(at + 4 * k, true)]);
+      const short = ia.componentType === 5123;          // 16-bit indices when they fit
+      return Array.from({ length: ia.count },
+        (_, k) => pos[short ? bdv.getUint16(at + 2 * k, true) : bdv.getUint32(at + 4 * k, true)]);
     });
     out.push({ name: n.name, prims });
   });
@@ -125,8 +127,8 @@ function readGlb(bytes) {
 // the one this source tree describes, so it runs FIRST — every later check in
 // this file is meaningless against a stale binary.
 check("bundle version is 0.2.0", version() === "0.2.0", version());
-check("realize_glb_with_overlays takes 7 arguments (src, path, params, overlays, clips, profile, keys)",
-  realize_glb_with_overlays.length === 7, `arity ${realize_glb_with_overlays.length}`);
+check("realize_glb_with_overlays takes 8 arguments (src, path, params, overlays, clips, profile, keys, texture size)",
+  realize_glb_with_overlays.length === 8, `arity ${realize_glb_with_overlays.length}`);
 check("the compile-loop exports are present",
   typeof check_module === "function" && typeof ir_wire === "function"
   && typeof channel_tracks === "function" && typeof probe === "function" && typeof rewrite === "function"

@@ -138,10 +138,11 @@ def _is_image_leaf(e) -> bool:
 
 def _is_tex_op(e) -> bool:
     """A node that composes textures: a `mix`, `smoothstep`, `clamp` or `remap`
-    call, or an infix `*`, `+` or `-` (plan step 2). An Ease `remap` is also
+    call, a pattern with a `phase:`, or an infix `*`, `+` or `-` (plan step 2). An Ease `remap` is also
     followed; it holds no image leaf, so it records nothing."""
     if isinstance(e, A.Call):
-        return e.head in ("mix", "smoothstep", "clamp", "remap")
+        return (e.head in ("mix", "smoothstep", "clamp", "remap")
+                or e.head in ("texture", "pattern") and "phase" in e.named)
     return isinstance(e, A.Bin) and e.op in ("*", "+", "-")
 
 
@@ -218,6 +219,9 @@ class _Walk:
         if isinstance(op, A.Bin):
             self.visit(op.left, kind, scope, seen)
             self.visit(op.right, kind, scope, seen)
+            return
+        if op.head in ("texture", "pattern"):
+            self.visit(op.named["phase"], SCALAR, scope, seen)
             return
         if op.head == "mix":
             for a in op.pos[:2]:

@@ -19,6 +19,7 @@ from .. import rigmath as _rigmath
 from .. import coplanar as _coplanar
 from . import curve as _curve
 from . import shade as _shade
+from . import soft as _soft
 from . import hull as _hull_v
 from . import loft as _loft
 
@@ -942,18 +943,20 @@ def _tri_crosses(p, q):
     return edge_through(p, q) or edge_through(q, p)
 
 
-def _walls_self_cross(bm):
+def _walls_self_cross(bm, seams=False):
     """Does this swept WALL fold through itself? The BVH self-overlap is the BROADPHASE
     only — a pair it reports is then decided by the exact `_tri_crosses` predicate, so a
     tube that merely touches itself is not a crossing. Each quad splits exactly as the
-    Rust port splits it (`_face_triangles`), so both sides decide the same triangles."""
+    Rust port splits it (`_face_triangles`), so both sides decide the same triangles.
+    `seams` takes the vertices at one position as ONE vertex, so that the two sides of a
+    seam are neighbours (AF-280; `csg.rs::self_crosses_at_seams`)."""
     bm.faces.ensure_lookup_table()
     if len(bm.faces) < 4:
         return False
     from mathutils.bvhtree import BVHTree
     tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
     fan = [_face_triangles(f) for f in bm.faces]
-    fv = [set(f.verts) for f in bm.faces]
+    fv = [{tuple(v.co) if seams else v for v in f.verts} for f in bm.faces]
     for i, j in tree.overlap(tree):
         if i >= j or (fv[i] & fv[j]):
             continue
@@ -1865,6 +1868,7 @@ def _solidify_mod(obj, name, thickness, even=False, mat=None):
     k = len(co)
     lo, hi = ([f(v[d] for v in co) for d in range(3)] for f in (min, max)) if k else ((), ())
     centre = [(a + b) * 0.5 for a, b in zip(lo, hi)]
+    snap = _tex_snapshot(obj)
     near = [tuple(v[d] - centre[d] for d in range(3)) for v in co]
     verts = obj.data.vertices
     verts.foreach_set("co", [x for v in near for x in v])
@@ -1894,8 +1898,39 @@ def _solidify_mod(obj, name, thickness, even=False, mat=None):
         skin = [tuple(p[d] + (s[d] - q[d]) for d in range(3)) for p, s, q in zip(co, skin, near)]
     halves = (skin, co) if first else (co, skin)
     verts.foreach_set("co", [x for half in halves for v in half for x in v])
+    _skin_tex(obj, snap, skin, first)
     obj.data.update()
     return obj
+
+
+def _skin_tex(obj, snap, skin, first):
+    """Give the new skin of a SOLIDIFY its own texture-space position. The modifier copies
+    the value of the original vertex, so the rim between the two had one value across the
+    thickness and showed streaks. `snap` is `_tex_snapshot` from before the modifier. With
+    no ONE affine map from position to texture space the copied values stay."""
+    a = _tex_attr(obj)
+    if a is None or snap is None or len(a.data) != 2 * len(snap[0]):
+        return
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    co, tex = snap
+    x, y = co - co.mean(axis=0), tex - tex.mean(axis=0)
+    _, sing, e = np.linalg.svd(x, full_matrices=False)
+    rank = int((sing > max(sing[0], 1e-12) * 1e-5).sum())
+    if len(sing) < 3 or rank < 2:
+        return
+    # the image of each principal direction of the vertices
+    im = np.stack([(x @ d) @ y / ((x @ d) @ (x @ d)) if k < rank else np.zeros(3)
+                   for k, d in enumerate(e)])
+    if rank == 2:
+        # a flat sheet does not fix the map along its normal. A placement is a rotation
+        # with a scale, so the cross product of the other two images gives it.
+        size = math.sqrt(np.linalg.norm(im[0]) * np.linalg.norm(im[1]))
+        hand = 1.0 if np.dot(np.cross(e[0], e[1]), e[2]) > 0 else -1.0
+        im[2] = np.cross(im[0], im[1]) * (hand / max(size, 1e-12))
+    if np.abs(x @ e.T @ im - y).max() > _TEX_TOL:
+        return
+    moved = tex + (np.asarray(skin, dtype=float) - co) @ e.T @ im
+    a.data.foreach_set("vector", np.concatenate((moved, tex) if first else (tex, moved)).ravel())
 
 
 def _solidify(obj, t, mat=None):
@@ -1921,38 +1956,6 @@ def _shell(obj, t):
         return None
     # the wall goes INWARD from the original surface
     return _solidify_mod(obj, "shell", abs(t), even=True)
-
-
-def _sdf_offset(obj, d):
-    """Grow (d>0) or shrink (d<0) a Solid by an SDF offset — the B-rep Minkowski
-    `f(x)−d` every backend can do (cf. _sdf_close, which is offset +r then −r)."""
-    if obj is None or abs(d) < 1e-9:
-        return obj
-    diag = obj.dimensions.length or 1.0
-    voxel = max(abs(d) * 0.3, diag / 160.0)
-    band = int(abs(d) / voxel) + 4
-    ng = bpy.data.node_groups.new("aitna_offset", "GeometryNodeTree")
-    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
-    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-    nd, lk = ng.nodes, ng.links
-    gin, gout = nd.new("NodeGroupInput"), nd.new("NodeGroupOutput")
-    m2s = nd.new("GeometryNodeMeshToSDFGrid")
-    m2s.inputs["Voxel Size"].default_value = voxel
-    m2s.inputs["Band Width"].default_value = band
-    off = nd.new("GeometryNodeSDFGridOffset"); off.inputs["Distance"].default_value = d
-    g2m = nd.new("GeometryNodeGridToMesh")
-    g2m.inputs["Threshold"].default_value = 0.0
-    g2m.inputs["Adaptivity"].default_value = 0.01
-    lk.new(gin.outputs["Geometry"], m2s.inputs["Mesh"])
-    lk.new(m2s.outputs["SDF Grid"], off.inputs["Grid"])
-    lk.new(off.outputs["Grid"], g2m.inputs["Grid"])
-    lk.new(g2m.outputs["Mesh"], gout.inputs["Geometry"])
-    mod = obj.modifiers.new("offset", "NODES"); mod.node_group = ng
-    try:
-        _apply_mod(obj, mod)
-    finally:
-        bpy.data.node_groups.remove(ng)
-    return obj
 
 
 def _is_open_mesh(obj):
@@ -2721,50 +2724,6 @@ def _section(obj, point, normal):
     return obj
 
 
-def _math(nd, lk, op, x=None, y=None, clamp=False):
-    n = nd.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
-    for i, v in ((0, x), (1, y)):
-        if v is None: continue
-        if isinstance(v, _XN.NUM_TYPES): n.inputs[i].default_value = float(v)
-        else: lk.new(v, n.inputs[i])
-    return n.outputs[0]
-
-
-def _sdf_close(obj, radius):
-    """`weld … fillet:r` — a rolling-ball fillet of the union's concave seams via
-    morphological closing of one mesh's SDF (offset +r then −r). `r` is a true
-    geometric radius. NOT a smooth-min (see _sdf_smin)."""
-    diag = obj.dimensions.length
-    if radius <= 0 or diag <= 0:
-        return obj
-    voxel = max(radius * 0.35, diag / 150.0)
-    band = int(radius / voxel) + 4
-    ng = bpy.data.node_groups.new("aitna_close", "GeometryNodeTree")
-    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
-    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-    nd, lk = ng.nodes, ng.links
-    gin, gout = nd.new("NodeGroupInput"), nd.new("NodeGroupOutput")
-    m2s = nd.new("GeometryNodeMeshToSDFGrid")
-    m2s.inputs["Voxel Size"].default_value = voxel
-    m2s.inputs["Band Width"].default_value = band
-    off1 = nd.new("GeometryNodeSDFGridOffset"); off1.inputs["Distance"].default_value = radius
-    off2 = nd.new("GeometryNodeSDFGridOffset"); off2.inputs["Distance"].default_value = -radius
-    g2m = nd.new("GeometryNodeGridToMesh")
-    g2m.inputs["Threshold"].default_value = 0.0
-    g2m.inputs["Adaptivity"].default_value = 0.01
-    lk.new(gin.outputs["Geometry"], m2s.inputs["Mesh"])
-    lk.new(m2s.outputs["SDF Grid"], off1.inputs["Grid"])
-    lk.new(off1.outputs["Grid"], off2.inputs["Grid"])
-    lk.new(off2.outputs["Grid"], g2m.inputs["Grid"])
-    lk.new(g2m.outputs["Mesh"], gout.inputs["Geometry"])
-    mod = obj.modifiers.new("close", "NODES"); mod.node_group = ng
-    try:
-        _apply_mod(obj, mod)
-    finally:
-        bpy.data.node_groups.remove(ng)
-    return obj
-
-
 def _orient_lathe(obj, angle):
     """Wind a lathe the way the spec requires (RESEARCH, "A revolved solid winds
     OUTWARD").
@@ -2811,76 +2770,6 @@ def _orient_outward(obj):
         bm.to_mesh(obj.data)
     bm.free()
     return obj
-
-
-def _sdf_smin(a, b, k):
-    """`smoothmin(a, b, k:)` — a TRUE SDF smooth-minimum: the two solids blend
-    organically (the join bulges), distinct from weld's closing fillet. Two SDF
-    grids → per-voxel smin = min(da,db) − h²k/4 (h=max(k−|da−db|,0)/k), gated to
-    the near-field so the narrow-band background can't balloon it, baked back with
-    FieldToGrid + a positive background so there's no spurious band-edge shell."""
-    if k <= 0:
-        return _join([a, b])
-    diag = max(a.dimensions.length, b.dimensions.length, 1e-4)
-    voxel = max(k * 0.18, diag / 200.0)
-    band = int(3 * k / voxel) + 8                     # band ≫ k → bulge stays inside
-    ng = bpy.data.node_groups.new("aitna_smin", "GeometryNodeTree")
-    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
-    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-    nd, lk = ng.nodes, ng.links
-    gin, gout = nd.new("NodeGroupInput"), nd.new("NodeGroupOutput")
-    oi = nd.new("GeometryNodeObjectInfo"); oi.inputs["Object"].default_value = b
-
-    def grid(mesh_sock):
-        m2s = nd.new("GeometryNodeMeshToSDFGrid")
-        m2s.inputs["Voxel Size"].default_value = voxel
-        m2s.inputs["Band Width"].default_value = band
-        lk.new(mesh_sock, m2s.inputs["Mesh"]); return m2s.outputs["SDF Grid"]
-
-    ga, gb = grid(gin.outputs["Geometry"]), grid(oi.outputs["Geometry"])
-    dom = nd.new("GeometryNodeSDFGridBoolean"); dom.operation = "UNION"
-    # BOTH operands go into the MULTI-INPUT socket (inputs[1]). inputs[0] is
-    # the difference base; UNION ignores it. The old `ga → inputs[0]` link made
-    # `dom` the grid of `b` ALONE, so the re-bake topology truncated the blend
-    # to b's narrow band (measured: default_k 0.0212 vs the 0.0317 trunk lower
-    # bound; `piped` split into 2 components at the band edge).
-    lk.new(ga, dom.inputs[1]); lk.new(gb, dom.inputs[1])
-    pos = nd.new("GeometryNodeInputPosition")
-
-    def samp(g):
-        s = nd.new("GeometryNodeSampleGrid")
-        lk.new(g, s.inputs["Grid"]); lk.new(pos.outputs["Position"], s.inputs["Position"])
-        return s.outputs["Value"]
-
-    da, db = samp(ga), samp(gb)
-    minab = _math(nd, lk, "MINIMUM", da, db)
-    adiff = _math(nd, lk, "ABSOLUTE", _math(nd, lk, "SUBTRACT", da, db))
-    h = _math(nd, lk, "DIVIDE", _math(nd, lk, "MAXIMUM", _math(nd, lk, "SUBTRACT", k, adiff), 0.0), k)
-    corr = _math(nd, lk, "MULTIPLY", _math(nd, lk, "MULTIPLY", _math(nd, lk, "MULTIPLY", h, h), k), 0.25)
-    gate = _math(nd, lk, "DIVIDE", _math(nd, lk, "SUBTRACT", k, minab), k, clamp=True)
-    smin = _math(nd, lk, "SUBTRACT", minab, _math(nd, lk, "MULTIPLY", corr, gate))
-    fg = nd.new("GeometryNodeFieldToGrid"); fg.grid_items.new("FLOAT", "smin")
-    lk.new(dom.outputs[0], fg.inputs[0]); lk.new(smin, fg.inputs[1])
-    sbg = nd.new("GeometryNodeSetGridBackground")
-    lk.new(fg.outputs[0], sbg.inputs[0]); sbg.inputs[1].default_value = band * voxel
-    # The re-baked grid holds smin only on the union's ACTIVE band; a deep
-    # interior beyond the band falls to the positive background and would read
-    # "outside" (a hollow shell — measured on an r=1 sphere pair). SDF-union
-    # (min) the band grid with `dom` itself: the seam takes smin (smin ≤ min),
-    # the deep interior takes dom's negative inside value.
-    fill = nd.new("GeometryNodeSDFGridBoolean"); fill.operation = "UNION"
-    lk.new(dom.outputs[0], fill.inputs[1]); lk.new(sbg.outputs[0], fill.inputs[1])
-    g2m = nd.new("GeometryNodeGridToMesh")
-    g2m.inputs["Threshold"].default_value = 0.0
-    g2m.inputs["Adaptivity"].default_value = 0.01
-    lk.new(fill.outputs[0], g2m.inputs["Grid"]); lk.new(g2m.outputs["Mesh"], gout.inputs["Geometry"])
-    mod = a.modifiers.new("smin", "NODES"); mod.node_group = ng
-    try:
-        _apply_mod(a, mod)
-    finally:
-        bpy.data.node_groups.remove(ng)
-    bpy.data.objects.remove(b, do_unlink=True)
-    return _orient_outward(a)
 
 
 def _planar_normal(o):
@@ -3046,6 +2935,137 @@ def _holds_length(g):
         or t == "Bevel" and not _loft.is_rounded(g)
 
 
+def _is_solid(g):
+    """Is `g` a solid, from its node alone? `False` means that only the mesh can tell."""
+    t = type(g).__name__
+    if t == "Smin":
+        return True
+    if t == "Prim":
+        return g.kind in ("box", "cyl", "cone", "sphere", "prism")
+    if t in ("Xf", "Offset"):
+        return g.child is not None and _is_solid(g.child)
+    return t in ("Group", "Weld") and any(map(_is_solid, g.items))
+
+
+def _soft_obj(g, mat):
+    """The mesh of a `smoothmin`, a `weld(…, fillet:)` or a solid `offset`: the one
+    extraction of the whole tree of them (`aitna/bpy/soft.py`). It runs in the frame of the
+    node, so a placement moves the mesh and does not make a new one."""
+    f = _soft_of(g, G.Mat4())
+    if f is None:
+        return None
+    if type(g).__name__ == "Smin" and isinstance(f, _soft.Union):
+        return _join([realize(x, mat) for x in (g.a, g.b) if x is not None])
+    co, tri = _soft.surface(f)
+    if not len(tri):
+        return None
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in co.tolist()]
+    for t in tri.tolist():
+        if len({vs[i] for i in t}) == 3 and bm.faces.get([vs[i] for i in t]) is None:
+            bm.faces.new([vs[i] for i in t])
+    _bake(bm, mat, local=co.tolist())
+    obj = _obj_from_bm(bm, "soft")
+    _shade.crease(_shade.mesh_polys(obj.data)[0], _FIELD)
+    return obj
+
+
+def _soft_of(g, mat):
+    """The field of `g` under the affine map `mat`, or None for no geometry. A node with no
+    exact field gives its mesh (`realize.rs::soft_of`)."""
+    t = type(g).__name__
+    m = mat.m
+    unit = math.sqrt(sum(m[4 * k] ** 2 for k in range(3)))
+    similar = unit > 0 and _keeps_lengths(mat @ G.Mat4.scale((1 / unit,) * 3))
+
+    def each(items):
+        return [f for f in (_soft_of(x, mat) for x in items if x is not None) if f is not None]
+    if t == "Prim":
+        f = _soft_prim(g, m)
+        if f is not None:
+            return f
+    elif t == "Xf" and g.child is not None:
+        return _soft_of(g.child, mat @ g.mat)
+    elif t == "Group":
+        v = each(g.items)
+        return _soft.union(v) if v else None
+    elif t == "Smin" and similar:
+        v = each((g.a, g.b))
+        if len(v) < 2:
+            return v[0] if v else None
+        return _soft.smooth(v, g.k * unit) if g.k > 0 else _soft.union(v)
+    elif t == "Weld" and similar:
+        acc, fillets = [], []
+        _weld_leaves(g, acc, fillets)
+        v = each(acc)
+        if not v:
+            return None
+        f, r = _soft.union(v), max(fillets) * unit
+        return _soft.close(f, r) if r > 0 else f
+    elif t == "Offset" and similar and g.child is not None:
+        # the offset of an open surface moves its vertices, and it has no inside
+        solid = _is_solid(g.child)
+        if not solid:
+            with _own_field():
+                obj = realize(g.child)
+            solid = not _is_open_mesh(obj)
+            if obj is not None:
+                bpy.data.objects.remove(obj, do_unlink=True)
+        if solid:
+            f = _soft_of(g.child, mat)
+            if f is None or abs(g.distance) < 1e-9:
+                return f
+            return _soft.offset(f, g.distance * unit)
+    with _own_field():
+        obj = realize(g, mat)
+    if obj is None:
+        return None
+    me = obj.data
+    me.calc_loop_triangles()
+    f = _soft.Tris([tuple(v.co) for v in me.vertices], [tuple(x.vertices) for x in me.loop_triangles])
+    bpy.data.objects.remove(obj, do_unlink=True)
+    return f
+
+
+def _soft_prim(g, m):
+    """The exact field of a primitive under the matrix `m`, if the primitive stays in a class
+    that has one: a sphere under each affine map, a box with orthogonal axes, and a cylinder
+    or a cone with a round section (`realize.rs::soft_prim`)."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    a = np.array(m, float).reshape(4, 4)
+    c, at = a[:3, :3].T, a[:3, 3]
+    n = np.sqrt((c * c).sum(1))
+    if not (n > 0).all():
+        return None
+    axes = c / n[:, None]
+    square = np.abs(axes @ axes.T - np.eye(3)).max() <= _UNIT_EPS
+
+    def near(x, y):
+        return abs(x - y) <= _UNIT_EPS * max(x, y)
+    q = g.params
+    if g.kind == "sphere":
+        r = float(q["r"])
+        if not r > 0:
+            return None
+        if not square:                 # the image of the ball has its own axes
+            u, n, _ = np.linalg.svd(c.T)
+            axes = u.T
+        if near(n[0], n[1]) and near(n[1], n[2]):
+            return _soft.Shape(at, axes, "sphere", (r * n[0],))
+        return _soft.Shape(at, axes, "ellipsoid", r * n)
+    if g.kind == "box" and square:
+        lo, hi = (np.array([float(x) for x in q[k]]) for k in ("min", "max"))
+        h = np.abs(hi - lo) * 0.5 * n
+        if (h > 0).all():
+            return _soft.Shape(a[:3, :3] @ ((lo + hi) * 0.5) + at, axes, "box", h)
+    if g.kind in ("cyl", "cone") and square and near(n[0], n[1]):
+        r0, r1 = (float(q[k]) for k in (("r", "r") if g.kind == "cyl" else ("r0", "r1")))
+        h = float(q["h"])
+        if min(r0, r1) >= 0 and max(r0, r1) > 0 and h > 0:
+            return _soft.Shape(at, axes, "cone", (r0 * n[0], r1 * n[0], 0.5 * h * n[2]))
+    return None
+
+
 def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
     mat = mat or G.Mat4()
     t = type(g).__name__
@@ -3178,6 +3198,8 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             if base is not None:
                 base[_SELF_OVERLAP] = True
             return base
+        if any(f > 0 for f in fillets) and any(map(_is_solid, acc)):
+            return _soft_obj(g, mat)           # rolling-ball fillet (closing)
         objs = [o for o in (realize(x, mat) for x in acc) if o is not None]
         if not objs:
             return None
@@ -3186,28 +3208,15 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
                 bpy.data.objects.remove(o, do_unlink=True)
             raise ValueError("weld of non-coplanar planar surfaces — a planar ∪-fold "
                              "needs every surface in one plane; orient them coplanar first")
-        base = _join(objs)                         # exact union of islands
-        r = max([f for f in fillets if f > 0] or [0.0])
-        if r > 0 and base is not None:
-            try:
-                base = _sdf_close(base, r)         # rolling-ball fillet (closing)
-                _shade.crease(_shade.mesh_polys(base.data)[0], _FIELD)
-            except Exception as exc:
-                print(f"  ! weld fillet (close) failed ({exc}); leaving hard union")
-        return base
+        r = max(fillets)
+        if r > 0:
+            for o in objs:
+                bpy.data.objects.remove(o, do_unlink=True)
+            return _soft_obj(g, mat)
+        return _join(objs)
 
     if t == "Smin":
-        # binary smooth-min — recursive so nested smin keeps per-pair k
-        a = realize(g.a, mat); b = realize(g.b, mat)
-        if a is None: return b
-        if b is None: return a
-        try:
-            obj = _sdf_smin(a, b, g.k)             # true SDF smooth-minimum
-            _shade.crease(_shade.mesh_polys(obj.data)[0], _FIELD)
-            return obj
-        except Exception as exc:
-            print(f"  ! smoothmin failed ({exc}); leaving hard union")
-            return _join([a, b])
+        return _soft_obj(g, mat)
 
     if t == "Extrude":
         with _own_field() as field:
@@ -3254,20 +3263,21 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         return _solidified(field, obj, lambda o: _shell(o, g.thickness))
 
     if t == "Offset":
+        if abs(g.distance) >= 1e-9 and _is_solid(g.child):
+            return _soft_obj(g, mat)
         with _own_field() as field:
             child = realize(g.child, mat)
         if child is None:
             return None
         # an OPEN surface (ribbon/sheet) offsets as a sheet (contour or parallel);
-        # a closed Solid uses the Minkowski SDF offset.
-        if _is_open_mesh(child):
+        # a closed Solid uses the Minkowski offset of its field.
+        if abs(g.distance) < 1e-9 or _is_open_mesh(child):
             src = _mesh_of(child)
             obj = _surface_offset(child, g.distance)
             _FIELD.extend(_shade.offset_field(field, src, _mesh_of(obj)[0]))
             return obj
-        obj = _sdf_offset(child, g.distance)
-        _shade.crease(_shade.mesh_polys(obj.data)[0], _FIELD)
-        return obj
+        bpy.data.objects.remove(child, do_unlink=True)
+        return _soft_obj(g, mat)
 
     if t == "Hull":
         return _hull(g.items, mat)
@@ -4733,7 +4743,7 @@ def loft_cross_advisories(parts):
     for name, geo in parts:
         for g in _loft_nodes(geo):
             bm = _bm_loft_mesh(_loft.skin(g.curves, g.ruled, False))
-            hit = _walls_self_cross(bm)
+            hit = _walls_self_cross(bm, seams=True)
             bm.free()
             if hit:
                 out.append({

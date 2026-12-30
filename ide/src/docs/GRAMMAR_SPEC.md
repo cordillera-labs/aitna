@@ -274,8 +274,8 @@ animate  emboss  engrave  emit  import  where  result
    keep their contextual clause meaning unchanged.
 
 3. The words of the language that **no kernel builds yet** (`vocab.py::UNBUILT`): today
-   `superfrustum`. A use is `E-UNBUILT`. The name stays free for the construct, so a program
-   cannot take it.
+   `superfrustum` and `mesh`. A use is `E-UNBUILT`. The name `superfrustum` stays free for
+   the construct, so a program cannot take it. A program can bind `mesh` as a value.
 
 Everything else — operation heads (`cyl`, `hull`, `sweep`, …), constants
 (`pi`, `tau`, …), joint kinds (`hinge`, `spin`, `slide`, `travel`), the
@@ -1324,7 +1324,7 @@ SEMANTIC rows are landed, plus the capability-facet and argument-shape companion
   law and attach DOF-by-dimension accounting),
 - **E-CAP** (the facet companion to E-SORT — right sort, wrong capability facet:
   `extrude`/`round` of a non-`Planar` Surface, `bevel`/`faces` of a smoothed
-  solid, `fill` of an open Path, `smoothmin`/rounded-`weld` without `Field`, …), and
+  solid, `fill` of an open Path, rounded-`weld` without `Field`, …), and
 - **E-ARG** (argument shape — arity, unknown named channel, positional-where-
   named, enum-word slots: `_check_prim_args`, the frame-combinator + named-only
   pipe-op key sets, transform/scalar-math/bezier/steps arities, the

@@ -1402,6 +1402,13 @@ class Env:
     def _xf_double_sided(self, subj, call):
         return subj
 
+    def _call_field(self, n: A.Call):
+        # the same solid: the kernels give each solid its distance (`soft.py`)
+        return self.eval(n.pos[0])
+
+    def _xf_field(self, subj, call):
+        return subj
+
     # =================== appearance (§ materials) ===================
     def _call_material(self, n: A.Call):
         # An omitted channel holds `None` (`∅`, plan §6): this evaluator fills no
@@ -1462,9 +1469,37 @@ class Env:
             fv = n.named.get("filter")
             if isinstance(fv, A.Name) and fv.id in ("linear", "nearest"):
                 filt = fv.id
-        return G.TextureDef(image=image, pattern=pattern, scale=scale,
-                            colours=colors, range=rng, pitch=pitch,
-                            decode=decode, filter=filt)
+        return self._phased(n, G.TextureDef(
+            image=image, pattern=pattern, scale=scale, colours=colors, range=rng, pitch=pitch,
+            decode=decode, filter=filt, frame=self._leaf_frame(n), stretch=self._leaf_stretch(n)))
+
+    def _phased(self, n: A.Call, leaf):
+        """`phase: f` of a leaf is the operation `TexOp("phase", [leaf, f])`."""
+        if "phase" not in n.named:
+            return leaf
+        f = self._tex_arg(self.eval(n.named["phase"]))
+        if isinstance(f, tuple):
+            raise EvalError(f"E-SORT: `{n.head} phase:` is a scalar field or a number")
+        return self._tex_op("phase", [leaf, f])
+
+    def _leaf_stretch(self, n: A.Call):
+        if "stretch" not in n.named:
+            return 1.0
+        s = float(self.eval(n.named["stretch"]))
+        if not (s > 0.0 and math.isfinite(s)):
+            raise EvalError(f"`{n.head} stretch:` must be more than 0")
+        return s
+
+    def _leaf_frame(self, n: A.Call):
+        """`frame:` of a pattern leaf: `(origin, normal, up)` as floats, or None."""
+        if "frame" not in n.named:
+            return None
+        f = self.eval(n.named["frame"])
+        if not (isinstance(f, tuple) and len(f) >= 5 and f[0] == "frame"):
+            raise EvalError(f"E-SORT: `{n.head} frame:` needs a Frame, such as "
+                            "`frame(normal: (0, 0, 1))` or `part @ center`")
+        m = self._frame_mat(f)
+        return tuple(tuple(float(m.m[4 * i + c]) for i in range(3)) for c in (3, 2, 1))
 
     def _call_pattern(self, n: A.Call):
         # `pattern(kind, scale:|pitch:)` is the RAW [0,1] field: the colourless
@@ -1473,8 +1508,9 @@ class Env:
         kind = n.pos[0].id
         scale = float(self.eval(n.named["scale"])) if "scale" in n.named else 1.0
         pitch = float(self.eval(n.named["pitch"])) if "pitch" in n.named else None
-        return G.TextureDef(pattern=kind, scale=scale, pitch=pitch,
-                            colours=[], range=(0.0, 1.0))
+        return self._phased(n, G.TextureDef(
+            pattern=kind, scale=scale, pitch=pitch, colours=[], range=(0.0, 1.0),
+            frame=self._leaf_frame(n), stretch=self._leaf_stretch(n)))
 
     def _call_mix(self, n: A.Call):
         # `mix(a, b, mask: m)` → `TexOp("mix", [a, b, m])`. A number arg is a float
@@ -4014,24 +4050,28 @@ class Env:
         if msg is not None:
             raise EvalError(f"E-ARG: {msg}")
         fns = refgraph.fnmap(self.sd) if self.sd else {}    # or the body of a `fn`
-        params: Dict[str, float] = {}
+        given: Dict[str, float] = {}
         parent_refs: Dict[str, set] = {}
         arg_recs: List[dict] = []
-        for i, pst in enumerate(sparams):
-            ae = named.get(pst.name)
-            if ae is None and i < len(pos):
-                ae = pos[i]
-            if ae is None:
-                ae = pst.default
-            params[pst.name] = self.eval(ae) if ae is not None else 0.0
-            refs = (refgraph.ref_closure(self.sd, ae, dm, fns)
-                    if (ae is not None and self.sd is not None) else set())
-            parent_refs[pst.name] = refs & pnames
+        asked = {p.name: named.get(p.name, pos[i] if i < len(pos) else None)
+                 for i, p in enumerate(sparams)}
+        for name, ae in asked.items():
+            if ae is not None:
+                given[name] = self.eval(ae)
+                refs = refgraph.ref_closure(self.sd, ae, dm, fns) if self.sd is not None else set()
+                parent_refs[name] = refs & pnames
+        params = bind_params(sub, given, prog, bdir)
+        for p in sparams:                       # a default can read a param that the call gives
+            if p.name not in given:
+                reads = default_reads(sub, p) & given.keys()
+                parent_refs[p.name] = set().union(*(parent_refs[n] for n in reads))
+        for pst in sparams:
+            ae = asked[pst.name] if asked[pst.name] is not None else pst.default
             if _irec.active() is not None:
                 arg_recs.append({
                     "name": pst.name,
                     "sort": pst.kind or None,
-                    "from_default": named.get(pst.name) is None and i >= len(pos),
+                    "from_default": pst.name not in given,
                     "source_ref": self._span(ae),
                     **_arg_value(params[pst.name])})
         if _irec.active() is not None:
@@ -5184,6 +5224,33 @@ Env._ev__Lit = _ev_Lit  # register handler for the synthetic node
 # --------------------------------------------------------------------------- #
 #  top-level entry                                                             #
 # --------------------------------------------------------------------------- #
+def bind_params(sub: A.ShapeDef, given: Dict[str, Any], program, base_dir) -> Dict[str, Any]:
+    """The value of each param of an instance of `sub`: what the call gives, or else the
+    default. A default belongs to the shape, so it reads the `let`s, the params and the file
+    of the SHAPE, and no name of the caller (AF-49)."""
+    params = [st for st in sub.body if isinstance(st, A.ParamStmt)]
+    rest = [st for st in params if st.name not in given]
+    if not rest:
+        return {st.name: given[st.name] for st in params}
+    # the file scope costs a read of its imports, and most defaults are a number
+    names = any(st.default is not None and refgraph.refd_names(st.default) | refgraph.called_names(
+        st.default) for st in rest)
+    env = Env(sub, given, base_dir=base_dir,
+              outer=_file_scope(program, base_dir) if names else None)
+    return {st.name: given[st.name] if st.name in given else env.lookup(st.name) for st in params}
+
+
+def default_reads(sub: A.ShapeDef, param: A.ParamStmt) -> set:
+    """Each name that the default of `param` reads in `sub`, through the `let`s, the `fn`s
+    and the defaults of other params."""
+    defaults = {s.name: s.default for s in sub.body
+                if isinstance(s, A.ParamStmt) and s.default is not None}
+    if param.default is None:
+        return set()
+    return refgraph.ref_closure(sub, param.default, {**refgraph.defmap(sub), **defaults},
+                                refgraph.fnmap(sub))
+
+
 def _file_scope(program, base_dir):
     """The enclosing file scope (top-level defs + imports) a shape resolves
     against, or None when a shape is evaluated standalone (no imports)."""

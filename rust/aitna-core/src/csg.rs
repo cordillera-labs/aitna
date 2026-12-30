@@ -205,14 +205,21 @@ pub(crate) struct Crossing {
 
 /// The [`Crossing`] of `m`, or `None` when no two of its triangles cross.
 pub(crate) fn crossing(m: &Mesh) -> Option<Crossing> {
-    let mut c = Crossing::default();
-    each_crossing(m, &mut |depth, area| {
-        c.pairs += 1;
-        c.depth = c.depth.max(depth);
-        c.volume_bound += depth * area;
+    // `each_crossing` walks a hash map, so its order changes from run to run, and the
+    // rounding of a sum follows the order. The sorted terms have one sum.
+    let mut depth = 0.0f64;
+    let mut terms: Vec<f64> = Vec::new();
+    each_crossing(m, &mut |d, area| {
+        depth = depth.max(d);
+        terms.push(d * area);
         false
     });
-    (c.pairs > 0).then_some(c)
+    terms.sort_by(f64::total_cmp);
+    (!terms.is_empty()).then(|| Crossing {
+        pairs: terms.len(),
+        depth,
+        volume_bound: terms.iter().sum(),
+    })
 }
 
 thread_local! {
@@ -431,6 +438,28 @@ fn cross3(a: Vec3, b: Vec3) -> Vec3 {
 /// predicate the kernel would later apply to it as an operand.
 pub(crate) fn self_crosses(m: &Mesh) -> bool {
     self_intersects(m)
+}
+
+/// [`self_crosses`] with the vertices at one f32 position taken as ONE vertex, so that the
+/// two sides of a seam are neighbours. A loft whose last section is its first one again
+/// has such a seam: its triangles touch, and the rounding of the predicate can make a
+/// touch a crossing (AF-280). No position moves.
+pub(crate) fn self_crosses_at_seams(m: &Mesh) -> bool {
+    let mut first: HashMap<[u32; 3], u32> = HashMap::new();
+    let ids: Vec<u32> = (0u32..)
+        .zip(&m.pos)
+        // `+ 0.0` makes one zero of the two
+        .map(|(i, p)| *first.entry(p.map(|x| (x as f32 + 0.0).to_bits())).or_insert(i))
+        .collect();
+    let mut one = Mesh::new();
+    one.pos = m.pos.clone();
+    for t in &m.tris {
+        let [a, b, c] = t.map(|v| ids[v as usize]);
+        if a != b && b != c && c != a {
+            one.tris.push([a, b, c]);
+        }
+    }
+    self_intersects(&one)
 }
 
 /// True when `m` clears the kernel's own input gate — quantized, welded,

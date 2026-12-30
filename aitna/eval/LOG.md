@@ -1,12 +1,12 @@
 # Aitna subagent-authoring eval log
 
-## Round `r55` — 1/1 valid (100%)
+## Round `r56` — 1/1 valid (100%)
 
 | asset | category | valid | errors |
 |---|---|---|---|
 | lift_call_plate | static | ✅ | — |
 
-## Round `r55` — 4/4 valid (100%)
+## Round `r56` — 4/4 valid (100%)
 
 | asset | category | valid | errors |
 |---|---|---|---|
@@ -14,6 +14,23 @@
 | champagne_cabinet_knob | static | ✅ | — |
 | door_name_plate | static | ✅ | — |
 | kitchen_rail | static | ✅ | — |
+## Round `r52` — 2/2 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| link_plate_set | static | ✅ | — |
+| shade_sail | static | ✅ | — |
+
+## Round `r52` — 6/6 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| flight_case_soft | static | ✅ | — |
+| garden_rock_pair | static | ✅ | — |
+| height_adjustable_perch | static | ✅ | — |
+| raked_trail_sign | static | ✅ | — |
+| ridge_tent | static | ✅ | — |
+| rocker_link | static | ✅ | — |
 
 ## Round `r53` — 14/16 valid (87%)
 

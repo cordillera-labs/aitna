@@ -203,6 +203,36 @@ rings or arches.
   GLB's `box_project` also normalizes by the bounding box. No existing grain
   size changes.
 
+### 5.5 OPEN: what wood needs after `frame:` (2026-12-29)
+
+`frame:` is built (§14.3). It puts the trunk in the part, but no pattern can draw a trunk yet.
+I measured the gap with a prototype that uses only `texfield` kernels: `wave` with a frame
+gives flat bands, so an end cut shows lines and a side along the bands is one flat colour.
+Three things are missing. Each spelling below is an OPTION for Alex, and none is built.
+
+**W1. Growth rings.** A field of the distance from the frame's normal, `r = √(q_x² + q_y²)`.
+- (a) A new kind, `pattern(rings, pitch: 0.006, frame: trunk)`. *Recommended.* It rises from 0
+  to 1 in each ring and then drops, as a year of wood does, so `smoothstep` sets where the
+  dark part starts. It also serves turned metal and a target.
+- (b) No new kind: wait for the pointful block (S11) and write `r` in source.
+- (c) One kind `wood` with all of its parts inside. It is short to use, and no other material
+  can use the parts.
+
+**W2. A grain with two lengths**, 2 mm across and 50 mm along the trunk.
+- (a) `stretch: 25`, a ratio along the frame's normal, for each kind. *Recommended.* It is one
+  number, and it works with `pitch:` and with `scale:`.
+- (b) `pitch: (0.002, 0.002, 0.05)`, a length for each axis of the frame. It can say more, but
+  the author must know the order of the axes, and in the default frame they are Y, Z and X.
+
+**W3. Rings that wander.** Perfect circles look like plastic.
+- (a) `phase: field` on `wave` and `rings`: the field moves the bands, 1 for one whole band,
+  such as `phase: 1.6 * pattern(noise, pitch: 0.09, stretch: 5)`. *Recommended.* It also makes
+  marble and wind in sand.
+- (b) `wobble: 0.6`, one number with a fixed noise inside.
+
+With (a) in each place, `wood` is a short library function in Aitna source, and step 10 does not
+wait for the pointful block.
+
 ## 6. Kernels and the standard library
 
 ### 6.1 Three tiers, as for curves
@@ -633,6 +663,17 @@ Limits, each recorded in TECH_DEBT: a tilted face gets a strip normal that is to
 `1/|w_∥|`; a `scale:` wave, `noise`, `voronoi`, `dots`, `checker` and `grid` have no strip
 (they are 3-D fields), so their grain bakes soft when the atlas cap bites. The export review
 now records `density_held` per atlas and the list of strips. The cap stays 1024.
+
+### 14.3 Step 6, first part: `frame:` (2026-12-29, branch `appearance/leaf-frame`)
+
+`frame:` works on `texture(pattern: …)` and `pattern(…)`, in both checkers, both evaluators and
+both realizers (operational semantics, "A stated frame"). The wire holds `frame` on a leaf only
+when the author states it, so no wire golden moves. **The IR header still says 7.0.** Release
+0.2.0 reads 7.0 and draws such a leaf in the default frame, so S9 asks for the next major before
+this ships. That is a separate commit, because each wire golden holds the header.
+
+Not built: `uv:` on a leaf, `uv:solid`, and the strip of a framed `wave` (TECH_DEBT). `frame:`
+under `uv:chart` is an error now. It could mean `uv:solid` later, and nothing would break.
 
 ## How this file retires
 

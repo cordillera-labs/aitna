@@ -13,13 +13,14 @@ Severity tiers: error > warn > improve > style.
 - warnings and improvements are ON by default.
 - --no-improve  suppresses I-* improvement suggestions.
 - --style=RULES turns ON opt-in S-* style rules (comma-separated). Style is OFF
-  unless requested. Individual rules: bevel, smooth, namedargs, consts, annotate,
-  naming, magic. Profiles: art (=bevel,smooth), house (=namedargs,consts,annotate,
+  unless requested. Individual rules: bevel, namedargs, consts, annotate,
+  naming, magic. Profiles: art (=bevel), house (=namedargs,consts,annotate,
   naming,magic), all. e.g. --style=house  or  --style=bevel,consts  or  --style=all.
 """
 import sys
 import json
 import os
+from . import vocab
 from .checker import check_file
 
 
@@ -59,8 +60,18 @@ def _asset_irs(files):
     return out
 
 
+_FLAGS = ("--library", "--json", "--manifest", "--ir", "--no-improve", "--style=", "--styles=")
+
+
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
+    for a in argv:
+        name = a.split("=", 1)[0] + "=" * ("=" in a)
+        if a.startswith("-") and name not in _FLAGS:
+            near = vocab.nearest_name(name, _FLAGS)
+            print(f"aitna.cli: unknown option {a}; " + (f"did you mean {near}?" if near else
+                  f"the options are {', '.join(_FLAGS)}"), file=sys.stderr)
+            return 2
     library = "--library" in argv
     as_json = "--json" in argv
     manifest = "--manifest" in argv

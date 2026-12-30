@@ -1252,6 +1252,51 @@ ASSETS = [
      "shelf. The top is darkened by grime in soft, uneven areas: where it is "
      "grimy the wood is darker and rougher, but its grain colour still shows "
      "through rather than being painted over."),
+    # ---- r52: `hull` over any set of points, and `flat: true` — a flat outline
+    # around discs, one at a height that is a parameter, one that is tilted, a
+    # solid from loose points, a solid from spheres, a solid from a rectangle and
+    # a line; constructs unnamed (no hull/convex/loft/slot/flat) ----
+    ("rocker_link", "static",
+     "A flat steel rocker link, 12 mm thick: one end is a large round boss end "
+     "of 50 mm radius, the other a small one of 25 mm radius, 200 mm apart, and "
+     "straight edges run tangent from one round end to the other. Each end has "
+     "a round pin hole through it."),
+    ("height_adjustable_perch", "static",
+     "A workshop perch: a round base, one central post, and a flat pill-shaped "
+     "seat board with two round ends and straight sides. The seat height is a "
+     "setting that a user can change between 500 and 800 mm, and the post "
+     "always reaches the underside of the seat."),
+    ("raked_trail_sign", "static",
+     "A trail sign: two posts of equal height in the ground carry one thin "
+     "pill-shaped board (round at both ends, straight along the top and the "
+     "bottom). The board leans back 25 degrees from the vertical and lies "
+     "against the posts."),
+    ("garden_rock_pair", "static",
+     "Two garden rocks side by side, one large and one small, each an irregular "
+     "chunky stone with flat facets and sharp edges, wider at the bottom than "
+     "at the top. The two rocks have different shapes."),
+    ("flight_case_soft", "static",
+     "A small equipment case whose body is a box with large, ball-like rounding "
+     "on all of its corners and edges, with a carry handle on top and two "
+     "latches on the front."),
+    ("ridge_tent", "static",
+     "A closed camping tent, one solid shape: a rectangular footprint of 2.4 m "
+     "by 1.6 m on the ground rises to a horizontal ridge 1.2 m above it. The "
+     "ridge is shorter than the footprint, so all four sides slope inward. A "
+     "thin pole stands at each end of the ridge and sticks out above it."),
+    # r52, second set: the first six never needed `flat: true`. Here the text
+    # cannot show the plane: three heights that are settings, and a profile that
+    # comes in as an argument.
+    ("shade_sail", "static",
+     "A garden shade sail: one thin, flat triangle of cloth stretched between "
+     "the tops of three slim poles that stand on the ground. The height of each "
+     "pole is its own setting, and the cloth always meets the three pole tops."),
+    ("link_plate_set", "static",
+     "Three flat link plates in a row, each 10 mm thick. Each plate has two "
+     "equal ends joined by straight sides, as if one end shape was drawn out "
+     "along a line: the ends of the first are circles, of the second hexagons, "
+     "of the third squares turned by 45 degrees. One reusable rule makes a "
+     "plate from any end shape and a length."),
     # ---- r53: features that no committed model uses (section, fill, faces as
     # geometry, conical, spherical, smoothmin, bridge, once, connect, hash/rand,
     # loft([...]) in place of skin, double_sided); constructs unnamed ----
@@ -1329,7 +1374,7 @@ ASSETS = [
      "A trestle: one heavy horizontal beam on two pairs of splayed legs. The two "
      "lower long edges of the beam have a chamfer that stops short of each end "
      "of the beam; its two upper long edges are rounded along their whole length."),
-    # ---- r55: the first module of the standard library, `import std "metals"`
+    # ---- r56: the first module of the standard library, `import std "metals"`
     # (constructs unnamed: no module, no material name, no direction word) ----
     ("brass_hand_bell", "static",
      "A brass hand bell with a turned dark wooden handle. The metal is not "
@@ -1347,7 +1392,7 @@ ASSETS = [
      "A round cabinet knob on a thin round backplate, on a small piece of white "
      "cabinet door. The knob and the backplate are a pale champagne-gold metal "
      "with a finely brushed, slightly dull finish."),
-    # r55, a second author after the fix of the cheatsheet: the direction of the lines
+    # r56, a second author after the fix of the cheatsheet: the direction of the lines
     ("lift_call_plate", "static",
      "A lift call plate on a piece of grey concrete wall that stands upright. "
      "The plate is brushed steel, 24 cm wide and 9 cm high, and its brush lines "
