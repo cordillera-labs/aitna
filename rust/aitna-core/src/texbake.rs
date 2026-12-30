@@ -595,9 +595,15 @@ fn sample_phased(spec: &TexSpec, x: f64, y: f64, phase: f64) -> [f64; 3] {
 
 /// The 3-D lattice hash. Each input is a lattice index read modulo 2³².
 fn hash3(x: i64, y: i64, z: i64) -> u32 {
-    let mut h = (x as u32).wrapping_mul(374_761_393)
-        ^ (y as u32).wrapping_mul(668_265_263)
-        ^ (z as u32).wrapping_mul(2_246_822_519);
+    let k = |v: i64, p: u32| (v as u32).wrapping_mul(p);
+    mix_key(k(x, HASH_P[0]) ^ k(y, HASH_P[1]) ^ k(z, HASH_P[2]))
+}
+
+/// The factor of each axis in [`hash3`].
+const HASH_P: [u32; 3] = [374_761_393, 668_265_263, 2_246_822_519];
+
+/// The last step of [`hash3`].
+fn mix_key(mut h: u32) -> u32 {
     h ^= h >> 13;
     h = h.wrapping_mul(1_274_126_177);
     h ^ (h >> 16)
@@ -637,8 +643,14 @@ fn perlin3(x: f64, y: f64, z: f64) -> f64 {
     let (xi, yi, zi) = (x.floor(), y.floor(), z.floor());
     let (fx, fy, fz) = (x - xi, y - yi, z - zi);
     let (ix, iy, iz) = (xi as i64, yi as i64, zi as i64);
-    let g = |a: i64, b: i64, c: i64, dx: f64, dy: f64, dz: f64| {
-        let k = (hash3(ix + a, iy + b, iz + c) % 12) as usize;
+    // `hash3` of the eight corners: the product of each axis is one of two values.
+    let two = |i: i64, p: u32| {
+        let k = (i as u32).wrapping_mul(p);
+        [k, k.wrapping_add(p)]
+    };
+    let (kx, ky, kz) = (two(ix, HASH_P[0]), two(iy, HASH_P[1]), two(iz, HASH_P[2]));
+    let g = |a: usize, b: usize, c: usize, dx: f64, dy: f64, dz: f64| {
+        let k = (mix_key(kx[a] ^ ky[b] ^ kz[c]) % 12) as usize;
         GX[k] * dx + GY[k] * dy + GZ[k] * dz
     };
     let (u, v, w) = (fade(fx), fade(fy), fade(fz));
@@ -682,10 +694,18 @@ fn fbm3(x: f64, y: f64, z: f64) -> f64 {
 fn voronoi_f1_3(x: f64, y: f64, z: f64, randomness: f64) -> f64 {
     let (cx, cy, cz) = (x.floor() as i64, y.floor() as i64, z.floor() as i64);
     let mut best = f64::INFINITY;
-    for dz in -1..=1 {
-        for dy in -1..=1 {
-            for dx in -1..=1 {
+    let reach = 0.5 * randomness.abs() + 1e-6;
+    // The cell of the point comes first, because it often holds the nearest point.
+    for dz in [0, -1, 1] {
+        for dy in [0, -1, 1] {
+            for dx in [0, -1, 1] {
                 let (gx, gy, gz) = (cx + dx, cy + dy, cz + dz);
+                // Each point of the cell is at least this far away, less the rounding.
+                let far = |c: i64, v: f64| ((c as f64 + 0.5 - v).abs() - reach).max(0.0);
+                let (ex, ey, ez) = (far(gx, x), far(gy, y), far(gz, z));
+                if ex * ex + ey * ey + ez * ez > best * (1.0 + 1e-9) {
+                    continue;
+                }
                 let px = gx as f64 + 0.5 + randomness * (rand3(gx, gy, gz, 2) - 0.5);
                 let py = gy as f64 + 0.5 + randomness * (rand3(gx, gy, gz, 3) - 0.5);
                 let pz = gz as f64 + 0.5 + randomness * (rand3(gx, gy, gz, 4) - 0.5);
@@ -3846,6 +3866,34 @@ mod tree_tests {
             deep = mix_of(json!(0), json!(1), deep);
         }
         assert!(node_from_value(&deep, None).unwrap_err().contains("deeper"));
+    }
+
+    /// The cell search skips the cells that cannot hold the nearest point. The result is
+    /// that of a search of all 27, to the last bit.
+    #[test]
+    fn the_nearest_point_of_the_lattice_is_that_of_a_full_search() {
+        let full = |p: [f64; 3], r: f64| {
+            let c = p.map(|v| v.floor() as i64);
+            let mut best = f64::INFINITY;
+            for k in 0..27 {
+                let g = [c[0] + k % 3 - 1, c[1] + k / 3 % 3 - 1, c[2] + k / 9 - 1];
+                let mut d = 0.0;
+                for (a, salt) in [2, 3, 4].into_iter().enumerate() {
+                    let at = g[a] as f64 + 0.5 + r * (rand3(g[0], g[1], g[2], salt) - 0.5);
+                    d += (at - p[a]) * (at - p[a]);
+                }
+                best = best.min(d);
+            }
+            best.sqrt()
+        };
+        for i in 0..20_000 {
+            let i = f64::from(i);
+            let p = [i * 0.137 - 900.0, i * 0.0713 + 3.0, 40.0 - i * 0.0191];
+            for r in [0.0, 0.35, 1.0] {
+                let got = voronoi_f1_3(p[0], p[1], p[2], r);
+                assert_eq!(got.to_bits(), full(p, r).to_bits(), "{p:?} at {r}");
+            }
+        }
     }
 
     #[test]

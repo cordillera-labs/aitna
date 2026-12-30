@@ -53,7 +53,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::texbake::{self, Image};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 /// The texel margin around each chart, on each side.
 pub const MARGIN: u32 = 4;
@@ -205,9 +205,6 @@ struct Chart {
     tris: Vec<usize>,
     lo: [f64; 2],
     hi: [f64; 2],
-    /// A coarse grid over the group's extent: cell → the chart's triangles
-    /// that touch it, for the overlap test.
-    cells: HashMap<(i64, i64), Vec<usize>>,
 }
 
 /// One shelf placement of every chart at the scale `lam`, or `None` when the
@@ -352,6 +349,10 @@ impl Atlas {
             let eps = 1e-9 * ext;
             let g = ((ids.len() as f64).sqrt().ceil()).clamp(1.0, 128.0);
             let cell = ext / g;
+            // A coarse grid over the group's extent: cell → the triangles that
+            // touch it, each with its chart, for the overlap test.
+            let side = g as usize + 2;
+            let mut grid: Vec<Vec<(usize, usize)>> = vec![Vec::new(); side * side];
             let cells_of = |t: &[[f64; 2]; 3]| {
                 let mut lo = [f64::INFINITY; 2];
                 let mut hi = [f64::NEG_INFINITY; 2];
@@ -361,11 +362,11 @@ impl Atlas {
                         hi[a] = hi[a].max(c[a]);
                     }
                 }
-                let ix = |v: f64, a: usize| ((v - glo[a]) / cell).floor() as i64;
+                let ix = |v: f64, a: usize| (((v - glo[a]) / cell).floor() as usize).min(side - 1);
                 let mut out = Vec::new();
                 for cx in ix(lo[0], 0)..=ix(hi[0], 0) {
                     for cy in ix(lo[1], 1)..=ix(hi[1], 1) {
-                        out.push((cx, cy));
+                        out.push(cx * side + cy);
                     }
                 }
                 out
@@ -375,19 +376,14 @@ impl Atlas {
                 let t = flat[i];
                 let degenerate = area2(&t).abs() <= 1e-24 * ext * ext;
                 let cs = cells_of(&t);
-                let mut home = None;
-                for (ci, c) in charts.iter().enumerate().skip(first) {
-                    let clash = !degenerate
-                        && cs.iter().any(|cell| {
-                            c.cells
-                                .get(cell)
-                                .is_some_and(|v| v.iter().any(|&j| overlaps(&t, &flat[j], eps)))
-                        });
-                    if !clash {
-                        home = Some(ci);
-                        break;
+                // The first chart of the group that `t` does not overlap.
+                let mut clash = vec![false; charts.len() - first];
+                if !degenerate {
+                    for &(c, k) in cs.iter().flat_map(|&cell| &grid[cell]) {
+                        clash[c - first] = clash[c - first] || overlaps(&t, &flat[k], eps);
                     }
                 }
+                let home = clash.iter().position(|hit| !hit).map(|c| first + c);
                 let ci = match home {
                     Some(ci) => ci,
                     None => {
@@ -412,7 +408,6 @@ impl Atlas {
                             tris: Vec::new(),
                             lo: [f64::INFINITY; 2],
                             hi: [f64::NEG_INFINITY; 2],
-                            cells: HashMap::new(),
                         });
                         charts.len() - 1
                     }
@@ -426,7 +421,7 @@ impl Atlas {
                     }
                 }
                 for cell in cs {
-                    c.cells.entry(cell).or_default().push(i);
+                    grid[cell].push((ci, i));
                 }
             }
         }
@@ -551,7 +546,11 @@ impl Atlas {
             let i1 = ((x1 - 0.5).ceil().min(f64::from(n - 1))) as usize;
             let j1 = ((y1 - 0.5).ceil().min(f64::from(rows - 1))) as usize;
             for j in j0..=j1 {
-                for ii in i0..=i1 {
+                // Texel `ii` has its centre at `ii + 0.5`; one texel more on each side.
+                let (lo, hi) = row_span(t, a, j as f64 + 0.5);
+                let r0 = i0.max((lo - 1.5).floor().max(0.0) as usize);
+                let r1 = i1.min((hi + 0.5).ceil().max(0.0) as usize);
+                for ii in r0..=r1 {
                     let p = [ii as f64 + 0.5, j as f64 + 0.5];
                     let l = bary(t, a, p);
                     if l.iter().all(|&v| v >= -1e-9) && cover[j * nn + ii] == NONE {
@@ -702,6 +701,27 @@ pub(crate) fn bary(t: &[[f64; 2]; 3], a: f64, p: [f64; 2]) -> [f64; 3] {
     [e(t[1], t[2]) / a, e(t[2], t[0]) / a, e(t[0], t[1]) / a]
 }
 
+/// The x interval of the line `y` where each coordinate of [`bary`] is at least `-1e-9` in
+/// the triangle `t` of signed doubled area `a`. The rounding error is below 0.01 texel in
+/// an atlas of 4096 texels: an edge that is level to 1e-6 texel gives no bound here. The
+/// caller widens the interval by one texel and tests each texel in it.
+fn row_span(t: &[[f64; 2]; 3], a: f64, y: f64) -> (f64, f64) {
+    let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+    for (u, v) in [(t[1], t[2]), (t[2], t[0]), (t[0], t[1])] {
+        let rise = v[1] - u[1];
+        if rise.abs() < 1e-6 {
+            continue;
+        }
+        let x = u[0] + ((v[0] - u[0]) * (y - u[1]) + 1e-9 * a) / rise;
+        if (rise > 0.0) == (a > 0.0) {
+            hi = hi.min(x);
+        } else {
+            lo = lo.max(x);
+        }
+    }
+    (lo, hi)
+}
+
 pub(crate) fn interp3(c: &[[f64; 3]; 3], l: [f64; 3]) -> [f64; 3] {
     [
         l[0] * c[0][0] + l[1] * c[1][0] + l[2] * c[2][0],
@@ -754,41 +774,58 @@ fn each_row(
 /// Fill the texels no triangle covers: [`MARGIN`] rings of the mean of their
 /// set 8-neighbours, then the mean of every set texel.
 fn dilate(v: &mut [[f64; 3]], set: &mut [bool], n: usize, rows: usize) {
-    for _ in 0..MARGIN {
-        let mut add: Vec<(usize, [f64; 3])> = Vec::new();
-        for j in 0..rows {
-            for i in 0..n {
-                if set[j * n + i] {
-                    continue;
+    // The texels that a ring can fill: the unset neighbours of the ring before it.
+    let near = |k: usize, set: &[bool], out: &mut Vec<usize>| {
+        let (i, j) = (k % n, k / n);
+        for y in j.saturating_sub(1)..=(j + 1).min(rows - 1) {
+            for x in i.saturating_sub(1)..=(i + 1).min(n - 1) {
+                if !set[y * n + x] {
+                    out.push(y * n + x);
                 }
-                let mut acc = [0.0; 3];
-                let mut w = 0.0;
-                for dj in -1i64..=1 {
-                    for di in -1i64..=1 {
-                        let (x, y) = (i as i64 + di, j as i64 + dj);
-                        if x < 0 || y < 0 || x >= n as i64 || y >= rows as i64 {
-                            continue;
+            }
+        }
+    };
+    let mut ring: Vec<usize> = Vec::new();
+    for k in (0..n * rows).filter(|&k| set[k]) {
+        near(k, set, &mut ring);
+    }
+    for _ in 0..MARGIN {
+        ring.sort_unstable();
+        ring.dedup();
+        let mut add: Vec<(usize, [f64; 3])> = Vec::with_capacity(ring.len());
+        for &at in &ring {
+            let (i, j) = (at % n, at / n);
+            let mut acc = [0.0; 3];
+            let mut w = 0.0;
+            for dj in -1i64..=1 {
+                for di in -1i64..=1 {
+                    let (x, y) = (i as i64 + di, j as i64 + dj);
+                    if x < 0 || y < 0 || x >= n as i64 || y >= rows as i64 {
+                        continue;
+                    }
+                    let k = y as usize * n + x as usize;
+                    if set[k] {
+                        for c in 0..3 {
+                            acc[c] += v[k][c];
                         }
-                        let k = y as usize * n + x as usize;
-                        if set[k] {
-                            for c in 0..3 {
-                                acc[c] += v[k][c];
-                            }
-                            w += 1.0;
-                        }
+                        w += 1.0;
                     }
                 }
-                if w > 0.0 {
-                    add.push((j * n + i, [acc[0] / w, acc[1] / w, acc[2] / w]));
-                }
+            }
+            if w > 0.0 {
+                add.push((at, [acc[0] / w, acc[1] / w, acc[2] / w]));
             }
         }
         if add.is_empty() {
             break;
         }
-        for (k, c) in add {
+        for &(k, c) in &add {
             v[k] = c;
             set[k] = true;
+        }
+        ring.clear();
+        for (k, _) in add {
+            near(k, set, &mut ring);
         }
     }
     let (mut acc, mut w) = ([0.0; 3], 0.0);
@@ -816,14 +853,20 @@ fn dilate(v: &mut [[f64; 3]], set: &mut [bool], n: usize, rows: usize) {
 /// a data slot. `size` is the number of columns.
 pub fn encode(lin: &[[f64; 3]], size: u32, color: bool) -> Image {
     let mut rgb = Vec::with_capacity(lin.len() * 3);
-    for c in lin {
-        for v in c {
-            rgb.push(if color {
-                texbake::srgb(*v)
-            } else {
-                (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
-            });
+    let byte = |v: f64| {
+        if color {
+            texbake::srgb(v)
+        } else {
+            (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
         }
+    };
+    // Most texels repeat the one before: the background, and each flat colour.
+    let mut last = ([f64::NAN; 3], [0u8; 3]);
+    for c in lin {
+        if *c != last.0 {
+            last = (*c, c.map(byte));
+        }
+        rgb.extend_from_slice(&last.1);
     }
     Image {
         w: size,
@@ -980,6 +1023,46 @@ mod tests {
             top.iter().copied().fold(f64::MAX, f64::min),
         );
         assert!(tmax <= bmin || bmax <= tmin, "the two charts sit apart");
+    }
+
+    /// The raster skips the texels outside [`row_span`]. No texel that [`bary`] accepts may
+    /// be one of them, for a sliver and for a level edge too.
+    #[test]
+    fn the_row_span_holds_each_texel_of_the_triangle() {
+        let mut seed = 7u64;
+        let mut unit = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut held = 0;
+        for case in 0..4000 {
+            let mut t = [[0.0; 2]; 3].map(|_: [f64; 2]| [unit() * 64.0, unit() * 64.0]);
+            match case % 4 {
+                1 => t[2] = [t[0][0] + 1e-7 * unit(), t[0][1] + 1e-3 * unit()],
+                2 => t[1][1] = t[0][1] + 1e-7 * (unit() - 0.5),
+                3 => t[1][1] = t[0][1],
+                _ => {}
+            }
+            let a = area2(&t);
+            if a.abs() <= 1e-18 {
+                continue;
+            }
+            for j in 0..64 {
+                let y = f64::from(j) + 0.5;
+                let (lo, hi) = row_span(&t, a, y);
+                for i in 0..64 {
+                    let x = f64::from(i) + 0.5;
+                    if bary(&t, a, [x, y]).iter().all(|&v| v >= -1e-9) {
+                        assert!(
+                            lo - 1.0 < x && x < hi + 1.0,
+                            "case {case}: {t:?} at {x}, {y}"
+                        );
+                        held += 1;
+                    }
+                }
+            }
+        }
+        assert!(held > 100_000, "{held}");
     }
 
     #[test]

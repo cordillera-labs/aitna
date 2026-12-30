@@ -647,3 +647,20 @@ fn each_way_from_the_param_to_a_part_is_in_the_clip() {
     }
     assert!(moved > count * 3 / 4, "{moved} of {count} programs move a part");
 }
+
+#[test]
+fn zz_arrays_in_motion() {
+    let one = "((cube((0.2, 0.1, 0.1)) ∖ cyl(0.02, 1)) |> bevel(0.004))";
+    let row = format!("group([{one} |> move((-0.5, 0, 0)), {one} |> rotz(0.4) |> move((0.5, 0, 0.1)), {one} |> move((0, 0.6, 0))])");
+    for (i, body) in [
+        format!("part p = {row} |> scale(1 + q) |> move((0.4, 0, 0.1))"),
+        format!("part p = {row} |> scale((1, 1 + q, 1)) |> rotx(0.3)"),
+        format!("part p = {row} |> scale(q + 0.001)"),
+        format!("part p = {row} |> scale(1 + q)\n  part r = {row} |> move((2, 0, 0))"),
+        format!("part p = {row} |> scale(1 + q)\n  part r = {row} |> scale(2 - q) |> move((3, 0, 0))\n  let red: Material = material(base_colour: (1, 0, 0))\n  finish p with: red"),
+        format!("part p = map(count: 4) of {{ k: index -> {one} |> move((k * 0.4, 0, 0)) }} |> scale(1 + q)\n  joint j = hinge p to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = q"),
+    ].iter().enumerate() {
+        let g = exact(&shape(body), by_q, 1e-5);
+        eprintln!("case {i}: {:?} geom {:?} meshes {}", g.paths(), g.notes("W-ANIM-GEOM").len(), g.doc["meshes"].as_array().unwrap().len());
+    }
+}
