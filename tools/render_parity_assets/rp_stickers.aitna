@@ -1,0 +1,21 @@
+# Render-parity probe: marks that lie like stickers on a ball, a cone and a bent tube, over a colour
+# and bumps with a pattern. The letters stand upright, and no line shows round them.
+rp_stickers = shape {
+  let paint: Material = material(base_colour: (0.8, 0.5, 0.01), roughness: 0.4)
+  let rust: Material = material(base_colour: texture(pattern: noise, pitch: 0.05, colours: [(0.02, 0.1, 0.4), (0.24, 0.07, 0.02)]), normal: texture(pattern: noise, pitch: 0.012))
+  let f: Surface = (quad(0.03, 0.12) |> move((-0.03, 0, 0))) ∪ (quad(0.09, 0.03) |> move((0, 0.045, 0))) ∪ (quad(0.06, 0.03) |> move((-0.01, 0, 0)))
+  part ball = sphere(0.2)
+  part hat = cone(0.2, 0.08, 0.35) |> move((0.3, 0.3, -0.17))
+  part bend = sweep(disc(0.1)) along arc((-0.35, 0, 0), 0.35, -0.6, 0.6) |> rotx(90°) |> rotz(-90°) |> move((0.6, 0, 0))
+  surface a = f on (spherical on ball) @ (85%, 50%)
+  surface b = linear(count: 7, spread: 0%..85.7%) on (conical(axis: (0, 0, 1)) on hat) of { ngon(5, 0.03) }
+  surface c = f on (tubular on bend) @ (50%, 25%)
+  surface d = f on (tubular on bend) @ (50%, 75%)
+  finish ball with: rust
+  finish hat with: rust
+  finish bend with: rust
+  finish a with: paint
+  finish b with: paint
+  finish c with: paint
+  finish d with: paint
+}

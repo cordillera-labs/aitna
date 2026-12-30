@@ -6369,6 +6369,11 @@ cliff, so `decal::mix_normals` mixes the slopes. A face with a plain colour keep
 raster. **Guard:** `rp_decal_on_pattern` in the render-parity gate, which compares with
 Blender. No earlier probe had a decal on a texture, so no gate saw the defect.
 
+**The empty texels of that atlas do not take the mean.** The mean holds the colour of the label, and a small
+mip mixes it into the edge of each chart: a faint yellow frame stood round a letter on a tube, at a distance only.
+An atlas with decals fills its empty texels from the nearest charts (`atlas::spread`). An atlas
+with no decal keeps the mean, so its bytes do not change.
+
 ## The SOLID bake runs once per distinct input (FIXED 2026-10-22)
 
 `aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 111 to 144 s

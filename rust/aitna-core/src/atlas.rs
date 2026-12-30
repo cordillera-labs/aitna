@@ -124,6 +124,10 @@ pub struct Atlas {
     /// The share of the texels that show each pattern ([`density_axes`]) on its worst
     /// axis; 1 when all of them are there. The caller sets it.
     pub pattern_held: f64,
+    /// Do the texels that no triangle covers take the colour of the nearest charts, and not the
+    /// mean of the raster? A raster with a decal needs it: the mean holds the colour of the
+    /// label, and a small mip shows it at the edge of each chart. The caller sets it.
+    pub spread: bool,
     /// The number of triangles that overlapped their group in its plane and
     /// took a new chart.
     pub folds: usize,
@@ -538,9 +542,20 @@ impl Atlas {
             charts: charts.len(),
             scale: lam,
             pattern_held: 1.0,
+            spread: false,
             folds,
             texel,
             cover: Vec::new(),
+        }
+    }
+
+    /// Fill the texels that no triangle covers.
+    fn rest(&self, v: &mut [[f64; 3]], set: &mut [bool]) {
+        let (n, rows) = (self.size as usize, self.rows as usize);
+        if self.spread {
+            spread(v, set, n, rows);
+        } else {
+            dilate(v, set, n, rows);
         }
     }
 
@@ -641,7 +656,7 @@ impl Atlas {
                 set[i] = true;
             }
         });
-        dilate(&mut out, &mut set, n, rows);
+        self.rest(&mut out, &mut set);
         out
     }
 
@@ -703,7 +718,7 @@ impl Atlas {
                 set[j * n + i] = true;
             }
         }
-        dilate(&mut slope, &mut set, n, rows);
+        self.rest(&mut slope, &mut set);
         let mut rgb = Vec::with_capacity(n * rows * 3);
         for s in &slope {
             rgb.extend_from_slice(&texbake::normal_rgb(s[0], s[1]));
@@ -770,6 +785,43 @@ fn each_row(
     #[cfg(target_arch = "wasm32")]
     for (j, (o, s)) in out.chunks_mut(n).zip(set.chunks_mut(n)).enumerate() {
         f(j, o, s);
+    }
+}
+
+/// Fill the texels that are not set from the set ones near them: each coarser level holds the mean
+/// of the set texels of a 2 × 2 block, and an empty texel takes the finest level that has a value.
+/// So a mip near the edge of a chart reads that chart.
+fn spread(v: &mut [[f64; 3]], set: &[bool], n: usize, rows: usize) {
+    let mut levels = vec![(n, rows, v.to_vec(), set.to_vec())];
+    while let Some((n, rows, v, set)) = levels.last().filter(|l| l.0 * l.1 > 1) {
+        let (w, h) = (n.div_ceil(2), rows.div_ceil(2));
+        let (mut up, mut has) = (vec![[0.0; 3]; w * h], vec![0.0f64; w * h]);
+        for j in 0..*rows {
+            for i in 0..*n {
+                let (k, to) = (j * n + i, j / 2 * w + i / 2);
+                if set[k] {
+                    (0..3).for_each(|c| up[to][c] += v[k][c]);
+                    has[to] += 1.0;
+                }
+            }
+        }
+        for (c, w) in up.iter_mut().zip(&has).filter(|(_, w)| **w > 0.0) {
+            *c = c.map(|c| c / w);
+        }
+        let has = has.iter().map(|w| *w > 0.0).collect();
+        levels.push((w, h, up, has));
+    }
+    for j in 0..rows {
+        for i in 0..n {
+            if set[j * n + i] {
+                continue;
+            }
+            let near = levels.iter().enumerate().skip(1).find_map(|(l, (w, _, v, set))| {
+                let k = (j >> l) * w + (i >> l);
+                set[k].then(|| v[k])
+            });
+            v[j * n + i] = near.unwrap_or([0.0; 3]);
+        }
     }
 }
 
@@ -1152,6 +1204,26 @@ mod tests {
                     "{seen:?} vs {want:?}"
                 );
             }
+        }
+    }
+
+    /// Each empty texel takes the colour that is near it: the left half of a raster does not take
+    /// the colour of the right half, as it does from the mean.
+    #[test]
+    fn an_empty_texel_takes_the_colour_near_it() {
+        let (n, rows) = (20, 12);
+        let mut v = vec![[0.0; 3]; n * rows];
+        let mut set = vec![false; n * rows];
+        for j in 0..rows {
+            for (i, c) in [(2, 0.2), (n - 1, 0.8)] {
+                v[j * n + i] = [c; 3];
+                set[j * n + i] = true;
+            }
+        }
+        spread(&mut v, &set, n, rows);
+        for j in 0..rows {
+            assert!((0..8).all(|i| v[j * n + i] == [0.2; 3]), "{:?}", &v[j * n..j * n + n]);
+            assert!((16..n).all(|i| v[j * n + i] == [0.8; 3]), "{:?}", &v[j * n..j * n + n]);
         }
     }
 }
