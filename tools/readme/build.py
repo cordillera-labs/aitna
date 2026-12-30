@@ -94,10 +94,10 @@ GROUPS = {  # one picture of many small models: its columns, its theme, its mode
 # The crate that breaks. Godot calculates the fall from the exported pieces (drop/drop.gd), and the
 # studio draws it. `from` and `to` are steps of the simulation, 60 a second. The film shows 30 a second.
 CRATE = {
-    "source": "aitna/gallery/breakable_crate.aitna", "from": 11, "to": 84, "hold": 1200, "quality": 60,
-    "shot": {"theme": "light", "scale": 2.3, "exposure": -0.7, "samples": 24, "size": [640, 420],
-             "camera": {"at": [3.2, -9.0, 4.0], "look": [-0.15, 0, 0.8], "lens": 60}},
-    "edge": {"samples": 64, "size": [960, 640], "camera": {"at": [-3.4, -9.0, 4.6], "look": [-1.2, -0.95, 0.35], "lens": 175}},
+    "source": "aitna/gallery/breakable_crate.aitna", "from": 15, "to": 92, "hold": 1200, "quality": 93,
+    "shot": {"theme": "light", "floor": 0.3, "scale": 1.85, "exposure": -0.7, "samples": 32, "size": [640, 480],
+             "camera": {"at": [3.2, -9.0, 3.7], "look": [0, 0, 1.32], "lens": 60}},
+    "edge": {"samples": 64, "size": [960, 640], "camera": {"at": [2.6, -9.0, 5.0], "look": [-0.42, -0.6, 0.3], "lens": 165}},
 }
 
 
@@ -236,8 +236,9 @@ def crate(cli, work, godot):
     film = [{**job, "picks": list(enumerate(steps)), "from": i, "step": 2} for i in range(2)]
     blender([*film, {**job, **CRATE["edge"], "out": str(work / "crate-edge-{}.png"), "picks": [[0, last]]}], work, "crate")
     shots = [Image.open(work / f"crate-{i:03d}.png").convert("RGB") for i in range(len(steps))]
+    # each frame is complete: a changed area on a smooth floor shows its edges
     shots[0].save(OUT / "breakable-crate.webp", save_all=True, append_images=shots[1:], loop=0, method=6,
-                  minimize_size=True, quality=CRATE["quality"], duration=[33] * (len(shots) - 1) + [CRATE["hold"]])
+                  kmin=0, kmax=1, quality=CRATE["quality"], duration=[33] * (len(shots) - 1) + [CRATE["hold"]])
     Image.open(work / "crate-edge-000.png").convert("RGB").save(OUT / "breakable-crate-edge.webp", quality=88, method=6)
 
 

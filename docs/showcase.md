@@ -24,7 +24,7 @@ every tooth, roller and bolt.
 
 ![Animation: a green crate with rope handles falls, hits the floor on an edge, and breaks into pieces that show the oak inside](images/breakable-crate.webp)
 
-[`breakable_crate.aitna`](../aitna/gallery/breakable_crate.aitna), 52 lines. The paint is outside and
+[`breakable_crate.aitna`](../aitna/gallery/breakable_crate.aitna), 54 lines. The paint is outside and
 the oak is inside, and one line breaks the crate. You choose the paint, the number of cracks and their pattern:
 
 ```aitna
