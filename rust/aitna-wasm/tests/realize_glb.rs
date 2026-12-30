@@ -1449,6 +1449,8 @@ fn a_nearest_image_leaf_writes_a_nearest_sampler() {
     let (glb, _) = realize_src(&image_leaf_src("base_colour", ", filter: nearest"), "il", None);
     assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 4);
     assert_eq!(sampler_of(&glb, 0)["magFilter"], 9728);
+    // Blender's importer blends the texels when the minification filter does (AF-386)
+    assert_eq!(sampler_of(&glb, 0)["minFilter"], 9986);
     let (glb, _) = realize_src(&image_leaf_src("base_colour", ""), "il", None);
     assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 2);
     assert_eq!(sampler_of(&glb, 0)["magFilter"], 9729);
@@ -1906,7 +1908,7 @@ fn a_pitch_leaf_in_a_solid_tree_is_metric_and_not_reported() {
     }
 }
 
-/// `uv:chart` on a loft, a sweep or a revolve repeats a `pitch:` pattern in metres:
+/// `uv:chart` on a part with no chart of its own repeats a `pitch:` pattern in metres:
 /// a tile and a metric UV set, and no atlas. The default stays the solid reading.
 #[test]
 fn uv_chart_on_a_surface_with_no_chart_is_a_tile_in_metres() {
@@ -1943,8 +1945,9 @@ fn uv_chart_on_a_surface_with_no_chart_is_a_tile_in_metres() {
     assert!(!tiled(pipe, "lane", noise, ""), "the default is solid");
     let cut = "(sweep(disc(0.1)) along segment((0, 0, 0), (3, 0, 0))) ∖ cube((0.1, 0.1, 0.1))";
     assert!(tiled(cut, "lane", noise, "uv:chart"), "a cut keeps the tile");
-    // a solid with no such surface, and a pitch that has no tile, keep the solid reading
-    assert!(!tiled("cube((1, 1, 1))", "lane", noise, "uv:chart"));
+    assert!(tiled("cube((1, 1, 1))", "lane", noise, "uv:chart"), "a box has no chart of its own");
+    assert!(tiled("cube((1, 1, 1))", "(faces(lane))", noise, "uv:chart"));
+    // a pitch that has no tile keeps the solid reading
     assert!(!tiled(road, "lane", "texture(pattern: gradient, pitch: 0.1)", "uv:chart"));
     assert!(!tiled(road, "lane", "mix((1, 0, 0), (0, 0, 1), mask: pattern(noise, pitch: 0.1))", "uv:chart"));
 }
@@ -2046,7 +2049,7 @@ fn solid_value(tree: &Value, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64;
         &aitna_core::texbake::Sample {
             uv: [0.0; 2],
             puv: [0.0; 2],
-            solid: Some(aitna_core::texbake::SolidAt { p, lo, span }),
+            solid: Some(aitna_core::texbake::SolidAt { p, lo, span, n: [0.0; 3] }),
         },
     )
 }

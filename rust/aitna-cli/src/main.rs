@@ -875,7 +875,7 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
         };
         let solid = case
             .get("solid")
-            .and_then(|b| Some((vec3(b.get("lo"))?, vec3(b.get("span"))?)));
+            .and_then(|b| Some((vec3(b.get("lo"))?, vec3(b.get("span"))?, vec3(b.get("n")).unwrap_or([0.0; 3]))));
         let values: Vec<[f64; 3]> = case
             .get("points")
             .and_then(serde_json::Value::as_array)
@@ -886,7 +886,7 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
                 let c = |k: usize| p.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
                 let (x, y) = (c(0), c(1));
                 match solid {
-                    Some((lo, span)) => texbake::sample_node_at(
+                    Some((lo, span, n)) => texbake::sample_node_at(
                         &node,
                         &texbake::Sample {
                             uv: [x, y],
@@ -895,6 +895,7 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
                                 p: [x, y, c(2)],
                                 lo,
                                 span,
+                                n,
                             }),
                         },
                     ),

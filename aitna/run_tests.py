@@ -4592,6 +4592,22 @@ hoop = shape {
   part r = quad(0.2, 0.4) |> rotx(pi / 2) |> move((0.6, 0, 0)) |> revolve(tau)
 }
 """)
+NO_LINT["a lathed cup with both ends on the axis shows no back (AF-388)"] = ("I-DOUBLE-SIDED", """
+cup = shape {
+  let wall: Path = polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0.053,0,0.09), (0.053,0,0.012), (0,0,0.012)])
+  part body = (wall |> revolve(tau)) |> move((0, 0, 0.1))
+}
+""")
+NO_LINT["a lathed ring whose path ends where it starts shows no back (AF-388)"] = ("I-DOUBLE-SIDED", """
+ring = shape {
+  part body = revolve(polyline([(0.05,0,0), (0.06,0,0), (0.06,0,0.09), (0.05,0,0)]), 2 * pi)
+}
+""")
+IMPROVE["a lathe by a half turn is open at its two sides (AF-388)"] = ("I-DOUBLE-SIDED", """
+half = shape {
+  part body = revolve(polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0,0,0.09)]), pi)
+}
+""")
 NO_LINT["closed-path revolve is a watertight shell, not one-sided (r25 vase finding)"] = ("I-DOUBLE-SIDED", """
 halo_tube = shape {
   part ring = circle(0.12) |> rotx(pi / 2) |> move((0.5, 0, 0)) |> revolve(tau)

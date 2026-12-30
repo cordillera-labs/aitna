@@ -4986,6 +4986,16 @@ def unwrap_group(g):
     return (g, mat) if type(g).__name__ == "Group" else (None, None)
 
 
+COPY_ATTR = "aitna_copy"
+
+
+def copy_of_faces(obj):
+    """The array item that made each face of `obj`, or None with no record of the copies
+    (`realize_parts`). Rust twin: `Mesh::copy_of_triangles`."""
+    a = obj.data.attributes.get(COPY_ATTR)
+    return [d.value for d in a.data] if a is not None else None
+
+
 def _realize_group_cycled(group, mats, mat_for, base=None, tex_c=None):
     """Realize an array Group's items SEPARATELY, assign a cycled material to each
     (item i → mats[i % len]), then join. Blender's join keeps per-face material_index
@@ -4994,7 +5004,8 @@ def _realize_group_cycled(group, mats, mat_for, base=None, tex_c=None):
     `base` is the transform peeled off an `Xf`-wrapped array (unwrap_group), baked into
     each item so a repositioned bank still lands where authored. Returns (joined,
     bmats) — bmats is the ONE bpy material per list entry (reused across copies by
-    modulo), so a material-channel animation can keyframe them."""
+    modulo), so a material-channel animation can keyframe them. An empty `mats` paints
+    nothing and keeps the record of the copies only (`copy_of_faces`)."""
     base = base if base is not None else G.Mat4()
     bmats = [mat_for(m) for m in mats] or [None]
     items = []
@@ -5004,6 +5015,10 @@ def _realize_group_cycled(group, mats, mat_for, base=None, tex_c=None):
             continue
         if tex_c is not None:
             _xform_tex(oi, tex_c)     # the peeled chain's placements (R18)
+        me = oi.data                  # an item can be an array too: the outer index wins
+        a = me.attributes.get(COPY_ATTR) or me.attributes.new(COPY_ATTR, "INT", "FACE")
+        for d in a.data:
+            d.value = i
         m = bmats[i % len(bmats)]
         if m is not None:
             oi.data.materials.clear()
@@ -5057,9 +5072,10 @@ def slab_sheet(geo):
 
 def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     """[(name, Geo)] → list of objects (None-safe), shading smoothed lightly.
-    `cycles` {part_name: [MaterialDef,…]} colours an array part's COPIES per-element
-    (cycling) BEFORE they merge; `mat_for(mdef)` builds the backend material (injected
-    so realize doesn't import the render module). If `out_cycle_mats` is given, it is
+    `cycles` {part_name: [entry,…]} colours an array part's COPIES per-element
+    (cycling) BEFORE they merge; `mat_for(entry)` builds the backend material (injected
+    so realize doesn't import the render module). An empty list records the copies of
+    the array and paints none. If `out_cycle_mats` is given, it is
     filled {part_name: [bpy material per list entry]} so a per-element finish's
     materials can be keyframed (material-channel animation on an instrument panel)."""
     objs = []

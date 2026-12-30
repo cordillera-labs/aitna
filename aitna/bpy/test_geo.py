@@ -2863,6 +2863,76 @@ uvpart = shape {
         FAIL.append(f"uv:chart: raised {type(exc).__name__}: {exc}")
 
 
+def test_finish_lists_and_whole_charts():
+    # AF-384: a list on a FACE of an array gives each copy its entry, on a plain array (one
+    # mesh, stacked along the normal) and on a rigged one. AF-383: `uv:chart` on a whole box
+    # takes the 2-D reading. AF-382: a face of a mirrored copy knows its outward side. The
+    # Rust twin is `finish.rs::a_list_on_a_face_of_an_array_paints_each_copy`.
+    from aitna.parser_postfreeze import parse as _parse
+    from aitna.bpy import bake as BK
+    src = """
+unit = shape {
+  part body = cube(1)
+  part cap = cube(0.5) |> move((0, 0, 2))
+}
+lists = shape {
+  let r = material(base_colour: (1, 0, 0))
+  let g = material(base_colour: (0, 1, 0))
+  let tiles: Texture = texture(pattern: checker, pitch: 0.1)
+  part plain = linear(count: 5, offset: (0, 0, 2)) of { cube(1) }
+  part bank = linear(count: 3, offset: (4, 0, 0)) of { unit() }
+  part whole = cube(1) |> move((0, 4, 0))
+  part twins = mirror(axis: x) of { cube(1) |> move((2, 8, 0)) }
+  finish (planar(normal: (0, 0, 1)) on plain) with:[r, g]
+  finish (planar(normal: (0, 0, 1)) on bank) with:[r, g]
+  finish (planar(normal: (1, 0, 0)) on bank.body) with:[g, r]
+  finish whole with:tiles uv:chart
+}
+"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "lists"
+        by = {o.name: o for o in Rnd.build(_parse(src), {})[0]}
+
+        def areas(name):
+            ob, out = by[name], {}
+            for p in ob.data.polygons:
+                m = ob.data.materials[p.material_index].name
+                out[m] = out.get(m, 0.0) + p.area
+            return {k: round(v, 5) for k, v in out.items()}
+        # `whole` takes the first two names: a part paints before a region
+        clay, r, g = "aitna_clay", "aitna_finish.002", "aitna_finish.003"
+        want = {"plain": {clay: 25.0, r: 3.0, g: 2.0},
+                "bank__0__body": {clay: 4.0, r: 1.0, g: 1.0},
+                "bank__1__body": {clay: 4.0, g: 1.0, r: 1.0},
+                "bank__1__cap": {clay: 1.25, g: 0.25},
+                "bank__2__cap": {clay: 1.25, r: 0.25}}
+        bad = {k: areas(k) for k, v in want.items() if areas(k) != v}
+        nodes = by["whole"].data.materials[0].node_tree.nodes
+        tiled = [n for n in nodes if n.type == "TEX_IMAGE" and n.extension == "REPEAT"]
+        me = by["twins"].data
+        co, tex = BK._positions(me)
+        near = {}
+        for e in me.edges:
+            a, b = e.vertices
+            near.setdefault(a, []).append(b)
+            near.setdefault(b, []).append(a)
+        part, inward = {"co": co, "tex": tex, "near": near, "framed": False}, 0
+        for p in me.polygons:
+            vs = list(p.vertices)
+            n = BK._face_normal(tex[vs[:3]], part, vs)
+            # each copy is a cube, so the outward normal points away from its own centre
+            own = [v for v in range(len(co)) if (co[v][0] > 0) == (co[vs[0]][0] > 0)]
+            inward += float(n @ (tex[vs].mean(axis=0) - tex[own].mean(axis=0))) <= 0.0
+        if not bad and tiled and not inward:
+            PASS.append("a list on a face cycles per copy, and uv:chart reaches a whole box")
+        else:
+            FAIL.append(f"finish lists: {bad}, tiled {len(tiled)}, inward normals {inward}")
+    except Exception as exc:
+        FAIL.append(f"finish lists: raised {type(exc).__name__}: {exc}")
+
+
 def test_channel_texture():
     # Channel-valued textures (plan step 4a): a grayscale Texture drives roughness /
     # metallic over the chart, an optional range:(lo,hi) remaps its [0,1] output, and a
@@ -6995,6 +7065,7 @@ def main():
     test_bridge()
     test_surface_offset()
     test_uv_chart()
+    test_finish_lists_and_whole_charts()
     test_channel_texture()
     test_pattern_nodes()
     test_flush_decal()

@@ -6139,6 +6139,11 @@ a road of 1 km was lost. An image with a `pitch:` already repeated there.
   banked road the two readings differ, so the author asks for the tile.
 - **A part counts when a loft, a sweep or a revolve is anywhere in its value**, so a hole in a road
   does not change the texture of the road.
+- **Widened 2026-12-30: each part counts, a plain box included.** The user answered yes to "Should
+  `uv: chart` work on every part, plain boxes included?" (relayed by the coordinating session). Before,
+  `uv: chart` on a whole box or a whole extrusion did nothing, with no message (AF-383). An author who
+  writes `uv: chart` asks for a pattern on the surface, so each part, and each region with no chart of
+  its own, now takes the box projection in metres. The default with no `uv:` word stays solid.
 - **Later:** a composed texture that keeps its pitch and bakes one tile when its leaves have a
   common tile (0.3), and a period that is longer than 8 cells.
 
