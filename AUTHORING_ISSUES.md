@@ -5974,7 +5974,8 @@ guess found is now found by the evaluator.
 
 **Kind:** a wrong length in each kernel · found with the brushed steel material (2026-12-29)
 
-**STATUS — OPEN.** The repair moves each picture that uses a pitch wave, so it needs a ruling.
+**STATUS — FIXED (2026-12-30):** the user ruled that a wave repeats at exactly its `pitch:`. The factor is
+in `texbake::pitch_scale` and `texfield.pitch_scale`, for `wave` only, and `scale:` keeps its meaning.
 
 The cheatsheet says that `pitch: 0.006` gives a brush line every 6 mm. The period is `p·π²/10`: 5.92 mm.
 `pitch: 0.0007` gives 0.691 mm. A `noise` has cells of exactly `p`, so a wave and a noise of one pitch do
@@ -6127,8 +6128,7 @@ beside the largest step inside the tile:
    sampler and the UV set in metres exist.
 2. **Keep the pitch of a composed tree.** When the tiles of all leaves have a common multiple,
    bake that tile one time. With pitches in whole ratios it exists: 8p for noise, dots and
-   voronoi, 2p for checker, p for grid. A `wave` has a tile of π²/10 · p, so it needs its pitch
-   rounded to whole bands, as `for_chart` does now. Limit the ratio, and keep `W-TEX-UNITS` for a
+   voronoi, 2p for checker, p for grid and for wave (since AF-293). Limit the ratio, and keep `W-TEX-UNITS` for a
    tree with no common tile.
 
 **One point needs a ruling.** Under `uv:box` a pattern is a solid field (ruling S1), and a 2-D tile
@@ -7308,7 +7308,19 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 
 **Kind:** checks that are not made, and a difference between the checkers · found with the lists of mistakes of `controls/` (2026-12-30)
 
-**STATUS — OPEN, untriaged.** Each line stands alone in a shape. "Export" is the Rust CLI.
+**STATUS — FIXED (2026-12-30).** Each row is an error in both checkers now, but for `let wide: distance = n`: there
+the author declares the conversion (DECISIONS, "A count is not a distance"). A computed `sqrt(x)`, `acos(x)` or `asin(x)` with no
+value stops the build of the part in both kernels. `cube(acos(x))` wrote a file with no numbers in it, so the export has a last guard:
+it writes no file with a value that is no number, whatever made the value.
+
+**One number where a vector goes.** `inset(size: 0.4)` passed both checkers, and the build ignored the number: it took 0.8 of the face. It is `E-SORT`
+now, with the repair `size: (0.4, 0.4)`. The idea to read one number as a square, as `cube` does, stays open: an error can get that meaning
+later without harm. `texture(stretch: 2)` takes one number only, and a vector is `E-SORT`.
+
+**The result of a `fn` follows the rule of a `let`.** `fn wheel(…): Solid` in `portal_harbor_crane` gave a Surface, and `fn course_strip(…): Surface`
+in `speedway` gave a Solid. Both have the correct word now.
+
+The report of 2026-12-30: each line stands alone in a shape. "Export" is the Rust CLI.
 
 | the line | Python `check` | Rust `check` | the export |
 |---|---|---|---|
@@ -7641,7 +7653,8 @@ part with a joint too, and report `W-OVERLAP` with the name of the joint.
 
 **Kind:** a check that is not made · both checkers · found 2026-12-30 with the arguments of a `fn`
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30).** `E-SORT` in a `let`, a `fn` and a binder, with the nearest sort. Of the 1,389 files one had such a name:
+`camo_supply_crate` wrote `Colour` for `Vec3`. The case of a sort has no meaning now, as the cheatsheet says: `let a: solid = 3` had no check.
 
 ```
 fn half(n: Foo): Scalar = 1
@@ -7659,7 +7672,8 @@ many programs of the corpus have such a name, also in a `let` and in a closure b
 
 **Kind:** a wrong result with no message · found 2026-12-30 with `finish p.nothing` (AF-398)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30), in both kernels.** The target is `["subpart", "p", "inner__y"]`. The same change repairs `finish q.inner`, where `q` is
+an array and `inner` has parts of its own: it painted nothing, with no message.
 
 ```
 red = material(base_colour: (1, 0, 0))
@@ -7795,3 +7809,94 @@ holds a bound that is wider than the true range, which interval arithmetic gives
 
 `export glb` and `review` take it. `compile` and `realize` now do too, for the entry-point shape, with the same refusals: an unknown
 name, a value outside the domain, and a text that is no JSON.
+
+## AF-437 — the message for `1e-05` names the wrong fault
+
+**Kind:** a wrong message · both parsers · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`param x: distance = 1e-05` gave "unexpected 'e': arguments go in parentheses". A number has no exponent, so the text lexes as a
+number and a name. The message is now "`1e-05`: a number has no exponent; write `0.00001`", with the value of the
+source. Whether the grammar takes an exponent is an open question for Alex. `grammar_freeze/juxtaposition_parity.py` holds
+the text in both parsers, and `cargo test` now runs it.
+
+In `--params`, a JSON number can have an exponent: `{"x": 1e-05}` is the same value as `{"x": 0.00001}`. Each JSON number there is an
+INEXACT f64, with or without an exponent (DECISIONS, "Q9, `param_values`"). The exact form is the text `"1/100000"`.
+
+## AF-438 — the cheatsheet shows a form of `cube` that the checker refuses
+
+**Kind:** a wrong document · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+Three lines had `cube(x,y,z)`, and `cube(1, 2, 3)` is `E-ARG`. The form is `cube((x, y, z))`, and the message now names it:
+"`cube` takes `cube(1)` or `cube((1, 2, 3))` (got 3 operands)". `aitna.test_signatures` reads each call of a built-in head in the
+cheatsheet, 646 of them, and asks its signature about the count and the names of the arguments. It found no other head. It does not
+check the sorts of the arguments. The pages in `docs/language/` were right.
+
+## AF-439 — a review that is stopped loses the rows that it has
+
+**Kind:** lost information · the editor and its agents · found with AF-435 (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+The editor stops a review at its time limit. The review was one call with one answer, so the pill said "review not run", and the
+rows of the fast rules were lost with those of the slow ones. The agent waited for the end of that call before it could read any row.
+
+The review now gives its rows in steps (`review.rs::Early`). The first step comes before the rules that `animation` adds for the
+model at rest, and the second one before the rules about motion. Each step is a true answer: its `not_run` names each rule that is
+left, with the reason `unfinished`. It computes nothing two times: in Chromium the `animation` review of the strike craft takes 18 s
+with the steps and without them, and the rows are there after 10 s and 13 s.
+
+- **The pill** says "checks done, motion check running…". A review that stops keeps its rows, and the checks that are left count as
+  incomplete, with the reason of the stop.
+- **`realize` of an agent** answers with the complete review, or after 10 s with the rows that are there. `not_run` says that a
+  check still runs (the design on screen) or was stopped (an idea, whose worker ends).
+- The first step can take long itself. Before it, the pill says "review running…", and a stop still loses everything.
+
+## AF-443 — the Python parser accepts programs that Rust refuses
+
+**Kind:** two parsers, two languages · `aitna/parser_postfreeze.py` · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** The case of the report is not on the post-freeze parser.
+
+The report was about `joint … -> t: distance = 0.4`, on an older tree. Both parsers of today refuse it at the `=`, and neither text helped. Both
+now say: "a DOF takes no `=`: write its value at rest as `rest: 0.4`, and its range as `in lo..hi`".
+
+`grammar_freeze/token_insertion.py` puts one more token into the corpus programs and compares the two parsers. It found five
+places where Python alone accepted the text, all against GRAMMAR_SPEC:
+
+| Text | Before |
+|---|---|
+| `x [1]`: a subscript is glued to its base | read as `x[1]` |
+| `of { i: index x -> … }`, `of { on i: index -> … }` | each extra word became a param of the closure |
+| `x ∪ ()` | an empty vector |
+| `sweep @ (disc(0.02)) along rail` | the clause went to the coordinate |
+| `animate x over loop 0..1` | the word `over` had no range |
+
+In the other direction, Python refused the last comma of a list, `[a, b, ]`, which the grammar allows. Now it does not. No program of
+the corpus has one of these forms. `cargo test` runs a sample, and it fails when Python accepts what Rust refuses.
+
+## AF-444 — the Rust checker accepts calls, fields and clauses on a value that takes none
+
+**Kind:** a silent error · Rust, and GRAMMAR_SPEC §3.6 · found with AF-443 (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`aitna check` had no diagnostic for these lines, and the Python parser refused each one:
+
+```
+part a = cube(1)(1)
+let d: distance = 0.y
+let d: distance = 1 from 0.6
+part a = cube(1) + 1 on b
+```
+
+The rule `postfix ::= atom postfix_op*` is generic, and no evaluator can build one of these. Both parsers now refuse them at the
+argument list, the `.` or the word, with one text (`parser.rs::Misplaced`), so a build refuses them too. GRAMMAR_SPEC §3.6 states it.
+A label with no type, `fn f(x: )`, is also a parse error in both now. In the lexer of the reference, `1.` was a number; the spec says
+that a number has no dot at its end.
+
+In 70,800 programs with one token too many, Rust alone accepted 188 before and accepts a few now: a field after a closure, as in
+`mirror(axis: x) of { … }.y`, which the tree cannot tell from the form in parentheses.

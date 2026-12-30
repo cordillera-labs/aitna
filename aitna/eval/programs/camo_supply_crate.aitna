@@ -1,7 +1,7 @@
 # Military supply crate: body, hinged lid, two rigid side handles, olive/tan camouflage.
 
-let olive: Colour = (0.27, 0.31, 0.15)
-let tan: Colour = (0.66, 0.56, 0.38)
+let olive: Vec3 = (0.27, 0.31, 0.15)
+let tan: Vec3 = (0.66, 0.56, 0.38)
 
 let camo_paint: Texture = texture(pattern:noise, pitch:0.14, colours:[olive, tan])
 let camo: Material = material(base_colour:camo_paint, metallic:0.0, roughness:0.85)

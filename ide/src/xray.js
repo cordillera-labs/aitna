@@ -17,6 +17,11 @@
  *
  * What a back face says is true for a closed part only. An open one gets no cap.
  *
+ * THE DEPTH OF A CUT FACE. The depth test above needs the depth of the back face, and all
+ * that the scene draws later (the grid, an open part, a part that stays whole) needs the depth
+ * of X. So the winner of each pixel marks the stencil, and one draw over the picture then
+ * writes the depth of X where a cap won.
+ *
  * A UNIT is a skin that closes: a part of the direct viewport, or a fragment of a piece of
  * a `break` (`view/explosion.js`), whose file has one mesh for each of its materials.
  */
@@ -35,6 +40,27 @@ bool cutGone(vec3 p) {
 }
 `;
 
+// Where the ray through `to` leaves the removed region: `cameraPosition + leave * ray`, on the plane
+// `last`. `cutOut` when it does not leave the region before `most` times its length.
+const RAY = (to, most) => `
+  vec3 ray = ${to} - cameraPosition;
+  float enter = 0.0, leave = 1e20; int last = -1;
+  for (int i = 0; i < ${MAX}; i++) {
+    if (i >= cutCount) break;
+    float along = dot(ray, cutPlane[i].xyz), gap = cutPlane[i].w - dot(cameraPosition, cutPlane[i].xyz);
+    if (along > 0.0) enter = max(enter, gap / along);
+    else if (along < 0.0 && gap / along < leave) { leave = gap / along; last = i; }
+    else if (along == 0.0 && gap >= 0.0) leave = -1.0;
+  }
+  bool cutOut = last < 0 || leave <= enter || leave > ${most};
+  if (last < 0) { last = 0; leave = 1.0; }
+  vec3 at = cameraPosition + leave * ray;`;
+// The order of the draws: the closed parts and their caps at 0, then the depth of the caps, and
+// then the rest.
+const [DEPTH, REST] = [0.5, 0.75];
+const mark = (mat, ref) => Object.assign(mat, { stencilWrite: true, stencilRef: ref,
+  stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+
 const expand = (src) => src.replace(/^[ \t]*#include +<([\w./]+)>/gm,
   (_, name) => expand(THREE.ShaderChunk[name]));
 const put = (src, at, text) => {
@@ -50,6 +76,7 @@ const VERTEX = (src) => put(put(src, "#include <common>", "#include <common>\nva
 function openMaterial(source, uniforms, both) {
   const mat = source.clone();
   if (both) mat.side = THREE.DoubleSide;
+  else mark(mat, 0);
   mat.onBeforeCompile = (shader, renderer) => {
     source.onBeforeCompile(shader, renderer);
     Object.assign(shader.uniforms, uniforms);
@@ -66,6 +93,7 @@ function openMaterial(source, uniforms, both) {
 function capMaterial(source, uniforms, own) {
   const mat = source.clone();
   mat.side = THREE.BackSide;
+  mark(mat, 1);
   mat.normalMap = null;             // a raster lies on the surface, not in the part
   // Two parts that touch: the back of the first lies on the front of the second. One
   // distance for each face, because a face at a sharp angle must not pass the others.
@@ -95,19 +123,9 @@ outgoingLight += cutLight * diffuseColor.rgb;
         .replace(/\bvAitnaP\b/g, "cutP").replace(/\bvAitnaG\b/g, "cutG").replace(/\bvAitnaN\b/g, "cutM")
         .replace(/\bvViewPosition\b/g, "cutV"))).join("\n");
     shader.fragmentShader = put(src, "void main() {", `void main() {
-  // where the ray leaves the removed region; the fragment is at t = 1
-  vec3 ray = vCutW - cameraPosition;
-  float enter = 0.0, leave = 1e20; int last = -1;
-  for (int i = 0; i < ${MAX}; i++) {
-    if (i >= cutCount) break;
-    float along = dot(ray, cutPlane[i].xyz), gap = cutPlane[i].w - dot(cameraPosition, cutPlane[i].xyz);
-    if (along > 0.0) enter = max(enter, gap / along);
-    else if (along < 0.0 && gap / along < leave) { leave = gap / along; last = i; }
-    else if (along == 0.0 && gap >= 0.0) leave = -1.0;
-  }
-  bool cutOut = cutGone(vCutW) || last < 0 || leave <= enter || leave > 1.0001;
-  if (last < 0) { last = 0; leave = 1.0; }
-  vec3 at = cameraPosition + leave * ray;
+  // the fragment is at t = 1
+${RAY("vCutW", "1.0001")}
+  cutOut = cutOut || cutGone(vCutW);
   vec3 cutN = normalize((viewMatrix * vec4(cutPlane[last].xyz, 0.0)).xyz);
   cutP = (cutToP * vec4(at, 1.0)).xyz;
   cutG = (cutToG * vec4(cutP, 1.0)).xyz;
@@ -118,6 +136,23 @@ outgoingLight += cutLight * diffuseColor.rgb;
   mat.customProgramCacheKey = () => `${source.customProgramCacheKey()}|cut-cap`;
   return mat;
 }
+
+// Writes the depth of the cut faces, and no colour. One triangle covers the picture.
+const depthMaterial = (uniforms) => new THREE.ShaderMaterial({
+  uniforms, colorWrite: false, depthFunc: THREE.AlwaysDepth,
+  stencilWrite: true, stencilWriteMask: 0, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc,
+  vertexShader: `varying highp vec3 vCutW;
+void main() {
+  gl_Position = vec4(position.xy, 1.0, 1.0);
+  vec4 far = inverse(projectionMatrix * viewMatrix) * gl_Position; vCutW = far.xyz / far.w;
+}`,
+  fragmentShader: `${HEAD} uniform highp mat4 projectionMatrix;
+void main() {${RAY("vCutW", "1.0")}
+  if (cutOut) discard;
+  vec4 clip = projectionMatrix * viewMatrix * vec4(at, 1.0);
+  gl_FragDepth = 0.5 + 0.5 * clip.z / clip.w;
+}`,
+});
 
 const ghostMaterial = (uniforms) => new THREE.ShaderMaterial({
   uniforms: { ...uniforms, tint: { value: new THREE.Color(0x9cc4ff) } },
@@ -213,29 +248,37 @@ export function textureMap(geometry) {
   return { matrix, box, error };
 }
 
-// The units of a model: `{ name, id, closed, meshes, inside, space }`. `inside` is the material of the
-// cut face, and `space()` takes a point of the world to the texture space of that face.
-function unitsOf(roots, facts) {
+// The units of a model: `{ name, id, closed, meshes, inside, space }`. `inside` has the materials of
+// the cut face, with the runs of the index that each one fills (none: all of it). `space()` takes a
+// point of the world to the texture space of that face. `sourceOf` gives the own material of a mesh.
+function unitsOf(roots, facts, sourceOf) {
   const units = [];
   const fillings = new Map();
   // the material that covers the largest part, for a part that names no filling
   const look = (meshes) => {
     const count = new Map();
     for (const mesh of meshes) {
-      const list = [mesh.material].flat();
-      const groups = Array.isArray(mesh.material) ? mesh.geometry.groups
+      const material = sourceOf(mesh);
+      const list = [material].flat();
+      const groups = Array.isArray(material) ? mesh.geometry.groups
         : [{ materialIndex: 0, count: mesh.geometry.index.count }];
       for (const g of groups) count.set(list[g.materialIndex], (count.get(list[g.materialIndex]) ?? 0) + g.count);
     }
-    return [...count].sort((a, b) => b[1] - a[1])[0][0];
+    return [{ material: [...count].sort((a, b) => b[1] - a[1])[0][0] }];
   };
   const [model, ...groups] = roots;
   for (const mesh of model.children) {
     if (!mesh.isMesh) continue;
-    const { partName: name, inside } = mesh.userData;
+    const { partName: name } = mesh.userData;
+    const inside = [];
+    for (const { material, ...run } of mesh.userData.inside ?? []) {
+      const own = inside.find((f) => f.material === material);
+      if (own) own.runs.push(run);
+      else inside.push({ material, runs: [run] });
+    }
     fillings.set(name, inside);
     units.push({ name, id: mesh.userData.partId, closed: mesh.geometry.userData.closed === true, meshes: [mesh],
-      inside: inside ?? look([mesh]),
+      inside: inside.length ? inside : look([mesh]),
       space: (m) => m.copy(mesh.matrixWorld).invert().premultiply(facts(mesh.geometry).matrix) });
   }
   for (const group of groups) {
@@ -247,11 +290,29 @@ function unitsOf(roots, facts) {
       if (!meshes.length) return;
       // The kernel cuts a fragment from a solid, so it closes. It is in the coordinates of its
       // part, with the axes of glTF.
-      units.push({ name, id, closed: true, meshes, inside: fillings.get(name) ?? look(meshes),
+      const fills = fillings.get(name) ?? [];
+      const own = fills.find((f) => f.material.name === node.userData.aitna_inside) ?? fills[0];
+      units.push({ name, id, closed: true, meshes, inside: own ? [{ material: own.material }] : look(meshes),
         space: (m) => m.copy(node.matrixWorld).invert().premultiply(Z_UP) });
     });
   }
   return units;
+}
+
+// The index with the triangles of each filling together, and a group of `geometry` for each. The
+// copies of an array can alternate, and one draw for each run would cost one for each copy.
+function sorted(index, fills, geometry) {
+  const array = new index.array.constructor(index.count);
+  let at = 0;
+  fills.forEach(({ runs }, i) => {
+    const start = at;
+    for (const run of runs) {
+      array.set(index.array.subarray(run.start, run.start + run.count), at);
+      at += run.count;
+    }
+    geometry.addGroup(start, at - start, i);
+  });
+  return new THREE.BufferAttribute(array, 1);
 }
 
 // Does the viewport show `o`? The explosion slider hides a part that breaks.
@@ -296,6 +357,9 @@ export class Xray {
     this.compiled = new Set();
     this.facts = new WeakMap();
     this.ghostMaterial = ghostMaterial(this.uniforms);
+    this.cover = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position",
+      new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), depthMaterial(this.uniforms));
+    Object.assign(this.cover, { renderOrder: DEPTH, frustumCulled: false, raycast: () => {} });
     const before = view.scene.onBeforeRender;
     // Three.js calls this after the matrices and before it lists what it draws.
     view.scene.onBeforeRender = (...args) => {
@@ -319,7 +383,7 @@ export class Xray {
 
   /** The state of the units, for the panel and for a test. */
   report() {
-    return this.units.map(({ name, closed, inside }) => ({ name, closed, inside: inside.name,
+    return this.units.map(({ name, closed, inside }) => ({ name, closed, inside: inside.map((f) => f.material.name).join(", "),
       whole: this.whole.has(name) }));
   }
 
@@ -331,17 +395,32 @@ export class Xray {
 
   #drop(units) {
     for (const u of units) {
-      for (const { capGeometry } of u.draws) capGeometry?.dispose();
+      for (const { mesh, capGeometry: g } of u.draws) {
+        if (!g) continue;
+        // `dispose` deletes each buffer that the geometry names, and these are those of the part.
+        // The part that the renderer drew last would then have none, and vanish.
+        for (const name of Object.keys(g.attributes)) g.deleteAttribute(name);
+        if (g.index === mesh.geometry.index) g.setIndex(null);
+        g.dispose();
+      }
       for (const copy of u.copies.values()) copy.dispose();
-      u.cap?.dispose();
+      for (const cap of u.caps) cap.dispose();
+    }
+  }
+
+  // The meshes of the viewport as they were.
+  #restore() {
+    for (const { draws } of this.units) {
+      for (const d of draws) {
+        if (d.mesh.material === d.cut) d.mesh.material = d.source;
+        d.mesh.renderOrder = 0;
+      }
     }
   }
 
   /** Put back each material of the viewport, and take the cut out of the scene. */
   remove() {
-    for (const { draws } of this.units) {
-      for (const d of draws) if (d.mesh.material === d.cut) d.mesh.material = d.source;
-    }
+    this.#restore();
     this.#drop([...this.units, ...this.old]);
     this.units = this.old = [];
     this.root.clear();
@@ -361,9 +440,9 @@ export class Xray {
       added.push(t);
       return t;
     };
-    const units = unitsOf(roots, (g) => this.factsOf(g));
+    const units = unitsOf(roots, (g) => this.factsOf(g), (mesh) => this.sourceOf(mesh));
     for (const unit of units) {
-      Object.assign(unit, { copies: new Map(), draws: [] });
+      Object.assign(unit, { copies: new Map(), draws: [], caps: [] });
       const copyOf = (m) => {
         if (!unit.copies.has(m)) unit.copies.set(m, openMaterial(m, this.uniforms, !unit.closed));
         return unit.copies.get(m);
@@ -372,7 +451,7 @@ export class Xray {
       if (unit.closed && !whole) {
         unit.own = { cutToP: { value: new THREE.Matrix4() },
           cutToG: { value: this.factsOf(unit.meshes[0].geometry).box } };
-        unit.cap = capMaterial(unit.inside, this.uniforms, unit.own);
+        unit.caps = unit.inside.map((f) => capMaterial(f.material, this.uniforms, unit.own));
       }
       for (const mesh of unit.meshes) {
         // a mesh of the cut on screen has the copy, and the source is under it
@@ -381,13 +460,13 @@ export class Xray {
         unit.draws.push(draw);
         if (whole) continue;
         draw.cut = Array.isArray(source) ? source.map(copyOf) : copyOf(source);
-        if (unit.cap) {
-          // the same buffers with no groups, for one material
+        if (unit.caps.length) {
+          // the same buffers, with one group for each filling and not for each look
           const g = draw.capGeometry = new THREE.BufferGeometry();
-          g.setIndex(mesh.geometry.index);
+          g.setIndex(unit.caps.length > 1 ? sorted(mesh.geometry.index, unit.inside, g) : mesh.geometry.index);
           for (const [k, a] of Object.entries(mesh.geometry.attributes)) g.setAttribute(k, a);
           g.boundingSphere = mesh.geometry.boundingSphere;
-          draw.cap = twin(g, unit.cap, 0);
+          draw.cap = twin(g, unit.caps.length > 1 ? unit.caps : unit.caps[0], 0);
         }
         draw.ghost = twin(mesh.geometry, this.ghostMaterial, 5);
       }
@@ -408,18 +487,23 @@ export class Xray {
   apply(roots) {
     const sign = this.wanted = this.signature(roots);
     const { units, added } = this.#build(roots);
-    const materials = units.flatMap((u) => [...u.copies.values(), ...(u.cap ? [u.cap] : [])]);
+    const materials = units.flatMap((u) => [...u.copies.values(), ...u.caps]);
     const fresh = materials.filter((m) => !this.compiled.has(m.customProgramCacheKey()));
     const take = () => {
-      for (const { draws } of this.units) for (const d of draws) if (d.mesh.material === d.cut) d.mesh.material = d.source;
+      this.#restore();
       // The programs of the last cut live until a frame has the new ones.
       this.old.push(...this.units);
       this.units = units;
       this.root.clear();
-      if (added.length) this.root.add(...added);
+      this.root.add(this.cover, ...added);
       this.view.scene.add(this.root);
       this.box = new THREE.Box3().setFromObject(roots[0]);
-      for (const { draws } of units) for (const d of draws) d.mesh.material = d.cut;
+      for (const { draws, caps } of units) {
+        for (const d of draws) {
+          d.mesh.material = d.cut;
+          d.mesh.renderOrder = caps.length ? 0 : REST;
+        }
+      }
       for (const m of materials) this.compiled.add(m.customProgramCacheKey());
       this.shown = sign;
     };
@@ -429,10 +513,11 @@ export class Xray {
     for (const u of units) {
       for (const d of u.draws) {
         stage.add(new THREE.Mesh(d.mesh.geometry, d.cut));
-        if (d.cap) stage.add(new THREE.Mesh(d.capGeometry, u.cap));
+        if (d.cap) stage.add(new THREE.Mesh(d.capGeometry, d.cap.material));
       }
     }
     stage.add(new THREE.Mesh(units[0]?.meshes[0].geometry, this.ghostMaterial));
+    stage.add(new THREE.Mesh(this.cover.geometry, this.cover.material));
     this.view.compile(stage).then((good) => {
       // a driver that refuses a shader of the cut leaves the model whole
       if (good !== false && this.on && this.wanted === sign) take();
@@ -476,13 +561,11 @@ export class Xray {
     this.seenNew = this.shown === this.wanted;
     if (!this.box) return;
     this.planes();
-    for (const { draws, copies, cap, own, space, inside } of this.units) {
+    for (const { draws, copies, caps, own, space, inside } of this.units) {
       // a slider of the editor writes its number into the material itself
       for (const [from, to] of copies) follow(from, to);
-      if (cap) {
-        follow(inside, cap);
-        space(own.cutToP.value);
-      }
+      caps.forEach((cap, i) => follow(inside[i].material, cap));
+      if (caps.length) space(own.cutToP.value);
       for (const { mesh, cap: face, ghost } of draws) {
         const shown = seen(mesh);
         for (const t of [face, ghost]) if (t) { t.visible = shown; t.matrixWorld.copy(mesh.matrixWorld); }
