@@ -7744,3 +7744,11 @@ asks a skew ray too, and the winding number must agree (`_overlap_depth`). The e
 
 `geo_review_equiv.py --update-baseline` wrote 352 skips and no error when the Rust review did not come back (AF-435 made
 it hang), and a run that was stopped in the middle wrote 158. It refuses now. Read the counts of a new baseline before you commit it.
+
+## A ray along an edge misreads "inside", so a search on the distance needs a box and a limit (2026-12-30)
+
+AF-435. `rest_depth` climbs to the deepest point that two parts share. It asked `inside`, whose ray goes along +Z. The ray
+can run exactly along an edge, and then its count is wrong. On `hangar_lamp` with `param tilt = 0`, the wrong answer took the climb
+out of the solids. The distance to the surface grows without end there, so each step was better than the last, and
+the review of the Rust core never ended (z = -139,000 m after 20 s). The float ray of Python answers right there. The climb now stays in the box that the two parts share, and takes at most
+256 steps. The corpus needs at most 34. A climb that stops early gives a lower bound, as each other climb does.
