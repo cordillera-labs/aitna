@@ -259,10 +259,10 @@ fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
 
 fn leaf_info(t: &Value, base_dir: Option<&Path>) -> Value {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
-    // `pitch:` is a METRIC repeat and overrides `scale:` — `1 / pitch` cells per
-    // metre; `scale:` is repeats-across-the-region.
+    // `pitch:` is a METRIC repeat and overrides `scale:` — one cell or band each
+    // `pitch` metres; `scale:` is repeats-across-the-region.
     let s = match pitch {
-        Some(p) => 1.0 / p.max(1e-6),
+        Some(p) => crate::texbake::pitch_scale(t.get("pattern").and_then(Value::as_str), p),
         None => f64_at(t, "scale", 1.0).max(1e-4),
     };
     let colors: Vec<[f64; 3]> = t

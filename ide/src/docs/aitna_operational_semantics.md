@@ -1401,8 +1401,9 @@ the kernel takes its fraction, so `φ = 1` is one whole band and gives `l` again
 field or a number, and it reads the same sample as `l`. A coloured field is `E-SORT`, and
 `phase:` on another pattern or on an image is `E-ARG`.
 
-*The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = 1 / max(d, 10⁻⁶)`:
-one repeat every `d` metres. With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
+*The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = b / max(d, 10⁻⁶)`. `b` is the
+length of one repeat of the pattern at scale 1: `π²/10` for `wave`, and 1 for each other kind. So each
+pattern repeats every `d` metres (`texbake::pitch_scale`). With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
 `g_a = (p_a − lo_a) / span_a` per object axis `a`, where `lo` and `span` are the bounding box
 of the part's texture-space positions; `g_a = ½` on an axis with `span_a ≤ 10⁻¹²`. So
 `scale: s` is `s` repeats across the part's bounding box.
@@ -1452,7 +1453,7 @@ and the last bit of a coordinate decides nothing. No other face changes
 | `rings` | `frac(√(q_x² + q_y²) + φ)` |
 | `gradient` | `clamp(q_z, 0, 1)` |
 
-The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `1 / pitch`):
+The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `b / pitch` with the `b` above):
 
 | Kind | 2-D reading |
 |---|---|
@@ -1537,7 +1538,7 @@ normal of the face. Under a transform the shading normal follows the covector la
 *The strip.* A tree whose leaves are all `wave` leaves with a `pitch:`, and no `frame:`,
 `stretch:` or `phase:`, is a function of the texture-space X alone (the wave kernel above). Let `p` be the shortest pitch of which
 the pitch of each leaf is a whole fraction; for one pitch, `p` is that pitch. The tree then
-has one period of `t = x·10/(π²·p)`. An
+has one period of `t = x / p`. An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
 pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` is

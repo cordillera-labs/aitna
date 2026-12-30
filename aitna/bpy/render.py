@@ -319,7 +319,7 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
     # Either way the factor is applied ONCE: pattern nodes carry it on their own
     # Scale input; the mapping node scales only sources without one (images,
     # gradient). Applying it in both places squared the repeat count.
-    s = (1.0 / max(pitch, 1e-6)) if pitch else max(tex.scale, 1e-4)
+    s = TF.pitch_scale(tex.pattern, pitch) if pitch else max(tex.scale, 1e-4)
     scale_in_mapping = bool(tex.image) or (tex.pattern or "checker") == "gradient"
     mapping.inputs["Scale"].default_value = (s, s, s) if scale_in_mapping else (1, 1, 1)
     # Both coordinate paths read the TEXTURE-SPACE position (R13, R18), so a
@@ -525,7 +525,7 @@ def _tex_record(t, bdir=None):
     if isinstance(t, G.TexOp):
         return {"kind": "tree", "scale": None, "colors": None}
     pitch = t.pitch if t.pitch else None
-    s = (1.0 / max(pitch, 1e-6)) if pitch else max(float(t.scale), 1e-4)
+    s = TF.pitch_scale(t.pattern, pitch) if pitch else max(float(t.scale), 1e-4)
     cols = [list(map(float, c)) for c in (t.colours or [])]
     base, accent = ((cols[0], cols[1]) if len(cols) >= 2
                     else ([0.75, 0.75, 0.75], [0.18, 0.18, 0.18]))
