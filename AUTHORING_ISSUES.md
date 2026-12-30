@@ -7798,3 +7798,24 @@ that a number has no dot at its end.
 
 In 70,800 programs with one token too many, Rust alone accepted 188 before and accepts a few now: a field after a closure, as in
 `mirror(axis: x) of { … }.y`, which the tree cannot tell from the form in parentheses.
+
+## AF-447 — a count that is not whole passes with no message
+
+**Kind:** a silent error · both checkers · found in a review of AF-445 (2026-12-30)
+
+**STATUS — FIXED for a constant (2026-12-30). OPEN for a computed count: it needs a ruling.**
+
+`radial(count: 1.5, radius: 0.5) of { … }` and `count: 2.4` both built 2 copies. Each head with a count did the same in both kernels:
+`linear`, `ring`, `radial`, `map`, `chain`, `scatter`, `grid`, `panel`, `fracture`, `bevel` (`segments:`, `cuts:`), `prism`, `ngon` and
+`steps`. `steps(4.5)` cut the fraction off, and the others rounded.
+
+A constant that is not whole is now `E-ARG`, with the two whole numbers beside it. A constant is a number, arithmetic of numbers, or a
+`let` of one. The Rust checker did not follow a `let` at the top of the file in such checks, and now it does.
+
+**A computed count.** `count: length / pitch` is rounded, half to even, with no message. In the 1,449 `.aitna` files of the repository
+only two probes rounded a count at the values that they declare, and they did it on purpose. With random values for the params, inside
+their ranges, 267 programs compiled and none rounded a count. So a refusal would break no program that we have. But a slider for `length` would then stop the
+build at most of its values, and the author would not see it before a person moves the slider.
+
+**Not changed:** a negative count, `ring(count: -3, …)`, makes no copies and gives no message. `fn row(n: count)` accepts `row(2.5)`, although a shape with
+the same param refuses it.

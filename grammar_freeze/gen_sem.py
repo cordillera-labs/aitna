@@ -1479,6 +1479,25 @@ BOUNDARY = [
      "  part c = cube(2) |> scale(2) |> move((9, 0, 0))\n}\n", "CLEAN"),
     # E-SORT: a count is no distance. A count times a number is a plain number, and it fits a
     # distance and a count. A name for a number changes nothing.
+    # E-ARG: a constant count is a whole number (AF-447). A computed one is rounded.
+    ("whole_counts",
+     "let half = 2.5\ns = shape {\n  let b = cube(1)\n  part a = ring(count: 5 / 2, radius: 1) of { cube(0.1) }\n"
+     "  part c = map(half) of { i -> cube(0.1) }\n  part d = grid(1.5, cols: 2.4, gap: 1) of { cube(0.1) }\n"
+     "  part e = prism(6.5, 1, 1)\n  part f = b |> bevel(0.1, segments: 1.5)\n  part g = ngon(sides: 5.5, radius: 1)\n"
+     "  part h = b\n  break h with: fracture(count: 7.5)\n  part i = b |> fracture(nx: 1.5, ny: 2)\n"
+     "  part j = b |> panel(rows: 1.5, cols: 2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  part k = scatter(count: 3.5) on (planar(normal: (0, 0, 1)) on b) of { cube(0.1) }\n"
+     "  part l = linear(count: 3.5) on (planar(normal: (0, 0, 1)) on b) of { cube(0.1) }\n"
+     "  part m = chain(count: 2.5) of { cube(0.1) }\n"
+     "  joint t = spin c to: axis((0, 0, 1)) -> q: angle in 0..1 rest: 0\n"
+     "  animate q loop over 0..1 period: 2 ease: steps(4.5)\n}\n", "E-ARG"),
+    ("whole_count_of_a_file_let",
+     "let half = 2.5\ns = shape {\n  part a = ring(count: half, radius: 1) of { cube(0.1) }\n}\n", "E-ARG"),
+    ("whole_counts_accepted",
+     "s = shape {\n  param w: distance in 1..3 = 2\n  param n: count in 1..9 = 5\n"
+     "  part a = linear(count: w / 0.3, offset: (0.3, 0, 0)) of { cube(0.1) }\n"
+     "  part b = ring(count: n / 2, radius: 1) of { cube(0.1) }\n"
+     "  part c = ring(count: 0.1 * 30, radius: 1) of { cube(0.1) }\n  part d = prism(6.0, 1, 1)\n}\n", "CLEAN"),
     ("fn_arg_count_for_distance",
      "fn rod(r: distance): Solid = cube(r)\ns = shape {\n  param n: count in 1..4 = 2\n  part a = rod(n + 1)\n}\n",
      "E-SORT"),

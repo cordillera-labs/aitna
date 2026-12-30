@@ -133,7 +133,7 @@ use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
 use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
+    count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, not_whole, number_for_vector, whole_args, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, COUNT, COUNTED, DISTANCE, EASE,
@@ -639,7 +639,7 @@ struct Sem {
     /// `None` at top level.
     shape_body: Option<Vec<Stmt>>,
     /// The file's top-level `let` expressions, by name (`checker.py`
-    /// `_top_lets`): the fallback of [`Sem::tex_let_expr`].
+    /// `_top_lets`): the fallback of [`Sem::resolve_let_expr`].
     top_lets: HashMap<String, Expr>,
     /// The file's top-level `fn` parameters, by fn name, and one frame per
     /// open closure/block body for its local `fn`s (parameter names) and `let`s
@@ -4686,8 +4686,7 @@ impl Sem {
                     .iter()
                     .rev()
                     .find_map(|f| f.get(id).cloned())
-                    .or_else(|| self.resolve_let_expr(id))
-                    .or_else(|| self.top_lets.get(id).cloned());
+                    .or_else(|| self.resolve_let_expr(id));
                 ex.is_some_and(|e| self.fn_valued(&e, depth + 1))
             }
             _ => false,
@@ -4759,7 +4758,7 @@ impl Sem {
         }
         let dom = match &dom.kind {
             ExprKind::Name(id) if matches!(self.lookup(id), Some((form, _)) if form == "let") => {
-                self.resolve_let_expr(id).or_else(|| self.top_lets.get(id).cloned())
+                self.resolve_let_expr(id)
             }
             ExprKind::Name(_) => None,
             _ => Some(dom.clone()),
@@ -6091,20 +6090,12 @@ impl Sem {
         false
     }
 
-    /// `_resolve_let_expr` (checker.py): the shape body first, then file scope.
-    fn tex_let_expr(&self, name: &str) -> Option<Expr> {
-        if matches!(self.lookup(name), Some((form, _)) if form != "let" && form != "import") {
-            return None;
-        }
-        self.resolve_let_expr(name).or_else(|| self.top_lets.get(name).cloned())
-    }
-
     fn chart_head(&self, e: &Expr, depth: u32) -> Option<String> {
         if depth > 16 {
             return None;
         }
         match &e.kind {
-            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.chart_head(&r, depth + 1)),
+            ExprKind::Name(n) => self.resolve_let_expr(n).and_then(|r| self.chart_head(&r, depth + 1)),
             // a selector with no arguments needs no parentheses: `spherical on ball`
             ExprKind::Clause { word, head, .. } if word == "on" => match &head.kind {
                 ExprKind::Name(n) => Some(n.clone()),
@@ -6148,7 +6139,7 @@ impl Sem {
             return None;
         }
         match &e.kind {
-            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1, key)),
+            ExprKind::Name(n) => self.resolve_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1, key)),
             ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1, key)),
             ExprKind::Call { head, pos, named } => {
                 let h = match &head.kind {
@@ -6178,16 +6169,16 @@ impl Sem {
     }
 
     fn resolve_let_expr(&self, name: &str) -> Option<Expr> {
-        if matches!(self.lookup(name), Some((form, _)) if form != "let") {
+        if matches!(self.lookup(name), Some((form, _)) if form != "let" && form != "import") {
             return None;
         }
-        let body = self.shape_body.as_ref()?;
-        body.iter().find_map(|st| match &st.kind {
+        let own = self.shape_body.iter().flatten().find_map(|st| match &st.kind {
             StmtKind::Let { name: n, value, .. } | StmtKind::Def { name: n, value } if n == name => {
                 Some(value.clone())
             }
             _ => None,
-        })
+        });
+        own.or_else(|| self.top_lets.get(name).cloned())
     }
 
     /// `_written`: the expression behind a chain of `let` names (and `anchor` names).
@@ -6775,7 +6766,7 @@ impl Sem {
         let mut args: Vec<&Expr> = Vec::new();
         if let ExprKind::Name(n) = &e.kind {
             return depth <= 16
-                && self.tex_let_expr(n).is_some_and(|r| self.closed_lathe(&r, depth + 1));
+                && self.resolve_let_expr(n).is_some_and(|r| self.closed_lathe(&r, depth + 1));
         }
         while let ExprKind::Pipe(left, right) = &e.kind {
             if call_head(right) == Some("revolve") {
@@ -6800,7 +6791,7 @@ impl Sem {
         let Some(mut path) = args.first().map(|p| (*p).clone()) else { return false };
         for _ in 0..16 {
             let ExprKind::Name(n) = &path.kind else { break };
-            let Some(next) = self.tex_let_expr(n) else { return false };
+            let Some(next) = self.resolve_let_expr(n) else { return false };
             path = next;
         }
         if !full || !matches!(call_head(&path), Some("polyline" | "catmull")) {
@@ -9277,6 +9268,12 @@ impl Sem {
                 }
             }
             self.check_distances(h, head.span, pos, named, &words);
+            for &(name, i) in whole_args(h) {
+                let Some(e) = named_get(named, name).or_else(|| pos.get(i?)) else { continue };
+                if let Some(msg) = self.plain_number(e, 0).and_then(|v| not_whole(h, name, v)) {
+                    self.err_at(e.span, "E-ARG", msg);
+                }
+            }
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
         // the port resolves per copy in the STAMPED shape, so an inline selector
@@ -9995,7 +9992,7 @@ impl Sem {
                 let ts: Vec<Type> = pos.iter().map(|p| self.infer(p)).collect();
                 if let (Some(at), Some(arg)) = (ts.first(), pos.first()) {
                     let let_expr = match &arg.kind {
-                        ExprKind::Name(id) => self.tex_let_expr(id),
+                        ExprKind::Name(id) => self.resolve_let_expr(id),
                         _ => None,
                     };
                     let bad = if curved_path_anchor(let_expr.as_ref().unwrap_or(arg)) {

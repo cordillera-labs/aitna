@@ -2939,6 +2939,10 @@ decide on the exact values of exact operands. With an INEXACT operand they decid
 on the f64 of the lowered operand. A program whose f64 arithmetic decided
 differently changes meaning (ruling Q7): `floor(0.3 / 0.1)` is `3`.
 
+**A constant count is a whole number.** `ring(count: 2.5, …)` is `E-ARG` in the checker, and so is `5 / 2` or a
+`let` of such a number. The rule holds for `count`, `rows`, `cols`, `nx`, `ny`, `nz`, `sides`, `segments`, `cuts` and the
+number of `steps(…)`. A count that reads a param or a function is rounded as above.
+
 **The number of arguments.** `min` and `max` take two or more numbers and fold over all of them
 from the left: `max(a, b, c) = max(max(a, b), c)`. On a tie the first argument is the result.
 `atan2` and `mod` take exactly two, `hash` one or two, `rand` three or four, and every other

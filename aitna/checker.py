@@ -2727,6 +2727,16 @@ class Checker:
             if n is not None:
                 self._lint_plain_angle(f"`{h}`", n)
 
+    def _check_whole_args(self, e: A.Call, h: str):
+        """E-ARG for a constant that is no whole number where a built-in head counts things. A
+        computed count is rounded: a slider would stop the build at most of its values."""
+        for name, i in vocab.WHOLE_ARGS.get(h, ()):
+            n = e.named.get(name) or (e.pos[i] if i is not None and i < len(e.pos) else None)
+            v = self._plain_number(n) if n is not None else None
+            msg = None if v is None else vocab.not_whole(h, name, v)
+            if msg:
+                self.err("E-ARG", msg, n)
+
     def _check_vector_args(self, e: A.Call, h: str):
         """E-SORT for one number where a built-in head reads a vector: `move(1)`."""
         for i, name in vocab.vector_args(h, len(e.pos), e.clause_expr):
@@ -7445,6 +7455,7 @@ class Checker:
             self._check_prim_arg_sorts(e, h)
             self._check_vector_args(e, h)
             self._check_distances(e, h)
+            self._check_whole_args(e, h)
         self._check_of(e, h)
         # The stamping family's `by:` seat selector (§C) takes a BARE port name:
         # the port resolves per copy in the STAMPED shape, so an inline selector

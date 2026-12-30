@@ -454,6 +454,30 @@ def number_for_vector(what=""):
             f"write `(0, 0, 1)`, for example")
 
 
+# The arguments that count things: (name, positional slot). Each evaluator rounds a computed one
+# to a whole number. `signatures.rs::whole_args` holds the same table.
+WHOLE_ARGS = {
+    **{h: (("count", 0),) for h in ("linear", "ring", "radial", "map", "chain")},
+    "scatter": (("count", None),),
+    "grid": (("rows", 0), ("cols", 1)),
+    "panel": (("rows", None), ("cols", None), ("count", None)),
+    "fracture": (("count", None), ("nx", None), ("ny", None), ("nz", None)),
+    "bevel": (("segments", None), ("cuts", None)),
+    "prism": (("sides", 0),), "ngon": (("sides", 0),),
+    "steps": (("", 0),),
+}
+
+
+def not_whole(head, name, v):
+    """The E-ARG text for the constant `v` that is no whole number, in the argument `name` of
+    `head`, or None (AF-447). Rust twin: `signatures.rs::not_whole`."""
+    if abs(v) >= 1e15 or abs(v - round(v)) <= 1e-9 * max(abs(v), 1.0):
+        return None
+    low = math.floor(v)
+    said = f"the `{name}:` of `{head}`" if name else f"`{head}`"
+    return f"{said} takes a whole number, and this is {_short(v)}: write {low} or {low + 1}"
+
+
 def _short(x):
     return f"{x:.4f}".rstrip("0").rstrip(".")
 

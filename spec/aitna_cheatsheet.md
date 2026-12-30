@@ -520,6 +520,8 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 ### Combinators
 
 One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
+A count in the text is a whole number: `ring(count: 2.5, …)` is E-ARG. A computed one, `count: length / pitch`,
+is rounded to the nearest, and a half goes to the even number. Write `floor(…)` or `ceil(…)` to choose.
 A `fn` may call itself only under a count that comes to 0:
 `map(count: min(n, 1)) of { i: index -> tree(n - 1) }`. Definitions nest at most 256 deep.
 
