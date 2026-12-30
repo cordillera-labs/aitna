@@ -76,7 +76,7 @@ function capMaterial(source, uniforms, own) {
     shader.vertexShader = VERTEX(shader.vertexShader);
     let src = put(shader.fragmentShader, "#include <common>", `#include <common>\n${HEAD}
 uniform mat4 cutToP, cutToG; uniform float cutLight;
-vec3 cutP, cutG, cutV;`);
+vec3 cutP, cutG, cutM, cutV;`);
     src = put(src, "#include <normal_fragment_begin>",
       "#include <normal_fragment_begin>\nnormal = cutN; nonPerturbedNormal = cutN;");
     // the relief of a surface is not in the part
@@ -92,7 +92,7 @@ outgoingLight += cutLight * diffuseColor.rgb;
         "textureLod($1, $2, 14.0)")
       // the pattern and the light read the point on the cut
       .split("\n").map((l) => (/^\s*varying/.test(l) ? l : l
-        .replace(/\bvAitnaP\b/g, "cutP").replace(/\bvAitnaG\b/g, "cutG")
+        .replace(/\bvAitnaP\b/g, "cutP").replace(/\bvAitnaG\b/g, "cutG").replace(/\bvAitnaN\b/g, "cutM")
         .replace(/\bvViewPosition\b/g, "cutV"))).join("\n");
     shader.fragmentShader = put(src, "void main() {", `void main() {
   // where the ray leaves the removed region; the fragment is at t = 1
@@ -111,6 +111,8 @@ outgoingLight += cutLight * diffuseColor.rgb;
   vec3 cutN = normalize((viewMatrix * vec4(cutPlane[last].xyz, 0.0)).xyz);
   cutP = (cutToP * vec4(at, 1.0)).xyz;
   cutG = (cutToG * vec4(cutP, 1.0)).xyz;
+  // the normal of the cut face in the texture space: on the border of two cells it says which one shows
+  cutM = normalize(transpose(inverse(mat3(cutToP))) * cutPlane[last].xyz);
   cutV = -(viewMatrix * vec4(at, 1.0)).xyz;`);
   };
   mat.customProgramCacheKey = () => `${source.customProgramCacheKey()}|cut-cap`;
