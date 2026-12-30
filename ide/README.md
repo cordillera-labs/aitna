@@ -416,13 +416,26 @@ present text and what changed, and the agent applies its change again. The rule 
 agent of the browser (WebMCP), and between two agents. `src/agent/revisions.js` holds it. `set_params`
 changes only the values that it names, and its result states the value that it replaced (`was`).
 
-**Agents on branches** (in work, `../agent-plans/2026-12-30-parallel-agents.md`). An agent can also work on a
+**One idea or several.** One request edits the design on screen. A request for several ideas ("show me three ways
+to …") starts one agent for each idea, each on a branch of its own. The agent of the chat decides that with one tool
+(`start_ideas`), and it gives each idea a name and a short text. The numbers **1 2 3 4** beside the send button start
+the ideas with no question to the model. At most four agents work at one time, and the spend limit holds for the
+chat and all of them together.
+
+The chat shows ONE card for the group, with a place for each idea from the first moment: its name, its state in
+words, a stop button, and its picture when it is ready. Each idea shows as soon as it is ready, in its own place. An
+agent that failed or was stopped keeps its place and says why. **Compare** opens all the ideas side by side, also
+while some of them work. **Continue from here** goes to an idea. When the chat is closed, a count over the
+viewport says how many agents work, and a short notice tells of each one that ends. After a reload the card
+shows the ideas that were ready, and an agent that worked is "stopped: the page was loaded again".
+`src/agent/ideas.js` holds the rules, and `src/agent/ideas-card.js` the card.
+
+**Agents on branches** (`../agent-plans/2026-12-30-parallel-agents.md`). Such an agent works on a
 branch of its own: `src/agent/session.js` holds its text, its values, its versions and its cancel, and
 `src/agent/sessions.js` runs several at one time. The design on screen does not change. The tree shows each one
 as a translucent card with its last picture, what it does now, and a stop button. At the end its last good version is a
 checkpoint. `src/agent/pool.js` gives the workers: at most half of the cores, and never more than 3, for the
-agents, the variation sheet and the pictures of the history together. The page has no control yet that starts such an
-agent.
+agents, the variation sheet and the pictures of the history together.
 
 **The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
 goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
