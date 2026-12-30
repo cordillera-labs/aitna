@@ -17,6 +17,15 @@ The full model is `aitna/gallery/strike_craft.aitna`, and it waits for the user'
 For the three sketches the mechanism review still reports `W-CLASH` between each truss and its root mount, and on `heron` between the truss and
 the shoulder. The sketches have no lugs or pins.
 
+## The fold of the wing tip: waits for a pick
+
+`tip_fold.aitna` is the whole ship with both variants. `tip_fold: 0` is the ARCH: the tips lean in and stop 15 cm apart.
+`tip_fold: 1` is the FOLD: the tips turn by 149 degrees and stop 7 cm above a cradle on the hull. `order` is the order on the way
+to flight: 0 the tip first, 1 both together, 2 the tip last. The review is clean for the arch in order 0 and for the fold in
+order 1, at `character` 0.5. In the fold, order 0 is impossible: the two tips swing through each other.
+
+After the pick, the other variant and `order` go away, and the ends of `character` are reviewed.
+
 ## Open before the landing
 
 - The user looks at the model. The goldens, the corpus copy, the baselines and the IDE example come after that,
