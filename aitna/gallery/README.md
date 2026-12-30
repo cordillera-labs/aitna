@@ -49,6 +49,13 @@ geometry's arc-length U.
     travel that the sliders leave free; at 0 only the sliders move it.
   - The mechanism review samples the six sliders, alone and together, and finds no contact.
 
+- **breakable_crate** — a painted oak crate that breaks into pieces for a game engine.
+  - **One `break` for all parts.** The boards, the battens, the rope handles and the nails share one set of cracks,
+    so a piece holds all that was in its place, with one mass.
+  - **`inside: oak`** fills each part, so a broken face shows the rings of the wood and the old faces keep the paint.
+  - The stencil marks are a picture inside the source, painted flat on the front boards.
+  - The film in the showcase is a fall that Godot calculated: `tools/readme/drop/drop.gd`.
+
 ## Working machine
 
 - **portal_harbor_crane** — a level-luffing dockside crane at 1:20 (one unit is 20 m) that

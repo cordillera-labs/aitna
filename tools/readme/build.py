@@ -4,6 +4,7 @@
     cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
     bash tools/blender/install.sh            # only when `blender` is absent
     python3 -m pip install pillow
+    # only for `crate`: Godot 4.5 as the command `godot`, or --godot PATH
     python3 tools/readme/build.py            # or: build.py hero check
 
 The cars are the entries of cars.json: each entry is the `--params` of one car, and
@@ -13,6 +14,7 @@ Work files go to --work (default: build/readme), pictures to docs/images.
 import argparse
 import json
 import re
+import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -77,6 +79,16 @@ GROUPS = {  # one picture of many small models: its columns, its theme, its mode
         "piston_ram", "rail_carriage", "rail_slide", "mechanism_chain")]),
     "glow": (4, "dark", [f"aitna/gallery/{name}.aitna" for name in (
         "riven_monolith", "gyro_gimbal", "neon_lattice_spire", "spectrum_ring")]),
+}
+
+
+# The crate that breaks. Godot calculates the fall from the exported pieces (drop/drop.gd), and the
+# studio draws it. `from` and `to` are steps of the simulation, 60 a second. The film shows 30 a second.
+CRATE = {
+    "source": "aitna/gallery/breakable_crate.aitna", "from": 11, "to": 84, "hold": 1200, "quality": 60,
+    "shot": {"theme": "light", "scale": 2.3, "exposure": -0.7, "samples": 24, "size": [640, 420],
+             "camera": {"at": [3.2, -9.0, 4.0], "look": [-0.15, 0, 0.8], "lens": 60}},
+    "edge": {"samples": 64, "size": [960, 640], "camera": {"at": [-3.4, -9.0, 4.6], "look": [-1.2, -0.95, 0.35], "lens": 175}},
 }
 
 
@@ -196,6 +208,26 @@ def stills(cli, work):
         tile([Image.open(path).convert("RGB") for path in paths], columns, OUT / f"{name}.webp", 90)
 
 
+def crate(cli, work, godot):
+    """The film of the crate that falls and breaks, and a close view of its pieces on the floor."""
+    export(cli, ROOT / CRATE["source"], work / "crate.glb", "--texture-size", "2048")
+    game = work / "drop"
+    shutil.copytree(HERE / "drop", game, dirs_exist_ok=True)
+    shutil.copy(work / "crate.pieces.glb", game / "pieces.glb")
+    for flags in (["--import"], ["-s", "drop.gd"]):
+        subprocess.run([godot, "--headless", "--path", game, *flags], check=True, stdout=subprocess.DEVNULL)
+    steps = range(CRATE["from"], CRATE["to"])
+    job = {**CRATE["shot"], "glb": str(work / "crate.pieces.glb"), "motion": str(game / "motion.json"),
+           "out": str(work / "crate-{}.png")}
+    last = len(json.loads((game / "motion.json").read_text())) - 1
+    film = [{**job, "picks": list(enumerate(steps)), "from": i, "step": 2} for i in range(2)]
+    blender([*film, {**job, **CRATE["edge"], "out": str(work / "crate-edge-{}.png"), "picks": [[0, last]]}], work, "crate")
+    shots = [Image.open(work / f"crate-{i:03d}.png").convert("RGB") for i in range(len(steps))]
+    shots[0].save(OUT / "breakable-crate.webp", save_all=True, append_images=shots[1:], loop=0, method=6,
+                  minimize_size=True, quality=CRATE["quality"], duration=[33] * (len(shots) - 1) + [CRATE["hold"]])
+    Image.open(work / "crate-edge-000.png").convert("RGB").save(OUT / "breakable-crate-edge.webp", quality=88, method=6)
+
+
 def readme_code():
     """The minimal examples: {name: source}, and the engine with the short rod."""
     text = (ROOT / "README.md").read_text()
@@ -292,13 +324,15 @@ def check(cli, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", nargs="*", help="hero, sheet, machines, stills, examples, check, or the name of one machine (default: all)")
+    parser.add_argument("what", nargs="*", help="hero, sheet, machines, stills, crate, examples, check, or the name of one machine (default: all)")
     parser.add_argument("--cli", default=ROOT / "rust/target/release/aitna")
     parser.add_argument("--work", type=Path, default=ROOT / "build/readme")
+    parser.add_argument("--godot", default="godot", help="the command of Godot 4.5, for `crate`")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    steps = {"hero": hero, "sheet": sheet, "machines": machines, "stills": stills, "examples": examples, "check": check}
+    steps = {"hero": hero, "sheet": sheet, "machines": machines, "stills": stills,
+             "crate": lambda cli, work: crate(cli, work, args.godot), "examples": examples, "check": check}
     for name in args.what or steps:
         if name in MACHINES:
             machines(args.cli, args.work, [name])

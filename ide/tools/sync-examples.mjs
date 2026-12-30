@@ -37,6 +37,8 @@ const EXAMPLES = [
     "Three rings swept along exact circles, each with a flow charge racing it."],
   ["aitna/gallery/planetary_gearbox.aitna", "planetary_gearbox.aitna",
     "One page: choose a planet count and a tooth count, and involute gears, bearings and bolts follow."],
+  ["aitna/gallery/breakable_crate.aitna", "breakable_crate.aitna",
+    "A painted crate with oak inside: one line breaks it into pieces that a game engine can drop."],
   ["aitna/gallery/stewart_platform.aitna", "stewart_platform.aitna",
     "A motion platform: six sliders give the pose of the plate, and each of the six legs solves its own two bends and its own stroke."],
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",

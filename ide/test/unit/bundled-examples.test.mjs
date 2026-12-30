@@ -15,6 +15,7 @@ const examples = new Map([
   ["faceted_gem.aitna", "aitna/gallery/faceted_gem.aitna"],
   ["gyro_gimbal.aitna", "aitna/gallery/gyro_gimbal.aitna"],
   ["planetary_gearbox.aitna", "aitna/gallery/planetary_gearbox.aitna"],
+  ["breakable_crate.aitna", "aitna/gallery/breakable_crate.aitna"],
   ["stewart_platform.aitna", "aitna/gallery/stewart_platform.aitna"],
   ["hexapod.aitna", "aitna/eval/programs/hexapod.aitna"],
   ["octopod_strider.aitna", "aitna/eval/programs/octopod_strider.aitna"],
