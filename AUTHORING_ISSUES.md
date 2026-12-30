@@ -6723,6 +6723,35 @@ one-sided flat".
 `tools/docs/check.py` runs each program and each wrong line of `docs/language/` in both kernels. These are the
 differences between the cheatsheet and the kernels, and the compositions that do not build.
 
+## AF-364 — `animate` of a param is lost in a copy of the shape, with no message
+
+**Kind:** a motion that is absent, with no message · found in the dish of `strike_craft` (2026-12-30)
+
+```
+fan = shape {
+  param spin: angle in 0..tau = 0
+  part hub = cyl(0.1, 0.1)
+  part blade = box((0.2, -0.05, 0), (0.6, 0.05, 0.05))
+  joint turn = hinge blade to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = spin
+  animate spin loop period: 4
+}
+top = shape {
+  part f = fan()
+}
+```
+
+`aitna check` says `OK — no diagnostics`. `aitna export glb` writes 96 keys in 4 s for `fan` alone, and no animation for
+`top`. An `attach` of the shape gives the same result. AF-416 repaired the `animate` line of a JOINT in a copy. Here the line names the
+PARAM that drives the joint.
+
+The cheatsheet says that the `animate` of a sub-shape "on a joint" rides its instances. It does not say that the
+`animate` of a param does not.
+
+**What the strike craft does.** Its dish has a DOF of its own, `-> a: angle in 0..tau rest: 0`, and `animate scan` names the joint.
+
+**Proposed fix.** Let the line of a param ride each copy that does not set the param. If that is not wanted, the checker says that the
+line has no effect in a copy.
+
 ## AF-380 — `map` over the pieces of a `fracture` passes both checkers and does not build
 
 **Kind:** the checkers accept what the kernel refuses · found with the page "An inlay that breaks" (2026-12-30)

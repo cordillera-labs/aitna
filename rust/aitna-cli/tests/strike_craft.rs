@@ -155,6 +155,33 @@ fn a_fresh_ship_holds_no_picture_and_a_rusted_one_stays_in_the_budget() {
     assert!(size <= 16_000_000, "{size} bytes of file");
 }
 
+/// The clip turns the turret, lifts its gun and spins the dish. A `spin` in a picked mast has
+/// its own `animate` line, and AF-364 shows how such a line can go with no message.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
+fn the_clip_moves_each_turret_and_the_dish() {
+    for turret in ["twin_cannon", "railgun", "missile_box"] {
+        let bytes = export_bytes(
+            &format!("search_{turret}"),
+            &format!(r#"{{"mast": "mast_dish", "turret": "{turret}"}}"#),
+        );
+        let (gltf, _) = split(&bytes);
+        let moved: Vec<&str> = gltf["animations"][0]["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                gltf["nodes"][c["target"]["node"].as_u64().unwrap() as usize]["name"]
+                    .as_str()
+                    .unwrap()
+            })
+            .collect();
+        for joint in [format!("{turret}::turn"), format!("{turret}::raise"), "mast_dish::scan".into()] {
+            assert!(moved.contains(&joint.as_str()), "{turret}: `{joint}` is not in {moved:?}");
+        }
+    }
+}
+
 /// The place of each node, and the bytes of each track of the clip, by the name of the node.
 fn motion(seed: u32) -> (Vec<String>, Vec<(String, Vec<u8>)>) {
     let bytes = export_bytes(&format!("seed{seed}"), &format!(r#"{{"seed": {seed}}}"#));
