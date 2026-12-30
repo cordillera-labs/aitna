@@ -750,6 +750,7 @@ pub fn review_options(
             resolver: &resolver,
             tier: t,
             opts: Default::default(),
+            shapes: &Default::default(),
         };
         let base = match target.build() {
             Ok(a) => a,
