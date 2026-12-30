@@ -6744,7 +6744,10 @@ standalone one-sided flat — it is invisible from behind". The cheatsheet calls
 
 **Kind:** the kernel refuses a legal program · Rust · found with the page "An inlay that breaks" (2026-12-30)
 
-**STATUS — OPEN, the cause is confirmed.** The program of the page, with its `pattern_no` from 0 to 50:
+**STATUS — FIXED 2026-12-30.** One calculation of a cut point serves both faces, and a cell that the kernel still
+refuses is the hull of its corners (RESEARCH, "A `fracture` lost its part"). 0 of 7,500 settings fail in
+`rust/aitna-core/tests/fracture_sweep.rs`, and 0 of the settings of the page below. Before the repair, the program of
+the page, with its `pattern_no` from 0 to 50:
 
 | pieces | the part is lost |
 |---|---|
