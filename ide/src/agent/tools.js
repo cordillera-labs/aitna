@@ -9,25 +9,30 @@
  *
  * The host contract (implemented in `main.js`):
  *
- *   getSource()                  -> { path, source }
- *   setSource(text)              -> { ok, diagnostics }        (applies + checks)
+ *   getSource()                  -> { path, source, revision }
+ *   setSource(text, revision)    -> { ok, diagnostics, revision }  (applies + checks)
  *   check()                      -> { parsed, diagnostics }
- *   editSource(op, args)         -> { ok, source?, error?, … } (checker-gated)
+ *   editSource(op, args, revision) -> { ok, revision, error?, … }  (checker-gated)
  *   realizeSummary()             -> { parts:[{name,aabb}], advisories, not_run, … }
  *   outline()                    -> the parse-only structure tree
  *   probe(line, col)             -> the literal's meaning, or null
- *   applyRewrite(op, args)       -> { ok, error? }
+ *   applyRewrite(op, args, revision) -> { ok, revision, error? }
  *   poseState()                  -> { channels, joints, dofs }
  *   setPose({channel,phase,joint,value}) -> { ok, error? }
  *   screenshot()                 -> { mediaType, base64 }
  *   setParams(values)            -> { ok, params, error? }     (preview values)
  *   sampleSheet({count,seed,mode,pin}) -> { ok, rows, image, … }
  *
+ * The three calls that write the text take the revision that the change starts from
+ * (`revisions.js`). When the text is another one now, they write nothing and answer
+ * `{ ok: false, conflict: { path, revision, source, before } }`.
+ *
  * Every handler answers `{ ok: true, … }` or `{ ok: false, error }`. A tool
  * NEVER throws across the loop boundary: a refusal is a result the model reads
  * and acts on, which is the whole grading signal the plan asks for.
  */
 
+import { lineDiff } from "../history/changes.js";
 import { SHEET_MODES } from "../sheet/sampler.js";
 
 /** The 18 span-exact direct-modelling rewrites (`aitna_core::rewrite`). */
@@ -47,6 +52,11 @@ export const EDIT_OPS = ["add_finish", "replace", "name_operand", "name_surface"
 const OBJ = (properties, required = []) =>
   ({ type: "object", properties, required, additionalProperties: false });
 
+const REVISION = { type: "string", description:
+  "The `revision` of the text that this change starts from: from your last `get_source`, or from "
+  + "the result of your last edit. The user can edit at the same time. If the text changed since, "
+  + "nothing is written, and the result holds the present text to apply your change to." };
+
 /**
  * The tool list as the MODEL sees it. Anthropic's `tools` shape; `toOpenAiTools`
  * converts it for the chat-completions wire.
@@ -62,7 +72,8 @@ export const TOOL_SPECS = [
       "Read the Aitna source of the design that is open in the editor. Call this "
       + "first, before any edit, so you work from the real buffer and not from memory. "
       + "The default numbered form prefixes every line with its 1-based number, which "
-      + "is what `edit_source` (replace/delete) and `probe` need.",
+      + "is what `edit_source` (replace/delete) and `probe` need. The result has the "
+      + "`revision` of the text, which every edit tool needs.",
     input_schema: OBJ({
       numbered: { type: "boolean", description: "Prefix each line with its number. Default true." },
     }),
@@ -76,7 +87,8 @@ export const TOOL_SPECS = [
       + "carries the diagnostics of the source you just wrote.",
     input_schema: OBJ({
       source: { type: "string", description: "The complete new source text." },
-    }, ["source"]),
+      revision: REVISION,
+    }, ["source", "revision"]),
   },
   {
     name: "edit_source",
@@ -91,7 +103,8 @@ export const TOOL_SPECS = [
     input_schema: OBJ({
       op: { type: "string", enum: EDIT_OPS, description: "Which structured edit to apply." },
       args: { type: "object", description: "The op's arguments, as described above." },
-    }, ["op", "args"]),
+      revision: REVISION,
+    }, ["op", "args", "revision"]),
   },
   {
     name: "check",
@@ -150,7 +163,8 @@ export const TOOL_SPECS = [
     input_schema: OBJ({
       op: { type: "string", enum: REWRITE_OPS, description: "The rewrite op name." },
       args: { type: "object", description: "The rewrite request body." },
-    }, ["op", "args"]),
+      revision: REVISION,
+    }, ["op", "args", "revision"]),
   },
   {
     name: "pose_state",
@@ -187,11 +201,14 @@ export const TOOL_SPECS = [
       "Set PREVIEW values of the design's parameters, as the sliders in the Variants "
       + "tab do, and rebuild the model. It never edits the source: to change a default, "
       + "edit the source. All the values apply, or none: a value outside its declared "
-      + "domain, or a parameter that the user locked, is refused. Use it to look at one "
+      + "domain, or a parameter that the user locked, is refused. A parameter that picks a "
+      + "material, a colour, a solid or a shape takes the NAME of one of its options. The answer "
+      + "lists every parameter with its value, its default and, for a pick, its `options`; an "
+      + "empty `values` changes nothing and gives that list. Use it to look at one "
       + "variant with `screenshot` or to measure it with `realize`.",
     input_schema: OBJ({
-      values: { type: "object", description: "Parameter names and their numbers.",
-        additionalProperties: { type: "number" } },
+      values: { type: "object", description: "Parameter names, each with its number or the name of its option.",
+        additionalProperties: { type: ["number", "string"] } },
     }, ["values"]),
   },
   {
@@ -204,13 +221,16 @@ export const TOOL_SPECS = [
       + "present a design. It does not change the source or the model. A sheet is a "
       + "sample: it can find a bad region and it cannot prove that none exists.",
     input_schema: OBJ({
-      count: { type: "integer", description: "Number of cells, 1 to 16. Default 9." },
+      count: { type: "integer", description: "Number of cells, 1 to 16. Default 9. "
+        + "`options` does not read it." },
       seed: { type: "integer", description: "The same seed gives the same values. Default 1." },
       mode: { type: "string", enum: SHEET_MODES,
-        description: "`random` (default): every free parameter takes a random value. "
-          + "`extremes`: one parameter at a time, at each end of its domain. "
+        description: "`options` (default when a parameter picks a named thing): each option "
+          + "of each such parameter once, one parameter at a time. "
+          + "`random` (default otherwise): every free number takes a random value. "
+          + "`extremes`: one number at a time, at each end of its domain. "
           + "`near`: small changes around the values of the live model." },
-      pin: { type: "object", additionalProperties: { type: "number" },
+      pin: { type: "object", additionalProperties: { type: ["number", "string"] },
         description: "Parameters that keep a given value in every cell. A parameter that "
           + "the user locked is always held." },
     }),
@@ -342,15 +362,31 @@ export function summarizeArgs(name, input) {
 
 const fail = (error) => ({ ok: false, error: String(error) });
 
+const MARK = { " ": "  ", "-": "- ", "+": "+ " };
+/** The answer when another hand changed the text: the text now, and what changed. */
+function refuseStale({ path, revision, source, before }) {
+  const changes = before === undefined ? undefined : clampText(lineDiff(before, source, 1)
+    .map((row) => (row.op === "…" ? `… ${row.count} lines` : `${MARK[row.op]}${row.text}`)).join("\n"), 6000);
+  return {
+    ...fail(before === undefined
+      ? "nothing was written: `revision` is not the revision of a text that you read here. "
+        + "Apply your change to `source` below, and send it with the new `revision`."
+      : "nothing was written: the user or another agent changed the text after you read it. Keep the "
+        + "edits in `changes`. Apply your change to `source` below, and send it with the new `revision`."),
+    path, revision, ...(changes === undefined ? {} : { changes }), source: clampText(numberLines(source)),
+  };
+}
+const refusal = (reply, otherwise) => (reply?.conflict ? refuseStale(reply.conflict) : fail(reply?.error || otherwise));
+
 /**
  * name -> (host, input) -> result. One entry per `TOOL_SPECS` row; the table is
  * exported so a test can assert the two stay in step.
  */
 export const TOOL_HANDLERS = {
   async get_source(host, input) {
-    const { path, source } = await host.getSource();
+    const { path, source, revision } = await host.getSource();
     return {
-      ok: true, path,
+      ok: true, path, revision,
       lines: String(source ?? "").split("\n").length,
       source: clampText(input?.numbered === false ? source : numberLines(source)),
     };
@@ -358,20 +394,21 @@ export const TOOL_HANDLERS = {
 
   async set_source(host, input) {
     if (typeof input?.source !== "string") return fail("source must be a string");
-    const reply = await host.setSource(input.source);
-    if (!reply?.ok) return fail(reply?.error || "the editor refused the new source");
+    const reply = await host.setSource(input.source, input.revision);
+    if (!reply?.ok) return refusal(reply, "the editor refused the new source");
     // Part B's grading rule: an edit tool ALWAYS answers with the checker's verdict.
-    return { ok: true, ...compactDiagnostics(reply.diagnostics, reply.parsed !== false) };
+    return { ok: true, revision: reply.revision, ...compactDiagnostics(reply.diagnostics, reply.parsed !== false) };
   },
 
   async edit_source(host, input) {
     if (!EDIT_OPS.includes(input?.op)) return fail(`unknown edit op ${input?.op}`);
-    const reply = await host.editSource(input.op, input.args || {});
-    if (!reply?.ok) return fail(reply?.error || "the checker refused this edit");
+    const reply = await host.editSource(input.op, input.args || {}, input.revision);
+    if (!reply?.ok) return refusal(reply, "the checker refused this edit");
     const after = await host.check();
     return {
       ok: true,
       applied: input.op,
+      revision: reply.revision,
       ...compactDiagnostics(after?.diagnostics, after?.parsed !== false),
     };
   },
@@ -407,12 +444,13 @@ export const TOOL_HANDLERS = {
 
   async apply_rewrite(host, input) {
     if (!REWRITE_OPS.includes(input?.op)) return fail(`unknown rewrite op ${input?.op}`);
-    const reply = await host.applyRewrite(input.op, input.args || {});
-    if (!reply?.ok) return fail(reply?.error || "the rewrite was refused");
+    const reply = await host.applyRewrite(input.op, input.args || {}, input.revision);
+    if (!reply?.ok) return refusal(reply, "the rewrite was refused");
     const after = await host.check();
     return {
       ok: true,
       applied: input.op,
+      revision: reply.revision,
       ...compactDiagnostics(after?.diagnostics, after?.parsed !== false),
     };
   },

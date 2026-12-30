@@ -1,0 +1,47 @@
+/* The tiles of a param that picks a named thing (`control.js`). */
+.pick-options { display: grid; gap: 7px; }
+.pick-options[data-look="colour"] { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); }
+.pick-options[data-look="picture"] { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+.pick-option {
+  display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden;
+  color: var(--dim); background: var(--panel); border: 1px solid var(--edge); border-radius: 4px;
+}
+.pick-square {
+  position: relative; display: block; width: 100%; height: 34px;
+  background: #212b3a center / cover no-repeat;
+}
+/* The ball of a material with a pattern: near enough that the material fills the square. */
+.pick-options[data-look="colour"] .pick-square { background-size: 190%; }
+.pick-options[data-look="picture"] .pick-square { height: auto; aspect-ratio: 4 / 3; }
+.pick-name {
+  display: flex; flex: 1 1 auto; align-items: center; justify-content: center; width: 100%;
+  padding: 5px 4px; border-top: 1px solid var(--edge);
+  font: 11px/1.3 var(--ui); overflow-wrap: anywhere; text-align: center;
+}
+.pick-option:not(:disabled):hover { border-color: var(--accent); color: var(--text); }
+.pick-option[aria-checked="true"] {
+  color: var(--text); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent);
+}
+.pick-option[aria-checked="true"] .pick-name { background: color-mix(in srgb, var(--accent) 13%, var(--panel)); }
+#variants-view .pick-option:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.pick-option:disabled { opacity: .55; cursor: not-allowed; }
+.pick-option[data-state="failed"] .pick-square {
+  background: repeating-linear-gradient(135deg, #131924 0 7px, #171e2a 7px 14px);
+}
+.pick-option[data-state="failed"] .pick-square::after {
+  content: "!"; position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--warn); font: 700 15px var(--mono);
+}
+
+/* It lies over the page, because its height changes with the count of its lines. */
+#pick-notice {
+  position: fixed; z-index: 45; top: 48px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: flex-start; gap: 14px; width: max-content; max-width: min(640px, calc(100vw - 24px));
+  padding: 9px 12px; font-size: 12px; color: var(--text); border: 1px solid var(--warn); border-radius: 5px;
+  background: color-mix(in srgb, var(--warn) 12%, var(--panel)); box-shadow: 0 6px 24px #0009;
+}
+#pick-notice[hidden] { display: none; }
+#pick-notice div { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#pick-notice p { margin: 2px 0; }
+#pick-notice button { flex: 0 0 auto; padding: 2px 10px; font-size: 12px; }
+@media (max-width: 700px) { #pick-notice { top: 90px; } }

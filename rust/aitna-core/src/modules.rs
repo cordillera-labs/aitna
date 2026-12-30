@@ -99,6 +99,9 @@ pub struct Resolver {
     pub overlays: HashMap<PathBuf, String>,
     /// What `import std "…"` reads. A module of it is inside each root.
     pub library: Library,
+    /// Modules that [`load`] gives as they are, by absolute path: the elaborated modules of
+    /// a program with picks ([`crate::picks`]), which hold the variants of that program.
+    pub prepared: HashMap<PathBuf, Rc<Module>>,
 }
 
 impl Resolver {
@@ -137,6 +140,14 @@ pub struct Module {
     pub src: String,
     /// `alias → child module` for this file's own imports (already resolved).
     pub imports: BTreeMap<String, Rc<Module>>,
+    /// The picks of the file, when [`crate::picks`] elaborated it.
+    pub picks: Option<crate::picks::FilePicks>,
+}
+
+impl std::fmt::Debug for Module {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Module({})", self.path.display())
+    }
 }
 
 /// The local name an import binds under: an explicit `as x`, else the path stem
@@ -285,7 +296,7 @@ pub fn load(
             msg: format!("import cycle: {chain}"),
         });
     }
-    if let Some(m) = cache.get(path) {
+    if let Some(m) = cfg.prepared.get(path).or_else(|| cache.get(path)) {
         return Ok(m.clone());
     }
     // An overlay (in-memory source) is consulted before the filesystem, so an
@@ -334,6 +345,7 @@ pub fn load(
         nodes,
         src,
         imports,
+        picks: None,
     });
     cache.insert(path.to_path_buf(), module.clone());
     Ok(module)
