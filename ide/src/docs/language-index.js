@@ -115,6 +115,12 @@ export const LANGUAGE_PAGES = [
   "also": "lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule"
  },
  {
+  "name": "errors/ignore",
+  "title": "Hide a message",
+  "summary": "A comment that hides one message of the tools on one line, when the design is right as it is.",
+  "also": "suppress warning, noqa, eslint-disable, pragma, false positive, disable lint, silence, aitna-ignore"
+ },
+ {
   "name": "errors/materials",
   "title": "Errors: materials and pictures",
   "summary": "A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.",

@@ -31,7 +31,17 @@
           "rail",
           "brackets",
           0.00645165
-        ],
+        ]
+      ],
+      "parts": [
+        "brackets",
+        "rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "rail",
           "hooks",
@@ -39,7 +49,6 @@
         ]
       ],
       "parts": [
-        "brackets",
         "hooks",
         "rail"
       ],

@@ -86,7 +86,17 @@
           "band__0__stud",
           "v0",
           0.024999976437528867
-        ],
+        ]
+      ],
+      "parts": [
+        "band__0__stud",
+        "v0"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "band__3__stud",
           "s_end",
@@ -94,10 +104,8 @@
         ]
       ],
       "parts": [
-        "band__0__stud",
         "band__3__stud",
-        "s_end",
-        "v0"
+        "s_end"
       ],
       "suppressed": false
     }
