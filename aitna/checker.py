@@ -2005,13 +2005,54 @@ class Checker:
         groups: dict = {}
         for st in sd.body:
             if isinstance(st, A.FinishStmt):
-                groups.setdefault(self._exact_sig(st.target), []).append(st)
+                for t, _m in self._finish_entries(st):
+                    groups.setdefault(self._exact_sig(t), []).append((t, st))
         for sts in groups.values():
-            for dead in sts[:-1]:                     # all but the last are overridden
+            for t, dead in sts[:-1]:                  # all but the last are overridden
                 self.err("N-FINISH-OVERRIDE",
-                         f"`finish {self._render(dead.target)}` is overridden by a later "
+                         f"`finish {self._render(t)}` is overridden by a later "
                          f"finish on the same target — this one has no effect. Did you mean "
                          f"to target two different regions, or to drop one?", dead)
+
+    def _finish_entries(self, st: A.FinishStmt):
+        """`refgraph.finish_entries` of `st` in this shape."""
+        return refgraph.finish_entries(st.target, st.material, refgraph.finish_lets(self._sd))
+
+    def _list_host(self, target):
+        """The head of a selector that reads a LIST of parts, `planar(…) on [a, b]` or
+        `faces([a, b])`, else None: a selector reads one part (`sem.rs::list_host`)."""
+        lets = refgraph.finish_lets(self._sd)
+        e = refgraph.follow(target, lets)
+        host = None
+        if isinstance(e, A.Pipe) and isinstance(e.right, A.Call):
+            e, host = e.right, e.left
+        if not isinstance(e, A.Call):
+            return None
+        host = e.clause_expr.get("on", host or (e.pos[0] if e.head == "faces" and e.pos else None))
+        return e.head if isinstance(refgraph.follow(host, lets), A.ListLit) else None
+
+    def _finish_lets(self) -> dict:
+        return {s.name: s.expr for s in self._sd.body if isinstance(s, A.LetStmt)}
+
+    def _paints_nothing(self, target):
+        """The `let` name of a solid that no part holds: a `finish` on it has no face to
+        paint. A selector, a mark and a name of a part are no such name.
+        Rust twin: `sem.rs::paints_nothing`."""
+        lets = self._finish_lets()
+        if not isinstance(target, A.Name) or target.id not in lets:
+            return None
+        name = refgraph.last_name(target.id, lets)
+        expr = lets.get(name)
+        if isinstance(expr, A.Pipe):               # `peg |> faces(…)`
+            expr = expr.right
+        if not isinstance(expr, (A.Call, A.Bin)) or isinstance(expr, A.Call) and (
+                "on" in expr.clause_expr or "from" in expr.clause_expr
+                or vocab.surface_selector(expr.head) or expr.head in ("faces", "cap", "caps")):
+            return None
+        parts = {s.name for s in self._sd.body if isinstance(s, A.PartStmt)}
+        reach = refgraph.ref_closure(self._sd, lets[name], refgraph.defmap(self._sd),
+                                     refgraph.fnmap(self._sd))
+        return None if reach & parts else name
 
     _COUNT_HEADS = {"ring", "radial", "linear", "map"}
 
@@ -4593,6 +4634,12 @@ class Checker:
     def check_joint(self, st: A.JointStmt):
         if st.of is not None:
             self.infer(st.of)
+        if isinstance(st.of, A.ListLit):
+            self.err("E-REL-SUBJECT",
+                     f"joint '{st.name}': a joint moves ONE part or instance, not a list. Make "
+                     f"one `shape` of the parts, or write one joint for each and drive them "
+                     f"with one `param`", st)
+            return
         # joint-as-mount (`by:` slot): seats the subject exactly like attach
         # (same mate), then adds the DOF about the port normal (plan §6.2/D8).
         if st.by is not None:
@@ -6633,12 +6680,35 @@ class Checker:
                      "finish needs a material — add `with:<material>`: "
                      "`finish <region> with:<material>` (§3.5)", st)
             return
-        if not (isinstance(st.target, A.Name) and st.target.id == "all"):
-            tt = self.infer(st.target)
-            if tt.sort not in (SOLID, SURFACE, GROUP, "Any", EMPTY):
-                self.err("E-SORT", f"finish target must be a part or surface region "
+        # `finish [a, b] with: m` finishes each entry, and a `with:` list cycles over them
+        entries = self._finish_entries(st)
+        many = not (len(entries) == 1 and entries[0][0] is st.target)
+        if many and not entries:
+            self.err("E-ARG", "the list of a `finish` names no part — write the parts or the "
+                     "faces: `finish [lid, base] with: m`", st.target)
+        for i, (t, _m) in enumerate(entries):
+            if isinstance(t, A.Name) and t.id == "all":
+                continue
+            tt = self.infer(t)
+            where = f"entry {i + 1} of the `finish` list" if many else "finish target"
+            nested = refgraph.finish_entries(t, None, refgraph.finish_lets(self._sd))
+            head = self._list_host(t)
+            if many and not (len(nested) == 1 and nested[0][0] is t):
+                self.err("E-SORT", f"{where} is a list — name each part once, in one list", t)
+            elif head is not None:
+                self.err("E-SORT", f"{where}: `{head}` reads the faces of ONE part, and it has a "
+                         f"list. Write one selector for each part: `finish [(… on a), (… on b)] "
+                         f"with: m`", t)
+            elif tt.sort not in (SOLID, SURFACE, GROUP, "Any", EMPTY):
+                self.err("E-SORT", f"{where} must be a part or surface region "
                          f"(Solid/Surface), got {tt.sort} — you can't finish a "
-                         f"{tt.sort.lower()}", st.target)
+                         f"{tt.sort.lower()}", t)
+            else:
+                name = self._paints_nothing(t)
+                if name is not None:
+                    self.err("E-SORT", f"{where}: `{name}` is a `let` and not a part, so the "
+                             f"finish has nothing to paint. Finish the part that holds it, or "
+                             f"`(faces from {name})`", t)
         # `with:` takes a Material/Texture, OR a LIST of them (sugar: a bare texture
         # finishes as a plain material with it as base_colour). A list CYCLES per element
         # over an array part (`finish buttons with:[steel, brass]`).
@@ -6648,7 +6718,14 @@ class Checker:
                 if mt.sort not in (MATERIAL, TEXTURE, "Any"):
                     self.err("E-SORT", f"each entry of a `finish with:[…]` list must be a "
                              f"Material or Texture, got {mt.sort}", m)
-            self._finish_count_notice(st)
+            if many and entries and len(st.material.items) > len(entries):
+                n = len(st.material.items)
+                self.err("N-MATERIAL-COUNT",
+                         f"`finish […] with:[…]` lists {n} materials for {len(entries)} "
+                         f"entries — the last {n - len(entries)} are unused. Did the list of "
+                         f"parts shrink, or the list of materials grow?", st)
+            elif not many:
+                self._finish_count_notice(st)
         else:
             mt = self.infer(st.material)
             if mt.sort not in (MATERIAL, TEXTURE, "Any"):
@@ -6658,8 +6735,9 @@ class Checker:
         if st.uv and st.uv not in UV_MODES:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
-        self._check_pitch_mapping(st)
-        self._check_frame_mapping(st)
+        ones = [replace(st, target=t, material=m) for t, m in entries]
+        any(self._check_pitch_mapping(one) for one in ones)      # one message for the list
+        any(self._check_frame_mapping(one) for one in ones)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
         # static error: a RAISED mark (some emboss/engrave targets it) paints its
         # relief faces through boolean provenance; an UN-RAISED mark paints a flush
@@ -6690,6 +6768,7 @@ class Checker:
                      f"`uv:chart` on a {head} surface has no metric scale (its chart "
                      f"units are angles). Use `scale:` on that texture, or a metric "
                      f"mapping such as `uv:box`", st)
+            return True
 
     def _check_frame_mapping(self, st: A.FinishStmt):
         """A leaf with `frame:` or `stretch:` is a field in space. `uv:chart` and a flush
@@ -6709,7 +6788,7 @@ class Checker:
                 self.err("E-ARG",
                          f"the `{key}:` texture at line {leaf.line} is a field in space, but "
                          f"{where} reads a pattern along the surface. Remove `{key}:`{fix}", st)
-                return
+                return True
 
     def _chart_head(self, e, depth: int):
         if depth > 16:

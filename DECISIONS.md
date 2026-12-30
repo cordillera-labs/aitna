@@ -6128,6 +6128,22 @@ version without the jump, option C."
 
 Evidence: `agent-plans/2026-12-29-soft-form-one-field.md`.
 
+## A `finish` takes a list of parts, and a list of materials cycles over it (2026-12-30)
+
+`finish [a, b, c] with: m` painted `a` only, in both kernels, and no checker spoke (AF-396). The user
+ruled it (relayed by the coordinating session): "finishing every part [in a] list should work", with a
+cycle of materials that wraps, "if you had 6 parts and 3 materials … ABC material, ABC material".
+
+- **A list always counts its entries.** An array in the list is one entry, and `finish [bank] with: [a, b]`
+  gives `a` to the whole bank. The form with no brackets keeps its meaning. One rule for each length of
+  list is less surprising than a special case for a list of one.
+- **A part that comes two times takes the last material**, as two `finish` lines do, and
+  `N-FINISH-OVERRIDE` names it. An error would make the two spellings differ.
+- **An entry that finishes nothing is an error that names it.** So is a `finish` on a `let` solid that is
+  no part, which was silent before for one target too.
+- **The wire does not change.** Each entry is a finish of its own, with one material.
+- **A joint moves one part.** `hinge [a, b]` moved nothing and said nothing; it is `E-REL-SUBJECT`.
+
 ## `uv:chart` on a loft, a sweep or a revolve is a tile in metres (RATIFIED by Alex 2026-12-29)
 
 A procedural pattern on a long surface was one atlas of at most 1024 texels, so a grain of 10 cm on
