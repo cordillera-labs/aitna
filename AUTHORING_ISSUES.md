@@ -6770,13 +6770,12 @@ EXTENT is exact; its interior sampler still walks the polyline").
 
 **Kind:** approximate motion, silent · IDE · found with AF-305 (2026-12-30)
 
-**STATUS — OPEN.** A joint whose DOF is an expression (`-> a = 0.8 * sin(q * tau)`) needs a compile for each
+**STATUS — FIXED 2026-12-30** by the live view that evaluates each joint at the time of the frame (`anim.rs::Curves`, `slider-link.mjs::followed`): a DOF is
+a function of the clocks, and the table proves the function. A joint with no function, such as a DOF with a `hash` of a clock, keeps its
+table of 24 samples. The text below is the report. A joint whose DOF is an expression (`-> a = 0.8 * sin(q * tau)`) needs a compile for each
 value, so the live view gets a table of 24 samples (`session_tracks`) and draws straight lines between them. For a sine that is
 an error of up to 0.86 % of the amplitude (computed from the step of 15°, not measured). The ruling of AF-305 permits an
 approximation only as a setting of the export.
-
-**Proposed fix.** Evaluate the expression of the DOF alone, without a compile. Where that is not possible, add
-samples until the middle of each interval is within a stated error.
 
 ---
 
