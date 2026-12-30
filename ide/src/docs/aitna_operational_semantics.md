@@ -1233,6 +1233,19 @@ entry `i mod len`. `finish (planar(normal: (0,0,1)) on tiles) with: [a, b]` pain
 copy. With a list, `planar` names the outermost face along the normal of EACH part of each copy
 (`select::each_copy`). On a part that is no array, a list paints its first entry.
 
+**A list as the TARGET** is one finish for each entry, in the order of the list:
+`finish [t₀ … tₙ₋₁] with: m` ≡ `finish tᵢ with: m` for each `i`, and
+`finish [t₀ … tₙ₋₁] with: [m₀ … mₖ₋₁]` ≡ `finish tᵢ with: m_(i mod k)`. So six parts with three materials
+take A B C A B C. The list of materials counts the ENTRIES: an entry that is an array takes ONE
+material on all its copies, also when it is the only entry (`finish [bank] with: [a, b]` paints the
+whole `bank` with `a`, and `finish bank with: [a, b]` cycles over its copies). An entry is a part, a
+face, `bank.cap`, an instance or `all`. The name of a `let` or a `surface` that holds a list is that
+list. A part that comes two times takes the LAST material, as two `finish` lines do
+(`N-FINISH-OVERRIDE`). More materials than entries is `N-MATERIAL-COUNT`. Each of these is an error,
+because it finishes nothing: an empty list (`E-ARG`), a list inside the list, a `let` solid that is no
+part, and a selector that reads a list (`planar(…) on [a, b]`) (`E-SORT`).
+(`refgraph.finish_entries`, `sem::finish_entries`.)
+
 **Channel-valued textures** (step 4a) ride this substrate: `roughness`/`metallic` accept a
 grayscale Texture (luminance drives the scalar over the chart — a worn/patchy PBR surface),
 with an optional `range:(lo,hi)` remapping the pattern's [0,1] output; `normal:<tex>` is a
@@ -3003,7 +3016,8 @@ I-UNIFORM    a `map` whose closure ignores its index — use a Uniform combinato
 I-DOUBLE-SIDED  a standalone one-sided flat — maybe `double_sided` (back-cull)
 I-SWEEP      a chain of segments that is a `sweep` along a path   [post-realize]
 I-HULL       a group only used as one blob that is a `hull`        [post-realize]
-N-MATERIAL-COUNT  a `finish` material list longer than its array — trailing entries unused
+N-MATERIAL-COUNT  a `finish` material list longer than its array, or than its list of parts —
+             trailing entries unused
 N-FINISH-OVERRIDE two `finish` statements on the identical target — the later silently wins
 N-SINGLETON-ARRAY a replication combinator with a literal `count:1` — an array of one
 S-BEVEL      a hard-cornered solid with no chamfer — `|> bevel` (opt-in style)

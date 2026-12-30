@@ -108,6 +108,32 @@ def letmap(sd: A.ShapeDef) -> dict:
     return {s.name: s.expr for s in sd.body if isinstance(s, A.LetStmt)}
 
 
+def finish_lets(sd) -> dict:
+    """name → expression of each `let` and `surface` of a shape: the names that can stand for
+    the target of a `finish` (`sem.rs::finish_lets`)."""
+    return {s.name: s.expr for s in sd.body if isinstance(s, (A.LetStmt, A.SurfaceStmt))}
+
+
+def finish_entries(target, material, lets):
+    """`[(target, material)]`, one pair for each entry of a `finish`.
+
+    `finish [a, b, c] with: m` finishes each entry with `m`, and `with: [p, q]` gives entry
+    `i` the material `i mod 2`. So one material of the list belongs to one entry, also when
+    the entry is an array. A target that is no list is one pair, and its `with:` list stays
+    whole: it cycles over the copies of an array. `lets` maps a name to its expression: the
+    target can be the name of a list. None when the target is an empty list.
+    Rust twin: `sem.rs::finish_entries`."""
+    items = target
+    for _ in range(64):
+        if not (isinstance(items, A.Name) and items.id in lets):
+            break
+        items = lets[items.id]
+    if not isinstance(items, A.ListLit):
+        return [(target, material)]
+    mats = material.items if isinstance(material, A.ListLit) and material.items else [material]
+    return [(t, mats[i % len(mats)]) for i, t in enumerate(items.items)]
+
+
 def last_name(name: str, dm: dict) -> str:
     """The last name of the chain `let a = b`, `let b = …` from `name`: two names
     of one value have the same last name. `dm` maps a name to its expression."""
