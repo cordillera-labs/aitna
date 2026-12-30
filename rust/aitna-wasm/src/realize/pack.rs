@@ -198,27 +198,7 @@ fn surface_uv(
         // (`texbake::decal_stack_frame`, shared with the composite bake in
         // `gltf_material`, so a texel and the vertex sampling it always agree on
         // where it is).
-        let decals = pm.map(|pm| &pm.slots[si].decal).filter(|d| !d.is_empty());
-        let layers: Vec<texbake::DecalLayer> = decals
-            .map(|ds| {
-                ds.iter()
-                    .map(|d| {
-                        let (o, tu, tv) = d.frame();
-                        texbake::DecalLayer {
-                            is_disc: d.kind == "disc",
-                            hw: d.hw,
-                            hh: d.hh,
-                            o,
-                            tu,
-                            tv,
-                            color: d.color,
-                            pattern: None,
-                            image: None,
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let layers = pm.map_or_else(Vec::new, |pm| super::decal_layers(&pm.slots[si]));
         let frame = (!layers.is_empty())
             .then(|| texbake::decal_stack_frame(&layers, aitna_core::finish::DECAL_MARGIN));
         let dec = pm.and_then(|pm| pm.slot_uv.get(&si));

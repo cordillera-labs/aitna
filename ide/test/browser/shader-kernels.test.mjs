@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
+import { NO_NETWORK } from "./harness.mjs";
 
 const TOLERANCE = 0.25 / 255;
 
@@ -21,7 +22,7 @@ let page;
 before(async () => {
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", ...NO_NETWORK],
   });
   page = await browser.newPage();
 });

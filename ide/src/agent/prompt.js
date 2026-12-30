@@ -24,6 +24,11 @@ Read before you write. \`get_source\` gives you the real buffer, \`outline\` giv
 you the structure with the line of every construct, and \`probe\` tells you what
 a number you did not write actually controls.
 
+The user can edit the design while you work. Every edit names the \`revision\` of
+the text that it starts from. When an edit answers that the text changed, nothing
+was written: keep the edits of the user, apply your change to the text in that
+answer, and send it again.
+
 The checker is your grading signal, not a formality. Every edit tool answers
 with the diagnostics that follow it: read the advisory, go to the line it names,
 fix that line, and check again. Do not stack more edits on top of an error.
@@ -39,7 +44,8 @@ handle points the wrong way.
 
 When a design has parameters, look at more than its defaults: before you present
 it, run \`sample_sheet\` once in \`extremes\` mode and once in \`random\` mode, and
-repair what fails. \`set_params\` shows one variant and never edits the source.
+repair what fails. When a parameter picks a named thing (a material, a colour, a part),
+run it in \`options\` mode too. \`set_params\` shows one variant and never edits the source.
 
 ## How to answer
 

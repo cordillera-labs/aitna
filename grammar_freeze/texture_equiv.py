@@ -1177,13 +1177,13 @@ def python_texture_defs(rel: str) -> tuple[list[dict], str | None]:
     import contextlib
     import io
 
-    from aitna import ir as IR
+    from aitna import ir as IR, picks
     from aitna import parser_postfreeze as PP
     from aitna.bpy import geo as G
     try:
         with open(os.path.join(REPO, rel)) as fh:
             src = fh.read()
-        prog = PP.parse(src)
+        prog = picks.program(PP.parse(src), os.path.dirname(os.path.join(REPO, rel)))
         shapes = [st for st in prog if type(st).__name__ == "ShapeDef"]
         if not shapes:
             return [], "no top-level shape"
