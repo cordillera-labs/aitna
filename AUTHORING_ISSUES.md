@@ -7712,3 +7712,94 @@ holds a bound that is wider than the true range, which interval arithmetic gives
 
 `export glb` and `review` take it. `compile` and `realize` now do too, for the entry-point shape, with the same refusals: an unknown
 name, a value outside the domain, and a text that is no JSON.
+
+## AF-437 — the message for `1e-05` names the wrong fault
+
+**Kind:** a wrong message · both parsers · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`param x: distance = 1e-05` gave "unexpected 'e': arguments go in parentheses". A number has no exponent, so the text lexes as a
+number and a name. The message is now "`1e-05`: a number has no exponent; write `0.00001`", with the value of the
+source. Whether the grammar takes an exponent is an open question for Alex. `grammar_freeze/juxtaposition_parity.py` holds
+the text in both parsers, and `cargo test` now runs it.
+
+In `--params`, a JSON number can have an exponent: `{"x": 1e-05}` is the same value as `{"x": 0.00001}`. Each JSON number there is an
+INEXACT f64, with or without an exponent (DECISIONS, "Q9, `param_values`"). The exact form is the text `"1/100000"`.
+
+## AF-438 — the cheatsheet shows a form of `cube` that the checker refuses
+
+**Kind:** a wrong document · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+Three lines had `cube(x,y,z)`, and `cube(1, 2, 3)` is `E-ARG`. The form is `cube((x, y, z))`, and the message now names it:
+"`cube` takes `cube(1)` or `cube((1, 2, 3))` (got 3 operands)". `aitna.test_signatures` reads each call of a built-in head in the
+cheatsheet, 646 of them, and asks its signature about the count and the names of the arguments. It found no other head. It does not
+check the sorts of the arguments. The pages in `docs/language/` were right.
+
+## AF-439 — a review that is stopped loses the rows that it has
+
+**Kind:** lost information · the editor and its agents · found with AF-435 (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+The editor stops a review at its time limit. The review was one call with one answer, so the pill said "review not run", and the
+rows of the fast rules were lost with those of the slow ones. The agent waited for the end of that call before it could read any row.
+
+The review now gives its rows in steps (`review.rs::Early`). The first step comes before the rules that `animation` adds for the
+model at rest, and the second one before the rules about motion. Each step is a true answer: its `not_run` names each rule that is
+left, with the reason `unfinished`. It computes nothing two times: in Chromium the `animation` review of the strike craft takes 18 s
+with the steps and without them, and the rows are there after 10 s and 13 s.
+
+- **The pill** says "checks done, motion check running…". A review that stops keeps its rows, and the checks that are left count as
+  incomplete, with the reason of the stop.
+- **`realize` of an agent** answers with the complete review, or after 10 s with the rows that are there. `not_run` says that a
+  check still runs (the design on screen) or was stopped (an idea, whose worker ends).
+- The first step can take long itself. Before it, the pill says "review running…", and a stop still loses everything.
+
+## AF-443 — the Python parser accepts programs that Rust refuses
+
+**Kind:** two parsers, two languages · `aitna/parser_postfreeze.py` · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** The case of the report is not on the post-freeze parser.
+
+The report was about `joint … -> t: distance = 0.4`, on an older tree. Both parsers of today refuse it at the `=`, and neither text helped. Both
+now say: "a DOF takes no `=`: write its value at rest as `rest: 0.4`, and its range as `in lo..hi`".
+
+`grammar_freeze/token_insertion.py` puts one more token into the corpus programs and compares the two parsers. It found five
+places where Python alone accepted the text, all against GRAMMAR_SPEC:
+
+| Text | Before |
+|---|---|
+| `x [1]`: a subscript is glued to its base | read as `x[1]` |
+| `of { i: index x -> … }`, `of { on i: index -> … }` | each extra word became a param of the closure |
+| `x ∪ ()` | an empty vector |
+| `sweep @ (disc(0.02)) along rail` | the clause went to the coordinate |
+| `animate x over loop 0..1` | the word `over` had no range |
+
+In the other direction, Python refused the last comma of a list, `[a, b, ]`, which the grammar allows. Now it does not. No program of
+the corpus has one of these forms. `cargo test` runs a sample, and it fails when Python accepts what Rust refuses.
+
+## AF-444 — the Rust checker accepts calls, fields and clauses on a value that takes none
+
+**Kind:** a silent error · Rust, and GRAMMAR_SPEC §3.6 · found with AF-443 (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`aitna check` had no diagnostic for these lines, and the Python parser refused each one:
+
+```
+part a = cube(1)(1)
+let d: distance = 0.y
+let d: distance = 1 from 0.6
+part a = cube(1) + 1 on b
+```
+
+The rule `postfix ::= atom postfix_op*` is generic, and no evaluator can build one of these. Both parsers now refuse them at the
+argument list, the `.` or the word, with one text (`parser.rs::Misplaced`), so a build refuses them too. GRAMMAR_SPEC §3.6 states it.
+A label with no type, `fn f(x: )`, is also a parse error in both now. In the lexer of the reference, `1.` was a number; the spec says
+that a number has no dot at its end.
+
+In 70,800 programs with one token too many, Rust alone accepted 188 before and accepts a few now: a field after a closure, as in
+`mirror(axis: x) of { … }.y`, which the tree cannot tell from the form in parentheses.
