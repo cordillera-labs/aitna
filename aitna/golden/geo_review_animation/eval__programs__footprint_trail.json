@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "ground",
+        "trail"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 29,
+  "ok": true,
+  "parts": [
+    "ground",
+    "trail"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/footprint_trail.aitna",
+  "shape": "footprint_trail",
+  "tier": "animation"
+}

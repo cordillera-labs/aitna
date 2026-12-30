@@ -528,6 +528,11 @@ grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (2-D pitch o
             belongs in `spread:` instead
 linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (bare `at:` is the place of COPY 0, a
             3-axis point; the row is not centred on it; bare `spread:` refused — same reason as grid)
+          linear(count:12) along path of { rivet }      a row that FOLLOWS a path: +X of a copy along the path,
+            +Y to the left, +Z up. The copies fill the path, both ends included; a closed path has no double copy.
+            `offset:0.04` = the distance between two copies ALONG the path, about its middle. `up:(0,0,1)` = each
+            copy stands upright on a slope (posts, trees); `roll:90°` = a turn about the path. Not `at:`/`gap:`.
+            Left and right feet: `linear(count:14) along route of [boot, boot |> scale((1,-1,1))]`
 ring      ring(count:6, radius:2, at:(0,0,1), start:(pi/4)) → FrameSet  (or positional: ring(6, 2); start:θ rotates the ring)
 place     place(fs) of { pod }  ·  place(fs) of { f: Frame -> stud(f) }  ·  fs = ANY bare combinator (place(linear(…)/grid(…)/radial(…)))
             `place` poses `fs`'s own frames — it takes no `on S` clause (the chart that made those
@@ -2227,7 +2232,8 @@ so the binding is not read there; rename the binding,
 `W-DETACH` an animated param that `move`s a replicated limb — it slides the whole
 limb, mount and all, off the body; pivot it with a `joint`/`anchor` instead,
 `W-PHASE-SEAM` a looped phase whose steps do not add to whole turns round a `ring`/`radial`,
-or are not 0 or a half turn on a `mirror` — the motion jumps at the seam) ›
+or are not 0 or a half turn on a `mirror` — the motion jumps at the seam,
+`W-ALTERNATE` a list on a closed ring or path whose count is no multiple of its length) ›
 `E-INSTANCE` a jointed sub-shape instanced in a form that can't replicate its rig
 (block/piped body, transform on the part, or `map` fed a FrameSet) — would silently
 drop the part at render) › **improve** `I-*` (a *suggestion* of an op you might want
@@ -2263,7 +2269,7 @@ directive in a comment: `# aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
 VALID; fix the program. The same directive silences the geometry review of
-a build (e.g. `I-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
+a build (e.g. `I-CARRY`): put it on the `part … =` line of a part that the row names. Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Bare `e` is NOT a
 constant — it is a free author name (edge, elevation, …). Don't reuse the constant
 names as param/let/DOF names — your declaration would win (shadowing the constant,

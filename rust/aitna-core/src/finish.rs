@@ -405,7 +405,7 @@ fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
     // one field glTF core cannot carry: it rides as the string "flow".
     let (ecolor, estrength) = match vec3(&em) {
         Some(c) if !flow.is_null() => (json!([c[0], c[1], c[2]]), json!("flow")),
-        Some(c) if strength.abs() > 1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
+        Some(c) if crate::link::above(strength, 1e-9) || strength < -1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
         _ => (Value::Null, Value::Null),
     };
     json!({
@@ -423,6 +423,42 @@ fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
 // ---------------------------------------------------------------------------
 // The pass
 // ---------------------------------------------------------------------------
+
+/// What a slot holds of a complete `MaterialDef`: its record, its textures and its flow.
+#[allow(clippy::type_complexity)]
+fn paint(mdef: &Value, base_dir: Option<&Path>) -> (Value, Vec<(String, Value)>, Option<(f64, f64, f64)>) {
+    let pbr = material_pbr(mdef, base_dir);
+    // The RAW texture records, for the rasterizer. The reference treats
+    // `normal:` as Bump HEIGHT, not a ready tangent-space normal image.
+    // The GLB writer now converts that height field into a tangent-space
+    // normal map, retaining the authored texture record as metadata.
+    let tex: Vec<(String, Value)> =
+        ["base_colour", "metallic", "roughness", "emission", "normal"]
+            .iter()
+            .filter_map(|k| {
+                let v = mdef.get(*k)?;
+                (is_texture(v) || crate::texbake::is_tree(v))
+                    .then(|| ((*k).to_string(), v.clone()))
+            })
+            .collect();
+    let flow = mdef.get("flow").and_then(Value::as_f64).map(|f| {
+        (
+            f,
+            f64_at(mdef, "flow_width", 0.1),
+            f64_at(mdef, "emission_strength", 1.0),
+        )
+    });
+    (pbr, tex, flow)
+}
+
+impl Slot {
+    /// This slot with the material `mdef`: what the finish pass gives a slot whose
+    /// material has other numbers ([`crate::link`]). The decals stay.
+    pub fn with_material(&self, mdef: &Value, base_dir: Option<&Path>) -> Slot {
+        let (pbr, tex, flow) = paint(&crate::geo::complete_json(mdef), base_dir);
+        Slot { pbr, tex, flow, ..self.clone() }
+    }
+}
 
 /// The material table one asset builds, keyed the way the reference keys it.
 struct Table {
@@ -461,27 +497,7 @@ impl Table {
             .filter(|s| !s.is_empty())
             .unwrap_or("aitna_finish");
         let name = self.names.claim(base);
-        let pbr = material_pbr(mdef, self.base_dir.as_deref());
-        // The RAW texture records, for the rasterizer. The reference treats
-        // `normal:` as Bump HEIGHT, not a ready tangent-space normal image.
-        // The GLB writer now converts that height field into a tangent-space
-        // normal map, retaining the authored texture record as metadata.
-        let tex: Vec<(String, Value)> =
-            ["base_colour", "metallic", "roughness", "emission", "normal"]
-                .iter()
-                .filter_map(|k| {
-                    let v = mdef.get(*k)?;
-                    (is_texture(v) || crate::texbake::is_tree(v))
-                        .then(|| ((*k).to_string(), v.clone()))
-                })
-                .collect();
-        let flow = mdef.get("flow").and_then(Value::as_f64).map(|f| {
-            (
-                f,
-                f64_at(mdef, "flow_width", 0.1),
-                f64_at(mdef, "emission_strength", 1.0),
-            )
-        });
+        let (pbr, tex, flow) = paint(mdef, self.base_dir.as_deref());
         self.mats.push(Slot {
             name,
             mid: key.0.clone(),
@@ -723,6 +739,8 @@ pub struct Decal {
     pub color: [f64; 3],
     /// The decal material's own base-colour texture, when it has one.
     pub tex: Option<Value>,
+    /// The identity of the decal material ([`mat_identity`]).
+    pub mid: String,
     marks: Vec<Mark>,
     axis: Option<[f64; 3]>,
 }
@@ -783,6 +801,7 @@ impl Decal {
         let rep = d.get("marks")?.as_array()?.first()?;
         let bc = mdef.get("base_colour");
         Some(Decal {
+            mid: mat_identity(mdef),
             kind: rep
                 .get("kind")
                 .and_then(Value::as_str)

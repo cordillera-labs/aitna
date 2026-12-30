@@ -40,7 +40,7 @@ import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
 import { legacyMaterialArgEdits } from "./legacy-material-args.js";
 import {
-  describeVariant, pendingVariantValues, renderVariants, sampleVariant, variantParamsOf,
+  describeVariant, markInstant, pendingVariantValues, renderVariants, sampleVariant, variantParamsOf,
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
 import { sampleBranch, sampleSheet } from "./sheet/agent.js";
@@ -51,6 +51,7 @@ import { createPickNotice } from "./picks/notice.js";
 import { hasPicks, optionAdvisories, paramLine, splitValues } from "./picks/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
+import { InstantSliders } from "./instant.js";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { browserStore, memoryStore } from "./history/store.js";
 import { editMessage, rewriteMessage } from "./core-edit.js";
@@ -221,6 +222,9 @@ const sessionCall = (msg) => callWorker(buildClient, msg);
 // progressive render. `renderState` is what `__ideTest.renderState` reads.
 const renderState = { stale: false, failed: false, preview: false };
 function setRenderState({ stale = false, failed = false, preview = false } = {}) {
+  // An instant slider keeps the picture up to date while its build runs.
+  const live = stale && !failed && instant.shown;
+  if (live) stale = false;
   Object.assign(renderState, { stale, failed, preview });
   const el = document.getElementById("render-state");
   if (!el) return;
@@ -229,6 +233,9 @@ function setRenderState({ stale = false, failed = false, preview = false } = {})
     el.textContent = failed ? "stale · showing the last good render" : "stale · rebuilding…";
     el.classList.add("show", "stale");
     if (failed) el.classList.add("failed");
+  } else if (live) {
+    el.textContent = "live · the exact build follows";
+    el.classList.add("show");
   } else if (preview) {
     el.textContent = "preview textures · the full bake follows";
     el.classList.add("show");
@@ -2503,11 +2510,12 @@ async function recompileTimed(pipe, { background = false } = {}) {
     // new one is made when the rig did not change: it still names these joints and
     // drives them over the same domains, so the motion goes on through an edit.
     // Otherwise the model stands at its rest pose until the new table arrives.
-    const oldRig = tracks && asset ? rigShape(asset) : null;
+    const oldAsset = tracks && asset ? asset : null;
     asset = ir.asset;
     assetSource = sceneSource;
+    instant.built(params);
     const driven = Object.keys(asset.drivers || {}).length > 0;
-    const newRig = oldRig !== rigShape(asset);
+    const newRig = !oldAsset || !sameRig(oldAsset, asset);
     if (newRig) tracks = null;
     // A rebuild for a channel that has no table finds no table either.
     const moves = driven || (movesParts(asset) && !(background && tracks));
@@ -2551,9 +2559,15 @@ async function recompileTimed(pipe, { background = false } = {}) {
       }
     }
     await beside;
-    // Not awaited: the build is complete, and only a jump of a joint gets better.
-    if (session && driven && !background) refineTracks(session, stillCurrent);
-    else if (session && pipe.stop === "geometry-unchanged") sessionCall({ op: "session_close", gen: session });
+    // Not awaited: the build is complete, and only the sliders and a jump of a joint get
+    // better.
+    if (session && !background) {
+      findInstantSliders(session, stillCurrent).then(() => (driven
+        ? refineTracks(session, stillCurrent)
+        : pipe.stop === "geometry-unchanged" && sessionCall({ op: "session_close", gen: session })));
+    } else if (session && pipe.stop === "geometry-unchanged") {
+      sessionCall({ op: "session_close", gen: session });
+    }
   }
 }
 
@@ -2583,10 +2597,12 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 
 // What a table of tracks reads of an asset: its joints, their domains and their
 // rests, and the channels that drive them. Two assets with one value here can show
-// one table.
+// one table. An instant slider gives a rest that differs from the build in its last bits.
 const rigShape = (a) => JSON.stringify([a.drivers,
-  a.joints.map((j) => [j.id, j.kind, j.dof, j.rest, j.domain, j.parent]),
+  a.joints.map((j) => [j.id, j.kind, j.dof, j.domain, j.parent]),
   a.channels.map((c) => [c.name, c.domain, c.mode])]);
+const sameRig = (a, b) => rigShape(a) === rigShape(b)
+  && a.joints.every((j, i) => Math.abs(j.rest - b.joints[i].rest) <= 1e-9 * Math.max(1, Math.abs(j.rest)));
 
 // Can a channel move a part with no joint? The compiler says which ones do, with the
 // tables. This is the question before they arrive.
@@ -2615,6 +2631,7 @@ async function refreshTracks(source, overlays, rootPath = scenePath || curPath, 
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
   tracks = r.ok ? r.value : null;
+  instant.built(params);
   syncKeyControls();
   if (r.ok && pipe && motion.pending) motionFrame = pipe;
   setMotionPending(false);
@@ -2633,7 +2650,49 @@ async function refineTracks(session, isCurrent) {
     ({ more } = step.value);
   }
   const r = await sessionCall({ op: "session_tracks", gen: session, samples: 24 });
-  if (r.ok && isCurrent()) tracks = r.value;
+  if (r.ok && isCurrent()) {
+    tracks = r.value;
+    instant.renew();
+  }
+}
+
+// ---- instant sliders (`instant.js`) ------------------------------------------
+const instant = new InstantSliders({
+  program: () => [docGen, scenePath, curPath, viewportRenderer, patternShaders].join("|"),
+  params: () => asset?.params ?? {},
+  overrides: () => paramVals,
+  tracks: () => tracks,
+  changed: () => markInstant($("variant-params"), instant.sliders),
+  show({ rests, materials, tracks: table }) {
+    if (!modelRoot.userData?.directThree || !directScene.adjust(materials)) return false;
+    if (rests.size) {
+      asset = { ...asset, joints: asset.joints.map((j) => (
+        rests.has(j.id) ? { ...j, rest: rests.get(j.id) } : j)) };
+    }
+    tracks = table;
+    return true;
+  },
+});
+
+// Find the sliders that need no compile. It runs when the build is complete and the author
+// is idle, in steps of one compile, so a newer build waits for one step at most.
+async function findInstantSliders(session, isCurrent) {
+  if (instant.holds || viewportRenderer !== "three") return;
+  const search = instant.searching = Symbol("search");
+  try {
+    if (!(await waitForIdle(isCurrent))) return;
+    for (let more = true; more;) {
+      const step = await sessionCall({ op: "session_link_step", gen: session });
+      if (!step.ok || !isCurrent()) return;
+      ({ more } = step.value);
+    }
+    const r = await sessionCall({ op: "session_link", gen: session, shaders: patternShaders });
+    if (r.ok && isCurrent()) instant.take(r.value.link);
+  } catch (error) {
+    console.warn("no instant sliders:", error);
+  } finally {
+    if (instant.searching === search) instant.searching = null;
+  }
 }
 
 const flat = (id) => id.replaceAll("::", "__");
@@ -4815,7 +4874,9 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
     if (opened.stale || !isCurrent()) return stale();
     if (!opened.ok) return { instead: opened.error || "the build session did not open" };
   }
-  const stages = background ? ["full"] : ["rest", "preview", "full"];
+  // An instant slider shows the new picture already, so no stage with less of it.
+  const params = { ...paramVals };
+  const stages = background || instant.shown ? ["full"] : ["rest", "preview", "full"];
   for (let at = 0; at < stages.length; at++) {
     const stage = stages[at];
     if (stage === "full" && !background && !(await waitForIdle(isCurrent))) return stale();
@@ -4826,13 +4887,14 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
     if (r.failed) return { instead: r.reason };
     const swapped = await showThreeModel(r.three, r.review,
       { pipe, background, hash, final: r.final, sfx, isCurrent });
+    if (swapped === true) instant.built(params);
     if (swapped === "no-shaders") {
       patternShaders = false;
       at -= 1;            // the same stage again, with a bake for each pattern
       continue;
     }
     if (!swapped) return stale();
-    if (stage === (background ? "full" : "rest") && loadMotion) await loadMotion();
+    if (at === 0 && loadMotion) await loadMotion();
     if (!isCurrent()) return stale();
     // a preview raster is never final
     if (r.final && stage !== "preview") return { done: true };
@@ -5426,8 +5488,18 @@ function toggleVariantLock(name) {
 // Animated params stay with the channel controller, whose tick owns them.
 const variantParams = (model = asset) => variantParamsOf(model);
 function scheduleVariantCompile() {
+  instant.change();
+  startVariantCompile();
+}
+function startVariantCompile() {
   clearTimeout(variantCompileTimer);
-  variantCompileTimer = setTimeout(() => { variantCompileTimer = null; recompile(); }, 300);
+  variantCompileTimer = setTimeout(() => {
+    variantCompileTimer = null;
+    // A build draws the tab again, and that takes the slider from the pointer. The picture
+    // of an instant slider is up to date, so its build waits until the pointer lets go.
+    if (instant.shown && document.querySelector(".variant-slider:active")) startVariantCompile();
+    else recompile();
+  }, 300);
 }
 function changeVariantParam(name, value) {
   const params = variantParams();
@@ -5690,6 +5762,7 @@ function renderVariantPane() {
     },
   }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures,
     frozen: looking ? "These are the values of another version. Choose “Continue from here” to change them." : "" });
+  markInstant(container, instant.sliders);
 }
 
 const fmtVec = (v) => Array.isArray(v)
@@ -6193,6 +6266,8 @@ function queueGeometryChannel(st, value, immediate = false) {
   // round trip per tick and changes nothing the visitor can see.
   if (stagedOn) return;
   paramVals[st.name] = value;
+  // A channel that moves the numbers of a material alone needs no build either.
+  if (instant.follows(st.name)) { instant.change(); return; }
   geometryChannelPending = true;
   if (geometryChannelBuilding) return;
   const wait = immediate ? 0 : Math.max(0,
@@ -6215,7 +6290,7 @@ async function flushGeometryChannel() {
   // A foreground recompile (an edit) runs first. A background rebuild takes
   // a newer build generation, so it would cancel that edit's build; it waits
   // instead. The edit cancels a background rebuild, never the reverse.
-  if (building || foregroundBuilds > 0) {
+  if (building || foregroundBuilds > 0 || instant.searching) {
     geometryChannelTimer = setTimeout(flushGeometryChannel, GEOMETRY_CHANNEL_INTERVAL_MS);
     return;
   }
@@ -6254,6 +6329,7 @@ function tick(now) {
   followClipPlanes(camera, controls3d.target, modelSphere);
 
   if (asset) {
+    instant.frame();
     const dofs = {};
     for (const st of channels.values()) {
       if (st.playing && !awaitsMotion(st)) {
@@ -7606,6 +7682,23 @@ window.__ideTest = {
     paramVals[name] = value;
     await recompile();
     return true;
+  },
+  // The instant sliders (`instant.js`), and whether the screen is ahead of the build.
+  instantTest: () => ({ sliders: [...instant.sliders], shown: instant.shown,
+    searching: !!instant.searching }),
+  // Forget the link, so the next value waits for its build.
+  forgetInstantTest: () => instant.take(null),
+  // Each number of the materials on screen, and the values of the shaders.
+  materialsTest() {
+    const out = {};
+    modelRoot.traverse((o) => {
+      for (const m of o.isMesh ? [o.material].flat() : []) {
+        out[m.name] = [m.color?.toArray(), m.metalness, m.roughness, m.opacity,
+          m.emissive?.toArray(), m.emissiveIntensity, m.ior, m.transmission,
+          m.userData.aitnaK?.map((v) => v.toArray())];
+      }
+    });
+    return out;
   },
   // The tracks table of the last build (`/api/tracks`).
   tracksTest: () => tracks,

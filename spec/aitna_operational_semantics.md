@@ -1158,6 +1158,30 @@ free**: a `Group{rig}` element poses through the chart frame (§5 rest pose), so
 pivots/axes map by `χ_S` — a button's slide-depress runs along `n̂` (depresses *into* the
 deck).
 
+**A row on a path.** A framed path is a 1-D domain, as a charted surface is a 2-D one:
+
+```
+Γ ⊢ P : Path{Framed}      Γ ⊢ e : T
+─────────────────────────────────────────────
+Γ ⊢ linear(count: n, …) along P of { e } : Group{Uniform} of T
+```
+
+Copy `j` has its origin at `P @ uⱼ` and the basis `(X, Y, Z)`. With no `offset:`, `uⱼ = j/(n − 1)`, and
+`uⱼ = j/n` on a closed path; one copy sits at `u = ½`. With `offset: d`, `uⱼ = ½ + (j − (n − 1)/2)·d/L`,
+where `L` is the arc length of `P`. A row that is longer than `L` is refused at the build.
+
+- `X` is the unit tangent of `P` at `uⱼ`, exact from the pieces of `P` (§3.7.1).
+- `Y` is the chord of the ribbon `sweep(segment((−h, 0, 0), (h, 0, 0))) along P` at `uⱼ`, with its part
+  along `X` removed, and `Z = X × Y`. So a row on the path and a row on that ribbon have one law.
+- With `up: v`, `Z = v/‖v‖`, `X` is the tangent with its part along `Z` removed, and `Y = Z × X`. Where
+  the path runs along `v` there is no `X`, and the build refuses the row.
+- `roll: θ` turns `Y` and `Z` about `X`. `up:` and `roll:` together are `E-ARG`.
+
+`at:`, `gap:`, `spread:`, `facing:` and an `offset:` that is a vector are `E-ARG` with `along`, and so is
+`on S` beside it. `up:` and `roll:` without `along` are `E-ARG`. An edge selection as `P` is refused at
+the build: it can hold several paths. The result carries the rig of `e`, as each layout does. No other
+layout takes `along` (`evaluator.py::_rail_frames`, `compile.rs::rail_stamps`).
+
 **`place` and `map` refuse `on S` (`E-ARG`).** `C` in the rule above is `{grid, linear,
 ring, radial}` — the four heads that DEFINE a chart layout. `place` is the sole consumer
 of the `FrameSet` `C` produces; it poses that FrameSet's own frames and reads nothing
@@ -1410,7 +1434,9 @@ kinds the range REPLACES the grey ends and is not applied again (R14).
 sample (plan §10.1). The GLB writer and the Blender reference unwrap each material on its
 parts with one method (`atlas::Atlas`, `aitna/bpy/bake.py`), bake the same field into
 the atlas, and sample it through the atlas coordinate. A tree that reads only `uv` (image
-leaves) keeps the image's own tile. A decal bakes its footprint rectangle.
+leaves) keeps the image's own tile. A decal bakes its footprint rectangle. On a face with a
+texture, the GLB writer bakes the face to an atlas in each `uv:` mode, and mixes the decal over
+the base colour of the face at each texel.
 
 *The chart tile.* Under `uv:chart` the 2-D reading bakes the unit cell `[0, 1)²` once and
 the sampler repeats it. One chart unit is ONE metric length: the longer side of a flat
@@ -3204,6 +3230,12 @@ W-PHASE-SEAM  a layout adds a step per copy to an `angle` param that `animate �
              step that is not a number at check time is not judged. I-CYCLE is its
              companion: a body that reads the index of the copy only as `mod(i, k)`,
              with one literal `k` from 2 to 6, is the list `of [a, b, …]`.
+W-ALTERNATE  a list `of [a, b, …]` goes round a closed layout, and the count is no
+             multiple of its length, so two entries meet out of turn at the join. The
+             layouts are `ring` and `radial`, also as the frames of a `place`, and a
+             `linear` with no `offset:` along a path that the text shows as closed
+             (`circle`, `rect`, or a `catmull` or `polyline` that ends at its first
+             point).
 W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
              leaf, a `pattern(...)`, a `mix(...)`, a `smoothstep`, `clamp` or
              `remap`, or an operand of a texture `*`, `+`, `-` (a side holds a

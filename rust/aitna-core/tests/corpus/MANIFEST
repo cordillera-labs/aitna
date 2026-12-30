@@ -153,6 +153,7 @@ eval__programs__festival_banner.aitna ACCEPT
 eval__programs__filleted_drum.aitna ACCEPT
 eval__programs__finish_probe.aitna ACCEPT
 eval__programs__fn_probe.aitna ACCEPT
+eval__programs__footprint_trail.aitna ACCEPT
 eval__programs__foundry_flagstones.aitna ACCEPT
 eval__programs__fracture_probe.aitna ACCEPT
 eval__programs__frame_handrail.aitna ACCEPT
@@ -195,6 +196,7 @@ eval__programs__hull_probe.aitna ACCEPT
 eval__programs__hydrant_cap.aitna ACCEPT
 eval__programs__hydraulic_ram.aitna ACCEPT
 eval__programs__idle_beacon.aitna ACCEPT
+eval__programs__ignore_probe.aitna ACCEPT
 eval__programs__indicator_console.aitna ACCEPT
 eval__programs__indicator_strip.aitna ACCEPT
 eval__programs__injector_boss.aitna ACCEPT
@@ -392,6 +394,7 @@ eval__programs__worn_tool_chest.aitna ACCEPT
 eval__showcase__banked_chicane.aitna ACCEPT
 eval__showcase__corkscrew.aitna ACCEPT
 eval__showcase__neon_loop.aitna ACCEPT
+gallery__bombe_chest.aitna ACCEPT
 gallery__decal_placard.aitna ACCEPT
 gallery__faceted_gem.aitna ACCEPT
 gallery__gyro_gimbal.aitna ACCEPT

@@ -3105,6 +3105,22 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
 
+## The mean of a pattern under a `smoothstep` depends on the pitch (2026-12-29)
+
+A pattern that a pixel cannot resolve fades to its mean. `shader.rs::mean_of` takes the mean of a `smoothstep` or a
+`clamp` from 256 points in a box of 64 cells of the SLOWEST leaf. The box is in metres. So when one pitch of
+a tree with several pitches changes, the points move against the pattern, and the mean moves by noise. For
+`livery_scale` of `night_runner` it was 0.186 at one value and 0.208 at another, with one distribution of
+values.
+
+The picture is right to the noise of the sample. But no program can follow the noise, so `livery_scale` is not an
+instant slider, and it waits for its build.
+
+**Exit:** sample in cells: give each `pitch:` leaf the pitch 1, and give two leaves with two pitches two
+different places. The mean is then a property of the kernels alone. This was built and measured on 2026-12-29, and
+`livery_scale` became instant. It changes the constants of the shaders, and with them the fixture
+`ide/test/shader/kernels.json`, so it needs a ruling. It waits for one.
+
 ### The labels of the history read the program line by line (2026-12-29)
 
 `ide/src/history/changes.js` finds the statements with a regular expression, so a label can be
@@ -3138,7 +3154,9 @@ after `ease:`, of the file and of a module.
 **Read, and not tested so:** the other callers of `Env::follow` in `eval.rs` and `compile.rs`.
 Each one evaluates in the scope that it got, or reads the KIND of the expression alone.
 
-**Not checked:** the static walks, which hold no `Env`: `letmap` and `defmap` in
-`relations.rs`, the names of a finish in `compile.rs`, `texdecode.rs`, `dof_reach.rs`,
-`level.rs`, `fn_memo.rs`, and the checker (`sem.rs`). A fault there gives a wrong message, or
-a clip or an edge that is absent.
+**Checked after it (2026-12-30),** with 37 programs that give one name to the file and to the
+shape, against the same programs with two names: `check`, `module-info`, `compile` (its
+parameters and drivers are in it), `anim`, `materials`, and `review` in its three tiers. All are
+equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `level.rs`,
+`fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
+AF-321.
