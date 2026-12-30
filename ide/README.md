@@ -374,6 +374,14 @@ present text and what changed, and the agent applies its change again. The rule 
 agent of the browser (WebMCP), and between two agents. `src/agent/revisions.js` holds it. `set_params`
 changes only the values that it names, and its result states the value that it replaced (`was`).
 
+**Agents on branches** (in work, `../agent-plans/2026-12-30-parallel-agents.md`). An agent can also work on a
+branch of its own: `src/agent/session.js` holds its text, its values, its versions and its cancel, and
+`src/agent/sessions.js` runs several at one time. The design on screen does not change. The tree shows each one
+as a translucent card with its last picture, what it does now, and a stop button. At the end its last good version is a
+checkpoint. `src/agent/pool.js` gives the workers: at most half of the cores, and never more than 3, for the
+agents, the variation sheet and the pictures of the history together. The page has no control yet that starts such an
+agent.
+
 **The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
 goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
 the address bar, and exchanges the code for a key. It saves the designs before it

@@ -1,8 +1,8 @@
 # Agents that work in parallel, each on a branch of its own
 
 **Status:** IN WORK on `local/parallel-agents`, 2026-12-30. The goal is the user's: many ideas at one time,
-and a person who walks from one to the next and moves its sliders. Nothing is built yet. Slices 3
-and 4 of §6 wait until the user sees slice 2. The design is UNRATIFIED.
+and a person who walks from one to the next and moves its sliders. Slices 1 and 2 of
+§6 are BUILT. Slices 3 and 4 wait until the user sees slice 2. The design is UNRATIFIED.
 
 **How this file retires:** the rules of §2 and §3 go to `DECISIONS.md` when the user accepts them. The file then
 moves to `completed/`.
@@ -77,8 +77,8 @@ that built, a line for what the agent does now, and a stop button. It is no vers
 ## 6. The slices
 
 1. **The session and the pool**, with tests: two agents that write at the same time, one that fails, one that is
-   cancelled, and a person who edits in between.
-2. **The card in the tree.**
+   cancelled, and a person who edits in between. BUILT.
+2. **The card in the tree.** BUILT. A test starts the agents: the page has no control for it yet.
 3. **The start**: the number of ideas, and a second request while the first one runs. Each agent gets one line about
    what the others try. The page shows requests and tokens for each idea.
 4. **The ideas side by side**, as live models with sliders. To measure: how many the browser holds with the
