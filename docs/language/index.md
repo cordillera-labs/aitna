@@ -24,7 +24,9 @@ file holds `name = shape { … }`, and in it `let` names a value, `part` makes a
 [Solids](shapes/solids.md). `a ∪ b`, `a ∖ b` and `a ∩ b` join, cut and keep the common part. A pipe `|>` acts on all that is before
 it, so put `(…)` round one piece. `|> move((x, y, z))` moves, and `|> rotz(90°)` turns about Z.
 
-The sections `start/`, `export/` and `errors/` have no pages yet. For these, read the
+**You have an error or a warning?** Search `errors/` for its code: `grep -rl "W-ZFIGHT" docs/language/errors`.
+
+The sections `start/` and `export/` have no pages yet. For these, read the
 [cheatsheet](../../spec/aitna_cheatsheet.md). The [specification](../../spec/aitna_operational_semantics.md)
 is normative.
 
@@ -192,5 +194,20 @@ is normative.
   *Also: conveyor, belt, carousel, bottling line, sushi train, tank track, seamless loop, loop trick, chain, assembly line.*
 - [A choice that brings its joints](together/turrets-on-one-port.md): One deck takes a gun or a dish in each slot, and each one keeps its own parts, joints and motion.
   *Also: weapon slot, hardpoint, attachment, loadout, socket, modular, swap, variant with rig, interchangeable, module, turret.*
+
+### errors/
+
+- [Advice: shorter and clearer programs](errors/advice.md): The messages that are no errors. They show a shorter way, or a style.
+  *Also: lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule.*
+- [Errors: materials and pictures](errors/materials.md): A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.
+  *Also: material missing, texture not showing, pink, magenta, white model, wrong colour, sRGB, image not found, blurry texture, stretched texture.*
+- [Errors: joints and animation](errors/motion.md): A motion that does nothing, stops, tears the model apart or makes a very long clip.
+  *Also: animation not working, does not move, clip empty, loop jumps, rig broken, part left behind, joint error, keyframes.*
+- [Errors: names and values](errors/names-and-values.md): A name that does not exist or means something else, and a value that a setting cannot take.
+  *Also: unresolved name, undefined variable, not defined, unknown, shadowing, reserved word, unused, import not found, invalid value.*
+- [Errors: places and ports](errors/places-and-ports.md): A part that is seated two times, on the wrong thing, or on a port that is not there.
+  *Also: attach error, mount, seated twice, port missing, anchor not found, cycle, circular dependency, part disappears, wrong place.*
+- [Errors: solids and surfaces](errors/solids.md): Parts that go into each other, flicker, float, vanish or fold, and cuts that do not cut.
+  *Also: z-fighting, flicker, intersecting, overlap, non-manifold, self-intersection, empty mesh, invisible, back-face culling, hollow, coplanar faces.*
 
 <!-- end -->

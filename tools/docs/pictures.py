@@ -72,7 +72,7 @@ def made_from():
 
 
 def stale(pages):
-    lock = made_from()
+    lock, pages = made_from(), [p for p in pages if p.has_picture]
     for p in pages:
         if not p.picture.exists():
             yield f"{p.name}: no picture; run tools/docs/pictures.py"
@@ -113,7 +113,7 @@ def make(pages, work):
 
 
 def main():
-    pages, lock = P.pages(), made_from()
+    pages, lock = [p for p in P.pages() if p.has_picture], made_from()
     if sys.argv[1:]:
         todo = [p for p in pages if p.name in sys.argv[1:]]
         if len(todo) != len(sys.argv[1:]):
