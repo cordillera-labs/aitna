@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.04490366048855303,
+      "depth": 0.0523173,
       "parts": [
         "carrier",
         "roller_far"

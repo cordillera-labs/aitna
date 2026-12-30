@@ -2,7 +2,27 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.018713763295960553,
+      "depth": 0.01,
+      "parts": [
+        "door_panel",
+        "keys__0__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01,
+      "parts": [
+        "door_panel",
+        "keys__10__pad"
+      ],
+      "rest": 2.52323e-06,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01,
       "parts": [
         "door_panel",
         "keys__11__pad"
@@ -12,7 +32,17 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.008130618493910889,
+      "depth": 0.01,
+      "parts": [
+        "door_panel",
+        "keys__1__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01,
       "parts": [
         "door_panel",
         "keys__2__pad"
@@ -22,7 +52,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.00942752901673047,
+      "depth": 0.01,
       "parts": [
         "door_panel",
         "keys__3__pad"
@@ -32,7 +62,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.01871376329590753,
+      "depth": 0.01,
       "parts": [
         "door_panel",
         "keys__4__pad"
@@ -42,17 +72,27 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.003105620509289018,
+      "depth": 0.01,
       "parts": [
         "door_panel",
-        "keys__6__pad"
+        "keys__5__pad"
       ],
-      "rest": 1.9848352303733265e-06,
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.016261236987698883,
+      "depth": 0.01,
+      "parts": [
+        "door_panel",
+        "keys__6__pad"
+      ],
+      "rest": 1.98484e-06,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01,
       "parts": [
         "door_panel",
         "keys__7__pad"
@@ -62,7 +102,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0162612369877471,
+      "depth": 0.01,
       "parts": [
         "door_panel",
         "keys__8__pad"
@@ -72,12 +112,12 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0031056207776822917,
+      "depth": 0.01,
       "parts": [
         "door_panel",
         "keys__9__pad"
       ],
-      "rest": 2.367831555317447e-06,
+      "rest": 2.36783e-06,
       "suppressed": false
     }
   ],

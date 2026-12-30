@@ -2,10 +2,40 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.018713763295913094,
+      "depth": 0.01,
+      "parts": [
+        "keypad_panel",
+        "keys__0__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01,
+      "parts": [
+        "keypad_panel",
+        "keys__1__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01,
       "parts": [
         "keypad_panel",
         "keys__2__pad"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.01,
+      "parts": [
+        "keypad_panel",
+        "keys__3__pad"
       ],
       "rest": 0.0,
       "suppressed": false

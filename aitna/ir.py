@@ -1538,7 +1538,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
     elabel = {st.name: E._ease_label(st.ease)
               for st in sd.body if isinstance(st, A.AnimateStmt)}
     channels = []
-    for a in E.shape_animations(sd, program, base_dir):
+    for a in E.shape_animations(sd, program, base_dir, graph.assembly_joints):
         dom = a.get("domain")
         channels.append(ChannelRec(
             name=a["name"], mode=a.get("mode", ""),

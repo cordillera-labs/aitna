@@ -153,7 +153,7 @@
       "dof": "keys::0__press",
       "dof_kind": "ratio",
       "domain": [
-        -1.0,
+        -0.01,
         0.0
       ],
       "drivers": [],
@@ -212,7 +212,7 @@
       "dof": "keys::1__press",
       "dof_kind": "ratio",
       "domain": [
-        -1.0,
+        -0.01,
         0.0
       ],
       "drivers": [],
@@ -271,7 +271,7 @@
       "dof": "keys::2__press",
       "dof_kind": "ratio",
       "domain": [
-        -1.0,
+        -0.01,
         0.0
       ],
       "drivers": [],
@@ -330,7 +330,7 @@
       "dof": "keys::3__press",
       "dof_kind": "ratio",
       "domain": [
-        -1.0,
+        -0.01,
         0.0
       ],
       "drivers": [],

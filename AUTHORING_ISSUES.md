@@ -6871,3 +6871,49 @@ older than 0.2.0. The Python kernel was correct.
 3. **The items of a file-level list of colours** read the shape in the same way.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
+
+## AF-395 — the clip of a freed `ratio` joint ignores its rail
+
+**Kind:** a silent wrong motion · both kernels, in 0.2.0 · found with the page of the joints (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** Operational semantics, "DOF units by sort".
+
+`slide a to:(segment((0, 0, 0), (0.27, 0, 0))) -> s: ratio in 0..1 rest: 0` with `animate` moved by 1 m and
+not by 0.27 m. A hinge with `ratio in 0..0.5` turned by 0.5 rad and not by half a turn. The joint row scaled the rest
+value by the rail, and it did not scale the domain or the `over` range. The pose slider of the IDE and the
+reachable range of `W-CLASH` read the same domain.
+
+The row now has one factor, `dof_scale`, and all of them take it. An instance with a scale multiplies it. Five corpus
+clips change: `beam_scanner`, `desk_drawer_front`, `escape_pod_hatch`, `hydraulic_ram`, `stamp_press`.
+`joint_travel.rs` measures the travel against the rail, and compares each `ratio` joint with its twin in metres or radians.
+
+The same change repairs three more:
+
+1. A `distance in 0..rail` domain read the DEFAULT of the param `rail`, also when the build had another value.
+2. The clip of a slide in an instance with a scale did not take the scale.
+3. A range with no width, or one that goes down (`over 1..0`), became `0..tau`.
+
+**What the review now finds in the corpus.** `beam_scanner`: the scanner goes through `post_right`. `airlock_keypad`
+and `keypad_grid_probe`: each key sinks 10 mm into a panel that has no pocket. `conveyor_segment`: the carrier goes into the
+far roller. These were faults of the assets, and they are REPAIRED. Two of them came from one trap: DOF 0 is the place of the
+part and not the start of the rail. The cheatsheet says so at `slide` now. **OPEN:** the range that covers a rail from
+its middle, `ratio in -0.5..0.5`, is correct and gets a `W-RANGE`.
+
+**A value that leaves its domain in motion** (found here, since AF-31). With `param u: ratio in 0..1` in `link`,
+`map(count: 8) of { i: index -> link(u: phase + i / 8) }` and `animate phase loop`, `aitna check` says OK. The export
+refuses with `E-CONSTR` and writes no file (since AF-395; before, it wrote a file that stood still and said nothing). The
+message does not say that the value comes from the clip. **OPEN:** `check` compares the range of each channel, through the
+arguments of an instance, with the domain that receives it.
+
+## AF-309 — an `over` range reads the default of a param, and not its value
+
+**Kind:** a wrong motion with a slider value · both kernels · found with AF-395 (2026-12-30)
+
+**STATUS — OPEN.**
+
+`animate j over 0..rail`, with `--params '{"rail": 0.5}'` and a default of 0.27, moves by 0.27. `shape_animations`
+evaluates the `animate` line in an environment of defaults, in both kernels. Without `over`, the domain of the joint is
+correct since AF-395. Operational semantics §9.3 says that a slider value reaches every key.
+
+**Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
+arguments of the instance.

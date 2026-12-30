@@ -2,12 +2,32 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.048824938732991804,
+      "depth": 0.0488249,
       "parts": [
         "post_right",
         "scanner__carriage"
       ],
-      "rest": 0.03999996165975953,
+      "rest": 0.04,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0335884,
+      "parts": [
+        "post_right",
+        "scanner__neck"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0557243,
+      "parts": [
+        "post_right",
+        "scanner__sensor_head"
+      ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],
