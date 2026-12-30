@@ -130,7 +130,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.09603548241110632,
+      "depth": 0.0960355,
       "parts": [
         "counter_jib",
         "spreader_side_c"
@@ -140,7 +140,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.40000057294931424,
+      "depth": 0.400001,
       "parts": [
         "hoist_cable_port",
         "machine_room"
@@ -150,7 +150,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.059999943217759845,
+      "depth": 0.0599999,
       "parts": [
         "hoist_cable_port",
         "spreader_body"
@@ -160,7 +160,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.09999990577065018,
+      "depth": 0.0999999,
       "parts": [
         "hoist_cable_port",
         "tower_column"
@@ -170,7 +170,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.05999994321935955,
+      "depth": 0.0599999,
       "parts": [
         "hoist_cable_stbd",
         "spreader_body"
@@ -180,7 +180,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.09603548241228925,
+      "depth": 0.0960355,
       "parts": [
         "jib_boom",
         "spreader_side_b"
@@ -190,7 +190,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.4000005729492376,
+      "depth": 0.400001,
       "parts": [
         "machine_room",
         "trolley_car"
@@ -200,7 +200,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.28000068019460755,
+      "depth": 0.280001,
       "parts": [
         "machine_room",
         "trolley_wheels"
@@ -210,7 +210,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.11000013516699549,
+      "depth": 0.11,
       "parts": [
         "machine_room",
         "twistlock_bl"
@@ -220,7 +220,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.11000013516699549,
+      "depth": 0.11,
       "parts": [
         "machine_room",
         "twistlock_fl"
@@ -230,7 +230,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.13755130677568014,
+      "depth": 0.137551,
       "parts": [
         "mast_arm",
         "spreader_side_c"
@@ -240,7 +240,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.1855937798192499,
+      "depth": 0.185594,
       "parts": [
         "spreader_body",
         "tower_column"
@@ -250,7 +250,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.047337532418119374,
+      "depth": 0.0473375,
       "parts": [
         "spreader_body",
         "twistlock_bl"
@@ -260,7 +260,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.04733753241814752,
+      "depth": 0.0473375,
       "parts": [
         "spreader_body",
         "twistlock_br"
@@ -270,7 +270,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.047337055319326284,
+      "depth": 0.0473371,
       "parts": [
         "spreader_body",
         "twistlock_fl"
@@ -280,7 +280,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.04733705532181236,
+      "depth": 0.0473371,
       "parts": [
         "spreader_body",
         "twistlock_fr"
@@ -290,7 +290,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.20000004433096963,
+      "depth": 0.2,
       "parts": [
         "tower_column",
         "trolley_car"
@@ -300,7 +300,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.025000095200384792,
+      "depth": 0.0250001,
       "parts": [
         "tower_column",
         "trolley_wheels"
@@ -310,7 +310,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.026983340860618245,
+      "depth": 0.0269833,
       "parts": [
         "tower_column",
         "twistlock_bl"
@@ -320,7 +320,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.02698331389597629,
+      "depth": 0.0269833,
       "parts": [
         "tower_column",
         "twistlock_fl"
@@ -334,22 +334,22 @@
         [
           "leg_fl",
           "wheel_fl",
-          0.025200009093089015
+          0.0252
         ],
         [
           "leg_fr",
           "wheel_fr",
-          0.025200009093089015
+          0.0252
         ],
         [
           "leg_bl",
           "wheel_bl",
-          0.025200009093089015
+          0.0252
         ],
         [
           "leg_br",
           "wheel_br",
-          0.025200009093089015
+          0.0252
         ]
       ],
       "parts": [
@@ -367,49 +367,7 @@
     {
       "code": "W-SEAT",
       "parts": [
-        "counter_jib"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
         "counterweight"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "jib_boom"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "machine_room"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "mast_arm"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "tie_back"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "tie_front"
       ],
       "suppressed": false
     },

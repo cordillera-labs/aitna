@@ -62,6 +62,11 @@ use serde_json::Value;
 // operation `phase` (`aitna_asset_ir.md`, "Texture and material values"). MAJOR because
 // a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 // surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
+// v9 (the travel rail of a copy, AF-39): the geometry of a part on the carriage of a posed
+// instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
+// `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
+// turned copy wrongly, with no message. An 8.x wire IS a 9.0 wire under a new header.
+// An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -70,8 +75,10 @@ use serde_json::Value;
 // v2 (DECISIONS 8c88f54): `finishes` carries EVERY finish — the shape's OWN
 // direct/composition-site finishes plus the propagated instanced ones — so a v1
 // decoder that re-derived direct finishes must reject a v2 wire.
-pub const IR_MAJOR: u32 = 8;
+pub const IR_MAJOR: u32 = 9;
 /// Wire minor — an additive optional field bumps this.
+/// 9.0: BREAKING — the travel rail of a copy, above.
+/// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
 /// 6.0: BREAKING — the exact value layer above.
@@ -242,10 +249,22 @@ pub struct JointNode {
     pub drivers: Vec<String>,
     /// travel: the rail's EXACT curve in WORLD space — an ordered list of geo
     /// pieces, never a sampled polyline and never a declared sample count
-    /// (wire 3.0). A reader that needs one agreed polyline takes the CANONICAL
+    /// (wire 3.0). A pose reads this curve exactly (`curve::PathRead`). A reader
+    /// that needs one agreed polyline takes the CANONICAL
     /// sampling of spec §3.7.1 (`curve::sample_pieces`).
     #[serde(default)]
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
+    /// travel: the rotation that the pose of an instance gave to the rail, nine numbers
+    /// row by row. The carriage keeps its roll in the turned frame
+    /// ([`crate::rigmath::travel_turn`]). `None` for no rotation, and the wire then
+    /// has no key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rail_turn: Option<crate::rigmath::Turn>,
+    /// travel: a pose scaled a rail that bends, and not by one factor. What the carriage
+    /// holds is then right at the rest pose alone (`W-RAIL-SCALE`). The wire has the key
+    /// only when it is true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rail_uneven: bool,
     /// IR 6.0 (`W-ZFIGHT` Part 2, ruling Q16): the EXACT `pivot` / `axis` /
     /// `rest`, beside their lowering in the fields above, in its wire form
     /// (`{"pivot": [e, e, e], "axis": [e, e, e], "rest": e}`, the exact
@@ -265,6 +284,32 @@ pub struct JointNode {
     /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
     #[serde(skip, default = "one")]
     pub(crate) dof_scale: f64,
+    /// Not wire data. The `animate` line that the shape of this joint has for it. An
+    /// instance keeps it at each level, so the clip of the outermost shape has it.
+    #[serde(skip)]
+    pub(crate) animate: Option<Stamp>,
+    /// Not wire data. The target of the joint names a PLACE: a Frame, or a direction of one
+    /// (`f.normal`). Any other axis is a line, and `pivot` is a point of it that means nothing.
+    #[serde(skip)]
+    pub(crate) place: bool,
+}
+
+/// An `animate` line on a joint. Its easing curve is a function, so two of them are equal
+/// when the rest is equal.
+#[derive(Clone)]
+pub(crate) struct Stamp(pub(crate) std::rc::Rc<crate::anim::RawAnim>);
+
+impl PartialEq for Stamp {
+    fn eq(&self, other: &Stamp) -> bool {
+        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period);
+        of(self) == of(other)
+    }
+}
+
+impl std::fmt::Debug for Stamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "animate {} {} {:?} {:?}", self.0.name, self.0.mode, self.0.domain, self.0.period)
+    }
 }
 
 fn one() -> f64 {
@@ -485,6 +530,15 @@ pub struct ChannelRec {
     pub ease: Option<String>,
 }
 
+/// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
+/// that can use the pieces makes them ([`crate::pieces`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BreakRec {
+    pub parts: Vec<String>,
+    /// A `Geo::Fracture` with no child.
+    pub with: Value,
+}
+
 /// The canonical asset IR — the exact `asset_to_json` wire envelope.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AssetIR {
@@ -514,6 +568,9 @@ pub struct AssetIR {
     pub edges: Vec<EdgeRec>,
     #[serde(default)]
     pub finishes: Vec<Value>,
+    /// One entry for each `break` statement. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaks: Vec<BreakRec>,
     #[serde(default)]
     pub skips: Vec<String>,
     /// The OPT-IN authoring overlay: empty unless the caller compiled through
@@ -558,18 +615,18 @@ impl AssetIR {
         if raw.get("aitna_ir").and_then(Value::as_u64) == Some(u64::from(speaks)) {
             crate::wire6::read(&mut raw)?;
         }
-        let ir: AssetIR = serde_json::from_value(raw).map_err(|e| e.to_string())?;
-        if ir.aitna_ir != speaks {
-            let hint = if (3..=7).contains(&ir.aitna_ir) {
-                format!(" — `AssetIR::migrate` upgrades a {}.x wire", ir.aitna_ir)
-            } else {
-                String::new()
+        // the header first: the rest of a wire of another major can have any form
+        if let Some(major) = raw.get("aitna_ir").and_then(Value::as_u64).filter(|m| *m != u64::from(speaks)) {
+            let hint = match major {
+                3..=8 => format!(" — `AssetIR::migrate` upgrades a {major}.x wire"),
+                m if m > u64::from(speaks) => {
+                    " — a newer Aitna wrote this file, so read it with that version".into()
+                }
+                _ => String::new(),
             };
-            return Err(format!(
-                "from_wire: wire major {}, this reader speaks aitna_ir {speaks}.x{hint}",
-                ir.aitna_ir
-            ));
+            return Err(format!("from_wire: wire major {major}, this reader speaks aitna_ir {speaks}.x{hint}"));
         }
+        let ir: AssetIR = serde_json::from_value(raw).map_err(|e| e.to_string())?;
         for p in &ir.parts {
             require_known_tex_ops(&p.geo)?;
         }
@@ -584,11 +641,12 @@ impl AssetIR {
         Ok(ir)
     }
 
-    /// A 3.x to 7.x wire `v`, upgraded to the current wire (8.0). The twin of
-    /// `ir.migrate_wire`. A 4.x to 7.x wire gets the new header and nothing
+    /// A 3.x to 8.x wire `v`, upgraded to the current wire (9.0). The twin of
+    /// `ir.migrate_wire`. A 4.x to 8.x wire gets the new header and nothing
     /// else: 5.0 only added `TexOp` operations, a 5.x wire is valid 6.0 content
     /// (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only added the node
-    /// `LoftN`, and 8.0 only added to the patterns. A 3.x wire takes the 4.0 changes first:
+    /// `LoftN`, 8.0 only added to the patterns, and an 8.x wire poses under the 9.0 law as it
+    /// did before. A 3.x wire takes the 4.0 changes first:
     ///
     /// - the header becomes the current one;
     /// - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
@@ -603,13 +661,13 @@ impl AssetIR {
     /// - no `Xf` gets a `place` mark: 3.x did not record placement, so a
     ///   migrated file reads every transform as modelling, as the 3.x reader did.
     ///
-    /// Readers still refuse a 3.x to 7.x wire at the header (R16); migration is
-    /// an explicit call. A wire that is not 3.x to 7.x is an error.
+    /// Readers still refuse a 3.x to 8.x wire at the header (R16); migration is
+    /// an explicit call. A wire that is not 3.x to 8.x is an error.
     pub fn migrate(v: &Value) -> Result<Value, String> {
         let major = v.get("aitna_ir").and_then(Value::as_u64);
-        if !matches!(major, Some(3..=7)) {
+        if !matches!(major, Some(3..=8)) {
             return Err(format!(
-                "migrate: wire major {}; this migration reads 3.x to 7.x only",
+                "migrate: wire major {}; this migration reads 3.x to 8.x only",
                 v.get("aitna_ir").unwrap_or(&Value::Null)
             ));
         }

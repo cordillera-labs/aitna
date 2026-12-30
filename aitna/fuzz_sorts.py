@@ -424,6 +424,8 @@ def defaults(seed: int, head: list, out: list) -> None:
                       f"let one: Solid = {r.choice(calls)}\npart dflt_b = one |> move((-3, 3, 0))"]),
             f"finish dflt_a with: {r.choice(['dye', 'dye()', 'dye(m: 0.2)'])}",
             "finish dflt_b with: dye"]
+    if r.random() < 0.05:       # no block after `of`: both checkers refuse it
+        out.append(f"part dflt_d = {layout(r)} of {r.choice(['slab', 'slab()', 'cube(0.1)'])}")
     if r.random() < 0.3:
         if not any(h.startswith("import ") for h in head):
             head.insert(0, f'import "{LIBRARY_NAME}" as lib')

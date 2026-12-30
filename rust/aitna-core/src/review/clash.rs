@@ -113,7 +113,7 @@ use crate::mat4::{Mat4, Vec3};
 use crate::realize::Mesh;
 use crate::rigmath;
 
-use super::coverage::{direct_joint, Motion, NotRun, Reason};
+use super::coverage::{Motion, NotRun, Reason};
 use super::{
     aabb, cross, dist, dot, inside, obj_name, overlap_depth, solid_of, sub, tri_of, Advisory, Bvh,
     BvhNode, Island, Tier,
@@ -186,13 +186,14 @@ struct Mover<'a> {
 }
 
 /// The channels that move a joint, by name, on their shared loop.
-fn movers<'a>(ir: &'a AssetIR, channels: &'a [Channel]) -> Vec<Mover<'a>> {
+fn movers(channels: &[Channel]) -> Vec<Mover<'_>> {
     let mut out: Vec<Mover> = channels
         .iter()
         .filter_map(|c| {
-            let joint = direct_joint(ir, &c.name);
-            (joint.is_some() || c.bucket == Bucket::Coupled)
-                .then_some(Mover { channel: c, joint, cycles: 1 })
+            // `resolve_channels` says which joint a name drives.
+            let keyed = c.bucket == Bucket::JointKeyed;
+            let joint = c.targets.first().filter(|_| keyed).map(String::as_str);
+            (keyed || c.bucket == Bucket::Coupled).then_some(Mover { channel: c, joint, cycles: 1 })
         })
         .collect();
     out.sort_by(|a, b| a.channel.name.cmp(&b.channel.name));
@@ -251,10 +252,14 @@ fn same_model(a: &AssetIR, b: &AssetIR) -> bool {
                 && x.kind == y.kind
                 && x.parent == y.parent
                 && x.path_pieces == y.path_pieces
+                && x.rail_turn == y.rail_turn
                 && (x.path_pieces.is_some() || (x.pivot == y.pivot && x.axis == y.axis))
         })
         && a.parts.iter().zip(&b.parts).all(|(x, y)| x.id == y.id && x.owner == y.owner && x.geo == y.geo)
 }
+
+/// The DOF of every joint, and the model as [`Pose::size`] counts it.
+type Modelled = (HashMap<String, f64>, usize);
 
 /// Builds the plan. A driver param re-enters the compile, which is how a nested or
 /// imported coupled DOF resolves in its own scope. All drivers of one pose bind
@@ -263,21 +268,30 @@ struct Planner<'a> {
     ir: &'a AssetIR,
     motion: &'a Motion<'a>,
     plan: Plan,
+    /// The answers of [`Planner::model`], by the bits of the values: a wave has each value
+    /// two times in a loop.
+    known: HashMap<Vec<(String, u64)>, Modelled>,
 }
 
 impl Planner<'_> {
     /// The compile at `drivers`, and its model.
-    fn model(&mut self, drivers: &[(&str, f64)]) -> Result<(HashMap<String, f64>, usize), String> {
+    fn model(&mut self, drivers: &[(&str, f64)]) -> Result<Modelled, String> {
         if drivers.is_empty() {
             return Ok((rests(self.ir), 0));
+        }
+        let key: Vec<_> = drivers.iter().map(|(d, v)| (d.to_string(), v.to_bits())).collect();
+        if let Some(known) = self.known.get(&key) {
+            return Ok(known.clone());
         }
         let ir = self.motion.compile(drivers)?;
         let dofs = rests(&ir);
         let known = std::iter::once(self.ir).chain(&self.plan.sizes).position(|m| same_model(m, &ir));
-        Ok((dofs, known.unwrap_or_else(|| {
+        let size = known.unwrap_or_else(|| {
             self.plan.sizes.push(ir);
             self.plan.sizes.len()
-        })))
+        });
+        self.known.insert(key, (dofs.clone(), size));
+        Ok((dofs, size))
     }
 
     /// Add one pose. `sizes` holds the drivers that build another model.
@@ -312,9 +326,10 @@ pub(super) fn plan(
     samples: ClashSamples,
     tier: Tier,
 ) -> Result<Plan, String> {
-    let mut out = Planner { ir, motion, plan: Plan { poses: Vec::new(), sizes: Vec::new() } };
+    let plan = Plan { poses: Vec::new(), sizes: Vec::new() };
+    let mut out = Planner { ir, motion, plan, known: HashMap::new() };
 
-    let movers = movers(ir, channels);
+    let movers = movers(channels);
     let n = rigmath::fair_count(samples.path, movers.iter().map(|m| m.cycles));
     let tracks: Vec<Vec<f64>> = movers
         .iter()
@@ -367,6 +382,28 @@ pub(super) fn plan(
         out.pose(&drivers, &joints, label.join(", "), &sizes)?;
     }
     Ok(out.plan)
+}
+
+/// The DOFs with a range that this review does not sweep, below the `mechanism` tier: each
+/// one that no channel in `channels` moves. The `standard` tier sweeps none, so it gives no
+/// channel here.
+pub(super) fn unasked(ir: &AssetIR, channels: &[Channel]) -> Option<NotRun> {
+    let mut still = domain_box(ir);
+    for m in movers(channels) {
+        still.remove(m.joint.unwrap_or(&m.channel.name));
+    }
+    let names: Vec<&str> = still.keys().map(String::as_str).collect();
+    (!names.is_empty() && ir.parts.len() > 1).then(|| NotRun {
+        code: "W-CLASH".into(),
+        reason: Reason::Tier,
+        msg: format!(
+            "{} can move ({}{}), and this tier does not sweep the range. The `mechanism` tier does",
+            if names.len() == 1 { "1 joint or param".into() } else { format!("{} joints or params", names.len()) },
+            names[..names.len().min(4)].join(", "),
+            if names.len() > 4 { ", …" } else { "" }
+        ),
+        pairs: Vec::new(),
+    })
 }
 
 /// The DOFs that declare no domain: the `mechanism` tier asks for their whole
@@ -459,7 +496,7 @@ fn moved(s: &Island, m: &Mat4) -> Island {
     let verts: Vec<Vec3> = s.verts.iter().map(|&v| m.xform_point(v)).collect();
     let (lo, hi) = aabb(&verts);
     let bvh = s.bvh.as_ref().map(|t| t.refit(&verts, &s.tris));
-    Island { verts, tris: s.tris.clone(), lo, hi, owner: 0, bvh }
+    Island { verts, tris: s.tris.clone(), lo, hi, bvh }
 }
 
 /// Is `p` inside the solid by its WINDING NUMBER: the solid angle of the whole
@@ -1052,6 +1089,27 @@ mod tests {
         }
     }
 
+    /// AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
+    /// The arm stands still, so the animation tier has no clash. With another name for the
+    /// param, the line drives the joint, and the arm goes through the post.
+    #[test]
+    fn a_param_with_the_name_of_a_dof_does_not_move_the_joint() {
+        let src = |param: &str| {
+            format!(
+                "t = shape {{
+  param {param}: angle in 0..tau = 0
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  part tip = cube(0.02) |> rotz({param}) |> move((0, 0, 0.9))
+  joint sweep = hinge arm to:(axis(segment((0, 0, 0.3), (0, 0, 1)))) -> b: angle in 0..pi rest: 0
+  animate b loop period: 2
+}}"
+            )
+        };
+        assert_eq!(pairs(&run(&src("b"), Tier::Animation, true)), []);
+        assert_eq!(pairs(&run(&src("c"), Tier::Animation, true)), [("arm", "post")]);
+    }
+
     #[test]
     fn a_flush_slider_on_its_rail_is_silent() {
         for tier in [Tier::Animation, Tier::Mechanism] {
@@ -1273,10 +1331,23 @@ mod tests {
         assert_eq!(reasons(&run(&src, Tier::Animation, true)), []);
     }
 
+    /// Below the `mechanism` tier the review names each range that it does not sweep.
+    #[test]
+    fn a_range_that_the_tier_does_not_sweep_is_announced() {
+        let still = swing("pi").replace("animate", "# animate");
+        assert_ne!(still, swing("pi"));
+        assert_eq!(reasons(&run(&still, Tier::Standard, true)), [Reason::Tier]);
+        assert_eq!(reasons(&run(&still, Tier::Animation, true)), [Reason::Tier]);
+        assert_eq!(reasons(&run(&still, Tier::Mechanism, true)), []);
+        // the declared animation moves the joint, and only that tier reads it
+        assert_eq!(reasons(&run(&swing("pi"), Tier::Standard, true)), [Reason::Tier]);
+        assert_eq!(reasons(&run(&swing("pi"), Tier::Animation, true)), []);
+    }
+
     #[test]
     fn a_review_without_the_source_says_so() {
         assert_eq!(reasons(&run(&swing("pi"), Tier::Animation, false)), [Reason::NoSource]);
-        assert_eq!(reasons(&run(&swing("pi"), Tier::Standard, false)), []);
+        assert_eq!(reasons(&run(&swing("pi"), Tier::Standard, false)), [Reason::Tier]);
     }
 
     /// The only channel belongs to an instanced sub-shape. The reference returns
@@ -1313,8 +1384,9 @@ t = shape {
                 .collect(),
             ..Default::default()
         };
-        assert_eq!(islands_of(&mesh, 0).len(), 1);
-        solid_of(&mesh)
+        let solid = solid_of(&mesh);
+        assert_eq!(islands_of(&solid).len(), 1);
+        solid
     }
 
     /// A bar through a slab: the deepest shared point lies on the slab's middle

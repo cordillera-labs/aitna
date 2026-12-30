@@ -301,7 +301,7 @@ const search = async (words) => (await dispatchTool(fakeHost(), "search_docs", {
 test("search_docs finds the page from the words of other tools", async () => {
   for (const [words, page] of [
     ["principled BSDF", "materials/material"], ["color ramp", "materials/mix"], ["normal map", "materials/bumps"],
-    ["brushed metal", "materials/metals"], ["shatter", "together/inlay-that-breaks"], ["walnut end grain", "materials/wood"],
+    ["brushed metal", "materials/metals"], ["shatter", "together/a-crate-that-breaks"], ["shattered inlay", "together/inlay-that-breaks"], ["walnut end grain", "materials/wood"],
     ["walk cycle", "together/legs-that-walk"], ["hazard stripes on a crate", "materials/decals"],
   ]) assert.equal((await search(words))[0], page, words);
 });

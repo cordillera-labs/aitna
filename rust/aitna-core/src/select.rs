@@ -246,6 +246,8 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
                 flow_width,
                 name,
                 mid: _,
+                density: _,
+                inside: _,
             } = crate::geo::complete(g)
             {
                 for v in [&base_color, &metallic, &roughness, &emission, &normal, &flow, &name] {

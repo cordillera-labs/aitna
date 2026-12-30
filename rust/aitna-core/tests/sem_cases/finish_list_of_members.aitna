@@ -1,0 +1,11 @@
+red = material(base_colour: (1,0,0))
+unit = shape {
+  part lid = cube(1)
+  part base = cube(2)
+}
+s = shape {
+  part a = unit()
+  let lid = a.lid
+  let both = [lid, a.base]
+  finish both with: red
+}

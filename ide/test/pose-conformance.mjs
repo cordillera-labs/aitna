@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { jointWorlds, partWorlds, quatToMat4, samplePolyline, trackZY }
+import { jointWorlds, partWorlds, quatToMat4, railAt, trackZY, travelTurn }
   from "../src/pose.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -37,18 +37,27 @@ const matErr = (a, b) => {
         worst < TOL);
 }
 
-// sample_polyline probes
+// the turned travel frame (`rail_turn`)
 {
   let worst = 0;
-  for (const p of GOLDEN.sample_polyline) {
-    const s = samplePolyline(p.pts, p.t);
+  for (const { turn, v, q } of GOLDEN.travel_turn)
+    worst = Math.max(worst, matErr(quatToMat4(travelTurn(turn, v)), quatToMat4(q)));
+  check(`travel_turn (${GOLDEN.travel_turn.length} dirs, worst ${worst.toExponential(1)})`,
+        GOLDEN.travel_turn.length > 0 && worst < TOL);
+}
+
+// points of an exact rail (AF-305)
+{
+  let worst = 0;
+  for (const p of GOLDEN.rail) {
+    const s = railAt(p.pieces, p.t);
     for (let k = 0; k < 3; k++) {
       worst = Math.max(worst, Math.abs(s.point[k] - p.point[k]),
                        Math.abs(s.tangent[k] - p.tangent[k]));
     }
   }
-  check(`sample_polyline (${GOLDEN.sample_polyline.length} probes, worst ${worst.toExponential(1)})`,
-        worst < TOL);
+  check(`rail (${GOLDEN.rail.length} probes, worst ${worst.toExponential(1)})`,
+        GOLDEN.rail.length > 0 && worst < TOL);
 }
 
 // full asset pose bindings

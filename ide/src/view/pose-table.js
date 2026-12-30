@@ -13,11 +13,11 @@ export const NODES = 5;
 
 /** What must be equal for a pose to be enough. `ir` is the envelope of the `ir` op. */
 export const rigKey = (ir) => JSON.stringify([ir.geo_hash,
-  ir.asset.joints.map((j) => [j.id, j.kind, j.parent, j.pivot, j.axis, j.path_pieces || 0])]);
+  ir.asset.joints.map((j) => [j.id, j.kind, j.parent, j.pivot, j.axis, j.path_pieces || 0, j.rail_turn || 0])]);
 
 /** The fields of a joint that a pose reads. The build stores these in the GLB. */
-export const poseJoint = ({ id, kind, parent, pivot, axis, path_pieces, rest }) =>
-  ({ id, kind, parent, pivot, axis, rest, ...(path_pieces ? { path_pieces } : {}) });
+export const poseJoint = ({ id, kind, parent, pivot, axis, path_pieces, rail_turn, rest }) =>
+  ({ id, kind, parent, pivot, axis, rest, ...(path_pieces ? { path_pieces } : {}), ...(rail_turn ? { rail_turn } : {}) });
 
 const TAU = 2 * Math.PI;
 

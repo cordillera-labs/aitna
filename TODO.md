@@ -49,8 +49,7 @@ of the pool.
 
 ## 2026-12-30 — default values for the params of a `fn` (branch `feat/fn-defaults`)
 
-BUILT in both kernels, the three parsers, the generator, the naming law and the docs (semantics §4.3). Open: a
-default of a shape `param` has no check of its sort (`param n: distance = cube(1)` passes both checkers).
+BUILT in both kernels, the three parsers, the generator, the naming law and the docs (semantics §4.3).
 
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 
@@ -392,7 +391,6 @@ the denoted surface"). Next: the tolerance-based resolution settings, a separate
 `aitna/assets/lib` holds eleven parameterized mechanisms with the ports `foot` and
 `pad`, and a chain of three. DECISIONS, "The mechanism library". Two suites guard
 it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruling:
-- **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
 - **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
   instance, in both kernels.
 - **AF-32**, a slider does not follow a domain that reads a size. (AF-31 is fixed: a caller must hold a

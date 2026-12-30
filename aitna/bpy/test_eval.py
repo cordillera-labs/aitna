@@ -11,6 +11,7 @@ import io
 import json
 import math
 from .. import fmath
+from .. import picks
 from .. import test_order as _order
 from .. import vocab as _vocab
 import os
@@ -201,8 +202,9 @@ def test_corpus_smoke():
         name = os.path.basename(p)
         try:
             from ..parser_postfreeze import parse
-            nodes = parse(open(p).read())
-            sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+            nodes = picks.program(parse(open(p).read()), os.path.dirname(p))
+            sd = next(n for n in nodes if isinstance(n, A.ShapeDef)
+                      and not picks.is_variant(n.name))
             # STRICT: a part that fails to evaluate re-raises (not a silent skip),
             # so a drift bug (a corpus asset that drops a part) FAILS here instead
             # of rendering a partial model — the gap that hid the arc named-arg crash.
@@ -6026,7 +6028,7 @@ def test_exact_curve():
        C.GL5_NODES[0] == -C.GL5_NODES[4] and C.GL5_NODES[1] == -C.GL5_NODES[3]
        and C.GL5_NODES[2] == 0.0, repr(C.GL5_NODES))
 
-    # --- the §E.6 gate --------------------------------------------------------
+    # --- the carried transform --------------------------------------------------------
     rot = G.Mat4.rot("z", 0.7)
     ok("exact: a rotation is a similarity of scale 1",
        abs(C.similarity_scale(rot) - 1.0) < 1e-15, repr(C.similarity_scale(rot)))
@@ -6039,12 +6041,20 @@ def test_exact_curve():
     nonu = G.Mat4.scale((1.0, 2.0, 1.0))
     ok("exact: a NON-uniform scale is not a similarity",
        C.similarity_scale(nonu) is None, repr(C.similarity_scale(nonu)))
-    ok("exact: §E.6 — a CURVED piece under a non-uniform scale refuses the "
-       "exact read (an ellipse has no piece kind)",
-       C.exact_read(([circ], nonu)) is None)
-    ok("exact: §E.6 — an all-LINE piece list passes under one (a line is closed "
-       "under every affine map)",
-       C.exact_read(([line], nonu)) is not None)
+    # AF-306: every kind is closed under an uneven scale
+    oval = C.PathRead.of(([G.Arc((0.0, 0.0, 0.0), 1.0, 0.0, 2 * math.pi)], nonu))
+    ok("exact: a circle under an uneven scale has the length of the ellipse, 8·E(3/4)",
+       abs(oval.total - 9.688448220547675) < 1e-11, repr(oval.total))
+    ok("exact: `@ t` of that ellipse is on it, and its tangent too", all(
+        abs(p[0] ** 2 + p[1] ** 2 / 4 - 1) < 1e-12 and abs(d[0] * p[0] + d[1] * p[1] / 4) < 1e-12
+        for p, d in (oval.at(k / 16) for k in range(16))))
+    back = C.PathRead.of(([G.Cubic(*c) for c in _pm.catmull_pieces([(0, 0, 0), (1, 0, 0), (0, 0, 0)])], IDENT))
+    ok("exact: where a path turns back, the tangent is on the path",
+       back.at(0.5) == ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)), repr(back.at(0.5)))
+    cub = G.Cubic((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 1.0, 1.0))
+    ok("exact: a cubic under an uneven scale stays a cubic",
+       C.transform_pieces([cub], nonu) == [G.Cubic((0.0, 0.0, 0.0), (1.0, 0.0, 0.0),
+                                                   (0.0, 2.0, 0.0), (0.0, 0.0, 1.0), (1.0, 2.0, 1.0))])
     ok("exact: a value with NO pieces refuses the exact read",
        C.exact_read(([], IDENT)) is None and C.exact_read(None) is None)
     # …and the length under a uniform scale is exactly s times the local one
@@ -6576,6 +6586,33 @@ def test_material_name():
     ok("material without name: is name=None",
        plain is not None and plain.name is None,
        f"got {getattr(plain, 'name', None)!r}")
+
+
+def test_inside_of_a_finish_list():
+    # `finish [a, b, c] with: m inside: f` is one line for each entry: the entry takes its own
+    # look and its own filling, and each list starts again on its own count.
+    head = ("t = shape {\n  let red = material(base_colour: (0.8, 0.1, 0.1))\n"
+            "  let blue = material(base_colour: (0.1, 0.1, 0.8))\n  let steel = material(density: 7850)\n"
+            "  let pine = material(density: 510)\n  let skin = material(metallic: 1, inside: pine)\n"
+            "  part a = cube(1)\n  part b = cube(1) |> move((2, 0, 0))\n  part c = cube(1) |> move((4, 0, 0))\n"
+            "  part feet = linear(count: 2, offset: (2, 0, 0)) of { cube(1) } |> move((0, 3, 0))\n")
+
+    def finishes(lines):
+        return E.eval_materials(_shape(head + lines + "\n}"), {}, program=parse(head + lines + "\n}"))
+    for label, one, each in [
+        ("one filling", "finish [a, b, c] with: red inside: pine",
+         ["a with: red inside: pine", "b with: red inside: pine", "c with: red inside: pine"]),
+        ("a list of fillings", "finish [a, b, c] with: red inside: [steel, pine]",
+         ["a with: red inside: steel", "b with: red inside: pine", "c with: red inside: steel"]),
+        ("two lists", "finish [a, b, c] with: [red, blue] inside: [steel, pine, pine]",
+         ["a with: red inside: steel", "b with: blue inside: pine", "c with: red inside: pine"]),
+        ("an array is one entry", "finish [a, feet] with: red inside: [steel, pine]",
+         ["a with: red inside: steel", "feet with: red inside: pine"]),
+        ("the inside of a material", "finish [a, b, (faces(c))] with: [skin, steel]",
+         ["a with: skin", "b with: steel", "(faces(c)) with: skin"]),
+    ]:
+        got, want = finishes(one), finishes("\n".join(f"finish {x}" for x in each))
+        ok(f"finish list: {label} is one line for each entry", got == want, f"{got}\n{want}")
 
 
 def test_hash_rand():
@@ -7804,6 +7841,135 @@ def test_rotation_pivot_about():
 # THE case table. `main` ran these as a hand-written call sequence; a
 # literal tuple lets `AITNA_TEST_SHUFFLE=SEED` permute it and expose a case
 # that passes only because of where the author put it.
+TRAVEL_RIG = """
+wagon = shape {
+  param t: ratio in 0..1 = 0
+  param a: angle in -1.6..1.6 = 0
+  param d: distance in 0..0.2 = 0
+  part car = cube(0.1)
+  part bed = box((-0.5, -0.1, -0.2), (0.5, 0.1, -0.1))
+  part arm = box((0, -0.02, 0), (0.3, 0.02, 0.04)) |> move((0.02, 0.05, 0.03))
+  part rod = cyl(0.01, 0.2)
+  part tool = box((0, 0, 0), (0.05, 0.02, 0.03))
+  part bead = sphere(0.02)
+  anchor track = catmull([(-0.4, 0, 0), (0, 0.2, 0.1), (0.4, 0, 0.3), (0.5, 0.3, 0.2)])
+  anchor seat = planar(normal: (0, 0, 1)) on car
+  anchor foot = pivot((0.1, 0, -0.2), about: (0, 0, 1))
+  joint ride = travel car to:track -> s = t
+  joint swing = hinge arm on ride to:(pivot((0.02, 0.05, 0.03), about: (0, 1, 0))) -> r = a
+  joint lift = slide rod on ride to:(pivot((0.01, 0.02, 0.1), about: (0, 0, 1))) -> h = d
+  joint run = travel bead on ride to:polyline([(0, 0, 0.1), (0.1, 0, 0.1), (0.1, 0.1, 0.15)]) -> q = t
+  attach tool to:(planar(normal: (0, 0, 1)) on arm) at:(0.5, 0.5)
+}
+"""
+
+
+def test_travel_instance_pose():
+    """AF-39. A pose `M` of an instance with a `travel` joint shows the image under `M`
+    of the instance with no pose, at each DOF: world'(part) = M . world(part), with the
+    transforms of the geometry in `world`."""
+    from .. import ir as IR
+    from .. import rigmath
+
+    def worlds(top, rig=TRAVEL_RIG):
+        prog = parse(rig + top)
+        asset = IR.compile_ir(prog[-1], {}, program=prog)
+        joints = {}
+        for p in asset.parts:
+            if p.owner:
+                joints[p.id] = p.owner
+        pw = rigmath.part_worlds(asset.joints, joints)
+        out = {}
+        for p in asset.parts:
+            m, g = pw.get(p.id, G.Mat4()), p.geo
+            while isinstance(g, G.Xf):
+                m, g = m @ g.mat, g.child
+            out[p.id] = m
+        return out, asset
+
+    def off(a, b):
+        return max(abs(x - y) for x, y in zip(a.m, b.m))
+
+    def top(pipe, dofs, more=""):
+        return f"top = shape {{\n  part w = wagon({dofs}){pipe}\n{more}}}\n"
+
+    rot, tr, sc = G.Mat4.rot, G.Mat4.translate, G.Mat4.scale
+    poses = [
+        ("move", " |> move((0, 2, 0))", tr((0, 2, 0)), None),
+        ("yaw", " |> rotz(0.6)", rot("z", 0.6), 1),
+        ("tilt", " |> rotx(1.2)", rot("x", 1.2), 1),
+        ("scale", " |> scale(2)", sc(2.0), None),
+        ("mirror", " |> scale((-1, 1, 1))", sc((-1.0, 1.0, 1.0)), None),
+        ("all", " |> scale(1.5) |> rotx(1.2) |> scale((1, -1, 1)) |> rotz(2) |> move((1, 2, 3))",
+         tr((1, 2, 3)) @ rot("z", 2.0) @ sc((1.0, -1.0, 1.0)) @ rot("x", 1.2) @ sc(1.5), 1)]
+    hat = ("  part hat = box((0, 0, 0), (0.05, 0.05, 0.05))\n"
+           "  attach hat to:w.seat at:(0.5, 0.5)\n")
+    for dofs in ("t: 0, a: 0, d: 0", "t: 0.3, a: 0.7, d: 0.1"):
+        base, _ = worlds(top("", dofs, hat))
+        for name, pipe, m, turned in poses:
+            got, asset = worlds(top(pipe, dofs, hat))
+            bad = {k: off(m @ base[k], got[k]) for k in base if k != "hat"}
+            ok(f"travel instance, {name} ({dofs}): each part shows the posed image",
+               max(bad.values()) < 1e-12, str(bad))
+            seat = [w["w::car"].inverse() @ w["hat"] for w in (base, got)]
+            ok(f"travel instance, {name} ({dofs}): a guest stays on the carriage",
+               all(abs(seat[0].m[i] - seat[1].m[i]) < 1e-12 for i in (3, 7, 11)),
+               f"{seat[0].m} / {seat[1].m}")
+            ride = next(j for j in asset.joints if j.id == "w::ride")
+            ok(f"travel instance, {name}: `rail_turn` is on the wire for a rotation alone",
+               (ride.rail_turn is not None) == bool(turned)
+               and all(("rail_turn" in j) == (j["id"] == "w::ride" and bool(turned))
+                       for j in IR.asset_to_json(asset)["joints"]))
+    # a non-uniform scale is right at the rest pose
+    # (on a straight rail: the rest tangent of a curve is not the one of its polyline)
+    line = "polyline([(-0.4, 0, 0), (0.4, 0.3, 0.1)])"
+    a = TRAVEL_RIG.index("catmull")
+    rig = TRAVEL_RIG[:a] + line + TRAVEL_RIG[TRAVEL_RIG.index("\n", a):]
+    dofs = "t: 0.2, a: 0, d: 0"
+    base, _ = worlds(top("", dofs), rig)
+    got, _ = worlds(top(" |> scale((1, 2, 1))", dofs), rig)
+    ok("travel instance, a non-uniform scale is right at the rest pose of the car",
+       off(sc((1.0, 2.0, 1.0)) @ base["w::car"], got["w::car"]) < 1e-12)
+    uneven = [worlds(top(" |> " + pipe, dofs), r)[1].joints[0].rail_uneven
+              for r, pipe in ((rig, "scale((1, 2, 1))"), (TRAVEL_RIG, "scale((1, 2, 1))"),
+                              (TRAVEL_RIG, "scale(2) |> rotx(1)"))]
+    ok("travel instance, `rail_uneven` is for an uneven scale of a rail that bends",
+       uneven == [False, True, False], str(uneven))
+    # seats and stampers pose each copy; `bed` has no joint, so it gives the pose
+    d = "t: 0.3, a: 0.7, d: 0.1"
+    base, _ = worlds(top("", d))
+    slab = "  part base = box((-1, -1, 0), (1, 1, 0.5)) |> rotx(0.4)\n"
+    face = "(planar(normal: (0, 0, 1)) on base)"
+    for name, body in (
+            ("attach", f"{slab}  part w = wagon({d})\n  attach w to:{face} at:(0.3, 0.5)\n"),
+            ("attach by a port",
+             f"{slab}  part w = wagon({d})\n  attach w by:foot to:{face} at:(0.3, 0.5)\n"),
+            ("mirror", f"  part w = mirror(axis: x) of {{ wagon({d}) |> move((1, 0, 0)) }}\n"),
+            ("grid", f"{slab}  part w = grid(2, 2) on {face} of {{ wagon({d}) }}\n"),
+            ("a stamped family by a port",
+             f"{slab}  part w = radial(3) of {{ wagon({d}) |> move((1, 0, 0)) }}\n"
+             f"  attach w by:foot to:{face} at:(0.3, 0.5)\n")):
+        got, _ = worlds("top = shape {\n" + body + "}\n")
+        beds = [k for k in got if k.endswith("bed")]
+        bad = max(off(got[b] @ base["w::" + n], got[b[:-3] + n])
+                  for b in beds for n in ("car", "arm", "rod", "tool", "bead"))
+        ok(f"travel instance, {name}: {len(beds)} copies ride their own rail",
+           bool(beds) and bad < 1e-12, f"{bad}")
+    # a carriage on a carriage, below a pose
+    nest = ("train = shape {\n  part eng = box((0, 0, 0), (0.1, 0.1, 0.1))\n"
+            f"  part sub = wagon({d}) |> scale(0.5) |> rotz(0.3)\n"
+            "  joint go = travel eng to:catmull([(0, 0, 0), (1, 0.2, 0.1), (1.4, 0, 0.3)])"
+            " -> x: ratio in 0..1 rest: 0.4\n"
+            "  attach sub to:(planar(normal: (0, 0, 1)) on eng) at:(0.5, 0.5)\n}\n"
+            "top = shape {\n  part n = train()%s\n}\n")
+    base, _ = worlds(nest % "")
+    got, _ = worlds(nest % " |> rotx(0.7) |> scale(2) |> scale((1, -1, 1)) |> move((1, 2, 3))")
+    m = tr((1, 2, 3)) @ sc((1.0, -1.0, 1.0)) @ sc(2.0) @ rot("x", 0.7)
+    bad = {k: off(m @ base[k], got[k]) for k in base}
+    ok("travel instance, a carriage on a carriage", len(bad) == 7 and max(bad.values()) < 1e-12,
+       str(bad))
+
+
 CASES = (
     test_parser,
     test_stamp_by_port,
@@ -7925,6 +8091,7 @@ CASES = (
     test_copy_limit,
     test_nested_limit,
     test_instance_defaults,
+    test_travel_instance_pose,
     test_param_domain,
     test_clip_past_a_domain,
     test_rotation_pivot_about,

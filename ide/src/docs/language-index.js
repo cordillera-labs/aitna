@@ -103,6 +103,12 @@ export const LANGUAGE_PAGES = [
   "also": "move several parts together, one joint many parts, sub-assembly, component, instance, sub-assembly, prefab, class, nested, block, collection instance, module"
  },
  {
+  "name": "errors/a-copy-with-a-track",
+  "title": "A copy with a track",
+  "summary": "Move, turn, mirror or scale a copy of a shape with a `travel` joint, and what to do instead of an uneven scale.",
+  "also": "instance of a railway, scaled path, stretched curve, non-uniform scale, wagon leaves the rail, W-RAIL-SCALE"
+ },
+ {
   "name": "errors/a-cut-that-does-not-fit",
   "title": "A cut that does not fit",
   "summary": "What to do when the review says that a `bevel` or a `round` is too wide for its face, folds it, or misses an edge.",
@@ -190,7 +196,7 @@ export const LANGUAGE_PAGES = [
   "name": "materials/finish",
   "title": "Finish",
   "summary": "The statement that puts a material on a part, a face, one copy of an array, or the whole shape.",
-  "also": "color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence"
+  "also": "inside, core, coating, plating, painted wood, color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence"
  },
  {
   "name": "materials/finish-a-list",
@@ -217,10 +223,16 @@ export const LANGUAGE_PAGES = [
   "also": "image texture, texture map, bitmap, photo, PNG, JPG, logo, UV map, roughness map, PBR texture set, data URI, base64, pixel art, magenta checker"
  },
  {
+  "name": "materials/library",
+  "title": "Ready-made materials",
+  "summary": "One import gives finished metals and woods with their real weight, such as anodized aluminium in any colour or walnut.",
+  "also": "standard library, std, preset, material library, anodized, anodised, aluminium, aluminum, 6061, stainless steel, chrome, brushed steel, brass, bronze, copper, titanium, cast iron, powder coat, black oxide, walnut, oak, maple, cherry, ash, pine, teak, density"
+ },
+ {
   "name": "materials/material",
   "title": "Material",
   "summary": "The look of a surface as a value (colour, metal, roughness, light) that a `finish` gives to a part.",
-  "also": "material, PBR, principled BSDF, shader, paint, plastic, rubber, metal, gloss, matte, specular, appearance"
+  "also": "material, density, weight, mass, kg, PBR, principled BSDF, shader, paint, plastic, rubber, metal, gloss, matte, specular, appearance"
  },
  {
   "name": "materials/metals",
@@ -491,6 +503,12 @@ export const LANGUAGE_PAGES = [
   "title": "Units and directions",
   "summary": "Lengths are metres, angles are radians, Z is up, and the front looks along +Y.",
   "also": "metres, millimeters, mm, cm, inches, degrees, radians, axis, coordinate system, z-up, y-up, forward, front, left, right, origin, scale"
+ },
+ {
+  "name": "together/a-crate-that-breaks",
+  "title": "A crate that breaks",
+  "summary": "A painted crate with oak inside, and one line that breaks it into pieces that a game engine can drop.",
+  "also": "break, breakable, destructible, destruction, shatter, smash, debris, pieces, rigid body, physics, mass, collision, Godot, game asset, cell fracture, RigidBody3D"
  },
  {
   "name": "together/boards-with-one-look",

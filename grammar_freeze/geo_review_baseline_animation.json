@@ -6,6 +6,7 @@
     "W-ZFIGHT",
     "I-SEAT-APPROX",
     "W-LOFT-CROSS",
+    "W-RAIL-SCALE",
     "W-SEAT",
     "W-CUT-WIDE",
     "W-CUT-NARROW",
@@ -33,8 +34,8 @@
     "known_asset": 10,
     "no_golden": 0,
     "no_shape": 3,
-    "overlap_depth_logged": 476,
-    "pass": 346,
+    "overlap_depth_logged": 474,
+    "pass": 348,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0

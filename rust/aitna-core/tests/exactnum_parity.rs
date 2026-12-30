@@ -344,8 +344,8 @@ fn compile_shape(src: &str, shape: &str) -> aitna_core::ir::AssetIR {
 #[test]
 fn the_compiler_emits_and_reads_the_exact_wire() {
     let on = compile_probe();
-    assert_eq!((on.aitna_ir, on.aitna_ir_minor), (8, 0));
-    assert_eq!(aitna_core::ir::IR_MAJOR, 8);
+    assert_eq!((on.aitna_ir, on.aitna_ir_minor), (9, 0));
+    assert_eq!(aitna_core::ir::IR_MAJOR, 9);
     let wire = on.to_wire();
     let v: Value = serde_json::from_str(&wire).unwrap();
     let a = &v["parts"][0]["geo"];
@@ -373,7 +373,7 @@ fn the_compiler_emits_and_reads_the_exact_wire() {
     let mut old = v.clone();
     old["aitna_ir"] = serde_json::json!(5);
     assert!(aitna_core::ir::AssetIR::from_wire(&serde_json::to_string(&old).unwrap()).is_err());
-    assert_eq!(aitna_core::ir::AssetIR::migrate(&old).unwrap()["aitna_ir"], 8);
+    assert_eq!(aitna_core::ir::AssetIR::migrate(&old).unwrap()["aitna_ir"], 9);
 }
 
 /// The postfix angle units and `turns` (`test_exactnum.py::TURN_SRC`).

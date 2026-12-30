@@ -157,8 +157,12 @@ def _test_reader_rule():
     try:
         ir.asset_from_json(bad)
         print(f"  FAIL  reader accepted major {ir.IR_MAJOR + 1} (should reject a different major)"); fails += 1
-    except ValueError:
-        print(f"  ok    reader rejects a different major {ir.IR_MAJOR + 1}.x")
+    except ValueError as ex:
+        # an older reader gets this message for a newer file, so it names both and the repair
+        if all(w in str(ex) for w in (f"major {ir.IR_MAJOR + 1}", f"{ir.IR_MAJOR}.x", "newer Aitna")):
+            print(f"  ok    reader rejects a different major {ir.IR_MAJOR + 1}.x and says why")
+        else:
+            print(f"  FAIL  the refusal of a newer major is not clear: {ex}"); fails += 1
     fails += _test_wire_major()
     fails += _test_image_leaf_wire()
     fails += _test_texop_wire()
@@ -275,20 +279,20 @@ def _test_image_leaf_wire():
 
 
 def _test_wire_major():
-    """The wire is 8.0 (patterns in a frame). An 8.0 reader refuses a 3.x to 7.x wire at
+    """The wire is 9.0 (the travel rail of a copy). A 9.0 reader refuses a 3.x to 8.x wire at
     the header and names the migration."""
     fails = 0
-    if (ir.IR_MAJOR, ir.IR_MINOR) != (8, 0):
-        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 8.0"); return 1
+    if (ir.IR_MAJOR, ir.IR_MINOR) != (9, 0):
+        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 9.0"); return 1
     for d, label in ((MIGRATION, "3.x"), (MIGRATION_4, "4.x"), (MIGRATION_5, "5.x"),
-                     (MIGRATION_6, "6.x"), (MIGRATION_7, "7.x")):
+                     (MIGRATION_6, "6.x"), (MIGRATION_7, "7.x"), (MIGRATION_8, "8.x")):
         old = json.load(open(os.path.join(d, "hinge_walker.ir.json")))
         try:
             ir.asset_from_json(old)
-            print(f"  FAIL  an 8.0 reader accepted a {label} wire"); fails += 1
+            print(f"  FAIL  a 9.0 reader accepted a {label} wire"); fails += 1
         except ValueError as ex:
             if "migrate_wire" in str(ex):
-                print(f"  ok    an 8.0 reader refuses a {label} wire and names migrate_wire")
+                print(f"  ok    a 9.0 reader refuses a {label} wire and names migrate_wire")
             else:
                 print(f"  FAIL  the {label} refusal does not name the migration: {ex}")
                 fails += 1
@@ -325,6 +329,8 @@ MIGRATION_6 = os.path.join(HERE, "golden", "ir_wire_6x_fixtures")
 MIGRATION_6_FIXTURES = MIGRATION_5_FIXTURES
 # The 7.x → 8.0 MIGRATION fixtures, in the same way: 8.0 only added to the patterns.
 MIGRATION_7 = os.path.join(HERE, "golden", "ir_wire_7x_fixtures")
+# The 8.x → 9.0 MIGRATION fixtures, in the same way: no copy in them has a `travel` joint.
+MIGRATION_8 = os.path.join(HERE, "golden", "ir_wire_8x_fixtures")
 MIGRATION_FIXTURES = [
     ("hazard_bollard.ir.json", "aitna/gallery/hazard_bollard.aitna", "ir_wire"),
     ("hinge_walker.ir.json", "aitna/assets/lib/hinge_walker.aitna", "ir_wire"),
@@ -414,7 +420,7 @@ def _strip_4_only(v):
 
 
 def _test_migration():
-    """`ir.migrate_wire` upgrades each 3.x to 7.x fixture to 8.0. The
+    """`ir.migrate_wire` upgrades each 3.x to 8.x fixture to 9.0. The
     comparison: the migrated wire EQUALS the fresh compile of the same
     asset lowered to f64 (`_lower_6`), up to the one rounding of each exact
     value; for a 3.x fixture `_strip_4_only` first removes the `place` marks
@@ -446,9 +452,9 @@ def _test_migration():
         try:
             ir.asset_from_json(got)
         except Exception as ex:  # noqa: BLE001
-            print(f"  FAIL  migration {fx}: the 8.0 reader refuses it: {ex}"); fails += 1
+            print(f"  FAIL  migration {fx}: the 9.0 reader refuses it: {ex}"); fails += 1
             continue
-        print(f"  ok    migration {fx}: 3.x -> 8.0 equals the fresh compile lowered "
+        print(f"  ok    migration {fx}: 3.x -> 9.0 equals the fresh compile lowered "
               f"(less place marks and unstated-channel nulls; "
               f"{_same_lowered(got, want)} values one rounding apart)")
     for fx, rel, route in MIGRATION_4_FIXTURES:
@@ -466,7 +472,7 @@ def _test_migration():
             print(f"  FAIL  migration 4.x {fx}: the migrated wire differs from the fresh "
                   f"compile (or the input changed)"); fails += 1
             continue
-        print(f"  ok    migration {fx}: 4.x -> 8.0 equals the fresh compile lowered")
+        print(f"  ok    migration {fx}: 4.x -> 9.0 equals the fresh compile lowered")
     for fx, rel, route in MIGRATION_5_FIXTURES:
         old = json.load(open(os.path.join(MIGRATION_5, fx)))
         if old.get("aitna_ir") != 5:
@@ -486,12 +492,12 @@ def _test_migration():
         try:
             ir.asset_from_json(got)
         except Exception as ex:  # noqa: BLE001
-            print(f"  FAIL  migration 5.x {fx}: the 8.0 reader refuses it: {ex}"); fails += 1
+            print(f"  FAIL  migration 5.x {fx}: the 9.0 reader refuses it: {ex}"); fails += 1
             continue
-        print(f"  ok    migration {fx}: 5.x -> 8.0 changes only the header "
+        print(f"  ok    migration {fx}: 5.x -> 9.0 changes only the header "
               f"({n} values one rounding apart from the fresh compile)")
     for major, home, (fx, rel, route) in [
-            (m, h, row) for m, h in ((6, MIGRATION_6), (7, MIGRATION_7))
+            (m, h, row) for m, h in ((6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8))
             for row in MIGRATION_6_FIXTURES]:
         old = json.load(open(os.path.join(home, fx)))
         twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
@@ -500,8 +506,8 @@ def _test_migration():
             print(f"  FAIL  migration {major}.x {fx}: the migrated wire differs from the fresh "
                   f"compile"); fails += 1
             continue
-        print(f"  ok    migration {fx}: {major}.x -> 8.0 equals the fresh compile")
-    for bad in ({"aitna_ir": 8, "aitna_ir_minor": 0}, {"aitna_ir": 2, "aitna_ir_minor": 2}):
+        print(f"  ok    migration {fx}: {major}.x -> 9.0 equals the fresh compile")
+    for bad in ({"aitna_ir": 9, "aitna_ir_minor": 0}, {"aitna_ir": 2, "aitna_ir_minor": 2}):
         try:
             ir.migrate_wire(bad)
             print(f"  FAIL  migrate_wire accepted a {bad['aitna_ir']}.x wire"); fails += 1
