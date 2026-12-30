@@ -274,6 +274,27 @@ pub struct JointNode {
     /// each of them.
     #[serde(skip)]
     pub(crate) lanes: Vec<RestLane>,
+    /// Not wire data. From the unit in which the author writes the DOF to the unit of
+    /// `rest` and `domain`: the length of the rail for a `ratio` slide, a full turn for a
+    /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
+    #[serde(skip, default = "one")]
+    pub(crate) dof_scale: f64,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+impl JointNode {
+    /// The range of a channel that drives this joint, in the unit of `rest`: the `over`
+    /// range of its `animate` line, or else the domain of the joint.
+    pub(crate) fn sweep(&self, over: Option<(f64, f64)>) -> Option<(f64, f64)> {
+        let k = self.dof_scale;
+        over.map(|(lo, hi)| (lo * k, hi * k)).or(match self.domain.as_deref() {
+            Some([lo, hi]) => Some((*lo, *hi)),
+            _ => None,
+        })
+    }
 }
 
 /// [`JointNode::rest`] at one lane, with its exact value where it has one.

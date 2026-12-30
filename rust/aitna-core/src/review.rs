@@ -88,6 +88,7 @@ use crate::synthesize::point_tri_dist2;
 mod clash;
 mod coverage;
 mod detach;
+pub mod options;
 mod lean;
 
 pub use clash::{Clash, ClashSamples};

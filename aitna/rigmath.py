@@ -421,8 +421,6 @@ def sweep_value(meta, phase: float, ease=None) -> float:
     ease = ease if ease is not None else _get(meta, "ease")
     if dom is None and kind == "angle":
         dom = (0.0, 2 * math.pi)
-    if isinstance(dom, tuple) and dom[1] - dom[0] < 1e-9:
-        dom = (0.0, 2 * math.pi)
     if not mode:
         mode = "loop" if kind == "angle" else ("pingpong" if isinstance(dom, tuple) else "once")
     if not isinstance(dom, tuple):

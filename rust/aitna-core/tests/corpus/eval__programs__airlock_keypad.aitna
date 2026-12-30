@@ -1,7 +1,7 @@
-# A single keypad button: a raised pad that presses into the panel along its
-# own local rail. Stamped 12x by the grid below (each copy keeps its own DOF).
+# A single keypad button: a raised pad that presses into its pocket along its
+# own local rail. 4 mm of the pad is in the pocket at rest. Stamped 12x by the grid below (each copy keeps its own DOF).
 key = shape {
-  part pad = cube((0.022, 0.022, 0.012)) |> move((0, 0, 0.006))
+  part pad = cube((0.022, 0.022, 0.016)) |> move((0, 0, 0.004))
   anchor press_travel = segment((0, 0, 0), (0, 0, 0.01))
   joint depress = slide pad to:press_travel -> press: ratio in -1..0 rest: 0
 }
@@ -15,7 +15,12 @@ airlock_keypad = shape {
   let key_amber: Material = material(base_colour: (0.92, 0.72, 0.26), metallic: 0.15, roughness: 0.3)
   let key_green: Material = material(base_colour: (0.36, 0.78, 0.46), metallic: 0.15, roughness: 0.3)
   let viewport_glass: Material = material(base_colour: (0.25, 0.55, 0.65), roughness: 0.05, transmission: 0.85, ior: 1.45, alpha: 0.35)
-  part door_panel = cube((panel_size, panel_size, panel_thickness)) |> bevel(0.008)
+  let slab: Solid = cube((panel_size, panel_size, panel_thickness)) |> bevel(0.008)
+  surface slab_face = planar(normal: (0, 0, 1)) on slab
+  surface pocket_zone = slab_face @ (0.68..0.95, 0.08..0.92)
+  # one pocket for each key, 1 mm deeper than the key goes
+  let pockets: Group = grid(rows: 4, cols: 3, spread: (0.15..0.85, 0.1..0.9)) on pocket_zone of { cube((0.022, 0.022, 0.03)) }
+  part door_panel = slab ∖ weld(pockets)
   surface panel_face = planar(normal: (0, 0, 1)) on door_panel
   surface keypad_zone = panel_face @ (0.68..0.95, 0.08..0.92)  # tall narrow strip, right side
   part keys = grid(rows: 4, cols: 3, spread: (0.15..0.85, 0.1..0.9)) on keypad_zone of { key }

@@ -1070,9 +1070,6 @@ pub struct DecalImage {
     pub rgba: Vec<u8>,
     pub decode: Decode,
     pub nearest: bool,
-    /// Does the picture run against the `u` of the footprint? It does on a flat face
-    /// ([`crate::finish::Decal::on_wall`]).
-    pub flip: bool,
 }
 
 impl DecalImage {
@@ -1080,7 +1077,6 @@ impl DecalImage {
     /// up. Outside the picture the alpha is 0. The filter blends colour times alpha, so a
     /// transparent texel gives no fringe of its own colour.
     fn at(&self, x: f64, y: f64) -> ([f64; 3], f64) {
-        let x = if self.flip { -x } else { x };
         let (u, v) = (
             (0.5 + 0.5 * x) * self.w as f64,
             (0.5 - 0.5 * y) * self.h as f64,
@@ -1232,9 +1228,68 @@ pub fn normalize_decal_uv(raw: [f64; 2], last: &DecalLayer, frame: &DecalFrame) 
 /// `margin` is the caller's, so the mask lands on the same fraction of the
 /// image the UV bake normalized by.
 pub fn bake_decal_stack(layers: &[DecalLayer], host: [f64; 3], margin: f64, px: u32) -> Image {
+    let lin = decal_stack_linear(layers, host, margin, px);
+    let rgb = lin.iter().flatten().map(|c| srgb(*c)).collect();
+    Image { w: px, h: px, rgb }
+}
+
+/// The layers of a decal without their host, for a host whose colour is a field.
+///
+/// The composite is affine in the colour of the host: `c = paint + keep · host`. So the bake
+/// over black gives `paint`, and the bake over white gives `keep`.
+pub struct DecalSheet {
+    px: usize,
+    texels: Vec<([f64; 3], f64)>,
+}
+
+impl DecalSheet {
+    pub fn new(layers: &[DecalLayer], margin: f64, px: u32) -> DecalSheet {
+        let paint = decal_stack_linear(layers, [0.0; 3], margin, px);
+        let white = decal_stack_linear(layers, [1.0; 3], margin, px);
+        let keep = |(p, w): ([f64; 3], [f64; 3])| (p, w[0] - p[0]);
+        DecalSheet {
+            px: px as usize,
+            texels: paint.into_iter().zip(white).map(keep).collect(),
+        }
+    }
+
+    /// The colour at the raster coordinate `uv`, `v` down, over a host of the colour `host`.
+    /// Outside the raster there is only the host.
+    pub fn over(&self, uv: [f64; 2], host: [f64; 3]) -> [f64; 3] {
+        if !uv.iter().all(|c| (0.0..=1.0).contains(c)) {
+            return host;
+        }
+        let near = |c: f64| {
+            let c = (c * self.px as f64 - 0.5).clamp(0.0, (self.px - 1) as f64);
+            (c as usize, (c as usize + 1).min(self.px - 1), c.fract())
+        };
+        let ((i0, i1, x), (j0, j1, y)) = (near(uv[0]), near(uv[1]));
+        let mut out = [0.0; 3];
+        for (i, j, w) in [
+            (i0, j0, (1.0 - x) * (1.0 - y)),
+            (i1, j0, x * (1.0 - y)),
+            (i0, j1, (1.0 - x) * y),
+            (i1, j1, x * y),
+        ] {
+            let (paint, keep) = self.texels[j * self.px + i];
+            for k in 0..3 {
+                out[k] += w * (paint[k] + keep * host[k]);
+            }
+        }
+        out
+    }
+}
+
+/// The linear colours of [`bake_decal_stack`], the top row first.
+fn decal_stack_linear(
+    layers: &[DecalLayer],
+    host: [f64; 3],
+    margin: f64,
+    px: u32,
+) -> Vec<[f64; 3]> {
     let frame = decal_stack_frame(layers, margin);
     let n = (SS * SS) as f64;
-    let mut rgb = Vec::with_capacity((px * px * 3) as usize);
+    let mut out = Vec::with_capacity((px * px) as usize);
     for j in 0..px {
         for i in 0..px {
             let mut acc = [0.0f64; 3];
@@ -1279,12 +1334,10 @@ pub fn bake_decal_stack(layers: &[DecalLayer], host: [f64; 3], margin: f64, px: 
                     }
                 }
             }
-            for c in acc {
-                rgb.push(srgb(c / n));
-            }
+            out.push(acc.map(|c| c / n));
         }
     }
-    Image { w: px, h: px, rgb }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -1383,7 +1436,8 @@ pub fn embedded_image(
 ///
 /// This function does exactly what the BOX node does, once, per TRIANGLE: it
 /// normalizes the position by the part's bounding box, picks the axis the
-/// triangle normal is most parallel to, and drops that component. The result is
+/// triangle normal is most parallel to, and drops that component. It turns one coordinate on three
+/// sides, so a picture is never mirrored from outside ([`box_project`]). The result is
 /// one `(u, v)` per triangle CORNER, so a triangle on the `+x` wall and a
 /// triangle on the `+z` cap can disagree at the vertex they share. A per-vertex
 /// UV cannot express that disagreement, which is why the GLB writer un-indexes
@@ -1428,15 +1482,22 @@ fn bbox(pos: &[[f64; 3]]) -> ([f64; 3], [f64; 3]) {
 /// metric tile (`TexSpec::tile_m`) repeats every `pitch` metres on any part.
 pub fn metric_box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
     let (lo, _) = bbox(pos);
-    box_project(pos, tris, |p| [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]])
+    let metres = |p: &[f64; 3]| [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]];
+    box_project(pos, tris, metres, Some(0.0))
 }
 
 /// One `(u, v)` per triangle corner: drop the component of the triangle's
 /// dominant normal axis from `coord(vertex)`.
+///
+/// Seen from outside, `u` runs to the right and `v` up, so `u × v` is the normal `n̂` on each of the
+/// six sides: `v` is `+Z` on a wall, `+Y` on the top and `−Y` on the bottom, and `u` is `+X` on
+/// `±Z`, as on a chart. A coordinate `c` that runs the other way is `turn − c`: `turn` is 1 for a
+/// part of the box, and 0 for metres, which repeat. With no `turn`, each coordinate runs along its axis.
 fn box_project(
     pos: &[[f64; 3]],
     tris: &[[u32; 3]],
     coord: impl Fn(&[f64; 3]) -> [f64; 3],
+    turn: Option<f64>,
 ) -> Vec<[f64; 2]> {
     let mut out = Vec::with_capacity(tris.len() * 3);
     for t in tris {
@@ -1457,10 +1518,14 @@ fn box_project(
         };
         for v in [a, b, c] {
             let g = coord(&v);
-            out.push(match axis {
-                0 => [g[1], g[2]],
-                1 => [g[0], g[2]],
-                _ => [g[0], g[1]],
+            let turned = |c: f64| turn.map_or(c, |t| t - c);
+            out.push(match (axis, n[axis] < 0.0) {
+                (0, false) => [g[1], g[2]],
+                (0, true) => [turned(g[1]), g[2]],
+                (1, false) => [turned(g[0]), g[2]],
+                (1, true) => [g[0], g[2]],
+                (_, false) => [g[0], g[1]],
+                (_, true) => [g[0], turned(g[1])],
             });
         }
     }
@@ -1468,8 +1533,18 @@ fn box_project(
 }
 
 pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    part_uv(pos, tris, Some(1.0))
+}
+
+/// The box unwrap of a travelling `flow:` trace: the band runs along the same axis on two opposite
+/// sides, so it goes round the part and does not turn back.
+pub fn flow_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    part_uv(pos, tris, None)
+}
+
+fn part_uv(pos: &[[f64; 3]], tris: &[[u32; 3]], turn: Option<f64>) -> Vec<[f64; 2]> {
     let (lo, span) = bbox(pos);
-    box_project(pos, tris, |p| {
+    let part = |p: &[f64; 3]| {
         let mut g = [0.5; 3];
         for k in 0..3 {
             if span[k] > 1e-12 {
@@ -1477,7 +1552,8 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
             }
         }
         g
-    })
+    };
+    box_project(pos, tris, part, turn)
 }
 
 /// The packed metallic-roughness raster glTF asks for: roughness in G, metallic
@@ -3074,6 +3150,34 @@ mod tests {
         assert_eq!(uv[8], [1.0, 1.0]);
     }
 
+    /// A picture is not mirrored from outside on any side of a box (AF-397): `u × v = n̂`, and `v`
+    /// is up on each wall.
+    #[test]
+    fn the_box_unwrap_mirrors_no_side() {
+        let corner = |k: usize| [k & 1, k >> 1 & 1, k >> 2].map(|b| b as f64 * 0.4 - 0.1);
+        let pos: Vec<[f64; 3]> = (0..8).map(corner).collect();
+        let sides: [([u32; 3], [f64; 3]); 6] = [
+            ([1, 3, 5], [0.0, 0.0, 1.0]),
+            ([0, 4, 2], [0.0, 0.0, 1.0]),
+            ([2, 6, 3], [0.0, 0.0, 1.0]),
+            ([0, 1, 4], [0.0, 0.0, 1.0]),
+            ([4, 5, 6], [0.0, 1.0, 0.0]),
+            ([0, 2, 1], [0.0, -1.0, 0.0]),
+        ];
+        for (t, up) in sides {
+            for uv in [box_uv(&pos, &[t]), metric_box_uv(&pos, &[t])] {
+                let d = |a: usize, k: usize| uv[a][k] - uv[0][k];
+                // a triangle that winds counter-clockwise from outside does so in the picture
+                assert!(d(1, 0) * d(2, 1) - d(2, 0) * d(1, 1) > 0.0, "{t:?} {uv:?}");
+                for c in 1..3 {
+                    let (p, q) = (pos[t[c] as usize], pos[t[0] as usize]);
+                    let rise: f64 = (0..3).map(|k| (p[k] - q[k]) * up[k]).sum();
+                    assert!((rise > 0.0) == (d(c, 1) > 1e-9), "{t:?} {uv:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_flow_band_peaks_where_the_author_put_it() {
         let img = bake_flow(0.25, 0.2, 64);
@@ -3108,20 +3212,17 @@ mod tests {
     #[test]
     fn the_alpha_of_a_decal_picture_cuts_it() {
         let rgba = [0, 255, 0, 0, 255, 0, 0, 255].to_vec();
-        let mut im = DecalImage {
+        let im = DecalImage {
             w: 2,
             h: 1,
             rgba,
             decode: Decode::Srgb,
             nearest: false,
-            flip: false,
         };
         assert_eq!(im.at(-0.9, 0.0), ([0.0; 3], 0.0));
         assert_eq!(im.at(0.9, 0.0), ([1.0, 0.0, 0.0], 1.0));
         assert_eq!(im.at(0.0, 0.0), ([1.0, 0.0, 0.0], 0.5));
         assert_eq!(im.at(1.1, 0.0).1, 0.0);
-        im.flip = true;
-        assert_eq!(im.at(-0.9, 0.0).1, 1.0);
     }
 
     /// `gallery/decal_placard`'s ring: a big HAZARD disc, then a smaller STEEL

@@ -1,0 +1,21 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 17,
+  "ok": true,
+  "parts": [
+    "case",
+    "foot__legs",
+    "fronts",
+    "pulls__0__grip",
+    "pulls__0__posts",
+    "pulls__1__grip",
+    "pulls__1__posts",
+    "pulls__2__grip",
+    "pulls__2__posts"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hall_cabinet.aitna",
+  "shape": "hall_cabinet",
+  "tier": "mechanism"
+}
