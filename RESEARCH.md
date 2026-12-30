@@ -6331,6 +6331,20 @@ a pure function of its record, so key the work, not the result. A new per-slot
 raster path needs the same memo, and a corpus asset with many instances of one
 textured part is the test.
 
+## One raster of a footprint cannot hold the texture of the face (FIXED 2026-12-30)
+
+A decal on a face with a pattern made the whole face white in the GLB (AF-391). The writer
+baked the decal to one raster over the footprint, on the plain colour of the host. The sampler
+clamps to the border of that raster outside the footprint. A textured host has no plain
+colour, so the border took the default.
+
+**Fix.** A slot with a decal and a texture takes the atlas (`solid_trees`), in each `uv:` mode.
+The raster of the decals is affine in the colour of the host, `c = paint + keep · host`, so
+one bake over black and one over white give a sheet (`texbake::DecalSheet`). The atlas mixes
+the sheet over the tree of the host at each texel. A face with a plain colour keeps the small
+raster. **Guard:** `rp_decal_on_pattern` in the render-parity gate, which compares with
+Blender. No earlier probe had a decal on a texture, so no gate saw the defect.
+
 ## The SOLID bake runs once per distinct input (FIXED 2026-10-22)
 
 `aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 111 to 144 s

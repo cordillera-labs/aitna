@@ -6864,7 +6864,8 @@ on a cylinder wall and for a decal that is wider than half of the way round.
 
 **Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found by the eval r59: 3 of 6 rusted barrels (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — DONE 2026-12-30.** A face with a texture and a decal bakes to an atlas. Release 0.2.0 has the
+defect. Held by `a_decal_keeps_the_pattern_of_its_face` and `rp_decal_on_pattern` (render parity).
 
 ```aitna
 m = shape {
@@ -6921,6 +6922,26 @@ older than 0.2.0. The Python kernel was correct.
 3. **The items of a file-level list of colours** read the shape in the same way.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
+
+## AF-397 — a picture on a part is mirrored on three sides in the GLB
+
+**Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found with the letter F (2026-12-30)
+
+**STATUS — OPEN.** The repair comes after the branch of the decals of any shape.
+
+```aitna
+m = shape {
+  part b = cube(0.2)
+  finish b with: material(base_colour: texture(image: "F.png"))
+}
+```
+
+Seen from outside, the F reads backwards on `-X`, `+Y` and `-Z`. It is correct on `+X`, `-Y` and `+Z`. A cylinder shows the
+same on the same sides. Blender shows no mirrored F; on the two caps its F has a quarter turn, and the GLB has none. Under `uv: chart` a
+flat face is correct in both. `texbake::box_uv` drops one axis of the position and does not read the sign of the normal.
+
+**Proposed fix.** Flip `u` on the three sides, as the image node of Blender does, and give the caps one direction in both.
+Add an image that is not symmetric to the render-parity gate: no picture of the corpus shows the defect.
 
 ## AF-321 — an edit in the browser can change a number of another scope
 
