@@ -4146,9 +4146,9 @@ class Env:
         # joint name keys it). A DRIVEN joint is skipped — its parent coupling
         # owns the motion, not the sub-shape's idle.
         for a in shape_animations(sub, program=prog, base_dir=bdir, joints=joints):
+            jn = animated_joint(sub, a["name"])
             for j in joints:
-                if (a["name"] == j["name"] or a["name"] == j.get("dof")) \
-                        and not j.get("drivers"):
+                if j["name"] == jn and not j.get("drivers"):
                     j["animate"] = {k: v for k, v in a.items() if k != "name"}
         # the sub-shape's OWN finishes ride into the assembly as base-priority defaults
         # (a library part keeps its look; the composition site can override). `all` is
@@ -8378,24 +8378,35 @@ def _scaled(dom, k: float):
     return None if dom is None else (dom[0] * k, dom[1] * k)
 
 
-def _animated_rows(sd: A.ShapeDef, program, base_dir, joints) -> Dict[str, dict]:
-    """{joint name or DOF name: joint row} for the freed joints of `sd` that an `animate`
-    line can name. A param comes before a DOF of the same name."""
+def animated_joint(sd: A.ShapeDef, name: str) -> Optional[str]:
+    """The joint that `animate name` drives directly, or None (§9, AF-304).
+
+    A joint comes first, then a param, then the DOF of a joint. `checker.check_animate`
+    refuses a DOF name of two joints and the name of a coupled DOF, so neither gives a
+    joint here. The twin is `anim.rs::animated_joint`."""
     _, dead, _ = _resolve_part_relations(sd)
-    freed = {s.name for s in sd.body
-             if isinstance(s, A.JointStmt) and s.name not in dead and s.dof_expr is None}
-    params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
-    dofs = {s.dof_name for s in sd.body
-            if isinstance(s, A.JointStmt) and s.name in freed and s.dof_name} - params
-    if not any(isinstance(s, A.AnimateStmt) and s.name in freed | dofs for s in sd.body):
+    joints = [s for s in sd.body if isinstance(s, A.JointStmt) and s.name not in dead]
+    if any(j.name == name for j in joints):
+        return name
+    if any(isinstance(s, A.ParamStmt) and s.name == name for s in sd.body):
+        return None
+    named = [j for j in joints if j.dof_name == name]
+    return named[0].name if len(named) == 1 and named[0].dof_expr is None else None
+
+
+def _animated_rows(sd: A.ShapeDef, program, base_dir, joints) -> Dict[str, dict]:
+    """{name of an `animate` line: the row of the freed joint that it drives}."""
+    freed = {s.name for s in sd.body if isinstance(s, A.JointStmt) and s.dof_expr is None}
+    drives = {s.name: animated_joint(sd, s.name) for s in sd.body if isinstance(s, A.AnimateStmt)}
+    drives = {n: j for n, j in drives.items() if j in freed}
+    if not drives:
         return {}
     if joints is None:
         skips = len(EVAL_SKIPS)
         joints = eval_joints(sd, {}, program, base_dir)
         del EVAL_SKIPS[skips:]                 # the build reports them
-    rows = [j for j in joints if j["name"] in freed]
-    return {**{j["dof"]: j for j in rows if j.get("dof") in dofs},
-            **{j["name"]: j for j in rows}}
+    by = {j["name"]: j for j in joints}
+    return {n: by[j] for n, j in drives.items() if j in by}
 
 
 def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,

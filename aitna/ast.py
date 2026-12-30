@@ -238,3 +238,13 @@ class ShapeDef(Node):
 @dataclass
 class ExprStmt(Node):
     expr: Node = None
+
+
+def own_loop_name(body, st) -> str:
+    """The name in the own loop of the `spin` `st`: its DOF, as the author wrote it. The
+    joint, where `animate <dof>` does not drive this joint: a param or another joint has
+    that name, or another joint has a DOF of that name (`evaluator.animated_joint`)."""
+    taken = any(isinstance(s, (ParamStmt, JointStmt)) and s.name == st.dof_name
+                or isinstance(s, JointStmt) and s.name != st.name
+                and s.dof_name == st.dof_name for s in body)
+    return st.name if taken else st.dof_name
