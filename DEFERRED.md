@@ -1250,9 +1250,7 @@ joint would name it.
 
 ### The history of the IDE: what it does not do yet (2026-12-29)
 
-- **Agents that work in parallel.** `history.record(handle, state, act, { parent, move: false })`
-  puts a version under any version and leaves the user's work alone. An agent needs a compile
-  session of its own, because the panel's agent edits the live buffer. Trigger: that task starts.
+- **Agents that work in parallel.** Started: `agent-plans/2026-12-30-parallel-agents.md`.
 - **A merge of two branches.** `parents` is a list for this reason. No code writes two parents.
 - **Deleting one version.** Archive hides it. Trigger: a real history that fills the storage.
 

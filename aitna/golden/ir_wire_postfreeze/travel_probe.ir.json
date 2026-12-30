@@ -38,7 +38,7 @@
       "dof_kind": "distance",
       "domain": [
         0.0,
-        1.0
+        0.7957747154594768
       ],
       "drivers": [
         "drive"

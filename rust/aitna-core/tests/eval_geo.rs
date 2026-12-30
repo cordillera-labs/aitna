@@ -2479,6 +2479,26 @@ fn sticker_marks_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// A mark stands upright (§3.9): the four warning signs of `hazard_rail` are on the +Y wall, where
+/// the chart runs down.
+#[test]
+fn hazard_rail_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__hazard_rail.aitna", "hazard_rail");
+    let golden = fs::read_to_string(
+        root().join("aitna/golden/ir_wire_postfreeze/hazard_rail.ir.json"),
+    );
+    let text: String = golden.unwrap().replace("-0.0", "0.0").split_whitespace().collect();
+    assert_eq!(text.matches("\"tv\":[0.0,0.0,1.0]").count(), 4, "each sign has its top up");
+}
+#[test]
+fn hazard_rail_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__hazard_rail.aitna",
+        "hazard_rail",
+        "aitna/eval/programs/hazard_rail.aitna",
+    );
+}
+
 /// Combinator-level `facing:` gate — a DIRECT surface mount carries the side on the
 /// COMBINATOR, not on a selector, and `_chart_frames` threads it into the chart
 /// (`surface_chart(self, surf, self._enum_word(n, "facing", "outward"))`,

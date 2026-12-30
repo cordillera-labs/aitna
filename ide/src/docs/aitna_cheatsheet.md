@@ -1449,6 +1449,10 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           units. Same law for `travel` along a path, and for a `hinge`: `angle` = absolute radians,
           `ratio` = a fraction of a FULL turn (0→1 = one revolution, ×τ) — a `distance`/`length` on a
           hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke).
+          `animate j over 0.25..0.75` is in the unit of the DOF too: here, the middle half of the rail.
+          DOF 0 IS THE PLACE OF THE PART, not the start of the rail. With `by:` a slide seats the part at the
+          MIDDLE of the rail, so `ratio in -0.5..0.5 rest: 0` covers the rail (`W-RANGE` notes the -0.5; keep it), and
+          `0..1` goes half a rail beyond the end. With no `by:` the part stays where you draw it: draw it at the start of the rail for `0..1`.
           Kind flows through arithmetic (`drive + 0.02` stays
           ratio; `extend * stroke_len` with a typed length is an absolute stroke). If neither can be read
           off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
@@ -1467,6 +1471,7 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
           circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
           → I-TRAVEL). Followers on one curve = `map(count:n) of { i -> cart(t: drive + i/n) }` (see instancing).
+          `drive + i/n` goes above 1, so the cart declares `param t: ratio = 0`, with no `in 0..1`: a closed path wraps it.
           A travel part is RIGID — it gets ONE frame (point + tangent), so keep it SHORT along the path: geometry
           that extends far along the travel direction cuts curves as a chord and visibly disconnects from the
           surface it rides (→ I-TRAVEL-SEG). For a long shape (a belt cleat, a chain of plates), split it into
@@ -1818,12 +1823,11 @@ asset = shape {
                                            #   procedural pattern is SOLID in all three: a
                                            #   field of the part's position, with no seam.
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
-                                           #   geometry-following, seam-correct wrap around a wall.
-                                           #   The target must be ONE face or wall: on a whole box it
-                                           #   does nothing, with no message (AF-383);
+                                           #   geometry-following, seam-correct wrap around a wall,
                                            #   square tiles (metric tier = any flat face/cap + cylinder
-                                           #   wall). Falls back to box on tubes/boolean faces
-                                           #   (in metres on a loft, sweep or revolve). Prefer
+                                           #   wall). On a whole part, a tube or boolean faces it
+                                           #   projects each face along its main axis, and a
+                                           #   `pitch:` pattern repeats in metres there. Prefer
                                            #   uv:chart for a checker/grid/image that should ride the
                                            #   surface; box for a material look (wood, noise, rust).
                                            #   Under uv:chart a pattern tiles its [0,1] cell: a whole
@@ -1845,17 +1849,24 @@ asset = shape {
   `spherical` / `tubular` name the same face family whether you MOUNT on it
   (`… on (cylindrical on s …)`) or FINISH it (`finish (cylindrical on s …) with:m`) —
   one registry, so anything mountable is paintable and vice versa.
-- **`finish <array> with:[m0, m1, …]`** (the whole array: on a face selector only `m0` is used, AF-384) colours an array part's COPIES per element,
+- **`finish <array> with:[m0, m1, …]`** colours an array part's COPIES per element,
   CYCLING the list to cover them all: `finish buttons with:[lit, dim]` alternates,
   `with:[a,b,c]` over a ring of 8 repeats a,b,c,a,b,c,a,b. A list **as long as the
   array** names every element exactly (the "one hero element" case); a **shorter** list
   is a repeating pattern; a list **longer** than the array leaves trailing materials
-  unused → **N-MATERIAL-COUNT** (a *notice* — verify intent, not a defect). Entries may
+  unused → **N-MATERIAL-COUNT** (a *notice* — verify intent, not a defect). A list on a FACE
+  of the array follows the same rule: `finish (planar(normal:(0,0,1)) on tiles) with:[a, b]`
+  paints the top of each copy with its entry. Entries may
   be Materials or Textures; works on `linear`/`ring`/`radial`/`grid`/`place`/`mirror`.
   A cycle entry may reference an `animate`d param — then that entry PULSES (each copy it
   paints animates on the entry's phase). A full-length list with a per-index phase is a
   travelling-wave instrument panel: `finish bank with:[material(emission_strength:(f(wave,0))),
   material(emission_strength:(f(wave,1))), …]` + `animate wave loop`.
+
+- **`finish [a, b, c] with:m`** finishes each part of a list, and with a list of materials entry
+  `i` takes `list[i mod len]`: 6 parts `with:[r, g, b]` give r,g,b,r,g,b. The list counts its
+  ENTRIES, so an array in it is one entry (all its copies take one material). An entry may be a
+  face: `finish [lid, (planar(normal:(0,0,1)) on base), bank.cap] with:steel`.
 
 - **Sub-shape finishes PROPAGATE, and the composition site OVERRIDES them.** A library
   part defines its own look (`finish base with:steel  finish cap with:red` inside the
@@ -1996,7 +2007,9 @@ arm = shape {
 }
 ```
 
-`animate <joint>` references the JOINT name (or its DOF name) — both resolve.
+`animate NAME` drives the joint NAME, else the param NAME, else the joint whose DOF has
+that name. Write the JOINT name: two joints can have one DOF name, and that is `E-NAME`.
+The name of a coupled DOF (`-> s = grip`) is `E-NAME` too — animate its param.
 Declare an `animate` per channel; all of them play simultaneously. **`over <range>`
 is OPTIONAL everywhere** — omit it and the channel uses its own declared domain (a
 param's `in lo..hi`, or a joint's DOF range). Use `over` *only* to drive a
@@ -2057,7 +2070,7 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   # 0.5 cycles/sec, o
 ```
 
 - **`period:` (seconds/cycle)** or **`rate:` (cycles/sec)** sets the timebase —
-  give ONE, not both. Omit and a `loop`/`pingpong` channel gets 1 s/cycle
+  give ONE, not both. Omit and a `loop`/`pingpong` channel gets 1.6 s/cycle
   (`rigmath.DEFAULT_PERIOD`) at export — a number your program never chose;
   `W-ANIM-PERIOD` says so and how to silence it (declare `period:`). A `once`
   channel never gets this notice — it plays its domain once regardless. In a GLB the `once`
@@ -2283,7 +2296,7 @@ directive in a comment: `# aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
 VALID; fix the program. The same directive silences the geometry review of
-a build (e.g. `I-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
+a build (e.g. `I-CARRY`): put it on the `part … =` line of a part that the row names. Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Bare `e` is NOT a
 constant — it is a free author name (edge, elevation, …). Don't reuse the constant
 names as param/let/DOF names — your declaration would win (shadowing the constant,
