@@ -61,7 +61,7 @@ fn lens(l: Scalar, w: Scalar): Solid = polygon([rib(l, -w, 0), rib(l, -w, 0.125)
 fn leaf(m: Scalar, u: Scalar, v: Scalar, a: Scalar, l: Scalar, w: Scalar, g: Scalar): Solid = lens(l + 3 * g, w + 2 * g) |> move((-1.5 * g, 0, 0)) |> rotate(pi / 2 - a + u / m, (0, 0, 1), about: origin) |> move(at_uv(m, u, v))
 # two leaves grow out of the vine, and two stand free
 fn outer_leaf(m: Scalar, k: Scalar, g: Scalar): Solid = leaf(m, 0.0195 * k, -0.0092 * k, deg(207), 0.0145 * k, 0.0048 * k, g)
-fn inner_leaf(m: Scalar, k: Scalar, g: Scalar): Solid = leaf(m, 0.0402 * k, 0.0116 * k, deg(38), 0.0085 * k, 0.004 * k, g)
+fn inner_leaf(m: Scalar, k: Scalar, g: Scalar): Solid = leaf(m, 0.0397 * k, 0.0112 * k, deg(38), 0.0091 * k, 0.004 * k, g)
 fn leaves(m: Scalar, k: Scalar, g: Scalar): Solid = weld(leaf(m, 0.0158 * k, 0.0108 * k, deg(142), 0.0115 * k, 0.0044 * k, g), outer_leaf(m, k, g), inner_leaf(m, k, g),
   leaf(m, 0.0455 * k, -0.0112 * k, deg(194), 0.0145 * k, 0.0046 * k, g))
 fn petal_of(k: Scalar, g: Scalar): Solid = lens(0.0096 * k + 3 * g, 0.0062 * k + 2 * g) |> move((0.0021 * k - 1.5 * g, 0, 0))
@@ -148,15 +148,21 @@ apron_half = shape {
   let stop: Scalar = knee - 0.0125 - 2 * drop
   fn arch(grow: Scalar): Solid = hollow((near + stop) / 2, 0.034 + grow, (stop - near) / 2 + grow)
     ∪ hollow(0, 0.008 + grow, 0.0095 + grow) ∪ hollow(knee, 0.011 + grow, 0.0125 + grow)
-  fn round_drop(y: Scalar): Solid = cyl(drop, 0.1) |> rotate(pi / 2, (0, 1, 0)) |> move((r, y, z0))
+  # a point of the lower edge, at the angle `a` of a curve round `y`; all the curves meet upright
+  fn low(y: Scalar, high: Scalar, long: Scalar, a: Angle): Vec = (-high * sin(a), y + long * cos(a), 0)
+  fn bead_low(y: Scalar, a: Angle): Vec = low(y, -drop, drop, a)
+  fn long_low(a: Angle): Vec = low((near + stop) / 2, 0.034, (stop - near) / 2, a)
+  let below: Solid = fill(catmull([(0.05, -0.02, 0), low(0, 0.008, 0.0095, 150°), low(0, 0.008, 0.0095, 120°), low(0, 0.008, 0.0095, 90°), low(0, 0.008, 0.0095, 60°), low(0, 0.008, 0.0095, 30°),
+      bead_low(0.0095 + drop, 180°), bead_low(0.0095 + drop, 135°), bead_low(0.0095 + drop, 90°), bead_low(0.0095 + drop, 45°),
+      long_low(180°), long_low(165°), long_low(150°), long_low(135°), long_low(120°), long_low(105°), long_low(90°), long_low(75°), long_low(60°), long_low(45°), long_low(30°), long_low(15°),
+      bead_low(stop + drop, 180°), bead_low(stop + drop, 135°), bead_low(stop + drop, 90°), bead_low(stop + drop, 45°),
+      low(knee, 0.011, 0.0125, 180°), low(knee, 0.011, 0.0125, 150°), low(knee, 0.011, 0.0125, 120°), low(knee, 0.011, 0.0125, 90°), (-0.011, knee + 0.05, 0), (0.05, knee + 0.05, 0), (0.05, -0.02, 0)]))
+    |> extrude(1) |> rotate(pi / 2, (0, 1, 0)) |> move((1, 0, z0))   # the outline runs clockwise, so it extrudes to -x
   let inside: Solid = plate(r - 0.014, 0, 1)
-  let sheet: Solid = (plate(r, z0, z1) ∖ inside) ∩ box((0, 0.00002, 0), (1, 0.68 * r + 0.02, 1))
-  let skin: Solid = plate(r - 0.0003, 0, 1)      # behind the outer 0.3 mm
-  let line_in: Solid = arch(0.0085) ∖ arch(0.0068)
-  let drops: Solid = (round_drop(0.0095 + drop) ∪ round_drop(stop + drop)) ∩ (plate(r, z0 - 0.01, z0 + 0.0005) ∖ inside)
-  part wood = (sheet ∖ arch(0) ∪ drops) ∖ post ∖ (line_in ∩ (plate(r + 0.01, z0, z1) ∖ skin))
-  # the line stands 0.3 mm before the veneer
-  part line = line_in ∩ (plate(r + 0.0003, z0, z1) ∖ skin) ∩ box((0, 0.00002, z0 + 0.0005), (1, 0.68 * r + 0.019, 1)) ∖ post
+  let sheet: Solid = (plate(r, z0 - drop - 0.002, z1) ∖ inside) ∩ box((0, 0.00002, 0), (1, 0.68 * r + 0.02, 1))
+  part wood = sheet ∖ below ∖ post
+  # the maple line is a thin strip on the wood, at the same distance from every curve
+  part line = (arch(0.0085) ∖ arch(0.0068)) ∩ (plate(r + 0.0005, z0, z1) ∖ plate(r + kerf, 0, 1)) ∩ box((0, 0.00002, z0 + 0.0005), (1, 0.68 * r + 0.019, 1)) ∖ post
   finish wood with: walnut(frame(origin: (0.25, 0.06, 0.3), normal: (0, sin(deg(52)), cos(deg(52)))))
   finish line with: maple
 }
@@ -179,24 +185,26 @@ leg = shape {
   let wood_of: Solid = limb(x, top, curve, 0)
   # what a cutter takes out of the outer 1.4 mm of the leg
   fn let_in(s: Solid): Solid = s ∩ wood_of ∖ limb(x, top, curve, -0.0014)
-  # one face of the leg looks at 45 degrees; `on_face` turns a flat piece to it,
-  # pushes it through, and keeps it on its own side of the front edge
-  fn on_face(s: Solid): Solid = (s |> rotate(pi / 2, (0, 1, 0)) |> rotate(pi / 4, (0, 0, 1)) |> move((x + 0.026 * curve - 0.0255, 0.0057, 0.83 * top))) ∩ box((0, 0.0003, 0), (2, 1, 2))
+  # one face of the leg looks at 45 degrees; `to_face` turns a flat piece to it and pushes it
+  # through, and `on_face` keeps it on its own side of the front edge
+  fn to_face(s: Solid): Solid = s |> rotate(pi / 2, (0, 1, 0)) |> rotate(pi / 4, (0, 0, 1)) |> move((x + 0.026 * curve - 0.0255, 0.0057, 0.83 * top))
+  fn on_face(s: Solid): Solid = to_face(s) ∩ box((0, 0.0003, 0), (2, 1, 2))
   # a sprig of the border: a curl, a tall leaf, a small leaf and a bud, all from one point
   fn from_knot(a: Angle, s: Solid): Solid = s |> rotate(a, (0, 0, 1), about: origin) |> move((0.0159, -0.0062, 0))
   # as deep as the leg, before the union: a boolean runs in its flat frame only below an even scale
   fn long(s: Solid): Solid = s |> scale((1, 1, 60))
-  fn spray(g: Scalar): Solid = (long(stem(1, 0.6, g + 0.0002)) |> move((-1, -0.0162, 0)) |> rotate(deg(172), (0, 0, 1), about: origin) |> move((0.0102, 0.0086, 0)))
-    ∪ from_knot(deg(9), long(lens(0.041 + 3 * g, 0.0084 + 2 * g)) |> move((-0.0006 - 1.5 * g, 0, 0)))
-    ∪ from_knot(-deg(34), long(lens(0.02 + 3 * g, 0.006 + 2 * g)) |> move((-0.001 - 1.5 * g, 0, 0)))
-    ∪ from_knot(deg(56), long(lens(0.0125 + 3 * g, 0.0072 + 2 * g)) |> move((-0.001 - 1.5 * g, 0.0004, 0)))
-    ∪ from_knot(0, long(cyl(0.0024 + g, thick) |> move((0.0004, 0, thick / 2))))   # it covers the points where the leaves meet
+  fn curl(g: Scalar): Solid = long(stem(1, 0.6, g + 0.0002)) |> move((-1, -0.0162, 0)) |> rotate(deg(172), (0, 0, 1), about: origin) |> move((0.0102, 0.0086, 0))
+  fn tall_blade(g: Scalar): Solid = from_knot(deg(9), long(lens(0.041 + 3 * g, 0.0084 + 2 * g)) |> move((-0.0006 - 1.5 * g, 0, 0)))
+  fn small_blade(g: Scalar): Solid = from_knot(-deg(34), long(lens(0.02 + 3 * g, 0.006 + 2 * g)) |> move((-0.001 - 1.5 * g, 0, 0)))
+  fn bud(g: Scalar): Solid = from_knot(deg(56), long(lens(0.0125 + 3 * g, 0.0072 + 2 * g)) |> move((-0.001 - 1.5 * g, 0.0004, 0)))
+  fn knot(g: Scalar): Solid = from_knot(0, long(cyl(0.0024 + g, thick) |> move((0.0004, 0, thick / 2))))   # it covers the points where the leaves meet
+  fn spray(g: Scalar): Solid = curl(g) ∪ tall_blade(g) ∪ small_blade(g) ∪ bud(g) ∪ knot(g)
   # one face is cut, and the other one is its mirror image
   fn both(s: Solid): Solid = weld(mirror(axis: y) of { s })
   # the pocket goes past the face, so nothing of the walnut stays before the inlay
   let room: Solid = both(on_face(spray(pale)) ∖ limb(x, top, curve, -0.0014))
   part post = wood_of ∖ box((0, -1, -1), (1, 1, 0.032)) ∖ room
-  part line = both(let_in(on_face(spray(pale - kerf))) ∖ on_face(spray(kerf)))
+  part line = both(let_in(on_face(spray(pale - kerf))) ∖ to_face(curl(kerf)) ∖ to_face(tall_blade(kerf)) ∖ to_face(small_blade(kerf)) ∖ to_face(bud(kerf)) ∖ to_face(knot(kerf)))
   part inlay = both(let_in(on_face(spray(0))))
   part shoe = limb(x, top, curve, 0.0018) ∩ box((0, -1, 0), (1, 1, 0.032))
   finish post with: walnut(frame(origin: (0.25, 0.05, 0), normal: (0.06, 0.08, 1)))
@@ -231,10 +239,11 @@ inlaid_table = shape {
   part hearts = place(ring(count: cells, radius: m)) of { cyl(0.003 * k, thick) |> move((0, 0, thick / 2)) } |> move(lifted)
   part tall_leaves = place(ring(count: cells, radius: 0)) of { tall_leaf(m: m, half: half, k: k, wood: inlay) } |> move(lifted)
   part frame_band = place(ring(count: 4, radius: 0)) of { map(count: 4) of { i: index -> crossband(inside: m + 0.02 * k + 0.0001, r: r - 0.0012, from_a: i * tau / 16, wide: tau / 16) } } |> move(on_top)
-  # a slim gilt moulding: a flat band, a large bead under its top and a small one at its foot
-  let band_of: Solid = plate(r + 0.0008, top_z - 0.0115, tall + 0.0006)
-  let rail: Path = edge(r + 0.001)
-  part moulding = (band_of ∪ (sweep(disc(0.0026)) along (rail) |> move((0, 0, top_z - 0.0032))) ∪ (sweep(disc(0.0013)) along (rail) |> move((0, 0, top_z - 0.0112)))) ∖ plate(r - 0.001, 0, 1)
+  # a slim gilt moulding: one profile round the edge, `x` in and `y` up, with a small bead, a flat and a large bead
+  fn bead(y: Scalar, big: Scalar, a: Angle): Vec = (-0.0002 - big * cos(a), y + big * sin(a), 0)
+  part moulding = sweep(polygon([(0.0016, -0.0125, 0), bead(-0.0112, 0.0013, -90°), bead(-0.0112, 0.0013, -45°), bead(-0.0112, 0.0013, 0°), bead(-0.0112, 0.0013, 45°),
+    (0, -0.0098, 0), (0, -0.0061, 0), bead(-0.0032, 0.0026, -65°), bead(-0.0032, 0.0026, -40°), bead(-0.0032, 0.0026, -15°), bead(-0.0032, 0.0026, 15°), bead(-0.0032, 0.0026, 40°),
+    bead(-0.0032, 0.0026, 65°), (0, -0.0003, 0), (0, 0.0022, 0), (0.0016, 0.0022, 0)])) along (edge(r + 0.0008)) |> move(on_top)
   part apron = place(ring(count: 4, radius: 0)) of { side(r: r - 0.012, z0: under - 0.085, z1: under, x: r + 0.022, curve: curve) }
   part legs = place(ring(count: 4, radius: 0, start: pi / 4)) of { leg(x: r + 0.022, top: under, curve: curve, wood: inlay) }
   finish core with: walnut(frame(origin: (0.2, 0.1, 0), normal: (1, 0.1, 0.05)))

@@ -45,7 +45,7 @@ marble. The dovetails follow the curve, and two parameters set their number and 
 
 ![The purple spirals, leaves and flowers float above the pockets that they were cut for](images/inlaid-table-lifted.webp)
 
-[`inlaid_table.aitna`](../aitna/gallery/inlaid_table.aitna), 243 lines. The border is not a picture. Each vine, leaf
+[`inlaid_table.aitna`](../aitna/gallery/inlaid_table.aitna), 252 lines. The border is not a picture. Each vine, leaf
 and petal is a solid piece of purpleheart with its own grain, in its own pocket, with a maple line of 0.7 mm round it.
 The file draws half of one cell, mirrors it, and repeats the pair round the circle. A slider sets the width of
 the border: the flowers keep their shape, and the number of cells follows. The inlay can be one of five woods.
