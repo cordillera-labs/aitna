@@ -2974,6 +2974,11 @@ const explosion = new Explosion({
 });
 const programToBreak = () => explosion.program((asset.breaks || []).map((b) => b.parts.map(flat)),
   asset.breaks?.length ? JSON.stringify(asset) : "");
+// The x-ray prototype (agent-plans/2026-12-30-xray-view.md); no menu shows it.
+if (new URLSearchParams(location.search).has("xray")) {
+  import("./xray.js").then((x) => x.attach({ scene, camera, canvas,
+    roots: () => [modelRoot, ...explosion.groups] }));
+}
 let anchorRoot = new THREE.Group();
 scene.add(anchorRoot);
 const anchorHandles = new Map();

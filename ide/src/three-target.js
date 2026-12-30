@@ -300,6 +300,8 @@ export class DirectScene {
         const mesh = new THREE.Mesh(geometry,
           materials.length === 1 ? any : materials.map((m) => m ?? any));
         mesh.name = part.name;
+        // the material that fills the part, for the x-ray view
+        mesh.userData.inside = part.inside ? material(part.inside) : null;
         mesh.matrixAutoUpdate = false;     // the pose engine owns the matrices
         // the rest pose, for a view with no pose engine (the variation sheet)
         if (part.rest) mesh.matrix.fromArray(part.rest);

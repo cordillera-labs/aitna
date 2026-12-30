@@ -248,6 +248,13 @@ pub(super) fn shown_slots(parts: &[PartOut]) -> Vec<&aitna_core::finish::Slot> {
     slots
 }
 
+/// The material that FILLS the part (`inside:`, or its look): the cut face of the x-ray view
+/// shows it. A list on an array gives one for each copy, and a part has one cut face, so
+/// the first one serves.
+fn filling(p: &PartOut) -> Option<&aitna_core::finish::Slot> {
+    p.mats.as_ref()?.body.first()
+}
+
 /// The shader of each slot that has one, by slot name. `boxes` gives [`boxes_of`] a name.
 pub(super) fn shaders_of<'s>(
     slots: impl IntoIterator<Item = &'s aitna_core::finish::Slot>,
@@ -293,7 +300,15 @@ fn materials_of(
     with_shaders: bool,
 ) -> Materials {
     let mut sets = MetricSets::default();
-    let slots = shown_slots(parts);
+    let mut slots = shown_slots(parts);
+    let shown = slots.len();
+    if with_shaders {
+        for slot in parts.iter().filter_map(filling) {
+            if !slots.iter().any(|s| s.name == slot.name) {
+                slots.push(slot);
+            }
+        }
+    }
     let mut shaders = if with_shaders {
         let boxes = |name: &str| boxes_of(parts, name);
         shaders_of(slots.iter().copied(), &boxes, base_dir, &mut sets)
@@ -324,11 +339,16 @@ fn materials_of(
         solid,
         bare: 0,
     };
-    for slot in slots {
+    for (i, slot) in slots.into_iter().enumerate() {
         let shader = shaders.remove(&slot.name);
         let mut slot = slot.clone();
         if shader.is_some() {
             slot.tex.clear();
+        } else if i >= shown {
+            // no face shows this one, so it gets no raster
+            slot.tex.clear();
+            slot.flow = None;
+            slot.decal.clear();
         } else if rasters == Rasters::None {
             out.bare +=
                 usize::from(!slot.tex.is_empty() || slot.flow.is_some() || !slot.decal.is_empty());
@@ -438,10 +458,22 @@ pub(super) fn build_three_scene(
             pm.and_then(|pm| mats.by_name.get(&pm.slots[si].name))
                 .filter(|_| !by_slot[si].is_empty())
         };
-        let inputs: BTreeSet<&str> = (0..by_slot.len())
+        let mut inputs: BTreeSet<&str> = (0..by_slot.len())
             .filter_map(|si| of_slot(si)?.1.as_ref())
             .flat_map(|s| s.low.inputs.iter().map(String::as_str))
             .collect();
+        // The filling reads the texture space too, and its cut face takes the map from the
+        // corners. It reads no UV set: a face inside the part has none.
+        let inside = filling(p).filter(|s| mats.by_name.contains_key(&s.name));
+        if let Some((_, Some(s))) = inside.and_then(|s| mats.by_name.get(&s.name)) {
+            inputs.extend(
+                s.low
+                    .inputs
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|i| ["P", "G"].contains(i)),
+            );
+        }
         let set_of_input = inputs
             .iter()
             .filter_map(|i| i.strip_prefix('U')?.parse::<usize>().ok())
@@ -485,6 +517,7 @@ pub(super) fn build_three_scene(
             "name": p.name,
             "geometry": geometry,
             "materials": names,
+            "inside": inside.map(|s| &s.name),
             // the place of the part in the rest pose, column by column
             "rest": p.owner.as_ref().and_then(|o| rest.get(o)),
         }));
