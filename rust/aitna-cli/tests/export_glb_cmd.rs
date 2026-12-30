@@ -336,7 +336,7 @@ fn a_sticker_that_does_not_fit_fails_the_export() {
         ),
         (
             cone,
-            "disc(0.2) on f @ (0%, 50%)",
+            "disc(0.23) on f @ (0%, 50%)",
             "finish m with: red",
             "meet itself",
         ),

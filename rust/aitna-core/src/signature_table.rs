@@ -173,6 +173,47 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("sphere", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
 ];
 
+/// `vocab.NEEDS`: (head, a given word, the words of which one must be there, what is missing).
+#[rustfmt::skip]
+pub(crate) static NEEDS: &[(&str, &str, &[&str], &str)] = &[
+    ("chain", "", &["count"], "`count:`, the number of copies"),
+    ("chain", "", &["of"], "`of { … }`, the part that it copies"),
+    ("elbow", "", &["from"], "`from:`, its first point"),
+    ("elbow", "", &["via"], "`via:`, the point of its corner"),
+    ("elbow", "", &["to"], "`to:`, its last point"),
+    ("linear", "", &["count", "#0"], "`count:`, the number of copies"),
+    ("linear", "", &["offset", "#1", "on", "along"], "`offset:`, the step from one copy to the next, or every copy is in one place"),
+    ("linear", "gap", &["on", "along"], "`on <face>` with `gap:`; in free space the step is `offset:`"),
+    ("map", "", &["count", "#0"], "`count:`, the number of copies"),
+    ("map", "", &["of"], "`of { … }`, the part that it copies"),
+    ("mirror", "", &["of"], "`of { … }`, the part that it reflects"),
+    ("place", "", &["of"], "`of { … }`, the part that it copies"),
+    ("radial", "", &["count", "#0"], "`count:`, the number of copies"),
+    ("ring", "", &["count", "#0"], "`count:`, the number of copies"),
+    ("scatter", "", &["on"], "`on <face>`, the surface that it covers"),
+    ("scatter", "", &["of"], "`of { … }`, the part that it copies"),
+];
+
+/// `vocab.ANGLE_ARGS`: (head, the index of an operand that is an angle, its name).
+#[rustfmt::skip]
+pub(crate) static ANGLE_ARGS: &[(&str, usize, &str)] = &[
+    ("arc", 2, "a0"),
+    ("arc", 3, "a1"),
+    ("cos", 0, ""),
+    ("linear", 9, "roll"),
+    ("radial", 2, "start"),
+    ("revolve", 1, "angle"),
+    ("ring", 2, "start"),
+    ("rotate", 1, ""),
+    ("rotx", 1, ""),
+    ("roty", 1, ""),
+    ("rotz", 1, ""),
+    ("sector", 1, "a0"),
+    ("sector", 2, "a1"),
+    ("sin", 0, ""),
+    ("tan", 0, ""),
+];
+
 /// `vocab.WORD_ARGS`: (head, argument, the words that it takes).
 #[rustfmt::skip]
 pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[

@@ -2065,7 +2065,16 @@ The library uses neither spelling.
 **Kind:** wrong pose, silent · found while a curved carriage was measured on a
 bench (2026-12-28) · BOTH kernels (the IR is equal, and the pose law is shared)
 
-**STATUS — OPEN, for a ruling.** Tested again on 2026-12-29: the car is still at `(0, 2, 2)`.
+**STATUS — FIXED on 2026-12-29** (DECISIONS, "A copy of a shape with a `travel` joint moves
+as one piece"). The geometry on the wire changes, and a joint can have the new key
+`rail_turn`, in IR 9.0. The law is opsem §5, "The pose of a travel rig". The tests are
+`test_travel_instance_pose` (`aitna/bpy/test_eval.py`) and
+`rust/aitna-core/tests/travel_pose.rs`.
+
+Two limits stay. A non-uniform scale of a rail that bends is right at the rest pose only,
+and `W-RAIL-SCALE` says so in the review and at the export of a clip. An instance that is
+seated BY a port on its own carriage (`attach a by:car_port`) still reads the port as if
+the carriage stood at the origin of the shape.
 
 ```
 tram = shape {
@@ -2096,9 +2105,12 @@ stay within a running fit of its unit.
 blocks about the centre of the arc with a `hinge`, which poses correctly. A track
 that is not an arc has no such spelling, so the library has none.
 
-**Proposed fix.** Pose the PATH only, and leave the mesh of a part that a `travel`
-joint owns in its authoring frame (with the rotation of the pose carried by the
-path's frame). It needs a ruling, because the part's geometry on the wire changes.
+**The fix.** The pose moves the PATH, and `rail_turn` holds its rotation. The mesh of a
+part on the carriage stays in the frame of the carriage: it takes a scale and a
+reflection from the pose, and nothing else. The child joints of the carriage, their
+parts, the finish regions and the ports on them follow the same rule. A guest that was
+mounted on a port of the carriage had the same defect, so it stood on the wrong car at
+the right place.
 
 ---
 
@@ -6675,6 +6687,42 @@ its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `
 **Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
 in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.
 
+## AF-305 — a part on a curved rail turns in steps, in a clip and in the live view
+
+**Kind:** wrong motion, silent · both kernels and the IDE (one shared pose law) · found while a clip was
+compared with still exports (2026-12-29)
+
+**STATUS — RULED on 2026-12-29: a motion follows the exact curve.** The repair changes the pose law of opsem §5 and
+its golden vectors, so it has a pull request of its own.
+
+```aitna
+s = shape {
+  param q: ratio in 0..1 = 0
+  let rail = catmull([(-0.4, 0, 0), (0, 0.2, 0.1), (0.4, 0, 0.3)])
+  part bed = sweep(disc(0.02)) along rail
+  part car = box((-0.05, -0.03, 0), (0.05, 0.03, 0.06))
+  joint ride = travel car to:rail -> s = q
+  animate q loop
+}
+```
+
+**What happens.** In a still export at `q = 0.49` the car has the exact direction of the curve. In the clip it
+has the direction of the nearest straight piece. The direction stays constant along each piece and then turns
+at once. Near the middle knot the car is up to 0.10 rad (5.7°) away from the still export, and a corner of the
+car is up to 8.6 mm away.
+
+**More keys do not help.** The worst turn is 0.091 rad with 24 keys for each second, 0.080 with 60, and 0.099
+with 120.
+
+**Cause.** There are two laws for one point. The compile reads the exact curve (`aitna/bpy/curve.py`, `@ t`). The pose law
+reads `sample_polyline(sample_pieces(path_pieces), dof)` (`rigmath.py`, `rigmath.rs`, `ide/src/pose.mjs`), and
+the tangent of a polyline is constant along each segment. The wire already holds the exact pieces.
+
+**Proposed fix.** Let the pose law read the exact point and tangent from `path_pieces`, with the function that
+`@ t` uses. Then the still export, the clip and the live view agree at each key, in the two kernels and in the IDE. The
+`travel` vectors of `rigmath_golden.json` move, and each must move towards the exact curve. After that, the error
+between two keys falls with the number of keys, and a clip needs a message only when that error is large.
+
 ---
 
 # The language docs: what the pages found (2026-12-30)
@@ -6920,7 +6968,14 @@ Until then, a warning at the `finish` of the decal.
 
 **Kind:** checks that are not made · both checkers · found with the lists of mistakes of `shapes/` and `place/` (2026-12-30)
 
-**STATUS — OPEN, untriaged.** Each line is `part p = …` in a shape. Both checkers accept it.
+**STATUS — FIXED (2026-12-30).** `vocab.NEEDS` lists what a head cannot do without, and `vocab.ANGLE_ARGS` which arguments
+are angles; both checkers and both builds read them. A missing `count:`, `offset:`, `on`, `of { … }` or point of an `elbow`
+is `E-ARG`, a size that is no number and a wrong profile are `E-SORT` or `E-CAP`, and a plain number beyond one turn is
+`W-RANGE`, with both repairs in its text. A rule on 811 files gave one hit, a true mistake (`segment_fields_probe`).
+OPEN, for a ruling: `connect(low, high)` with no `with strut(…)` has a default bar, and `truss_probe` uses it; also
+`ring(count: 6)` with no `radius:`, `move(1)` and `mirror()` with no axis.
+
+As it was: each line is `part p = …` in a shape. Both checkers accept it.
 
 | the call | what the Rust export does |
 |---|---|
@@ -6955,6 +7010,38 @@ older than 0.2.0. The Python kernel was correct.
 3. **The items of a file-level list of colours** read the shape in the same way.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
+
+## AF-393 — `edges(s, direction:)` takes the rim of a hole, and the cut of every edge becomes almost nothing
+
+**Kind:** a silent wrong result · Rust measured, the reference read and not run · found by an author of round r60 (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+probe = shape {
+  let raw: Solid = box((-0.03, -0.02, -0.015), (0.03, 0.02, 0.015)) ∖ cyl(radius: 0.004, height: 0.04)
+  part block = raw |> bevel(edges(raw, direction: (1, 0, 0)), radius: 0.0008)
+}
+```
+
+The author asks for a chamfer of 0.8 mm on the four long edges. The GLB has 0.069 mm. A radius of 2 mm gives 0.069 mm too. `check` says
+OK, and `export` says nothing.
+
+| the cut in the block | chamfer |
+|---|---|
+| no hole | 0.8 mm |
+| a round hole, radius 4 mm | 0.069 mm |
+| a hole with a rectangular section | 0.8 mm |
+
+**Cause.** `edge_passes` in `rust/aitna-core/src/edges.rs` accepts an edge within 15° of the direction (`> 0.966`). The rim of a round hole is a
+polygon, so some of its short sides pass. The clamp of `bevel.rs` is global: the shortest chosen edge sets the width for all of them.
+`realize.py:2499` has the same limit of 15°.
+
+**Way round it.** Make the chamfer first and the hole second: `(blank |> bevel(edges(blank, direction: …), radius: r)) ∖ bore`.
+
+**Proposed fix.** The selector must not take a facet of a curved rim: a rim is one curve, and its direction is not constant. A review
+warning is also necessary when the clamp makes a cut much smaller than the number that the author wrote.
+
 ## AF-394 — four faults of a mechanism that `check` accepts, and two of them have no message at all
 
 **Kind:** checks that are not made · found with the lists of mistakes of `motion/` (2026-12-30) · the Python checker and the Rust CLI; the
@@ -6997,7 +7084,7 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 
 **Proposed fix.** Paint each part of the list, as `finish all` does for the shape. If that is not wanted, `E-SORT` with "write one `finish` for each part".
 
-## AF-398 — five wrong values that `check` accepts, and one that only the Python checker refuses
+## AF-398 — six wrong values that `check` accepts, and one that only the Python checker refuses
 
 **Kind:** checks that are not made, and a difference between the checkers · found with the lists of mistakes of `controls/` (2026-12-30)
 
@@ -7008,6 +7095,7 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 | `param n: count = 2.5`, used by a `linear` | `E-CONSTR` | **OK** | writes 2 copies |
 | `param lit: bool = 2` | `E-CONSTR` | **OK** | writes the file |
 | `finish p.nothing with: red`, where the unit `p` has no such part | OK | OK | the finish is lost, with no message |
+| `finish p.cover with: red`, where `p` is `quad(0.1) \|> double_sided(front: cover, back: inside) \|> thicken(0.002)` | OK | OK | the finish is lost: only `p.front` and `p.back` exist |
 | `let wide: distance = n`, where `n` is a `count` | OK | OK | reads 4 as 4 m |
 | `fn half(x: distance): Solid = x / 2`, not called | OK | OK | nothing; a call gives `E-SORT` at the caller |
 | `part p = cube(sqrt(-1))` | OK | OK | stops: "math domain error" |
@@ -7286,3 +7374,64 @@ The GLB wrote the colour of a decal, and the host gave the other channels. So pa
 looked like dark metal, and a decal with `emission:` gave no light. The export writes a raster for each channel
 that differs. The mean difference from the Blender render went from ΔE00 3.25 to 0.71 for
 `warning_placard`, and from 7.44 to 0.35 for `rp_decal`.
+
+## AF-417 — a bare `name = cube(1)` in a shape gets only a parse error from the Rust checker
+
+**Kind:** a message with no repair · Rust · found with the page of the errors of names (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part b = cube(1)
+  body_two = cube(0.1)
+}
+```
+
+| checker | message |
+|---|---|
+| Python | `3:3 E-BIND bare assignment 'body_two = …' — use let/fn/part` |
+| Rust | `REJECT (3:3) — parse error: expected one of a keyword, an operator or delimiter` |
+
+It is the usual mistake of an author from OpenSCAD or Python. **Proposed fix.** The Rust parser gives `E-BIND` with the same repair.
+
+## AF-418 — `slide p to: route` gives no `I-TRAVEL` when `route` is a name
+
+**Kind:** a name changes the result · both checkers · found with the page of the errors of motion (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part base = cube(0.02)
+  let route: Path = catmull([(0, 0, 0), (0.1, 0.05, 0), (0.2, 0, 0)])
+  part rail = sweep(disc(0.001)) along route
+  joint go = slide base to: route -> s: ratio in 0..1 rest: 0
+}
+```
+
+Both checkers say OK. With `to: (catmull([(0, 0, 0), (0.1, 0.05, 0), (0.2, 0, 0)]))` in place of the name, both give `I-TRAVEL`. A slide on a curve moves
+straight, so the author sees a wrong motion and no reason. **Proposed fix.** The rule reads through a `let`, as the naming law says.
+
+## AF-420 — two parts with one name pass both checkers
+
+**Kind:** a check that is not made · both checkers · found with the page of the first shape (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part body = cube(1)
+  part body = sphere(0.1) |> move((3, 0, 0))
+}
+```
+
+Both checkers say OK. The GLB has two nodes with the name `body`. A `finish body`, a `joint … body` or an `attach` then has two parts to choose
+from, and a script of an engine does too. **Proposed fix.** `E-NAME` at the second `part`, with the line of the first one.
+
+## AF-421 — `double_sided` takes a solid
+
+**Kind:** a check that is not made · both checkers · found with the page of the two sides (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `part p = cube(0.1) |> double_sided` checks with no message, and the export writes a plain cube. A solid has no front and no
+back, so the word does nothing. **Proposed fix.** `E-SORT`: a `Surface` is needed; for one side of a solid, `planar(normal: …) on p`.

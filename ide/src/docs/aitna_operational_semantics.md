@@ -234,7 +234,8 @@ laws are an IR/backend obligation:
    `Mat4.xform_dir(v, law)` with its OWN law — never a hand-rolled
    tip-minus-origin. Current table: hinge/spin axis = pseudovector; slide
    axis = true vector; travel = its path's points transform as points and the
-   follower re-derives orientation from the posed tangent; frame origin =
+   follower re-derives orientation from the posed tangent, in the frame that the
+   pose turned (§5, "The pose of a travel rig"); frame origin =
    point, frame normal = covector, frame up = true vector. Each frame of a
    `FrameSet` is a pose, a position and an orientation: the position transforms
    as a point, and the orientation takes the linear part `M` alone. So a layout
@@ -456,6 +457,13 @@ f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/
 an argument that the signature of f does not list ⇒ E-ARG, in the checker and in the build:
                       an unknown name, a surplus operand, an unknown clause, one value given twice.
                       `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`
+a call that can only draw nothing, or put each copy in one place ⇒ E-ARG, in the checker and in
+                      the build (`vocab.NEEDS`): `ring`, `radial`, `linear`, `map` and `chain` need
+                      `count:`; `map`, `chain`, `place`, `mirror` and `scatter` need `of { … }`;
+                      `scatter` needs `on`; `linear` needs `offset:`, `on` or `along`; its `gap:` needs
+                      `on`; `elbow` needs `from:`, `via:` and `to:`
+a radius, a height, a width, a thickness or an angle that is no number ⇒ E-SORT; a `revolve`
+                      takes a Path or a Surface{Planar}, and a `sweep` a Path or a Surface
 bevel sel? r [segments:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
                       n flat faces with sharp edges for each edge (default 1). They touch the
                       arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
@@ -2040,6 +2048,31 @@ sampled point. A `slide` whose anchor is an inherently curved path is steered to
 `cyclic`-for-travel is a GEOMETRY fact (is the path closed?), so only the
 evaluator/manifest reports it — the geometry-free checker leaves it to eval.
 
+**The pose of a travel rig.** The follower at the fraction `t` has the frame
+`F(t) = T(P(t)) · R(Q) · R(track(R(Q)⁻¹ · P′(t)))`. `P(t)` and `P′(t)` are the point and
+the tangent of the rail, `track` is the +Z-to-tangent rotation with its +Y toward world
++Z (`rigmath.track_z_y`), and `Q` is the rotation that the poses of the instance gave to
+the rail. `Q` is the identity in the shape that declares the joint.
+
+A pose `M` of the instance (a pipe, a stamper copy, an `attach` seat) moves the rail as
+points. The things that the follower carries are in the frame `F`, so they do not take
+`M`: they take the matrix `K` with `M · F(t) = F′(t) · K`. These things are the parts
+that the joint owns, the child joints with their parts, the finish regions of those
+parts, and the ports on them that a guest is mounted on.
+
+- `M` is a rotation and a translation: `K` is the identity, and `Q′ = R(M) · Q`.
+- `M` also has a uniform scale `s`: `K` is the scale `s`.
+- `M` also has a reflection: `K = s · diag(−1, 1, 1)`, and `Q′` is the rotation that
+  stays. `track` is symmetric in x, so the follower of the reflected rail is the
+  reflected follower.
+- `M` has a non-uniform scale: no one `K` is right on the whole rail. `Q` stays, and
+  `K` is right at the rest pose. On a rail that is one straight line, that is every
+  pose. On a rail that bends, the joint has `rail_uneven` on the wire and the review gives
+  `W-RAIL-SCALE`.
+
+So a posed instance shows, at each value of its DOFs, the image under `M` of the
+instance with no pose. The non-uniform case holds this at the rest pose only.
+
 A joint's `to:` anchor is dispatched by SORT (the D7 ladder — Frame → static
 mate, **Axis → rotating**, **Path → translating**): a hinge/spin takes an
 **Axis** (`axis (segment a b)` → pivot = midpoint, axis = b−a; a measured
@@ -3037,9 +3070,12 @@ E-ARG        wrong/unknown keyword for the op (e.g. `gap`/`spread` on a polar co
 E-CAP        capability missing (surface on a smoothed solid; loft on open profile;
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)
-E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
+E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor), or a
+             joint or an attach with no `to:`
+E-PORT-MISSING `by: name` or `to: part.name`, and the part has no anchor of that name
 E-DOF-DRIVER a joint's coupled driver, or any other expression, reads a joint's DOF
-             NAME — not a value binding, so nothing binds it at build time (bind it under a `param`)
+             NAME, or a coupled driver reads the name of a JOINT — not a value binding, so
+             nothing binds it at build time (bind it under a `param`)
 E-REL-OVERRIDE relation replacement would strand a live articulated chain
 E-REL-CYCLE  surviving attach ancestry forms a cycle
 E-REL-AMBIG  rebuilt attach target is derived from multiple host parts
@@ -3049,7 +3085,12 @@ E-CONSTR     where not boolean / let cycle / param defined by let /
 E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)
 E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (§4.1)
 W-RANGE      param value legal but outside its kind's natural band
-             (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
+             (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size); also a PLAIN number
+             beyond ±tau where an angle goes: a rotation, `revolve`, `sector`, `arc`, `start:` of
+             a `ring` or `radial`, `sin`/`cos`/`tan`, an angle parameter of a `fn`, and `over` of
+             an angle channel. Plain = numbers and + − × ÷ of numbers, also behind the name of a
+             `let`. A value with `°`, `◌`, `pi` or `tau` in it is not plain, so `2 * tau` is
+             silent. The text shows both repairs: `30°`, or the same turns with `◌`
 W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
 W-SEAT-TURN  a joint to a `pivot`/`frame` with the normal +Z and no `up:` — the default `up`
              is +X, so the seat turns the part by -90° about +Z

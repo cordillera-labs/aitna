@@ -16,6 +16,7 @@
 //! | `W-FLOAT` | all | `render.py::relation_advisories` |
 //! | `W-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
 //! | `I-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
+//! | `W-RAIL-SCALE` | all | `render.py::rail_scale_advisories` |
 //! | `W-LOFT-CROSS` | all | `realize.py::loft_cross_advisories` |
 //! | `W-CUT-WIDE` | all | `realize.py::cut_wide_advisories` |
 //! | `W-CUT-MISS` | all | `realize.py::cut_miss_advisories` |
@@ -330,6 +331,7 @@ fn realize_parts(
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })
@@ -1257,6 +1259,29 @@ fn cut_miss_advisory(part: &str, (missed, asked): (usize, usize)) -> Advisory {
              selector, `group([e1, e2])`, or select on the solid as it is now."
         ),
     }
+}
+
+// ----------------------------------------------------------- W-RAIL-SCALE --
+
+/// `W-RAIL-SCALE` — a pose scales a `travel` rail that bends by different factors, so the
+/// carriage is right at the rest pose alone. The reference is
+/// `render.py::rail_scale_advisories`. An export of a clip gives the same row.
+pub fn rail_scale_advisories(ir: &AssetIR) -> Vec<Advisory> {
+    ir.joints
+        .iter()
+        .filter(|j| j.rail_uneven)
+        .map(|j| Advisory {
+            code: "W-RAIL-SCALE".into(),
+            parts: j.part.iter().map(|p| obj_name(p)).collect(),
+            msg: format!(
+                "joint '{}': an uneven scale stretches its rail, so what rides it has the right \
+                 shape and place at the rest pose only. Keep the rail even: scale the shape by \
+                 one factor, as in `|> scale(2)`. For an uneven size, scale the profile inside \
+                 the shape, as in `sweep(disc(0.02) |> scale((1, 2, 1))) along rail`",
+                j.id
+            ),
+        })
+        .collect()
 }
 
 // ----------------------------------------------------------- W-LOFT-CROSS --
@@ -2658,7 +2683,7 @@ fn finish_advisories(
     parts: &[(String, Mesh)],
     locals: &[(usize, Mesh)],
 ) -> FinishReview {
-    use crate::finish::{export_name, resolve};
+    use crate::finish::{export_name, resolve, PartGeo, Selector};
 
     let mut out = Vec::new();
     let mut errs: BTreeMap<String, String> = BTreeMap::new();
@@ -2666,7 +2691,7 @@ fn finish_advisories(
     if ir.finishes.is_empty() || locals.len() != parts.len() {
         return FinishReview { advisories: out, errors: errs, components: comps };
     }
-    let geo_of = |i: usize| &ir.parts[locals[i].0].geo;
+    let geos: Vec<PartGeo> = locals.iter().map(|(ix, _)| PartGeo::new(&ir.parts[*ix].geo)).collect();
     // `owned`: the named object, every namespaced copy under it, or — with no
     // owner named — every part. The reference's `apply_finishes::owned`.
     let index: HashMap<&str, usize> = parts
@@ -2711,6 +2736,7 @@ fn finish_advisories(
             continue; // the reference prints "no part to finish" and emits nothing
         }
         let sel = target.get(2).cloned().unwrap_or(serde_json::Value::Null);
+        let selector = Selector::new(&sel);
         // `sel.get("kind", kind)` — a side names its face group with a bare
         // string, so its selector kind is the target kind itself.
         let subkind = sel
@@ -2723,10 +2749,10 @@ fn finish_advisories(
 
         for i in targets {
             let mesh = &locals[i].1;
-            let copies = crate::finish::copy_of(&parts[i].0, geo_of(i), mesh, owner);
+            let copies = crate::finish::copy_of(&parts[i].0, &ir.parts[locals[i].0].geo, mesh, owner);
             let each = crate::finish::planar_of_list(f, &copies, mesh);
             let of_list = each.is_some();
-            let idxs = match each.map_or_else(|| resolve(mesh, geo_of(i), kind, &sel), Ok) {
+            let idxs = match each.map_or_else(|| resolve(mesh, &geos[i], kind, &selector), Ok) {
                 Ok(v) => v,
                 Err(why) => {
                     errs.entry(parts[i].0.clone()).or_insert(why);
@@ -2943,6 +2969,7 @@ pub fn review(
     advisories.extend(zfight_advisories(&parts));
     advisories.extend(seat_approx_advisories(declines));
     advisories.extend(loft_cross_advisories(ir));
+    advisories.extend(rail_scale_advisories(ir));
     advisories.extend(wide_cuts);
     if tier >= Tier::Animation {
         // TECH_DEBT, "The contact tolerance grows with the scene": the limit goes away
@@ -4472,7 +4499,7 @@ mod tests {
             };
             let curves = [(0.4, 0.0), (0.4, 1.0), (0.2, 1.02), (r, z)].map(ring).join(",");
             AssetIR::from_wire(&format!(
-                r#"{{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t", "parts": [
+                r#"{{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t", "parts": [
                      {{"id": "in::pot", "geo": {{"$": "Xf", "mat": {{"$": "Mat4", "m":
                        [1.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0, 0.0,0.0,1.0,0.0, 0.0,0.0,0.0,1.0]}},
                        "child": {{"$": "LoftN", "sections": [], "ruled": false,
@@ -4490,7 +4517,7 @@ mod tests {
     /// A minimal wire with the joints and channels a `W-SEAT` test needs.
     fn ir_with(joints: &str, channels: &str) -> AssetIR {
         AssetIR::from_wire(&format!(
-            r#"{{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                  "channels": [{channels}], "joints": [{joints}]}}"#
         ))
         .expect("the test wire parses")
@@ -4677,7 +4704,7 @@ mod tests {
         // `roof::body`. All three belong to ONE attach component, so `I-LOOSE`
         // must stay silent on every pair of them.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
+            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
                 "parts": [
                   {"id": "base::body", "geo": {"$": "Box"}},
                   {"id": "middle::body", "geo": {"$": "Box"}, "attach_parent": "base"},
@@ -4728,7 +4755,7 @@ mod tests {
         // `radar_head -> mast_pylon`, so all of it is one component and
         // `I-LOOSE` stays silent across the two groups.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "spine", "geo": {"$": "Box"}},
                   {"id": "mast_pylon::boom", "geo": {"$": "Box"}, "attach_parent": "spine"},
@@ -4749,7 +4776,7 @@ mod tests {
         // through their group: `attach_parent` gives a node one host, so the
         // reference cannot merge them either.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "h1", "geo": {"$": "Box"}},
                   {"id": "h2", "geo": {"$": "Box"}},
@@ -4767,7 +4794,7 @@ mod tests {
         // A group nested two deep still takes its edge: both `a` and `a::b`
         // carry the same host, so both prefixes answer.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "deck", "geo": {"$": "Box"}},
                   {"id": "a::b::x", "geo": {"$": "Box"}, "attach_parent": "deck"},
@@ -4785,7 +4812,7 @@ mod tests {
         );
         // A part of the shape itself has no prefix, so it mints no group edge.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "deck", "geo": {"$": "Box"}},
                   {"id": "stud", "geo": {"$": "Box"}, "attach_parent": "deck"}]}"#,
@@ -5131,7 +5158,7 @@ mod tests {
             .map(|n| format!(r#"{{"id": "{n}", "geo": {{"$": "Box"}}}}"#))
             .collect();
         AssetIR::from_wire(&format!(
-            r#"{{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                  "parts": [{}], "finishes": [{finishes}]}}"#,
             ps.join(",")
         ))

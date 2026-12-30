@@ -86,7 +86,8 @@ def codes():
 
 
 def not_written(pages, programs):
-    done = {h for p in pages for h in p.head["heads"]} | {q.code for q in programs}
+    done = {h for p in pages for h in p.head["heads"]} | {q.code for q in programs} | {
+        c for p in pages for c in p.head["codes"]}
     return sorted(set(vocab.SIGNATURES) - done), sorted(codes() - done)
 
 
@@ -114,10 +115,9 @@ def build(path):
         review = json.loads(out)
     except ValueError:
         return set(CODE.findall(said)), said or "the review gave no result"
-    # `I-` of the review is advice, such as an `attach` for two parts that only touch
-    found = {a["code"] for a in review.get("advisories", ()) if a["code"][0] != "I"} | set(CODE.findall(said))
+    found = {a["code"] for a in review.get("advisories", ())} | set(CODE.findall(said))
     lost = [f"{k}: {v}" for part in ("part_errors", "finish_errors") for k, v in review.get(part, {}).items()]
-    return found - OF_THE_PICTURE, said if failed else review.get("error") or "; ".join(lost)
+    return found, said if failed else review.get("error") or "; ".join(lost)
 
 
 def problems(programs, work):
@@ -156,8 +156,9 @@ def problems(programs, work):
                         if code != q.code)
         if stopped:
             yield f"{at}: it does not build: {stopped.strip()}"
-        elif found - {q.code}:
-            yield f"{at}: the build reports {', '.join(sorted(found - {q.code}))}"
+        # `I-` of the review is advice, such as an `attach` for two parts that only touch
+        elif more := {c for c in found - {q.code} - OF_THE_PICTURE if c[0] != "I"}:
+            yield f"{at}: the build reports {', '.join(sorted(more))}"
 
 
 # ── the text ─────────────────────────────────────────────────────────────────
@@ -181,7 +182,7 @@ def links(path, text):
 
 
 def text_problems(pages):
-    homes = {}
+    homes, real = {}, codes()
     for p in pages:
         for key in P.KEYS:
             if not p.head.get(key) and key != "heads":
@@ -192,7 +193,7 @@ def text_problems(pages):
             yield f"{p.name}: {p.text.count(chr(10))} lines; a page has at most {LINES}, so make two"
         if not P.SHAPE.search(p.program):
             yield f"{p.name}: the first `aitna` block is not a complete program"
-        if f"(../images/{p.picture.name})" not in p.body:
+        if p.has_picture and f"(../images/{p.picture.name})" not in p.body:
             yield f"{p.name}: it does not show images/{p.picture.name}"
         for h in p.head["heads"]:
             if h not in vocab.SIGNATURES:
@@ -202,6 +203,8 @@ def text_problems(pages):
             elif f"<!-- signature {h} -->" not in p.text:
                 yield f"{p.name}: add the line `<!-- signature {h} -->`"
             homes.setdefault(h, p.name)
+        yield from (f"{p.name}: `{c}` in `codes:` is no code of a tool" for c in p.head["codes"] if c not in real)
+        yield from (f"{p.name}: it does not explain `{c}`" for c in p.head["codes"] if f"**`{c}`" not in p.body)
         yield from links(P.DOCS / p.name, p.text)
 
 

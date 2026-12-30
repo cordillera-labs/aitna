@@ -1,0 +1,49 @@
+spiral_stair = shape {
+  let step_count = 16
+  let step_angle: angle = tau / step_count
+  let rise: distance = 0.2
+  let tread_outer_radius: distance = 0.9
+  let tread_thickness: distance = 0.04
+  let centre_post_radius: distance = 0.08
+  let rail_radius: distance = 0.86
+  let rail_height: distance = 0.9
+  let post_radius: distance = 0.02
+  let rail_tube_radius: distance = 0.025
+  let post_top: distance = tread_thickness + rail_height
+  let centre_post_height: distance = (step_count - 1) * rise + post_top
+
+  part centre_post = disc(centre_post_radius) |> extrude(centre_post_height)
+
+  part treads = map(count: step_count) of { step_index: index ->
+    sector(tread_outer_radius, 0, 0.8*step_angle) |> extrude(tread_thickness)
+      |> rotz(step_index*step_angle) |> move((0, 0, step_index*rise))
+  }
+
+  part outer_posts = map(count: step_count) of { step_index: index ->
+    disc(post_radius) |> extrude(rail_height)
+      |> move((rail_radius*cos((step_index + 0.4)*step_angle),
+               rail_radius*sin((step_index + 0.4)*step_angle),
+               step_index*rise + tread_thickness))
+  }
+
+  let rail_path: Path = catmull([
+    (rail_radius*cos(0.4*step_angle), rail_radius*sin(0.4*step_angle), 0*rise + post_top),
+    (rail_radius*cos(1.4*step_angle), rail_radius*sin(1.4*step_angle), 1*rise + post_top),
+    (rail_radius*cos(2.4*step_angle), rail_radius*sin(2.4*step_angle), 2*rise + post_top),
+    (rail_radius*cos(3.4*step_angle), rail_radius*sin(3.4*step_angle), 3*rise + post_top),
+    (rail_radius*cos(4.4*step_angle), rail_radius*sin(4.4*step_angle), 4*rise + post_top),
+    (rail_radius*cos(5.4*step_angle), rail_radius*sin(5.4*step_angle), 5*rise + post_top),
+    (rail_radius*cos(6.4*step_angle), rail_radius*sin(6.4*step_angle), 6*rise + post_top),
+    (rail_radius*cos(7.4*step_angle), rail_radius*sin(7.4*step_angle), 7*rise + post_top),
+    (rail_radius*cos(8.4*step_angle), rail_radius*sin(8.4*step_angle), 8*rise + post_top),
+    (rail_radius*cos(9.4*step_angle), rail_radius*sin(9.4*step_angle), 9*rise + post_top),
+    (rail_radius*cos(10.4*step_angle), rail_radius*sin(10.4*step_angle), 10*rise + post_top),
+    (rail_radius*cos(11.4*step_angle), rail_radius*sin(11.4*step_angle), 11*rise + post_top),
+    (rail_radius*cos(12.4*step_angle), rail_radius*sin(12.4*step_angle), 12*rise + post_top),
+    (rail_radius*cos(13.4*step_angle), rail_radius*sin(13.4*step_angle), 13*rise + post_top),
+    (rail_radius*cos(14.4*step_angle), rail_radius*sin(14.4*step_angle), 14*rise + post_top),
+    (rail_radius*cos(15.4*step_angle), rail_radius*sin(15.4*step_angle), 15*rise + post_top)
+  ])
+
+  part handrail = sweep(disc(rail_tube_radius)) along rail_path
+}

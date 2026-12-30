@@ -30,6 +30,7 @@ from .. import relation_resolution
 from .. import instance_records as _irec
 from .. import vocab as _vocab
 from .. import pathmath as _pathmath
+from .. import rigmath as _rigmath
 from . import geo as G
 from . import curve as _curve
 from .. import units as _units
@@ -769,7 +770,7 @@ class Env:
         # each copy carries its own posed anchor; on a bare instance this is the
         # bind-pose handle. Used as an `attach … by:` source frame (coerced there).
         if isinstance(base, G.Group) and base.rig is not None and n.name in base.rig.anchors:
-            return base.rig.anchors[n.name]
+            return base.rig.mounts.get(n.name, (None, base.rig.anchors[n.name]))[1]
         # `surf.front` / `surf.back` as a MOUNTABLE side (§3.8) — a charted side of
         # a surface value (the .back chart flips a tangent so n̂ stays outward).
         if n.name in ("front", "back") and self._is_surface_value(base):
@@ -2229,7 +2230,8 @@ class Env:
             sub = G.Rig(buckets[i]["parts"], buckets[i]["joints"], buckets[i]["owner"],
                         attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"])
             posed = self._pose_rig(sub, Ti)
-            fins = [_pose_finish_region(f, Ti)
+            frame = _rig_frames(sub.joints, Ti)
+            fins = [_pose_finish_region(f, frame(_region_owner(f, sub.part_owner)))
                     if f.target[0] == "region" and f.target[1] and cidx(f.target[1]) == i
                     else f for f in fins]
             parts += posed.parts
@@ -2840,7 +2842,9 @@ class Env:
             c = call if call is not None else A.Call(0, 0, head=h)
             msg = _vocab.signature_error(h, n, c.named, c.clause_expr, c.blocks) \
                 or _vocab.word_error(h, [(k, v.id if isinstance(v, A.Name) else None)
-                                         for k, v in c.named.items()])
+                                         for k, v in c.named.items()]) \
+                or call is not None and _vocab.needs_error(h, n, c.named, [*c.clause_expr, *c.blocks]) \
+                or None
             if msg is not None:
                 raise EvalError(f"E-ARG: {msg}")
 
@@ -2946,6 +2950,8 @@ class Env:
                    (a piston extending +x mirrors to extending −x).
           travel — rides its path, whose points transform as points; the
                    follower's orientation comes from the posed tangent.
+                   What the follower CARRIES is in the frame of the follower, so it
+                   takes the matrix `K` of `rigmath.pose_carriage`, not `mat`.
         Mesh geometry is untouched by this (it transforms as points; realize
         handles reflected winding).
 
@@ -2953,9 +2959,25 @@ class Env:
         re-derive-over-transport rule) is opsem §3.2.1; the single transform
         entry point is `Mat4.xform_dir(v, law)` — never hand-roll a
         tip-minus-origin direction transform."""
+        frame = _rig_frames(rig.joints, mat)
+        whole, still = mat, G.Mat4().m
         posed = []
         for j in rig.joints:
             nj = dict(j)
+            mat = frame(j.get("parent"))
+            if mat is not whole and mat.m == still:   # on a carriage that keeps its shape
+                posed.append(nj)
+                continue
+            if j.get("kind") == "travel":
+                turn, _ = _rigmath.pose_carriage(j.get("rail_turn"), j["axis"], mat)
+                nj.pop("rail_turn", None)
+                if turn is not None:
+                    nj["rail_turn"] = turn
+                # on one straight line, one matrix is right at each point
+                pcs = j.get("path_pieces") or []
+                if (_curve.similarity_scale(mat) is None and pcs
+                        and not (len(pcs) == 1 and isinstance(pcs[0], G.Line))):
+                    nj["rail_uneven"] = True
             nj["pivot"] = mat.xform_point(j["pivot"])
             # each direction by ITS law (Mat4.xform_dir): hinge axes are
             # pseudovectors, slide directions true vectors, travel rides its
@@ -3011,12 +3033,21 @@ class Env:
             if jx is not None:
                 _set_joint_x(nj, nx.get("pivot"), nx.get("axis"), nx.get("rest"))
             posed.append(nj)
-        parts = [(name, self._apply_mat(geo, mat, True)) for name, geo in rig.parts]
+        parts = []
+        for name, geo in rig.parts:
+            mat = frame(rig.part_owner.get(name))
+            # the carriage of a rail that a rotation or a translation moves stays as it is
+            parts.append((name, geo if mat is not whole and mat.m == still
+                          else self._apply_mat(geo, mat, True)))
+        mat = whole
         anchors = {k: self._pose_anchor_value(v, mat) for k, v in rig.anchors.items()}
+        mounts = {k: (o, v if frame(o).m == still else self._pose_anchor_value(v, frame(o)))
+                  for k, (o, v) in rig.mounts.items()}
         return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner),
-                     finishes=[_pose_finish_region(f, mat) for f in rig.finishes],
+                     finishes=[_pose_finish_region(f, frame(_region_owner(f, rig.part_owner)))
+                               for f in rig.finishes],
                      attach_parent=dict(rig.attach_parent),
-                     anchors=anchors)
+                     anchors=anchors, mounts=mounts)
 
     def _pose_anchor_value(self, v, mat: G.Mat4):
         """Transport an anchor mount handle under a pose. Frame/axis tuples ride via
@@ -4181,7 +4212,9 @@ class Env:
         anchors = eval_anchors(sub, params, program=prog, base_dir=bdir)
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner, finishes=fin,
-                                 attach_parent=ap, anchors=anchors))
+                                 attach_parent=ap, anchors=anchors,
+                                 mounts=_carriage_mounts(sub, prog, bdir, joints, owner,
+                                                         anchors)))
 
     def _namespace_rig(self, grp: G.Group, idx: int) -> G.Group:
         """Prefix a copy's rig names with `<idx>__` so copies don't collide.
@@ -7098,6 +7131,11 @@ def _port_part(env: Env, instance_expr, port: Optional[str]) -> Optional[str]:
     if resolved is None or port is None:
         return None
     sub, prog, base_dir, _ = resolved[0]
+    return _anchor_part(sub, prog, base_dir, port)
+
+
+def _anchor_part(sub: A.ShapeDef, prog, base_dir, port: str) -> Optional[str]:
+    """[`_port_part`] of the shape `sub` itself."""
     anchor = next((st for st in sub.body
                    if isinstance(st, A.AnchorStmt) and st.name == port), None)
     if anchor is None:
@@ -7952,6 +7990,59 @@ def _planar_plane(env, host_ast, N):
         return None
     o, n, _tu, _tv = ch.sample(0.5, 0.5)
     return (o, n)
+
+
+def _rig_frames(joints: List[dict], mat: "G.Mat4"):
+    """The function from a joint name to the matrix that the things which the joint
+    CARRIES take when `mat` poses the rig `joints` (`None`, or a joint of another rig:
+    `mat`). A part, or a child joint, below a `travel` joint is in the frame of the
+    carriage, and `rigmath.pose_carriage` gives its matrix. Below any other joint it is
+    in the frame of the parent of the joint.
+    Rust twin: `compile.rs::RigFrames`."""
+    by = {j["name"]: j for j in joints}
+    out: Dict[str, "G.Mat4"] = {}
+
+    def frame(name):
+        # up to the first joint with an answer, then down again: a chain of joints can
+        # be longer than the recursion limit
+        up = []
+        while name in by and name not in out and name not in up:
+            up.append(name)
+            name = by[name].get("parent")
+        m = out.get(name, mat)
+        for nm in reversed(up):
+            j = by[nm]
+            if j.get("kind") == "travel":
+                _, m = _rigmath.pose_carriage(j.get("rail_turn"), j["axis"], m)
+            out[nm] = m
+        return m
+    return frame
+
+
+def _region_owner(f: "G.Finish", owner: Dict[str, str]) -> Optional[str]:
+    """The joint that carries the part of a finish region, or None. A region of a
+    nested instance has a `::` name, and the parts of a rig have flat names."""
+    part = f.target[1] if f.target[0] == "region" else None
+    return owner.get(part.replace("::", "__")) if part else None
+
+
+def _carriage_mounts(sub, prog, base_dir, joints, owner, anchors) -> Dict[str, tuple]:
+    """`Rig.mounts` of a sub-shape before a pose moves it. Rust twin:
+    `compile.rs::copy_ports`."""
+    by = {j["name"]: j for j in joints}
+    if not any(j.get("kind") == "travel" for j in joints):
+        return {}
+    out = {}
+    for name, value in anchors.items():
+        part = _anchor_part(sub, prog, base_dir, name)
+        joint = at = owner.get(part) if part else None
+        seen = set()
+        while at in by and at not in seen and by[at].get("kind") != "travel":
+            seen.add(at)
+            at = by[at].get("parent")
+        if at in by and at not in seen:
+            out[name] = (joint, value)
+    return out
 
 
 def _pose_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":

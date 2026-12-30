@@ -1,0 +1,58 @@
+# Spiral stair: sixteen treads round one central spine, a thin post on the
+# outer end of each tread, and one handrail that follows the spiral.
+# Sizes in metres. Z is up. Tread i turns from i * step_turn for tread_sweep.
+
+spiral_stair = shape {
+  let step_turn: Angle = tau / 16
+  let tread_rise = 0.18
+  let tread_thickness = 0.035
+  let tread_reach = 0.95
+  let tread_sweep = 0.9 * step_turn
+  let spine_radius = 0.08
+  let spine_height = 16 * tread_rise
+  let post_reach = 0.92
+  let post_radius = 0.02
+  let post_height = 0.9
+  let rail_radius = 0.02
+
+  # Handrail centre line: one point over the outer end of each tread,
+  # at the top of that tread's post.
+  let rail_path: Path = catmull([
+    (post_reach * cos(0.45 * step_turn), post_reach * sin(0.45 * step_turn), 1 * tread_rise + post_height),
+    (post_reach * cos(1.45 * step_turn), post_reach * sin(1.45 * step_turn), 2 * tread_rise + post_height),
+    (post_reach * cos(2.45 * step_turn), post_reach * sin(2.45 * step_turn), 3 * tread_rise + post_height),
+    (post_reach * cos(3.45 * step_turn), post_reach * sin(3.45 * step_turn), 4 * tread_rise + post_height),
+    (post_reach * cos(4.45 * step_turn), post_reach * sin(4.45 * step_turn), 5 * tread_rise + post_height),
+    (post_reach * cos(5.45 * step_turn), post_reach * sin(5.45 * step_turn), 6 * tread_rise + post_height),
+    (post_reach * cos(6.45 * step_turn), post_reach * sin(6.45 * step_turn), 7 * tread_rise + post_height),
+    (post_reach * cos(7.45 * step_turn), post_reach * sin(7.45 * step_turn), 8 * tread_rise + post_height),
+    (post_reach * cos(8.45 * step_turn), post_reach * sin(8.45 * step_turn), 9 * tread_rise + post_height),
+    (post_reach * cos(9.45 * step_turn), post_reach * sin(9.45 * step_turn), 10 * tread_rise + post_height),
+    (post_reach * cos(10.45 * step_turn), post_reach * sin(10.45 * step_turn), 11 * tread_rise + post_height),
+    (post_reach * cos(11.45 * step_turn), post_reach * sin(11.45 * step_turn), 12 * tread_rise + post_height),
+    (post_reach * cos(12.45 * step_turn), post_reach * sin(12.45 * step_turn), 13 * tread_rise + post_height),
+    (post_reach * cos(13.45 * step_turn), post_reach * sin(13.45 * step_turn), 14 * tread_rise + post_height),
+    (post_reach * cos(14.45 * step_turn), post_reach * sin(14.45 * step_turn), 15 * tread_rise + post_height),
+    (post_reach * cos(15.45 * step_turn), post_reach * sin(15.45 * step_turn), 16 * tread_rise + post_height)
+  ])
+
+  # The central post, from the ground to the top tread.
+  part spine = cyl(spine_radius, spine_height) |> move((0, 0, spine_height / 2))
+
+  # Each tread is a pie slice from the spine, thin, with its top at (i + 1) * tread_rise.
+  part treads = map(count: 16) of { i: index ->
+    sector(tread_reach, i * step_turn, i * step_turn + tread_sweep)
+      |> extrude(tread_thickness)
+      |> move((0, 0, (i + 1) * tread_rise - tread_thickness))
+  }
+
+  # A thin post on the outer end of each tread, centred on the tread's middle angle.
+  part posts = map(count: 16) of { i: index ->
+    cyl(post_radius, post_height)
+      |> move((post_reach * cos((i + 0.45) * step_turn),
+               post_reach * sin((i + 0.45) * step_turn),
+               (i + 1) * tread_rise + post_height / 2))
+  }
+
+  part handrail = sweep(disc(rail_radius)) along rail_path
+}

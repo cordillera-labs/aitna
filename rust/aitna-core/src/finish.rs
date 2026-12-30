@@ -29,6 +29,7 @@
 //! `tubular` selector. Each one makes the owning part report an
 //! error, so a consumer records "no answer" instead of a wrong one.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -730,18 +731,59 @@ pub(crate) fn planar_of_list(f: &Value, copies: &CopyOf, mesh: &Mesh) -> Option<
     Some(select::each_copy(mesh, as_vec3(sel.get("normal")), copy_of, select::NORMAL_TOL_DEG))
 }
 
+/// The geo of a part, and its nodes when the first selector asks for them. A region with no
+/// owner asks each part, so a design asks each part one time for each finish.
+pub(crate) struct PartGeo<'a> {
+    wire: &'a Value,
+    nodes: OnceCell<Result<select::Nodes, String>>,
+}
+
+impl<'a> PartGeo<'a> {
+    pub(crate) fn new(wire: &'a Value) -> PartGeo<'a> {
+        PartGeo { wire, nodes: OnceCell::new() }
+    }
+
+    fn nodes(&self) -> Result<&select::Nodes, String> {
+        let read = || crate::geo::decode(self.wire).map(|g| select::Nodes::of(&g)).map_err(unreadable);
+        self.nodes.get_or_init(read).as_ref().map_err(String::clone)
+    }
+}
+
+/// The selector of a finish, and the id of its operand when the first part asks for it.
+pub(crate) struct Selector<'a> {
+    wire: &'a Value,
+    operand: OnceCell<Result<u32, String>>,
+}
+
+impl<'a> Selector<'a> {
+    pub(crate) fn new(wire: &'a Value) -> Selector<'a> {
+        Selector { wire, operand: OnceCell::new() }
+    }
+
+    /// The structural id of `geo`, the operand of a `provenance` selector.
+    fn operand(&self, geo: &Value) -> Result<u32, String> {
+        let read = || crate::geo::decode(geo).map(|g| select::structural_id(&g)).map_err(unreadable);
+        self.operand.get_or_init(read).clone()
+    }
+}
+
+fn unreadable(e: serde_json::Error) -> String {
+    format!("a provenance target this port cannot read: {e}")
+}
+
 /// Resolve one region/side selector to triangle indices, or report the construct
 /// this port declines to resolve.
 pub(crate) fn resolve(
     mesh: &Mesh,
-    part_geo: &Value,
+    part: &PartGeo,
     kind: &str,
-    sel: &Value,
+    selector: &Selector,
 ) -> Result<Vec<usize>, String> {
+    let (part_geo, sel) = (part.wire, selector.wire);
     if kind == "side" {
         let which = sel.as_str().unwrap_or("front");
         let geo: crate::geo::Geo =
-            serde_json::from_value(part_geo.clone()).map_err(|e| format!("geo decode: {e}"))?;
+            crate::geo::decode(part_geo).map_err(|e| format!("geo decode: {e}"))?;
         return Ok(select::side(mesh, &geo, which == "front"));
     }
     match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
@@ -777,7 +819,7 @@ pub(crate) fn resolve(
                 .unwrap_or("outward"),
         )),
         "provenance" => {
-            let g = sel.get("geo").cloned().unwrap_or(Value::Null);
+            let g = sel.get("geo").unwrap_or(&Value::Null);
             // `faces from X normal:N` NARROWS the provenance set to X's faces that
             // also face `N` (`render.py::_select_polys`, the `provenance` arm:
             // `polys & _polys_by_normal(obj, sel["normal"])`). The narrow applies
@@ -802,7 +844,7 @@ pub(crate) fn resolve(
             // stamps its faces from the same span, so the target resolves against
             // its OWN spans — one mark, not the part's whole relief set
             // (DECISIONS 2026-08-15).
-            if let Some(ids) = relief_target_ids(&g) {
+            if let Some(ids) = relief_target_ids(g) {
                 // A stub with NO span is a wire older than the identity law
                 // (3.2). The part-wide relief union is the best this port can do
                 // there, and it cannot separate two reliefs, so an answer that
@@ -838,16 +880,16 @@ pub(crate) fn resolve(
             // same id: `disc(0.02)` in a lens bore and `disc(0.02)` in an antenna.
             // A shape-wide region target asks each part, and without this test it
             // painted the antenna with the finish of the lens.
-            if !holds_subtree(part_geo, &g) {
+            // The ids answer first, because equal nodes have equal ids. With an unclaimed face
+            // the exact test decides between nothing and the refusal below.
+            let (nodes, operand) = (part.nodes(), selector.operand(g));
+            let absent = matches!((&nodes, &operand), (Ok(nodes), Ok(id)) if !nodes.hold(*id));
+            if (absent && !select::has_unclaimed(mesh)) || !holds_subtree(part_geo, g) {
                 return Ok(Vec::new());
             }
-            let decode = |v: Value| -> Result<Geo, String> {
-                serde_json::from_value(v)
-                    .map_err(|e| format!("a provenance target this port cannot read: {e}"))
-            };
             // `made: bevel` keeps the faces that a bevel made on the operand
             let made = sel.get("made").and_then(Value::as_str);
-            let ids = select::target_ids(&decode(part_geo.clone())?, &decode(g)?, made);
+            let ids = select::target_ids(nodes?, operand?, made);
             let hit = select::with_ids(mesh, &ids);
             if hit.is_empty() && select::has_unclaimed(mesh) {
                 // The reference falls back to a proximity probe here. This port
@@ -1242,6 +1284,7 @@ pub fn apply_finishes(
         })
         .collect();
 
+    let geos: Vec<PartGeo> = parts.iter().map(|p| PartGeo::new(p.geo)).collect();
     let index: HashMap<&str, usize> = parts.iter().enumerate().map(|(i, p)| (p.name, i)).collect();
     // `owned`: the named object, or every namespaced copy under it, or — for a
     // target with no owner — every part.
@@ -1355,6 +1398,7 @@ pub fn apply_finishes(
         // side / region — paint only the resolved faces.
         let owner = target.get(1).and_then(Value::as_str);
         let sel = target.get(2).cloned().unwrap_or(Value::Null);
+        let selector = Selector::new(&sel);
         // The triangles `idxs` of part `i` by the entry of the cycle that paints them, in
         // the order of the entries: copy `c` of the array takes entry `c % len` (AF-384), and
         // a part that is no copy takes entry 0. The key is `None` with no list.
@@ -1381,7 +1425,7 @@ pub fn apply_finishes(
             let p = &parts[i];
             let copies = if cycle.is_empty() { CopyOf::No } else { copy_of(p.name, p.geo, p.mesh, owner) };
             let found = planar_of_list(f, &copies, p.mesh).map(Ok);
-            let idxs = match found.unwrap_or_else(|| resolve(p.mesh, p.geo, kind, &sel)) {
+            let idxs = match found.unwrap_or_else(|| resolve(p.mesh, &geos[i], kind, &selector)) {
                 Ok(v) => v,
                 Err(why) => {
                     if state[i].error.is_none() {
