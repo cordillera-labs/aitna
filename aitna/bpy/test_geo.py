@@ -3261,7 +3261,8 @@ ringpart = shape {
 
 def test_uv_projection_modes():
     # `uv:generated` and `uv:triplanar` on an IMAGE material: generated samples the
-    # image FLAT, triplanar samples BOX with a blend, box samples BOX with none. A
+    # image FLAT, triplanar samples BOX with a blend, box samples FLAT through the
+    # coordinate of the side that the face is on (`_project_by_face`). A
     # procedural material keeps one `box` material in every mode (it samples one 3-D
     # field), which `_projection_mode` encodes and `finish.rs::projection_mode` mirrors.
     from aitna.parser_postfreeze import parse as _parse
@@ -3286,11 +3287,12 @@ def test_uv_projection_modes():
             for m in o.data.materials:
                 for n in (m.node_tree.nodes if m else []):
                     if n.type == "TEX_IMAGE":
-                        got[o.name] = (n.projection, round(n.projection_blend, 3))
-        want = {"a": ("BOX", 0.0), "b": ("FLAT", 0.0),
-                "c": ("BOX", round(Rnd.TRIPLANAR_BLEND, 3))}
+                        by_face = n.inputs["Vector"].links[0].from_node.type == "COMBXYZ"
+                        got[o.name] = (n.projection, round(n.projection_blend, 3), by_face)
+        want = {"a": ("FLAT", 0.0, True), "b": ("FLAT", 0.0, False),
+                "c": ("BOX", round(Rnd.TRIPLANAR_BLEND, 3), False)}
         if all(got.get(k) == v for k, v in want.items()):
-            PASS.append("uv projection modes: box BOX, generated FLAT, triplanar blended BOX")
+            PASS.append("uv projection modes: box by face, generated FLAT, triplanar blended BOX")
         else:
             FAIL.append(f"uv projection modes: got {got}, want {want}")
     except Exception as exc:

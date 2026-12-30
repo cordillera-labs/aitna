@@ -5,7 +5,7 @@ A program is VALID iff it raises zero hard-error diagnostics.
 from __future__ import annotations
 import os
 import base64
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import List, Dict, Optional, Tuple
 
 from . import ast as A
@@ -15,6 +15,7 @@ from . import relation_resolution
 from . import symmetry_lints as _symmetry
 from . import vocab
 from . import modules as _modules
+from . import picks as _picks
 from . import easing as _easing
 from . import texdecode as _texdecode
 from . import param_domain as _param_domain
@@ -189,6 +190,15 @@ class Diagnostic:
     msg: str
     line: int
     col: int
+    shape: str = ""         # the shape that the checker was in (`run_plan` reads it)
+
+    @property
+    def key(self) -> tuple:
+        return (self.code, self.msg, self.line, self.col)
+
+    def under(self, said: str) -> "Diagnostic":
+        """This row, when it is true only with the options that `said` names."""
+        return replace(self, msg=f"with {said}: {self.msg}") if said else self
 
     @property
     def severity(self) -> str:
@@ -408,6 +418,14 @@ class Checker:
                  _modsigs=None):
         self.name = name
         self.library = library
+        # the picks (`picks.py`): the shape that `err` is in, the one shape to check in one
+        # more run, and the chosen option of each pick, `{(shape, pick): expression}`
+        self._in_shape = ""
+        self._only: Optional[str] = None
+        self._pick_values: Dict[tuple, A.Node] = {}
+        self._pick_file = None
+        # the rows of an option that is wrong by itself: its uses need no row of their own
+        self._bad_options: Dict[tuple, list] = {}
         # import resolution: base_dir locates relative paths; the caches are
         # shared down the recursion so a diamond import loads/checks once and
         # cycles are caught. modules[alias] -> {member_name: Type} (export types).
@@ -486,6 +504,7 @@ class Checker:
             rule = code[2:].lower()
             if "all" not in self.styles_on and rule not in self.styles_on:
                 return
+        msg = _picks.plain(msg)             # the name of a variant is not the author's
         ln = getattr(node, "line", 0); cl = getattr(node, "col", 0)
         # `# aitna-ignore` suppression — never silences a hard error (a program
         # can't ignore its way to VALID).
@@ -495,9 +514,9 @@ class Checker:
         # expression-level lint twice at the SAME site — identical (code, line, col, msg)
         # is always redundant.
         if any(d.code == code and d.line == ln and d.col == cl and d.msg == msg
-               for d in self.diags):
+               and d.shape == self._in_shape for d in self.diags):
             return
-        self.diags.append(Diagnostic(code, msg, ln, cl))
+        self.diags.append(Diagnostic(code, msg, ln, cl, self._in_shape))
 
     # -- surface mounting (§3.8): `C … on S` lays C's frames in S's chart --------
     def _check_mount(self, e: A.Call):
@@ -743,6 +762,80 @@ class Checker:
         for c in refgraph.child_nodes(n):
             self._walk_unit_divisors(c, in_divisor)
 
+    def run_module(self, mod: "_modules.Module") -> CheckResult:
+        """Check an imported file. With picks, it holds the variants that the importers
+        build, and each of them is checked."""
+        f = mod.pick_file
+        if f is None:
+            return self.run(mod.nodes)
+        self._pick_file = f
+        res = self.run(mod.nodes)
+        own = [d for d in res.diagnostics if d.shape not in f.variants]
+        told = {d.key for d in own}
+        for d in res.diagnostics:
+            if d.shape in f.variants and d.key not in told:
+                told.add(d.key)
+                own.append(d.under(f.variant_text(d.shape)))
+        self.diags = []
+        for code, msg, node, _shape in f.diags:
+            self.err(code, msg, node)
+        self.diags += own
+        res.diagnostics = self.diags
+        return res
+
+    def run_plan(self, plan: "_picks.Plan", fresh) -> CheckResult:
+        """Check a program with picks: once with the defaults, and one shape again for each
+        other option. A row that a pick causes names the option. `fresh` makes a checker
+        for one more run, and it shares the imported modules."""
+        self._pick_values, self._pick_file = plan.values, plan.file
+        res = self.run(plan.nodes)
+        rows, self.diags = self.diags, []
+        for code, msg, node, _shape in plan.file.diags:
+            self.err(code, msg, node)
+        out = self.diags
+        others: Dict[tuple, List[tuple]] = {}
+        for r in plan.runs:
+            c = fresh()
+            c._pick_values = {**plan.values, (r.shape, r.name): r.value}
+            c._only, c._pick_file = r.shape, plan.file
+            seen = c.run(r.nodes).diagnostics
+            seen = c._bad_options.get((r.shape, r.name), seen)
+            others.setdefault((r.shape, r.name), []).append((r.option, seen))
+        variants = plan.file.variants
+        told = {d.key for d in rows if d.shape not in variants}
+        refused = {(d.line, d.col) for d in out}
+        for d in rows:
+            if d.shape in variants or (d.severity != "error" and (d.line, d.col) in refused):
+                continue
+            for p in plan.file.picks.get(d.shape, []):
+                runs = others.get((d.shape, p.name), [])
+                if d.severity == "error" and any(d.key not in {x.key for x in seen}
+                                                 for _o, seen in runs):
+                    d = d.under(f"`{p.name}` = `{p.options[p.default][0]}`")
+                    break
+            out.append(d)
+        for (shape, name), runs in others.items():
+            for option, seen in runs:
+                for d in seen:
+                    place = {(x.code, x.line, x.col) for x in rows}
+                    if d.shape not in (shape, "") or d.key in told or (
+                            d.severity != "error" and (d.code, d.line, d.col) in place):
+                        continue
+                    out.append(d.under(f"`{name}` = `{option}`"))
+        told |= {x.key for runs in others.values() for _o, seen in runs for x in seen}
+        for d in rows:
+            if d.shape in variants and d.key not in told:
+                told.add(d.key)
+                out.append(d.under(plan.file.variant_text(d.shape)))
+        res.diagnostics = out
+        res.shapes = [s for s in res.shapes if s not in variants]
+        res.rigs = {k: {**v, "instances": [_picks.plain(i) for i in v["instances"]]}
+                    for k, v in res.rigs.items() if k not in variants}
+        for v in variants:
+            self.shape_sigs.pop(v, None)
+            self.export_types.pop(v, None)
+        return res
+
     def run(self, stmts: List[A.Node]) -> CheckResult:
         res = CheckResult(self.name, parsed=True)
         for st in stmts:
@@ -795,7 +888,10 @@ class Checker:
                 iface = self._rig_interface(st)
                 if iface is not None:
                     res.rigs[st.name] = iface
-                self.check_shape(st)
+                if self._only is None or self._only == st.name:
+                    self._in_shape = st.name
+                    self.check_shape(st)
+                    self._in_shape = ""
             elif isinstance(st, A.FnStmt):
                 self.check_fn(st)
             elif isinstance(st, A.LetStmt):
@@ -832,8 +928,7 @@ class Checker:
         downstream member accesses degrade to a single unknown-member error
         rather than cascading."""
         try:
-            path = _modules.resolve_path(st.path, self.base_dir)
-            mod = _modules.load(path, self._imp_cache, self._imp_stack, st)
+            mod = _modules.load_import(st, self.base_dir, self._imp_cache, self._imp_stack)
         except _modules.ImportFailure as ex:
             self.err("E-IMPORT", ex.msg, st)
             return {}
@@ -848,7 +943,7 @@ class Checker:
                       _imp_cache=self._imp_cache, _imp_stack=self._imp_stack,
                       _modtypes=self._modtypes, _modrigs=self._modrigs,
                       _modsigs=self._modsigs)
-        sub_res = sub.run(mod.nodes)
+        sub_res = sub.run_module(mod)
         self._modtypes[mod.path] = sub.export_types
         self._modrigs[mod.path] = sub_res.rigs
         self.module_rigs[_modules.alias_of(st)] = sub_res.rigs
@@ -1547,6 +1642,9 @@ class Checker:
                 k = _symmetry.cycle_length(b[1], b[0])
                 if k is not None:
                     self.err("I-CYCLE", _symmetry.cycle_message(n.head, b[0], k), n)
+            uneven = _symmetry.list_break(n, values)
+            if uneven is not None:
+                self.err("W-ALTERNATE", _symmetry.break_message(n.head, *uneven), n)
             turns = _symmetry.seam_turns(n, drivers, values)
             if turns is not None:
                 self.err("W-PHASE-SEAM", _symmetry.seam_message(n.head, turns), n)
@@ -2327,6 +2425,9 @@ class Checker:
 
         for st in sd.body:
             walk(st)
+        # the uses of a pick are replaced by its option, so the elaboration counts them
+        f = self._pick_file
+        referenced |= {p.name for p in f.picks.get(sd.name, []) if p.used} if f else set()
         for name, st in params.items():
             if name not in referenced:
                 self.err("I-UNUSED-PARAM",
@@ -3874,12 +3975,16 @@ class Checker:
         return kind if kind in PARAM_KINDS else kind.lower()
 
     def check_param(self, st: A.ParamStmt):
+        if _picks.kind_of(st):
+            self._check_pick(st)
+            return
         _written = st.kind                      # echo the author's spelling
         st.kind = self._param_kind_key(st.kind)
         if st.kind not in PARAM_KINDS:
             self.err("E-SORT",
                      f"param '{st.name}': unknown kind '{_written}' "
-                     f"(count/index/angle/distance/scale/ratio/length/bool/choice) (§6)", st)
+                     f"(count/index/angle/distance/scale/ratio/length/bool/choice, or "
+                     f"Material/Vec3/Solid/Shape for a pick of a named thing) (§6)", st)
         # domain shape: choice => ChoiceSet, continuous => a Range VALUE (a literal
         # `lo..hi`, a bound range name, or range arithmetic — all sort Range) (§3.6)
         dom = st.domain
@@ -3890,6 +3995,8 @@ class Checker:
                          f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi "
                          f"(range) (§16)", st)
         self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
+        if st.kind == "choice":
+            self._choice_of_things(st)
         self.check_param_domain(st)
         # a param pinned to a single value is not a search variable — at compile
         # time this usually signals a mistake (use a `let`); warn.
@@ -3905,6 +4012,58 @@ class Checker:
                 self.err("W-CONST",
                          f"param '{st.name}' has a single-value domain {rb[0]}..{rb[1]} — it "
                          f"cannot vary; use a `let` for a derived/constant value (§11)", st)
+
+    def _check_pick(self, st: A.ParamStmt):
+        """`param x: Material in <a, b> = a`. The uses of the pick are replaced before this
+        check, so only the sort of the chosen option is left. Each option gets its turn
+        (`run_plan`)."""
+        self.bind(st.name, "param", ANY)
+        kind = _picks.kind_of(st)
+        if isinstance(st.domain, A.ChoiceSet) and len(st.domain.items) == 1:
+            self.err("W-CONST",
+                     f"param '{st.name}' has a one-element choice set — it cannot vary; "
+                     f"use a `let` (§11)", st)
+        e = self._pick_values.get((self._in_shape, st.name))
+        if e is None:
+            return
+        n = len(self.diags)
+        self._check_option(st, kind, e)
+        if any(d.severity == "error" for d in self.diags[n:]):
+            self._bad_options[self._in_shape, st.name] = self.diags[n:]
+
+    def _check_option(self, st, kind, e):
+        ty = self.infer(e)
+        if self._fn_valued(e):
+            self.err("E-SORT", f"param '{st.name}': the option `{e.id}` is a `fn`, and a pick takes a "
+                     f"thing. Call it in the choice set: `{e.id}(…)` (§11)", e)
+            return
+        want = ANN_SORT[kind]
+        if ty.sort in ("Any", EMPTY) or ty.sort == want or (want == "Shape" and is_shape(ty)):
+            return
+        fix = ("Write `Shape` as the kind: it takes any geometry, also an assembly"
+               if want == SOLID and is_shape(ty) else
+               f"Each option must be a {kind}")
+        self.err("E-SORT", f"param '{st.name}': the option `{_picks.text_of(e)}` is a {ty.sort}, "
+                 f"and the kind is {kind}. {fix} (§11)", e)
+
+    def _choice_of_things(self, st: A.ParamStmt):
+        """`param x: choice in <oak, steel>`, where the names are things and not numbers."""
+        for it in st.domain.items if isinstance(st.domain, A.ChoiceSet) else []:
+            if not isinstance(it, (A.Name, A.FieldAcc, A.Call)):
+                continue
+            ty = self._infer_quiet(it)
+            kind = ("Material" if ty.sort == MATERIAL else "Vec3" if ty.sort == VEC else
+                    "Solid" if ty.sort == SOLID else
+                    "Shape" if ty.sort != "Any" and is_shape(ty) else None)
+            if kind is None:
+                continue
+            names = ", ".join(_picks.text_of(x) or "…" for x in st.domain.items)
+            dflt = _picks.text_of(st.default) if st.default is not None else None
+            self.err("E-SORT", f"param '{st.name}': `choice` takes numbers, and "
+                     f"`{_picks.text_of(it)}` is a {ty.sort}. To pick a named thing, write its "
+                     f"sort as the kind: `param {st.name}: {kind} in <{names}> = "
+                     f"{dflt or _picks.text_of(st.domain.items[0]) or '…'}` (§11)", st)
+            return
 
     # math domain (hard) + natural band (lint) per kind; default within domain.
     def check_param_domain(self, st: A.ParamStmt):
@@ -4035,6 +4194,24 @@ class Checker:
                 return (_combine(rb[0], k, lambda a, b: a * b),
                         _combine(rb[1], k, lambda a, b: a * b))
         return None
+
+    def _check_along(self, e: A.Call):
+        """`linear(…) along path`: the arguments that a row on a path takes, and the rail."""
+        rail = e.clause_expr.get("along")
+        msg = vocab.along_error(e.named, rail is not None, e.clause_expr.get("on") is not None)
+        if msg:
+            self.err("E-ARG", msg, e)
+        if rail is None:
+            return
+        step = e.named.get("offset", e.pos[1] if len(e.pos) > 1 else None)
+        if isinstance(step, (A.VecLit, A.Range)):
+            self.err("E-ARG", vocab.ALONG_OFFSET, step)
+        rt = self.infer(rail)
+        if rt.sort == PATH and not rt.has(FRAMED):
+            self.err("E-CAP", "the path of a row (along …) must be a Framed Path (§9.4)", e)
+        elif rt.sort not in (PATH, "Any"):
+            self.err("E-SORT", f"`linear … along` takes a Path, not a {rt.sort}"
+                     f"{self._sibling_hint(rail, 'Path')}.", e)
 
     def _range_component(self, it) -> bool:
         """Is a surface/path coord component a RANGE band — a literal `a..b` or a
@@ -4854,7 +5031,10 @@ class Checker:
                              f"axis/point only aligns) — {listing}.", st)
                     return True
             ports, resolvable, has_shape_body = self._subject_static_ports(subject)
-            if resolvable and by_e.id not in (ports or []):
+            f = self._pick_file             # `picks.py` reports a port of a pick
+            told = f is not None and isinstance(subject, A.Name) \
+                and subject.id in f.units.get(self._in_shape, ())
+            if resolvable and by_e.id not in (ports or []) and not told:
                 # a SHAPE-level `anchor foo = …` with the same name is a
                 # different binding entirely — not a port of the subject at
                 # all, however it reads the subject inside its own selector
@@ -5333,16 +5513,18 @@ class Checker:
         return T(EMPTY, elem=T(e.sort) if e.sort else None)
 
     def _inf_Name(self, e: A.Name) -> Type:
-        if e.id in ("x", "y", "z"):
-            return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
         if id(e) in self._ease_words:
             return T(EASE)     # an easing word at an Ease position: the curve
         b = self.lookup(e.id)
         if b is not None:      # a DECLARED name shadows built-in constants —
             # same order as Env.lookup (W-NAME-CONST warns)
             if b[0] == "dof" and not self._dof_driver:
+                if e.id in ("x", "y", "z"):
+                    return T(SCALAR)       # `mirror(axis: x)` beside a DOF `x`
                 self._err_dof_value(e)
             return b[1]
+        if e.id in ("x", "y", "z"):
+            return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
         if e.id in CONSTS or e.id in vocab.BOOLS:
             if e.id in vocab.BOOLS:
                 return T(BOOL)
@@ -6769,6 +6951,8 @@ class Checker:
             # (a bare frame-laying head is never a mirror plane, so `mirror` needs
             # none of the domain exemption the stampers do).
             for _p in e.pos:
+                if len(e.pos) == 1 and isinstance(_p, A.Name) and _p.id in ("x", "y", "z"):
+                    continue               # the axis word, also when a body has this name
                 if self._infer_quiet(_p).sort in _BODY_SORTS | {GROUP}:
                     self.err("E-ARG", self._body_rides_of_msg("mirror", e), _p)
                     break
@@ -6826,7 +7010,7 @@ class Checker:
         # normalized-vs-absolute unit pun with charted `spread:` when that
         # happens.
         if h in ("grid", "linear") and e.clause_expr.get("on") is None \
-                and "spread" in e.named:
+                and e.clause_expr.get("along") is None and "spread" in e.named:
             self.err("E-ARG", f"bare `{h}` has no bounded [0,1] domain to "
                      f"normalize `spread:` against — that's the charted "
                      f"form's ratio-fill (`{h} … on <surface> spread:(…)`); "
@@ -7776,6 +7960,8 @@ class Checker:
             return group_of(T(SOLID, FACES, EDGES))
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
+            if h == "linear":
+                self._check_along(e)
             if h == "map" and e.pos and self.infer(e.pos[0]).sort == FRAMESET:
                 # step 6 (§F.5): checked clean, died at eval — the eval steer,
                 # now at check time. `map` is the value functor; `place` poses.
@@ -8128,9 +8314,14 @@ def check_text(src: str, name: str = "<src>", library: bool = False,
     # string with no path).
     if base_dir is None and os.path.dirname(name):
         base_dir = os.path.dirname(os.path.abspath(name))
-    return Checker(name, library, improvements, styles,
-                   suppress=scan_suppressions(src), base_dir=base_dir,
-                   notices=notices).run(stmts)
+    shared = dict(_imp_cache={}, _imp_stack=[], _modtypes={}, _modrigs={}, _modsigs={})
+
+    def checker():
+        return Checker(name, library, improvements, styles,
+                       suppress=scan_suppressions(src), base_dir=base_dir,
+                       notices=notices, **shared)
+    plan = _picks.plan(stmts, base_dir)
+    return checker().run(stmts) if plan is None else checker().run_plan(plan, checker)
 
 
 def check_file(path: str, library: bool = False, improvements: bool = True,

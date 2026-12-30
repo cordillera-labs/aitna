@@ -180,10 +180,6 @@ pub fn realize_glb(
     keys_json: Option<String>,
 ) -> RealizeOut {
     timed(|| {
-        let params = match parse_params(params_json) {
-            Ok(p) => p,
-            Err(e) => return e,
-        };
         let clips = match parse_clips(clips_json.as_deref()) {
             Ok(c) => c,
             Err(e) => return e,
@@ -200,7 +196,7 @@ pub fn realize_glb(
         realize_envelope(
             src,
             path,
-            &params,
+            params_json,
             &clips,
             None,
             &resolver,
@@ -236,10 +232,6 @@ pub fn realize_glb_with_overlays(
         if let Some(e) = bad_texture_size(texture_size) {
             return e;
         }
-        let params = match parse_params(params_json) {
-            Ok(p) => p,
-            Err(e) => return e,
-        };
         let clips = match parse_clips(clips_json.as_deref()) {
             Ok(c) => c,
             Err(e) => return e,
@@ -273,7 +265,7 @@ pub fn realize_glb_with_overlays(
         realize_envelope(
             src,
             path,
-            &params,
+            params_json,
             &clips,
             Some(base_dir.as_path()),
             &resolver,
@@ -310,10 +302,6 @@ pub fn realize_glb_native(
         if let Some(e) = bad_texture_size(texture_size) {
             return e;
         }
-        let params = match parse_params(params_json) {
-            Ok(p) => p,
-            Err(e) => return e,
-        };
         let clips = match parse_clips(clips_json.as_deref()) {
             Ok(c) => c,
             Err(e) => return e,
@@ -338,7 +326,7 @@ pub fn realize_glb_native(
         realize_envelope(
             src,
             path,
-            &params,
+            params_json,
             &clips,
             base,
             &resolver,
@@ -365,12 +353,6 @@ fn parse_profile(name: Option<&str>) -> Result<&'static Profile, RealizeOut> {
             profile::names().join(", ")
         ))
     })
-}
-
-/// The binding through `compile::params_from_json`: a rational STRING is
-/// exact, a JSON number is INEXACT (ruling Q9).
-fn parse_params(params_json: &str) -> Result<aitna_core::compile::Params, RealizeOut> {
-    aitna_core::compile::params_from_json(params_json).map_err(|e| fail(format!("params: {e}")))
 }
 
 /// The `--clip NAME=chan,chan` list, as JSON: `[{"name": "walk", "channels":
@@ -460,7 +442,7 @@ fn fail(msg: String) -> RealizeOut {
 fn realize_envelope(
     src: &str,
     path: &str,
-    params: &aitna_core::compile::Params,
+    params_json: &str,
     clip_specs: &[(String, Vec<String>)],
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
@@ -468,10 +450,11 @@ fn realize_envelope(
     texture_size: aitna_core::texbake::TexRes,
     keys: KeyRate,
 ) -> RealizeOut {
-    let prog = match aitna_core::parse(src) {
-        Ok(p) => p,
-        Err(e) => return fail(format!("parse: {}", e.message())),
+    let build = match aitna_core::picks::open(src, path, None, params_json, base_dir, resolver) {
+        Ok(b) => b,
+        Err(e) => return fail(e.to_string()),
     };
+    let (prog, params, resolver) = (build.program, &build.params, &build.resolver);
     let Some(entry) = entry_index(&prog, path) else {
         return fail(NO_ENTRY.into());
     };

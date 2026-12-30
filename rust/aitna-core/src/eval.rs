@@ -62,7 +62,7 @@ struct GroupRec {
 
 /// `_mark_poly_2d`: a mark's footprint outline about (cx, cy) — a disc's realized 48-gon, a
 /// quad's four corners, or the loops of a region. The turn of the mark in its chart
-/// (`theta`) turns the outline. In a cross-selector FLAT group (`frame = Some((fp, tu0,
+/// turns the outline. In a cross-selector FLAT group (`frame = Some((fp, tu0,
 /// tv0))`) the mark's OWN tangent axes project into the group frame.
 fn mark_poly_2d(
     mk: &MarkGeom,
@@ -80,11 +80,10 @@ fn mark_poly_2d(
         return vec![(0..48).map(at).collect()];
     }
     let (ax, ay) = match frame {
-        None if mk.theta != 0.0 => {
-            let (cs, sn) = (libm::cos(mk.theta), libm::sin(mk.theta));
+        None => {
+            let (cs, sn) = mk.turn;
             ((cs, sn), (-sn, cs))
         }
-        None => ((1.0, 0.0), (0.0, 1.0)),
         Some((f, tu0, tv0)) => {
             let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
             ((dot(f.tu, tu0), dot(f.tu, tv0)), (dot(f.tv, tu0), dot(f.tv, tv0)))
@@ -95,7 +94,7 @@ fn mark_poly_2d(
         return g.coarse.iter().map(|c| c.iter().map(to).collect()).collect();
     }
     let (hw, hh) = (0.5 * mk.w, 0.5 * mk.h);
-    if frame.is_none() && mk.theta == 0.0 {
+    if frame.is_none() && mk.turn.1 == 0.0 && mk.turn.0.abs() == 1.0 {
         return vec![vec![
             (cx - hw, cy - hh),
             (cx + hw, cy - hh),
@@ -150,9 +149,10 @@ pub struct Mark {
     /// distribution is NOT uniform. `None` ⇒ every anchor reuses `(shape, at)`.
     pub variants: Option<Vec<MarkProfile>>,
     /// Per-anchor in-plane orientation θ (radians) from a `ring` layout, parallel
-    /// to `anchors`. `None` ⇒ every anchor uses the scalar `theta`.
+    /// to `anchors`. `None` ⇒ each copy stands upright ([`crate::relief::upright`]).
     pub thetas: Option<Vec<f64>>,
-    pub theta: f64,
+    /// The turn `(cos, sin)` of an instance from the axes of the chart (set by `instances`).
+    pub turn: (f64, f64),
 }
 
 impl Mark {
@@ -170,8 +170,8 @@ impl Mark {
     /// single-anchor mark per position — `(kind, params, u, v, θ)` all pinned.
     /// A UNIFORM distribution reuses `(kind, params)`; a varying one reads its
     /// per-anchor `variants`. `thetas`/`variants` are read under the same Python
-    /// truthiness (an empty list behaves as `None`). The layout turns the whole shape, so it
-    /// turns `at` too.
+    /// truthiness (an empty list behaves as `None`). The turn of the copy — that of its layout,
+    /// or the one that stands it upright — turns the whole shape, so it turns `at` too.
     pub fn instances(&self, ch: &crate::chart::Chart) -> Vec<Mark> {
         let pos = self.positions();
         let variants = self.variants.as_ref().filter(|v| !v.is_empty());
@@ -185,17 +185,21 @@ impl Mark {
                 }
                 m.u = u;
                 m.v = v;
-                m.theta = match thetas {
-                    Some(ts) => ts[i],
-                    None => self.theta,
-                };
+                let (_, n, tu, tv) = ch.sample(u, v);
+                let of = |a: f64| (libm::cos(a), libm::sin(a));
+                let th = thetas.map(|ts| ts[i]);
+                m.turn = th.map_or_else(|| crate::relief::upright(n, tu, tv), of);
                 if m.at != [0.0; 3] {
-                    let (cs, sn) = (libm::cos(m.theta), libm::sin(m.theta));
+                    let (cs, sn) = m.turn;
                     let guard = |e: f64| if e.abs() > 1e-9 { e } else { 1e-9 };
                     let [dx, dy, turn] = std::mem::take(&mut m.at);
                     m.u = u + (dx * cs - dy * sn) / guard(ch.e_u);
                     m.v = v + (dx * sn + dy * cs) / guard(ch.e_v);
-                    m.theta += turn;
+                    let (ca, sa) = of(turn);
+                    m.turn = match th {
+                        Some(th) => of(th + turn),
+                        None => (cs * ca - sn * sa, sn * ca + cs * sa),
+                    };
                 }
                 m.anchors = None;
                 m.variants = None;
@@ -224,7 +228,7 @@ impl Mark {
             },
             u: self.u,
             v: self.v,
-            theta: self.theta,
+            turn: self.turn,
         }
     }
 }
@@ -1932,7 +1936,8 @@ impl<'a> Env<'a> {
             // `<selector> on <solid>` → a `SurfaceSel` mount value.
             // `<layout> on S` with no body is the FrameSet of its seats, for `place`
             ExprKind::Clause { word, .. }
-                if word == "on" && crate::compile::chart_mount_of(e).is_some() =>
+                if (word == "on" && crate::compile::chart_mount_of(e).is_some())
+                    || crate::compile::rail_mount_of(e).is_some() =>
             {
                 let mut skips = Vec::new();
                 let mats = crate::compile::combinator_stamps(e, self, &mut skips)?;
@@ -2747,6 +2752,33 @@ impl<'a> Env<'a> {
         Ok(wraps)
     }
 
+    /// The path of an `along` clause (`evaluator.py::_rail`): a `Path`, or `Edges`.
+    pub(crate) fn rail_value(&mut self, arg: &Expr, head: &str) -> Result<Geo, String> {
+        match self.eval(arg)?.geo()? {
+            rail @ Geo::Path { .. } => Ok(rail),
+            // An `Edges` rail sweeps EACH assembled path (M2 — the
+            // group-map rule); a single loop gives one tube. It rides
+            // through UNCHANGED — taking its rim points would collapse a
+            // twelve-edge wireframe to one polyline.
+            rail @ Geo::Edges { .. } => Ok(rail),
+            other => {
+                let pts = chart::geo_path_pts(&other).ok_or_else(|| {
+                    format!("{head} needs a Path rail (`along <path>`)")
+                })?;
+                let arr: Vec<Value> =
+                    pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
+                // NB no pieces: this rail is a rim BAKED to world
+                // coords by `geo_path_pts`, and phase D2 does not
+                // bake a transform into a piece (see the plan's §E).
+                Ok(Geo::Path {
+                    pts: json!(arr),
+                    pieces: Vec::new(),
+                    seg: None,
+                })
+            }
+        }
+    }
+
     /// A trailing relation clause. `<planar|cylindrical|conical|spherical|tubular>
     /// on <solid>` → a `SurfaceSel` mount value (`_surface_sel`, `evaluator.py:897`).
     fn eval_clause(&mut self, e: &Expr) -> Result<Val, String> {
@@ -2778,30 +2810,7 @@ impl<'a> Env<'a> {
             if let ExprKind::Call { head: h, pos, named } = &head.kind {
                 if head_name(h)? == "sweep" {
                     let profile = self.parg(pos, named, 0, "profile")?.geo()?;
-                    let rail_val = self.eval(arg)?.geo()?;
-                    let rail = match rail_val {
-                        Geo::Path { .. } => rail_val,
-                        // An `Edges` rail sweeps EACH assembled path (M2 — the
-                        // group-map rule); a single loop gives one tube. It rides
-                        // through UNCHANGED — taking its rim points would collapse a
-                        // twelve-edge wireframe to one polyline.
-                        Geo::Edges { .. } => rail_val,
-                        other => {
-                            let pts = chart::geo_path_pts(&other).ok_or_else(|| {
-                                "sweep needs a Path rail (`along <path>`)".to_string()
-                            })?;
-                            let arr: Vec<Value> =
-                                pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
-                            // NB no pieces: this rail is a rim BAKED to world
-                            // coords by `geo_path_pts`, and phase D2 does not
-                            // bake a transform into a piece (see the plan's §E).
-                            Geo::Path {
-                                pts: json!(arr),
-                                pieces: Vec::new(),
-                                seg: None,
-                            }
-                        }
-                    };
+                    let rail = self.rail_value(arg, "sweep")?;
                     return Ok(Val::Geo(Box::new(Geo::Sweep {
                         profile: Some(Box::new(profile)),
                         rail: Some(Box::new(rail)),
@@ -3535,7 +3544,7 @@ impl<'a> Env<'a> {
             anchors: None,
             variants: None,
             thetas: None,
-            theta: 0.0,
+            turn: (1.0, 0.0),
         }))
     }
 
@@ -3618,7 +3627,7 @@ impl<'a> Env<'a> {
             anchors: Some(anchors),
             variants: if uniform { None } else { Some(variants) },
             thetas: if any_theta { Some(thetas) } else { None },
-            theta: 0.0,
+            turn: (1.0, 0.0),
         }))
     }
 
@@ -5889,6 +5898,9 @@ enum StampBody<'e> {
 fn stamp_head_kind(head: &Expr) -> Option<(&str, bool)> {
     if let Some((name, _, _)) = crate::compile::chart_mount_of(head) {
         return Some((name, true));
+    }
+    if crate::compile::rail_mount_of(head).is_some() {
+        return Some(("linear", false));
     }
     match crate::compile::call_head_name(head) {
         Some(n @ ("grid" | "linear" | "ring" | "radial" | "place" | "map" | "chain")) => {

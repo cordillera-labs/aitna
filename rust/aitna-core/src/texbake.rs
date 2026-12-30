@@ -1170,7 +1170,7 @@ fn bbox(pos: &[[f64; 3]]) -> ([f64; 3], [f64; 3]) {
 pub fn metric_box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
     let (lo, _) = bbox(pos);
     let metres = |p: &[f64; 3]| [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]];
-    box_project(pos, tris, metres, 0.0)
+    box_project(pos, tris, metres, Some(0.0))
 }
 
 /// One `(u, v)` per triangle corner: drop the component of the triangle's
@@ -1179,12 +1179,12 @@ pub fn metric_box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
 /// Seen from outside, `u` runs to the right and `v` up, so `u × v` is the normal `n̂` on each of the
 /// six sides: `v` is `+Z` on a wall, `+Y` on the top and `−Y` on the bottom, and `u` is `+X` on
 /// `±Z`, as on a chart. A coordinate `c` that runs the other way is `turn − c`: `turn` is 1 for a
-/// part of the box, and 0 for metres, which repeat.
+/// part of the box, and 0 for metres, which repeat. With no `turn`, each coordinate runs along its axis.
 fn box_project(
     pos: &[[f64; 3]],
     tris: &[[u32; 3]],
     coord: impl Fn(&[f64; 3]) -> [f64; 3],
-    turn: f64,
+    turn: Option<f64>,
 ) -> Vec<[f64; 2]> {
     let mut out = Vec::with_capacity(tris.len() * 3);
     for t in tris {
@@ -1205,13 +1205,14 @@ fn box_project(
         };
         for v in [a, b, c] {
             let g = coord(&v);
+            let turned = |c: f64| turn.map_or(c, |t| t - c);
             out.push(match (axis, n[axis] < 0.0) {
                 (0, false) => [g[1], g[2]],
-                (0, true) => [turn - g[1], g[2]],
-                (1, false) => [turn - g[0], g[2]],
+                (0, true) => [turned(g[1]), g[2]],
+                (1, false) => [turned(g[0]), g[2]],
                 (1, true) => [g[0], g[2]],
                 (_, false) => [g[0], g[1]],
-                (_, true) => [g[0], turn - g[1]],
+                (_, true) => [g[0], turned(g[1])],
             });
         }
     }
@@ -1219,6 +1220,16 @@ fn box_project(
 }
 
 pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    part_uv(pos, tris, Some(1.0))
+}
+
+/// The box unwrap of a travelling `flow:` trace: the band runs along the same axis on two opposite
+/// sides, so it goes round the part and does not turn back.
+pub fn flow_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    part_uv(pos, tris, None)
+}
+
+fn part_uv(pos: &[[f64; 3]], tris: &[[u32; 3]], turn: Option<f64>) -> Vec<[f64; 2]> {
     let (lo, span) = bbox(pos);
     let part = |p: &[f64; 3]| {
         let mut g = [0.5; 3];
@@ -1229,7 +1240,7 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
         }
         g
     };
-    box_project(pos, tris, part, 1.0)
+    box_project(pos, tris, part, turn)
 }
 
 /// The packed metallic-roughness raster glTF asks for: roughness in G, metallic

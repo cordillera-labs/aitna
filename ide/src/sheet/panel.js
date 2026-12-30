@@ -12,9 +12,10 @@
  *   host.apply(overrides) -> names of the locked parameters it did not change
  *   host.toggleWide()
  */
+import { hasPicks } from "../picks/picks.js";
 import { describeVariant } from "../variants.js";
 import { buildSheet } from "./engine.js";
-import { captionOrder, parseSeed, planSheet, SHEET_COUNTS, valueText } from "./sampler.js";
+import { captionOrder, parseSeed, planSheet, sheetMode, SHEET_COUNTS, valueText } from "./sampler.js";
 
 const CELL_W = 512, CELL_H = 384;
 const CAPTION_ROWS = 3;
@@ -38,7 +39,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const spaced = (name) => name.replace(/_/g, " ");
 
 export function createSheetPanel(container, host) {
-  const settings = { mode: "random", count: 9, seed: 1 };
+  const settings = { mode: null, count: 9, seed: 1 };
   let sheet = null;       // { settings, plan, params, job, cells, run, result, stale }
   const kept = [];        // this session's kept variants: { overrides, canvas, label }
   let message = "";       // about the last action; it goes when the live values move
@@ -65,6 +66,7 @@ export function createSheetPanel(container, host) {
     return group;
   };
   const modes = segment("sampling mode", [
+    ["options", "Options", "Each option of each material, colour or part, one at a time"],
     ["random", "Random", "Each unlocked parameter takes a random value from its domain"],
     ["extremes", "Extremes", "One parameter at a time, at each end of its domain"],
   ], "mode");
@@ -123,7 +125,8 @@ export function createSheetPanel(container, host) {
     const plan = planSheet({ params: model.params, overrides: base,
       locked: model.locked, pins, mode, count, seed });
     if (!plan.cells.length)
-      return { error: "Every parameter is locked or has no range to sample." };
+      return { error: mode === "options" ? "Every pick is locked or has one option."
+        : "Every parameter is locked or has no range to sample." };
     sheet?.run?.cancel();
     const { job, ...view } = host.snapshot();
     const mine = { settings: { mode, count, seed }, plan, params: model.params, job,
@@ -156,7 +159,7 @@ export function createSheetPanel(container, host) {
     return mine;
   }
   function explore(extra = {}) {
-    const answer = start({ ...settings, ...extra });
+    const answer = start({ ...settings, mode: sheetMode(settings.mode, host.model().params), ...extra });
     if (answer.error) { message = answer.error; messageFor = null; paint(); }
   }
 
@@ -286,7 +289,7 @@ export function createSheetPanel(container, host) {
     if (sheet.run) return [`${built + refused + failed} of ${total}`, ...faults].join(" · ");
     const { mode, seed } = sheet.settings;
     return [sheet.result?.cancelled ? `Cancelled: ${built} of ${total} ready` : plural(built, "variant"),
-      ...faults, mode === "near" ? "near the base" : mode, `seed ${seed}`,
+      ...faults, mode === "near" ? "near the base" : mode, mode !== "options" && `seed ${seed}`,
       sheet.result && !sheet.result.cancelled ? `${(sheet.result.totalMs / 1000).toFixed(1)} s` : ""]
       .filter(Boolean).join(" · ");
   }
@@ -295,14 +298,19 @@ export function createSheetPanel(container, host) {
     const model = host.model();
     container.hidden = !Object.keys(model.params).length;
     const running = !!sheet?.run;
+    const mode = sheetMode(settings.mode, model.params);
     for (const button of modes.children)
-      button.setAttribute("aria-pressed", String(button.dataset.mode === settings.mode));
+      button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+    modes.firstElementChild.hidden = !hasPicks(model.params);
+    // An option sheet takes no chance and has one cell for each option.
+    counts.hidden = seedLabel.hidden = mode === "options";
     for (const button of counts.children)
       button.setAttribute("aria-pressed", String(Number(button.dataset.count) === settings.count));
     if (document.activeElement !== seedInput) seedInput.value = String(settings.seed);
     go.disabled = fresh.disabled = !model.ok || model.busy;
     go.title = model.ok ? "Build a sheet with this mode, size and seed" : model.reason;
-    go.hidden = fresh.hidden = running;
+    go.hidden = running;
+    fresh.hidden = running || mode === "options";
     stop.hidden = !running;
     container.dataset.running = String(running);
     container.style.setProperty("--sheet-progress", running
