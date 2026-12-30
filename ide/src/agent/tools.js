@@ -187,11 +187,14 @@ export const TOOL_SPECS = [
       "Set PREVIEW values of the design's parameters, as the sliders in the Variants "
       + "tab do, and rebuild the model. It never edits the source: to change a default, "
       + "edit the source. All the values apply, or none: a value outside its declared "
-      + "domain, or a parameter that the user locked, is refused. Use it to look at one "
+      + "domain, or a parameter that the user locked, is refused. A parameter that picks a "
+      + "material, a colour, a solid or a shape takes the NAME of one of its options. The answer "
+      + "lists every parameter with its value, its default and, for a pick, its `options`; an "
+      + "empty `values` changes nothing and gives that list. Use it to look at one "
       + "variant with `screenshot` or to measure it with `realize`.",
     input_schema: OBJ({
-      values: { type: "object", description: "Parameter names and their numbers.",
-        additionalProperties: { type: "number" } },
+      values: { type: "object", description: "Parameter names, each with its number or the name of its option.",
+        additionalProperties: { type: ["number", "string"] } },
     }, ["values"]),
   },
   {
@@ -204,13 +207,16 @@ export const TOOL_SPECS = [
       + "present a design. It does not change the source or the model. A sheet is a "
       + "sample: it can find a bad region and it cannot prove that none exists.",
     input_schema: OBJ({
-      count: { type: "integer", description: "Number of cells, 1 to 16. Default 9." },
+      count: { type: "integer", description: "Number of cells, 1 to 16. Default 9. "
+        + "`options` does not read it." },
       seed: { type: "integer", description: "The same seed gives the same values. Default 1." },
       mode: { type: "string", enum: SHEET_MODES,
-        description: "`random` (default): every free parameter takes a random value. "
-          + "`extremes`: one parameter at a time, at each end of its domain. "
+        description: "`options` (default when a parameter picks a named thing): each option "
+          + "of each such parameter once, one parameter at a time. "
+          + "`random` (default otherwise): every free number takes a random value. "
+          + "`extremes`: one number at a time, at each end of its domain. "
           + "`near`: small changes around the values of the live model." },
-      pin: { type: "object", additionalProperties: { type: "number" },
+      pin: { type: "object", additionalProperties: { type: ["number", "string"] },
         description: "Parameters that keep a given value in every cell. A parameter that "
           + "the user locked is always held." },
     }),

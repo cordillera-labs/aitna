@@ -220,7 +220,7 @@ from grammar_freeze.mesh_equiv import (   # noqa: E402
 )
 
 from aitna import ast as A                      # noqa: E402
-from aitna import rigmath                        # noqa: E402
+from aitna import picks, rigmath                 # noqa: E402
 from aitna.parser_postfreeze import parse        # noqa: E402
 from aitna.bpy import evaluator as E             # noqa: E402
 
@@ -691,7 +691,7 @@ def _load_asset(rel: str):
     parse/lookup exception (the caller records it as ref-fail)."""
     path = os.path.join(REPO, rel)
     src = open(path).read()
-    nodes = parse(src)
+    nodes = picks.program(parse(src), os.path.dirname(path))
     if not any(isinstance(n, A.ShapeDef) for n in nodes):
         raise _NoShape(rel)
     shapes = [n for n in nodes if isinstance(n, A.ShapeDef)]
