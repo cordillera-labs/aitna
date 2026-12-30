@@ -1,0 +1,24 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "door",
+        "plate"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "door",
+    "plate",
+    "screws"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/door_name_plate.aitna",
+  "shape": "door_name_plate",
+  "tier": "animation"
+}

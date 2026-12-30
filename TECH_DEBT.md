@@ -3102,6 +3102,22 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
 
+## The mean of a pattern under a `smoothstep` depends on the pitch (2026-12-29)
+
+A pattern that a pixel cannot resolve fades to its mean. `shader.rs::mean_of` takes the mean of a `smoothstep` or a
+`clamp` from 256 points in a box of 64 cells of the SLOWEST leaf. The box is in metres. So when one pitch of
+a tree with several pitches changes, the points move against the pattern, and the mean moves by noise. For
+`livery_scale` of `night_runner` it was 0.186 at one value and 0.208 at another, with one distribution of
+values.
+
+The picture is right to the noise of the sample. But no program can follow the noise, so `livery_scale` is not an
+instant slider, and it waits for its build.
+
+**Exit:** sample in cells: give each `pitch:` leaf the pitch 1, and give two leaves with two pitches two
+different places. The mean is then a property of the kernels alone. This was built and measured on 2026-12-29, and
+`livery_scale` became instant. It changes the constants of the shaders, and with them the fixture
+`ide/test/shader/kernels.json`, so it needs a ruling. It waits for one.
+
 ### The labels of the history read the program line by line (2026-12-29)
 
 `ide/src/history/changes.js` finds the statements with a regular expression, so a label can be
@@ -3114,6 +3130,22 @@ The code that writes the review and mesh goldens rounds its numbers, and the fil
 bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
 tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
 diff. Commit them alone, after a check that each number is equal within 1e-6.
+
+## The Python `W-ZFIGHT` kernel is slow on two large faces that touch (2026-12-30)
+
+`aitna/coplanar.py` and `exact2d.rs` cut the shared plane at each corner of both faces. Python reads
+each remaining triangle at each cut, in exact fractions. The two kernels give the same probes and the
+same area: `coplanar_cases.json` has 62 random pairs at the tie, and 8,900 more agreed.
+
+The Rust kernel no longer has that cost. It reads only the triangles that reach a cut, and a float with
+a proven bound decides each question that the bound cannot turn. A walnut top with an inlaid border of 14
+ornaments has 40,000 triangles in one plane. Its review had no end in 10 minutes, and it takes 15 s now.
+
+**Exit for Python:** the same sweep and the same filter (`Sweep`, `End::cmp`). The time of the Blender
+review on such a part is not measured. The corpus has no such part.
+
+**Exit for the 15 s:** most of it is the exact area of 204,000 pieces. A sum in fixed point with a bound,
+as `sum_to_f64` has, can also make the terms.
 
 ## An expression and its scope are two values in the Rust kernel (2026-12-30, AF-320)
 

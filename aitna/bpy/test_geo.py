@@ -1370,7 +1370,7 @@ unit = shape {
 }
 top = shape {
   part u = unit()
-  part rams = linear(count: 2, gap: 0.5) of { unit() |> move((0, 3, 0)) }
+  part rams = linear(count: 2, offset: (0.5, 0, 0)) of { unit() |> move((0, 3, 0)) }
   finish u.body with: brass
   finish rams.body with: brass
 }

@@ -2828,6 +2828,34 @@ gives `W-CUT-MISS` (AF-219).
 "wide" in the stop rule is the `radius:`; two cuts of different sizes go in a chain, when their edges do not meet.
 `porch_post` moved its range in by the length of the stop, so that the square end keeps its full 0.4 m.
 
+## Round r56 — the first module of the standard library, `import std "materials"`
+
+(In the round the module had the name `metals`. It is `materials` since 2026-12-30, and the programs
+below are the ones of the round with that one word changed.)
+
+Surface under test: finished materials by name. The briefs ask for a metal and its finish in plain words,
+and name no module, no entry and no direction word. Five cold authors, one shot each, the cheatsheet alone.
+
+| asset | valid | render | what the author found |
+|---|---|---|---|
+| `brass_hand_bell` | yes | correct | `materials.brushed_brass` |
+| `kitchen_rail` | yes | correct | `materials.brushed_steel` and `materials.brushed_copper` |
+| `door_name_plate` | yes | correct, but the door lies flat | `materials.brushed_aluminium`, long side along Y |
+| `champagne_cabinet_knob` | yes | correct | `materials.brushed((0.72, 0.60, 0.41), 0.35)` for a metal with no entry |
+| `lift_call_plate`, after the fix | yes | correct, upright | `materials.brushed_steel`, built flat and attached |
+
+**Headline.** 5 of 5 valid, and each author found the module and the right name with no help. The names
+`brushed_<metal>` and the two parameters of `brushed` stay as they are.
+
+**The gap was the DIRECTION of the lines.** All four of the first authors asked about it. The author of the
+name plate found no way to run the lines across an upright plate, and laid the door flat. The cheatsheet
+said only that `rotz` in a part does not turn them. The full fact, measured in the GLB: a pattern reads the
+finished part in its own frame, so a transform inside the `part` line leaves the lines, and `attach` or a
+joint carries them. The cheatsheet now says so, with an upright plate as its example, and the fifth author
+used it at once.
+
+**Open.** No entry takes a direction, although the plan asks for one ("direction from a frame"). A turned part
+such as the bell gets straight lines, where a lathe would leave rings. Both need a frame on a solid pattern.
 ## Round r55 — organic form, with and without `superfrustum` (2026-12-29)
 
 Surface under test: the reserved word `superfrustum` as a real primitive (an experiment branch, both
@@ -2920,3 +2948,54 @@ kernel; the pictures come from its GLB in Blender, not from the Blender realizer
 
 **What stays open.** Each author without the cheatsheet asked for the pages of the shapes: the order of the arguments of `cone`,
 where a solid has its middle, which way `extrude` and `thicken` grow.
+
+## Round r60 — the agent of the editor, with and without the materials part of the cheatsheet (2026-12-30)
+
+**This round is an approximation.** The authors were subagents, not the agent of the editor. Each one read the prompt of the
+editor from files, and wrote one program with no check, no build and no screenshot. The real agent has all three. The real run is
+`ide/tools/agent-eval.mjs`, and nobody has done it yet.
+
+Question: does the agent lose quality if its prompt has the index of the language docs and the tools `search_docs` and `read_doc`
+in place of the materials part of the cheatsheet? Six briefs, two conditions, one Sonnet and one Haiku author for each: 24
+programs, in `eval-rounds/r60/`. The orchestrator scored the pictures with the labels hidden: 2 is right, 1 has one fault, 0 lost
+the main point.
+
+| prompt | size of the prompt | author | builds first time | picture, of 12 |
+|---|---|---|---|---|
+| cheatsheet in full | 174 k characters | Sonnet | 6 of 6 | 12 |
+| pages in place of the materials part | 152 k | Sonnet | 6 of 6 | 12 |
+| cheatsheet in full | 174 k | Haiku | 6 of 6 | 8 |
+| pages in place of the materials part | 152 k | Haiku | 6 of 6 | 8 |
+
+| brief | full S/H | pages S/H | the fault |
+|---|---|---|---|
+| marble chess board | 2 / 1 | 2 / 1 | grey patches or blobs in place of veins |
+| glazed mug | 2 / 1 | 2 / 1 | speckles in columns, or in large blotches with a loose handle |
+| plaque with golden repair | 2 / 2 | 2 / 2 | |
+| machinist's block | 2 / 1 | 2 / 1 | coarse marks; a chamfer of 0.07 mm (AF-393) |
+| desk lamp, two joints | 2 / 1 | 2 / 1 | the shade points the wrong way |
+| spiral stair | 2 / 2 | 2 / 2 | |
+
+**Headline.** The two prompts give the same score on each brief and with each model. The pages lose nothing, and they gain
+nothing. The prompt is 13 % smaller, but the authors read pages in its place: the text that an author read is about equal
+(84 k tokens for Sonnet in both, 92 k and 85 k for Haiku). Two of the six Haiku authors read no page, on briefs that name no material.
+
+**What the round cannot show.**
+
+- One author for each cell. A difference of one point is noise, and so is an equal score.
+- Sonnet has 12 of 12 in both conditions, so these briefs cannot show a loss for it.
+- The CLAUDE.md of this repo was in the context of each author.
+- The first hidden order leaked to the orchestrator, who made a new one before the first look at a picture.
+- One score is not blind. The picture of one block (pages, Haiku) did not show a chamfer. The orchestrator opened the key,
+  measured the GLB, and gave a 1. With a 2, the pages would have 9 of 12.
+- One author (pages, Haiku) corrected its file once after it wrote it. It ran no checker.
+
+**Gaps that are general.**
+
+- No page gives a recipe for marble or for veins. A search for "marble veins" finds only the page of solid patterns.
+- No page shows a change of material at a height, such as a glaze line.
+- `edges(…, direction:)` takes the rim of a hole too, and the cut then becomes very small: AF-393. The authors who made the chamfer
+  before the hole did not have the fault.
+
+**Decision.** None yet. The materials part stays in the prompt until a real run with `agent-eval.mjs` gives at least the same score on
+each brief.

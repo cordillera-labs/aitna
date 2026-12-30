@@ -462,6 +462,13 @@ f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/
 an argument that the signature of f does not list ⇒ E-ARG, in the checker and in the build:
                       an unknown name, a surplus operand, an unknown clause, one value given twice.
                       `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`
+a call that can only draw nothing, or put each copy in one place ⇒ E-ARG, in the checker and in
+                      the build (`vocab.NEEDS`): `ring`, `radial`, `linear`, `map` and `chain` need
+                      `count:`; `map`, `chain`, `place`, `mirror` and `scatter` need `of { … }`;
+                      `scatter` needs `on`; `linear` needs `offset:`, `on` or `along`; its `gap:` needs
+                      `on`; `elbow` needs `from:`, `via:` and `to:`
+a radius, a height, a width, a thickness or an angle that is no number ⇒ E-SORT; a `revolve`
+                      takes a Path or a Surface{Planar}, and a `sweep` a Path or a Surface
 bevel sel? r [segments:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
                       n flat faces with sharp edges for each edge (default 1). They touch the
                       arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
@@ -1469,6 +1476,11 @@ five kinds take `base` and `accent` from `colours:`, and with fewer than two the
 the leaf output, `lo + (hi − lo)·c` per component; with no `colours:` on the five two-tone
 kinds the range REPLACES the grey ends and is not applied again (R14).
 
+**A constant factor.** A realizer folds a tree first: `0 · t` is 0, `1 · t` and `t ± 0` are `t`,
+`mix(a, b, mask: 0)` is `a`, and an operation on constants is a constant. No sample changes. So an option
+that is off (`aged * wear` with `aged = 0`) costs no raster, and a channel with no pattern left is a
+factor of the material (`texbake::TexNode::folded`, `texfield.folded`).
+
 **Realization.** A realizer evaluates the tree of a channel at each texel's OWN surface
 sample (plan §10.1). The GLB writer and the Blender reference unwrap each material on its
 parts with one method (`atlas::Atlas`, `aitna/bpy/bake.py`), bake the same field into
@@ -1969,7 +1981,8 @@ the review. An instance with a scale stretches all three with the rail.
 
 `spin` is PARSE-TIME SUGAR for a `hinge` whose DOF defaults to a full-turn cyclic
 angle (`0..tau`) and which auto-adds `animate <dof> loop` when nothing else
-animates it (a bare spin spins); downstream only ever sees `hinge`/`slide`.
+animates it (a bare spin spins; the loop names the joint where `<dof>` also names
+another thing, §9.3); downstream only ever sees `hinge`/`slide`.
 
 `travel` is a fourth joint kind: a part moves **along a curve**. Its `to:` anchor
 is a **Path** (`polyline`/`catmull`/`arc`/`elbow`, a `.rail`/`.spine`, any Framed
@@ -2990,9 +3003,12 @@ E-ARG        wrong/unknown keyword for the op (e.g. `gap`/`spread` on a polar co
 E-CAP        capability missing (surface on a smoothed solid; loft on open profile;
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)
-E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
+E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor), or a
+             joint or an attach with no `to:`
+E-PORT-MISSING `by: name` or `to: part.name`, and the part has no anchor of that name
 E-DOF-DRIVER a joint's coupled driver, or any other expression, reads a joint's DOF
-             NAME — not a value binding, so nothing binds it at build time (bind it under a `param`)
+             NAME, or a coupled driver reads the name of a JOINT — not a value binding, so
+             nothing binds it at build time (bind it under a `param`)
 E-REL-OVERRIDE relation replacement would strand a live articulated chain
 E-REL-CYCLE  surviving attach ancestry forms a cycle
 E-REL-AMBIG  rebuilt attach target is derived from multiple host parts
@@ -3002,7 +3018,12 @@ E-CONSTR     where not boolean / let cycle / param defined by let /
 E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)
 E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (§4.1)
 W-RANGE      param value legal but outside its kind's natural band
-             (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
+             (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size); also a PLAIN number
+             beyond ±tau where an angle goes: a rotation, `revolve`, `sector`, `arc`, `start:` of
+             a `ring` or `radial`, `sin`/`cos`/`tan`, an angle parameter of a `fn`, and `over` of
+             an angle channel. Plain = numbers and + − × ÷ of numbers, also behind the name of a
+             `let`. A value with `°`, `◌`, `pi` or `tau` in it is not plain, so `2 * tau` is
+             silent. The text shows both repairs: `30°`, or the same turns with `◌`
 W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
 W-SEAT-TURN  a joint to a `pivot`/`frame` with the normal +Z and no `up:` — the default `up`
              is +X, so the seat turns the part by -90° about +Z
@@ -3203,6 +3224,11 @@ animate spin  loop          period: 2.8  ease: sine.inOut
 animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 ```
 
+- **The name.** `animate NAME` drives the joint NAME; else the param NAME; else the
+  one joint whose DOF has the name NAME (`anim.rs::animated_joint`). A DOF name that
+  two or more joints have is `E-NAME`, and so is the name of a coupled DOF: animate the
+  param that it follows. Where NAME is a joint or a param and also the DOF of another
+  joint, `I-ANIM-NAME` names the joint that does not move.
 - `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
 - An easing-family word at an **Ease position** names its curve, whatever binding
   has its name (RATIFIED by Alex 2026-10-21; GRAMMAR_SPEC §1.4). The Ease
@@ -3282,6 +3308,9 @@ E-TEX-METRIC  a `pitch:` texture (it repeats per metre) is under a `uv:chart`
 I-ANIM-OVER  `over A..B` repeats the channel's declared domain — drop it (use
              `over` only for a SUB-range). Applies to param AND joint channels,
              since a joint's DOF domain backfills when `over` is omitted.
+I-ANIM-NAME  `animate NAME` drives a joint or a param, and NAME is also the DOF
+             of another joint (or, for a joint, the name of a param). The row
+             names what does not move, and the line that moves it (§9.3).
 W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
              with no `period:`/`rate:` gets `rigmath.DEFAULT_PERIOD` seconds
              per cycle at export — a duration the program never states.

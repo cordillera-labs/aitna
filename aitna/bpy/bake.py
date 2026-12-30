@@ -120,6 +120,11 @@ def _leaf_dict(t):
 
 
 def tree_of(t, bdir, load_image, decode="srgb"):
+    """`texfield.folded(_tree_of(…))`: the tree that a bake reads."""
+    return TF.folded(_tree_of(t, bdir, load_image, decode))
+
+
+def _tree_of(t, bdir, load_image, decode="srgb"):
     """The `texfield` node tuple of a channel value (a `TextureDef`, a `TexOp`,
     a number or a 3-tuple). `load_image(spec, bdir, decode)` loads a bpy image
     or returns None; an image that does not load is the magenta marker, as in
@@ -142,9 +147,9 @@ def tree_of(t, bdir, load_image, decode="srgb"):
         if t.op in ("mix", "mul", "add", "sub", "phase"):
             dec = ["linear" if (t.op, i) in (("mix", 2), ("phase", 1)) else decode
                    for i in range(len(t.args))]
-            return (t.op,) + tuple(tree_of(a, bdir, load_image, d)
+            return (t.op,) + tuple(_tree_of(a, bdir, load_image, d)
                                    for a, d in zip(t.args, dec))
-        sub = tree_of(t.args[0], bdir, load_image,
+        sub = _tree_of(t.args[0], bdir, load_image,
                       decode if t.op == "remap" else "linear")
         return (t.op, sub, float(t.args[1]), float(t.args[2]))
     raise ValueError(f"a texture value of type {type(t).__name__} has no bake")
