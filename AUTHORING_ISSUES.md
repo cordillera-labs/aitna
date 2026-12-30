@@ -6963,7 +6963,7 @@ older than 0.2.0. The Python kernel was correct.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
 
-## AF-422 — a `bevel` of an L of two boxes, and then a cut, loses the part
+## AF-424 — a `bevel` of an L of two boxes, and then a cut, loses the part
 
 **Kind:** a common part does not build, and both checkers accept it · Rust · found by an author of round r61 (2026-12-30)
 

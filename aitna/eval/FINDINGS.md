@@ -3009,7 +3009,7 @@ checker. The briefs do not name the library. The programs are in `eval-rounds/r6
 
 | brief | author | checker | materials written | export | weight |
 |---|---|---|---|---|---|
-| walnut shelf | Sonnet | OK | `mat.walnut` `mat.brushed_steel` `mat.brass` | **2 parts lost** (AF-422) | not whole |
+| walnut shelf | Sonnet | OK | `mat.walnut` `mat.brushed_steel` `mat.brass` | **2 parts lost** (AF-424) | not whole |
 | walnut shelf | Haiku | OK | `mat.walnut` `mat.steel` `mat.brass` | OK | 4.2 kg |
 | tablet stand | Sonnet | OK | `mat.anodized_blue` `mat.brushed_brass` `mat.oak(trunk: mat.along_z)` | OK | 2.4 kg |
 | tablet stand | Haiku | OK | the same, and `inside: mat.aluminium` on the body | OK | 5.8 kg |
@@ -3019,7 +3019,7 @@ the grain of the feet with the trunk. The pictures show the right material on ea
 
 **What it found.**
 
-- **AF-422**, a defect of the kernel: a `bevel` of an L of two boxes, and then a hole, loses the part at most radii. The checkers accept it.
+- **AF-424**, a defect of the kernel: a `bevel` of an L of two boxes, and then a hole, loses the part at most radii. The checkers accept it.
   With a bevel of 1 mm in place of 0.8 mm the shelf exports.
 - An author did not know if a coated material has a weight, and wrote an `inside:` that changes nothing. The cheatsheet says it now.
 - Two authors did not know which axis the columns of a bare `grid` take. The cheatsheet says it now: columns along X, rows along Y.
