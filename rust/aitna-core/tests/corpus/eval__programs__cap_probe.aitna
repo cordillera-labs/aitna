@@ -13,7 +13,8 @@
 # (θ=angle cos/sin, 0-ULP); the rest is arithmetic + a `sqrt` axis basis.
 #
 # Hand-checks: `cap(at:end) on post` (cyl h=0.6) -> centre (0,0,+0.3) facing +Z;
-# `cap(at:start) on sector_pose` (r_c=0.4, z_c=0) -> centre (0.4,0,0) facing −Y.
+# `cap(at:start) on sector_pose` (r_c=0.4, z_c=0) -> centre (0.4,0,0) facing −Y;
+# `@ (0, 0)` of its end cap (r 0.3..0.5, z −0.4..0.4) -> the corner (−0.3, 0, −0.4).
 tile = shape {
   part stud = cube((0.04, 0.04, 0.04)) |> move((0, 0, 0.02))
 }
@@ -46,10 +47,18 @@ cap_probe = shape {
   part lft_top = cube((0.05, 0.05, 0.05)) |> move(ribbon_end @ (0.5, 0.5))
 
   # revolve-SECTOR end caps (revolve_end_cap): θ=0 (start) and θ=angle (end)
-  let meridian: Path = polyline([(0.5, 0, -0.4), (0.35, 0, 0.0), (0.3, 0, 0.4)])
-  let sector_pose: Surface = revolve(meridian, tau / 2)
+  let meridian: Surface = fill(polyline([(0.5, 0, -0.4), (0.35, 0, 0.0), (0.3, 0, 0.4), (0.5, 0, -0.4)]))
+  let sector_pose: Solid = revolve(meridian, tau / 2)
   surface sector_start = cap(at:start) on sector_pose
   surface sector_end = cap(at:end) on sector_pose
   part rev_start = cube((0.05, 0.05, 0.05)) |> move(sector_start @ (0.5, 0.5))
   part rev_end = cube((0.05, 0.05, 0.05)) |> move(sector_end @ (0.5, 0.5))
+  # a corner of the cap tells which extent runs along each tangent
+  part rev_start_corner = cube((0.02, 0.02, 0.02)) |> move(sector_start @ (0, 0))
+  part rev_end_corner = cube((0.02, 0.02, 0.02)) |> move(sector_end @ (0, 0))
+  # a `polygon` has one outline, and an `annulus` has two: its cap has the bounds of the outer one
+  let flat_ring: Solid = polygon([(0.7, -0.1), (0.9, -0.1), (0.8, 0.1)]) |> rotx(pi / 2) |> revolve(tau / 2)
+  part poly_end = cube((0.02, 0.02, 0.02)) |> move((cap(at:end) on flat_ring) @ (0, 0))
+  let hollow: Solid = annulus(0.05, 0.1) |> rotx(pi / 2) |> move((1.1, 0, 0)) |> revolve(tau / 2)
+  part tube_end = cube((0.02, 0.02, 0.02)) |> move((cap(at:end) on hollow) @ (0, 0))
 }
