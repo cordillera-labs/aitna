@@ -84,3 +84,10 @@ jobs:
         run: |
           npm ci
           npm test
+      # The viewer has a bundle of its own, with a size baseline of its own.
+      - name: Build and test the demo pages and their viewer
+        run: |
+          rust/aitna-wasm/build-wasm.sh --viewer
+          (cd ide/site && npm ci)
+          node ide/site/build.mjs
+          node --test ide/site/pages.test.mjs

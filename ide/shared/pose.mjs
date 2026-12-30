@@ -72,6 +72,39 @@ export function trackZY(vec) {
   return quatMul(q2, q);
 }
 
+/** The rotation of a carriage on a rail with the tangent `vec` (port of
+ *  rigmath.travel_turn). `turn` is the joint's `rail_turn`, the 3×3 rotation that the
+ *  pose of an instance gave to the rail; it is absent for no rotation. */
+export function travelTurn(turn, vec) {
+  if (!turn) return trackZY(vec);
+  const m = turn;
+  const [x, y, z] = vec;
+  return quatMul(mat3ToQuat(turn), trackZY([m[0] * x + m[3] * y + m[6] * z,
+                                            m[1] * x + m[4] * y + m[7] * z,
+                                            m[2] * x + m[5] * y + m[8] * z]));
+}
+
+/** The quaternion of a rotation matrix, nine numbers row by row (port of
+ *  rigmath.mat3_to_quat). */
+function mat3ToQuat([a, b, c, d, e, f, g, h, i]) {
+  const t = a + e + i;
+  let q;
+  if (t >= a && t >= e && t >= i) {
+    const s = Math.sqrt(1 + t) * 2;
+    q = [s / 4, (h - f) / s, (c - g) / s, (d - b) / s];
+  } else if (a >= e && a >= i) {
+    const s = Math.sqrt(1 + a - e - i) * 2;
+    q = [(h - f) / s, s / 4, (b + d) / s, (c + g) / s];
+  } else if (e >= i) {
+    const s = Math.sqrt(1 + e - a - i) * 2;
+    q = [(c - g) / s, (b + d) / s, s / 4, (f + h) / s];
+  } else {
+    const s = Math.sqrt(1 + i - a - e) * 2;
+    q = [(d - b) / s, (c + g) / s, (f + h) / s, s / 4];
+  }
+  return q[0] < 0 ? q.map((x) => -x) : q;
+}
+
 // ------------------------------------------------------------ path ---------
 /** (point, unit tangent) at arc-length fraction t — pathmath.sample_polyline. */
 export function samplePolyline(pts, t) {
@@ -206,7 +239,7 @@ export function jointLocal(j, dof) {
   if (j.kind === "travel") {
     const s = samplePolyline(samplePieces(j.path_pieces), dof);
     if (!s) return [...IDENT];
-    return matmul(translate(s.point), quatToMat4(trackZY(s.tangent)));
+    return matmul(translate(s.point), quatToMat4(travelTurn(j.rail_turn, s.tangent)));
   }
   return matmul(translate(pivot), quatToMat4(quatAxisAngle(axis, dof)));
 }

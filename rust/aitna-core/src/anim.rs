@@ -133,7 +133,7 @@ pub struct Clip {
 }
 
 /// One non-fatal animation finding.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Advisory {
     pub code: String,
     pub channel: String,
@@ -654,6 +654,7 @@ pub fn joints_of(ir: &AssetIR) -> Vec<Joint> {
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })
@@ -2466,7 +2467,7 @@ fn make_quaternions_compatible(qs: &mut [rigmath::Quat], reference: rigmath::Qua
 /// RESEARCH.md's entry on the two travel-rest laws.
 fn rest_node_trs(j: &Joint, parent: Option<&Joint>) -> ([f64; 3], rigmath::Quat) {
     let (mut t, q) = match j.kind {
-        JointKind::Travel => (j.pivot, rigmath::track_z_y(j.axis)),
+        JointKind::Travel => (j.pivot, rigmath::travel_turn(j.rail_turn, j.axis)),
         _ => rigmath::joint_local_trs(j, j.rest),
     };
     if let Some(p) = parent {
@@ -2767,6 +2768,8 @@ struct ClipCtx<'i> {
     channels: Vec<Channel>,
     material: Vec<String>,
     geom: Vec<String>,
+    /// The rows of `W-RAIL-SCALE`: a clip shows what the rest pose hides.
+    rails: Vec<Advisory>,
 }
 
 /// Every `animate` channel of a compiled asset, resolved to its bucket: the
@@ -2851,6 +2854,10 @@ fn clip_ctx<'i>(
         channels,
         material,
         geom,
+        rails: crate::review::rail_scale_advisories(ir)
+            .into_iter()
+            .map(|a| Advisory { code: a.code, channel: String::new(), message: a.msg })
+            .collect(),
     }
 }
 
@@ -2922,7 +2929,7 @@ impl<'a> Poses<'a> {
         };
         // the parent moves every point of the rail by one amount, so no comparison of
         // two poses needs it
-        Some((at, rigmath::track_z_y(tangent)))
+        Some((at, rigmath::travel_turn(j.rail_turn, tangent)))
     }
 
     /// The angle in radians that the joint turns between two DOF values with no jump
@@ -3146,6 +3153,7 @@ fn bake_from_ctx(
         channels,
         material,
         geom,
+        rails,
     } = ctx;
     let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
 
@@ -3391,7 +3399,10 @@ fn bake_from_ctx(
                 .iter()
                 .filter(|c| c.bucket != Bucket::Geom)
                 .collect::<Vec<_>>(),
-        ),
+        )
+        .into_iter()
+        .chain(rails.iter().cloned())
+        .collect(),
         material: material.clone(),
         geom: geom.clone(),
         lost,

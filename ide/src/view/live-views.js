@@ -22,10 +22,10 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { poseAt } from "../clip.js";
-import { aim, axesOf, cellEnvironment, cellRenderer, cellScene, compileShaders, fit, FOV, outlineOf } from "../cell-stage.js";
-import { release } from "../studio.js";
-import { DirectScene } from "../three-target.js";
+import { poseAt } from "../../shared/clip.js";
+import { aim, axesOf, cellEnvironment, cellRenderer, cellScene, compileShaders, fit, FOV, outlineOf } from "../../shared/cell-stage.js";
+import { release } from "../../shared/studio.js";
+import { DirectScene } from "../../shared/three-target.js";
 
 const MAX_RATIO = 2;               // the largest device pixel ratio that is drawn
 const SLOW_MS = 45;                // a turn with frames slower than this draws fewer pixels until it ends

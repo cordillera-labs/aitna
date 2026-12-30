@@ -4,7 +4,7 @@ Each model on this page is one Aitna program with typed parameters. Click a file
 its source. The compiler wrote each GLB, and [one command](../tools/readme/build.py) makes
 the pictures again, except those of the racetrack, which have a scene of their own.
 
-Ten of the models have a [live page](https://cordillera-labs.github.io/aitna/): turn the model and move its sliders in your
+Twelve of the models have a [live page](https://cordillera-labs.github.io/aitna/): turn the model and move its sliders in your
 browser. Click a picture to open its page.
 
 ## Hypercar
@@ -37,6 +37,8 @@ break all with: fracture(count: pieces, seed: pattern_no)
 
 ![The pieces on the floor, from near. The oak shows its rings on each broken face, and the paint stays on the old ones](images/breakable-crate-edge.webp)
 
+**[Break it in your browser](https://cordillera-labs.github.io/aitna/breakable_crate/)**: pull the pieces apart, and choose how many there are.
+
 The grain goes through the solid wood, so each broken face shows the rings that were there. The
 export writes the pieces beside the model, each one with its mass and its shape for collisions.
 
@@ -68,6 +70,18 @@ review found no collision at the poses that it sampled over all six sliders. [Tr
 brass are cuts of one bulging block. One tree trunk runs through that block, so the
 growth rings cross from the body to a drawer and back. There is no image file: patterns draw the wood and the
 marble. The dovetails follow the curve, and two parameters set their number and their angle. [Try it live](https://cordillera-labs.github.io/aitna/bombe_chest/).
+
+## Inlaid table
+
+![A low walnut table with curved legs and a gilt rim. A border of purple spirals and flowers runs round its top](images/inlaid-table.webp)
+
+![The purple spirals, leaves and flowers float above the pockets that they were cut for](images/inlaid-table-lifted.webp)
+
+[`inlaid_table.aitna`](../aitna/gallery/inlaid_table.aitna), 255 lines. The border is not a picture. Each vine, leaf
+and petal is a solid piece of purpleheart with its own grain, in its own pocket, with a maple line of 0.7 mm round it.
+The file draws half of one cell, mirrors it, and repeats the pair round the circle. A slider sets the width of
+the border: the flowers keep their shape, and the number of cells follows. The inlay can be one of five woods.
+[Try it live](https://cordillera-labs.github.io/aitna/inlaid_table/).
 
 ## Racetrack
 

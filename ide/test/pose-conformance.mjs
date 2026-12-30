@@ -1,5 +1,5 @@
 /**
- * Pose-engine conformance: src/pose.mjs must reproduce the golden vectors
+ * Pose-engine conformance: shared/pose.mjs must reproduce the golden vectors
  * emitted by aitna/test_rigmath.py (aitna/golden/rigmath_golden.json).
  * If this fails, the JS port drifted from rigmath — fix pose.mjs, never the
  * golden file (that is regenerated only via REGOLD=1 on the Python side).
@@ -9,8 +9,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { jointWorlds, partWorlds, quatToMat4, samplePolyline, trackZY }
-  from "../src/pose.mjs";
+import { jointWorlds, partWorlds, quatToMat4, samplePolyline, trackZY, travelTurn }
+  from "../shared/pose.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const GOLDEN = JSON.parse(readFileSync(
@@ -35,6 +35,15 @@ const matErr = (a, b) => {
     worst = Math.max(worst, matErr(quatToMat4(trackZY(v)), quatToMat4(q)));
   check(`track_z_y (${GOLDEN.track_z_y.length} dirs, worst ${worst.toExponential(1)})`,
         worst < TOL);
+}
+
+// the turned travel frame (`rail_turn`)
+{
+  let worst = 0;
+  for (const { turn, v, q } of GOLDEN.travel_turn)
+    worst = Math.max(worst, matErr(quatToMat4(travelTurn(turn, v)), quatToMat4(q)));
+  check(`travel_turn (${GOLDEN.travel_turn.length} dirs, worst ${worst.toExponential(1)})`,
+        GOLDEN.travel_turn.length > 0 && worst < TOL);
 }
 
 // sample_polyline probes

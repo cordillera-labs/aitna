@@ -103,6 +103,12 @@ export const LANGUAGE_PAGES = [
   "also": "move several parts together, one joint many parts, sub-assembly, component, instance, sub-assembly, prefab, class, nested, block, collection instance, module"
  },
  {
+  "name": "errors/a-copy-with-a-track",
+  "title": "A copy with a track",
+  "summary": "Move, turn, mirror or scale a copy of a shape with a `travel` joint, and what to do instead of an uneven scale.",
+  "also": "instance of a railway, scaled path, stretched curve, non-uniform scale, wagon leaves the rail, W-RAIL-SCALE"
+ },
+ {
   "name": "errors/a-cut-that-does-not-fit",
   "title": "A cut that does not fit",
   "summary": "What to do when the review says that a `bevel` or a `round` is too wide for its face, folds it, or misses an edge.",

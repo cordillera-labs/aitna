@@ -1160,7 +1160,7 @@ mod tests {
         assert_eq!(Program::from_json(&p), None);
     }
 
-    /// Each operation at some points, for the twin in `ide/src/slider-link.mjs`.
+    /// Each operation at some points, for the twin in `ide/shared/slider-link.mjs`.
     #[test]
     fn the_fixture_holds_the_values_of_each_operation() {
         let points = [
