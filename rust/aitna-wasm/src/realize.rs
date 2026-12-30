@@ -3460,7 +3460,7 @@ fn decal_maps(
                     .as_ref()
                     .map_or(0.0, |n| n.scalar(at, part))
             },
-            &alpha,
+            alpha,
         );
         maps.normal = Some(add(img.png()));
     }
