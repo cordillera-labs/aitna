@@ -3132,7 +3132,9 @@ after `ease:`, of the file and of a module.
 **Read, and not tested so:** the other callers of `Env::follow` in `eval.rs` and `compile.rs`.
 Each one evaluates in the scope that it got, or reads the KIND of the expression alone.
 
-**Not checked:** the static walks, which hold no `Env`: `letmap` and `defmap` in
-`relations.rs`, the names of a finish in `compile.rs`, `texdecode.rs`, `dof_reach.rs`,
-`level.rs`, `fn_memo.rs`, and the checker (`sem.rs`). A fault there gives a wrong message, or
-a clip or an edge that is absent.
+**Checked after it (2026-12-30),** with 37 programs that give one name to the file and to the
+shape, against the same programs with two names: `check`, `module-info`, `compile` (its
+parameters and drivers are in it), `anim`, `materials`, and `review` in its three tiers. All are
+equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `level.rs`,
+`fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
+AF-321.

@@ -7662,17 +7662,18 @@ impl Sem {
     }
 
     /// `_inf_Name` (4004): resolve a value reference. A declared name shadows a
-    /// built-in constant; `x`/`y`/`z` are axis specifiers; the easing families
+    /// built-in constant; `x`/`y`/`z` are else axis specifiers; the easing families
     /// and `true`/`false` are values; `material`/`texture` argless are reserved
     /// constructors (guided, not "unresolved"); otherwise E-NAME.
     fn infer_name(&mut self, id: &str) -> Type {
-        if id == "x" || id == "y" || id == "z" {
-            return Type::new(SCALAR); // axis specifier, not a variable
-        }
+        let axis = matches!(id, "x" | "y" | "z");
         if let Some((form, ty)) = self.lookup(id) {
             // E-DOF-DRIVER, the other half (AF-302; `checker.py` `_err_dof_value`):
             // an expression that is not a joint's driver reads a DOF NAME.
             if form == "dof" && !self.in_dof_driver {
+                if axis {
+                    return Type::new(SCALAR); // `mirror(axis: x)` beside a DOF `x`
+                }
                 let whose = match self.shape_dof_only.get(id) {
                     Some(owner) => format!(" of joint '{owner}'"),
                     None => String::new(),
@@ -7688,6 +7689,9 @@ impl Sem {
                 );
             }
             return ty; // a DECLARED name shadows built-ins
+        }
+        if axis {
+            return Type::new(SCALAR); // axis specifier, not a variable
         }
         if BOOLS.contains(&id) {
             return Type::new(crate::types::BOOL);
@@ -8704,6 +8708,10 @@ impl Sem {
             // "unsupported transform 'mirror'", so refusing it at check time is the
             // point, not a casualty.
             for p in pos {
+                // The axis word, also when a body has this name.
+                if pos.len() == 1 && matches!(&p.kind, ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z")) {
+                    continue;
+                }
                 let sort = self.infer_quiet(p).sort;
                 if matches!(sort.as_str(), "Solid" | "Surface" | "Path" | "Group") {
                     let msg = self.body_rides_of_msg("mirror");
