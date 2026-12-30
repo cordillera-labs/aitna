@@ -20,7 +20,7 @@
  * edits all run through the same Rust/WASM compile worker, so a static page has
  * the complete authoring loop without a server.
  */
-import { defaultKeymap, history as undoList, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history as undoList, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
@@ -48,7 +48,7 @@ import { refuseValues, variantAccepts } from "./sheet/sampler.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { browserStore, memoryStore } from "./history/store.js";
-import { createHistory } from "./history/history.js";
+import { createHistory, newId } from "./history/history.js";
 import { createHistoryPanel, titleOf } from "./history/panel.js";
 import { createPictures } from "./history/pictures.js";
 import { createRecorder } from "./history/recorder.js";
@@ -320,6 +320,8 @@ const targetHighlightTheme = EditorView.baseTheme({
 });
 
 let suppress = false;
+let scrub = null;          // the drag on a number in the program (`beginScrub`)
+const scrubbing = () => !!scrub?.moved;
 let sheetPanel = null;     // the variation sheet (`sheet/panel.js`), set at boot
 // The history of the open design (`history/`, and "the history" below).
 let versionsOf = null;     // the handle of the design on screen
@@ -327,11 +329,21 @@ let looking = null;        // { id, saved }: the viewport shows another version
 let historyPanel = null;
 let pictures = null;
 const LOOKING = "You are looking at another version. Choose “Continue from here” or “Back” first.";
-const recorder = createRecorder({ commit: ({ handle, ...state }, act) => history.record(handle, state, act) });
+const recorder = createRecorder({
+  commit: ({ handle, ...state }, act) => history.record(handle, state, act).then((v) => v && { handle, id: v.id }),
+  // A request can change more than one design. Each of them gets a checkpoint.
+  checkpoint: async (made, about) => {
+    const byDesign = new Map();
+    for (const one of await Promise.all(made))
+      if (one) byDesign.set(one.handle, [...(byDesign.get(one.handle) || []), one.id]);
+    for (const [handle, ids] of byDesign) await history.handBack(handle, ids, about);
+    return byDesign.size > 0;
+  },
+});
 // Say that a person or a tool changed the design (`history/recorder.js`).
-function touch(kind, key) {
+function touch(kind, key, by) {
   pictures?.stop();
-  recorder.touch(kind, key);
+  recorder.touch(kind, key, by);
 }
 const editorExtensions = [
   lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
@@ -347,7 +359,9 @@ const editorExtensions = [
     if (u.docChanged) docGen++;
     if (u.docChanged && !suppress) {
       dirty = true;
-      touch("type");
+      // A drag on a number is complete here. The typing can go on.
+      if (u.transactions.some((tr) => tr.isUserEvent("scrub"))) touch("number", docGen);
+      else touch("type");
       // A REAL edit (not the programmatic replace `loadEditorBuffer` does
       // to load a buffer — that sets `suppress`) means the visitor has
       // taken a shared design as their own. Only then does its build
@@ -466,10 +480,10 @@ async function loadEditorBuffer(path, source, { markDirty = false, recompileScen
 }
 
 // `kind` is the kind of the action for the history.
-async function applyRewriteResponse(r, kind = "edit") {
+async function applyRewriteResponse(r, kind = "edit", by) {
   if (!r?.source) return;
   if (looking) throw new Error(LOOKING);
-  touch(kind);
+  touch(kind, "", by);
   const path = r.path || curPath;
   bufferSources.set(path, r.source);
   dirtyPaths.add(path);
@@ -1343,7 +1357,7 @@ async function openFile(path, { skipStash = false, act = "open" } = {}) {
 // explicit "save a copy" action (`forkTransient`, wired to `#shared-save-btn`
 // and to autosave-on-write below), never silently on a keystroke.
 async function autosave() {
-  if (looking) return;                   // the texts on screen are not the work
+  if (looking || scrubbing()) return;    // the texts on screen are not the work
   if (curPath && dirty && isExample(curPath)) {
     await forkTransient();
     return;
@@ -2334,11 +2348,21 @@ async function recompileTimed(pipe, { background = false } = {}) {
   const overlays = getOverlays();
   const params = { ...paramVals };
   const ticket = recorder.ticket();
+  // A number that a hand drags is no edit yet: the model follows, and nothing else does.
+  const preview = scrubbing();
   const answer = (state) => {
-    if (background) return;
+    if (background || preview) return;
     unanswered = false;
     if (looking || !versionsOf) return;
     if (state) recorder.compiled(ticket, state); else recorder.refused();
+  };
+  // A person can edit while the program of the agent compiles, and this build then stops. The
+  // edit of the agent is a version all the same, below the edit of the person.
+  const keepAgentEdit = async (checked) => {
+    if (ticket.act.by !== "agent" || editorPath !== curPath || looking || !checked.ok || !checked.value.parsed
+        || checked.value.diagnostics.some((d) => d.severity === "error")) return;
+    const state = designState(sceneSource, overlays, params);
+    if ((await coreIr(sceneSource, corePath(rootPath), params, overlays)).ok) recorder.compiled(ticket, state);
   };
   // The first design opens before the wasm bundle is even requested (that
   // happens from an idle callback, after first paint). Say "loading" rather
@@ -2349,7 +2373,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
   }
   const cr = await timedCall(pipe, "check",
     () => coreCheck(editorSource, corePath(editorPath), overlays, styleLintOn ? "all" : ""));
-  if (!stillCurrent()) { pipe.stop = "stale"; return; }
+  if (!stillCurrent()) { pipe.stop = "stale"; await keepAgentEdit(cr); return; }
   if (!cr.ok) {
     answer(null);
     pill("pill-check", `checker: ${cr.error}`.slice(0, 60), "err");
@@ -2376,7 +2400,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
       ? sessionCall({ op: "session_open", gen: session, source: sceneSource,
         path: corePath(rootPath), params, overlays })
       : coreIr(sceneSource, corePath(rootPath), params, overlays)));
-    if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; return; }
+    if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; await keepAgentEdit(cr); return; }
     if (!rr.ok) {
       answer(null);
       pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
@@ -5313,6 +5337,7 @@ function changeVariantParam(name, value) {
   if (variantCommitting || looking || variantLockSet().has(name)
       || !Object.prototype.hasOwnProperty.call(params, name)) return;
   touch("slider", name);
+  sliding = pointerDown;
   const sourceDefault = describeVariant(name, params[name]).defaultValue;
   if (value === sourceDefault) delete paramVals[name];
   else paramVals[name] = value;
@@ -5399,9 +5424,9 @@ function resetAllVariantParams() {
 // Put one sheet cell in the live model: every unlocked parameter takes the
 // cell's value, in ONE batch and ONE rebuild. Answers the locked parameters that
 // differ from the cell, or null when the model cannot change now.
-function applyVariantOverrides(overrides) {
+function applyVariantOverrides(overrides, by) {
   if (variantCommitting || looking || !asset) return null;
-  touch("pick");
+  touch("pick", "", by);
   const heldBack = [];
   for (const [name, meta] of Object.entries(variantParams())) {
     const value = overrides[name];
@@ -6511,6 +6536,27 @@ applyLayout();
 // IDE's own UI already makes — the agent gets the SAME endpoints the visitor
 // does, never a privileged one. Answers are compact and structured; the compaction
 // itself lives in `agent/tools.js`, which is pure and unit-tested.
+// An edit of the agent waits until the person lets go of a number or a slider, and until the
+// edits of the person are versions. The history then holds all that the agent replaces,
+// and Ctrl+Z brings back a text that had an error.
+async function personRests() {
+  while (scrubbing() || sliding) await new Promise((go) => setTimeout(go, 50));
+  if (compileTimer != null || variantCompileTimer != null || unanswered) await settleWork();
+}
+// The core makes the new text from the text that it gets. When the person types in the meantime,
+// ask again, so that the text of the person stays.
+async function agentRewrite(ask) {
+  for (let turn = 0; turn < 4; turn++) {
+    await personRests();
+    const path = curPath, source = getSourceForPath(path);
+    const reply = await ask({ path, source, overlays: getOverlays() });
+    if (path !== curPath || source !== getSourceForPath(path) || scrubbing()) continue;
+    await applyRewriteResponse(reply, "edit", "agent");
+    return reply;
+  }
+  throw new Error("the user edits the design now. Read the source again, then try again");
+}
+
 const agentHost = {
   getSource() {
     return { path: displayName(curPath || ""), source: currentSource() };
@@ -6522,7 +6568,9 @@ const agentHost = {
   async setSource(text) {
     if (!curPath) return { ok: false, error: "no design is open" };
     if (looking) return { ok: false, error: LOOKING };
-    touch("edit");
+    await personRests();
+    if (looking) return { ok: false, error: LOOKING };
+    touch("edit", "", "agent");
     replaceEditorSource(text);
     dirty = true;
     await recompile();
@@ -6539,10 +6587,7 @@ const agentHost = {
   async editSource(op, args) {
     if (!curPath) return { ok: false, error: "no design is open" };
     try {
-      const reply = await editViaCore({
-        ...args, op, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
-      });
-      await applyRewriteResponse(reply);
+      const reply = await agentRewrite((now) => editViaCore({ ...args, op, ...now }));
       return { ok: true, line: reply?.let_line ?? null };
     } catch (e) {
       return { ok: false, error: e.message || String(e) };
@@ -6551,10 +6596,7 @@ const agentHost = {
 
   async applyRewrite(op, args) {
     try {
-      const reply = await rewriteViaCore(op, {
-        ...args, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
-      });
-      await applyRewriteResponse(reply);
+      await agentRewrite((now) => rewriteViaCore(op, { ...args, ...now }));
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e.message || String(e) };
@@ -6646,11 +6688,12 @@ const agentHost = {
   // The preview values, on the sliders' own path: no source edit, and a lock of
   // the user holds. All the values apply, or none.
   async setParams(values) {
+    await personRests();
     const model = sheetHost.model();
     if (!model.ok) return { ok: false, error: model.reason };
     const refusal = refuseValues(model.params, model.locked, paramVals, values);
     if (refusal) return { ok: false, error: refusal };
-    if (applyVariantOverrides({ ...paramVals, ...values }) === null)
+    if (applyVariantOverrides({ ...paramVals, ...values }, "agent") === null)
       return { ok: false, error: "the model cannot change now" };
     clearTimeout(variantCompileTimer);
     variantCompileTimer = null;
@@ -6677,13 +6720,23 @@ const agentHost = {
 };
 
 // An agent of the browser (WebMCP) calls one tool at a time and never says that its request
-// ends. Its edits are one version when it is silent for OUTSIDE_REST_MS.
+// ends. Its last version is a checkpoint when it calls `save_checkpoint`, or when it is silent for
+// OUTSIDE_REST_MS.
 const OUTSIDE_REST_MS = 8000;
-const outsideHost = { ...agentHost };
+let panelAsks = false;       // a request of the chat panel is open
+const outsideHost = {
+  ...agentHost,
+  async saveCheckpoint(name) {
+    if (panelAsks) return { ok: false, error: "another agent works on this design" };
+    return await recorder.handBack({ name }) ? { ok: true }
+      : { ok: false, error: "you changed nothing since your last checkpoint" };
+  },
+};
 for (const name of ["setSource", "editSource", "applyRewrite", "setParams"]) {
   outsideHost[name] = async (...args) => {
-    recorder.begin("agent", { idle: OUTSIDE_REST_MS });
-    try { return await agentHost[name](...args); } finally { recorder.end(); }
+    await personRests();       // the edits before the request do not belong to it
+    recorder.ask({ turn: newId() }, { idle: OUTSIDE_REST_MS });
+    try { return await agentHost[name](...args); } finally { recorder.rested(); }
   };
 }
 
@@ -6710,9 +6763,15 @@ const agentPanel = installAgentPanel({
   outsideHost,
   turn: {
     refuse: () => (looking ? LOOKING : ""),
-    begin: () => { recorder.begin("agent"); historyPanel?.paint(); },
-    end: async () => {         // the last build of the request belongs to its version
-      try { await settleWork(); } finally { await recorder.end(); historyPanel?.paint(); }
+    begin: async (request) => {
+      panelAsks = true;
+      historyPanel?.paint();
+      await personRests();     // the edits before the request do not belong to it
+      recorder.ask({ turn: newId(), request });
+    },
+    end: async () => {
+      panelAsks = false;
+      try { await recorder.handBack(); } finally { historyPanel?.paint(); }
     },
   },
   prepareRedirect,
@@ -6759,7 +6818,7 @@ const sheetHost = {
     return getSourceForPath(root) === job.source
       && (curPath === root || currentSource() === job.overlays[corePath(curPath)]);
   },
-  apply: applyVariantOverrides,
+  apply: (overrides) => applyVariantOverrides(overrides),
   toggleWide() {
     const full = $("layout").clientWidth;
     const wide = Math.min(full * SHEET_PANE_FRACTION, full - 440);
@@ -6795,10 +6854,10 @@ const historyReady = browserStore().catch((error) => {
       shaders: patternShaders, timeoutMs: buildClient.timeoutMs * 4 }) });
   historyPanel = createHistoryPanel($("history-view"), { history, pictures, host: {
     view: () => ({ handle: versionsOf, looking: looking?.id || null,
-      blocked: recorder.inGroup() ? "The agent works on this design. Wait until it is ready, or stop it." : "" }),
+      blocked: panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "" }),
     trouble: () => historyTrouble,
     look: lookAt, back: backToWork, continueFrom, bringBack, compare: compareVersions,
-    saveFile: saveHistoryFile, toggleWide: () => sheetHost.toggleWide(),
+    checkpoint: saveCheckpoint, saveFile: saveHistoryFile, toggleWide: () => sheetHost.toggleWide(),
   } });
   if (layout.editorTab === "history") historyPanel.opened();
 });
@@ -6811,9 +6870,16 @@ async function whenQuiet() {
     await new Promise((go) => setTimeout(go, 200));
 }
 let lastTouchAt = 0;
-window.addEventListener("pointerdown", () => { lastTouchAt = performance.now(); recorder.hold(true); }, true);
+let pointerDown = false, sliding = false;    // `sliding`: this pointer drags a slider of the Variants tab
+window.addEventListener("pointerdown", () => { lastTouchAt = performance.now(); pointerDown = true; recorder.hold(true); }, true);
 for (const type of ["pointerup", "pointercancel", "blur"])
-  window.addEventListener(type, () => { lastTouchAt = performance.now(); recorder.hold(false); }, true);
+  window.addEventListener(type, (e) => {
+    // The press on a slider takes the focus from another element. Only the page itself counts.
+    if (type === "blur" && e.target !== window) return;
+    lastTouchAt = performance.now();
+    pointerDown = sliding = false;
+    recorder.hold(false);
+  }, true);
 // The page can go away: do not wait for the rest of a typing pause.
 document.addEventListener("visibilitychange", () => { if (document.hidden) recorder.flush(); });
 window.addEventListener("pagehide", () => recorder.flush());
@@ -6872,7 +6938,8 @@ async function settleWork() {
     compileTimer = variantCompileTimer = null;
     recompile();
   }
-  if (unanswered) await Promise.race([recorder.next(), new Promise((go) => setTimeout(go, 8000))]);
+  const limit = new Promise((go) => setTimeout(go, 8000, "late"));
+  while (unanswered && await Promise.race([recorder.next(), limit]) !== "late");
   await recorder.flush();
   await autosave();
 }
@@ -6896,7 +6963,7 @@ function clearSelection() {
 let lookTurn = 0;
 /** Show a version in the viewport and the editor. The work and the history stay as they are. */
 async function lookAt(id) {
-  if (!versionsOf || recorder.inGroup()) return;
+  if (!versionsOf || panelAsks) return;
   const handle = versionsOf;
   const turn = ++lookTurn;
   if (!looking) await settleWork();
@@ -6971,12 +7038,12 @@ const sortedState = ({ source, files, params }) => ({ source,
 
 /** Work on this version from now on. The next edit makes a new branch there. */
 async function continueFrom(id) {
-  if (!versionsOf || recorder.inGroup()) return;
+  if (!versionsOf || panelAsks) return;
   const handle = versionsOf;
   if (!looking) await settleWork();
   const from = handle.current;
   const [state, before] = await Promise.all([history.state(handle, id), history.state(handle, from)]);
-  if (handle !== versionsOf || recorder.inGroup()) return;
+  if (handle !== versionsOf || panelAsks) return;
   if (looking) restoreWork();
   // A text with an error is no version. Keep it beside the version that it came from.
   const { handle: own, ...live } = liveState();
@@ -6991,7 +7058,7 @@ async function continueFrom(id) {
 
 /** Continue from a version with the text that had an error there. */
 async function bringBack(id) {
-  if (!versionsOf || recorder.inGroup()) return;
+  if (!versionsOf || panelAsks) return;
   const handle = versionsOf;
   if (looking || handle.current !== id) await continueFrom(id);
   else await settleWork();
@@ -7004,6 +7071,20 @@ async function bringBack(id) {
   await (mine ? history.keepUnfinished(handle, id, live) : history.dropUnfinished(handle, id));
   touch("type");
   recompile();
+}
+
+/** Mark the work as it is now as a checkpoint. Answers its id, or null when it has an error. */
+async function saveCheckpoint() {
+  if (!versionsOf || looking) return null;
+  const handle = versionsOf;
+  await settleWork();
+  if (handle !== versionsOf) return null;
+  if (lastCheck?.parsed === false || lastCheck?.diagnostics.some((d) => d.severity === "error")) {
+    pill("pill-check", "no checkpoint: the program has an error", "err");
+    return null;
+  }
+  history.mark(handle, handle.current, { checkpoint: true });
+  return handle.current;
 }
 
 let compareView = null;
@@ -7560,13 +7641,15 @@ function hoverAt(clientX, clientY) {
   requestProbe(tok);
 }
 
-let scrub = null;   // { from, len, startX, startValue, decimals, moved }
+// The number follows the pointer in the text and in the model. The drag becomes an edit when the
+// button goes up: one undo step, one version, one save. `state` is the editor before the drag.
+// A drag that enters the undo list and leaves it again would break the older steps there.
 function beginScrub(e, tok) {
   if (looking) return;
   const raw = tok.text;
   const decimals = raw.includes(".") ? raw.split(".")[1].length : 0;
   scrub = {
-    from: tok.from, len: tok.to - tok.from,
+    from: tok.from, to: tok.to, raw, text: raw, state: editor.state,
     startX: e.clientX, startValue: parseFloat(raw),
     decimals, moved: false, downPos: tok.from,
   };
@@ -7575,6 +7658,7 @@ function beginScrub(e, tok) {
 
 function scrubMove(e) {
   if (!scrub) return;
+  if (!(e.buttons & 1)) { endScrub(e); return; }      // the button went up outside the page
   const dx = e.clientX - scrub.startX;
   if (!scrub.moved && Math.abs(dx) < 4) return;
   scrub.moved = true;
@@ -7584,21 +7668,34 @@ function scrubMove(e) {
   const val = scrub.startValue + Math.round(dx / 8) * step;
   const clean = (+val.toFixed(decimals)).toString();
   const insert = clean === "-0" ? "0" : clean;
-  if (insert === editor.state.sliceDoc(scrub.from, scrub.from + scrub.len)) return;
-  suppressSourcePick = true;
-  editor.dispatch({ changes: { from: scrub.from, to: scrub.from + scrub.len, insert } });
-  suppressSourcePick = false;
-  scrub.len = insert.length;
+  if (insert === scrub.text) return;
+  suppress = suppressSourcePick = true;
+  editor.dispatch({ changes: { from: scrub.from, to: scrub.from + scrub.text.length, insert } });
+  suppress = suppressSourcePick = false;
+  scrub.text = insert;
+  scheduleCompile();
   if (hoverProbe) { hoverProbe.value = +insert; setLabel(fmt(+insert), annotColor(hoverProbe)); }
 }
 
-function endScrub(e) {
+function endScrub(e, { keep = true } = {}) {
   if (!scrub) return;
-  const wasClick = !scrub.moved;
-  const pos = scrub.downPos;
+  const { from, to, raw, text, state, moved, downPos: pos } = scrub;
   scrub = null;
   document.body.style.cursor = "";
-  if (wasClick) {
+  if (moved) {
+    const { scrollTop, scrollLeft } = editor.scrollDOM;
+    editor.setState(state);
+    docGen++;
+    if (keep && Number(text) !== Number(raw)) {
+      suppressSourcePick = true;
+      editor.dispatch({ changes: { from, to, insert: text }, userEvent: "scrub", annotations: isolateHistory.of("full") });
+      suppressSourcePick = false;
+    } else {
+      sheetPanel?.sourceChanged();
+      scheduleCompile();                   // the model goes back to the first number
+    }
+    Object.assign(editor.scrollDOM, { scrollTop, scrollLeft });
+  } else if (keep) {
     // plain click on a number: behave like a normal editor click
     const at = editor.posAtCoords({ x: e.clientX, y: e.clientY }) ?? pos;
     editor.dispatch({ selection: EditorSelection.single(at) });
@@ -7909,7 +8006,17 @@ editor.contentDOM.addEventListener("mousedown", (e) => {
   if (tok) beginScrub(e, tok);
 });
 document.addEventListener("mousemove", scrubMove);
-document.addEventListener("mouseup", endScrub);
+document.addEventListener("mouseup", (e) => endScrub(e));
+window.addEventListener("blur", (e) => { if (scrubbing()) endScrub(e); });
+// Escape during a drag returns the design to its state before the drag.
+window.addEventListener("keydown", (e) => {
+  const gizmo = transform.dragging && e.key === "Escape";
+  if (gizmo) { transform.reset(); transform.pointerUp(null); }
+  else if (scrubbing() && e.key === "Escape") endScrub(e, { keep: false });
+  else if (!scrubbing() || e.key === "Shift") return;      // no other key works during a drag
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
 requestAnimationFrame(tick);
 // Start-up, in the order that keeps the first paint fast:
 //   1. the workspace + the first design — pure `localStorage`, microseconds;
@@ -8087,6 +8194,13 @@ document.addEventListener("pointerdown", (event) => {
   pc.title = `gutter: ${DIAG_LABEL[diagLevel]} — click to cycle`;
   pc.onclick = cycleDiagLevel;
 })();
+let dragFrom = null, dragTo = null;    // the pointer at the start of the drag, and now
+for (const type of ["pointerdown", "pointermove", "pointerup"])
+  canvas.addEventListener(type, (e) => {
+    dragTo = [e.clientX, e.clientY];
+    if (type === "pointerdown") dragFrom = dragTo;
+  }, true);
+const dragPixels = () => (dragFrom && dragTo ? Math.hypot(dragTo[0] - dragFrom[0], dragTo[1] - dragFrom[1]) : Infinity);
 transform.addEventListener("dragging-changed", (e) => {
   controls3d.enabled = !e.value;
   if (e.value) {
@@ -8117,6 +8231,11 @@ transform.addEventListener("dragging-changed", (e) => {
     dragStart = null;
     dragStartQuat = null;
     dragStartScale = null;
+    // A drag that ends where it began, or that Escape stopped, writes nothing. The camera can
+    // still move a little during the drag, so the same pixel is not always the same place.
+    if (dragPixels() < 1.5) return;
+    if (delta.length() <= 1e-6 && 1 - Math.abs(q.w) <= 1e-12
+        && ["x", "y", "z"].every((k) => Math.abs(s[k] - 1) <= 1e-6)) return;
     if (gizmoMode === "rotate") {
       if (selectedTarget?.kind === "anchor" && anchorRotationEditable(selectedTarget)) {
         rewriteSelectedAnchorRotate(quatCommit);

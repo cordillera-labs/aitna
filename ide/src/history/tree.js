@@ -2,8 +2,23 @@
  * Walks over the versions of a design, and the places of their cards in the tree.
  *
  * This module is PURE: no DOM, no storage. `test/fixtures/history/tree.json` holds its cases.
- * A version here needs only `id`, `parents`, `at`, and the marks `star`, `name`, `archived`.
+ * A version here needs only `id`, `parents`, `at`, `by`, `turn`, and the marks `checkpoint`,
+ * `star`, `name`, `archived`.
  */
+const WHO = { human: "you", agent: "agent", sampler: "random" };
+export const whoText = (by) => WHO[by] || by;
+
+/** A checkpoint is a full card. Every other version is a small edit. */
+export const isCheckpoint = (v) => !!(v.checkpoint || v.star || v.name || !v.parents.length);
+
+/** The text of a row: "6 small edits · you", or "4 · agent, 2 · you". */
+export function rowText(versions) {
+  const count = new Map();
+  for (const { by } of versions) count.set(by, (count.get(by) || 0) + 1);
+  const n = versions.length;
+  if (count.size === 1) return `${n} small edit${n === 1 ? "" : "s"} · ${whoText(versions[0].by)}`;
+  return [...count].sort(([, a], [, b]) => b - a).map(([by, k]) => `${k} · ${whoText(by)}`).join(", ");
+}
 
 /** Oldest first. The id decides between two versions of one millisecond. */
 export const byAge = (a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -36,29 +51,34 @@ export function lineTo(versions, id) {
   return out;
 }
 
-const RUN = 3;                     // a shorter row of plain steps is not folded
-
 /**
  * The cards of the tree.
  *
- *   `keep`      ids that are always shown (the current version, the one on screen)
+ *   `keep`      ids that always have a card (the current version, the one on screen)
  *   `archived`  show the archived versions too
- *   `fold`      put a row of RUN or more plain steps into one item. A plain step has one
- *               child, no star, no name, and is not in `keep`
- *   `unfolded`  first ids of the runs that the reader opened
+ *   `steps`     open every row
+ *   `opened`    ids of versions: the row that holds one of them is open
  *
- * Answers `{ items, rows, columns }`. An item is `{ id, ids, row, column, parent }`: `ids` has
- * more than one id for a folded run, and `parent` is the `id` of the item above, or null.
+ * A checkpoint is a card. A small edit is a card when it is the end of a branch, when a branch
+ * starts at it, or when it is in `keep`. The other small edits are in a RUN: small edits one
+ * below the other, with nothing else between them. A request to an agent starts a new run, so
+ * the edits before it do not mix with the edits of the request. A run has one row. An open row
+ * has the cards of its edits below it.
+ *
+ * Answers `{ items, rows, columns }`. An item is `{ id, kind, ids, row, column, parent }`. `kind`
+ * is "checkpoint", "small" or "row", `ids` are the versions of the item, and `parent` is the `id` of
+ * the item above, or null. The id of a card is the id of its version. The id of a row is
+ * `row:` and the id of its first version, and an open row has `open: true`.
  *
  * THE LAW OF THE PLACES. A child is one row below its parent. The first child is in the column
  * of its parent, so a line of work with no branch is a straight line. A later child is to the
  * right of everything that its older brothers have on the same rows. No two lines of the
  * drawing therefore cross.
  */
-export function layoutTree(versions, { keep = [], archived = false, fold = false, unfolded = [] } = {}) {
+export function layoutTree(versions, { keep = [], archived = false, steps = false, opened = [] } = {}) {
   const by = new Map([...versions].map((v) => [v.id, v]));
   const { roots, kids } = childrenOf(by.values());
-  const kept = new Set(keep), opened = new Set(unfolded);
+  const kept = new Set(keep), wanted = new Set(opened);
   const order = [];                                   // parents before children
   for (const stack = [...roots].reverse(); stack.length;) {
     const id = stack.pop();
@@ -72,26 +92,35 @@ export function layoutTree(versions, { keep = [], archived = false, fold = false
       shown.add(id);
   const below = (id) => kids.get(id).filter((k) => shown.has(k));
 
-  const plain = (id) => {
-    const v = by.get(id);
-    return below(id).length === 1 && !v.star && !v.name && !kept.has(id) && !roots.includes(id);
-  };
+  const inRun = (id) => below(id).length === 1 && !isCheckpoint(by.get(id));
+  const goesOn = (id, next) => inRun(next) && (!by.get(next).turn || by.get(next).turn === by.get(id).turn);
   const items = new Map();
   const itemOf = new Map();
+  const add = (id, kind, ids, more) => {
+    const parent = itemOf.get(by.get(ids[0]).parents[0]) ?? null;
+    items.set(id, { id, kind, ids, row: 0, column: 0, parent, ...more });
+    for (const one of ids) itemOf.set(one, id);
+  };
+  const card = (id) => add(id, isCheckpoint(by.get(id)) ? "checkpoint" : "small", [id]);
   for (const id of order) {
     if (!shown.has(id) || itemOf.has(id)) continue;
-    const ids = [id];
-    if (fold && plain(id) && !opened.has(id)) {
-      for (let next = below(id)[0]; plain(next) && !opened.has(next); [next] = below(next)) ids.push(next);
-      if (ids.length < RUN) ids.length = 1;
+    if (!inRun(id)) { card(id); continue; }
+    const run = [id];
+    for (let next = below(id)[0]; goesOn(run.at(-1), next); [next] = below(next)) run.push(next);
+    if (steps || run.some((one) => wanted.has(one))) {
+      add(`row:${id}`, "row", run, { open: true });
+      run.forEach((one, i) => {
+        card(one);
+        if (!i) items.get(one).parent = `row:${id}`;
+      });
+      continue;
     }
-    const parent = by.get(id).parents[0];
-    const item = { id, ids, row: 0, column: 0, parent: itemOf.get(parent) ?? null };
-    items.set(id, item);
-    for (const one of ids) itemOf.set(one, id);
-    // The steps of a run that is too short to fold, or that the reader opened, stay single.
-    if (ids.length === 1 && fold && opened.has(id))
-      for (let next = below(id)[0]; next !== undefined && plain(next); [next] = below(next)) opened.add(next);
+    for (let i = 0; i < run.length;) {
+      if (kept.has(run[i])) { card(run[i++]); continue; }
+      const from = i;
+      while (i < run.length && !kept.has(run[i])) i++;
+      add(`row:${run[from]}`, "row", run.slice(from, i));
+    }
   }
 
   const under = new Map([...items.keys()].map((id) => [id, []]));

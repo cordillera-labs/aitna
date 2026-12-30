@@ -442,8 +442,8 @@ export function installAgentPanel({ host, outsideHost = host, turn: turnHooks = 
     controller = new AbortController();
     syncConnection();
 
-    // Everything that this request changes is one version of the history.
-    turnHooks.begin?.();
+    // This request is one checkpoint of the history.
+    await turnHooks.begin?.(trimmed);
     if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
     prompt ??= makeConversationPrompt(cheatsheet);
     const { system, text: stated } = prompt(trimmed, getContext());

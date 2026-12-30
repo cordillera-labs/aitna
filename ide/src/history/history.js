@@ -6,11 +6,15 @@
  * reads the same object.
  *
  * A VERSION never changes after it is written:
- *   { id, parents, source, files, params, by, kind, label, at }
+ *   { id, parents, source, files, params, by, kind, label, at, turn }
  * `source` is the key of the program text, and `files` maps the name of each imported
  * workspace file to its key. `params` holds the preview values that differ from the program.
- * `by` is "human", "agent" or "sampler". `at` is in milliseconds since 1970, UTC. The marks `star`,
- * `name` and `archived` can change; they are stored beside the versions.
+ * `by` is "human", "agent" or "sampler". `at` is in milliseconds since 1970, UTC. The versions
+ * that anybody made during one request to an agent have the same `turn`.
+ *
+ * The MARKS can change, so they are stored beside the versions: `star`, `name`, `archived`,
+ * `checkpoint`, and `request`, the full text that a person sent to the agent. `isCheckpoint` in
+ * `tree.js` says which versions are checkpoints.
  *
  * A STATE is the content of a version with its texts: `{ path, source, files, params }`.
  *
@@ -21,12 +25,16 @@
  * WHAT PARALLEL AGENTS NEED: `record(handle, state, act, { parent, move: false })` puts a new
  * version under ANY version and leaves `current` alone.
  */
-import { changesBetween, labelFor, lineDiff } from "./changes.js";
+import { changesBetween, labelFor, lineDiff, shortText } from "./changes.js";
 import { readHistory, writeHistory } from "./file.js";
 import { TABLES } from "./store.js";
 import { byAge } from "./tree.js";
 
-const MARKS = ["star", "name", "archived"];
+const NO_MARKS = { star: false, name: "", archived: false, checkpoint: false, request: "" };
+const MARKS = Object.keys(NO_MARKS);
+// The marks of `row`, each with its own type.
+const marksOf = (row = {}) => Object.fromEntries(MARKS.map((key) =>
+  [key, typeof NO_MARKS[key] === "string" ? String(row[key] || "") : !!row[key]]));
 const HERE = ["unsaved", "unfinished"];         // facts of this tab, never written
 const PICTURE_BYTES = 40e6;                     // the picture cache of all the designs
 const DAY = 86_400_000;
@@ -100,8 +108,7 @@ export function createHistory(store, { now = Date.now, channel = null, pictureBy
       const marks = new Map(found.marks.map((row) => [row.id, row]));
       const kept = new Set(found.unfinished.map((row) => row.id));
       for (const { design, ...record } of found.versions.sort(byAge)) {
-        const { star = false, name = "", archived = false } = marks.get(record.id) || {};
-        handle.versions.set(record.id, { ...record, star, name, archived, unfinished: kept.has(record.id) });
+        handle.versions.set(record.id, { ...record, ...marksOf(marks.get(record.id)), unfinished: kept.has(record.id) });
       }
       if (!handle.versions.has(handle.current)) handle.current = found.design.current;
     }
@@ -156,7 +163,7 @@ export function createHistory(store, { now = Date.now, channel = null, pictureBy
           .map(async ([name, key]) => [name, await putText(t.texts, cache.get(key))])));
         await t.versions.put({ ...record, design: design.id });
         if (MARKS.some((key) => v[key]))
-          await t.marks.put({ design: design.id, id: v.id, star: v.star, name: v.name, archived: v.archived });
+          await t.marks.put({ design: design.id, id: v.id, ...marksOf(v) });
         done.push(record);
       }
       design.current = handle.current;
@@ -212,7 +219,7 @@ export function createHistory(store, { now = Date.now, channel = null, pictureBy
      * Make a version of `state` under `parent` (the current version when it is not given), and go
      * to it unless `move` is false. Answers the version, or null when nothing changed.
      */
-    record(handle, state, { kind = "type", by = "human", label } = {}, { parent, move = true } = {}) {
+    record(handle, state, { kind = "type", by = "human", label, turn } = {}, { parent, move = true } = {}) {
       return inLine(async () => {
         const base = handle.versions.get(parent ?? handle.current) || null;
         const keep = (text) => { const key = textKey(text); cache.set(key, text); return key; };
@@ -225,7 +232,7 @@ export function createHistory(store, { now = Date.now, channel = null, pictureBy
         const last = Math.max(0, ...[...handle.versions.values()].map((v) => v.at));
         const v = { id: newId(), parents: base ? [base.id] : [], ...next, by, kind,
           label: label || labelFor(before, state, kind), at: Math.max(now(), last + 1),
-          star: false, name: "", archived: false, unfinished: false, unsaved: true };
+          ...(turn ? { turn } : {}), ...NO_MARKS, checkpoint: !base, unfinished: false, unsaved: true };
         handle.versions.set(v.id, v);
         if (move || !base) handle.current = v.id;
         await save(handle);
@@ -251,17 +258,30 @@ export function createHistory(store, { now = Date.now, channel = null, pictureBy
       });
     },
 
-    /** Change the marks of a version: `{ star, name, archived }`. */
+    /** Change some marks of a version. */
     mark(handle, id, change) {
       const v = versionOf(handle, id);
       for (const key of MARKS) if (key in change) v[key] = change[key];
       emit(handle, "marks");
       return inLine(async () => {
         if (!handle.id) return;
-        await store.tx(["marks"], true, (t) => t.marks.put({ design: handle.id, id,
-          star: v.star, name: v.name, archived: v.archived }));
-        tell(handle);
+        await store.tx(["marks"], true, (t) => t.marks.put({ design: handle.id, id, ...marksOf(v) }))
+          .then(() => tell(handle),
+            (error) => { handle.problem = error.full ? "full" : "failed"; handle.reason = error.message; });
       });
+    },
+
+    /**
+     * An agent hands the work back. `ids` are the versions that it made, oldest first, and the last
+     * one becomes a checkpoint. Its name is `name`, or the start of `request`, or else what the
+     * request changed. A name that a person gave stays.
+     */
+    async handBack(handle, ids, { request = "", name = "" } = {}) {
+      const last = versionOf(handle, ids.at(-1));
+      const base = handle.versions.get(versionOf(handle, ids[0]).parents[0]);
+      const [before, after] = await Promise.all([base && read(handle, base), read(handle, last)]);
+      const title = shortText(name || request) || labelFor(before, after, "agent");
+      return api.mark(handle, last.id, { checkpoint: true, request, name: last.name || title });
     },
 
     /** What changed from version `a` to version `b`, with the changed lines of each text. */
@@ -361,7 +381,7 @@ export function createHistory(store, { now = Date.now, channel = null, pictureBy
         for (const v of file.versions) {
           await t.versions.put(own(recordOf(v)));
           if (MARKS.some((key) => v[key]))
-            await t.marks.put({ design, id: v.id, star: !!v.star, name: String(v.name || ""), archived: !!v.archived });
+            await t.marks.put({ design, id: v.id, ...marksOf(v) });
         }
         for (const row of file.unfinished) await t.unfinished.put(own(row));
         await t.designs.put({ id: design, path, current: file.current, extra: file.extra });

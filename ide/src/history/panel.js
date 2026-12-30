@@ -1,24 +1,25 @@
 /**
  * The History tab: the versions of the open design as a tree of pictures.
  *
- * The panel draws what the history says and holds no version itself. A click LOOKS at a version;
- * only "Continue from here" goes to it.
+ * A checkpoint is a full card. The small edits between two checkpoints are one slim row, and a
+ * click on the row shows them as small cards. The panel draws what the history says and holds no
+ * version itself. A click on a card LOOKS at a version; only "Continue from here" goes to it.
  *
  *   host.view()            -> { handle, looking, blocked }   `blocked` is a reason, or ""
  *   host.look(id) · host.back() · host.continueFrom(id) · host.bringBack(id)
+ *   host.checkpoint() -> the id of the checkpoint that it made of the work, or null
  *   host.compare(a, b) · host.saveFile() · host.toggleWide() · host.hidden()
  */
 import { changesBetween, sayName, showValue } from "./changes.js";
 import { el, timeText } from "./dom.js";
-import { layoutTree, neighbour } from "./tree.js";
+import { isCheckpoint, layoutTree, neighbour, rowText, whoText } from "./tree.js";
 
 const SIZES = {
-  large: { width: 129, picture: 97, caption: 55 },
-  small: { width: 93, picture: 70, caption: 51 },
+  large: { width: 150, checkpoint: 113 + 55, small: 52, row: 26 },
+  small: { width: 116, checkpoint: 87 + 51, small: 44, row: 24 },
 };
-const GAP_X = 14, GAP_Y = 26, EDGE = 12, FOLD_HEIGHT = 30;
-const MANY = 24;                    // above this number the tree starts small and folded
-const WHO = { human: "you", agent: "agent", sampler: "random" };
+const GAP_X = 14, GAP_Y = 22, EDGE = 12;
+const MANY = 24;                    // above this number of cards the tree starts small
 
 const titleOf = (v) => v.name || v.label;
 export { titleOf };
@@ -26,10 +27,11 @@ export { titleOf };
 export function createHistoryPanel(container, { history, pictures, host }) {
   let shown = null;                 // the handle that the tree shows
   let selected = null;              // the version of the strip at the bottom
-  let folded = null, small = null;  // null: the number of versions decides
+  let steps = false;                // show every small edit
+  let small = null;                 // null: the number of cards decides
   let archived = false;
   let layout = { items: [] };
-  const opened = new Set();         // the folded rows that the reader opened
+  const opened = new Set();         // a version of each row that the reader opened
   const cards = new Map();
   let frame = 0;
   let pickFor = null;               // the version that waits for a second one to compare with
@@ -42,14 +44,16 @@ export function createHistoryPanel(container, { history, pictures, host }) {
   };
   const head = el("div", "hist-head");
   const count = el("span", "hist-count");
-  const allSteps = button("hist-chip", "Every step", "Show each step, or fold the plain steps between two branches",
-    () => { folded = !isFolded(); opened.clear(); paint(); });
-  const size = button("hist-chip", "Small", "Small or large pictures", () => { small = !isSmall(); paint(); });
+  const point = button("hist-chip hist-point", "Save checkpoint", "Make the work as it is now a checkpoint, and name it (K)",
+    () => checkpointNow());
+  const allSteps = button("hist-chip", "Every edit", "Show each small edit, or put them in their rows",
+    () => { steps = !steps; opened.clear(); paint(); });
+  const sizes = button("hist-chip", "Small", "Small or large pictures", () => { small = !isSmall(); paint(); });
   const old = button("hist-chip", "Archived", "Show the archived versions too", () => { archived = !archived; paint(); });
   const save = button("hist-chip", "Save file", "Download this design with its whole history as one file", () => host.saveFile());
   const wide = button("sheet-wide", "⤢", "Make this panel wider, or narrow again", () => host.toggleWide());
   wide.setAttribute("aria-label", wide.title);
-  head.append(count, allSteps, size, old, save, wide);
+  head.append(count, point, allSteps, sizes, old, save, wide);
   const notice = el("p", "hist-notice");
   notice.setAttribute("role", "status");
   const scroller = el("div", "hist-scroll");
@@ -70,20 +74,27 @@ export function createHistoryPanel(container, { history, pictures, host }) {
   document.body.append(hover);
 
   const versions = () => shown?.versions ?? new Map();
-  const isFolded = () => folded ?? versions().size > MANY;
-  const isSmall = () => small ?? versions().size > MANY;
+  const isSmall = () => small ?? layout.items.filter((item) => item.kind !== "row").length > MANY;
   const parentOf = (v) => versions().get(v.parents[0]);
 
   // ---- what changed ---------------------------------------------------------
   // The rows of text for the picture under the pointer and for the strip.
+  // For a checkpoint they are the changes since the checkpoint before it, or since the start of
+  // the request that made it.
+  const baseOf = (v) => {
+    let base = parentOf(v);
+    if (isCheckpoint(v)) while (base && !isCheckpoint(base) && (!v.turn || base.turn === v.turn)) base = parentOf(base);
+    return base;
+  };
+  const ownLabel = (v) => baseOf(v) === parentOf(v);     // the label tells everything that changed
   async function changesOf(v) {
-    const parent = parentOf(v);
+    const parent = baseOf(v);
     if (!parent) return [];
     const [before, after] = await Promise.all([history.state(shown, parent.id), history.state(shown, v.id)]);
     const { params, locked, items } = changesBetween(before, after);
     const rows = [...params.map((p) => `${sayName(p.name)} ${showValue(p.from)} → ${showValue(p.to)}`),
       ...locked.map((p) => `${sayName(p.name)} ${showValue(p.to)} is now in the program`), ...items];
-    return rows.length <= 2 && rows.every((row) => v.label.includes(row)) ? [] : rows;   // the label says it
+    return ownLabel(v) && rows.length <= 2 && rows.every((row) => v.label.includes(row)) ? [] : rows;   // the label says it
   }
   function changeList(v, limit) {
     const list = el("ul", "hist-changes");
@@ -94,7 +105,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     }, () => {});
     return list;
   }
-  const metaText = (v) => [WHO[v.by] || v.by, timeText(v.at), v.unsaved && "not stored"].filter(Boolean).join(" · ");
+  const metaText = (v) => [whoText(v.by), timeText(v.at), v.unsaved && "not stored"].filter(Boolean).join(" · ");
 
   // ---- the picture under the pointer ----------------------------------------
   let hoverTimer = null;
@@ -104,7 +115,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
       if (!card.isConnected || container.offsetParent === null) return;
       const image = picture(v, "hist-hover-picture");
       hover.replaceChildren(image, el("strong", "", titleOf(v)));
-      if (v.name) hover.append(el("span", "", v.label));
+      if (v.name && ownLabel(v)) hover.append(el("span", "", v.label));
       hover.append(el("span", "hist-meta", metaText(v)), changeList(v, 7));
       hover.hidden = false;
       const at = card.getBoundingClientRect(), pane = container.getBoundingClientRect();
@@ -136,7 +147,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
   function select(id, { focus = false } = {}) {
     selected = id;
     paintNow();
-    const card = cards.get(itemOf(id)?.id);
+    const card = cards.get(cardOf(id)?.id);
     card?.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (focus) card?.focus({ preventScroll: true });
   }
@@ -150,6 +161,22 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     else if (id !== looking) host.look(id);
   }
   function star(v) { history.mark(shown, v.id, { star: !v.star }); }
+  const saveAs = (v) => history.mark(shown, v.id, { checkpoint: true });
+  async function checkpointNow() {
+    const id = await host.checkpoint();
+    if (!id || !versions().has(id)) return;
+    select(id);
+    rename(versions().get(id));
+  }
+  function toggleRow(item) {
+    if (item.open) {
+      for (const id of item.ids) opened.delete(id);
+      if (item.ids.includes(selected)) selected = null;
+    } else opened.add(item.ids[0]);
+    paintNow();
+    const row = layout.items.find((i) => i.kind === "row" && i.ids.includes(item.ids[0]));
+    cards.get(row?.id)?.focus({ preventScroll: true });
+  }
   function archive(v) { history.mark(shown, v.id, { archived: !v.archived }); }
   function rename(v) {
     const field = strip.querySelector(".hist-name");
@@ -166,7 +193,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
       if (keep && input.value.trim() !== v.name) history.mark(shown, v.id, { name: input.value.trim() });
       strip.dataset.key = "";
       paintNow();
-      cards.get(itemOf(v.id)?.id)?.focus({ preventScroll: true });
+      cards.get(cardOf(v.id)?.id)?.focus({ preventScroll: true });
     };
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
@@ -177,7 +204,8 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     field.replaceWith(input);
     input.select();
   }
-  const itemOf = (id) => layout.items.find((item) => item.ids.includes(id));
+  // The card of a version, or the closed row that holds it.
+  const cardOf = (id) => layout.items.find((item) => !item.open && item.ids.includes(id));
 
   function onKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -189,17 +217,17 @@ export function createHistoryPanel(container, { history, pictures, host }) {
       Enter: () => e.currentTarget.click(),
       " ": () => e.currentTarget.click(),
       s: () => star(v), n: () => { select(at); rename(v); }, F2: () => { select(at); rename(v); },
-      a: () => archive(v), Delete: () => archive(v), c: () => startCompare(v.id),
+      k: () => { if (isCheckpoint(v)) return false; saveAs(v); }, a: () => archive(v), Delete: () => archive(v), c: () => startCompare(v.id),
       Escape: () => { if (pickFor) { pickFor = null; paint(); } else if (host.view().looking) host.back(); else return false; },
     };
     if (next) {
-      const card = cards.get(next);
-      if (layout.items.find((i) => i.id === next).ids.length === 1) selected = next;
-      paintNow();
+      if (versions().has(next)) selected = next;
+      paintNow();                          // a small card can go into its row now
+      const card = cards.get(next) || cards.get(cardOf(next.replace("row:", "")).id);
       card.focus({ preventScroll: true });
       card.scrollIntoView({ block: "nearest", inline: "nearest" });
     } else if (e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End") { /* the end of the tree */ }
-    else if (item.ids.length > 1 && e.key !== "Enter" && e.key !== " ") return;
+    else if (item.kind === "row" && e.key !== "Enter" && e.key !== " ") return;
     else if (!acts[e.key.length === 1 ? e.key.toLowerCase() : e.key]) return;
     else if (acts[e.key.length === 1 ? e.key.toLowerCase() : e.key]() === false) return;
     e.preventDefault();
@@ -213,15 +241,15 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     card.addEventListener("keydown", onKey);
     card.addEventListener("click", () => {
       const item = layout.items.find((i) => i.id === id);
-      if (item.ids.length > 1) { opened.add(id); selected = id; paintNow(); cards.get(id)?.focus(); } else press(id);
+      if (item.kind === "row") toggleRow(item); else press(id);
     });
     const v = () => versions().get(id);
     card.addEventListener("pointerenter", (e) => {
-      if (e.pointerType === "mouse" && !card.classList.contains("is-fold")) showHover(v(), card);
+      if (e.pointerType === "mouse" && v()) showHover(v(), card);
     });
     card.addEventListener("pointerleave", hideHover);
     card.addEventListener("focus", () => {
-      if (card.matches(":focus-visible") && !card.classList.contains("is-fold")) showHover(v(), card);
+      if (card.matches(":focus-visible") && v()) showHover(v(), card);
     });
     card.addEventListener("blur", hideHover);
     tree.append(card);
@@ -229,36 +257,51 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     return card;
   }
 
+  function paintRow(item) {
+    const card = cards.get(item.id) || makeCard(item.id);
+    const text = rowText(item.ids.map((id) => versions().get(id)));
+    if (card.textContent !== text) card.replaceChildren(el("span", "", text));
+    card.classList.add("is-row");
+    card.classList.toggle("is-open", !!item.open);
+    card.title = item.open ? "Put these edits in one row again" : "Show these edits";
+    card.setAttribute("aria-label", `${text}. ${card.title}.`);
+    card.setAttribute("aria-expanded", String(!!item.open));
+    card.tabIndex = -1;
+    return card;
+  }
   function paintCard(item, { current, looking }) {
+    if (item.kind === "row") return paintRow(item);
     const card = cards.get(item.id) || makeCard(item.id);
     const v = versions().get(item.id);
-    const fold = item.ids.length > 1;
+    const edit = item.kind === "small";
     const url = pictures.url(v.id);
     const tag = v.id === current ? "you are here" : v.id === looking ? "looking" : "";
-    const key = JSON.stringify([fold && item.ids.length, titleOf(v), v.star, v.archived, v.unfinished, metaText(v),
+    const key = JSON.stringify([edit, titleOf(v), v.star, v.archived, v.unfinished, metaText(v),
       url, pictures.failed(v.id), tag]);
     if (card.dataset.key !== key) {
       card.dataset.key = key;
-      if (fold) card.replaceChildren(el("span", "", `${item.ids.length} steps`));
-      else {
-        const image = picture(v, "hist-picture");
+      const image = picture(v, "hist-picture");
+      const caption = el("span", "hist-caption", titleOf(v));
+      if (edit) {
+        caption.title = titleOf(v);
+        const more = el("span", "hist-meta", [tag, v.unfinished && "unfinished text"].filter(Boolean).join(" · ") || metaText(v));
+        more.classList.toggle("is-tag", !!tag);
+        card.replaceChildren(image, caption, more);
+      } else {
         if (tag) image.append(el("span", "hist-tag", tag));
         if (v.star) image.append(el("span", "hist-star", "★"));
         if (v.unfinished) image.append(el("span", "hist-unfinished", "unfinished text"));
-        const caption = el("span", "hist-caption", titleOf(v));
         card.replaceChildren(image, caption, el("span", "hist-meta", metaText(v)));
       }
-      card.setAttribute("aria-label", fold ? `${item.ids.length} steps, folded. Press Enter to open them.`
-        : [titleOf(v), metaText(v), v.star && "starred", v.archived && "archived", tag].filter(Boolean).join(", "));
-      card.classList.toggle("is-fold", fold);
+      card.setAttribute("aria-label", [edit && "small edit", titleOf(v), metaText(v), v.star && "starred", v.archived && "archived", tag].filter(Boolean).join(", "));
+      card.classList.toggle("is-edit", edit);
       card.classList.toggle("is-named", !!v.name);
       card.classList.toggle("is-archived", v.archived);
       card.classList.toggle("is-current", v.id === current);
       card.classList.toggle("is-looking", v.id === looking);
-      if (fold) card.title = "Show these steps"; else card.removeAttribute("title");
     }
-    const on = item.ids.includes(selected);
-    card.classList.toggle("is-selected", on && !fold);
+    const on = v.id === selected;
+    card.classList.toggle("is-selected", on);
     card.classList.toggle("is-pick", !!pickFor && v.id !== pickFor);
     card.setAttribute("aria-selected", String(on));
     if (tag) card.setAttribute("aria-current", tag === "looking" ? "page" : "true"); else card.removeAttribute("aria-current");
@@ -272,7 +315,8 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     lines.setAttribute("height", height);
     const { looking, handle } = host.view();
     const way = new Set();
-    for (let v = versions().get(looking || handle.current); v; v = parentOf(v)) way.add(itemOf(v.id)?.id);
+    for (let v = versions().get(looking || handle.current); v; v = parentOf(v))
+      for (const item of layout.items) if (item.ids.includes(v.id)) way.add(item.id);
     const draw = (item) => {
       const from = place.get(item.parent), to = place.get(item.id);
       const x0 = from.x + from.w / 2, x1 = to.x + to.w / 2, y0 = from.y + from.h, y1 = to.y;
@@ -297,7 +341,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
   const wantedIds = () => {
     const { handle, looking } = host.view();
     const first = [looking, handle?.current].filter(Boolean);
-    return [...new Set([...first, ...layout.items.filter((i) => i.ids.length === 1 && isNear(i)).map((i) => i.id)
+    return [...new Set([...first, ...layout.items.filter((i) => i.kind !== "row" && isNear(i)).map((i) => i.id)
       .sort((a, b) => versions().get(b).at - versions().get(a).at)])];
   };
 
@@ -315,7 +359,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     if (!v) return;
     const { current } = handle;
     const parent = parentOf(v);
-    const key = JSON.stringify([v.id, titleOf(v), v.star, v.archived, v.unfinished, metaText(v), looking, current, blocked, pickFor]);
+    const key = JSON.stringify([v.id, titleOf(v), v.star, v.archived, v.unfinished, isCheckpoint(v), v.request, metaText(v), looking, current, blocked, pickFor]);
     if (strip.dataset.key === key || strip.querySelector(".hist-name-input")) return;
     strip.dataset.key = key;
     strip.replaceChildren();
@@ -327,7 +371,12 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     const top = el("div", "hist-title");
     top.append(el("strong", "hist-name", titleOf(v)), el("span", "hist-meta", metaText(v)));
     strip.append(top);
-    if (v.name) strip.append(el("p", "hist-label", v.label));
+    if (v.request && v.request !== v.name) {
+      const said = el("blockquote", "hist-request", v.request);
+      said.title = "The request to the agent";
+      strip.append(said);
+    }
+    if (v.name && ownLabel(v)) strip.append(el("p", "hist-label", v.label));
     if (parent) strip.append(changeList(v, 5));
     const main = el("div", "hist-main");
     if (v.id !== current) {
@@ -358,6 +407,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
       v.id === current ? "Choose another version to compare with (C)" : "See this version beside the one that you work on (C)",
       () => startCompare(v.id));
     match.disabled = versions().size < 2;
+    if (!isCheckpoint(v) && v.id !== current) tools.append(button("", "Save checkpoint", "Show this version as a full card (K)", () => saveAs(v)));
     tools.append(mark, button("", "Name", "Give this version a name (N)", () => rename(v)), put, match);
     strip.append(tools);
     if (blocked) strip.append(el("p", "hist-say", blocked));
@@ -372,7 +422,8 @@ export function createHistoryPanel(container, { history, pictures, host }) {
       shown = handle;
       selected = null;
       pickFor = null;
-      folded = small = null;
+      steps = false;
+      small = null;
       archived = false;
       opened.clear();
       for (const card of cards.values()) card.remove();
@@ -382,17 +433,19 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     if (container.offsetParent === null) return;
     const current = handle?.current;
     if (!versions().has(selected)) selected = looking || current;
-    const { width, picture: tall, caption } = SIZES[isSmall() ? "small" : "large"];
-    const fold = isFolded();
-    layout = layoutTree(versions().values(), { archived, fold, unfolded: [...opened],
+    layout = layoutTree(versions().values(), { archived, steps, opened: [...opened],
       keep: [current, looking, selected].filter(Boolean) });
+    const size = SIZES[isSmall() ? "small" : "large"];
+    const { width } = size;
     container.dataset.size = isSmall() ? "small" : "large";
     const n = versions().size;
     count.textContent = n ? `${n} version${n === 1 ? "" : "s"}` : "";
-    allSteps.hidden = n <= MANY / 2;
-    allSteps.setAttribute("aria-pressed", String(!fold));
-    size.hidden = n <= MANY / 2;
-    size.setAttribute("aria-pressed", String(isSmall()));
+    point.hidden = !n;
+    point.disabled = !!looking;
+    allSteps.hidden = !layout.items.some((item) => item.kind === "row");
+    allSteps.setAttribute("aria-pressed", String(steps));
+    sizes.hidden = layout.items.length <= MANY / 2;
+    sizes.setAttribute("aria-pressed", String(isSmall()));
     const hiddenOnes = [...versions().values()].filter((v) => v.archived).length;
     old.hidden = !hiddenOnes;
     old.textContent = `Archived ${hiddenOnes}`;
@@ -408,14 +461,14 @@ export function createHistoryPanel(container, { history, pictures, host }) {
         : host.trouble?.() || "";
 
     const tops = [], heights = [];
-    for (const item of layout.items) heights[item.row] = Math.max(heights[item.row] || 0, item.ids.length > 1 ? FOLD_HEIGHT : tall + caption);
+    for (const item of layout.items) heights[item.row] = Math.max(heights[item.row] || 0, size[item.kind]);
     let y = EDGE;
     heights.forEach((h, row) => { tops[row] = y; y += h + GAP_Y; });
     const place = new Map();
     const live = new Set();
     for (const item of layout.items) {
       const card = paintCard(item, { current, looking });
-      const h = item.ids.length > 1 ? FOLD_HEIGHT : tall + caption;
+      const h = size[item.kind];
       const at = { x: EDGE + item.column * (width + GAP_X), y: tops[item.row], w: width, h };
       place.set(item.id, at);
       Object.assign(card.style, { left: `${at.x}px`, top: `${at.y}px`, width: `${at.w}px`, height: `${at.h}px` });
@@ -427,7 +480,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     Object.assign(tree.style, { width: `${w}px`, height: `${h}px` });
     if (n) paintLines(place, w, h);
     places = place;
-    const tab = cards.get(itemOf(selected)?.id) || cards.values().next().value;
+    const tab = cards.get(cardOf(selected)?.id) || cards.values().next().value;
     if (tab) tab.tabIndex = 0;
     if (handle) paintStrip(state);
     if (n) pictures.show(handle, wantedIds());
@@ -440,7 +493,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     if (what === "versions" || what === "current") {
       if (selected && selected !== host.view().looking) selected = null;
       paintNow();
-      if (container.offsetParent !== null) cards.get(itemOf(handle.current)?.id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (container.offsetParent !== null) cards.get(cardOf(handle.current)?.id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
     } else paint();
   });
   let scrollTimer = null;
@@ -456,7 +509,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     /** The tab opens: show the current version. */
     opened() {
       paintNow();
-      cards.get(itemOf(selected)?.id)?.scrollIntoView({ block: "center", inline: "nearest" });
+      cards.get(cardOf(selected)?.id)?.scrollIntoView({ block: "center", inline: "nearest" });
     },
     select,
     hideHover,

@@ -30,8 +30,11 @@ The file is one JSON object in UTF-8.
 | `by` | string | `"human"`, `"agent"` or `"sampler"` (random values). |
 | `kind` | string | The action, for example `"type"`, `"slider"`, `"random"`, `"lock-in"`, `"agent"`. |
 | `label` | string | What changed, in a few words. |
+| `turn` | string | Optional. The versions that anybody made during one request to an agent have the same `turn`. It has no other meaning. |
+| `checkpoint` | boolean | Optional. `false` when it is absent. See "Checkpoints". |
+| `request` | string | Optional. The full request to the agent, on the checkpoint that the request made. |
 | `star` | boolean | Optional. `false` when it is absent. |
-| `name` | string | Optional. A name from the user. `""` when it is absent. |
+| `name` | string | Optional. A name from the user, or the start of `request`. `""` when it is absent. |
 | `archived` | boolean | Optional. `true` hides the version in a tree. |
 
 `id`, `parents`, `source`, `files`, `params` and `at` are required. A reader shows an unknown
@@ -40,11 +43,22 @@ The file is one JSON object in UTF-8.
 An entry of `unfinished` has `id` (the version that the text came from), `source`, `files` and
 `params`. A design has at most one entry for each version.
 
+## Checkpoints
+
+A version is a **checkpoint** when at least one of these is true: `checkpoint` is `true`, `star` is
+`true`, `name` is not empty, or `parents` is empty. Every other version is a small edit. A reader
+that shows a tree gives each checkpoint a card and puts the small edits between two checkpoints in
+one row. A file with no `checkpoint` field therefore opens too.
+
+`test/fixtures/history/tree.json` holds the cases of the tree, and `recorder.json` holds the cases
+of the rule that makes the versions and the checkpoints.
+
 ## The rules
 
 1. **All or nothing.** A reader refuses a damaged file as a whole and changes nothing.
 2. **A version never changes.** A writer keeps the `id`, the content and the time of each
-   version that it read. Only `star`, `name` and `archived` can change.
+   version that it read. Only `star`, `name`,
+   `archived`, `checkpoint` and `request` can change.
 3. **Unknown fields stay.** A reader keeps each unknown field of the file and of a version,
    and a writer writes it back.
 4. **A key of `texts` is local to the file.** A reader must not compute it or compare it with a

@@ -1,613 +1,223 @@
 {
- "about": "Versions and options, and the items of the tree with their places.",
+ "about": "Versions and options, and the items of the tree with their places. `rows`: the makers of the edits of a row, and its text.",
+ "rows": [
+  {"by": ["human"], "text": "1 small edit · you"},
+  {"by": ["human", "human", "human", "human", "human", "human"], "text": "6 small edits · you"},
+  {"by": ["human", "agent", "agent", "human", "agent", "agent"], "text": "4 · agent, 2 · you"},
+  {"by": ["sampler", "human"], "text": "1 · random, 1 · you"}
+ ],
  "cases": [
   {
-   "name": "a line of work is one column",
+   "name": "a line of checkpoints is one column",
    "versions": [
-    {
-     "id": "v1",
-     "parents": [],
-     "at": 1000
-    },
-    {
-     "id": "v2",
-     "parents": [
-      "v1"
-     ],
-     "at": 2000
-    },
-    {
-     "id": "v3",
-     "parents": [
-      "v2"
-     ],
-     "at": 3000
-    }
+    {"id": "v1", "parents": [], "at": 1000, "by": "human"},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "by": "agent", "checkpoint": true},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "by": "human", "star": true},
+    {"id": "v4", "parents": ["v3"], "at": 4000, "by": "human", "name": "round"}
    ],
    "options": {},
    "items": [
-    {
-     "id": "v1",
-     "ids": [
-      "v1"
-     ],
-     "row": 0,
-     "column": 0,
-     "parent": null
-    },
-    {
-     "id": "v2",
-     "ids": [
-      "v2"
-     ],
-     "row": 1,
-     "column": 0,
-     "parent": "v1"
-    },
-    {
-     "id": "v3",
-     "ids": [
-      "v3"
-     ],
-     "row": 2,
-     "column": 0,
-     "parent": "v2"
-    }
+    {"id": "v1", "kind": "checkpoint", "ids": ["v1"], "row": 0, "column": 0, "parent": null},
+    {"id": "v2", "kind": "checkpoint", "ids": ["v2"], "row": 1, "column": 0, "parent": "v1"},
+    {"id": "v3", "kind": "checkpoint", "ids": ["v3"], "row": 2, "column": 0, "parent": "v2"},
+    {"id": "v4", "kind": "checkpoint", "ids": ["v4"], "row": 3, "column": 0, "parent": "v3"}
    ]
   },
   {
    "name": "a later branch is to the right of all of the older one",
    "versions": [
-    {
-     "id": "v1",
-     "parents": [],
-     "at": 1000
-    },
-    {
-     "id": "v2",
-     "parents": [
-      "v1"
-     ],
-     "at": 2000
-    },
-    {
-     "id": "v3",
-     "parents": [
-      "v2"
-     ],
-     "at": 3000
-    },
-    {
-     "id": "v4",
-     "parents": [
-      "v1"
-     ],
-     "at": 4000
-    },
-    {
-     "id": "v5",
-     "parents": [
-      "v4"
-     ],
-     "at": 5000
-    },
-    {
-     "id": "v6",
-     "parents": [
-      "v2"
-     ],
-     "at": 6000
-    },
-    {
-     "id": "v7",
-     "parents": [
-      "v4"
-     ],
-     "at": 7000
-    }
+    {"id": "v1", "parents": [], "at": 1000, "checkpoint": true},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "checkpoint": true},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "checkpoint": true},
+    {"id": "v4", "parents": ["v1"], "at": 4000, "checkpoint": true},
+    {"id": "v5", "parents": ["v4"], "at": 5000, "checkpoint": true},
+    {"id": "v6", "parents": ["v2"], "at": 6000, "checkpoint": true},
+    {"id": "v7", "parents": ["v4"], "at": 7000, "checkpoint": true}
    ],
    "options": {},
    "items": [
-    {
-     "id": "v1",
-     "ids": [
-      "v1"
-     ],
-     "row": 0,
-     "column": 0,
-     "parent": null
-    },
-    {
-     "id": "v2",
-     "ids": [
-      "v2"
-     ],
-     "row": 1,
-     "column": 0,
-     "parent": "v1"
-    },
-    {
-     "id": "v3",
-     "ids": [
-      "v3"
-     ],
-     "row": 2,
-     "column": 0,
-     "parent": "v2"
-    },
-    {
-     "id": "v6",
-     "ids": [
-      "v6"
-     ],
-     "row": 2,
-     "column": 1,
-     "parent": "v2"
-    },
-    {
-     "id": "v4",
-     "ids": [
-      "v4"
-     ],
-     "row": 1,
-     "column": 2,
-     "parent": "v1"
-    },
-    {
-     "id": "v5",
-     "ids": [
-      "v5"
-     ],
-     "row": 2,
-     "column": 2,
-     "parent": "v4"
-    },
-    {
-     "id": "v7",
-     "ids": [
-      "v7"
-     ],
-     "row": 2,
-     "column": 3,
-     "parent": "v4"
-    }
+    {"id": "v1", "ids": ["v1"], "row": 0, "column": 0, "parent": null, "kind": "checkpoint"},
+    {"id": "v2", "ids": ["v2"], "row": 1, "column": 0, "parent": "v1", "kind": "checkpoint"},
+    {"id": "v3", "ids": ["v3"], "row": 2, "column": 0, "parent": "v2", "kind": "checkpoint"},
+    {"id": "v6", "ids": ["v6"], "row": 2, "column": 1, "parent": "v2", "kind": "checkpoint"},
+    {"id": "v4", "ids": ["v4"], "row": 1, "column": 2, "parent": "v1", "kind": "checkpoint"},
+    {"id": "v5", "ids": ["v5"], "row": 2, "column": 2, "parent": "v4", "kind": "checkpoint"},
+    {"id": "v7", "ids": ["v7"], "row": 2, "column": 3, "parent": "v4", "kind": "checkpoint"}
    ]
   },
   {
-   "name": "a row of plain steps folds",
+   "name": "the small edits between two checkpoints are one row, also when there is one",
    "versions": [
-    {
-     "id": "v1",
-     "parents": [],
-     "at": 1000
-    },
-    {
-     "id": "v2",
-     "parents": [
-      "v1"
-     ],
-     "at": 2000
-    },
-    {
-     "id": "v3",
-     "parents": [
-      "v2"
-     ],
-     "at": 3000
-    },
-    {
-     "id": "v4",
-     "parents": [
-      "v3"
-     ],
-     "at": 4000
-    },
-    {
-     "id": "v5",
-     "parents": [
-      "v4"
-     ],
-     "at": 5000
-    },
-    {
-     "id": "v6",
-     "parents": [
-      "v5"
-     ],
-     "at": 6000
-    },
-    {
-     "id": "v7",
-     "parents": [
-      "v6"
-     ],
-     "at": 7000
-    },
-    {
-     "id": "v8",
-     "parents": [
-      "v7"
-     ],
-     "at": 8000
-    }
+    {"id": "v1", "parents": [], "at": 1000, "by": "human"},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "by": "human"},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "by": "sampler"},
+    {"id": "v4", "parents": ["v3"], "at": 4000, "by": "human", "checkpoint": true},
+    {"id": "v5", "parents": ["v4"], "at": 5000, "by": "human"},
+    {"id": "v6", "parents": ["v5"], "at": 6000, "by": "human", "checkpoint": true}
    ],
-   "options": {
-    "fold": true,
-    "keep": [
-     "v8"
-    ]
-   },
+   "options": {"keep": ["v6"]},
    "items": [
-    {
-     "id": "v1",
-     "ids": [
-      "v1"
-     ],
-     "row": 0,
-     "column": 0,
-     "parent": null
-    },
-    {
-     "id": "v2",
-     "ids": [
-      "v2",
-      "v3",
-      "v4",
-      "v5",
-      "v6",
-      "v7"
-     ],
-     "row": 1,
-     "column": 0,
-     "parent": "v1"
-    },
-    {
-     "id": "v8",
-     "ids": [
-      "v8"
-     ],
-     "row": 2,
-     "column": 0,
-     "parent": "v2"
-    }
+    {"id": "v1", "kind": "checkpoint", "ids": ["v1"], "row": 0, "column": 0, "parent": null},
+    {"id": "row:v2", "kind": "row", "ids": ["v2", "v3"], "row": 1, "column": 0, "parent": "v1"},
+    {"id": "v4", "kind": "checkpoint", "ids": ["v4"], "row": 2, "column": 0, "parent": "row:v2"},
+    {"id": "row:v5", "kind": "row", "ids": ["v5"], "row": 3, "column": 0, "parent": "v4"},
+    {"id": "v6", "kind": "checkpoint", "ids": ["v6"], "row": 4, "column": 0, "parent": "row:v5"}
    ]
   },
   {
-   "name": "a star, a name and the current version break a fold",
+   "name": "an open row has its small cards below it",
    "versions": [
-    {
-     "id": "v1",
-     "parents": [],
-     "at": 1000,
-     "star": false
-    },
-    {
-     "id": "v2",
-     "parents": [
-      "v1"
-     ],
-     "at": 2000,
-     "star": false
-    },
-    {
-     "id": "v3",
-     "parents": [
-      "v2"
-     ],
-     "at": 3000,
-     "star": false
-    },
-    {
-     "id": "v4",
-     "parents": [
-      "v3"
-     ],
-     "at": 4000,
-     "star": false
-    },
-    {
-     "id": "v5",
-     "parents": [
-      "v4"
-     ],
-     "at": 5000,
-     "star": true
-    },
-    {
-     "id": "v6",
-     "parents": [
-      "v5"
-     ],
-     "at": 6000,
-     "star": false
-    },
-    {
-     "id": "v7",
-     "parents": [
-      "v6"
-     ],
-     "at": 7000,
-     "star": false
-    },
-    {
-     "id": "v8",
-     "parents": [
-      "v7"
-     ],
-     "at": 8000,
-     "star": false
-    }
+    {"id": "v1", "parents": [], "at": 1000, "by": "human"},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "by": "human"},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "by": "sampler"},
+    {"id": "v4", "parents": ["v3"], "at": 4000, "by": "human", "checkpoint": true},
+    {"id": "v5", "parents": ["v4"], "at": 5000, "by": "human"},
+    {"id": "v6", "parents": ["v5"], "at": 6000, "by": "human", "checkpoint": true}
    ],
-   "options": {
-    "fold": true,
-    "keep": [
-     "v8"
-    ]
-   },
+   "options": {"opened": ["v2"]},
    "items": [
-    {
-     "id": "v1",
-     "ids": [
-      "v1"
-     ],
-     "row": 0,
-     "column": 0,
-     "parent": null
-    },
-    {
-     "id": "v2",
-     "ids": [
-      "v2",
-      "v3",
-      "v4"
-     ],
-     "row": 1,
-     "column": 0,
-     "parent": "v1"
-    },
-    {
-     "id": "v5",
-     "ids": [
-      "v5"
-     ],
-     "row": 2,
-     "column": 0,
-     "parent": "v2"
-    },
-    {
-     "id": "v6",
-     "ids": [
-      "v6"
-     ],
-     "row": 3,
-     "column": 0,
-     "parent": "v5"
-    },
-    {
-     "id": "v7",
-     "ids": [
-      "v7"
-     ],
-     "row": 4,
-     "column": 0,
-     "parent": "v6"
-    },
-    {
-     "id": "v8",
-     "ids": [
-      "v8"
-     ],
-     "row": 5,
-     "column": 0,
-     "parent": "v7"
-    }
+    {"id": "v1", "kind": "checkpoint", "ids": ["v1"], "row": 0, "column": 0, "parent": null},
+    {"id": "row:v2", "kind": "row", "ids": ["v2", "v3"], "row": 1, "column": 0, "parent": "v1", "open": true},
+    {"id": "v2", "kind": "small", "ids": ["v2"], "row": 2, "column": 0, "parent": "row:v2"},
+    {"id": "v3", "kind": "small", "ids": ["v3"], "row": 3, "column": 0, "parent": "v2"},
+    {"id": "v4", "kind": "checkpoint", "ids": ["v4"], "row": 4, "column": 0, "parent": "v3"},
+    {"id": "row:v5", "kind": "row", "ids": ["v5"], "row": 5, "column": 0, "parent": "v4"},
+    {"id": "v6", "kind": "checkpoint", "ids": ["v6"], "row": 6, "column": 0, "parent": "row:v5"}
    ]
   },
   {
-   "name": "a fold that the reader opened",
+   "name": "the current version is a card, and the earlier small edits are above it",
    "versions": [
-    {
-     "id": "v1",
-     "parents": [],
-     "at": 1000
-    },
-    {
-     "id": "v2",
-     "parents": [
-      "v1"
-     ],
-     "at": 2000
-    },
-    {
-     "id": "v3",
-     "parents": [
-      "v2"
-     ],
-     "at": 3000
-    },
-    {
-     "id": "v4",
-     "parents": [
-      "v3"
-     ],
-     "at": 4000
-    },
-    {
-     "id": "v5",
-     "parents": [
-      "v4"
-     ],
-     "at": 5000
-    }
+    {"id": "v1", "parents": [], "at": 1000, "by": "human"},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "by": "human"},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "by": "human"},
+    {"id": "v4", "parents": ["v3"], "at": 4000, "by": "human"}
    ],
-   "options": {
-    "fold": true,
-    "unfolded": [
-     "v2"
-    ]
-   },
+   "options": {"keep": ["v4"]},
    "items": [
-    {
-     "id": "v1",
-     "ids": [
-      "v1"
-     ],
-     "row": 0,
-     "column": 0,
-     "parent": null
-    },
-    {
-     "id": "v2",
-     "ids": [
-      "v2"
-     ],
-     "row": 1,
-     "column": 0,
-     "parent": "v1"
-    },
-    {
-     "id": "v3",
-     "ids": [
-      "v3"
-     ],
-     "row": 2,
-     "column": 0,
-     "parent": "v2"
-    },
-    {
-     "id": "v4",
-     "ids": [
-      "v4"
-     ],
-     "row": 3,
-     "column": 0,
-     "parent": "v3"
-    },
-    {
-     "id": "v5",
-     "ids": [
-      "v5"
-     ],
-     "row": 4,
-     "column": 0,
-     "parent": "v4"
-    }
+    {"id": "v1", "kind": "checkpoint", "ids": ["v1"], "row": 0, "column": 0, "parent": null},
+    {"id": "row:v2", "kind": "row", "ids": ["v2", "v3"], "row": 1, "column": 0, "parent": "v1"},
+    {"id": "v4", "kind": "small", "ids": ["v4"], "row": 2, "column": 0, "parent": "row:v2"}
+   ]
+  },
+  {
+   "name": "a current version in the middle of a row divides it",
+   "versions": [
+    {"id": "v1", "parents": [], "at": 1000, "by": "human"},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "by": "human"},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "by": "human"},
+    {"id": "v4", "parents": ["v3"], "at": 4000, "by": "human"}
+   ],
+   "options": {"keep": ["v3"]},
+   "items": [
+    {"id": "v1", "kind": "checkpoint", "ids": ["v1"], "row": 0, "column": 0, "parent": null},
+    {"id": "row:v2", "kind": "row", "ids": ["v2"], "row": 1, "column": 0, "parent": "v1"},
+    {"id": "v3", "kind": "small", "ids": ["v3"], "row": 2, "column": 0, "parent": "row:v2"},
+    {"id": "v4", "kind": "small", "ids": ["v4"], "row": 3, "column": 0, "parent": "v3"}
+   ]
+  },
+  {
+   "name": "a current version in the middle of an open row changes nothing",
+   "versions": [
+    {"id": "v1", "parents": [], "at": 1000, "by": "human"},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "by": "human"},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "by": "sampler"},
+    {"id": "v4", "parents": ["v3"], "at": 4000, "by": "human", "checkpoint": true},
+    {"id": "v5", "parents": ["v4"], "at": 5000, "by": "human"},
+    {"id": "v6", "parents": ["v5"], "at": 6000, "by": "human", "checkpoint": true}
+   ],
+   "options": {"opened": ["v2"], "keep": ["v3"]},
+   "items": [
+    {"id": "v1", "kind": "checkpoint", "ids": ["v1"], "row": 0, "column": 0, "parent": null},
+    {"id": "row:v2", "kind": "row", "ids": ["v2", "v3"], "row": 1, "column": 0, "parent": "v1", "open": true},
+    {"id": "v2", "kind": "small", "ids": ["v2"], "row": 2, "column": 0, "parent": "row:v2"},
+    {"id": "v3", "kind": "small", "ids": ["v3"], "row": 3, "column": 0, "parent": "v2"},
+    {"id": "v4", "kind": "checkpoint", "ids": ["v4"], "row": 4, "column": 0, "parent": "v3"},
+    {"id": "row:v5", "kind": "row", "ids": ["v5"], "row": 5, "column": 0, "parent": "v4"},
+    {"id": "v6", "kind": "checkpoint", "ids": ["v6"], "row": 6, "column": 0, "parent": "row:v5"}
+   ]
+  },
+  {
+   "name": "the edits before a request have their own row, and the edits during it share one",
+   "versions": [
+    {"id": "v1", "parents": [], "at": 1000, "by": "human"},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "by": "human"},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "by": "human"},
+    {"id": "v4", "parents": ["v3"], "at": 4000, "by": "agent", "turn": "r1"},
+    {"id": "v5", "parents": ["v4"], "at": 5000, "by": "human", "turn": "r1"},
+    {"id": "v6", "parents": ["v5"], "at": 6000, "by": "agent", "turn": "r1", "checkpoint": true},
+    {"id": "v7", "parents": ["v6"], "at": 7000, "by": "human", "turn": "r1"},
+    {"id": "v8", "parents": ["v7"], "at": 8000, "by": "human"},
+    {"id": "v9", "parents": ["v8"], "at": 9000, "by": "human"}
+   ],
+   "options": {"keep": ["v9"]},
+   "items": [
+    {"id": "v1", "kind": "checkpoint", "ids": ["v1"], "row": 0, "column": 0, "parent": null},
+    {"id": "row:v2", "kind": "row", "ids": ["v2", "v3"], "row": 1, "column": 0, "parent": "v1"},
+    {"id": "row:v4", "kind": "row", "ids": ["v4", "v5"], "row": 2, "column": 0, "parent": "row:v2"},
+    {"id": "v6", "kind": "checkpoint", "ids": ["v6"], "row": 3, "column": 0, "parent": "row:v4"},
+    {"id": "row:v7", "kind": "row", "ids": ["v7", "v8"], "row": 4, "column": 0, "parent": "v6"},
+    {"id": "v9", "kind": "small", "ids": ["v9"], "row": 5, "column": 0, "parent": "row:v7"}
+   ]
+  },
+  {
+   "name": "a small edit where a branch starts is a card",
+   "versions": [
+    {"id": "v1", "parents": [], "at": 1000, "by": "human"},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "by": "human"},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "by": "human"},
+    {"id": "v4", "parents": ["v3"], "at": 4000, "by": "human"},
+    {"id": "v5", "parents": ["v4"], "at": 5000, "by": "human", "checkpoint": true},
+    {"id": "v6", "parents": ["v3"], "at": 6000, "by": "human"},
+    {"id": "v7", "parents": ["v6"], "at": 7000, "by": "human"}
+   ],
+   "options": {"keep": ["v7"]},
+   "items": [
+    {"id": "v1", "kind": "checkpoint", "ids": ["v1"], "row": 0, "column": 0, "parent": null},
+    {"id": "row:v2", "kind": "row", "ids": ["v2"], "row": 1, "column": 0, "parent": "v1"},
+    {"id": "v3", "kind": "small", "ids": ["v3"], "row": 2, "column": 0, "parent": "row:v2"},
+    {"id": "row:v4", "kind": "row", "ids": ["v4"], "row": 3, "column": 0, "parent": "v3"},
+    {"id": "v5", "kind": "checkpoint", "ids": ["v5"], "row": 4, "column": 0, "parent": "row:v4"},
+    {"id": "row:v6", "kind": "row", "ids": ["v6"], "row": 3, "column": 1, "parent": "v3"},
+    {"id": "v7", "kind": "small", "ids": ["v7"], "row": 4, "column": 1, "parent": "row:v6"}
+   ]
+  },
+  {
+   "name": "every edit",
+   "versions": [
+    {"id": "v1", "parents": [], "at": 1000, "by": "human"},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "by": "human"},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "by": "human"},
+    {"id": "v4", "parents": ["v3"], "at": 4000, "by": "human"}
+   ],
+   "options": {"steps": true, "keep": ["v4"]},
+   "items": [
+    {"id": "v1", "kind": "checkpoint", "ids": ["v1"], "row": 0, "column": 0, "parent": null},
+    {"id": "row:v2", "kind": "row", "ids": ["v2", "v3"], "row": 1, "column": 0, "parent": "v1", "open": true},
+    {"id": "v2", "kind": "small", "ids": ["v2"], "row": 2, "column": 0, "parent": "row:v2"},
+    {"id": "v3", "kind": "small", "ids": ["v3"], "row": 3, "column": 0, "parent": "v2"},
+    {"id": "v4", "kind": "small", "ids": ["v4"], "row": 4, "column": 0, "parent": "v3"}
    ]
   },
   {
    "name": "an archived end is hidden, and an archived step on the way stays",
    "versions": [
-    {
-     "id": "v1",
-     "parents": [],
-     "at": 1000,
-     "archived": false
-    },
-    {
-     "id": "v2",
-     "parents": [
-      "v1"
-     ],
-     "at": 2000,
-     "archived": false
-    },
-    {
-     "id": "v3",
-     "parents": [
-      "v2"
-     ],
-     "at": 3000,
-     "archived": true
-    },
-    {
-     "id": "v4",
-     "parents": [
-      "v1"
-     ],
-     "at": 4000,
-     "archived": true
-    },
-    {
-     "id": "v5",
-     "parents": [
-      "v4"
-     ],
-     "at": 5000,
-     "archived": false
-    },
-    {
-     "id": "v6",
-     "parents": [
-      "v2"
-     ],
-     "at": 6000,
-     "archived": false
-    },
-    {
-     "id": "v7",
-     "parents": [
-      "v4"
-     ],
-     "at": 7000,
-     "archived": false
-    }
+    {"id": "v1", "parents": [], "at": 1000, "archived": false, "checkpoint": true},
+    {"id": "v2", "parents": ["v1"], "at": 2000, "archived": false, "checkpoint": true},
+    {"id": "v3", "parents": ["v2"], "at": 3000, "archived": true, "checkpoint": true},
+    {"id": "v4", "parents": ["v1"], "at": 4000, "archived": true, "checkpoint": true},
+    {"id": "v5", "parents": ["v4"], "at": 5000, "archived": false, "checkpoint": true},
+    {"id": "v6", "parents": ["v2"], "at": 6000, "archived": false, "checkpoint": true},
+    {"id": "v7", "parents": ["v4"], "at": 7000, "archived": false, "checkpoint": true}
    ],
    "options": {},
    "items": [
-    {
-     "id": "v1",
-     "ids": [
-      "v1"
-     ],
-     "row": 0,
-     "column": 0,
-     "parent": null
-    },
-    {
-     "id": "v2",
-     "ids": [
-      "v2"
-     ],
-     "row": 1,
-     "column": 0,
-     "parent": "v1"
-    },
-    {
-     "id": "v6",
-     "ids": [
-      "v6"
-     ],
-     "row": 2,
-     "column": 0,
-     "parent": "v2"
-    },
-    {
-     "id": "v4",
-     "ids": [
-      "v4"
-     ],
-     "row": 1,
-     "column": 1,
-     "parent": "v1"
-    },
-    {
-     "id": "v5",
-     "ids": [
-      "v5"
-     ],
-     "row": 2,
-     "column": 1,
-     "parent": "v4"
-    },
-    {
-     "id": "v7",
-     "ids": [
-      "v7"
-     ],
-     "row": 2,
-     "column": 2,
-     "parent": "v4"
-    }
+    {"id": "v1", "ids": ["v1"], "row": 0, "column": 0, "parent": null, "kind": "checkpoint"},
+    {"id": "v2", "ids": ["v2"], "row": 1, "column": 0, "parent": "v1", "kind": "checkpoint"},
+    {"id": "v6", "ids": ["v6"], "row": 2, "column": 0, "parent": "v2", "kind": "checkpoint"},
+    {"id": "v4", "ids": ["v4"], "row": 1, "column": 1, "parent": "v1", "kind": "checkpoint"},
+    {"id": "v5", "ids": ["v5"], "row": 2, "column": 1, "parent": "v4", "kind": "checkpoint"},
+    {"id": "v7", "ids": ["v7"], "row": 2, "column": 2, "parent": "v4", "kind": "checkpoint"}
    ]
   }
  ]

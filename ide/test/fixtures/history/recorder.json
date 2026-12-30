@@ -1,493 +1,299 @@
 {
- "about": "Events in order with a clock that only `wait` moves, and the versions that follow: [state, kind, by].",
+ "about": "Events in order with a clock that only `wait` moves. `versions`: the versions that follow, [state, kind, by, turn]. `checkpoints`: [turn, the states that the agent made]; the last one is the checkpoint.",
  "cases": [
   {
    "name": "a typing pause is one version, not each compile",
    "events": [
-    {
-     "do": "touch",
-     "kind": "type",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "wait",
-     "ms": 400
-    },
-    {
-     "do": "touch",
-     "kind": "type",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "b"
-    },
-    {
-     "do": "wait",
-     "ms": 1500
-    }
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "compiled", "state": "a"},
+    {"do": "wait", "ms": 400},
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "compiled", "state": "b"},
+    {"do": "wait", "ms": 1500}
    ],
    "versions": [
-    [
-     "b",
-     "type",
-     "human"
-    ]
+    ["b", "type", "human"]
    ]
   },
   {
    "name": "a program with an error makes no version",
    "events": [
-    {
-     "do": "touch",
-     "kind": "type",
-     "key": ""
-    },
-    {
-     "do": "refused"
-    },
-    {
-     "do": "wait",
-     "ms": 5000
-    }
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "refused"},
+    {"do": "wait", "ms": 5000}
    ],
    "versions": []
   },
   {
    "name": "the last text that compiled is kept when an error follows it",
    "events": [
-    {
-     "do": "touch",
-     "kind": "type",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "wait",
-     "ms": 500
-    },
-    {
-     "do": "touch",
-     "kind": "type",
-     "key": ""
-    },
-    {
-     "do": "refused"
-    },
-    {
-     "do": "wait",
-     "ms": 1500
-    }
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "compiled", "state": "a"},
+    {"do": "wait", "ms": 500},
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "refused"},
+    {"do": "wait", "ms": 1500}
    ],
    "versions": [
-    [
-     "a",
-     "type",
-     "human"
-    ]
+    ["a", "type", "human"]
    ]
   },
   {
    "name": "a slider makes one version after the hand lets go",
    "events": [
-    {
-     "do": "hold",
-     "on": true
-    },
-    {
-     "do": "touch",
-     "kind": "slider",
-     "key": "bulge"
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "wait",
-     "ms": 3000
-    },
-    {
-     "do": "touch",
-     "kind": "slider",
-     "key": "bulge"
-    },
-    {
-     "do": "compiled",
-     "state": "b"
-    },
-    {
-     "do": "wait",
-     "ms": 900
-    },
-    {
-     "do": "hold",
-     "on": false
-    },
-    {
-     "do": "wait",
-     "ms": 600
-    }
+    {"do": "hold", "on": true},
+    {"do": "touch", "kind": "slider", "key": "bulge"},
+    {"do": "compiled", "state": "a"},
+    {"do": "wait", "ms": 3000},
+    {"do": "touch", "kind": "slider", "key": "bulge"},
+    {"do": "compiled", "state": "b"},
+    {"do": "wait", "ms": 900},
+    {"do": "hold", "on": false},
+    {"do": "wait", "ms": 600}
    ],
    "versions": [
-    [
-     "b",
-     "slider",
-     "human"
-    ]
+    ["b", "slider", "human"]
    ]
   },
   {
    "name": "two sliders are two versions",
    "events": [
-    {
-     "do": "touch",
-     "kind": "slider",
-     "key": "bulge"
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "wait",
-     "ms": 100
-    },
-    {
-     "do": "touch",
-     "kind": "slider",
-     "key": "ribs"
-    },
-    {
-     "do": "compiled",
-     "state": "b"
-    },
-    {
-     "do": "wait",
-     "ms": 600
-    }
+    {"do": "touch", "kind": "slider", "key": "bulge"},
+    {"do": "compiled", "state": "a"},
+    {"do": "wait", "ms": 100},
+    {"do": "touch", "kind": "slider", "key": "ribs"},
+    {"do": "compiled", "state": "b"},
+    {"do": "wait", "ms": 600}
    ],
    "versions": [
-    [
-     "a",
-     "slider",
-     "human"
-    ],
-    [
-     "b",
-     "slider",
-     "human"
-    ]
+    ["a", "slider", "human"],
+    ["b", "slider", "human"]
    ]
   },
   {
    "name": "randomize is a version at once, and each one counts",
    "events": [
-    {
-     "do": "touch",
-     "kind": "random",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "touch",
-     "kind": "random",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "b"
-    }
+    {"do": "touch", "kind": "random", "key": ""},
+    {"do": "compiled", "state": "a"},
+    {"do": "touch", "kind": "random", "key": ""},
+    {"do": "compiled", "state": "b"}
    ],
    "versions": [
-    [
-     "a",
-     "random",
-     "sampler"
-    ],
-    [
-     "b",
-     "random",
-     "sampler"
-    ]
+    ["a", "random", "sampler"],
+    ["b", "random", "sampler"]
    ]
   },
   {
    "name": "LOCK IN after a slider keeps both",
    "events": [
-    {
-     "do": "touch",
-     "kind": "slider",
-     "key": "bulge"
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "touch",
-     "kind": "lock-in",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "b"
-    }
+    {"do": "touch", "kind": "slider", "key": "bulge"},
+    {"do": "compiled", "state": "a"},
+    {"do": "touch", "kind": "lock-in", "key": ""},
+    {"do": "compiled", "state": "b"}
    ],
    "versions": [
-    [
-     "a",
-     "slider",
-     "human"
-    ],
-    [
-     "b",
-     "lock-in",
-     "human"
-    ]
-   ]
-  },
-  {
-   "name": "a request to an agent is one version",
-   "events": [
-    {
-     "do": "touch",
-     "kind": "type",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "begin",
-     "kind": "agent"
-    },
-    {
-     "do": "touch",
-     "kind": "edit",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "b"
-    },
-    {
-     "do": "touch",
-     "kind": "slider",
-     "key": "ribs"
-    },
-    {
-     "do": "compiled",
-     "state": "c"
-    },
-    {
-     "do": "wait",
-     "ms": 9000
-    },
-    {
-     "do": "end"
-    }
-   ],
-   "versions": [
-    [
-     "a",
-     "type",
-     "human"
-    ],
-    [
-     "c",
-     "agent",
-     "agent"
-    ]
-   ]
-  },
-  {
-   "name": "an agent that ends on an error keeps its last good program",
-   "events": [
-    {
-     "do": "begin",
-     "kind": "agent"
-    },
-    {
-     "do": "touch",
-     "kind": "edit",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "touch",
-     "kind": "edit",
-     "key": ""
-    },
-    {
-     "do": "refused"
-    },
-    {
-     "do": "end"
-    }
-   ],
-   "versions": [
-    [
-     "a",
-     "agent",
-     "agent"
-    ]
-   ]
-  },
-  {
-   "name": "an agent that changes nothing makes nothing",
-   "events": [
-    {
-     "do": "begin",
-     "kind": "agent"
-    },
-    {
-     "do": "end"
-    },
-    {
-     "do": "wait",
-     "ms": 5000
-    }
-   ],
-   "versions": []
-  },
-  {
-   "name": "an outside agent has no end, so a silence ends its version",
-   "events": [
-    {
-     "do": "begin",
-     "kind": "agent",
-     "idle": 8000
-    },
-    {
-     "do": "touch",
-     "kind": "edit",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "end"
-    },
-    {
-     "do": "wait",
-     "ms": 2000
-    },
-    {
-     "do": "begin",
-     "kind": "agent",
-     "idle": 8000
-    },
-    {
-     "do": "touch",
-     "kind": "edit",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "b"
-    },
-    {
-     "do": "end"
-    },
-    {
-     "do": "wait",
-     "ms": 8000
-    }
-   ],
-   "versions": [
-    [
-     "b",
-     "agent",
-     "agent"
-    ]
-   ]
-  },
-  {
-   "name": "a person who starts to type ends the version of an outside agent",
-   "events": [
-    {
-     "do": "begin",
-     "kind": "agent",
-     "idle": 8000
-    },
-    {
-     "do": "touch",
-     "kind": "edit",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "end"
-    },
-    {
-     "do": "touch",
-     "kind": "type",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "b"
-    },
-    {
-     "do": "wait",
-     "ms": 1500
-    }
-   ],
-   "versions": [
-    [
-     "a",
-     "agent",
-     "agent"
-    ],
-    [
-     "b",
-     "type",
-     "human"
-    ]
+    ["a", "slider", "human"],
+    ["b", "lock-in", "human"]
    ]
   },
   {
    "name": "flush makes the version that waits",
    "events": [
-    {
-     "do": "touch",
-     "kind": "type",
-     "key": ""
-    },
-    {
-     "do": "compiled",
-     "state": "a"
-    },
-    {
-     "do": "flush"
-    }
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "compiled", "state": "a"},
+    {"do": "flush"}
    ],
    "versions": [
-    [
-     "a",
-     "type",
-     "human"
-    ]
+    ["a", "type", "human"]
+   ]
+  },
+  {
+   "name": "a name and its paint are one version",
+   "events": [
+    {"do": "begin", "kind": "paint"},
+    {"do": "touch", "kind": "paint", "key": ""},
+    {"do": "compiled", "state": "a"},
+    {"do": "touch", "kind": "paint", "key": ""},
+    {"do": "compiled", "state": "b"},
+    {"do": "end"}
+   ],
+   "versions": [
+    ["b", "paint", "human"]
+   ]
+  },
+  {
+   "name": "a drag on a number is a version at once, after the typing before it",
+   "events": [
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "compiled", "state": "a"},
+    {"do": "touch", "kind": "number", "key": "7"},
+    {"do": "compiled", "state": "b"}
+   ],
+   "versions": [
+    ["a", "type", "human"],
+    ["b", "number", "human"]
+   ]
+  },
+  {
+   "name": "each edit of an agent is a version, and the last one is the checkpoint",
+   "events": [
+    {"do": "ask", "turn": "r1"},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "a"},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "b"},
+    {"do": "touch", "kind": "pick", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "c"},
+    {"do": "handBack"}
+   ],
+   "versions": [
+    ["a", "agent", "agent", "r1"],
+    ["b", "agent", "agent", "r1"],
+    ["c", "agent", "agent", "r1"]
+   ],
+   "checkpoints": [
+    ["r1", "a", "b", "c"]
+   ]
+  },
+  {
+   "name": "a person edits before, during and after a request",
+   "events": [
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "compiled", "state": "a"},
+    {"do": "ask", "turn": "r1"},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "b"},
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "compiled", "state": "c"},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "d"},
+    {"do": "handBack"},
+    {"do": "touch", "kind": "slider", "key": "ribs"},
+    {"do": "compiled", "state": "e"},
+    {"do": "wait", "ms": 600}
+   ],
+   "versions": [
+    ["a", "type", "human"],
+    ["b", "agent", "agent", "r1"],
+    ["c", "type", "human", "r1"],
+    ["d", "agent", "agent", "r1"],
+    ["e", "slider", "human"]
+   ],
+   "checkpoints": [
+    ["r1", "b", "d"]
+   ]
+  },
+  {
+   "name": "the last edit in a request can be of the person",
+   "events": [
+    {"do": "ask", "turn": "r1"},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "a"},
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "compiled", "state": "b"},
+    {"do": "handBack"},
+    {"do": "wait", "ms": 1500}
+   ],
+   "versions": [
+    ["a", "agent", "agent", "r1"],
+    ["b", "type", "human"]
+   ],
+   "checkpoints": [
+    ["r1", "a"]
+   ]
+  },
+  {
+   "name": "a person types while the program of the agent compiles",
+   "events": [
+    {"do": "ask", "turn": "r1"},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "ticket"},
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "compiled", "state": "a", "late": true},
+    {"do": "compiled", "state": "b"},
+    {"do": "handBack"},
+    {"do": "wait", "ms": 1500}
+   ],
+   "versions": [
+    ["a", "agent", "agent", "r1"],
+    ["b", "type", "human"]
+   ],
+   "checkpoints": [
+    ["r1", "a"]
+   ]
+  },
+  {
+   "name": "a request that ends on an error keeps its last good program",
+   "events": [
+    {"do": "ask", "turn": "r1"},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "a"},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "refused"},
+    {"do": "handBack"}
+   ],
+   "versions": [
+    ["a", "agent", "agent", "r1"]
+   ],
+   "checkpoints": [
+    ["r1", "a"]
+   ]
+  },
+  {
+   "name": "a request that changes nothing makes no checkpoint",
+   "events": [
+    {"do": "ask", "turn": "r1"},
+    {"do": "touch", "kind": "type", "key": ""},
+    {"do": "compiled", "state": "a"},
+    {"do": "wait", "ms": 1500},
+    {"do": "handBack"}
+   ],
+   "versions": [
+    ["a", "type", "human", "r1"]
+   ]
+  },
+  {
+   "name": "an outside agent has no end, so a silence makes its checkpoint",
+   "events": [
+    {"do": "ask", "turn": "o1", "idle": 8000},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "a"},
+    {"do": "rested"},
+    {"do": "wait", "ms": 2000},
+    {"do": "ask", "turn": "o2", "idle": 8000},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "b"},
+    {"do": "rested"},
+    {"do": "wait", "ms": 8000}
+   ],
+   "versions": [
+    ["a", "agent", "agent", "o1"],
+    ["b", "agent", "agent", "o1"]
+   ],
+   "checkpoints": [
+    ["o1", "a", "b"]
+   ]
+  },
+  {
+   "name": "a request of the panel ends the one of an outside agent",
+   "events": [
+    {"do": "ask", "turn": "o1", "idle": 8000},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "a"},
+    {"do": "rested"},
+    {"do": "ask", "turn": "r1"},
+    {"do": "touch", "kind": "edit", "key": "", "by": "agent"},
+    {"do": "compiled", "state": "b"},
+    {"do": "wait", "ms": 9000},
+    {"do": "handBack"}
+   ],
+   "versions": [
+    ["a", "agent", "agent", "o1"],
+    ["b", "agent", "agent", "r1"]
+   ],
+   "checkpoints": [
+    ["o1", "a"],
+    ["r1", "b"]
    ]
   }
  ]

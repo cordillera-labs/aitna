@@ -162,6 +162,15 @@ export function changesBetween(before, after) {
 
 const PREFIX = { random: "random: ", "lock-in": "locked in ", pick: "from the sheet: ", reset: "reset " };
 
+/** The start of a text, cut at a word. The name of a checkpoint is the request that made it. */
+export function shortText(text, limit = 60) {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line.length <= limit) return line;
+  const cut = line.slice(0, limit);                     // one place is for "…"
+  const word = cut.lastIndexOf(" ");
+  return `${cut.slice(0, word > limit / 2 ? word : limit - 1).replace(/[\s,;:.]+$/, "")}…`;
+}
+
 /** One short line for a new version. `before` is null for the first version of a design. */
 export function labelFor(before, after, kind = "type") {
   if (!before) return { import: "opened from a file", new: "a new design" }[kind] || "first version";

@@ -53,6 +53,37 @@ async function type(page, source) {
 }
 const continueFrom = (page, id) => ide(page, (v) => window.__ideTest.history.continueFrom(v), id);
 const source = (page) => ide(page, () => window.__ideTest.getState().source);
+// Count the writes of the design to the browser storage from now on. Answers the number of `param
+// bulge` in each of them.
+async function watchSaves(page) {
+  await ide(page, () => {
+    window.__saves = [];
+    const { setItem } = window.__setItem ||= { setItem: Storage.prototype.setItem };
+    Storage.prototype.setItem = function (key, value) {
+      const found = /param bulge: ratio in 0\.\.\d = ([^\\\n]+)/.exec(value);
+      if (found) window.__saves.push(found[1]);
+      return setItem.call(this, key, value);
+    };
+  });
+  return () => ide(page, () => window.__saves);
+}
+// Press on the number after `text`, and move the pointer to each distance of `steps`, in pixels.
+// `move` goes on from there.
+async function dragNumber(page, text, steps) {
+  await showSource(page);
+  const saves = await watchSaves(page);
+  const { x, y } = await ide(page, (before) => {
+    const editor = window.__ideEditor;
+    const at = editor.coordsAtPos(editor.state.doc.toString().indexOf(before) + before.length + 1);
+    return { x: at.left, y: (at.top + at.bottom) / 2 };
+  }, text);
+  const move = async (list) => { for (const dx of list) await page.mouse.move(x + dx, y); };
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await move(steps);
+  return { move, saves };
+}
+const range = (from, to, step) => Array.from({ length: (to - from) / step + 1 }, (_, i) => from + i * step);
 
 test("A to B, back to A, then C: both survive a reload with the same text and values",
   TIMEOUT, async (t) => {
@@ -171,29 +202,299 @@ test("random values, LOCK IN and a slider before it are separate versions", TIME
   assert.match(versions[3].label, /^random: /);
 });
 
-test("one request to the agent is one version", TIMEOUT, async (t) => {
+const WIDE = CUP.replace("bulge: ratio in 0..1", "bulge: ratio in 0..9").replace("0.6", "1.25");
+test("a drag on a number is one undo step, one version and one save", TIMEOUT, async (t) => {
   const page = await harness.newPage(t);
-  await openCup(page);
-  const call = (id, name, args) => ({ choices: [{ finish_reason: "tool_calls", message: { role: "assistant",
-    content: "", tool_calls: [{ id, type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] });
-  const answers = [call("1", "set_source", { source: HANDLE }), call("2", "set_params", { values: { bulge: 0.9 } }),
-    { choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Done." } }] }];
-  await page.route("**/fake-model/chat/completions", (route) => route.fulfill({ json: answers.shift() }));
+  await openCup(page, WIDE);
+  const TO = WIDE.replace("1.25", "1.45");
+  // 200 increments: 110 to the right, and 90 back. The model follows while the button is down.
+  const drag = await dragNumber(page, "in 0..9 = ", range(8, 880, 8));
+  await page.waitForFunction(() => window.__ideTest.getState().asset.params.bulge.default === 2.35);
+  await drag.move(range(-872, -160, 8).map((x) => -x));
+  await page.waitForTimeout(2500);
+  assert.equal(await source(page), TO);
+  assert.deepEqual([(await history(page)).versions.length, await drag.saves()], [1, []], "nothing counts before the release");
+  await page.mouse.up();
+  await waitCount(page, 2);
+  await page.waitForTimeout(2000);
+  assert.deepEqual([await labels(page), await drag.saves()], [["first version", "bulge 1.25 → 1.45"], ["1.45"]]);
+  await page.click(".cm-content");
+  await page.keyboard.press("Control+Z");
+  assert.equal(await source(page), WIDE, "one Ctrl+Z restores the first number");
+  await page.keyboard.press("Control+Shift+Z");
+  assert.equal(await source(page), TO);
+});
+
+test("Escape in a drag on a number, and a drag that ends where it began, change nothing", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page, WIDE);
+  await type(page, WIDE.replace("0.4,", "0.5,"));
+  await waitCount(page, 2);
+  const start = await source(page);
+  const bulge = (value) => page.waitForFunction((v) => window.__ideTest.getState().asset.params.bulge.default === v, value);
+  const drag = await dragNumber(page, "in 0..9 = ", range(8, 160, 8));
+  await bulge(1.45);
+  await page.keyboard.press("Escape");
+  assert.equal(await source(page), start);
+  await bulge(1.25);
+  await drag.move([200, 240]);
+  await page.mouse.up();
+  const back = await dragNumber(page, "in 0..9 = ", [...range(8, 160, 8), 80, 0]);
+  await page.mouse.up();
+  await page.waitForTimeout(2500);
+  assert.equal(await source(page), start);
+  assert.deepEqual([(await history(page)).versions.length, await back.saves()], [2, []]);
+  await page.click(".cm-content");
+  await page.keyboard.press("Control+Z");
+  assert.equal(await source(page), WIDE, "Ctrl+Z undoes the edit before the two drags");
+});
+
+// A model that gives `answers`, one for each call. An answer can be a function, which the test can hold.
+const call = (name, args) => ({ choices: [{ finish_reason: "tool_calls", message: { role: "assistant",
+  content: "", tool_calls: [{ id: `${name}${Math.random()}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] });
+const DONE = { choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Done." } }] };
+async function connectAgent(page, answers) {
+  await page.route("**/fake-model/chat/completions", async (route) => {
+    const answer = answers.shift();
+    await route.fulfill({ json: typeof answer === "function" ? await answer() : answer }).catch(() => {});
+  });
   await ide(page, () => localStorage.setItem("aitna-ide-agent", JSON.stringify({ connector: "openai",
     baseUrl: `${location.origin}/fake-model`, model: "m", remember: true, apiKey: "k" })));
   await page.reload({ waitUntil: "load" });
   await ready(page);
-  await ide(page, () => {
-    const input = document.querySelector("#chat-input");
-    input.value = "add a handle";
-    document.querySelector("#chat-send").click();
-  });
-  await waitCount(page, 2);
-  await page.waitForTimeout(2000);
-  const { versions } = await history(page);
+}
+const ask = (page, text) => ide(page, (request) => {
+  document.querySelector("#chat-input").value = request;
+  document.querySelector("#chat-send").click();
+}, text);
+const waitCheckpoints = (page, n) => page.waitForFunction((count) =>
+  [...window.__ideTest.history.handle().versions.values()].filter((v) => v.checkpoint).length === count, n, { timeout: 60_000 });
+const gate = () => { let open; const wait = new Promise((go) => { open = go; }); return { wait, open }; };
+const makers = async (page) => (await history(page)).versions.map((v) => [v.by, v.checkpoint, v.name]);
+// The items of the tree in the page: the text of a row, or the name of a card.
+const items = (page) => ide(page, () => [...document.querySelectorAll(".hist-card")]
+  .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top) || parseFloat(a.style.left) - parseFloat(b.style.left))
+  .map((card) => (card.classList.contains("is-row") ? `${card.classList.contains("is-open") ? "v" : ">"} ${card.textContent}`
+    : `${card.classList.contains("is-edit") ? "- " : ""}${card.querySelector(".hist-caption").textContent}`)));
+
+test("a request with three edits is one checkpoint with its small edits in a row", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page);
+  const answers = [call("set_source", { source: HANDLE }), call("set_source", { source: "cup = shape {" }),
+    call("set_params", { values: { bulge: 0.9 } }), DONE];
+  answers.splice(2, 0, call("set_source", { source: HANDLE.replace("sphere(0.2)", "sphere(0.3)") }));
+  await connectAgent(page, answers);
+  const request = "Add a handle that a big hand can hold, and make the body of the cup wider";
+  await ask(page, request);
+  await waitCheckpoints(page, 2);
+  const { versions, current } = await history(page);
   assert.equal(answers.length, 0);
-  assert.deepEqual([versions.length, versions[1].by, versions[1].params, versions[1].source],
-    [2, "agent", { bulge: 0.9 }, HANDLE]);
+  const name = "Add a handle that a big hand can hold, and make the body of…";
+  assert.deepEqual(versions.map((v) => [v.by, v.checkpoint, v.name, v.request]), [["human", true, "", ""],
+    ["agent", false, "", ""], ["agent", false, "", ""], ["agent", true, name, request]]);
+  assert.deepEqual([versions[3].params, current], [{ bulge: 0.9 }, versions[3].id]);
+  assert.equal(new Set(versions.slice(1).map((v) => v.turn)).size, 1);
+  await ide(page, () => window.__ideTest.setPaneView("history", true));
+  await page.waitForSelector(".hist-card.is-row");
+  assert.deepEqual(await items(page), ["first version", "> 2 small edits · agent", name]);
+  assert.equal(await page.textContent(".hist-request"), request);
+  assert.match(await page.textContent(".hist-strip"), /added a part: handle/, "the changes since the last checkpoint");
+});
+
+test("small edits, a request with an edit of the person in it, and small edits again", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page);
+  const middle = gate();
+  // The rewrite of the agent starts from the text with the edit of the person.
+  const finish = { op: "add_finish", args: { selector: "body", material: "material(base_colour: (1, 0, 0))" } };
+  await connectAgent(page, [call("set_source", { source: HANDLE }),
+    async () => { await middle.wait; return call("edit_source", finish); }, DONE]);
+  for (const [i, bulge] of [0.7, 0.8].entries()) {
+    await ide(page, (v) => window.__ideTest.setParamTest("bulge", v), bulge);
+    await waitCount(page, 2 + i);
+  }
+  await ask(page, "a red handle");
+  await waitCount(page, 4);
+  await type(page, HANDLE.replace("sphere(0.2)", "sphere(0.25)"));
+  middle.open();                                    // the pause of the typing did not end yet
+  await waitCheckpoints(page, 2);
+  await ide(page, () => window.__ideTest.setParamTest("size", 0.6));
+  await waitCount(page, 7);
+  await ide(page, () => window.__ideTest.setParamTest("size", 0.8));
+  await waitCount(page, 8);
+  assert.deepEqual(await makers(page), [["human", true, ""], ["human", false, ""], ["human", false, ""],
+    ["agent", false, ""], ["human", false, ""], ["agent", true, "a red handle"], ["human", false, ""], ["human", false, ""]]);
+  const { versions } = await history(page);
+  assert.match(versions[5].source, /sphere\(0\.25\)[\s\S]*finish body/, "both edits are in the text");
+  assert.ok(versions.every((v, i) => !i || v.parents[0] === versions[i - 1].id), "one line");
+
+  await ide(page, () => window.__ideTest.setPaneView("history", true));
+  await page.waitForSelector(".hist-card.is-row");
+  assert.deepEqual(await items(page), ["first version", "> 2 small edits · you", "> 1 · agent, 1 · you",
+    "a red handle", "> 1 small edit · you", "- size 0.6 → 0.8"]);
+  await page.click(".hist-card.is-row");
+  const open = ["first version", "v 2 small edits · you", "- bulge 0.6 → 0.7", "- bulge 0.7 → 0.8",
+    "> 1 · agent, 1 · you", "a red handle", "> 1 small edit · you", "- size 0.6 → 0.8"];
+  assert.deepEqual(await items(page), open);
+  await ide(page, () => window.__ideTest.setParamTest("size", 0.9));
+  await waitCount(page, 9);
+  assert.deepEqual(await items(page), [...open.slice(0, 6), "> 2 small edits · you", "- size 0.8 → 0.9"], "an open row stays open");
+
+  // Look at a small edit, name another one, and close the row.
+  await page.click(`.hist-card[data-id="${versions[1].id}"]`);
+  await page.waitForSelector("#look-bar:not([hidden])");
+  await page.click("#look-back-btn");
+  await page.click(`.hist-card[data-id="${versions[2].id}"]`);
+  await page.keyboard.press("n");
+  await page.keyboard.type("wide");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => /wide/.test(document.activeElement.textContent));
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#look-bar", { state: "hidden" });
+  await page.click(".hist-card.is-row.is-open");
+  await page.click(".hist-card.is-current");
+  assert.deepEqual((await items(page)).slice(0, 4), ["first version", "> 1 small edit · you", "wide", "> 1 · agent, 1 · you"]);
+});
+
+test("a request that stops makes a checkpoint, and one that changes nothing makes none", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page);
+  const stop = gate();
+  await connectAgent(page, [DONE, call("set_source", { source: HANDLE }), async () => { stop.open(); await new Promise(() => {}); }]);
+  await ask(page, "what is this?");
+  await page.waitForFunction(() => /Done\./.test(document.querySelector("#chat-log").textContent)
+    && !document.querySelector("#chat-send").disabled);
+  await ask(page, "add a handle");
+  await stop.wait;
+  await ide(page, () => document.querySelector("#chat-stop-btn").click());
+  await waitCheckpoints(page, 2);
+  assert.deepEqual(await makers(page), [["human", true, ""], ["agent", true, "add a handle"]]);
+});
+
+test("a person types while the program of the agent compiles: both are versions", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page);
+  await connectAgent(page, [call("set_source", { source: HANDLE }), DONE]);
+  await showSource(page);
+  // One key comes in the same moment as the edit of the agent, before the compiler answers.
+  await ide(page, () => {
+    const { recorder } = window.__ideTest.history;
+    const { ticket } = recorder;
+    recorder.ticket = () => {
+      const now = ticket();
+      if (now.act.by === "agent" && !window.__typed) {
+        window.__typed = true;
+        setTimeout(() => window.__ideEditor.dispatch({ changes: { from: 0, insert: "# mine\n" } }));
+      }
+      return now;
+    };
+  });
+  await ask(page, "add a handle");
+  await waitCount(page, 3);
+  await waitCheckpoints(page, 2);
+  const { versions } = await history(page);
+  assert.deepEqual(versions.map((v) => [v.by, v.name, v.source]), [["human", "", CUP],
+    ["agent", "add a handle", HANDLE], ["human", "", `# mine\n${HANDLE}`]]);
+});
+
+test("a branch from a small edit, Save checkpoint, and an outside agent", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await page.addInitScript(() => {
+    window.__tools = {};
+    navigator.modelContext = { registerTool: (tool) => { window.__tools[tool.name] = tool; } };
+  });
+  await page.reload({ waitUntil: "load" });
+  await openCup(page);
+  for (const [i, bulge] of [0.7, 0.8, 0.9].entries()) {
+    await ide(page, (v) => window.__ideTest.setParamTest("bulge", v), bulge);
+    await waitCount(page, 2 + i);
+  }
+  await ide(page, () => window.__ideTest.setPaneView("history", true));
+  await page.click(".hist-point");
+  await page.keyboard.type("the wide one");
+  await page.keyboard.press("Enter");
+  const middle = (await history(page)).versions[2].id;
+  await continueFrom(page, middle);
+  await ide(page, () => window.__ideTest.setParamTest("size", 0.9));
+  await waitCount(page, 5);
+  assert.deepEqual(await items(page), ["first version", "> 1 small edit · you", "- bulge 0.7 → 0.8", "the wide one", "- size 0.5 → 0.9"]);
+  const tool = (name, input) => ide(page, async ([n, i]) => JSON.parse((await window.__tools[n].execute(i)).content[0].text), [name, input]);
+  assert.equal((await tool("save_checkpoint", { name: "x" })).ok, false);
+  await tool("set_source", { source: HANDLE });
+  await tool("set_source", { source: LID });
+  assert.equal((await tool("save_checkpoint", { name: "a lid" })).ok, true);
+  await tool("set_params", { values: { bulge: 0.2 } });
+  await waitCheckpoints(page, 4);                    // 8 seconds without a call
+  assert.deepEqual((await makers(page)).slice(5), [["agent", false, ""], ["agent", true, "a lid"], ["agent", true, "bulge 0.8 → 0.2"]]);
+});
+
+test("Escape in a drag of a slider returns its first value, and makes no version", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page);
+  await page.click("#mode-variants");
+  const box = await page.locator('.variant-item[data-param="bulge"] input[type=range]').boundingBox();
+  const at = (part) => [box.x + 8 + (box.width - 16) * part, box.y + box.height / 2];
+  const bulge = async () => (await history(page)).params.bulge ?? 0.6;
+  await page.mouse.move(...at(0.6));
+  await page.mouse.down();
+  for (const part of [0.65, 0.7, 0.8]) await page.mouse.move(...at(part));
+  assert.ok(await bulge() > 0.7);
+  await page.keyboard.press("Escape");
+  await page.mouse.move(...at(0.9));
+  await page.mouse.up();
+  assert.ok(Math.abs(await bulge() - 0.6) < 0.01, `${await bulge()}`);
+  await page.waitForTimeout(2000);
+  const n = (await history(page)).versions.length;
+  // One drag with many steps, and a pause in the middle, is one version.
+  await page.mouse.move(...at(0.6));
+  await page.mouse.down();
+  for (let i = 0; i < 40; i++) await page.mouse.move(...at(0.6 + i / 200));
+  await page.waitForTimeout(1500);
+  for (let i = 40; i < 60; i++) await page.mouse.move(...at(0.6 + i / 200));
+  await page.waitForTimeout(1500);
+  assert.equal((await history(page)).versions.length, n);
+  await page.mouse.up();
+  await waitCount(page, n + 1);
+  assert.equal(n, 1, "Escape made no version");
+});
+
+test("a drag of the gizmo is one undo step, one version and one save, and Escape stops it", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page);
+  await page.waitForFunction(() => window.__ideTest.getMeshParts().length > 0, null, { timeout: 60_000 });
+  await showSource(page);
+  await ide(page, () => { window.__ideTest.selectPart("body"); document.activeElement.blur(); });
+  await page.keyboard.press("w");
+  await page.waitForTimeout(500);
+  // The one part is in the middle of the picture, and so is the handle that moves it freely.
+  const box = await page.locator("#view-pane canvas").first().boundingBox();
+  const middle = [box.x + box.width / 2, box.y + box.height / 2];
+  const saves = await watchSaves(page);
+  const drag = async (to) => {
+    await page.mouse.move(...middle);
+    await page.mouse.down();
+    for (const dx of to) await page.mouse.move(middle[0] + dx, middle[1]);
+  };
+  await drag([10, 30, 60]);
+  await page.keyboard.press("Escape");
+  await page.mouse.move(middle[0] + 90, middle[1]);
+  await page.mouse.up();
+  await page.waitForTimeout(1000);
+  assert.equal(await source(page), CUP, "Escape");
+  await drag([10, 30, 60, 30, 0]);
+  await page.mouse.up();
+  await page.waitForTimeout(1500);
+  assert.deepEqual([await source(page), (await history(page)).versions.length, await saves()], [CUP, 1, []]);
+  await drag([10, 30, 60, 80]);
+  await page.waitForTimeout(1000);
+  await page.mouse.up();
+  await waitCount(page, 2);
+  await page.waitForTimeout(1500);
+  assert.match(await source(page), /part body = cube.*move/);
+  assert.deepEqual([(await history(page)).versions.length, (await saves()).length], [2, 1]);
+  await page.focus(".cm-content");
+  await page.keyboard.press("Control+Z");
+  assert.equal(await source(page), CUP);
 });
 
 test("two tabs work on one design and keep both lines", TIMEOUT, async (t) => {

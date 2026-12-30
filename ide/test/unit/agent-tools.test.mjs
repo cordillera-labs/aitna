@@ -264,3 +264,13 @@ test("WebMCP registers the SAME schema when the browser exposes it", async () =>
   assert.equal(answer.isError, false);
   assert.equal(JSON.parse(answer.content[0].text).ok, true);
 });
+
+test("only an outside agent gets the tool that names a checkpoint", async () => {
+  let provided = null;
+  const names = [];
+  registerWebMcp({ ...fakeHost(), saveCheckpoint: async (name) => { names.push(name); return { ok: true }; } },
+    { modelContext: { provideContext: (arg) => { provided = arg; } } });
+  assert.ok(!TOOL_NAMES.includes("save_checkpoint"));
+  await provided.tools.find((t) => t.name === "save_checkpoint").execute({ name: "a lid" });
+  assert.deepEqual(names, ["a lid"]);
+});

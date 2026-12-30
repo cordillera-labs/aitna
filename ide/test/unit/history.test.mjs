@@ -6,12 +6,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { labelFor, lineDiff } from "../../src/history/changes.js";
+import { labelFor, lineDiff, shortText } from "../../src/history/changes.js";
 import { readHistory } from "../../src/history/file.js";
 import { createHistory } from "../../src/history/history.js";
 import { createRecorder } from "../../src/history/recorder.js";
 import { memoryStore, StoreError } from "../../src/history/store.js";
-import { layoutTree, lineTo, neighbour, tipsOf } from "../../src/history/tree.js";
+import { layoutTree, lineTo, neighbour, rowText, tipsOf } from "../../src/history/tree.js";
 
 const raw = (name) => readFileSync(new URL(`../fixtures/history/${name}`, import.meta.url), "utf8");
 const cases = (name) => JSON.parse(raw(name)).cases;
@@ -28,13 +28,26 @@ for (const { name, before, after, kind, label } of cases("changes.json"))
 for (const { name, versions, options, items } of cases("tree.json"))
   test(`tree: ${name}`, () => assert.deepEqual(layoutTree(versions, options).items, items));
 
-for (const { name, events, versions } of cases("recorder.json")) {
+test("the text of a row", () => {
+  for (const { by, text } of JSON.parse(raw("tree.json")).rows) assert.equal(rowText(by.map((who) => ({ by: who }))), text);
+});
+
+test("the name of a checkpoint is the start of the request, cut at a word", () => {
+  assert.equal(shortText("add  a\nhandle"), "add a handle");
+  const long = shortText("Make the bowl of the cup much rounder, and then add a handle that a big hand can hold");
+  assert.equal(long, "Make the bowl of the cup much rounder, and then add a…");
+  assert.equal(shortText("x".repeat(90)).length, 60);
+});
+
+for (const { name, events, versions, checkpoints = [] } of cases("recorder.json")) {
   test(`recorder: ${name}`, () => {
     let now = 0;
     const timers = new Set();
-    const made = [];
+    const made = [], points = [];
+    let ticket = null;
     const recorder = createRecorder({
-      commit: async (value, { kind, by }) => { made.push([value, kind, by]); },
+      commit: (value, { kind, by, turn }) => { made.push([value, kind, by, ...(turn ? [turn] : [])]); return value; },
+      checkpoint: (states, { turn }) => points.push([turn, ...states]),
       later: (fn, ms) => { const timer = { at: now + ms, fn }; timers.add(timer); return timer; },
       cancel: (timer) => timers.delete(timer),
     });
@@ -42,13 +55,16 @@ for (const { name, events, versions } of cases("recorder.json")) {
       if (event.do === "wait") {
         now += event.ms;
         for (const timer of [...timers]) if (timer.at <= now) { timers.delete(timer); timer.fn(); }
-      } else if (event.do === "touch") recorder.touch(event.kind, event.key);
-      else if (event.do === "compiled") recorder.compiled(recorder.ticket(), event.state);
+      } else if (event.do === "touch") recorder.touch(event.kind, event.key, event.by);
+      else if (event.do === "ticket") ticket = recorder.ticket();
+      else if (event.do === "ask") recorder.ask({ turn: event.turn }, { idle: event.idle });
+      else if (event.do === "compiled") recorder.compiled(event.late ? ticket : recorder.ticket(), event.state);
       else if (event.do === "hold") recorder.hold(event.on);
-      else if (event.do === "begin") recorder.begin(event.kind, { idle: event.idle });
+      else if (event.do === "begin") recorder.begin(event.kind);
       else recorder[event.do]();
     }
     assert.deepEqual(made, versions);
+    assert.deepEqual(points, checkpoints);
   });
 }
 
@@ -99,6 +115,31 @@ test("a version under a given parent leaves the current one alone", async () => 
   assert.deepEqual([c.parents, c.by, handle.current], [[a.id], "agent", b.id]);
 });
 
+test("the hand-back of a request makes one named checkpoint, and it stays after a new start", async () => {
+  const store = memoryStore();
+  const history = createHistory(store);
+  const handle = await history.open("cup.aitna");
+  const act = { kind: "agent", by: "agent", turn: "r1" };
+  const first = await history.record(handle, state(SOURCE));
+  const a = await history.record(handle, state(SOURCE, { bulge: 0.7 }), act);
+  const b = await history.record(handle, state(SOURCE.replace("ball", "cube"), { bulge: 0.9 }), act);
+  const request = "Make the cup rounder than it is, and use a cube for the body, please";
+  await history.handBack(handle, [a.id, b.id], { request });
+  const c = await history.record(handle, state(SOURCE, { bulge: 0.1 }), act);
+  await history.handBack(handle, [c.id]);                       // an outside agent gives no text
+  const d = await history.record(handle, state(SOURCE, { bulge: 0.2 }), act);
+  await history.mark(handle, d.id, { name: "mine" });
+  await history.handBack(handle, [d.id], { request });
+
+  const again = await createHistory(store).open("cup.aitna");
+  const show = (v) => [v.checkpoint, v.name, v.request, v.turn];
+  assert.deepEqual([first, a, b, c, d].map((v) => show(again.versions.get(v.id))), [
+    [true, "", "", undefined], [false, "", "", "r1"],
+    [true, "Make the cup rounder than it is, and use a cube for the…", request, "r1"],
+    [true, again.versions.get(c.id).label, "", "r1"], [true, "mine", request, "r1"]]);
+  assert.equal(again.versions.size, 5);
+});
+
 test("two tabs that start one design make one tree", async () => {
   const store = memoryStore();
   const [one, two] = [createHistory(store), createHistory(store)];
@@ -145,7 +186,7 @@ test("a history file goes in and comes out with its unknown fields", async () =>
   const was = JSON.parse(raw("file-v1.aitna-history"));
   assert.deepEqual(out.studio, was.studio);
   assert.equal(out.versions[1].score, 7);
-  const whole = (f) => f.versions.map((v) => ({ star: false, name: "", archived: false, ...v, source: f.texts[v.source] }));
+  const whole = (f) => f.versions.map((v) => ({ star: false, name: "", archived: false, checkpoint: false, request: "", ...v, source: f.texts[v.source] }));
   assert.deepEqual(whole(out), whole(was));
   assert.deepEqual([out.format, out.version, out.name, out.current], ["aitna-history", 1, "cup.aitna", "v3"]);
 });
@@ -190,7 +231,7 @@ test("300 versions: a new one and the tree stay fast", async () => {
   }
   const start = performance.now();
   await history.record(handle, state(`${big}# last`));
-  const layout = layoutTree(handle.versions.values(), { fold: true });
+  const layout = layoutTree(handle.versions.values());
   assert.ok(performance.now() - start < 100, `${performance.now() - start} ms`);
   assert.ok(neighbour(layout, layout.items[0].id, "ArrowDown"));
   const places = new Set(layout.items.map((i) => `${i.row}/${i.column}`));
