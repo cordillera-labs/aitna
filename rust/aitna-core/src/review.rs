@@ -4130,7 +4130,7 @@ mod tests {
             m.vert(p);
         }
         m.tris.push([0, 1, 2]);
-        let got = islands_of(&m, 0);
+        let got = islands_of(&solid_of(&m));
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].verts.len(), 3);
     }
