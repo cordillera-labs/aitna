@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use super::three::{boxes_of, shaders_of, shown_slots, ShaderSlot};
 use super::{gltf_material, MetricSets, PartOut, TexBank};
 
-/// The version of the wire form. `ide/src/slider-link.mjs` refuses another one.
+/// The version of the wire form. `ide/shared/slider-link.mjs` refuses another one.
 const VERSION: u32 = 1;
 
 /// A material as the viewport holds it: the record, and the shader.

@@ -12,7 +12,7 @@
 //!
 //! `inside` of a part says what fills it, for the cut face of the x-ray view: a list of
 //! `{ start, count, material }`, where a run of the index buffer has one filling. It has no
-//! entry when no finish fills the part. `ide/src/three-target.js` is its one reader. Before
+//! entry when no finish fills the part. `ide/shared/three-target.js` is its one reader. Before
 //! 2026-12-30 it was one name or `null`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -24,7 +24,7 @@ use aitna_core::texbake::{self, TexNode, TexRes};
 use super::pack::{is_textured, pack_part, triangles_by_slot, PackSpec, PackedPart};
 use super::*;
 
-/// The version of the manifest. `ide/src/three-target.js` refuses another one.
+/// The version of the manifest. `ide/shared/three-target.js` refuses another one.
 const VERSION: u32 = 3;
 
 /// The most UV sets of one part: `uv` to `uv3` of a Three.js material.

@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as THREE from "three";
-import { InstantSliders } from "../../src/instant.js";
-import { followed, program, SliderLink } from "../../src/slider-link.mjs";
-import { DirectScene } from "../../src/three-target.js";
+import { InstantSliders } from "../../shared/instant.js";
+import { followed, program, SliderLink } from "../../shared/slider-link.mjs";
+import { DirectScene } from "../../shared/three-target.js";
 
 const link = (over = {}) => ({
   version: 1, sliders: ["p"], channels: ["t"], baked: [], joints: ["m::j"],
