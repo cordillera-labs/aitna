@@ -6578,6 +6578,33 @@ def test_material_name():
        f"got {getattr(plain, 'name', None)!r}")
 
 
+def test_inside_of_a_finish_list():
+    # `finish [a, b, c] with: m inside: f` is one line for each entry: the entry takes its own
+    # look and its own filling, and each list starts again on its own count.
+    head = ("t = shape {\n  let red = material(base_colour: (0.8, 0.1, 0.1))\n"
+            "  let blue = material(base_colour: (0.1, 0.1, 0.8))\n  let steel = material(density: 7850)\n"
+            "  let pine = material(density: 510)\n  let skin = material(metallic: 1, inside: pine)\n"
+            "  part a = cube(1)\n  part b = cube(1) |> move((2, 0, 0))\n  part c = cube(1) |> move((4, 0, 0))\n"
+            "  part feet = linear(count: 2, offset: (2, 0, 0)) of { cube(1) } |> move((0, 3, 0))\n")
+
+    def finishes(lines):
+        return E.eval_materials(_shape(head + lines + "\n}"), {}, program=parse(head + lines + "\n}"))
+    for label, one, each in [
+        ("one filling", "finish [a, b, c] with: red inside: pine",
+         ["a with: red inside: pine", "b with: red inside: pine", "c with: red inside: pine"]),
+        ("a list of fillings", "finish [a, b, c] with: red inside: [steel, pine]",
+         ["a with: red inside: steel", "b with: red inside: pine", "c with: red inside: steel"]),
+        ("two lists", "finish [a, b, c] with: [red, blue] inside: [steel, pine, pine]",
+         ["a with: red inside: steel", "b with: blue inside: pine", "c with: red inside: pine"]),
+        ("an array is one entry", "finish [a, feet] with: red inside: [steel, pine]",
+         ["a with: red inside: steel", "feet with: red inside: pine"]),
+        ("the inside of a material", "finish [a, b, (faces(c))] with: [skin, steel]",
+         ["a with: skin", "b with: steel", "(faces(c)) with: skin"]),
+    ]:
+        got, want = finishes(one), finishes("\n".join(f"finish {x}" for x in each))
+        ok(f"finish list: {label} is one line for each entry", got == want, f"{got}\n{want}")
+
+
 def test_hash_rand():
     # deterministic pseudo-random scalar fns — pure (same args → same value), uniform
     # [0,1), decorrelated streams. The foundation for seeded scatter/variation; `seed`

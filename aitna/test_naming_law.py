@@ -196,7 +196,8 @@ STMT_SLOTS = {
     A.AnimateStmt: ("domain", "period", "rate", "ease"),
     A.JointStmt: ("of", "on", "to", "by", "dof_domain", "dof_default", "dof_expr"),
     A.AttachStmt: ("shape", "to", "by", "at", "roll"),
-    A.FinishStmt: ("target", "material"),
+    A.FinishStmt: ("target", "material", "inside"),
+    A.BreakStmt: ("target", "fracture"),
     A.ReliefStmt: ("target", "depth", "material"),
     A.EmitStmt: (), A.ImportStmt: (),
 }
@@ -329,6 +330,12 @@ class Program:
     # -- the walk
     def _stmt(self, s, frames, shape):
         if isinstance(s, A.FnStmt):
+            own = {p[0] for p in s.params}
+            sites, uses = len(self.sites), len(self.uses)
+            for e in s.defaults.values():       # a new `let` goes above the `fn`, so its
+                self._expr(e, ("fn:default",), frames, shape)       # text reads no param
+            self.sites[sites:] = [x for x in self.sites[sites:] if not names_in(x.node) & own]
+            del self.uses[uses:]
             return self._body(s.body, {p[0] for p in s.params}, ("fn:body",), frames, shape)
         if isinstance(s, A.LetStmt):
             self.lets.append((s, self.parser.spans.get(id(s)), frames, shape))
@@ -706,6 +713,10 @@ SYNTAX = [
         lambda s: s.slot == "faces from",
         *pair(PAINT + "  let c = cube(0.5)\n  part b = cube(1) ∖ (c |> move((0, 0, 0.5)))\n",
               "c(normal: (0, 0, 1))", "  finish (faces from %s) with:red")),
+    Row("break-cracks", "the cracks of a `break` are written there: a `fracture(…)` with no solid is "
+        "no value", BOTH,
+        lambda s: s.root == "break:fracture" and len(s.path) == 1,
+        *pair("  part b = cube(1)\n", "fracture(count: 5)", "  break b with:%s"), "E-ARG"),
     Row("option-name", "the text of an option of a pick is its NAME (opsem §4.2)", BOTH,
         lambda s: s.root in ("param:domain", "param:default") and thing(s.node),
         *pair("  let ball = sphere(0.1)\n", "cube(0.1)",
@@ -724,6 +735,7 @@ PORTED = LEG.replace("  anchor", "  anchor top = planar(normal: (0, 0, 1)) on p\
                      "  anchor fr = frame(origin: (0, 0, 0.1), normal: (0, 1, 0))\n  anchor")
 CUT = "plane(normal: (0, 0, 1), at: (0, 0, %s))"
 CUTTER = "  let v = halfspace(normal: (1, 0, 0), at: (0.1, 0, 0))\n"
+DYE = "  fn dye(c: Vec3 = (1, 0, 0), m: ratio = 0.5): Material = material(base_colour: c, metallic: m)\n"
 MARK = PAINT + BOX + "  surface m = disc(0.1) on top @ (0.3, 0.3)\n"
 ON_CUT = "  part p = grid(rows: 1, cols: 1) on f of { cube(0.1) }"
 TWO = "  part p = map(count: 2) of { i: index -> %s }"
@@ -870,6 +882,12 @@ HOLDS = {
                   "  anchor a = %s"),
     "AF-46": pair(PAINT + BOX, "(planar(normal: (0, 0, 1)) on b)", "  finish %s with:red"),
     "AF-46, a part": pair(PAINT + BOX, "b", "  finish %s with:red"),
+    "AF-415, a fn by its name": pair(DYE + BOX, "dye", "  finish b with: %s"),
+    "AF-415, a fn with some arguments": pair(DYE + BOX, "dye(m: 0.2)", "  finish b with: %s"),
+    "AF-415, a default": (
+        shape("  fn slab(w: distance = 0.2, h: distance = 2 * w): Solid = cube((w, w, h))\n  part p = slab"),
+        shape("  let v = 0.2\n  fn slab(w: distance = v, h: distance = 2 * w): Solid = cube((w, w, h))\n"
+              "  let one = slab\n  part p = one")),
     "AF-46, a part of an instance": pair(PAINT + "  part a = leg()\n", "a.p",
                                          "  finish %s with:red", LEG),
     "AF-46, the host": pair(PAINT + BOX, "(b |> move((0, 0, 0)))",

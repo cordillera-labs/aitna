@@ -259,7 +259,7 @@ not a raw parse error.
 1. The structural **statement keywords** and block delimiters:
 
 ```
-shape  part  let  fn  param  anchor  surface  joint  attach  finish
+shape  part  let  fn  param  anchor  surface  joint  attach  finish  break
 animate  emboss  engrave  emit  import  where  result
 ```
 
@@ -469,7 +469,7 @@ shape_stmt     ::= param_stmt | where_stmt | animate_stmt
                  | let_def   | fn_def
                  | part_stmt | anchor_stmt | surface_stmt
                  | joint_stmt | attach_stmt
-                 | finish_stmt | relief_stmt | emit_stmt
+                 | finish_stmt | break_stmt | relief_stmt | emit_stmt
 ```
 
 ### 3.1 Declarations
@@ -489,7 +489,7 @@ domain         ::= range
 let_def        ::= 'let' (labeled_name sort_ann | binding_name) '=' expr
 fn_def         ::= 'fn' IDENT '(' fn_params? ')' (':' sort_ann)? '=' fn_body
 fn_params      ::= fn_param (',' fn_param)*
-fn_param       ::= labeled_name sort_ann | binding_name
+fn_param       ::= (labeled_name sort_ann | binding_name) ('=' expr)?
 fn_body        ::= '{' block_body '}' | expr
 
 part_stmt      ::= 'part'    IDENT '=' expr
@@ -504,6 +504,9 @@ where_stmt     ::= 'where' expr
 
 Alternative priority: in `fn_body`, a `{` **always** begins a block body —
 a fn that returns a closure value parenthesizes it (`fn f() = ({ … })`).
+
+The `expr` of a `fn_param` is the default value of the param. It ends at the `,` or the `)` of the
+list. Meaning: operational semantics §4.3.
 
 A **pick** is a `param_stmt` whose `kind_name` is `Material`, `Vec3`, `Solid` or `Shape` (no
 new syntax: `kind_name` admits a SORT and the choice set admits expressions). The checker, not
@@ -626,7 +629,9 @@ animates it; `travel`'s independent DOF defaults to `ratio in 0..1`.
 
 ```
 finish_stmt    ::= 'finish' operand finish_clause*         (* with: required *)
-finish_clause  ::= 'with:' operand | 'uv:' IDENT
+finish_clause  ::= 'with:' operand | 'inside:' operand | 'uv:' IDENT
+
+break_stmt     ::= 'break' operand 'with:' operand         (* a part, a list of parts, or `all`; then `fracture(…)` *)
 
 relief_stmt    ::= ('emboss' | 'engrave') operand relief_clause*  (* depth: required *)
 relief_clause  ::= 'depth:' operand | 'with:' operand

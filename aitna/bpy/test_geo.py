@@ -1103,7 +1103,7 @@ def test_weld_operand_unions():
     # A `weld` that is the operand of a boolean folds its items with `∪`. The
     # concatenation `_join` builds overlaps itself at every seam of a stack, and the
     # EXACT solver collapsed it: the stack below came back as two slabs with a doubled
-    # -Z face in z = 0.28 (RESEARCH, "weld-operand"). Plain `weld` stays a join.
+    # -Z face in z = 0.28 (RESEARCH, "weld-operand"). A `weld` alone is the same union.
     from aitna.parser_postfreeze import parse as _parse
     STACK = ("t = shape {\n  let slab: Solid = box((-1.5, -1.5, 0), (1.5, 1.5, 0.22))\n"
              "  let stack: Solid = weld(linear(count: 4, offset: (0, 0, 0.22)) of { slab })"
@@ -1123,18 +1123,38 @@ def test_weld_operand_unions():
         seams = [p for p in u.data.polygons
                  if abs(p.normal.z) > 0.99 and 0.07 < p.center.z < 0.93
                  and abs(p.center.y) < 1.0]
-        # a plain weld is a concatenation: the three seams keep their doubled faces
+        # a weld alone is a union too: the three seams have no faces
         j_seams = [p for p in j.data.polygons
                    if abs(p.normal.z) > 0.99 and 0.07 < p.center.z < 0.93
                    and abs(p.center.y) < 1.0]
-        if abs(top - 0.94) < 1e-4 and not seams and len(j_seams) == 6:
-            PASS.append("weld operand: a union folds the stack (no seam faces); "
-                        "a bare weld stays a join")
+        if abs(top - 0.94) < 1e-4 and not seams and not j_seams:
+            PASS.append("weld: the stack has no seam faces, as an operand and alone")
         else:
             FAIL.append(f"weld operand: top={top} union_seam_faces={len(seams)} "
-                        f"join_seam_faces={len(j_seams)} (want 0.94, 0, 6)")
+                        f"alone_seam_faces={len(j_seams)} (want 0.94, 0, 0)")
     except Exception as exc:
         FAIL.append(f"weld operand: raised {type(exc).__name__}: {exc}")
+
+
+def test_a_turned_weld_has_no_triangle_outside_its_faces():
+    # The flat tops of the blades of `desk_fan` are in one plane. In a turned frame the EXACT
+    # solver cut them into pieces, and one triangle folded over the edge of its face (RESEARCH,
+    # "Blender can put a triangle outside its face").
+    from aitna.parser_postfreeze import parse as _parse
+    src = open(os.path.join(SKILL, "aitna/eval/programs/desk_fan.aitna")).read()
+    try:
+        Rnd.clear_scene()
+        obj = next(o for o in Rnd.build(_parse(src), {})[0] if o.name.endswith("blades"))
+        me = obj.data
+        me.calc_loop_triangles()
+        area = sum(t.area for t in me.loop_triangles)
+        want = sum(p.area for p in me.polygons)
+        if abs(area - want) < 1e-6 * want:
+            PASS.append("weld: the triangles of a turned weld cover its faces")
+        else:
+            FAIL.append(f"turned weld: triangles {area:.6g} m², faces {want:.6g} m²")
+    except Exception as exc:
+        FAIL.append(f"turned weld: raised {type(exc).__name__}: {exc}")
 
 
 # --- sweep: a non-angle animated channel must honour its declared domain
@@ -1801,6 +1821,28 @@ def test_mechanism_tier():
           CLASH_LADDER, "animation", absent=("W-CLASH",))
     check("mechanism ladder: the DOMAIN reaches the post — mechanism tier fires",
           CLASH_LADDER, "mechanism", present=("W-CLASH",))
+
+
+# --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
+NAME_MIX = """t = shape {{
+  param {param}: angle in 0..tau = 0
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  part tip = cube(0.02) |> rotz({param}) |> move((0, 0, 0.9))
+  joint sweep = hinge arm to:(axis(segment(({x}, 0, 0.3), ({x}, 0, 1)))) -> b: angle in 0..pi rest: 0
+  animate b loop period: 2
+}}"""
+
+
+def test_param_with_the_name_of_a_dof():
+    check("a param with the name of a DOF does not move the joint",
+          NAME_MIX.format(param="b", x=0), "animation", absent=("W-CLASH",))
+    check("with no such param, the line moves the joint",
+          NAME_MIX.format(param="c", x=0), "animation", present=("W-CLASH",))
+    check("a still hinge is no subject of the standard tier",
+          NAME_MIX.format(param="b", x=3), "standard", absent=("W-SEAT",))
+    check("a hinge that its DOF name animates is one",
+          NAME_MIX.format(param="c", x=3), "standard", present=("W-SEAT",))
 
 
 # --- W-SEAT reads the part and its pivot in ONE frame. The forearm turns about a
@@ -6906,6 +6948,12 @@ def test_edge_selectors():
              (f"holed |> bevel({rim('holed')}, radius: 0.057)", 0.057 ** 2 / 2 * 0.68),
              ("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: 0.05)",
               4 * 0.05 ** 2 / 2 * 0.4 - 4 * 0.05 ** 3 / 3)]
+    # AF-393: the round rim of the bore is one edge, so no filter of a direction takes a piece
+    # of it. It takes the four edges of the block, and the cut has the width of the text.
+    rows += [(f"holed |> bevel(edges(holed, direction: {d}), radius: 0.02)", 4 * 0.0002 * size)
+             for d, size in (("(1, 0, 0)", 0.68), ("(0, 1, 0)", 0.4), ("(0, 0, 1)", 0.7))]
+    rows += [("holed |> bevel(edges(holed, normal: (1, 0, 0)), radius: 0.02)",
+              2 * 0.0002 * (0.4 + 0.7) - 4 * 0.02 ** 3 / 3)]
     for part, removed in rows:
         got = volume(part.split(" |> bevel")[0]) - volume(part)
         (PASS if abs(got - removed) < 2e-6 else FAIL).append(
@@ -6927,6 +6975,33 @@ def test_edge_selectors():
                        cut)
         (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
             f"{cut}: the review says that {fits} fits: {got}")
+    # W-CUT-WIDE on a face with one outline (AF-312): the corner of a low bar is 0.0009 from the
+    # end of a facet of the hub. The two repairs of the message are silent.
+    each = ("(cyl(0.1, 0.2) |> round(0.01)) ∪ "
+            "(cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))")
+    for h, cut, fold in ((0.12, "round(0.01)", True), (0.12, "round(0.00091)", True),
+                         (0.12, "round(0.00089)", False), (0.2, "round(0.01)", False),
+                         (None, "move((0, 0, 0))", False)):
+        got = advisory("W-CUT-WIDE", each if h is None else
+                       f"cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))", cut)
+        (PASS if len(got) == fold and all(
+            "corner at (0.0968, " in m and "room for 0.000899" in m for m in got) else FAIL).append(
+            f"a bar {h} high, {cut}: the review says {got}")
+    # W-CUT-NARROW: the width that is built, and where the limit is (AF-393)
+    slab, kernel = "cube((1, 1, 0.06))", "The kernel causes"
+    edge = "the edge at (-0.5, -0.5, 0) is only 0.06000 long"
+    handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))"
+    notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))"
+    for s, cut, built, facet in ((slab, "bevel(0.05)", "0.03000", False),
+                                 (slab, "bevel(0.0305)", None, False),
+                                 ("cyl(0.1, 1)", "round(0.15)", "0.09978", False),
+                                 (handle, "bevel(0.01)", "0.000899", True),
+                                 (notch, "bevel(0.01)", "0.003082", True)):
+        got = advisory("W-CUT-NARROW", s, cut)
+        (PASS if len(got) == (built is not None)
+         and all(built in m and facet == (kernel in m) and (s == slab) == (edge in m)
+                 for m in got) else FAIL).append(
+            f"{s} {cut}: the review says that it is built {built}: {got}")
     # W-CUT-MISS: two cuts in a chain whose edges meet, and two whose edges do not (AF-219)
     for b, c, want in (("(1, 0, 0)", "(0, -1, 0)", True), ("(0, 0, -1)", "(0, 1, 0)", False)):
         got = advisory("W-CUT-MISS", "cube(1)",
@@ -7156,6 +7231,7 @@ def main():
     test_detach()
     test_mechanism_tier()
     test_seat_zero_dof()
+    test_param_with_the_name_of_a_dof()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()
@@ -7165,6 +7241,7 @@ def main():
     test_smoothmin_bulges()
     test_weld_coplanarity()
     test_weld_operand_unions()
+    test_a_turned_weld_has_no_triangle_outside_its_faces()
     test_sweep_respects_distance_domain()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["W-ZFIGHT"])

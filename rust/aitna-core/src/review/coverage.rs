@@ -19,12 +19,13 @@
 //! so its silence is an answer. This keeps the field empty on a complete
 //! review, and an empty field is the claim a consumer reads.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use crate::anim::{Bucket, Channel};
 use crate::ast::Stmt;
 use crate::compile::Params;
-use crate::ir::AssetIR;
+use crate::ir::{AssetIR, JointNode};
 
 use super::Tier;
 
@@ -130,29 +131,25 @@ impl Motion<'_> {
     }
 }
 
-/// The joint that a channel name selects directly: the joint of that name, else
-/// the joint whose DOF has that name (`animate a` on `joint sweep = hinge … ->
-/// a`). A name that DRIVES a coupled joint is a driver and not a DOF, also when
-/// a joint of an instanced sub-shape has a DOF of the same name.
-pub(super) fn direct_joint<'a>(ir: &'a AssetIR, channel: &str) -> Option<&'a str> {
-    if let Some(j) = ir.joints.iter().find(|j| j.id == channel) {
-        return Some(&j.id);
-    }
-    if ir.drivers.contains_key(channel) {
-        return None;
-    }
-    ir.joints
-        .iter()
-        .rev()
-        .find(|j| j.dof.as_deref() == Some(channel))
-        .map(|j| j.id.as_str())
+/// The joints that an `animate` line of the entry shape names: by the name of the joint, or
+/// by the name of its DOF when no param and no joint has that name
+/// (`anim::animated_joint`; a joint of an instance has no DOF name here).
+pub(super) fn named_joints(ir: &AssetIR) -> HashSet<&str> {
+    let lines: HashSet<&str> = ir.channels.iter().map(|c| c.name.as_str()).collect();
+    let taken = |n: &str| ir.params.get(n).is_some() || ir.joints.iter().any(|j| j.id == n);
+    let by_dof = |j: &JointNode| {
+        !j.id.contains("::")
+            && j.dof.as_deref().is_some_and(|d| lines.contains(d) && !taken(d))
+    };
+    let named = |j: &&JointNode| lines.contains(j.id.as_str()) || by_dof(j);
+    ir.joints.iter().filter(named).map(|j| j.id.as_str()).collect()
 }
 
 /// The channels that rebuild the GEOMETRY: `W-DETACH`'s subject.
-pub(super) fn geometry_channels<'a>(ir: &AssetIR, channels: &'a [Channel]) -> Vec<&'a Channel> {
+pub(super) fn geometry_channels(channels: &[Channel]) -> Vec<&Channel> {
     channels
         .iter()
-        .filter(|c| c.bucket == Bucket::Geom && direct_joint(ir, &c.name).is_none())
+        .filter(|c| c.bucket == Bucket::Geom)
         .collect()
 }
 
