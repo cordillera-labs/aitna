@@ -87,6 +87,7 @@ jobs:
             echo "::group::gen_$g"; python3 -m grammar_freeze.gen_$g || red=1; echo "::endgroup::"
           done
           python3 grammar_freeze/gen_signatures.py --check || red=1
+          python3 -m grammar_freeze.canon_completeness || red=1
           git status --porcelain; test -z "$(git status --porcelain)" || red=1
           exit "${red:-0}"
       - name: The Python gate

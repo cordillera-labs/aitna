@@ -48,7 +48,8 @@ IGNORED = 'eval-ignored'       # dropped by canon AND ignored by the evaluator
 DISPOSITION = {
     # ---- expressions: all structural, all in canon ----
     ('Num', 'val'):          (CANON, 'the numeric value'),
-    ('Num', 'ratio'):        (IGNORED, '`%` is baked into val at parse; evaluator uses the number, ratio flag read only in tests'),
+    ('Num', 'text'):         (CANON, 'the exact value layer reads the digits that the author wrote'),
+    ('Num', 'ratio'):        (IGNORED, 'the `%` is in val, and in the text; the flag alone changes no number'),
     ('Name', 'id'):          (CANON, 'identifier'),
     ('Str', 'val'):          (CANON, 'string literal (texture path)'),
     ('VecLit', 'items'):     (CANON, 'tuple components'),
@@ -127,6 +128,9 @@ DISPOSITION = {
     ('FinishStmt', 'target'):(CANON, 'finish region'),
     ('FinishStmt', 'material'):(CANON, 'material'),
     ('FinishStmt', 'uv'):    (CANON, 'uv projection hint'),
+    ('FinishStmt', 'inside'):(CANON, 'the material that fills the part'),
+    ('BreakStmt', 'target'):(CANON, 'the parts that break'),
+    ('BreakStmt', 'fracture'):(CANON, 'the cracks'),
     ('ReliefStmt', 'kind'):  (CANON, 'emboss/engrave'),
     ('ReliefStmt', 'target'):(CANON, 'charted mark'),
     ('ReliefStmt', 'depth'): (CANON, 'relief depth'),
@@ -197,6 +201,9 @@ def _cases():
                      dof_kind='angle', dof_domain=None, dof_default=None),
          A.JointStmt(name='j', jkind='hinge', of=N('p'), dof_name='a',
                      dof_kind='ratio', dof_domain=None, dof_default=None)),
+        # two literals with one f64 are two exact values
+        ('Num.text', CANON,
+         A.Num(val=0.1, text='0.1'), A.Num(val=0.1, text='0.10000000000000000001')),
         # a plain canon field, proving the harness detects a real change
         ('Name.id', CANON, A.Name(id='a'), A.Name(id='b')),
     ]

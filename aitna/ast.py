@@ -208,10 +208,17 @@ class AttachStmt(Node):
 
 
 @dataclass
-class FinishStmt(Node):             # finish <region> with:<material> [uv:box|triplanar|generated]
+class FinishStmt(Node):             # finish <region> with:<material> [inside:<material>] [uv:box|triplanar|generated]
     target: Node = None            # part name / .front/.back / region selector (Solid|Surface)
     material: Node = None          # an expr of sort Material
     uv: str = ""                   # texture projection hint ("" = backend default)
+    inside: Node = None            # the Material that fills the part; `with:` then covers it
+
+
+@dataclass
+class BreakStmt(Node):              # break <part | [parts] | all> with:fracture(…)
+    target: Node = None            # the parts that break with one set of cracks
+    fracture: Node = None          # a `fracture(…)` call with no solid in it
 
 
 @dataclass

@@ -987,6 +987,33 @@ BOUNDARY = [
     ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
     ("field_is_retired", "s = shape {\n  part a = field(sphere(1))\n}\n", "E-NAME"),
     ("mesh_is_not_built", "s = shape {\n  part a = mesh(sphere(1))\n}\n", "E-UNBUILT"),
+    # a weight is in kg/m³ and more than nothing
+    ("a_density_in_kg_per_m3", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 510)\n}\n", "CLEAN"),
+    ("a_density_in_g_per_cm3", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 7.85)\n}\n", "W-RANGE"),
+    ("a_density_of_nothing", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 0)\n}\n", "E-ARG"),
+    # the pieces of a break
+    *((f"break_{n}", "s = shape {\n  let c = cube(1)\n  part a = cube(1)\n  part b = c |> move((2, 0, 0))\n"
+       f"  part d = disc(1) |> move((0, 0, 3))\n  {line}\n}}\n", code) for n, line, code in (
+        ("of_a_part", "break a with: fracture(count: 3)", "CLEAN"),
+        ("of_a_list", "break [a, b] with: fracture(nx: 2, gap: 0.01)", "CLEAN"),
+        ("with_no_setting", "break a with: fracture()", "CLEAN"),
+        ("of_a_let", "break c with: fracture(count: 3)", "E-ARG"),
+        ("with_a_solid", "break a with: fracture(b, count: 3)", "E-ARG"),
+        ("with_a_bevel", "break a with: bevel(0.1)", "E-ARG"),
+        ("with_a_wrong_setting", "break a with: fracture(pieces: 3)", "E-ARG"),
+        ("two_times", "break [a, a] with: fracture(count: 3)", "E-ARG"),
+        ("of_a_sheet", "break d with: fracture(count: 3)", "E-SORT"),
+        ("map_over_pieces", "part m = map(c |> fracture(count: 3)) of { p: Solid -> p }", "E-ARG"))),
+    # what fills a part, under the look
+    *((f"inside_{n}", "s = shape {\n  let pine = material(density: 510)\n  let skin = material(metallic: 1, inside: pine)\n"
+       f"  part a = cube(1)\n  {line}\n}}\n", code) for n, line, code in (
+        ("by_the_clause", "finish a with: skin inside: pine", "CLEAN"),
+        ("on_a_face_gives_the_look", "finish (faces(a)) with: skin", "CLEAN"),
+        ("of_a_face", "finish (faces(a)) with: skin inside: pine", "E-ARG"),
+        ("under_an_inside", "finish a with: pine inside: skin", "E-ARG"),
+        ("under_an_inside_key", "finish a with: material(inside: skin)", "E-ARG"),
+        ("with_a_density", "finish a with: material(density: 510, inside: pine)", "E-ARG"),
+        ("of_a_number", "finish a with: skin inside: 3", "E-SORT"))),
     # a bare vector is a position or a direction, so a transform of it has no one meaning
     ("a_transform_of_a_point",
      "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"

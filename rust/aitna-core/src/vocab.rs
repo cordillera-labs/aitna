@@ -116,6 +116,45 @@ pub fn copies_over(head: &str, counts: &[f64]) -> Option<String> {
 }
 
 /// [`copies_over`] as a result, for an evaluator.
+/// The `dist:` of a `fracture` that does not write it (`vocab.py::fracture_dist`).
+pub(crate) fn fracture_dist(named: &[(String, crate::ast::Expr)]) -> &'static str {
+    if named.iter().any(|(k, _)| k == "count" || k == "seed") { "voronoi" } else { "grid" }
+}
+
+/// The parts that the target of a `break` names, or `None` (`vocab.py::break_names`).
+pub(crate) fn break_names(target: &crate::ast::Expr, parts: &[&str]) -> Option<Vec<String>> {
+    use crate::ast::ExprKind;
+    let name = |e: &crate::ast::Expr| match &e.kind {
+        ExprKind::Name(n) if parts.contains(&n.as_str()) => Some(n.clone()),
+        _ => None,
+    };
+    let names: Vec<String> = match &target.kind {
+        ExprKind::Name(n) if n == "all" && !parts.contains(&"all") => parts.iter().map(|p| p.to_string()).collect(),
+        ExprKind::List(items) => items.iter().map(name).collect::<Option<_>>()?,
+        _ => vec![name(target)?],
+    };
+    (!names.is_empty()).then_some(names)
+}
+
+/// The texts of the errors of `break` (`vocab.py`).
+pub(crate) const BREAK_SYNTAX: &str =
+    "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`";
+pub(crate) const BREAK_FORM: &str = "a `break` takes parts of this shape and its cracks: \
+     `break crate with: fracture(count: 20)`, `break [board, inlay] with: fracture(…)` or `break all with: fracture(…)`";
+pub(crate) const MAP_OF_PIECES: &str = "the pieces of a `fracture` exist only in the mesh, so `map` cannot give you \
+     each one. For pieces that a game can move, write `break <part> with: fracture(…)`";
+pub(crate) fn break_twice(part: &str) -> String {
+    format!("part `{part}` breaks two times. Its pieces come from one set of cracks: name it once")
+}
+pub(crate) fn break_joint(parts: &[String]) -> String {
+    let parts: Vec<String> = parts.iter().map(|p| format!("`{p}`")).collect();
+    format!(
+        "a `break` holds parts that move against each other ({}), and one piece cannot do that. \
+         Write a `break` for each of them",
+        parts.join(", ")
+    )
+}
+
 pub fn check_copies(head: &str, counts: &[i64]) -> Result<(), String> {
     let counts: Vec<f64> = counts.iter().map(|&c| c as f64).collect();
     copies_over(head, &counts).map_or(Ok(()), |m| Err(format!("E-ARG: {m}")))

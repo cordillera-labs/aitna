@@ -339,10 +339,14 @@ impl<'a, 'm> Walk<'a, 'm> {
                     self.expr(e, scopes);
                 }
             }
+            StmtKind::Break { subject, fracture } => {
+                self.expr(subject, scopes);
+                self.expr(fracture, scopes);
+            }
             StmtKind::Finish {
-                subject, material, ..
+                subject, material, inside, ..
             } => {
-                if let Some(m) = material {
+                for m in [material, inside].into_iter().flatten() {
                     self.with_value(m, scopes);
                     self.expr(m, scopes);
                 }
@@ -454,6 +458,8 @@ impl<'a, 'm> Walk<'a, 'm> {
                     self.visit(v, COLOUR, scopes);
                 } else if SCALAR_CHANS.contains(&k.as_str()) {
                     self.visit(v, SCALAR, scopes);
+                } else if k == "inside" {
+                    self.with_value(v, scopes);
                 }
             }
             // a `mix` is reached through `visit` from the channel that reads it.

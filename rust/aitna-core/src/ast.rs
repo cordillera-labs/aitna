@@ -242,7 +242,15 @@ pub enum StmtKind {
     Finish {
         subject: Expr,
         material: Option<Expr>,
+        /// The material that fills the part; `material` then covers it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inside: Option<Expr>,
         uv: Option<String>,
+    },
+    /// `break <part | [parts] | all> with:fracture(…)`: one set of cracks for all the parts.
+    Break {
+        subject: Expr,
+        fracture: Expr,
     },
     Relief {
         /// `emboss` or `engrave`.

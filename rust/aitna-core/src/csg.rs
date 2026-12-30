@@ -776,6 +776,100 @@ fn island_volume(m: &Mesh, isl: &[usize]) -> f64 {
     vol / 6.0
 }
 
+/// More work than this is not done: the pieces that can meet, and their triangles.
+const TWICE_CAP: (usize, usize) = (400, 200_000);
+
+/// The volume that the signed volume of `m` counts more than once, because closed pieces of it
+/// overlap (two copies of an array). `None` when the answer costs more than [`TWICE_CAP`] or
+/// the kernel gives none. A cavity belongs to the piece around it.
+pub(crate) fn counted_twice(m: &Mesh) -> Option<f64> {
+    type Bounds = (Vec3, Vec3);
+    struct Piece {
+        bounds: Bounds,
+        tris: Vec<usize>,
+        volume: f64,
+    }
+    let boxed = |isl: &[usize]| -> Bounds {
+        let points = isl.iter().flat_map(|&i| m.tris[i]).map(|v| m.pos[v as usize]);
+        points.fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(lo, hi), p| {
+            (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k| hi[k].max(p[k])))
+        })
+    };
+    let islands = tri_islands(m);
+    if islands.len() < 2 {
+        return Some(0.0);
+    }
+    let whole: f64 = islands.iter().map(|i| island_volume(m, i)).sum();
+    let outward = whole.signum();
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut cavities = Vec::new();
+    for isl in islands {
+        let v = island_volume(m, &isl) * outward;
+        (if v > 0.0 { &mut pieces } else { &mut cavities }).push(Piece { bounds: boxed(&isl), tris: isl, volume: v });
+    }
+    for c in cavities {
+        let holds = |p: &Piece| {
+            (0..3).all(|k| p.bounds.0[k] <= c.bounds.0[k] && c.bounds.1[k] <= p.bounds.1[k])
+        };
+        let host = pieces.iter_mut().filter(|p| holds(p)).min_by(|a, b| a.volume.total_cmp(&b.volume));
+        if let Some(host) = host {
+            host.tris.extend(c.tris);
+            host.volume += c.volume;
+        }
+    }
+    // the clusters of pieces whose boxes share an inside
+    let n = pieces.len();
+    let mut root: Vec<usize> = (0..n).collect();
+    fn find(r: &mut [usize], mut i: usize) -> usize {
+        while r[i] != i {
+            r[i] = r[r[i]];
+            i = r[i];
+        }
+        i
+    }
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| pieces[a].bounds.0[0].total_cmp(&pieces[b].bounds.0[0]));
+    for (at, &i) in order.iter().enumerate() {
+        for &j in &order[at + 1..] {
+            let ((alo, ahi), (blo, bhi)) = (pieces[i].bounds, pieces[j].bounds);
+            if blo[0] >= ahi[0] {
+                break;
+            }
+            let size = (0..3).map(|k| ahi[k] - alo[k]).fold(0.0, f64::max);
+            if (0..3).all(|k| ahi[k].min(bhi[k]) - alo[k].max(blo[k]) > 1e-9 * size) {
+                let (a, b) = (find(&mut root, i), find(&mut root, j));
+                root[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut clusters: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for i in 0..n {
+        clusters.entry(find(&mut root, i)).or_default().push(i);
+    }
+    clusters.retain(|_, c| c.len() > 1);
+    let members: Vec<usize> = clusters.values().flatten().copied().collect();
+    if members.len() > TWICE_CAP.0 || members.iter().map(|&i| pieces[i].tris.len()).sum::<usize>() > TWICE_CAP.1 {
+        return None;
+    }
+    let mut twice = 0.0;
+    for c in clusters.values() {
+        let meshes: Vec<Mesh> = c
+            .iter()
+            .map(|&i| {
+                let mut one = Mesh { pos: m.pos.clone(), tris: pieces[i].tris.iter().map(|&t| m.tris[t]).collect(), ..Mesh::default() };
+                if outward < 0.0 {
+                    one.flip();
+                }
+                weld(&one)
+            })
+            .collect();
+        let union = fold_union(&meshes).ok()??;
+        twice += c.iter().map(|&i| pieces[i].volume).sum::<f64>() - union.signed_volume();
+    }
+    // the kernel places a cut to about 1e-7 of the size
+    Some(if twice > 1e-6 * whole.abs() { twice } else { 0.0 })
+}
+
 /// Restore cavity winding after the kernel repair (ruling B) — the port of
 /// `_recalc_preserve_cavities` (realize.py, commit d068968).
 ///

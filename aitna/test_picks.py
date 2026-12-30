@@ -181,6 +181,14 @@ LAWS = {
         "finish b with: material(base_colour: tint)", {"tint": "sand", "skin": "radar.red"},
         "part a = cube(1)\npart b = knob |> move((0, 0, 1))\nfinish a with: radar.red\n"
         "finish b with: material(base_colour: sand)"),
+    "the material inside": (
+        "param tint: Vec3 in <navy, sand> = navy\nparam core: Material in <steel, fresh> = steel\n"
+        "part a = cube(1)\nfinish a with: material(base_colour: tint) inside: core",
+        {"tint": "sand", "core": "fresh"},
+        "part a = cube(1)\nfinish a with: material(base_colour: sand) inside: fresh"),
+    "a part that breaks": (
+        "param p: Solid in <knob, lever> = knob\npart a = p\nbreak a with: fracture(count: 5)", {"p": "lever"},
+        "part a = lever\nbreak a with: fracture(count: 5)"),
     "an assembly": (
         "param p: Shape in <pod, twin(len: 0.9)> = pod\npart hull = cube(1)\npart gun = p\n"
         "attach gun to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot", {"p": "twin(len: 0.9)"},

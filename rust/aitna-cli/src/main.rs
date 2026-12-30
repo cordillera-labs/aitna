@@ -2237,6 +2237,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
     let source = args.files.first();
     let output = args.value("--output").or(args.files.get(1).map(String::as_str));
     let target = args.value("--target").map(str::to_string);
+    let profile = target.clone();
     let params = args.value("--params").unwrap_or("");
     let json = args.has("--json");
     let force = args.has("--force");
@@ -2411,6 +2412,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
     };
     // Every part that the source declares is in the file, or the export fails and names
     // it. `--allow-partial` is the author's word that the rest is wanted anyway.
+    let program = text;
     let text = |row: &serde_json::Value, k: &str| {
         row.get(k).and_then(serde_json::Value::as_str).unwrap_or("?").to_string()
     };
@@ -2484,9 +2486,20 @@ fn cmd_export(args: &[String]) -> ExitCode {
         eprintln!("aitna export glb: exporter returned an empty or malformed GLB");
         return ExitCode::FAILURE;
     }
-    if let Err(e) = std::fs::write(&output, &glb) {
-        eprintln!("aitna export glb: writing {output}: {e}");
-        return ExitCode::FAILURE;
+    // The pieces of each `break`, in a file of their own. Both files are there, or none.
+    let pieces = match aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), texture_size) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("aitna export glb: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let beside = format!("{}.pieces.glb", output.strip_suffix(".glb").unwrap_or(&output));
+    for (at, bytes) in std::iter::once((&output, &glb)).chain(pieces.iter().map(|p| (&beside, p))) {
+        if let Err(e) = std::fs::write(at, bytes) {
+            eprintln!("aitna export glb: writing {at}: {e}");
+            return ExitCode::FAILURE;
+        }
     }
     // Every advisory the exporter raised goes to stderr, so a lossy export is
     // never silent. A warning does not change the exit code: the GLB is valid.
@@ -2561,6 +2574,9 @@ fn cmd_export(args: &[String]) -> ExitCode {
             clip,
             glb.len()
         );
+        if let Some(p) = &pieces {
+            println!("exported {beside} (the pieces of each `break`, {} bytes)", p.len());
+        }
         if let Some(line) = budget_line(&report["texture_bake"], &built.timings()) {
             println!("{line}");
         }

@@ -24,7 +24,7 @@ use crate::chart;
 use crate::curve;
 use crate::geo::{Geo, Piece};
 use crate::geom::Aabb;
-use crate::ir::{ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
+use crate::ir::{BreakRec, ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
 use crate::link;
 use crate::mat4::{DirLaw, Mat4};
 // `math.dist` — the correctly-rounded CPython `vector_norm`, NOT a naive
@@ -1607,6 +1607,7 @@ fn compile_body<'a>(
     // layer resolves `part_owner`/`attach_parent`.
     let mut blocks: Vec<InstanceBlock> = Vec::new();
     let mut h_finishes: Vec<Value> = Vec::new();
+    let mut breaks: Vec<BreakRec> = Vec::new();
     let mut instances: Vec<InstanceNode> = Vec::new();
     let mut skips: Vec<String> = Vec::new();
     // Every harvested instance's port record — the value-level `rig.anchors` a
@@ -1706,6 +1707,7 @@ fn compile_body<'a>(
                     h_anchors.extend(h.anchors);
                     blocks.push(h.block);
                     h_finishes.extend(h.finishes);
+        breaks.extend(h.breaks);
                     skips.extend(h.skips);
                     instances.push(h.instance);
                     if let Some(pr) = h.ports {
@@ -1787,6 +1789,7 @@ fn compile_body<'a>(
                 ..
             }
             | StmtKind::Finish { .. }
+            | StmtKind::Break { .. }
             | StmtKind::Relief { .. } => {}
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
@@ -1942,6 +1945,7 @@ fn compile_body<'a>(
         // reach the IR (`h.anchors` dropped here). The value-level PORT RECORD is a
         // different thing and does survive — `by:foot` reads it.
         h_finishes.extend(h.finishes);
+        breaks.extend(h.breaks);
         skips.extend(h.skips);
         instances.push(h.instance);
         blocks.push(h.block);
@@ -2110,6 +2114,7 @@ fn compile_body<'a>(
     // `_assembly_graph_with_instances`'s `assembly_finishes + eval_materials(sd)`.
     // (part/side/subpart targets only; selector `region`/provenance targets need
     // the C0 charting layer — see the ignored gates.)
+    let part_owners: Vec<(String, Option<String>)> = parts.iter().map(|p| (p.id.clone(), p.owner.clone())).collect();
     let mut finishes = h_finishes;
     // The reference evaluates materials in a FRESH `Env` (`eval_materials`,
     // `evaluator.py:5155`) — one that never saw the attach bake — and then composes
@@ -2135,6 +2140,7 @@ fn compile_body<'a>(
     for f in shape_finishes(body, &mut env, &finish_seats, &part_ids, src)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
     }
+    breaks.extend(shape_breaks(body, &mut env)?);
     if let Some(a) = ask.filter(|a| paints && !a.refused.get()) {
         if !materials_hold(body, &mut env) {
             a.refused.set(true);
@@ -2181,6 +2187,7 @@ fn compile_body<'a>(
         instances,
         edges,
         finishes: canonical_material_ids(finishes),
+        breaks: resolved_breaks(breaks, &part_owners)?,
         skips,
         // The overlay is a CALLER's opt-in, collected in a side channel and
         // attached by `compile_static_recorded`. A nested sub-shape compile
@@ -6575,7 +6582,7 @@ fn tube_rail(host_expr: &Expr, env: &mut Env) -> Value {
 /// Evaluate one `with:` entry to a `MaterialDef` geo (`_as_material`). A bare
 /// `Texture` is sugar for `material base_colour:<texture>` (a painted map with
 /// otherwise-default PBR channels). `None` if it isn't a material or texture.
-fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> {
+pub(crate) fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> {
     match env.eval(expr)? {
         Val::Geo(g) => {
             let g = *g;
@@ -6603,6 +6610,8 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
                         flow_width: Value::Null,
                         name: Value::Null,
                         mid,
+                        density: Value::Null,
+                        inside: None,
                     })
                 }
                 _ => None,
@@ -6618,7 +6627,8 @@ fn materials_hold(body: &[Stmt], env: &mut Env) -> bool {
     let Some(l) = env.lanes.clone() else { return true };
     let mut read: Vec<&Expr> = Vec::new();
     for st in body {
-        if let StmtKind::Finish { material: Some(m), .. } = &st.kind {
+        let StmtKind::Finish { material, inside, .. } = &st.kind else { continue };
+        for m in [material, inside].into_iter().flatten() {
             match &m.kind {
                 ExprKind::List(items) => read.extend(items),
                 _ => read.push(m),
@@ -6632,6 +6642,101 @@ fn materials_hold(body: &[Stmt], env: &mut Env) -> bool {
     });
     env.rebind(&l, &l.first);
     ok
+}
+
+/// `eval_breaks`: the `break` statements of a shape, each with the names of its parts.
+fn shape_breaks(body: &[Stmt], env: &mut Env) -> Result<Vec<BreakRec>, String> {
+    let mut out = Vec::new();
+    for st in body {
+        let StmtKind::Break { subject, fracture } = &st.kind else { continue };
+        let form = || format!("E-ARG: {}", crate::vocab::BREAK_FORM);
+        let parts = crate::vocab::break_names(subject, &part_names(body)).ok_or_else(form)?;
+        let named = crate::sem::cracks_of_a_break(fracture).ok_or_else(form)?;
+        out.push(BreakRec { parts, with: serde_json::to_value(env.fracture(None, named)?).map_err(|e| e.to_string())? });
+    }
+    Ok(out)
+}
+
+/// The names of the parts that a shape body declares.
+pub(crate) fn part_names(body: &[Stmt]) -> Vec<&str> {
+    body.iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `ir.py::_breaks`: a name stands for the part, or for each part of an instance. A part is in
+/// one entry only: the shape that places an instance has the last word.
+fn resolved_breaks(found: Vec<BreakRec>, owners: &[(String, Option<String>)]) -> Result<Vec<BreakRec>, String> {
+    let mut out: Vec<BreakRec> = Vec::new();
+    for b in found {
+        let names: Vec<String> = b.parts.iter().map(|n| n.replace("::", "__")).collect();
+        let named = |id: &str| {
+            let id = id.replace("::", "__");
+            names.iter().any(|n| id.strip_prefix(n.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with("__")))
+        };
+        let mine: Vec<&(String, Option<String>)> = owners.iter().filter(|(id, _)| named(id)).collect();
+        let parts: Vec<String> = mine.iter().map(|(id, _)| id.clone()).collect();
+        if mine.windows(2).any(|w| w[0].1 != w[1].1) {
+            return Err(format!("E-ARG: {}", crate::vocab::break_joint(&parts)));
+        }
+        for e in &mut out {
+            e.parts.retain(|p| !parts.contains(p));
+        }
+        out.push(BreakRec { parts, with: b.with });
+    }
+    out.retain(|e| !e.parts.is_empty());
+    Ok(out)
+}
+
+/// The materials of a `with:` or an `inside:`: one, or one for each copy of an array.
+fn material_entries(expr: &Expr, env: &mut Env) -> Result<Vec<Geo>, String> {
+    let each = if let ExprKind::List(items) = &expr.kind { items.as_slice() } else { std::slice::from_ref(expr) };
+    let mut out = Vec::new();
+    for it in each {
+        out.extend(eval_material_geo(it, env)?);
+    }
+    Ok(out)
+}
+
+fn cycle_of(mats: &[Geo]) -> Result<Vec<Value>, String> {
+    mats.iter().map(serde_json::to_value).collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// The material `m` without the material under it.
+fn only_the_look(m: &Geo) -> Geo {
+    let mut m = m.clone();
+    if let Geo::MaterialDef { inside, .. } = &mut m {
+        *inside = None;
+    }
+    m
+}
+
+/// `_body_of`: the materials that FILL the target of a finish with an `inside:`, or none.
+/// Only a part has a body: on a face, a material with an `inside:` gives its look.
+fn body_of(inside: Option<&Expr>, target: &Value, mats: &[Geo], env: &mut Env) -> Result<Vec<Geo>, String> {
+    let under = |m: &Geo| match m {
+        Geo::MaterialDef { inside, .. } => inside.as_deref().cloned(),
+        _ => None,
+    };
+    let part = matches!(target.get(0).and_then(Value::as_str), Some("all" | "part" | "subpart"));
+    let Some(inside) = inside else {
+        return Ok(if part && mats.iter().any(|m| under(m).is_some()) {
+            mats.iter().map(|m| under(m).unwrap_or_else(|| m.clone())).collect()
+        } else {
+            Vec::new()
+        });
+    };
+    if !part {
+        return Err(format!("E-ARG: {}", crate::signatures::INSIDE_OF_A_FACE));
+    }
+    let body = material_entries(inside, env)?;
+    if body.iter().any(|m| under(m).is_some()) {
+        return Err(format!("E-ARG: {}", crate::signatures::INSIDE_TWICE));
+    }
+    Ok(body)
 }
 
 /// `eval_materials` (`evaluator.py:5125`) for the chart-free direct case: each
@@ -6670,45 +6775,29 @@ fn shape_finishes(
                     null,
                     { "kind": "provenance", "geo": relief_stub(st.span, src) }
                 ]),
-                material: Some(Box::new(mat)),
+                material: Some(Box::new(only_the_look(&mat))), // a relief is faces
                 uv: String::new(),
                 specificity: 3, // SPEC["region"]
                 cycle: Vec::new(),
+                covers: false,
             });
             continue;
         }
         let StmtKind::Finish {
             subject,
             material,
+            inside,
             uv,
         } = &st.kind
         else {
             continue;
         };
         let Some(mat_expr) = material else { continue };
-        let (mat, cycle): (Geo, Vec<Value>) = match &mat_expr.kind {
-            ExprKind::List(items) => {
-                let mut mats = Vec::new();
-                for it in items {
-                    if let Some(m) = eval_material_geo(it, env)? {
-                        mats.push(m);
-                    }
-                }
-                if mats.is_empty() {
-                    continue;
-                }
-                let cyc = mats
-                    .iter()
-                    .map(serde_json::to_value)
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|e| e.to_string())?;
-                (mats[0].clone(), cyc)
-            }
-            _ => match eval_material_geo(mat_expr, env)? {
-                Some(m) => (m, Vec::new()),
-                None => continue,
-            },
-        };
+        let mats = material_entries(mat_expr, env)?;
+        if mats.is_empty() {
+            continue;
+        }
+        let look: Vec<Geo> = mats.iter().map(only_the_look).collect();
         env.check_calls(subject)?;
         let (mut target, specificity) = crate::instance_records::suspended(|| {
             finish_target(subject, &names, env, &reliefs, src)
@@ -6720,13 +6809,29 @@ fn shape_finishes(
         if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
             pose_finish_region(&mut target, mat);
         }
+        let one_per_copy = |e: &Expr| matches!(e.kind, ExprKind::List(_));
         let owners = names.copies_of(subject, &target, part_ids);
+        let body = body_of(inside.as_ref(), &target, &mats, env)?;
+        if !body.is_empty() {
+            // two finishes: the inside fills the part, and `with:` covers it
+            let many = one_per_copy(mat_expr) || inside.as_ref().is_some_and(one_per_copy);
+            out.push(Geo::Finish {
+                target: target.clone(),
+                material: Some(Box::new(body[0].clone())),
+                uv: String::new(),
+                specificity,
+                cycle: if many { cycle_of(&body)? } else { Vec::new() },
+                covers: false,
+            });
+        }
+        let cycle = if one_per_copy(mat_expr) { cycle_of(&look)? } else { Vec::new() };
         let finish = |target: Value| Geo::Finish {
             target,
-            material: Some(Box::new(mat.clone())),
+            material: Some(Box::new(look[0].clone())),
             uv: uv.clone().unwrap_or_default(),
             specificity,
             cycle: cycle.clone(),
+            covers: !body.is_empty(),
         };
         for own in &owners {
             out.push(finish(json!(["region", own, target[2]])));
@@ -6761,6 +6866,7 @@ fn propagated_finishes(finishes: &[Geo], body: &[Stmt]) -> Vec<Geo> {
             uv,
             specificity,
             cycle,
+            covers,
         } = f
         else {
             continue;
@@ -6774,6 +6880,7 @@ fn propagated_finishes(finishes: &[Geo], body: &[Stmt]) -> Vec<Geo> {
                     uv: uv.clone(),
                     specificity: specificity - 100,
                     cycle: cycle.clone(),
+                    covers: *covers,
                 });
             }
         } else {
@@ -6783,6 +6890,7 @@ fn propagated_finishes(finishes: &[Geo], body: &[Stmt]) -> Vec<Geo> {
                 uv: uv.clone(),
                 specificity: specificity - 100,
                 cycle: cycle.clone(),
+                covers: *covers,
             });
         }
     }
@@ -6798,6 +6906,7 @@ fn ns_finish(f: &Geo, ns: &dyn Fn(&str) -> String) -> Geo {
         uv,
         specificity,
         cycle,
+        covers,
     } = f
     else {
         return f.clone();
@@ -6822,6 +6931,7 @@ fn ns_finish(f: &Geo, ns: &dyn Fn(&str) -> String) -> Geo {
         uv: uv.clone(),
         specificity: *specificity,
         cycle: cycle.clone(),
+        covers: *covers,
     }
 }
 
@@ -7258,6 +7368,7 @@ struct Harvest {
     block: InstanceBlock,
     instance: InstanceNode,
     finishes: Vec<Value>,
+    breaks: Vec<BreakRec>,
     /// W-LAYOUT (and future) diagnostics from a charted on-mount layout; empty
     /// for chart-free instances/combinators.
     skips: Vec<String>,
@@ -7280,6 +7391,7 @@ struct HarvestCopy {
     joints: Vec<JointNode>,
     anchors: Vec<AnchorNode>,
     finishes: Vec<Value>,
+    breaks: Vec<BreakRec>,
     /// `local_owner = {ns(p): ns(o) for p, o in val.rig.part_owner.items()}`
     /// (`evaluator.py:4426`), IN THE RIG'S DICT ORDER — which is not the part
     /// declaration order, and whose keys are not all parts (a nested instance's
@@ -7997,6 +8109,7 @@ fn harvest_copy(
         joints,
         anchors,
         finishes,
+        breaks: sub.breaks.iter().map(|b| BreakRec { parts: b.parts.iter().map(|p| ns_keep(p)).collect(), with: b.with.clone() }).collect(),
         owners,
         seats,
         skips: sub
@@ -8259,6 +8372,7 @@ fn harvest_instance(
         anchors: c.anchors,
         block,
         finishes: c.finishes,
+        breaks: c.breaks,
         instance: instance_node(st_name, cls),
         skips: c.skips,
         ports: Some(c.ports),
@@ -9893,6 +10007,7 @@ fn harvest_combinator(
     let mut parts = Vec::new();
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
+    let mut breaks = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
     let mut seats: Vec<(String, String)> = Vec::new();
     // `_distribute_attach`'s per-copy inputs (`group.stamps` + the copy-namespaced
@@ -9904,6 +10019,7 @@ fn harvest_combinator(
         parts.extend(c.parts);
         joints.extend(c.joints);
         finishes.extend(c.finishes);
+        breaks.extend(c.breaks);
         owners.extend(c.owners);
         seats.extend(c.seats);
         skips.extend(c.skips);
@@ -9933,6 +10049,7 @@ fn harvest_combinator(
         anchors: Vec::new(),
         block,
         finishes,
+        breaks,
         instance: instance_node(st_name, cls),
         skips,
         // a stamping combinator's rig namespaces one port record per copy
@@ -10025,6 +10142,7 @@ fn stmt_kind(s: &Stmt) -> &'static str {
         StmtKind::Def { .. } => "def",
         StmtKind::Emit(_) => "emit",
         StmtKind::Finish { .. } => "finish",
+        StmtKind::Break { .. } => "break",
         StmtKind::Relief { .. } => "relief",
         StmtKind::Attach { .. } => "attach",
         StmtKind::Joint { .. } => "joint",

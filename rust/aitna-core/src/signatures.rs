@@ -44,6 +44,9 @@ pub(crate) fn operand_names(head: &str) -> Vec<&'static str> {
 /// Does the argument `name` of the built-in `head` go into the mesh (`vocab.builds_mesh`)?
 /// A head that is not built in has only its counts.
 pub(crate) fn builds_mesh_named(head: &str, name: &str) -> bool {
+    if (head, name) == ("material", "density") {
+        return false; // a weight; `scatter(density:)` makes copies
+    }
     TOPOLOGY_ARGS.contains(&name) || signature(head).is_some() && !KEEPS_THE_MESH.contains(&head)
 }
 
@@ -458,6 +461,35 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
         .skip(npos)
         .find(|p| kind == "fn" && !named.contains(p));
     missing.map(|p| format!("fn `{name}` needs `{p}`. {takes}"))
+}
+
+/// The texts of the errors of `inside:` (`vocab.py`).
+pub(crate) const INSIDE_TWICE: &str = "the material of an `inside:` has an `inside:` of its own. \
+     A part has one body: write the material that fills it, one with no `inside:`";
+pub(crate) const INSIDE_OF_A_FACE: &str = "`inside:` fills a part, and this target is a face, which \
+     has no inside. Leave it out here, and write it on the part: `finish crate with: paint inside: pine`";
+pub(crate) const INSIDE_AND_DENSITY: &str = "a material with an `inside:` covers a part, and a cover \
+     has no weight. Write the weight in the material under it: `inside: material(density: 510)`";
+
+/// The code and the text for a `density:` of a material that cannot be right. The unit is
+/// kg/m³ (`vocab.density_fault`).
+pub(crate) fn density_fault(v: f64) -> Option<(&'static str, String)> {
+    if !(v > 0.0 && v.is_finite()) {
+        return Some(("E-ARG", format!("`density:` is a weight in kg/m³, and it must be more than 0; got {v}")));
+    }
+    if v < 25.0 {
+        return Some((
+            "W-RANGE",
+            format!(
+                "`density: {v}` is in kg/m³, so this material is lighter than most foams. \
+                 If the number is in g/cm³, write `density: {}`",
+                v * 1000.0
+            ),
+        ));
+    }
+    (v > 23000.0).then(|| {
+        ("W-RANGE", format!("`density: {v}` is in kg/m³, and no material on Earth is so heavy (osmium has 22600)"))
+    })
 }
 
 #[cfg(test)]

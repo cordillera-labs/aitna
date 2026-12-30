@@ -130,5 +130,8 @@ def build_outline(source: str) -> dict:
                                 "name": _name_of(st.target) or "finish",
                                 "span": _span(st),
                                 "meta": _name_of(st.material) or ""})
+            elif isinstance(st, A.BreakStmt):
+                members.append({"kind": "break", "name": _name_of(st.target) or "break",
+                                "span": _span(st), "meta": ""})
         shapes.append({"name": n.name, "span": _span(n), "members": members})
     return {"shapes": shapes}

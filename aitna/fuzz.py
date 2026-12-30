@@ -646,7 +646,11 @@ def generate_structured(seed: int):
         else:
             lets.append(f"  let {m}: Material = material base_colour:{_rgb(r)} "
                         f"roughness:{_f(r, 0.2, 0.8)} metallic:{_f(r, 0.0, 1.0)}")
-        finishes.append(f"  finish {r.choice(pnames)} with:{m}")
+        # what fills the part. It takes no number of the stream, so no other program changes
+        under = f" inside:{m}" if seed % 3 == 0 else ""
+        finishes.append(f"  finish {r.choice(pnames)} with:{m}{under}")
+    if seed % 7 == 0:                                 # the pieces of a part; no number of the stream
+        finishes.append(f"  break {pnames[seed % npart]} with:(fracture count:{2 + seed % 5})")
 
     if r.random() < 0.5:                              # transform-channel animation
         sp = f"spin{u}"

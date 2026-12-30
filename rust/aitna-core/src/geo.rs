@@ -603,6 +603,14 @@ pub enum Geo {
         /// § "Material identity".
         #[serde(default)]
         mid: Value,
+        /// kg/m³. No shading channel: [`complete`] fills no default, because a mass is
+        /// never guessed. The wire has the key only where the author wrote it.
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        density: Value,
+        /// The material UNDER this one. `compile::shape_finishes` splits it off, so the
+        /// wire never has it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inside: Option<Box<Geo>>,
     },
 
     /// An image- or procedure-backed map a material channel can carry
@@ -666,6 +674,10 @@ pub enum Geo {
         specificity: i64,
         #[serde(default)]
         cycle: Vec<Value>,
+        /// True: this finish covers the faces of a part that another finish fills
+        /// (`inside:`). It has the look, and it adds no weight.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        covers: bool,
     },
 
     /// A surface-placement VALUE (opsem §3.8): `planar|cylindrical|conical|
