@@ -98,7 +98,8 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 # surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
 IR_MAJOR = 8
-IR_MINOR = 0   # 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
+IR_MINOR = 1   # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
+               # 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 #              7.0: BREAKING — the node `LoftN` above.
 #              6.0: BREAKING — the exact value layer above.
 #              5.0: BREAKING — the six `TexOp` operations above.
@@ -1685,7 +1686,7 @@ _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
 
 
 def migrate_wire(data: dict) -> dict:
-    """A 3.x to 7.x wire `data`, upgraded to the current wire (8.0). A new
+    """A 3.x to 7.x wire `data`, upgraded to the current wire (8.1). A new
     dict; `data` is not changed. A 4.x to 7.x wire gets the new header and
     nothing else: 5.0 only added `TexOp` operations, a 5.x wire is valid
     6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only

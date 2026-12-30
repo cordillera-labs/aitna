@@ -1,0 +1,79 @@
+# Chess board, 40 cm wide with its frame. Marble squares, mitred dark wood frame.
+marble_chess_board = shape {
+  let outer_half: distance = 0.2
+  let inner_half: distance = 0.175
+  let square: distance = inner_half / 4
+  let joint_gap: distance = 0.0003
+  let bed_height: distance = 0.014
+  let tile_height: distance = 0.008
+  let frame_height: distance = 0.024
+
+  # The bed under the squares
+  part bed = box((-inner_half, -inner_half, 0), (inner_half, inner_half, bed_height))
+
+  # One welded solid for each colour, so that the veins differ from square to square
+  part dark_squares = weld(map(count: 32) of { i: index ->
+    let row = floor(i / 4)
+    let column = 2 * (i - 4 * row) + mod(row, 2)
+    result cube((square - joint_gap, square - joint_gap, tile_height))
+      |> move(((column - 3.5) * square, (row - 3.5) * square, bed_height + tile_height / 2))
+  })
+  part pale_squares = weld(map(count: 32) of { i: index ->
+    let row = floor(i / 4)
+    let column = 2 * (i - 4 * row) + mod(row + 1, 2)
+    result cube((square - joint_gap, square - joint_gap, tile_height))
+      |> move(((column - 3.5) * square, (row - 3.5) * square, bed_height + tile_height / 2))
+  })
+
+  # Frame: four mitred rails, in two pairs so that the grain follows each rail
+  let front_rail: Solid = polygon([(-outer_half, -outer_half, 0), (outer_half, -outer_half, 0),
+    (inner_half, -inner_half, 0), (-inner_half, -inner_half, 0)]) |> extrude(frame_height)
+  let back_rail: Solid = polygon([(outer_half, outer_half, 0), (-outer_half, outer_half, 0),
+    (-inner_half, inner_half, 0), (inner_half, inner_half, 0)]) |> extrude(frame_height)
+  let right_rail: Solid = polygon([(outer_half, -outer_half, 0), (outer_half, outer_half, 0),
+    (inner_half, inner_half, 0), (inner_half, -inner_half, 0)]) |> extrude(frame_height)
+  let left_rail: Solid = polygon([(-outer_half, outer_half, 0), (-outer_half, -outer_half, 0),
+    (-inner_half, -inner_half, 0), (-inner_half, inner_half, 0)]) |> extrude(frame_height)
+
+  part rails_along_x = front_rail ∪ back_rail
+  part rails_along_y = right_rail ∪ left_rail
+
+  # Marble veins: thin crests of a wave that a noise bends
+  let vein_frame: Frame = frame(origin: (0.013, 0.021, 0), normal: (1, 0.6, 0.35))
+  let fine_frame: Frame = frame(origin: (0.004, 0.009, 0), normal: (-0.5, 1, 0.25))
+  let vein_wander: Texture = 6 * remap(pattern(noise, pitch: 0.035, frame: vein_frame), -1, 1)
+  let fine_wander: Texture = 5 * remap(pattern(noise, pitch: 0.016, frame: fine_frame), -1, 1)
+  let main_vein: Texture = smoothstep(pattern(wave, pitch: 0.06, frame: vein_frame, phase: vein_wander), 0.9, 0.995)
+  let fine_vein: Texture = smoothstep(pattern(wave, pitch: 0.027, frame: fine_frame, phase: fine_wander), 0.94, 1.0)
+  let veins: Texture = clamp(main_vein + 0.55 * fine_vein, 0, 1)
+  let cloud: Texture = smoothstep(pattern(noise, pitch: 0.025, frame: fine_frame), 0.42, 0.6)
+
+  let pale_marble: Material = material(roughness: 0.08,
+    base_colour: mix(mix((0.76, 0.72, 0.63), (0.6, 0.56, 0.49), mask: cloud), (0.22, 0.19, 0.16), mask: veins))
+  let dark_marble: Material = material(roughness: 0.08,
+    base_colour: mix(mix((0.012, 0.022, 0.018), (0.035, 0.055, 0.045), mask: cloud), (0.38, 0.42, 0.38), mask: veins))
+
+  # Wood: growth rings about a trunk that runs along the rail
+  let trunk_x: Frame = frame(origin: (0, 0.03, -0.07), normal: (1, 0, 0))
+  let trunk_y: Frame = frame(origin: (0.03, 0, -0.07), normal: (0, 1, 0))
+
+  let wander_x: Texture = 1.6 * remap(pattern(noise, pitch: 0.05, stretch: 5, frame: trunk_x), -1, 1)
+  let year_x: Texture = smoothstep(pattern(rings, pitch: 0.006, frame: trunk_x, phase: wander_x), 0.35, 0.92)
+  let fibre_x: Texture = smoothstep(pattern(noise, pitch: 0.0012, stretch: 30, frame: trunk_x), 0.42, 0.66)
+  let wood_x: Material = material(roughness: 0.35,
+    base_colour: mix((0.13, 0.055, 0.022), (0.028, 0.011, 0.005), mask: 0.85 * year_x) * (1 - 0.5 * fibre_x))
+
+  let wander_y: Texture = 1.6 * remap(pattern(noise, pitch: 0.05, stretch: 5, frame: trunk_y), -1, 1)
+  let year_y: Texture = smoothstep(pattern(rings, pitch: 0.006, frame: trunk_y, phase: wander_y), 0.35, 0.92)
+  let fibre_y: Texture = smoothstep(pattern(noise, pitch: 0.0012, stretch: 30, frame: trunk_y), 0.42, 0.66)
+  let wood_y: Material = material(roughness: 0.35,
+    base_colour: mix((0.13, 0.055, 0.022), (0.028, 0.011, 0.005), mask: 0.85 * year_y) * (1 - 0.5 * fibre_y))
+
+  let joint_dark: Material = material(base_colour: (0.02, 0.018, 0.015), roughness: 0.6)
+
+  finish bed with: joint_dark
+  finish dark_squares with: dark_marble
+  finish pale_squares with: pale_marble
+  finish rails_along_x with: wood_x
+  finish rails_along_y with: wood_y
+}

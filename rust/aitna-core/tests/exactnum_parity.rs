@@ -344,7 +344,7 @@ fn compile_shape(src: &str, shape: &str) -> aitna_core::ir::AssetIR {
 #[test]
 fn the_compiler_emits_and_reads_the_exact_wire() {
     let on = compile_probe();
-    assert_eq!((on.aitna_ir, on.aitna_ir_minor), (8, 0));
+    assert_eq!((on.aitna_ir, on.aitna_ir_minor), (8, 1));
     assert_eq!(aitna_core::ir::IR_MAJOR, 8);
     let wire = on.to_wire();
     let v: Value = serde_json::from_str(&wire).unwrap();

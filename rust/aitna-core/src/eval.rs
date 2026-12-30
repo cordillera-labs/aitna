@@ -31,7 +31,7 @@ use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::link::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
-use crate::signatures::{call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
+use crate::signatures::{needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
     word_error, WITH_STRUT,
 };
 use crate::vocab;
@@ -4580,7 +4580,12 @@ impl<'a> Env<'a> {
         // A prim's params hold the lowering of each value; with the IR 6.0
         // switch ON, each exact param also rides in `$x` (`Env._prim`).
         let prim = |kind: &str, ps: Vec<(&str, P)>| Ok(Val::Geo(Box::new(prim_geo(kind, ps))));
-        if let Some(msg) = signature_error(head, pos.len(), named, &[]).or_else(|| word_error(head, named)) {
+        // a call with a body does not come here, and a layout on a face or a path can come
+        // without its clause
+        if let Some(msg) = signature_error(head, pos.len(), named, &[])
+            .or_else(|| word_error(head, named))
+            .or_else(|| needs_error(head, pos.len(), named, &["on", "along"]))
+        {
             return Err(format!("E-ARG: {msg}"));
         }
         refuse_list_beside(head, pos)?;
@@ -6614,9 +6619,22 @@ pub(crate) fn piped_call(l: &Expr, r: &Expr) -> Option<Expr> {
 /// The build half of the gate: E-ARG for what the signature of the head of `call` does not list
 /// (`evaluator.py::_check_signature`). `piped` counts the subject of a pipe.
 pub(crate) fn check_signature(call: &Expr, piped: usize) -> Result<(), String> {
+    check_signature_with(call, piped, &[])
+}
+
+/// [`check_signature`] for the head of a combinator whose body is no longer on `call`.
+pub(crate) fn check_stamp_signature(call: &Expr) -> Result<(), String> {
+    check_signature_with(call, 0, &["of"])
+}
+
+/// `apart` holds the clauses that `call` had and that its caller took off.
+fn check_signature_with(call: &Expr, piped: usize, apart: &[&str]) -> Result<(), String> {
     let Some((head, pos, named, words)) = call_parts(call) else { return Ok(()) };
     let ExprKind::Name(head) = &head.kind else { return Ok(()) };
-    if let Some(msg) = signature_error(head, pos.len() + piped, named, &words).or_else(|| word_error(head, named)) {
+    if let Some(msg) = signature_error(head, pos.len() + piped, named, &words)
+        .or_else(|| word_error(head, named))
+        .or_else(|| needs_error(head, pos.len() + piped, named, &[&words, apart].concat()))
+    {
         return Err(format!("E-ARG: {msg}"));
     }
     refuse_list_beside(head, pos)
