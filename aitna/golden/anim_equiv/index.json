@@ -1,6 +1,7 @@
 {
   "_": "Index for grammar_freeze/anim_equiv.py. Regenerate with: PYTHONPATH=. python3 grammar_freeze/anim_equiv.py --bake-goldens (no Blender needed — pure Python). `ref_fail` names every corpus asset the Python reference evaluator could not resolve; `no_shape` names library modules.",
   "assets": [
+    "aitna/eval/programs/aircraft_propeller.aitna",
     "aitna/eval/programs/banked_racetrack.aitna",
     "aitna/eval/programs/bare_seat_probe.aitna",
     "aitna/eval/programs/beam_scanner.aitna",
