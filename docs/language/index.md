@@ -148,7 +148,7 @@ is normative.
 - [One finish for many parts](materials/finish-a-list.md): Paint a list of parts with one line, or let a short list of materials repeat over them.
   *Also: alternate colours, cycle, stripes, palette, multi-material, assign material to selection, zebra, every other, colour sequence, batch.*
 - [Finish](materials/finish.md): The statement that puts a material on a part, a face, one copy of an array, or the whole shape.
-  *Also: color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence.*
+  *Also: inside, core, coating, plating, painted wood, color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence.*
 - [Glass](materials/glass.md): Clear and tinted glass, and other materials that light goes through.
   *Also: milky glass, opal glass, lampshade, lamp shade, bulb inside glass, transparent, transparency, opacity, translucent, refraction, window, bottle, water, ice, plastic, alpha, IOR.*
 - [Light and glow](materials/glow.md): A surface that gives light: lamps, neon, screens, a blink and a band of light that travels along a tube.
@@ -156,7 +156,7 @@ is normative.
 - [Images](materials/images.md): A picture file (PNG, JPEG) as a colour, a roughness or a label, from a path or inside the source.
   *Also: image texture, texture map, bitmap, photo, PNG, JPG, logo, UV map, roughness map, PBR texture set, data URI, base64, pixel art, magenta checker.*
 - [Material](materials/material.md): The look of a surface as a value (colour, metal, roughness, light) that a `finish` gives to a part.
-  *Also: material, PBR, principled BSDF, shader, paint, plastic, rubber, metal, gloss, matte, specular, appearance.*
+  *Also: material, density, weight, mass, kg, PBR, principled BSDF, shader, paint, plastic, rubber, metal, gloss, matte, specular, appearance.*
 - [Metals](materials/metals.md): Recipes for brushed steel, turned aluminium, cast iron, brass and dark oxide, with the brush marks as fine relief.
   *Also: brushed steel, stainless, anodized, aluminum, polished, chrome, machined, anisotropic, copper, gold, iron, brush marks, satin.*
 - [Mix and mask](materials/mix.md): Combine patterns, colours and images with `mix`, `*`, `+`, `-` and turn a soft field into a hard mask.

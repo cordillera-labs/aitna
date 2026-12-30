@@ -429,7 +429,8 @@ def emit_stmt(s: A.Node) -> str:
         return _emit_attach(s)
     if isinstance(s, A.FinishStmt):
         uv = f' uv:{s.uv}' if s.uv else ''
-        return f'finish {emit(s.target, P_POSTFIX)} with:{emit(s.material, P_POSTFIX)}{uv}'
+        inside = f' inside:{emit(s.inside, P_POSTFIX)}' if s.inside is not None else ''
+        return f'finish {emit(s.target, P_POSTFIX)} with:{emit(s.material, P_POSTFIX)}{inside}{uv}'
     if isinstance(s, A.ReliefStmt):
         mat = f' with:{emit(s.material, P_POSTFIX)}' if s.material is not None else ''
         return f'{s.kind} {emit(s.target, P_POSTFIX)} depth:{emit(s.depth, P_POSTFIX)}{mat}'

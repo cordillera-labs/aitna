@@ -1,7 +1,9 @@
 # The inside of a material: density, inside and surface, breakable exports
 
 **Status:** RATIFIED (Alex, 2026-12-29: "yes, approve the wording and both defaults, start building").
-The ruling is in `DECISIONS.md`, "A finish fills a solid and covers a face". Not built.
+The ruling is in `DECISIONS.md`, "A finish fills a solid and covers a face". Steps 1 (`density:`) and 2
+(`inside:`) of section 6 are BUILT. A cover keeps the specificity of the part, so a finish of a face still wins
+on that face, in any order of the lines. The GLB does not carry the mass yet: its place waits for step 4.
 
 Today a solid has one material, and a solid texture (wood) makes its cut faces correct.
 

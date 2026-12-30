@@ -152,6 +152,10 @@ pub struct PartMaterials {
     /// flush decal's composite raster is sampled through. Length is
     /// `3 · tris.len()`, off-chart everywhere the decal does not reach.
     pub slot_uv: HashMap<usize, Vec<[f64; 2]>>,
+    /// The `density:` of the material that FILLS the part, in kg/m³: the last finish whose
+    /// target is the solid. A finish of a face covers it and adds no weight. A list on an
+    /// array gives one entry for each material, and copy `i` takes entry `i % len`.
+    pub density: Vec<Option<f64>>,
     /// Set when this port refuses to claim a material vector for the part.
     pub error: Option<String>,
 }
@@ -542,7 +546,18 @@ struct PartState {
     tri: Vec<u32>,
     uv: Vec<[f64; 2]>,
     slot_uv: HashMap<usize, Vec<[f64; 2]>>,
+    density: Vec<Option<f64>>,
     error: Option<String>,
+}
+
+/// Does the finish `f` cover a part that another finish fills (`inside:`)?
+fn covers(f: &Value) -> bool {
+    f.get("covers").and_then(Value::as_bool) == Some(true)
+}
+
+/// The `density:` that the author gave a material. There is no default.
+fn density(mdef: &Value) -> Option<f64> {
+    mdef.get("density").and_then(Value::as_f64)
 }
 
 impl PartState {
@@ -1494,8 +1509,12 @@ pub fn apply_finishes(
                 tri: vec![0; p.mesh.tris.len()],
                 uv: Vec::new(),
                 slot_uv: HashMap::new(),
+                density: vec![None],
                 error: None,
             };
+            if let Some((_, f)) = pre_join.iter().rfind(|(n, f)| *n == p.name && !covers(f)) {
+                st.density = f["cycle"].as_array().into_iter().flatten().map(density).collect();
+            }
             if let Some(mats) = cycled.get(p.name) {
                 match p.mesh.copy_of_triangles() {
                     // copy `i` takes entry `i % len`; the slot order is the order
@@ -1585,6 +1604,9 @@ pub fn apply_finishes(
                     continue;
                 }
                 let m = plain(&mut table, None);
+                if !covers(f) {
+                    state[i].density = vec![density(mdef)];
+                }
                 let si = state[i].slot_for(m);
                 for t in state[i].tri.iter_mut() {
                     *t = si;
@@ -1611,6 +1633,9 @@ pub fn apply_finishes(
             for (ci, i) in matches {
                 let k = (!cyc.is_empty()).then(|| ci % cyc.len());
                 let m = plain(&mut table, k);
+                if !covers(f) {
+                    state[i].density = vec![density(k.map_or(mdef, |k| &cycle[k]))];
+                }
                 state[i].paint(m);
             }
             continue;
@@ -1625,6 +1650,9 @@ pub fn apply_finishes(
                     ci % cyc.len()
                 });
                 let m = plain(&mut table, k);
+                if !covers(f) {
+                    state[i].density = vec![density(k.map_or(mdef, |k| &cycle[k]))];
+                }
                 state[i].paint(m);
             }
             continue;
@@ -1746,6 +1774,7 @@ pub fn apply_finishes(
             tri_slot: s.tri,
             uv: s.uv,
             slot_uv: s.slot_uv,
+            density: s.density,
             error: s.error,
         })
         .collect()

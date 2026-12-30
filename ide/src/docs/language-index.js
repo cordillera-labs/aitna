@@ -190,7 +190,7 @@ export const LANGUAGE_PAGES = [
   "name": "materials/finish",
   "title": "Finish",
   "summary": "The statement that puts a material on a part, a face, one copy of an array, or the whole shape.",
-  "also": "color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence"
+  "also": "inside, core, coating, plating, painted wood, color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence"
  },
  {
   "name": "materials/finish-a-list",
@@ -220,7 +220,7 @@ export const LANGUAGE_PAGES = [
   "name": "materials/material",
   "title": "Material",
   "summary": "The look of a surface as a value (colour, metal, roughness, light) that a `finish` gives to a part.",
-  "also": "material, PBR, principled BSDF, shader, paint, plastic, rubber, metal, gloss, matte, specular, appearance"
+  "also": "material, density, weight, mass, kg, PBR, principled BSDF, shader, paint, plastic, rubber, metal, gloss, matte, specular, appearance"
  },
  {
   "name": "materials/metals",

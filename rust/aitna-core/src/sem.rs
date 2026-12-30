@@ -3996,6 +3996,16 @@ impl Sem {
                 ),
             );
         }
+        if anim_reaches_density(body, &tainted) {
+            self.err(
+                "W-ANIM-MATERIAL",
+                format!(
+                    "animate '{st_name}' reaches the `density:` of a material — a weight does \
+                     not change in a clip, so each export reads it at the param's default. Give \
+                     `density:` a value of its own."
+                ),
+            );
+        }
         // 8. a PARAM hand-driving rigid transforms on a REPLICATED assembly wants the
         //    rig: a `move` slides the mount off the body (W-DETACH); a rotation leaves
         //    the attachment unverifiable (I-RIG).
@@ -5425,7 +5435,8 @@ impl Sem {
             StmtKind::Emit(e) => {
                 self.infer(e);
             }
-            StmtKind::Finish { subject, material, uv } => {
+            StmtKind::Finish { subject, material, inside, uv } => {
+                let mut targets = Vec::new();
                 // `check_finish` (4538): `finish all` — `all` is a shape-wide region
                 // keyword, not a reference. Else the target must be a Solid/Surface/
                 // Group region (E-SORT), and `with:` a Material/Texture (or a list).
@@ -5475,6 +5486,7 @@ impl Sem {
                             ),
                         );
                     }
+                    targets.push(tt);
                 }
                 // material is None → E-FINISH-NOWITH (other row); only sort-check
                 // a present material.
@@ -5519,6 +5531,17 @@ impl Sem {
                                 );
                             }
                         }
+                    }
+                }
+                if let Some(m) = inside {
+                    let each = if let ExprKind::List(items) = &m.kind { items.as_slice() } else { std::slice::from_ref(m) };
+                    for it in each {
+                        let t = self.infer(it);
+                        self.check_inside_sort(&t, "finish `inside:`");
+                    }
+                    let one = |t: &Type| if t.sort == GROUP { t.elem.as_deref().unwrap_or(t).sort == SURFACE } else { t.sort == SURFACE };
+                    if targets.iter().any(one) {
+                        self.err("E-ARG", crate::signatures::INSIDE_OF_A_FACE.into());
                     }
                 }
                 // one message for the list
@@ -6081,9 +6104,10 @@ impl Sem {
                             self.pitch_leaf(named_get(named, "phase")?, depth + 1, key)
                         })
                     }
+                    // the texture of an `inside:` is a field in the part, whatever `uv:` says
                     "material" | "mix" | "smoothstep" | "clamp" | "remap" => pos
                         .iter()
-                        .chain(named.iter().map(|(_, v)| v))
+                        .chain(named.iter().filter(|(k, _)| k != "inside").map(|(_, v)| v))
                         .find_map(|a| self.pitch_leaf(a, depth + 1, key)),
                     _ => None,
                 }
@@ -11044,6 +11068,10 @@ impl Sem {
                 continue;
             }
             let vt = self.infer(v);
+            if k == "inside" {
+                self.check_inside_sort(&vt, "material 'inside'");
+                continue;
+            }
             if k == "emission" && vt.facets.contains(TEX_TREE) {
                 self.err(
                     "E-TEX-CHANNEL",
@@ -11071,6 +11099,11 @@ impl Sem {
                     };
                     self.err("E-SORT", format!("material '{k}' must be {kind}, got {}", vt.sort));
                 }
+                if k == "density" {
+                    if let Some((code, why)) = self.const_fold(v).and_then(crate::signatures::density_fault) {
+                        self.err(code, why);
+                    }
+                }
                 // W-RANGE: a unit-ratio channel given a literal outside [0,1].
                 if MATERIAL_UNIT_CHANS.contains(&k.as_str()) {
                     if let ExprKind::Num(s) = &v.kind {
@@ -11089,7 +11122,23 @@ impl Sem {
                 }
             }
         }
-        Type::new(MATERIAL)
+        if named_get(named, "inside").is_none() {
+            return Type::new(MATERIAL);
+        }
+        if named_get(named, "density").is_some() {
+            self.err("E-ARG", crate::signatures::INSIDE_AND_DENSITY.into());
+        }
+        Type::new(MATERIAL).with_facets([HAS_INSIDE])
+    }
+
+    /// The value of an `inside:`, of a material or of a finish: a Material with no
+    /// `inside:` of its own, or a Texture.
+    fn check_inside_sort(&mut self, t: &Type, what: &str) {
+        if !matches!(t.sort.as_str(), s if s == MATERIAL || s == TEXTURE || s == ANY) {
+            self.err("E-SORT", format!("{what} must be a Material or a Texture, got {}", t.sort));
+        } else if t.facets.contains(HAS_INSIDE) {
+            self.err("E-ARG", crate::signatures::INSIDE_TWICE.into());
+        }
     }
 
     /// `_warn_color_range` (checker.py 4465): a literal linear-rgb colour whose
@@ -12811,9 +12860,9 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
             }
         }
         StmtKind::Where(e) | StmtKind::Emit(e) => refd_names(e, out),
-        StmtKind::Finish { subject, material, .. } => {
+        StmtKind::Finish { subject, material, inside, .. } => {
             refd_names(subject, out);
-            if let Some(m) = material {
+            for m in [material, inside].into_iter().flatten() {
                 refd_names(m, out);
             }
         }
@@ -14085,6 +14134,34 @@ fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
         .any(|s| matches!(&s.kind, StmtKind::Fn { name: n, .. } if n == name))
 }
 
+/// The expressions of a shape body that can hold a material: its `let`s and its finishes.
+fn material_roots(body: &[Stmt]) -> Vec<&Expr> {
+    body.iter()
+        .flat_map(|s| match &s.kind {
+            StmtKind::Let { value, .. } => [Some(value), None],
+            StmtKind::Finish { material, inside, .. } => [material.as_ref(), inside.as_ref()],
+            StmtKind::Relief { material, .. } => [material.as_ref(), None],
+            _ => [None, None],
+        })
+        .flatten()
+        .collect()
+}
+
+/// Does an animated value reach the `density:` of a `material(…)`? No export animates a weight.
+fn anim_reaches_density(body: &[Stmt], tainted: &HashSet<String>) -> bool {
+    let mut calls = Vec::new();
+    for root in material_roots(body) {
+        walk_calls(root, &mut calls);
+    }
+    calls.iter().any(|c| match &c.kind {
+        ExprKind::Call { head, named, .. } => {
+            matches!(&head.kind, ExprKind::Name(h) if h == "material")
+                && named.iter().any(|(k, v)| k == "density" && refs_any(v, tainted))
+        }
+        _ => false,
+    })
+}
+
 /// `checker.py::_check_anim_texture` — true if a tainted name reaches an
 /// argument of a `texture(...)` leaf in a `let`, a `finish … with:` or a relief
 /// `with:`. No realizer animates a texture leaf (Blender does not keyframe one;
@@ -14093,15 +14170,7 @@ fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
 /// froze the leaf (the texture-sort plan, step 0 and §7).
 fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> Option<String> {
     const HEADS: &[&str] = &["texture", "pattern", "mix", "smoothstep", "clamp", "remap"];
-    let mut roots: Vec<&Expr> = Vec::new();
-    for s in body {
-        match &s.kind {
-            StmtKind::Let { value, .. } => roots.push(value),
-            StmtKind::Finish { material: Some(m), .. }
-            | StmtKind::Relief { material: Some(m), .. } => roots.push(m),
-            _ => {}
-        }
-    }
+    let roots = material_roots(body);
     let head_of = |call: &Expr| match &call.kind {
         ExprKind::Call { head, .. } => match &head.kind {
             ExprKind::Name(h) if HEADS.contains(&h.as_str()) => Some(h.clone()),
@@ -14370,8 +14439,10 @@ fn anim_reaches_output(body: &[Stmt], name: &str) -> bool {
                     used.extend(cl(e));
                 }
             }
-            StmtKind::Finish { material: Some(m), .. } => {
-                used.extend(cl(m));
+            StmtKind::Finish { material, inside, .. } => {
+                for m in [material, inside].into_iter().flatten() {
+                    used.extend(cl(m));
+                }
             }
             _ => {}
         }
@@ -15457,6 +15528,8 @@ fn pm_sustained_turn_fraction(
 const TEX_SCALAR: &str = "TexScalar";
 const TEX_COLOUR: &str = "TexColour";
 const TEX_TREE: &str = "TexTree";
+/// `checker.HAS_INSIDE`: a Material that names the material under it.
+const HAS_INSIDE: &str = "HasInside";
 /// `checker.TEX_OPEN`: a Texture that only its annotation gives (AF-292).
 const TEX_OPEN: &str = "TexOpen";
 const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"];

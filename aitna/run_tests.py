@@ -3604,6 +3604,58 @@ scanner = shape {
   part head = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2)) |> rotx(tilt) |> rotz(spin)
 }
 """)
+LINT["a density in g/cm³ (W-RANGE)"] = ("W-RANGE", """
+t = shape {
+  part a = cube(1)
+  finish a with: material(density: 7.85)
+}
+""")
+LINT["an animated density (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+t = shape {
+  param g: scale in 100..900 = 200
+  animate g loop
+  let heavy = material(density: g)
+  part a = cube(1)
+  finish a with: heavy
+}
+""")
+_INSIDE = """
+t = shape {
+  let pine = material(density: 510)
+  let skin = material(metallic: 1, inside: pine)
+  part a = cube(1)
+  %s
+}
+"""
+for _name, _code, _line in (
+        ("an inside under an inside, by the clause", "E-ARG", "finish a with: pine inside: skin"),
+        ("an inside under an inside, by the key", "E-ARG", "finish a with: material(inside: skin)"),
+        ("an inside of a face", "E-ARG", "finish (faces(a)) with: skin inside: pine"),
+        ("an inside of a face in a list", "E-ARG", "finish [a, (faces(a))] with: skin inside: pine"),
+        ("a cover with a weight", "E-ARG", "finish a with: material(density: 510, inside: pine)"),
+        ("an inside is a material", "E-SORT", "finish a with: skin inside: 3"),
+        ("the inside key is a material", "E-SORT", "finish a with: material(inside: 3)")):
+    NEG[f"{_name} ({_code})"] = (_code, _INSIDE % _line)
+for _name, _line in (("the clause", "finish a with: pine inside: pine"),
+                     ("the key", "finish a with: skin"),
+                     ("a list", "finish a with: [pine, skin] inside: [pine, pine]"),
+                     ("a list of parts", "part b = cube(1) |> move((3, 0, 0))\n  "
+                      "finish [a, b] with: skin inside: [pine, pine]"),
+                     ("the look on a face", "finish (faces(a)) with: skin"),
+                     ("the clause over the key", "finish a with: skin inside: pine")):
+    POS[f"inside: {_name}"] = _INSIDE % _line
+NEG["a density of nothing (E-ARG)"] = ("E-ARG", """
+t = shape {
+  part a = cube(1)
+  finish a with: material(density: 0)
+}
+""")
+NEG["a density is a number (E-SORT)"] = ("E-SORT", """
+t = shape {
+  part a = cube(1)
+  finish a with: material(density: (1, 2, 3))
+}
+""")
 LINT["where false by the third number of max (W-WHERE-REST)"] = ("W-WHERE-REST", """
 thing = shape {
   param w: length in 0..1 = 0.5

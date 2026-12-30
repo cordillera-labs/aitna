@@ -62,7 +62,7 @@ you still want the non-geometric ones refused. It is a family, not a sort — yo
 never see `Shape` in a diagnostic's "got …" position, only the concrete sort.
 
 ```
-Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) · cyl(radius, height)
+Solid(3)      cube(s) | cube((x, y, z)) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) · cyl(radius, height)
               ⚠ `box` takes two CORNER POINTS, not W/D/H — `box(0.6, 0.4, 1.2)` is WRONG (a scalar in a
                 corner slot is E-SORT). For a sized W×D×H box use `cube((0.6,0.4,1.2))`. (Primitive args
                 are sort-checked: a number for radius/height/size, a point for a box corner — E-SORT otherwise.)
@@ -106,7 +106,7 @@ Argument order is fixed (`cyl(radius, height)`, `cone(radius_base, height)`, `bo
 every size has a full-word name that also works: `quad(width: 1, height: 0.6)`, `|> extrude(height: 0.3)`,
 `|> thicken(thickness: 0.02)`, `|> shell(thickness: 0.04)`, `|> offset(distance: 0.02)`, `|> revolve(angle: tau)`.
 Give a size by position or by name, never both. **An argument that a call does not know is E-ARG, never
-ignored**, and the message gives the legal names. **`cube(s)` / `cube(w,d,h)` is CENTRED on the origin** (spans
+ignored**, and the message gives the legal names. **`cube(s)` / `cube((w,d,h))` is CENTRED on the origin** (spans
 ±w/2,±d/2,±h/2) — like `cyl`/`cone`/`prism`/`sphere`, and UNLIKE `box` (two explicit
 corners). So a part's local origin is its geometric centre; to seat a face flush on a
 mount, model it with `box((…,0), (…,t))` so its back sits at the origin instead. The round
@@ -250,17 +250,17 @@ thicken   panel |> thicken(0.02)               Surface→Solid (give a sheet sol
 revolve   prof |> revolve(tau)                 lathes the profile about world +Z. PROFILE PLANE = XZ (x = radius
             from the axis, z = height); disc(Surface)→Solid of revolution; an OPEN Path silhouette→an open
             lathed sheet (vase wall — `thicken` for a rim); a CLOSED Path loop→a WATERTIGHT lathed shell
-            (circle→torus; physically solid-walled, sort Surface — want a true Solid, revolve the filled region).
+            (circle→torus). Its sort is Surface, so no boolean takes it. For a Solid, `fill` the loop first.
             ⚠ NEVER use `polygon`/`disc`/`quad`/`ngon` as a revolve profile (→ W-REVOLVE-FLAT): they are built
             FLAT in the XY plane and `polygon` FORCES the z of every point to 0 — a non-zero (or non-literal)
             z is REFUSED outright (E-POLYGON-FLAT), not silently dropped. A literal `(x,y,0)` states the
             planarity and stays legal, as does a bare 2-tuple.
             Author the
             profile as a `polyline`/`catmull` of `(radius, 0, height)` points in the XZ plane — these KEEP z. A
-            line of points that starts AND ends on the axis (outer wall up, across the rim, inner wall down, floor)
-            lathes a closed wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken(t)` for a wall). E.g. a cup:
-            `polyline([(0,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0,0,0.012)]) |> revolve(tau)`.
-            With no point at x = 0 the bottom has a hole.
+            CLOSED loop of points lathes a wall with an inside and an outside: trace the outer wall up, across the
+            rim, the inner wall down, and along the floor. For a floor with no hole, start and end on the axis. An
+            OPEN silhouette lathes a bare sheet (add `|> thicken(t)` for a wall). E.g. a cup that is a Solid:
+            `polyline([(0,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0,0,0.012),(0,0,0)]) |> fill |> revolve(tau)`.
 loft      loft(profA, profB)                   two profiles, joined by a STRAIGHT wall. BOTH filled
             Surfaces → capped Solid; two closed loops with at least one Path outline → uncapped tube; two OPEN Paths → an open SHEET
             (`thicken` for a panel). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
@@ -357,8 +357,8 @@ still needs it Planar (a curved sheet has no in-plane edges to fillet).
 a sheet is `∂p₁ × ∂p₂` (right-handed). For a `revolve` of an open meridian it is `θ̂ × ∂meridian`: an
 UPWARD meridian (z rising) faces OUTWARD, a DOWNWARD meridian (a bowl traced rim to floor) faces
 inward and up. So `vase_profile |> revolve(tau) |> thicken(0.02)` grows outward from the profile, and
-`thicken(-0.02)` grows inward. The front is the same for `+tau` and `-tau`. A CLOSED revolve is a solid and
-faces outward. Decide the side by the meridian direction, not by the look of the result.
+`thicken(-0.02)` grows inward. The front is the same for `+tau` and `-tau`. A CLOSED revolve faces
+outward. Decide the side by the meridian direction, not by the look of the result.
 
 `thicken`/`shell` both FILL the thickness solid; only `offset` leaves a parallel GAP
 (a second wall). For a hollow, reach for `shell` — don't hand-roll `outer ∖ inner` of
@@ -1374,7 +1374,7 @@ fn      fn cap(r: Distance): Surface = disc(r)    reusable typed function (retur
         (it matches sub-expressions TEXTUALLY, so no two stages collide) — I-FN is the rule that
         can. Worked example: `eval/programs/telescoping_mast_v2.aitna`, whose five segments are
         one `fn tube(…)` called five times while the joint chain stays explicit.
-part    part body = cube(1,1,1)                   output node (identity; emitted by default)
+part    part body = cube(1)                        output node (identity; emitted by default)
 param   param n: count in <3,4,6> = 4             interface param, set at build (BUILD DOF)
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
         omit `in …` ⇒ full math domain. Hard: count/index = int≥0, length ≥0, default ∈ domain.
@@ -1667,6 +1667,18 @@ and a `finish` block reads as the paint list.
 # texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing);
 # on `normal:` that range IS the bump amplitude: a height of 1.0 is 2 mm of relief, in
 # metres of the surface, so the SAME texture bumps a small part and a large part alike.
+# `density:` is the WEIGHT of the material in kg/m³ (steel 7850, pine 510, water 1000, not g/cm³).
+# `aitna review --json` then has a `mass` block: the weight, the centre of mass and the inertia of
+# each part. The material on the SOLID gives the weight. A finish on faces is a coat: it has no
+# weight. A part with no density has no weight, and nothing is guessed.
+#   finish crate with: pine                    the crate weighs what pine weighs
+#   finish (faces(crate)) with: paint          and it looks painted
+# `inside:` says the same in one line: what fills the part, under the look of `with:`.
+#   finish crate with: paint inside: pine
+#   finish [box, lid, tray] with: paint inside: [pine, oak]     # pine, oak, pine
+#   let anodized = material(metallic: 0.9, inside: aluminium)   # or in the material itself
+# A hole that you cut has the look of `with:`, as each other face of the part has. The material of
+# an `inside:` has no `inside:` of its own, and a finish of faces takes no `inside:` (`E-ARG`).
 # The keys are spelled `colour`:
 # `base_color:` and `colors:` are `E-ARG`, and the message names the new key.
 let steel: Material = material(base_colour:(0.55,0.58,0.62), metallic:1.0, roughness:0.3)
