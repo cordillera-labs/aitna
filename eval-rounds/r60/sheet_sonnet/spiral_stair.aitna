@@ -1,0 +1,57 @@
+# A spiral staircase: sixteen steps, one full turn about a central post.
+let oak: Material = material(base_colour:(0.35, 0.18, 0.07), roughness:0.55)
+let steel: Material = material(base_colour:(0.55, 0.58, 0.62), metallic:1.0, roughness:0.35)
+
+spiral_stair = shape {
+  param rise: distance in 0.15..0.22 = 0.18
+  param stair_radius: distance in 0.8..1.5 = 1.1
+  param rail_height: distance in 0.8..1.1 = 0.9
+
+  let step_angle = tau / 16
+  let step_thickness = 0.06
+  let post_radius = 0.09
+  let baluster_radius = 0.015
+  let rail_radius = stair_radius - 0.05
+  # top of the handrail axis above step 0
+  let rail_start = rise + rail_height
+  let post_height = 16 * rise + rail_height + 0.1
+
+  # one wedge tread, centred on +X; its inner edge sits inside the post
+  let tread_profile: Surface = sector(stair_radius, -step_angle / 2, step_angle / 2) ∖ disc(post_radius * 0.8)
+  let tread: Solid = tread_profile |> extrude(step_thickness)
+
+  part centre_post = cyl(post_radius, post_height) |> move((0, 0, post_height / 2))
+
+  part steps = map(count: 16) of { i: index ->
+    tread |> rotz(i * step_angle) |> move((0, 0, (i + 1) * rise - step_thickness))
+  }
+
+  part balusters = map(count: 16) of { i: index ->
+    cyl(baluster_radius, rail_height) |> move((rail_radius * cos(i * step_angle), rail_radius * sin(i * step_angle), (i + 1) * rise + rail_height / 2))
+  }
+
+  let rail_path: Path = catmull([
+    (rail_radius * cos(0 * step_angle), rail_radius * sin(0 * step_angle), rail_start + 0 * rise),
+    (rail_radius * cos(1 * step_angle), rail_radius * sin(1 * step_angle), rail_start + 1 * rise),
+    (rail_radius * cos(2 * step_angle), rail_radius * sin(2 * step_angle), rail_start + 2 * rise),
+    (rail_radius * cos(3 * step_angle), rail_radius * sin(3 * step_angle), rail_start + 3 * rise),
+    (rail_radius * cos(4 * step_angle), rail_radius * sin(4 * step_angle), rail_start + 4 * rise),
+    (rail_radius * cos(5 * step_angle), rail_radius * sin(5 * step_angle), rail_start + 5 * rise),
+    (rail_radius * cos(6 * step_angle), rail_radius * sin(6 * step_angle), rail_start + 6 * rise),
+    (rail_radius * cos(7 * step_angle), rail_radius * sin(7 * step_angle), rail_start + 7 * rise),
+    (rail_radius * cos(8 * step_angle), rail_radius * sin(8 * step_angle), rail_start + 8 * rise),
+    (rail_radius * cos(9 * step_angle), rail_radius * sin(9 * step_angle), rail_start + 9 * rise),
+    (rail_radius * cos(10 * step_angle), rail_radius * sin(10 * step_angle), rail_start + 10 * rise),
+    (rail_radius * cos(11 * step_angle), rail_radius * sin(11 * step_angle), rail_start + 11 * rise),
+    (rail_radius * cos(12 * step_angle), rail_radius * sin(12 * step_angle), rail_start + 12 * rise),
+    (rail_radius * cos(13 * step_angle), rail_radius * sin(13 * step_angle), rail_start + 13 * rise),
+    (rail_radius * cos(14 * step_angle), rail_radius * sin(14 * step_angle), rail_start + 14 * rise),
+    (rail_radius * cos(15 * step_angle), rail_radius * sin(15 * step_angle), rail_start + 15 * rise)
+  ])
+  part handrail = sweep(disc(0.03)) along (rail_path)
+
+  finish centre_post with:steel
+  finish steps with:oak
+  finish balusters with:steel
+  finish handrail with:oak
+}
