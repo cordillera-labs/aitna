@@ -1671,8 +1671,8 @@ def _pass_facets(bm, chosen, width):
 def _join_facets(bm, joins, far):
     """Put the first vertex of each of `joins` on the second. A vertex stays when it is farther
     than `far` away, when a face beside it would turn by more than a facet of a curve does, or
-    when the solid would lose its form there. The result maps each
-    vertex that moved to its new one."""
+    when the solid would lose its form there. The result maps each vertex that moved to its
+    new one."""
     turn, busy, moved = math.cos(math.radians(15.5)), set(), {}
 
     def newell(ps):

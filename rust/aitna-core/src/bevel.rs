@@ -1148,8 +1148,9 @@ fn stops_at_a_facet(at: &[(Vec3, Vec3)], k: usize, n: Vec3) -> [bool; 2] {
 
 /// `m` and `sel` with the first point of each of `joins` put on the second, or `None` when no
 /// point can move. The cut takes the surface between the two points away, so the facet beside
-/// it can start at the corner. A point stays when it is farther than `far` away, when a triangle beside it would turn by more than
-/// a facet of a curve does, or when the solid would lose its form there.
+/// it can start at the corner. A point stays when it is farther than `far` away, when a triangle
+/// beside it would turn by more than a facet of a curve does, or when the solid would lose its
+/// form there.
 #[allow(clippy::type_complexity)]
 fn join_facets(
     m: &Mesh,
