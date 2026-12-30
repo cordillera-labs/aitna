@@ -6934,8 +6934,15 @@ the limit of the cut does not see it. The cut takes the strip between the corner
 facet then lies on itself, with a part that looks inward: 0.003 of area in Rust, and two black marks in Blender. The mesh is closed, so no
 gate and no message reports it. The release 0.2.0 has the same fold, and its review has no row for it either.
 
-**Proposed fix.** The offset outline of a face must not cross itself, also for a face with one outline. `boundary_is_simple` tests this for
-a face with a hole only (`W-CUT-WIDE`).
+**How bad it looks.** In a picture of the mesh of Rust the fold is almost out of sight: it lies just behind the cut. The black marks are
+in Blender only. No program of the corpus has such a face.
+
+**What does not work.** The repair of AF-310 cannot be carried over: a point of the smooth edge that goes to the corner of the bar bends
+the next facet out of its plane, and the cut then makes a larger and visible fold. A try in Rust showed this (2026-12-30).
+
+**Proposed fix.** The offset of the exact curve, as for the open part of AF-310: the corner of the bar goes along the wall, and not along
+the plane of one facet. Until then a message can report the face: its offset outline crosses itself, and `boundary_is_simple` tests this
+for a face with a hole only (`W-CUT-WIDE`).
 
 ## AF-320 — a name can read the value of another scope (Rust)
 
