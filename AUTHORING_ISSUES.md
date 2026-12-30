@@ -7436,7 +7436,7 @@ from, and a script of an engine does too. **Proposed fix.** `E-NAME` at the seco
 **STATUS — OPEN, untriaged.** `part p = cube(0.1) |> double_sided` checks with no message, and the export writes a plain cube. A solid has no front and no
 back, so the word does nothing. **Proposed fix.** `E-SORT`: a `Surface` is needed; for one side of a solid, `planar(normal: …) on p`.
 
-## AF-440 — an `ngon` has two orientations, 30° apart for a hexagon
+## AF-442 — an `ngon` has two orientations, 30° apart for a hexagon
 
 **Kind:** wrong output with no message · both kernels · found with random stickers on tubes (2026-12-30)
 
@@ -7455,4 +7455,5 @@ So `plain` is 1.73 wide in x and 2.00 in y, and `soft` is 1.99 and 1.73. A part 
 13 mm off the wall. A mark there floats or sinks in the same way.
 
 **Proposed fix.** One orientation for each reader. Either the mesh takes `+X` and each plain `ngon` in a design turns, or the charts,
-`round` and the loft take `+Y` and the rounded ones turn.
+`round` and the loft take `+Y` and the rounded ones turn. Either choice cures the part on the tube and the mark on
+the tube. `prism` has the same corner at `+Y`, so the choice covers `prism` too.
