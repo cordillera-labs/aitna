@@ -1619,7 +1619,8 @@ def _split_edge(bm, p, back, ends):
 
 
 _WIDE = []           # the `(width, largest width that fits)` of the cuts that go through a hole
-_NARROW = []         # the `(width, width that is built, a facet of a curve is the limit)`
+_NARROW = []         # `(width, width that is built, a facet of a curve is the limit, the middle of
+                     # the edge that sets the limit, its length)`
 _MISSED = []         # `(edges that the solid does not have, edges that the selector names)`
 NARROW_CUTS = []     # the worst of them for each part, with its name
 MISSED_CUTS = []     # the worst of them for each part, with its name
@@ -1709,8 +1710,10 @@ def _bevel_limit(bm, chosen, width):
         smooth = max(dirs(step[lp])[0].dot(dirs(lp)[0]), dirs(lp)[0].dot(dirs(after(lp))[0]))
         return smooth > math.cos(math.radians(40)) and area(new) > 1e-4 * area(old)
     if low:
-        _NARROW.append((width, limit, all(
-            facet(at, lp) for at, lp in low if at <= limit * (1.0 + 1e-6))))
+        least = [(at, lp) for at, lp in low if at <= limit * (1.0 + 1e-5)]
+        edge = min((tuple(round(x, 4) + 0.0 for x in (a + b) / 2), (b - a).length) for a, b in (
+            (lp.vert.co, lp.link_loop_next.vert.co) for _, lp in least))
+        _NARROW.append((width, limit, all(facet(at, lp) for at, lp in least), *edge))
     for loops in _outlines(step, inner):
         old = [[(lp.vert.co.copy(), move(step[lp], lp)) for lp in path] for path in loops]
         flat_at = _plane_axes(loops[0][0].face.normal)
@@ -4808,13 +4811,15 @@ def cut_narrow_advisories():
     wider cut fits past the facet, and the message says so. The last `realize_parts` found the cuts (`_bevel_limit`)."""
     return [{"code": "W-CUT-NARROW", "parts": [name],
              "msg": (f"part '{name}' has a `bevel` or a `round` of width "
-                     f"{width:.{_digits(width)}f}, and it is built {_down(built)} wide. "
+                     f"{width:.{_digits(width)}f}, and it is built {_down(built)} wide: "
+                     f"the edge at ({', '.join(f'{x:.4f}'.rstrip('0').rstrip('.') for x in at)}) is only "
+                     f"{long:.{_digits(long)}f} long. All edges of one cut share the smallest width. "
                      + ("The cut stops at the end of one facet of a curve. The kernel causes "
                         "this limit, so a wider cut can fit. See first if the part is thick "
                         "enough there for the width." if facet
                         else "A wider cut makes a face or an edge of the part vanish. Write the "
                         "width that is built, or make the part thicker."))}
-            for name, width, built, facet in NARROW_CUTS]
+            for name, width, built, facet, at, long in NARROW_CUTS]
 
 
 def cut_miss_advisories():
