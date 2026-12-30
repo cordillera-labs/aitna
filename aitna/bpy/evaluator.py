@@ -6307,6 +6307,23 @@ def _apply_single_relief(r, raw_parts, part_ix):
 _STRIP_PHASE = 0.381966
 
 
+def _group_sticker(members):
+    """The one chart for marks that overlap on a cone or a sphere: that of the mark in the
+    middle. A row can overlap in a chain that goes round the body, and no one chart holds it."""
+    def far(st):
+        return max(math.hypot(*st.locate(m["fp"]["o"])) + math.hypot(m["fp"]["hw"], m["fp"]["hh"])
+                   for m in members)
+    best = members[0]["ch"]
+    for m in members[1:]:
+        if far(m["ch"]) < far(best) * (1.0 - 1e-9):
+            best = m["ch"]
+    if len(members) > 1 and far(best) > 0.5 * best.reach:
+        names = "', '".join(dict.fromkeys(m["name"] for m in members))
+        raise EvalError(f"E-CAP: the marks '{names}' overlap in a chain that goes too far round "
+                        f"the body. Leave a gap between the marks of the row (§3.9)")
+    return best
+
+
 def _apply_relief_group(env, members, raw_parts, part_ix):
     """Interacting marks: the exact region arrangement. All members must share
     a common 2-D frame — the SAME host surface value (native chart coords,
@@ -6314,7 +6331,7 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
     tangent frame). Produces ≤2 solids for the whole group."""
     m0 = members[0]
     same_host = all(m["mark"].host == m0["mark"].host for m in members)
-    sticker = m0["ch"] if same_host and m0["ch"].anchor is not None else None
+    sticker = _group_sticker(members) if same_host and m0["ch"].anchor is not None else None
     region = sticker is not None or any(m["mark"].kind == "region" for m in members)
     fps2d, lift = None, None
     if sticker is not None:
@@ -6386,7 +6403,7 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
     # curvature: sink sagitta + subdivision depth, from the shared chart
     sag, subdiv = 0.0, 0
     if same_host:
-        ch = m0["ch"]
+        ch = sticker or m0["ch"]
         cavg_u = sum(_arrange._loops(f)[0][0][0] for f in fps2d) / len(fps2d)
         E_u = ch.E_u if abs(ch.E_u) > 1e-9 else 1e-9
         E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
@@ -6399,7 +6416,7 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             R = _curv_radius(ch, (cavg_u + ox) / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
         if R:
             sag = R * (1.0 - fmath.cos(math.pi / _HOST_SEG))
-            step = R * (TAU / 96.0)
+            step = R * (TAU / (96.0 if sticker is None else 48.0))
             subdiv = max(0, min(4, int(math.ceil(
                 math.log2(max(1e-9, span2d / 8.0 / step))))))
     cuts = [] if region else None
@@ -6441,7 +6458,8 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
     maxdepth = max(abs(f["dz"]) for f in fps2d)
     sink = 2.0 * sag + max(G.COINCIDENCE_EPS_FRAC * span2d, 0.05 * maxdepth)
-    raised, cut = _arrange.region_meshes(fps2d, span2d, sink, subdiv=subdiv, cuts=cuts)
+    raised, cut = _arrange.region_meshes(fps2d, span2d, sink, subdiv=subdiv, cuts=cuts,
+                                         twin=sticker is not None)
     ix = part_ix[m0["owner"]]
     pname, geo = raw_parts[ix]
     for proto, op in ((raised, "union"), (cut, "diff")):

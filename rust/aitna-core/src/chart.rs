@@ -439,7 +439,11 @@ impl Sticker {
                 let q = norm(sub(p, c));
                 let (a, b, h) = (dot(q, self.x), dot(q, self.y), dot(q, self.n));
                 let s = (a * a + b * b).sqrt();
-                let k = if s > 1e-15 { r * libm::atan2(s, h) / s } else { 0.0 };
+                if s <= 1e-15 {
+                    // the anchor, or the far point
+                    return (if h > 0.0 { 0.0 } else { std::f64::consts::PI * r }, 0.0);
+                }
+                let k = r * libm::atan2(s, h) / s;
                 (a * k, b * k)
             }
             StickerOn::Cone { k, s, rho0, apex, a, e, .. } => {

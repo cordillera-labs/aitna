@@ -2088,7 +2088,9 @@ def sticker_chart(ch, u, v):
             q = _norm(_sub(p, c))
             a, b, h = _dot(q, x_), _dot(q, y_), _dot(q, n)
             s = math.sqrt(a * a + b * b)
-            k = R * fmath.atan2(s, h) / s if s > 1e-15 else 0.0
+            if s <= 1e-15:                            # the anchor, or the far point
+                return (0.0 if h > 0.0 else math.pi * R, 0.0)
+            k = R * fmath.atan2(s, h) / s
             return (a * k, b * k)
         reach, holds = math.pi * R, None
         face = {"sphere": R}

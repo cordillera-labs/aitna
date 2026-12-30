@@ -1,0 +1,46 @@
+# A mark on a face with no flat development lies like a sticker (§3.9): each part pins one case.
+#   hat    — a cone: a raised letter, an engraved ring, and a belt of decals that goes round;
+#   funnel — a cone that opens upward, so the tip of its development is below the mark;
+#   ball   — a sphere: a raised letter, a decal over the pole, and a turned plate;
+#   globe  — a sphere with a row of raised badges, and two marks of one anchor that stack.
+sticker_marks = shape {
+  let red: Material = material(base_colour: (0.80, 0.10, 0.08), roughness: 0.4)
+  let cream: Material = material(base_colour: (0.90, 0.86, 0.74), roughness: 0.6)
+  let steel: Material = material(base_colour: (0.45, 0.48, 0.52), metallic: 0.8, roughness: 0.35)
+  let letter: Surface = (quad(0.03, 0.12) |> move((-0.03, 0, 0))) ∪ (quad(0.09, 0.03) |> move((0, 0.045, 0))) ∪ (quad(0.06, 0.03) |> move((-0.01, 0, 0)))
+  fn badge(r: length) = ngon(6, r) ∖ disc(0.5 * r)
+
+  part hat = cone(0.2, 0.4)
+  surface brim = conical(axis: (0, 0, 1)) on hat
+  surface hat_f = letter on brim @ (85%, 32%)
+  surface hat_o = annulus(0.02, 0.04) on brim @ (15%, 32%)
+  surface belt = linear(count: 9, spread: 0%..88.9%) on brim of { badge(0.02) }
+  emboss hat_f depth: 0.01 with: red
+  engrave hat_o depth: 0.008
+  finish hat with: cream
+  finish belt with: steel
+
+  part funnel = cone(0.06, 0.2, 0.2) |> move((0.6, 0, 0.1))
+  surface flare = conical(axis: (0, 0, 1)) on funnel
+  surface flare_f = letter on flare @ (85%, 60%)
+  emboss flare_f depth: 0.01 with: red
+
+  part ball = sphere(0.2) |> move((0, 0.6, 0))
+  surface skin = spherical on ball
+  surface ball_f = letter on skin @ (85%, 45%)
+  surface halo = annulus(0.05, 0.08) on skin @ (0%, 4%)
+  surface plate = (quad(0.14, 0.05) |> round(0.012) |> rotz(30°)) on skin @ (60%, 50%)
+  emboss ball_f depth: 0.01 with: red
+  finish ball with: cream
+  finish halo with: steel
+  finish plate with: red
+
+  part globe = sphere(0.2) |> move((0.6, 0.6, 0))
+  surface sea = spherical on globe
+  surface row = linear(count: 5, spread: 0%..80%) on sea of { i: index -> badge(0.03 + 0.006 * i) }
+  surface base = disc(0.06) on sea @ (50%, 20%)
+  surface tip = quad(0.03) on sea @ (50%, 20%)
+  emboss row depth: 0.01 with: steel
+  emboss base depth: 0.01
+  engrave tip depth: 0.006
+}

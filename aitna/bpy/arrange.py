@@ -379,16 +379,17 @@ def _subdivide(tris, walls, k):
     return tris, walls
 
 
-def _conform(faces, tol):
+def _conform(faces, tol, beside=()):
     """Resolve T-junctions: split every face edge at the (welded) vertices that
     lie ON it, then re-fan. Two sources need this — trapezoid side edges at
     slab boundaries (the neighbouring stack subdivides the same vertical line)
     and wall side edges at outline crossings (adjacent wall pieces span
     different z-intervals). Faces here are straight-edged in (x, y, z) proto
     space, so on-edge tests are exact-with-tolerance; inserted vertices reuse
-    the neighbour's exact tuples, so the lift keeps them shared."""
+    the neighbour's exact tuples, so the lift keeps them shared. The vertices of the faces
+    `beside` split an edge too."""
     verts = {}
-    for pts, _span in faces:
+    for pts, _span in (*faces, *beside):
         for p in pts:
             verts[(round(p[0] / tol), round(p[1] / tol),
                    round(p[2] / tol))] = p
@@ -438,7 +439,7 @@ def _conform(faces, tol):
     return out
 
 
-def region_meshes(fps, scale, sink, subdiv=0, cuts=None):
+def region_meshes(fps, scale, sink, subdiv=0, cuts=None, twin=False):
     """The §3.9 region assembly: (raised, cut) proto-meshes, each a list of
     faces [([(x, y, z), …], span)] in the INPUT frame (rotation undone), CCW
     seen from outside. `raised` unions into the host (base at −sink); `cut`
@@ -449,7 +450,10 @@ def region_meshes(fps, scale, sink, subdiv=0, cuts=None):
 
     `cuts` (a list, or None for a group of `disc` and `quad` marks) are the lines where the
     lift onto a curved host has an edge. Each face then lies in one plane of the lifted
-    surface, so a thin face cannot fold over its neighbour."""
+    surface, so a thin face cannot fold over its neighbour.
+
+    `twin` gives the two solids the SAME triangles on a wall that both have. The lift onto a
+    face with two curvatures twists a wall, and two different triangulations of it cross."""
     # canonical footprint order — geometry, not source order, keys everything
     def _fp_key(fp):
         pts = [p for poly in _loops(fp) for p in poly]
@@ -510,11 +514,12 @@ def region_meshes(fps, scale, sink, subdiv=0, cuts=None):
         # raised-solid wall: between the raised extents of the two sides
         rb = hb if hb > 0.0 else None
         ra = ha if ha > 0.0 else None
+        up = down = None
         if rb is not None or ra is not None:
             z0 = -sink if (rb is None or ra is None) else min(rb, ra)
             z1 = max(v for v in (rb, ra) if v is not None)
             if z1 > z0:
-                raised.append(([(*a, z0), (*b, z0), (*b, z1), (*a, z1)], span))
+                up = (z0, z1)
         # cut-solid wall (ε-shifted onto the raised side AFTER conform)
         cb = hb if hb < 0.0 else None
         ca = ha if ha < 0.0 else None
@@ -522,14 +527,21 @@ def region_meshes(fps, scale, sink, subdiv=0, cuts=None):
             z0 = min(v for v in (cb, ca) if v is not None)
             z1 = cut_top if (cb is None or ca is None) else max(cb, ca)
             if z1 > z0:
-                cut.append(([(*a, z0), (*b, z0), (*b, z1), (*a, z1)], span))
+                down = (z0, z1)
+        for out, wall, other in ((raised, up, down), (cut, down, up)):
+            if wall is None:
+                continue
+            z = [wall[0]] + [v for v in (other if twin and other else ())
+                             if wall[0] < v < wall[1]] + [wall[1]]
+            for z0, z1 in zip(z, z[1:]):
+                out.append(([(*a, z0), (*b, z0), (*b, z1), (*a, z1)], span))
     # conform tolerance: comfortably above float noise on exact-by-construction
     # coordinates, far below any legal feature (the coincidence band upstream
     # keeps distinct outlines ≥ ~5e-4·span apart). A region has many vertices, so a thin
     # triangle can pass close to one that is not on its edge: there the test is exact
     tol = (8e-7 if cuts is None else 1e-9) * scale
-    raised = _conform(raised, tol)
-    cut = _conform(cut, tol)
+    raised, cut = (_conform(raised, tol, cut if twin else ()),
+                   _conform(cut, tol, raised if twin else ()))
 
     def unrot(faces):
         return [([out2(p) for p in pts], span) for pts, span in faces]

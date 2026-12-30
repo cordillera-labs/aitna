@@ -47,13 +47,14 @@ pub struct ReliefWrap {
 
 /// A resolved relief record used across the §3.9 pass (`_resolve_relief` output):
 /// the mark's chart/profile/footprint + host + accumulated source spans.
-struct GroupRec {
+pub(crate) struct GroupRec {
+    pub(crate) name: String,
     kind: String,
     owner: String,
     ch: crate::chart::Chart,
     mg: MarkGeom,
     depth: f64,
-    fp: relief::Footprint,
+    pub(crate) fp: relief::Footprint,
     /// `mark.host` — the surface value (`same_host` group-frame test).
     host: Geo,
     /// accumulated `_span_of` source spans (`[l,c,el,ec]`).
@@ -2376,6 +2377,7 @@ impl<'a> Env<'a> {
                 let mut fp = relief::relief_footprint(&own(), &mg, depth, kind);
                 fp.sticker = sticker.clone();
                 recs.push(GroupRec {
+                    name: name.to_string(),
                     kind: kind.to_string(),
                     owner: owner.clone(),
                     ch: own(),
@@ -2542,7 +2544,13 @@ impl<'a> Env<'a> {
         // the 2-D frame of a shared chart starts at the first mark when a region is in the
         // group, so the span below is the size of the marks and not how far they are from the
         // corner of the chart
-        let sticker = m0.fp.sticker.as_ref().filter(|_| same_host);
+        let sticker = match m0.fp.sticker {
+            Some(_) if same_host => {
+                Some(relief::group_sticker(&g.iter().map(|&i| &recs[i]).collect::<Vec<_>>())?)
+            }
+            _ => None,
+        };
+        let shared = sticker.map(|st| st.chart());
         let region = sticker.is_some() || g.iter().any(|&i| recs[i].mg.region.is_some());
         let (ox, oy) = if sticker.is_some() {
             (0.0, 0.0)
@@ -2658,7 +2666,7 @@ impl<'a> Env<'a> {
         // curvature: sink sagitta + subdivision depth, from the shared chart.
         let (mut sag, mut subdiv, mut strip) = (0.0_f64, 0_i64, 0.0_f64);
         if same_host {
-            let ch = &m0.ch;
+            let ch = shared.as_ref().unwrap_or(&m0.ch);
             let cavg_u = crate::compile::neumaier_sum(fps2d.iter().map(|f| f.loops[0][0].0))
                 / (fps2d.len() as f64);
             let e_u = e_guard(ch.e_u);
@@ -2679,7 +2687,8 @@ impl<'a> Env<'a> {
             };
             if let Some(r) = radius {
                 sag = r * (1.0 - libm::cos(std::f64::consts::PI / relief::HOST_SEG));
-                let step = r * (std::f64::consts::TAU / 96.0);
+                let per_turn = if sticker.is_some() { 48.0 } else { 96.0 };
+                let step = r * (std::f64::consts::TAU / per_turn);
                 let raw = (span2d / 8.0 / step).max(1e-9).log2().ceil() as i64;
                 subdiv = raw.clamp(0, 4);
                 strip = step;
@@ -2748,7 +2757,7 @@ impl<'a> Env<'a> {
             lift
         };
         let cuts = region.then_some(&cuts[..]);
-        let (raised, cut) = relief::region_meshes(&fps2d, span2d, sink, subdiv, cuts);
+        let (raised, cut) = relief::region_meshes(&fps2d, span2d, sink, subdiv, cuts, sticker.is_some());
 
         let mut wraps = Vec::new();
         for (proto, op) in [(raised, "union"), (cut, "diff")] {
