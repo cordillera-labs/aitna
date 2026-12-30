@@ -1,0 +1,31 @@
+# An old steel drum, 0.9 m tall, with two raised rolling hoops,
+# blue paint with rust patches, and one yellow hazard label on the front (+Y).
+
+let paint_blue: Vec3 = (0.02, 0.07, 0.3)
+let rust_brown: Vec3 = (0.24, 0.07, 0.02)
+let hazard_yellow: Vec3 = (0.8, 0.42, 0.01)
+let ink_black: Vec3 = (0.015, 0.015, 0.018)
+
+let rust: Texture = smoothstep(pattern(noise, pitch: 0.05), 0.5, 0.56)
+
+let worn_paint: Material = material(
+  base_colour: mix(paint_blue, rust_brown, mask: rust),
+  roughness: 0.4 + 0.5 * rust)
+
+let steel: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1, roughness: 0.3)
+let label_paint: Material = material(base_colour: hazard_yellow, roughness: 0.5)
+let mark_paint: Material = material(base_colour: ink_black, roughness: 0.5)
+
+rusted_barrel = shape {
+  part body = cyl(0.29, 0.9)
+  part hoop_top = (cyl(0.31, 0.04) ∖ cyl(0.28, 1)) |> move((0, 0, 0.3))
+  part hoop_bottom = (cyl(0.31, 0.04) ∖ cyl(0.28, 1)) |> move((0, 0, -0.3))
+  part label = ((cyl(0.291, 0.2) ∩ box((-0.1, 0, -0.1), (0.1, 0.4, 0.1))) ∖ cyl(0.29, 1))
+  part mark = box((-0.03, 0.27, -0.03), (0.03, 0.295, 0.03))
+
+  finish body with: worn_paint
+  finish hoop_top with: steel
+  finish hoop_bottom with: steel
+  finish label with: label_paint
+  finish mark with: mark_paint
+}

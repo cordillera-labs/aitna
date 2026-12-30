@@ -2,7 +2,7 @@
 title: An inlay that breaks
 summary: Two woods in one board, broken by one set of cracks, with the grain and the layers correct on each broken face.
 heads: fracture
-also: shatter, shattered, cell fracture, voronoi, broken, cracked, destruction, debris, marquetry, intarsia, inlaid wood, pieces, shards, dice
+also: inlay, groove, inset line, flush, channel, stringing, shatter, shattered, cell fracture, voronoi, broken, cracked, destruction, debris, marquetry, intarsia, inlaid wood, pieces, shards, dice
 ---
 # An inlay that breaks
 

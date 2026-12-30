@@ -2865,3 +2865,58 @@ kernels (RESEARCH, ONE_VERTEX_PER_SHEET). The scores are from the fixed kernel.
   author turned by hand. This is the "scale of a sweep as a function of the position" of the TODO.
 - The end of a `loft` is flat. Each finger tip is a separate sphere.
 
+
+## Round r58 — the cheatsheet against the language docs (2026-12-30)
+
+Surface under test: `docs/language/` (15 pages of `materials/`, 2 of `together/`, an index). Six briefs that need
+materials or a fracture. Three conditions: only the cheatsheet, only the docs folder, both. One cold author for each
+brief, model and condition: 36 programs, one shot each, 18 Sonnet and 18 Haiku. The sources are in `eval-rounds/r58/`. The orchestrator
+exported each GLB, rendered it, and scored the pictures with the labels hidden: 2 is right, 1 has one fault against the brief,
+0 lost the main point.
+
+| condition | author | builds first time | picture, of 12 | text read, mean |
+|---|---|---|---|---|
+| cheatsheet | Sonnet | 6 of 6 | 8 | 77 k tokens |
+| docs | Sonnet | 6 of 6 | **12** | **26 k** |
+| both | Sonnet | 6 of 6 | **12** | 44 k |
+| cheatsheet | Haiku | 6 of 6 | 4 | 67 k |
+| docs | Haiku | 6 of 6 | 7 | 25 k |
+| both | Haiku | 6 of 6 | 8 | 63 k |
+
+**Headline.** With the pages, the pictures are better and the authors read about a third as much. A clean check says nothing here: 36 of
+36 build, and 16 of 36 have a fault that only the picture shows.
+
+| brief | sheet S/H | docs S/H | both S/H | the usual fault |
+|---|---|---|---|---|
+| walnut side table | 2 / 1 | 2 / 1 | 2 / 1 | grain across the legs |
+| rusted barrel | 0 / 0 | 2 / 0 | 2 / 0 | a decal erased the rust (AF-391); label lost |
+| worn brushed plate | 2 / 1 | 2 / 2 | 2 / 2 | coarse ribs in place of brush marks |
+| amber bottle | 1 / 1 | 2 / 1 | 2 / 1 | milky glass from `alpha:`; no cork to see |
+| broken stone and brass | 2 / 0 | 2 / 2 | 2 / 2 | the brass painted as stone |
+| night control box | 1 / 1 | 2 / 1 | 2 / 2 | the stripe above the lamps, or in huge squares |
+
+**Why Haiku fails with the cheatsheet.** The materials start near line 1575. A single read ends at line 1365, and most Haiku authors
+stopped there or used a search to go on.
+
+**A defect of the round, AF-391.** One decal on a patterned face turns that face white in the GLB. Three of six barrels lost
+their rust. The two Sonnet authors with the docs were safe only because the page warned them about another fault (AF-390).
+
+**Generalized fixes.**
+
+- Wood: the recipe takes the trunk as an argument, and a section says that each direction of a part has its own trunk.
+- Glass: no `alpha:` (also in the example of the cheatsheet, which two authors copied), a value for amber, how far a cork stands out.
+- Decals: the host needs a plain colour, and a program for a label that is a thin part.
+- Finish: the first copy on the front face is at the right side of a viewer.
+- Patterns: `pitch:` is one square of a checker. Colour: a hazard yellow that is not orange.
+- Index: how a program is written (`#`, one statement on a line, `result`), and the basic shapes, until their pages exist.
+
+**The loop.** Fresh Haiku authors had the repaired docs for the four briefs that failed. Table and bottle: right. Barrel and control box:
+right in content, but the comments were `//`, so they did not parse. The index got the rules of writing, and two more fresh authors gave a right barrel and
+a right control box.
+
+**Limits.** One author for each cell. The orchestrator wrote the pages, the briefs and the scores. The brief of the broken
+stone is close to one page. The preloaded `CLAUDE.md` of the repo was in the context of each author. The checks ran after the authors, with the Rust
+kernel; the pictures come from its GLB in Blender, not from the Blender realizer.
+
+**What stays open.** Each author without the cheatsheet asked for the pages of the shapes: the order of the arguments of `cone`,
+where a solid has its middle, which way `extrude` and `thicken` grow.

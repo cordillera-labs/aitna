@@ -40,7 +40,7 @@ power 2.2. This table is exact to three digits:
 | look | linear colour |
 |---|---|
 | white paint · black rubber | `(0.75, 0.75, 0.72)` · `(0.02, 0.02, 0.022)` |
-| signal red · safety yellow | `(0.45, 0.02, 0.015)` · `(0.8, 0.42, 0.01)` |
+| signal red · hazard yellow · amber yellow | `(0.45, 0.02, 0.015)` · `(0.85, 0.6, 0.01)` · `(0.8, 0.42, 0.01)` |
 | navy · forest green | `(0.01, 0.025, 0.1)` · `(0.02, 0.09, 0.03)` |
 | steel · aluminium (`metallic: 1`) | `(0.56, 0.57, 0.58)` · `(0.91, 0.92, 0.92)` |
 | gold · copper · brass (`metallic: 1`) | `(1, 0.77, 0.34)` · `(0.95, 0.64, 0.54)` · `(0.7, 0.45, 0.14)` |

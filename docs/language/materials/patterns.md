@@ -37,7 +37,7 @@ pattern_blocks = shape {
 
 | argument | meaning |
 |---|---|
-| `pitch: 0.04` | the size of one repeat in **metres**. Equal on each part, large or small |
+| `pitch: 0.04` | the size of one repeat in **metres**: one square of a `checker`, one stripe with its gap of a `wave` |
 | `scale: 8` | the number of repeats across the part. A larger part gets larger spots |
 | `colours: [a, b]` | the ground first, then the lines, the dots, the cell edges or the crests |
 | `range: (lo, hi)` | the limits of the grey value, for a number channel: `roughness: texture(pattern: noise, pitch: 0.05, range: (0.3, 0.6))` |

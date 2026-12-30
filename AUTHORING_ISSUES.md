@@ -6695,7 +6695,8 @@ importer of Blender 5.2.2 then sets the image node to Linear, so pixel art is bl
 
 **Kind:** the reference is wrong · found with the pages of `materials/` (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The cheatsheet did not change in this work: a blind eval decides about it later.
+**STATUS — FIXED 2026-12-30.** The cheatsheet says what the kernels do in each of the five places. Points 4 and 5
+name AF-383 and AF-384, which stay open.
 
 1. **The cup has no floor.** `revolve` gives a cup as `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)])`.
    No point has the radius 0, so the result is a tube with a small lip and a hole of 10 cm in its bottom. The points
@@ -6770,3 +6771,25 @@ parity gate sees it. Several decals on a FLAT face are correct.
 
 **Proposed fix.** Give each decal its own offset on the wall, modulo one turn. Until then, a warning for a second decal
 on a cylinder wall and for a decal that is wider than half of the way round.
+
+## AF-391 — one decal on a patterned face turns the whole face white
+
+**Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found by the eval r58: 3 of 6 rusted barrels (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+m = shape {
+  part drum = cyl(0.1, 0.26)
+  surface label = quad(0.08, 0.08) on (cylindrical on drum) @ (75%, 50%)
+  finish drum with: texture(pattern: noise, pitch: 0.05, colours: [(0.02, 0.1, 0.4), (0.24, 0.07, 0.02)])
+  finish label with: material(base_colour: (0.8, 0.5, 0.01))
+}
+```
+
+The wall is white round the label in the GLB, and the pattern is lost. A flat face does the same. So does a composed colour
+(`mix`). A plain host colour is correct. Three authors of the eval put a hazard label on a rusted drum, and each one lost the
+rust. A label on wood, rust or stone is the usual case for a decal.
+
+**Proposed fix.** The stack of the decals must start with the solid bake of the host on that face, not with its plain colour.
+Until then, a warning at the `finish` of the decal.

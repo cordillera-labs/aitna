@@ -39,9 +39,11 @@ glass_bottle = shape {
 
 - **Give a container a wall.** The bottle is a line, turned round the axis, and `thicken` gives it 3 mm of
   glass on the inside. A full cylinder is a block of glass.
-- `alpha: 0.3` is not glass. It makes the whole surface faint, also its shine. Use it for a hologram or
+- **Leave `alpha:` out.** Together with `transmission:` it makes the glass milky. `alpha: 0.3` is not glass. It makes the whole surface faint, also its shine. Use it for a hologram or
   for a viewer that has no transmission.
-- A pale tint reads best: each number of the colour from 0.3 to 1.
+- Pale tints: each number of the colour from 0.3 to 1. Brown amber glass is `(0.65, 0.24, 0.03)`.
+- A `catmull` in place of the `polyline` gives a round body with no edges.
+- Let the stopper stand out: about half of it above the mouth. A cork that is all inside the neck does not show.
 
 ## Mistakes
 

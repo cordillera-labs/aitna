@@ -33,13 +33,26 @@ supply_crate = shape {
 ## Place it
 
 - `@ (28%, 40%)` is a place on the face, and `@ center` is the middle. Which way each number goes depends on the
-  face, so look at a render. On the front face, `(0%, 0%)` is the top right corner, as you look at it.
+  face, so look at a render. On the front face, `(0%, 0%)` is the top right corner, as you look at it, so a stripe at `(50%, 85%)` is near the bottom.
 - One line makes many decals: put a layout on a **flat** face.
 
 ```aitna
 surface lid = planar(normal: (0, 0, 1)) on crate
 surface ticks = ring(count: 12, radius: 0.08) on lid of { quad(0.02, 0.004) }
 finish ticks with: material(base_colour: black, roughness: 0.5)
+```
+
+- **The host needs a plain colour.** On a wooden, rusted or patterned face, one decal turns the whole face white today,
+  with no message (AF-391). Use a thin part there:
+
+```aitna
+let rusty: Material = material(base_colour: mix((0.02, 0.1, 0.4), (0.24, 0.07, 0.02),
+  mask: smoothstep(pattern(noise, pitch: 0.05), 0.5, 0.52)))
+let place: Vec3 = (0.4, 0, 0.02)
+part drum = cyl(0.12, 0.3) |> move(place)
+part drum_label = (cyl(0.121, 0.1) ∩ box((-0.05, 0, -0.05), (0.05, 0.2, 0.05)) ∖ cyl(0.12, 1)) |> move(place)
+finish drum with: rusty
+finish drum_label with: material(base_colour: orange, roughness: 0.5)
 ```
 
 - **On a round wall, use one decal**, not wider than half of the way round. `surface wall = cylindrical on tank`, then

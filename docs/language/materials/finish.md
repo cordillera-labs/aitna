@@ -50,6 +50,8 @@ radio = shape {
   part, and a part wins over `all`.
 - A `finish` on a solid fills the solid. A cut through it shows the same material: see
   [a pattern goes through the part](solid-patterns.md).
+- **On the front face, the first copy is at the right side of a viewer**, because `+X` is to the left there. For red,
+  amber, green from left to right, write the list from right to left.
 - **A list needs the whole array.** `finish (planar(…) on knobs) with: [a, b]` paints that face of each
   copy with the first entry only.
 - A `shape` keeps its own finishes when you use it as an instance. The shape that uses it can

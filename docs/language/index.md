@@ -16,6 +16,17 @@ the names that Blender, OpenSCAD and CadQuery use. To search the text of all pag
 - Lengths are metres, angles are radians (`45°` and `0.25◌` convert), and the front of a model looks
   along `+Y`. The pictures show the front.
 
+**How to write a program.** A comment starts with `#`; `//` is an error. One statement on each line, with no `;`. The
+file holds `name = shape { … }`, and in it `let` names a value, `part` makes a visible part, and `param` is a setting. `let` and
+`fn` can also stand above the shape. A `fn` with a body in `{ … }` ends with `result VALUE`. `tau` is a full turn in radians.
+
+**The shapes in the programs**, until `shapes/` has its pages. `+Z` is up. `cyl(radius, height)`, `cone(radius_base, height,
+radius_top)`, `prism(sides, radius, height)`, `sphere(radius)` and `cube((x, y, z))` have their middle at the origin, and the axis of a
+`cyl` is Z. `box((x0, y0, z0), (x1, y1, z1))` takes two corners. `disc(radius)` and `quad(x, y)` are flat, and `|> extrude(h)`
+grows them up from z = 0. `a ∪ b`, `a ∖ b`, `a ∩ b` join, cut and keep the common part. `polyline` and `catmull` points
+`(radius, 0, height)` with `|> revolve(tau)` turn round Z, and `|> thicken(-t)` then gives a wall on the inside, if the points go up.
+`|> rotx(0.25◌)` is a quarter turn, the same as `rotx(90°)`. A pipe `|>` acts on all that is before it, so put `(…)` round one piece.
+
 Only `materials/` and `together/` have pages now. For all other subjects, read the
 [cheatsheet](../../spec/aitna_cheatsheet.md). The [specification](../../spec/aitna_operational_semantics.md)
 is normative.
@@ -53,12 +64,12 @@ is normative.
 - [Wear, rust and dirt](materials/wear.md): Chipped paint, rust patches and bright worn edges, from one mask and the faces of a bevel.
   *Also: weathering, chamfered edge, chipped paint, scratches, rust, grunge, dirt, aged, edge wear, worn edges, scuffed, grime, patina.*
 - [Wood](materials/wood.md): A recipe for walnut, oak or maple: growth rings and fibres round one trunk, correct on each side and each cut.
-  *Also: wood grain, walnut, oak, maple, pine, timber, plank, board, end grain, growth rings, veneer, furniture, table, knots.*
+  *Also: wood grain, grain direction, table leg, walnut, oak, maple, pine, timber, plank, board, end grain, growth rings, veneer, furniture, table, knots.*
 
 ### together/
 
 - [An inlay that breaks](together/inlay-that-breaks.md): Two woods in one board, broken by one set of cracks, with the grain and the layers correct on each broken face.
-  *Also: fracture, shatter, shattered, cell fracture, voronoi, broken, cracked, destruction, debris, marquetry, intarsia, inlaid wood, pieces, shards, dice.*
+  *Also: fracture, inlay, groove, inset line, flush, channel, stringing, shatter, shattered, cell fracture, voronoi, broken, cracked, destruction, debris, marquetry, intarsia, inlaid wood, pieces, shards, dice.*
 - [Legs that walk](together/legs-that-walk.md): One leg, copied and mirrored, with a phase for each copy, so that one clock makes the whole gait.
   *Also: walk cycle, gait, hexapod, spider, insect, robot, crawler, rig, armature, driver, instance, symmetry, offset animation, phase, wave, array modifier.*
 

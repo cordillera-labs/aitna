@@ -55,6 +55,7 @@ finish body with: material(
 - A wide `smoothstep`, as `0.5, 0.65`, gives a soft edge: good for dirt, wrong for paint.
 - `faces(body, made: round)` selects the edges of a `round`. On one operand of a boolean:
   `faces from bracket(made: bevel)`.
+- A label on worn paint must be a part: see [Decals](decals.md#place-it).
 - No input knows the shape. Aitna cannot yet put dirt in the corners or wear on each edge by itself:
   give the edges a `bevel`, and select it.
 
