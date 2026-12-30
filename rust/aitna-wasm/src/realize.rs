@@ -2251,7 +2251,10 @@ fn same_inputs(a: &SolidAcc, b: &SolidAcc, boxes: &[([f64; 3], [f64; 3])]) -> bo
         && a.tris.iter().zip(&b.tris).all(|(s, t)| {
             let (p, q) = (&boxes[s.part], &boxes[t.part]);
             // a `generated` coordinate is a position divided by the span of the part
-            let thin = p.1.iter().filter(|w| **w > tol).fold(1.0f64, |m, w| m.min(*w));
+            let thin =
+                p.1.iter()
+                    .filter(|w| **w > tol)
+                    .fold(1.0f64, |m, w| m.min(*w));
             near(&p.0, &q.0, tol)
                 && near(&p.1, &q.1, 2.0 * tol)
                 && (0..3).all(|c| {
@@ -2572,7 +2575,11 @@ fn solid_plan(
                 acc.key.extend_from_slice(&acc.ord.to_le_bytes());
                 acc.key.extend_from_slice(&acc.tris.len().to_le_bytes());
             }
-            acc.reach = tri.pos.iter().flatten().fold(acc.reach, |m, x| m.max(x.abs()));
+            acc.reach = tri
+                .pos
+                .iter()
+                .flatten()
+                .fold(acc.reach, |m, x| m.max(x.abs()));
             acc.area.0 += tri_area(&tri.pos);
             acc.area.1 += tri_area(&tri.tex);
             acc.tris.push(tri);
@@ -2589,7 +2596,10 @@ fn solid_plan(
     let mut firsts: HashMap<&[u8], Vec<(&String, &SolidAcc)>> = HashMap::new();
     for (name, acc) in accs.iter().filter(|(_, a)| !a.tris.is_empty()) {
         let known = firsts.entry(&acc.key).or_default();
-        let first = known.iter().find(|(_, f)| same_inputs(f, acc, &boxes)).map(|f| f.0);
+        let first = known
+            .iter()
+            .find(|(_, f)| same_inputs(f, acc, &boxes))
+            .map(|f| f.0);
         if first.is_none() {
             known.push((name, acc));
         }
