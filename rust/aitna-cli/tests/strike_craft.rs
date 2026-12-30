@@ -1,5 +1,8 @@
 //! The strike craft claims that its mechanism is right at EVERY setting, and that a fresh
-//! ship costs no texture. This test holds both claims with the real CLI.
+//! ship costs no texture. This test holds these claims with the real CLI.
+//!
+//! A `seed` changes the number, one panel, some tiles and the place of the wear. It must move
+//! no joint and no port, so the nodes and the clip of two seeds are equal.
 //!
 //! REVIEWED. The mechanism tier moves the wings, the intakes, the nozzles, the radiators and
 //! the turret over their domains. No error and no warning may stay, at both ends and in the
@@ -55,8 +58,7 @@ fn the_sharp_ship_reviews_clean() {
     review(r#"{"character": 1, "mast": 2, "turret": 2}"#);
 }
 
-/// The file size, and the size of each picture from its PNG header.
-fn export(label: &str, params: &str) -> (usize, Vec<(u32, u32)>) {
+fn export_bytes(label: &str, params: &str) -> Vec<u8> {
     let path = std::env::temp_dir().join(format!("strike_{label}_{}.glb", std::process::id()));
     let out = Command::new(env!("CARGO_BIN_EXE_aitna"))
         .args(["export", "glb"])
@@ -69,9 +71,20 @@ fn export(label: &str, params: &str) -> (usize, Vec<(u32, u32)>) {
     assert!(out.status.success(), "{params}: {}", String::from_utf8_lossy(&out.stderr));
     let bytes = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
+    bytes
+}
+
+/// The JSON of a GLB and its binary chunk.
+fn split(bytes: &[u8]) -> (serde_json::Value, &[u8]) {
     let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-    let gltf: serde_json::Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
-    let bin = &bytes[28 + json_len..];
+    let gltf = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
+    (gltf, &bytes[28 + json_len..])
+}
+
+/// The file size, and the size of each picture from its PNG header.
+fn export(label: &str, params: &str) -> (usize, Vec<(u32, u32)>) {
+    let bytes = export_bytes(label, params);
+    let (gltf, bin) = split(&bytes);
     let none = Vec::new();
     let pictures = gltf["images"]
         .as_array()
@@ -99,4 +112,51 @@ fn a_fresh_ship_holds_no_picture_and_a_rusted_one_stays_in_the_budget() {
     let memory: u64 = rusted.iter().map(|&(w, h)| w as u64 * h as u64 * 16 / 3).sum();
     assert!(memory <= 128_000_000, "{memory} bytes of graphics memory: {rusted:?}");
     assert!(size <= 16_000_000, "{size} bytes of file");
+}
+
+/// The place of each node, and the bytes of each track of the clip, by the name of the node.
+fn motion(seed: u32) -> (Vec<String>, Vec<(String, Vec<u8>)>) {
+    let bytes = export_bytes(&format!("seed{seed}"), &format!(r#"{{"seed": {seed}}}"#));
+    let (gltf, bin) = split(&bytes);
+    let nodes = gltf["nodes"].as_array().unwrap();
+    let places = nodes
+        .iter()
+        .map(|n| format!("{} {} {} {}", n["name"], n["translation"], n["rotation"], n["scale"]))
+        .collect();
+    let data = |accessor: &serde_json::Value| {
+        let a = &gltf["accessors"][accessor.as_u64().unwrap() as usize];
+        let view = &gltf["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+        let at = view["byteOffset"].as_u64().unwrap_or(0) + a["byteOffset"].as_u64().unwrap_or(0);
+        let width = match a["type"].as_str().unwrap() {
+            "SCALAR" => 4,
+            "VEC3" => 12,
+            "VEC4" => 16,
+            other => panic!("an accessor of {other}"),
+        };
+        let end = at + a["count"].as_u64().unwrap() * width;
+        bin[at as usize..end as usize].to_vec()
+    };
+    let mut tracks = Vec::new();
+    for clip in gltf["animations"].as_array().unwrap() {
+        for channel in clip["channels"].as_array().unwrap() {
+            let node = channel["target"]["node"].as_u64().unwrap() as usize;
+            let sampler = &clip["samplers"][channel["sampler"].as_u64().unwrap() as usize];
+            let label = format!("{} {}", nodes[node]["name"], channel["target"]["path"]);
+            tracks.push((label.clone(), data(&sampler["input"])));
+            tracks.push((label, data(&sampler["output"])));
+        }
+    }
+    (places, tracks)
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
+fn a_seed_moves_no_joint_and_no_port() {
+    let (places, tracks) = motion(0);
+    assert!(tracks.len() > 40, "the clip has {} tracks", tracks.len());
+    for seed in [1, 5, 42] {
+        let (other_places, other_tracks) = motion(seed);
+        assert_eq!(places, other_places, "seed {seed}");
+        assert!(tracks == other_tracks, "seed {seed} changes the clip");
+    }
 }

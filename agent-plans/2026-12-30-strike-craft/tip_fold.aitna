@@ -29,6 +29,22 @@ fn slab(outline: Surface, x0: Scalar, x1: Scalar): Solid = outline |> extrude(x1
 fn pin(x: Scalar, z: Scalar, r: Scalar, y0: Scalar, y1: Scalar): Solid = plate(disc(r) |> move((x, z, 0)), y0, y1)
 fn block(w: Scalar, d: Scalar, h: Scalar, c: Scalar): Solid = cube((w, d, h)) |> bevel(c)
 
+# ==== STYLE ====================================================================
+# Everything from here to the end mark is the LOOK: edges, rhythm, marks, colours, materials. The structure (the
+# hull, the joints, the ports, the clearances) comes after it and reads these names. No value here moves a joint
+# or a port, so another style is another set of these values.
+let style_plate: Scalar = 0.045          # the thickness of the plating
+let style_line: Scalar = 0.026           # the width of a panel line
+let style_step: Scalar = 1.2             # the distance between two panel lines of the shoulder
+let style_first_line: Scalar = -2.75     # the first of them
+let style_round: Scalar = 0.80           # how much of a corner the calm end of `character` rounds, 0 to 0.8
+let style_tile: Scalar = 0.42            # the side of a tile of the heat shield
+let style_tile_line: Scalar = 0.016
+let style_new_tiles: Scalar = 15         # how many tiles are newer
+let style_number: Scalar = 0.46          # the height of the hull number
+let style_grain: Scalar = 0.24           # the size of a chip in worn paint
+let style_groups: Scalar = 1.3           # the size of a worn area
+
 # ---- liveries: base, block and line colours, scene linear --------------------
 let survey_base: Vec = (0.70, 0.66, 0.56)
 let survey_block: Vec = (0.83, 0.38, 0.015)
@@ -64,6 +80,8 @@ let amber_lamp: Material = material(base_colour: (0.10, 0.04, 0.0), emission: (1
 let cyan_eye: Material = material(base_colour: (0, 0.05, 0.06), emission: (0.05, 0.85, 1), emission_strength: 6)
 let drive_glow: Material = material(base_colour: (0.02, 0.02, 0.02), emission: (1, 0.50, 0.20), emission_strength: 1.4)
 
+# ==== END OF STYLE =============================================================
+
 # ---- the condition of the paint ------------------------------------------------
 # 0 is factory-fresh, 1 worn, 2 rust, 3 decay. The aged paint is a part of its own, which has no copies
 # when the ship is fresh. So a fresh ship holds no texture at all.
@@ -74,9 +92,10 @@ fn faded(k: Scalar, paint: Vec): Vec = (1 - by_state(k, 0, 0.12, 0.22, 0.50)) * 
 fn bared(k: Scalar): Vec = when_is(k, 1) * (0.24, 0.24, 0.235) + when_is(k, 2) * (0.17, 0.055, 0.016) + when_is(k, 3) * (0.12, 0.075, 0.045)
 # Paint fails at an edge first, and in groups. `edges` is 1 in a narrow band at a panel line, and `groups` is a
 # slow noise that decides where the damage collects. The large areas between them stay whole.
-fn aged_paint(k: Scalar, paint: Vec, edges: Texture, runs: Texture, soot: Texture): Texture = {
-  let groups: Texture = pattern(noise, pitch: 1.3)
-  let damage: Texture = pattern(noise, pitch: 0.24) + groups + 0.15 * edges
+fn aged_paint(k: Scalar, paint: Vec, edges: Texture, runs: Texture, soot: Texture, seed: Scalar): Texture = {
+  # the seed moves the slow noise, so each craft is worn at other places
+  let groups: Texture = pattern(noise, pitch: style_groups, frame: frame(origin: (31 * hash(seed, 7), 31 * hash(seed, 8), 0), normal: (0, 0, 1)))
+  let damage: Texture = pattern(noise, pitch: style_grain) + groups + 0.15 * edges
   let limit: Scalar = by_state(k, 2, 1.215, 1.165, 1.110)
   let grime: Vec = (0.10, 0.080, 0.055) + when_is(k, 2) * (0.10, 0.0, -0.03)
   let streaks: Texture = smoothstep(runs + groups, by_state(k, 1, 1.09, 1.04, 1.0), by_state(k, 2, 1.24, 1.20, 1.16))
@@ -157,6 +176,7 @@ wing_panel = shape {
   param character: ratio in 0..1 = 0.5
   param livery: index in <0, 1, 2, 3, 4> = 0
   param condition: index in <0, 1, 2, 3> = 0
+  param seed: index = 0
   param tip: index in <0, 1> = 0
   param droop: angle in -0.4..0.4 = 0
   param end_cut: angle in -1.6..1.6 = 0
@@ -212,8 +232,8 @@ wing_panel = shape {
   let seams: Texture = smoothstep(pattern(wave, pitch: (x1 - x0) / mixn(5, 4, tip), frame: frame(origin: (x0 - 0.25 * (x1 - x0) / 5, 0, 0), normal: (1, 0, 0))), 0.86, 0.96)
   let runs: Texture = pattern(noise, pitch: 0.20, stretch: 12, frame: frame(origin: (0, 0, 0), normal: (0, 1, 0)))
   let no_soot: Texture = pattern(wave, pitch: 90, frame: frame(origin: (0, 0, 22), normal: (0, 0, 1)))
-  finish coat_aged with: material(base_colour: aged_paint(condition, base_of(livery), seams, runs, no_soot), roughness: 0.68)
-  finish coat_block_aged with: material(base_colour: aged_paint(condition, block_of(livery), seams, runs, no_soot), roughness: 0.68)
+  finish coat_aged with: material(base_colour: aged_paint(condition, base_of(livery), seams, runs, no_soot, seed), roughness: 0.68)
+  finish coat_block_aged with: material(base_colour: aged_paint(condition, block_of(livery), seams, runs, no_soot, seed), roughness: 0.68)
   finish spar with: core_dark
   finish coat with: paint_base
   finish coat_block with: paint_block
@@ -267,6 +287,7 @@ craft_wing = shape {
   param character: ratio in 0..1 = 0.5
   param livery: index in <0, 1, 2, 3, 4> = 0
   param condition: index in <0, 1, 2, 3> = 0
+  param seed: index = 0
   param tip_fold: index in <0, 1> = 0
   param order: index in <0, 1, 2> = 0
   # the order of the two movements when the ship goes to air: 0 the tip first, 1 together, 2 the tip last
@@ -344,8 +365,8 @@ craft_wing = shape {
   # each ram lies along +x from its foot
   part fold_barrel = map(count: 2) of { i: index -> ((rod((0.02, 0, 0), (0.70, 0, 0), 0.029) ∖ rod((0.10, 0, 0), (0.9, 0, 0), 0.022)) ∪ pin(0, 0, 0.029, -0.03, 0.03)) |> move((truss_len + fold_x - 0.95, ram_at(i, c), fold_z - 0.123)) }
   part fold_rod = map(count: 2) of { i: index -> (rod((0.14, 0, 0), (0.785, 0, 0), 0.018) ∪ plate(annulus(0.0165, 0.030) |> move((0.81, 0, 0)), -0.014, 0.014)) |> move((truss_len + fold_x - 0.95, ram_at(i, c), fold_z - 0.123)) }
-  part inboard = wing_panel(character: character, livery: livery, condition: condition, tip: 0, droop: 0.20 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
-  part outboard = wing_panel(character: character, livery: livery, condition: condition, tip: 1, end_cut: rib_cut, droop: 0.12 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
+  part inboard = wing_panel(character: character, livery: livery, condition: condition, seed: seed, tip: 0, droop: 0.20 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
+  part outboard = wing_panel(character: character, livery: livery, condition: condition, seed: seed, tip: 1, end_cut: rib_cut, droop: 0.12 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
   joint draw = slide bolt to:(segment((0, 0, 0), (-0.13, 0, 0))) -> s = bolt_out
   joint swing = hinge truss to:(axis(segment((0, 1, 0), (0, -1, 0)))) -> a = q
   joint level = hinge root on swing to:(axis(segment((truss_len, 1, 0), (truss_len, -1, 0)))) -> b = w - q
@@ -598,10 +619,20 @@ missile_box = shape {
 # ---- fittings ------------------------------------------------------------------
 # a cluster of four thrusters that looks along +x. It turns the ship in space
 fn thruster_quad() = group([block(0.11, 0.26, 0.26, 0.02), map(count: 4) of { i: index -> cone(0.030, 0.10, 0.052) |> move((0, 0, 0.17)) |> rotx(0.25◌ * i, about: origin) }])
-# the digits of the hull number, 1 high and 0.62 wide
-fn digit_two(): Surface = polygon([(0, 1), (0, 0.80), (0.42, 0.80), (0.42, 0.60), (0, 0.42), (0, 0), (0.62, 0), (0.62, 0.20), (0.20, 0.20), (0.20, 0.31), (0.62, 0.50), (0.62, 1)])
-fn digit_seven(): Surface = polygon([(0, 1), (0, 0.80), (0.40, 0.80), (0.10, 0), (0.33, 0), (0.62, 0.82), (0.62, 1)])
-fn hull_number(size: Scalar, x0: Scalar, x1: Scalar): Group = group([slab(digit_two() |> scale((size, size, 1)), x0, x1), slab(digit_seven() |> scale((size, size, 1)) |> move((0.80 * size, 0, 0)), x0, x1)])
+# THE HULL NUMBER. A digit is five rows of three cells, 1 high and 0.62 wide. A row is a number: 4 is the left
+# cell, 2 the middle, 1 the right. The last cell is on in each digit, so an empty cell takes its place there.
+fn digit_rows(d: Scalar): Scalar = 75557 * when_is(d, 0) + 11111 * when_is(d, 1) + 71747 * when_is(d, 2) + 71717 * when_is(d, 3) + 55711 * when_is(d, 4)
+  + 74717 * when_is(d, 5) + 74757 * when_is(d, 6) + 71111 * when_is(d, 7) + 75757 * when_is(d, 8) + 75717 * when_is(d, 9)
+fn row_of(d: Scalar, r: Scalar): Scalar = mod(floor(digit_rows(d) / (10000 * when_is(r, 0) + 1000 * when_is(r, 1) + 100 * when_is(r, 2) + 10 * when_is(r, 3) + when_is(r, 4))), 10)
+fn cell_on(d: Scalar, k: Scalar): Scalar = mod(floor(row_of(d, floor(k / 3)) / (4 * when_is(mod(k, 3), 0) + 2 * when_is(mod(k, 3), 1) + when_is(mod(k, 3), 2))), 2)
+fn cell_at(d: Scalar, k: Scalar): Scalar = k * cell_on(d, k) + 14 * (1 - cell_on(d, k))
+fn digit_cell(d: Scalar, k: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Solid =
+  box((x0, 0.62 / 3 * size * mod(cell_at(d, k), 3), 0.2 * size * (4 - floor(cell_at(d, k) / 3))), (x1, 0.62 / 3 * size * (mod(cell_at(d, k), 3) + 1), 0.2 * size * (5 - floor(cell_at(d, k) / 3))))
+fn digit_row(d: Scalar, r: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Solid = digit_cell(d, 3 * r, size, x0, x1) ∪ digit_cell(d, 3 * r + 1, size, x0, x1) ∪ digit_cell(d, 3 * r + 2, size, x0, x1)
+# `∪` and not `weld`: a weld keeps the shared faces of cells that touch (AF-363)
+fn digit(d: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Solid =
+  digit_row(d, 0, size, x0, x1) ∪ digit_row(d, 1, size, x0, x1) ∪ digit_row(d, 2, size, x0, x1) ∪ digit_row(d, 3, size, x0, x1) ∪ digit_row(d, 4, size, x0, x1)
+fn hull_number(value: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Group = group([digit(floor(value / 10), size, x0, x1), digit(mod(value, 10), size, x0, x1) |> move((0, 0.80 * size, 0))])
 
 # ---- the ship -------------------------------------------------------------------
 strike_craft = shape {
@@ -616,6 +647,9 @@ strike_craft = shape {
   # BLOCKOUT ONLY: 0 the arch, 1 the fold on the back. 0 the tip first, 1 together, 2 last
   param tip_fold: index in <0, 1> = 0
   param order: index in <0, 1, 2> = 0
+  # small differences of one craft: its number, one replaced panel, the newer tiles, the place of the wear.
+  # It moves no joint and no port
+  param seed: index = 0
   # 0 long array, 1 comms dish, 2 sensor mast
   param mast: index in <0, 1, 2> = 0
   # 0 twin cannon, 1 railgun, 2 missile box
@@ -627,13 +661,13 @@ strike_craft = shape {
   let calm: Scalar = 1 - character
   let aged: Scalar = min(condition, 1)
   let fresh: Scalar = 1 - aged
-  let plate_t: Scalar = 0.045
-  let line_w: Scalar = 0.026
+  let plate_t: Scalar = style_plate
+  let line_w: Scalar = style_line
 
   # ---- the three hull blocks. `d` moves the form inward ----
   fn form(y: Scalar, half: Scalar, lo: Scalar, hi: Scalar, tt: Scalar, bt: Scalar, ct: Scalar, cb: Scalar, d: Scalar): Surface =
     polygon([(-bt + 0.4 * d, lo + d), (bt - 0.4 * d, lo + d), (half - d, lo + cb + 0.4 * d), (half - d, hi - ct - 0.4 * d), (tt - 0.4 * d, hi - d), (-tt + 0.4 * d, hi - d), (-half + d, hi - ct - 0.4 * d), (-half + d, lo + cb + 0.4 * d)])
-      |> round(0.80 * calm * min(sqrt((half - tt) * (half - tt) + ct * ct), sqrt((half - bt) * (half - bt) + cb * cb), hi - lo - ct - cb, 2 * tt, 2 * bt)) |> rotx(0.25◌) |> move((0, y, 0))
+      |> round(style_round * calm * min(sqrt((half - tt) * (half - tt) + ct * ct), sqrt((half - bt) * (half - bt) + cb * cb), hi - lo - ct - cb, 2 * tt, 2 * bt)) |> rotx(0.25◌) |> move((0, y, 0))
   fn rib(y: Scalar, half: Scalar, lo: Scalar, hi: Scalar, tt: Scalar, bt: Scalar, ct: Scalar, cb: Scalar, d: Scalar): Surface =
     polygon([(-half + d, lo), (half - d, lo), (half - d, hi - ct - 0.4 * d), (tt - 0.4 * d, hi - d), (-tt + 0.4 * d, hi - d), (-half + d, hi - ct - 0.4 * d)]) |> round(0.62 * calm * min(sqrt((half - tt) * (half - tt) + ct * ct), hi - ct - lo, 2 * tt)) |> rotx(0.25◌) |> move((0, y, 0))
   let nose_y: Scalar = mixn(9.55, 11.1, c)
@@ -681,7 +715,7 @@ strike_craft = shape {
   fn seam(a: Vec, b: Vec): Solid = box(a, b)
   let water: Scalar = -0.70
   let belly: Solid = box((-3, -4.5, -3), (3, 4.5, water))
-  let shoulder_lines: Solid = weld([cut_at(-2.75), cut_at(-1.55), cut_at(-0.35), cut_at(0.62), cut_at(2.62),
+  let shoulder_lines: Solid = weld([cut_at(style_first_line), cut_at(style_first_line + style_step), cut_at(style_first_line + 2 * style_step), cut_at(0.62), cut_at(2.62),
     seam((-3, -2.4, 0.18), (3, -0.05, 0.18 + line_w)), seam((-3, 2.62, -0.16), (3, 3.6, -0.16 + line_w)), seam((-0.013, 1.2, 0), (0.013, 3.6, 3)),
     seam((-3, -4, water - 0.004), (3, 4, water + 0.022))])
   # the plating is open inside the two intake ducts, so the ducts are dark
@@ -697,15 +731,24 @@ strike_craft = shape {
   let nose_zone: Solid = zone(9.42, 14)
   let drive_block: Solid = zone(-6.05, -5.26)
   let drive_line: Solid = zone(-5.18, -5.0)
-  fn coat_form() = group([(upper ∖ shoulder_block) ∖ shoulder_line, (head_skin ∖ head_block) ∖ nose_zone, (drive_skin ∖ drive_block) ∖ drive_line])
+  # one panel of the shoulder is a replacement, and its paint does not match. The seed picks one of six
+  let patch_at: Scalar = floor(3 * hash(seed, 3))
+  let patch_y: Scalar = when_is(patch_at, 0) * style_first_line + when_is(patch_at, 1) * (style_first_line + style_step) + when_is(patch_at, 2) * 2.62
+  let patch_side: Scalar = 2 * floor(2 * hash(seed, 4)) - 1
+  let patch_zone: Solid = zone(patch_y, patch_y + mixn(style_step, 1.4, when_is(patch_at, 2))) ∩ box((min(0, 3 * patch_side), -9, -3), (max(0, 3 * patch_side), 9, 3))
+  let shoulder_base: Solid = (upper ∖ shoulder_block) ∖ shoulder_line
+  part patch = shoulder_base ∩ patch_zone
+  fn coat_form() = group([shoulder_base ∖ patch_zone, (head_skin ∖ head_block) ∖ nose_zone, (drive_skin ∖ drive_block) ∖ drive_line])
   fn block_form() = group([upper ∩ shoulder_block, head_skin ∩ head_block, drive_skin ∩ drive_block])
   part coat_line = group([upper ∩ shoulder_line, drive_skin ∩ drive_line])
   part nose_cap = head_skin ∩ nose_zone
   # the heat shield: tiles below the waterline
-  let tile_lines: Solid = weld(map(count: 17) of { i: index -> seam((-3, -3.35 + 0.42 * i, -3), (3, -3.35 + 0.42 * i + 0.016, 0)) }) ∪ weld(map(count: 7) of { i: index -> seam((-1.268 + 0.42 * i, -4, -3), (-1.252 + 0.42 * i, 4, 0)) })
+  let tile_lines: Solid = weld(map(count: floor(7.2 / style_tile)) of { i: index -> seam((-3, -3.35 + style_tile * i, -3), (3, -3.35 + style_tile * i + style_tile_line, 0)) })
+    ∪ weld(map(count: 7) of { i: index -> seam(((i - 3) * style_tile - style_tile_line / 2, -4, -3), ((i - 3) * style_tile + style_tile_line / 2, 4, 0)) })
   # a few tiles are newer and paler: the crew replaces them one at a time
   let shield: Solid = ((shoulder(0) ∖ shoulder(plate_t)) ∩ belly) ∖ tile_lines
-  let swapped: Solid = weld(map(count: 15) of { i: index -> box((0, 0, 0), (0.41, 0.41, 2.3)) |> move((-1.255 + 0.42 * floor(6 * hash(i, 1)), -3.34 + 0.42 * floor(15 * hash(i, 2)), -3)) })
+  let swapped: Solid = weld(map(count: style_new_tiles) of { i: index -> box((0, 0, 0), (style_tile - 0.01, style_tile - 0.01, 2.3))
+    |> move((style_tile * (floor(6 * hash(i + 40 * seed, 1)) - 3) + 0.005, -3.345 + style_tile_line / 2 + style_tile * floor(15 * hash(i + 40 * seed, 2)), -3)) })
   part tiles = shield ∖ swapped
   part tiles_new = shield ∩ swapped
   part cores = group([shoulder(plate_t), head(plate_t), drive(plate_t)])
@@ -753,8 +796,9 @@ strike_craft = shape {
   # thrusters: two clusters on the head, two on the drive
   part thrusters = mirror(axis:x) of { group([thruster_quad() |> move((0.775, 7.72, -0.12)), thruster_quad() |> move((1.115, -6.50, 0.30))]) }
   # the hull number reads from the left to the right on both sides
-  part number_starboard = hull_number(0.46, 1.06, 1.066) |> move((0, -6.72, -0.46))
-  part number_port = hull_number(0.46, 1.06, 1.066) |> rotz(0.5◌) |> move((0, -6.05, -0.46))
+  let craft_number: Scalar = mod(27 + 37 * seed, 100)
+  part number_starboard = hull_number(craft_number, style_number, 1.06, 1.066) |> move((0, -6.72, -0.46))
+  part number_port = hull_number(craft_number, style_number, 1.06, 1.066) |> rotz(0.5◌) |> move((0, -6.05, -0.46))
 
   # ---- the neck: a beam with its lines in the open ----
   part beam = group([
@@ -787,7 +831,7 @@ strike_craft = shape {
 
   # ---- moving units ----
   let glide: Scalar = travel_of(atmosphere)
-  part wings = mirror(axis:x) of { craft_wing(atmosphere: atmosphere, character: character, livery: livery, condition: condition, tip_fold: tip_fold, order: order) |> move((root_x, -1.2, 0.5)) }
+  part wings = mirror(axis:x) of { craft_wing(atmosphere: atmosphere, character: character, livery: livery, condition: condition, seed: seed, tip_fold: tip_fold, order: order) |> move((root_x, -1.2, 0.5)) }
   part tail = mirror(axis:x) of { radiator(tilt: mixn(1.36, 0.72, glide), span_len: mixn(1.0, 1.55, c), root_len: 1.5, rake: mixn(0.10, 1.15, c)) |> move((0.60, -5.95, 1.15)) }
   part low_radiators = mirror(axis:x) of { radiator(tilt: mixn(-1.25, 0.70, glide), span_len: 0.95, root_len: 1.2, rake: mixn(0.05, 0.32, c)) |> move((0.62, -5.78, -1.02)) }
   part steering = mirror(axis:x) of { steer_nozzle(down: 0.42 * ease(atmosphere, 0.55, 0.95)) |> move((0.84, -7.69, -0.62)) }
@@ -819,16 +863,17 @@ strike_craft = shape {
   let paint_base: Material = material(base_colour: faded(condition, base_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_block: Material = material(base_colour: faded(condition, block_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_line: Material = material(base_colour: faded(condition, line_of(livery)), metallic: 0.05, roughness: 0.48)
-  # the panel lines of the shoulder lie 1.2 m apart on raked planes. `seams` has its crests on them
+  # the panel lines of the shoulder lie one step apart on raked planes. `seams` has its crests on them
   let slant: Scalar = sqrt(1 + rake * rake)
-  let seams: Texture = smoothstep(pattern(wave, pitch: 1.2 / slant, frame: frame(origin: (0, -0.65, 0), normal: (0, 1, rake))), 0.95, 0.99)
+  let seams: Texture = smoothstep(pattern(wave, pitch: style_step / slant, frame: frame(origin: (0, style_first_line - 0.25 * style_step, 0), normal: (0, 1, rake))), 0.95, 0.99)
   let runs: Texture = pattern(noise, pitch: 0.20, stretch: 12, frame: frame(origin: (0, 0, 0), normal: (0, 0.10, 1)))
   let soot: Texture = smoothstep(pattern(wave, pitch: 48, frame: frame(origin: (0, -6.3, 0), normal: (0, -1, 0))) + 0.10 * pattern(noise, pitch: 0.35), 0.545, 0.64)
-  finish coat_aged with: material(base_colour: aged_paint(condition, base_of(livery), seams, runs, soot), roughness: 0.68)
-  finish coat_block_aged with: material(base_colour: aged_paint(condition, block_of(livery), seams, runs, soot), roughness: 0.68)
+  finish coat_aged with: material(base_colour: aged_paint(condition, base_of(livery), seams, runs, soot, seed), roughness: 0.68)
+  finish coat_block_aged with: material(base_colour: aged_paint(condition, block_of(livery), seams, runs, soot, seed), roughness: 0.68)
   finish coat with: paint_base
   finish coat_block with: paint_block
   finish coat_line with: paint_line
+  finish patch with: material(base_colour: 0.45 * faded(condition, base_of(livery)) + 0.55 * (0.23, 0.25, 0.25), metallic: 0.05, roughness: 0.60)
   finish nose_cap with: ceramic
   finish tiles with: ceramic
   finish tiles_new with: ceramic_new

@@ -6626,3 +6626,23 @@ choice of a material by a param, so an author must write each part twice, with a
 
 **Proposed fix.** Fold a texture tree at build: `0 * t` is 0, and `mix(a, b, mask: 0)` is `a`. A tree with no pattern left
 is a constant. The choice of a Material by a named param (`feat/named-choices`) removes the need for the second part.
+
+## AF-363 — `weld` keeps the faces that two solids share, and `∪` does not
+
+**Kind:** two spellings of one operation give two results · Rust kernel (the reference is not checked) · found with the
+strike craft (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The cheatsheet calls `weld(parts)` a "∪-fold". With `b = box((0,0,0),(1,1,1))` and
+`c = box((0,1,0),(1,2,1))`:
+
+| Source | Triangles | Review |
+|---|---|---|
+| `b ∪ b` | 12 | clean |
+| `weld([b, b])` | 24 | `W-ZFIGHT`, 12 doubled faces |
+| `b ∪ c` (they touch) | 20 | clean |
+| `weld([b, c])` | 24 | clean, but the inner wall stays |
+
+So a weld of cells that touch is a stack of closed boxes, not one solid. A weld of equal cells flickers.
+
+**Proposed fix.** Fold with the same boolean as `∪`, or state in the cheatsheet that a weld joins only solids that
+overlap. Related: AF-22.
