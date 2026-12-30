@@ -102,7 +102,8 @@
     "aitna/gallery/portal_harbor_crane.aitna",
     "aitna/gallery/riven_monolith.aitna",
     "aitna/gallery/spectrum_ring.aitna",
-    "aitna/gallery/stewart_platform.aitna"
+    "aitna/gallery/stewart_platform.aitna",
+    "aitna/gallery/strike_craft.aitna"
   ],
   "n_phases": 17,
   "no_shape": [
