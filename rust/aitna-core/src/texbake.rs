@@ -1070,9 +1070,6 @@ pub struct DecalImage {
     pub rgba: Vec<u8>,
     pub decode: Decode,
     pub nearest: bool,
-    /// Does the picture run against the `u` of the footprint? It does on a flat face
-    /// ([`crate::finish::Decal::on_wall`]).
-    pub flip: bool,
 }
 
 impl DecalImage {
@@ -1080,7 +1077,6 @@ impl DecalImage {
     /// up. Outside the picture the alpha is 0. The filter blends colour times alpha, so a
     /// transparent texel gives no fringe of its own colour.
     fn at(&self, x: f64, y: f64) -> ([f64; 3], f64) {
-        let x = if self.flip { -x } else { x };
         let (u, v) = (
             (0.5 + 0.5 * x) * self.w as f64,
             (0.5 - 0.5 * y) * self.h as f64,
@@ -3205,20 +3201,17 @@ mod tests {
     #[test]
     fn the_alpha_of_a_decal_picture_cuts_it() {
         let rgba = [0, 255, 0, 0, 255, 0, 0, 255].to_vec();
-        let mut im = DecalImage {
+        let im = DecalImage {
             w: 2,
             h: 1,
             rgba,
             decode: Decode::Srgb,
             nearest: false,
-            flip: false,
         };
         assert_eq!(im.at(-0.9, 0.0), ([0.0; 3], 0.0));
         assert_eq!(im.at(0.9, 0.0), ([1.0, 0.0, 0.0], 1.0));
         assert_eq!(im.at(0.0, 0.0), ([1.0, 0.0, 0.0], 0.5));
         assert_eq!(im.at(1.1, 0.0).1, 0.0);
-        im.flip = true;
-        assert_eq!(im.at(-0.9, 0.0).1, 1.0);
     }
 
     /// `gallery/decal_placard`'s ring: a big HAZARD disc, then a smaller STEEL

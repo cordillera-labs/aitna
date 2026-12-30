@@ -1104,12 +1104,10 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
     mapping = nt.nodes.new("ShaderNodeMapping"); mapping.vector_type = "POINT"
     # footprint (−hw,hw)×(−hh,hh) → image [0,1]² so the picture reads the right way round
-    # viewed from OUTSIDE the surface (else text mirrors). The two host charts have opposite
-    # handedness: a flat face's t̂_u seen against its outward normal needs u NEGATED; a
-    # cylinder wall's developed angle already runs the reading direction, so u stays +.
-    u_sign = 1.0 if decal.get("axis") is not None else -1.0
+    # viewed from OUTSIDE the surface: `t̂_u × t̂_v` is the outward normal on a flat face, and
+    # the developed angle of a cylinder wall runs the reading direction too.
     mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
-    mapping.inputs["Scale"].default_value = (u_sign * 0.5 / hw, 0.5 / hh, 1.0)
+    mapping.inputs["Scale"].default_value = (0.5 / hw, 0.5 / hh, 1.0)
     nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = img
@@ -1189,7 +1187,7 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
             mask_acc = mx.outputs[0]
         if img is not None:                        # per-footprint fit UV, weighted by its mask
             uk = nt.nodes.new("ShaderNodeMath"); uk.operation = "MULTIPLY_ADD"
-            nt.links.new(dx, uk.inputs[0]); uk.inputs[1].default_value = -0.5 / hw
+            nt.links.new(dx, uk.inputs[0]); uk.inputs[1].default_value = 0.5 / hw
             uk.inputs[2].default_value = 0.5
             vk = nt.nodes.new("ShaderNodeMath"); vk.operation = "MULTIPLY_ADD"
             nt.links.new(dy, vk.inputs[0]); vk.inputs[1].default_value = 0.5 / hh
