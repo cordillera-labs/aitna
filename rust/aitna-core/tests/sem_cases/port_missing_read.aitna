@@ -1,0 +1,9 @@
+arm = shape {
+  part p = cube(1)
+  anchor tip = frame(origin: (0,0,1), normal: (0,0,1))
+}
+s = shape {
+  part a = arm()
+  part b = cube(0.2)
+  attach b to:a.nope
+}
