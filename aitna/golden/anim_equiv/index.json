@@ -51,6 +51,7 @@
     "aitna/eval/programs/landing_halo.aitna",
     "aitna/eval/programs/lib/radar.aitna",
     "aitna/eval/programs/maintenance_gantry.aitna",
+    "aitna/eval/programs/millipede_declared.aitna",
     "aitna/eval/programs/millipede_drone.aitna",
     "aitna/eval/programs/mining_crawler.aitna",
     "aitna/eval/programs/mirror_scan_rig.aitna",

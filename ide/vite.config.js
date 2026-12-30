@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { defineConfig } from "vite";
+import { pageHeaders } from "./tools/headers.mjs";
 import { getBuildId, getWasmVersion } from "./tools/build-info.mjs";
 import { optionalServiceProbePlugin } from "./tools/optional-service-probe.mjs";
 
@@ -44,6 +45,9 @@ export default defineConfig({
     allowedHosts: ["kalliope.zubron-grouse.ts.net"],
     proxy: { "/api": "http://127.0.0.1:5177" },
   },
+  // The built site, under the headers of the deployed site (the page policy). The dev
+  // server sends none of them: its hot reload needs inline code.
+  preview: { headers: pageHeaders() },
   build: { outDir: "dist", target: "es2022" },
   // The realizer worker (`src/realize-worker.js`) dynamic-`import`s the wasm
   // bindgen module — code-splitting inside the worker bundle — which rollup

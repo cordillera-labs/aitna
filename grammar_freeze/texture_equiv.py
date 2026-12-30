@@ -882,10 +882,12 @@ def strip_cases() -> list[dict]:
         ("strip_noise_is_not", {"$": "TextureDef", "pattern": "noise", "pitch": 0.01,
                                 "colours": []}, False),
         ("strip_wave_scale_is_not", _leaf("wave", 6), False),
+        ("strip_two_pitches", _mix(pw(0.01), pw(0.02), 0.5), True),
+        ("strip_three_pitches_of_one_length", _mix(pw(0.2 / 953), pw(0.2 / 77), pw(0.2 / 370)), True),
+        ("strip_no_short_period_is_not", _mix(pw(0.0007), pw(0.00039117), 0.5), False),
         ("strip_phased_wave_is_not", _op("phase", pw(0.01), 0.25), False),
         ("strip_framed_wave_is_not", {**pw(0.01), "frame": [[0, 0, 0], [0, 0, 1], [0, 1, 0]]},
          False),
-        ("strip_two_pitches_are_not", _mix(pw(0.01), pw(0.02), 0.5), False),
         ("strip_with_an_image_is_not", _mix(pw(0.01), _img(_tiny_uri()), 0.5), False),
     ]
     return [{"name": n, "tree": t, "solid": SOLID_BOX, "strip": True, "expect_strip": e,
@@ -908,7 +910,7 @@ def grade_strip(case: dict, rec: dict, py_node) -> tuple[str, str]:
         return "PASS", ""
     if got != want:
         return "FAIL", f"strip scale: Python {want!r}, Rust {got!r}"
-    n, ss = TF.STRIP_PX, TF.STRIP_SUBSAMPLES
+    n, ss = TF.strip_layout(py_node)[1], TF.STRIP_SUBSAMPLES
     period = TF.strip_period_m(want)
     zero, one = [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]
 
