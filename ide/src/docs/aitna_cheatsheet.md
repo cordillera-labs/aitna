@@ -1405,8 +1405,10 @@ pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param 
         (`<spokes(n: spoke_count), turbine>`). A literal has no name: bind it with `let` first.
         EACH option must be legal, not only the default: its sort, and each port that the shape reads
         (`gun.tip` needs `anchor tip = …` in every option, else E-PORT-MISSING names the option and the port).
-        No arithmetic, no `==`, no `animate` on a pick: it has no value between two options.
-        Pass one on by name: `cab.drawer(handle: lever)`. The name is an option of the shape that you call.
+        An operator works on a pick as on the option: `tint * 0.5` for a `Vec3`, `handle ∪ plate` for a `Solid`.
+        `animate` of a pick is E-ANIM: it has no value between two options.
+        Pass one on by name: `cab.drawer(handle: cab.lever)`, or `drawer(handle: lever)` in the same file.
+        A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
         From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;

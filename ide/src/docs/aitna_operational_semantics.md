@@ -1783,14 +1783,16 @@ one pass on the AST before the checker and the evaluator (`aitna/picks.py`, `pic
   The pairs of two picks are not checked, except for a pair that an instance in the program names.
 - **Ports.** If the shape reads the port `q` of a part that is the pick, each option has the port `q`.
   Else the rule is `E-PORT-MISSING`, and its text names the option and the port.
-- **Instances.** In `s(x: e)`, `e` is the NAME of an option of the pick `x` of `s`. An importer can also
-  write the member, `m.lever` for the option `lever` of a shape in `m`. An expression that the program
-  computes (a closure binder, a `fn` parameter) is not a name: `E-CONSTR`. An outer pick can go on
-  (`s(x: y)`), because the substitution of `y` comes first.
-- **What a pick refuses.** `animate x`: `E-ANIM`. An arithmetic operator, a comparison, or `x` as the
-  argument of a scalar function or of a `fn` parameter with a numeric kind: `E-SORT`.
-- **Capture.** A read of `x` can be in a closure whose binder has a name that `o` reads. The substitution
-  would then read the binder, so the checker refuses the program (`E-BIND`).
+- **Instances.** In `s(x: e)`, `e` is the NAME of an option of the pick `x` of `s`. An importer writes the
+  member, `m.lever` for the option `lever` of a shape in `m`. The bare name `lever` is legal too, if it has no
+  value at the call. If it has one, and it is not the value of the option, the call is `E-CONSTR`: the name
+  would stand for two things. An outer pick can go on (`s(x: y)`), because the substitution of `y` comes
+  first; each option of `y` must then name an option of `x`. A value that the program computes (a closure
+  binder, a `fn` parameter) is not a name: `E-CONSTR`.
+- **Operators.** There is no rule of its own for an operator on a pick: `x + e` is legal when `o + e` is.
+  Only `animate x` is refused (`E-ANIM`), because a pick has no value between two options.
+- **Local names.** An option keeps the meaning that it has in the scope of its shape. A closure binder, a
+  block `let` or a `fn` parameter with the name of the option does not capture it.
 - **A value from outside** (`--params`, `params_json`) is the name of an option, as a string. A number or an
   unknown name stops the build, and the message lists the names.
 - **Interface.** The IR lists the names (asset IR, `params`). An instance in the IR has the name of its

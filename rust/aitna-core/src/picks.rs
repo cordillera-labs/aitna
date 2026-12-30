@@ -843,16 +843,13 @@ impl Walk for Uses<'_> {
         if let Some(k) = self.pick(e, bound) {
             self.picks[k].used = true;
         }
-        match &e.kind {
-            ExprKind::Field(b, m) => {
-                if let ExprKind::Name(n) = &b.kind {
-                    let unit = self.units.get(n).filter(|_| !bound.contains(n)).copied();
-                    if let Some(k) = unit.filter(|_| !FIELDS.contains(&m.as_str())) {
-                        self.picks[k].ports.push((m.clone(), format!("{n}.{m}"), e.span));
-                    }
+        if let ExprKind::Field(b, m) = &e.kind {
+            if let ExprKind::Name(n) = &b.kind {
+                let unit = self.units.get(n).filter(|_| !bound.contains(n)).copied();
+                if let Some(k) = unit.filter(|_| !FIELDS.contains(&m.as_str())) {
+                    self.picks[k].ports.push((m.clone(), format!("{n}.{m}"), e.span));
                 }
             }
-            _ => {}
         }
         false
     }
