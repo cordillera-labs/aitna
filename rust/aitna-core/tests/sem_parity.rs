@@ -104,14 +104,15 @@ fn corpus_accepts() -> Vec<(String, String)> {
     out
 }
 
-/// The E-SORT/E-DOF/E-CAP/E-ARG codes `sem::check` emits for `src`, sorted
-/// (compared as a multiset against the reference's).
+/// The hard codes that `sem::check` emits for `src`, sorted (compared as a multiset
+/// against the reference's). Every `E-` code: a list of six hid a false `E-DOF-DRIVER`
+/// on `scan_pylon_cluster`.
 fn sem_codes(name: &str, src: &str) -> Vec<String> {
     let prog =
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
     let mut codes: Vec<String> = sem::check(&prog)
         .into_iter()
-        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE" | "E-UNBUILT"))
+        .filter(|d| d.code.starts_with("E-"))
         .map(|d| d.code.to_string())
         .collect();
     codes.sort();
@@ -1365,10 +1366,9 @@ fn n_material_count_fires_on_overlong_list() {
 
 // ===================== advisory-lint final batch =====================
 //
-// Focused positive/negative reproductions of the six advisory codes ported in
-// this batch (I-LABEL-NAME / I-COUPLE / I-TRAVEL / I-UNIFORM / N-RAIL-SURFACE /
-// I-FILLET). Each positive source is confirmed to trigger the SAME code in the
-// Python reference. I-LABEL-NAME / I-COUPLE / I-TRAVEL / I-FILLET also have
+// Focused positive/negative reproductions of the five advisory codes ported in
+// this batch (I-LABEL-NAME / I-COUPLE / I-TRAVEL / I-UNIFORM / N-RAIL-SURFACE). Each positive source is confirmed to trigger the SAME code in the
+// Python reference. I-LABEL-NAME / I-COUPLE / I-TRAVEL also have
 // common-subset `grammar_freeze/regressions/` fixtures (py == rust proven by
 // `check_regressions`); I-UNIFORM / N-RAIL-SURFACE cannot be common-subset (they
 // require a `map … of {…}` / `sweep … along …` CLAUSE, which the Python and Rust
@@ -1445,29 +1445,24 @@ fn advisory_n_rail_surface_fires_on_filled_sweep_rail() {
 }
 
 #[test]
-fn advisory_i_fillet_fires_on_deprecated_k_alias() {
+fn e_arg_names_fillet_for_the_k_of_a_weld() {
     let src = "fillet_rig = shape {\n  \
         part w = weld(box((-1,-1,-1), (1,1,1)), box((-1,-1,-1), (1,1,1)) |> move((0.5,0,0)), k: 0.1)\n}";
-    assert_eq!(count_code(src, "I-FILLET"), 1);
-    // the canonical `fillet:` spelling → no nudge.
+    assert_eq!(count_code(src, "E-ARG"), 1);
     let canonical = "fillet_rig2 = shape {\n  \
         part w = weld(box((-1,-1,-1), (1,1,1)), box((-1,-1,-1), (1,1,1)) |> move((0.5,0,0)), fillet: 0.1)\n}";
-    assert_eq!(count_code(canonical, "I-FILLET"), 0);
+    assert_eq!(count_code(canonical, "E-ARG"), 0);
 }
 
 #[test]
-fn advisory_i_fillet_fires_on_deprecated_k_alias_for_elbow() {
-    // `elbow` shares the `fillet:` seam radius with `weld`; `k:` → I-FILLET.
+fn e_arg_names_fillet_for_the_k_of_an_elbow() {
     let k_src = "elbow_rig = shape {\n  \
         let r: Path = elbow(from:(0,0,0), via:(0,0,1), to:(1,0,1), k:0.2)\n  \
         part p = sweep(disc(0.05)) along r\n}";
-    assert_eq!(count_code(k_src, "I-FILLET"), 1);
-    assert_eq!(count_code(k_src, "E-ARG"), 0); // k: is I-FILLET, NOT an unknown arg
-    // canonical `fillet:` spelling → no nudge, no error.
+    assert_eq!(count_code(k_src, "E-ARG"), 1);
     let f_src = "elbow_rig2 = shape {\n  \
         let r: Path = elbow(from:(0,0,0), via:(0,0,1), to:(1,0,1), fillet:0.2)\n  \
         part p = sweep(disc(0.05)) along r\n}";
-    assert_eq!(count_code(f_src, "I-FILLET"), 0);
     assert_eq!(count_code(f_src, "E-ARG"), 0);
 }
 

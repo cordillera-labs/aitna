@@ -414,6 +414,28 @@ pub fn prov_id(g: &Geo) -> u32 {
     known.unwrap_or_else(|| structural_id(g))
 }
 
+/// For each node of `first`, its id, and the id of the same node of `copy`, an equal shape
+/// in the part that [`with_part_ids`] realizes. The faces that a bevel or a round made on a
+/// node have ids of their own, and they are here too. Equal nodes with one id in `first`
+/// have one parent id there, so they have one id in `copy` too, and the result is a
+/// function. An id that is not here is equal in both: the span of a relief mark, and a node
+/// that the realizer built.
+pub fn ids_of_copy(first: &Geo, copy: &Geo) -> HashMap<u32, u32> {
+    fn walk(a: &Geo, b: &Geo, out: &mut HashMap<u32, u32>) {
+        let ids = (prov_id(a), prov_id(b));
+        out.insert(ids.0, ids.1);
+        for word in MADE_BY {
+            out.insert(made_id(ids.0, word), made_id(ids.1, word));
+        }
+        for (a, b) in children(a).into_iter().zip(children(b)) {
+            walk(a, b, out);
+        }
+    }
+    let mut out = HashMap::new();
+    walk(first, copy, &mut out);
+    out
+}
+
 fn structural_id(g: &Geo) -> u32 {
     banded(hash_node(g))
 }

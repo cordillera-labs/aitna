@@ -862,18 +862,22 @@ fn sample3_phased(spec: &TexSpec, q: [f64; 3], phase: f64) -> [f64; 3] {
     }
 }
 
-/// Linear → sRGB, the transfer function glTF names for a colour texture.
-pub fn srgb(c: f64) -> u8 {
+/// Linear → sRGB, the transfer function glTF names for a colour texture: 0 to 1.
+pub fn srgb_code(c: f64) -> f64 {
     let c = c.clamp(0.0, 1.0);
-    let v = if c <= 0.003_130_8 {
+    if c <= 0.003_130_8 {
         12.92 * c
     } else {
         1.055 * libm::pow(c, 1.0 / 2.4) - 0.055
-    };
-    (v * 255.0 + 0.5) as u8
+    }
 }
 
-fn linear8(c: f64) -> u8 {
+/// [`srgb_code`] in 8 bits.
+pub fn srgb(c: f64) -> u8 {
+    (srgb_code(c) * 255.0 + 0.5) as u8
+}
+
+pub(crate) fn linear8(c: f64) -> u8 {
     (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
@@ -887,24 +891,21 @@ pub const AUTO_MAX_PX: u32 = 1024;
 
 /// The share of the asked density that an automatic raster must hold: 12 of the 48
 /// texels for one repeat of a `wave` or a `noise`. A raster of [`AUTO_MAX_PX`] that
-/// holds less gives way to a larger one, of at most [`FINE_MAX_PX`].
+/// holds less gives way to a larger one, of at most [`FINE_MAX_ROWS`].
 pub const AUTO_HOLD: f64 = 0.25;
 
 /// The same share for a pattern with hard edges (`dots`, `grid`, `checker`): 20 texels
 /// for one repeat of a dot.
 pub const EDGE_HOLD: f64 = 0.5;
 
-/// The largest side of an automatic raster of a fine pattern.
+/// The most columns of an automatic raster of a fine pattern.
 pub const FINE_MAX_PX: u32 = 4096;
 
-/// The most rows of an automatic raster of a fine pattern. A bake of 4096 × 4096 took
-/// 593 MB of wasm memory and 25 s (measured 2026-12-29), and a phone ends a page before
-/// that. The browser stops at half the rows.
-pub const FINE_MAX_ROWS: u32 = if cfg!(target_arch = "wasm32") {
-    2048
-} else {
-    FINE_MAX_PX
-};
+/// The most rows of an automatic raster of a fine pattern, and the largest automatic
+/// tile. A bake of 4096 × 4096 took 593 MB of wasm memory and 25 s (measured 2026-12-29), and
+/// a phone ends a page before that. The command has the same limit, so that
+/// it writes the file that the browser writes.
+pub const FINE_MAX_ROWS: u32 = 2048;
 
 /// The largest raster side of a bake by texel length ([`TexRes::Texel`]).
 pub const TEXEL_MAX_PX: u32 = 4096;
@@ -912,11 +913,15 @@ pub const TEXEL_MAX_PX: u32 = 4096;
 /// How an export chooses the size of its procedural rasters.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum TexRes {
-    /// From the frequency of each pattern: up to [`AUTO_MAX_PX`], and up to
-    /// [`FINE_MAX_PX`] for a pattern that the smaller raster cannot hold.
+    /// From the frequency of each pattern, up to [`AUTO_MAX_PX`]. A solid material that
+    /// loses visible detail at that size gets a larger raster, inside the budget of the
+    /// file ([`crate::raster_budget`]).
     #[default]
     Auto,
-    /// One fixed raster side.
+    /// [`TexRes::Auto`] with a largest side that the author gives (`--texture-size`). It
+    /// takes the place of the limit of the target.
+    AtMost(u32),
+    /// One fixed side for every raster: a quick preview of the IDE.
     Px(u32),
     /// The length of one texel on the surface, in metres. The raster of a solid
     /// material follows the size of its parts ([`crate::atlas::Atlas::layout_texel`]),
@@ -925,6 +930,28 @@ pub enum TexRes {
 }
 
 impl TexRes {
+    /// The largest side of a raster that asks for `px`.
+    pub fn limit(self, px: u32) -> u32 {
+        match self {
+            TexRes::Px(n) => n,
+            TexRes::AtMost(n) => px.min(n),
+            _ => px,
+        }
+    }
+
+    /// The side that the caller gives: a limit, or a fixed side.
+    pub fn stated(self) -> Option<u32> {
+        match self {
+            TexRes::Px(n) | TexRes::AtMost(n) => Some(n),
+            _ => None,
+        }
+    }
+
+    /// True when the exporter chooses the sizes.
+    pub fn chooses(self) -> bool {
+        matches!(self, TexRes::Auto | TexRes::AtMost(_))
+    }
+
     /// The fixed raster side, when there is one.
     pub fn px(self) -> Option<u32> {
         match self {
@@ -935,8 +962,9 @@ impl TexRes {
 }
 
 impl From<Option<u32>> for TexRes {
+    /// The option of an author: at most this size.
     fn from(size: Option<u32>) -> Self {
-        size.map_or(TexRes::Auto, TexRes::Px)
+        size.map_or(TexRes::Auto, TexRes::AtMost)
     }
 }
 
@@ -2267,37 +2295,72 @@ pub fn bake_normal(node: &TexNode, px: u32, unit_m: f64) -> Image {
 /// texels give a smooth band and a slope that the 8-bit normal map holds.
 pub const STRIP_PX: u32 = 128;
 
+/// The largest number of texels along a strip that holds several waves.
+pub const STRIP_MAX_PX: u32 = 4096;
+
+/// The rows of a strip of `px` texels. All rows are equal, so a long strip has few.
+fn strip_rows(px: u32) -> u32 {
+    if px == STRIP_PX {
+        px
+    } else {
+        4
+    }
+}
+
 /// The sub-samples along `t` for each texel of a strip.
 pub const STRIP_SUBSAMPLES: u32 = 4;
 
 impl TexNode {
-    /// The repeat count `1 / pitch` of a tree that a strip can hold, or `None`.
-    /// A tree qualifies when it has a procedural leaf and every leaf is a
-    /// `wave` with a `pitch:` of the same value, and it holds no image leaf. The
-    /// operations of the tree act point by point, so the tree is then a
-    /// function of `t` alone.
+    /// The repeat count of a tree that a strip can hold, or `None`
+    /// ([`TexNode::strip_layout`]).
     pub fn strip_scale(&self) -> Option<f64> {
-        fn walk(n: &TexNode, scale: &mut Option<f64>) -> bool {
+        self.strip_layout().map(|(scale, _)| scale)
+    }
+
+    /// The repeat count of the strip that holds this tree, and its texels, or `None`.
+    ///
+    /// A tree qualifies when it has a procedural leaf, every leaf is a `wave` with a
+    /// `pitch:` in the default frame, and it has no image leaf and no `phase`. The operations of the tree act point by
+    /// point, so the tree is then a function of `X` alone. One period of the strip is
+    /// the shortest length that holds a whole number of repeats of EACH wave. A strip
+    /// has at most [`STRIP_MAX_PX`] texels and at least 4 for one repeat of the finest
+    /// wave, so pitches with no short common period have no strip.
+    pub fn strip_layout(&self) -> Option<(f64, u32)> {
+        fn walk(n: &TexNode, scales: &mut Vec<f64>) -> bool {
             match n {
                 TexNode::Const(_) => true,
                 TexNode::Image(..) | TexNode::Phase(..) => false,
                 TexNode::Leaf(s) => {
-                    if s.kind != Kind::Wave || !s.metric || s.axes().is_some() {
-                        return false;
-                    }
-                    match scale {
-                        Some(k) => k.to_bits() == s.scale.to_bits(),
-                        None => {
-                            *scale = Some(s.scale);
-                            true
-                        }
-                    }
+                    scales.push(s.scale);
+                    s.kind == Kind::Wave && s.metric && s.axes().is_none()
                 }
-                _ => n.children().into_iter().all(|c| walk(c, scale)),
+                _ => n.children().into_iter().all(|c| walk(c, scales)),
             }
         }
-        let mut scale = None;
-        walk(self, &mut scale).then_some(scale).flatten()
+        let mut scales = Vec::new();
+        if !walk(self, &mut scales) || scales.is_empty() {
+            return None;
+        }
+        let low = scales.iter().copied().fold(f64::INFINITY, f64::min);
+        let high = scales.iter().copied().fold(0.0, f64::max);
+        for k in 1..=STRIP_MAX_PX / 4 {
+            let base = low / f64::from(k);
+            let repeats = high / base;
+            if repeats * 4.0 > f64::from(STRIP_MAX_PX) {
+                return None;
+            }
+            let whole = |s: &f64| (s / base - (s / base).round()).abs() < 1e-6;
+            if scales.iter().all(whole) {
+                let repeats = repeats.round() as u32;
+                let px = if repeats == 1 {
+                    STRIP_PX
+                } else {
+                    (repeats * 8).next_power_of_two()
+                };
+                return Some((base, px.clamp(STRIP_PX, STRIP_MAX_PX)));
+            }
+        }
+        None
     }
 }
 
@@ -2323,10 +2386,10 @@ fn strip_eval(node: &TexNode, scale: f64, t: f64) -> [f64; 3] {
     )
 }
 
-/// A strip raster: `STRIP_PX` texels along `t`, all rows equal, from `f(t)`
+/// A strip raster: `px` texels along `t`, all rows equal, from `f(t)`
 /// averaged over [`STRIP_SUBSAMPLES`] sub-samples. A colour slot writes sRGB.
-fn bake_strip_with(color: bool, f: impl Fn(f64) -> [f64; 3]) -> Image {
-    let n = STRIP_PX as usize;
+fn bake_strip_with(px: u32, color: bool, f: impl Fn(f64) -> [f64; 3]) -> Image {
+    let n = px as usize;
     let mut row = Vec::with_capacity(n * 3);
     for i in 0..n {
         let mut acc = [0.0f64; 3];
@@ -2342,27 +2405,35 @@ fn bake_strip_with(color: bool, f: impl Fn(f64) -> [f64; 3]) -> Image {
             row.push(if color { srgb(v) } else { linear8(v) });
         }
     }
-    let mut rgb = Vec::with_capacity(n * n * 3);
-    for _ in 0..n {
+    let mut rgb = Vec::with_capacity(n * strip_rows(px) as usize * 3);
+    for _ in 0..strip_rows(px) {
         rgb.extend_from_slice(&row);
     }
     Image {
-        w: STRIP_PX,
-        h: STRIP_PX,
+        w: px,
+        h: strip_rows(px),
         rgb,
     }
 }
 
 /// The strip of a colour or scalar tree (see [`TexNode::strip_scale`]).
 pub fn bake_strip(node: &TexNode, scale: f64, color: bool) -> Image {
-    bake_strip_with(color, |t| strip_eval(node, scale, t))
+    let px = node.strip_layout().map_or(STRIP_PX, |l| l.1);
+    bake_strip_with(px, color, |t| strip_eval(node, scale, t))
 }
 
 /// The strip of the packed metallic-roughness texture: G is the luminance of
 /// `rough`, B the luminance of `metal`, and a channel with no tree writes 1.0.
 pub fn bake_strip_mr(rough: Option<&TexNode>, metal: Option<&TexNode>, scale: f64) -> Image {
     let l = |n: Option<&TexNode>, t: f64| n.map_or(1.0, |n| luminance(strip_eval(n, scale, t)));
-    bake_strip_with(false, |t| [0.0, l(rough, t), l(metal, t)])
+    let px = [rough, metal]
+        .into_iter()
+        .flatten()
+        .filter_map(TexNode::strip_layout)
+        .map(|l| l.1)
+        .max()
+        .unwrap_or(STRIP_PX);
+    bake_strip_with(px, false, |t| [0.0, l(rough, t), l(metal, t)])
 }
 
 /// The normal-map strip of a height tree. The tangent is `+u`, which is `+X`
@@ -2370,7 +2441,8 @@ pub fn bake_strip_mr(rough: Option<&TexNode>, metal: Option<&TexNode>, scale: f6
 /// per metre of `X`: the central difference of the height over ½ texel each
 /// way, divided by the length of that span in metres ([`BUMP_RELIEF_M`]).
 pub fn bake_strip_normal(node: &TexNode, scale: f64) -> Image {
-    let n = STRIP_PX as usize;
+    let px = node.strip_layout().map_or(STRIP_PX, |l| l.1);
+    let n = px as usize;
     let e = 0.5 / n as f64;
     let m = strip_period_m(scale);
     let h = |t: f64| luminance(strip_eval(node, scale, t));
@@ -2380,13 +2452,13 @@ pub fn bake_strip_normal(node: &TexNode, scale: f64) -> Image {
         let dh = (h(t + e) - h(t - e)) / (2.0 * e);
         row.extend_from_slice(&normal_rgb(slope_of(dh, m), 0.0));
     }
-    let mut rgb = Vec::with_capacity(n * n * 3);
-    for _ in 0..n {
+    let mut rgb = Vec::with_capacity(n * strip_rows(px) as usize * 3);
+    for _ in 0..strip_rows(px) {
         rgb.extend_from_slice(&row);
     }
     Image {
-        w: STRIP_PX,
-        h: STRIP_PX,
+        w: px,
+        h: strip_rows(px),
         rgb,
     }
 }
@@ -2599,7 +2671,23 @@ mod tests {
             Box::new(wave_tree(0.02)),
             Box::new(TexNode::Const([0.5; 3])),
         );
-        assert!(two.strip_scale().is_none(), "two pitches have two periods");
+        let (scale, px) = two
+            .strip_layout()
+            .expect("0.01 and 0.02 have the period 0.02");
+        assert_eq!((scale, px), (wave_tree(0.02).strip_scale().unwrap(), 128));
+        let mix = |a: f64, b: f64| {
+            let half = Box::new(TexNode::Const([0.5; 3]));
+            TexNode::Mix(Box::new(wave_tree(a)), Box::new(wave_tree(b)), half)
+        };
+        // 0.2 m holds 953 repeats of the first and 77 of the second
+        assert_eq!(
+            mix(0.2 / 953.0, 0.2 / 77.0).strip_layout().map(|l| l.1),
+            Some(4096)
+        );
+        assert!(
+            mix(0.0007, 0.00039117).strip_scale().is_none(),
+            "no short common period"
+        );
     }
 
     #[test]

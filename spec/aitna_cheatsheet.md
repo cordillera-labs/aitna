@@ -74,7 +74,7 @@ Surface(2)    disc(radius) · quad(width, height) (square: quad(s)) · ngon(side
 Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) · catmull([p,q,r]) · elbow(from:a, via:c, to:b)
               arc((cx,cy,cz), radius, a0, a1)   (open circular arc — the 1-D counterpart of sector)
               an open HOOK / J-curl is a swept partial arc stood upright — the gap is the mouth:
-              `(sweep(disc(0.017)) along (arc((0,0,0), 0.09, 0, tau*0.65))) |> rotx(pi/2)`
+              `(sweep(disc(0.017)) along (arc((0,0,0), 0.09, 0, tau*0.65))) |> rotx(0.25◌)`
               polyline = FACETED (straight segments between points); catmull = SMOOTH spline THROUGH them.
               The render follows: cyl/sphere/catmull/revolve/round SHADE smooth, prism/ngon/polygon/polyline/bevel
               keep their facets. A row of separate `loft`s keeps an edge at each section; `loft([a, b, c])` has none.
@@ -112,12 +112,12 @@ the origin (see the flush-seat note under Seating for using it as a mount host).
 `circle`, `rect`, an `arc`, an `extrude` base — is born LYING on the ground with its
 face/normal up `+Z`. **The front of a model looks along `+Y`**: previews show that side. An upright feature (a wheel, a dial face, a hanging hook's C, a
 chain link's ring) lives in a VERTICAL plane: author it flat in XY, then stand it up
-with `|> rotx(pi/2)` (face → `-Y`; a wheel on a Y axle; `-pi/2` → `+Y`) or `|> roty(pi/2)` (face →
+with `|> rotx(0.25◌)` (face → `-Y`; a wheel on a Y axle; `-0.25◌` → `+Y`) or `|> roty(0.25◌)` (face →
 `+X`). `travel` maps a part's `+Z` onto the path tangent, so a ring whose plane should
-CONTAIN the chain/rail gets the same `rotx(pi/2)` first.
+CONTAIN the chain/rail gets the same `rotx(0.25◌)` first.
 `cyl`/`cone`/`prism` are CENTRED on the origin with their axis up
-`+Z`; to lay one along `+X` use `|> roty(pi/2)` (NOT `rotz`, which spins it about
-its own axis and leaves it vertical), along `+Y` use `|> rotx(pi/2)`. (A joint
+`+Z`; to lay one along `+X` use `|> roty(0.25◌)` (NOT `rotz`, which spins it about
+its own axis and leaves it vertical), along `+Y` use `|> rotx(0.25◌)`. (A joint
 anchored on `part @ axis` then tracks whichever way the part actually points.)
 `cube`/`prism`/`cone`/`cyl`/`box` are full
 `Solid{Field,Faces,Edges}`; `sphere` is `Solid{Field}` only (no
@@ -137,7 +137,7 @@ syntax.) `of`/`with` introduce element blocks.
 ```
 move((x,y,z))                cube(1) |> move((0,0,1))          translate (a shape, path, surface or
                              frame; a POINT moves with `v + d`, and `v |> move(d)` is E-SORT)
-rotx(a) · roty(a) · rotz(a)  cyl(0.3, 1) |> rotz(pi/4)          rotate about ONE axis (a in radians)
+rotx(a) · roty(a) · rotz(a)  cyl(0.3, 1) |> rotz(0.125◌)       rotate about ONE axis (a in radians)
 rotate(a, (x,y,z))           part |> rotate(pi/2, (0,0,1))      rotate angle a about axis VECTOR (x,y,z)
    … , about: <point>        part |> move(p) |> rotz(a, about: center)   PIVOT for any rot*: `origin` (the
                             default, stated — silences I-PIVOT) · `center` (the part's own centroid — rotate
@@ -185,11 +185,11 @@ position + orientation + parenting. There is no `move |> rotate` composition to 
 
 ⚠ **Rotating a rigged instance rotates its JOINT AXES too** (anchors ride the transform —
 that's what keeps a posed limb's hinge on the limb). The trap: hand-placing radial copies
-with DIFFERENT flip rotations (`rotx(pi)` for north, `roty(pi)` for east) gives each copy a
+with DIFFERENT flip rotations (`rotx(0.5◌)` for north, `roty(0.5◌)` for east) gives each copy a
 differently-oriented hinge plane — the copies visibly swing in different planes. The idiom:
 apply ONE canonical tilt/flip, then place copies with `rotz` (which spins the whole assembly —
 axes and geometry together — about the up axis):
-`tendril(…) |> rotx(pi - tilt) |> rotz(-pi/2) |> move((x, 0, z))` — every copy keeps the same
+`tendril(…) |> rotx(pi - tilt) |> rotz(-0.25◌) |> move((x, 0, z))` — every copy keeps the same
 local swing plane, rotated to its compass position.
 
 ### Capabilities — what gates each (the op that needs/adds/drops it)
@@ -198,7 +198,7 @@ local swing plane, rotated to its compass position.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `weld(g, fillet: r)` needs it (a `loft`, a `sweep` tube and each primitive have it) · `field(s)` adds it · a stretch drops it |
+| `Field` | no head needs it: `smoothmin` and `weld(g, fillet: r)` take each solid · `field(s)` adds it · a stretch drops it |
 | `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -446,7 +446,7 @@ s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone 
 s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `round` is an exact ARC,
                                   so it takes no count of faces (`segments:` on it is E-ARG).
                                   A turn after the cut carries it: `post |> bevel(e, radius:0.02) |>
-                                  rotx(pi/2)`, with `e = (∂ (planar(normal:(0,0,1)) on post)) ∩
+                                  rotx(0.25◌)`, with `e = (∂ (planar(normal:(0,0,1)) on post)) ∩
                                   (∂ (planar(normal:(0,-1,0)) on post))`, cuts the top front edge of
                                   `post`, and then turns the post. Each `normal:` is in the own frame of
                                   the solid, never in the frame after the turn. A cut that is wider than
@@ -579,6 +579,9 @@ mirror    mirror(axis:x) of { wing }                    (reflected copies; plane
           mirror(normal:(1,1,0)) of { wing }            ANY plane orientation — a true reflection about the plane ⊥ the normal
           mirror(axis:x, at:(0.4, 0, 0)) of { wing }    `at:` = a POINT on the mirror plane (works with axis:/normal:); default origin
           mirror(axis:x) of [plain_wing, radar_wing]    the two sides are DIFFERENT parts (copy i takes `elems[i % len]`)
+          wing |> scale((-1, 1, 1))                     makes ONE mirrored copy: the other hand of `wing`, and not the pair
+          ALTERNATE a turn or a hand from copy to copy with a list, not with `mod(i, 2)`:
+          `linear(count:6, offset:(0,0,-p)) of [link, link |> rotz(0.25◌)]` · `… of [boot, boot |> scale((1,-1,1))]`
 panel     solid |> panel(rows:3, cols:3, gap:0.08) on (planar(normal:n))              raised panels tiling the face; gaps = seams
           solid |> panel(dist:voronoi, count:24, gap:0.02, seed:3) on (planar(normal:n))   ORGANIC irregular cell panels
             `dist:` — `grid` (default: rows×cols rectangles) · `voronoi` (irregular cells, evenly-sized) · `poisson`
@@ -709,7 +712,7 @@ points on a curved chart** (measured; the convention is not a guessable one):
 `u = 0` is the host's local **−X** direction, and `u` sweeps counter-clockwise
 about the chart axis — `u = 25%` → local −Y, `u = 50%` → local +X, `u = 75%` →
 local +Y. The chart reads the host's LOCAL frame, so a pipe laid along world X
-by `roty(pi/2)` has its TOP at `u = 0` (local −X → world +Z), not `u = 50%`.
+by `roty(0.25◌)` has its TOP at `u = 0` (local −X → world +Z), not `u = 50%`.
 Check a placement on a curved wall with a render — a wrong phase builds clean
 and simply hangs the fitting on the wrong side. `to:(surf @
 (u,v))` is a `Frame` — sampling `@ (u,v)` PROJECTS away the host, so it carries no
@@ -887,11 +890,13 @@ bolts ∖ cutter           map: group(left) ⊕ object → Group{Uniform}, each 
 plate ∖ weld(holes)      fold: weld the pattern into one solid, then subtract
                          (x ∖ G with the group on the RIGHT errors → use weld)
 weld(parts)              ∪-fold a Group(Solid) → one Solid (non-convex; cf hull)
-weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
+weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius). It takes
+                         each solid. The ball also fills a slot that is narrower than twice the radius
 smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bulges
                          (k = smoothness, NOT a radius; ≠ weld's fillet). A stretched sphere is a
                          good piece: `sphere(0.5) |> scale((1, 2, 1))`. Each solid is a legal operand,
                          also a `loft`, a cut or a bevelled box, with no `field(…)` round it.
+                         With no `k:` it is 0.05, and `k: 0` is the plain union.
                          `k` is a length: two flat faces join across a gap of up to `k/2`. For
                          fingers that must not web, keep `k` below twice the gap. For more pieces,
                          nest the calls: with one `k` they are ONE blend, and the order has no effect.
@@ -1078,7 +1083,8 @@ Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully 
 
 ⚠ **A coupled driver (`-> s = grip`) reads a `param` or a `let` — NEVER another
 joint's DOF name.** A joint keeps its DOF in a namespace of its own, so a DOF name
-is not a value binding and nothing binds it at build time (`E-DOF-DRIVER`). To make
+is not a value binding and nothing binds it at build time (`E-DOF-DRIVER`). The size of
+a part cannot read it either: `param bend` … `-> q = bend` … `cyl(r, 1 + bend)`. To make
 several joints move together, declare ONE `param` and couple each joint to it:
 `param slew: angle in 0..tau = 0` … `-> mast_angle = slew` … `-> jib_angle = slew`.
 Animate the PARAM (`animate slew …`), which drives every joint coupled to it.
@@ -1637,6 +1643,8 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # face; world Y on a face that faces ±X). A `uv:chart` pattern repeats with no seam:
 # noise, voronoi and dots round `scale:` to a whole number of cells per chart unit
 # (a wave to whole cycles). A fine `pitch:` wave on a large part stays sharp in the GLB.
+# So does a sum of waves whose pitches divide one length: `0.2 / 953`, `0.2 / 370` and
+# `0.2 / 77` give a brushed grain that repeats each 0.2 m. Add no `noise` to that sum.
 # `frame:` turns a SOLID pattern: the pattern changes along the NORMAL of the frame, and
 # the frame is in the part's own coordinates, like the pattern. It goes in `texture(…)`
 # and `pattern(…)`. Bands that lie flat, one every 2 cm:
@@ -1685,10 +1693,11 @@ let mask: Texture = pattern(wave, scale:8)
 # E-SORT — write the scalar as a grey colour `(g,g,g)`). The mask is a number, a colourless
 # pattern, `pattern(…)` or an image — a `colours:` texture as the mask is `E-SORT`.
 # Exactly two positional values and `mask:` (else `E-ARG`). The result is a Texture: it
-# goes to `base_colour:`, `roughness:` and `metallic:` (a colour at a scalar slot is
-# reduced to its luminance), and a bare `finish p with: mix(…)` paints `base_colour:`.
-# On `normal:` or `emission:` a composed texture (any `mix` or operation below) is
-# `E-TEX-CHANNEL` (not realized yet). The tree is at most 16 deep and 256 nodes.
+# goes to `base_colour:`, `roughness:`, `metallic:` and `normal:` (a colour at a scalar
+# slot is reduced to its luminance), and a bare `finish p with: mix(…)` paints
+# `base_colour:`. On `normal:` the value is the bump height, and 1.0 is 2 mm of relief:
+# `normal: 0.12 * streaks`. On `emission:` a composed texture (any `mix` or operation
+# below) is `E-TEX-CHANNEL` (not realized yet). The tree is at most 16 deep and 256 nodes.
 # Under uv:box a `pitch:` leaf inside a composed texture is metric like any other
 # leaf: both realizers bake the whole tree at each surface point.
 let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave, scale:8))
@@ -1900,9 +1909,9 @@ asset = shape {
 Two distinct mechanisms. Pick by what moves:
 
 **DECIDE FIRST — transform channel vs JOINT.** A `param`+transform channel (a)
-animates ONE axis of ONE part by rebuilding the mesh per frame — so **only one
-such channel renders at a time** (two transform channels don't compose; the rest
-silently don't animate — W-ANIM-MULTI). Reach for a **`joint`** (b) for anything
+moves, turns or scales whole parts. A GLB export and the live view carry it as a
+motion of the part. A Blender render rebuilds the mesh per frame instead, so
+there **only one such channel renders at a time** (W-ANIM-MULTI). Reach for a **`joint`** (b) for anything
 articulated: **multi-axis** motion (a head that pans AND tilts), an **instanced**
 limb (`place … of { leg }`), or a **mountable/importable** module — the rig drives
 any number of joints at once and replicates/mounts. A reusable articulated module
@@ -1921,6 +1930,16 @@ spinner = shape {
   animate spin loop                        # 0→tau, wraps (a full turn)
 }
 ```
+
+A scale works in the same way, about the point and along the axes that the source
+gives: `ball |> scale((1, 1, 1 + 0.4 * beat))`. One param can drive a joint and a size.
+The exported clip carries a channel when each value only moves, turns or scales the
+parts along three square axes. It cannot carry these, and `aitna export glb` says so
+(`W-ANIM-GEOM`; the part is in the file, at rest):
+- a scale of one operand of a `∪ − ∩`, because the shape changes. Scale the whole part;
+- a scale after a rotation that also moves, because the result is a shear;
+- a size of 0 at rest, and a channel that moves the axis of a joint.
+A pattern with a `pitch:` stretches with a part that scales in a clip. A build at that scale repeats it more often.
 
 `animate spin loop` is the override; `over 0..tau` is implied for an angle.
 E-ANIM if `spin` ever reaches a geometry arg (`cyl(spin, …)`, `cyl(radius: spin, …)`, `bevel(spin)`) — you can't resize a
@@ -1964,8 +1983,8 @@ gripper = shape {
 }
 ```
 
-A coupled joint moves natively (it keyframes, like (b)); only a param that feeds
-*geometry* (a, the rebuild path) can't compose with the rig in one pass.
+A coupled joint moves natively (it keyframes, like (b)). A param of kind (a) goes
+into the same clip of a GLB; a Blender render plays it only when no joint moves.
 
 **(d) Material channel — `animate` a param fed into a `finish` material.** Pulse an
 appearance (a blinking beacon, a colour shift, a fading alpha) directly — no moving
@@ -1984,7 +2003,7 @@ beacon = shape {
 ```
 
 ⚠ The `finish` must read the animated param ITSELF. A param that you pass to a sub-shape
-(`top(glow: beacon)`) is a geometry channel there (`W-ANIM-GEOM`). Paint the part of the
+(`top(glow: beacon)`) is a geometry channel there, and a Blender render rebuilds for it. Paint the part of the
 unit where you compose it: `finish top.lamps with:pulse`, with `beacon` in `pulse`.
 
 Animatable channels: base_colour / emission / emission_strength / alpha / metallic /
@@ -2190,12 +2209,15 @@ it to what it is, `W-EASE-WORD` an easing word in `ease:` (`quad`, `back.out`)
 with a binding of that name in scope — in `ease:` the word is always the curve,
 so the binding is not read there; rename the binding,
 `W-DETACH` an animated param that `move`s a replicated limb — it slides the whole
-limb, mount and all, off the body; pivot it with a `joint`/`anchor` instead) ›
+limb, mount and all, off the body; pivot it with a `joint`/`anchor` instead,
+`W-PHASE-SEAM` a looped phase whose steps do not add to whole turns round a `ring`/`radial`,
+or are not 0 or a half turn on a `mirror` — the motion jumps at the seam) ›
 `E-INSTANCE` a jointed sub-shape instanced in a form that can't replicate its rig
 (block/piped body, transform on the part, or `map` fed a FrameSet) — would silently
 drop the part at render) › **improve** `I-*` (a *suggestion* of an op you might want
 — `I-ARRAY` repeated parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`let`,
 `I-FN` an indexed part series sharing one body→bind it once as a `fn`,
+`I-CYCLE` a layout that reads its index only through `mod(i, k)`→a list, `of [a, b]`,
 `I-INERT` an animated driver passed to a rig instance whose joints are all independent
 (uncoupled) — the copies can't move; couple a DOF to the param,
 `I-COUPLE` parallel joints→one driver, `I-UNIFORM`, `I-DOUBLE-SIDED`,

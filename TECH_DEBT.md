@@ -2998,10 +2998,12 @@ does not hold a contract.
 
 `aitna export glb --texel-size LENGTH` lays out the raster by a texel length
 (`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
-layout of at most 1024 px only, and not the larger raster of a fine pattern (`AUTO_HOLD`), so `grammar_freeze/texture_equiv.py` grades the default layout only.
+same layouts and no option for a texel length. It does not measure the loss of
+`rust/aitna-core/src/raster_budget.rs`: a caller gives it the sizes of the exporter (`bake.SIZES`), and without
+them a raster has at most 1024 px.
 Blender renders the pattern itself and needs no raster, so its picture does not change.
 
-**Exit:** port `layout_texel` and `density_texel` to `bake.py`, and give `texture_equiv.py` a
+**Exit:** port `density_texel` to `bake.py`, and give `texture_equiv.py` a
 texel length, if the Python side gets an export that a user runs.
 
 ## No corpus gate reads the speedway (2026-12-29)
@@ -3042,6 +3044,18 @@ gone. With the three lints allowed, the whole workspace and its tests are clean.
 of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
 can move a baked picture.
 
+## Limits of the part motions in a clip (2026-12-29, AF-303)
+
+- **A pattern under a scale.** A `pitch:`, the wood grain and the marble have a size in metres. A build at another
+  scale gives more cells of that size. In a clip the pattern stretches with the part, because the UVs are in the
+  mesh. **Exit:** none for a picture in a GLB; the review can say it.
+- **A step smaller than 2 %** of the whole motion of the part can slide between two keys. The search for steps and
+  quick turns looks at one point between each two keys. **Exit:** the signature of `branch.rs` for each compile.
+- **A motion shorter than one key** can be lost, for example a pulse of 32 ms in a loop of 1.6 s. A joint with such
+  a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
+- **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
+  loses both motions. **Exit:** two nodes, one for each step of the chain.
+
 ## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
 
 The fillet is measured from a hidden surface, which `Soft::close` extracts with a step of a fifth of the
@@ -3057,3 +3071,29 @@ the corner is then chipped by about one step.
 
 **Exit:** refine the hidden lattice only in the cells near such a slot, or compute the line where the grown
 surfaces meet and measure the distance to it. A half step everywhere costs four times the triangles.
+
+## The contact tolerance grows with the scene, and `I-LOOSE` stops at 600 pieces (2026-12-29)
+
+`contact_eps` is 0.003 of the diagonal of the scene. On an asset of 1 m that is 3 mm. On the
+speedway, with its hills, it is 9.3 m. So `W-FLOAT` there reports only a part that is more than 9.3 m
+from all others, and a part 5 m in the air gives nothing. `I-LOOSE` says that two parts touch when
+they have a gap. It also does not run on a model of more than 600 separate pieces, and says nothing
+about it. A `not_run` row is the honest form, but the tests of three showcases ask for a complete
+review, and the exit below makes the row unnecessary.
+
+**Measured, and not built:** a tolerance of 0.003 of the diagonal of the SMALLER part of each pair,
+with the ground rule as it is, in the Rust core over 353 files at the `animation` tier.
+
+- 81 rows of `I-LOOSE` go away in 16 files. All 81 pairs have a gap, from 1.5 mm to 45 mm, so the
+  rows were false.
+- 3 rows of `W-FLOAT` arrive, and they are true: `wheel__rim` of `valve_stand` (gap 1.6 mm),
+  `display_screen` of `console` (5 mm) and `kerb_stripes` of `banked_racetrack` (45 mm).
+- The speedway stays silent.
+- `I-LOOSE` without its limit then gives no row on the three corpus models over 600 pieces. With the
+  tolerance of today it gives a false one on `portal_harbor_crane`: `boom_head` and `falls_d` are
+  8.5 mm apart.
+- The same tolerance in the ground rule is wrong: 26 more parts float, and nearly all of them stand on
+  the ground of a probe scene.
+
+**Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
+that rule removes the limit too.

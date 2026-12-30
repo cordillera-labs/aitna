@@ -90,6 +90,7 @@ pub mod modules;
 /// the shape list, read off the parse tree's spans.
 pub mod outline;
 pub mod parser;
+pub mod part_motion;
 pub mod pathmath;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
 pub mod png;
@@ -104,6 +105,7 @@ pub mod rewrite;
 pub mod profile;
 pub mod pyjson;
 /// The pure-math realizer — Geo → triangle mesh (no CSG kernel).
+pub mod raster_budget;
 pub mod realize;
 pub mod region;
 pub mod relations;
@@ -125,7 +127,9 @@ mod signature_table;
 mod signcall;
 mod std_library;
 mod signatures;
+pub use signatures::nearest_name;
 pub mod solidify;
+mod symmetry;
 /// Blender-free face-selector synthesis for IDE paint authoring.
 pub mod sweep_law;
 pub mod frame_law;

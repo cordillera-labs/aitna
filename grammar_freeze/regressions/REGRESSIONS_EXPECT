@@ -1,11 +1,11 @@
 binding_cycle | py=E-CONSTR | rust=E-CONSTR
 clean_control | py= | rust=
 e_arg_elbow | py=E-ARG | rust=E-ARG
+e_arg_elbow_k | py=E-ARG | rust=E-ARG
+e_arg_weld_k | py=E-ARG,I-LET | rust=E-ARG,I-LET
 i_array | py=I-ARRAY | rust=I-ARRAY
 i_couple | py=I-COUPLE,I-LET,I-MIRROR,I-MOUNT | rust=I-COUPLE,I-LET,I-MIRROR,I-MOUNT
 i_double_sided | py=I-DOUBLE-SIDED | rust=I-DOUBLE-SIDED
-i_fillet | py=I-FILLET,I-LET | rust=I-FILLET,I-LET
-i_fillet_elbow | py=I-FILLET | rust=I-FILLET
 i_fn | py=I-FN | rust=I-FN
 i_fn_already_fn | py= | rust=
 i_hollow | py=I-HOLLOW | rust=I-HOLLOW

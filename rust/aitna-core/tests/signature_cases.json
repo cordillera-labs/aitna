@@ -356,7 +356,6 @@
 {"head": "elbow", "kind": "word", "name": "via", "src": "d = shape {\n  part body = sweep(disc(0.05)) along (elbow(from: (0, 0, 0), to: (1, 1, 0), fillet: 0.1, via: zzword))\n}\n"},
 {"head": "elbow", "kind": "word", "name": "to", "src": "d = shape {\n  part body = sweep(disc(0.05)) along (elbow(from: (0, 0, 0), via: (1, 0, 0), fillet: 0.1, to: zzword))\n}\n"},
 {"head": "elbow", "kind": "word", "name": "fillet", "src": "d = shape {\n  part body = sweep(disc(0.05)) along (elbow(from: (0, 0, 0), via: (1, 0, 0), to: (1, 1, 0), fillet: zzword))\n}\n"},
-{"head": "elbow", "kind": "word", "name": "k", "src": "d = shape {\n  part body = sweep(disc(0.05)) along (elbow(from: (0, 0, 0), via: (1, 0, 0), to: (1, 1, 0), fillet: 0.1, k: zzword))\n}\n"},
 {"head": "extrude", "kind": "legal", "form": "call", "src": "d = shape {\n  let p = disc(0.5)\n  part body = extrude(p, 0.2)\n}\n"},
 {"head": "extrude", "kind": "name", "form": "call", "src": "d = shape {\n  let p = disc(0.5)\n  part body = extrude(p, 0.2, zzz: 1)\n}\n"},
 {"head": "extrude", "kind": "surplus", "form": "call", "src": "d = shape {\n  let p = disc(0.5)\n  part body = extrude(p, 0.2, 1)\n}\n"},
@@ -1266,6 +1265,5 @@
 {"head": "weld", "kind": "reads", "name": "*", "src": "d = shape {\n  let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  part body = weld(a, b, cube(1) |> move((0, 0.6, 0)))\n}\n", "other": "d = shape {\n  let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  part body = weld(a, b, cube(1) |> move((0, 0.7, 0)))\n}\n"},
 {"head": "weld", "kind": "animated", "name": "fillet", "builds": true, "src": "d = shape {\n  param g: scale in 0.1..0.9 = 0.2\n  animate g loop\n  let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  part body = weld(a, b, fillet: g)\n}\n"},
 {"head": "weld", "kind": "reads", "name": "fillet", "src": "d = shape {\n  let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  part body = weld(a, b, fillet: 0.2)\n}\n", "other": "d = shape {\n  let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  part body = weld(a, b, fillet: 0.3)\n}\n"},
-{"head": "weld", "kind": "word", "name": "fillet", "src": "d = shape {\n  let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  part body = weld(a, b, fillet: zzword)\n}\n"},
-{"head": "weld", "kind": "word", "name": "k", "src": "d = shape {\n  let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  part body = weld(a, b, k: zzword)\n}\n"}
+{"head": "weld", "kind": "word", "name": "fillet", "src": "d = shape {\n  let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  part body = weld(a, b, fillet: zzword)\n}\n"}
 ]
