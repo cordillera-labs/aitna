@@ -995,15 +995,11 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   in `spread:` instead).
   A layout of marks works on a flat face and on a cylinder wall, for `finish`, `emboss` and
   `engrave`.
-- Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
-  (`cylindrical on …`). The host part must be a **Solid**. On the wall of a cylinder that stands, a
-
 - Hosts: any flat face/cap, and the wall of a cylinder (`cylindrical on …`), a cone
   (`conical on …`), a sphere (`spherical on …`) or a swept tube (`tubular on …`). On the last
-  three a mark lies like a **sticker**: it keeps its shape and size. Its x runs around a cone and a
-  sphere, and ALONG a tube (`(shape |> rotz(90°)) on f` turns it). A row there takes
+  three a mark lies like a **sticker**: it keeps its shape and size. A row there takes
   `spread:`, not `gap:`. A mark so large that it meets itself is `E-CAP`, and so is a relief past the
-  edge of the face. A loft takes no mark yet. The host part must be a **Solid**. On a cylinder wall a
+  edge of the face. A loft takes no mark yet. The host part must be a **Solid**. On the wall of a cylinder that stands, a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
   the axis (chart-v) — same u=around / v=along convention as mounting.
 - **A mark stands upright.** On each wall and slope its `y` points up and its `x` to the right, seen
