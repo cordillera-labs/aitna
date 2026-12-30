@@ -2042,7 +2042,7 @@ def test_travel_follows_curve():
 # `phase` (each link cyclic, offset i/n around the loop).
 PULLEY = """
 link = shape {
-  param u: ratio in 0..1 = 0
+  param u: ratio = 0
   let loop: Path = polyline([(0, 0, 0.6), (0.5, 0, 0.6), (0.5, 0, -0.6), (0, 0, -0.6), (0, 0, 0.6)])
   part body = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))
   joint ride = travel body to:loop -> t = u
