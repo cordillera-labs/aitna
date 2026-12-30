@@ -1867,7 +1867,8 @@ class Checker:
             ty = b[1] if b else ANY
             # a standalone one-sided flat ships back-face-culled; the back may or may
             # not be seen (a scene question we can't decide) -> suggestion, not warning.
-            if ty.sort == SURFACE and ty.has(ONESIDED) and not ty.has(TWOSIDED):
+            if ty.sort == SURFACE and ty.has(ONESIDED) and not ty.has(TWOSIDED) \
+                    and not self._closed_lathe(st.expr):
                 self.err("I-DOUBLE-SIDED",
                          f"part '{st.name}' is a standalone one-sided flat — it is invisible "
                          f"from behind (back-face culled). If both faces may be seen, make it "
@@ -2652,6 +2653,45 @@ class Checker:
                 if isinstance(s, (A.LetStmt, A.PartStmt)) and s.name == node.id:
                     return self._revolve_flat_base(s.expr, depth + 1, off, certain)
         return None
+
+    def _closed_lathe(self, e, depth: int = 0) -> bool:
+        """Does `e` show a `revolve` by a full turn that encloses a volume, so no view shows
+        its back: the path ends where it starts, or both its ends are on the axis (AF-388)?
+        It reads a `polyline` or a `catmull` with literal end points, through `let` names, and
+        the pipes after the `revolve`. Rust twin: `sem.rs::closed_lathe`."""
+        if depth > 16:
+            return False
+        if isinstance(e, A.Name):
+            return self._closed_lathe(self._resolve_let_expr(e.id), depth + 1)
+        args = []
+        while isinstance(e, A.Pipe) and isinstance(e.right, A.Call) and e.right.head != "revolve":
+            e = e.left
+        if isinstance(e, A.Pipe) and isinstance(e.right, A.Call):
+            args, e = [e.left], e.right
+        if not isinstance(e, A.Call) or e.head != "revolve":
+            return False
+        args = args + list(e.pos)
+        turn = args[1] if len(args) > 1 else e.named.get("angle")
+        if turn is not None and not (isinstance(turn, A.Name) and turn.id == "tau"):
+            angle = self._const(turn)
+            if angle is None or abs(angle - 2 * _math.pi) > 1e-2:
+                return False
+        path = args[0] if args else None
+        for _ in range(16):
+            if not isinstance(path, A.Name):
+                break
+            path = self._resolve_let_expr(path.id)
+        if not isinstance(path, A.Call) or path.head not in ("polyline", "catmull") \
+                or not path.pos or not isinstance(path.pos[0], A.ListLit) \
+                or len(path.pos[0].items) < 3:
+            return False
+        ends = []
+        for p in (path.pos[0].items[0], path.pos[0].items[-1]):
+            if not isinstance(p, A.VecLit) or len(p.items) != 3:
+                return False
+            ends.append([self._const(c) for c in p.items])
+        same = None not in ends[0] and ends[0] == ends[1]
+        return same or all(p[0] == 0 and p[1] == 0 for p in ends)
 
     def _lint_revolve_flat(self, e):
         """Flat-profile revolve lints (the profile never leaves the spin plane):

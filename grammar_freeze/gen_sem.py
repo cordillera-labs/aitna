@@ -283,6 +283,18 @@ BOUNDARY = [
      "let m = material(roughness: texture(pattern: noise, pitch: 0.01))\n"
      "d = shape {\n  part b = sphere(1)\n  finish (spherical() on b) with: m uv:chart\n}\n",
      "E-TEX-METRIC"),
+    # a selector with no arguments needs no parentheses (AF-385)
+    ("pitch_on_bare_spherical_chart",
+     "d = shape {\n  part b = sphere(1)\n"
+     "  finish (spherical on b) with: texture(pattern: checker, pitch: 0.03) uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("pitch_on_bare_conical_chart",
+     "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical on c\n"
+     "  finish s with: texture(pattern: checker, pitch: 0.03) uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("lathe_with_both_ends_on_the_axis",
+     "d = shape {\n  let w = polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0,0,0.09)])\n"
+     "  part p = revolve(w, tau)\n}\n", "CLEAN"),
     ("pitch_in_mix_on_conical_chart",
      "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical() on c\n"
      "  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart\n}\n",

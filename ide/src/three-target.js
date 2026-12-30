@@ -18,7 +18,7 @@ const VERSION = 3;
 const GL_ATTRIBUTES = { 2: 2, 3: 3, 4: 4 };
 // The distance from the centre of a pixel to each height sample, in pixels: its edge.
 const STEP = "0.5";
-const INPUT = { P: "aitnaP", G: "aitnaG", U0: "uv", U1: "uv1", U2: "uv2", U3: "uv3" };
+const INPUT = { P: "aitnaP", G: "aitnaG", N: "aitnaN", U0: "uv", U1: "uv1", U2: "uv2", U3: "uv3" };
 
 function fail(why) {
   throw new Error(`three: ${why}`);
@@ -39,7 +39,7 @@ function patternShader(material, { glsl, constants, inputs, channels }, kernels)
   const has = new Set(channels);
   const type = (i) => (i.startsWith("U") ? "vec2" : "vec3");
   // the arguments of `aitnaSurface` and `aitnaHeight`, each with an offset
-  const args = (offset, sign) => ["P", "G", "U0", "U1", "U2", "U3"].map((i) => (
+  const args = (offset, sign) => ["P", "G", "N", "U0", "U1", "U2", "U3"].map((i) => (
     inputs.includes(i) ? `vAitna${i}${offset ? ` ${sign} ${offset}(vAitna${i}) * reach` : ""}`
       : `${type(i)}(0.0)`)).join(", ");
   const surface = ["base_colour", "emission", "roughness", "metallic"].some((c) => has.has(c));
@@ -63,7 +63,7 @@ function patternShader(material, { glsl, constants, inputs, channels }, kernels)
       shader.fragmentShader = shader.fragmentShader.replace(at, `${at}\n${text}`);
     };
     after("common", `${varyings}
-vec3 aitnaWP, aitnaWG; vec2 aitnaWU0, aitnaWU1, aitnaWU2, aitnaWU3;
+vec3 aitnaWP, aitnaWG, aitnaWN; vec2 aitnaWU0, aitnaWU1, aitnaWU2, aitnaWU3;
 ${kernels}
 ${glsl}`);
     // the size of one pixel in each coordinate
@@ -242,7 +242,10 @@ export class DirectScene {
           tex.colorSpace = colorSpace;
           // the four samplers of the GLB writer (`build_glb`)
           tex.wrapS = tex.wrapT = rec.sampler % 2 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-          tex.magFilter = rec.sampler >= 2 ? THREE.NearestFilter : THREE.LinearFilter;
+          const nearest = rec.sampler >= 2;
+          tex.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+          tex.minFilter = nearest ? THREE.NearestMipmapLinearFilter
+            : THREE.LinearMipmapLinearFilter;
           tex.needsUpdate = true;
           return tex;
         });
