@@ -431,6 +431,27 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
     missing.map(|p| format!("fn `{name}` needs `{p}`. {takes}"))
 }
 
+/// The code and the text for a `density:` of a material that cannot be right. The unit is
+/// kg/m³ (`vocab.density_fault`).
+pub(crate) fn density_fault(v: f64) -> Option<(&'static str, String)> {
+    if !(v > 0.0 && v.is_finite()) {
+        return Some(("E-ARG", format!("`density:` is a weight in kg/m³, and it must be more than 0; got {v}")));
+    }
+    if v < 25.0 {
+        return Some((
+            "W-RANGE",
+            format!(
+                "`density: {v}` is in kg/m³, so this material is lighter than most foams. \
+                 If the number is in g/cm³, write `density: {}`",
+                v * 1000.0
+            ),
+        ));
+    }
+    (v > 23000.0).then(|| {
+        ("W-RANGE", format!("`density: {v}` is in kg/m³, and no material on Earth is so heavy (osmium has 22600)"))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{name_hint, Callable};
@@ -462,25 +483,4 @@ mod tests {
         }
         assert!(rows.len() > 100);
     }
-}
-
-/// The code and the text for a `density:` of a material that cannot be right. The unit is
-/// kg/m³ (`vocab.density_fault`).
-pub(crate) fn density_fault(v: f64) -> Option<(&'static str, String)> {
-    if !(v > 0.0 && v.is_finite()) {
-        return Some(("E-ARG", format!("`density:` is a weight in kg/m³, and it must be more than 0; got {v}")));
-    }
-    if v < 25.0 {
-        return Some((
-            "W-RANGE",
-            format!(
-                "`density: {v}` is in kg/m³, so this material is lighter than most foams. \
-                 If the number is in g/cm³, write `density: {}`",
-                v * 1000.0
-            ),
-        ));
-    }
-    (v > 23000.0).then(|| {
-        ("W-RANGE", format!("`density: {v}` is in kg/m³, and no material on Earth is so heavy (osmium has 22600)"))
-    })
 }

@@ -184,8 +184,8 @@ mod tests {
         for at in [[0.0; 3], [3.0, -2.0, 1.0], [1000.0, 2000.0, -500.0]] {
             let s = solid(&mesh(&format!("cube((2, 3, 4)) |> move(({}, {}, {}))", at[0], at[1], at[2]))).unwrap();
             near(s.volume, 24.0, 1e-9, "volume");
-            for k in 0..3 {
-                near(s.centre[k], at[k], 1e-9, "centre");
+            for (got, want) in s.centre.into_iter().zip(at) {
+                near(got, want, 1e-9, "centre");
             }
             for (got, want) in s.inertia.iter().zip([50.0, 40.0, 26.0, 0.0, 0.0, 0.0]) {
                 assert!((got - want).abs() < 1e-6, "{:?} at {at:?}", s.inertia);

@@ -783,14 +783,17 @@ const TWICE_CAP: (usize, usize) = (400, 200_000);
 /// overlap (two copies of an array). `None` when the answer costs more than [`TWICE_CAP`] or
 /// the kernel gives none. A cavity belongs to the piece around it.
 pub(crate) fn counted_twice(m: &Mesh) -> Option<f64> {
-    let boxed = |isl: &[usize]| {
-        let mut b = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-        for p in isl.iter().flat_map(|&i| m.tris[i]).map(|v| m.pos[v as usize]) {
-            for k in 0..3 {
-                (b.0[k], b.1[k]) = (b.0[k].min(p[k]), b.1[k].max(p[k]));
-            }
-        }
-        b
+    type Bounds = (Vec3, Vec3);
+    struct Piece {
+        bounds: Bounds,
+        tris: Vec<usize>,
+        volume: f64,
+    }
+    let boxed = |isl: &[usize]| -> Bounds {
+        let points = isl.iter().flat_map(|&i| m.tris[i]).map(|v| m.pos[v as usize]);
+        points.fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(lo, hi), p| {
+            (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k| hi[k].max(p[k])))
+        })
     };
     let islands = tri_islands(m);
     if islands.len() < 2 {
@@ -798,18 +801,20 @@ pub(crate) fn counted_twice(m: &Mesh) -> Option<f64> {
     }
     let whole: f64 = islands.iter().map(|i| island_volume(m, i)).sum();
     let outward = whole.signum();
-    // (box, triangles, volume) of each solid piece
-    let mut pieces: Vec<(([f64; 3], [f64; 3]), Vec<usize>, f64)> = Vec::new();
+    let mut pieces: Vec<Piece> = Vec::new();
     let mut cavities = Vec::new();
     for isl in islands {
         let v = island_volume(m, &isl) * outward;
-        (if v > 0.0 { &mut pieces } else { &mut cavities }).push((boxed(&isl), isl, v));
+        (if v > 0.0 { &mut pieces } else { &mut cavities }).push(Piece { bounds: boxed(&isl), tris: isl, volume: v });
     }
-    for (b, isl, v) in cavities {
-        let holds = |a: &([f64; 3], [f64; 3])| (0..3).all(|k| a.0[k] <= b.0[k] && b.1[k] <= a.1[k]);
-        if let Some(host) = pieces.iter_mut().filter(|p| holds(&p.0)).min_by(|a, b| a.2.total_cmp(&b.2)) {
-            host.1.extend(isl);
-            host.2 += v;
+    for c in cavities {
+        let holds = |p: &Piece| {
+            (0..3).all(|k| p.bounds.0[k] <= c.bounds.0[k] && c.bounds.1[k] <= p.bounds.1[k])
+        };
+        let host = pieces.iter_mut().filter(|p| holds(p)).min_by(|a, b| a.volume.total_cmp(&b.volume));
+        if let Some(host) = host {
+            host.tris.extend(c.tris);
+            host.volume += c.volume;
         }
     }
     // the clusters of pieces whose boxes share an inside
@@ -823,10 +828,10 @@ pub(crate) fn counted_twice(m: &Mesh) -> Option<f64> {
         i
     }
     let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by(|&a, &b| pieces[a].0 .0[0].total_cmp(&pieces[b].0 .0[0]));
+    order.sort_by(|&a, &b| pieces[a].bounds.0[0].total_cmp(&pieces[b].bounds.0[0]));
     for (at, &i) in order.iter().enumerate() {
         for &j in &order[at + 1..] {
-            let ((alo, ahi), (blo, bhi)) = (pieces[i].0, pieces[j].0);
+            let ((alo, ahi), (blo, bhi)) = (pieces[i].bounds, pieces[j].bounds);
             if blo[0] >= ahi[0] {
                 break;
             }
@@ -843,7 +848,7 @@ pub(crate) fn counted_twice(m: &Mesh) -> Option<f64> {
     }
     clusters.retain(|_, c| c.len() > 1);
     let members: Vec<usize> = clusters.values().flatten().copied().collect();
-    if members.len() > TWICE_CAP.0 || members.iter().map(|&i| pieces[i].1.len()).sum::<usize>() > TWICE_CAP.1 {
+    if members.len() > TWICE_CAP.0 || members.iter().map(|&i| pieces[i].tris.len()).sum::<usize>() > TWICE_CAP.1 {
         return None;
     }
     let mut twice = 0.0;
@@ -851,7 +856,7 @@ pub(crate) fn counted_twice(m: &Mesh) -> Option<f64> {
         let meshes: Vec<Mesh> = c
             .iter()
             .map(|&i| {
-                let mut one = Mesh { pos: m.pos.clone(), tris: pieces[i].1.iter().map(|&t| m.tris[t]).collect(), ..Mesh::default() };
+                let mut one = Mesh { pos: m.pos.clone(), tris: pieces[i].tris.iter().map(|&t| m.tris[t]).collect(), ..Mesh::default() };
                 if outward < 0.0 {
                     one.flip();
                 }
@@ -859,7 +864,7 @@ pub(crate) fn counted_twice(m: &Mesh) -> Option<f64> {
             })
             .collect();
         let union = fold_union(&meshes).ok()??;
-        twice += c.iter().map(|&i| pieces[i].2).sum::<f64>() - union.signed_volume();
+        twice += c.iter().map(|&i| pieces[i].volume).sum::<f64>() - union.signed_volume();
     }
     // the kernel places a cut to about 1e-7 of the size
     Some(if twice > 1e-6 * whole.abs() { twice } else { 0.0 })
