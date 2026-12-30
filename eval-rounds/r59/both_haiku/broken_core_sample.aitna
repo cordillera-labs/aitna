@@ -1,0 +1,22 @@
+let flat: Frame = frame(normal: (0, 0, 1))
+let wander: Texture = remap(pattern(noise, pitch: 0.06, frame: flat), -0.5, 0.5)
+let layers: Texture = pattern(wave, pitch: 0.012, frame: flat, phase: wander)
+let dark_stone: Material = material(roughness: 0.8,
+  base_colour: mix((0.09, 0.08, 0.07), (0.03, 0.03, 0.035), mask: layers))
+let brass: Material = material(base_colour: (0.7, 0.45, 0.14), metallic: 1, roughness: 0.12)
+
+broken_core_sample = shape {
+  param pieces: count in 6..20 = 10
+  param crack: distance in 0.001..0.02 = 0.006
+  param pattern_no: index in 0..50 = 4
+
+  let blank: Solid = cube((0.4, 0.2, 0.2))
+  let bar: Solid = cyl(0.035, 0.5) |> roty(0.25◌)
+  let shards: Solid = weld(blank |> fracture(dist: voronoi, count: pieces, gap: crack, seed: pattern_no))
+
+  part stone = shards ∖ bar
+  part brass_bar = shards ∩ bar
+
+  finish stone with: dark_stone
+  finish brass_bar with: brass
+}
