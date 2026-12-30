@@ -3017,11 +3017,13 @@ pub fn review(
     } else {
         out.not_run = coverage::no_source(ir, tier);
     }
+    let _jump = crate::timings::span_labelled(crate::timings::Stage::Review, || "W-FRAME-JUMP".into());
     let (rows, not_run) = jump::jump(
         ir,
         motion,
         if tier == Tier::Mechanism { usize::MAX } else { jump::CEILING },
     );
+    drop(_jump);
     advisories.extend(rows);
     out.not_run.extend(not_run);
     if tier == Tier::Standard {
