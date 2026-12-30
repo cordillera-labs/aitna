@@ -226,6 +226,9 @@ impl ParseError {
         if let Some((span, message)) = exponent(e.location, toks, spans) {
             return ParseError::Refused { span, message };
         }
+        if let Some(message) = dof_value(e.location, toks) {
+            return ParseError::Refused { span, message };
+        }
         if let Some(token) = juxtaposed_token(&e, toks) {
             return ParseError::Juxtaposed { span, token };
         }
@@ -520,6 +523,33 @@ fn juxtaposed_token(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> Option<S
         }
         _ => None,
     }
+}
+
+/// `-> t: distance = 0.4`: the text for a value of a DOF that is written as a default
+/// (`parser_postfreeze.py::dof_value_msg`).
+fn dof_value(at: usize, toks: &[Tok]) -> Option<String> {
+    if !matches!(toks.get(at)?, Tok::Op { op: Op::Eq, .. }) {
+        return None;
+    }
+    let start = toks[..at].iter().rposition(|t| matches!(t, Tok::Newline)).map_or(0, |i| i + 1);
+    let line = &toks[start..at];
+    let arrow = line.iter().rposition(|t| matches!(t, Tok::Op { op: Op::Arrow, .. }))?;
+    let named = match line.get(arrow + 1)? {
+        Tok::Label(_) => true,
+        Tok::Name(_) => matches!(line.get(arrow + 2), Some(Tok::Op { op: Op::Colon, .. })),
+        _ => false,
+    };
+    if !named || !line[..arrow].iter().any(|t| matches!(t, Tok::Name("joint"))) {
+        return None;
+    }
+    let value = match toks.get(at + 1) {
+        Some(Tok::Num(n)) => n,
+        _ => "…",
+    };
+    Some(format!(
+        "a DOF takes no `=`: write its value at rest as `rest: {value}`, and its range as \
+         `in lo..hi`."
+    ))
 }
 
 /// `1e-05`: a number has no exponent (GRAMMAR_SPEC §1.4), so it lexes as a number and a

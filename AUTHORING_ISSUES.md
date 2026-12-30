@@ -7528,3 +7528,47 @@ with the steps and without them, and the rows are there after 10 s and 13 s.
 - **`realize` of an agent** answers with the complete review, or after 10 s with the rows that are there. `not_run` says that a
   check still runs (the design on screen) or was stopped (an idea, whose worker ends).
 - The first step can take long itself. Before it, the pill says "review running…", and a stop still loses everything.
+
+## AF-443 — the Python parser accepts programs that Rust refuses
+
+**Kind:** two parsers, two languages · `aitna/parser_postfreeze.py` · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+The report was about `joint … -> t: distance = 0.4`. On this branch both parsers refuse it at the `=`, and neither text helped. Both
+now say: "a DOF takes no `=`: write its value at rest as `rest: 0.4`, and its range as `in lo..hi`".
+
+`grammar_freeze/token_insertion.py` puts one more token into the corpus programs and compares the two parsers. It found five
+places where Python alone accepted the text, all against GRAMMAR_SPEC:
+
+| Text | Before |
+|---|---|
+| `x [1]`: a subscript is glued to its base | read as `x[1]` |
+| `of { i: index x -> … }`, `of { on i: index -> … }` | each extra word became a param of the closure |
+| `x ∪ ()` | an empty vector |
+| `sweep @ (disc(0.02)) along rail` | the clause went to the coordinate |
+| `animate x over loop 0..1` | the word `over` had no range |
+
+In the other direction, Python refused the last comma of a list, `[a, b, ]`, which the grammar allows. Now it does not. No program of
+the corpus has one of these forms. `cargo test` runs a sample, and it fails when Python accepts what Rust refuses.
+
+## AF-444 — the Rust checker accepts calls, fields and clauses on a value that takes none
+
+**Kind:** a silent error · Rust, and GRAMMAR_SPEC §3.6 · found with AF-443 (2026-12-30)
+
+**STATUS — OPEN.**
+
+`aitna check` has no diagnostic for these lines, and the Python parser refuses each one:
+
+```
+part a = cube(1)(1)
+let d: distance = cos(1)(1)
+let d: distance = 0.y
+let d: distance = 1 from - 0.6
+part a = cube(2 of - 1)
+```
+
+The grammar permits them (`postfix ::= atom postfix_op*`), so this is a hole in the checker and in the spec, and not in the Rust
+parser. **Proposed fix.** The checker refuses an argument list and a field on a call or on a number, and a clause on anything that is
+no call and no name. The two parsers can then differ on the text of the refusal alone.
+`python3 -m grammar_freeze.token_insertion --verbose` lists the forms.

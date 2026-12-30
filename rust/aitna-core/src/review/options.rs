@@ -44,6 +44,9 @@ impl OptionReview {
     }
 }
 
+/// [`super::Early`], with the name of the shape.
+pub type EarlyBuild<'a> = Option<&'a dyn Fn(&str, Review)>;
+
 /// What to review: the inputs of [`picks::open`], and the tier.
 pub struct Target<'a> {
     pub src: &'a str,
@@ -76,7 +79,7 @@ impl Common<'_> {
         &self,
         values: &Map<String, Value>,
         resolver: &Resolver,
-        early: Option<&dyn Fn(&str, Review)>,
+        early: EarlyBuild<'_>,
     ) -> Result<(String, Review), String> {
         let text = Value::Object(values.clone()).to_string();
         let b = picks::open(self.src, self.path, self.shape, &text, self.base_dir, resolver)
@@ -124,7 +127,7 @@ impl<'a> Target<'a> {
 
     /// The review of the build itself, and the name of the shape that it is of.
     /// `early` gets the name and the rows that are there before the end ([`super::Early`]).
-    pub fn build(&self, early: Option<&dyn Fn(&str, Review)>) -> Result<(String, Review), String> {
+    pub fn build(&self, early: EarlyBuild<'_>) -> Result<(String, Review), String> {
         self.common().run(&picks::values_from_json(self.values)?, self.resolver, early)
     }
 

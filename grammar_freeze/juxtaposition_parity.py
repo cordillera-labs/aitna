@@ -130,6 +130,20 @@ EXPONENT = [
     _exponent("1e99999999999999999999", "all its digits"),
 ]
 
+# The value of a DOF in the form of a default (AF-443).
+def _dof(dof, value):
+    return (f"dof {dof}", f"t = shape {{\n  joint j = slide b to: c -> {dof}\n}}",
+            f"a DOF takes no `=`: write its value at rest as `rest: {value}`, and its range as `in lo..hi`.")
+
+
+DOF = [
+    _dof("t: distance = 0.4", "0.4"),
+    _dof("t : distance = 0.4", "0.4"),
+    _dof("t: distance in 0..1 = 0.4", "0.4"),
+    _dof("t: distance in 0..1 = open / 2", "…"),
+    _dof("t: distance rest: 0.2 = 0.4", "0.4"),
+]
+
 # Sources that must NOT get EITHER message on EITHER side — the legal-follow
 # exclusion set, kept alongside the fixtures it guards so an "obviously safe"
 # widening of either trigger cannot silently reopen one of these without a
@@ -215,6 +229,7 @@ def main() -> int:
     check_rule("JUXT", JUXTAPOSED)
     check_rule("APPLIED", APPLIED_VALUE)
     check_rule("EXPONENT", EXPONENT)
+    check_rule("DOF", DOF)
 
     for name, src in EXCLUSIONS:
         py_ok, py_msg = py_reject(src)
@@ -225,10 +240,10 @@ def main() -> int:
             if rust_ok and msg in (rust_msg or ""):
                 fails.append(f"[RUST excl] {name}: wrongly got the {label} message: {rust_msg!r}")
 
-    n_j, n_a, n_e = len(JUXTAPOSED), len(APPLIED_VALUE) + len(EXPONENT), len(EXCLUSIONS)
+    n_j, n_a, n_e = len(JUXTAPOSED), len(APPLIED_VALUE) + len(EXPONENT) + len(DOF), len(EXCLUSIONS)
     if fails:
         print(f"=== JUXTAPOSITION/APPLIED-VALUE PARITY: {len(fails)} failure(s) "
-              f"(of {n_j} juxtaposed + {n_a} applied-value and exponent messages + "
+              f"(of {n_j} juxtaposed + {n_a} applied-value, exponent and DOF messages + "
               f"{n_e} exclusions checked) ===")
         for f in fails:
             print(f"  {f}")
