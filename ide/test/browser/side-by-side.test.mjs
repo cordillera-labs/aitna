@@ -145,7 +145,7 @@ test("a cell follows the agent that works on its branch", TIMEOUT, async (t) => 
   await waitCount(page, 3);
   await page.click(".hist-beside");
   await shown(page, 2);
-  assert.match(await page.textContent(".compare-state.is-working"), /thinks/);
+  assert.match(await page.textContent(".compare-state.is-working"), /^working: thinks$/, "the words of the card in the chat");
   const before = await cells(page);
   go.open();
   await page.waitForFunction(() => !document.querySelector(".compare-state.is-working"), null, { timeout: 60_000 });
@@ -307,4 +307,29 @@ test("one button plays the clip in all the cells, and a slider works while it pl
   await page.waitForFunction((from) => window.__ideTest.history.compareStats().time > from + 0.2, time);
   await page.click("text=❚❚ Pause");
   assert.ok((await cells(page)).every((c) => c.kinds > 10));
+});
+
+test("equal values leave the room to the models, and a model that outgrows its cell gets a Fit button", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page);
+  const ids = [await branch(page, HANDLE), await branch(page, LID), (await history(page)).versions[0].id];
+  await ide(page, (all) => window.__ideTest.history.compare(...all), ids);
+  await shown(page, 3);
+  assert.equal(await page.textContent(".compare-line"), "No value differs between these versions.");
+  assert.equal(await page.isVisible(".compare-values"), false);
+  const height = () => page.locator(".compare-stage").first().evaluate((el) => el.getBoundingClientRect().height / el.closest(".compare").clientHeight);
+  assert.ok(await height() > 0.7);
+  await page.click(".compare-every");
+  assert.equal(await page.isVisible(".compare-line"), false);
+  await page.waitForTimeout(300);
+  const fits = () => page.locator(".compare-fit").evaluateAll((all) => all.map((b) => b.checkVisibility()));
+  assert.deepEqual(await fits(), [false, false, false]);
+  await slide(page, 1, "size", 1);
+  await idle(page);
+  const large = await cells(page);
+  assert.deepEqual(await fits(), [false, true, false], "only the model that grew, and the camera did not move");
+  await page.click(".compare-fit:visible");
+  await page.waitForFunction(() => ![...document.querySelectorAll(".compare-fit")].some((b) => b.checkVisibility()));
+  await page.waitForTimeout(300);
+  assert.notEqual((await cells(page))[0].text, large[0].text, "the camera holds all the models again");
 });
