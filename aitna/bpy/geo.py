@@ -855,6 +855,11 @@ class MaterialDef:
     # `evaluator.mint_material_id` for the minting rule and `spec/aitna_asset_ir.md`
     # § "Material identity" for the contract.
     mid: object = None                           # str | None
+    # kg/m³. No shading channel: `complete` fills no default, because a mass is never
+    # guessed. The wire has the key only where the author wrote it.
+    density: object = field(default=None, metadata={"wire": "nondefault"})   # float | None
+    # the material UNDER this one. `eval_materials` splits it off, so the wire never has it.
+    inside: "MaterialDef" = field(default=None, metadata={"wire": "nondefault"})
 
 
 def complete(m: "MaterialDef") -> "MaterialDef":
@@ -879,6 +884,17 @@ class Finish:
     uv: str = ""
     specificity: int = 0
     cycle: list = field(default_factory=list)
+    # True: this finish covers the faces of a part that another finish fills (`inside:`).
+    # It has the look, and it adds no weight.
+    covers: bool = field(default=False, metadata={"wire": "nondefault"})
+
+
+@dataclass
+class Break(Finish):
+    """One `break` statement. It moves with the finishes through the instances of a shape,
+    because a name of a part changes for both in one way. `ir.compile_ir` takes it out of the
+    list, so no backend sees it as a finish. `target` is ("break", names)."""
+    fracture: "Fracture" = None                  # its `child` is None: the parts are the solids
 
 
 # --------------------------------------------------------------------------- #

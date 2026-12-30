@@ -137,8 +137,8 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
     for (i, st) in body.iter().enumerate() {
         let blocker = match &st.kind {
             StmtKind::Let { .. } => continue,
-            StmtKind::Finish { subject, material: Some(m), .. } if none([Some(subject), None, None, None, None]) => {
-                paints |= expr_mentions(m, &tainted);
+            StmtKind::Finish { subject, material: Some(m), inside, .. } if none([Some(subject), None, None, None, None]) => {
+                paints |= expr_mentions(m, &tainted) || inside.as_ref().is_some_and(|m| expr_mentions(m, &tainted));
                 continue;
             }
             StmtKind::Joint { of, on, to, by, dof, .. } => {
@@ -181,7 +181,7 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
             StmtKind::Attach { .. } => Blocker::Attach,
             StmtKind::Param { .. } => Blocker::ParamMeta,
             StmtKind::Where(_) => Blocker::Where,
-            StmtKind::Finish { .. } => Blocker::Finish,
+            StmtKind::Finish { .. } | StmtKind::Break { .. } => Blocker::Finish,
             StmtKind::Fn { .. } => Blocker::Fn,
             StmtKind::Animate { .. } => Blocker::Animate,
             StmtKind::Emit(_) | StmtKind::Def { .. } | StmtKind::Import { .. } | StmtKind::Shape { .. } => {
@@ -305,10 +305,11 @@ impl Follow {
             StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Animate { .. }
             | StmtKind::Where(_) | StmtKind::Import { .. } => PartReach::None,
             StmtKind::Named { value, .. } => self.value(value, names, home),
-            StmtKind::Finish { subject, material, .. } => {
+            StmtKind::Break { .. } => PartReach::None,
+            StmtKind::Finish { subject, material, inside, .. } => {
                 if reads(subject, names) {
                     PartReach::Parts
-                } else if read(material) {
+                } else if read(material) || read(inside) {
                     PartReach::Paint
                 } else {
                     PartReach::None
@@ -446,7 +447,7 @@ pub fn joints_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Option<V
         keep.push(match &st.kind {
             StmtKind::Named { value, .. } => cx.has_instance(value, &through) || reach.carriers.contains(&i),
             StmtKind::Attach { subject, .. } => cx.has_instance(subject, &through) || reach.carriers.contains(&i),
-            StmtKind::Finish { .. } | StmtKind::Relief { .. } => mentions(st, &reach.names),
+            StmtKind::Finish { .. } | StmtKind::Break { .. } | StmtKind::Relief { .. } => mentions(st, &reach.names),
             // Nothing evaluates a `let` or a `fn` until something reads it.
             StmtKind::Let { .. } | StmtKind::Fn { .. } => false,
             _ => true,
@@ -531,6 +532,7 @@ pub fn parts_only(body: &[Stmt], params: &[&str]) -> Option<Vec<Stmt>> {
                 | StmtKind::Joint { .. }
                 | StmtKind::Relief { .. }
                 | StmtKind::Finish { .. }
+                | StmtKind::Break { .. }
                 | StmtKind::Let { .. }
                 | StmtKind::Fn { .. }
         )
@@ -606,9 +608,13 @@ fn stmt_exprs(st: &Stmt, f: &mut dyn FnMut(&Expr)) {
             d.iter().for_each(|d| domain(d, f));
             default.iter().for_each(f);
         }
-        StmtKind::Finish { subject, material, .. } => {
+        StmtKind::Break { subject, fracture } => {
             f(subject);
-            material.iter().for_each(f);
+            f(fracture);
+        }
+        StmtKind::Finish { subject, material, inside, .. } => {
+            f(subject);
+            material.iter().chain(inside).for_each(f);
         }
         StmtKind::Relief { subject, depth, material, .. } => {
             f(subject);
@@ -836,6 +842,7 @@ fn declares(st: &Stmt, name: &str) -> bool {
         StmtKind::Where(_)
         | StmtKind::Emit(_)
         | StmtKind::Finish { .. }
+        | StmtKind::Break { .. }
         | StmtKind::Relief { .. }
         | StmtKind::Attach { .. }
         | StmtKind::Joint { .. }
@@ -862,8 +869,9 @@ fn mentions(st: &Stmt, names: &HashSet<String>) -> bool {
         StmtKind::Fn { body, .. } => e(body),
         StmtKind::Param { domain, default, .. } => d(domain) || o(default),
         StmtKind::Where(x) | StmtKind::Emit(x) => e(x),
-        StmtKind::Finish { subject, material, uv } => {
-            e(subject) || o(material) || uv.as_ref().is_some_and(|u| names.contains(u))
+        StmtKind::Break { subject, fracture } => e(subject) || e(fracture),
+        StmtKind::Finish { subject, material, inside, uv } => {
+            e(subject) || o(material) || o(inside) || uv.as_ref().is_some_and(|u| names.contains(u))
         }
         StmtKind::Relief { subject, depth, material, .. } => e(subject) || o(depth) || o(material),
         StmtKind::Attach { subject, to, by, at, roll, .. } => e(subject) || o(to) || o(by) || o(at) || o(roll),

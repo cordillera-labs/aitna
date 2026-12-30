@@ -229,8 +229,9 @@ fn lower_stmt(s: &mut Stmt, bad: &mut Vec<Refusal>) {
         StmtKind::Param { domain, default, .. } => {
             domain.iter_mut().flat_map(domain_exprs).chain(default).for_each(each);
         }
-        StmtKind::Finish { subject, material, .. } => {
-            std::iter::once(subject).chain(material).for_each(each);
+        StmtKind::Break { subject, fracture } => [subject, fracture].into_iter().for_each(each),
+        StmtKind::Finish { subject, material, inside, .. } => {
+            std::iter::once(subject).chain(material).chain(inside).for_each(each);
         }
         StmtKind::Relief { subject, depth, material, .. } => {
             std::iter::once(subject).chain(depth).chain(material).for_each(each);
