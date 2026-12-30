@@ -7461,7 +7461,7 @@ same list of five names stands five times in the file, and a sixth wood needs fi
 **Options.** (a) A param of a component with no choice set takes any `Vec3`, `Material` or `Solid`, and the editor
 shows no control for it. (b) A name for the set: `let woods = <deep_purple, fresh_purple>` and `param wood: Vec3 in woods`.
 
-## AF-426 — Blender's boolean returns an open mesh, and the review names it as an overlap
+## AF-446 — Blender's boolean returns an open mesh, and the review names it as an overlap
 
 **Kind:** a wrong mesh with no message · Python kernel · found with the inlaid table (2026-12-30)
 
