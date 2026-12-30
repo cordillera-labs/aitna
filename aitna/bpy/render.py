@@ -3931,6 +3931,15 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
             if found is None:
                 continue                # the motion creates no penetration
             worst, pose, base = found
+            if poses[pose][1] == REST_POSE:
+                drawn = f", against ~{base:.3f} as drawn" if base >= 5e-4 else ""
+                out.append({
+                    "code": "W-CLASH", "parts": [a, b], "depth": worst, "rest": base, "still": True,
+                    "msg": (f"the rest values of the joints put '{a}' and '{b}' through each "
+                            f"other (penetrating ~{worst:.3f}{drawn}) — the still model shows "
+                            f"it. Change a `rest:` value or the default of its param, move the "
+                            f"pivot, or reshape the parts to clear.")})
+                continue
             span = ("somewhere in their DOF range" if reachable
                     else "during the declared animation")
             at_rest = f", against ~{base:.3f} at rest" if base >= 5e-4 else ""
@@ -3942,8 +3951,12 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                         f"~{worst:.3f}{at_rest}) — a real mechanism never sweeps one part "
                         f"through another. Bound the DOF domain to the clear "
                         f"range, move the pivot, or reshape the parts to clear.")})
-    return out + lean_advisories(models[0], rails, poses, slots[0], solids,
-                                 [set(a["parts"]) for a in out])
+    # `W-LEAN` names the correction, so it goes before a clash of the rest pose.
+    moving = [a for a in out if not a.get("still")]
+    lean = lean_advisories(models[0], rails, [p for p in poses if p[1] != REST_POSE],
+                           slots[0], solids, [set(a["parts"]) for a in moving])
+    return [a for a in out if not a.get("still")
+            or not any(set(a["parts"]) <= set(b["parts"]) for b in lean)] + lean
 
 
 LEAN_RANGE, LEAN_WINDOW = 60, 20        # degrees
@@ -4128,6 +4141,9 @@ def _clash_solids(models, objs):
     return slots, solids
 
 
+REST_POSE = "the rest pose"
+
+
 def _clash_poses(sd, samples, reachable, box_samples):
     """`(models, [(dofs, label, model, [rest dofs, …]), …])`: the pose plan of
     `W-CLASH`. Model 0 is the model of the review. The others are those that a param
@@ -4171,6 +4187,11 @@ def _clash_poses(sd, samples, reachable, box_samples):
                     label, size, rests))
         return size
 
+    # 0. the rest pose, against the parts AS DRAWN: each DOF at 0, and a `travel` at its
+    #    rest, because its part has no other place (AF-423, the module note of clash.rs)
+    drawn = {j["name"]: rest[j["name"]] if j["kind"] == "travel" else 0.0 for j in joints}
+    if drawn != rest:
+        out.append((dict(rest), REST_POSE, 0, [drawn]))
     # 1. the declared-animation path (both tiers)
     for i in range(n if movers else 0):
         pose([(nm, t[i], j) for (nm, _, j), t in zip(movers, tracks)],

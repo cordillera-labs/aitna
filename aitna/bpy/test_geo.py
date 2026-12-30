@@ -1843,6 +1843,24 @@ def test_seat_line():
           "animation", present=("W-SEAT",))
 
 
+# --- AF-423: a `rest:` that puts one part into another is a defect of the still model.
+REST_CLASH = """t = shape {{
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  joint sweep = hinge arm to:(axis(segment((0, 0, 0.3), (0, 0, 1)))) -> b: angle in 0..pi rest: {rest}
+}}"""
+
+
+def test_rest_clash():
+    check("rest pose: the arm rests in the post", REST_CLASH.format(rest=1.57),
+          "animation", present=("W-CLASH",))
+    check("rest pose: the arm rests clear of the post", REST_CLASH.format(rest=0.5),
+          "animation", absent=("W-CLASH",))
+    check("rest pose: an overlap as drawn belongs to the seat",
+          REST_CLASH.format(rest=0).replace("(0, 0.4, 0.3)", "(0.4, 0, 0.3)"),
+          "animation", absent=("W-CLASH",))
+
+
 # --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
 NAME_MIX = """t = shape {{
   param {param}: angle in 0..tau = 0
@@ -7253,6 +7271,7 @@ def main():
     test_seat_zero_dof()
     test_param_with_the_name_of_a_dof()
     test_seat_line()
+    test_rest_clash()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()

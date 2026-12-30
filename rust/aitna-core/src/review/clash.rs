@@ -55,6 +55,14 @@
 //! lower bound, so a decided `D(s) − rest` states no more than the motion created.
 //! Only a pair that penetrates in motion AND at rest pays for the search.
 //!
+//! ## The rest pose is a pose too
+//!
+//! `W-OVERLAP` leaves out a part that a joint carries (DECISIONS, "`W-OVERLAP` asks
+//! UNRELATED pairs only"): its seat can prescribe an overlap. But a joint whose `rest:` is
+//! not 0 has MOVED the part from where it is drawn, and the penetration that this creates
+//! is no seat (AF-423). So the plan starts with the rest pose, and its baseline is the
+//! parts as drawn: each DOF at 0. An animation does not matter for it.
+//!
 //! ## Each witness is confirmed
 //!
 //! The parity walk of [`inside`] merges two crossings that are closer than
@@ -108,7 +116,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::anim::{self, Bucket, Channel};
-use crate::ir::AssetIR;
+use crate::ir::{AssetIR, JointNode};
 use crate::mat4::{Mat4, Vec3};
 use crate::realize::Mesh;
 use crate::rigmath;
@@ -148,6 +156,8 @@ pub struct Clash {
     pub rest: f64,
     /// The pose of `depth`, as the channel values the author can type.
     pub at: String,
+    /// `at` is the rest pose, and `rest` is the penetration of the parts as drawn.
+    pub still: bool,
 }
 
 /// One pose of the plan: the DOF of every joint, and the author's words for it.
@@ -160,6 +170,15 @@ struct Pose {
     /// The DOFs of the same model at rest. The first one whose relative map
     /// differs from the pose is the baseline of a pair.
     rest: Vec<HashMap<String, f64>>,
+    /// The rest pose itself, against the parts as drawn ([`drawn`]).
+    still: bool,
+}
+
+/// The DOF of each joint with the parts AS DRAWN: 0, and for a `travel` joint its rest,
+/// because its part has no other place than the one on the rail.
+fn drawn(ir: &AssetIR) -> HashMap<String, f64> {
+    let at = |j: &JointNode| if j.kind == "travel" { j.rest } else { 0.0 };
+    ir.joints.iter().map(|j| (j.id.clone(), at(j))).collect()
 }
 
 /// The poses, and the models that a param of the sweep builds in another shape.
@@ -171,7 +190,7 @@ pub(super) struct Plan {
 impl Plan {
     /// The poses that keep the meshes of the review, each with its label.
     pub(super) fn same_meshes(&self) -> impl Iterator<Item = (&HashMap<String, f64>, &str)> {
-        self.poses.iter().filter(|p| p.size == 0).map(|p| (&p.dofs, p.label.as_str()))
+        self.poses.iter().filter(|p| p.size == 0 && !p.still).map(|p| (&p.dofs, p.label.as_str()))
     }
 }
 
@@ -311,7 +330,7 @@ impl Planner<'_> {
             rest.push(rests(&self.motion.compile(&held)?));
         }
         rest.push(rests(self.ir));
-        self.plan.poses.push(Pose { dofs, label, size, rest });
+        self.plan.poses.push(Pose { dofs, label, size, rest, still: false });
         Ok(())
     }
 }
@@ -327,6 +346,17 @@ pub(super) fn plan(
 ) -> Result<Plan, String> {
     let plan = Plan { poses: Vec::new(), sizes: Vec::new() };
     let mut out = Planner { ir, motion, plan, known: HashMap::new() };
+
+    let (now, was) = (rests(ir), drawn(ir));
+    if now != was {
+        out.plan.poses.push(Pose {
+            dofs: now,
+            label: "the rest pose".into(),
+            size: 0,
+            rest: vec![was],
+            still: true,
+        });
+    }
 
     let movers = movers(channels);
     let n = rigmath::fair_count(samples.path, movers.iter().map(|m| m.cycles));
@@ -753,7 +783,9 @@ pub(super) fn sweep(
         match found {
             _ if !whole => refused.push(j.parts),
             Some((depth, s, rest)) => {
-                hits.push(Clash { parts: j.parts, depth, rest, at: plan.poses[s].label.clone() });
+                let pose = &plan.poses[s];
+                let (at, still) = (pose.label.clone(), pose.still);
+                hits.push(Clash { parts: j.parts, depth, rest, at, still });
             }
             None => {}
         }
@@ -880,6 +912,23 @@ fn measure(
 /// The advisory of one clash.
 pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
     let [a, b] = &c.parts;
+    if c.still {
+        let base = if c.rest >= 5e-4 {
+            format!(", against ~{:.3} as drawn", c.rest)
+        } else {
+            String::new()
+        };
+        return Advisory {
+            code: "W-CLASH".into(),
+            parts: vec![a.clone(), b.clone()],
+            msg: format!(
+                "the rest values of the joints put '{a}' and '{b}' through each other \
+                 (penetrating ~{:.3}{base}) — the still model shows it. Change a `rest:` value \
+                 or the default of its param, move the pivot, or reshape the parts to clear.",
+                c.depth
+            ),
+        };
+    }
     let span = if tier >= Tier::Mechanism {
         "somewhere in their DOF range"
     } else {
@@ -1064,6 +1113,27 @@ mod tests {
             assert_eq!(pairs(&run(&car(0.3, 0.8), tier, true)), [], "{tier:?}: beyond the rail");
             assert_eq!(pairs(&run(&car(2.0, 1.95), tier, true)), [("car", "post")], "{tier:?}");
         }
+    }
+
+    /// AF-423: the arm rests in the post, and nothing moves. As drawn it is clear, so the
+    /// `rest:` value made the overlap. An overlap as drawn belongs to the seat.
+    #[test]
+    fn a_rest_value_that_puts_a_part_into_another_fires() {
+        let src = |rest: &str, post: &str| {
+            format!(
+                "t = shape {{
+  part post = cube((0.1, 0.1, 0.6)) |> move({post})
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  joint sweep = hinge arm to:(axis(segment((0, 0, 0.3), (0, 0, 1)))) -> b: angle in 0..pi rest: {rest}
+}}"
+            )
+        };
+        let r = run(&src("pi / 2", "(0, 0.4, 0.3)"), Tier::Animation, true);
+        assert_eq!(pairs(&r), [("arm", "post")]);
+        assert!(r.clashes[0].still && r.clashes[0].rest == 0.0, "{:?}", r.clashes);
+        assert_eq!(pairs(&run(&src("0.5", "(0, 0.4, 0.3)"), Tier::Animation, true)), []);
+        assert_eq!(pairs(&run(&src("0", "(0.4, 0, 0.3)"), Tier::Animation, true)), []);
+        assert_eq!(pairs(&run(&src("0.02", "(0.4, 0, 0.3)"), Tier::Animation, true)), []);
     }
 
     /// AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
