@@ -45,7 +45,8 @@ REFUSED = {
 
 
 def programs() -> list[str]:
-    out = subprocess.run(["git", "ls-files", "*.aitna"], capture_output=True, text=True, check=True)
+    # In CI another user owns the checkout, and git refuses it without `safe.directory`.
+    out = subprocess.run(["git", "-c", "safe.directory=*", "ls-files", "*.aitna"], capture_output=True, text=True, check=True)
     return [p for p in out.stdout.splitlines() if not p.startswith(COPIES)]
 
 
