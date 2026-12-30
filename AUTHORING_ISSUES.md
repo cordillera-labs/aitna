@@ -6564,3 +6564,19 @@ its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `
 
 **Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
 in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.
+
+## AF-320 — a name can read the value of another scope (Rust)
+
+**Kind:** a panic, and a wrong shape with no message · Rust kernel · found 2026-12-30 by
+`test_naming_law --rust --full` on `millipede_declared`
+
+**STATUS — FIXED (2026-12-30),** RESEARCH "Move the scope with the expression". The defects are
+older than 0.2.0. The Python kernel was correct.
+
+1. **A layout with a name, moved below a binder.** `let row = linear(…) of { leg() }` and then
+   `mirror(axis: x) of { row |> move((d, 0, 0)) }`. The kernel went to the scope of `row`, and
+   read the `move` there too. In a shape body this was a panic. For a `row` at the top of the
+   file it could be a wrong place: `d` was the one of the file, and not the one of the shape.
+2. **A file-level `let`, when the shape binds a name that it reads.** With `let d = 5` and
+   `let v = (0, 0, d)` in the file and `let d = 0.3` in the shape, `move(v)` moved by 0.3.
+3. **The items of a file-level list of colours** read the shape in the same way.

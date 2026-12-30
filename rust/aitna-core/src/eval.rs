@@ -1777,8 +1777,10 @@ impl<'a> Env<'a> {
         self.resolving.push(name.to_string());
         self.dep_stack.push(HashSet::new());
         // The definition sees its own scope alone. A caller's binder or block `let`
-        // can have the name of something that the definition reads.
-        let out = self.eval_in(Scope::Locals(0), expr);
+        // can have the name of something that the definition reads. `defs` also holds each
+        // file-level name that the body does not bind, and that one sees the file alone.
+        let of_file = self.defs_file.get(name).is_some_and(|f| std::ptr::eq(*f, expr));
+        let out = self.eval_in(if of_file { Scope::File } else { Scope::Locals(0) }, expr);
         let frame = self.dep_stack.pop().unwrap();
         self.deps.insert(name.to_string(), frame);
         self.resolving.pop();
@@ -5413,26 +5415,20 @@ impl<'a> Env<'a> {
                     None => Value::Null,
                 };
                 // A bound list (`let tones = [a, b]` then `colours: tones`) reads
-                // the same as a literal one: follow the names to the list. Before
-                // this the arm matched only a literal `[…]`, and a bound list
-                // became empty, so the pattern lost its two tones.
-                let mut colors_expr = g("colours");
-                while let Some(Expr { kind: ExprKind::Name(id), .. }) = colors_expr {
-                    let Some(bound) = self.bound_def_expr(id) else { break };
-                    self.note_dep(id);
-                    colors_expr = Some(bound);
-                }
-                let colors = match colors_expr {
-                    Some(Expr { kind: ExprKind::List(items), .. }) => {
-                        let mut out = Vec::with_capacity(items.len());
-                        for it in items {
-                            let c = self.eval(it)?.v3()?;
-                            out.push(json!([c[0], c[1], c[2]]));
-                        }
-                        out
+                // the same as a literal one: follow the names to the list, and read its
+                // items in the scope that it is written in.
+                let mut colors = Vec::new();
+                if let Some(e) = g("colours") {
+                    let (list, at) = self.follow(e);
+                    if let ExprKind::List(items) = &list.kind {
+                        colors = self.in_scope(at, |env| {
+                            items
+                                .iter()
+                                .map(|it| env.eval(it)?.v3().map(|c| json!([c[0], c[1], c[2]])))
+                                .collect::<Result<_, String>>()
+                        })?;
                     }
-                    _ => Vec::new(),
-                };
+                }
                 let range = match g("range") {
                     Some(e) => match self.eval(e)? {
                         Val::Vec(t) if t.len() >= 2 => json!([t[0], t[1]]),
