@@ -96,6 +96,11 @@ PROBES = {
     # `param … = 20%` default, and a `%` on the right of a binary op.
     'ratio_percent':  's = shape {\n  param frac: ratio in 0..1 = 20%\n'
                       '  let w = 0.4 * 32%\n  part b = cube(50%)\n}\n',
+    # an exponent (§1.3): the value is that of the same number with its digits, and a name
+    # that starts with `e` ends the number
+    'exponent':       's = shape {\n  param r: ratio in 0e0..1E0 = 2.5e-1\n  let e5 = 1e+2%\n'
+                      '  let e = [1e-05, .5e1, 12.50E-1, 1e300, 1e-300]\n'
+                      '  part b = cube(1e0) |> rotz(9e1°)\n}\n',
     'attach_flip':    's = shape {\n  part a = cube(1)\n  anchor seat = point((0,0,1))\n  attach a to:seat flip\n}\n',
     'spin_joint':     's = shape {\n  part pad = cube(1)\n  anchor hp = axis(segment((0,0,0),(0,0,1)))\n'
                       '  joint sw = spin pad to:hp -> t: angle in 0..tau\n}\n',
