@@ -32,8 +32,8 @@ if SKILL not in sys.path:
 import re                                            # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
+from aitna.checker import unsuppressed               # noqa: E402
 from aitna import picks as PK                           # noqa: E402
-from aitna.checker import scan_suppressions          # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
 from aitna.bpy import shade as SH                    # noqa: E402
@@ -956,24 +956,11 @@ def _reads_tile(mdef):
     return pattern
 
 
-def _holds_sheet(geo):
-    """True when a loft, a sweep or a revolve is somewhere in the value `geo`: a surface
-    that `uv:chart` has no chart for. `finish.rs::holds_sheet` is the Rust twin."""
-    seen, stack = set(), [geo]
-    while stack:
-        v = stack.pop()
-        if id(v) in seen:
-            continue
-        seen.add(id(v))
-        if isinstance(v, (G.Loft, G.LoftN, G.Skin, G.Sweep, G.Revolve)):
-            return True
-        if isinstance(v, dict):
-            stack.extend(v.values())
-        elif isinstance(v, (list, tuple)):
-            stack.extend(v)
-        elif dataclasses.is_dataclass(v):
-            stack.extend(vars(v).values())
-    return False
+def _plain_mode(mdef, uv):
+    """The reading of a material whose faces have no chart: `tile` under `uv:chart` when
+    the material has it (`_reads_tile`), else `_projection_mode`.
+    `finish.rs::plain_mode` is the Rust twin."""
+    return "tile" if uv == "chart" and _reads_tile(mdef) else _projection_mode(mdef, uv)
 
 
 def build_finish_material(mdef, bdir=None, uv_mode="box"):
@@ -1025,15 +1012,17 @@ def _bake_mark_uv(ob, idxs, marks, axis, uv_name):
         for m in marks:
             o = Vector(m["o"]); r0 = (o - C) - A * (o - C).dot(A)
             R = max(r0.length, 1e-6); e1 = r0.normalized()
-            cyl.append((o, R, e1, A.cross(e1), (o - C).dot(A)))
+            cyl.append((o, R, e1, A.cross(e1), (o - C).dot(A), Vector(m["tu"]), Vector(m["tv"])))
         for i in idxs:
             for li in polys[i].loop_indices:
                 c = verts[loops[li].vertex_index].co
-                o, R, e1, e2, h0 = min(cyl, key=lambda k: (c - k[0]).length_squared)
+                o, R, e1, e2, h0, tu, tv = min(cyl, key=lambda k: (c - k[0]).length_squared)
                 w = c - C; wr = w - A * w.dot(A)
                 ang = math.atan2(wr.dot(e2), wr.dot(e1))
+                # the wall unrolls on the tangent plane of the mark
+                q = e2 * (ang * R) + A * (w.dot(A) - h0)
                 data[li].uv = ((1.0e4, 1.0e4) if abs(ang) > math.pi / 2
-                               else (ang * R, w.dot(A) - h0))
+                               else (q.dot(tu), q.dot(tv)))
         return
     n0 = Vector(marks[0]["n"])                       # ---- flat face: tangent projection ----
     tu = Vector(marks[0]["tu"]); tv = Vector(marks[0]["tv"])
@@ -1304,6 +1293,30 @@ def _has_normal(p):
     return p.area * 2.0 > FACE_NORMAL_MIN
 
 
+def _polys_each_copy(obj, normal, copies, tol_deg=33.0):
+    """The `planar` face of EACH copy of an array: of the polygons of one copy that face
+    `normal`, the ones in its outermost plane, with the tolerance of `_polys_on_plane` from
+    the size of the copy. `copies` gives the array item of each polygon, None for one copy.
+    Rust twin: `select.rs::each_copy`."""
+    copy = (lambda i: copies[i]) if copies is not None else (lambda i: 0)
+    polys, verts = obj.data.polygons, obj.data.vertices
+    box = {}
+    for p in polys:
+        lo, hi = box.setdefault(copy(p.index), ([math.inf] * 3, [-math.inf] * 3))
+        for v in p.vertices:
+            for k, x in enumerate(verts[v].co):
+                lo[k], hi[k] = min(lo[k], x), max(hi[k], x)
+    n = Vector(normal).normalized()
+    height = {i: polys[i].center.dot(n) for i in _polys_by_normal(obj, normal, tol_deg)
+              if _has_normal(polys[i])}
+    top = {}
+    for i, h in height.items():
+        top[copy(i)] = max(h, top.get(copy(i), h))
+    dtol = {c: max(1e-3, 0.02 * max(b - a for a, b in zip(lo, hi)))
+            for c, (lo, hi) in box.items()}
+    return {i for i, h in height.items() if top[copy(i)] - h < dtol[copy(i)]}
+
+
 def _polys_on_plane(obj, point, normal, tol_deg=33.0):
     """Polys lying IN a cap plane — centre on the plane through `point` with `normal`,
     AND facing `normal`. The plane-membership test (not a bare normal match) keeps it
@@ -1551,7 +1564,9 @@ def _authored_runs(finishes):
     parts on the LAST finish of the run and None before that.
 
     Two neighbours are of one run when they differ in the copy index of the owner only: the same
-    selector, material, uv and specificity. Rust twin: `review.rs::authored_runs`."""
+    selector, uv and specificity, and no owner two times (a second finish on the same faces
+    starts again at the first copy). The material can differ: a `with:` list gives each copy its
+    own entry. Rust twin: `review.rs::authored_runs`."""
     def key(f):
         t = f.target
         if t[0] != "region" or not t[1] or t[2].get("kind") == "provenance":
@@ -1559,15 +1574,16 @@ def _authored_runs(finishes):
         own = t[1].replace("::", "__")
         bare = _COPY_INDEX.sub("", own)
         return None if bare == own else (
-            bare, t[2], getattr(f.material, "mid", None) or id(f.material), f.uv, f.specificity)
-    keys = [key(f) for f in finishes]
-    out, run = [], []
-    for i, f in enumerate(finishes):
-        first = i == 0 or keys[i] is None or keys[i] != keys[i - 1]
-        run = [f.target[1]] if first else run + [f.target[1]]
-        last = i + 1 == len(finishes) or keys[i] is None or keys[i] != keys[i + 1]
-        out.append((first, run if last else None))
-    return out
+            bare, t[2], f.uv, f.specificity)
+    runs, last_key = [], None
+    for f in finishes:
+        k, own = key(f), f.target[1]
+        if k is None or k != last_key or own in runs[-1]:
+            runs.append([])
+        runs[-1].append(own)
+        last_key = k
+    return [(j == 0, run if j + 1 == len(run) else None)
+            for run in runs for j in range(len(run))]
 
 
 def _select_polys(obj, sel, bdir=None, part=None):
@@ -1612,6 +1628,11 @@ def _perp_axis(N):
     if t.length < 1e-9:
         ref = Vector((0.0, 0.0, 1.0)); t = ref - N * ref.dot(N)
     return t.normalized()
+
+
+# Faces are one flat face when the sum of their area vectors has the length of their area,
+# to this fraction (`finish.rs::FLAT`).
+_FLAT = 0.9999
 
 
 def _bake_chart_uv(ob, idxs, sel, kind):
@@ -1682,6 +1703,10 @@ def _bake_chart_uv(ob, idxs, sel, kind):
             N = Vector((0.0, 0.0, 0.0))
             for i, _ in face_loops:
                 N = N + polys[i].normal * polys[i].area
+            # a whole body, or the faces of an operand, can turn: one plane then shears the map
+            if subk in ("whole", "provenance") and \
+                    N.length < _FLAT * sum(polys[i].area for i, _ in face_loops):
+                return False
             O = Vector(allco[0])
         if N.length < 1e-9:
             return False
@@ -1756,29 +1781,59 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         mat = build_finish_material(f.material, bdir, _projection_mode(f.material, uv))
         cyc = ([build_finish_material(m, bdir, _projection_mode(m, uv)) for m in f.cycle]
                if f.cycle else None)
-        plain = list(cyc) if cyc else None
         fin_mat[id(f)] = cyc if f.cycle else mat
         want_chart = uv == "chart"
 
-        def tile_of(ob, k=None):
-            """`uv:chart` on a part, or on a region with no chart: the TILE material (of
-            entry `k` of the cycle), when the part has a loft, a sweep or a revolve."""
+        def plain(k=None):
+            """The material (of entry `k` of the cycle) on faces with no chart. `uv:chart`
+            makes it the TILE material."""
             mdef = f.material if k is None else f.cycle[k]
-            if want_chart and _reads_tile(mdef) and _holds_sheet((geos or {}).get(ob.name)):
-                m = build_finish_material(mdef, bdir, "tile")
-                if k is None:                  # the material a channel animation keys
-                    fin_mat[id(f)] = m
-                else:
-                    fin_mat[id(f)][k] = m
-                return m
-            return mat if k is None else plain[k]
+            m = build_finish_material(mdef, bdir, _plain_mode(mdef, uv))
+            if k is None:                  # the material a channel animation keys
+                fin_mat[id(f)] = m
+            else:
+                fin_mat[id(f)][k] = m
+            return m
+
+        def copies_of(ob):
+            """`(index, copies)`: the copy of the array that `ob` shows. A rigged array has
+            the index in the name of the object, a plain one records the copy of each face
+            (`R.copy_of_faces`), and `(None, None)` is no copy. Rust twin: `finish.rs::copy_of`."""
+            ci = _copy_idx(ob.name, f.target[1].replace("::", "__")) if f.target[1] else None
+            return ci, (R.copy_of_faces(ob) if ci is None else None)
+
+        def of_list(ob):
+            """A `planar` selector with a LIST on an array: the face of EACH copy, as the
+            list has one entry for each copy (AF-384). None for another finish.
+            Rust twin: `finish.rs::planar_of_list`."""
+            sel = f.target[2]
+            if not cyc or not isinstance(sel, dict) or sel.get("decal") or sel.get("family") \
+                    or sel.get("kind") not in ("planarplane", "normal"):
+                return None
+            ci, copies = copies_of(ob)
+            return None if ci is None and copies is None \
+                else _polys_each_copy(ob, sel["normal"], copies)
+
+        def entries_of(ob, idxs):
+            """The faces `idxs` by the entry of the cycle that paints them, `[(k, faces)]`
+            in the order of the entries: copy `i` of the array takes entry `i mod len`, and
+            a part that is no copy takes entry 0. `k` is None with no list."""
+            if not cyc:
+                return [(None, idxs)]
+            ci, copies = copies_of(ob)
+            if copies is None:
+                return [((ci or 0) % len(cyc), idxs)]
+            by = {}
+            for i in idxs:
+                by.setdefault(copies[i] % len(cyc), []).append(i)
+            return sorted(by.items())
 
         kind = f.target[0]
         if kind == "all":                 # shape-wide base coat (lowest specificity)
             for ob in objs:
                 if ob.name in skip:        # a cycled array keeps its per-element colours
                     continue
-                si = slot_for(ob, tile_of(ob))
+                si = slot_for(ob, plain())
                 for p in ob.data.polygons:
                     p.material_index = si
             continue
@@ -1795,7 +1850,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                       f"single-part instance flattens to one solid, so finish "
                       f"'{array}' itself (skipped)")
             for ci, ob in matches:
-                paint(ob, tile_of(ob, ci % len(cyc) if cyc else None))
+                paint(ob, plain(ci % len(cyc) if cyc else None))
             continue
         if kind == "part":                # whole-object recolour (cycle = per COPY)
             objs_for = owned(f.target[1])
@@ -1807,9 +1862,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             for ob in objs_for:
                 if cyc:                   # rigged array: every sub-part of copy i → cyc[i]
                     ci = _copy_idx(ob.name, f.target[1])
-                    paint(ob, tile_of(ob, (ci or 0) % len(cyc)))
+                    paint(ob, plain((ci or 0) % len(cyc)))
                 else:
-                    paint(ob, tile_of(ob))
+                    paint(ob, plain())
             continue
         # side / region — paint only the resolved faces
         owner = f.target[1]
@@ -1822,9 +1877,11 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             ambiguous = 0        # `planar` faces that split into >1 disjoint component
         subkind = f.target[2].get("kind") if isinstance(f.target[2], dict) else None
         decal = f.target[2].get("decal") if isinstance(f.target[2], dict) else None
-        chart_mat = None         # built lazily on first successful uv:chart bake
+        chart_mat = {}           # by cycle entry, built on first successful uv:chart bake
         for ob in targets:
-            idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
+            each = of_list(ob)
+            idxs = (each if each is not None
+                    else _polys_side(ob, f.target[2], (geos or {}).get(ob.name))
                     if kind == "side"
                     else _select_polys(ob, f.target[2], bdir, (geos or {}).get(ob.name)))
             if not idxs:
@@ -1853,40 +1910,51 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                 uv_name = f"aitna_decal_{decal_seq[0]}"; decal_seq[0] += 1
                 if len(marks) == 1:
                     _bake_mark_uv(ob, idxs, marks, axis, uv_name)
-                by_base = {}
-                for i in idxs:
-                    by_base.setdefault(ob.data.polygons[i].material_index, []).append(i)
-                for bi, group in by_base.items():
-                    base_mat = (ob.data.materials[bi]
-                                if bi < len(ob.data.materials) else clay)
-                    dmat = build_decal_material(base_mat, f.material, marks, axis, uv_name, bdir)
-                    di = slot_for(ob, dmat)
-                    for i in group:
-                        ob.data.polygons[i].material_index = di
-                    fin_mat[id(f)] = dmat
+                bases = [p.material_index for p in ob.data.polygons]
+                for k, chosen in entries_of(ob, idxs):
+                    by_base = {}
+                    for i in chosen:
+                        by_base.setdefault(bases[i], []).append(i)
+                    for bi, group in by_base.items():
+                        base_mat = (ob.data.materials[bi]
+                                    if bi < len(ob.data.materials) else clay)
+                        dmat = build_decal_material(base_mat, f.material if k is None else
+                                                    f.cycle[k], marks, axis, uv_name, bdir)
+                        di = slot_for(ob, dmat)
+                        for i in group:
+                            ob.data.polygons[i].material_index = di
+                        if k is None:
+                            fin_mat[id(f)] = dmat
+                        else:
+                            fin_mat[id(f)][k] = dmat
                 painted += len(idxs)
                 continue
             # `planar` names ONE face — if the charted plane catches two disjoint coplanar
             # faces, the selector is AMBIGUOUS (mount would seat on just one; finish paints
             # both). Count components before painting so the advisory is exact.
-            if subkind == "planarplane":
+            if subkind == "planarplane" and each is None:
                 ambiguous = max(ambiguous, _face_components(ob, idxs))
             # uv:chart → bake the region's own chart UVs; on success paint with the
             # chart-reading material, else fall back to this finish's box material.
-            use_mat = mat
-            if want_chart:
-                if _bake_chart_uv(ob, idxs, f.target[2], kind):
-                    chart_mat = chart_mat or build_finish_material(f.material, bdir, "chart")
-                    use_mat = chart_mat
-                else:
-                    use_mat = tile_of(ob)
-            si = slot_for(ob, use_mat)
+            charted = want_chart and _bake_chart_uv(ob, idxs, f.target[2], kind)
             polys = ob.data.polygons
-            for i in idxs:
-                polys[i].material_index = si
+            for k, chosen in entries_of(ob, idxs):
+                if charted:
+                    if k not in chart_mat:
+                        chart_mat[k] = build_finish_material(
+                            f.material if k is None else f.cycle[k], bdir, "chart")
+                    use_mat = chart_mat[k]
+                else:
+                    use_mat = plain(k)
+                si = slot_for(ob, use_mat)
+                for i in chosen:
+                    polys[i].material_index = si
             painted += len(idxs)
-        if chart_mat is not None:
-            fin_mat[id(f)] = chart_mat
+        for k, m in chart_mat.items():
+            if k is None:
+                fin_mat[id(f)] = m
+            else:
+                fin_mat[id(f)][k] = m
         if run is None:
             continue             # the last copy of the run speaks for all of them
         # a run of copies has the name of the array and the part, `bank__body`
@@ -1997,11 +2065,16 @@ def build(nodes, params):
     # a cycle-able plain array is a Group — possibly REPOSITIONED (Xf-wrapped) onto its
     # host (`linear … of {…} |> move`), so peel transforms to find it (unwrap_group).
     group_parts = {name for name, g in parts if R.unwrap_group(g)[0] is not None}
-    pre_join = {f.target[1]: f.cycle for f in finishes
+    pre_join = {f.target[1]: [(m, _plain_mode(m, f.uv)) for m in f.cycle] for f in finishes
                 if f.cycle and f.target[0] == "part" and f.target[1] in group_parts}
+    # A list on a FACE selector (AF-384) paints in apply_finishes, which then needs the
+    # copy of each face: an empty list records it.
+    on_faces = {f.target[1] and f.target[1].replace("::", "__") for f in finishes
+                if f.cycle and f.target[0] in ("side", "region")}
+    by_copy = {name: [] for name in group_parts if on_faces & {name, None}}
     cyc_mats = {}      # pre-join plain-array cycle materials, per part name
-    objs = R.realize_parts(parts, cycles=pre_join,
-                           mat_for=lambda m: build_finish_material(m, BASE_DIR),
+    objs = R.realize_parts(parts, cycles={**by_copy, **pre_join},
+                           mat_for=lambda e: build_finish_material(e[0], BASE_DIR, e[1]),
                            out_cycle_mats=cyc_mats)
     rest = [f for f in finishes
             if not (f.cycle and f.target[0] == "part" and f.target[1] in group_parts)]
@@ -3027,15 +3100,6 @@ def print_not_run():
         print(f"{n['code']} NOT FULLY MEASURED ({n['reason']}): {n['msg']}")
 
 
-def _part_lines(src):
-    out = {}
-    for i, raw in enumerate(src.split("\n"), 1):
-        m = re.match(r"\s*part\s+(\w+)\s*=", raw)
-        if m:
-            out[m.group(1)] = i
-    return out
-
-
 # The lint ladder: each tier asserts a stronger physical claim than the last.
 #   off       — skip
 #   standard  — a plausible STATIC model (game prop)
@@ -3049,16 +3113,6 @@ GEO_TIERS = {"off": 0, "standard": 1, "intensive": 2, "animation": 2,
 # `not_run` rows of the Rust core: `{code, reason, msg, pairs}`. A caller clears it
 # before a review and reads it after. An empty list means a complete review.
 NOT_RUN = []
-
-
-def unsuppressed(advs, src):
-    """The advisories that no `# aitna-ignore` directive of `src` covers."""
-    sup = scan_suppressions(src)
-    plines = _part_lines(src)
-    return [a for a in advs
-            if not any(sup.covers(a["code"], ln)
-                       for ln in ([plines[p] for p in a["parts"] if p in plines]
-                                  or [0]))]
 
 
 def option_advisories(src, mode, name, base):

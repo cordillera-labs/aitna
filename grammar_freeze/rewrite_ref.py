@@ -18,6 +18,7 @@ from aitna import rewrite  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.lexer_postfreeze import LexError  # noqa: E402
 from aitna.parser_postfreeze import ParseError  # noqa: E402
+from grammar_freeze.forkmap import fork_map  # noqa: E402
 
 DELTA = {"x": 0.25, "y": -0.5, "z": 0.75}
 QUAT = {"x": 0.2, "y": -0.1, "z": 0.3, "w": 0.9}
@@ -181,9 +182,8 @@ def scope_cases():
 
 def main():
     root = sys.argv[1]
-    output = {}
-    for name in sorted(name for name in os.listdir(root) if name.endswith(".aitna")):
-        output[name] = one(name, open(os.path.join(root, name)).read())
+    names = sorted(name for name in os.listdir(root) if name.endswith(".aitna"))
+    output = dict(zip(names, fork_map(lambda name: one(name, open(os.path.join(root, name)).read()), names)))
     json.dump({"corpus": output, "positive": positive_cases() + scope_cases()}, sys.stdout, default=lambda value: list(value) if isinstance(value, tuple) else dataclasses.asdict(value))
 
 
