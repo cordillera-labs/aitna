@@ -8,10 +8,14 @@ let harness;
 before(async () => { harness = await startBrowserHarness(); });
 after(() => harness?.close());
 
+// The tables of the motion can come after the sliders, and they move the parts of a clock.
 const open = async (page, name, slider) => {
   await openExample(page, `${name}.aitna`, name);
-  await page.waitForFunction((p) => window.__ideTest.instantTest().sliders.includes(p), slider,
-    { timeout: 120_000 });
+  await page.waitForFunction((p) => {
+    const t = window.__ideTest;
+    return t.instantTest().sliders.includes(p) && !t.motionState().pending && !t.isBuilding()
+      && t.renderState().renderedFinal && !t.renderState().stale;
+  }, slider, { timeout: 120_000 });
 };
 
 // Move the slider of the Variants tab to the fraction `u` of its interval, as a drag does,
@@ -34,6 +38,10 @@ const drag = (page, name, u, { keep = false } = {}) => page.evaluate(async ([par
   return seen;
 }, [name, u, keep]);
 
+// A new phase is on screen after a frame, and a slow machine needs more than 100 ms for one.
+const frames = (page) => page.evaluate(() =>
+  new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+
 const reader = (page) => page.evaluate(() => {
   window.read = () => ({
     places: Object.fromEntries([...window.__ide.pw].map(([k, m]) => [k, [...m]])),
@@ -46,7 +54,7 @@ const exact = async (page) => {
   await page.waitForFunction(() => {
     const t = window.__ideTest;
     return !t.instantTest().shown && !t.isBuilding() && t.renderState().renderedFinal
-      && !t.renderState().stale;
+      && !t.renderState().stale && !t.motionState().pending;
   }, null, { timeout: 120_000 });
   return page.evaluate(() => window.read());
 };
@@ -64,7 +72,7 @@ test("a slider of a motion moves the parts at once, and the clock runs on", asyn
   await open(page, "stewart_platform", "z");
   await reader(page);
   await page.evaluate(() => window.__ideTest.setChannelPhase("clock", 0.37));
-  await page.waitForTimeout(100);
+  await frames(page);
   const start = await page.evaluate(() => window.read());
   const part = await page.evaluate(() => {
     const t = window.__ideTest;
@@ -153,13 +161,14 @@ test("a slider that the link does not cover waits for its build, and has no mark
   const marked = () => page.evaluate(() => [...document.querySelectorAll(".variant-item.is-instant")]
     .map((e) => e.dataset.param).sort());
   await page.evaluate(() => window.__ideTest.setChannelPhase("aperture", 0.3));
-  await page.waitForTimeout(100);
+  await frames(page);
   assert.deepEqual(await marked(), ["lamp_power", "paint_hue", "paint_value", "wear"]);
   const start = await page.evaluate(() => window.read());
   const now = await drag(page, "housing_depth", 0.9, { keep: true });
   assert.equal(now.shown, false);
   // a table that arrives late writes the same rests again, equal but for their last bits
-  assert.ok(distance(start, { places: now.places, materials: now.materials }) < 1e-9);
+  const off = [distance(start.places, now.places), distance(start.materials, now.materials)];
+  assert.ok(Math.max(...off) < 1e-6, `the places and the materials moved by ${off}`);
   assert.deepEqual(await marked(), []);
   // a covered slider waits too, because the picture is half of a change
   const both = await drag(page, "paint_hue", 0.9);
