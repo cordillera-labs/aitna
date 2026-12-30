@@ -22,6 +22,8 @@ struct Bare {
     pos: Vec<crate::mat4::Vec3>,
     tris: Vec<[u32; 3]>,
     prov: Vec<u32>,
+    /// The weight of a part with a list of materials reads the copy of each triangle.
+    copies: Vec<(u32, u32)>,
 }
 
 /// One realized shape, and what the realizer noted on the way.
@@ -40,7 +42,7 @@ impl Made {
     /// `None` is a panic of the realizer.
     pub fn mesh(&self) -> Option<Result<Option<Mesh>, String>> {
         let copy = |b: &Bare| {
-            let mut m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), ..Mesh::default() };
+            let mut m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), copies: b.copies.clone(), ..Mesh::default() };
             m.set_prov(b.prov.clone());
             m
         };
@@ -49,7 +51,7 @@ impl Made {
 
     fn bytes(&self) -> usize {
         match &self.mesh {
-            Some(Ok(Some(b))) => 24 * b.pos.len() + 12 * b.tris.len() + 4 * b.prov.len(),
+            Some(Ok(Some(b))) => 24 * b.pos.len() + 12 * b.tris.len() + 4 * b.prov.len() + 8 * b.copies.len(),
             _ => 0,
         }
     }
@@ -142,7 +144,7 @@ fn realize(geo: &Value, measure: bool) -> Made {
             out.crossing = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth));
         }
     }
-    let bare = |m: Mesh| Bare { pos: m.pos, tris: m.tris, prov: m.prov };
+    let bare = |m: Mesh| Bare { pos: m.pos, tris: m.tris, prov: m.prov, copies: m.copies };
     out.mesh = made.ok().map(|r| r.map(|m| m.map(bare)));
     out
 }
