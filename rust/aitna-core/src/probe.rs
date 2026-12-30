@@ -219,8 +219,8 @@ fn find_stmt_expr<'a>(
                 || opt(default, path)
         }
         StmtKind::Finish {
-            subject, material, ..
-        } => expr(subject, path) || opt(material, path),
+            subject, material, inside, ..
+        } => expr(subject, path) || opt(material, path) || opt(inside, path),
         StmtKind::Relief {
             subject,
             depth,
