@@ -27,7 +27,7 @@ from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY,
                     RANGE, SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
-                    FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
+                    FACES, EDGES, UNBOUNDED, PLANAR, CLOSED, ONESIDED, TWOSIDED,
                     FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, is_shape)
 import functools
 import math as _math
@@ -878,7 +878,7 @@ class Checker:
             if _pk in NUMERIC:
                 srt = _pk
         if srt == SOLID:
-            return T(SOLID, FIELD, FACES, EDGES)
+            return T(SOLID, FACES, EDGES)
         if srt == SURFACE:
             return T(SURFACE, PLANAR, ONESIDED, EDGES, CLOSED)
         if srt == PATH:
@@ -1629,7 +1629,7 @@ class Checker:
         if isinstance(n, A.At) or (isinstance(n, A.Unary) and n.op == "∂"):
             return True
         if isinstance(n, A.Call) and n.head in ("hull", "faces", "edges", "section",
-                                                "mesh", "field", "boundary"):
+                                                "mesh", "boundary"):
             return True
         if isinstance(n, A.Pipe):
             return self._nonobvious(n.right)
@@ -4129,7 +4129,7 @@ class Checker:
         if isinstance(n, A.ListLit):
             return any(self._unbounded(x, depth + 1) for x in n.items)
         return isinstance(n, A.Call) and (
-            n.head == "halfspace" or n.head in ("field", "mesh", "weld")
+            n.head == "halfspace" or n.head in ("mesh", "weld")
             and any(self._unbounded(x, depth + 1) for x in n.pos))
 
     def _check_hull_operand(self, n):
@@ -4142,7 +4142,7 @@ class Checker:
         while t.sort == GROUP and t.elem is not None:
             t = t.elem
         if t.sort in (SOLID, SURFACE) and self._unbounded(n) \
-                or t.sort == SOLID and t.has(FIELD) and t.has(FACES) and not t.has(EDGES):
+                or t.has(UNBOUNDED):
             self.err("E-CAP", "`hull` needs a bounded solid, and a `halfspace` has no end. Cut a "
                      "solid with it first: `hull(s ∩ halfspace(…))` (§3.6)", n)
         elif t.sort == SURFACE and (t.has(INCIDENT) or t.has(CHARTED)):
@@ -5737,9 +5737,7 @@ class Checker:
                 return T(SURFACE, PLANAR, ONESIDED, EDGES)
             self.require_solid(e.left, lt, e.op)
             self.require_solid(e.right, rt, e.op)
-            field = lt.has(FIELD) and rt.has(FIELD)
-            facets = [FACES, EDGES] + ([FIELD] if field else [])
-            return T(SOLID, *facets)
+            return T(SOLID, FACES, EDGES)
         if e.op in ("<", ">", "<=", ">=", "==", "!="):
             return T(BOOL)
         if e.op in ("+", "-", "*", "/"):
@@ -7077,7 +7075,7 @@ class Checker:
             self._check_prim_arg_sorts(e, h)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
-            return T(SOLID, FIELD, FACES, EDGES)
+            return T(SOLID, FACES, EDGES)
         if h in vocab.UNBUILT:
             self.err("E-UNBUILT", vocab.unbuilt_error(h), e)
         if h in ("sphere", "superfrustum"):
@@ -7085,7 +7083,7 @@ class Checker:
                 self._check_prim_arg_sorts(e, h)
                 self._infer_named(e)
             for p in e.pos: self.infer(p)
-            return T(SOLID, FIELD)
+            return T(SOLID)
         if h == "halfspace":
             # two accepted forms: `halfspace (plane normal:… at:…)` and the direct
             # `halfspace normal:(…) at:(…)` (what cold authors write unprompted —
@@ -7099,7 +7097,7 @@ class Checker:
                         self.err("E-SORT",
                                  f"halfspace {k}: expects a vector/point, got {kt.sort}",
                                  e.named[k])
-            return T(SOLID, FIELD, FACES)
+            return T(SOLID, UNBOUNDED, FACES)
         if h in ("disc", "quad", "square", "ngon", "polygon", "plane", "annulus", "sector"):
             # annulus inner outer — sugar for `disc outer ∖ disc inner` (§9.5);
             # a multi-contour planar region, like any planar CSG result.
@@ -7263,9 +7261,8 @@ class Checker:
         if h == "scale":
             t = parg(0)
             self._check_transform_subject(e, h, t)
-            uniform = self._scale_uniform(e)
             for p in e.pos[1:]: self.infer(p)
-            return t if uniform else t.drop(FIELD)
+            return t
         if h == "deg" or h in SCALAR_FNS:
             argts = [self.infer(p) for p in e.pos]
             for pt in argts:
@@ -7315,7 +7312,7 @@ class Checker:
                 self.err("E-CAP", "a charted mark raises into relief with "
                          "`emboss <mark> depth:…` (or `engrave`), not `extrude` "
                          "(§3.9)", e)
-                return T(SOLID, FIELD, FACES, EDGES)
+                return T(SOLID, FACES, EDGES)
             # extrude is a LINEAR sweep and raises dimension by SORT, not closedness:
             # a Path (outline, 1-D) → a ruled Surface WALL — an open path is a fin, a
             # CLOSED outline (circle/rect) is a tube SHELL; a Surface (filled region,
@@ -7327,7 +7324,7 @@ class Checker:
                 self.err("E-CAP", "extrude needs a Planar Surface (§9.5)", e)
             elif t.sort not in (SURFACE, "Any", EMPTY):
                 self.err("E-SORT", f"extrude needs a Surface or a Path, got {t.sort} (§9.5)", e)
-            return T(SOLID, FIELD, FACES, EDGES)
+            return T(SOLID, FACES, EDGES)
         if h == "thicken":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
@@ -7335,7 +7332,7 @@ class Checker:
             if t.sort not in (SURFACE, "Any", EMPTY):
                 self.err("E-SORT", f"thicken needs a Surface, got {t.sort} (§9.5)"
                          f"{self._sibling_hint(e.pos[0] if e.pos else None, 'Surface')}", e)
-            return T(SOLID, FIELD, FACES, EDGES)
+            return T(SOLID, FACES, EDGES)
         if h == "shell":
             # shell HOLLOWS a Solid into an even-thickness wall — one job, preserving
             # its row (§9.5). A Surface has no interior to hollow: `thicken` gives a
@@ -7410,7 +7407,7 @@ class Checker:
             # bevel-able/selectable EDGES (rim seams) — the realizer bevels/rounds it and
             # sweeps `edges` of it. (FACES withheld: face-mount/`faces` on the curved skin
             # is a separate chart concern; keeping it off avoids a check-pass/build gap.)
-            return T(SOLID, FIELD, EDGES)
+            return T(SOLID, EDGES)
         if h == "loft":
             secs = (e.pos[0].items if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit)
                     else None)
@@ -7453,7 +7450,7 @@ class Checker:
                 # (the realizer bevels/rounds a loft and sweeps its `edges`). FACES
                 # withheld (loft's face-mount chart isn't implemented → would check-pass
                 # then build-E-CAP); bevel/round/edges need only EDGES.
-                return T(SOLID, FIELD, EDGES)
+                return T(SOLID, EDGES)
             return T(SURFACE, ONESIDED, EDGES)
         if h == "bridge":
             # zero-DOF auto-face loft between two built SOLIDS (ROADMAP E2): picks each
@@ -7466,7 +7463,7 @@ class Checker:
                              f"bridge needs two built solids (got {x.sort} as the {nm} "
                              "arg) — it auto-skins a wall between two solids' nearest "
                              "usable faces; to skin between two PROFILES use loft", e)
-            return T(SOLID, FIELD)
+            return T(SOLID)
         if h == "sweep":
             prof = e.named.get("profile")
             if prof is None and e.pos:
@@ -7506,7 +7503,7 @@ class Checker:
             # so the OneSided tag below is safe.
             if pt.sort == PATH:
                 return T(SURFACE, ONESIDED, EDGES, SPINE)
-            return T(SOLID, FIELD, SPINE)
+            return T(SOLID, SPINE)
         if h == "fill":
             t = parg(0)
             if t.sort == PATH:
@@ -7519,7 +7516,7 @@ class Checker:
             if t.sort == SURFACE:
                 if not t.has(CLOSED):
                     self.err("E-CAP", "fill of a Surface needs it Closed (§9.5)", e)
-                return T(SOLID, FIELD, FACES, EDGES)
+                return T(SOLID, FACES, EDGES)
             return ANY
 
         # extract down
@@ -7619,9 +7616,6 @@ class Checker:
         if h == "mesh":
             t = parg(0)
             return T(SOLID, FACES, EDGES)
-        if h == "field":
-            t = parg(0)
-            return T(SOLID, FIELD)
         if h == "hull":
             # the convex hull of a set of points (§3.6)
             for msg in vocab.hull_arg_errors(e.named):
@@ -7631,7 +7625,7 @@ class Checker:
                     self._check_hull_operand(p)
                 if getattr(e.pos[0], "in_plane", False):      # the text decides (`level.py`)
                     return T(SURFACE, PLANAR, ONESIDED, EDGES)
-            return T(SOLID, FIELD, FACES, EDGES)
+            return T(SOLID, FACES, EDGES)
         if h == "weld":
             # ∪-FOLD into one shape — over a Group OR loose operands (`weld a b`,
             # `weld [a,b]`, `weld grp`). Folds a UNIFORM collection of solids, or of
@@ -7642,12 +7636,12 @@ class Checker:
             ops = self._weld_operands(e)
             sorts = {o.sort for o in ops if o is not None and o.sort not in ("Any", EMPTY)}
             if not sorts:                                     # unresolved/empty → tolerate
-                return T(SOLID, FIELD, FACES, EDGES)
+                return T(SOLID, FACES, EDGES)
             if len(sorts) > 1:
                 self.err("E-SORT",
                          f"weld needs a UNIFORM group — got a mix of "
                          f"{', '.join(sorted(sorts))} (§6)", e)
-                return T(SOLID, FIELD, FACES, EDGES)
+                return T(SOLID, FACES, EDGES)
             s = sorts.pop()
             if s == SURFACE:
                 if any(o is not None and not o.has(PLANAR) for o in ops):
@@ -7659,16 +7653,15 @@ class Checker:
                 self.err("E-SORT",
                          f"weld ∪-folds solids or coplanar planar surfaces, not {s} "
                          f"(∪ is undefined on {s}) (§6)", e)
-                return T(SOLID, FIELD, FACES, EDGES)
-            if rounded:                                       # each solid has a distance
-                return T(SOLID, FIELD)                        # rounded fold drops Faces/Edges
-            field = all(o is not None and o.has(FIELD) for o in ops)
-            return T(SOLID, *([FACES, EDGES] + ([FIELD] if field else [])))
+                return T(SOLID, FACES, EDGES)
+            if rounded:
+                return T(SOLID)                        # rounded fold drops Faces/Edges
+            return T(SOLID, FACES, EDGES)
         if h == "bounds":
             # axis-aligned bounding box of a Group/shape → a box Solid (a fit/extent
             # handle; select faces/`@ center` off it for animation anchors). (§3.5)
             t = parg(0)
-            return T(SOLID, FIELD, FACES, EDGES)
+            return T(SOLID, FACES, EDGES)
 
         # boolean keyword forms
         # (union/intersect/difference are INFIX boolean operators — `a union b` —
@@ -7681,7 +7674,7 @@ class Checker:
                 self.err("E-SORT", "smoothmin blends two solids, and a flat shape or a path "
                          "has no inside: write `extrude(h)` or `thicken(t)` first", e)
             self._infer_named(e)              # `k:` is a smoothness, and `fillet:` a radius
-            return T(SOLID, FIELD)            # smooth-min drops Faces/Edges
+            return T(SOLID)            # smooth-min drops Faces/Edges
         if h == "fuse":
             for p in e.pos: self.infer(p)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)
@@ -7740,10 +7733,10 @@ class Checker:
                     self.err("E-CAP", "planar on … needs a Solid with Faces (§10)", e)
             # a selected face of a solid is solid-incident (its rim is a solid edge)
             return T(SURFACE, PLANAR, ONESIDED, EDGES, INCIDENT)
-        if h == "skin":
+        if h in vocab.RETIRED:
             for p in e.pos: self.infer(p)
-            self.err("E-NAME", vocab.SKIN_RETIRED, e)
-            return T(SURFACE)
+            self.err("E-NAME", vocab.RETIRED[h], e)
+            return T(SURFACE if h == "skin" else SOLID)
         if h == "mate":
             self._infer_named(e)
             return T(SURFACE, ONESIDED)
@@ -7775,7 +7768,7 @@ class Checker:
                 self.infer(e.clause_expr["of"])
             self._check_mount(e)
             self._block_elem(e)                          # of { e }
-            return group_of(T(SOLID, FIELD, FACES, EDGES))
+            return group_of(T(SOLID, FACES, EDGES))
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
             if h == "map" and e.pos and self.infer(e.pos[0]).sort == FRAMESET:
@@ -7876,7 +7869,7 @@ class Checker:
                 self.infer(wexpr)
             elem = self._block_elem(e)
             if elem.sort == "Any":
-                elem = T(SOLID, FIELD, FACES, EDGES)
+                elem = T(SOLID, FACES, EDGES)
             return group_of(elem, UNIFORM)
         if h == "strut":
             # the first positional is a profile WORD (box/cyl), so it is never resolved
@@ -7886,7 +7879,7 @@ class Checker:
             for p in e.pos[1:]:
                 self.infer(p)
             self._infer_named(e)
-            return T(SOLID, FIELD, FACES, EDGES)
+            return T(SOLID, FACES, EDGES)
         if h == "mirror":
             self._infer_named(e)
             elem = self._block_elem(e)
@@ -7903,7 +7896,7 @@ class Checker:
                 if k != "dist":
                     self.infer(val)
             for p in e.pos: self.infer(p)
-            return group_of(T(SOLID, FIELD, FACES, EDGES))
+            return group_of(T(SOLID, FACES, EDGES))
 
         if h in ("panel", "inset"):
             # additive detail composites on a planar face. `panel` = raised panels tiling
@@ -7919,7 +7912,7 @@ class Checker:
                 ht = self.infer(host)
                 if ht.sort == SURFACE and not ht.has(PLANAR):
                     self.err("E-CAP", f"{h} needs a Planar Surface host (§9.5)", e)
-            return group_of(T(SOLID, FIELD, FACES, EDGES))
+            return group_of(T(SOLID, FACES, EDGES))
 
         if h == "double_sided":
             t = parg(0)
@@ -8047,20 +8040,6 @@ class Checker:
             self.infer(v)
         for v in e.clause_expr.values():
             self.infer(v)
-
-    def _scale_uniform(self, e: A.Call) -> bool:
-        vecs = [p for p in e.pos if isinstance(p, A.VecLit)]
-        if vecs:
-            items = vecs[0].items
-        else:
-            # glued form scale(x,y,z) -> bare numeric positionals (skip the piped shape)
-            nums = [p for p in e.pos[1:] if isinstance(p, (A.Num, A.Unary))]
-            items = nums if len(nums) >= 2 else []
-        if items and all(isinstance(i, A.Num) for i in items):
-            return len({i.val for i in items}) == 1
-        if items:
-            return False
-        return True   # scalar uniform scale
 
     def _is_instance(self, n) -> bool:
         """Is `n` an instance of a shape, also through pipes, `let` names and a wrapper fn?"""

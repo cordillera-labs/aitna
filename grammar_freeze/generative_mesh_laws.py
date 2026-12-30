@@ -162,8 +162,6 @@ SAME_FORM = {
     "a blend goes to the union with k": (      # the lattice of the blend rounds an edge
         _TWO.format("smoothmin({}, {}, k: 0)".format(*_FLAT)),
         _TWO.format("smoothmin({}, {}, k: 0.000001)".format(*_FLAT)), 1e-3),
-    "field(s) is the same solid": (
-        "law = shape {\n  part p = cube(1)\n}\n", "law = shape {\n  part p = field(cube(1))\n}\n", TOL),
 }
 
 # A section on a straight rail is an extrusion, and `rail @ s` is the
