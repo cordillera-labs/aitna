@@ -469,12 +469,14 @@ WHOLE_ARGS = {
 
 
 def not_whole(head, name, v):
-    """The E-ARG text for the constant `v` that is no whole number, in the argument `name` of
-    `head`, or None (AF-447). Rust twin: `signatures.rs::not_whole`."""
-    if abs(v) >= 1e15 or abs(v - round(v)) <= 1e-9 * max(abs(v), 1.0):
+    """The E-ARG text for the constant `v` that is no whole number of 0 or more, in the argument
+    `name` of `head`, or None (AF-447). Rust twin: `signatures.rs::not_whole`."""
+    said = f"the `{name}:` of `{head}`" if name else f"`{head}`"
+    if v <= -1e-9:
+        return f"{said} takes a whole number of 0 or more, and this is {_short(v)}"
+    if v >= 1e15 or abs(v - round(v)) <= 1e-9 * max(v, 1.0):
         return None
     low = math.floor(v)
-    said = f"the `{name}:` of `{head}`" if name else f"`{head}`"
     return f"{said} takes a whole number, and this is {_short(v)}: write {low} or {low + 1}"
 
 

@@ -7803,7 +7803,7 @@ In 70,800 programs with one token too many, Rust alone accepted 188 before and a
 
 **Kind:** a silent error · both checkers · found in a review of AF-445 (2026-12-30)
 
-**STATUS — FIXED for a constant (2026-12-30). OPEN for a computed count: it needs a ruling.**
+**STATUS — FIXED for a constant (2026-12-30). A computed count is rounded, as the spec says.**
 
 `radial(count: 1.5, radius: 0.5) of { … }` and `count: 2.4` both built 2 copies. Each head with a count did the same in both kernels:
 `linear`, `ring`, `radial`, `map`, `chain`, `scatter`, `grid`, `panel`, `fracture`, `bevel` (`segments:`, `cuts:`), `prism`, `ngon` and
@@ -7815,7 +7815,8 @@ A constant that is not whole is now `E-ARG`, with the two whole numbers beside i
 **A computed count.** `count: length / pitch` is rounded, half to even, with no message. In the 1,449 `.aitna` files of the repository
 only two probes rounded a count at the values that they declare, and they did it on purpose. With random values for the params, inside
 their ranges, 267 programs compiled and none rounded a count. So a refusal would break no program that we have. But a slider for `length` would then stop the
-build at most of its values, and the author would not see it before a person moves the slider.
+build at most of its values, and the author would not see it before a person moves the slider. The rounding stays, unless a ruling
+changes it.
 
-**Not changed:** a negative count, `ring(count: -3, …)`, makes no copies and gives no message. `fn row(n: count)` accepts `row(2.5)`, although a shape with
-the same param refuses it.
+**With it, for a constant:** a negative count, `ring(count: -3, …)`, made no copies with no message, and `fn row(n: count)` accepted
+`row(2.5)`, although a shape with the same param refused it. Both are `E-ARG` now. A count of 0 stays legal.

@@ -1318,6 +1318,8 @@ class Checker:
                 vocab.arg_sort_error(kind, h, name, ann, ty.sort)
             if msg is not None:
                 self.err("E-SORT", msg, e)
+            elif kind == "fn" and (ann or "").lower() == "count":   # a shape: `_check_shape_values`
+                self._check_whole(h, name, arg)
 
         for i, a in enumerate(pos):
             one(*(params[i] if i < len(params) else (None, None)), a)
@@ -2732,10 +2734,14 @@ class Checker:
         computed count is rounded: a slider would stop the build at most of its values."""
         for name, i in vocab.WHOLE_ARGS.get(h, ()):
             n = e.named.get(name) or (e.pos[i] if i is not None and i < len(e.pos) else None)
-            v = self._plain_number(n) if n is not None else None
-            msg = None if v is None else vocab.not_whole(h, name, v)
-            if msg:
-                self.err("E-ARG", msg, n)
+            if n is not None:
+                self._check_whole(h, name, n)
+
+    def _check_whole(self, h: str, name: str, n):
+        v = self._plain_number(n)
+        msg = None if v is None else vocab.not_whole(h, name, v)
+        if msg:
+            self.err("E-ARG", msg, n)
 
     def _check_vector_args(self, e: A.Call, h: str):
         """E-SORT for one number where a built-in head reads a vector: `move(1)`."""
@@ -4724,6 +4730,8 @@ class Checker:
             msg = vocab.arg_sort_error("fn", st.name, pn, pann, self.infer(e).sort)
             if msg is not None:
                 self.err("E-SORT", msg.replace("this argument", "its default"), e)
+            elif (pann or "").lower() == "count":
+                self._check_whole(st.name, pn, e)
             if self.ann_type(pann).sort == ANGLE:
                 self._lint_plain_angle(f"the default of `{pn}` of `{st.name}`", e)
         circle = _fn_defaults.circle(st)

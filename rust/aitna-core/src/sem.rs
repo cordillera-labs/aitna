@@ -4869,6 +4869,8 @@ impl Sem {
             let ann = ann.as_deref().unwrap_or("");
             if let Some(msg) = arg_sort_error("fn", name, p, ann, sort.as_ref()) {
                 self.err_at(e.span, "E-SORT", msg.replace("this argument", "its default"));
+            } else if ann.eq_ignore_ascii_case("count") {
+                self.check_whole(name, p, e);
             }
             if ann_type(Some(ann)).sort == crate::types::ANGLE {
                 self.lint_plain_angle(&format!("the default of `{p}` of `{name}`"), e);
@@ -9108,6 +9110,14 @@ impl Sem {
         self.infer_call(&head_box, pos, named, clauses)
     }
 
+    /// `_check_whole`: E-ARG for a constant that is no whole number of 0 or more, where `h`
+    /// counts things.
+    fn check_whole(&mut self, h: &str, name: &str, e: &Expr) {
+        if let Some(msg) = self.plain_number(e, 0).and_then(|v| not_whole(h, name, v)) {
+            self.err_at(e.span, "E-ARG", msg);
+        }
+    }
+
     /// `_check_distances`: E-SORT for a count in an argument of a built-in head that is a distance.
     fn check_distances(
         &mut self,
@@ -9270,9 +9280,7 @@ impl Sem {
             self.check_distances(h, head.span, pos, named, &words);
             for &(name, i) in whole_args(h) {
                 let Some(e) = named_get(named, name).or_else(|| pos.get(i?)) else { continue };
-                if let Some(msg) = self.plain_number(e, 0).and_then(|v| not_whole(h, name, v)) {
-                    self.err_at(e.span, "E-ARG", msg);
-                }
+                self.check_whole(h, name, e);
             }
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
@@ -11933,6 +11941,8 @@ impl Sem {
             }
             if let Some(msg) = arg_sort_error(kind, h, p, ann, sort.as_ref()) {
                 self.err_at(span, "E-SORT", msg);
+            } else if kind == "fn" && ann.eq_ignore_ascii_case("count") {
+                self.check_whole(h, p, arg); // a shape refuses it by the kind of its param
             }
         }
         for (_, a) in clauses {

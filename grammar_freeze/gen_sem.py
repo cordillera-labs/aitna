@@ -1493,11 +1493,21 @@ BOUNDARY = [
      "  animate q loop over 0..1 period: 2 ease: steps(4.5)\n}\n", "E-ARG"),
     ("whole_count_of_a_file_let",
      "let half = 2.5\ns = shape {\n  part a = ring(count: half, radius: 1) of { cube(0.1) }\n}\n", "E-ARG"),
+    ("count_below_zero",
+     "s = shape {\n  part a = ring(count: -3, radius: 1) of { cube(0.1) }\n  part b = map(2 - 4) of { i: index -> cube(i) }\n}\n",
+     "E-ARG"),
+    ("fn_arg_count_fraction",
+     "fn row(n: count): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "s = shape {\n  part a = row(2.5)\n  part b = row(n: -1)\n}\n", "E-ARG"),
+    ("fn_default_count_fraction",
+     "fn row(n: count = 2.5): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "s = shape {\n  part a = row(3)\n}\n", "E-ARG"),
     ("whole_counts_accepted",
-     "s = shape {\n  param w: distance in 1..3 = 2\n  param n: count in 1..9 = 5\n"
+     "fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1 * k) }\ns = shape {\n  param w: distance in 1..3 = 2\n  param n: count in 1..9 = 5\n"
      "  part a = linear(count: w / 0.3, offset: (0.3, 0, 0)) of { cube(0.1) }\n"
      "  part b = ring(count: n / 2, radius: 1) of { cube(0.1) }\n"
-     "  part c = ring(count: 0.1 * 30, radius: 1) of { cube(0.1) }\n  part d = prism(6.0, 1, 1)\n}\n", "CLEAN"),
+     "  part c = ring(count: 0.1 * 30, radius: 1) of { cube(0.1) }\n  part d = prism(6.0, 1, 1)\n"
+     "  part e = ring(count: 0, radius: 1) of { cube(0.1) }\n  part f = row(n / 2, 0.5)\n}\n", "CLEAN"),
     ("fn_arg_count_for_distance",
      "fn rod(r: distance): Solid = cube(r)\ns = shape {\n  param n: count in 1..4 = 2\n  part a = rod(n + 1)\n}\n",
      "E-SORT"),

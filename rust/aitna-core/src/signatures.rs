@@ -437,13 +437,16 @@ pub(crate) fn whole_args(head: &str) -> &'static [(&'static str, Option<usize>)]
     }
 }
 
-/// The E-ARG text for the constant `v` that is no whole number, in the argument `name` of
-/// `head` (`vocab.not_whole`).
+/// The E-ARG text for the constant `v` that is no whole number of 0 or more, in the argument
+/// `name` of `head` (`vocab.not_whole`).
 pub(crate) fn not_whole(head: &str, name: &str, v: f64) -> Option<String> {
-    if v.abs() >= 1e15 || (v - v.round_ties_even()).abs() <= 1e-9 * v.abs().max(1.0) {
+    let said = if name.is_empty() { format!("`{head}`") } else { format!("the `{name}:` of `{head}`") };
+    if v <= -1e-9 {
+        return Some(format!("{said} takes a whole number of 0 or more, and this is {}", short(v)));
+    }
+    if v >= 1e15 || (v - v.round_ties_even()).abs() <= 1e-9 * v.max(1.0) {
         return None;
     }
-    let said = if name.is_empty() { format!("`{head}`") } else { format!("the `{name}:` of `{head}`") };
     let low = v.floor() as i64;
     Some(format!("{said} takes a whole number, and this is {}: write {low} or {}", short(v), low + 1))
 }

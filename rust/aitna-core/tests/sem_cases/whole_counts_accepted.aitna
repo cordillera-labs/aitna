@@ -1,3 +1,4 @@
+fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1 * k) }
 s = shape {
   param w: distance in 1..3 = 2
   param n: count in 1..9 = 5
@@ -5,4 +6,6 @@ s = shape {
   part b = ring(count: n / 2, radius: 1) of { cube(0.1) }
   part c = ring(count: 0.1 * 30, radius: 1) of { cube(0.1) }
   part d = prism(6.0, 1, 1)
+  part e = ring(count: 0, radius: 1) of { cube(0.1) }
+  part f = row(n / 2, 0.5)
 }

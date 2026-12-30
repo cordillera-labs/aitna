@@ -24,7 +24,7 @@ fracture_probe = shape {
   # banker's rounding + the max(1, …) floor on the counts
   part tie_down = block |> fracture(dist: poisson, count: floor(13) / 2) |> move((0, 1, 0))
   part tie_up = block |> fracture(dist: poisson, count: floor(15) / 2) |> move((1, 1, 0))
-  part floored = block |> fracture(dist: grid, nx: 0, ny: -3, nz: floor(2) / 5) |> move((2, 1, 0))
+  part floored = block |> fracture(dist: grid, nx: 0, ny: floor(-3), nz: floor(2) / 5) |> move((2, 1, 0))
   # a fractional seed and kerf stay exactly as written
   part fractional = block |> fracture(dist: voronoi, count: 4, gap: 0.0075, seed: 2.5) |> move((3, 1, 0))
 }
