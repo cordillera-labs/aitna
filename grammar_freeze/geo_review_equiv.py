@@ -266,9 +266,10 @@ NO_SHAPE = "no top-level shape (a library module)"
 
 BLENDER = os.environ.get("BLENDER", "blender")
 # The longest time without a record before the bake stops an asset. The mechanism tier builds
-# the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255).
+# the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255). The animation
+# tier of `strike_craft` is longer than 900 s too.
 _ASSET_STALL = 900.0
-_ASSET_STALL_AT = {"mechanism": 7200.0}
+_ASSET_STALL_AT = {"animation": 7200.0, "mechanism": 7200.0}
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s reason
 
@@ -330,6 +331,16 @@ DIVERGENCE_REASONS = {
         "the filters AGREE, where `tangency` is two filters disagreeing about "
         "parts that only touch. The exit is an exact intersection-volume test, "
         "not a bigger probe budget.",
+    "twisted-panel":
+        "a panel of a `loft` with four corners that are not in one plane is two "
+        "triangles in a mesh, and the choice of the diagonal moves the surface. "
+        "A skin and its core share the panel. The reference keeps it as one "
+        "polygon, a boolean cuts the polygon of the skin only, and then the two "
+        "parts use different diagonals, so they cross. The port splits the panel "
+        "before each boolean, so both parts have the same triangles and only "
+        "touch, which is what the source denotes. Measured on `strike_craft` "
+        "(2026-12-30): the diagonals of a panel of `cores` are up to 0.01076 "
+        "apart, and the reference reads overlaps of 0.00923, 0.00333 and 0.00243.",
     "near-tie":
         "the two kernels place one deciding feature within a few parts in 1e9 "
         "of a threshold, and the rule is an ALL or an ANY quantifier over "
@@ -543,6 +554,12 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     # the port. RESEARCH carries the measurement.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'I-CARRY', ('gun__base',)):
         'f64-exactness',
+    ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'patch')):
+        'twisted-panel',
+    ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'tiles')):
+        'twisted-panel',
+    ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'tiles_new')):
+        'twisted-panel',
 }
 
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a
