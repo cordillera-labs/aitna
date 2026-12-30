@@ -1016,7 +1016,8 @@ def _reads_uv(marks, axis):
     other decal computes the footprint coordinate at each pixel (`_decal_pixel`): a face can
     have two triangles and many marks, and on a wall the coordinate is an angle, which does
     not run straight between two vertices."""
-    return len(marks) == 1 and axis is None and marks[0]["kind"] != "region"
+    return len(marks) == 1 and axis is None and marks[0]["kind"] != "region" \
+        and "cells" not in marks[0] and "sticker" not in marks[0]
 
 
 def _decal_mask_socket(nt, decal, uv_name):
@@ -1092,6 +1093,19 @@ _OUTLINE_PX = 512
 _OUTLINE_MARGIN = 1.1
 
 
+def _outline_distance(loops, x, y):
+    """`outline2.distance` over two arrays."""
+    best, odd = np.full(x.shape, np.inf), np.zeros(x.shape, bool)
+    for c in loops:
+        for (ax, ay), (bx, by) in zip(c, [*c[1:], c[0]]):
+            dx, dy, px, py = bx - ax, by - ay, x - ax, y - ay
+            if ay != by:
+                odd ^= ((ay > y) != (by > y)) & (px < py / dy * dx)
+            t = np.clip((px * dx + py * dy) / max(dx * dx + dy * dy, 1e-30), 0.0, 1.0)
+            best = np.minimum(best, (px - dx * t) ** 2 + (py - dy * t) ** 2)
+    return np.where(odd, 1.0, -1.0) * np.sqrt(best)
+
+
 def _outline_image(loops, hw, hh):
     """The signed distance to the outline of a region as a float image over its box and a
     margin: 0.5 on the outline, and 0 and 1 at the longer half extent from it. The distance is linear across a straight edge,
@@ -1103,15 +1117,7 @@ def _outline_image(loops, hw, hh):
     n = _OUTLINE_PX
     at = ((np.arange(n) + 0.5) / n * 2.0 - 1.0) * _OUTLINE_MARGIN
     x, y = np.meshgrid(at * hw, at * hh)
-    best, odd = np.full((n, n), np.inf), np.zeros((n, n), bool)
-    for c in loops:
-        for (ax, ay), (bx, by) in zip(c, [*c[1:], c[0]]):
-            dx, dy, px, py = bx - ax, by - ay, x - ax, y - ay
-            if ay != by:
-                odd ^= ((ay > y) != (by > y)) & (px < py / dy * dx)
-            t = np.clip((px * dx + py * dy) / max(dx * dx + dy * dy, 1e-30), 0.0, 1.0)
-            best = np.minimum(best, (px - dx * t) ** 2 + (py - dy * t) ** 2)
-    d = 0.5 + 0.5 * np.where(odd, 1.0, -1.0) * np.sqrt(best) / max(hw, hh)
+    d = 0.5 + 0.5 * _outline_distance(loops, x, y) / max(hw, hh)
     img = bpy.data.images.new("aitna_outline", n, n, float_buffer=True, is_data=True)
     rgba = np.ones((n, n, 4), dtype=np.float32)     # Blender divides the colour by the alpha
     rgba[:, :, :3] = d[:, :, None]
@@ -1121,6 +1127,159 @@ def _outline_image(loops, hw, hh):
     img.pack()
     _OUTLINE_IMG_CACHE[key] = img.name
     return img
+
+
+def _tube_plane(marks):
+    """The plane of a swept tube for the marks of one decal: `w` metres round the section, and
+    `s` metres along the rail. Returns `(from, lo, hi)`: where a closed rail starts, in the largest
+    gap between two marks, and the box of the marks in the plane."""
+    turn = marks[0]["cells"]["turn"][0]
+    mid = sorted((lambda s: s - turn * math.floor(s / turn) if turn > 0.0 else s)(
+        0.5 * (m["cells"]["box"][0] + m["cells"]["box"][1])) for m in marks)
+    gaps = [((mid[(i + 1) % len(mid)] + (turn if i + 1 == len(mid) else 0.0)) - s, -i, s)
+            for i, s in enumerate(mid)]
+    gap, _i, s = max(gaps)
+    start = s + 0.5 * gap if turn > 0.0 else 0.0
+    lo, hi = [math.inf] * 2, [-math.inf] * 2
+    for m in marks:
+        s0, s1, w0, w1 = m["cells"]["box"]
+        by = turn * math.floor((0.5 * (s0 + s1) - start) / turn) if turn > 0.0 else 0.0
+        for k, (a, b) in enumerate(((w0, w1), (s0 - by, s1 - by))):
+            pad = 0.1 * (b - a)
+            lo[k], hi[k] = min(lo[k], a - pad), max(hi[k], b + pad)
+    return start, lo, hi
+
+
+def _tube_faces(ob, marks):
+    """The polygons below the marks of a tube, and `(w, s)` for each corner of them."""
+    me, out = ob.data, {}
+    start, lo, hi = _tube_plane(marks)
+    ring, round_ = marks[0]["cells"]["turn"]
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    for m in marks:
+        c = m["cells"]
+        at = np.asarray(c["at"], dtype=float)
+        nw = len(c["w"])
+        # the nodes of the mesh: each vertex on one of them has its place
+        d = np.linalg.norm(co[:, None, :] - at[None, :, :], axis=2) if len(co) * len(at) < 4e7 \
+            else np.stack([np.linalg.norm(co - q, axis=1) for q in at], axis=1)
+        k = d.argmin(axis=1)
+        on = d[np.arange(len(co)), k] < 1e-4 * round_
+        for p in me.polygons:
+            vs = [me.loops[li].vertex_index for li in p.loop_indices]
+            if p.index in out or not all(on[v] for v in vs):
+                continue
+            cell = [(k[v] // nw, k[v] % nw) for v in vs]
+            if len({i for i, _ in cell}) == 1:
+                continue                                    # an end cap: all on one line of `s`
+            q, first = [], None
+            for i, j in cell:
+                s, w = c["s"][i], c["w"][j]
+                s = s - ring * math.floor((s - start) / ring) if ring > 0.0 else s
+                if first is None:
+                    mid = 0.5 * (lo[0] + hi[0])
+                    first = (w - round_ * round((w - mid) / round_), s)
+                w -= round_ * round((w - first[0]) / round_)
+                s -= ring * round((s - first[1]) / ring) if ring > 0.0 else 0.0
+                q.append((w, s))
+            out[p.index] = q
+    return out
+
+
+_SHEET_PX = 128                      # the texels across the smallest mark
+
+
+def _tube_sheet(marks):
+    """Two float images over the plane of a tube: the footprint coordinate `(x, y)` in metres with
+    the signed distance to the outline, and `(x, y)` in parts of the half extents. A shader has no
+    form for a geodesic, and each of these three fields is smooth, so an image holds them."""
+    start, lo, hi = _tube_plane(marks)
+    ring, round_ = marks[0]["cells"]["turn"]
+    # square texels: a GPU picks one mip level from the finer axis, and blurs the other
+    texel = min(2.0 * min(m["hw"], m["hh"]) for m in marks) / _SHEET_PX
+    span = (hi[0] - lo[0], hi[1] - lo[1])
+    texel = max(texel, max(span) / 4096.0)
+    nw_, ns_ = (max(8, math.ceil(v / texel)) for v in span)
+    gw, gs = np.meshgrid(lo[0] + span[0] * (np.arange(nw_) + 0.5) / nw_,
+                         lo[1] + span[1] * (np.arange(ns_) + 0.5) / ns_)
+    best = np.full((ns_, nw_), -np.inf)
+    out = np.zeros((2, ns_, nw_, 4), dtype=np.float32)
+    out[:, :, :, 3] = 1.0                                  # Blender divides the colour by it
+    for m in marks:
+        c = m["cells"]
+        s0, s1, w0, w1 = c["box"]
+        ms, mw = 0.5 * (s0 + s1), 0.5 * (w0 + w1)
+        s = gs - ring * np.round((gs - ms) / ring) if ring > 0.0 else gs
+        w = gw - round_ * np.round((gw - mw) / round_)
+        ls, lw = np.asarray(c["s"]), np.asarray(c["w"])
+        i = np.clip(np.searchsorted(ls, s, side="right") - 1, 0, len(ls) - 2)
+        j = np.clip(np.searchsorted(lw, w, side="right") - 1, 0, len(lw) - 2)
+        a = ((s - ls[i]) / (ls[i + 1] - ls[i]))[..., None]
+        b = ((w - lw[j]) / (lw[j + 1] - lw[j]))[..., None]
+        xy = np.asarray(c["xy"], dtype=float).reshape(len(ls), len(lw), 2)
+        q = (xy[i, j] * (1 - b) + xy[i, j + 1] * b) * (1 - a) \
+            + (xy[i + 1, j] * (1 - b) + xy[i + 1, j + 1] * b) * a
+        x0, y0, th = c["place"]
+        cs, sn = math.cos(th), math.sin(th)
+        px, py = q[..., 0] - x0, q[..., 1] - y0
+        x, y = px * cs + py * sn, py * cs - px * sn
+        hw, hh = float(m["hw"]), float(m["hh"])
+        if m["kind"] == "region":
+            d = _outline_distance(m["loops"], x, y)
+        elif m["kind"] == "disc":
+            d = hw - np.hypot(x, y)
+        else:
+            d = np.minimum(hw - np.abs(x), hh - np.abs(y))
+        far = np.maximum(0.0, np.maximum(np.maximum(ls[0] - s, s - ls[-1]),
+                                         np.maximum(lw[0] - w, w - lw[-1])))
+        d = np.where(far > 0.0, -far - max(hw, hh), d)
+        # where two marks overlap, the later one gives the coordinate
+        take = (d > 0.0) | (d > best)
+        best = np.where(take, d, best)
+        for k, v in ((0, (x, y, d)), (1, (x / hw, y / hh, d))):
+            for ch in range(3):
+                out[k, :, :, ch] = np.where(take, v[ch], out[k, :, :, ch])
+    imgs = []
+    for k in range(2):
+        img = bpy.data.images.new("aitna_sheet", nw_, ns_, float_buffer=True, is_data=True)
+        img.pixels.foreach_set(out[k].ravel())
+        img.update()
+        img.file_format = "OPEN_EXR"
+        img.pack()
+        imgs.append(img)
+    return imgs
+
+
+def _bake_tube_uv(ob, faces, marks, uv_name):
+    """The UV layer of the images of [`_tube_sheet`]."""
+    me = ob.data
+    data = (me.uv_layers.get(uv_name) or me.uv_layers.new(name=uv_name)).data
+    _start, lo, hi = _tube_plane(marks)
+    for i, q in faces.items():
+        for li, (w, s) in zip(me.polygons[i].loop_indices, q):
+            data[li].uv = ((w - lo[0]) / (hi[0] - lo[0]), (s - lo[1]) / (hi[1] - lo[1]))
+
+
+def _tube_pixel(nt, marks, uv_name):
+    """`_decal_pixel` for a tube: the three sockets come from the images of `_tube_sheet`."""
+    uv = nt.nodes.new("ShaderNodeUVMap")
+    uv.uv_map = uv_name
+    socks = []
+    for img in _tube_sheet(marks):
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image, tex.interpolation, tex.extension = img, "Linear", "EXTEND"
+        nt.links.new(uv.outputs["UV"], tex.inputs["Vector"])
+        socks.append(tex.outputs["Color"])
+    z = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(socks[0], z.inputs[0])
+    mr = nt.nodes.new("ShaderNodeMapRange")
+    mr.clamp = True
+    f = max(0.01 * min(min(m["hw"], m["hh"]) for m in marks), 1.0e-4)
+    mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = -f, f
+    nt.links.new(z.outputs["Z"], mr.inputs["Value"])
+    return mr.outputs[0], socks[0], socks[1]
 
 
 def _decal_pixel(nt, marks, axis):
@@ -1280,7 +1439,8 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
         mask = _decal_mask_socket(nt, rep, uv_name)
         uv, picture = uv_name, (uv_name, fp)
     else:
-        mask, uv, parts = _decal_pixel(nt, marks, axis)
+        mask, uv, parts = _tube_pixel(nt, marks, uv_name) if "cells" in rep \
+            else _decal_pixel(nt, marks, axis)
         picture = (parts, {"hw": 1.0, "hh": 1.0})
     _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv, fp)
     bc = getattr(decal_mdef, "base_colour", None)
@@ -1858,6 +2018,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
                     if kind == "side"
                     else _select_polys(ob, f.target[2], bdir, (geos or {}).get(ob.name)))
+            tube = decal and "cells" in (decal.get("marks") or [{}])[0]
+            if tube:
+                faces = _tube_faces(ob, decal["marks"])
+                idxs = sorted(faces)
             if not idxs:
                 continue
             # a flush DECAL (§3.9): bake the mark's footprint UV, then repaint each host
@@ -1873,6 +2037,8 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                 uv_name = f"aitna_decal_{decal_seq[0]}"; decal_seq[0] += 1
                 if _reads_uv(marks, axis):
                     _bake_mark_uv(ob, idxs, marks[0], uv_name)
+                if tube:
+                    _bake_tube_uv(ob, faces, marks, uv_name)
                 by_base = {}
                 for i in idxs:
                     by_base.setdefault(ob.data.polygons[i].material_index, []).append(i)
