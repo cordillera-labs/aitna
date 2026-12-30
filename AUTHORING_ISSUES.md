@@ -7034,7 +7034,7 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 
 **Proposed fix.** Paint each part of the list, as `finish all` does for the shape. If that is not wanted, `E-SORT` with "write one `finish` for each part".
 
-## AF-398 — five wrong values that `check` accepts, and one that only the Python checker refuses
+## AF-398 — six wrong values that `check` accepts, and one that only the Python checker refuses
 
 **Kind:** checks that are not made, and a difference between the checkers · found with the lists of mistakes of `controls/` (2026-12-30)
 
@@ -7045,6 +7045,7 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 | `param n: count = 2.5`, used by a `linear` | `E-CONSTR` | **OK** | writes 2 copies |
 | `param lit: bool = 2` | `E-CONSTR` | **OK** | writes the file |
 | `finish p.nothing with: red`, where the unit `p` has no such part | OK | OK | the finish is lost, with no message |
+| `finish p.cover with: red`, where `p` is `quad(0.1) \|> double_sided(front: cover, back: inside) \|> thicken(0.002)` | OK | OK | the finish is lost: only `p.front` and `p.back` exist |
 | `let wide: distance = n`, where `n` is a `count` | OK | OK | reads 4 as 4 m |
 | `fn half(x: distance): Solid = x / 2`, not called | OK | OK | nothing; a call gives `E-SORT` at the caller |
 | `part p = cube(sqrt(-1))` | OK | OK | stops: "math domain error" |
@@ -7188,3 +7189,64 @@ correct since AF-395. Operational semantics §9.3 says that a slider value reach
 
 **Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
 arguments of the instance.
+
+## AF-417 — a bare `name = cube(1)` in a shape gets only a parse error from the Rust checker
+
+**Kind:** a message with no repair · Rust · found with the page of the errors of names (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part b = cube(1)
+  body_two = cube(0.1)
+}
+```
+
+| checker | message |
+|---|---|
+| Python | `3:3 E-BIND bare assignment 'body_two = …' — use let/fn/part` |
+| Rust | `REJECT (3:3) — parse error: expected one of a keyword, an operator or delimiter` |
+
+It is the usual mistake of an author from OpenSCAD or Python. **Proposed fix.** The Rust parser gives `E-BIND` with the same repair.
+
+## AF-418 — `slide p to: route` gives no `I-TRAVEL` when `route` is a name
+
+**Kind:** a name changes the result · both checkers · found with the page of the errors of motion (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part base = cube(0.02)
+  let route: Path = catmull([(0, 0, 0), (0.1, 0.05, 0), (0.2, 0, 0)])
+  part rail = sweep(disc(0.001)) along route
+  joint go = slide base to: route -> s: ratio in 0..1 rest: 0
+}
+```
+
+Both checkers say OK. With `to: (catmull([(0, 0, 0), (0.1, 0.05, 0), (0.2, 0, 0)]))` in place of the name, both give `I-TRAVEL`. A slide on a curve moves
+straight, so the author sees a wrong motion and no reason. **Proposed fix.** The rule reads through a `let`, as the naming law says.
+
+## AF-420 — two parts with one name pass both checkers
+
+**Kind:** a check that is not made · both checkers · found with the page of the first shape (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part body = cube(1)
+  part body = sphere(0.1) |> move((3, 0, 0))
+}
+```
+
+Both checkers say OK. The GLB has two nodes with the name `body`. A `finish body`, a `joint … body` or an `attach` then has two parts to choose
+from, and a script of an engine does too. **Proposed fix.** `E-NAME` at the second `part`, with the line of the first one.
+
+## AF-421 — `double_sided` takes a solid
+
+**Kind:** a check that is not made · both checkers · found with the page of the two sides (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `part p = cube(0.1) |> double_sided` checks with no message, and the export writes a plain cube. A solid has no front and no
+back, so the word does nothing. **Proposed fix.** `E-SORT`: a `Surface` is needed; for one side of a solid, `planar(normal: …) on p`.

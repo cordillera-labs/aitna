@@ -209,6 +209,10 @@ A diff in any of these is a semantic change to a published contract and gets
 reviewed as one — regenerate deliberately (`REGOLD=1`,
 `--update`), never to make a red test go green.
 
+**A new diagnostic code brings its line in the docs.** An author, or an agent, searches for the code that the checker
+printed. The same change adds the code to a page of `docs/language/errors/`: a wrong line, the reason and the repair.
+`python3 tools/docs/check.py` runs that line, and it is red while a code has no page.
+
 **The spec is normative.** `spec/` holds the grammar, the operational semantics,
 and the IR contract. Behaviour changes land in the spec and the conformance
 suites together, not in the implementation alone.
