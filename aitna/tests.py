@@ -86,6 +86,7 @@ SUITES = (
     ("aitna.test_import_guard", "import choke-point guard", []),
     ("aitna.test_signatures", "arguments of the built-in heads", None),
     ("aitna.test_picks", "named choices", None),
+    ("aitna.test_fn_defaults", "defaults of a fn", None),
     ("aitna.bpy.test_arrange", "region arrangement (§3.9)", None),
     ("aitna.test_fmath", "fmath (byte-exact transcendentals)", []),
     ("aitna.test_rigmath", "rigmath (pure pose core)", None),

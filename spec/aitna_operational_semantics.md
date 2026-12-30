@@ -1799,7 +1799,7 @@ The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark
 | Form | Legal RHS sort | Emitted | In Γ as | Extra rule |
 |---|---|---|---|---|
 | `let x [: T] = e` | any | no | `let` | RHS sort must match `: T` if given |
-| `fn f(a:T,…): R = e` | — | no | `fn` | every param annotated; body : `R`. `e` is an expr OR a block `{ (let\|fn)* result e' }` — locals then `result <expr>`; shape-level stmts (`part`/`emit`/`anchor`/`surface`/`joint`/`attach`) are rejected inside (a fn denotes a value, not a node — emit stays shape-scoped). `result` is reserved only inside a block body. Closures share the same block grammar. |
+| `fn f(a:T,…): R = e` | — | no | `fn` | every param annotated, and `a: T = d` gives a default (§4.3); body : `R`. `e` is an expr OR a block `{ (let\|fn)* result e' }` — locals then `result <expr>`; shape-level stmts (`part`/`emit`/`anchor`/`surface`/`joint`/`attach`) are rejected inside (a fn denotes a value, not a node — emit stays shape-scoped). `result` is reserved only inside a block body. Closures share the same block grammar. |
 | `part x = e` | any geometry sort or `Group` | **yes** | `part` | identity node |
 | `param x: K in D = v` | — | no | `param` | `K` a param kind; `D` a domain; `v ∈ D` |
 | `param x: S in <o₁, …> = oₖ` | — | no | `param` | a pick: `S ∈ {Material, Vec3, Solid, Shape}`, each `oᵢ : S` (§4.2) |
@@ -1890,6 +1890,29 @@ one pass on the AST before the checker and the evaluator (`aitna/picks.py`, `pic
   shape, and not of the chosen option.
 
 ---
+
+### 4.3 The default value of a `fn` param
+
+    fn walnut(trunk: Frame = along_x, r: ratio = 0.5): Material = …
+
+**Meaning.** A call `f(…)` that leaves out the params `p, q, …` is the body of `f` with `p := d_p`,
+`q := d_q`, …, where `d_p` is the default of `p`. A default is an expression in the scope of the body of
+`f`: it reads each param of `f`, in any order, and each name around `f`. It does not read a name of the
+caller. A `param` of a shape has the same rule. There is no value of a new sort, and the IR does not change.
+
+- **A bare name.** The name of a `fn` where a value is wanted is the call with no arguments, if each param
+  has a default. A `fn` with no params is one of these. If a param has none, the name is `E-ARG`, and the
+  message shows the call. A `fn` is not a value, so a bare name is the function itself in one place only:
+  at the right side of a pipe, `x |> f` is `f(x)`.
+- **An import.** `m.f` and `m.f(…)` have the same rules, and a default reads the names of `m`.
+- **A missing argument.** A call that leaves out a param with no default is `E-ARG`, and it names the param.
+- **Where a fault is reported.** At the `fn`, also when no call uses the default: an unknown name
+  (`E-NAME`), a value that has no meaning for the sort of the param (`E-SORT`: a `Solid` for a
+  `distance`), and defaults that read each other in a circle (`E-CONSTR`).
+
+The implementation is one pass on the AST after the picks and before the checker and the evaluator
+(`aitna/fn_defaults.py`, `fn_defaults.rs`). It writes a variant of the `fn` beside the `fn`:
+`f‹0›(a) = { let b = d_b  result … }` for a call that gives param 0 only.
 
 ## 5. DOF accounting (`attach`, `hinge`, `slide`, surface mate)
 

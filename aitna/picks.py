@@ -765,14 +765,15 @@ def prepare(nodes, base_dir=None, shape: Optional[str] = None, values: Optional[
     """`(program, numbers)`: the program that a build of `shape` with `values` reads, and the
     values that are not picks. A program with no pick comes back as it is."""
     numbers, chosen = split_values(nodes, shape, values)
-    order = _graph(nodes, base_dir, {})
+    cache = {}
+    order = _graph(nodes, base_dir, cache)
     if order is None:
-        return nodes, numbers
+        return fn_defaults.expand(nodes, base_dir, cache), numbers
     root = order[0]
     stmts = _stmts(root, shape, {**root.defaults(shape), **chosen})
     root.finish()
     _finish(order)
-    return root.assemble(stmts), numbers
+    return fn_defaults.expand(root.assemble(stmts), base_dir, cache), numbers
 
 
 def other_options(nodes, shape: str, values: Optional[dict] = None) -> List[Tuple[str, str]]:
@@ -807,8 +808,9 @@ class Plan:
         self.file, self.nodes, self.runs, self.values = file, nodes, runs, values
 
 
-def plan(nodes, base_dir=None) -> Optional[Plan]:
-    order = _graph(nodes, base_dir, {})
+def plan(nodes, base_dir=None, cache=None) -> Optional[Plan]:
+    cache = {} if cache is None else cache
+    order = _graph(nodes, base_dir, cache)
     if order is None:
         return None
     f = order[0]
@@ -828,4 +830,13 @@ def plan(nodes, base_dir=None) -> Optional[Plan]:
                 f.assemble([sd if isinstance(n, A.ShapeDef) and n.name == shape else n for n in base]),
                 value)
             for shape, name, opt, sd, value in raw]
-    return Plan(f, f.assemble(base), runs, values)
+    keys = list(values)
+    said = [(k[0], values[k]) for k in keys] + [(r.shape, r.value) for r in runs]
+    roots, said = fn_defaults.expand_all([f.assemble(base)] + [r.nodes for r in runs], said, base_dir,
+                                         cache)
+    for r, nodes, (_s, e) in zip(runs, roots[1:], said[len(keys):]):
+        r.nodes, r.value = nodes, e
+    return Plan(f, roots[0], runs, dict(zip(keys, (e for _s, e in said))))
+
+
+from . import fn_defaults                                   # noqa: E402  (it reads this module)

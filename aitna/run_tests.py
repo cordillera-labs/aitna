@@ -3225,6 +3225,12 @@ thing = shape {
   part p = turned(45)
 }
 """)
+LINT["degrees for the default of a fn"] = ("W-RANGE", """
+thing = shape {
+  fn turned(a: angle = 45): Solid = cube(1) |> rotz(a)
+  part p = turned
+}
+""")
 LINT["degrees in over"] = ("W-RANGE", """
 thing = shape {
   param spin: angle = 0
