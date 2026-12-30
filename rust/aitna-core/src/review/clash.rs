@@ -1358,6 +1358,36 @@ mod tests {
         assert_eq!(reasons(&run(&src, Tier::Animation, true)), []);
     }
 
+    /// The rows come in steps. Each step holds the rows of the one before, and names the rules
+    /// that are left; the complete review is the same with and without them.
+    #[test]
+    fn the_first_rows_come_before_the_slow_rules() {
+        let src = swing("pi").replace("  animate", "  part stray = cube(0.1) |> move((9, 9, 9))\n  animate");
+        let none = crate::modules::Resolver::default();
+        let shapes = crate::review::Shapes::default();
+        let target = crate::review::options::Target {
+            src: &src, path: "t.aitna", shape: None, values: "", base_dir: None, resolver: &none,
+            tier: Tier::Animation, opts: Default::default(), shapes: &shapes,
+        };
+        let steps = std::cell::RefCell::new(Vec::new());
+        let (_, whole) = target.build(Some(&|shape, r| {
+            assert_eq!(shape, "t");
+            steps.borrow_mut().push(r);
+        })).unwrap();
+        let steps = steps.into_inner();
+        let left = |r: &Review| r.not_run.iter().map(|n| n.code.clone()).collect::<Vec<_>>();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(left(&steps[0]), ["I-HIDDEN", "I-LOOSE", "I-SEAM", "W-OVERLAP", "W-CLASH"]);
+        assert_eq!(left(&steps[1]), ["W-CLASH"]);
+        assert!(steps.iter().flat_map(|r| &r.not_run).all(|n| n.reason == Reason::Unfinished));
+        assert!(steps[0].advisories.iter().any(|a| a.code == "W-FLOAT"));
+        for pair in [&steps[0], &steps[1], &whole].windows(2) {
+            assert!(pair[0].advisories.iter().all(|a| pair[1].advisories.contains(a)));
+        }
+        assert_eq!(pairs(&whole), [("arm", "post")]);
+        assert_eq!(target.build(None).unwrap().1.advisories, whole.advisories);
+    }
+
     /// Below the `mechanism` tier the review names each range that it does not sweep.
     #[test]
     fn a_range_that_the_tier_does_not_sweep_is_announced() {

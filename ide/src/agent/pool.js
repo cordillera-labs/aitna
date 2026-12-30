@@ -9,7 +9,7 @@
  * person edits or that the live design builds. A call that runs already goes to its end: a wasm call
  * has no pause. The wait has a limit, so the agents go on when a person types for a long time.
  *
- * This module is PURE: `create(onCrash)` makes a client `{ call(msg, deadline), stop() }` (`sheet/engine.js`), and
+ * This module is PURE: `create(onCrash)` makes a client `{ call(msg, deadline, onRows), stop() }` (`sheet/engine.js`), and
  * the unit tests give one without a worker.
  */
 const YIELD_MS = 4000;
@@ -88,7 +88,7 @@ export function createPool({ size, create, busy = () => false, idleMs = IDLE_MS,
     else signal?.addEventListener("abort", stop, { once: true });
     return {
       stop,
-      async call(msg, deadline) {
+      async call(msg, deadline, onRows) {
         if (!first) {
           const limit = performance.now() + yieldMs;
           while (!over && busy() && performance.now() < limit) await new Promise((go) => setTimeout(go, STEP_MS));
@@ -98,7 +98,7 @@ export function createPool({ size, create, busy = () => false, idleMs = IDLE_MS,
         runs = true;
         const message = "gen" in msg ? { ...msg, gen: before + msg.gen } : msg;
         slot.gen = Math.max(slot.gen, message.gen || 0);
-        const reply = await slot.client.call(message, deadline);
+        const reply = await slot.client.call(message, deadline, onRows);
         runs = false;
         if (reply.dead) slot.dead = true;    // a trap leaves the module of the worker broken
         return over ? ENDED : reply;
