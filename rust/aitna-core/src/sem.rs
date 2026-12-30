@@ -130,7 +130,8 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signatures::{builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+use crate::signature_table::ANGLE_ARGS;
+use crate::signatures::{angle_in_degrees, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
     UserCall, LONE_LIST, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
@@ -600,8 +601,8 @@ struct Sem {
     /// (values). The E-SHADOW-HEAD value rules read them (`fn_valued`,
     /// `fn_params`) — the port of `checker.py::_top_fns` / `_block_fns` /
     /// `_block_lets`.
-    top_fns: HashMap<String, Vec<String>>,
-    block_fns: Vec<HashMap<String, Vec<String>>>,
+    top_fns: HashMap<String, Vec<(String, Option<String>)>>,
+    block_fns: Vec<HashMap<String, Vec<(String, Option<String>)>>>,
     block_lets: Vec<HashMap<String, Expr>>,
     /// The source spans of the easing-word `Name`s at an Ease position of the
     /// `ease:` value being checked (`anim::ease_position_words`): `infer` types
@@ -895,7 +896,7 @@ impl Sem {
                 }
                 StmtKind::Fn { name, params, .. } => {
                     self.top_fns
-                        .insert(name.clone(), params.iter().map(|(p, _)| p.clone()).collect());
+                        .insert(name.clone(), params.clone());
                 }
                 _ => {}
             }
@@ -3628,7 +3629,7 @@ impl Sem {
         // 2. the timebase / over-domain / redundant-over sub-checks (run for EVERY
         //    channel, before the joint/param early returns — checker.py 2250-2252).
         self.check_timebase(st_name, st_period, st_rate, st_ease);
-        self.check_over_domain(st_name, st_domain);
+        self.check_over_domain(st_name, st_domain, body);
         self.redundant_over(st_name, st_domain, body);
         // 3. a native joint DOF is a kinematic channel — animatable by default.
         if joint_chan.contains(st_name) {
@@ -3810,8 +3811,15 @@ impl Sem {
     /// `_check_over_domain` (checker.py 2202) — `animate … over <dom>` needs a
     /// RANGE (§3.6). A non-range operand (a vector, a bare scalar) is a loud
     /// E-SORT — without it a 2-vector slips into the manifest as a bogus sub-range.
-    fn check_over_domain(&mut self, st_name: &str, domain: Option<&Expr>) {
+    fn check_over_domain(&mut self, st_name: &str, domain: Option<&Expr>, body: &[Stmt]) {
         let Some(dom) = domain else { return };
+        if let (ExprKind::Range(lo, hi), Some("angle")) =
+            (&dom.kind, self.channel_kind(st_name, body).as_deref())
+        {
+            for e in [lo, hi] {
+                self.lint_plain_angle(&format!("`over` of the angle `{st_name}`"), e);
+            }
+        }
         let dt = self.infer(dom);
         if dt.sort == RANGE || dt.sort == ANY || dt.sort == crate::types::EMPTY {
             return;
@@ -4251,14 +4259,14 @@ impl Sem {
     /// The parameter names of the `fn` a call `name(…)` resolves to: a block-local
     /// fn first, then the current shape body, then file scope
     /// (`checker.py::_fn_stmt`).
-    fn fn_params(&self, name: &str) -> Option<Vec<String>> {
+    fn fn_params(&self, name: &str) -> Option<Vec<(String, Option<String>)>> {
         if let Some(ps) = self.block_fns.iter().rev().find_map(|f| f.get(name)) {
             return Some(ps.clone());
         }
         let in_body = self.shape_body.as_ref().and_then(|b| {
             b.iter().find_map(|st| match &st.kind {
                 StmtKind::Fn { name: n, params, .. } if n == name => {
-                    Some(params.iter().map(|(p, _)| p.clone()).collect())
+                    Some(params.clone())
                 }
                 _ => None,
             })
@@ -4272,7 +4280,7 @@ impl Sem {
     /// slot. Port of `checker.py::_fn_arg_shadow`.
     fn fn_arg_shadow(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)], span: Span) {
         let Some(params) = self.fn_params(h) else { return };
-        for (i, pn) in params.iter().enumerate() {
+        for (i, (pn, _)) in params.iter().enumerate() {
             if !OPERATOR_HEADS.contains(&pn.as_str()) {
                 continue;
             }
@@ -4885,7 +4893,7 @@ impl Sem {
                 // (`fn mk(): Solid = …` then `let s: Path = mk` → E-SORT).
                 self.bind(name, "fn", ann_type(ret.as_deref()));
                 if let Some(frame) = self.block_fns.last_mut() {
-                    frame.insert(name.clone(), params.iter().map(|(p, _)| p.clone()).collect());
+                    frame.insert(name.clone(), params.clone());
                 }
                 self.check_fn(name, params, body);
             }
@@ -5844,10 +5852,11 @@ impl Sem {
                 "W-RANGE",
                 format!(
                     "param '{name}': angle {label} {v} exceeds ±tau — beyond one full turn is \
-                     redundant (rotation is periodic); did you mean radians? If this is a \
+                     redundant (rotation is periodic). An angle is in radians{}. If this is a \
                      deliberate multi-turn accumulator (a spiral param), don't declare it \
                      `kind: angle` — carry it as a plain `distance`/unitless value and scale \
-                     by `tau` at the use site (§6)"
+                     by `tau` at the use site (§6)",
+                    degrees_repair(v)
                 ),
             ),
             "ratio" if !(-1e-9..=1.0 + 1e-9).contains(&v) => self.err(
@@ -8391,7 +8400,10 @@ impl Sem {
         let words: Vec<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
         let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
         if !shadowed {
-            if let Some(msg) = signature_error(h, pos.len(), named, &words).or_else(|| word_error(h, named)) {
+            if let Some(msg) = signature_error(h, pos.len(), named, &words)
+                .or_else(|| word_error(h, named))
+                .or_else(|| needs_error(h, pos.len(), named, &words))
+            {
                 self.err_at(head.span, "E-ARG", msg);
                 // one refusal; a bare word can be an enum (`pattern(noise)`)
                 for p in pos.iter().filter(|p| !matches!(p.kind, ExprKind::Name(_))) {
@@ -8399,6 +8411,8 @@ impl Sem {
                 }
                 return Type::new(ANY);
             }
+            self.lint_plain_angles(h, pos, named);
+            self.check_prim_arg_sorts(h, pos, named);
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
         // the port resolves per copy in the STAMPED shape, so an inline selector
@@ -8523,7 +8537,8 @@ impl Sem {
                 format!(
                     "bare `{h}` has no bounded [0,1] domain to normalize `spread:` against — \
                      that's the charted form's ratio-fill (`{h} … on <surface> spread:(…)`); \
-                     in free space use `gap:` (metric pitch) or `offset:` (fixed step) instead"
+                     in free space write `{}`, the step between the copies",
+                    if h == "grid" { "gap:" } else { "offset:" }
                 ),
             );
         }
@@ -8794,14 +8809,20 @@ impl Sem {
             // fn: a genuine call — recurse args, return the binding's type.
             if form == "fn" {
                 self.fn_arg_shadow(h, pos, named, head.span);
-                if let Some(params) = self.fn_params(h) {
-                    let params: Vec<&str> = params.iter().map(String::as_str).collect();
+                if let Some(sig) = self.fn_params(h) {
+                    let params: Vec<&str> = sig.iter().map(|(p, _)| p.as_str()).collect();
                     let call = UserCall {
                         kind: "fn", name: h, params: &params, npos: pos.len(), named: &given,
                         words: &words, by_name: &[],
                     };
                     if let Some(msg) = fn_args_error(&call) {
                         self.err_at(head.span, "E-ARG", msg);
+                    }
+                    for (i, (p, ann)) in sig.iter().enumerate() {
+                        let arg = named_get(named, p).or_else(|| pos.get(i));
+                        if let (Some(e), true) = (arg, ann_type(ann.as_deref()).sort == crate::types::ANGLE) {
+                            self.lint_plain_angle(&format!("`{p}` of `{h}`"), e);
+                        }
                     }
                 }
             }
@@ -8988,7 +9009,6 @@ impl Sem {
             "mix" => self.infer_mix(pos, named),
             // ---- solid primitives ----
             "cube" | "box" | "cyl" | "cone" | "prism" => {
-                self.check_prim_arg_sorts(h, pos, named);
                 for p in pos {
                     self.infer(p);
                 }
@@ -9002,7 +9022,6 @@ impl Sem {
                     self.err("E-UNBUILT", msg);
                 }
                 if h == "sphere" {
-                    self.check_prim_arg_sorts(h, pos, named);
                     self.infer_named_and_clauses(named, &[], skip_named);
                 }
                 for p in pos {
@@ -9210,7 +9229,13 @@ impl Sem {
                 // angle arg — not gated.
                 if matches!(h, "rotx" | "roty" | "rotz" | "rotate") && pos.len() > 1 {
                     let angle_t = self.parg(pos, 1);
-                    if matches!(angle_t.sort.as_str(), s if s == DISTANCE || s == LENGTH || s == RATIO)
+                    if !is_numeric(&angle_t.sort) && angle_t.sort != ANY && angle_t.sort != crate::types::EMPTY {
+                        self.err_at(
+                            pos[1].span,
+                            "E-SORT",
+                            format!("'{h}' angle must be a number, got {}.", angle_t.sort),
+                        );
+                    } else if matches!(angle_t.sort.as_str(), s if s == DISTANCE || s == LENGTH || s == RATIO)
                     {
                         self.err_at(
                             pos[1].span,
@@ -9429,6 +9454,11 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
+                if subj.sort == SURFACE && !subj.has(PLANAR) {
+                    self.err("E-CAP", "revolve needs a Path or a flat Surface; this surface is not flat".into());
+                } else if ![PATH, SURFACE, ANY, crate::types::EMPTY].contains(&subj.sort.as_str()) {
+                    self.err("E-SORT", format!("revolve needs a Path or a flat Surface as its profile, got {}", subj.sort));
+                }
                 if subj.sort == PATH {
                     if subj.has(CLOSED) {
                         t(SURFACE, &[EDGES])
@@ -9526,6 +9556,9 @@ impl Sem {
                     }
                 } else {
                     self.err("E-SORT", "sweep needs `along <path>`".into());
+                }
+                if ![PATH, SURFACE, ANY, crate::types::EMPTY].contains(&pt.sort.as_str()) {
+                    self.err("E-SORT", format!("sweep needs a Path or a Surface as its profile, got {}", pt.sort));
                 }
                 if pt.sort == PATH {
                     t(SURFACE, &[ONESIDED, EDGES, SPINE])
@@ -10058,6 +10091,48 @@ impl Sem {
             _ => return,
         };
         self.err("E-SORT", transform_subject_error(h, &noun));
+    }
+
+    /// `_plain_number`: the value of a constant with no unit in it: a number, or arithmetic of
+    /// numbers, also behind the name of a `let`. `None` for each other expression (`pi`,
+    /// `30°`, a parameter).
+    fn plain_number(&self, e: &Expr, depth: u32) -> Option<f64> {
+        if depth > 32 {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::Num(s) => const_num(s),
+            ExprKind::Name(id) => self.plain_number(&self.resolve_let_expr(id)?, depth + 1),
+            ExprKind::Unary(op, x) if op == "neg" || op == "-" => {
+                self.plain_number(x, depth + 1).map(|v| -v)
+            }
+            ExprKind::Bin(op, l, r) => {
+                let (a, b) = (self.plain_number(l, depth + 1)?, self.plain_number(r, depth + 1)?);
+                match op.as_str() {
+                    "+" => Some(a + b),
+                    "-" => Some(a - b),
+                    "*" => Some(a * b),
+                    "/" if b != 0.0 => Some(a / b),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn lint_plain_angle(&mut self, what: &str, e: &Expr) {
+        if let Some(msg) = self.plain_number(e, 0).and_then(|v| angle_in_degrees(what, v)) {
+            self.err_at(e.span, "W-RANGE", msg);
+        }
+    }
+
+    /// `_lint_plain_angles`: W-RANGE for an angle of a built-in head that looks like degrees.
+    fn lint_plain_angles(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)]) {
+        for (_, i, name) in ANGLE_ARGS.iter().filter(|a| a.0 == h) {
+            if let Some(e) = named_get(named, name).or_else(|| pos.get(*i)) {
+                self.lint_plain_angle(&format!("`{h}`"), e);
+            }
+        }
     }
 
     /// `_check_prim_arg_sorts` (1879): a primitive arg must carry the sort its slot
@@ -13632,6 +13707,15 @@ fn prim_arg_spec(h: &str) -> Option<&'static [(&'static str, &'static str)]> {
         "cyl" => Some(&[("radius", "num"), ("height", "num")]),
         "cone" => Some(&[("radius_base", "num"), ("height", "num"), ("radius_top", "num")]),
         "prism" => Some(&[("sides", "num"), ("radius", "num"), ("height", "num")]),
+        "disc" | "circle" => Some(&[("radius", "num")]),
+        "square" => Some(&[("size", "num")]),
+        "quad" | "rect" => Some(&[("width", "num"), ("height", "num")]),
+        "ngon" => Some(&[("sides", "num"), ("radius", "num")]),
+        "annulus" => Some(&[("inner", "num"), ("outer", "num")]),
+        "sector" | "arc" => Some(&[("radius", "num"), ("a0", "num"), ("a1", "num")]),
+        "extrude" => Some(&[("height", "num")]),
+        "revolve" => Some(&[("angle", "num")]),
+        "thicken" | "shell" => Some(&[("thickness", "num")]),
         _ => None,
     }
 }
@@ -16132,6 +16216,42 @@ mod tests {
     #[test]
     fn boolean_mixes_surface_and_solid() {
         assert_eq!(codes("d = disc(1) ∪ cube(1)"), vec!["E-SORT"]);
+    }
+
+    #[test]
+    fn a_plain_angle_beyond_one_turn_is_w_range() {
+        for e in [
+            "cube(1) |> rotz(30)",
+            "cube(1) |> rotate(-90, (0, 0, 1))",
+            "segment((1, 0, 0), (1, 0, 1)) |> revolve(360)",
+            "sector(1, a0: 0, a1: 90) |> extrude(0.1)",
+            "cube(1 + cos(60))",
+            "cube(1) |> rotz(360 / 8)",
+        ] {
+            assert!(codes(&format!("d = {e}")).contains(&"W-RANGE"), "{e}");
+        }
+        for e in ["rotz(6.28)", "rotz(-4)", "rotz(2 * tau)", "rotz(400°)", "rotz(3◌)"] {
+            assert!(!codes(&format!("d = cube(1) |> {e}")).contains(&"W-RANGE"), "{e}");
+        }
+        let shape = |body: &str| codes(&format!("s = shape {{\n{body}\n}}"));
+        let call = "fn t(a: angle): Solid = cube(1) |> rotz(a)\npart p = t(45)";
+        assert!(shape(call).contains(&"W-RANGE"));
+        let over = "param spin: angle = 0\npart p = cube(1) |> rotz(spin)\n\
+                    animate spin over 0..360 loop period: 2";
+        assert!(shape(over).contains(&"W-RANGE"));
+        assert!(shape("let a = 45\npart p = cube(1) |> rotz(a)").contains(&"W-RANGE"));
+    }
+
+    #[test]
+    fn a_profile_and_a_size_have_their_sorts() {
+        assert_eq!(codes("d = cube(0.1) |> revolve(tau)"), vec!["E-SORT"]);
+        assert_eq!(codes("d = quad(1, 1) |> extrude((0, 0, 1))"), vec!["E-SORT"]);
+        assert_eq!(codes("d = cube(1) |> shell((0, 0, 1))"), vec!["E-SORT"]);
+        assert_eq!(codes("d = cube(1) |> rotz((0, 0, 1))"), vec!["E-SORT"]);
+        let solid = "d = sweep(cube(1)) along segment((0, 0, 0), (0, 0, 1))";
+        assert_eq!(codes(solid), vec!["E-SORT"]);
+        let twice = "d = segment((1, 0, 0), (1, 0, 1)) |> revolve(tau) |> revolve(tau)";
+        assert_eq!(codes(twice), vec!["E-CAP"]);
     }
 
     #[test]

@@ -30,7 +30,7 @@ use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
-use crate::signatures::{call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
+use crate::signatures::{needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
     word_error, WITH_STRUT,
 };
 use crate::vocab;
@@ -6521,7 +6521,10 @@ pub(crate) fn piped_call(l: &Expr, r: &Expr) -> Option<Expr> {
 pub(crate) fn check_signature(call: &Expr, piped: usize) -> Result<(), String> {
     let Some((head, pos, named, words)) = call_parts(call) else { return Ok(()) };
     let ExprKind::Name(head) = &head.kind else { return Ok(()) };
-    if let Some(msg) = signature_error(head, pos.len() + piped, named, &words).or_else(|| word_error(head, named)) {
+    if let Some(msg) = signature_error(head, pos.len() + piped, named, &words)
+        .or_else(|| word_error(head, named))
+        .or_else(|| needs_error(head, pos.len() + piped, named, &words))
+    {
         return Err(format!("E-ARG: {msg}"));
     }
     refuse_list_beside(head, pos)
