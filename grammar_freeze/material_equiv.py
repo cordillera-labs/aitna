@@ -929,6 +929,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
     if REPO not in sys.path:
         sys.path.insert(0, REPO)
     import bpy                                     # noqa: F401
+    from aitna import picks
     from aitna.parser_postfreeze import parse
     from aitna.bpy import render as Rnd
     from aitna.bpy import evaluator as E
@@ -946,7 +947,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
             Rnd._FINISH_MAT_CACHE.clear()
             Rnd._DECAL_MAT_CACHE.clear()
             src = open(os.path.join(REPO, rel)).read()
-            nodes = parse(src)
+            nodes = picks.program(parse(src), os.path.dirname(os.path.join(REPO, rel)))
             Rnd.PROGRAM = nodes
             Rnd.BASE_DIR = os.path.dirname(os.path.join(REPO, rel))
             Rnd.MAIN_SHAPE = os.path.basename(rel)[:-len(".aitna")]

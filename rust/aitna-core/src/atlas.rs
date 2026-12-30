@@ -79,6 +79,28 @@ pub struct Tri {
     /// The corners' image coordinate (column, row from the top, as a fraction)
     /// for an image leaf: the projection of the finish's mode.
     pub uv: [[f64; 2]; 3],
+    /// The corners' coordinate in the raster of the decals of the material, `v` down. A
+    /// material with no decal does not read it.
+    pub decal: [[f64; 2]; 3],
+}
+
+impl Tri {
+    /// The raster coordinate of the decals at the texture-space point `p` of the triangle.
+    pub fn decal_at(&self, p: [f64; 3]) -> [f64; 2] {
+        let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let [a, b, c] = self.tex;
+        let (e, f, d) = (sub(b, a), sub(c, a), sub(p, a));
+        let (ee, ef, ff) = (dot(e, e), dot(e, f), dot(f, f));
+        let area = ee * ff - ef * ef;
+        if area <= 0.0 {
+            return self.decal[0];
+        }
+        let (de, df) = (dot(d, e), dot(d, f));
+        let (s, t) = ((ff * de - ef * df) / area, (ee * df - ef * de) / area);
+        let [a, b, c] = self.decal;
+        [0, 1].map(|k| a[k] + s * (b[k] - a[k]) + t * (c[k] - a[k]))
+    }
 }
 
 /// The layout of one material's atlas. See the module documentation.
@@ -105,7 +127,10 @@ pub struct Atlas {
     /// The number of triangles that overlapped their group in its plane and
     /// took a new chart.
     pub folds: usize,
-    /// Per texel, the triangle whose interior holds the texel centre.
+    /// Per triangle: the size of its texels along the two axes of its chart, in metres.
+    pub texel: Vec<[f64; 2]>,
+    /// Per texel, the triangle whose interior holds the texel centre. Empty in a sketch
+    /// ([`Atlas::sketch`]).
     cover: Vec<u32>,
 }
 
@@ -125,7 +150,7 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 /// The group of a triangle: its dominant normal axis and the sign of the
 /// normal on it. The tie order is that of `texbake::box_project`.
-fn group_of(t: &Tri) -> (u8, bool) {
+pub(crate) fn group_of(t: &Tri) -> (u8, bool) {
     let n = cross(sub(t.pos[1], t.pos[0]), sub(t.pos[2], t.pos[0]));
     let axis = if n[0].abs() >= n[1].abs() && n[0].abs() >= n[2].abs() {
         0
@@ -137,7 +162,7 @@ fn group_of(t: &Tri) -> (u8, bool) {
     (axis, n[axis as usize] >= 0.0)
 }
 
-fn project(p: [f64; 3], axis: u8) -> [f64; 2] {
+pub(crate) fn project(p: [f64; 3], axis: u8) -> [f64; 2] {
     match axis {
         0 => [p[1], p[2]],
         1 => [p[0], p[2]],
@@ -145,7 +170,7 @@ fn project(p: [f64; 3], axis: u8) -> [f64; 2] {
     }
 }
 
-fn area2(t: &[[f64; 2]; 3]) -> f64 {
+pub(crate) fn area2(t: &[[f64; 2]; 3]) -> f64 {
     (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1])
 }
 
@@ -250,6 +275,16 @@ impl Atlas {
     /// the power of two that holds every chart at its density, between
     /// [`MIN_PX`] and `max_px`.
     pub fn layout(tris: &[Tri], density: &[f64], fixed: Option<u32>, max_px: u32) -> Atlas {
+        Atlas::layout_sketch(tris, density, fixed, max_px).fill()
+    }
+
+    /// [`Atlas::layout`] without the coverage (see [`Atlas::sketch`]).
+    pub fn layout_sketch(
+        tris: &[Tri],
+        density: &[f64],
+        fixed: Option<u32>,
+        max_px: u32,
+    ) -> Atlas {
         let square: Vec<[f64; 3]> = density.iter().map(|&d| [d; 3]).collect();
         Atlas::build(tris, &square, fixed, max_px, u32::MAX, false)
     }
@@ -269,63 +304,40 @@ impl Atlas {
         max_px: u32,
         max_rows: u32,
     ) -> Atlas {
+        Atlas::build(tris, density, None, max_px, max_rows, true).fill()
+    }
+
+    /// [`Atlas::layout_texel`] without the coverage: enough to measure a size, and cheap.
+    /// [`Atlas::fill`] makes it ready for a bake.
+    pub fn sketch(tris: &[Tri], density: &[[f64; 3]], max_px: u32, max_rows: u32) -> Atlas {
         Atlas::build(tris, density, None, max_px, max_rows, true)
     }
 
-    /// The layout of an automatic size. `density[p]` is the density of part `p`
-    /// ([`density`]) and `axes[p]` what its patterns need on each axis ([`density_axes`]).
-    /// A raster of [`texbake::AUTO_MAX_PX`] that does not hold the patterns gives way to a finer
-    /// one, unless the largest one cannot show them either. `fixed` gives the size instead.
+    /// The largest layout of at most `px × rows` texels, as a sketch. `density[p]` is the
+    /// density of part `p` in the smaller raster and `axes[p]` the need of its patterns. Every
+    /// texel shrinks by the same factor, [`Atlas::scale`], so each face gains. An axis with no
+    /// pattern (`axes` is 0) gives its room away.
     ///
-    /// `aitna/bpy/bake.py::auto_layout` is the twin, and `aitna/bpy/test_render_parity.py`
-    /// compares the two sizes.
-    pub fn auto_layout(
+    /// The room does not follow the need of each axis. A `scale:` pattern repeats over the
+    /// thickness of a plate too, so its need on the thin sides is a hundred times that on the
+    /// top, and the thin sides took the whole of a larger raster.
+    pub fn grown(
         tris: &[Tri],
-        density: &[f64],
         axes: &[[f64; 3]],
-        fixed: Option<u32>,
+        density: &[f64],
+        px: u32,
+        rows: u32,
     ) -> Atlas {
-        let mut lay = Atlas::layout(tris, density, fixed, texbake::AUTO_MAX_PX);
-        let mut used: Vec<usize> = tris.iter().map(|t| t.part).collect();
-        used.sort_unstable();
-        used.dedup();
-        let need = |p: &usize| axes[*p].iter().copied().fold(0.0, f64::max) / density[*p];
-        let need = used.iter().map(need).fold(0.0, f64::max);
-        lay.pattern_held = (lay.scale / need).min(1.0);
-        if fixed.is_some() || lay.scale >= need {
-            return lay;
-        }
-        // No axis gets coarser than the raster of 1024 has it. At the limit the layout
-        // scales both axes down, so ask for more on the one that is too coarse, and the
-        // other one gives way.
-        let mut ask = axes.to_vec();
-        let mut scale = 1.0f64;
-        let mut fine = None;
-        for _ in 0..6 {
-            for &p in &used {
-                let now = lay.scale * density[p] / scale;
-                ask[p] = axes[p].map(|k| if k > 0.0 { k.max(now) } else { k });
-            }
-            let next =
-                Atlas::layout_texel(tris, &ask, texbake::FINE_MAX_PX, texbake::FINE_MAX_ROWS);
-            let settled = next.scale >= 0.98 * scale;
-            scale = next.scale.min(1.0);
-            fine = Some(next);
-            if settled {
-                break;
-            }
-        }
-        let mut fine = fine.expect("the loop runs");
-        // `density_held` is the share of the full density in each case
-        fine.pattern_held = fine.scale.min(1.0);
-        fine.scale = fine.pattern_held * need;
-        // A pattern that the largest raster cannot show gains nothing from it, and noise
-        // that no texel resolves does not compress.
-        if fine.pattern_held >= COARSE {
-            fine
-        } else {
-            lay
-        }
+        // The layout only scales down, so ask for more than any raster holds.
+        const FULL: f64 = 1e4;
+        let ask: Vec<[f64; 3]> = axes
+            .iter()
+            .zip(density)
+            .map(|(k, d)| k.map(|k| if k > 0.0 { FULL * d } else { 0.0 }))
+            .collect();
+        let mut out = Atlas::sketch(tris, &ask, px, rows);
+        out.scale *= FULL;
+        out
     }
 
     fn build(
@@ -485,9 +497,11 @@ impl Atlas {
 
         // 5. the corner coordinates and the coverage.
         let mut corner_px: Vec<[[f64; 2]; 3]> = vec![[[0.0; 2]; 3]; tris.len()];
+        let mut texel = vec![[0.0; 2]; tris.len()];
         for (c, &(ox, oy)) in charts.iter().zip(&at) {
             let k = [c.k[0] * lam, c.k[1] * lam];
             for &i in &c.tris {
+                texel[i] = k.map(|k| 1.0 / k.max(1e-12));
                 for kk in 0..3 {
                     let q = flat[i][kk];
                     corner_px[i][kk] = [
@@ -497,7 +511,6 @@ impl Atlas {
                 }
             }
         }
-        let nn = n as usize;
         let rows = if by_texel {
             let used = corner_px
                 .iter()
@@ -509,8 +522,36 @@ impl Atlas {
         } else {
             n
         };
+        let corner_uv = corner_px
+            .iter()
+            .map(|t| t.map(|c| [c[0] / f64::from(n), c[1] / f64::from(rows)]))
+            .collect();
+        Atlas {
+            size: n,
+            rows,
+            subsamples: if by_texel {
+                [4, 2]
+            } else {
+                [SUBSAMPLES; 2]
+            },
+            corner_uv,
+            charts: charts.len(),
+            scale: lam,
+            pattern_held: 1.0,
+            folds,
+            texel,
+            cover: Vec::new(),
+        }
+    }
+
+    /// Find the triangle under each texel, which a bake needs. It is 4 bytes for each texel,
+    /// so a caller that holds many layouts fills each one when it bakes it.
+    pub fn fill(mut self) -> Atlas {
+        let (n, rows) = (self.size, self.rows);
+        let nn = n as usize;
         let mut cover = vec![NONE; nn * rows as usize];
-        for (i, t) in corner_px.iter().enumerate() {
+        for i in 0..self.corner_uv.len() {
+            let t = &self.corner_px(i);
             let a = area2(t);
             if a.abs() <= 1e-18 {
                 continue;
@@ -541,25 +582,8 @@ impl Atlas {
                 }
             }
         }
-        let corner_uv = corner_px
-            .iter()
-            .map(|t| t.map(|c| [c[0] / f64::from(n), c[1] / f64::from(rows)]))
-            .collect();
-        Atlas {
-            size: n,
-            rows,
-            subsamples: if by_texel {
-                [4, 2]
-            } else {
-                [SUBSAMPLES; 2]
-            },
-            corner_uv,
-            charts: charts.len(),
-            scale: lam,
-            pattern_held: 1.0,
-            folds,
-            cover,
-        }
+        self.cover = cover;
+        self
     }
 
     /// The pixel corners of triangle `i`.
@@ -694,13 +718,13 @@ impl Atlas {
 
 /// The barycentric coordinates of `p` in the 2-D triangle `t` of signed
 /// doubled area `a`.
-fn bary(t: &[[f64; 2]; 3], a: f64, p: [f64; 2]) -> [f64; 3] {
+pub(crate) fn bary(t: &[[f64; 2]; 3], a: f64, p: [f64; 2]) -> [f64; 3] {
     let e =
         |u: [f64; 2], v: [f64; 2]| (v[0] - u[0]) * (p[1] - u[1]) - (p[0] - u[0]) * (v[1] - u[1]);
     [e(t[1], t[2]) / a, e(t[2], t[0]) / a, e(t[0], t[1]) / a]
 }
 
-fn interp3(c: &[[f64; 3]; 3], l: [f64; 3]) -> [f64; 3] {
+pub(crate) fn interp3(c: &[[f64; 3]; 3], l: [f64; 3]) -> [f64; 3] {
     [
         l[0] * c[0][0] + l[1] * c[1][0] + l[2] * c[2][0],
         l[0] * c[0][1] + l[1] * c[1][1] + l[2] * c[2][1],
@@ -708,7 +732,7 @@ fn interp3(c: &[[f64; 3]; 3], l: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-fn interp2(c: &[[f64; 2]; 3], l: [f64; 3]) -> [f64; 2] {
+pub(crate) fn interp2(c: &[[f64; 2]; 3], l: [f64; 3]) -> [f64; 2] {
     [
         l[0] * c[0][0] + l[1] * c[1][0] + l[2] * c[2][0],
         l[0] * c[0][1] + l[1] * c[1][1] + l[2] * c[2][1],
@@ -955,6 +979,7 @@ mod tests {
                 pos,
                 tex: pos,
                 uv: [[0.0; 2]; 3],
+                decal: [[0.0; 2]; 3],
             })
             .collect()
     }

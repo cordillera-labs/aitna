@@ -1,5 +1,5 @@
 /**
- * The two Part C connectors, as PURE wire adapters.
+ * The Part C connectors, as PURE wire adapters.
  *
  *   1. Anthropic direct — `POST https://api.anthropic.com/v1/messages`, from the
  *      page, behind the explicit `anthropic-dangerous-direct-browser-access`
@@ -7,6 +7,8 @@
  *   2. OpenAI-compatible — `POST {baseUrl}/chat/completions`. One adapter covers
  *      OpenAI, OpenRouter, and a LOCAL Ollama or LM Studio, where the key is
  *      empty and the whole loop runs with no credential at all.
+ *   3. OpenRouter — the OpenAI-compatible wire at a fixed address. `openrouter.js`
+ *      gets its key.
  *
  * Nothing here performs I/O. Each adapter BUILDS a request and PARSES a
  * response; `loop.js` owns the `fetch` and the `AbortController`. That split is
@@ -24,6 +26,8 @@
  * `tools.js::dispatchTool` returned.
  */
 
+import { OPENROUTER_BASE_URL, OPENROUTER_MODELS } from "./openrouter.js";
+
 const ANTHROPIC_VERSION = "2023-06-01";
 
 /** Split a tool result into its JSON text and its optional image block. */
@@ -35,16 +39,34 @@ function splitResult(result) {
 // ------------------------------------------------------------- Anthropic ----
 
 /**
- * Model ids and list prices (USD per million tokens), 2026-08. `claude-sonnet-5`
- * is the default: it is the cheapest of the three that still holds a long
- * authoring loop together. Pricing drives the panel's running spend estimate
- * only — it never changes what is sent.
+ * Model ids and list prices (USD per million tokens), 2026-12. The first row is the
+ * default. `long` is the price of a request whose prompt is above `long.above`
+ * tokens. Prices drive the running spend estimate only. They never change what the
+ * page sends.
  */
 export const ANTHROPIC_MODELS = [
-  { id: "claude-sonnet-5", label: "Claude Sonnet 5", input: 3, output: 15 },
-  { id: "claude-opus-5", label: "Claude Opus 5", input: 5, output: 25 },
-  { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5", input: 1, output: 5 },
+  { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6", input: 2, output: 10 },
+  { id: "claude-opus-5-6", label: "Claude Opus 5.6", input: 4, output: 20 },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", input: 0.10, output: 0.50,
+    long: { above: 100_000, input: 0.50, output: 2.50 } },
 ];
+
+/**
+ * The listed model for a stored id: the id itself, or the current model of the same
+ * family. A record that a browser saved earlier thus continues to work, and the
+ * spend limit keeps a price.
+ */
+export function currentAnthropicModel(id) {
+  if (ANTHROPIC_MODELS.some((m) => m.id === id)) return id;
+  const family = ["opus", "haiku"].find((name) => String(id).includes(name)) || "sonnet";
+  return ANTHROPIC_MODELS.find((m) => m.id.includes(family)).id;
+}
+
+/**
+ * The output limit of one response. It includes the thinking of the model, which the
+ * current Anthropic models always do. 16000 is also safe without streaming.
+ */
+export const LARGE_MAX_TOKENS = 16_000;
 
 export function anthropicProvider(config = {}) {
   const base = (config.baseUrl || "https://api.anthropic.com").replace(/\/+$/, "");
@@ -54,6 +76,7 @@ export function anthropicProvider(config = {}) {
     label: "Anthropic",
     model,
     models: ANTHROPIC_MODELS,
+    maxTokens: LARGE_MAX_TOKENS,
     price: ANTHROPIC_MODELS.find((m) => m.id === model) || null,
 
     buildRequest({ system, messages, tools, maxTokens }) {
@@ -78,6 +101,7 @@ export function anthropicProvider(config = {}) {
         toolCalls: blocks.filter((b) => b.type === "tool_use")
           .map((b) => ({ id: b.id, name: b.name, input: b.input || {} })),
         stopReason: json?.stop_reason || null,
+        stopCategory: json?.stop_details?.category || null,
         usage: {
           input: json?.usage?.input_tokens || 0,
           output: json?.usage?.output_tokens || 0,
@@ -93,7 +117,9 @@ export function anthropicProvider(config = {}) {
     // VERBATIM. The response's blocks include the model's own thinking, and the
     // API rejects a continuation whose thinking blocks were edited or dropped.
     pushAssistant(messages, parsed) {
-      messages.push({ role: "assistant", content: parsed.raw.content });
+      // The API refuses an empty turn in the history.
+      const content = parsed.raw.content;
+      if (content?.length) messages.push({ role: "assistant", content });
     },
 
     // Every result rides in ONE user message. Splitting them across messages
@@ -164,7 +190,9 @@ export function openaiProvider(config = {}) {
           catch { input = { _raw_arguments: call.function?.arguments || "" }; }
           return { id: call.id, name: call.function?.name, input };
         }),
-        stopReason: json?.choices?.[0]?.finish_reason || null,
+        stopReason: message.refusal ? "refusal" : json?.choices?.[0]?.finish_reason || null,
+        // OpenRouter can answer 200 with an error in place of the choices.
+        error: json?.error?.message || null,
         usage: {
           input: json?.usage?.prompt_tokens || 0,
           output: json?.usage?.completion_tokens || 0,
@@ -179,7 +207,8 @@ export function openaiProvider(config = {}) {
     },
 
     pushAssistant(messages, parsed) {
-      messages.push(parsed.message);
+      const { content, tool_calls: calls } = parsed.message;
+      if (content || calls?.length) messages.push(parsed.message);
     },
 
     // A chat-completions `tool` message carries TEXT only — the wire has no
@@ -205,7 +234,31 @@ export function openaiProvider(config = {}) {
   };
 }
 
+// ------------------------------------------------------------- OpenRouter ----
+
+export function openrouterProvider(config = {}) {
+  // The address is fixed: an OpenRouter key goes to OpenRouter only.
+  const wire = openaiProvider({
+    ...config, model: config.model || OPENROUTER_MODELS[0], baseUrl: OPENROUTER_BASE_URL,
+  });
+  return {
+    ...wire,
+    id: "openrouter",
+    label: "OpenRouter",
+    maxTokens: LARGE_MAX_TOKENS,
+    // OpenRouter states the cost of each request in `usage.cost` (USD). The spend
+    // estimate and the hard stop use it, because this page holds no price list.
+    parseResponse(json) {
+      const parsed = wire.parseResponse(json);
+      if (typeof json?.usage?.cost === "number") parsed.usage.cost = json.usage.cost;
+      return parsed;
+    },
+  };
+}
+
 /** Build the provider named by a stored settings record. */
 export function makeProvider(settings = {}) {
-  return settings.connector === "openai" ? openaiProvider(settings) : anthropicProvider(settings);
+  if (settings.connector === "openai") return openaiProvider(settings);
+  if (settings.connector === "openrouter") return openrouterProvider(settings);
+  return anthropicProvider(settings);
 }

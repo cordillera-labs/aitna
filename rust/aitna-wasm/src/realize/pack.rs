@@ -184,6 +184,9 @@ fn surface_uv(
 ) -> Vec<[f32; 2]> {
     let mut out = Vec::new();
     let boxuv = texbake::box_uv(tex_pos, tex_tris);
+    let flowuv = pm
+        .is_some_and(|pm| pm.slots.iter().any(|s| s.flow.is_some()))
+        .then(|| texbake::flow_uv(tex_pos, tex_tris));
     // `uv:generated` on an image material (`finish::projection_mode`);
     // `uv:triplanar` reads the box unwrap, because one glTF UV set cannot blend
     // three projections (the review notes the loss).
@@ -203,6 +206,9 @@ fn surface_uv(
         let charted = dec.is_none()
             && chart.is_some()
             && pm.is_some_and(|pm| pm.slots[si].uv_mode == "chart");
+        let flow = flowuv
+            .as_ref()
+            .filter(|_| pm.is_some_and(|pm| pm.slots[si].flow.is_some()));
         let atlas = pm.and_then(|pm| spec.solid.get(&pm.slots[si].name));
         for &t in tris {
             // A SOLID slot reads its atlas, which is in glTF's own convention
@@ -218,7 +224,7 @@ fn surface_uv(
                     (Some(d), _, _) => d[3 * t + k],
                     (None, true, Some(c)) => c[3 * t + k],
                     _ if generated => genuv[3 * t + k],
-                    _ => boxuv[3 * t + k],
+                    _ => flow.unwrap_or(&boxuv)[3 * t + k],
                 };
                 // glTF's V axis points DOWN the image, and both bakes measure V
                 // up from the region's origin.

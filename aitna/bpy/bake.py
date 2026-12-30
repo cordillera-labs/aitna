@@ -46,10 +46,8 @@ SUBSAMPLES = (2, 2)             # `atlas::SUBSAMPLES`, along u and v
 AUTO_MAX_PX = 1024              # `texbake::AUTO_MAX_PX`
 AUTO_HOLD = 0.25                # `texbake::AUTO_HOLD`
 EDGE_HOLD = 0.5                 # `texbake::EDGE_HOLD`
-FINE_MAX_PX = 4096              # `texbake::FINE_MAX_PX`
-FINE_MAX_ROWS = FINE_MAX_PX     # `texbake::FINE_MAX_ROWS` of the command
+FINE_MAX_ROWS = 2048            # `texbake::FINE_MAX_ROWS`, and the largest tile
 LONG_TEXEL = 8.0                # `atlas::LONG_TEXEL`
-COARSE = 1.0 / 3.0              # `atlas::COARSE`
 FINE_SUBSAMPLES = (4, 2)        # the sub-samples of `atlas::layout_texel`, along u and v
 TILE_PX = 256                   # `texbake::PX`
 DECAL_MARGIN = 1.25             # `decal.rs::MARGIN`
@@ -61,6 +59,10 @@ O = TF.numpy_ops(np)
 _JOBS: list = []
 # Set by a caller (the render-parity gate) to fix every atlas size.
 FIXED_PX = None
+# The columns of the atlas of each material, by name, as the exporter chose them
+# (`rust/aitna-core/src/raster_budget.rs`). The review of an export has them in
+# `texture_bake.atlases`. A material that is not here takes at most `AUTO_MAX_PX`.
+SIZES: dict = {}
 # True: bake the pixels even for a render that does not show them (a Workbench
 # render shows the flat base colour). The Blender GLB export sets it.
 ALWAYS = False
@@ -175,7 +177,7 @@ def auto_resolution(spec) -> int:
     need = max(math.ceil(spec["scale"] * per), TILE_PX)
     fine = need * (EDGE_HOLD if spec["kind"] in ("checker", "dots", "grid") else AUTO_HOLD)
     if fine > AUTO_MAX_PX:          # 1024 cannot hold it: a larger tile
-        return 1 << math.ceil(math.log2(int(min(fine, FINE_MAX_PX))))
+        return 1 << math.ceil(math.log2(int(min(fine, FINE_MAX_ROWS))))
     n = int(min(need, AUTO_MAX_PX))
     p = 1
     while p < n:
@@ -375,6 +377,13 @@ def _tile_image(nt, node_tree, kind, uv_map, record):
     return _image_node(nt, img, uv_map, "EXTEND" if gradient else "REPEAT", record)
 
 
+# By `_group`: does `u`, and does `v`, run against its axis on this side of the box? With this,
+# no picture is mirrored from outside (`texbake::box_project`).
+BOX_TURN = {(0, True): (False, False), (0, False): (True, False),
+            (1, True): (True, False), (1, False): (False, False),
+            (2, True): (False, False), (2, False): (False, True)}
+
+
 def write_box_uvs(objs):
     """Write the box projection of each part that has a tile material, one time for each
     mesh: `aitna_box` over its bounding box (`texbake::box_uv`) and `aitna_metre` in
@@ -394,17 +403,20 @@ def write_box_uvs(objs):
         me.loops.foreach_get("vertex_index", loop_vert)
         at = tex[loop_vert]
         axes = np.empty((len(me.loops), 2), dtype=np.int64)
+        turned = np.zeros((len(me.loops), 2), dtype=bool)
         for p in me.polygons:
-            axis = _group(_newell(at[p.loop_start:p.loop_start + p.loop_total]))[0]
-            axes[p.loop_start:p.loop_start + p.loop_total] = [(1, 2), (0, 2), (0, 1)][axis]
+            side = _group(_newell(at[p.loop_start:p.loop_start + p.loop_total]))
+            axes[p.loop_start:p.loop_start + p.loop_total] = [(1, 2), (0, 2), (0, 1)][side[0]]
+            turned[p.loop_start:p.loop_start + p.loop_total] = BOX_TURN[side]
         flat = span <= 1e-12
         for name in sorted(wants):
             g = at - lo
             if name == BOX_UV:
                 g = np.where(flat, 0.5, g / np.where(flat, 1.0, span))
             uvl = me.uv_layers.get(name) or me.uv_layers.new(name=name)
-            uvl.data.foreach_set("uv", np.take_along_axis(g, axes, axis=1)
-                                 .astype(np.float32).ravel())
+            uv = np.take_along_axis(g, axes, axis=1)
+            uv = np.where(turned, (1.0 if name == BOX_UV else 0.0) - uv, uv)
+            uvl.data.foreach_set("uv", uv.astype(np.float32).ravel())
 
 
 def _newell(ring):
@@ -546,26 +558,18 @@ def _pack(charts, lam, n, rows):
     return at if y + shelf <= rows else None
 
 
-def auto_layout(polys, dens, axes):
-    """`atlas::Atlas::auto_layout`: the layout of an automatic size. `dens[p]` is
-    the density of part `p` (`density`) and `axes[p]` what its patterns need on each axis
-    (`density_axes`). A raster of `AUTO_MAX_PX` that does not hold the patterns
-    gives way to a finer one, unless the largest one cannot show them either."""
+def auto_layout(polys, dens, axes, size=None):
+    """The layout of an automatic size. `dens[p]` is the density of part `p` (`density`)
+    and `axes[p]` what its patterns need on each axis (`density_axes`). `size` is the number
+    of columns that the exporter chose. One larger than the smallest layout is
+    `atlas::Atlas::grown`: every texel shrinks by the same factor, and an axis with no pattern gives its
+    room away."""
     base = layout(polys, dens, None, AUTO_MAX_PX)
-    used = sorted({p["part"] for p in polys})
-    need = max(max(axes[p]) / dens[p] for p in used)
-    if base["scale"] >= need:
+    if not size or size <= base["size"]:
         return base
-    scale, fine = 1.0, None
-    for _ in range(6):
-        ask = [[max(k, base["scale"] * d / scale) if k > 0.0 else k for k in ks]
-               for ks, d in zip(axes, dens)]
-        fine = layout(polys, ask, None, FINE_MAX_PX, FINE_MAX_ROWS)
-        settled = fine["scale"] >= 0.98 * scale
-        scale = min(fine["scale"], 1.0)
-        if settled:
-            break
-    return fine if scale >= COARSE else base
+    full = 1e4                      # the layout only scales down
+    ask = [[full * d if k > 0.0 else 0.0 for k in ks] for ks, d in zip(axes, dens)]
+    return layout(polys, ask, None, size, min(size, FINE_MAX_ROWS))
 
 
 def layout(polys, dens, fixed, max_px, max_rows=None):
@@ -801,6 +805,9 @@ def bake_pending(objs, pixels=True):
             _write_strips(strips, recs, polys, meshes, parts)
         if not gjobs:
             continue
+        name = next((m.name for ob in meshes for m in ob.data.materials
+                     if m is not None and m.node_tree is not None
+                     and m.node_tree.as_pointer() == group), "?")
         # a constant channel has no raster in the GLB, so it asks for no texel
         asks = [j["tree"] for j in gjobs
                 if any(n[0] in ("leaf", "image") for n in _walk(j["tree"]))]
@@ -810,7 +817,7 @@ def bake_pending(objs, pixels=True):
         else:
             axes = [[max(k) for k in zip(*(density_axes(t, pr["span"]) for t in asks))]
                     for pr in parts]
-            lay = auto_layout(recs, dens, axes)
+            lay = auto_layout(recs, dens, axes, SIZES.get(name))
         n, rows, corner = lay["size"], lay["rows"], lay["corner"]
         # the UV map: Blender's v runs up the image.
         for (oi, _), r, c in zip(polys, recs, corner):
@@ -819,9 +826,6 @@ def bake_pending(objs, pixels=True):
             for li, (x, y) in zip(r["loops"], c):
                 uvl.data[li].uv = (x / n, 1.0 - y / rows)
         _bake_group(gjobs, recs, parts, lay)
-        name = next((m.name for ob in meshes for m in ob.data.materials
-                     if m is not None and m.node_tree is not None
-                     and m.node_tree.as_pointer() == group), "?")
         out.append({"material": name, "size": n, "rows": rows,
                     "charts": lay["charts"], "folds": lay["folds"]})
     return out
@@ -867,10 +871,10 @@ def _split_strips(gjobs, parts):
 
 
 def _strip_array(job, scale):
-    """The strip raster of a job: `(STRIP_PX, STRIP_PX, 3)` linear, all rows
+    """The strip raster of a job: `(rows, texels, 3)` linear, all rows
     equal. Each texel averages `STRIP_SUBSAMPLES` samples along `t`
     (`texbake::bake_strip`)."""
-    n, ss = STRIP_PX, STRIP_SUBSAMPLES
+    n, ss = TF.strip_layout(job["tree"])[1], STRIP_SUBSAMPLES
     t = (np.arange(n * ss) + 0.5) / (n * ss)
     zeros, ones = np.zeros_like(t), np.ones_like(t)
     x = TF.strip_period_m(scale) * t
@@ -879,7 +883,7 @@ def _strip_array(job, scale):
     c = c.reshape(n, ss, 3).mean(axis=1)
     if job["kind"] != "colour":
         c = np.repeat(_lum(c)[:, None], 3, axis=1)
-    return np.repeat(c[None, :, :], n, axis=0)
+    return np.repeat(c[None, :, :], n if n == STRIP_PX else 4, axis=0)
 
 
 def _write_strips(strips, recs, polys, meshes, parts):
@@ -984,10 +988,10 @@ def _uv_view(tex, lo, span, uv_mode):
         return np.stack([g[:, 0], 1.0 - g[:, 1]], axis=1)
     e1, e2 = tex[1] - tex[0], tex[2] - tex[0]
     nrm = np.cross(e1, e2)
-    ax = np.abs(nrm)
-    axis = 0 if (ax[0] >= ax[1] and ax[0] >= ax[2]) else (1 if ax[1] >= ax[2] else 2)
-    u, v = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]
-    return np.stack([g[:, u], 1.0 - g[:, v]], axis=1)
+    side = _group(nrm)
+    u, v = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[side[0]]
+    tu, tv = BOX_TURN[side]
+    return np.stack([1.0 - g[:, u] if tu else g[:, u], g[:, v] if tv else 1.0 - g[:, v]], axis=1)
 
 
 def _bary(t, a, x, y):

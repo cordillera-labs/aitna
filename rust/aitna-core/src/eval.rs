@@ -63,7 +63,7 @@ pub(crate) struct GroupRec {
 
 /// `_mark_poly_2d`: a mark's footprint outline about (cx, cy) — a disc's realized 48-gon, a
 /// quad's four corners, or the loops of a region. The turn of the mark in its chart
-/// (`theta`) turns the outline. In a cross-selector FLAT group (`frame = Some((fp, tu0,
+/// turns the outline. In a cross-selector FLAT group (`frame = Some((fp, tu0,
 /// tv0))`) the mark's OWN tangent axes project into the group frame.
 fn mark_poly_2d(
     mk: &MarkGeom,
@@ -81,11 +81,10 @@ fn mark_poly_2d(
         return vec![(0..48).map(at).collect()];
     }
     let (ax, ay) = match frame {
-        None if mk.theta != 0.0 => {
-            let (cs, sn) = (libm::cos(mk.theta), libm::sin(mk.theta));
+        None => {
+            let (cs, sn) = mk.turn;
             ((cs, sn), (-sn, cs))
         }
-        None => ((1.0, 0.0), (0.0, 1.0)),
         Some((f, tu0, tv0)) => {
             let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
             ((dot(f.tu, tu0), dot(f.tu, tv0)), (dot(f.tv, tu0), dot(f.tv, tv0)))
@@ -96,7 +95,7 @@ fn mark_poly_2d(
         return g.coarse.iter().map(|c| c.iter().map(to).collect()).collect();
     }
     let (hw, hh) = (0.5 * mk.w, 0.5 * mk.h);
-    if frame.is_none() && mk.theta == 0.0 {
+    if frame.is_none() && mk.turn.1 == 0.0 && mk.turn.0.abs() == 1.0 {
         return vec![vec![
             (cx - hw, cy - hh),
             (cx + hw, cy - hh),
@@ -151,9 +150,10 @@ pub struct Mark {
     /// distribution is NOT uniform. `None` ⇒ every anchor reuses `(shape, at)`.
     pub variants: Option<Vec<MarkProfile>>,
     /// Per-anchor in-plane orientation θ (radians) from a `ring` layout, parallel
-    /// to `anchors`. `None` ⇒ every anchor uses the scalar `theta`.
+    /// to `anchors`. `None` ⇒ each copy stands upright ([`crate::relief::upright`]).
     pub thetas: Option<Vec<f64>>,
-    pub theta: f64,
+    /// The turn `(cos, sin)` of an instance from the axes of the chart (set by `instances`).
+    pub turn: (f64, f64),
 }
 
 impl Mark {
@@ -171,8 +171,8 @@ impl Mark {
     /// single-anchor mark per position — `(kind, params, u, v, θ)` all pinned.
     /// A UNIFORM distribution reuses `(kind, params)`; a varying one reads its
     /// per-anchor `variants`. `thetas`/`variants` are read under the same Python
-    /// truthiness (an empty list behaves as `None`). The layout turns the whole shape, so it
-    /// turns `at` too.
+    /// truthiness (an empty list behaves as `None`). The turn of the copy — that of its layout,
+    /// or the one that stands it upright — turns the whole shape, so it turns `at` too.
     pub fn instances(&self, ch: &crate::chart::Chart) -> Vec<Mark> {
         let pos = self.positions();
         let variants = self.variants.as_ref().filter(|v| !v.is_empty());
@@ -186,17 +186,21 @@ impl Mark {
                 }
                 m.u = u;
                 m.v = v;
-                m.theta = match thetas {
-                    Some(ts) => ts[i],
-                    None => self.theta,
-                };
+                let (_, n, tu, tv) = ch.sample(u, v);
+                let of = |a: f64| (libm::cos(a), libm::sin(a));
+                let th = thetas.map(|ts| ts[i]);
+                m.turn = th.map_or_else(|| crate::relief::upright(n, tu, tv), of);
                 if m.at != [0.0; 3] {
-                    let (cs, sn) = (libm::cos(m.theta), libm::sin(m.theta));
+                    let (cs, sn) = m.turn;
                     let guard = |e: f64| if e.abs() > 1e-9 { e } else { 1e-9 };
                     let [dx, dy, turn] = std::mem::take(&mut m.at);
                     m.u = u + (dx * cs - dy * sn) / guard(ch.e_u);
                     m.v = v + (dx * sn + dy * cs) / guard(ch.e_v);
-                    m.theta += turn;
+                    let (ca, sa) = of(turn);
+                    m.turn = match th {
+                        Some(th) => of(th + turn),
+                        None => (cs * ca - sn * sa, sn * ca + cs * sa),
+                    };
                 }
                 m.anchors = None;
                 m.variants = None;
@@ -235,7 +239,7 @@ impl Mark {
             },
             u: self.u,
             v: self.v,
-            theta: self.theta,
+            turn: self.turn,
         }
     }
 }
@@ -1048,7 +1052,37 @@ impl<'a> Env<'a> {
     /// and needs to follow `ease: punch_ease` back to the `let punch_ease: Ease
     /// = bezier(…)` that declares it. This is that hop.
     pub fn def_expr(&self, name: &str) -> Option<&'a Expr> {
+        if self.file_depth > 0 {
+            return self.defs_file.get(name).copied();
+        }
         self.defs.get(name).copied()
+    }
+
+    /// Run `f` on the expression that `name` binds, in the scope that it is written in.
+    /// `None` when nothing binds the name.
+    pub(crate) fn at_def<R>(&mut self, name: &str, f: impl FnOnce(&mut Self, &'a Expr) -> R) -> Option<R> {
+        let def = self.def_expr(name)?;
+        Some(self.in_scope(self.scope_of_def(name, def), |env| f(env, def)))
+    }
+
+    /// [`Env::at_def`] for `alias.name`, a binding of an imported module.
+    pub(crate) fn at_module_def<R>(
+        &mut self,
+        alias: &str,
+        name: &str,
+        f: impl FnOnce(&mut Self, &'a Expr) -> R,
+    ) -> Option<R> {
+        let def = self.module_def_expr(alias, name)?;
+        self.in_module(alias, |env| Ok(env.in_scope(Scope::File, |env| f(env, def)))).ok()
+    }
+
+    /// The scope of `expr`, which [`Env::def_expr`] gave for `name`. `defs` also holds each
+    /// file-level name that the body does not bind, and that one sees the file alone.
+    fn scope_of_def(&self, name: &str, expr: &Expr) -> Scope {
+        match self.defs_file.get(name) {
+            Some(f) if self.file_depth == 0 && std::ptr::eq(*f, expr) => Scope::File,
+            _ => Scope::Locals(0),
+        }
     }
 
     /// The declaring expression a NAME resolves to in the current scope, in
@@ -1775,7 +1809,7 @@ impl<'a> Env<'a> {
         self.dep_stack.push(HashSet::new());
         // The definition sees its own scope alone. A caller's binder or block `let`
         // can have the name of something that the definition reads.
-        let out = self.eval_in(Scope::Locals(0), expr);
+        let out = self.eval_in(self.scope_of_def(name, expr), expr);
         let frame = self.dep_stack.pop().unwrap();
         self.deps.insert(name.to_string(), frame);
         self.resolving.pop();
@@ -1913,7 +1947,8 @@ impl<'a> Env<'a> {
             // `<selector> on <solid>` → a `SurfaceSel` mount value.
             // `<layout> on S` with no body is the FrameSet of its seats, for `place`
             ExprKind::Clause { word, .. }
-                if word == "on" && crate::compile::chart_mount_of(e).is_some() =>
+                if (word == "on" && crate::compile::chart_mount_of(e).is_some())
+                    || crate::compile::rail_mount_of(e).is_some() =>
             {
                 let mut skips = Vec::new();
                 let mats = crate::compile::combinator_stamps(e, self, &mut skips)?;
@@ -2802,6 +2837,33 @@ impl<'a> Env<'a> {
         Ok(wraps)
     }
 
+    /// The path of an `along` clause (`evaluator.py::_rail`): a `Path`, or `Edges`.
+    pub(crate) fn rail_value(&mut self, arg: &Expr, head: &str) -> Result<Geo, String> {
+        match self.eval(arg)?.geo()? {
+            rail @ Geo::Path { .. } => Ok(rail),
+            // An `Edges` rail sweeps EACH assembled path (M2 — the
+            // group-map rule); a single loop gives one tube. It rides
+            // through UNCHANGED — taking its rim points would collapse a
+            // twelve-edge wireframe to one polyline.
+            rail @ Geo::Edges { .. } => Ok(rail),
+            other => {
+                let pts = chart::geo_path_pts(&other).ok_or_else(|| {
+                    format!("{head} needs a Path rail (`along <path>`)")
+                })?;
+                let arr: Vec<Value> =
+                    pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
+                // NB no pieces: this rail is a rim BAKED to world
+                // coords by `geo_path_pts`, and phase D2 does not
+                // bake a transform into a piece (see the plan's §E).
+                Ok(Geo::Path {
+                    pts: json!(arr),
+                    pieces: Vec::new(),
+                    seg: None,
+                })
+            }
+        }
+    }
+
     /// A trailing relation clause. `<planar|cylindrical|conical|spherical|tubular>
     /// on <solid>` → a `SurfaceSel` mount value (`_surface_sel`, `evaluator.py:897`).
     fn eval_clause(&mut self, e: &Expr) -> Result<Val, String> {
@@ -2833,30 +2895,7 @@ impl<'a> Env<'a> {
             if let ExprKind::Call { head: h, pos, named } = &head.kind {
                 if head_name(h)? == "sweep" {
                     let profile = self.parg(pos, named, 0, "profile")?.geo()?;
-                    let rail_val = self.eval(arg)?.geo()?;
-                    let rail = match rail_val {
-                        Geo::Path { .. } => rail_val,
-                        // An `Edges` rail sweeps EACH assembled path (M2 — the
-                        // group-map rule); a single loop gives one tube. It rides
-                        // through UNCHANGED — taking its rim points would collapse a
-                        // twelve-edge wireframe to one polyline.
-                        Geo::Edges { .. } => rail_val,
-                        other => {
-                            let pts = chart::geo_path_pts(&other).ok_or_else(|| {
-                                "sweep needs a Path rail (`along <path>`)".to_string()
-                            })?;
-                            let arr: Vec<Value> =
-                                pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
-                            // NB no pieces: this rail is a rim BAKED to world
-                            // coords by `geo_path_pts`, and phase D2 does not
-                            // bake a transform into a piece (see the plan's §E).
-                            Geo::Path {
-                                pts: json!(arr),
-                                pieces: Vec::new(),
-                                seg: None,
-                            }
-                        }
-                    };
+                    let rail = self.rail_value(arg, "sweep")?;
                     return Ok(Val::Geo(Box::new(Geo::Sweep {
                         profile: Some(Box::new(profile)),
                         rail: Some(Box::new(rail)),
@@ -3590,7 +3629,7 @@ impl<'a> Env<'a> {
             anchors: None,
             variants: None,
             thetas: None,
-            theta: 0.0,
+            turn: (1.0, 0.0),
         }))
     }
 
@@ -3673,7 +3712,7 @@ impl<'a> Env<'a> {
             anchors: Some(anchors),
             variants: if uniform { None } else { Some(variants) },
             thetas: if any_theta { Some(thetas) } else { None },
-            theta: 0.0,
+            turn: (1.0, 0.0),
         }))
     }
 
@@ -3834,14 +3873,6 @@ impl<'a> Env<'a> {
             Self::flatten_val(v, &mut items)?;
         }
         Ok(items)
-    }
-
-    /// `smoothmin`'s blend amount: `float(self.named(n, "k", 0.05) or 0.05)`
-    /// (`evaluator.py:3351`). Python's `or` is FALSY-based, so a literal `k:0` (and
-    /// `k:-0.0`) also falls back to 0.05 — only a non-zero value survives.
-    fn smin_k(&mut self, named: &[(String, Expr)]) -> Result<f64, String> {
-        let k = self.named_num(named, "k", 0.05)?;
-        Ok(if k == 0.0 { 0.05 } else { k })
     }
 
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
@@ -4999,7 +5030,7 @@ impl<'a> Env<'a> {
                 };
                 Ok(Val::Geo(Box::new(extrude_geo(profile, &t))))
             }
-            "skin" => Err(format!("E-NAME: {}", vocab::SKIN_RETIRED)),
+            "skin" | "field" => Err(format!("E-NAME: {}", vocab::retired(head))),
             "fill" => {
                 let child = self.eval(arg(pos, 0, "fill")?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Fill { child: Some(Box::new(child)) })))
@@ -5057,8 +5088,6 @@ impl<'a> Env<'a> {
             // one-sided surface two-sided. Geometrically a PASSTHROUGH: it emits NO
             // node, so the subject's tree reaches the wire unwrapped.
             "double_sided" => self.eval(arg(pos, 0, "double_sided")?),
-            // `field(s)` is the same solid: the kernels give each solid its distance
-            "field" => self.eval(arg(pos, 0, "field")?),
             // `group [g0, g1, …]` (`_call_group`, evaluator.py:3254) — collect raw
             // geo into one `Group` VALUE (`rig` null, `stamps` empty — `geo_to_json`
             // walks every dataclass field, so both ride the wire regardless). A
@@ -5104,7 +5133,8 @@ impl<'a> Env<'a> {
             "smoothmin" => {
                 let a = self.eval(arg(pos, 0, "smoothmin")?)?.geo()?;
                 let b = self.eval(arg(pos, 1, "smoothmin")?)?.geo()?;
-                let k = self.smin_k(named)?;
+                // 0.05 when the call has no `k:`. A written 0 stays 0: the plain union.
+                let k = self.named_num(named, "k", 0.05)?;
                 Ok(Val::Geo(Box::new(Geo::Smin {
                     a: Some(Box::new(a)),
                     b: Some(Box::new(b)),
@@ -5496,26 +5526,20 @@ impl<'a> Env<'a> {
                     None => Value::Null,
                 };
                 // A bound list (`let tones = [a, b]` then `colours: tones`) reads
-                // the same as a literal one: follow the names to the list. Before
-                // this the arm matched only a literal `[…]`, and a bound list
-                // became empty, so the pattern lost its two tones.
-                let mut colors_expr = g("colours");
-                while let Some(Expr { kind: ExprKind::Name(id), .. }) = colors_expr {
-                    let Some(bound) = self.bound_def_expr(id) else { break };
-                    self.note_dep(id);
-                    colors_expr = Some(bound);
-                }
-                let colors = match colors_expr {
-                    Some(Expr { kind: ExprKind::List(items), .. }) => {
-                        let mut out = Vec::with_capacity(items.len());
-                        for it in items {
-                            let c = self.eval(it)?.v3()?;
-                            out.push(json!([c[0], c[1], c[2]]));
-                        }
-                        out
+                // the same as a literal one: follow the names to the list, and read its
+                // items in the scope that it is written in.
+                let mut colors = Vec::new();
+                if let Some(e) = g("colours") {
+                    let (list, at) = self.follow(e);
+                    if let ExprKind::List(items) = &list.kind {
+                        colors = self.in_scope(at, |env| {
+                            items
+                                .iter()
+                                .map(|it| env.eval(it)?.v3().map(|c| json!([c[0], c[1], c[2]])))
+                                .collect::<Result<_, String>>()
+                        })?;
                     }
-                    _ => Vec::new(),
-                };
+                }
                 let range = match g("range") {
                     Some(e) => match self.eval(e)? {
                         Val::Vec(t) if t.len() >= 2 => json!([t[0], t[1]]),
@@ -5959,6 +5983,9 @@ enum StampBody<'e> {
 fn stamp_head_kind(head: &Expr) -> Option<(&str, bool)> {
     if let Some((name, _, _)) = crate::compile::chart_mount_of(head) {
         return Some((name, true));
+    }
+    if crate::compile::rail_mount_of(head).is_some() {
+        return Some(("linear", false));
     }
     match crate::compile::call_head_name(head) {
         Some(n @ ("grid" | "linear" | "ring" | "radial" | "place" | "map" | "chain")) => {
@@ -6438,7 +6465,7 @@ fn head_name(head: &Expr) -> Result<&str, String> {
 
 /// Built-in math constants (`vocab.CONSTS` + `BOOLS`), resolved last — a
 /// declared name at any scope shadows them.
-fn const_val(name: &str) -> Option<f64> {
+pub(crate) fn const_val(name: &str) -> Option<f64> {
     use std::f64::consts::PI;
     Some(match name {
         "pi" | "π" => PI,

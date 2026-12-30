@@ -126,7 +126,7 @@ orbital_dock = shape {
   attach wings to:(skin_chart @ (0.5, 0.45)) by:foot
   # a docking clamp on the forward cap, cycling its jaw on its own rail
   attach dock_clamp(grip: cycle) to:top_cap by:foot
-  animate cycle loop period: 3
+  animate cycle pingpong period: 6
   attach whips to:top_cap
   attach horn to:(skin_chart @ (0.6, 0.88))
   # pad ring on the aft cap: two beacon designs ALTERNATING around the ring,
@@ -137,6 +137,6 @@ orbital_dock = shape {
   let tramline: Path = catmull([(0.62, 0, -1.9), (0.98, 0, -0.6), (0.98, 0, 0.6), (0.62, 0, 1.9)])
   part tram = box((-0.09, -0.07, -0.06), (0.09, 0.07, 0.06))
   joint shuttle = travel tram to:tramline -> t = patrol
-  animate patrol loop period: 6
+  animate patrol pingpong period: 12
   finish tram with:material(base_colour: (0.8, 0.25, 0.1), metallic: 0.4, roughness: 0.5)
 }

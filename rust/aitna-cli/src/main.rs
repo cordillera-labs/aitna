@@ -414,13 +414,11 @@ fn cmd_review(args: &Args) -> ExitCode {
         eprintln!("aitna: unknown review tier {tier_arg:?}");
         return ExitCode::from(2);
     };
-    let params = match aitna_core::compile::params_from_json(args.value("--params").unwrap_or("")) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("aitna review: --params: {e}");
-            return ExitCode::from(2);
-        }
-    };
+    let params = args.value("--params").unwrap_or("");
+    if let Err(e) = aitna_core::picks::values_from_json(params) {
+        eprintln!("aitna review: --params: {e}");
+        return ExitCode::from(2);
+    }
     let mut opts = aitna_core::review::Options::default();
     // `N` or `N,M`: the samples of the animation, and of the domain box.
     if let Some(v) = args.value("--clash-samples") {
@@ -454,7 +452,7 @@ fn cmd_review(args: &Args) -> ExitCode {
     // goes to its own sink, never into the envelope.
     let mut one = |file: &Path, rel: &str| {
         let (env, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, || {
-            review_file_envelope(file, rel, tier, opts, &params)
+            review_file_envelope(file, rel, tier, opts, params)
         });
         if let Some(sink) = sink.as_mut() {
             sink.push("review", rel, &t.to_json());
@@ -484,11 +482,42 @@ fn cmd_review(args: &Args) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Why `--params` cannot hold for a shape: a name that the shape does not declare. A value
-/// for it would change nothing, and the answer would be that of the defaults.
+/// Why `--params` cannot hold for a shape: a name that the shape does not declare, a value
+/// outside the kind or the domain of its param, or a `where` that is false at the values
+/// (E-CONSTR).
+fn bad_param(
+    src: &str,
+    path: &str,
+    shape: &str,
+    body: &[aitna_core::ast::Stmt],
+    params: &str,
+    base_dir: &Path,
+) -> Option<String> {
+    let values = match aitna_core::picks::values_from_json(params) {
+        Ok(v) if v.is_empty() => return None, // the checker judges the defaults
+        Ok(v) => v,
+        Err(e) => return Some(format!("--params: {e}")),
+    };
+    if let Some(why) = unknown_param(body, &values) {
+        return Some(why);
+    }
+    let b = match aitna_core::picks::open(
+        src, path, Some(shape), params, Some(base_dir), &Default::default(),
+    ) {
+        Ok(b) => b,
+        Err(e) => return Some(format!("--{e}")),
+    };
+    // a `where` can read a pick, so the question goes to the program with its picks in place
+    let (_, body) = aitna_core::ide::pick_shape(&b.program, path, Some(shape)).ok()?;
+    aitna_core::compile::param_refusal(shape, body, &b.params, &b.program, Some(base_dir), &b.resolver)
+        .map(|why| format!("--params: E-CONSTR: {why}"))
+}
+
+/// A value for a name that the shape does not declare would change nothing, and the answer
+/// would be that of the defaults.
 fn unknown_param(
     body: &[aitna_core::ast::Stmt],
-    params: &aitna_core::compile::Params,
+    params: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<String> {
     let names: Vec<&str> = body
         .iter()
@@ -515,7 +544,7 @@ fn review_file_envelope(
     rel: &str,
     tier: aitna_core::review::Tier,
     opts: aitna_core::review::Options,
-    params: &aitna_core::compile::Params,
+    params_json: &str,
 ) -> serde_json::Value {
     use aitna_core::ast::StmtKind;
 
@@ -544,11 +573,29 @@ fn review_file_envelope(
     let Some((name, body)) = entry.copied() else {
         return fail("no top-level shape to review (a library module)".into());
     };
-    if let Some(why) = unknown_param(body, params) {
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    if let Some(why) = bad_param(&src, rel, name, body, params_json, base_dir) {
         return fail(why);
     }
-    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let resolver = aitna_core::modules::Resolver::default();
+    // a default outside its own domain is no design of the program
+    let constr = check_errors(&src, &path.to_string_lossy())
+        .into_iter()
+        .find(|e| e["code"] == "E-CONSTR");
+    if let Some(e) = constr {
+        let msg = e["msg"].as_str().unwrap_or_default();
+        return fail(format!("E-CONSTR: {msg} (line {})", e["line"]));
+    }
+    let build = match aitna_core::picks::open(
+        &src, rel, Some(name), params_json, Some(base_dir), &Default::default(),
+    ) {
+        Ok(b) => b,
+        Err(e) => return fail(e.to_string()),
+    };
+    let (prog, params, resolver) = (&build.program, &build.params, build.resolver);
+    let (name, body) = match aitna_core::ide::pick_shape(prog, rel, Some(name)) {
+        Ok(s) => s,
+        Err(e) => return fail(e),
+    };
     // The compile runs inside a seat-decline collector: `I-SEAT-APPROX` is not a
     // geometry rule, and its evidence exists only while the seat pass runs
     // (`seat_declines`, and `E.EVAL_SEAT_DECLINES` in the reference).
@@ -560,7 +607,7 @@ fn review_file_envelope(
                 &src,
                 Some(rel),
                 params,
-                &prog,
+                prog,
                 Some(base_dir),
                 &resolver,
             )
@@ -577,7 +624,7 @@ fn review_file_envelope(
         src: &src,
         source: Some(rel),
         params,
-        program: &prog,
+        program: prog,
         base_dir: Some(base_dir),
         resolver: &resolver,
     };
@@ -591,7 +638,27 @@ fn review_file_envelope(
     for n in &out.not_run {
         eprintln!("aitna review: {rel}: {}", n.line());
     }
-    out.envelope(rel, name, tier)
+    let mut env = out.envelope(rel, name, tier);
+    let target = aitna_core::review::options::Target {
+        src: &src,
+        path: rel,
+        shape: Some(name),
+        values: params_json,
+        base_dir: Some(base_dir),
+        resolver: &Default::default(),
+        tier,
+        opts,
+    };
+    let options = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        target.options(&out.advisories).iter().map(|o| o.to_json()).collect::<Vec<_>>()
+    }));
+    match options {
+        // the envelope of a program with no pick has no such key
+        Ok(rows) if rows.is_empty() => {}
+        Ok(rows) => env["options"] = rows.into(),
+        Err(panic) => return fail(format!("the review of an option: panic: {}", panic_message(&panic))),
+    }
+    env
 }
 
 /// The `aitna realize --json` envelope for one source file. Never panics out:
@@ -1791,9 +1858,16 @@ fn anim_file_envelope_impl(path: &Path, rel: &str) -> Option<serde_json::Value> 
         .or_else(|| shapes.last());
     // No top-level shape at all is a library module: silent, like an asset with
     // no `animate` — neither is part of this differential.
-    let (name, body) = entry.copied()?;
+    let (name, _) = entry.copied()?;
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let resolver = aitna_core::modules::Resolver::default();
+    let build =
+        aitna_core::picks::open(&src, rel, Some(name), "", Some(base_dir), &Default::default());
+    let build = match build {
+        Ok(b) => b,
+        Err(e) => return fail(e.to_string()),
+    };
+    let (prog, resolver) = (build.program, build.resolver);
+    let (name, body) = aitna_core::ide::pick_shape(&prog, rel, Some(name)).ok()?;
     let baked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         aitna_core::anim::bake(
             name,
@@ -2240,13 +2314,14 @@ fn cmd_export(args: &[String]) -> ExitCode {
     // know is an ignored argument, and the model is then wrong. A text that does not parse
     // goes on, and the build reports it.
     let errors = check_errors(&text, source);
-    let bound = match aitna_core::compile::params_from_json(params) {
-        Ok(bound) => bound,
-        Err(e) => return refuse(format!("--params: {e}")),
-    };
+    if let Err(e) = aitna_core::picks::values_from_json(params) {
+        return refuse(format!("--params: {e}"));
+    }
     if let Ok(prog) = aitna_core::parse(&text) {
         let entry = aitna_core::ide::pick_shape(&prog, source, None);
-        if let Some(why) = entry.ok().and_then(|(_, body)| unknown_param(body, &bound)) {
+        let base_dir = Path::new(source).parent().unwrap_or_else(|| Path::new("."));
+        let why = entry.ok().and_then(|(name, body)| bad_param(&text, source, name, body, params, base_dir));
+        if let Some(why) = why {
             return refuse(why);
         }
     }
@@ -2486,8 +2561,69 @@ fn cmd_export(args: &[String]) -> ExitCode {
             clip,
             glb.len()
         );
+        if let Some(line) = budget_line(&report["texture_bake"], &built.timings()) {
+            println!("{line}");
+        }
     }
     ExitCode::SUCCESS
+}
+
+/// What the automatic textures spent, and the materials that the budget holds back
+/// (`aitna_core::raster_budget`). `None` when no texture had an automatic budget.
+fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
+    let b = bake.get("budget")?;
+    let mb = |k: &str| b[k].as_f64().unwrap_or(0.0) / f64::from(1 << 20);
+    let ms = serde_json::from_str::<serde_json::Value>(timings)
+        .ok()
+        .and_then(|t| {
+            let mut stages = t["stages"].as_array()?.iter();
+            stages.find(|s| s["stage"] == "bake")?["ms"].as_f64()
+        })
+        .unwrap_or(0.0);
+    // Two reasons hold a material back: its size is above the largest side, or the
+    // budget has no room for it.
+    let side = b["side_limit"].as_u64().unwrap_or(0);
+    let by = |over: bool| -> Vec<String> {
+        b["refused"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| (r["size"].as_u64() > Some(side)) == over)
+            .map(|r| {
+                format!(
+                    "`{}` (loses {} of 255; asks for {} x {} px)",
+                    r["material"].as_str().unwrap_or(""),
+                    r["loss"],
+                    r["size"],
+                    r["rows"]
+                )
+            })
+            .collect()
+    };
+    let (tall, cut) = (by(true), by(false));
+    let mut held = String::new();
+    if !tall.is_empty() {
+        let who = match b["requested"].as_u64() {
+            Some(n) => format!("--texture-size {n}"),
+            None => format!("the limit of this target, {side} px,"),
+        };
+        held += &format!("; {who} holds back {}", tall.join(", "));
+    }
+    if !cut.is_empty() {
+        held += &format!("; the budget holds back {}", cut.join(", "));
+    }
+    if !held.is_empty() {
+        held += ". For more detail, use --texel-size, or a larger --texture-size";
+    }
+    Some(format!(
+        "textures of solid patterns: {:.0} of {:.0} MB of graphics memory, about {:.1} of {:.0} MB in the \
+         file, {:.1} s to bake{held}",
+        mb("memory"),
+        mb("memory_limit"),
+        mb("file_estimate"),
+        mb("file_limit"),
+        ms / 1000.0,
+    ))
 }
 
 #[cfg(test)]

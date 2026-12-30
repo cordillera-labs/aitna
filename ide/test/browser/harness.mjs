@@ -10,6 +10,11 @@ const CHROMIUM = process.env.CHROMIUM_PATH || "/snap/bin/chromium";
 const PORT = Number(process.env.AITNA_REGRESSION_PORT || 55180);
 const HOST = `http://127.0.0.1:${PORT}`;
 
+// No test touches the network. A stand-in (`context.route`) answers a request, but the browser
+// opens a connection to the host of a navigation before the stand-in sees it, and it calls its
+// own services too. So no name has an address here.
+export const NO_NETWORK = ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"];
+
 async function waitForServer(timeoutMs = 20_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -21,13 +26,19 @@ async function waitForServer(timeoutMs = 20_000) {
   throw new Error(`browser regression server did not start on ${HOST}`);
 }
 
-export async function startBrowserHarness() {
+// `preview: true` serves the bundle with `vite preview`, which sends the headers of
+// `ide/public/_headers` (the page policy). The default server sends none.
+export async function startBrowserHarness({ preview = false } = {}) {
   // Deliberately serve only the production bundle. A regression that starts
   // depending on the Python API must fail here rather than passing locally by
   // accident.
-  const server = spawn("python3", [
-    "-m", "http.server", String(PORT), "--directory", "ide/dist", "--bind", "127.0.0.1",
-  ], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
+  const server = preview
+    ? spawn(process.execPath, ["node_modules/vite/bin/vite.js", "preview",
+      "--port", String(PORT), "--strictPort", "--host", "127.0.0.1"],
+    { cwd: `${ROOT}ide`, stdio: ["ignore", "ignore", "pipe"] })
+    : spawn("python3", [
+      "-m", "http.server", String(PORT), "--directory", "ide/dist", "--bind", "127.0.0.1",
+    ], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
 
   let browser;
   try {
@@ -44,7 +55,7 @@ export async function startBrowserHarness() {
     browser = await chromium.launch({
       executablePath: CHROMIUM,
       headless: true,
-      args: ["--no-sandbox", "--use-angle=swiftshader"],
+      args: ["--no-sandbox", "--use-angle=swiftshader", ...NO_NETWORK],
     });
   } catch (error) {
     server.kill("SIGTERM");

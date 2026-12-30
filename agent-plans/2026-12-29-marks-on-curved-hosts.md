@@ -45,8 +45,9 @@ tube of 0.34 m:
 
 ### 3.1 Which way is up
 
-`x̂` is the direction of `t̂_u`: around the body on a cone, a sphere and a loft, and along the rail on a
-swept tube. A flat face and a wall use the same rule now. The chart gives `t̂_u` at each anchor, so the rule has no
+A mark stands upright (ruled 2026-12-30): its `y` is `+Z` projected on the face. On a face that is nearly level it
+keeps the axes of the chart, and there `x̂` is the direction of `t̂_u`: around the body on a cone, a sphere and a loft,
+and along the rail on a swept tube. A flat face and a wall use the same rule now. The chart gives `t̂_u` at each anchor, so the rule has no
 jump and needs no warning. `(shape |> rotz(θ)) on f` turns the mark. The ruled direction rule of a sweep
 (`up:`) acts before this one: it sets where the section of the tube points, and so where `v = 0` is.
 

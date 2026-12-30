@@ -99,7 +99,7 @@ function ensureInit() {
   return initPromise;
 }
 
-function realize(mod, { source, path, params, overlays, target, keys }) {
+function realize(mod, { source, path, params, overlays, target, keys, size }) {
   const out = mod.realize_glb_with_overlays(
     source,
     path,
@@ -108,6 +108,7 @@ function realize(mod, { source, path, params, overlays, target, keys }) {
     undefined,             // clips_json — the IDE builds the whole-asset loop
     target || "generic",
     keys ? JSON.stringify(keys) : undefined,
+    size || undefined,     // texture_size — none is the automatic size of the target
   );
   return realizeReply(out);
 }
@@ -370,6 +371,13 @@ self.onmessage = async (ev) => {
     } else if (op === "review") {
       json = mod.review_module(msg.source, msg.path, JSON.stringify(msg.params || {}),
         JSON.stringify(msg.overlays || {}), msg.tier || "standard");
+    } else if (op === "review_options") {
+      json = mod.review_options(msg.source, msg.path, JSON.stringify(msg.params || {}),
+        JSON.stringify(msg.overlays || {}), msg.tier || "standard");
+    } else if (op === "pick_preview") {
+      // the program that shows one option of a pick; an unknown name throws
+      json = JSON.stringify({
+        source: mod.pick_preview_source(msg.source, msg.path, msg.param, msg.option) });
     } else if (op === "outline") {
       // Parse-only, so it takes the source alone: the reference handler
       // (`service.py::_outline`) ignores the `path` the IDE used to send.

@@ -30,6 +30,7 @@ import sys
 from . import ast as A
 from . import ir
 from . import parser_postfreeze as PP
+from . import picks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -947,8 +948,8 @@ def _wire(rel_path: str, twin_path: str, shape_name: str | None = None):
     `source=rel_path` (repo-relative) keeps the golden portable; the twin BYTES
     at `twin_path` are what actually gets parsed + compiled."""
     src = open(os.path.join(ROOT, twin_path)).read()
-    nodes = PP.parse(src)
     bdir = os.path.dirname(os.path.abspath(os.path.join(ROOT, rel_path)))
+    nodes = picks.program(PP.parse(src), bdir)
     shapes = [n for n in nodes if isinstance(n, A.ShapeDef)]
     shape = (next(n for n in shapes if n.name == shape_name)
              if shape_name is not None else shapes[-1])

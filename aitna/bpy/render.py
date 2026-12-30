@@ -33,6 +33,7 @@ if SKILL not in sys.path:
 import re                                            # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
+from aitna import picks as PK                           # noqa: E402
 from aitna.checker import scan_suppressions          # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
@@ -238,7 +239,7 @@ def _missing_checker(nt, vector_socket):
     return node.outputs["Color"]
 
 
-def _tex_space_coord(nt, which):
+def _tex_space_coord(nt, which, corner=False):
     """The texture coordinate a mapping reads, from the TEXTURE-SPACE position
     `aitna_tex` (realize.py, R18) in place of the `ShaderNodeTexCoord` output
     `which`. A placement then carries the grain with the geometry.
@@ -247,7 +248,8 @@ def _tex_space_coord(nt, which):
     `which="Generated"` (the box path) reads it normalized to the bbox of
     `aitna_tex` over the object: `aitna_tex · s + o`, with `s` and `o` from the
     object's custom properties that `realize.tex_frame` writes. A material is
-    shared by many parts, so the bbox cannot live in the node tree.
+    shared by many parts, so the bbox cannot live in the node tree. `corner=True` reads
+    metres from the corner of that bbox, `aitna_tex + o / s` (`texbake::metric_box_uv`).
 
     The FALLBACK: an object with no `aitna_tex_ok` property (built before this
     attribute, or outside `realize_parts`) reads 0 there, and the Mix node then
@@ -258,7 +260,7 @@ def _tex_space_coord(nt, which):
     attr.attribute_type = "GEOMETRY"
     attr.attribute_name = R.TEX_ATTR
     vec = attr.outputs["Vector"]
-    if which == "Generated":
+    if which == "Generated" or corner:
         sc = n.new("ShaderNodeAttribute")
         sc.attribute_type = "OBJECT"
         sc.attribute_name = "aitna_tex_s"
@@ -270,6 +272,12 @@ def _tex_space_coord(nt, which):
         lk.new(vec, fma.inputs[0])
         lk.new(sc.outputs["Vector"], fma.inputs[1])
         lk.new(of.outputs["Vector"], fma.inputs[2])
+        if corner:                              # (vec · s + o) / s; a flat axis has s = 0
+            by = n.new("ShaderNodeVectorMath")
+            by.operation = "DIVIDE"
+            lk.new(fma.outputs["Vector"], by.inputs[0])
+            lk.new(sc.outputs["Vector"], by.inputs[1])
+            fma = by
         vec = fma.outputs["Vector"]
     ok = n.new("ShaderNodeAttribute")
     ok.attribute_type = "OBJECT"
@@ -319,7 +327,8 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
     # placement (an instance, a stamper copy) carries the grain with the
     # geometry; the chart and decal UVs still read the placed mesh (TECH_DEBT).
     if pitch:
-        nt.links.new(_tex_space_coord(nt, "Object"), mapping.inputs["Vector"])
+        space = _tex_space_coord(nt, "Object", corner=bool(tex.image))
+        nt.links.new(space, mapping.inputs["Vector"])
     elif uv_mode in ("chart", "decal"):
         uv = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
         nt.links.new(BK.footprint_uv(nt, uv), mapping.inputs["Vector"])
@@ -691,12 +700,14 @@ def _tex_tree_scalar_socket(nt, t, bdir, uv_mode="box", uv_name=None):
 
 
 def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None, decal=None):
-    """A TextureDef in the `normal` channel → a Bump node driving the BSDF Normal
+    """A texture in the `normal` channel, a leaf or a composed one → a Bump node driving the BSDF Normal
     (height from the texture's luminance; a cheap tangentless bump, no baked normal
     map needed). A procedural height is a baked image (`_baked_socket`). Silently
     skips if the texture can't be built."""
     if BK.has_pattern(tex):
         col = _baked_socket(nt, tex, "height", uv_mode, bdir, uv_name, decal, "normal")
+    elif isinstance(tex, G.TexOp):
+        col = _tex_tree_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")
     else:
         col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")  # data
     if col is None:
@@ -755,12 +766,11 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
     `decal` is that mark's footprint (`hw`, `hh`) for a baked procedural leaf."""
     mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
     is_tex = _is_tex(mdef.base_colour)
-    # The checker refuses a composed texture on `normal:` and `emission:`
-    # (E-TEX-CHANNEL); a tree that reaches them anyway is refused here, loudly.
-    for chan in ("normal", "emission"):
-        if isinstance(getattr(mdef, chan, None), G.TexOp):
-            raise ValueError(f"a composed texture on `{chan}:` has no Blender graph yet "
-                             f"(E-TEX-CHANNEL)")
+    # The checker refuses a composed texture on `emission:` (E-TEX-CHANNEL); a tree
+    # that reaches it anyway is refused here, loudly.
+    if isinstance(getattr(mdef, "emission", None), G.TexOp):
+        raise ValueError("a composed texture on `emission:` has no Blender graph yet "
+                         "(E-TEX-CHANNEL)")
     keyed = []
     if bsdf is not None:
         if is_tex:
@@ -799,7 +809,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
                         nt.links.new(s, tgt)
             else:
                 keyed.append(_set_input(bsdf, sock_names, val))
-        if isinstance(getattr(mdef, "normal", None), G.TextureDef) and frame is None:
+        if _is_tex(getattr(mdef, "normal", None)) and frame is None:
             _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode, uv_name, decal)
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
@@ -2233,15 +2243,16 @@ def build(nodes, params):
 
 
 def _project_by_face(objs):
-    """Make the `BOX` image nodes of the smooth-shaded objects project by the FLAT face
-    normal. Blender chooses the axis of a `BOX` projection from the shading normal, so
-    the smooth normals (`shade.apply`) would move the seam between two axes off the face
-    edges, and the texture with it. The GLB writer unwraps by face (`texbake::box_uv`).
+    """Make the `BOX` image nodes project by the FLAT face normal. Blender chooses the axis of a
+    `BOX` projection from the shading normal, so the smooth normals (`shade.apply`) would move
+    the seam between two axes off the face edges, and the texture with it. The GLB writer
+    unwraps by face (`texbake::box_uv`).
 
-    The nodes repeat Blender's own rule with the Geometry node's `True Normal`: the axis
-    of the largest component, X on a tie, and one turned coordinate on the side where the
-    picture would mirror. A blended (`uv:triplanar`) node keeps `BOX`: it has no seam."""
-    mats = {m.name: m for o in objs if SH.NORMAL_ATTR in o.data.attributes
+    The rule is that of `texbake::box_project`: the axis of the largest component, X on a tie,
+    and one turned coordinate on the side where the picture would mirror. Blender's own rule
+    turns the picture by a quarter on the top and on the bottom; here `u` is `+X` there. A
+    blended (`uv:triplanar`) node keeps `BOX`: it has no seam."""
+    mats = {m.name: m for o in objs if o.type == "MESH"
             for m in o.data.materials if m is not None and m.node_tree is not None}
     for mat in mats.values():
         nt = mat.node_tree
@@ -2274,8 +2285,7 @@ def _project_by_face(objs):
         ax, ay, az = (math_("ABSOLUTE", c, None) for c in (nx, ny, nz))
         on_y = math_("MULTIPLY", math_("GREATER_THAN", ay, ax), math_("GREATER_THAN", ay, az))
         on_z = math_("MULTIPLY", math_("GREATER_THAN", az, ax), math_("GREATER_THAN", az, ay))
-        turn = (math_("LESS_THAN", nx, 0.0), math_("GREATER_THAN", ny, 0.0),
-                math_("GREATER_THAN", nz, 0.0))
+        turn = (math_("LESS_THAN", nx, 0.0), math_("GREATER_THAN", ny, 0.0), 0.0)
 
         def pick(x, y, z):                      # the value of the chosen axis
             xy = math_("ADD", math_("MULTIPLY", x, math_("SUBTRACT", 1.0, on_y)),
@@ -2285,13 +2295,14 @@ def _project_by_face(objs):
 
         for node in boxes:
             px, py, pz = xyz(node.inputs["Vector"].links[0].from_socket)
-            # `c`, or `1 - c` where the picture is turned
-            u = pick(*(math_("ADD", t, math_("MULTIPLY", c, math_("SUBTRACT", 1.0,
+            def turned(c, t):                   # `c`, or `1 - c` where `t` is 1
+                return math_("ADD", t, math_("MULTIPLY", c, math_("SUBTRACT", 1.0,
                              math_("MULTIPLY", 2.0, t))))
-                       for c, t in zip((py, px, py), turn)))
+            u = pick(*(turned(c, t) for c, t in zip((py, px, px), turn)))
             uv = nt.nodes.new("ShaderNodeCombineXYZ")
             nt.links.new(u, uv.inputs[0])
-            nt.links.new(pick(pz, pz, px), uv.inputs[1])
+            v_z = turned(py, math_("LESS_THAN", nz, 0.0))
+            nt.links.new(pick(pz, pz, v_z), uv.inputs[1])
             node.projection = "FLAT"
             nt.links.new(uv.outputs[0], node.inputs["Vector"])
 
@@ -3057,7 +3068,7 @@ def main():
     BASE_DIR = os.path.dirname(os.path.abspath(o["file"]))
     MAIN_SHAPE = os.path.splitext(os.path.basename(o["file"]))[0]
     src = open(o["file"]).read()
-    nodes = parse(src)
+    nodes = PK.program(parse(src), BASE_DIR)
     PROGRAM = nodes
     sd = main_shape(nodes)
     # No pre-pass: instanced/imported sub-shape rigs ride the evaluated VALUE, so
@@ -3067,6 +3078,11 @@ def main():
     NOT_RUN.clear()
     if GEO_TIERS.get(o["geo"], 1) >= 2:    # it rebuilds the scene, so it runs first
         for a in unsuppressed(detach_advisories(sd, nodes), src):
+            print(f"{a['code']}: {a['msg']}")
+    if GEO_TIERS.get(o["geo"], 1) and PK.has_picks([sd]):    # it rebuilds the scene too
+        clear_scene()
+        objs, _ = build(nodes, {})
+        for a in option_advisories(src, o["geo"], sd.name, geo_review(sd, src, objs, o["geo"])):
             print(f"{a['code']}: {a['msg']}")
     clear_scene()
     setup_render(o["res"])
@@ -3227,6 +3243,32 @@ def unsuppressed(advs, src):
             if not any(sup.covers(a["code"], ln)
                        for ln in ([plines[p] for p in a["parts"] if p in plines]
                                   or [0]))]
+
+
+def option_advisories(src, mode, name, base):
+    """The review of each OPTION that the build does not have, for each pick of the shape
+    `name` (`param handle: Solid in <knob, lever> = knob`), one pick at a time: the count of
+    the builds is the sum of the options and not their product. A row of `base`, the review of
+    the build itself, is not repeated. The Rust twin is `review/options.rs`.
+
+    IT CLEARS THE SCENE AND BUILDS THE MODEL FOR EACH OPTION."""
+    global PROGRAM
+    kept, raw, out = PROGRAM, parse(src), []
+    told = {(a["code"], tuple(a["parts"]), a["msg"]) for a in base}
+    try:
+        for param, option in PK.other_options(raw, name):
+            PROGRAM, numbers = PK.prepare(raw, BASE_DIR, name, {param: option})
+            sd = next(n for n in PROGRAM if isinstance(n, A.ShapeDef) and n.name == name)
+            clear_scene()
+            objs, _ = build(PROGRAM, numbers)
+            rows = [{"code": "E-DROP", "parts": [p], "msg": f"part '{p}' dropped at eval — {e}"}
+                    for _s, p, e in dict.fromkeys(E.EVAL_SKIPS)]
+            for a in rows + geo_review(sd, src, objs, mode):
+                if (a["code"], tuple(a["parts"]), a["msg"]) not in told:
+                    out.append({**a, "msg": f"with `{param}` = `{option}`: {a['msg']}"})
+    finally:
+        PROGRAM = kept
+    return out
 
 
 def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):

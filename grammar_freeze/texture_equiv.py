@@ -882,10 +882,12 @@ def strip_cases() -> list[dict]:
         ("strip_noise_is_not", {"$": "TextureDef", "pattern": "noise", "pitch": 0.01,
                                 "colours": []}, False),
         ("strip_wave_scale_is_not", _leaf("wave", 6), False),
+        ("strip_two_pitches", _mix(pw(0.01), pw(0.02), 0.5), True),
+        ("strip_three_pitches_of_one_length", _mix(pw(0.2 / 953), pw(0.2 / 77), pw(0.2 / 370)), True),
+        ("strip_no_short_period_is_not", _mix(pw(0.0007), pw(0.00039117), 0.5), False),
         ("strip_phased_wave_is_not", _op("phase", pw(0.01), 0.25), False),
         ("strip_framed_wave_is_not", {**pw(0.01), "frame": [[0, 0, 0], [0, 0, 1], [0, 1, 0]]},
          False),
-        ("strip_two_pitches_are_not", _mix(pw(0.01), pw(0.02), 0.5), False),
         ("strip_with_an_image_is_not", _mix(pw(0.01), _img(_tiny_uri()), 0.5), False),
     ]
     return [{"name": n, "tree": t, "solid": SOLID_BOX, "strip": True, "expect_strip": e,
@@ -908,7 +910,7 @@ def grade_strip(case: dict, rec: dict, py_node) -> tuple[str, str]:
         return "PASS", ""
     if got != want:
         return "FAIL", f"strip scale: Python {want!r}, Rust {got!r}"
-    n, ss = TF.STRIP_PX, TF.STRIP_SUBSAMPLES
+    n, ss = TF.strip_layout(py_node)[1], TF.STRIP_SUBSAMPLES
     period = TF.strip_period_m(want)
     zero, one = [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]
 
@@ -1162,13 +1164,13 @@ def python_texture_defs(rel: str) -> tuple[list[dict], str | None]:
     import contextlib
     import io
 
-    from aitna import ir as IR
+    from aitna import ir as IR, picks
     from aitna import parser_postfreeze as PP
     from aitna.bpy import geo as G
     try:
         with open(os.path.join(REPO, rel)) as fh:
             src = fh.read()
-        prog = PP.parse(src)
+        prog = picks.program(PP.parse(src), os.path.dirname(os.path.join(REPO, rel)))
         shapes = [st for st in prog if type(st).__name__ == "ShapeDef"]
         if not shapes:
             return [], "no top-level shape"

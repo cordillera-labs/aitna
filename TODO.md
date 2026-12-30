@@ -28,6 +28,28 @@ the frame law of a rail, a body that bends (posed form), moving sizes, and the f
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-29 — the history of a design in the IDE (branch `local/edit-tree`)
+
+BUILT, waits for review: the History tab, the store, the comparison and the history file. `ide/README.md`,
+"The history", has the table of the actions. Named checkpoints, with the small edits in a row
+between them, are BUILT too (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what
+Ctrl-S does (today it downloads the `.aitna` file). Next: agents on branches of their own (DEFERRED).
+
+## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
+
+BUILT in both kernels, the review, the editor and the docs: `param x: Shape in <a, b> = a`. One AST pass
+puts the option in the place of the pick (`aitna/picks.py`, `picks.rs`; semantics §4.2). The example is
+`eval/programs/hall_cabinet.aitna`, and `night_runner` picks its wheels and lamps. Open: the instance
+records leave out the pick (TECH_DEBT); how one GLB carries all the options (the plan, §4); the portal
+crane, the hexapod and the iris hatch still number their options with `when_is`; a row of the review
+of an option names no line.
+
+## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
+
+BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
+"Animation lowers to node-TRS + morph weights", holds the rule. Open: AF-304 (`animate` with the name of a DOF),
+and the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 
 BUILT, and the default of the IDE by a ruling of the user: `agent-plans/2026-11-10-direct-threejs-target.md`, §9.
@@ -137,6 +159,9 @@ that the language can build first to the piece that needs organic form.
 2. **A round table with veneer.** The top is wedges of thin wood around a centre, and each
    wedge turns the grain with it. The legs are curved lofts, a brass band follows the edge,
    and the top is glass. It needs a frame of the grain for each piece of veneer.
+   **Direction from the user (2026-12-29):** black walnut is the main wood, and purpleheart is
+   the accent: inlaid floral spirals as a border of the top, and a few places on the legs. The
+   inlays are real solid wood in pockets, and the border uses the composable symmetry work.
 3. **A carved and gilded leg.** Scrolls, leaves and flutes flow into one another. The gold is
    worn on the high places and dark in the hollows. It needs the organic form steps below, and
    wear and grime that read the shape (composed-surface plan).
@@ -230,9 +255,8 @@ the other steps here.
 ### BUILT: step 1, one field for one blend, and step 2, the eval of `superfrustum`
 
 DECISIONS, "A tree of soft operators is one function". `coral_heatsink` exports in 1.7 s, and it took
-34.5 s. `superfrustum` stays reserved (DEFERRED). Open: if `weld(…, fillet:)` takes each solid, which
-waits for a ruling, and the ring that a blend makes on a straight limb. Both are in
-[agent-plans/2026-12-29-soft-form-one-field.md](agent-plans/2026-12-29-soft-form-one-field.md) §4.
+34.5 s. `superfrustum` stays reserved (DEFERRED). Open: the ring that a blend makes on a straight limb, in
+[agent-plans/2026-12-29-soft-form-one-field.md](agent-plans/2026-12-29-soft-form-one-field.md) §4.5.
 
 ### Step 3 — posed form as one exact function
 
@@ -345,7 +369,8 @@ it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruli
 - **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
 - **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
   instance, in both kernels.
-- **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
+- **AF-32**, a slider does not follow a domain that reads a size. (AF-31 is fixed: a caller must hold a
+  domain and a `where`.)
 - **AF-34**, the mechanism tier misses a jointed pair that overlaps at rest. Read it
   before you trust `W-CLASH` (Rust has it since #61).
 

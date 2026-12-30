@@ -978,7 +978,7 @@ def test_shading_normals():
 
 def test_smooth_normals_do_not_move_a_box_texture():
     """`_project_by_face` renders a smooth-shaded part with the picture that the flat-shaded
-    part has. The material is an emission, so no shading reaches the pixels. The third
+    part has. The material is an emission, so no shading reaches the pixels. The first
     render omits the repair and must differ, or the test proves nothing."""
     import bpy
     import numpy as np
@@ -1029,9 +1029,9 @@ def test_smooth_normals_do_not_move_a_box_texture():
         twin.attributes.remove(twin.attributes[SH.NORMAL_ATTR])
         twin.polygons.foreach_set("use_smooth", [False] * len(twin.polygons))
         o.data = twin
-        flat = shot()                                    # BOX by the flat normal
-        o.data = sm
         Rnd._project_by_face([o])
+        flat = shot()                                    # by the flat normal
+        o.data = sm
         fixed = shot()
         moved = lambda a: int((np.abs(a - flat).max(axis=1) > 0.02).sum())
         ok = SH.NORMAL_ATTR in o.data.attributes and moved(fixed) == 0 and moved(smooth) > 20
@@ -1056,7 +1056,7 @@ def test_smoothmin_bulges():
     try:
         Rnd.clear_scene()
         u = Rnd.build(_parse(f"t = shape {{ part p = ({SPH.format('-')}) ∪ ({SPH.format('')}) }}"), {})[0][0]
-        un = _neck(u)
+        un, nu = _neck(u), len(u.data.vertices)
         Rnd.clear_scene()
         s = Rnd.build(_parse(f"t = shape {{ part p = smoothmin({SPH.format('-')}, {SPH.format('')}, k:0.25) }}"), {})[0][0]
         sn = _neck(s)
@@ -1065,6 +1065,14 @@ def test_smoothmin_bulges():
             PASS.append(f"smoothmin: organic bulge (neck {sn:.2f} > union {un:.2f})")
         else:
             FAIL.append(f"smoothmin: no bulge (smin neck {sn:.2f} vs union {un:.2f}, verts {len(s.data.vertices)})")
+        # `k: 0` is the plain union, and not the default 0.05
+        Rnd.clear_scene()
+        z = Rnd.build(_parse(f"t = shape {{ part p = smoothmin({SPH.format('-')}, {SPH.format('')}, k: 0) }}"), {})[0][0]
+        zn = _neck(z)
+        if abs(zn - un) < 1e-6 and len(z.data.vertices) == nu:
+            PASS.append("smoothmin: k: 0 is the union")
+        else:
+            FAIL.append(f"smoothmin: k: 0 is not the union (neck {zn:.4f} vs {un:.4f}, verts {len(z.data.vertices)} vs {nu})")
     except Exception as exc:
         FAIL.append(f"smoothmin: raised {type(exc).__name__}: {exc}")
 
@@ -3253,7 +3261,8 @@ ringpart = shape {
 
 def test_uv_projection_modes():
     # `uv:generated` and `uv:triplanar` on an IMAGE material: generated samples the
-    # image FLAT, triplanar samples BOX with a blend, box samples BOX with none. A
+    # image FLAT, triplanar samples BOX with a blend, box samples FLAT through the
+    # coordinate of the side that the face is on (`_project_by_face`). A
     # procedural material keeps one `box` material in every mode (it samples one 3-D
     # field), which `_projection_mode` encodes and `finish.rs::projection_mode` mirrors.
     from aitna.parser_postfreeze import parse as _parse
@@ -3278,11 +3287,12 @@ def test_uv_projection_modes():
             for m in o.data.materials:
                 for n in (m.node_tree.nodes if m else []):
                     if n.type == "TEX_IMAGE":
-                        got[o.name] = (n.projection, round(n.projection_blend, 3))
-        want = {"a": ("BOX", 0.0), "b": ("FLAT", 0.0),
-                "c": ("BOX", round(Rnd.TRIPLANAR_BLEND, 3))}
+                        by_face = n.inputs["Vector"].links[0].from_node.type == "COMBXYZ"
+                        got[o.name] = (n.projection, round(n.projection_blend, 3), by_face)
+        want = {"a": ("FLAT", 0.0, True), "b": ("FLAT", 0.0, False),
+                "c": ("BOX", round(Rnd.TRIPLANAR_BLEND, 3), False)}
         if all(got.get(k) == v for k, v in want.items()):
-            PASS.append("uv projection modes: box BOX, generated FLAT, triplanar blended BOX")
+            PASS.append("uv projection modes: box by face, generated FLAT, triplanar blended BOX")
         else:
             FAIL.append(f"uv projection modes: got {got}, want {want}")
     except Exception as exc:

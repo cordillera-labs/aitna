@@ -49,7 +49,8 @@ pub struct MarkGeom {
     pub r: f64,       // disc radius (quad: unused)
     pub u: f64,
     pub v: f64,
-    pub theta: f64,
+    /// The turn `(cos, sin)` of the mark from the axes of the chart.
+    pub turn: (f64, f64),
     /// The outline of a `region`.
     pub region: Option<Arc<Region>>,
 }
@@ -65,6 +66,18 @@ impl MarkGeom {
             (self.w, self.h)
         }
     }
+}
+
+/// `_upright` (`evaluator.py`): the turn `(cos, sin)` that stands a mark upright, from the chart
+/// axes `tu`, `tv` of its anchor. The `y` of the mark is `+Z` projected on the face. A face whose
+/// normal is nearest to `±Z` keeps the chart axes.
+pub fn upright(n: [f64; 3], tu: [f64; 3], tv: [f64; 3]) -> (f64, f64) {
+    if n[2].abs() > n[0].abs().max(n[1].abs()) {
+        return (1.0, 0.0);
+    }
+    let length = (tu[2] * tu[2] + tv[2] * tv[2]).sqrt();
+    let (c, s) = (tv[2] / length, -tu[2] / length);
+    if s.abs() < 1e-9 { (1f64.copysign(c), 0.0) } else { (c, s) }
 }
 
 fn e_guard(e: f64) -> f64 {
@@ -190,8 +203,13 @@ pub fn relief_mesh(
     let e_v = e_guard(ch.e_v);
     let (u0, v0) = (mark.u, mark.v);
     let (w, h) = mark.wh();
-    let ru = curv_radius(ch, u0, v0, (0.5 * w / e_u, 0.0));
-    let rv = curv_radius(ch, u0, v0, (0.0, 0.5 * h / e_v));
+    let (ct, stn) = match mark.turn {
+        // half a turn of a disc or a quad is no turn
+        (c, s) if c == -1.0 && s == 0.0 => (1.0, 0.0),
+        t => t,
+    };
+    let ru = curv_radius(ch, u0, v0, (0.5 * w * ct / e_u, 0.5 * w * stn / e_v));
+    let rv = curv_radius(ch, u0, v0, (-0.5 * h * stn / e_u, 0.5 * h * ct / e_v));
     let sag = [ru, rv]
         .into_iter()
         .flatten()
@@ -204,14 +222,8 @@ pub fn relief_mesh(
         (base_h + sink, base_h - depth)
     };
 
-    let th = mark.theta;
-    let (ct, stn) = if th != 0.0 {
-        (libm::cos(th), libm::sin(th))
-    } else {
-        (1.0, 0.0)
-    };
     let lift = |x: f64, y: f64, z: f64| -> (f64, f64, f64) {
-        let (xr, yr) = if th != 0.0 {
+        let (xr, yr) = if stn != 0.0 || ct != 1.0 {
             (x * ct - y * stn, x * stn + y * ct)
         } else {
             (x, y)
@@ -280,9 +292,9 @@ pub struct Footprint {
     ndot: f64,
     /// The outline of a `region`.
     pub region: Option<Arc<Region>>,
-    /// `(x, y, θ, turn)`: where the mark lies in the plane of its chart. A chart that does not
-    /// close has no `turn`.
-    plane: [f64; 4],
+    /// `(x, y, turn, round)`: where the mark lies in the plane of its chart. A chart that does
+    /// not close has no way `round`.
+    plane: (f64, f64, (f64, f64), f64),
     /// The chart of the mark on a cone or a sphere. Its plane belongs to its anchor.
     pub sticker: Option<Sticker>,
 }
@@ -292,9 +304,8 @@ pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> 
     let e_v = e_guard(ch.e_v);
     let (w, h) = mark.wh();
     let (o, n, tu0, tv0) = ch.sample(mark.u, mark.v);
-    let th = mark.theta;
-    let (tu, tv) = if th != 0.0 {
-        let (c, s) = (libm::cos(th), libm::sin(th));
+    let (c, s) = mark.turn;
+    let (tu, tv) = if s != 0.0 || c != 1.0 {
         (
             [
                 tu0[0] * c + tv0[0] * s,
@@ -310,8 +321,8 @@ pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> 
     } else {
         (tu0, tv0)
     };
-    let ru = curv_radius(ch, mark.u, mark.v, (0.5 * w / e_u, 0.0));
-    let rv = curv_radius(ch, mark.u, mark.v, (0.0, 0.5 * h / e_v));
+    let ru = curv_radius(ch, mark.u, mark.v, (0.5 * w * c / e_u, 0.5 * w * s / e_v));
+    let rv = curv_radius(ch, mark.u, mark.v, (-0.5 * h * s / e_u, 0.5 * h * c / e_v));
     let (mut dev, mut ndot) = (0.0_f64, 0.999_f64);
     for (r, span) in [(ru, w), (rv, h)] {
         if let Some(rr) = r {
@@ -332,12 +343,12 @@ pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> 
         ztol: dev + 1e-5,
         ndot,
         region: mark.region.clone(),
-        plane: [
+        plane: (
             mark.u * e_u,
             mark.v * e_v,
-            th,
+            mark.turn,
             if ch.domain_u == crate::chart::Domain::Periodic { e_u } else { 0.0 },
-        ],
+        ),
         sticker: None,
     }
 }
@@ -728,9 +739,9 @@ pub fn fp_relation(a: &Footprint, b: &Footprint, same_host: bool) -> Relation {
         if crate::vecnorm::dist3(a.o, b.o) > near {
             return Relation::Disjoint;
         }
-        let [ax, ay, ..] = a.plane;
+        let (ax, ay, ..) = a.plane;
         let (x, y) = own.find_in(st, ax, ay);
-        let [x0, y0, ..] = b.plane;
+        let (x0, y0, ..) = b.plane;
         if hypot2(x - x0, y - y0) > near {
             return Relation::Disjoint;
         }
@@ -814,8 +825,7 @@ fn loops_in(a: &Footprint, b: &Footprint) -> Loops {
 /// `_loops_on_sticker`: the loops of footprint `fp` in the chart `st` of a sticker on the same
 /// face. A straight edge of one chart is a curve in the other, so a long edge gives more points.
 pub fn loops_on_sticker(fp: &Footprint, st: &Sticker) -> Loops {
-    let [x0, y0, th, _] = fp.plane;
-    let (cs, sn) = (libm::cos(th), libm::sin(th));
+    let (x0, y0, (cs, sn), _) = fp.plane;
     let to = |(x, y): P2| (x0 + x * cs - y * sn, y0 + x * sn + y * cs);
     let loops: Loops =
         fp_loops(fp).into_iter().map(|c| c.into_iter().map(to).collect()).collect();
@@ -866,7 +876,7 @@ pub fn placed_marks(
                     st.reach
                 ));
             }
-        } else        if far > 0.999 * st.reach {
+        } else if far > 0.999 * st.reach {
             return Err(format!(
                 "E-CAP: {who} reaches {far:.3} m from its anchor and would meet itself on \
                  this face, where at most {:.3} m fits. Make it smaller, or lay a row of marks \
@@ -891,7 +901,7 @@ pub fn placed_marks(
 pub(crate) fn group_sticker<'a>(marks: &[&'a crate::eval::GroupRec]) -> Result<&'a Sticker, String> {
     let far = |st: &Sticker| {
         let to = |f: &Footprint| {
-            let (own, [u, v, ..]) = (f.sticker.as_ref().unwrap_or(st), f.plane);
+            let (own, (u, v, ..)) = (f.sticker.as_ref().unwrap_or(st), f.plane);
             let (x, y) = own.find_in(st, u, v);
             hypot2(x, y) + hypot2(f.hw, f.hh)
         };
@@ -930,14 +940,13 @@ pub(crate) fn group_sticker<'a>(marks: &[&'a crate::eval::GroupRec]) -> Result<&
 /// chart that holds both. The wall of a cylinder unrolls to that plane, so two marks on it
 /// compare exactly as two marks on a flat face do.
 fn loops_on_chart(a: &Footprint, b: &Footprint) -> Loops {
-    let ([ax, ay, ath, turn], [bx, by, bth, _]) = (a.plane, b.plane);
+    let ((ax, ay, (ac, as_), round), (bx, by, (cs, sn), _)) = (a.plane, b.plane);
     let (mut dx, dy) = (ax - bx, ay - by);
-    if turn != 0.0 {
-        dx -= turn * (dx / turn + 0.5).floor(); // the near way round
+    if round != 0.0 {
+        dx -= round * (dx / round + 0.5).floor(); // the near way round
     }
-    let (cs, sn) = (libm::cos(bth), libm::sin(bth));
     let (cx, cy) = (dx * cs + dy * sn, dy * cs - dx * sn);
-    let (ct, st) = (libm::cos(ath - bth), libm::sin(ath - bth));
+    let (ct, st) = (ac * cs + as_ * sn, as_ * cs - ac * sn);
     let to = |(x, y): P2| (cx + x * ct - y * st, cy + x * st + y * ct);
     fp_loops(a).into_iter().map(|c| c.into_iter().map(to).collect()).collect()
 }
@@ -1843,6 +1852,38 @@ mod tests {
     const UP: [f64; 3] = [0.0, 0.0, 1.0];
     const TU: [f64; 3] = [1.0, 0.0, 0.0];
     const TV: [f64; 3] = [0.0, 1.0, 0.0];
+
+    /// A mark stands upright on each wall and slope, and it is never mirrored.
+    #[test]
+    fn a_mark_stands_upright() {
+        let (cross, dot) = (
+            |a: [f64; 3], b: [f64; 3]| {
+                [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+            },
+            |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+        );
+        for i in 0..200 {
+            let (a, b) = (f64::from(i) * 0.7, (f64::from(i) * 0.31).sin());
+            let r = (1.0 - b * b).sqrt();
+            let n = [r * a.cos(), r * a.sin(), b];
+            // any pair of axes of the face
+            let t = cross(n, if i % 2 == 0 { UP } else { TV });
+            let l = dot(t, t).sqrt();
+            let tu = t.map(|k| k / l);
+            let tv = cross(n, tu);
+            let (c, s) = upright(n, tu, tv);
+            assert!((c * c + s * s - 1.0).abs() < 1e-12);
+            if n[2].abs() > n[0].abs().max(n[1].abs()) {
+                assert_eq!((c, s), (1.0, 0.0));
+                continue;
+            }
+            let x = [0, 1, 2].map(|k| c * tu[k] + s * tv[k]);
+            let y = [0, 1, 2].map(|k| c * tv[k] - s * tu[k]);
+            assert!(x[2].abs() < 1e-8 && y[2] > 0.5, "{n:?}: {x:?} {y:?}");
+        }
+        // the front of a body: the chart runs down there
+        assert_eq!(upright([0.0, 1.0, 0.0], TU, [0.0, 0.0, -1.0]), (-1.0, 0.0));
+    }
 
     #[allow(clippy::too_many_arguments)]
     fn fp(

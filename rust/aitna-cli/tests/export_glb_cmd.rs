@@ -298,9 +298,7 @@ fn a_lost_part_fails_the_export() {
 /// A sheet is no face of a solid. The build refuses the decal: a finish that paints nothing is an error.
 #[test]
 fn a_decal_that_has_no_flat_host_fails_the_export() {
-    let hosts = [
-        ("sheet", "quad(1)", "h"),
-    ];
+    let hosts = [("sheet", "quad(1)", "h")];
     for (name, host, face) in hosts {
         let src = format!(
             "{name} = shape {{\n  part h = {host}\n  surface f = {face}\n  surface m = disc(0.1) on f \
@@ -318,12 +316,35 @@ fn a_decal_that_has_no_flat_host_fails_the_export() {
 fn a_sticker_that_does_not_fit_fails_the_export() {
     let cone = ("cone(0.2, 0.4)", "conical(axis: (0, 0, 1)) on h");
     let ball = ("sphere(0.2)", "spherical on h");
-    let pipe = ("sweep(disc(0.05)) along polyline([(0, 0, 0), (0, 0, 1), (0.6, 0, 1.4)])", "tubular on h");
+    let pipe = (
+        "sweep(disc(0.05)) along polyline([(0, 0, 0), (0, 0, 1), (0.6, 0, 1.4)])",
+        "tubular on h",
+    );
     let cases = [
-        (pipe, "quad(0.05, 0.4) on f @ (30%, 50%)", "finish m with: red", "meet itself"),
-        (pipe, "quad(0.4, 0.05) on f @ (58%, 50%)", "finish m with: red", "corner below it"),
-        (cone, "disc(0.2) on f @ (0%, 50%)", "finish m with: red", "meet itself"),
-        (cone, "disc(0.05) on f @ (0%, 5%)", "emboss m depth: 0.01", "past the edge"),
+        (
+            pipe,
+            "quad(0.05, 0.4) on f @ (30%, 50%)",
+            "finish m with: red",
+            "meet itself",
+        ),
+        (
+            pipe,
+            "quad(0.4, 0.05) on f @ (58%, 50%)",
+            "finish m with: red",
+            "corner below it",
+        ),
+        (
+            cone,
+            "disc(0.2) on f @ (0%, 50%)",
+            "finish m with: red",
+            "meet itself",
+        ),
+        (
+            cone,
+            "disc(0.05) on f @ (0%, 5%)",
+            "emboss m depth: 0.01",
+            "past the edge",
+        ),
         (
             ball,
             "linear(count: 12, spread: 0%..92%) on f of { disc(0.08) }",
@@ -338,7 +359,10 @@ fn a_sticker_that_does_not_fit_fails_the_export() {
         );
         let (ok, stderr, file) = export_source("p", &src, &[]);
         assert!(!ok && file.is_none(), "{mark}: {stderr}");
-        assert!(stderr.contains("E-CAP") && stderr.contains(why), "{mark}: {stderr}");
+        assert!(
+            stderr.contains("E-CAP") && stderr.contains(why),
+            "{mark}: {stderr}"
+        );
     }
     // the far point of a sphere is not the anchor: two marks there do not meet
     let two = "p = shape {\n  part h = sphere(0.2)\n  surface f = spherical on h\n  surface m = \
@@ -947,11 +971,15 @@ fn a_decal_has_its_own_metal_light_and_bump() {
         let file = file.unwrap();
         let (doc, bin) = glb_json(&file);
         let mats = doc["materials"].as_array().unwrap();
-        let m = mats.iter().find(|m| m["pbrMetallicRoughness"]["baseColorTexture"].is_object());
+        let m = mats
+            .iter()
+            .find(|m| m["pbrMetallicRoughness"]["baseColorTexture"].is_object());
         let m = m.expect("the decal slot").clone();
         let middle = |t: &serde_json::Value| {
             let img = doc["textures"][t["index"].as_u64().unwrap() as usize]["source"].as_u64();
-            let view = doc["images"][img.unwrap() as usize]["bufferView"].as_u64().unwrap() as usize;
+            let view = doc["images"][img.unwrap() as usize]["bufferView"]
+                .as_u64()
+                .unwrap() as usize;
             let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
             let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
             let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
@@ -963,7 +991,12 @@ fn a_decal_has_its_own_metal_light_and_bump() {
         };
         let pbr = &m["pbrMetallicRoughness"]["metallicRoughnessTexture"];
         let read = |t: &serde_json::Value| t.is_object().then(|| middle(t));
-        (read(pbr), read(&m["emissiveTexture"]), read(&m["normalTexture"]), m)
+        (
+            read(pbr),
+            read(&m["emissiveTexture"]),
+            read(&m["normalTexture"]),
+            m,
+        )
     };
     let host = "finish a with: material(metallic: 1, roughness: 0.2)\n  finish tag with: material";
     let (mr, light, bump, m) = material(&format!(
@@ -980,6 +1013,51 @@ fn a_decal_has_its_own_metal_light_and_bump() {
     assert_eq!((mr, light, bump), (None, None, None));
 }
 
+/// A face whose colour is a texture keeps it round a decal (AF-391). The raster of the footprint
+/// alone made the rest of the face white.
+#[test]
+fn a_decal_keeps_the_pattern_of_its_face() {
+    let tones = "colours: [(0.02, 0.1, 0.4), (0.24, 0.07, 0.02)]";
+    for (name, host) in [
+        (
+            "solid",
+            format!("texture(pattern: noise, pitch: 0.05, {tones})"),
+        ),
+        (
+            "chart",
+            format!("texture(pattern: checker, scale: 9, {tones}) uv: chart"),
+        ),
+        (
+            "mixed",
+            "material(base_colour: mix((0.02, 0.1, 0.4), (0.24, 0.07, 0.02), \
+             mask: texture(pattern: noise, pitch: 0.05, range: (0, 1))))"
+                .into(),
+        ),
+    ] {
+        let src = format!(
+            "im = shape {{\n  part drum = cyl(0.1, 0.26)\n  surface wall = cylindrical on drum\n  \
+             surface label = quad(0.08, 0.08) on wall @ (75%, 50%)\n  finish wall with: {host}\n  \
+             finish label with: material(base_colour: (0.8, 0.5, 0.01))\n}}\n"
+        );
+        let (r, file) = export_with(&format!("decal_on_{name}"), &[], &src, &[], None);
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let file = file.unwrap();
+        let (doc, bin) = glb_json(&file);
+        let mut label = 0;
+        for img in doc["images"].as_array().unwrap() {
+            let view = &doc["bufferViews"][img["bufferView"].as_u64().unwrap() as usize];
+            let at = bin + view["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let len = view["byteLength"].as_u64().unwrap() as usize;
+            let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+            for p in img.rgb.chunks(3) {
+                assert!(p[2] < 200, "{name}: a texel of no tone, {p:?}");
+                label += usize::from(p[0] > 220 && p[1] > 170 && p[2] < 40);
+            }
+        }
+        assert!(label > 1000, "{name}: {label} texels of the decal");
+    }
+}
+
 /// The default raster grows for a fine pattern, up to a limit, and a raster that is too
 /// coarse is a warning. `--texel-size` states the detail as a length.
 #[test]
@@ -989,7 +1067,7 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     let source = dir.join("plate.aitna");
     std::fs::write(
         &source,
-        "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.002) + pattern(wave, pitch: 0.0027))
+        "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.002) + pattern(wave, pitch: 0.0027183))
          let steel: Material = material(metallic: 1, roughness: 0.2 + 0.2 * grain)
          plate = shape {
            part body = cube((0.4, 0.3, 0.01))
@@ -1020,33 +1098,62 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     let text = std::fs::read_to_string(&source).unwrap();
     let (ok, plain, err) = export(&[]);
     assert!(ok, "{err}");
-    assert_eq!(
-        (atlas(&plain)["size"].as_u64(), held(&plain)),
-        (Some(4096), 0.25)
+    // The grain is fine and has little contrast, so nobody sees what 1024 px lose.
+    let budget = |r: &serde_json::Value| r["texture_bake"]["budget"].clone();
+    assert!(
+        atlas(&plain)["size"] == 1024 && held(&plain) < 0.25,
+        "{plain}"
     );
+    assert!(atlas(&plain)["loss"].as_f64() <= budget(&plain)["loss_limit"].as_f64());
     assert!(!err.contains("W-TEX-DENSITY"), "{err}");
-    // a coarse design keeps the raster of 1024 or less
+    // A noise with contrast on 12 plates: no raster holds it, and the export says it.
+    let plates: String = (0..12)
+        .map(|i| {
+            let z = 0.02 * f64::from(i);
+            format!(
+                "  part p{i} = cube((0.4, 0.4, 0.002)) |> move((0, 0, {z}))\n  finish p{i} with: m\n"
+            )
+        })
+        .collect();
+    let noise = "texture(pattern: noise, pitch: 0.0006, colours: [(0, 0, 0), (1, 1, 1)])";
     std::fs::write(
         &source,
-        text.replace("0.002)", "0.02)").replace("0.0027)", "0.03)"),
+        format!("let m: Material = material(base_colour: {noise})\nplate = shape {{\n{plates}}}\n"),
     )
     .unwrap();
-    let (ok, coarse, err) = export(&[]);
-    assert!(
-        ok && atlas(&coarse)["size"].as_u64() <= Some(1024) && held(&coarse) >= 0.25,
-        "{err}"
-    );
-    // no raster shows this grain, so the size stays and the export says it
-    std::fs::write(&source, text.replace("0.002)", "0.00003)")).unwrap();
     let (ok, lost, err) = export(&[]);
+    assert!(ok && err.contains("W-TEX-DENSITY"), "{err}");
+    let spent = budget(&lost);
+    assert!(spent["memory"].as_u64() <= spent["memory_limit"].as_u64());
+    assert!(spent["file_estimate"].as_u64() <= spent["file_limit"].as_u64());
+    // `--texture-size` is the largest size: the rule still chooses, and a material that
+    // needs less keeps less
+    let (ok, small, err) = export(&["--texture-size", "512"]);
+    assert!(ok, "{err}");
+    assert_eq!(
+        (
+            atlas(&small)["size"].as_u64(),
+            budget(&small)["side_limit"].as_u64()
+        ),
+        (Some(512), Some(512))
+    );
+    let coarse = "texture(pattern: noise, pitch: 0.4, colours: [(0.4, 0.4, 0.4), (0.5, 0.5, 0.5)])";
+    std::fs::write(
+        &source,
+        format!(
+            "let m: Material = material(base_colour: {coarse})\nplate = shape {{\n{plates}}}\n"
+        ),
+    )
+    .unwrap();
+    let (ok, plain, err) = export(&["--texture-size", "4096"]);
     assert!(
-        ok && atlas(&lost)["size"] == 1024 && err.contains("W-TEX-DENSITY"),
-        "{err}"
+        ok && atlas(&plain)["size"].as_u64() <= Some(1024),
+        "{plain} {err}"
     );
     std::fs::write(&source, &text).unwrap();
-    // AF-294: a coarse raster of a fixed size is not silent, and the advice removes the
+    // AF-294: a coarse raster of a small limit is not silent, and the advice removes the
     // warning (below)
-    let (ok, _, err) = export(&["--texture-size", "1024"]);
+    let (ok, _, err) = export(&["--texture-size", "512"]);
     assert!(ok, "{err}");
     assert!(
         err.contains("W-TEX-DENSITY") && err.contains("--texel-size"),
@@ -1084,5 +1191,66 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
         let (ok, _, err) = export(bad);
         assert!(!ok && err.contains("--texel-size"), "{err}");
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A composed `normal:` is a bump height. Waves whose pitches divide one length share a
+/// 1-D strip that holds each line, so the file stays small.
+#[test]
+fn a_brushed_metal_holds_each_line_in_a_strip() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-{}-brushed", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("plate.aitna");
+    let program = |extra: &str| {
+        format!(
+            "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.2 / 953) + pattern(wave, pitch: 0.2 / 77)){extra}
+             plate = shape {{
+               part body = cube((0.4, 0.3, 0.01))
+               finish body with: material(metallic: 1, roughness: 0.2 + 0.2 * grain, normal: 0.1 * grain)
+             }}"
+        )
+    };
+    let export = |text: String| {
+        std::fs::write(&source, text).unwrap();
+        let out = dir.join("plate.glb");
+        let proc = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb", "--json"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&proc.stderr).into_owned();
+        assert!(proc.status.success(), "{err}");
+        let report: serde_json::Value = serde_json::from_slice(&proc.stdout).unwrap();
+        let glb = std::fs::read(&out).unwrap();
+        let normal = glb_json(&glb).0["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["normalTexture"].is_object());
+        assert!(normal, "the bump is in the file");
+        (report["texture_bake"].clone(), glb.len(), err)
+    };
+    let (bake, bytes, err) = export(program(""));
+    let sizes: Vec<_> = bake["strips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["size"].as_u64())
+        .collect();
+    assert_eq!(
+        sizes,
+        [Some(4096), Some(4096)],
+        "the roughness and the bump: {bake}"
+    );
+    assert!(bake["atlases"].is_null() && bytes < 300_000, "{bytes}");
+    assert!(err.is_empty(), "{err}");
+    // a noise in the bump is a field of the 3-D position, so the raster holds it
+    let (bake, _, _) = export(program(" + 0.1 * pattern(noise, pitch: 0.05)"));
+    assert!(
+        bake["strips"].is_null() && bake["atlases"].is_array(),
+        "{bake}"
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }

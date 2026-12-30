@@ -7,6 +7,13 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## Named choices: the instance records leave out the pick
+
+An instance record (`spec/aitna_asset_ir.md`, "Instance-context records") lists the arguments of the call.
+For `drawer(handle: lever, w: 2)` it lists `w` and not `handle`, because the substitution of the pick
+(`picks.py`, `picks.rs`) removes that argument before the evaluator. The source span of the call is right.
+**Exit:** let the variant carry its chosen names, and add a record `{name, kind: "option", option}`.
+
 ## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
 
 An open lathe kept the `SCREW` winding, `∂meridian × ∂angle`, which is the
@@ -2912,22 +2919,18 @@ port has one area for each of these. No gate compares an area.
 **Exit:** find which input of the solver differs between the two copies. `hull([box, cyl])` in
 place of the union has no tangent, and no error.
 
-## A pattern of the host stops at a face that holds a decal, in the GLB (2026-12-29)
+## A decal in the GLB: soft edges, `flow:`, `alpha:` and `transmission:` (2026-12-29)
 
-The composite of a decal (`decal::Stack::bake`) starts from ONE value of the host for each channel.
-So a face with a decal shows the flat colour of its host, and the pattern of the host is absent
-there. A host with a texture on `metallic:`, `roughness:`, `normal:` or `emission:` keeps that
-texture, and the decal then shows it too. The reference mixes two complete materials. No asset of the
-corpus has a decal on a patterned host.
+On a texel that a decal covers in part, the GLB mixes the metal, the roughness and the colour one by
+one, and the reference mixes the two lit results. This has no exit in glTF. The picture of
+`warning_placard` is a small file with a soft edge: ΔE00 is 1.08 in the mean and 7.0 at p95 in its
+close view, all on that edge, so it is not in the render gate.
 
-A soft edge differs too, and that has no exit in glTF. On a texel that a decal covers in part, the GLB mixes the
-metal, the roughness and the colour one by one, and the reference mixes the two lit results. The picture of
-`warning_placard` is a small file with a soft edge: ΔE00 is 1.08 in the mean and 7.0 at p95 in its close view, all on that
-edge, so it is not in the render gate.
+A host with a texture takes the atlas, but a host with a `flow:` trace does not: the trace needs its
+own UV. So a pattern of such a host is absent on a face that holds a decal. No asset has this.
 
-**Exit:** give `Stack::bake` the host as a function of the point: the plane of the development gives
-the point in space, and the solid sampler of the host reads it there. `alpha:` and `transmission:` of
-a decal need the same step, because the slot has one value for each.
+**Exit:** give the trace a second UV set. `alpha:` and `transmission:` of a decal need a raster each,
+because the slot has one value for each.
 
 ## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
 
@@ -2984,8 +2987,10 @@ does not hold a contract.
 ## `--texel-size` is in the Rust exporter only (2026-12-29)
 
 `aitna export glb --texel-size LENGTH` lays out the raster by a texel length
-(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has that layout and
-the automatic size (`auto_layout`), and no option for a texel length.
+(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
+same layouts and no option for a texel length. It does not measure the loss of
+`rust/aitna-core/src/raster_budget.rs`: a caller gives it the sizes of the exporter (`bake.SIZES`), and without
+them a raster has at most 1024 px.
 Blender renders the pattern itself and needs no raster, so its picture does not change.
 
 **Exit:** port `density_texel` to `bake.py`, and give `texture_equiv.py` a
@@ -3029,6 +3034,18 @@ gone. With the three lints allowed, the whole workspace and its tests are clean.
 of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
 can move a baked picture.
 
+## Limits of the part motions in a clip (2026-12-29, AF-303)
+
+- **A pattern under a scale.** A `pitch:`, the wood grain and the marble have a size in metres. A build at another
+  scale gives more cells of that size. In a clip the pattern stretches with the part, because the UVs are in the
+  mesh. **Exit:** none for a picture in a GLB; the review can say it.
+- **A step smaller than 2 %** of the whole motion of the part can slide between two keys. The search for steps and
+  quick turns looks at one point between each two keys. **Exit:** the signature of `branch.rs` for each compile.
+- **A motion shorter than one key** can be lost, for example a pulse of 32 ms in a loop of 1.6 s. A joint with such
+  a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
+- **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
+  loses both motions. **Exit:** two nodes, one for each step of the chain.
+
 ## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
 
 The fillet is measured from a hidden surface, which `Soft::close` extracts with a step of a fifth of the
@@ -3070,6 +3087,47 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
+
+### The labels of the history read the program line by line (2026-12-29)
+
+`ide/src/history/changes.js` finds the statements with a regular expression, so a label can be
+vague ("changed body") or name a helper shape without its shape. The label is only text, and
+the comparison shows the exact lines. Exit: the core answers a list of changed statements.
+
+
+## About 80 goldens hold more digits than a bake writes now (2026-12-29)
+
+The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
+bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
+tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
+diff. Commit them alone, after a check that each number is equal within 1e-6.
+
+## An expression and its scope are two values in the Rust kernel (2026-12-30, AF-320)
+
+A name stands for an expression IN A SCOPE. The Rust kernel hands the two out apart, as
+`(expr, Scope)` from `Env::follow`, or as the expression alone from `Env::def_expr` and
+`Env::bound_def_expr`. A reader that drops the scope, or enters it for one expression too
+many, gets a value from another scope with no message. AF-320 was four such readers.
+
+**Exit.** One type `Written { expr, scope }` with private fields. `follow` and the two `def`
+functions return it, and only `Env::eval_written(&w)` and `w.sub(child)` read it. An
+evaluation in the wrong scope then does not compile. The change touches about 40 call sites in
+`eval.rs` and `compile.rs`, so it is a PR of its own.
+
+**Checked for AF-320,** with a program that gives one name another value in each scope:
+`lookup`, `resolve_def`, `resolve_param`, the layouts of a combinator (its head, its pipes,
+its elements), the frames of `place`, the arguments of an instance, `colours:`, and the curve
+after `ease:`, of the file and of a module.
+
+**Read, and not tested so:** the other callers of `Env::follow` in `eval.rs` and `compile.rs`.
+Each one evaluates in the scope that it got, or reads the KIND of the expression alone.
+
+**Checked after it (2026-12-30),** with 37 programs that give one name to the file and to the
+shape, against the same programs with two names: `check`, `module-info`, `compile` (its
+parameters and drivers are in it), `anim`, `materials`, and `review` in its three tiers. All are
+equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `level.rs`,
+`fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
+AF-321.
 
 ## A relief on a tube with a tight corner in its section can fail (2026-12-30)
 

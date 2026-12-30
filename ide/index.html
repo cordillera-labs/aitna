@@ -8,6 +8,7 @@
        for one is noise in the console of a page that must be clean. -->
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/src/style.css" />
+  <link rel="stylesheet" href="/src/picks/picks.css" />
 </head>
 <body>
   <header id="topbar">
@@ -15,9 +16,9 @@
     <div class="file-actions" aria-label="design files">
       <select id="file-select" aria-label="open design"></select>
       <button id="new-btn" title="start a new design">new</button>
-      <button id="import-btn" title="load one or more .aitna files into this browser">open</button>
+      <button id="import-btn" title="load .aitna files, or a design with its history, into this browser">open</button>
       <button id="delete-btn" title="delete this local design from this browser">delete</button>
-      <input id="import-input" type="file" accept=".aitna,text/plain" multiple hidden>
+      <input id="import-input" type="file" accept=".aitna,.aitna-history,text/plain" multiple hidden>
       <!-- Designs live in THIS BROWSER's storage; there is no server copy. -->
       <span id="ws-note" class="note-inline">saved in this browser</span>
     </div>
@@ -25,6 +26,7 @@
       <summary>export</summary>
       <div class="export-popover">
         <button id="save-btn" title="download source · Ctrl+S">source .aitna</button>
+        <button id="export-history-btn" title="download this design with every version of it, as one file">with history</button>
         <label for="target-select">GLB target</label>
         <!-- The target consumer profile the GLB is lowered for. -->
         <select id="target-select" title="target consumer profile for the exported GLB">
@@ -35,6 +37,15 @@
           <option value="unreal">Unreal</option>
           <option value="godot">Godot</option>
           <option value="blender">Blender</option>
+        </select>
+        <label for="texture-size-select">Texture size</label>
+        <!-- The CLI's `--texture-size`. Automatic follows the detail, up to a limit of the target. -->
+        <select id="texture-size-select" title="size of the baked pattern textures in the exported GLB; automatic has a lower limit for a game engine">
+          <option value="" selected>automatic, by target</option>
+          <option value="256">at most 256 px</option>
+          <option value="512">at most 512 px</option>
+          <option value="1024">at most 1024 px</option>
+          <option value="2048">at most 2048 px</option>
         </select>
         <label for="keys-value">Animation keys</label>
         <span class="keys-control">
@@ -108,8 +119,18 @@
       </select>
     </label>
     <button id="mobile-export-source-btn" type="button">export .aitna</button>
+    <button id="mobile-export-history-btn" type="button">export with history</button>
     <label class="mobile-target-label">GLB target
       <select id="mobile-target-select" title="target consumer profile"></select>
+    </label>
+    <label class="mobile-target-label">Texture size
+      <select id="mobile-texture-size-select" title="size of the baked pattern textures in the exported GLB">
+        <option value="" selected>automatic, by target</option>
+        <option value="256">at most 256 px</option>
+        <option value="512">at most 512 px</option>
+        <option value="1024">at most 1024 px</option>
+        <option value="2048">at most 2048 px</option>
+      </select>
     </label>
     <label class="mobile-target-label">Animation keys
       <span class="keys-control">
@@ -165,6 +186,8 @@
                 data-tip="Structure" title="show structure tree" aria-pressed="false"></button>
         <button id="mode-variants" class="editor-rail-ico" type="button"
                 data-tip="Variants" title="show model variants" aria-pressed="false"></button>
+        <button id="mode-history" class="editor-rail-ico" type="button"
+                data-tip="History" title="show every version of this design" aria-pressed="false"></button>
       </nav>
       <div id="editor-body">
         <nav id="editor-tabs">
@@ -177,6 +200,7 @@
             <section id="variant-sheet" aria-label="variation sheet" hidden></section>
             <div id="variant-params"></div>
           </div>
+          <div id="history-view" hidden></div>
           <div id="source-view"></div>
         </div>
       </div>
@@ -192,6 +216,13 @@
         <span id="staged-note"></span>
         <span id="staged-coverage" class="staged-warn" hidden></span>
         <button id="staged-exit-btn" type="button">exit staged</button>
+      </div>
+      <!-- The viewport shows another version of the design. Nothing of the work changes
+           until the reader chooses "Continue from here". -->
+      <div id="look-bar" role="status" hidden>
+        <span id="look-text"></span>
+        <button id="look-continue-btn" type="button">Continue from here</button>
+        <button id="look-back-btn" type="button">Back</button>
       </div>
       <div id="viewport-context" aria-live="polite">no selection · select</div>
       <div id="viewport-feedback" aria-live="polite"></div>

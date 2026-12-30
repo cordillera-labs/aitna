@@ -508,7 +508,14 @@ split is worth keeping at all — see TECH_DEBT "The pre/post-freeze parser spli
 Note the split is **not** just `#` vs `--`; it is also parenthesized-call-plus-
 clause vs juxtaposition, which is the construct that actually blocks these 23.
 
-## Rig diagnostics don't see INSIDE a stamping combinator — deferred, needs a fix
+## ~~Rig diagnostics don't see INSIDE a stamping combinator~~ BUILT (2026-12-29)
+
+**BUILT** in slice 0 of the symmetry plan: `check_instances` goes into the body of each layout,
+`mirror` included, and into each entry of a list. A `chain` of a segment whose joints are all free
+is `I-INERT` too, also with no driver, as the cheatsheet says. The same in another layout is silent
+on purpose: the keys of `airlock_keypad` and the buttons of `brushed_steel_panel` are free joints
+that wait for the engine. The text below is the finding as it was.
+
 
 `check_instances` (`checker.py:1120-1167`) is the gate for `E-INSTANCE` and
 `I-INERT` — "this instanced sub-shape can't move". It misses two shapes of
@@ -1240,6 +1247,14 @@ Each member of a shape is a part with a name (`p::0__bar`), and a plain copy has
 joint would name it.
 
 **Trigger:** an asset that cannot put the plain geometry in a shape of its own.
+
+### The history of the IDE: what it does not do yet (2026-12-29)
+
+- **Agents that work in parallel.** `history.record(handle, state, act, { parent, move: false })`
+  puts a version under any version and leaves the user's work alone. An agent needs a compile
+  session of its own, because the panel's agent edits the live buffer. Trigger: that task starts.
+- **A merge of two branches.** `parents` is a list for this reason. No code writes two parents.
+- **Deleting one version.** Archive hides it. Trigger: a real history that fills the storage.
 
 ## A mark projected from a direction (2026-12-29)
 

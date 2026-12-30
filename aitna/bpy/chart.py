@@ -1484,6 +1484,11 @@ def _profile_width(prof):
     return 1.0
 
 
+def rail_chart(ev, rail):
+    """The chart of a path as a ribbon: `sample(u, 0.5)` is `(point, up, along, left)`."""
+    return _sweep_ribbon(ev, G.Sweep(None, rail))
+
+
 def _sweep_ribbon(ev, sweep, facing="outward"):
     pts = getattr(sweep.rail, "pts", None) or []
     if len(pts) < 2:
@@ -1492,7 +1497,7 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
     # (radial normal, periodic v), so a `circle`-swept shell Surface is mountable
     # directly and identically to `tubular on` a solid tube. An OPEN profile falls
     # through to the flat ruled-ribbon chart below.
-    tube = _sweep_tube_chart(ev, sweep, facing)
+    tube = _sweep_tube_chart(ev, sweep, facing) if sweep.profile is not None else None
     if tube is not None:
         return tube
     # parallel-transport section frames at each rail point (matches the realizer's

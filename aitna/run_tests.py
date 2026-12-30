@@ -26,6 +26,14 @@ inlined = shape {
 }
 """
 
+POS["rounded_weld_takes_each_solid"] = """
+thing = shape {
+  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
+  part p = weld(plates, fillet: 0.1)
+  part q = weld(cube((2, 2, 0.1)), sphere(0.5) |> scale((1, 2, 1)), fillet: 0.1)
+}
+"""
+
 POS["smoothmin_takes_each_solid"] = """
 thing = shape {
   let limb = sphere(0.5) |> scale((1, 2, 1))
@@ -848,7 +856,7 @@ machining = shape {
   let holes = radial(count: 4, radius: 1) of { cyl(0.1, 1) }
   part plate = cube((3, 3, 0.2)) ∖ weld(holes)
   part merged = weld(bolts)  # plain ∪-fold → one solid
-  # rounded weld (smooth union) via fillet:, needs Field elements
+  # rounded weld (a rolling-ball fillet) via fillet:
   let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
   part organic = weld(blobs, fillet: 0.2)
   # bounds + group centroid as animation anchors
@@ -1067,6 +1075,19 @@ asset = shape {
   part p = sweep(prof) along r
 }
 """)
+NEG["weld k: is E-ARG, which names fillet:"] = ("E-ARG", """
+thing = shape {
+  let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
+  part b = weld(blobs, k: 0.2)
+}
+""")
+NEG["elbow k: is E-ARG, which names fillet:"] = ("E-ARG", """
+thing = shape {
+  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
+  let prof: Surface = disc(0.05)
+  part p = sweep(prof) along r
+}
+""")
 NEG["E-ARG facing needs inward/outward"] = ("E-ARG", """
 asset = shape {
   part m = grid(rows: 2, cols: 2, spread: (0.3, 0.3)) on (cylindrical(facing: sideways) on (annulus(0.4, 0.6) |> extrude(1))) of { sphere(0.03) }
@@ -1191,16 +1212,6 @@ asset = shape {
 }
 """
 
-NEG["E-ARG only `sweep` follows a path: `linear … along p of {…}`"] = ("E-ARG", """
-asset = shape {
-  let p: Path = segment((0, 0, 0), (1, 0, 0))
-  part a = linear(count: 5) along p of { cube(0.02) }
-}""")
-NEG["E-ARG only `sweep` follows a path: `linear … along (p @ a..b) of {…}`"] = ("E-ARG", """
-asset = shape {
-  let p: Path = segment((0, 0, 0), (1, 0, 0))
-  part a = linear(count: 5) along (p @ 0.2..0.8) of { cube(0.02) }
-}""")
 NEG["E-ARG only `sweep` follows a path: `grid … of {…} along p`"] = ("E-ARG", """
 asset = shape {
   let p: Path = segment((0, 0, 0), (1, 0, 0))
@@ -2466,12 +2477,19 @@ g = shape {
   part e = polygon([(0, 0), (1, 0), (0, 1)]) |> round(0.1) |> extrude(0.1)
 }
 """
-NEG["E-CAP rounded weld needs Field elements"] = ("E-CAP", """
+NEG["E-NAME field(s) is retired"] = ("E-NAME", """
+thing = shape {
+  part p = field(sphere(1))
+}
+""")
+
+POS["a rounded weld takes each solid"] = """
 thing = shape {
   let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
   part p = weld(plates, fillet: 0.1)
+  part q = weld([sphere(1) |> scale((1, 1, 2)), cube(1)], fillet: 0.05)
 }
-""")
+"""
 
 NEG["E-SORT shape op over a heterogeneous group"] = ("E-SORT", """
 thing = shape {
@@ -3661,19 +3679,6 @@ thing = shape {
   part p = knuckle(0.2)
 }
 """)
-IMPROVE["weld k: suggests canonical fillet:"] = ("I-FILLET", """
-thing = shape {
-  let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
-  part b = weld(blobs, k: 0.2)
-}
-""")
-IMPROVE["elbow k: suggests canonical fillet:"] = ("I-FILLET", """
-thing = shape {
-  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
-  let prof: Surface = disc(0.05)
-  part p = sweep(prof) along r
-}
-""")
 IMPROVE["redundant animate over repeats the domain (I-ANIM-OVER)"] = ("I-ANIM-OVER", """
 thing = shape {
   param lift: distance in 0..0.2 = 0
@@ -4654,6 +4659,279 @@ cup = shape {
 }
 """)
 
+LINT["W-ALTERNATE a list of two on a ring of five"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = ring(count: 5, radius: 1) of [cube(0.1), sphere(0.1)]
+}
+""")
+LINT["W-ALTERNATE a list of three on a closed path of 35"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = linear(count: 35) along cord of [cube(0.05), sphere(0.05), sphere(0.03)]
+}
+""")
+LINT["W-ALTERNATE the frames of a place"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = place(ring(count: 7, radius: 1)) of [cube(0.1), sphere(0.1)]
+}
+""")
+NO_LINT["W-ALTERNATE a list that comes out even"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = linear(count: 36) along cord of [cube(0.05), sphere(0.05), sphere(0.03)]
+}
+""")
+NO_LINT["W-ALTERNATE an open path has no join"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = linear(count: 7) along segment((0, 0, 0), (1, 0, 0)) of [cube(0.1), sphere(0.1)]
+}
+""")
+NO_LINT["W-ALTERNATE a step leaves a gap at the join"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = linear(count: 7, offset: 0.2) along cord of [cube(0.1), sphere(0.1)]
+}
+""")
+
+# ---- a row on a path: `linear(…) along path` (the symmetry plan, slice 1) ----
+POS["along a row that fills a path"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5) along p of { cube(0.1) }
+}
+"""
+POS["along a step, an up and a list"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, offset: 0.2, up: (0, 0, 1)) along p of [cube(0.1), sphere(0.1)]
+}
+"""
+POS["along a row with a roll"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, roll: 90°) along p of { i: index -> cube(0.1 + i * 0.01) }
+}
+"""
+POS["along as the frames of a place"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = place(linear(count: 5) along p) of { cube(0.1) }
+}
+"""
+NEG["along and on together"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5) along p on (planar(normal: (0, 0, 1)) on cube(1)) of { cube(0.1) }
+}
+""")
+NEG["along reads no `at:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, at: (0, 0, 1)) along p of { cube(0.1) }
+}
+""")
+NEG["along reads no `spread:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, spread: 0.2) along p of { cube(0.1) }
+}
+""")
+NEG["along takes a distance as `offset:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, offset: (0.1, 0, 0)) along p of { cube(0.1) }
+}
+""")
+NEG["along takes `up:` or `roll:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, up: (0, 0, 1), roll: 1) along p of { cube(0.1) }
+}
+""")
+NEG["`up:` needs a path"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, offset: (0.1, 0, 0), up: (0, 0, 1)) of { cube(0.1) }
+}
+""")
+NEG["along takes a path and not a region"] = ("E-SORT", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5) along disc(1) of { cube(0.1) }
+}
+""")
+NEG["`grid` does not follow a path"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = grid(rows: 2, cols: 2, gap: 1) along p of { cube(0.1) }
+}
+""")
+
+# ---- symmetry written by hand (the symmetry plan, slice 0; `symmetry_lints.py`) ----
+IMPROVE["I-CYCLE a list in place of mod(i, 2)"] = ("I-CYCLE", """
+t = shape {
+  part a = linear(count: 6, offset: (0, 0.3, 0)) of { i: index -> cube(0.1) |> rotz(mod(i, 2) * 45°) }
+}
+""")
+IMPROVE["I-CYCLE of three, in a ring"] = ("I-CYCLE", """
+t = shape {
+  part a = ring(count: 6, radius: 1) of { k: index -> cube((0.1, 0.1, 0.1 + 0.05 * mod(k, 3))) }
+}
+""")
+IMPROVE["I-INERT through a mirror of a row"] = ("I-INERT", """
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = mirror(axis: x) of { linear(count: 3, offset: (0, 0.4, 0)) of { flap(lift: gait) } |> move((1, 0, 0)) }
+}
+""")
+IMPROVE["I-INERT an entry of a list"] = ("I-INERT", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = ring(count: 4, radius: 1) of [leg(phase: gait), flap(lift: gait)]
+}
+""")
+IMPROVE["I-INERT a chain of a segment with a free joint"] = ("I-INERT", """
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  part a = chain(count: 4) of { flap() }
+}
+""")
+LINT["W-PHASE-SEAM a wave that does not close on a ring"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = ring(count: 6, radius: 1) of { i: index -> leg(phase: gait + i * 1.6 * tau / 6) }
+}
+""")
+LINT["W-PHASE-SEAM through a let, on a ring of five"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = radial(count: 5, radius: 1) of { i: index ->
+    let p: angle = gait + mod(i, 2) * pi
+    result leg(phase: p) }
+}
+""")
+LINT["W-PHASE-SEAM a quarter turn between two sides"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = mirror(axis: x) of { i: index -> leg(phase: gait + i * 0.25◌) |> move((1, 0, 0)) }
+}
+""")
+LINT["W-PHASE-SEAM the frames of a place"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = place(ring(count: 4, radius: 1) |> rotz(tau / 8)) of { i: index -> leg(phase: i * 1 + gait) }
+}
+""")
+NO_LINT["I-CYCLE a body that reads the index elsewhere has no list"] = ("I-CYCLE", """
+t = shape {
+  part a = linear(count: 6, offset: (0, 0.3, 0)) of { i: index -> cube(0.1 + 0.001 * i) |> rotz(mod(i, 2) * 45°) }
+}
+""")
+NO_LINT["I-CYCLE `map` takes no list"] = ("I-CYCLE", """
+t = shape {
+  part a = map(count: 6) of { i: index -> cube(0.1) |> move((mod(i, 2), 0, 0)) }
+}
+""")
+NO_LINT["I-CYCLE two periods in one body"] = ("I-CYCLE", """
+t = shape {
+  part a = linear(count: 6, offset: (0, 0.3, 0)) of { i: index -> cube(0.1 + 0.01 * mod(i, 3)) |> rotz(mod(i, 2) * 45°) }
+}
+""")
+NO_LINT["I-INERT a row of free joints waits for the engine"] = ("I-INERT", """
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  part a = linear(count: 4, offset: (0, 0.4, 0)) of { flap() }
+}
+""")
+NO_LINT["W-PHASE-SEAM two whole waves close"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = ring(count: 6, radius: 1) of { i: index -> leg(phase: gait - i * 2 * tau / 6) }
+}
+""")
+NO_LINT["W-PHASE-SEAM a half turn between two sides"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = mirror(axis: x) of { i: index -> leg(phase: gait + i * 180°) |> move((1, 0, 0)) }
+}
+""")
+NO_LINT["W-PHASE-SEAM a row has no seam"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = linear(count: 4, offset: (0, 1, 0)) of { i: index -> leg(phase: gait + i * 0.7) }
+}
+""")
+
 NEG["E-REL-OVERRIDE replacing a live joint with dependents is invalid"] = ("E-REL-OVERRIDE", """
 mount = shape {
   part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.4))
@@ -5266,6 +5544,34 @@ t = shape {
 }
 """)
 
+NEG["E-DOF-DRIVER the size of a part reads a joint's DOF name (AF-302)"] = ("E-DOF-DRIVER", """
+t = shape {
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q: angle in 0..2 rest: 0
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))
+}
+""")
+
+POS["one param drives the joint and the size, the repair for AF-302"] = """
+t = shape {
+  param bend: angle in 0..2 = 0
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q = bend
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + bend), 0.1))
+}
+"""
+
+POS["a function argument that has the name of a DOF is a value"] = """
+t = shape {
+  part hub = cyl(0.2, 0.1)
+  joint turn = spin hub to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> q: angle in 0..tau rest: 0
+  fn wide(q: Ratio) = cyl(0.1, 0.2 * (1 + q))
+  part post = wide(0.5)
+}
+"""
+
 POS["a follower coupled to a real param is the repair E-DOF-DRIVER steers to"] = """
 t = shape {
   param drive: angle in 0..tau = 0
@@ -5646,14 +5952,14 @@ ok = shape {
   finish body with:material(roughness: 0.5 * t)
 }
 """
-NEG["E-TEX-CHANNEL Texture + Texture on normal (a composed tree)"] = ("E-TEX-CHANNEL", """
+POS["Texture + Texture on normal (a composed height)"] = """
 bad = shape {
   let a = texture(pattern: noise, scale: 8)
   let b = texture(pattern: wave, scale: 3)
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(normal: a + b)
 }
-""")
+"""
 NEG["E-SORT a negated Texture (unary minus is not a texture operation)"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -5830,12 +6136,19 @@ bad = shape {
   finish body with:material(base_colour: m)
 }
 """)
-NEG["E-TEX-CHANNEL mix on normal"] = ("E-TEX-CHANNEL", """
+NEG["E-TEX-CHANNEL Texture + Texture on emission (a composed tree)"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  let a = texture(pattern: noise, scale: 8)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(emission: a + a)
+}
+""")
+POS["mix on normal (a composed height)"] = """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))
 }
-""")
+"""
 NEG["E-TEX-CHANNEL mix on emission, through a let"] = ("E-TEX-CHANNEL", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -6263,13 +6576,13 @@ NEG["E-SORT a Texture that a fn returns is not a number (AF-292)"] = ("E-SORT", 
 fn h(): Texture = pattern(wave, pitch: 0.1)
 x = shape { part body = cube(1) ∪ (2 * h()) }
 """)
-NEG["E-TEX-CHANNEL a sum of two fn results on normal (AF-292)"] = ("E-TEX-CHANNEL", """
+POS["a sum of two fn results on normal (AF-292)"] = """
 fn h(): Texture = pattern(wave, pitch: 0.1)
 x = shape {
   part body = cube(1)
   finish body with: material(normal: h() + h())
 }
-""")
+"""
 
 
 def _import_tests():
@@ -7452,7 +7765,9 @@ h = shape {
                            ("Distance", ["E-SORT"]),   # …and the capital spelling is the SAME kind
                            ("ratio",    []),           # a ratio is what the slot wants
                            ("Ratio",    []),
-                           ("Solid",    ["E-SORT"])]:  # still not a kind_name
+                           ("Texture",  ["E-SORT"]),   # a sort that no param can pick
+                           # a sort that a param CAN pick: a pick needs a choice set
+                           ("Solid",    ["E-DELIM"])]:
             got = _pk_codes(kind)
             if got == want:
                 npass += 1

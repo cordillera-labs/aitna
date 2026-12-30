@@ -1288,26 +1288,29 @@ fn planar_boolean_in(
     // The texture map (R18) cannot stay unset: an output triangle takes the map
     // of the operand triangle that holds its centroid, `a` first.
     if !a.tex.is_empty() || !b.tex.is_empty() {
+        let sources = [a, b].map(|m| {
+            let at: Vec<Vec3> = m.pos.iter().map(|&p| to2d(p)).map(|q| [q.x, q.y, 0.0]).collect();
+            let flat: Vec<[Vec3; 3]> = m.tris.iter().map(|t| t.map(|k| at[k as usize])).collect();
+            (m, crate::shade::Tree::new(&flat), flat)
+        });
         let maps: Vec<Mat4> = out
             .tris
             .iter()
             .map(|t| {
-                let c = [0, 1, 2].iter().fold([0.0f64; 2], |acc, &k| {
+                let c = [0, 1, 2].iter().fold([0.0f64; 3], |acc, &k| {
                     let q = to2d(out.pos[t[k] as usize]);
-                    [acc[0] + q.x / 3.0, acc[1] + q.y / 3.0]
+                    [acc[0] + q.x / 3.0, acc[1] + q.y / 3.0, 0.0]
                 });
-                [a, b]
+                sources
                     .iter()
-                    .find_map(|m| {
-                        (0..m.tris.len())
-                            .find(|&i| {
-                                let v = m.tris[i].map(|k| {
-                                    let q = to2d(m.pos[k as usize]);
-                                    [q.x, q.y]
-                                });
-                                in_tri2(c, v)
-                            })
-                            .map(|i| m.tex_of(i))
+                    .find_map(|(m, tree, flat)| {
+                        let mut first: Option<usize> = None;
+                        tree.near(c, 0.0, &mut |i| {
+                            if first.is_none_or(|f| i < f) && in_tri2(c, flat[i]) {
+                                first = Some(i);
+                            }
+                        });
+                        first.map(|i| m.tex_of(i))
                     })
                     .unwrap_or(Mat4::IDENT)
             })
@@ -1327,9 +1330,9 @@ fn both_fields(a: &Mesh, b: &Mesh) -> crate::shade::NormalField {
     f
 }
 
-/// Is `p` inside the 2-D triangle `v`? Orientation-agnostic: the three edge
+/// Is `p` inside the triangle `v`, by `x` and `y`? Orientation-agnostic: the three edge
 /// cross products agree in sign, a zero counting as either.
-fn in_tri2(p: [f64; 2], v: [[f64; 2]; 3]) -> bool {
+fn in_tri2(p: Vec3, v: [Vec3; 3]) -> bool {
     let (mut pos, mut neg) = (false, false);
     for k in 0..3 {
         let (a, b) = (v[k], v[(k + 1) % 3]);
@@ -1488,12 +1491,11 @@ pub fn convex_cell(lo: Vec3, hi: Vec3, planes: &[(Vec3, Vec3)]) -> Option<Mesh> 
                     poly.push(p);
                 }
                 if (dp < 0.0 && dq > 0.0) || (dp > 0.0 && dq < 0.0) {
-                    let s = dp / (dp - dq);
-                    let x = [
-                        p[0] + s * (q[0] - p[0]),
-                        p[1] + s * (q[1] - p[1]),
-                        p[2] + s * (q[2] - p[2]),
-                    ];
+                    // The other face at this edge runs from `q` to `p`. One direction for
+                    // both gives one point, to the last bit (AF-389).
+                    let ((a, da), (b, db)) = if p < q { ((p, dp), (q, dq)) } else { ((q, dq), (p, dp)) };
+                    let s = da / (da - db);
+                    let x: Vec3 = std::array::from_fn(|k| a[k] + s * (b[k] - a[k]));
                     poly.push(x);
                     cut.push(x);
                 } else if dp == 0.0 {
@@ -1514,10 +1516,8 @@ pub fn convex_cell(lo: Vec3, hi: Vec3, planes: &[(Vec3, Vec3)]) -> Option<Mesh> 
     }
     // The faces must SHARE their vertices, or the cell is a triangle soup with a
     // boundary edge everywhere and the kernel gate refuses it. Interning is by
-    // exact position: a box corner is the same f64 triple in every face that
-    // holds it, and a cut point that two faces compute along the same edge in
-    // opposite directions differs only in the last bits, which [`weld`] fuses at
-    // the f32 boundary.
+    // exact position: a box corner and a cut point are the same f64 triple in every
+    // face that holds them.
     //
     // Do NOT recalculate normals here. The clip preserves each face's outward
     // winding and the cap is wound about `+no`, which is the outward side of the
@@ -1539,7 +1539,19 @@ pub fn convex_cell(lo: Vec3, hi: Vec3, planes: &[(Vec3, Vec3)]) -> Option<Mesh> 
     if m.tris.is_empty() {
         return None;
     }
-    Some(m)
+    if operand_passes_gate(&m) {
+        return Some(m);
+    }
+    // A plane that passes very near to a corner makes an edge that is too short for the
+    // f32 of the kernel. The cell is convex, so the hull of its corners is the same cell,
+    // and a hull is always closed.
+    let corners: Vec<Vec3> = m.pos.iter().map(|p| quantize(*p)).collect();
+    let hull = crate::hull::convex_hull(&corners);
+    hull.is_solid().then(|| Mesh {
+        tris: hull.faces.iter().map(|f| f.map(|i| i as u32)).collect(),
+        pos: hull.verts,
+        ..Mesh::new()
+    })
 }
 
 /// The cap face of one convex section: the distinct cut points, sorted by angle
@@ -1548,10 +1560,9 @@ pub fn convex_cell(lo: Vec3, hi: Vec3, planes: &[(Vec3, Vec3)]) -> Option<Mesh> 
 fn cap_loop(cut: &[Vec3], no: Vec3) -> Option<Vec<Vec3>> {
     let mut pts: Vec<Vec3> = Vec::new();
     for &p in cut {
-        if !pts
-            .iter()
-            .any(|q| crate::vecnorm::dist3(*q, p) < 1e-9)
-        {
+        // Equal to the last bit, and not "near": the faces beside the cap keep both of two
+        // near points, so a cap with one of them leaves an open edge.
+        if !pts.contains(&p) {
             pts.push(p);
         }
     }
@@ -2112,5 +2123,72 @@ mod cavity_tests {
         vols.sort_by(f64::total_cmp);
         assert!(vols[0] < 0.0, "the subtract cavity must be negative: {vols:?}");
         assert!((out.signed_volume() - 7.0).abs() < 1e-9, "{}", out.signed_volume());
+    }
+}
+
+#[cfg(test)]
+mod row_cost {
+    use super::*;
+    use crate::shade::{solidify_field, GIVEN};
+
+    /// `n` flat 24-gons in a row, each with its outline and its texture map.
+    fn row(n: usize) -> Mesh {
+        let mut m = Mesh::new();
+        for i in 0..n {
+            let at = |k: u32| {
+                let t = k as f64 * std::f64::consts::TAU / 24.0;
+                ([0.3 * i as f64 + 0.1 * t.cos(), 0.1 * t.sin(), 0.0], [-t.sin(), t.cos(), 0.0])
+            };
+            let v0 = m.pos.len() as u32;
+            (0..24).for_each(|k| {
+                m.vert(at(k).0);
+            });
+            m.tris.extend((1..23).map(|k| [v0, v0 + k, v0 + k + 1]));
+            for k in 0..24 {
+                let ((a, ta), (b, tb)) = (at(k), at(k + 1));
+                m.field.push_rim(a, b, (ta, tb));
+            }
+        }
+        let maps = vec![Mat4::translate([1.0, 0.0, 0.0]); m.tris.len()];
+        m.set_tex_maps(&maps);
+        m
+    }
+
+    fn given(f: impl FnOnce()) -> usize {
+        GIVEN.with(|g| g.set(0));
+        f();
+        GIVEN.with(|g| g.get())
+    }
+
+    /// Each search was a scan of all triangles or of all rims, so a table top with
+    /// a border of 14 ornaments took 34 s. The test counts what the tree gives to a
+    /// search, because a time is not stable on a slow runner. A scan makes the count 0.
+    #[test]
+    fn twice_the_row_is_about_twice_the_work() {
+        let cut = |n: usize| {
+            let (w, r) = (0.3 * n as f64, row(n));
+            let mut plate = Mesh::new();
+            for p in [[-0.2, -0.2, 0.0], [w, -0.2, 0.0], [w, 0.2, 0.0], [-0.2, 0.2, 0.0]] {
+                plate.vert(p);
+            }
+            plate.tris = vec![[0, 1, 2], [0, 2, 3]];
+            given(|| {
+                let out = planar_boolean(&r, &plate, "union").unwrap().unwrap().unwrap();
+                assert!(!out.tex.is_empty());
+                let out = planar_boolean(&r, &plate, "intersect").unwrap().unwrap().unwrap();
+                assert_eq!(out.tris.len(), r.tris.len());
+            })
+        };
+        let wall = |n: usize| {
+            let r = row(n);
+            let mut out = Mesh::new();
+            out.pos = r.pos.iter().map(|p| [p[0], p[1], 0.1]).chain(r.pos.iter().copied()).collect();
+            given(|| solidify_field(&r, &mut out))
+        };
+        for (what, work) in [("cut", &cut as &dyn Fn(usize) -> usize), ("wall", &wall)] {
+            let (one, two) = (work(40), work(80));
+            assert!(one > 0, "{what}: the search does not use the tree");
+            assert!(two as f64 <= 2.4 * one as f64, "{what}: {one} for 40, {two} for 80");
+        }
     }
 }

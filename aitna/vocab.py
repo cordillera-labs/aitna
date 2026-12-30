@@ -176,8 +176,8 @@ SIGNATURES = {
     "segment": _sig("_ _", form="two points: `segment((0, 0, 0), (0, 0, 1))`"),
     "arc": _sig("center radius a0 a1",
                 form="a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
-    "elbow": _sig("", "from via to fillet k",
-                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either="fillet|k"),
+    "elbow": _sig("", "from via to fillet",
+                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
     "polyline": _sig("_", form="ONE list of points: `polyline([a, b])`"),
     "catmull": _sig("_", form="ONE list of points: `catmull([a, b])`"),
     "point": _sig("_ _? _?", form="three numbers or ONE vector: `point(0, 0, 0)`"),
@@ -200,8 +200,8 @@ SIGNATURES = {
     # one shape from others
     "group": _sig("_", form="ONE list: `group([a, b])`"),
     "hull": _sig("_ *", "flat", form="shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
-    "weld": _sig("_ *", "fillet k", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either="fillet|k"),
-    "fuse": _sig("_ *", "fillet k", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either="fillet|k"),
+    "weld": _sig("_ *", "fillet", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`"),
+    "fuse": _sig("_ *", "fillet", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`"),
     "bridge": _sig("_ _", form="two solids: `bridge(a, b)`"),
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
@@ -209,7 +209,6 @@ SIGNATURES = {
     "sweep": _sig("profile", clauses="along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
-    "field": _sig("_", form="ONE solid: `field(s)`"),
     "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
     "double_sided": _sig("_", "front back", form="ONE surface: `s |> double_sided`"),
     "extrude": _sig("_ height", form="a profile and one height: `p |> extrude(0.2)`"),
@@ -234,7 +233,7 @@ SIGNATURES = {
                  form="`ring(count: 6, radius: 1) of { … }`"),
     "radial": _sig("_? _? _?", "count radius start " + _LAY, "on of", "of",
                    form="`radial(count: 6, radius: 1) of { … }`"),
-    "linear": _sig("_? _?", "count offset gap spread " + _LAY, "on of", "of",
+    "linear": _sig("_? _?", "count offset gap spread up roll " + _LAY, "on along of", "of",
                    form="`linear(count: 3, offset: (1, 0, 0)) of { … }`"),
     "grid": _sig("_? _? _?", "rows cols gap spread " + _LAY, "on of", "of",
                  form="`grid(rows: 2, cols: 3, gap: 1) of { … }`"),
@@ -287,7 +286,7 @@ KEEPS_THE_MESH = frozenset(
     {"move", "scale", "rotx", "roty", "rotz", "rotate", "align", "mirror",
      "point", "frame", "pivot", "axis", "path", "segment",
      "planar", "cylindrical", "conical", "spherical", "tubular", "cap", "caps", "faces", "edges",
-     "boundary", "group", "field", "bounds", "double_sided",
+     "boundary", "group", "bounds", "double_sided",
      "ring", "radial", "linear", "grid", "map", "place", "chain", "scatter", "connect",
      "material", "texture", "pattern", "mix", "smoothstep", "clamp", "remap",
      "bezier", "steps", "stops", "reverse", "then", "atan2", "mod", "min", "max", "hash", "rand"}
@@ -316,6 +315,7 @@ def builds_mesh(head, arg):
 RENAMED_ARGS = {
     ("material", "base_color"): "base_colour", ("texture", "colors"): "colours",
     ("cone", "r_base"): "radius_base", ("cone", "r_top"): "radius_top",
+    ("weld", "k"): "fillet", ("fuse", "k"): "fillet", ("elbow", "k"): "fillet",
     **{(h, k): v for h in ("quad", "rect") for k, v in (("w", "width"), ("h", "height"))},
 }
 
@@ -326,8 +326,8 @@ _IMAGE_KEY = "it applies to an image: `texture(image: …)`"
 _SEAT = "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"
 _PIPED_MARK = "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"
 _CORNER = "nothing ever read it: a bevel has ONE corner form, and it has no taper"
-_NO_RAIL = "the copies would ignore the path. Put each copy at a point of the path: " \
-           "`map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"
+_NO_RAIL = "the copies would ignore the path. A row follows a path: " \
+           "`linear(count: 9) along path of { … }`"
 ARG_HINTS = {
     **{(h, k): _CORNER for h in ("bevel", "round") for k in ("corner", "taper")},
     **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
@@ -335,7 +335,7 @@ ARG_HINTS = {
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
-    **{(h, "along"): _NO_RAIL for h in ("linear", "grid", "map", "place", "ring", "radial",
+    **{(h, "along"): _NO_RAIL for h in ("grid", "map", "place", "ring", "radial",
                                         "chain", "scatter", "mirror")},
     **{(h, "on"): _SEAT for h in ("cube", "box", "cyl", "cone", "prism", "sphere")},
     **{(h, "on"): _PIPED_MARK for h in ("move", "scale", "rotx", "roty", "rotz", "rotate",
@@ -348,6 +348,30 @@ ARG_HINTS = {
 ON_HEADS = frozenset(h for h, s in SIGNATURES.items() if "on" in s.clauses) \
     - {"disc", "quad", "square", "ngon", "polygon", "annulus", "sector"}
 LAYOUT_HEADS = ("grid", "linear", "ring", "radial")
+
+
+def along_error(named, along, on):
+    """The E-ARG text for the arguments of a `linear` that do not fit its place: `named` are its
+    argument names, `along` and `on` say which clause it has; else None (Rust twin:
+    `signatures.rs::along_error`)."""
+    if not along:
+        k = next((k for k in ("up", "roll") if k in named), None)
+        return k and (f"`{k}:` turns the copies of a row on a path: "
+                      f"`linear(count: 9, {k}: …) along path of {{ … }}`")
+    if on:
+        return "`linear` follows a path (`along`) or lies on a face (`on`), not both"
+    k = next((k for k in ("at", "gap", "spread", "facing") if k in named), None)
+    if k:
+        return (f"`linear … along` does not read `{k}:`. `count:` copies fill the path, or "
+                f"`offset:` gives the distance between two copies along it")
+    if "up" in named and "roll" in named:
+        return ("`up:` gives the whole turn of a copy about the path, so `roll:` beside it has no "
+                "meaning. Use one of them")
+    return None
+
+
+ALONG_OFFSET = ("the `offset:` of a row on a path is ONE distance along the path: "
+                "`linear(count: 9, offset: 0.05) along path of { … }`")
 
 
 MADE_BY = ("bevel", "round")   # the ops that make faces on the edges of a solid (`made:`)
@@ -687,10 +711,13 @@ def unbuilt_error(head):
     return f"`{head}` is reserved and is not built yet; use {UNBUILT[head]}"
 
 
-# `skin` stays a reserved head, so a program that has it gets this message and not
-# "unknown name" (smooth-loft plan, L2).
-SKIN_RETIRED = ("`skin` is retired: `loft([a, b, c])` makes one smooth surface through its "
-                "sections, and `ruled: true` joins them with straight walls")
+# The words that the language had. Each stays a reserved head, so a program that has one gets
+# this message (E-NAME) and not "unknown name". `skin`: smooth-loft plan, L2. `field`: it added
+# the tag `Field`, which `smoothmin` and a rounded `weld` asked for (DECISIONS, 2026-12-29).
+RETIRED = {
+    "skin": "`skin` is retired: `loft([a, b, c])` makes one smooth surface through its "
+            "sections, and `ruled: true` joins them with straight walls",
+    "field": "remove `field(…)`: every solid has a distance now"}
 
 # Surface SELECTORS — a native/curved face of a host, usable in BOTH positions:
 # a mount host (`… on (SEL on X …)`, consumed by chart.surface_chart) AND a material
