@@ -1,7 +1,7 @@
 ---
 title: Flat shapes
 summary: Filled shapes in one plane, with holes, that you raise into plates.
-heads: disc quad square ngon polygon annulus sector
+heads: disc quad square ngon polygon annulus sector fuse
 also: 2D, sketch, profile, region, face, circle, rectangle, washer, pie, hole, plate, linear_extrude
 ---
 # Flat shapes
@@ -47,9 +47,13 @@ flat_plates = shape {
 <!-- signature sector -->
 `sector(0.5, 0, pi)`. Names: `radius:` `a0:` `a1:`.
 <!-- end -->
+<!-- signature fuse -->
+`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`. Names: `fillet:`.
+<!-- end -->
 
 ## Rules
 
+- `fuse(a, b, fillet: 0.01)` joins flat shapes and rounds the inner corner between them.
 - **Cut the holes while the shape is flat.** `∪`, `∖` and `∩` join flat shapes with flat shapes, and solids with solids.
 - `disc`, `quad` and `ngon` have their centre at the origin. `polygon` uses its points as you write them.
 - `quad(0.1)` is a square. `ngon` takes the distance from the centre to a corner.

@@ -24,11 +24,22 @@ file holds `name = shape { … }`, and in it `let` names a value, `part` makes a
 [Solids](shapes/solids.md). `a ∪ b`, `a ∖ b` and `a ∩ b` join, cut and keep the common part. A pipe `|>` acts on all that is before
 it, so put `(…)` round one piece. `|> move((x, y, z))` moves, and `|> rotz(90°)` turns about Z.
 
-The sections `start/`, `export/` and `errors/` have no pages yet. For these, read the
+**You have an error or a warning?** Search `errors/` for its code: `grep -rl "W-ZFIGHT" docs/language/errors`.
+
+**New here?** Read [Your first shape](start/first-shape.md). For a detail that no page has, read the
 [cheatsheet](../../spec/aitna_cheatsheet.md). The [specification](../../spec/aitna_operational_semantics.md)
 is normative.
 
 <!-- pages -->
+
+### start/
+
+- [The commands](start/commands.md): Check a program, review the built form, and export it.
+  *Also: command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code.*
+- [Your first shape](start/first-shape.md): A complete small program, line by line, from an empty file to a GLB that moves.
+  *Also: getting started, tutorial, hello world, quickstart, beginner, introduction, basics, syntax, structure of a file.*
+- [Units and directions](start/units-and-directions.md): Lengths are metres, angles are radians, Z is up, and the front looks along +Y.
+  *Also: metres, millimeters, mm, cm, inches, degrees, radians, axis, coordinate system, z-up, y-up, forward, front, left, right, origin, scale.*
 
 ### shapes/
 
@@ -37,7 +48,7 @@ is normative.
 - [Extrude](shapes/extrude.md): Raise a flat shape into a plate, a prism or a tube.
   *Also: extrude, pad, linear_extrude, push pull, solidify, height, prism, profile, tube, wall.*
 - [Flat shapes](shapes/flat-shapes.md): Filled shapes in one plane, with holes, that you raise into plates.
-  *Also: disc, quad, square, ngon, polygon, annulus, sector, 2D, sketch, profile, region, face, circle, rectangle, washer, pie, hole, plate, linear_extrude.*
+  *Also: disc, quad, square, ngon, polygon, annulus, sector, fuse, 2D, sketch, profile, region, face, circle, rectangle, washer, pie, hole, plate, linear_extrude.*
 - [Hull](shapes/hull.md): The tightest body round some shapes: slots, struts, rocks, rounded housings.
   *Also: hull, convex hull, slot, capsule, obround, stadium, minkowski, wrap, rock, wedge.*
 - [Loft](shapes/loft.md): A smooth or straight body through two or more sections.
@@ -55,12 +66,16 @@ is normative.
 
 ### combine/
 
+- [Bridge two solids](combine/bridge.md): Connect the ends of two solids with a wall that finds its own form.
+  *Also: bridge, connect faces, loft between faces, pipe joint, transition, adapter, coupling, link, manifold.*
 - [Cut one solid with another](combine/cut.md): `∖` takes away the second solid: a hole, a slot, a pocket.
   *Also: difference, subtract, boolean, drill, hole, pocket, slot, carve, minus, countersink.*
 - [Join solids](combine/join.md): `∪` makes one solid from two, and `weld` makes one from many, with no walls inside.
   *Also: weld, union, boolean, merge, add, fuse, combine, attach, glue, one mesh, join.*
 - [Keep only the overlap](combine/keep-the-overlap.md): `∩` keeps the volume that is in both solids.
   *Also: intersection, common, boolean, trim, clip, limit, crop.*
+- [Panels on a face](combine/panels-on-a-face.md): Cover a face with raised plates and seams, or frame it with a border.
+  *Also: panel, inset, panelling, plating, greeble, tiles, seams, hull plates, armour, brick, cobble, door frame, recessed panel, wainscot, sci-fi detail.*
 - [Round or bevel the edges](combine/round-the-edges.md): `round` makes a curve on each edge and `bevel` a flat facet, on all edges or on those that you name.
   *Also: bevel, round, fillet, chamfer, smooth edge, edge break, radius, soft edge, bevel modifier.*
 - [Shapes that flow into each other](combine/soft-blend.md): `smoothmin` joins solids as if they were soft clay, with a smooth neck between them.
@@ -117,6 +132,8 @@ is normative.
   *Also: translate, prismatic joint, linear actuator, stroke, rail, sliding door, lift.*
 - [A wheel or a fan](motion/spin.md): A part that turns without an end.
   *Also: rotor, propeller, turntable, continuous rotation, motor, revolve about axis.*
+- [A tail, a rope, a spine](motion/tail.md): A chain of equal pieces, each one on the end of the one before it, that bends as a wave.
+  *Also: chain, tentacle, snake, spine, rope, whip, vertebrae, IK chain, follow through, secondary motion, bones, caterpillar, crane boom, hose.*
 - [Along a curve](motion/travel.md): A part follows a path and turns with it: a train, a chain, a belt.
   *Also: follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path.*
 
@@ -150,6 +167,8 @@ is normative.
   *Also: UV unwrap, UV mapping, box projection, triplanar, cube projection, wrap, seam, tile size, unwrapping, stretched texture, checker looks wrong.*
 - [A pattern goes through the part](materials/solid-patterns.md): A pattern is a field in space that the part is cut from, so each cut, hole and bevel shows the inside of it.
   *Also: solid texture, 3D texture, volumetric texture, object coordinates, generated coordinates, grain direction, end grain, marble, stone, strata, layers, plywood, texture stretching.*
+- [Two sides of a sheet](materials/two-sides.md): Give the front and the back of a thin sheet their own materials.
+  *Also: double_sided, backface, two-sided, front and back, paper, flag, fabric, playing card, poster, leaf, sail, culling, one side invisible.*
 - [Wear, rust and dirt](materials/wear.md): Chipped paint, rust patches and bright worn edges, from one mask and the faces of a bevel.
   *Also: weathering, chamfered edge, chipped paint, scratches, rust, grunge, dirt, aged, edge wear, worn edges, scuffed, grime, patina.*
 - [Wood](materials/wood.md): A recipe for walnut, oak or maple: growth rings and fibres round one trunk, correct on each side and each cut.
@@ -168,13 +187,24 @@ is normative.
 - [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
   *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
 - [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.
-  *Also: abs, acos, asin, atan, atan2, ceil, cos, deg, floor, max, min, mod, sin, sqrt, tan, math, trigonometry, sine, square root, modulo, remainder, clamp, absolute, degrees, radians, pi, power, expression.*
+  *Also: abs, acos, asin, atan, atan2, ceil, cos, deg, floor, max, min, mod, sin, sqrt, tan, turns, math, trigonometry, sine, square root, modulo, remainder, clamp, absolute, degrees, radians, pi, power, expression.*
 - [A knob](controls/param.md): A `param` is a number that the user of a design can change, with its limits.
   *Also: parameter, slider, property, customizer, variable, exposed value, driver, configuration, default.*
 - [Random, but always the same](controls/random.md): A different value for each copy, the same at each build.
   *Also: hash, rand, noise, seed, variation, jitter, scatter, randomize, stochastic, procedural, organic.*
 - [A component with its own knobs](controls/shapes-in-shapes.md): Use one `shape` inside another, and give each copy its own values and materials.
   *Also: component, instance, sub-assembly, prefab, class, nested, block, collection instance, module.*
+
+### export/
+
+- [Clips](export/clips.md): Put the motion into one clip or into several with their own names, and set how many keys they get.
+  *Also: animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation.*
+- [The GLB file](export/glb.md): What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.
+  *Also: glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy.*
+- [Textures in the file](export/textures.md): How a pattern becomes a picture, how large it gets, and how to make it sharper or the file smaller.
+  *Also: bake, baking, texture size, resolution, texel density, file size, compress, blurry, pixelated, 4k, 1024, optimize, VRAM, memory.*
+- [One design, many variants](export/variants.md): Build one file many times with other values: sizes, counts, styles.
+  *Also: batch export, configuration, presets, parameters from command line, override, product range, size chart, generate models, script, LOD, --params.*
 
 ### together/
 
@@ -197,5 +227,17 @@ is normative.
 
 - [A cut that does not fit](errors/a-cut-that-does-not-fit.md): What to do when the review says that a `bevel` or a `round` is too wide for its face, folds it, or misses an edge.
   *Also: chamfer too large, fillet fails, clamp overlap, bevel limit, radius too big, black triangle, dent, W-CUT-NARROW, W-CUT-WIDE, W-CUT-MISS.*
+- [Advice: shorter and clearer programs](errors/advice.md): The messages that are no errors. They show a shorter way, or a style.
+  *Also: lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule.*
+- [Errors: materials and pictures](errors/materials.md): A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.
+  *Also: material missing, texture not showing, pink, magenta, white model, wrong colour, sRGB, image not found, blurry texture, stretched texture.*
+- [Errors: joints and animation](errors/motion.md): A motion that does nothing, stops, tears the model apart or makes a very long clip.
+  *Also: animation not working, does not move, clip empty, loop jumps, rig broken, part left behind, joint error, keyframes.*
+- [Errors: names and values](errors/names-and-values.md): A name that does not exist or means something else, and a value that a setting cannot take.
+  *Also: unresolved name, undefined variable, not defined, unknown, shadowing, reserved word, unused, import not found, invalid value.*
+- [Errors: places and ports](errors/places-and-ports.md): A part that is seated two times, on the wrong thing, or on a port that is not there.
+  *Also: attach error, mount, seated twice, port missing, anchor not found, cycle, circular dependency, part disappears, wrong place.*
+- [Errors: solids and surfaces](errors/solids.md): Parts that go into each other, flicker, float, vanish or fold, and cuts that do not cut.
+  *Also: z-fighting, flicker, intersecting, overlap, non-manifold, self-intersection, empty mesh, invisible, back-face culling, hollow, coplanar faces.*
 
 <!-- end -->

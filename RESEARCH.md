@@ -6653,6 +6653,40 @@ mistakes gave a value from another scope (AF-320), and only one of them can pani
   not hide the `let` of the file (AF-321). `find_let` returns the value AND its scopes. In
   Python, a closure records no end span: `bound_inside` asks the nodes in it.
 
+## Where the time of a review goes (2026-12-30)
+
+One `standard` review of `strike_craft` took 21 s: 6 s of realize and 15 s of rules, and 12 s of
+the rules was one of them, `W-ZFIGHT`. It works on exact fractions, and each operation reduces
+its result.
+
+- **A coordinate is a float, so most denominators are a power of two.** Then the reduction is a
+  shift. The formula decides how many odd denominators appear: `(p − x) / (p − q)` with the
+  corners `p`, `q` has one, and `d / (d − e)` with `d = p − x`, `e = q − x` has three.
+- **A triangle of one part outside the box of the other part cannot touch the shared region.**
+  The box test came before, and it dropped the pair or nothing. `W-ZFIGHT` groups by the plane,
+  and a hull has many plates in one plane.
+- **`Mesh` cannot go to another thread,** because its texture maps hold `Rc`. The rules of the
+  review read positions, triangles and provenance only, so `review::shapes` shares those.
+- **A recorder of the stage times sees one thread.** So a review with `--timings` runs on one
+  core, and its times are not the time that a user waits.
+
+## The derived reading of a tagged tree costs its depth times its size (2026-12-30)
+
+`Geo` has an internal tag (`"$"`), so the derived `Deserialize` copies the whole subtree into a
+buffer at EACH node before it knows the kind of the node. A part under ten poses is copied ten
+times. The compiler keeps the geo of a part as JSON and reads it back at each seat, and the
+finish loop read each part for each finish. On `octopod_strider` this was most of the finish.
+
+- `geo::decode` reads `Xf`, `Op`, `Group`, `Weld`, `Hull`, `Offset` and `Shell` one node at a
+  time, with the value and the error of the derive. Use it, and not `from_value::<Geo>`.
+- `json!({"child": child})` COPIES `child`, because the macro serializes a reference. Insert a
+  large value into the object after the macro.
+- `select::Nodes` hashes a part one time. The hash of a node holds the hashes below it, and a
+  hash for each node on its own repeats the subtree at each level.
+
+One step of `stature` takes 0.35 s and not 0.63 s (native, one core): finish 0.06 s and not
+0.28 s.
+
 ## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
 
 Each `sort_by` with its own closure is a full copy of the standard sort. The module holds 554
@@ -7641,6 +7675,24 @@ also compared the old rig with the new one by text, and a rest from a program di
 bits. The table was then dropped after each drag, and the motion started again: a visible jump. `sameRig` in
 `main.js` compares the rests with a tolerance.
 
+## A table of a motion is exact at its samples only (2026-12-30)
+
+24 samples with straight lines between them looked right in each test, because each test compared the samples.
+The crane was 6 cm away between two of them. A test of a motion must look at a phase that no table
+holds, and compare it with a new build at that value of the clock (`aitna-wasm/tests/exact_motion.rs`).
+
+`link::trace` drops a param as soon as some code reads it as a plain number, so ONE clock that also shaped a solid
+lost the functions of all its joints. `link::trace_all` keeps the param. Its programs can be wrong, so the caller must
+compare them with compiles that have no trace.
+
+## A clock that stands still asked for a build eight times in a second (2026-12-30)
+
+`queueGeometryChannel` runs in each frame for each channel that needs a build, and it did not look at the value.
+A paused channel thus built the same model again without end, and each of these builds took a new
+generation: it stopped the search for the instant sliders and every other idle step. The function now compares the
+value with `paramVals`, which holds the value of the last request. A mark on the state of the channel does not
+work, because `buildControls` makes new states in each foreground build.
+
 ## A `blur` listener on `window` in the capture phase also hears each element (2026-12-30)
 
 `window.addEventListener("blur", fn, true)` runs when ANY element of the page loses the focus, not only
@@ -7656,6 +7708,16 @@ navigation makes the browser connect to the host before the stand-in gets the re
 of the three sign-in tests of `page-policy.test.mjs`. The browser also calls services of its maker. MEASURED with
 a proxy that writes each `CONNECT` in a log. The harness therefore starts the browser with
 `--no-proxy-server` and `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1`, so no name has an address.
+
+## The coincident region depends on the middle of a strip when a part crosses itself (2026-12-30)
+
+`exact2d::region` cuts at each corner and at each crossing of an edge of A with an edge of B. It takes no
+crossing of A with A. Two faces of ONE part in one plane can cross, and then their union has a corner
+that is no candidate. The section of that strip is not linear, so its answer depends on the place of the cut.
+
+A first version of the float filter took a float near the middle in place of the exact middle. It gave
+other probes for 2 of 2,963 random pairs, by some 1e-16. Both kernels must cut at the exact middle:
+`Abscissa::middle`, and `near_129` and `near_605` of `coplanar_cases.json`.
 
 ## A `fracture` lost its part for 1 seed in 11, because a cut point was calculated two times (2026-12-30)
 
