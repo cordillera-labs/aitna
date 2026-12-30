@@ -1,0 +1,35 @@
+# nested_motion_probe: the `animate` line of a unit at each depth (AF-416). A small lamp
+# turns, a post holds two lamps, a row holds three posts. The outermost shape has no
+# `animate` line, and each lamp turns.
+#
+# The case that nothing else in the corpus has: a joint two levels down with its own line.
+# Next to it are a unit that is still, with the same name for its joint, and a tilt that a
+# param of the outer shape drives.
+lamp = shape {
+  part foot = cyl(0.03, 0.04) |> move((0, 0, 0.02))
+  part head = box((-0.03, -0.02, 0.04), (0.09, 0.02, 0.08))
+  joint turn = spin head to:(axis(segment((0, 0, 0.04), (0, 0, 0.08)))) -> t: angle in 0..tau
+  animate turn loop period: 3
+}
+
+vane = shape {
+  part foot = cyl(0.03, 0.04) |> move((0, 0, 0.02))
+  part head = box((-0.03, -0.005, 0.04), (0.07, 0.005, 0.1))
+  joint turn = hinge head to:(axis(segment((0, 0, 0.04), (0, 0, 0.1)))) -> t: angle in -0.6..0.6 rest: 0.3
+}
+
+post = shape {
+  param lean: angle in 0..0.4 = 0
+  part base = box((-0.2, -0.05, -0.04), (0.2, 0.05, 0))
+  part left = lamp() |> move((-0.12, 0, 0))
+  part right = lamp() |> move((0.12, 0, 0))
+  part mast = box((-0.01, 0.05, -0.04), (0.01, 0.07, 0.3))
+  part flag = box((-0.01, 0.09, 0.24), (0.01, 0.17, 0.3))
+  joint tilt = hinge flag to:(axis(segment((-0.01, 0.07, 0.27), (0.01, 0.07, 0.27)))) -> a = lean
+}
+
+nested_motion_probe = shape {
+  param sway: angle in 0..0.4 = 0.1
+  part row = linear(count: 3, offset: (0, 0.3, 0)) of { post(lean: sway) }
+  part still = vane() |> move((0.35, 0, 0))
+}

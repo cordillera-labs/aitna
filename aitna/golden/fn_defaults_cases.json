@@ -1,0 +1,260 @@
+{
+ "files": {
+  "kit.aitna": "import \"base\" as base\nalong_x = frame(origin: (0, 0, 0), normal: (1, 0, 0), up: (0, 0, 1))\nalong_z = frame(origin: (0, 0, 0), normal: (0, 0, 1), up: (1, 0, 0))\nwide = 0.5\nfn walnut(trunk: Frame = along_x, r: ratio = 0.5): Material =\n  material(base_colour: texture(pattern: noise, scale: 2, frame: trunk), roughness: r)\nfn paint(x: ratio): Material = material(base_colour: (x, 0, 0))\nfn block(w: distance = wide, h: distance = 2 * w): Solid = cube((w, w, h))\nfn far(n: distance = 1): Solid = block(h: n) |> move((0, 0, n))\nfn up(s: Solid, d: distance = base.step): Solid = s |> move((0, 0, d))\nfn soft(a: ratio = 0.2): Ease = bezier(a, 0, 0.5, 1)\nfn deep(s: Solid = base.pin): Solid = s |> up\n",
+  "base.aitna": "step = 2\nfn pin(r: distance = 0.1): Solid = sphere(r)\n"
+ },
+ "laws": [
+  {
+   "name": "a bare name",
+   "src": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  part p = block\n}\n",
+   "same": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  part p = block(0.5, 1)\n}\n"
+  },
+  {
+   "name": "a call with no argument",
+   "src": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  part p = block()\n}\n",
+   "same": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  part p = block(0.5, 1)\n}\n"
+  },
+  {
+   "name": "by position",
+   "src": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  part p = block(1)\n}\n",
+   "same": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  part p = block(1, 2)\n}\n"
+  },
+  {
+   "name": "by name, and the default before it",
+   "src": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  part p = block(h: 3)\n}\n",
+   "same": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  part p = block(0.5, 3)\n}\n"
+  },
+  {
+   "name": "a fn with no params",
+   "src": "import \"kit\" as mat\nfn pin(): Solid = sphere(1)\nmodel = shape {\n  part p = pin\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = sphere(1)\n}\n"
+  },
+  {
+   "name": "an import",
+   "src": "import \"kit\" as mat\nmodel = shape {\n  part p = mat.block\n  part q = mat.far(2) |> move((3, 0, 0))\n  finish p with: mat.walnut\n  finish q with: mat.walnut(trunk: mat.along_z)\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = mat.block(0.5, 1)\n  part q = mat.far(2) |> move((3, 0, 0))\n  finish p with: mat.walnut(mat.along_x, 0.5)\n  finish q with: mat.walnut(mat.along_z, 0.5)\n}\n"
+  },
+  {
+   "name": "the names of the fn, and not of the caller",
+   "src": "import \"kit\" as mat\nwide = 7\nmodel = shape {\n  let wide = 9\n  part p = mat.block\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = mat.block(0.5, 1)\n}\n"
+  },
+  {
+   "name": "an import of an import",
+   "src": "import \"kit\" as mat\nmodel = shape {\n  part p = mat.deep\n  part q = mat.up(sphere(1)) |> move((3, 0, 0))\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = mat.up(sphere(0.1), 2)\n  part q = mat.up(sphere(1), 2) |> move((3, 0, 0))\n}\n"
+  },
+  {
+   "name": "a pipe",
+   "src": "import \"kit\" as mat\nfn tip(s: Solid, a: angle = 0.5): Solid = s |> rotx(a)\nmodel = shape {\n  part p = cube(1) |> mat.up\n  part q = cube(1) |> mat.up(d: 1) |> move((3, 0, 0))\n  part r = cube(1) |> tip |> move((3, 0, 0)) |> move((3, 0, 0))\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = mat.up(cube(1), 2)\n  part q = mat.up(cube(1), 1) |> move((3, 0, 0))\n  part r = cube(1) |> rotx(0.5) |> move((3, 0, 0)) |> move((3, 0, 0))\n}\n"
+  },
+  {
+   "name": "a fn of the shape reads its params",
+   "src": "import \"kit\" as mat\nmodel = shape {\n  param s: distance = 0.5\n  fn b(n: distance = 2 * s): Solid = cube(n)\n  part p = b\n  part q = b(3) |> move((3, 0, 0))\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  param s: distance = 0.5\n  fn b(n: distance): Solid = cube(n)\n  part p = b(2 * s)\n  part q = b(3) |> move((3, 0, 0))\n}\n"
+  },
+  {
+   "name": "a fn of a block",
+   "src": "import \"kit\" as mat\nfn both(): Solid = {\n  let k = 2\n  fn b(n: distance = k): Solid = cube(n)\n  result b ∪ (b(1) |> move((3, 0, 0)))\n}\nmodel = shape {\n  part p = both\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = cube(2) ∪ (cube(1) |> move((3, 0, 0)))\n}\n"
+  },
+  {
+   "name": "a default reads a later param",
+   "src": "import \"kit\" as mat\nfn b(h: distance = 2 * w, w: distance = 0.5): Solid = cube((w, w, h))\nmodel = shape {\n  part p = b\n  part q = b(w: 1) |> move((3, 0, 0))\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = cube((0.5, 0.5, 1))\n  part q = cube((1, 1, 2)) |> move((3, 0, 0))\n}\n"
+  },
+  {
+   "name": "a binder with a name that the default reads",
+   "src": "import \"kit\" as mat\nside = 0.4\nfn b(n: distance = side): Solid = cube(n)\nmodel = shape {\n  part p = map(count: 3) of { side: index -> b |> move((side, 0, 0)) }\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = map(count: 3) of { i: index -> cube(0.4) |> move((i, 0, 0)) }\n}\n"
+  },
+  {
+   "name": "a binder with the name of the fn",
+   "src": "import \"kit\" as mat\nfn n(k: Scalar = 5): Scalar = k\nmodel = shape {\n  part p = map(count: 3) of { n: index -> cube(n + 1) |> move((9 * n, 0, 0)) }\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = map(count: 3) of { i: index -> cube(i + 1) |> move((9 * i, 0, 0)) }\n}\n"
+  },
+  {
+   "name": "a fn of the shape hides the one of the file",
+   "src": "import \"kit\" as mat\nfn b(n: distance = 3): Solid = cube(n)\nmodel = shape {\n  fn b(n: distance = 1): Solid = sphere(n)\n  part p = b\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = sphere(1)\n}\n"
+  },
+  {
+   "name": "a body with locals",
+   "src": "import \"kit\" as mat\nfn b(n: distance = 2): Solid = {\n  let m = n / 2\n  result cube(m)\n}\nfn c(n: distance = 2): Solid = {\n  let n = 0.5\n  result cube(n)\n}\nmodel = shape {\n  part p = b\n  part q = c |> move((3, 0, 0))\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = cube(1)\n  part q = cube(0.5) |> move((3, 0, 0))\n}\n"
+  },
+  {
+   "name": "in an expression",
+   "src": "import \"kit\" as mat\nfn n(k: Scalar = 2): Scalar = k\nfn dot(z: distance = 0): Solid = sphere(0.2) |> move((0, 0, z))\nmodel = shape {\n  part p = cube(n + 1)\n  part q = hull([dot, dot(z: 1)]) |> move((3, 0, 0))\n}\n",
+   "same": "import \"kit\" as mat\nfn dot(z: distance): Solid = sphere(0.2) |> move((0, 0, z))\nmodel = shape {\n  part p = cube(3)\n  part q = hull([dot(0), dot(1)]) |> move((3, 0, 0))\n}\n"
+  },
+  {
+   "name": "a let",
+   "src": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  let b = block\n  part p = b\n  part q = b |> move((3, 0, 0))\n}\n",
+   "same": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  let b = block(0.5, 1)\n  part p = b\n  part q = b |> move((3, 0, 0))\n}\n"
+  },
+  {
+   "name": "a param, a place and a joint",
+   "src": "import \"kit\" as mat\nfn n(k: distance = 2): distance = k\nfn spot(z: distance = 1): Frame = frame(origin: (0, 0, z), normal: (0, 0, 1), up: (1, 0, 0))\nmodel = shape {\n  param s: distance = n\n  part base = cube(s)\n  part arm = cube(0.2)\n  joint j = hinge arm to: spot -> t: angle in 0..1 rest: 0.5\n}\n",
+   "same": "import \"kit\" as mat\nfn n(k: distance): distance = k\nfn spot(z: distance): Frame = frame(origin: (0, 0, z), normal: (0, 0, 1), up: (1, 0, 0))\nmodel = shape {\n  param s: distance = n(2)\n  part base = cube(s)\n  part arm = cube(0.2)\n  joint j = hinge arm to: spot(1) -> t: angle in 0..1 rest: 0.5\n}\n"
+  },
+  {
+   "name": "a seat and a region",
+   "src": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nfn spot(z: distance = 1): Frame = frame(origin: (0, 0, z), normal: (0, 0, 1), up: (1, 0, 0))\nfn way(z: Scalar = 1): Vec3 = (0, 0, z)\nmodel = shape {\n  part base = cube(2)\n  part arm = block\n  attach arm to: spot\n  finish faces(base, normal: way) with: mat.walnut\n}\n",
+   "same": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nfn spot(z: distance): Frame = frame(origin: (0, 0, z), normal: (0, 0, 1), up: (1, 0, 0))\nfn way(z: Scalar): Vec3 = (0, 0, z)\nmodel = shape {\n  part base = cube(2)\n  part arm = block(0.5, 1)\n  attach arm to: spot(1)\n  finish faces(base, normal: way(1)) with: mat.walnut(mat.along_x, 0.5)\n}\n"
+  },
+  {
+   "name": "an easing curve",
+   "src": "import \"kit\" as mat\nfn soft(a: ratio = 0.2): Ease = bezier(a, 0, 0.5, 1)\nmodel = shape {\n  param q: distance in 0..1 = 0\n  part p = cube(1) |> move((q, 0, 0))\n  animate q loop period: 2 ease: soft\n}\n",
+   "same": "import \"kit\" as mat\nfn soft(a: ratio): Ease = bezier(a, 0, 0.5, 1)\nmodel = shape {\n  param q: distance in 0..1 = 0\n  part p = cube(1) |> move((q, 0, 0))\n  animate q loop period: 2 ease: soft(0.2)\n}\n"
+  },
+  {
+   "name": "an easing curve of an import",
+   "src": "import \"kit\" as mat\nmodel = shape {\n  param q: distance in 0..1 = 0\n  part p = cube(1) |> move((q, 0, 0))\n  animate q loop period: 2 ease: mat.soft\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  param q: distance in 0..1 = 0\n  part p = cube(1) |> move((q, 0, 0))\n  animate q loop period: 2 ease: mat.soft(0.2)\n}\n"
+  },
+  {
+   "name": "an option of a pick",
+   "src": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  param m: Material in <mat.walnut, mat.walnut(r: 0.1)> = mat.walnut\n  param s: Solid in <block, block(w: 1)> = block\n  part p = s\n  finish p with: m\n}\n",
+   "same": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nmodel = shape {\n  part p = block(0.5, 1)\n  finish p with: mat.walnut(mat.along_x, 0.5)\n}\n"
+  },
+  {
+   "name": "an instance of a shape with picks",
+   "src": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nball = sphere(0.3)\nunit = shape {\n  param s: Solid in <block, ball> = block\n  part body = s\n}\nmodel = shape {\n  part a = unit\n  part b = unit(s: ball) |> move((3, 0, 0))\n}\n",
+   "same": "import \"kit\" as mat\none = shape { part body = cube((0.5, 0.5, 1)) }\ntwo = shape { part body = sphere(0.3) }\nmodel = shape {\n  part a = one\n  part b = two |> move((3, 0, 0))\n}\n"
+  },
+  {
+   "name": "a default of a fn reads a pick of the shape",
+   "src": "import \"kit\" as mat\nfn block(w: distance = 0.5, h: distance = 2 * w): Solid = cube((w, w, h))\nball = sphere(0.3)\nunit = shape {\n  param s: Solid in <block, block(w: 1), ball> = block\n  param skin: Material in <mat.walnut, mat.walnut(r: 0.1)> = mat.walnut\n  param tall: distance = 2\n  fn stack(top: Solid = s, by: distance = tall): Solid = s ∪ (top |> move((0, 0, by)))\n  part body = stack\n  finish body with: skin\n}\nmodel = shape {\n  part a = unit\n  part b = unit(s: block(w: 1), tall: 3) |> move((3, 0, 0))\n}\n",
+   "same": "import \"kit\" as mat\none = shape {\n  part body = cube((0.5, 0.5, 1)) ∪ (cube((0.5, 0.5, 1)) |> move((0, 0, 2)))\n  finish body with: mat.walnut(mat.along_x, 0.5)\n}\ntwo = shape {\n  part body = cube((1, 1, 2)) ∪ (cube((1, 1, 2)) |> move((0, 0, 3)))\n  finish body with: mat.walnut(mat.along_x, 0.5)\n}\nmodel = shape {\n  part a = one\n  part b = two |> move((3, 0, 0))\n}\n"
+  },
+  {
+   "name": "a default calls another fn with a default",
+   "src": "import \"kit\" as mat\nfn a(n: distance = 2): distance = n\nfn b(w: distance = a): Solid = cube(w)\nmodel = shape {\n  part p = b\n}\n",
+   "same": "import \"kit\" as mat\nmodel = shape {\n  part p = cube(2)\n}\n"
+  }
+ ],
+ "rows": [
+  {
+   "name": "a missing param",
+   "src": "import \"kit\" as mat\nfn b(w: distance, h: distance = 1): Solid = cube((w, w, h))\nmodel = shape {\n  part p = b(h: 2)\n}\n",
+   "rows": [
+    [
+     4,
+     12,
+     "E-ARG",
+     "fn `b` needs `w`. It takes `w`, `h`."
+    ]
+   ]
+  },
+  {
+   "name": "a bare name with a missing param",
+   "src": "import \"kit\" as mat\nfn b(w: distance, h: distance = 1): Solid = cube((w, w, h))\nmodel = shape {\n  part p = b\n}\n",
+   "rows": [
+    [
+     4,
+     12,
+     "E-ARG",
+     "`b` is a `fn` and needs `w`, so its name alone is no value. Call it: `b(w: …)`, or give each of these params a default, `w: distance = …` (§16.1)"
+    ]
+   ]
+  },
+  {
+   "name": "a bare name of an import",
+   "src": "import \"kit\" as mat\nmodel = shape {\n  part p = cube(1)\n  finish p with: mat.paint\n}\n",
+   "rows": [
+    [
+     4,
+     18,
+     "E-ARG",
+     "`mat.paint` is a `fn` and needs `x`, so its name alone is no value. Call it: `mat.paint(x: …)`, or give each of these params a default, `x: ratio = …` (§16.1)"
+    ]
+   ]
+  },
+  {
+   "name": "a default of another sort, with no call",
+   "src": "import \"kit\" as mat\nfn b(w: distance = sphere(1)): Solid = cube(w)\nmodel = shape {\n  part p = cube(1)\n}\n",
+   "rows": [
+    [
+     2,
+     20,
+     "E-SORT",
+     "fn `b` needs a number for `w: distance`, and its default is a Solid (§16.1)"
+    ]
+   ]
+  },
+  {
+   "name": "a default reads no name",
+   "src": "import \"kit\" as mat\nfn b(w: distance = nope): Solid = cube(w)\nmodel = shape {\n  part p = cube(1)\n}\n",
+   "rows": [
+    [
+     2,
+     20,
+     "E-NAME",
+     "unresolved name 'nope'"
+    ]
+   ]
+  },
+  {
+   "name": "a default reads itself",
+   "src": "import \"kit\" as mat\nfn b(w: distance = w): Solid = cube(w)\nmodel = shape {\n  part p = cube(1)\n}\n",
+   "rows": [
+    [
+     2,
+     20,
+     "E-CONSTR",
+     "fn `b`: the default of `w` depends on itself (`w` → `w`). Give one of them a value that reads no other param (§16.1)"
+    ]
+   ]
+  },
+  {
+   "name": "two defaults read each other",
+   "src": "import \"kit\" as mat\nfn b(w: distance = h, h: distance = w): Solid = cube((w, w, h))\nmodel = shape {\n  part p = b(w: 1)\n}\n",
+   "rows": [
+    [
+     2,
+     20,
+     "E-CONSTR",
+     "fn `b`: the default of `w` depends on itself (`w` → `h` → `w`). Give one of them a value that reads no other param (§16.1)"
+    ]
+   ]
+  },
+  {
+   "name": "a default with no sort",
+   "src": "import \"kit\" as mat\nfn b(w = 1): Solid = cube(w)\nmodel = shape {\n  part p = cube(1)\n}\n",
+   "rows": [
+    [
+     2,
+     1,
+     "E-BIND",
+     "fn 'b' parameter 'w' must be annotated (§16.1)"
+    ]
+   ]
+  },
+  {
+   "name": "an unknown argument",
+   "src": "import \"kit\" as mat\nfn b(w: distance, h: distance = 1): Solid = cube((w, w, h))\nmodel = shape {\n  part p = b(k: 1)\n}\n",
+   "rows": [
+    [
+     4,
+     12,
+     "E-ARG",
+     "fn `b` has no parameter `k`; did you mean `w:`? It takes `w`, `h`."
+    ]
+   ]
+  },
+  {
+   "name": "a value is no function",
+   "src": "import \"kit\" as mat\nfn b(n: distance = 1): Solid = cube(n)\nmodel = shape {\n  let c = b\n  part p = c(2)\n}\n",
+   "rows": [
+    [
+     5,
+     12,
+     "E-CALL",
+     "'c' is a let, not a function or shape — it cannot take arguments."
+    ]
+   ]
+  }
+ ]
+}

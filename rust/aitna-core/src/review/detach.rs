@@ -59,7 +59,7 @@ pub(super) fn detach(
     diags: &[f64],
     samples: usize,
 ) -> (Vec<Advisory>, Vec<NotRun>) {
-    let geometry = geometry_channels(ir, channels);
+    let geometry = geometry_channels(channels);
     if geometry.is_empty() {
         return (Vec::new(), Vec::new());
     }

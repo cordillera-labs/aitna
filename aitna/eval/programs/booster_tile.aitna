@@ -6,7 +6,7 @@ booster_tile = shape {
   let chevron_height: Distance = 0.04
   let chevron_thickness: Distance = 0.025
   # Base plate: chamfered square cell
-  part base_plate = cube((tile_size, tile_size, plate_height)) |> bevel(0.05) |> move((0, 0, 0))
+  part base_plate = cube((tile_size, tile_size, plate_height)) |> bevel(0.03) |> move((0, 0, 0))
   # Recessed border: thin inset frame sitting on top of base, slightly depressed
   let border_outer: Solid = cube((tile_size, tile_size, border_depth))
   let border_inner: Solid = cube((tile_size - border_width * 2, tile_size - border_width * 2, border_depth + 0.002))

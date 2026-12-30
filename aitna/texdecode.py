@@ -272,6 +272,8 @@ class _Walk:
             return
         if isinstance(n, A.FnStmt):
             inner = _Scope({p[0]: _OPAQUE for p in n.params}, scope)
+            for e in n.defaults.values():
+                self.node(e, inner)
             self.node(n.body, inner)
             return
         if isinstance(n, A.Closure):

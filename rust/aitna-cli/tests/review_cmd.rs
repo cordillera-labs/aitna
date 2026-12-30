@@ -167,7 +167,8 @@ fn a_part_under_a_thin_roof_is_not_inside_it() {
     let (env, _) = review("roof", &src("0.2"), "animation");
     assert!(codes(&env).contains(&"W-OVERLAP".to_string()), "through the wall");
     let depth = env["overlap_pairs"][0][2].as_f64().unwrap();
-    assert!((depth - 0.05).abs() < 1e-9, "{depth}");
+    // the union rounds each vertex to a float32
+    assert!((depth - 0.05).abs() < 1e-8, "{depth}");
 }
 
 /// `finish (… on bank.body)` is one region for each copy on the wire. "It painted nothing" is a

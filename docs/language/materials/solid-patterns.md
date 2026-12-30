@@ -19,7 +19,7 @@ let sandstone: Material = material(roughness: 0.85,
 
 cut_stone = shape {
   let block: Solid = cube((0.3, 0.2, 0.2))
-  let bore: Solid = cyl(0.045, 1) |> rotx(0.25◌) |> move((-0.07, 0, -0.03))
+  let bore: Solid = cyl(0.045, 1) |> rotx(90°) |> move((-0.07, 0, -0.03))
   let corner: Solid = sphere(0.13) |> move((0.15, 0.1, 0.1))
   part stone = block ∖ bore ∖ corner
   finish stone with: sandstone

@@ -2,7 +2,7 @@
 title: Cut one solid with another
 summary: `∖` takes away the second solid: a hole, a slot, a pocket.
 heads: 
-also: difference, subtract, boolean, drill, hole, pocket, slot, carve, minus, countersink
+also: blind hole, holes in a front, not through, rack, difference, subtract, boolean, drill, hole, pocket, slot, carve, minus, countersink
 ---
 # Cut one solid with another
 
@@ -25,12 +25,30 @@ bracket = shape {
 
 ![An orange angle bracket with a round-cornered window and two screw holes with wide tops](../images/combine-cut.webp)
 
+## Holes in the front
+
+A `cyl` and a `grid` stand along Z. Make the row of tools flat, and turn all of them with one `rotx(90°)`. These holes stop inside the block:
+
+```aitna
+rack = shape {
+  param across: count in 1..6 = 4
+  param high: count in 1..6 = 3
+  let pitch_of_holes: distance = 0.1
+  let deep: distance = 0.22
+  let wide: distance = pitch_of_holes * across + 0.02
+  let tall: distance = pitch_of_holes * high + 0.02
+  # the tool is two times as long as the hole, and its middle is on the front: half of it cuts
+  let bores: Solid = weld(grid(rows: high, cols: across, gap: pitch_of_holes) of { cyl(0.041, 2 * deep) }) |> rotx(90°)
+  part block = (box((-wide / 2, -0.25, 0), (wide / 2, 0, tall)) |> round(0.01)) ∖ (bores |> move((0, 0, tall / 2)))
+}
+```
+
 ## Rules
 
 - **Make the tool longer than the wall.** A tool that ends exactly at the face can leave a thin skin.
 - For a pocket, stop the tool inside the body.
 - Draw a hole with its wide top as one tool, and use copies of it.
-- **One `weld` round the copies**, then one cut: `plate ∖ weld(linear(…) of { screw })`.
+- **One `weld` round the copies**, then one cut: `plate ∖ weld(linear(…) of { screw })`. It takes the copies of a `map`, a `grid` and a `radial` too.
 - Bevel the plate before the cut, if the rim of the hole must stay sharp.
 - `difference(body, a, b)` is another way to write `body ∖ a ∖ b`.
 

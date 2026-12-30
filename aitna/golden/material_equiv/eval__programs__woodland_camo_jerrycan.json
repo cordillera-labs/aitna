@@ -99,7 +99,7 @@
           }
         },
         {
-          "area": 0.062040007,
+          "area": 0.0495440023,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -122,7 +122,7 @@
           }
         }
       ],
-      "total_area": 0.062040007
+      "total_area": 0.0495440023
     },
     "neck": {
       "slots": [

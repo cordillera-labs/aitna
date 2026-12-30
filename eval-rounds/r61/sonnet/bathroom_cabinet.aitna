@@ -1,0 +1,53 @@
+# A small wall cabinet: two doors, one shelf, a round knob on each door.
+# The back is at y = 0, the front looks along +Y.
+
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+# the grain runs up the cabinet
+let upright: Frame = frame(origin: (0.06, -0.12, 0), normal: (0.03, 0.02, 1))
+let oak: Material = wood(upright, (0.5, 0.255, 0.105), (0.2, 0.075, 0.028))
+let white_paint: Material = material(base_colour: (0.75, 0.75, 0.72), roughness: 0.35)
+let dark_green_paint: Material = material(base_colour: (0.012, 0.06, 0.028), roughness: 0.35)
+
+# a ball on a short stem; `face` is the y of the front of the door
+fn knob(x: distance, face: distance, z: distance): Solid = (sphere(0.015) |> move((x, face + 0.022, z))) ∪ (cyl(0.007, 0.022) |> rotx(90°) |> move((x, face + 0.01, z)))
+
+bathroom_cabinet = shape {
+  param look: Material in <oak, white_paint, dark_green_paint> = oak
+  param wide: distance in 0.35..0.9 = 0.5
+  param open: ratio in 0..1 = 0.35
+
+  let tall: distance = 0.6
+  let deep: distance = 0.15
+  let wall: distance = 0.016
+  let door_thick: distance = 0.018
+
+  let half: distance = wide / 2
+  let inner: distance = half - wall
+  let door_back: distance = deep + 0.001
+  let door_front: distance = door_back + door_thick
+  let knob_x: distance = 0.035
+  let knob_z: distance = tall / 2
+
+  # the case, open at the front, with its shelf
+  let case_shell: Solid = (box((-half, 0, 0), (half, deep, tall)) |> bevel(0.002)) ∖ box((-inner, wall, wall), (inner, deep + 0.1, tall - wall))
+  let shelf: Solid = box((-inner - 0.001, wall - 0.001, tall / 2 - wall / 2), (inner + 0.001, deep - 0.01, tall / 2 + wall / 2))
+  part body = case_shell ∪ shelf
+
+  # +X is on the left of a person who looks at the front
+  part left_door = (box((0.001, door_back, 0), (half, door_front, tall)) |> bevel(0.002)) ∪ knob(knob_x, door_front, knob_z)
+  part right_door = (box((-half, door_back, 0), (-0.001, door_front, tall)) |> bevel(0.002)) ∪ knob(-knob_x, door_front, knob_z)
+
+  # each door turns about its outer front edge, and opens to the front
+  joint swing_left = hinge left_door to: (axis(segment((half, door_front, tall), (half, door_front, 0)))) -> a = 1.8 * open
+  joint swing_right = hinge right_door to: (axis(segment((-half, door_front, 0), (-half, door_front, tall)))) -> b = 1.8 * open
+  animate open pingpong period: 4 ease: sine.inOut
+
+  finish all with: look
+}

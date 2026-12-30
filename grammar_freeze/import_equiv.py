@@ -84,7 +84,7 @@ def reference_surface(relpath: str, root: str):
         c.run(nodes)
     except Exception as ex:  # noqa: BLE001 — any front-end/checker fault is a load fail
         return ("LOAD", f"{type(ex).__name__}: {str(ex)[:80]}")
-    exports = {k: str(v) for k, v in c.export_types.items()}
+    exports = {k: str(v) for k, v in c.export_types.items() if not k.endswith('›')}
     sigs = {k: sorted(v) for k, v in c.shape_sigs.items()}
     return {"exports": exports, "sigs": sigs}
 

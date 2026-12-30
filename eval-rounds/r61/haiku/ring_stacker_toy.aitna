@@ -1,0 +1,43 @@
+# Materials and functions stand at the top, outside the shape.
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+let base_trunk: Frame = frame(origin: (0.05, 0, 0), normal: (0.03, 0.02, 1))
+let beech: Material = wood(base_trunk, (0.72, 0.48, 0.26), (0.5, 0.28, 0.12))
+let red: Material = material(base_colour: (0.6, 0.03, 0.02), roughness: 0.35)
+let yellow: Material = material(base_colour: (0.85, 0.6, 0.01), roughness: 0.35)
+let green: Material = material(base_colour: (0.04, 0.3, 0.05), roughness: 0.35)
+let blue: Material = material(base_colour: (0.02, 0.08, 0.5), roughness: 0.35)
+let orange: Material = material(base_colour: (0.8, 0.42, 0.01), roughness: 0.35)
+let white: Material = material(base_colour: (0.75, 0.75, 0.72), roughness: 0.35)
+
+ring_stacker_toy = shape {
+  # 1. The sizes, each with one name.
+  let base_radius: distance = 0.09
+  let base_height: distance = 0.02
+  let post_radius: distance = 0.012
+  let post_height: distance = 0.3
+  let ring_tube: distance = 0.014
+  let ring_step: distance = 0.06
+
+  # 2. The parts.
+  part base = cyl(base_radius, base_height) |> move((0, 0, base_height / 2))
+  part post = cyl(post_radius, post_height) |> move((0, 0, base_height + post_height / 2))
+  part ring_1 = sweep(disc(ring_tube)) along (circle(0.07)) |> move((0, 0, base_height + ring_tube))
+  part ring_2 = sweep(disc(ring_tube)) along (circle(0.06)) |> move((0, 0, base_height + ring_tube + ring_step))
+  part ring_3 = sweep(disc(ring_tube)) along (circle(0.05)) |> move((0, 0, base_height + ring_tube + 2 * ring_step))
+  part ring_4 = sweep(disc(ring_tube)) along (circle(0.042)) |> move((0, 0, base_height + ring_tube + 3 * ring_step))
+  part ring_5 = sweep(disc(ring_tube)) along (circle(0.035)) |> move((0, 0, base_height + ring_tube + 4 * ring_step))
+  part ball = sphere(0.03) |> move((0, 0, base_height + post_height + 0.03))
+
+  # 3. The look.
+  finish base with: beech
+  finish post with: beech
+  finish [ring_1, ring_2, ring_3, ring_4, ring_5] with: [red, yellow, green, blue, orange]
+  finish ball with: white
+}

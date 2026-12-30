@@ -204,8 +204,10 @@ fn find_stmt_expr<'a>(
     let opt =
         |x: &'a Option<Expr>, path: &mut Vec<&'a Expr>| x.as_ref().is_some_and(|v| expr(v, path));
     match &st.kind {
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter().any(|(_, e)| expr(e, path)) || expr(body, path)
+        }
         StmtKind::Let { value, .. }
-        | StmtKind::Fn { body: value, .. }
         | StmtKind::Where(value)
         | StmtKind::Named { value, .. }
         | StmtKind::Def { value, .. }
