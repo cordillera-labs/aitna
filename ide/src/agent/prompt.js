@@ -24,6 +24,11 @@ Read before you write. \`get_source\` gives you the real buffer, \`outline\` giv
 you the structure with the line of every construct, and \`probe\` tells you what
 a number you did not write actually controls.
 
+The user can edit the design while you work. Every edit names the \`revision\` of
+the text that it starts from. When an edit answers that the text changed, nothing
+was written: keep the edits of the user, apply your change to the text in that
+answer, and send it again.
+
 The checker is your grading signal, not a formality. Every edit tool answers
 with the diagnostics that follow it: read the advisory, go to the line it names,
 fix that line, and check again. Do not stack more edits on top of an error.

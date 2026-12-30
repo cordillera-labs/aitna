@@ -48,6 +48,7 @@ import { refuseValues, variantAccepts } from "./sheet/sampler.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { browserStore, memoryStore } from "./history/store.js";
+import { createRevisions } from "./agent/revisions.js";
 import { createHistory, newId } from "./history/history.js";
 import { createHistoryPanel, titleOf } from "./history/panel.js";
 import { createPictures } from "./history/pictures.js";
@@ -386,9 +387,16 @@ function scheduleCompile() {
   compileTimer = setTimeout(() => { compileTimer = null; recompile(); }, 400);
 }
 
+// Only the part that differs is replaced, so the cursor of a person stays in its place when an agent
+// or a tool writes the text.
 function replaceEditorSource(source) {
+  const now = currentSource();
+  let from = 0, end = 0;
+  const most = Math.min(now.length, source.length);
+  while (from < most && now[from] === source[from]) from++;
+  while (end < most - from && now.at(-1 - end) === source.at(-1 - end)) end++;
   suppress = true;
-  editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: source } });
+  editor.dispatch({ changes: { from, to: now.length - end, insert: source.slice(from, source.length - end) } });
   suppress = false;
 }
 
@@ -1423,7 +1431,7 @@ async function forkNow() {
     variantLocksByDesign.set(name, variantLocksByDesign.get(pathBeforeFork));
     variantLocksByDesign.delete(pathBeforeFork);
   }
-  dirty = false;
+  dirty = currentSource() !== source;      // a person can type while the copy is made
   if (wasShared) { sharedBuffer = null; hideSharedBanner(); }
   await ws.lastFile(name);
   await loadFileList();
@@ -2332,9 +2340,26 @@ async function recompileTimed(pipe, { background = false } = {}) {
   // render and marks it stale. A background rebuild (a geometry channel, a
   // GIF frame) is no edit, so it does not mark the render.
   if (!background) setRenderState({ stale: true });
+  // The edit of an agent, as the agent wrote it. A person can type while this build waits for the
+  // storage or for the compiler, and the build then stops or holds both edits. `keepAgentEdit` makes
+  // a version of the edit of the agent alone, before any build with the edit of the person answers.
+  const early = recorder.ticket();
+  let mine = background || looking || early.act.by !== "agent" ? null : { source: getSourceForPath(scenePath || curPath),
+    path: corePath(scenePath || curPath), overlays: getOverlays(), params: { ...paramVals }, handle: versionsOf };
+  const keepAgentEdit = async () => {
+    const edit = mine;
+    mine = null;
+    if (!edit) return;
+    const { source, path, overlays, params, handle } = edit;
+    const check = await coreCheck(source, path, overlays, "");
+    if (!check.ok || !check.value.parsed || check.value.diagnostics.some((d) => d.severity === "error")) return;
+    if (!(await coreIr(source, path, params, overlays)).ok || handle !== versionsOf || looking) return;
+    recorder.compiled(early, designState(source, overlays, params));
+  };
   // Persist first: an edited example may fork into the workspace, changing
   // its path. Wait for that transition before taking the compile snapshot.
   await autosave();
+  if (recorder.ticket().n !== early.n) await keepAgentEdit();
   markPipeline(pipe, "autosave_end");
   // Worker replies can arrive after the visitor selected another design (or
   // typed newer source). Never let an old compile repaint the new selection.
@@ -2355,14 +2380,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
     unanswered = false;
     if (looking || !versionsOf) return;
     if (state) recorder.compiled(ticket, state); else recorder.refused();
-  };
-  // A person can edit while the program of the agent compiles, and this build then stops. The
-  // edit of the agent is a version all the same, below the edit of the person.
-  const keepAgentEdit = async (checked) => {
-    if (ticket.act.by !== "agent" || editorPath !== curPath || looking || !checked.ok || !checked.value.parsed
-        || checked.value.diagnostics.some((d) => d.severity === "error")) return;
-    const state = designState(sceneSource, overlays, params);
-    if ((await coreIr(sceneSource, corePath(rootPath), params, overlays)).ok) recorder.compiled(ticket, state);
+    mine = null;
   };
   // The first design opens before the wasm bundle is even requested (that
   // happens from an idle callback, after first paint). Say "loading" rather
@@ -2373,7 +2391,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
   }
   const cr = await timedCall(pipe, "check",
     () => coreCheck(editorSource, corePath(editorPath), overlays, styleLintOn ? "all" : ""));
-  if (!stillCurrent()) { pipe.stop = "stale"; await keepAgentEdit(cr); return; }
+  if (!stillCurrent()) { pipe.stop = "stale"; await keepAgentEdit(); return; }
   if (!cr.ok) {
     answer(null);
     pill("pill-check", `checker: ${cr.error}`.slice(0, 60), "err");
@@ -2400,7 +2418,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
       ? sessionCall({ op: "session_open", gen: session, source: sceneSource,
         path: corePath(rootPath), params, overlays })
       : coreIr(sceneSource, corePath(rootPath), params, overlays)));
-    if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; await keepAgentEdit(cr); return; }
+    if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; await keepAgentEdit(); return; }
     if (!rr.ok) {
       answer(null);
       pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
@@ -6537,44 +6555,64 @@ applyLayout();
 // does, never a privileged one. Answers are compact and structured; the compaction
 // itself lives in `agent/tools.js`, which is pure and unit-tested.
 // An edit of the agent waits until the person lets go of a number or a slider, and until the
-// edits of the person are versions. The history then holds all that the agent replaces,
-// and Ctrl+Z brings back a text that had an error.
+// edits of the person are versions.
 async function personRests() {
   while (scrubbing() || sliding) await new Promise((go) => setTimeout(go, 50));
   if (compileTimer != null || variantCompileTimer != null || unanswered) await settleWork();
 }
-// The core makes the new text from the text that it gets. When the person types in the meantime,
-// ask again, so that the text of the person stays.
-async function agentRewrite(ask) {
-  for (let turn = 0; turn < 4; turn++) {
+// The revisions of the text in the code pane. The first version of a design never changes, so it
+// names the design, also when an example becomes the user's own copy.
+const revisions = createRevisions();
+const revisionPlace = () => `${versionsOf?.versions.keys().next().value} ${curPath === scenePath ? "" : curPath}`;
+const revisionOf = (text) => revisions.of(revisionPlace(), text);
+// The answer to an agent whose text is not the text on screen, or null.
+function staleText(revision) {
+  const now = revisions.conflict(revision, revisionPlace(), currentSource());
+  return now && { ok: false, conflict: { path: displayName(curPath || ""), ...now } };
+}
+// Ask the core for a new text, and write it when the text did not change in the meantime.
+async function agentRewrite(revision, ask) {
+  try {
+    if (!curPath) return { ok: false, error: "no design is open" };
     await personRests();
-    const path = curPath, source = getSourceForPath(path);
-    const reply = await ask({ path, source, overlays: getOverlays() });
-    if (path !== curPath || source !== getSourceForPath(path) || scrubbing()) continue;
+    if (looking) return { ok: false, error: LOOKING };
+    const before = staleText(revision);
+    if (before) return before;
+    const reply = await ask({ path: curPath, source: currentSource(), overlays: getOverlays() });
+    if (scrubbing()) await personRests();
+    if (looking) return { ok: false, error: LOOKING };
+    const after = staleText(revision);
+    if (after) return after;
+    const written = revisionOf((reply.path || curPath) === curPath ? reply.source : currentSource());
     await applyRewriteResponse(reply, "edit", "agent");
-    return reply;
+    return { ok: true, revision: written, line: reply?.let_line ?? null };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
   }
-  throw new Error("the user edits the design now. Read the source again, then try again");
 }
 
 const agentHost = {
   getSource() {
-    return { path: displayName(curPath || ""), source: currentSource() };
+    const source = currentSource();
+    return { path: displayName(curPath || ""), source, revision: revisionOf(source) };
   },
 
   // A whole-buffer replacement goes through the SAME update path a keystroke
   // takes, then waits for the compile loop, so the diagnostics we report are the
   // diagnostics of the text we just wrote.
-  async setSource(text) {
+  async setSource(text, revision) {
     if (!curPath) return { ok: false, error: "no design is open" };
     if (looking) return { ok: false, error: LOOKING };
     await personRests();
     if (looking) return { ok: false, error: LOOKING };
+    const stale = staleText(revision);
+    if (stale) return stale;
+    const written = revisionOf(text);
     touch("edit", "", "agent");
     replaceEditorSource(text);
     dirty = true;
     await recompile();
-    return { ok: true, parsed: lastCheck?.parsed !== false, diagnostics: lastCheck?.diagnostics || [] };
+    return { ok: true, revision: written, parsed: lastCheck?.parsed !== false, diagnostics: lastCheck?.diagnostics || [] };
   },
 
   async check() {
@@ -6584,24 +6622,9 @@ const agentHost = {
 
   // The checker-gated structured edits — the same door the paint and naming UI
   // uses. A refused edit leaves the buffer untouched.
-  async editSource(op, args) {
-    if (!curPath) return { ok: false, error: "no design is open" };
-    try {
-      const reply = await agentRewrite((now) => editViaCore({ ...args, op, ...now }));
-      return { ok: true, line: reply?.let_line ?? null };
-    } catch (e) {
-      return { ok: false, error: e.message || String(e) };
-    }
-  },
+  editSource: (op, args, revision) => agentRewrite(revision, (now) => editViaCore({ ...args, op, ...now })),
 
-  async applyRewrite(op, args) {
-    try {
-      await agentRewrite((now) => rewriteViaCore(op, { ...args, ...now }));
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: e.message || String(e) };
-    }
-  },
+  applyRewrite: (op, args, revision) => agentRewrite(revision, (now) => rewriteViaCore(op, { ...args, ...now })),
 
   // Part list plus REST-POSE WORLD boxes, taken from the realized geometry that
   // is already mounted. The GLB's vertex data is world-baked at dof 0, so a
@@ -6693,6 +6716,8 @@ const agentHost = {
     if (!model.ok) return { ok: false, error: model.reason };
     const refusal = refuseValues(model.params, model.locked, paramVals, values);
     if (refusal) return { ok: false, error: refusal };
+    const was = Object.fromEntries(Object.entries(model.params).map(([name, meta]) =>
+      [name, describeVariant(name, meta, paramVals).value]));
     if (applyVariantOverrides({ ...paramVals, ...values }, "agent") === null)
       return { ok: false, error: "the model cannot change now" };
     clearTimeout(variantCompileTimer);
@@ -6701,7 +6726,7 @@ const agentHost = {
     if (renderState.failed) return { ok: false, error: `the values are set, but the model did not build: ${$("pill-build").textContent}` };
     return { ok: true, params: Object.entries(variantParams()).map(([name, meta]) => {
       const { value, defaultValue } = describeVariant(name, meta, paramVals);
-      return { name, value, default: defaultValue, locked: variantLockSet().has(name) };
+      return { name, value, ...(was[name] === value ? {} : { was: was[name] }), default: defaultValue, locked: variantLockSet().has(name) };
     }) };
   },
 

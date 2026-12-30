@@ -253,15 +253,39 @@ test("Escape in a drag on a number, and a drag that ends where it began, change 
 const call = (name, args) => ({ choices: [{ finish_reason: "tool_calls", message: { role: "assistant",
   content: "", tool_calls: [{ id: `${name}${Math.random()}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] });
 const DONE = { choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Done." } }] };
+// The model names the last revision that a tool gave it, and it reads the source first when it has none.
+// Answers the list of the tool results that the model got.
+const WRITES = ["set_source", "edit_source", "apply_rewrite"];
 async function connectAgent(page, answers) {
+  const heard = [];
   await page.route("**/fake-model/chat/completions", async (route) => {
-    const answer = answers.shift();
-    await route.fulfill({ json: typeof answer === "function" ? await answer() : answer }).catch(() => {});
+    const results = route.request().postDataJSON().messages.filter((m) => m.role === "tool").map((m) => m.content);
+    heard.splice(0, Infinity, ...results);
+    let answer = answers.shift();
+    if (typeof answer === "function") answer = await answer();
+    const tool = answer.choices[0].message.tool_calls?.[0].function;
+    if (WRITES.includes(tool?.name)) {
+      const revision = results.join("\n").match(/"revision":\s*"[^"]+"/g)?.at(-1).split('"').at(-2);
+      if (revision) tool.arguments = JSON.stringify({ ...JSON.parse(tool.arguments), revision });
+      else { answers.unshift(answer); answer = call("get_source", {}); }
+    }
+    await route.fulfill({ json: answer }).catch(() => {});
   });
   await ide(page, () => localStorage.setItem("aitna-ide-agent", JSON.stringify({ connector: "openai",
     baseUrl: `${location.origin}/fake-model`, model: "m", remember: true, apiKey: "k" })));
   await page.reload({ waitUntil: "load" });
   await ready(page);
+  return heard;
+}
+// An agent of the browser: the tools that the editor registers.
+async function openOutside(page) {
+  await page.addInitScript(() => {
+    window.__tools = {};
+    navigator.modelContext = { registerTool: (tool) => { window.__tools[tool.name] = tool; } };
+  });
+  await page.reload({ waitUntil: "load" });
+  await openCup(page);
+  return (name, input = {}) => ide(page, async ([n, i]) => JSON.parse((await window.__tools[n].execute(i)).content[0].text), [name, input]);
 }
 const ask = (page, text) => ide(page, (request) => {
   document.querySelector("#chat-input").value = request;
@@ -305,10 +329,11 @@ test("small edits, a request with an edit of the person in it, and small edits a
   const page = await harness.newPage(t);
   await openCup(page);
   const middle = gate();
-  // The rewrite of the agent starts from the text with the edit of the person.
+  // The second edit of the agent starts from its own text. The editor refuses it, and the agent sends
+  // it again for the text with the edit of the person.
   const finish = { op: "add_finish", args: { selector: "body", material: "material(base_colour: (1, 0, 0))" } };
-  await connectAgent(page, [call("set_source", { source: HANDLE }),
-    async () => { await middle.wait; return call("edit_source", finish); }, DONE]);
+  const heard = await connectAgent(page, [call("set_source", { source: HANDLE }),
+    async () => { await middle.wait; return call("edit_source", finish); }, call("edit_source", finish), DONE]);
   for (const [i, bulge] of [0.7, 0.8].entries()) {
     await ide(page, (v) => window.__ideTest.setParamTest("bulge", v), bulge);
     await waitCount(page, 2 + i);
@@ -326,6 +351,8 @@ test("small edits, a request with an edit of the person in it, and small edits a
     ["agent", false, ""], ["human", false, ""], ["agent", true, "a red handle"], ["human", false, ""], ["human", false, ""]]);
   const { versions } = await history(page);
   assert.match(versions[5].source, /sphere\(0\.25\)[\s\S]*finish body/, "both edits are in the text");
+  assert.match(heard.at(-2), /nothing was written: the user or another agent changed the text/);
+  assert.match(heard.at(-2), /\+ .*sphere\(0\.25\)/);
   assert.ok(versions.every((v, i) => !i || v.parents[0] === versions[i - 1].id), "one line");
 
   await ide(page, () => window.__ideTest.setPaneView("history", true));
@@ -371,24 +398,26 @@ test("a request that stops makes a checkpoint, and one that changes nothing make
   assert.deepEqual(await makers(page), [["human", true, ""], ["agent", true, "add a handle"]]);
 });
 
-test("a person types while the program of the agent compiles: both are versions", TIMEOUT, async (t) => {
+for (const when of ["before the build of the agent starts", "while the program of the agent compiles"])
+test(`a person types ${when}: both are versions`, TIMEOUT, async (t) => {
   const page = await harness.newPage(t);
   await openCup(page);
   await connectAgent(page, [call("set_source", { source: HANDLE }), DONE]);
   await showSource(page);
-  // One key comes in the same moment as the edit of the agent, before the compiler answers.
-  await ide(page, () => {
+  // One key comes in the same moment as the edit of the agent, before the compiler answers. A
+  // microtask runs before the editor saves the text, which is before the build.
+  await ide(page, (soon) => {
     const { recorder } = window.__ideTest.history;
     const { ticket } = recorder;
     recorder.ticket = () => {
       const now = ticket();
       if (now.act.by === "agent" && !window.__typed) {
         window.__typed = true;
-        setTimeout(() => window.__ideEditor.dispatch({ changes: { from: 0, insert: "# mine\n" } }));
+        (soon ? queueMicrotask : setTimeout)(() => window.__ideEditor.dispatch({ changes: { from: 0, insert: "# mine\n" } }));
       }
       return now;
     };
-  });
+  }, when.startsWith("before"));
   await ask(page, "add a handle");
   await waitCount(page, 3);
   await waitCheckpoints(page, 2);
@@ -399,12 +428,7 @@ test("a person types while the program of the agent compiles: both are versions"
 
 test("a branch from a small edit, Save checkpoint, and an outside agent", TIMEOUT, async (t) => {
   const page = await harness.newPage(t);
-  await page.addInitScript(() => {
-    window.__tools = {};
-    navigator.modelContext = { registerTool: (tool) => { window.__tools[tool.name] = tool; } };
-  });
-  await page.reload({ waitUntil: "load" });
-  await openCup(page);
+  const tool = await openOutside(page);
   for (const [i, bulge] of [0.7, 0.8, 0.9].entries()) {
     await ide(page, (v) => window.__ideTest.setParamTest("bulge", v), bulge);
     await waitCount(page, 2 + i);
@@ -418,14 +442,69 @@ test("a branch from a small edit, Save checkpoint, and an outside agent", TIMEOU
   await ide(page, () => window.__ideTest.setParamTest("size", 0.9));
   await waitCount(page, 5);
   assert.deepEqual(await items(page), ["first version", "> 1 small edit · you", "- bulge 0.7 → 0.8", "the wide one", "- size 0.5 → 0.9"]);
-  const tool = (name, input) => ide(page, async ([n, i]) => JSON.parse((await window.__tools[n].execute(i)).content[0].text), [name, input]);
   assert.equal((await tool("save_checkpoint", { name: "x" })).ok, false);
-  await tool("set_source", { source: HANDLE });
-  await tool("set_source", { source: LID });
+  const { revision } = await tool("get_source");
+  const first = await tool("set_source", { source: HANDLE, revision });
+  assert.equal((await tool("set_source", { source: LID, revision: first.revision })).ok, true);
   assert.equal((await tool("save_checkpoint", { name: "a lid" })).ok, true);
   await tool("set_params", { values: { bulge: 0.2 } });
   await waitCheckpoints(page, 4);                    // 8 seconds without a call
   assert.deepEqual((await makers(page)).slice(5), [["agent", false, ""], ["agent", true, "a lid"], ["agent", true, "bulge 0.8 → 0.2"]]);
+});
+
+test("the panel agent does not write over the edit of a person", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page);
+  const read = gate(), typed = gate();
+  const both = LID.replace("0.4,", "0.5,");
+  const heard = await connectAgent(page, [call("get_source", {}),
+    async () => { read.open(); await typed.wait; return call("set_source", { source: LID }); },
+    call("set_source", { source: both }), DONE]);
+  await ask(page, "add a lid");
+  await read.wait;
+  await type(page, CUP.replace("0.4,", "0.5,"));
+  typed.open();
+  await waitCheckpoints(page, 2);
+  assert.match(heard[1], /"ok":\s*false/);
+  assert.match(heard[1], /-\s+part body = cube\(\(0\.2 \+ bulge, 0\.4,/);
+  assert.match(heard[1], /\+\s+part body = cube\(\(0\.2 \+ bulge, 0\.5,/);
+  const { versions } = await history(page);
+  assert.deepEqual(versions.map((v) => [v.by, v.source]), [["human", CUP], ["human", CUP.replace("0.4,", "0.5,")], ["agent", both]]);
+});
+
+test("an outside agent does not write over the edit of a person", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  const tool = await openOutside(page);
+  const { revision } = await tool("get_source");
+  assert.equal((await tool("set_source", { source: LID })).ok, false, "a write names its revision");
+  const mine = CUP.replace("0.4,", "0.5,");
+  await type(page, mine);
+  const edit = { op: "add_finish", args: { selector: "body", material: "material(base_colour: (1, 0, 0))" } };
+  const refused = await tool("set_source", { source: LID, revision });
+  assert.deepEqual([refused.ok, refused.path], [false, "cup.aitna"]);
+  assert.match(refused.changes, /^\+ .*0\.5,/m);
+  assert.match(refused.source, /0\.5,/);
+  assert.equal((await tool("edit_source", { ...edit, revision })).ok, false);
+  assert.equal((await tool("apply_rewrite", { op: "rewrite_move", args: {}, revision })).ok, false);
+  assert.equal(await source(page), mine);
+
+  // The person types while the core makes the new text.
+  const late = await ide(page, async (input) => {
+    const answer = window.__tools.edit_source.execute(input);
+    window.__ideEditor.dispatch({ changes: { from: 0, insert: "# mine\n" } });
+    return JSON.parse((await answer).content[0].text);
+  }, { ...edit, revision: refused.revision });
+  assert.match(late.changes, /^\+ # mine/m);
+  assert.equal(await source(page), `# mine\n${mine}`);
+
+  const done = await tool("edit_source", { ...edit, revision: late.revision });
+  assert.equal(done.ok, true, done.error);
+  assert.equal((await tool("get_source")).revision, done.revision, "the next edit starts from this one");
+  assert.match(await source(page), /^# mine[\s\S]*finish body/);
+  await waitCount(page, 4);
+  assert.deepEqual((await makers(page)).map(([by]) => by), ["human", "human", "human", "agent"]);
+  const { params } = await tool("set_params", { values: { bulge: 0.7 } });
+  assert.deepEqual(params.find((p) => p.name === "bulge").was, 0.6);
 });
 
 test("Escape in a drag of a slider returns its first value, and makes no version", TIMEOUT, async (t) => {
