@@ -62,6 +62,7 @@ to the 5000 default.
 from __future__ import annotations
 
 import json
+import multiprocessing
 import os
 import subprocess
 import sys
@@ -77,7 +78,9 @@ from grammar_freeze import fuzz_equiv as F
 # ------------------------------------------------------------------ repo paths
 _HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(_HERE)
-RUST_BIN = os.path.join(REPO, "rust", "target", "debug", "aitna")
+# `AITNA_RUST_BIN` names the binary, as in the other gates. The debug build is the default.
+RUST_BIN = os.environ.get("AITNA_RUST_BIN",
+                          os.path.join(REPO, "rust", "target", "debug", "aitna"))
 
 # ------------------------------------------------------------ checker adapters
 # STYLE mode. The gate runs in BOTH: styles OFF (reference `styles=None`, Rust
@@ -985,7 +988,18 @@ _REGRESSION_SEEDS: list = [
     ("spin-desugar-degenerate-driver", 25966),  # `spin (∂ 100)`
     ("spin-desugar-reversed", 26137),       # `spin empty to:(∂ v1) reversed`
     ("spin-desugar-shadowed-name", 26092),  # `joint v4` shadowed by `let v4`
+    # Found 2026-12-30, after no run since August. The first: `reversed` on a `travel`
+    # is E-DOF also when the subject is no part. The second was a fault of the
+    # reference: `weld` gave E-CAP for an operand that already had an error.
+    ("travel-reversed-no-part", 24729),     # `travel cc reversed`
+    ("weld-operand-with-an-error", 24869),  # `weld(annulus(0.5, 1), arc(1, 0, 1))`
 ]
+
+
+def _batch(job):
+    """One batch, in a worker process."""
+    seeds, styled = job
+    return styled, list(run_batch(seeds, styled))
 
 
 def run_regressions():
@@ -1117,18 +1131,19 @@ def main() -> int:
         print(f"  [REGRESSION FAIL] {name} (seed {seed}): {div['kind']}")
 
     base = 0x5E77
-    BATCH = 500
+    BATCH = 100
     # `generator-gap` (pre-freeze rejected a construct outside the common subset)
     # is EXPECTED residue, not a failure — tallied for visibility only. A `missing`
     # (Python-only code) or `rust-reject` is a real superset violation that fails.
     NONFATAL = {"generator-gap"}
     fails = []
     nonfatal = Counter()
-    for styled in (False, True):
-        mode = "styles-on" if styled else "styles-off"
-        for start in range(0, n, BATCH):
-            seeds = [base + i for i in range(start, min(start + BATCH, n))]
-            for seed, src, div in run_batch(seeds, styled):
+    jobs = [(range(base + i, base + min(i + BATCH, n)), styled)
+            for styled in (False, True) for i in range(0, n, BATCH)]
+    with multiprocessing.Pool() as pool:
+        for styled, rows in pool.imap(_batch, jobs):
+            mode = "styles-on" if styled else "styles-off"
+            for seed, src, div in rows:
                 if div is None:
                     continue
                 if div["kind"] in NONFATAL:

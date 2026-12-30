@@ -35,7 +35,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUST_BIN = os.environ.get("AITNA_RUST_BIN", os.path.join(REPO, "rust", "target", "debug", "aitna"))
 TOKENS = ["= 0.4", "0.4", "x", "(1)", "x:", "Solid", "*", "|>", ",", "[1]", ")", "{ }", "@", ".y",
           '"s"', "in", "of", "with", "on", "to:", "rest:", "-> t", "..", "%", "+ 1", "loop", "from",
-          "by:", "and", "∪", "°", "let"]
+          "by:", "1e-05", "e", "and", "∪", "°", "let"]
 RARE = 1000             # Rust alone may accept one mutant in this many
 LONGEST = 9000          # bytes: one mutant costs a parse of its whole program
 

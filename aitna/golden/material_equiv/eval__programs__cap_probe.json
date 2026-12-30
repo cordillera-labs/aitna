@@ -178,6 +178,31 @@
       ],
       "total_area": 0.0149999973
     },
+    "poly_end": {
+      "slots": [
+        {
+          "area": 0.00239999807,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00239999807
+    },
     "rev_end": {
       "slots": [
         {
@@ -202,6 +227,31 @@
         }
       ],
       "total_area": 0.0150000027
+    },
+    "rev_end_corner": {
+      "slots": [
+        {
+          "area": 0.00240000163,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00240000163
     },
     "rev_start": {
       "slots": [
@@ -228,6 +278,31 @@
       ],
       "total_area": 0.0150000027
     },
+    "rev_start_corner": {
+      "slots": [
+        {
+          "area": 0.00240000163,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00240000163
+    },
     "swp_top": {
       "slots": [
         {
@@ -252,6 +327,31 @@
         }
       ],
       "total_area": 0.015000002
+    },
+    "tube_end": {
+      "slots": [
+        {
+          "area": 0.00239999807,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00239999807
     }
   },
   "shape": "cap_probe"
