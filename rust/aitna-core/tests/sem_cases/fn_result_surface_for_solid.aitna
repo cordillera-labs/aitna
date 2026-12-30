@@ -1,0 +1,4 @@
+fn f(): Solid = revolve(polyline([(1, 0, 0), (1, 0, 1)]))
+s = shape {
+  part a = f()
+}

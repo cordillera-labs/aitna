@@ -5087,6 +5087,26 @@ def test_selector_single_source():
            tgt[0] == "region" and kind not in (None, "whole"), str(tgt))
 
 
+def test_finish_of_a_part_of_a_part():
+    """`finish p.top.lid` names the part `top__lid` of `p`. It was a whole region of `p`, so it
+    painted each part of it (AF-427)."""
+    src = ("t = shape {\n part p = cube(1)\n finish p.top.lid with: material(roughness: 1)\n"
+           " finish p.top.front with: material(roughness: 1)\n}")
+    got = [_finish_target(s.target, set(), {}) for s in _shape(src).body if isinstance(s, A.FinishStmt)]
+    ok("finish of a part of a part", got == [("subpart", "p", "top__lid"), ("side", "p__top", "front")], str(got))
+
+
+def test_a_function_with_no_value_stops():
+    """`acos(2)` was NaN, and the export wrote it into the file (AF-398)."""
+    for call in ("acos(x)", "asin(x)", "asin(-x)", "sqrt(-x)"):
+        sd = _shape(f"t = shape {{\n param x: distance = 2\n part p = cube({call})\n}}")
+        try:
+            got = str(E.Env(sd, {}).eval(sd.body[1].expr))
+        except ValueError as ex:
+            got = str(ex)
+        ok(f"{call} at 2 stops", got == "math domain error", got)
+
+
 def test_dimension_by_sort():
     # extrude/sweep/revolve/loft raise dimension by SORT, not closedness: a Path outline
     # → Surface (wall/shell), a filled Surface → Solid. circle/rect are genuine Path IR

@@ -6,6 +6,7 @@ a_density_of_nothing.aitna E-ARG
 a_scale_of_a_number.aitna E-SORT
 a_solid_named_z.aitna CLEAN
 a_transform_of_a_point.aitna E-SORT
+acos_beyond_one.aitna E-CONSTR
 anchor_named_head_captures_nothing.aitna CLEAN
 anchor_port_closed_shell.aitna E-CAP
 angle_unit_solid.aitna E-SORT
@@ -97,6 +98,7 @@ count_times_a_number.aitna CLEAN
 disc_two_args.aitna E-ARG
 distributed_mark_nested_on.aitna E-CAP
 distributed_mark_non_disc_quad.aitna E-CAP
+divisor_zero.aitna E-CONSTR
 dof_driver_names_sibling_dof.aitna E-DOF-DRIVER
 dof_name_in_a_size.aitna E-DOF-DRIVER
 dof_name_is_the_joint_name.aitna CLEAN
@@ -142,6 +144,10 @@ finish_list_of_members.aitna CLEAN
 finish_list_of_parts.aitna CLEAN
 finish_member_missing.aitna E-NAME
 finish_on_a_let.aitna E-SORT
+finish_part_of_a_part.aitna CLEAN
+finish_part_of_a_part_missing.aitna E-NAME
+finish_part_of_a_thick_sheet.aitna E-NAME
+finish_side_of_a_thick_sheet.aitna CLEAN
 finish_uv_bad_mode.aitna E-DELIM
 fn_arg_count_for_distance.aitna E-SORT
 fn_arg_count_for_vec2.aitna E-SORT
@@ -153,6 +159,11 @@ fn_arg_solid_for_number.aitna E-SORT
 fn_arg_vector.aitna CLEAN
 fn_default_number_for_vector.aitna E-SORT
 fn_named_after_transform_head.aitna E-SHADOW-HEAD
+fn_result_converts.aitna CLEAN
+fn_result_number_for_solid.aitna E-SORT
+fn_result_number_for_vector.aitna E-SORT
+fn_result_solid_for_group.aitna E-SORT
+fn_result_surface_for_solid.aitna E-SORT
 fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT
 frame_is_a_tuple.aitna E-SORT
@@ -162,6 +173,7 @@ frame_on_a_decal.aitna E-ARG
 frame_on_a_raised_mark.aitna CLEAN
 frame_under_a_chart.aitna E-ARG
 frameset_part_ring.aitna W-FRAMESET-PART
+functions_at_their_limits.aitna CLEAN
 group_two_args.aitna E-ARG
 hinge_distance_dof.aitna E-DOF
 hull_flat_2d_points.aitna CLEAN
@@ -197,6 +209,8 @@ hull_stated_solid.aitna E-SORT
 hull_two_args.aitna CLEAN
 ignored_error.aitna E-NAME
 inset_size_3tuple.aitna E-ARG
+inset_size_a_pair.aitna CLEAN
+inset_size_one_number.aitna E-SORT
 inside_by_the_clause.aitna CLEAN
 inside_of_a_face.aitna E-ARG
 inside_of_a_face_in_a_list.aitna E-ARG
@@ -313,6 +327,7 @@ relief_host_surface_shell.aitna E-CAP
 revolve_flat_disc.aitna W-REVOLVE-FLAT
 revolve_flat_sector.aitna W-REVOLVE-FLAT
 rings_with_a_phase_field.aitna CLEAN
+root_of_a_negative.aitna E-CONSTR
 rotate_about_a_let_named_x.aitna CLEAN
 rotate_about_a_number.aitna E-SORT
 rotate_about_an_axis_word.aitna E-SORT
@@ -334,6 +349,10 @@ shape_named_cube_is_refused_alone.aitna E-SHADOW-HEAD
 shell_surface.aitna E-SORT
 skin_is_retired.aitna E-NAME
 smoothstep_shadow_head.aitna E-SHADOW-HEAD
+sort_in_small_letters_is_checked.aitna E-SORT
+sort_name_in_any_case.aitna CLEAN
+sort_name_unknown.aitna E-SORT
+sort_name_unknown_in_a_fn.aitna E-SORT
 square_and_plane_name_their_size.aitna CLEAN
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME

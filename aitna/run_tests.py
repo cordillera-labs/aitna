@@ -3216,7 +3216,7 @@ asset = shape {
 # from the shape-body/file-scope sites above) mints too — an fn body's
 # `let d: Distance = 0.3` fed into a charted `at:` fires the same E-SORT.
 NEG["E-SORT block-local let (fn body) mints Distance into charted at:"] = ("E-SORT", """
-fn mk(): Solid = { 
+fn mk(): Group = { 
   let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
   let top: Surface = planar(normal: (0, 0, 1)) on base
   let d: Distance = 0.3
@@ -3237,7 +3237,7 @@ asset = shape {
 # landmine). Observable via the charted `at:` gate, which only fires on a
 # Distance-kind leaf.
 NEG["E-SORT fn param LOWERCASE numeric-kind mint reaches charted at:"] = ("E-SORT", """
-fn mk(rr: distance): Solid = { 
+fn mk(rr: distance): Group = { 
   let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
   let top: Surface = planar(normal: (0, 0, 1)) on base
   result grid(rows: 2, cols: 2, at: (rr, 0.3)) on top of { cube(0.05) }
@@ -3250,7 +3250,7 @@ asset = shape {
 # the CAPITALIZED spelling already worked before this phase (ANN_SORT) — this
 # phase adds the lowercase table, doesn't remove the capitalized one.
 NEG["E-SORT fn param CAPITALIZED numeric-kind mint reaches charted at: (unaffected)"] = ("E-SORT", """
-fn mk(rr: Distance): Solid = { 
+fn mk(rr: Distance): Group = { 
   let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
   let top: Surface = planar(normal: (0, 0, 1)) on base
   result grid(rows: 2, cols: 2, at: (rr, 0.3)) on top of { cube(0.05) }
@@ -3263,7 +3263,7 @@ asset = shape {
 # boundary: the SAME param fed into `gap:` (its legitimate metric home) stays
 # clean — the mint doesn't over-fire.
 POS["fn_param_lowercase_numeric_kind_gap_stays_legal"] = """
-fn mk(rr: distance): Solid = { 
+fn mk(rr: distance): Group = { 
   let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
   let top: Surface = planar(normal: (0, 0, 1)) on base
   result grid(rows: 2, cols: 2, gap: (rr, 0.3)) on top of { cube(0.05) }

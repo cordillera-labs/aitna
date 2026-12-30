@@ -58,6 +58,8 @@ See also: [Sizes that follow each other](derived-sizes.md).
 
 ```aitna wrong
 part bad = post(0.4, 0.02)  # E-ARG: give each argument
+fn ball(r: distance): Solid = 2 * r  # E-SORT: the body is a number, and the result is a `Solid`
+fn paint(c: Colour): Material = material(base_colour: c)  # E-SORT: no such sort; a colour is a `Vec3`
 part bad = post(0.4, 0.02, rows: 3)  # E-ARG: the name in the `fn` is `rings`
 part bad = post  # E-ARG: the name alone needs a default for each argument
 fn slab(w: distance = sphere(1)): Solid = cube(w)  # E-SORT: a distance is a number
