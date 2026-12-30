@@ -59,6 +59,8 @@ pub enum ReplacedKind {
 /// node references (mirrors `checker.py` 2986–3008).
 #[derive(Clone, Debug)]
 pub struct OverrideWarning {
+    /// The body index of the DEAD statement, where the diagnostic belongs.
+    pub at: usize,
     /// The part whose seat was overridden.
     pub part: String,
     /// The kind of the DEAD relation.
@@ -79,6 +81,8 @@ pub struct OverrideWarning {
 /// names)`; mirrors `RelationAnalysis.blocked_attach_errors`.
 #[derive(Clone, Debug)]
 pub struct BlockedAttach {
+    /// The body index of the attach.
+    pub at: usize,
     pub part: String,
     pub blocking: Vec<String>,
 }
@@ -313,6 +317,7 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                 blocking.sort();
                 if !blocking.is_empty() {
                     out.blocked_attach_errors.push(BlockedAttach {
+                        at: rec.index,
                         part: part.clone(),
                         blocking,
                     });
@@ -323,6 +328,7 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                     // attach-replaces-attach → E-RESEAT (hard error).
                     out.dead_attach.insert(prev);
                     out.override_warnings.push(OverrideWarning {
+                        at: prev,
                         part: part.clone(),
                         replaced_kind: ReplacedKind::Attach,
                         overriding_is_attach: true,
@@ -339,6 +345,7 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                         out.dead_joint_names.insert(d.clone());
                     }
                     out.override_warnings.push(OverrideWarning {
+                        at: live_joints[0].index,
                         part: part.clone(),
                         replaced_kind: ReplacedKind::Joint,
                         overriding_is_attach: true,
@@ -354,6 +361,7 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                     // joint-replaces-attach → W-REL-OVERRIDE.
                     out.dead_attach.insert(prev);
                     out.override_warnings.push(OverrideWarning {
+                        at: prev,
                         part: part.clone(),
                         replaced_kind: ReplacedKind::Attach,
                         overriding_is_attach: false,

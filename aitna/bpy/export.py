@@ -196,6 +196,27 @@ def mark_once(path, names):
                 + glb[16:20] + text + rest)
 
 
+def clip_channels(clips, joint_keyed, coupled, joints):
+    """`clips` with each name as the name of a channel. An author writes that name, or for
+    a channel that drives a joint, the name of that joint or of its DOF. A DOF name of two
+    joints that move is an error. The twin is `anim.rs::clip_channel`."""
+    channels = {n for n, _ in joint_keyed} | {p for p, _, _ in coupled}
+    direct = {RD.keyed_joint(n, m): n for n, m in joint_keyed}
+    dof = {j["name"]: j.get("dof") for j in joints}
+
+    def channel(name):
+        if name in channels:
+            return name
+        if name in direct:
+            return direct[name]
+        named = sorted(j for j in direct if dof.get(j) == name)
+        if len(named) > 1:
+            raise SystemExit(f"--clip: '{name}' is the DOF of {len(named)} joints that "
+                             f"move: {named}. Name the joint")
+        return direct[named[0]] if named else name
+    return [(clip, [channel(c) for c in chans]) for clip, chans in clips]
+
+
 def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir, hold=True):
     """Bake each named clip as its own NLA track set (glTF NLA_TRACKS mode
     turns same-named tracks into one named glTF animation).
@@ -360,6 +381,9 @@ def main():
             if o["keys"] is not None:
                 print("note: --keys has no effect: the `once` channels need a clip of "
                       "their own, and a Blender scene has one frame rate for all clips")
+        if o["clips"]:
+            clips = clip_channels(clips, joint_keyed, coupled,
+                                  RD.E.eval_assembly(sd, {}, nodes, RD.BASE_DIR)[1])
         if clips:
             # named clips: bake each onto its own NLA track set. Any channel
             # in no clip is left out ON PURPOSE (say so, don't silently drop).

@@ -17,7 +17,7 @@ import os
 
 from ..parser_postfreeze import parse
 from .. import ast as A
-from ..checker import scan_suppressions
+from ..checker import check_text, scan_suppressions, unsuppressed
 from . import evaluator as E
 from . import geo as G
 
@@ -241,6 +241,23 @@ def test_suppressions():
 
     allc = scan_suppressions("part a = cube 1  -- aitna-ignore\n")
     ok("sup: no codes ⇒ all", allc.covers("I-CARRY", 1) and allc.covers("W-ZFIGHT", 1))
+
+
+def test_ignore_table():
+    # the table that `rust/aitna-core/tests/ignore.rs` reads too
+    with open(os.path.join(os.path.dirname(__file__), "../../rust/aitna-core/tests/ignore_cases.json")) as fh:
+        table = json.load(fh)
+    for case in table["scan"]:
+        sup = scan_suppressions(case["src"])
+        ok(f"ignore, the scan of {case['src']!r}",
+           all(sup.covers(*r) for r in case["covers"]) and not any(sup.covers(*r) for r in case["not"]))
+    for case in table["check"]:
+        got = [d.code for d in check_text(case["src"]).diagnostics]
+        ok(f"ignore, the checker on {case['src']!r}", got == case["codes"], f"{got}")
+    for case in table["review"]:
+        got = [[c, p, not unsuppressed([{"code": c, "parts": p}], case["src"])]
+               for c, p, _ in case["rows"]]
+        ok(f"ignore, a review of {case['src']!r}", got == case["rows"], f"{got}")
 
 
 def test_rig_tree():
@@ -1549,6 +1566,46 @@ t = shape {
     ok("dof-units: distance travel converts to arc fraction (1.0 of 2.0 → 0.5)",
        abs(j["dof_value"] - 0.5) < 1e-9 and j.get("dof_units") == "absolute",
        str((j["dof_value"], j.get("dof_units"))))
+
+
+def test_ratio_joint_travels_its_rail():
+    """AF-395: the domain of a freed joint and the range of its channel are in the unit of
+    its rest, so a ratio joint and its twin in the own unit have one row. The travel is
+    measured against the rail. The twin is `joint_travel.rs`."""
+    def rows(joint, line, dom, own, scale, over, params={}):
+        src = f"""
+one = shape {{
+  param rail: distance in 0.1..1 = 0.27
+  part a = cube(0.02)
+  joint j = {joint} a to:({line}) -> d: {own} in {dom[0]}..{dom[1]} rest: {dom[1]}
+  animate j {f"over {over[0]}..{over[1]}" if over else ""} pingpong period: 2
+}}
+top = shape {{ part it = one() |> scale({scale}) }}"""
+        nodes = parse(src)
+        one, top = [n for n in nodes if isinstance(n, A.ShapeDef)]
+        _, own_rows, _ = E.eval_assembly(one, params, nodes, None)
+        own_ch = E.shape_animations(one, nodes, None, own_rows)[0]
+        _, rows, _ = E.eval_assembly(top, {}, nodes, None)
+        ch = E.assembly_animations(top, {}, nodes, None)[0]
+        return [(r["domain"], r["dof_value"], c["domain"])
+                for r, c in ((own_rows[0], own_ch), (rows[0], ch))]
+
+    line = "segment((0, 0, 0), (0, rail, 0))"
+    turn = "axis(segment((0, 0, 0), (0, 0, 1)))"
+    for scale in (1, 2.5):
+        for over in (None, (0.25, 0.5)):
+            for joint, to, own, k in (("slide", line, "distance", 0.27),
+                                      ("hinge", turn, "angle", 2 * math.pi)):
+                unit = lambda r: r and (r[0] * k, r[1] * k)
+                a = rows(joint, to, (0, 0.75), "ratio", scale, over)
+                b = rows(joint, to, unit((0, 0.75)), own, scale, over and unit(over))
+                same = all(_close(x[0], y[0]) and abs(x[1] - y[1]) < 1e-9 and _close(x[2], y[2])
+                           for x, y in zip(a, b))
+                ok(f"dof-units: {joint} ratio = {own}, scale {scale}, over {over}", same, f"{a} {b}")
+    (dom, rest, sweep), _ = rows("slide", line, (0, 1), "ratio", 1, None, {"rail": 0.5})
+    ok("dof-units: a ratio slide sweeps the rail of the build",
+       _close(dom, (0, 0.5)) and abs(rest - 0.5) < 1e-9 and _close(sweep, (0, 0.5)),
+       str((dom, rest, sweep)))
 
 
 def test_const_shadowing_flip():
@@ -7765,6 +7822,7 @@ CASES = (
     test_easing,
     test_corpus_smoke,
     test_suppressions,
+    test_ignore_table,
     test_rig_tree,
     test_on_validation,
     test_coupled_dof,
@@ -7855,6 +7913,7 @@ CASES = (
     test_halfspace_prim,
     test_revolve_flat_fold,
     test_dof_units_by_sort,
+    test_ratio_joint_travels_its_rail,
     test_const_shadowing_flip,
     test_callable_shadow_refused,
     test_ease_word_is_the_curve,
