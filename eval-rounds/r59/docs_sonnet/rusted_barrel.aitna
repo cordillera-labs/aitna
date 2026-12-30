@@ -1,0 +1,39 @@
+let blue: Vec3 = (0.012, 0.07, 0.23)
+
+# Large patches, with a finer noise that makes their edges ragged.
+let patches: Texture = pattern(noise, pitch: 0.11) + 0.4 * pattern(noise, pitch: 0.025) - 0.2
+let bare: Texture = smoothstep(patches, 0.52, 0.54)
+let tone: Texture = mix((0.24, 0.07, 0.02), (0.07, 0.025, 0.012), mask: smoothstep(pattern(noise, pitch: 0.018), 0.42, 0.58))
+let grit: Texture = pattern(noise, pitch: 0.006)
+
+let worn_paint: Material = material(
+  base_colour: mix(blue, tone, mask: bare),
+  roughness: 0.35 + 0.55 * bare,
+  normal: 0.6 * (bare * grit))
+let rusty_steel: Material = material(base_colour: tone, roughness: 0.85, normal: 0.5 * grit)
+let label_yellow: Material = material(base_colour: (0.8, 0.42, 0.01), roughness: 0.5)
+let label_black: Material = material(base_colour: (0.015, 0.015, 0.018), roughness: 0.5)
+
+rusted_barrel = shape {
+  let body_shape: Solid = cyl(0.29, 0.88)
+  let hoop: Solid = (cyl(0.304, 0.032) ∖ cyl(0.284, 1)) |> bevel(0.008)
+  let rim: Solid = (cyl(0.298, 0.025) ∖ cyl(0.278, 1)) |> bevel(0.004)
+
+  part body = body_shape |> move((0, 0, 0.45))
+  part hoop_low = hoop |> move((0, 0, 0.3))
+  part hoop_high = hoop |> move((0, 0, 0.6))
+  part rim_bottom = rim |> move((0, 0, 0.0125))
+  part rim_top = rim |> move((0, 0, 0.8875))
+  part bung = cyl(0.035, 0.016) |> bevel(0.003) |> move((0.16, 0, 0.892))
+
+  # The label and its mark are thin curved plates that follow the wall.
+  let label_window: Solid = cube((0.18, 0.08, 0.18)) |> move((0, 0.29, 0.45))
+  let mark_window: Solid = cyl(0.045, 0.08) |> rotx(0.25◌) |> move((0, 0.29, 0.45))
+  part label = (cyl(0.2915, 0.3) |> move((0, 0, 0.45))) ∩ label_window
+  part mark = (cyl(0.293, 0.3) |> move((0, 0, 0.45))) ∩ mark_window
+
+  finish all with: worn_paint
+  finish bung with: rusty_steel
+  finish label with: label_yellow
+  finish mark with: label_black
+}
