@@ -331,7 +331,14 @@ export class Xray {
 
   #drop(units) {
     for (const u of units) {
-      for (const { capGeometry } of u.draws) capGeometry?.dispose();
+      for (const { mesh, capGeometry: g } of u.draws) {
+        if (!g) continue;
+        // `dispose` deletes each buffer that the geometry names, and these are those of the part.
+        // The part that the renderer drew last would then have none, and vanish.
+        for (const name of Object.keys(g.attributes)) g.deleteAttribute(name);
+        if (g.index === mesh.geometry.index) g.setIndex(null);
+        g.dispose();
+      }
       for (const copy of u.copies.values()) copy.dispose();
       u.cap?.dispose();
     }

@@ -113,6 +113,39 @@ test("the tool leaves each material and the picture as it found them", async (t)
   assert.equal((await difference(page, before, await picture(page, VIEW))).share, 0);
 });
 
+test("the tool takes no buffer from a part when it closes, or when a part stays whole", async (t) => {
+  const page = await harness.newPage(t);
+  await open(page, `${LOOKS}let glass: Material = material(base_colour: (0.9, 0.5, 0.7), roughness: 0.03, transmission: 1.0, ior: 1.5)
+pair = shape {
+  part plate = cube((1, 0.2, 1)) |> move((0, 0.6, 0.6))
+  part ball = sphere(0.3) |> move((0, 0, 0.6))
+  finish plate with: wood
+  finish ball with: glass
+}
+`);
+  // the last part that a frame draws loses its buffers first: the glass, or its ghost
+  const errors = () => page.evaluate(() => {
+    const { renderer, view } = window.cutTool.cut, gl = renderer.getContext();
+    while (gl.getError());
+    renderer.render(view.scene, view.camera);
+    return gl.getError();
+  });
+  const back = { pos: [0, -2.5, 1], target: [0, 0, 0.5] };
+  const half = { shape: "plane", direction: "y", at: 0.3, flip: { x: 1, y: -1, z: 1 } };
+  for (const ghost of [true, false]) {
+    await cut(page, { ...half, ghost });
+    const first = await picture(page, back);
+    await page.evaluate(() => window.cutTool.cut.whole.add("ball"));
+    await cut(page, { ghost });
+    assert.equal(await errors(), 0, `whole, ghost ${ghost}`);
+    await page.evaluate(() => { window.cutTool.cut.whole.clear(); window.cutTool.toggle(false); });
+    await frames(page);
+    await cut(page, { ...half, ghost });
+    assert.equal(await errors(), 0, `open again, ghost ${ghost}`);
+    assert.ok((await picture(page, back)).png === first.png, `the same cut again, ghost ${ghost}`);
+  }
+});
+
 test("a sheet has no cut face, a broken part is cut in pieces, and paint shows what it covers", async (t) => {
   const page = await harness.newPage(t);
   await open(page, `${LOOKS}mix_of = shape {
