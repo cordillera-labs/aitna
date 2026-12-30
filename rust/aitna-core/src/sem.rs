@@ -6501,6 +6501,15 @@ impl Sem {
                 format!("joint '{name}': `reversed` flips a rotation/slide sense — travel has none"),
             );
         }
+        if to.is_none() {
+            self.err(
+                "E-DOF",
+                format!(
+                    "joint '{name}': it needs `to:`, the line or the frame that it moves about or \
+                     along: `{kind} <part> to: <anchor>`"
+                ),
+            );
+        }
         let asort = to.and_then(|e| self.anchor_type(e)).map(|ty| ty.sort);
         let asort = asort.as_deref();
         // A region port determines a centre FRAME but no motion axis — a rectangular
@@ -6623,6 +6632,22 @@ impl Sem {
             if let Some(Dof::Coupled { name: dof_name, expr }) = dof {
                 let mut refd = HashSet::new();
                 refd_names(expr, &mut refd);
+                let mut joints: Vec<&String> = refd
+                    .iter()
+                    .filter(|d| *d != dof_name && !self.shape_dof_only.contains_key(*d))
+                    .filter(|d| self.lookup(d).is_some_and(|(form, _)| form == "joint"))
+                    .collect();
+                joints.sort();
+                for d in joints {
+                    self.err(
+                        "E-DOF-DRIVER",
+                        format!(
+                            "joint '{name}': the driver `{d}` names a joint, and a joint is no \
+                             value. Bind the driver under a `param` (`param {d}_value: …`) and \
+                             couple both joints to that param (§10)"
+                        ),
+                    );
+                }
                 let mut offenders: Vec<&String> = refd
                     .iter()
                     .filter(|d| *d != dof_name && self.shape_dof_only.contains_key(*d))
@@ -7011,6 +7036,30 @@ impl Sem {
     /// The internal ORDER is load-bearing: the dotted-port trap for BOTH slots
     /// first, then bare-`by:` frame-placed → variant-missing → variant-kind →
     /// plain-missing, then part-dotted-subject.
+    /// `_check_target_port`: E-PORT-MISSING for `to: part.name` when the part has no anchor of
+    /// that name (AF-394). A part that the text does not resolve stays silent.
+    fn check_target_port(&mut self, to: &Expr, sd: Option<&[Stmt]>) -> bool {
+        let e = if let ExprKind::At(base, _) = &to.kind { base } else { to };
+        let ExprKind::Field(base, port) = &e.kind else { return false };
+        let ExprKind::Name(part) = &base.kind else { return false };
+        if BUILT_IN_PORTS.contains(&port.as_str()) {
+            return false;
+        }
+        let (Some(ports), true, _) = self.subject_static_ports(base, sd) else { return false };
+        if ports.contains(port) {
+            return false;
+        }
+        let list = if ports.is_empty() { "(none declared)".to_string() } else { ports.join(", ") };
+        self.err(
+            "E-PORT-MISSING",
+            format!(
+                "`to: {part}.{port}`: the part '{part}' has no anchor '{port}' — its anchors: \
+                 {list}. Name one of them, or select a face: `(planar(normal: …) on {part}) @ center`"
+            ),
+        );
+        true
+    }
+
     fn check_port_spellings(
         &mut self,
         subject: &Expr,
@@ -7046,6 +7095,9 @@ impl Sem {
                      it inline (`planar on <part> … @ center`). Ports on '{shape_name}': {plist}"
                 ),
             );
+            return true;
+        }
+        if to_e.is_some_and(|e| self.check_target_port(e, sd)) {
             return true;
         }
         // D9.1: bare `by:` resolves in the SUBJECT's ports only — never host scope.
@@ -13697,6 +13749,10 @@ pub(crate) fn param_names(body: &[Stmt]) -> Vec<&str> {
         .collect()
 }
 
+/// Members that a value has with no declaration (`checker.py`, `_BUILT_IN_PORTS` and
+/// `SURFACE_EDGE_ROLES`).
+const BUILT_IN_PORTS: &[&str] = &["axis", "back", "edge", "end_cap", "front", "left_rail", "normal", "origin", "pos", "rail", "rail_a", "rail_b", "right", "right_rail", "rim", "rim_0", "rim_1", "seam", "seam_end", "seam_start", "side_end", "side_start", "spine", "start_cap", "track", "up"];
+
 /// The parameters of a `fn`: each name with its annotation.
 type FnParams = Vec<(String, Option<String>)>;
 
@@ -16243,6 +16299,21 @@ mod tests {
                     animate spin over 0..360 loop period: 2";
         assert!(shape(over).contains(&"W-RANGE"));
         assert!(shape("let a = 45\npart p = cube(1) |> rotz(a)").contains(&"W-RANGE"));
+    }
+
+    #[test]
+    fn a_relation_needs_a_target_that_exists() {
+        let rig = |tail: &str| {
+            codes(&format!(
+                "s = shape {{\npart body = cube(1)\npart lid = cube(0.5) |> move((0, 0, 1))\n{tail}\n}}"
+            ))
+        };
+        assert!(rig("joint open = hinge lid -> a: angle in 0..1").contains(&"E-DOF"));
+        let open = "joint open = hinge lid to: axis((0, 0, 1)) -> a: angle in 0..1";
+        assert!(!rig(open).iter().any(|c| c.starts_with("E-")));
+        let bad = format!("{open}\njoint bad = spin body to: axis((0, 0, 1)) -> c = open");
+        assert!(rig(&bad).contains(&"E-DOF-DRIVER"));
+        assert!(rig("attach lid to: body.nothing").contains(&"E-PORT-MISSING"));
     }
 
     #[test]

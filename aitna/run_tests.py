@@ -1155,6 +1155,29 @@ thing = shape {
   part p = sweep(cube(1)) along segment((0, 0, 0), (0, 0, 1))
 }
 """)
+NEG["a joint needs to:"] = ("E-DOF", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  joint open = hinge lid -> a: angle in 0..1
+}
+""")
+NEG["the name of a joint is no driver"] = ("E-DOF-DRIVER", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  joint open = hinge lid to: axis((0, 0, 1)) -> a: angle in 0..1
+  joint bad = spin body to: axis((0, 0, 1)) -> c = open
+}
+""")
+NEG["a part has no such anchor"] = ("E-PORT-MISSING", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  part ball = sphere(0.1)
+  attach ball to: body.nothing
+}
+""")
 NEG["E-ARG facing needs inward/outward"] = ("E-ARG", """
 asset = shape {
   part m = grid(rows: 2, cols: 2, spread: (0.3, 0.3)) on (cylindrical(facing: sideways) on (annulus(0.4, 0.6) |> extrude(1))) of { sphere(0.03) }

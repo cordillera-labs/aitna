@@ -4379,6 +4379,12 @@ class Checker:
 
         The joint's OWN DOF name is not in scope yet, so `infer` reports it as
         E-NAME; this gate steps over it to keep one diagnostic per defect."""
+        for d in sorted(refgraph.refd_names(st.dof_expr) - set(self._dof_only) - {st.dof_name}):
+            if (self.lookup(d) or ("",))[0] == "joint":
+                self.err("E-DOF-DRIVER",
+                         f"joint '{st.name}': the driver `{d}` names a joint, and a joint is no "
+                         f"value. Bind the driver under a `param` (`param {d}_value: …`) and "
+                         f"couple both joints to that param (§10)", st)
         offenders = sorted((refgraph.refd_names(st.dof_expr)
                             & set(getattr(self, "_dof_only", {}))) - {st.dof_name})
         for d in offenders:
@@ -4455,6 +4461,10 @@ class Checker:
                          f"declared joint it rides", st)
             elif on_name == st.name:
                 self.err("E-NAME", f"joint '{st.name}' cannot ride itself", st)
+        if st.to is None:
+            self.err("E-DOF",
+                     f"joint '{st.name}': it needs `to:`, the line or the frame that it moves "
+                     f"about or along: `{st.jkind} <part> to: <anchor>`", st)
         atype = self.anchor_type(st.to)
         # A region port determines a centre FRAME but no motion axis — a rectangular
         # region has two hinge lines plus a normal, and the plausible default differs
@@ -4813,6 +4823,27 @@ class Checker:
             return []
         return [s.name for s in sd.body if isinstance(s, A.AnchorStmt)]
 
+    # members that a value has with no declaration: the sides of a sheet, the axes of a frame,
+    # the curves of a sweep or a loft
+    _BUILT_IN_PORTS = frozenset("""front back axis normal up right origin pos
+        track rail left_rail right_rail start_cap end_cap seam edge spine rim""".split())
+
+    def _check_target_port(self, to_e, st):
+        """E-PORT-MISSING for `to: part.name` when the part has no anchor of that name (AF-394).
+        A part that the text does not resolve stays silent, and the build refuses it."""
+        e = to_e.base if isinstance(to_e, A.At) else to_e
+        if not (isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name)) \
+                or e.name in self._BUILT_IN_PORTS or e.name in SURFACE_EDGE_ROLES:
+            return False
+        ports, resolvable, _has_shape_body = self._subject_static_ports(e.base)
+        if not resolvable or e.name in (ports or []):
+            return False
+        self.err("E-PORT-MISSING",
+                 f"`to: {e.base.id}.{e.name}`: the part '{e.base.id}' has no anchor '{e.name}' — "
+                 f"its anchors: {', '.join(ports) if ports else '(none declared)'}. Name one of "
+                 f"them, or select a face: `(planar(normal: …) on {e.base.id}) @ center`", st)
+        return True
+
     def _check_port_spellings(self, subject, subj_label, to_e, by_e, st):
         """The D9 port-spelling law, shared by `attach` and joint-as-mount
         (`by:` slot): shape-dotted reads are the fresh-default trap
@@ -4835,6 +4866,8 @@ class Checker:
                      f"instance instead: {fix}, or select it inline "
                      f"(`planar on <part> … @ center`). Ports on "
                      f"'{shape_name}': {plist}", st)
+            return True
+        if self._check_target_port(to_e, st):
             return True
         # D9.1: bare `by:` resolves in the SUBJECT's ports only — never host
         # scope. Error only when the interface is statically resolvable; an
