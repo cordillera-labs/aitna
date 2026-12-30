@@ -2828,18 +2828,21 @@ gives `W-CUT-MISS` (AF-219).
 "wide" in the stop rule is the `radius:`; two cuts of different sizes go in a chain, when their edges do not meet.
 `porch_post` moved its range in by the length of the stop, so that the square end keeps its full 0.4 m.
 
-## Round r56 — the first module of the standard library, `import std "metals"`
+## Round r56 — the first module of the standard library, `import std "materials"`
+
+(In the round the module had the name `metals`. It is `materials` since 2026-12-30, and the programs
+below are the ones of the round with that one word changed.)
 
 Surface under test: finished materials by name. The briefs ask for a metal and its finish in plain words,
 and name no module, no entry and no direction word. Five cold authors, one shot each, the cheatsheet alone.
 
 | asset | valid | render | what the author found |
 |---|---|---|---|
-| `brass_hand_bell` | yes | correct | `metals.brushed_brass` |
-| `kitchen_rail` | yes | correct | `metals.brushed_steel` and `metals.brushed_copper` |
-| `door_name_plate` | yes | correct, but the door lies flat | `metals.brushed_aluminium`, long side along Y |
-| `champagne_cabinet_knob` | yes | correct | `metals.brushed((0.72, 0.60, 0.41), 0.35)` for a metal with no entry |
-| `lift_call_plate`, after the fix | yes | correct, upright | `metals.brushed_steel`, built flat and attached |
+| `brass_hand_bell` | yes | correct | `materials.brushed_brass` |
+| `kitchen_rail` | yes | correct | `materials.brushed_steel` and `materials.brushed_copper` |
+| `door_name_plate` | yes | correct, but the door lies flat | `materials.brushed_aluminium`, long side along Y |
+| `champagne_cabinet_knob` | yes | correct | `materials.brushed((0.72, 0.60, 0.41), 0.35)` for a metal with no entry |
+| `lift_call_plate`, after the fix | yes | correct, upright | `materials.brushed_steel`, built flat and attached |
 
 **Headline.** 5 of 5 valid, and each author found the module and the right name with no help. The names
 `brushed_<metal>` and the two parameters of `brushed` stay as they are.

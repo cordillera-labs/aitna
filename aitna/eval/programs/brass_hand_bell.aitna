@@ -1,6 +1,6 @@
 # Brass hand bell with a turned dark wooden handle and a swinging clapper.
 # Units are metres. The mouth of the bell is at z = 0.
-import std "metals"
+import std "materials"
 
 brass_hand_bell = shape {
   let dark_wood: Material = material(
@@ -58,6 +58,6 @@ brass_hand_bell = shape {
 
   animate swing pingpong period: 0.8 ease: sine.inOut
 
-  finish all with: metals.brushed_brass
+  finish all with: materials.brushed_brass
   finish handle with: dark_wood
 }

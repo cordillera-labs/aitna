@@ -1,9 +1,9 @@
 # A door name plate, 20 cm x 6 cm, with one screw at each end. Units are metres.
 # The door face is modelled face-up (+Z), with the long side of the plate along Y.
-# The brush lines of metals.brushed_aluminium run along Y on a top face,
+# The brush lines of materials.brushed_aluminium run along Y on a top face,
 # so they run the long way of the plate.
 # A reader at +X who looks down reads left to right along +Y.
-import std "metals"
+import std "materials"
 
 door_name_plate = shape {
   let plate_width: distance = 0.20          # left to right, along Y
@@ -33,6 +33,6 @@ door_name_plate = shape {
   part screws = grid(rows:2, cols:1, gap:(0, plate_width - 2*screw_inset)) on plate_face of { screw }
 
   finish door with: door_wood
-  finish plate with: metals.brushed_aluminium
+  finish plate with: materials.brushed_aluminium
   finish screws with: screw_metal
 }

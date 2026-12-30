@@ -1,10 +1,10 @@
 # A round cabinet knob on a thin backplate, on a sample of white cabinet door.
 # Units are metres. The door front looks along +Y.
-import std "metals"
+import std "materials"
 
 champagne_cabinet_knob = shape {
   # Pale champagne gold: scene-linear colour, dull brushed roughness.
-  let champagne_gold: Material = metals.brushed((0.72, 0.60, 0.41), 0.35)
+  let champagne_gold: Material = materials.brushed((0.72, 0.60, 0.41), 0.35)
   let white_paint: Material = material(base_colour: (0.80, 0.80, 0.78), metallic: 0.0, roughness: 0.4)
 
   part door = box((-0.06, -0.018, -0.075), (0.06, 0.0, 0.075)) |> bevel(0.0015)

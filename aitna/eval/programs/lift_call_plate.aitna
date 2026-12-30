@@ -1,6 +1,6 @@
 # A lift call plate in brushed steel on an upright piece of concrete wall.
 # Units are metres. The front of the wall is the plane y = 0 and looks along +Y.
-import std "metals"
+import std "materials"
 
 let concrete: Material = material(
   base_colour: (0.30, 0.30, 0.29),
@@ -39,7 +39,7 @@ lift_call_plate = shape {
   joint left_push = slide left_button to:(plate_face @ (0.5, 0.7)) -> left_travel: distance in -0.0025..0 rest: 0
 
   finish wall with: concrete
-  finish plate with: metals.brushed_steel
+  finish plate with: materials.brushed_steel
   finish right_bezel with: dark_trim
   finish left_bezel with: dark_trim
   finish right_button with: button_steel

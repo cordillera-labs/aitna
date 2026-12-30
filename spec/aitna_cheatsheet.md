@@ -1573,19 +1573,19 @@ widget = shape {
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
 
 **The standard library** ships with the language. Import a module by its name, with `std`
-and no path: `import std "metals"`. It has finished materials:
+and no path: `import std "materials"`. It has finished materials:
 
 ```
-import std "metals"
+import std "materials"
 lever = shape {
   part body = cube((0.02, 0.12, 0.01)) |> bevel(0.002)
-  finish body with: metals.brushed_brass
+  finish body with: materials.brushed_brass
 }
 ```
 
-- `metals.brushed_steel` · `brushed_aluminium` · `brushed_brass` · `brushed_bronze` ·
+- `materials.brushed_steel` · `brushed_aluminium` · `brushed_brass` · `brushed_bronze` ·
   `brushed_copper` · `brushed_titanium`: metal with fine straight brush lines.
-- `metals.brushed((0.8, 0.7, 0.5), 0.3)`: the same finish for any metal, from its linear
+- `materials.brushed((0.8, 0.7, 0.5), 0.3)`: the same finish for any metal, from its linear
   colour and the roughness of its smooth lines (0.24 is a clean brush, 0.35 a dull one).
 - The lines are slices of constant X of the part: along Y on a top face, along Z on a front
   face, rings around a bar along X. A face that faces X shows no lines.

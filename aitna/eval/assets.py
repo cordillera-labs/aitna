@@ -1374,7 +1374,7 @@ ASSETS = [
      "A trestle: one heavy horizontal beam on two pairs of splayed legs. The two "
      "lower long edges of the beam have a chamfer that stops short of each end "
      "of the beam; its two upper long edges are rounded along their whole length."),
-    # ---- r56: the first module of the standard library, `import std "metals"`
+    # ---- r56: the first module of the standard library, `import std "materials"`
     # (constructs unnamed: no module, no material name, no direction word) ----
     ("brass_hand_bell", "static",
      "A brass hand bell with a turned dark wooden handle. The metal is not "

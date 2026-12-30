@@ -2,7 +2,7 @@
 # and a small copper saucepan on the middle hook.
 # Units are metres. The wall is the plane y = 0. The front looks along +Y.
 # The rail axis is along X at z = 0.
-import std "metals"
+import std "materials"
 
 kitchen_rail = shape {
   let rail_length: distance = 0.6
@@ -80,6 +80,6 @@ kitchen_rail = shape {
   part saucepan = pan_cup ∪ pan_handle ∪ pan_loop
 
   # Satin finish with fine brush lines: stainless steel, and the same finish on copper.
-  finish all with: metals.brushed_steel
-  finish saucepan with: metals.brushed_copper
+  finish all with: materials.brushed_steel
+  finish saucepan with: materials.brushed_copper
 }
