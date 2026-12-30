@@ -1695,7 +1695,7 @@ fn compile_body<'a>(
                     let items = if value_reads.contains(name) {
                         h.parts
                             .iter()
-                            .map(|p| serde_json::from_value(p.geo.clone()))
+                            .map(|p| crate::geo::decode(&p.geo))
                             .collect::<Result<Vec<Geo>, _>>()
                             .map_err(|e| e.to_string())?
                     } else {
@@ -2949,7 +2949,7 @@ fn attach_seat_pass(
         }
         let direct: Option<Geo> = match direct_ix {
             Some(ix) => {
-                Some(serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?)
+                Some(crate::geo::decode(&parts[ix].geo).map_err(|e| e.to_string())?)
             }
             None => None,
         };
@@ -3086,7 +3086,7 @@ fn attach_seat_pass(
         // not on the value — see [`PortRec`]).
         let direct: Option<Geo> = match slot(&name) {
             Some(ix) => {
-                Some(serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?)
+                Some(crate::geo::decode(&parts[ix].geo).map_err(|e| e.to_string())?)
             }
             None => None,
         };
@@ -3191,7 +3191,7 @@ fn attach_seat_pass(
             // its PORT RECORD instead, which is what `_pose_rig` does to `rig.anchors`
             // on the same bake.
             if parts[ix].instance.is_none() {
-                let child: Geo = serde_json::from_value(geo.clone()).map_err(|e| e.to_string())?;
+                let child: Geo = crate::geo::decode(&geo).map_err(|e| e.to_string())?;
                 // an `attach` seat is a placement (R18)
                 env.seat(&name, Val::Geo(Box::new(xf_geo(&mat, child, true))));
             }
@@ -7202,7 +7202,7 @@ fn pose_mats(
     let mut items: Vec<Geo> = Vec::new();
     if measures_subject(transforms) {
         for p in parts {
-            items.push(serde_json::from_value(p.geo.clone()).map_err(|e| e.to_string())?);
+            items.push(crate::geo::decode(&p.geo).map_err(|e| e.to_string())?);
         }
     }
     let mut v = Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: Vec::new() }));
@@ -7233,13 +7233,11 @@ fn pose_mats(
 /// placement (R18): the pose of an instance, a stamper copy or a seat. The wire
 /// carries the mark (IR 4.0).
 fn pose_geo(mats: &[Mat4], geo: Value) -> Value {
+    // `json!` copies a value that it gets by name, and `child` is a whole part
     mats.iter().fold(geo, |child, m| {
-        json!({
-            "$": "Xf",
-            "mat": mat_json(m),
-            "child": child,
-            "place": true,
-        })
+        let mut xf = json!({ "$": "Xf", "mat": mat_json(m), "place": true });
+        xf["child"] = child;
+        xf
     })
 }
 
@@ -7957,7 +7955,7 @@ fn harvest_copy(
     let ns_keep = |s: &str| format!("{prefix}{s}");
     let grandchild = sub.finishes.len().saturating_sub(sub_fin.len());
     for gf in &sub.finishes[..grandchild] {
-        let f: Geo = serde_json::from_value(gf.clone()).map_err(|e| e.to_string())?;
+        let f: Geo = crate::geo::decode(gf).map_err(|e| e.to_string())?;
         finishes.push(serde_json::to_value(ns_finish(&f, &ns_keep)).map_err(|e| e.to_string())?);
     }
     // The regions are in the frame of the sub-shape, and `mats` moves its parts (AF-234).
@@ -9862,7 +9860,7 @@ fn parts_aabb(parts: &[PartNode], mats: &[Mat4]) -> Result<Option<Aabb>, String>
     let mut bb: Option<Aabb> = None;
     for p in parts {
         let geo: Geo =
-            serde_json::from_value(pose_geo(mats, p.geo.clone())).map_err(|e| e.to_string())?;
+            crate::geo::decode(&pose_geo(mats, p.geo.clone())).map_err(|e| e.to_string())?;
         bb = crate::geom::aabb_union(bb, crate::geom::geo_aabb(&geo));
     }
     Ok(bb)

@@ -1,0 +1,26 @@
+[
+ {
+  "name": "marble_chess_board",
+  "brief": "A chess board, 40 cm wide, with eight by eight squares of pale and dark polished marble with veins in it, and a dark wooden frame round it with visible grain."
+ },
+ {
+  "name": "glazed_mug",
+  "brief": "A pottery mug with a handle. The lower third is bare rough brown clay. Above it is a glossy blue glaze with small darker speckles. The mug is hollow."
+ },
+ {
+  "name": "golden_repair_plaque",
+  "brief": "A flat plaque of white porcelain, 30 cm wide, that broke into about eight pieces and was put together again. The cracks are filled with gold, flush with the surface."
+ },
+ {
+  "name": "machinist_block",
+  "brief": "A small steel block with ground faces that show fine marks in one direction. A round brass pin goes through it, and its ends are flush. All long edges of the block have a narrow polished chamfer."
+ },
+ {
+  "name": "desk_lamp_two_joints",
+  "brief": "A desk lamp with a round base, a lower arm, an upper arm and a cone-shaped shade. The lower arm tilts at the base and the upper arm tilts at the elbow, and the shade rides along."
+ },
+ {
+  "name": "spiral_stair",
+  "brief": "A spiral staircase with sixteen steps round a central post, with a thin post on the outer end of each step and one handrail that follows the spiral above them."
+ }
+]
