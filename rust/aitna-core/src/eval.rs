@@ -4561,7 +4561,12 @@ impl<'a> Env<'a> {
         // A prim's params hold the lowering of each value; with the IR 6.0
         // switch ON, each exact param also rides in `$x` (`Env._prim`).
         let prim = |kind: &str, ps: Vec<(&str, P)>| Ok(Val::Geo(Box::new(prim_geo(kind, ps))));
-        if let Some(msg) = signature_error(head, pos.len(), named, &[]).or_else(|| word_error(head, named)) {
+        // a call with a body does not come here, and a layout on a face or a path can come
+        // without its clause
+        if let Some(msg) = signature_error(head, pos.len(), named, &[])
+            .or_else(|| word_error(head, named))
+            .or_else(|| needs_error(head, pos.len(), named, &["on", "along"]))
+        {
             return Err(format!("E-ARG: {msg}"));
         }
         refuse_list_beside(head, pos)?;
