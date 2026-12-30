@@ -329,7 +329,9 @@ of `hexapod` also sets a size, `lamp_power` of `portal_harbor_crane` is in a ras
 3. **The lowering of a material is run again** at the two ends and two places of each slider, and at four
    points where all sliders move. The shader text must stay, and each number must be the one of the program.
 4. **A threshold is a guard.** Where the lowering asks `x > 0`, the program holds only on the side of the
-   build. On the other side it gives no value, and the slider waits for the build.
+   build. On the other side it gives no value, and the slider waits for the build. The domain of a param of an
+   instance is such a threshold too: a value outside it is an `E-CONSTR` of the build, so the program stops at
+   the edge of that domain.
 
 What the tape follows: `+ − × ÷`, `neg`, `abs`, `floor`, `ceil`, `min`, `max`, `mod`, `sqrt`, the
 trigonometric functions, the numbers of a material and of a pattern, and the DOF of a hinge, a slide or a
@@ -356,22 +358,23 @@ instant slider makes no new search.
 
 From the input event to the end of the frame with the new value, headless Chromium with a software GPU, a
 shared machine with 4 cores, the median of 20. Both columns are this branch: the first one has the link
-switched off, and it is not a build of `main`:
+switched off, and it is not a build of `main`. Other jobs ran beside it, with a load of 4 at the start and 9 at the
+end, so only the two numbers of one row compare:
 
 | | with a build, as before | instant | one frame of the model |
 | --- | --- | --- | --- |
-| `paint_hue` of `iris_hatch` | 1003 ms | 71 ms | 39 ms |
-| `z` of `stewart_platform` | 696 ms | 167 ms | 71 ms |
-| `paint_hue` of `night_runner` | 1375 ms | 185 ms | 87 ms |
+| `paint_hue` of `iris_hatch` | 853 ms | 76 ms | 47 ms |
+| `z` of `stewart_platform` | 797 ms | 211 ms | 74 ms |
+| `paint_hue` of `night_runner` | 1948 ms | 295 ms | 143 ms |
 
-The first column holds the debounce of 300 ms. The second one is two frames of the software GPU, so a
+The first column holds the debounce of 300 ms. The second one is two to three frames of the software GPU, so a
 real graphics card shows it sooner. That is not measured.
 
 The search costs two compiles and 11 to 38 ms, native: 127 ms for `stewart_platform` and 560 ms for
 `night_runner`. It runs after the build, when the author is idle, and it stops between two compiles when a newer
 build starts. A compile with no search takes the time that it took before, to the noise of the measurement (5 %), and
-the IR and the GLB have the same bytes. The program is 5 to 25 kB of JSON. The wasm bundle grows by 33 kB of
-brotli (1.9 %), and the size baseline moves with that reason.
+the IR and the GLB have the same bytes. The program is 5 to 25 kB of JSON. The wasm bundle grows by 27 kB of
+brotli (1.6 %), and the size baseline moves with that reason.
 
 `rust/aitna-wasm/tests/slider_link.rs` compares the numbers with a new build at random values: 42 points on the
 examples and 1,785 points on 595 random programs, to 1e-6. CI runs three examples and 40
