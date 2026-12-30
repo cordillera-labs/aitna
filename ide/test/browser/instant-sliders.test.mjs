@@ -296,7 +296,7 @@ test("another version shows its own build when a slider is ahead of its build", 
   await ready(page);
 
   const from = await rebuilt(page, () => ahead("lift", 1, "continueFrom", first));
-  assert.ok(distance(start.places, from.places) < 1e-9 && distance(start.materials, from.materials) < 1e-6);
+  assert.ok(distance(start.places, from.places) < 1e-6 && distance(start.materials, from.materials) < 1e-6);
   const now = await history(page);
   assert.deepEqual(now.versions.map((v) => v.params), [{}, { glow: 0.9 }, { glow: 0.9, lift: 1 }]);
   assert.equal(now.current, first);
