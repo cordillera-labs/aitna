@@ -12,6 +12,10 @@ on: it is not an exhaustive account of the operational semantics, and it does no
 describe implementation detail an author does not need. Full detail is in the
 cited sections.
 
+**Materials, textures, wood, glass, wear, decals and `fracture`: read the pages of
+[docs/language/index.md](../docs/language/index.md) first.** They are short, and each has a program that
+works. The same subject is here near the end, under "Materials & textures", and one read of this file may stop before it.
+
 If you cannot find an answer here that an author needs, that is a defect in this
 document — fix it here, or file it in `AUTHORING_ISSUES.md`.
 

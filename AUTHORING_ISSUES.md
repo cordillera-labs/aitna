@@ -6774,7 +6774,7 @@ on a cylinder wall and for a decal that is wider than half of the way round.
 
 ## AF-391 — one decal on a patterned face turns the whole face white
 
-**Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found by the eval r58: 3 of 6 rusted barrels (2026-12-30)
+**Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found by the eval r59: 3 of 6 rusted barrels (2026-12-30)
 
 **STATUS — OPEN, untriaged.**
 

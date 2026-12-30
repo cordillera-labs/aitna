@@ -1374,7 +1374,7 @@ ASSETS = [
      "A trestle: one heavy horizontal beam on two pairs of splayed legs. The two "
      "lower long edges of the beam have a chamfer that stops short of each end "
      "of the beam; its two upper long edges are rounded along their whole length."),
-    # ---- r58: the cheatsheet against the language docs, on materials and fracture
+    # ---- r59: the cheatsheet against the language docs, on materials and fracture
     # (constructs unnamed) ----
     ("walnut_side_table", "static",
      "A small wooden side table with four legs, made of a dark brown wood with a "

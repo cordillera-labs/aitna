@@ -2866,11 +2866,11 @@ kernels (RESEARCH, ONE_VERTEX_PER_SHEET). The scores are from the fixed kernel.
 - The end of a `loft` is flat. Each finger tip is a separate sphere.
 
 
-## Round r58 — the cheatsheet against the language docs (2026-12-30)
+## Round r59 — the cheatsheet against the language docs (2026-12-30)
 
 Surface under test: `docs/language/` (15 pages of `materials/`, 2 of `together/`, an index). Six briefs that need
 materials or a fracture. Three conditions: only the cheatsheet, only the docs folder, both. One cold author for each
-brief, model and condition: 36 programs, one shot each, 18 Sonnet and 18 Haiku. The sources are in `eval-rounds/r58/`. The orchestrator
+brief, model and condition: 36 programs, one shot each, 18 Sonnet and 18 Haiku. The sources are in `eval-rounds/r59/`. The orchestrator
 exported each GLB, rendered it, and scored the pictures with the labels hidden: 2 is right, 1 has one fault against the brief,
 0 lost the main point.
 
