@@ -6233,3 +6233,17 @@ the wording and both defaults, start building". The evidence is in
   inside. A hole that the author cuts keeps the surface finish (ruling of 2026-12-28).
 - **No guess for a mass.** An export that needs a mass stops with an error that names the part whose material
   has no density.
+
+## A param can pick a named thing: `param x: Shape in <a, b> = a` (RATIFIED 2026-12-30)
+
+The kind of a param can be a sort: `Material`, `Vec3` (a colour), `Solid` or `Shape` (any geometry, also an
+assembly with ports and joints). Its choice set lists values of that sort, and the default is one of them.
+
+**Why.** Designs numbered their options and tested the number (`map(count: when_is(wheel_style, 1))`), so the
+number had no meaning for a reader, and the editor could show only a number. The meaning is substitution: a
+build with the option `v` is the program in which the param is `v`. There is no new value and no new syntax,
+because the grammar accepts the form already.
+
+**Evidence.** Eval r58: 4 of 4 cold authors used it correctly. Without a description, 1 of 4 wrote exactly this
+form and 3 wrote `choice in <names>`, so that spelling gets a hint.
+Plan: [agent-plans/2026-12-30-named-choices.md](agent-plans/2026-12-30-named-choices.md).

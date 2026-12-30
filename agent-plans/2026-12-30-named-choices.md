@@ -1,7 +1,7 @@
 # A param that picks a named thing
 
-**Status:** UNRATIFIED (idea of Alex, 2026-12-30: "an enum of predefined colors … a series of colored
-squares that you choose"). The eval is done. Not built.
+**Status:** RATIFIED 2026-12-30 (Alex: "yes to both, start size sliders and build named choices"). The eval is
+done. Not built.
 
 ## 1. The gap
 
@@ -39,5 +39,4 @@ No author numbered the options.
 
 ## 4. Open
 
-- The sort for "any geometry" as a kind is `Shape`. It is a predicate today, for `let x: Shape`. Confirm it.
 - How a GLB carries the picks: one build for each file (today), or `KHR_materials_variants` for materials.
