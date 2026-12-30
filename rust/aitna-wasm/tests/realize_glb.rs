@@ -199,14 +199,14 @@ fn weld_probe_parts_match_cli() {
     }
 }
 
-/// smoothmin_probe: 5 SDF-blended parts — counts pinned from `realize --json`.
+/// smoothmin_probe: 4 SDF-blended parts and a union — counts pinned from `realize --json`.
 #[test]
 fn smoothmin_probe_parts_match_cli() {
     let (glb, _) = realize("eval__programs__smoothmin_probe.aitna");
     let want: &[(&str, usize, usize)] = &[
         ("blended", 5008, 10012),
         ("default_k", 12204, 24404),
-        ("zero_k", 12204, 24404),
+        ("zero_k", 266, 528), // `k: 0` is the plain union
         ("piped", 24896, 49788),
         ("chained", 41142, 82280),
     ];

@@ -1763,7 +1763,12 @@ exits 1.
 **Kind:** silent acceptance · found while the mechanism library took its sizes
 as parameters (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29); Alex approved the error.** A value outside the kind, the domain or
+a `where` of the shape is `E-CONSTR`, as the spec says (opsem section 11). The checker asks where the
+argument is a constant. The build asks for each other argument, for each copy of a `map` and for each
+sample of a clip. `aitna export glb --params` and `aitna review --params` ask too. RESEARCH, "A domain
+refused by the build finds wrong programs", has what it found. The table of cases for both kernels is
+`rust/aitna-core/tests/param_domain_cases.json`.
 
 ```
 u = shape {
@@ -6467,6 +6472,29 @@ The name of the edge comes first when a selector gives one. A later step is a li
 limit from a piece that continues a longer edge.
 
 **Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+---
+
+## AF-244 — `smoothmin(a, b, k: 0)` blended by 0.05
+
+**Kind:** wrong geometry, silent, both kernels · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29), ruled by Alex.** Both evaluators read `named("k", 0.05) or 0.05`, and `0` is
+false in Python. So a parameter that took `k` to 0 gave a jump: the bulge got smaller, and at 0 it was back
+at 0.05. An explicit 0 stays 0 now, and both realizers build `a ∪ b` for it, with no lattice. One part of the
+corpus changed, `smoothmin_probe.zero_k`. `generative_mesh_laws.py` holds the two laws: `k: 0` is the union,
+and a very small `k` goes to it.
+
+---
+
+## AF-248 — `weld(…, k: r)` is accepted, and no kernel reads the `k:`
+
+**Kind:** an argument with no effect, silent, both kernels · found with AF-244 (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `k:` on `weld`, `fuse` and `elbow` is `E-ARG`: "`k` is spelled `fillet`"
+(`vocab.RENAMED_ARGS`). No evaluator read the name, so `weld(…, k: 0.1)` had sharp seams and `elbow(…, k: 0.3)` had a
+sharp corner. The checkers gave only the note `I-FILLET`, which is retired. The signature cases did not see it, because
+`gen_signatures.HEADS` had `None` for that name. No committed asset used it.
 
 ---
 

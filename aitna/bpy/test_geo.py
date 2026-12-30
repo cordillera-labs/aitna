@@ -1056,7 +1056,7 @@ def test_smoothmin_bulges():
     try:
         Rnd.clear_scene()
         u = Rnd.build(_parse(f"t = shape {{ part p = ({SPH.format('-')}) ∪ ({SPH.format('')}) }}"), {})[0][0]
-        un = _neck(u)
+        un, nu = _neck(u), len(u.data.vertices)
         Rnd.clear_scene()
         s = Rnd.build(_parse(f"t = shape {{ part p = smoothmin({SPH.format('-')}, {SPH.format('')}, k:0.25) }}"), {})[0][0]
         sn = _neck(s)
@@ -1065,6 +1065,14 @@ def test_smoothmin_bulges():
             PASS.append(f"smoothmin: organic bulge (neck {sn:.2f} > union {un:.2f})")
         else:
             FAIL.append(f"smoothmin: no bulge (smin neck {sn:.2f} vs union {un:.2f}, verts {len(s.data.vertices)})")
+        # `k: 0` is the plain union, and not the default 0.05
+        Rnd.clear_scene()
+        z = Rnd.build(_parse(f"t = shape {{ part p = smoothmin({SPH.format('-')}, {SPH.format('')}, k: 0) }}"), {})[0][0]
+        zn = _neck(z)
+        if abs(zn - un) < 1e-6 and len(z.data.vertices) == nu:
+            PASS.append("smoothmin: k: 0 is the union")
+        else:
+            FAIL.append(f"smoothmin: k: 0 is not the union (neck {zn:.4f} vs {un:.4f}, verts {len(z.data.vertices)} vs {nu})")
     except Exception as exc:
         FAIL.append(f"smoothmin: raised {type(exc).__name__}: {exc}")
 

@@ -198,7 +198,7 @@ local swing plane, rotated to its compass position.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `weld(g, fillet: r)` needs it (a `loft`, a `sweep` tube and each primitive have it) · `field(s)` adds it · a stretch drops it |
+| `Field` | no head needs it: `smoothmin` and `weld(g, fillet: r)` take each solid · `field(s)` adds it · a stretch drops it |
 | `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -874,11 +874,13 @@ bolts ∖ cutter           map: group(left) ⊕ object → Group{Uniform}, each 
 plate ∖ weld(holes)      fold: weld the pattern into one solid, then subtract
                          (x ∖ G with the group on the RIGHT errors → use weld)
 weld(parts)              ∪-fold a Group(Solid) → one Solid (non-convex; cf hull)
-weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
+weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius). It takes
+                         each solid. The ball also fills a slot that is narrower than twice the radius
 smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bulges
                          (k = smoothness, NOT a radius; ≠ weld's fillet). A stretched sphere is a
                          good piece: `sphere(0.5) |> scale((1, 2, 1))`. Each solid is a legal operand,
                          also a `loft`, a cut or a bevelled box, with no `field(…)` round it.
+                         With no `k:` it is 0.05, and `k: 0` is the plain union.
                          `k` is a length: two flat faces join across a gap of up to `k/2`. For
                          fingers that must not web, keep `k` below twice the gap. For more pieces,
                          nest the calls: with one `k` they are ONE blend, and the order has no effect.
@@ -1347,6 +1349,12 @@ part    part body = cube(1,1,1)                   output node (identity; emitted
 param   param n: count in <3,4,6> = 4             interface param, set at build (BUILD DOF)
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
         omit `in …` ⇒ full math domain. Hard: count/index = int≥0, length ≥0, default ∈ domain.
+        A caller must stay inside too: `leg(n: 5)` and `--params '{"n": 5}'` are E-CONSTR for the
+        `n` above, and so are values that make a `where` of the shape false. A computed value and
+        each sample of a clip are checked at build.
+        ⚠ A WINDING NUMBER needs no `in`. If a caller drives the param past one turn or one lap
+        (`leg(phase: drive + i * tau / 4)`), leave `in` out: `param phase: angle = 0`. Do not wrap
+        the argument with `mod(…, tau)`: the joint then runs back from the end to the start in a clip.
         Lint only (W-RANGE, still valid): angle beyond ±tau, ratio outside [0,1], scale ≤0, zero size.
         A bare `param` is a BUILD DOF (set when the asset is built/imported; baked at build) — NOT animated.
 animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once

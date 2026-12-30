@@ -10,7 +10,7 @@ let accent: Material = material(name: "Accent", base_colour: (0.9, 0.5, 0.1), em
 # one leg: a knee hinge carrying a spinning foot (2-deep chain), authored once
 # and mirrored into the body. Holds param/let/part/anchor/joint/finish.
 leg = shape {
-  param swing: angle in 0..tau = 0
+  param swing: angle = 0
   param roll: angle in 0..tau = 0
   let thigh: Solid = cube((0.04, 0.04, 0.22)) |> move((0, 0, 0.22))
   part hip = cube((0.06, 0.06, 0.06)) |> move((0, 0, 0.33))

@@ -1485,8 +1485,8 @@ impl Sem {
                         "this `where` constraint is FALSE at the declared rest values (the param \
                          defaults) — the shape you build by default sits OUTSIDE its own design \
                          space. Fix the defaults or the constraint. (`where` is a declared \
-                         admissible range for the params; nothing enforces it at build, so this \
-                         is the only diagnostic you get.)"
+                         admissible range for the params. A call or a `--params` that breaks it is \
+                         E-CONSTR; the defaults still build.)"
                             .to_string(),
                     );
                 }
@@ -8351,6 +8351,12 @@ impl Sem {
                                 }
                             }
                         }
+                        let why = self
+                            .module_shape_def(alias, mname)
+                            .and_then(|body| shape_values_fault(mname, body, pos, named));
+                        if let Some(why) = why {
+                            self.err_at(head.span, "E-CONSTR", why);
+                        }
                     }
                 }
                 self.infer(head);
@@ -8754,6 +8760,7 @@ impl Sem {
             if form == "shape" {
                 if let Some(body) = self.shape_defs.get(h) {
                     let params = param_names(body);
+                    let args = named;
                     let named: Vec<&str> = given.iter().copied().filter(|k| params.contains(k)).collect();
                     let call = UserCall {
                         kind: "shape", name: h, params: &params, npos: pos.len(), named: &named,
@@ -8761,6 +8768,8 @@ impl Sem {
                     };
                     if let Some(msg) = fn_args_error(&call) {
                         self.err_at(head.span, "E-ARG", msg);
+                    } else if let Some(why) = shape_values_fault(h, body, pos, args) {
+                        self.err_at(head.span, "E-CONSTR", why);
                     }
                 }
                 // per-instance DOF/param binding — a bad key is E-NAME.
@@ -9071,10 +9080,6 @@ impl Sem {
                             );
                         }
                     }
-                }
-                if h == "elbow" {
-                    // `k:` is the deprecated alias of `fillet:` (I-FILLET)
-                    self.suggest_fillet("elbow", named);
                 }
                 for p in pos {
                     self.infer(p);
@@ -9698,11 +9703,7 @@ impl Sem {
             }
             "weld" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
-                // I-FILLET (`_suggest_fillet`, checker.py 5646, call site 5267): `k:`
-                // is a deprecated alias for the rounded-seam radius; the canonical
-                // name is `fillet:`. Fires at the same site the reference does.
-                self.suggest_fillet(h, named);
-                let rounded = named.iter().any(|(k, _)| k == "fillet" || k == "k");
+                let rounded = named.iter().any(|(k, _)| k == "fillet");
                 let ops = self.weld_operand_types(pos);
                 let sorts: BTreeSet<String> = ops
                     .iter()
@@ -9728,9 +9729,7 @@ impl Sem {
                         self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
                         t(SOLID, &[FIELD, FACES, EDGES])
                     } else if rounded {
-                        if ops.iter().any(|o| o.sort == SOLID && !o.has(FIELD)) {
-                            self.err("E-CAP", "a rounded weld (`fillet:`) needs Field elements".into());
-                        }
+                        // each solid has a distance
                         t(SOLID, &[FIELD])
                     } else {
                         let field = ops.iter().all(|o| o.has(FIELD));
@@ -10244,25 +10243,6 @@ impl Sem {
         let by_name = named.iter().any(|(k, _)| k == "radius" || k == "fillet");
         if by_name && second.is_some_and(|t| is_numeric(&t.sort)) {
             self.err("E-ARG", two_sizes(h));
-        }
-    }
-
-    /// `_suggest_fillet` (checker.py 5646) — **I-FILLET** (INFO). `k:` is a
-    /// deprecated alias for the rounded-seam radius; the canonical name is
-    /// `fillet:` (the name `weld`/`elbow` use). Carries the exact rewrite.
-    fn suggest_fillet(&mut self, head: &str, named: &[(String, Expr)]) {
-        if let Some(k) = named_get(named, "k") {
-            if named_get(named, "fillet").is_none() {
-                let v = render_expr(k);
-                self.err(
-                    "I-FILLET",
-                    format!(
-                        "`{head}(… k:{v})` — `k` is the rounded-seam radius; prefer the \
-                         canonical `fillet:{v}` (the name `weld`/`elbow` use). \
-                         Rewrite `k:{v}` → `fillet:{v}`."
-                    ),
-                );
-            }
         }
     }
 
@@ -14092,6 +14072,81 @@ fn math2_x(h: &str, a: Num, b: Num) -> Option<FoldX> {
             _ => None,
         },
     }
+}
+
+/// Why a call of `shape` cannot hold: a constant argument outside the kind or the domain of
+/// its param, or a `where` that is false at the arguments (`_check_shape_values`, AF-31).
+/// The build asks the same of a computed argument (`compile::param_refusal`).
+fn shape_values_fault(
+    shape: &str,
+    body: &[Stmt],
+    pos: &[Expr],
+    named: &[(String, Expr)],
+) -> Option<String> {
+    use crate::param_domain::{fault, param_text, where_reads, where_text, Bounds};
+    let mut env: HashMap<&str, Num> = HashMap::new();
+    let mut given: Vec<(&str, Option<&str>, Option<&Domain>, Num)> = Vec::new();
+    let mut lets: HashMap<&str, &Expr> = HashMap::new();
+    let mut i = 0;
+    for st in body {
+        match &st.kind {
+            StmtKind::Param { name, kind, domain, default } => {
+                let asked = named.iter().find(|(n, _)| n == name).map(|(_, e)| e).or_else(|| pos.get(i));
+                i += 1;
+                let Some(v) = asked.or(default.as_ref()).and_then(const_fold_x) else { continue };
+                if asked.is_some() {
+                    given.push((name, kind.as_deref(), domain.as_ref(), v.clone()));
+                }
+                env.insert(name, v);
+            }
+            StmtKind::Let { name, value, .. } => {
+                lets.insert(name, value);
+            }
+            _ => {}
+        }
+    }
+    if given.is_empty() {
+        return None;
+    }
+    let fold = |e: &Expr| scalar_fold_x(e, &env, &lets, &HashSet::new());
+    let number = |e: &Expr| match fold(e) {
+        Some(FoldX::Num(n)) => Some(n.f()),
+        _ => None,
+    };
+    for (name, kind, domain, v) in &given {
+        let bounds = match domain {
+            Some(Domain::Range(e)) => {
+                let written = match &e.kind {
+                    ExprKind::Name(n) => lets.get(n.as_str()).copied().unwrap_or(e),
+                    _ => e,
+                };
+                match &written.kind {
+                    ExprKind::Range(lo, hi) => match (number(lo), number(hi)) {
+                        (Some(lo), Some(hi)) => Bounds::Range(lo, hi),
+                        _ => Bounds::Free,
+                    },
+                    _ => Bounds::Free,
+                }
+            }
+            Some(Domain::Choice(items)) => {
+                let all: Option<Vec<f64>> = items.iter().map(number).collect();
+                all.map_or(Bounds::Free, Bounds::Choice)
+            }
+            None => Bounds::Free,
+        };
+        if let Some(why) = fault(*kind, &bounds, v.f()) {
+            return Some(param_text(shape, name, v.f(), &why));
+        }
+    }
+    body.iter().find_map(|st| {
+        let StmtKind::Where(e) = &st.kind else { return None };
+        if !matches!(fold(e), Some(FoldX::Bool(false))) {
+            return None;
+        }
+        let names = where_reads(body, e).into_iter();
+        let at: Vec<(&str, f64)> = names.filter_map(|n| Some((n, env.get(n)?.f()))).collect();
+        Some(where_text(shape, &at))
+    })
 }
 
 /// [`scalar_fold`] on the value layer: the twin of the Python folder with

@@ -11,11 +11,13 @@
  * a browser. The default is `globalThis.localStorage`, absent in Node.
  */
 
+import { currentAnthropicModel } from "./providers.js";
+
 export const AGENT_SETTINGS_KEY = "aitna-ide-agent";
 
 export const DEFAULT_SETTINGS = {
-  connector: "anthropic",          // "anthropic" | "openai"
-  model: "claude-sonnet-5",
+  connector: "anthropic",          // "anthropic" | "openrouter" | "openai"
+  model: "claude-sonnet-5-6",
   baseUrl: "",                     // OpenAI-compatible only; blank = api.openai.com
   apiKey: "",                      // in memory always; persisted only with `remember`
   remember: false,                 // the explicit opt-in
@@ -38,7 +40,11 @@ export function loadSettings(storage) {
   try {
     const saved = JSON.parse(backing.getItem(AGENT_SETTINGS_KEY) || "null");
     if (!saved || typeof saved !== "object") return { ...DEFAULT_SETTINGS };
-    return { ...DEFAULT_SETTINGS, ...saved, apiKey: saved.remember ? (saved.apiKey || "") : "" };
+    const record = {
+      ...DEFAULT_SETTINGS, ...saved, apiKey: saved.remember ? (saved.apiKey || "") : "",
+    };
+    if (record.connector === "anthropic") record.model = currentAnthropicModel(record.model);
+    return record;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -71,8 +77,20 @@ export function clearSettings(storage) {
  */
 export function isConfigured(settings) {
   if (!settings) return false;
+  if (settings.connector === "openrouter") return !!(settings.model && settings.apiKey);
   if (settings.connector === "openai") {
     return !!(settings.model && (settings.baseUrl || settings.apiKey));
   }
   return !!settings.apiKey;
+}
+
+/**
+ * A key belongs to the connector and the server that it came with. This is the key
+ * that the form can show for `connector` and `baseUrl`: an Anthropic key must not go
+ * to another host because the visitor changed the provider.
+ */
+export function keyFor(settings, connector, baseUrl = "") {
+  if (connector !== settings.connector) return "";
+  if (connector === "openai" && baseUrl.trim() !== (settings.baseUrl || "")) return "";
+  return settings.apiKey || "";
 }
