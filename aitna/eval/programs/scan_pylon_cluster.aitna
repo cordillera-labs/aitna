@@ -13,12 +13,12 @@ scan_pylon_cluster = shape {
   let yoke_left: Solid = box(min: (-0.18, -0.04, 0.18), max: (-0.1, 0.14, 0.44))
   let yoke_right: Solid = box(min: (0.1, -0.04, 0.18), max: (0.18, 0.14, 0.44))
   let yoke_bridge: Solid = box(min: (-0.1, 0.03, 0.34), max: (0.1, 0.13, 0.4))
-  part head_assembly = head_core ∪ head_crown ∪ head_nose ∪ pod_left ∪ pod_right ∪ yoke_left ∪ yoke_right ∪ yoke_bridge |> round(0.025)
+  part head_assembly = head_core ∪ head_crown ∪ head_nose ∪ pod_left ∪ pod_right ∪ yoke_left ∪ yoke_right ∪ yoke_bridge |> round(0.0018)
   attach head_assembly to:collar_top at:(0.5, 0.5)
   let dish_bowl: Solid = cone(radius_base: 0.24, height: 0.12, radius_top: 0.05) |> rotx(pi / 2) |> move((0, 0.2, 2.3)) |> shell(0.018)
   let dish_spine: Solid = box(min: (-0.05, -0.02, 2.24), max: (0.05, 0.12, 2.36))
   let dish_trunnion: Solid = cyl(radius: 0.045, height: 0.78) |> roty(pi / 2) |> move((0, 0, 2.3))
-  part dish = dish_bowl ∪ dish_spine ∪ dish_trunnion |> round(0.012)
+  part dish = dish_bowl ∪ dish_spine ∪ dish_trunnion |> round(0.00201)
   joint scan = hinge collar to:(spindle @ axis).normal -> scan: angle in 0..tau
   joint tilt = hinge dish on scan to:pivot((0, 0, 2.3), about: (1, 0, 0)) -> pitch: angle in -0.45..0.65 rest: 0.12
   animate scan loop period: 2.8
