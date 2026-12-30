@@ -1,0 +1,67 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "bands",
+        "lids"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "bands",
+        "nail_heads"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "bands",
+        "walls"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cleats",
+        "handles"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cleats",
+        "walls"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "lids",
+        "walls"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 29,
+  "ok": true,
+  "parts": [
+    "bands",
+    "cleats",
+    "handles",
+    "lids",
+    "nail_heads",
+    "walls"
+  ],
+  "pieces": 1,
+  "rel": "aitna/gallery/breakable_crate.aitna",
+  "shape": "breakable_crate",
+  "tier": "animation"
+}
