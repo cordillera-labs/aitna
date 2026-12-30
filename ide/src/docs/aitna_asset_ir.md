@@ -267,6 +267,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   | `hw`, `hh` | half the width and half the height of the box, in metres. A `disc` has its radius in both |
   | `loops` | on a `region` only (wire 8.0): the outline, a list of closed loops of `[x, y]` in the frame of the footprint. A point is in the mark when a ray from it crosses the loops an ODD number of times, so a hole is one more loop and the direction of a loop has no meaning |
   | `radius` | on a cylinder wall only: the signed radius, so that the axis goes through `o − n·radius`. It is negative on the wall of a bore |
+  | `sticker` | on a cone and a sphere only (wire 8.0): `{"o", "n", "x", "y", "at"}` and one of `"sphere": R` or `"cone": [r, dr, h]`. `o`, `n`, `x`, `y` are the frame at the ANCHOR, `at` is `[x, y, θ]`, the place and the turn of the footprint in the plane of the sticker, and `r` is the radius at the anchor. The map is in op-sem §3.9 |
   | `ztol` | the largest distance of the face from the plane of `o`, for a reader that selects the triangles under a mark |
 
   A reader paints the mark where the signed distance to the outline is above 0, in the plane of

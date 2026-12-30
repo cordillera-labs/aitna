@@ -981,8 +981,11 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   in `spread:` instead).
   A layout of marks works on a flat face and on a cylinder wall, for `finish`, `emboss` and
   `engrave`.
-- Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
-  (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
+- Hosts: any flat face/cap, and the wall of a cylinder (`cylindrical on …`), a cone
+  (`conical on …`) or a sphere (`spherical on …`). On a cone and a sphere a mark lies like a
+  **sticker**: it keeps its shape and size, with its x around the body. A row there takes
+  `spread:`, not `gap:`. A mark so large that it meets itself is `E-CAP`, and so is a relief past the
+  edge of the face. A swept tube and a loft take no mark yet. The host part must be a **Solid**. On a cylinder wall a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
   the axis (chart-v) — same u=around / v=along convention as mounting.
 - `with:m` is optional on both `emboss` and `engrave` — raise/recess and paint
@@ -1001,9 +1004,8 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   finish tag with:texture(image:"logos/reactor.png")   # an imported picture / logo
   ```
   The decal composites OVER whatever the face already carries (its finish, or
-  bare clay), and stacked decals layer in source order. Metric hosts only (flat
-  face / cap / cylinder wall), same as relief: a decal on a cone, a sphere, a loft or a
-  bent sweep is `E-CAP`. If the SAME mark is also
+  bare clay), and stacked decals layer in source order. The hosts are the
+  same as for a relief. If the SAME mark is also
   `emboss`/`engrave`d, `finish` paints the RELIEF faces instead (raised wins) —
   a decal is the un-raised path.
   An **`image:` decal auto-fits the picture to the mark** (fills it once, no

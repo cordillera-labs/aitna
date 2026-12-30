@@ -7888,8 +7888,9 @@ def _mark_relief_region(name: str, reliefs, bindings) -> Optional[tuple]:
     return ("region", None, {"kind": "provenance", "geo": geo})
 
 
-NO_DECAL_FACE = ("E-CAP: a decal needs a flat face or the round wall of a part, named by a "
-                 "selector: `planar(…) on p`, `cap(…) on p` or `cylindrical on p` (§3.9)")
+NO_DECAL_FACE = ("E-CAP: a decal needs a flat face or a round wall of a part, named by a "
+                 "selector: `planar(…)`, `cap(…)`, `cylindrical`, `conical` or `spherical` `on p` "
+                 "(§3.9)")
 
 
 def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):

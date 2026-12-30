@@ -5440,22 +5440,22 @@ bad = shape {
 }
 """)
 
-NEG["E-CAP a mark on a cone has no flat development"] = ("E-CAP", """
+POS["a mark on a cone is a sticker"] = """
 s = shape {
   part h = cone(0.4, 0.8)
   surface f = conical(axis: (0, 0, 1)) on h
   surface m = disc(0.1) on f @ center
   finish m with: material(base_colour: (0.8, 0.05, 0.05))
 }
-""")
-NEG["E-CAP a mark on a sphere has no flat development"] = ("E-CAP", """
+"""
+POS["a mark on a sphere is a sticker"] = """
 s = shape {
   part h = sphere(0.4)
   surface f = spherical on h
   surface m = disc(0.1) on f @ center
   finish m with: material(base_colour: (0.8, 0.05, 0.05))
 }
-""")
+"""
 NEG["E-CAP a mark on a tube has no flat development"] = ("E-CAP", """
 s = shape {
   part h = sweep(disc(0.2)) along polyline([(0, 0, 0), (0, 0, 0.5), (0.3, 0, 0.9)])
@@ -5464,14 +5464,14 @@ s = shape {
   finish m with: material(base_colour: (0.8, 0.05, 0.05))
 }
 """)
-NEG["E-CAP a layout of marks on a sphere has no flat development"] = ("E-CAP", """
+POS["a layout of marks on a sphere is a sticker"] = """
 s = shape {
   part h = sphere(0.4)
   surface f = spherical on h
   surface m = grid(rows: 1, cols: 2, spread: (0.3..0.7, 0.5..0.5)) on f of { disc(0.05) }
   finish m with: material(base_colour: (0.8, 0.05, 0.05))
 }
-""")
+"""
 NEG["E-SORT mark embeds on a face, not a whole solid"] = ("E-SORT", """
 bad = shape {
   part post = cyl(0.3, 1.2)

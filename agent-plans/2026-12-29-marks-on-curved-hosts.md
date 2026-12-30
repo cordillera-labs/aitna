@@ -1,8 +1,9 @@
 # A mark on a curved host is a sticker (2026-12-29)
 
 **Status:** the direction is RATIFIED by Alex 2026-12-29 ("decals should be like stickers"). The answers in
-§3 are the design of the build and are not ratified one by one. NOT BUILT. A projection from a direction
-is not ruled (§5).
+§3 are the design of the build and are not ratified one by one. The cone and the sphere are BUILT (2026-12-30, op-sem
+§3.9), as reliefs, as decals and in layouts. The numeric form (§3.4) is not. A projection from a direction is not
+ruled (§5).
 
 ## 1. The map
 
@@ -97,8 +98,8 @@ exact to the tolerance of Newton and not to the distance between the rays.
 **One idea carries the build.** `sticker_chart(chart, u, v)` gives a new `Chart` with the anchor at `(0, 0)` and
 metres on both axes: its `sample(x, y)` is `E(x, y)` with the normal there. That chart is metric, so the code of
 `_relief_mesh`, `_apply_relief_group` and the decal takes it as it takes a wall. Two marks at one anchor share a
-chart and stack. Two marks that overlap and have different anchors need the outline of the second in the
-chart of the first, `L₁(E₂(x, y))`; until that is built they are `E-CAP`.
+chart and stack. Two marks that overlap and have different anchors meet in the chart of the mark in the middle: the
+outline of another one there is `L₁(E₂(x, y))`.
 
 The map lives beside the chart: `chart.rs` and `chart.py`, with the operations in the same order, so the
 wire stays equal to the bit. The order of the tests: `E` on a lattice of points in both kernels first,
@@ -118,5 +119,8 @@ then the meshes.
 
 ## 5. Open for Alex
 
+- **The wall of a solid loft has no name.** `tubular on` takes a sweep, `cylindrical on` a cylinder and `conical on` a
+  cone. So the body panel, the case that needs a sticker most, cannot be written. The regions of a surface (the plan
+  `2026-12-28-smooth-loft-and-surface-regions.md`) or a selector word could give it one.
 - A projection from a direction, with a word of its own (`along` is only a draft).
 - A decal on a cylinder wall that is wider than the turn: a band that overlaps itself is legal now.

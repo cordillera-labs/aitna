@@ -6218,8 +6218,8 @@ fn mark_relief_region(
     Some((json!(["region", Value::Null, { "kind": "provenance", "geo": geo }]), 3))
 }
 
-const NO_DECAL_FACE: &str = "E-CAP: a decal needs a flat face or the round wall of a part, \
-    named by a selector: `planar(…) on p`, `cap(…) on p` or `cylindrical on p` (§3.9)";
+const NO_DECAL_FACE: &str = "E-CAP: a decal needs a flat face or a round wall of a part, named \
+    by a selector: `planar(…)`, `cap(…)`, `cylindrical`, `conical` or `spherical` `on p` (§3.9)";
 
 /// `_mark_decal_region`: an UN-raised charted mark finished with a material = a
 /// flush painted DECAL. The region descriptor is the HOST face's own selector

@@ -510,6 +510,21 @@ impl Stack {
                     continue;
                 }
             }
+            // a pole of a sphere has no angle of its own: it takes the one between its neighbours
+            let mut q = q;
+            if let Host::Globe(g) = &self.host {
+                let pole = |k: usize| g.poles().iter().any(|c| {
+                    let d = sub(p[k], *c);
+                    dot(d, d).sqrt() < 1e-6 * g.turn()
+                });
+                if let Some(k) = (0..3).find(|&k| pole(k)) {
+                    let (a, b) = (q[(k + 1) % 3].0, q[(k + 2) % 3].0);
+                    q[k].0 = a + 0.5 * (near(b, a) - a);
+                    // start from a corner that has an angle
+                    let s = near(a, mid);
+                    q = q.map(|c| (near(c.0, s), c.1));
+                }
+            }
             // the corners stay together when the triangle crosses the seam of the wall
             let first = near(q[0].0, mid);
             for (k, &(s, t_)) in q.iter().enumerate() {

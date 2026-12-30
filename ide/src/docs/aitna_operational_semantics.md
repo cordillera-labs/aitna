@@ -1640,10 +1640,33 @@ Its consumers are:
     decal — stacked decals layer in source order). Where the mask is 1 the
     decal covers EACH channel of the base: colour, metal, roughness, light and
     bump. Where the mask is 0 the base shows through unchanged. The host is a flat
-    face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
-    for a relief. `finish` and a relief are thus **orthogonal
+    face, or the wall of a cylinder, a cone or a sphere. Another host is `E-CAP`, as it
+    is for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
     un-raised path.
+
+**A mark on a cone or a sphere is a sticker.** Such a face has no one plane for all marks, so each
+anchor `p` has its own. Let `n̂` be the outward normal at `p`, `x̂` the tangent `t̂_u` of the chart and
+`ŷ = n̂ × x̂`. A point `(x, y)` of the shape, in metres, goes to
+
+    E(x, y) = the end of the geodesic from p in the direction x·x̂ + y·ŷ, of length √(x² + y²)
+
+(`chart.sticker_chart`, `chart::Sticker`). So each length from the anchor is exact, and the shape is
+never mirrored. On a flat face and on a cylinder wall the development is this same map.
+
+- *A cone* unrolls to a wedge, so a mark there keeps each length and each angle. With `k = |dr| / l` the
+  sine of the half angle and `ρ₀ = r / k` the way from `p` to the tip, the point at the way `ρ` from the tip and
+  the angle `ψ` in the wedge is at the angle `ψ / k` about the axis.
+- *A sphere* of radius `R`: the angle at the centre is `d / R`, `d = √(x² + y²)`. A length ACROSS the geodesic
+  shrinks by `sin(d/R) / (d/R)`, which is 0.96 for a mark of radius `R / 2`.
+- *A mark that meets itself* is `E-CAP`: one that reaches `π·R` on a sphere, or the ray opposite the anchor
+  on a cone. The message gives the reach that fits.
+- *The edge of the face.* A decal stops there. A relief that goes past it is `E-CAP`, because there is no
+  surface to raise. The seam of the chart has no effect.
+- *Marks that overlap* add as on a flat face, in the plane of the mark in the middle. A row whose marks overlap
+  in a chain further than half the reach of that plane is `E-CAP`.
+- *A layout* gives the anchors with its own rule for a face that is not metric (§3.8), so `gap:` is `E-CAP` and
+  `spread:` is the word.
 
 **Laws.**
 - *Chart against the ORIGINAL host*: every mark's chart is taken on the
@@ -1657,7 +1680,7 @@ Its consumers are:
   per anchor — `emboss`/`engrave` emit one relief per anchor (all sharing the
   statement span, so `finish <mark>` paints every copy and the REGION law
   composes them), and a flush `finish` paints one decal per anchor. Each consumer
-  distributes on any metric host: a flat face, a cap and the wall of a cylinder.
+  distributes on each host: a flat face, a cap and the wall of a cylinder, a cone or a sphere.
   Where two marks of one layout overlap, the later one gives the footprint
   coordinate.
 - *ADDITIVE HEIGHT — the REGION law (fully declarative, order-independent)*:
@@ -1694,11 +1717,10 @@ Its consumers are:
   MOST SPECIFIC contributing mark (smallest footprint area; walls stamp to the
   outline that made them) — `finish <mark>` paints the raised button, not the
   pedestal it stands on.
-- *Metric tier*: v1 hosts are the `metric=True` charts that are also
-  finitely isometric — any flat face/cap and the cylinder wall. A charted but
-  non-metric host (sphere/cone/warped loft) is refused at build (`E-CAP`, the
-  metric gate) — no silently sheared marks. (Cone joins after the analytic
-  sector-development; doubly-curved via the log map — plan §11.)
+- *Host tier*: a host is a `metric=True` chart that is also finitely
+  isometric (any flat face/cap and the cylinder wall), or a cone or a sphere,
+  where the map above is exact. A charted host with no such map (a swept tube, a
+  warped loft) is refused at build (`E-CAP`) — no silently sheared marks.
 - *Transversality (ε-sink)*: the realized host is a CHORDAL mesh lying up to a
   sagitta below the analytic surface — the relief base sinks by
   (2·sagitta + ε) and an engrave cutter protrudes the same, so every boolean

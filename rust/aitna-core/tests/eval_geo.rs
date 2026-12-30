@@ -2464,6 +2464,21 @@ fn mark_shapes_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// A mark on a cone and on a sphere lies like a sticker (op-sem §3.9), as a relief and as a decal,
+/// alone and in a layout.
+#[test]
+fn sticker_marks_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__sticker_marks.aitna", "sticker_marks");
+}
+#[test]
+fn sticker_marks_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__sticker_marks.aitna",
+        "sticker_marks",
+        "aitna/eval/programs/sticker_marks.aitna",
+    );
+}
+
 /// Combinator-level `facing:` gate — a DIRECT surface mount carries the side on the
 /// COMBINATOR, not on a selector, and `_chart_frames` threads it into the chart
 /// (`surface_chart(self, surf, self._enum_word(n, "facing", "outward"))`,

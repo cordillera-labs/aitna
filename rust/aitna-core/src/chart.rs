@@ -2914,4 +2914,53 @@ mod planar_on_lathe_and_loft_tests {
         assert_eq!((ch.e_u, ch.e_v), (1.0, 1.0));
         assert_eq!(ch.sample(0.5, 0.5).0, [0.0, 0.0, 1.0]);
     }
+
+    /// The laws of [`Sticker`]: the way back, lengths along a line from the anchor, no change of
+    /// size at all on a cone, and a frame that is not mirrored.
+    #[test]
+    fn a_sticker_keeps_lengths_and_finds_its_way_back() {
+        use crate::seat::SeatHost;
+        let cone = |r0: f64, dr: f64, h: f64| {
+            let f: SampleFn = Box::new(move |u, v| {
+                let (cs, sn) = ((TAU * u).cos(), (TAU * u).sin());
+                let r = r0 + dr * v;
+                let n = norm([h * cs, h * sn, -dr]);
+                ([r * cs, r * sn, v * h], n, [-sn, cs, 0.0], norm([dr * cs, dr * sn, h]))
+            });
+            let mut c = Chart::new(f, 1.0, 1.0);
+            c.seat = Some(SeatHost::Cone { r0, dr, h, sigma: 1.0 });
+            c
+        };
+        let ball: SampleFn = Box::new(|u, v| {
+            let (a, b) = (TAU * u, std::f64::consts::PI * v);
+            let n = [b.sin() * a.cos(), b.sin() * a.sin(), b.cos()];
+            (mul(n, 0.4), n, [-a.sin(), a.cos(), 0.0], [0.0; 3])
+        });
+        let mut ball = Chart::new(ball, 1.0, 1.0);
+        ball.seat = Some(SeatHost::Sphere { r: 0.4, sigma: 1.0 });
+        for (ch, flat) in [(cone(0.4, -0.3, 0.8), true), (cone(0.1, 0.4, 0.3), true), (ball, false)] {
+            let st = Sticker::new(&ch, 0.2, 0.4).unwrap();
+            let (o, n, ..) = ch.sample(0.2, 0.4);
+            assert!(length(sub(st.sample(0.0, 0.0).0, o)) < 1e-15);
+            for i in 0..40 {
+                let (a, d) = (f64::from(i) * 0.7, st.reach * 0.02 * f64::from(i));
+                let (x, y) = (d * a.cos(), d * a.sin());
+                let (p, m, tu, tv) = st.sample(x, y);
+                let (bx, by) = st.locate(p);
+                assert!((bx - x).abs() + (by - y).abs() < 1e-12, "{x} {y} -> {bx} {by}");
+                assert!(dot(cross(tu, tv), m) > 0.999_999);
+                let e = 1e-6;
+                let speed = |i: f64, j: f64| {
+                    let q = sub(st.sample(x + e * i, y + e * j).0, st.sample(x - e * i, y - e * j).0);
+                    length(q) / (2.0 * e)
+                };
+                assert!((speed(a.cos(), a.sin()) - 1.0).abs() < 1e-8);
+                let across = speed(-a.sin(), a.cos());
+                assert!(if flat { (across - 1.0).abs() < 1e-8 } else { across <= 1.0 + 1e-8 });
+            }
+            assert!(dot(n, st.sample(0.0, 0.0).1) > 0.999_999);
+        }
+        let far = Sticker::new(&cone(0.4, -0.3, 0.8), 0.2, 0.4).unwrap();
+        assert!(far.holds(0.0, 0.1) && !far.holds(0.0, -0.5));
+    }
 }

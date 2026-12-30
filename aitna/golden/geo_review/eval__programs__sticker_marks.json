@@ -1,0 +1,24 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "funnel"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "ball",
+    "funnel",
+    "globe",
+    "hat"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/sticker_marks.aitna",
+  "shape": "sticker_marks",
+  "tier": "standard"
+}

@@ -5748,8 +5748,8 @@ build, each with its reason:
 - *The shape carries its own turn.* An outer `move` or `rotz` places the shape, so a picture or a
   pattern in it turns with it.
 - *A host without a flat development is an error of the build,* `E-CAP`, for a decal as for a
-  relief. It was a row of the review, and the export painted nothing. The curved hosts wait for a
-  ruling. `W-DECAL-DIST-CYL` retired with this, because its case builds.
+  relief. It was a row of the review, and the export painted nothing. `W-DECAL-DIST-CYL` retired with
+  this, because its case builds. On a cone and a sphere a mark is a sticker (below).
 - *A decal covers each channel of its host* in the GLB too: metal, roughness, light and bump, and not
   only the colour. A channel that is one value on both writes no texture, so the file grows only
   where the materials differ.
@@ -6238,3 +6238,15 @@ the checker accepts the word and the build refuses it, so no working program los
 
 The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
 texture that size, also a plain one.
+
+## A mark on a curved body lies like a sticker (RATIFIED by Alex 2026-12-29)
+
+Alex: "And yeah, decals should be like stickers." The question was the grid of the surface, a sticker or
+a projection from a direction. A point of the mark goes to the surface along the geodesic from the anchor, so a mark
+keeps its shape and its size, and on a flat face and a cylinder wall no program changes. On a ball, the grid of the
+surface gives a mark from 46 % to 139 % of its size.
+
+**BUILT 2026-12-30 for a cone and a sphere** (op-sem §3.9), for `finish`, `emboss` and `engrave`, alone and in a
+layout. A swept tube needs the numeric form of the map. The wall of a solid loft has no name in the language, so no mark
+can be written there. The plan is `agent-plans/2026-12-29-marks-on-curved-hosts.md`. A projection is not
+ruled (DEFERRED).
