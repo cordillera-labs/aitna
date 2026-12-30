@@ -18,32 +18,33 @@ Each `*.aitna` file here is a module: `import std "materials" as mat` reads `mat
 
 ## Densities
 
-`density:` is in kg/m³. **All numbers here come from the results of a web search (2026-12-30). The pages of the
-sources were not opened**, because the network of that machine did not permit it. Compare them with the pages before
-the library ships.
+`density:` is in kg/m³. **Two web searches gave these numbers (2026-12-30), and the second one did not use the first.
+Nobody opened the pages**, because the network of the machines did not permit it: a number here is what the search
+showed of the page. The numbers of one row agree within 1 %.
 
 The metals have the typical value of one alloy:
 
-| material | alloy | kg/m³ | source |
+| material | alloy | kg/m³ | sources |
 |---|---|---|---|
 | aluminium | 6061 | 2700 | [ASM data, Quickparts](https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf) |
-| stainless steel (also below `brushed_steel`) | 304 | 8000 | [AIMS density chart](https://aimsindustrial.com.au/blogs/product-guides/material-density-chart) |
-| steel | mild steel 1018 | 7870 | [AZoM](https://www.azom.com/article.aspx?ArticleID=9138) |
-| cast iron | grey, class 20 | 7150 | [Engineering Toolbox](https://www.engineeringtoolbox.com/metal-alloys-densities-d_50.html) |
-| brass | C26000 | 8530 | [alloy table](https://www.scribd.com/doc/53017404/alloys); one other chart has 8440 |
-| bronze | C90700 | 8800 | [Alspi](https://www.alspi.com/alloys.pdf) |
-| copper | C11000 | 8890 | [alloy table](https://www.scribd.com/doc/53017404/alloys) |
-| titanium | grade 2 | 4510 | [Titanium.com guidebook](https://titanium.com/wp-content/uploads/2018/09/Alloy-Datasheet-Guidebook-09-20181.pdf) |
+| stainless steel (also below `brushed_steel`) | 304 | 8000 | [AIMS density chart](https://aimsindustrial.com.au/blogs/product-guides/material-density-chart); other charts have 7930 |
+| steel | mild steel 1018 | 7870 | [AZoM](https://www.azom.com/article.aspx?ArticleID=9138); a chart for carbon steel has 7850 |
+| cast iron | grey, class 20 | 7150 | [Engineering Toolbox](https://www.engineeringtoolbox.com/metal-alloys-densities-d_50.html); another table has 7190 |
+| brass | C26000 | 8530 | [AZoM](https://www.azom.com/article.aspx?ArticleID=6341), [Concast](https://www.concast.com/c26000.php) |
+| bronze | C90700 | 8770 | [Concast](https://www.concast.com/c90700.php), [Aviva Metals](https://avivametals.com/products/c90700-tin-bronze-sae-65) |
+| copper | C11000 | 8890 | [AZoM](https://www.azom.com/article.aspx?ArticleID=6312), [Copper Development Association](https://archive.copper.org/publications/newsletters/innovations/2001/08/intro_fac.php) |
+| titanium | grade 2 | 4510 | [Titanium.com guidebook](https://titanium.com/wp-content/uploads/2018/09/Alloy-Datasheet-Guidebook-09-20181.pdf); AZoM has the same |
 
-The density of wood depends on its moisture. The values of AmesWeb are for wood dry in air, at a moisture content of 12 %.
-The source of teak says only "average dry weight", with no moisture. A real board differs by 10 % or more.
+The density of wood depends on its moisture. The values are for wood dry in air, at a moisture content of 12 %. The first
+source of teak says only "average dry weight", with no moisture. A real board differs by 10 % or more.
 
-| wood | kg/m³ at 12 % moisture | source |
-|---|---|---|
-| black walnut | 609 | [AmesWeb](https://amesweb.info/Materials/Density-of-Wood.aspx) |
-| black cherry | 561 | the same |
-| red oak, sugar maple | 705 | the same |
-| white oak (`oak`) | 753 | the same |
-| white ash | 673 | the same |
-| eastern white pine | 400 | the same |
-| teak | 660 | [Inch Calculator](https://www.inchcalculator.com/lumber-weight-calculator/), moisture not stated |
+| wood | kg/m³ | first source | the Wood Database, 12 % moisture |
+|---|---|---|---|
+| black walnut | 609 | [AmesWeb](https://amesweb.info/Materials/Density-of-Wood.aspx) | [610](https://www.wood-database.com/black-walnut/) |
+| black cherry | 561 | the same | [560](https://www.wood-database.com/black-cherry/) |
+| red oak | 705 | the same | [700](https://www.wood-database.com/red-oak/) |
+| sugar maple | 705 | the same | [705](https://www.wood-database.com/hard-maple/) |
+| white oak (`oak`) | 753 | the same | [755](https://www.wood-database.com/white-oak/) |
+| white ash | 673 | the same | [675](https://www.wood-database.com/white-ash/) |
+| eastern white pine | 400 | the same | [400](https://www.wood-database.com/eastern-white-pine/) |
+| teak | 660 | [Inch Calculator](https://www.inchcalculator.com/lumber-weight-calculator/) | [655](https://www.wood-database.com/teak/) |
