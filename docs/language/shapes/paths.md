@@ -18,9 +18,9 @@ path_samples = shape {
   part corners = sweep(wire) along (polyline([(-0.25, 0, 0), (-0.25, 0, 0.12), (-0.18, 0, 0.12), (-0.18, 0, 0.05)]))
   part smooth = sweep(wire) along (catmull([(-0.13, 0, 0), (-0.13, 0, 0.12), (-0.06, 0, 0.12), (-0.06, 0, 0.05)]))
   part bend = sweep(wire) along (elbow(from: (0, 0, 0), via: (0, 0, 0.12), to: (0.08, 0, 0.12), fillet: 0.04))
-  part ring_loop = sweep(wire) along (circle(0.04) |> rotx(0.25◌) |> move((0.15, 0, 0.06)))
-  part frame_loop = sweep(wire) along (rect(0.08, 0.1) |> rotx(0.25◌) |> move((0.26, 0, 0.06)))
-  part hook = sweep(wire) along (arc((0, 0, 0), 0.04, 0, 0.65◌) |> rotx(0.25◌) |> move((0.37, 0, 0.06)))
+  part ring_loop = sweep(wire) along (circle(0.04) |> rotx(90°) |> move((0.15, 0, 0.06)))
+  part frame_loop = sweep(wire) along (rect(0.08, 0.1) |> rotx(90°) |> move((0.26, 0, 0.06)))
+  part hook = sweep(wire) along (arc((0, 0, 0), 0.04, 0, 234°) |> rotx(90°) |> move((0.37, 0, 0.06)))
   finish all with: orange
 }
 ```

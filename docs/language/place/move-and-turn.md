@@ -17,7 +17,7 @@ placed_blocks = shape {
   part as_built = tile
   part moved = tile |> move((0.12, 0, 0.03))
   part turned = tile |> rotz(30°) |> move((-0.12, 0, 0))
-  part upright = tile |> roty(0.25◌) |> move((0.22, 0, 0.03))
+  part upright = tile |> roty(90°) |> move((0.22, 0, 0.03))
   part in_place = tile |> move((-0.24, 0, 0.02)) |> roty(30°, about: center)
   part stretched = sphere(0.03) |> scale((1, 1, 2)) |> move((0.3, 0, 0.05))
   finish all with: grey

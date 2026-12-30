@@ -3036,4 +3036,22 @@ about pages against cheatsheet. The CLAUDE.md of this repo was in the context of
 **Done after the round, on the same branch.** The search counts the name of a page, with a test that each page is in the first five for its own
 name. Each gap in the table has its text, and a test searches with nine of the queries that failed. New: `together/boards-with-one-look`, the table
 "which way it opens" on `motion/hinge`, "one joint, several parts" on `controls/shapes-in-shapes`, "holes in the front" on `combine/cut`, and milky glass on
-`materials/glass`. The two defects of the review are AF-422 and AF-423. No new author has read the changed pages.
+`materials/glass`. The two defects of the review are AF-422 and AF-423.
+
+**Second run.** Five fresh Haiku authors got the five briefs where Haiku had a fault, with the changed pages (`eval-rounds/r61/haiku_after/`). All
+five programs build. The score on these briefs is 8 of 10, and it was 5 of 10.
+
+| brief | before | after | what is different |
+|---|---|---|---|
+| garden gate | 1 | 1 | the left post is right, and the straps are on the front; but the gate hangs 3 cm from its post, and no metal goes across |
+| cabinet | 1 | 2 | the grain goes up the doors, and the knobs stand out |
+| toy with rings | 1 | 2 | the rings lie on each other |
+| lamp | 1 | 1 | a smooth shade of milky glass that looks lit; still nothing holds it |
+| repair | 1 | 2 | the lid opens up, on its back edge; the shaft has its hole |
+
+The authors named the new text as their source: the table on `motion/hinge`, "one joint, several parts", the trunk of a round base, and the milky glass. It
+is one author for each cell, on the briefs that the text was written for: the pages repaired these faults, and the run does not say how other
+briefs do. The lamp author also found a fault in the new glass example (its cylinder cut nothing), and the cabinet author read `◌` as a stray
+character. The example is corrected, and the programs of the pages now write `90°`.
+
+**Still open.** A part that nothing holds: the review says `W-FLOAT`, but an author with no review does not see it.

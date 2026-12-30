@@ -45,7 +45,7 @@ let warm_bulb: Material = material(base_colour: (0.02, 0.02, 0.02), emission: (1
 
 globe_lamp = shape {
   let middle: Vec3 = (0, 0, 0.05)
-  part shade = ((sphere(0.05) |> shell(0.003)) ∖ cyl(0.02, 0.05)) |> move(middle)
+  part shade = ((sphere(0.05) |> shell(0.003)) ∖ (cyl(0.02, 0.1) |> move((0, 0, -0.06)))) |> move(middle)
   part bulb = sphere(0.016) |> move(middle)
   finish shade with: milk_glass
   finish bulb with: warm_bulb
