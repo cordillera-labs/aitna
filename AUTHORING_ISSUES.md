@@ -6798,3 +6798,25 @@ rust. A label on wood, rust or stone is the usual case for a decal.
 
 **Proposed fix.** The stack of the decals must start with the solid bake of the host on that face, not with its plain colour.
 Until then, a warning at the `finish` of the decal.
+
+## AF-392 — seven calls that no checker refuses, and that give nothing, garbage or a late error
+
+**Kind:** checks that are not made · both checkers · found with the lists of mistakes of `shapes/` and `place/` (2026-12-30)
+
+**STATUS — OPEN, untriaged.** Each line is `part p = …` in a shape. Both checkers accept it.
+
+| the call | what the Rust export does |
+|---|---|
+| `quad(0.1, 0.1) \|> extrude((0, 0, 0.1))` | stops: "expected a number, got a vector" |
+| `cube(0.1) \|> revolve(tau)` | loses the part: "revolve: profile has no boundary" |
+| `polyline([…]) \|> revolve(tau) \|> revolve(tau)` | writes a flat sheet, and says nothing |
+| `scatter(count: 9) of { sphere(0.01) }`, with no `on` | stops: "`scatter(count:9) of …` has no meaning in this position" |
+| `linear(count: 4) of { cyl(0.01, 0.05) }`, with no `offset:` | writes four copies in one place |
+| `connect(low, high)`, with no `with strut(…)` | writes bars of a size that nobody gave |
+| `polyline([…]) \|> revolve(360)`, `cube(0.1) \|> rotz(30)` | reads 360 and 30 as radians |
+
+The last row is the usual mistake of an author from OpenSCAD or CadQuery. `W-RANGE` reports an angle beyond one turn for a `param`, and
+not for a literal of a transform.
+
+**Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
+one turn, with "write `30°`".

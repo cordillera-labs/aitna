@@ -14,7 +14,7 @@ cited sections.
 
 **Materials, textures, wood, glass, wear, decals and `fracture`: read the pages of
 [docs/language/index.md](../docs/language/index.md) first.** They are short, and each has a program that
-works. The same subject is here near the end, under "Materials & textures", and one read of this file may stop before it.
+works. If you cannot open them, read the section "Materials & textures" near the end of this file. One read may stop before it.
 
 If you cannot find an answer here that an author needs, that is a defect in this
 document — fix it here, or file it in `AUTHORING_ISSUES.md`.

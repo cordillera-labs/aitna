@@ -15,7 +15,7 @@ let dark_metal: Material = material(base_colour: (0.06, 0.065, 0.07), metallic: 
 
 # One leg, on the +X side, with its hip at the origin. `gait` is its only input.
 leg = shape {
-  param gait: angle in 0..tau = 0
+  param gait: angle = 0
   let knee: Vec3 = (0.16, 0, 0.09)
   let hip_line: Frame = frame(origin: (0, 0, 0), normal: (0, -1, 0))
   let knee_line: Frame = frame(origin: knee, normal: (0, -1, 0))
@@ -48,6 +48,8 @@ walker = shape {
   a leg and its neighbours are always opposite. This is the gait of an insect, and no line names it.
 - **`max(sin(gait), 0)` lifts the foot in one half of the step only.** In the other half the foot stays low and pushes.
 - **A mirror copies the motion too.** The left legs swing forward when their input says forward. You write no minus sign.
+- **`gait` has no `in lo..hi`**, because a copy gets more than one turn: `clock + 3 * pi`. With a domain, a value outside it stops
+  the build.
 - **The clock is a full turn**, so the end of the loop is its start.
 
 ## Change it
