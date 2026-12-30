@@ -7802,3 +7802,11 @@ its library only under the same root.
 The rest of the time was Python on one core of four. `forkmap.fork_map` gives each core an item, and `weight` starts
 the heaviest item first. Grade a PART and not an asset where one asset is large: the speedway kept one core busy for
 two minutes after the others stopped. On four cores: mesh 525 s → 116 s, texture 638 s → 119 s.
+
+## Two worktrees that share one cargo target folder can test the wrong code (2026-12-30)
+
+Cargo compares the times of the source files with the time of the last build. It does not see that the files are in
+another worktree: a build in worktree B, after a build in A, ended in 0.04 s with the module of A, because each file of
+B was older. The size check then gave the size of A for B, and it was green. Give each worktree its own
+`CARGO_TARGET_DIR`, or `touch` the `lib.rs` of the workspace crates first. A log with no line `Compiling aitna-core
+(…path…)` is no evidence.
