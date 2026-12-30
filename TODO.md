@@ -56,6 +56,11 @@ BUILT, and the default of the IDE by a ruling of the user: `agent-plans/2026-11-
 Patterns run in the fragment shader, and only a changed part is sent. Open: the frame time on a phone and
 on a real graphics card is not measured.
 
+**Instant sliders** (branch `feat/instant-sliders`, §10 of the same plan) are BUILT: a slider of a material or
+of a joint shows its value in the next frame, with no compile. 28 of the 98 sliders of the corpus are instant.
+Waiting for a ruling: the vertices of a part as functions of the params, and the mean of a pattern
+(TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch").
+
 ## 2026-12-29 — `speedway`, a whole racetrack (branch `feat/racetrack-showcase`)
 
 `aitna/environments/speedway.aitna` is the first environment, in its second form: textured road, wire

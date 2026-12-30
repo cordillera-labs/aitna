@@ -49,6 +49,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use crate::link;
 use crate::png;
 
 /// One baked raster: 8-bit RGB, row-major, top row first, plus the PNG bytes.
@@ -203,7 +204,7 @@ impl TexSpec {
 ///
 /// `gradient` has no period (`clamp(x·s)`), so it keeps the region bake.
 pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
-    let p = pitch.max(1e-6);
+    let p = link::max(pitch, 1e-6);
     let (scale, period) = match kind {
         Kind::Checker => (2.0, 0),
         Kind::Grid => (1.0, 0),
@@ -211,7 +212,7 @@ pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
         Kind::Wave => (std::f64::consts::PI * std::f64::consts::PI / 10.0, 0),
         Kind::Gradient | Kind::Rings | Kind::MissingTexture => return None,
     };
-    Some((scale, period, scale * p))
+    Some((scale, period, link::mul(scale, p)))
 }
 
 impl TexSpec {
@@ -300,12 +301,8 @@ pub fn missing_marker() -> TexSpec {
 fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpec> {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
-        Some(p) => 1.0 / p.max(1e-6),
-        None => t
-            .get("scale")
-            .and_then(Value::as_f64)
-            .unwrap_or(1.0)
-            .max(1e-4),
+        Some(p) => link::div(1.0, link::max(p, 1e-6)),
+        None => link::max(t.get("scale").and_then(Value::as_f64).unwrap_or(1.0), 1e-4),
     };
     let colors: Vec<[f64; 3]> = t
         .get("colours")

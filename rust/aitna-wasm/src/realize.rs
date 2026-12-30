@@ -46,6 +46,7 @@ use aitna_core::realize::{Mesh, Placed};
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod link;
 mod merge;
 mod mesh_cache;
 mod pack;
@@ -1872,7 +1873,7 @@ struct MetricSets {
 }
 
 /// One extra UV set of a GLB: a metric tile length, or a 1-D strip.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum UvSet {
     /// Box-projected metres ÷ the length ([`aitna_core::texbake::metric_tile`]).
     Tile(f64),
