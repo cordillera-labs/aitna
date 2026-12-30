@@ -6,6 +6,7 @@
 //! * `fuzz_sem`: random programs. Each code of the reference is a code of the Rust checker;
 //! * `aitna.test_imported_names`: a use of a declared name has the same diagnostics when the
 //!   name comes from an import;
+//! * `aitna.test_double_names`: two declarations with one name give no internal error;
 //! * `canon_completeness`: each field of the AST has a row that says if the canon reads it;
 //! * `align_audit`: the grammar and the checker refuse what `classify.py` gives to each.
 //!
@@ -53,6 +54,11 @@ fn each_code_of_the_reference_on_a_random_program_is_a_code_of_rust() {
 #[test]
 fn an_imported_name_gets_each_check_of_a_local_name() {
     holds(&["aitna.test_imported_names", "--rust"]);
+}
+
+#[test]
+fn two_declarations_with_one_name_never_stop_the_checker() {
+    holds(&["aitna.test_double_names", "--rust"]);
 }
 
 #[test]
