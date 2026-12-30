@@ -756,17 +756,17 @@ struct Grid {
 }
 
 impl Grid {
-    fn build(boxes: &[Box2]) -> Grid {
+    fn build(boxes: &[[f64; 4]]) -> Grid {
         let n = ((boxes.len() as f64).sqrt() as usize + 1).clamp(1, 64);
         let mut x0 = f64::INFINITY;
         let mut x1 = f64::NEG_INFINITY;
         let mut y0 = f64::INFINITY;
         let mut y1 = f64::NEG_INFINITY;
         for b in boxes {
-            x0 = x0.min(b.f[0]);
-            x1 = x1.max(b.f[1]);
-            y0 = y0.min(b.f[2]);
-            y1 = y1.max(b.f[3]);
+            x0 = x0.min(b[0]);
+            x1 = x1.max(b[1]);
+            y0 = y0.min(b[2]);
+            y1 = y1.max(b[3]);
         }
         if !x0.is_finite() {
             x0 = 0.0;
@@ -778,7 +778,7 @@ impl Grid {
         let sy = if y1 > y0 { (y1 - y0) / n as f64 } else { 1.0 };
         let mut g = Grid { n, x0, y0, sx, sy, cells: vec![Vec::new(); n * n] };
         for (i, b) in boxes.iter().enumerate() {
-            for c in g.cells_of(b.f, 0) {
+            for c in g.cells_of(*b, 0) {
                 g.cells[c].push(i);
             }
         }
@@ -1050,6 +1050,72 @@ fn is_breakpoint(
 
 // ------------------------------------------------------------ the region --
 
+/// The side of the line `ab` that `c` is on: 1, -1, or 0 on the line. Exact: the f64
+/// answer counts only where it clears its own rounding bound.
+fn side(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> i32 {
+    let (l, r) = ((b[0] - a[0]) * (c[1] - a[1]), (b[1] - a[1]) * (c[0] - a[0]));
+    let d = l - r;
+    if d.abs() > 4e-16 * (l.abs() + r.abs()) {
+        return if d > 0.0 { 1 } else { -1 };
+    }
+    let e = |p: [f64; 2]| (Rat::from_f64(p[0]), Rat::from_f64(p[1]));
+    cross3(&e(a), &e(b), &e(c)).sign()
+}
+
+/// How two triangles meet, by their edge lines: 0 apart, 1 they touch but share no area,
+/// 2 they share area. A zero-area triangle is apart from all.
+fn meet(s: &[[f64; 2]; 3], t: &[[f64; 2]; 3]) -> i32 {
+    let mut out = 2;
+    for (p, q) in [(s, t), (t, s)] {
+        let turn = side(p[0], p[1], p[2]);
+        if turn == 0 {
+            return 0;
+        }
+        for i in 0..3 {
+            // the vertex of `q` that is farthest to the inside of this edge
+            let most = q.iter().map(|&v| turn * side(p[i], p[(i + 1) % 3], v)).max();
+            out = out.min(most.unwrap_or(0) + 1);
+        }
+        if out == 0 {
+            return 0;
+        }
+    }
+    out
+}
+
+/// [`aitna/coplanar.py::_touching`] — which triangles of each part touch the other part,
+/// or `None` when no two triangles share area, so there is no region.
+///
+/// THIS CHANGES NO RESULT. A triangle that touches nothing of the other part adds nothing
+/// to the closed meet, and the probes and the area are functions of that meet alone. It
+/// is a matter of time: two veneers that only meet along an edge are the usual case, and
+/// the exact sections below read each whole face at each vertex of both.
+fn touching(a: &[[[f64; 2]; 3]], b: &[[[f64; 2]; 3]]) -> Option<(Vec<bool>, Vec<bool>)> {
+    let span = |t: &[[f64; 2]; 3]| -> [f64; 4] {
+        let of = |k: usize, f: fn(f64, f64) -> f64| f(f(t[0][k], t[1][k]), t[2][k]);
+        [of(0, f64::min), of(0, f64::max), of(1, f64::min), of(1, f64::max)]
+    };
+    let boxes: Vec<[f64; 4]> = b.iter().map(span).collect();
+    let grid = Grid::build(&boxes);
+    let (mut ka, mut kb) = (vec![false; a.len()], vec![false; b.len()]);
+    let mut area = false;
+    for (i, t) in a.iter().enumerate() {
+        let f = span(t);
+        for k in grid.near(f) {
+            let g = boxes[k];
+            if f[0] > g[1] || g[0] > f[1] || f[2] > g[3] || g[2] > f[3] {
+                continue;
+            }
+            let m = meet(t, &b[k]);
+            if m > 0 {
+                (ka[i], kb[k]) = (true, true);
+                area |= m == 2;
+            }
+        }
+    }
+    area.then_some((ka, kb))
+}
+
 /// The exposure probe cap — see [`aitna/coplanar.py::PROBE_CAP`]. Normative,
 /// and applied to the SAME canonical sequence on both sides.
 pub const PROBE_CAP: usize = 4096;
@@ -1067,14 +1133,20 @@ pub fn coincident_region(
     tris_b: &[[Vec3; 3]],
 ) -> Option<(Vec<Vec3>, f64)> {
     let frame = plane_frame(key);
-    let proj = |ts: &[[Vec3; 3]]| -> Vec<[P2; 3]> {
+    let flat = |ts: &[[Vec3; 3]]| -> Vec<[[f64; 2]; 3]> {
+        ts.iter().map(|t| t.map(|v| [v[frame.1], v[frame.2]])).collect()
+    };
+    let (ka, kb) = touching(&flat(tris_a), &flat(tris_b))?;
+    let proj = |ts: &[[Vec3; 3]], keep: &[bool]| -> Vec<[P2; 3]> {
         ts.iter()
+            .zip(keep)
+            .filter_map(|(t, k)| k.then_some(t))
             .map(|t| [project(frame, t[0]), project(frame, t[1]), project(frame, t[2])])
             .filter(|t: &[P2; 3]| !cross3(&t[0], &t[1], &t[2]).is_zero())
             .collect()
     };
-    let pa = proj(tris_a);
-    let pb = proj(tris_b);
+    let pa = proj(tris_a, &ka);
+    let pb = proj(tris_b, &kb);
     if pa.is_empty() || pb.is_empty() {
         return None;
     }
@@ -1135,7 +1207,7 @@ pub fn coincident_region(
         .iter()
         .map(|(a, b)| bbox(&[a.clone(), b.clone()]))
         .collect();
-    let grid = Grid::build(&ebox);
+    let grid = Grid::build(&ebox.iter().map(|b| b.f).collect::<Vec<_>>());
     for (p, q) in &ea {
         let box_a = bbox(&[p.clone(), q.clone()]);
         for k in grid.near(box_a.f) {
