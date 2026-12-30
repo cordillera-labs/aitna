@@ -25,7 +25,7 @@ The file is one JSON object in UTF-8.
 | `parents` | array of strings | Empty for a first version. The first parent is the version that was edited. |
 | `source` | string | The key in `texts` of the program. |
 | `files` | object | The name of each imported workspace file, and its key in `texts`. |
-| `params` | object | The slider values that differ from the program: a name and a finite number. |
+| `params` | object | The values that differ from the program: the name of a param, and a finite number or the text of an option (`knob`, `railgun(len: 2)`). |
 | `at` | number | Milliseconds since 1970-01-01, UTC. |
 | `by` | string | `"human"`, `"agent"` or `"sampler"` (random values). |
 | `kind` | string | The action, for example `"type"`, `"slider"`, `"random"`, `"lock-in"`, `"agent"`. |

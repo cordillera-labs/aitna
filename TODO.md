@@ -37,6 +37,15 @@ Ctrl-S does (today it downloads the `.aitna` file). Next: agents on
 branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): slices 1 and 2 are BUILT, and the user
 looks at them before slice 3. The live models side by side (slice 4, with no sliders yet) are BUILT.
 
+## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
+
+BUILT in both kernels, the review, the editor and the docs: `param x: Shape in <a, b> = a`. One AST pass
+puts the option in the place of the pick (`aitna/picks.py`, `picks.rs`; semantics §4.2). The example is
+`eval/programs/hall_cabinet.aitna`, and `night_runner` picks its wheels and lamps. Open: the instance
+records leave out the pick (TECH_DEBT); how one GLB carries all the options (the plan, §4); the portal
+crane, the hexapod and the iris hatch still number their options with `when_is`; a row of the review
+of an option names no line.
+
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,

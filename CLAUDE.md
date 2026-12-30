@@ -48,7 +48,8 @@ reference.
 
 `aitna/` reference implementation (Python, **stdlib-only**: lexer/parser/checker/IR/
 rig math + Blender backend under `aitna/bpy/`) · `spec/` normative docs ·
-`grammar_freeze/` conformance harness · `rust/` the Rust/wasm core (`aitna-core`) ·
+`grammar_freeze/` conformance harness · `docs/language/` the language docs, one small page for each
+subject, start at its `index.md` (`python3 tools/docs/check.py` tests each program) · `rust/` the Rust/wasm core (`aitna-core`) ·
 `ide/` browser editor. The corpus (`aitna/eval/`, `aitna/assets/lib/`,
 `aitna/gallery/`) is **post-freeze source** (S4 flip, 2026-07-28) — author new
 assets post-freeze; the committed flat copies in `rust/aitna-core/tests/corpus/`
@@ -64,7 +65,7 @@ python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
                                   # test_ir_wire_postfreeze, import_guard,
                                   # test_arrange, fmath, rigmath, coplanar,
                                   # exact, exactnum, mechanisms,
-                                  # signatures, naming_law, bake_report, library_compat in one
+                                  # signatures, picks, naming_law, bake_report, library_compat in one
                                   # exit code (~2 min).
                                   # Do not substitute a subset: a suite left
                                   # out of a session's habit is how test_ir
@@ -88,6 +89,10 @@ python3 -m aitna.test_naming_law  # "a name does not change the result", a seede
                                   # after a change to how a kernel reads arguments:
 python3 -m aitna.test_naming_law --full          # every site, ~4 min
 python3 -m aitna.test_naming_law --rust --full   # ~35 s, release AITNA_RUST_BIN
+
+python3 -m aitna.test_picks --update   # after a change to `picks.py` (a param that picks a
+                                  # named thing): it writes the cases that
+                                  # `cargo test -p aitna-core --test picks` reads
 
 python3 grammar_freeze/gen_std.py   # after a change to `aitna/std/`, the standard library:
                                   # the Rust crate holds a copy of each module

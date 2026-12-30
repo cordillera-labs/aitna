@@ -3965,7 +3965,9 @@ strap, a cable duct, a pipe shoe. The boxes then overlap and the rule does not f
 
 **Kind:** false negative · found with AF-100 (2026-12-28) · measured in the Rust review
 
-**STATUS — MEASURED (2026-12-29), not for 0.2.0.** The measurement is at the end.
+**STATUS — OPEN, measured, not planned (2026-12-30).** The suggestion `I-OVERLAP` is written in both kernels on the
+branch `fix/guest-overlap` and is not merged. It gives one row for each host, and it never asks about a guest
+and its host. The reason to leave it out is at the end, with what would open it again.
 
 ```
 sib = shape {
@@ -4014,8 +4016,23 @@ files and 13 IDE examples, without `scatter_dist*` and `coral_heat*`.
 - The cost: the overlap step in Rust goes from 6.0 s to 8.1 s over all files. In Blender it
   goes from 0.05 s to 6.8 s on `solar_concentrator`.
 
-**The option that stays open** is a suggestion, `I-OVERLAP`, for a pair of two guests. A correct
-model receives the finding, so the severity law asks for `I-`. It needs a ruling.
+**`I-OVERLAP` on the corpus (2026-12-30).** The rule asks only about two parts that the author attached to the SAME
+host, and the parts of one copy are one guest. It gives 11 rows on 9 assets:
+
+| assets | what the overlap is |
+|---|---|
+| `studded_plate`, `hull_detail_panel`, `raw_stamp_probe` | a fault |
+| `scatter_dist_probe` | a probe that puts its layouts on one plate on purpose |
+| `hexapod`, `octopod_strider`, `iris_hatch`, `solar_concentrator`, `portal_harbor_crane` | joins that the author made |
+
+So a correct model gets the row more often than a faulty one does. No tier fits a quiet finding: `check --styles` builds no
+mesh, and the four showcases that must review clean run the deepest tier of the review.
+
+**What opens it again:** a signal that separates a join from a fault, for example a source line that states the join.
+
+**Corrected on 2026-12-30:** the seeds of `studded_plate` and `hull_detail_panel`, so that no two pieces touch and none
+hangs over the edge. `raw_stamp_probe` stays: it tests the stamp spellings, all its stamps share one plate, and its wire golden
+is a contract.
 
 ---
 
@@ -5775,8 +5792,8 @@ order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
 **STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
-`superfrustum` is, and a `let mesh = …` stays legal. Both kernels build `field(s)` as the same
-solid. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+`superfrustum` is, and a `let mesh = …` stays legal. `field(s)` is retired (`E-NAME`): it added a tag, and
+each solid has what the tag said. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
 cheatsheet recommends it as an anchor.
 
 ---
@@ -6475,6 +6492,19 @@ and a very small `k` goes to it.
 
 ---
 
+## AF-245 — a cut moves a `scale:` pattern on the part that stays
+
+**Kind:** surprising, by the letter of the spec · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Op-sem §3.8 reads `scale: s` as `s` repeats across the bounding box of the
+final part. So a cut at one end changes the box, and the grain moves on the other end. `pitch:` reads
+metres and does not move. The law CUT of `generative_field_laws.py` shows the two cases.
+
+**Proposed fix.** Say in the cheatsheet: use `pitch:` for a grain that must survive a cut. A box taken
+before the booleans is the other way, and it moves goldens.
+
+---
+
 ## AF-248 — `weld(…, k: r)` is accepted, and no kernel reads the `k:`
 
 **Kind:** an argument with no effect, silent, both kernels · found with AF-244 (2026-12-29)
@@ -6569,3 +6599,275 @@ its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `
 
 **Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
 in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.
+
+---
+
+# The language docs: what the pages found (2026-12-30)
+
+`tools/docs/check.py` runs each program and each wrong line of `docs/language/` in both kernels. These are the
+differences between the cheatsheet and the kernels, and the compositions that do not build.
+
+## AF-380 — `map` over the pieces of a `fracture` passes both checkers and does not build
+
+**Kind:** the checkers accept what the kernel refuses · found with the page "An inlay that breaks" (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+m = shape {
+  let shards = cube((0.4, 0.3, 0.1)) |> fracture(dist: voronoi, count: 8, gap: 0.004, seed: 3)
+  part p = map(shards) of { s: Solid -> s |> move((s @ center).origin * 0.5) }
+}
+```
+
+`aitna export glb` stops: "expected a number, got a Solid (line 3)". The checkers type a `fracture` as a
+`Group`, and `map(group([a, b]))` builds. The kernel holds one `Fracture` node, and its cells exist only in the
+mesh. So `map` reads the value as its count, and the message names the wrong thing.
+
+**Why it matters.** This is the spelling of an exploded view: each piece moves away from the centre. An author has no
+other one, because no selector names a piece.
+
+**Proposed fix.** Give the cells to the evaluator (the box of the solid must then be known there), or refuse
+`map` over a `fracture` in both checkers, with a message that says why.
+
+## AF-381 — a `fracture` with no `gap:` cannot be cut
+
+**Kind:** the default of a head does not compose · Rust · found with the same page (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `gap:` is 0 by default. The pieces then touch:
+
+```aitna
+m = shape {
+  let shards: Solid = weld(cube((0.4, 0.3, 0.1)) |> fracture(dist: voronoi, count: 8, seed: 0))
+  part p = shards ∖ cyl(0.05, 1)
+}
+```
+
+Both checkers accept it, and the export loses the part: "boolean operand a self-intersects". This happens for 16 of the
+seeds 0 to 19, and for 3 of 40 on a thin board (0.4 × 0.26 × 0.036). With `gap: 0.0001` it does not happen for one of 80. The message
+has no line of the program and no repair.
+
+**Proposed fix.** Cut each cell by itself: the operand of the boolean is a list of closed solids that share faces.
+Until then, the message can say "give the `fracture` a `gap:`".
+
+## AF-382 — a solid `grid` or `checker` paints a face with one colour, or with speckles
+
+**Kind:** a common program gives a wrong picture, with no message · both kernels · found with the page "Patterns" (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+m = shape {
+  part box_a = cube(0.3)
+  part box_b = cube(0.3) |> move((0.4, 0, 0))
+  finish box_a with: texture(pattern: grid, pitch: 0.1, colours: [(0.8, 0.8, 0.75), (0.05, 0.12, 0.3)])
+  finish box_b with: texture(pattern: checker, pitch: 0.1, colours: [(0.8, 0.8, 0.75), (0.05, 0.12, 0.3)])
+}
+```
+
+`box_a` is blue on all six sides, in the GLB and in the Blender reference. `box_b` has speckles in the
+GLB: each texel takes a side of the cell edge by its rounding error. A cell edge of the solid pattern lies at an odd
+multiple of half a `pitch:`, so it lies in the face of a centred part whose size is an odd number of repeats. `dots` gives a face with
+no dot there. `cube(1)` with `pitch: 0.25` and each `scale:` that was tried are correct, so the examples do not show it.
+
+**Proposed fix.** Evaluate a solid leaf a little inside the face, along the inward normal, by a fixed small part of the
+`pitch:` (the reference and the GLB alike). That cures the speckles. For the `grid`, the line of the face itself
+must not count: the face is not a cut through the cells but their boundary.
+
+## AF-383 — `uv: chart` on a whole box does nothing, and nobody says so
+
+**Kind:** a silent no-op · both kernels · the cheatsheet does not say it · found with the page "Projection" (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `finish box with: tiles uv: chart` on a `cube` keeps the solid pattern. So does
+`finish (faces(box)) with: tiles uv: chart`, although the specification says "a `faces …` family textures per-face".
+`finish (planar(normal: (0, 0, 1)) on box) with: tiles uv: chart` works. On a whole `cyl`, the wall gets the chart and the two caps do not.
+
+The cheatsheet says "chart = the region's OWN surface UVs" and "falls back to box on tubes/boolean faces". An
+author reads that a box is not in that list.
+
+**Proposed fix.** Give each flat face of a whole part its own chart: that is what the author wants. If not, a
+warning, and one line in the cheatsheet: "`uv: chart` needs one face or one wall as its target".
+
+## AF-384 — a list of materials on a face of an array uses its first entry only
+
+**Kind:** a silent wrong result · both kernels · found with the page "Patterns" (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `finish tiles with: [a, b, c]` gives each copy its entry.
+`finish (planar(normal: (0, 0, 1)) on tiles) with: [a, b, c]` paints that face of EACH copy with `a`. Both checkers accept it.
+The cheatsheet says that a list "cycles per element over an array part", and that a face selector on an array paints
+"that face of EACH part of each copy". An author puts the two together.
+
+**Proposed fix.** Cycle. If not, `E-ARG` for a list whose target is not an array.
+
+## AF-385 — the Rust checker misses `E-TEX-METRIC` when the selector has no parentheses
+
+**Kind:** the two checkers differ · Rust · found with the page "Projection" (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+m = shape {
+  part ball = sphere(0.1)
+  finish (spherical on ball) with: texture(pattern: checker, pitch: 0.03) uv: chart
+}
+```
+
+Python: `E-TEX-METRIC`. Rust: no diagnostic. `chart_head` in `sem.rs` reads the selector as a `Call` only, and
+`spherical` without parentheses is a `Name`. `conical` has the same fault.
+
+**Proposed fix.** Accept `ExprKind::Name` there, and add the bare form to the cases of `gen_sem.py`.
+
+## AF-386 — `filter: nearest` looks smooth when Blender imports the GLB
+
+**Kind:** the file is legal and a common reader shows it wrong · found with the page "Images" (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The exporter writes `magFilter` 9728 (NEAREST) with `minFilter` 9987 (LINEAR_MIPMAP_LINEAR). The
+importer of Blender 5.2.2 then sets the image node to Linear, so pixel art is blurred. `tools/readme/studio.py` repairs it for our pictures.
+
+**Proposed fix.** Write `minFilter` 9984 or 9986 (a NEAREST filter in each level) for `filter: nearest`, and test the import.
+
+## AF-387 — five statements of the cheatsheet that the kernels contradict
+
+**Kind:** the reference is wrong · found with the pages of `materials/` (2026-12-30)
+
+**STATUS — FIXED 2026-12-30.** The cheatsheet says what the kernels do in each of the five places. Points 4 and 5
+name AF-383 and AF-384, which stay open.
+
+1. **The cup has no floor.** `revolve` gives a cup as `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)])`.
+   No point has the radius 0, so the result is a tube with a small lip and a hole of 10 cm in its bottom. The points
+   must start and end on the axis: `(0,0,0), (0.06,0,0), (0.06,0,0.09), (0.053,0,0.09), (0.053,0,0.012), (0,0,0.012)`.
+2. **`min` and `max`.** One line says that they "take two or more numbers and read them all". Five lines later: "take exactly
+   TWO values: a third one is dropped with no diagnostic (AF-100)". The first is true: `cube(max(1, 2, 5))` is 5 m.
+3. **A material animation is not in a GLB.** The section "Material channel" says that the renderer pulses the emission, and that a
+   button panel waves. `aitna export glb` writes the value at rest and says `W-ANIM-MATERIAL`. The cheatsheet names that code only for a texture leaf.
+4. **`uv: chart`** on a whole part: AF-383.
+5. **`finish … with: [list]`** on a selector: AF-384.
+
+## AF-388 — `I-DOUBLE-SIDED` on a closed lathed wall gives wrong advice
+
+**Kind:** a false suggestion · both checkers · found with the page "Glass" (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The cup of AF-387, also with its first point repeated at the end, gets "part 'cup' is a
+standalone one-sided flat — it is invisible from behind". The cheatsheet calls that form "a WATERTIGHT lathed shell
+(physically solid-walled)". An author who follows the advice makes a closed body double-sided.
+
+**Proposed fix.** No advice for a `revolve` by a full turn of a path that is closed, or whose two ends are on the axis.
+
+## AF-389 — `fracture` with `dist: voronoi` fails for some seeds, and a slider of the pieces finds them
+
+**Kind:** the kernel refuses a legal program · Rust · found with the page "An inlay that breaks" (2026-12-30)
+
+**STATUS — FIXED 2026-12-30.** One calculation of a cut point serves both faces, and a cell that the kernel still
+refuses is the hull of its corners (RESEARCH, "A `fracture` lost its part"). 0 of 7,500 settings fail in
+`rust/aitna-core/tests/fracture_sweep.rs`, and 0 of the settings of the page below. Before the repair, the program of
+the page, with its `pattern_no` from 0 to 50:
+
+| pieces | the part is lost |
+|---|---|
+| 9 | 1 of 51 |
+| 30 | 19 of 51 |
+
+The message is "boolean operand b is not a closed oriented surface (an edge has no opposite face)". The smallest repro is
+`cube((0.4, 0.3, 0.1)) |> fracture(dist: voronoi, count: 8, gap: 0.004, seed: 17)`.
+
+**Cause.** `csg::convex_cell` calculates each cut point two times, one time for each face at the edge, and the two
+faces run along the edge in opposite directions. The two results differ in the last bits of the `f64`. The code trusts `weld` to
+join them at the `f32` boundary. When the two values are on the two sides of a rounding limit, `weld` does not join them, and
+the cell has an open edge. More pieces give more cut points, so the chance goes up.
+
+**Proposed fix, tried on a copy.** Calculate the point in one direction, whichever face asks:
+
+```rust
+let ((p, dp), (q, dq)) = if p < q { ((p, dp), (q, dq)) } else { ((q, dq), (p, dp)) };
+let s = dp / (dp - dq);
+```
+
+With this line, 0 of 51 fail with 9 pieces and 0 of 51 with 30. No golden and no gate was run with it. The Python reference
+builds its cells with bmesh and does not have the fault.
+
+## AF-390 — two decals on one cylinder wall land in the wrong place, and a wide one is cut
+
+**Kind:** a silent wrong picture · both kernels · found with the page "Decals" (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+m = shape {
+  part tank = cyl(0.1, 0.26)
+  surface wall = cylindrical on tank
+  surface label = quad(0.12, 0.09) on wall @ (75%, 42%)
+  surface dot = disc(0.03) on wall @ (30%, 42%)
+  finish label with: material(base_colour: (0.75, 0.2, 0.01))
+  finish dot with: material(base_colour: (0, 0.3, 0))
+}
+```
+
+The label must be on the `+Y` side. It is near `-Y`, under the dot. Without the line of the dot, the label is
+correct. With two decals, all of them are drawn relative to the place of the last one. A decal that is wider than half of the way
+round, `quad(0.62, 0.03)` here, stops at half, although `quad` accepts it. The GLB and the Blender reference agree, so no
+parity gate sees it. Several decals on a FLAT face are correct.
+
+**Proposed fix.** Give each decal its own offset on the wall, modulo one turn. Until then, a warning for a second decal
+on a cylinder wall and for a decal that is wider than half of the way round.
+
+## AF-391 — one decal on a patterned face turns the whole face white
+
+**Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found by the eval r59: 3 of 6 rusted barrels (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+m = shape {
+  part drum = cyl(0.1, 0.26)
+  surface label = quad(0.08, 0.08) on (cylindrical on drum) @ (75%, 50%)
+  finish drum with: texture(pattern: noise, pitch: 0.05, colours: [(0.02, 0.1, 0.4), (0.24, 0.07, 0.02)])
+  finish label with: material(base_colour: (0.8, 0.5, 0.01))
+}
+```
+
+The wall is white round the label in the GLB, and the pattern is lost. A flat face does the same. So does a composed colour
+(`mix`). A plain host colour is correct. Three authors of the eval put a hazard label on a rusted drum, and each one lost the
+rust. A label on wood, rust or stone is the usual case for a decal.
+
+**Proposed fix.** The stack of the decals must start with the solid bake of the host on that face, not with its plain colour.
+Until then, a warning at the `finish` of the decal.
+
+## AF-392 — seven calls that no checker refuses, and that give nothing, garbage or a late error
+
+**Kind:** checks that are not made · both checkers · found with the lists of mistakes of `shapes/` and `place/` (2026-12-30)
+
+**STATUS — OPEN, untriaged.** Each line is `part p = …` in a shape. Both checkers accept it.
+
+| the call | what the Rust export does |
+|---|---|
+| `quad(0.1, 0.1) \|> extrude((0, 0, 0.1))` | stops: "expected a number, got a vector" |
+| `cube(0.1) \|> revolve(tau)` | loses the part: "revolve: profile has no boundary" |
+| `polyline([…]) \|> revolve(tau) \|> revolve(tau)` | writes a flat sheet, and says nothing |
+| `scatter(count: 9) of { sphere(0.01) }`, with no `on` | stops: "`scatter(count:9) of …` has no meaning in this position" |
+| `linear(count: 4) of { cyl(0.01, 0.05) }`, with no `offset:` | writes four copies in one place |
+| `connect(low, high)`, with no `with strut(…)` | writes bars of a size that nobody gave |
+| `polyline([…]) \|> revolve(360)`, `cube(0.1) \|> rotz(30)` | reads 360 and 30 as radians |
+
+The last row is the usual mistake of an author from OpenSCAD or CadQuery. `W-RANGE` reports an angle beyond one turn for a `param`, and
+not for a literal of a transform.
+
+**Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
+one turn, with "write `30°`".
+
+## AF-320 — a name can read the value of another scope (Rust)
+
+**Kind:** a panic, and a wrong shape with no message · Rust kernel · found 2026-12-30 by
+`test_naming_law --rust --full` on `millipede_declared`
+
+**STATUS — FIXED (2026-12-30),** RESEARCH "Move the scope with the expression". The defects are
+older than 0.2.0. The Python kernel was correct.
+
+1. **A layout with a name, moved below a binder.** `let row = linear(…) of { leg() }` and then
+   `mirror(axis: x) of { row |> move((d, 0, 0)) }`. The kernel went to the scope of `row`, and
+   read the `move` there too. In a shape body this was a panic. For a `row` at the top of the
+   file it could be a wrong place: `d` was the one of the file, and not the one of the shape.
+2. **A file-level `let`, when the shape binds a name that it reads.** With `let d = 5` and
+   `let v = (0, 0, d)` in the file and `let d = 0.3` in the shape, `move(v)` moved by 0.3.
+3. **The items of a file-level list of colours** read the shape in the same way.
+4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
+   and a curve of an imported file did too.

@@ -21,6 +21,7 @@ from .. import ast as A
 from .. import param_domain as _param_domain
 from .. import refgraph
 from .. import modules as _modules
+from .. import picks as _picks
 from .. import texdecode as _texdecode
 from .. import easing as _easing
 from .. import instancing as _instancing
@@ -468,8 +469,7 @@ class Env:
         evaluator simply leaves the alias unbound (member access then errors,
         and eval_shape skips the affected part)."""
         try:
-            path = _modules.resolve_path(st.path, self.base_dir)
-            mod = _modules.load(path, self._loadcache)
+            mod = _modules.load_import(st, self.base_dir, self._loadcache)
         except _modules.ImportFailure:
             return
         self.modules[_modules.alias_of(st)] = Env(
@@ -1401,13 +1401,6 @@ class Env:
         return self.eval(n.pos[0])
 
     def _xf_double_sided(self, subj, call):
-        return subj
-
-    def _call_field(self, n: A.Call):
-        # the same solid: the kernels give each solid its distance (`soft.py`)
-        return self.eval(n.pos[0])
-
-    def _xf_field(self, subj, call):
         return subj
 
     # =================== appearance (§ materials) ===================
@@ -3551,7 +3544,8 @@ class Env:
         return G.Fill(v)
 
     def _call_skin(self, n: A.Call):
-        raise EvalError(f"E-NAME: {_vocab.SKIN_RETIRED}")
+        raise EvalError(f"E-NAME: {_vocab.RETIRED[n.head]}")
+    _call_field = _xf_field = _call_skin
 
     def _lone_list(self, n: A.Call):
         """The values of a call that takes ONE list or its values one by one."""
@@ -4046,7 +4040,7 @@ class Env:
         dofs = [s.dof_name for s in sub.body
                 if isinstance(s, A.JointStmt) and s.dof_name and s.dof_domain is not None]
         words = [*site.clause_expr, *site.blocks] if isinstance(site, A.Call) else ()
-        msg = _vocab.fn_args_error(sub.name, [s.name for s in sparams], len(pos), named, "shape",
+        msg = _vocab.fn_args_error(_picks.plain(sub.name), [s.name for s in sparams], len(pos), named, "shape",
                                    words, dofs)
         if msg is not None:
             raise EvalError(f"E-ARG: {msg}")
@@ -4080,7 +4074,7 @@ class Env:
                     **_arg_value(params[pst.name])})
         if _irec.active() is not None:
             # the sub-shape call this copy instances — AF-14's third question
-            _irec.note_call(sub.name, None, self._span(site), self.source_path,
+            _irec.note_call(_picks.plain(sub.name), None, self._span(site), self.source_path,
                             arg_recs)
         parts = eval_shape(sub, params, program=prog, base_dir=bdir,
                            strict=getattr(self, "_strict", False))
@@ -8283,7 +8277,9 @@ def shape_params(sd: A.ShapeDef, program=None, base_dir=None) -> Dict[str, dict]
     out = {}
     env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
     for st in sd.body:
-        if isinstance(st, A.ParamStmt):
+        if _picks.kind_of(st):
+            out[st.name] = _picks.meta(st)
+        elif isinstance(st, A.ParamStmt):
             dom = _domain_range(env, st.domain)
             if dom is None and isinstance(st.domain, A.ChoiceSet):
                 dom = [env.eval(x) for x in st.domain.items]

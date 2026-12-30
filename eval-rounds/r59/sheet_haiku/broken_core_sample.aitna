@@ -1,0 +1,19 @@
+# Broken core sample: layered dark stone, a brass bar cast through it,
+# shattered into about ten pieces with open cracks. Sizes in metres.
+
+let stone: Material = material(
+  base_colour: texture(pattern:wave, pitch:0.02, frame:frame(normal:(0,0,1)),
+                       colours:[(0.05,0.045,0.04), (0.11,0.1,0.09)]),
+  roughness: 0.8)
+
+let brass: Material = material(
+  base_colour: (0.55, 0.33, 0.08),
+  metallic: 1.0,
+  roughness: 0.3)
+
+broken_core_sample = shape {
+  let block: Solid = cube((0.8, 0.3, 0.3))
+  let bar: Solid = cyl(0.05, 0.86) |> roty(pi/2)
+  part shards = (block ∪ bar) |> fracture(dist:voronoi, count:10, gap:0.01, seed:3)
+  finish shards with:stone
+}

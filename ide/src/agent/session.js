@@ -235,8 +235,9 @@ export function createSession({ start, deps, controller = new AbortController() 
         return failed(`the model does not build with these values, so they are not set: ${after.check.diagnostics.at(-1)?.msg}`);
       }
       return { ok: true, params: Object.entries(variantParamsOf(after.asset)).map(([name, meta]) => {
-        const { value, defaultValue } = describeVariant(name, meta, params);
-        return { name, value, ...(was[name] === value ? {} : { was: was[name] }), default: defaultValue, locked: locked.has(name) };
+        const { value, defaultValue, pick } = describeVariant(name, meta, params);
+        return { name, value, ...(was[name] === value ? {} : { was: was[name] }), default: defaultValue,
+          ...(pick ? { options: meta.options } : {}), locked: locked.has(name) };
       }) };
     },
     async sampleSheet(input) {

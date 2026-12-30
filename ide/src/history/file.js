@@ -49,8 +49,9 @@ export function readHistory(text) {
     if (!isObject(v.files) || !isObject(v.params)) return "has no files or no parameters";
     for (const key of [v.source, ...Object.values(v.files)])
       if (typeof key !== "string" || !texts.has(key)) return "names a text that is not in the file";
-    if (Object.values(v.params).some((x) => typeof x !== "number" || !Number.isFinite(x)))
-      return "has a parameter that is not a number";
+    // a slider holds a number, and a pick the text of its option: `knob`, `railgun(len: 2)`
+    if (Object.values(v.params).some((x) => typeof x === "string" ? !x.trim() : !Number.isFinite(x)))
+      return "has a parameter that is not a number or an option";
     return "";
   };
   const seen = new Set();

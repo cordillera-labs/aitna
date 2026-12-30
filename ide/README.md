@@ -235,6 +235,26 @@ continuous parameter is named and not counted. With a `where` in the file or in 
 says "Up to", and a parameter that only a joint reads is a pose, so it is left out. The number counts
 settings: two of them can look the same.
 
+### A parameter that picks a named thing
+
+`param handle: Solid in <knob, lever> = knob` is a row of tiles, one for each option. A
+`Material` or a `Vec3` shows a coloured square, a `Solid` or a `Shape` a small picture. The
+row is a radio group: one tab stop, the arrow keys, Home and End. Its value is the NAME of
+the option everywhere: in the build, in a share link, in LOCK IN and in the agent's tools.
+`src/picks/` holds the code.
+
+- **The pictures** are made when the editor is idle, in workers of their own, and a new
+  build stops them. `pick_preview_source` gives the program that shows one option. The
+  cache key is that program and its imports, so another edit makes no picture again. Each
+  picture has its own framing: it shows the form and not the size. A material with a
+  pattern shows a close view of a ball.
+- **An option that does not build** keeps its name. Its tile shows `!`, and its title the reason.
+- **A saved value that is no option** (an old share link holds a number, or the source has
+  a new name for the option) goes alone, and the other values stay. A banner names the
+  parameter, the old value and the names to choose from.
+- **The review** builds the model again for each other option (`review_options`), after the
+  review of the model on screen. Its rows then join the review pills.
+
 The dice buttons use fresh randomness. The seeded sampler is the variation sheet,
 below. A saved-variant gallery and constraint-aware exploration
 (`agent-plans/2026-08-18-parameter-space-sampling.md`) are not built.
@@ -246,6 +266,10 @@ design. All the cells share one camera, fitted to all the models together, so a 
 difference stays visible. The camera looks from the side that the live viewport
 shows. Each cell shows its model in the rest pose.
 
+- **Options** is the first mode of a design whose parameters pick named things. Cell 1 is
+  the current model. Each other option of each pick then has one cell, one pick at a time,
+  with the other parameters as they are, to 48 cells. No mode builds the product of all the
+  picks: the other modes sample the numbers and hold the picks.
 - **Random** gives each unlocked parameter a random value from its domain.
   **Extremes** moves one parameter at a time to each end of its domain. With more
   parameters than cells, the sheet states how many it shows, and a new seed picks

@@ -1172,10 +1172,10 @@ def soundness(n: int = 400):
 # The hand-written list before this one said 76 of 76 while 45 words had no program.
 COVERAGE_EXCLUDED = {
     **{word: "no kernel builds it (E-UNBUILT)" for word in ("superfrustum", "mesh")},
-    "skin": "retired, and both checkers refuse it",
+    **{word: "retired, and both checkers refuse it" for word in ("skin", "field")},
     # No generator writes these yet. `gen_signatures.py` makes a legal call of each one.
     **{word: "only the signature cases have it" for word in (
-        "bezier", "boundary", "bounds", "field", "frame", "fuse", "path", "point",
+        "bezier", "boundary", "bounds", "frame", "fuse", "path", "point",
         "reverse", "steps", "stops", "then", "cuts:", "made:", "up:", "alpha:", "colours:",
         "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:", "frame:",
         "stretch:", "phase:",
@@ -1208,7 +1208,10 @@ _COVERAGE_FORMS = {
     "selective bevel": r"bevel\(\(?(edges|\(*∂)", "selective round": r"round\(\(?(edges|\(*∂)",
     "faces from": "faces from", "of [cycle]": r"of \[", "binder: index": "index ->",
     "binder: Frame": "Frame ->", "pattern": r"pattern\(", "texture": r"texture\(",
-    "material": r"material\(", "count in <…>": "count in <", "where": r"\n  where ",
+    "material": r"material\(", "count in <…>": "count in <",
+    "Solid in <…>": "Solid in <", "Material in <…>": "Material in <",
+    "Vec3 in <…>": "Vec3 in <", "Shape in <…>": "Shape in <",
+    "a pick by name": r"\(grip: bar", "where": r"\n  where ",
     "import": r"^import ", "port of an instance": r"by: ?foot", "attach": r"\n  attach ",
     "finish": r"\n  finish ", "anchor": r"\n  anchor ", "joint": r"\n  joint ",
     "animate": r"\n  animate ", "emboss": r"\n  emboss ", "engrave": r"\n  engrave ",

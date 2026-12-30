@@ -2466,6 +2466,20 @@ g = shape {
   part e = polygon([(0, 0), (1, 0), (0, 1)]) |> round(0.1) |> extrude(0.1)
 }
 """
+NEG["E-NAME field(s) is retired"] = ("E-NAME", """
+thing = shape {
+  part p = field(sphere(1))
+}
+""")
+
+POS["a rounded weld takes each solid"] = """
+thing = shape {
+  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
+  part p = weld(plates, fillet: 0.1)
+  part q = weld([sphere(1) |> scale((1, 1, 2)), cube(1)], fillet: 0.05)
+}
+"""
+
 NEG["E-SORT shape op over a heterogeneous group"] = ("E-SORT", """
 thing = shape {
   let mixed = group([cube(1), sphere(1)])
@@ -7606,7 +7620,9 @@ h = shape {
                            ("Distance", ["E-SORT"]),   # …and the capital spelling is the SAME kind
                            ("ratio",    []),           # a ratio is what the slot wants
                            ("Ratio",    []),
-                           ("Solid",    ["E-SORT"])]:  # still not a kind_name
+                           ("Texture",  ["E-SORT"]),   # a sort that no param can pick
+                           # a sort that a param CAN pick: a pick needs a choice set
+                           ("Solid",    ["E-DELIM"])]:
             got = _pk_codes(kind)
             if got == want:
                 npass += 1

@@ -1059,6 +1059,10 @@ fn shape_params(body: &[Stmt], program: &[Stmt], imports: &Imports) -> Result<Va
             default,
         } = &st.kind
         {
+            if let Some(meta) = crate::picks::meta(st) {
+                out.insert(name.clone(), meta);
+                continue;
+            }
             let dom = domain_value(domain, &mut env)?;
             let def = match default {
                 Some(e) => val_to_json(env.eval(e)?),
@@ -1320,7 +1324,10 @@ pub fn compile_static_in_with_resolver<'a>(
     resolver: &'a crate::modules::Resolver,
 ) -> Result<AssetIR, String> {
     let params: Params = param_values.iter().map(|(k, v)| (k.clone(), Num::from(*v))).collect();
-    compile_static_with_params(shape, body, src, source, &params, program, base_dir, resolver)
+    // A caller with no value for a pick builds the default of each pick.
+    let p = crate::picks::prepare(program.to_vec(), base_dir, resolver, Some(shape), &Map::new())?;
+    let own = sibling_shape(&p.program, shape).unwrap_or(body);
+    compile_static_with_params(shape, own, src, source, &params, &p.program, base_dir, &p.resolver)
 }
 
 /// The value-layer parameter binding of a compile: each value an exact
@@ -1335,11 +1342,11 @@ pub type Params = BTreeMap<String, Num>;
 /// and a JSON number is INEXACT (ruling Q9). An
 /// empty string is the empty binding.
 pub fn params_from_json(text: &str) -> Result<Params, String> {
-    if text.trim().is_empty() {
-        return Ok(Params::new());
-    }
-    let map: BTreeMap<String, serde_json::Value> =
-        serde_json::from_str(text).map_err(|e| e.to_string())?;
+    params_from_map(&crate::picks::values_from_json(text)?)
+}
+
+/// [`params_from_json`] of a map that is read already.
+pub fn params_from_map(map: &Map<String, Value>) -> Result<Params, String> {
     map.iter()
         .map(|(k, v)| Ok((k.clone(), crate::exactnum::param_value(v).map_err(|e| format!("{k}: {e}"))?)))
         .collect()
@@ -1540,6 +1547,8 @@ fn compile_body<'a>(
     ask: Option<&LaneAsk<'_>>,
 ) -> Result<AssetIR, String> {
     let _t = crate::timings::span(crate::timings::Stage::Evaluate);
+    // the name that a skip row and the IR show: a variant of a shape has the name of the shape
+    let shape: &str = &crate::picks::plain(shape);
     // The shape of an instance is one more definition around the evaluation.
     let _in = (crate::eval::MidScope::depth() > 0).then(crate::eval::nested).transpose()?;
     // The `mid` scope: `material(…)` spans in THIS body are line/col in `src`. The
@@ -7554,11 +7563,17 @@ fn harvest_copy(
     let dofs: Vec<&str> =
         given.iter().copied().filter(|k| dofs.contains(*k) && !params.contains(k)).collect();
     let call = crate::signatures::UserCall {
-        kind: "shape", name: sub_name, params: &params, by_name: &dofs, npos: pos.len(),
+        kind: "shape", name: &crate::picks::plain(sub_name), params: &params, by_name: &dofs, npos: pos.len(),
         named: &given, words: &[],
     };
     if let Some(msg) = crate::signatures::fn_args_error(&call) {
         return Err(format!("E-ARG: {msg}"));
+    }
+    if let Some(st) = sub_body.iter().find(|s| crate::picks::kind_of(s).is_some()) {
+        let name = sem::param_names(std::slice::from_ref(st)).pop().unwrap_or_default();
+        return Err(format!(
+            "the pick '{name}' of `{sub_name}` has no option here: the caller must read the program with `picks::open`"
+        ));
     }
     let mut bind: Params = BTreeMap::new();
     let mut parent_refs: HashMap<String, BTreeSet<String>> = HashMap::new();
@@ -7637,14 +7652,15 @@ fn harvest_copy(
             });
         }
     }
+    let sub_plain = crate::picks::plain(sub_name);
     if recording {
         crate::instance_records::note_call(
-            sub_name,
+            &sub_plain,
             Some(crate::instance_records::record_ref(
                 &crate::instance_records::AuthoringFile { src: parent_src.into(), path: None },
                 inst.call_span,
                 "call",
-                Some(sub_name),
+                Some(&sub_plain),
             )),
             arg_recs,
         );
@@ -9475,6 +9491,9 @@ pub(crate) fn record_provider(
 ///   per-level `_apply_mat`.
 /// * this level's index binder stays bound while the inner level lays its stamps and
 ///   evaluates its args (the reference's scope nesting).
+/// * `parent_env` stands in the scope that READS the layout. The pipes in `comb.pose` have
+///   their scopes in it, and only the layout itself runs in `comb.at`. A `let` can hold the
+///   layout in the shape body or at the top of the file, far from the pipe.
 #[allow(clippy::too_many_arguments)]
 fn harvest_comb_level(
     st_name: &str,
@@ -9503,20 +9522,22 @@ fn harvest_comb_level(
     // `chain` is a fold (`_call_chain`): the base of copy `i` is at the top of copy
     // `i − 1`, so its stamps come one at a time, from the measured extent of each body.
     let is_chain = head == "chain";
-    let (mut stamps, count, gap) = if is_chain {
-        crate::eval::check_signature(comb.head, 0)?;
-        let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round_ties_even() as i64;
-        vocab::check_copies("chain", &[count])?;
-        let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
-        (Vec::new(), count.max(0) as usize, gap)
-    } else {
-        let stamps = combinator_stamps_ctx(comb.head, parent_env, skips, &mut seat_ctx)?;
+    let (mut stamps, count, gap) = parent_env.in_scope(comb.at, |env| {
+        if is_chain {
+            crate::eval::check_signature(comb.head, 0)?;
+            let count = call_arg(comb.head, 0, "count", 0.0, env)?.round_ties_even() as i64;
+            vocab::check_copies("chain", &[count])?;
+            let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, env)?;
+            return Ok::<_, String>((Vec::new(), count.max(0) as usize, gap));
+        }
+        let stamps = combinator_stamps_ctx(comb.head, env, skips, &mut seat_ctx)?;
         let count = stamps.len();
-        (stamps, count, 0.0)
-    };
+        Ok((stamps, count, 0.0))
+    })?;
     let mut acc_z = 0.0f64; // the top of the chain so far, a naive sum as in the reference
     let mut prev_leaf: Option<String> = None; // the leaf joint of the previous link
-    // The pipes on the layout come after its stamps and before the outer level.
+    // The pipes on the layout come after its stamps and before the outer level. Each one is
+    // written in a scope of the reader, and `let row = linear(…)` can be written above it.
     let mut posed: Vec<Mat4> = Vec::new();
     if !comb.pose.is_empty() {
         let mut subject = Vec::new();
@@ -9536,73 +9557,72 @@ fn harvest_comb_level(
         seen = out.len();
         vocab::check_nested_copies(head, total)
     };
-    for idx in 0..count {
-        count_new(out)?;
-        let first = out.len();
-        if is_chain {
-            comb.scope.open(idx as i64, home, imports, parent_env)?;
-            let body = comb.body_at(idx);
-            let bb = if let Some(inner) = combinator_of(body, &comb.scope, here, home, imports) {
-                let parts = parent_env.in_scope(inner.at, |env| {
-                    measured_parts(&inner, st_name, home, imports, env, parent_body)
-                })?;
-                parts_aabb(&parts, &[])?
-            } else {
-                let inst = instance_of(body, &comb.scope, here, home, imports)
-                    .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
-                measure_copy_aabb(&inst, parent_env)?
-            };
-            StampScope::close(parent_env);
-            let (zmin, zmax) = bb.map(|(lo, hi)| (lo[2], hi[2])).unwrap_or((0.0, 0.0));
-            stamps.push(Mat4::translate([0.0, 0.0, acc_z - zmin]));
-            acc_z += (zmax - zmin) + gap;
-        }
-        let stamp = &stamps[idx];
-        let level_prefix = format!("{prefix}{idx}__");
-        // A BINDER-FREE `mirror` evaluates its body ONCE and gives both sides the one
-        // material (`_call_mirror`), a nested layout included; every other stamper, and
-        // a `mirror` WITH a binder, evaluates per copy (`_stamp_frames`).
-        let is_mirror = call_head_name(comb.head) == Some("mirror");
-        let level_mid = if is_mirror && comb.index_name.is_none() {
-            mid_prefix.to_string()
-        } else {
-            format!("{mid_prefix}{idx}__")
-        };
-        let mut mats = vec![stamp.clone()];
-        mats.extend_from_slice(enclosing);
-        // The instance record for this copy. Two `mirror` rules ride here:
-        //  * a BINDER-FREE `mirror` (and the `of [a, b]` list form) records
-        //    NOTHING. `_call_mirror` (`evaluator.py`) opens a copy scope only in
-        //    its binder arm, because a body evaluated once for both sides has no
-        //    per-copy context to explain.
-        //  * a `mirror` REFLECTS rather than laying frames down, so its record
-        //    carries no generated frame — as `chain`'s does not.
-        let records = !(is_mirror && comb.index_name.is_none());
-        let _rec_copy = records.then(|| {
-            let mut prov = record_provider(
-                comb.head,
-                // a chain binds its first binder only
-                if is_chain { comb.params.get(..1).unwrap_or(&[]) } else { comb.params },
-                idx as i64,
-                &crate::instance_records::AuthoringFile {
-                    src: home.src.into(),
-                    path: None,
-                },
-                count,
-                false,
-            );
-            prov.frame = (!is_mirror && !is_chain).then(|| crate::instance_records::frame_axes(stamp));
-            crate::instance_records::copy_scope(idx as i64, prov)
-        });
-        comb.scope.open(idx as i64, home, imports, parent_env)?;
-        if let Some(inner) = combinator_of(comb.body_at(idx), &comb.scope, here, home, imports) {
-            if let Some(port) = by_port {
-                // A nested combinator body namespaces its ports per inner copy
-                // (`0__foot`), so the outer `by:` names nothing. The reference
-                // raises exactly this, from `_stamp_port_frame`.
-                return Err(stamp_port_missing::<()>(port, idx, &BTreeMap::new()));
+    parent_env.in_scope(comb.at, |parent_env| {
+        for idx in 0..count {
+            count_new(out)?;
+            let first = out.len();
+            if is_chain {
+                comb.scope.open(idx as i64, home, imports, parent_env)?;
+                let body = comb.body_at(idx);
+                let bb = if let Some(inner) = combinator_of(body, &comb.scope, here, home, imports) {
+                    let parts =
+                        measured_parts(&inner, st_name, home, imports, parent_env, parent_body)?;
+                    parts_aabb(&parts, &[])?
+                } else {
+                    let inst = instance_of(body, &comb.scope, here, home, imports)
+                        .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
+                    measure_copy_aabb(&inst, parent_env)?
+                };
+                StampScope::close(parent_env);
+                let (zmin, zmax) = bb.map(|(lo, hi)| (lo[2], hi[2])).unwrap_or((0.0, 0.0));
+                stamps.push(Mat4::translate([0.0, 0.0, acc_z - zmin]));
+                acc_z += (zmax - zmin) + gap;
             }
-            parent_env.in_scope(inner.at, |env| {
+            let stamp = &stamps[idx];
+            let level_prefix = format!("{prefix}{idx}__");
+            // A BINDER-FREE `mirror` evaluates its body ONCE and gives both sides the one
+            // material (`_call_mirror`), a nested layout included; every other stamper, and
+            // a `mirror` WITH a binder, evaluates per copy (`_stamp_frames`).
+            let is_mirror = call_head_name(comb.head) == Some("mirror");
+            let level_mid = if is_mirror && comb.index_name.is_none() {
+                mid_prefix.to_string()
+            } else {
+                format!("{mid_prefix}{idx}__")
+            };
+            let mut mats = vec![stamp.clone()];
+            mats.extend_from_slice(enclosing);
+            // The instance record for this copy. Two `mirror` rules ride here:
+            //  * a BINDER-FREE `mirror` (and the `of [a, b]` list form) records
+            //    NOTHING. `_call_mirror` (`evaluator.py`) opens a copy scope only in
+            //    its binder arm, because a body evaluated once for both sides has no
+            //    per-copy context to explain.
+            //  * a `mirror` REFLECTS rather than laying frames down, so its record
+            //    carries no generated frame — as `chain`'s does not.
+            let records = !(is_mirror && comb.index_name.is_none());
+            let _rec_copy = records.then(|| {
+                let mut prov = record_provider(
+                    comb.head,
+                    // a chain binds its first binder only
+                    if is_chain { comb.params.get(..1).unwrap_or(&[]) } else { comb.params },
+                    idx as i64,
+                    &crate::instance_records::AuthoringFile {
+                        src: home.src.into(),
+                        path: None,
+                    },
+                    count,
+                    false,
+                );
+                prov.frame = (!is_mirror && !is_chain).then(|| crate::instance_records::frame_axes(stamp));
+                crate::instance_records::copy_scope(idx as i64, prov)
+            });
+            comb.scope.open(idx as i64, home, imports, parent_env)?;
+            if let Some(inner) = combinator_of(comb.body_at(idx), &comb.scope, here, home, imports) {
+                if let Some(port) = by_port {
+                    // A nested combinator body namespaces its ports per inner copy
+                    // (`0__foot`), so the outer `by:` names nothing. The reference
+                    // raises exactly this, from `_stamp_port_frame`.
+                    return Err(stamp_port_missing::<()>(port, idx, &BTreeMap::new()));
+                }
                 harvest_comb_level(
                     st_name,
                     &level_prefix,
@@ -9611,65 +9631,65 @@ fn harvest_comb_level(
                     &mats,
                     home,
                     imports,
-                    env,
+                    parent_env,
                     parent_body,
                     out,
                     skips,
                     ask,
-                )
-            })?;
+                )?;
+                StampScope::close(parent_env);
+                // This level's own pose. Set AFTER the inner level, so an inner copy's
+                // seat-adjusted pose still wins for ITS path (first write wins).
+                crate::instance_records::set_placement(
+                    crate::instance_records::frame_axes(stamp),
+                );
+                if is_chain {
+                    ride_previous(&mut out[first..], &mut prev_leaf);
+                }
+                continue;
+            }
+            let inst = instance_of(comb.body_at(idx), &comb.scope, here, home, imports)
+                .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
+            let seat = by_port.map(|port| StampSeat {
+                port,
+                idx,
+                contact: seat_ctx.as_ref().and_then(|c| c.contacts.get(idx).copied()),
+                host: seat_ctx.as_ref().and_then(|c| c.seat.clone()),
+            });
+            let mut copy = harvest_copy(
+                st_name,
+                &level_prefix,
+                &inst,
+                &comb.scope,
+                home.src,
+                &mats,
+                parent_env,
+                parent_body,
+                None,
+                seat.as_ref(),
+                // A copy of a PART has the materials of that part.
+                &match inst.reuses {
+                    Some(p) => format!("{p}::"),
+                    None => level_mid,
+                },
+                ask,
+            )?;
             StampScope::close(parent_env);
-            // This level's own pose. Set AFTER the inner level, so an inner copy's
-            // seat-adjusted pose still wins for ITS path (first write wins).
-            crate::instance_records::set_placement(
-                crate::instance_records::frame_axes(stamp),
+            // A pose of the layout rebases the stamp, `Mi → A·Mi·A⁻¹` (`_apply_mat`).
+            copy.stamp = Some(
+                pose.iter().fold(stamp.clone(), |mi, a| a.matmul(&mi).matmul(&a.inverse())),
             );
+            // `harvest_copy` already wrote the pose it applied (the `by:` seat when
+            // the site carries one); this is the plain-stamp fallback and is a no-op
+            // after it.
+            crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
+            out.push(copy);
             if is_chain {
                 ride_previous(&mut out[first..], &mut prev_leaf);
             }
-            continue;
         }
-        let inst = instance_of(comb.body_at(idx), &comb.scope, here, home, imports)
-            .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
-        let seat = by_port.map(|port| StampSeat {
-            port,
-            idx,
-            contact: seat_ctx.as_ref().and_then(|c| c.contacts.get(idx).copied()),
-            host: seat_ctx.as_ref().and_then(|c| c.seat.clone()),
-        });
-        let mut copy = harvest_copy(
-            st_name,
-            &level_prefix,
-            &inst,
-            &comb.scope,
-            home.src,
-            &mats,
-            parent_env,
-            parent_body,
-            None,
-            seat.as_ref(),
-            // A copy of a PART has the materials of that part.
-            &match inst.reuses {
-                Some(p) => format!("{p}::"),
-                None => level_mid,
-            },
-            ask,
-        )?;
-        StampScope::close(parent_env);
-        // A pose of the layout rebases the stamp, `Mi → A·Mi·A⁻¹` (`_apply_mat`).
-        copy.stamp = Some(
-            pose.iter().fold(stamp.clone(), |mi, a| a.matmul(&mi).matmul(&a.inverse())),
-        );
-        // `harvest_copy` already wrote the pose it applied (the `by:` seat when
-        // the site carries one); this is the plain-stamp fallback and is a no-op
-        // after it.
-        crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
-        out.push(copy);
-        if is_chain {
-            ride_previous(&mut out[first..], &mut prev_leaf);
-        }
-    }
-    count_new(out)
+        count_new(out)
+    })
 }
 
 /// The root joints of this link ride the leaf joint of the previous link
@@ -9741,22 +9761,20 @@ fn harvest_combinator(
 ) -> Result<Harvest, String> {
     let mut skips = Vec::new();
     let mut copies = Vec::new();
-    parent_env.in_scope(comb.at, |env| {
-        harvest_comb_level(
-            st_name,
-            &format!("{st_name}::"),
-            &format!("{}::", comb.reuses.unwrap_or(st_name)),
-            comb,
-            &[],
-            home,
-            imports,
-            env,
-            parent_body,
-            &mut copies,
-            &mut skips,
-            ask,
-        )
-    })?;
+    harvest_comb_level(
+        st_name,
+        &format!("{st_name}::"),
+        &format!("{}::", comb.reuses.unwrap_or(st_name)),
+        comb,
+        &[],
+        home,
+        imports,
+        parent_env,
+        parent_body,
+        &mut copies,
+        &mut skips,
+        ask,
+    )?;
     let mut parts = Vec::new();
     let mut joints = Vec::new();
     let mut finishes = Vec::new();

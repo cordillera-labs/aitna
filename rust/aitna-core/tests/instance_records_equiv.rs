@@ -115,6 +115,9 @@ fn instance_records_match_the_reference() {
             ref_fail += shapes.len();
             continue;
         };
+        let none = serde_json::Map::new();
+        let p = aitna_core::picks::prepare(prog, abs.parent(), &resolver, None, &none).expect("no values");
+        let (prog, resolver) = (p.program, p.resolver);
         for (shape, want) in shapes {
             if want.get("error").is_some() || shape == "__parse__" {
                 ref_fail += 1;

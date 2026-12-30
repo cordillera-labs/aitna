@@ -406,12 +406,13 @@ def corpus():
 
 def run_file(path, st, tau):
     from aitna import ast as A, ir
+    from aitna import picks  # noqa: E402
     from aitna.parser_postfreeze import parse
     rel = os.path.relpath(path, ROOT)
     with open(path) as fh:
         src = fh.read()
     bdir = os.path.dirname(os.path.abspath(path))
-    nodes = parse(src)
+    nodes = picks.program(parse(src), bdir)
     for nd in nodes:
         if not isinstance(nd, A.ShapeDef):
             continue
