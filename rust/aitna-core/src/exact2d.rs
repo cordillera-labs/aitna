@@ -251,7 +251,8 @@ fn divmod_mag(a: &[u32], b: &[u32]) -> (Vec<u32>, Vec<u32>) {
 
 /// Binary (Stein) GCD — shifts and subtractions only. Euclid would call
 /// `divmod_mag` at every step, and the gcd runs on EVERY reduced rational, so
-/// the division is the one cost worth designing out.
+/// the division is the one cost worth designing out. The steps work in place, and in one
+/// `u128` as soon as both numbers fit.
 fn gcd_mag(mut a: Vec<u32>, mut b: Vec<u32>) -> Vec<u32> {
     if a.is_empty() {
         return b;
@@ -259,27 +260,65 @@ fn gcd_mag(mut a: Vec<u32>, mut b: Vec<u32>) -> Vec<u32> {
     if b.is_empty() {
         return a;
     }
-    let tz = |v: &[u32]| -> usize {
-        for (i, &w) in v.iter().enumerate() {
-            if w != 0 {
-                return i * 32 + w.trailing_zeros() as usize;
-            }
+    let (ta, tb) = (trailing_zeros_mag(&a), trailing_zeros_mag(&b));
+    shr_in_place(&mut a, ta);
+    shr_in_place(&mut b, tb);
+    // both are odd from here on
+    while a.len() > 4 || b.len() > 4 {
+        match cmp_mag(&a, &b) {
+            Ordering::Equal => return shl_mag(&a, ta.min(tb)),
+            Ordering::Greater => std::mem::swap(&mut a, &mut b),
+            Ordering::Less => {}
         }
-        0
-    };
-    let shift = tz(&a).min(tz(&b));
-    a = shr_mag(&a, tz(&a));
-    loop {
-        b = shr_mag(&b, tz(&b));
-        if cmp_mag(&a, &b) == Ordering::Greater {
-            std::mem::swap(&mut a, &mut b);
+        sub_in_place(&mut b, &a);
+        let t = trailing_zeros_mag(&b);
+        shr_in_place(&mut b, t);
+    }
+    let word = |v: &[u32]| v.iter().rev().fold(0u128, |w, &x| (w << 32) | u128::from(x));
+    let (mut x, mut y) = (word(&a), word(&b));
+    while x != y {
+        if x > y {
+            std::mem::swap(&mut x, &mut y);
         }
-        b = sub_mag(&b, &a);
-        if b.is_empty() {
-            break;
+        y -= x;
+        y >>= y.trailing_zeros();
+    }
+    shl_mag(&trim((0..4).map(|k| (x >> (32 * k)) as u32).collect()), ta.min(tb))
+}
+
+fn trailing_zeros_mag(v: &[u32]) -> usize {
+    match v.iter().position(|&w| w != 0) {
+        Some(i) => i * 32 + v[i].trailing_zeros() as usize,
+        None => 0,
+    }
+}
+
+/// `v >>= bits`, for a `v` with more bits than that.
+fn shr_in_place(v: &mut Vec<u32>, bits: usize) {
+    v.drain(..bits / 32);
+    let off = bits % 32;
+    if off != 0 {
+        for i in 0..v.len() {
+            let above = v.get(i + 1).map_or(0, |w| w << (32 - off));
+            v[i] = v[i] >> off | above;
         }
     }
-    shl_mag(&a, shift)
+    while v.last() == Some(&0) {
+        v.pop();
+    }
+}
+
+/// `a -= b`, where `a > b`.
+fn sub_in_place(a: &mut Vec<u32>, b: &[u32]) {
+    let mut borrow = false;
+    for i in 0..a.len() {
+        let (d, x) = a[i].overflowing_sub(*b.get(i).unwrap_or(&0));
+        let (d, y) = d.overflowing_sub(u32::from(borrow));
+        (a[i], borrow) = (d, x || y);
+    }
+    while a.last() == Some(&0) {
+        a.pop();
+    }
 }
 
 impl Int {
@@ -345,12 +384,7 @@ impl Int {
         bit_len_mag(&self.mag)
     }
     pub fn trailing_zeros(&self) -> usize {
-        for (i, &w) in self.mag.iter().enumerate() {
-            if w != 0 {
-                return i * 32 + w.trailing_zeros() as usize;
-            }
-        }
-        0
+        trailing_zeros_mag(&self.mag)
     }
     /// Exact for a magnitude under 53 bits, which is the only place this runs.
     pub fn to_f64(&self) -> f64 {
@@ -432,6 +466,12 @@ impl Rat {
         let (n, d) = if d.is_neg() { (n.neg(), d.neg()) } else { (n, d) };
         if n.is_zero() {
             return Rat::zero();
+        }
+        // A coordinate is a float, so most denominators are a power of two.
+        let twos = d.trailing_zeros();
+        if twos + 1 == d.bit_len() {
+            let k = twos.min(n.trailing_zeros());
+            return if k == 0 { Rat { n, d } } else { Rat { n: n.shr(k), d: d.shr(k) } };
         }
         let g = n.gcd(&d);
         if g == Int::one() {
@@ -717,6 +757,18 @@ struct Box2 {
     f: [f64; 4],
 }
 
+impl Box2 {
+    fn join(&self, o: &Box2) -> Box2 {
+        let min = |a: &Rat, b: &Rat| if b < a { b.clone() } else { a.clone() };
+        let max = |a: &Rat, b: &Rat| if b > a { b.clone() } else { a.clone() };
+        let (x0, x1) = (min(&self.x0, &o.x0), max(&self.x1, &o.x1));
+        let (y0, y1) = (min(&self.y0, &o.y0), max(&self.y1, &o.y1));
+        // `f` is a cache of the exact bounds
+        let f = [x0.to_f64(), x1.to_f64(), y0.to_f64(), y1.to_f64()];
+        Box2 { x0, x1, y0, y1, f }
+    }
+}
+
 fn bbox(pts: &[P2]) -> Box2 {
     let mut x0 = pts[0].0.clone();
     let mut x1 = x0.clone();
@@ -865,9 +917,9 @@ fn tri_span(tri: &[P2; 3], tf: &[[f64; 2]; 3], x: &Rat, xf: (f64, f64)) -> Optio
         } else if sg[k] != 0 && (sg[i] > 0) != (sg[k] > 0) {
             let p = &tri[i];
             let q = &tri[k];
-            let dp = p.0.sub(x);
-            let t = dp.div(&dp.sub(&q.0.sub(x)));
-            ys.push(p.1.add(&q.1.sub(&p.1).mul(&t)));
+            // the corners are floats, so `x` is the one operand with an odd denominator
+            let slope = q.1.sub(&p.1).div(&p.0.sub(&q.0));
+            ys.push(p.1.add(&slope.mul(&p.0.sub(x))));
         }
     }
     if ys.is_empty() {
@@ -1073,13 +1125,29 @@ pub fn coincident_region(
             .filter(|t: &[P2; 3]| !cross3(&t[0], &t[1], &t[2]).is_zero())
             .collect()
     };
-    let pa = proj(tris_a);
-    let pb = proj(tris_b);
+    let mut pa = proj(tris_a);
+    let mut pb = proj(tris_b);
     if pa.is_empty() || pb.is_empty() {
         return None;
     }
-    let ba: Vec<Box2> = pa.iter().map(|t| bbox(t)).collect();
-    let bb: Vec<Box2> = pb.iter().map(|t| bbox(t)).collect();
+    let mut ba: Vec<Box2> = pa.iter().map(|t| bbox(t)).collect();
+    let mut bb: Vec<Box2> = pb.iter().map(|t| bbox(t)).collect();
+    // A triangle of one part away from the box of the other part holds no point of the region,
+    // so the cross-sections of the region do not read it.
+    let hull = |bs: &[Box2]| bs.iter().skip(1).fold(bs[0].clone(), |h, b| h.join(b));
+    let (ha, hb) = (hull(&ba), hull(&bb));
+    let near = |ts: &mut Vec<[P2; 3]>, bs: &mut Vec<Box2>, h: &Box2| {
+        let keep: Vec<bool> = bs.iter().map(|b| box_hit(b, h)).collect();
+        let mut at = keep.iter();
+        ts.retain(|_| *at.next().unwrap());
+        let mut at = keep.iter();
+        bs.retain(|_| *at.next().unwrap());
+    };
+    near(&mut pa, &mut ba, &hb);
+    near(&mut pb, &mut bb, &ha);
+    if pa.is_empty() || pb.is_empty() {
+        return None;
+    }
     let fl = |ts: &[[P2; 3]]| -> Vec<[[f64; 2]; 3]> {
         ts.iter()
             .map(|t| {
@@ -1093,31 +1161,6 @@ pub fn coincident_region(
     };
     let fa = fl(&pa);
     let fb = fl(&pb);
-    let hull = |bs: &[Box2]| -> Box2 {
-        let mut h = bs[0].clone();
-        for b in bs.iter().skip(1) {
-            if b.x0 < h.x0 {
-                h.x0 = b.x0.clone();
-            }
-            if b.x1 > h.x1 {
-                h.x1 = b.x1.clone();
-            }
-            if b.y0 < h.y0 {
-                h.y0 = b.y0.clone();
-            }
-            if b.y1 > h.y1 {
-                h.y1 = b.y1.clone();
-            }
-        }
-        // `f` is a cache of the exact bounds; keep it in step so a later reader
-        // cannot pick up a stale float box.
-        h.f = [h.x0.to_f64(), h.x1.to_f64(), h.y0.to_f64(), h.y1.to_f64()];
-        h
-    };
-    if !box_hit(&hull(&ba), &hull(&bb)) {
-        return None;
-    }
-
     // CANDIDATE ABSCISSAE. Every corner of the region is a corner of part A's
     // boundary, a corner of part B's, or a crossing of the two — so every
     // region-vertex abscissa is the `x` of a triangle vertex or of a proper
