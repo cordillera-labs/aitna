@@ -1,0 +1,31 @@
+# Render-parity probe: a picture that is not symmetric, on each side of a box and round a
+# cylinder (AF-397). The letter F reads the right way round from outside, and its top is up on
+# each wall. The fourth body repeats the picture each 0.13 m. The last two have the letter as a
+# decal, on six faces and on a wall; a decal stands along `v` of its face.
+let letter: Texture = texture(image: "letter_f.png")
+rp_picture_sides = shape {
+  part cube_a = cube(0.2)
+  part drum = cyl(0.1, 0.2) |> move((0.35, 0, 0))
+  part under = cube(0.2) |> rotx(150°) |> rotz(40°) |> move((0, 0.35, 0))
+  part repeated = cube(0.2) |> move((0.35, 0.35, 0))
+  part tagged = cube(0.2) |> move((0, -0.35, 0))
+  surface tag_e = quad(0.15, 0.15) on (planar(normal: (1, 0, 0)) on tagged) @ center
+  surface tag_w = quad(0.15, 0.15) on (planar(normal: (-1, 0, 0)) on tagged) @ center
+  surface tag_n = quad(0.15, 0.15) on (planar(normal: (0, 1, 0)) on tagged) @ center
+  surface tag_s = quad(0.15, 0.15) on (planar(normal: (0, -1, 0)) on tagged) @ center
+  surface tag_t = quad(0.15, 0.15) on (planar(normal: (0, 0, 1)) on tagged) @ center
+  surface tag_b = quad(0.15, 0.15) on (planar(normal: (0, 0, -1)) on tagged) @ center
+  part can = cyl(0.1, 0.2) |> move((0.35, -0.35, 0))
+  surface tag_can = quad(0.15, 0.15) on (cylindrical on can) @ (0%, 50%)
+  finish tag_e with: letter
+  finish tag_w with: letter
+  finish tag_n with: letter
+  finish tag_s with: letter
+  finish tag_t with: letter
+  finish tag_b with: letter
+  finish tag_can with: letter
+  finish cube_a with: material(base_colour: letter)
+  finish drum with: material(base_colour: letter)
+  finish under with: material(base_colour: letter)
+  finish repeated with: material(base_colour: texture(image: "letter_f.png", pitch: 0.13))
+}
