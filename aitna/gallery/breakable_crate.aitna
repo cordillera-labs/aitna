@@ -5,7 +5,10 @@ let year: Texture = smoothstep(pattern(rings, pitch: 0.017, frame: trunk, phase:
 let fibre: Texture = smoothstep(pattern(noise, pitch: 0.002, stretch: 30, frame: trunk), 0.42, 0.66)
 let oak: Material = material(density: 700, roughness: 0.6,
   base_colour: mix((0.6, 0.39, 0.2), (0.33, 0.18, 0.075), mask: 0.8 * year) * (1 - 0.35 * fibre))
-let paint: Material = material(base_colour: (0.02, 0.085, 0.06), roughness: 0.5)
+let green: Vec3 = (0.02, 0.085, 0.06)
+let navy: Vec3 = (0.02, 0.05, 0.14)
+let red_lead: Vec3 = (0.33, 0.045, 0.02)
+let cream: Vec3 = (0.62, 0.55, 0.4)
 let steel: Material = material(base_colour: (0.3, 0.3, 0.31), metallic: 1, roughness: 0.45, density: 7850)
 let rope: Material = material(base_colour: (0.5, 0.36, 0.2), roughness: 0.9, density: 900)
 let marks: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQgAAACYAQMAAAAiKeVLAAAABlBMVEXe2s3e2s3TJB4RAAAAAnRSTlMA/1uRIrUAAAHlSURBVHja7dZRboQgEABQCUn55Agcxav0JvDXa5H0Ija9AP2zCdEqMziDK7jJpmm6kZ917VtlmBlo113jN4acYXj4OhfjEv9aPF2p+icV8xzWD83zdolLXOISx6IcfyfE7E6EgXsNYeepLcRyoLmmkHQOVsRyzSdyIMwixqboFxGbwi5iaord6XwrRBKuISQ/9g+FSmJoCH2nCA1hkhgbok8iPiRsEtNDYv9P0Y0QdwtXFfJu4atC3ScsS92hmJpiTW0s+2E3zsWa/O9T8VX21IH4IAGhB81SsZbHJwnI9KBYwlfxTiUE9eQlK6v11tupUCSgrp1g5b28eFJUZCCwJsImNAmNMZQiMqEwBkuNuFyOZiciCp+XKBgqVImirwqBMRiqzPV1/U4EFFsiPPvaodDbrbQhayYsxEBLlIRk7XAo4OWOEuMhppgFro+jZXfwyzELjL4hJpi5o8TkdWKHiyKhcIZbC8k0dXkixvQMvyUmYkx+ExMXAmdo8lNhsfSZSInxlc6GZ5RiADExkZcaEzNATFXRw5XM/QGx2EI4+MNIIhbCgBCl4FudzsUXOramhcAZ5p1tFUFwoVDYqpB5F6BEzYM8E15xITAG42qiwxg02/ihX1qiK8UrfLxwYcqT/xrV8QMg+qts5l+55AAAAABJRU5ErkJggg=="
@@ -13,16 +16,18 @@ let marks: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQgAAACYAQMAA
 breakable_crate = shape {
   param pieces: count in 8..60 = 30
   param pattern_no: index in 0..50 = 4
+  param paint: Vec3 in <green, navy, red_lead, cream> = green
   let w = 0.8
   let d = 0.5
   let h = 0.5
   let thick = 0.022
 
-  # the boards: five round the sides, and seven in the floor and in the lid
+  # the boards: five round the sides, and seven in the floor and in the lid. The room inside is raw wood
+  let room: Solid = cube((w - 2 * thick, d - 2 * thick, h + 0.004))
   let row: Solid = cube((w, d, h / 5)) |> bevel(0.004)
   let board: Solid = cube((w / 7, d, thick)) |> bevel(0.004)
-  part walls = weld(map(count: 5) of { i: index -> row |> move((0, 0, (i - 2) * h / 5)) }) ∖ cube((w - 2 * thick, d - 2 * thick, 1))
-  part lids = mirror(axis: z) of { map(count: 7) of { i: index -> board |> move(((i - 3) * w / 7, 0, (h + thick) / 2)) } }
+  part walls = weld(map(count: 5) of { i: index -> row |> move((0, 0, (i - 2) * h / 5)) }) ∖ room
+  part lids = weld(map(count: 14) of { i: index -> board |> move(((mod(i, 7) - 3) * w / 7, 0, (h + thick) * (floor(i / 7) - 0.5))) }) ∖ room
 
   # two bands of battens, with nails, and a rope handle in a cleat at each end
   let tall = h + 2 * thick
@@ -40,7 +45,8 @@ breakable_crate = shape {
   surface front = planar(normal: (0, 1, 0)) on walls
   surface stencil = quad(0.33, 0.19) on front @ (50%, 50%)
 
-  finish all with: paint inside: oak
+  finish all with: material(base_colour: paint, roughness: 0.5) inside: oak
+  finish (faces from room) with: oak
   finish nail_heads with: steel
   finish handles with: rope
   finish stencil with: texture(image: marks)

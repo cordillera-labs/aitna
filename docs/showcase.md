@@ -24,11 +24,11 @@ every tooth, roller and bolt.
 
 ![Animation: a green crate with rope handles falls, hits the floor on an edge, and breaks into pieces that show the oak inside](images/breakable-crate.webp)
 
-[`breakable_crate.aitna`](../aitna/gallery/breakable_crate.aitna), 48 lines. The paint is outside and
-the oak is inside, and one line breaks the crate:
+[`breakable_crate.aitna`](../aitna/gallery/breakable_crate.aitna), 52 lines. The paint is outside and
+the oak is inside, and one line breaks the crate. You choose the paint, the number of cracks and their pattern:
 
 ```aitna
-finish all with: paint inside: oak
+finish all with: material(base_colour: paint, roughness: 0.5) inside: oak
 break all with: fracture(count: pieces, seed: pattern_no)
 ```
 
@@ -54,6 +54,17 @@ crate falls, and at the first contact the pieces take its place with its speed. 
 [`stewart_platform.aitna`](../aitna/gallery/stewart_platform.aitna). Six sliders give the pose of
 the plate: three shifts and three turns. Each leg finds its own length and its own angles. The
 review found no collision at the poses that it sampled over all six sliders.
+
+## Chest of drawers
+
+![Animation: the three drawers of a dark wooden chest with a red marble top slide open and shut in turn, and show pale sides with dovetails](images/bombe-chest.webp)
+
+![A close view of an open drawer: the dark pins of the curved front lock between the pale oak tails of the side](images/bombe-chest-corner.webp)
+
+[`bombe_chest.aitna`](../aitna/gallery/bombe_chest.aitna), 161 lines. The body, the drawer fronts and the
+brass are cuts of one bulging block. One tree trunk runs through that block, so the
+growth rings cross from the body to a drawer and back. There is no image file: patterns draw the wood and the
+marble. The dovetails follow the curve, and two parameters set their number and their angle.
 
 ## Racetrack
 

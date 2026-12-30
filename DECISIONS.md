@@ -6088,6 +6088,21 @@ This replaces the part of AF-142 that made the export warn and return 0.
 - `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
   them needs `--force`.
 
+## `linear(…) along path` (RATIFIED by Alex 2026-12-29, BUILT the same day)
+
+A row of copies follows a path, with +X of a copy along the path and +Z up (R2 of the symmetry plan). The
+op-sem has the law ("A row on a path").
+
+- **Only `linear`.** `map` binds a value, and `grid` and `ring` need two dimensions. Each of them
+  refuses `along` and shows the `linear` form.
+- **One law with `sweep`.** The turn of a copy is that of the ribbon that `sweep` makes, so a row on the
+  path and a row on the ribbon agree. The direction is the exact tangent, as in `path @ t`.
+- **`offset:` is the distance along the path.** Nothing snaps: a row that is longer than its path is an
+  error, because a silent change of a stated length is worse.
+- **Open, for the next steps of slice 1:** one frame law for `path @ t` and `travel` (R1), which changes
+  the wire; a warning for an `offset:` that does not divide a closed path; one row for each edge of an
+  edge selection. `path @ a..b` as the path waits for AF-225.
+
 ## A tree of soft operators is one function, with rule C for a nested blend (RATIFIED by Alex 2026-12-29)
 
 Alex, on the pictures: "The new shapes on the blending work look good. The blends should use the smooth
@@ -6274,6 +6289,42 @@ the checker accepts the word and the build refuses it, so no working program los
 The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
 texture that size, also a plain one.
 
+### The IDE keeps every version of a design, and one action is one version (2026-12-29)
+
+`ide/src/history/` records a tree. A version is a complete state and never changes: the program,
+its imported workspace files and the slider values. WHY complete states, and not differences:
+each version stands alone, so a damaged one costs no other, and equal texts are stored once.
+
+- **An action makes a version, not a keystroke**, and only when the program compiles. A tree
+  with a card for each keystroke or each error has no use as a map of ideas.
+- **A look is not a move.** The viewport shows another version read-only until the user chooses
+  "Continue from here". A second state that a person can edit would need a rule for conflicts.
+- **The versions name their own parents, and the current version belongs to a tab.** Two tabs, and
+  later two agents, therefore write without a lock and lose nothing.
+- **The rules are pure modules with JSON cases, over a storage interface of one function.** Another
+  host of the editor brings its own storage and runs the same cases.
+- **The file is a contract**: `ide/HISTORY_FORMAT.md`.
+
+### Checkpoints are the map, and the small edits are between them (2026-12-30)
+
+The user ruled it: the end of a request to an agent is a named checkpoint, and each edit between two
+checkpoints, of the agent or of a person, is nameless and collapsed. This replaces "one request is one
+version".
+
+- **The versions stay equal, and `checkpoint` is a mark.** WHY: the end of a request is known after its
+  last version exists. A second version with the same state would say nothing. Compare, star,
+  archive and "Continue from here" therefore work on a small edit too.
+- **A star or a name makes a checkpoint without a write of `checkpoint`.** WHY: a star that the user
+  removes then leaves no trace, and a file from before the field opens in the same way.
+- **`turn` marks the versions of one request, and a row does not go across its start.** WHY: the edits
+  that a person made before the request stay apart from the edits of the agent.
+- **An agent never writes over a text that it did not read.** Each write names a revision, and a stale
+  one is refused with the present text and the changes. WHY no automatic merge: two edits on
+  different lines can pass the checker and still make another form than either author meant.
+- **A drag is one edit, made at the release.** The editor goes back to its state before the drag and
+  then takes one change. WHY not a drag outside the undo list: CodeMirror moves the older undo steps
+  through each such change, and a step on the same number then restores the wrong text.
+
 ## The size of each exported texture comes from what a viewer can see (RATIFIED by Alex 2026-12-29)
 
 Alex: "yes, the new texture rule and limits are good". The rule gives texels where the picture gains by
@@ -6392,3 +6443,30 @@ Plan: [agent-plans/2026-12-30-named-choices.md](agent-plans/2026-12-30-named-cho
 
 **Why.** Silence must be a choice that an author made and can read. A typo that does nothing, a directive that hides
 each code, and one row for many findings all hide a finding that nobody looked at (AF-37).
+
+## `weld` makes one solid (RATIFIED by the user, 2026-12-30)
+
+A plain `weld` is the union of its solids, as the semantics always said. Both kernels only joined the meshes, so
+the walls inside stayed: glass showed them, a mass counted the overlap twice, and the seam had no edge to bevel.
+An operand that is not a closed solid is an error with a repair in its text. Bodies that do not touch stay two
+bodies in one part.
+
+## `finish [a, b, c] with: …` paints each entry, and a list of materials cycles (RATIFIED by the user, 2026-12-30)
+
+One material paints each entry of the list. With a list of materials, entry `i` gets material `i mod n`: six parts
+and three materials give A B C A B C. This is the cycling law that `finish` has over the copies of an array. An
+entry that is an array counts as one entry.
+
+**Why.** Before, only the first entry got the material, with no message (AF-396).
+
+## A decal stands upright on each wall (RATIFIED by the user, 2026-12-30)
+
+The top of a decal points up on each of the four sides, as for a picture in a material. Before, a decal on +Y, −X
+or the bottom stood on its head until the author turned it. A `rotz` turns it from the upright position.
+
+## A design that breaks exports as two files (RATIFIED by the user, 2026-12-30)
+
+One file holds the whole design and one holds the pieces.
+
+**Why.** The pieces carry the inside material on each broken face, so their file is much larger (a painted crate:
+35 KB whole, 3.2 MB in pieces). A game loads it only when something breaks.

@@ -13,6 +13,7 @@ With `frames`, the job plays the first animation of the GLB as n pictures, and
 `apart` moves each piece of a `.pieces.glb` from the middle, by this share of its distance to it.
 `motion` is a JSON file with the place of each piece in each step, as `drop/drop.gd` writes it: the
 job draws the steps that `picks` names.
+`floor` is the grey of the backdrop, in place of that of the theme.
 `part` is the fraction of the animation to play, for a model that repeats sooner.
 """
 import json
@@ -57,7 +58,7 @@ def softbox(name, at, look, size, watts, skip=None, only=None):
         ob.light_linking.receiver_collection = lit
 
 
-def studio(theme, sink=0):
+def studio(theme, sink=0, floor=None):
     look = THEMES[theme]
     # a floor that curves up into a wall behind the car (+Y is away from the camera)
     rows = [(-30, 0)] + [(9 + 5 * math.sin(a), 5 - 5 * math.cos(a))
@@ -69,7 +70,7 @@ def studio(theme, sink=0):
     mesh.polygons.foreach_set("use_smooth", [True] * len(faces))
     ob = bpy.data.objects.new("backdrop", mesh)
     ob.location.z = -sink
-    ob.data.materials.append(plain("backdrop", look["floor"], look["rough"]))
+    ob.data.materials.append(plain("backdrop", (floor,) * 3 if floor else look["floor"], look["rough"]))
     bpy.context.collection.objects.link(ob)
     world = bpy.context.scene.world or bpy.data.worlds.new("world")
     bpy.context.scene.world = world
@@ -199,7 +200,7 @@ def render(job):
         root.location.z = -job.get("sink", 0) - min(
             (ob.matrix_world @ Vector(c)).z for ob in bpy.context.scene.objects if ob.type == "MESH"
             for c in ob.bound_box)
-    studio(job["theme"], job.get("sink", 0))
+    studio(job["theme"], job.get("sink", 0), job.get("floor"))
     camera(job["camera"])
     settings(job)
     if job.get("fit"):

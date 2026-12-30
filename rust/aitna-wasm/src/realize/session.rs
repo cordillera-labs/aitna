@@ -86,7 +86,10 @@ const TRACK_SAMPLES: usize = 24;
 pub struct BuildSession {
     src: String,
     path: String,
-    /// The slider binding, or the reason `params_json` did not parse.
+    /// The values of the params as the caller wrote them.
+    params_json: String,
+    /// The number params, or the reason `params_json` did not parse. The parse of the source
+    /// fills it, because only the program says which value names an option of a pick.
     params: Result<Params, String>,
     /// The virtual workspace (resolver and import base), or the reason
     /// `overlays_json` did not parse.
@@ -263,10 +266,32 @@ impl BuildSession {
 
     /// Parse the source once. The result stays in the session.
     fn parsed(&mut self) -> &Result<Vec<Stmt>, String> {
-        let src = &self.src;
-        self.prog.get_or_insert_with(|| {
-            aitna_core::parse(src).map_err(|e| format!("parse: {}", e.message()))
-        })
+        if self.prog.is_none() {
+            let none = aitna_core::modules::Resolver::default();
+            let (resolver, base) = match &self.workspace {
+                Ok((r, b)) => (r, Some(b.as_path())),
+                Err(_) => (&none, None),
+            };
+            let opened = aitna_core::picks::open(
+                &self.src,
+                &self.path,
+                None,
+                &self.params_json,
+                base,
+                resolver,
+            );
+            self.prog = Some(match opened {
+                Ok(b) => {
+                    self.params = Ok(b.params);
+                    if let Ok((r, _)) = &mut self.workspace {
+                        *r = b.resolver;
+                    }
+                    Ok(b.program)
+                }
+                Err(e) => Err(e.to_string()),
+            });
+        }
+        self.prog.as_ref().expect("parsed above")
     }
 
     /// The entry shape's name by the `/api/ir` rule
@@ -460,7 +485,8 @@ impl BuildSession {
         BuildSession {
             src: src.to_string(),
             path: path.to_string(),
-            params: aitna_core::compile::params_from_json(params_json),
+            params_json: params_json.to_string(),
+            params: aitna_core::picks::values_from_json(params_json).map(|_| Params::new()),
             workspace: session_workspace(path, overlays_json),
             prog: None,
             ir: None,

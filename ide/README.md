@@ -235,6 +235,26 @@ continuous parameter is named and not counted. With a `where` in the file or in 
 says "Up to", and a parameter that only a joint reads is a pose, so it is left out. The number counts
 settings: two of them can look the same.
 
+### A parameter that picks a named thing
+
+`param handle: Solid in <knob, lever> = knob` is a row of tiles, one for each option. A
+`Material` or a `Vec3` shows a coloured square, a `Solid` or a `Shape` a small picture. The
+row is a radio group: one tab stop, the arrow keys, Home and End. Its value is the NAME of
+the option everywhere: in the build, in a share link, in LOCK IN and in the agent's tools.
+`src/picks/` holds the code.
+
+- **The pictures** are made when the editor is idle, in workers of their own, and a new
+  build stops them. `pick_preview_source` gives the program that shows one option. The
+  cache key is that program and its imports, so another edit makes no picture again. Each
+  picture has its own framing: it shows the form and not the size. A material with a
+  pattern shows a close view of a ball.
+- **An option that does not build** keeps its name. Its tile shows `!`, and its title the reason.
+- **A saved value that is no option** (an old share link holds a number, or the source has
+  a new name for the option) goes alone, and the other values stay. A banner names the
+  parameter, the old value and the names to choose from.
+- **The review** builds the model again for each other option (`review_options`), after the
+  review of the model on screen. Its rows then join the review pills.
+
 The dice buttons use fresh randomness. The seeded sampler is the variation sheet,
 below. A saved-variant gallery and constraint-aware exploration
 (`agent-plans/2026-08-18-parameter-space-sampling.md`) are not built.
@@ -246,6 +266,10 @@ design. All the cells share one camera, fitted to all the models together, so a 
 difference stays visible. The camera looks from the side that the live viewport
 shows. Each cell shows its model in the rest pose.
 
+- **Options** is the first mode of a design whose parameters pick named things. Cell 1 is
+  the current model. Each other option of each pick then has one cell, one pick at a time,
+  with the other parameters as they are, to 48 cells. No mode builds the product of all the
+  picks: the other modes sample the numbers and hold the picks.
 - **Random** gives each unlocked parameter a random value from its domain.
   **Extremes** moves one parameter at a time to each end of its domain. With more
   parameters than cells, the sheet states how many it shows, and a new seed picks
@@ -286,6 +310,73 @@ The agent has the same sheet: `sample_sheet` builds it in the tab and answers on
 image and one text row for each cell. `set_params` sets preview values. Neither
 tool edits the source or moves a parameter that the user locked.
 
+## The history
+
+The **History** tab shows the versions of the open design as a tree of pictures. A **checkpoint** is a
+full card. The small edits between two checkpoints are one slim row, for example "4 · agent, 2 · you".
+A click on the row shows them as small cards, and a second click closes it. The current version, the
+end of a branch and a small edit where a branch starts always have a card. A click on a card
+shows a version in the viewport and changes nothing. **Continue from here** goes to it, and
+the next edit makes a new branch there. No version is ever changed or deleted by an edit.
+An old version can hold a value that its param does not accept now. It keeps its text and its values, the
+status shows the error, and a reset of the value repairs it.
+`Ctrl+Z` stays the undo of the text.
+
+A version holds the program, the imported workspace files, the values of the sliders, who
+made it, a label and a time. A camera, a selection and a joint pose are not part of it.
+
+**What makes a version.** One action makes one version, and only when its program compiles.
+`src/history/recorder.js` holds the rule. `touch(kind, key)` in `main.js` reports each action.
+
+| Action | When the version is made |
+|---|---|
+| typing, text undo and redo, a quick fix | 1.5 s after the last edit, with the pointer up |
+| a drag on a number in the program | when the button goes up |
+| a slider, a field or a choice of the Variants tab | 0.6 s after the last change of that slider, with the pointer up |
+| randomize, reset, a cell of the sheet, LOCK IN | at once; a slider that waits is a version before it |
+| the gizmo, a nudge, a paint, a rewrite | at once; a name and its paint are one version |
+| a tool call of an agent that changes the design | at once |
+| a new design, a file that a person opens | the first version, or a version when the file replaces a design |
+| a first look at an old design or an example | the first version, before any edit |
+| a text that another tab wrote | when this browser opens the design again |
+
+**What makes a checkpoint.**
+
+- The first version.
+- The end of a request to the agent of the panel, also when it stopped or failed. The last version of
+  the agent becomes the checkpoint. Its name is the start of the request, and the panel shows the full
+  request below the tree. A request that changed nothing makes no checkpoint.
+- An outside agent (WebMCP) never says that its request ends. It can call `save_checkpoint` with a
+  name. Without that call, a silence of 8 s makes the checkpoint, and its name says what changed.
+- A person names or stars a version, or presses **Save checkpoint** (`K` on a card).
+
+A person can edit during a request. Those edits are versions of the person in the same line. An
+edit of the agent waits until the person lets go of a number or a slider.
+
+**A drag is one edit.** The model follows a drag on a number, a slider or the gizmo. The undo list, the
+history and the storage get only the value at the release. `Esc` during the drag returns the first
+value. A drag that ends where it began changes nothing. The undo list holds the text only: the way
+back from a slider is the history.
+
+- **A program with an error** makes no version. The workspace keeps its text. When a person
+  continues from another version, the text stays beside the version that it came from, and
+  **Bring back the unfinished text** returns it.
+- **An example** opens as it was made. Its versions go on in the user's own copy.
+- **A shared design** keeps its versions in the tab until "save a copy".
+- **Deleting a design** deletes its history too, and the question says so.
+- **Two tabs** on one design make two branches. Each version names its own parent.
+- **Full storage**: the panel says so. The new versions stay in the tab, and the next write
+  stores them. The editor drops its pictures first.
+- **Export → with history** writes one file, and **open** reads it as a new design. The
+  contract of that file is [HISTORY_FORMAT.md](HISTORY_FORMAT.md).
+
+From the keyboard: the arrow keys move, `Enter` looks, `Esc` goes back, `S` stars, `N`
+names, `K` saves a checkpoint, `A` archives, and `C` compares.
+
+The pictures come from the engine of the variation sheet, with one build worker. The editor
+draws them only for cards near the screen, when no edit and no build runs, and it stops
+at the first edit. They are a cache of at most 40 MB.
+
 ## The chat agent
 
 The chat tab drives the editor with a model that the visitor connects. The loop
@@ -301,6 +392,13 @@ editor works without a model.
 The key is in memory only. The browser stores it only when the visitor selects
 "remember this key". A key goes only to the provider that it came with. No share
 link and no export holds it.
+
+**A person and an agent can edit at the same time.** `get_source` gives a `revision` with the text, and
+each tool that writes the text (`set_source`, `edit_source`, `apply_rewrite`) names the revision that its
+change starts from. When the text changed since then, the editor writes nothing. The answer holds the
+present text and what changed, and the agent applies its change again. The rule is the same for an
+agent of the browser (WebMCP), and between two agents. `src/agent/revisions.js` holds it. `set_params`
+changes only the values that it names, and its result states the value that it replaced (`was`).
 
 **The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
 goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
@@ -459,8 +557,8 @@ whole run. A newer build stops a review that still runs.
   up ALL their stamps. Press-and-drag horizontally on any number to scrub it
   (step = the literal's own decimal precision, Shift = 10x finer); the source
   updates live and the model follows through the normal compile loop.
-  The Rust probe is parse-only, so it works with no service. Scrubbing is a
-  plain text edit through the normal compile loop.
+  The Rust probe is parse-only, so it works with no service. The drag is one
+  text edit, made when the button goes up; `Esc` returns the first number.
 - **Structure tree**: the left pane's bottom bar toggles source and tree views
   independently (either or both, VS-Code style). The tree is the AUTHORED
   structure (the `outline` wasm export, parse-only, so it needs no service):
@@ -486,6 +584,11 @@ whole run. A newer build stops a review that still runs.
 - `src/sheet/` — the variation sheet: `sampler.js` (pure: a seed to values),
   `engine.js` (the workers), `render-worker.js` (the images), `panel.js` (the view)
   and `agent.js` (the agent's tools).
+- `src/history/` — the history. Pure, with no DOM and no storage: `changes.js` (labels and
+  differences), `tree.js` (walks and places), `recorder.js` (what makes a version) and
+  `file.js` (the file). `history.js` is the API that each view reads, over the one-function
+  storage interface of `store.js`. `panel.js`, `compare.js` and `pictures.js` are the views.
+  The cases of the pure modules are JSON files in `test/fixtures/history/`.
 - `src/workspace.js` — the browser-storage seam for designs.
 - `src/share.js` — share-by-URL encode/decode (deflate-raw + base64url); plain
   JS over Web Streams, so it runs unchanged under node
