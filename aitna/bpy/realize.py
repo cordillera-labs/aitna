@@ -2917,6 +2917,11 @@ def _weld_leaves(g, acc, fillets):
         acc.append(g)
 
 
+def _union(a, b):
+    """`a ∪ b` of two meshes: the flat route when both lie in one plane, else the solid one."""
+    return _planar_boolean(a, b, "union") or _boolean(a, b, "union")
+
+
 def _join(objs):
     objs = [o for o in objs if o is not None]
     if not objs:
@@ -3168,7 +3173,12 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
     # A length is a number of the frame of its node, so a scale above the node scales it. The
     # arms below apply it to vertices that `mat` already moved. That is the same thing only
     # when `mat` keeps every length.
-    if _holds_length(g) and not _keeps_lengths(mat):
+    # A plain `weld` runs in its own frame too, as each boolean of the Rust kernel does. In a
+    # turned frame the flat faces of its items are not in one plane to the last bit, and the
+    # EXACT solver then cuts a face into pieces that Blender's triangulation covers wrongly
+    # (RESEARCH, "Blender can put a triangle outside its face").
+    if _holds_length(g) and not _keeps_lengths(mat) \
+            or t == "Weld" and not operand and mat.m != G.Mat4().m:
         with _own_field() as field:
             obj = _realize_dispatch(g, None, operand)
         if obj is not None:
@@ -3295,7 +3305,10 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             return base
         if any(f > 0 for f in fillets) and any(map(_is_solid, acc)):
             return _soft_obj(g, mat)           # rolling-ball fillet (closing)
-        objs = [o for o in (realize(x, mat) for x in acc) if o is not None]
+        r = max(fillets)
+        # a nested weld folds its own items first, as in `realize_boolean_operand` of Rust
+        items = acc if r > 0 else g.items
+        objs = [o for o in (realize(x, mat) for x in items) if o is not None]
         if not objs:
             return None
         if not _weld_coplanar_ok(objs):            # build-time coplanarity (the type
@@ -3303,12 +3316,14 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
                 bpy.data.objects.remove(o, do_unlink=True)
             raise ValueError("weld of non-coplanar planar surfaces — a planar ∪-fold "
                              "needs every surface in one plane; orient them coplanar first")
-        r = max(fillets)
         if r > 0:
             for o in objs:
                 bpy.data.objects.remove(o, do_unlink=True)
             return _soft_obj(g, mat)
-        return _join(objs)
+        whole = objs[0]
+        for o in objs[1:]:
+            whole = _union(whole, o)
+        return whole
 
     if t == "Smin":
         if g.k <= 0:       # `k: 0` is the plain union, and a union needs no lattice: `a ∪ b`

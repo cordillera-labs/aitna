@@ -1103,7 +1103,7 @@ def test_weld_operand_unions():
     # A `weld` that is the operand of a boolean folds its items with `∪`. The
     # concatenation `_join` builds overlaps itself at every seam of a stack, and the
     # EXACT solver collapsed it: the stack below came back as two slabs with a doubled
-    # -Z face in z = 0.28 (RESEARCH, "weld-operand"). Plain `weld` stays a join.
+    # -Z face in z = 0.28 (RESEARCH, "weld-operand"). A `weld` alone is the same union.
     from aitna.parser_postfreeze import parse as _parse
     STACK = ("t = shape {\n  let slab: Solid = box((-1.5, -1.5, 0), (1.5, 1.5, 0.22))\n"
              "  let stack: Solid = weld(linear(count: 4, offset: (0, 0, 0.22)) of { slab })"
@@ -1123,18 +1123,38 @@ def test_weld_operand_unions():
         seams = [p for p in u.data.polygons
                  if abs(p.normal.z) > 0.99 and 0.07 < p.center.z < 0.93
                  and abs(p.center.y) < 1.0]
-        # a plain weld is a concatenation: the three seams keep their doubled faces
+        # a weld alone is a union too: the three seams have no faces
         j_seams = [p for p in j.data.polygons
                    if abs(p.normal.z) > 0.99 and 0.07 < p.center.z < 0.93
                    and abs(p.center.y) < 1.0]
-        if abs(top - 0.94) < 1e-4 and not seams and len(j_seams) == 6:
-            PASS.append("weld operand: a union folds the stack (no seam faces); "
-                        "a bare weld stays a join")
+        if abs(top - 0.94) < 1e-4 and not seams and not j_seams:
+            PASS.append("weld: the stack has no seam faces, as an operand and alone")
         else:
             FAIL.append(f"weld operand: top={top} union_seam_faces={len(seams)} "
-                        f"join_seam_faces={len(j_seams)} (want 0.94, 0, 6)")
+                        f"alone_seam_faces={len(j_seams)} (want 0.94, 0, 0)")
     except Exception as exc:
         FAIL.append(f"weld operand: raised {type(exc).__name__}: {exc}")
+
+
+def test_a_turned_weld_has_no_triangle_outside_its_faces():
+    # The flat tops of the blades of `desk_fan` are in one plane. In a turned frame the EXACT
+    # solver cut them into pieces, and one triangle folded over the edge of its face (RESEARCH,
+    # "Blender can put a triangle outside its face").
+    from aitna.parser_postfreeze import parse as _parse
+    src = open(os.path.join(SKILL, "aitna/eval/programs/desk_fan.aitna")).read()
+    try:
+        Rnd.clear_scene()
+        obj = next(o for o in Rnd.build(_parse(src), {})[0] if o.name.endswith("blades"))
+        me = obj.data
+        me.calc_loop_triangles()
+        area = sum(t.area for t in me.loop_triangles)
+        want = sum(p.area for p in me.polygons)
+        if abs(area - want) < 1e-6 * want:
+            PASS.append("weld: the triangles of a turned weld cover its faces")
+        else:
+            FAIL.append(f"turned weld: triangles {area:.6g} m², faces {want:.6g} m²")
+    except Exception as exc:
+        FAIL.append(f"turned weld: raised {type(exc).__name__}: {exc}")
 
 
 # --- sweep: a non-angle animated channel must honour its declared domain
@@ -7198,6 +7218,7 @@ def main():
     test_smoothmin_bulges()
     test_weld_coplanarity()
     test_weld_operand_unions()
+    test_a_turned_weld_has_no_triangle_outside_its_faces()
     test_sweep_respects_distance_domain()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["W-ZFIGHT"])

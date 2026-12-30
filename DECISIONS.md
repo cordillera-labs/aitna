@@ -3511,12 +3511,8 @@ to every leaf and is applied once at the end, so a part attached at an angle
 negative costs one profile realize and the old fold runs unchanged; a false
 positive would be a correctness bug, so every test is `==`, never a tolerance.
 
-**The standalone weld path does NOT get the recognition.** `realize_in`'s
-`Geo::Weld` arm is `_join` CONCATENATION parity with the reference: `_join` is
-`bpy.ops.object.join`, not a boolean, so overlapping leaves keep both shells
-and every graded metric reads the concatenation. A 2-D union there would move
-the volume by exactly the overlap. The recognition belongs only where the
-group must become one clean kernel OPERAND.
+**The standalone weld path gets it too, since 2026-12-30** ("`weld` makes one solid"). Before, it was a
+concatenation of meshes, and the recognition was for an operand alone.
 
 **Provenance is reproduced by REGION, not triangle for triangle** — no
 re-triangulation can do the latter. A cap triangle takes the provenance of the
@@ -6462,12 +6458,22 @@ Plan: [agent-plans/2026-12-30-named-choices.md](agent-plans/2026-12-30-named-cho
 **Why.** Silence must be a choice that an author made and can read. A typo that does nothing, a directive that hides
 each code, and one row for many findings all hide a finding that nobody looked at (AF-37).
 
-## `weld` makes one solid (RATIFIED by the user, 2026-12-30)
+## `weld` makes one solid (RULED 2026-12-30)
 
-A plain `weld` is the union of its solids, as the semantics always said. Both kernels only joined the meshes, so
-the walls inside stayed: glass showed them, a mass counted the overlap twice, and the seam had no edge to bevel.
-An operand that is not a closed solid is an error with a repair in its text. Bodies that do not touch stay two
-bodies in one part.
+One mesh that is not one solid has no meaning for an author. The spec said `∪`-fold, and both kernels put the meshes together instead. The kernels
+follow the spec now. Before, glass showed the walls inside, a mass counted the overlap twice, and a
+seam had no edge to bevel.
+
+- **The rule.** `weld(a, b, …)` is `a ∪ b ∪ …`. Walls inside are gone. Items that do not touch stay two
+  bodies in one part, as `∪` gives them. Each face keeps the material and the name of its item.
+- **An open surface has no inside,** so a `weld` of one is refused (`E-SORT`, `E-CAP`). `group` keeps
+  things apart in one part.
+- **This ends the ruling of 2026-08-05** ("`_join` parity"), which made the port follow the reference and
+  not the spec.
+- **What moved.** Of 48 files with a `weld`, six: `desk_fan`, `turnstile`, `spiral_conduit`,
+  `millipede_declared`, `woodland_camo_jerrycan` and `weld_probe`, with 29 parts in all. Volumes fall by
+  0.3 % to 39 %, by the overlap that counted twice. The black areas on two of them are gone. The
+  pictures of the six were approved on 2026-12-30.
 
 ## `finish [a, b, c] with: …` paints each entry, and a list of materials cycles (RATIFIED by the user, 2026-12-30)
 
