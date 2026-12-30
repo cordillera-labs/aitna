@@ -1281,7 +1281,7 @@
     "wings__0__sail": {
       "slots": [
         {
-          "area": 2.58480034,
+          "area": 2.58480001,
           "area_fraction": 1.0,
           "name": "aitna_finish.007",
           "pbr": {
@@ -1301,12 +1301,12 @@
           }
         }
       ],
-      "total_area": 2.58480034
+      "total_area": 2.58480001
     },
     "wings__0__spar": {
       "slots": [
         {
-          "area": 0.337306921,
+          "area": 0.337306718,
           "area_fraction": 1.0,
           "name": "aitna_finish.009",
           "pbr": {
@@ -1326,12 +1326,12 @@
           }
         }
       ],
-      "total_area": 0.337306921
+      "total_area": 0.337306718
     },
     "wings__0__yoke": {
       "slots": [
         {
-          "area": 0.115199993,
+          "area": 0.12960001,
           "area_fraction": 1.0,
           "name": "aitna_finish.008",
           "pbr": {
@@ -1351,12 +1351,12 @@
           }
         }
       ],
-      "total_area": 0.115199993
+      "total_area": 0.12960001
     },
     "wings__1__sail": {
       "slots": [
         {
-          "area": 2.58480034,
+          "area": 2.58480001,
           "area_fraction": 1.0,
           "name": "aitna_finish.007",
           "pbr": {
@@ -1376,12 +1376,12 @@
           }
         }
       ],
-      "total_area": 2.58480034
+      "total_area": 2.58480001
     },
     "wings__1__spar": {
       "slots": [
         {
-          "area": 0.33730692,
+          "area": 0.337306718,
           "area_fraction": 1.0,
           "name": "aitna_finish.009",
           "pbr": {
@@ -1401,12 +1401,12 @@
           }
         }
       ],
-      "total_area": 0.33730692
+      "total_area": 0.337306718
     },
     "wings__1__yoke": {
       "slots": [
         {
-          "area": 0.115199993,
+          "area": 0.12960001,
           "area_fraction": 1.0,
           "name": "aitna_finish.008",
           "pbr": {
@@ -1426,7 +1426,7 @@
           }
         }
       ],
-      "total_area": 0.115199993
+      "total_area": 0.12960001
     }
   },
   "shape": "orbital_dock"
