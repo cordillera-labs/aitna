@@ -187,7 +187,11 @@ jobs:
         run: cargo build --release --locked -p aitna-cli
       - name: Package Debian artifact
         if: ${{ env.PACKAGE == 'true' }}
-        run: bash packaging/debian/build-deb.sh
+        run: |
+          # The checkout can have a different host UID than this container, and the script
+          # reads the commit with git. Trust this one repository.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash packaging/debian/build-deb.sh
       - name: Inspect package
         if: ${{ env.PACKAGE == 'true' }}
         run: |
