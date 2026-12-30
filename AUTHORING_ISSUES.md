@@ -6854,7 +6854,7 @@ not for a literal of a transform.
 **Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
 one turn, with "write `30°`".
 
-## AF-309 — `faces(s, normal: …)` also takes the facets of a round wall
+## AF-311 — `faces(s, normal: …)` also takes the facets of a round wall
 
 **Kind:** a selector that reads the tessellation · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
 
