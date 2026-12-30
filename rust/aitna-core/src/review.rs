@@ -956,6 +956,7 @@ fn world_faces(mesh: &Mesh) -> Vec<Face> {
 
 /// The whole mesh as one [`Island`], for the ray-parity test. No island split:
 /// `_inside` casts against the object's WHOLE mesh.
+#[inline(never)]
 fn solid_of(mesh: &Mesh) -> Island {
     let verts = mesh.pos.clone();
     let tris: Vec<[usize; 3]> = mesh
@@ -2205,6 +2206,8 @@ fn plane_param(p: Vec3, q: Vec3, t: [Vec3; 3]) -> Option<f64> {
 /// `skip` leaves a candidate out of `C(X, Y)`. It runs only on a candidate that
 /// is strictly inside and deeper than every earlier one. `W-CLASH` uses it to
 /// confirm the parity answer.
+// four calls, and the browser build pays for each copy
+#[inline(never)]
 fn overlap_depth(
     x: &Island,
     y: &Island,
@@ -2327,6 +2330,7 @@ fn overlap_depth(
 /// `cabinet |> bevel(...)`, five faces coincident): the deciding vertex of
 /// `cabinet` is index 6 of 8. The reference scans the same way
 /// (`render.py::overlap_pairs`, `islands_inside`).
+#[inline(never)]
 fn island_verts(mesh: &Mesh) -> Vec<Vec<Vec3>> {
     islands_of(mesh, 0).into_iter().map(|isl| isl.verts).collect()
 }
@@ -2339,6 +2343,7 @@ fn island_verts(mesh: &Mesh) -> Vec<Vec<Vec3>> {
 /// than a verdict. A parity the boundary makes arbitrary can only admit a pair
 /// [`overlap_depth`] then measures at ~0, which `eps` refuses. The verdict's
 /// own boundary law is exact and lives in that measure.
+#[inline(never)]
 fn islands_inside(verts: &[Vec<Vec3>], solid: &Island) -> bool {
     verts.iter().flatten().any(|&v| {
         (0..3).all(|d| v[d] >= solid.lo[d] && v[d] <= solid.hi[d]) && inside(solid, v)
@@ -2390,34 +2395,33 @@ fn overlap_pairs(
         }
     }
     // A `Mesh` cannot go to another thread, so this one reads the meshes.
-    let mut solids: BTreeMap<usize, Island> = BTreeMap::new();
-    for &i in pairs.iter().flat_map(|(i, k)| [i, k]) {
-        solids.entry(i).or_insert_with(|| solid_of(&parts[i].1));
-    }
+    let solids: Vec<Island> = parts.iter().map(|(_, m)| solid_of(m)).collect();
     let bands = shapes::map_on_all_cores(&pairs, |(i, k)| {
-        let (si, sk) = (&solids[i], &solids[k]);
+        let (si, sk) = (&solids[*i], &solids[*k]);
         match (&si.bvh, &sk.bvh) {
             (Some(ba), Some(bb)) => ba.overlap_bands(si, bb, sk),
             _ => (HashSet::new(), HashSet::new()),
         }
     });
     // one part can hold the other whole: ask the vertices of each island
-    let mut verts: BTreeMap<usize, Vec<Vec<Vec3>>> = BTreeMap::new();
+    let mut verts: Vec<Vec<Vec<Vec3>>> = vec![Vec::new(); n];
     let mut met = Vec::new();
     for (&(i, k), band) in pairs.iter().zip(&bands) {
         if band.0.is_empty() {
-            if !boxes_meet(&solids[&i], &solids[&k]) {
+            if !boxes_meet(&solids[i], &solids[k]) {
                 continue;
             }
             for i in [i, k] {
-                verts.entry(i).or_insert_with(|| island_verts(&parts[i].1));
+                if verts[i].is_empty() {
+                    verts[i] = island_verts(&parts[i].1);
+                }
             }
         }
         met.push((i, k, band));
     }
     let depths = shapes::map_on_all_cores(&met, |(i, k, (band_i, band_k))| {
-        let (si, sk) = (&solids[i], &solids[k]);
-        if band_i.is_empty() && !islands_inside(&verts[i], sk) && !islands_inside(&verts[k], si) {
+        let (si, sk) = (&solids[*i], &solids[*k]);
+        if band_i.is_empty() && !islands_inside(&verts[*i], sk) && !islands_inside(&verts[*k], si) {
             return None;
         }
         let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * diags[*i].min(diags[*k]));
@@ -3239,6 +3243,7 @@ impl Bvh {
     /// carrying that edge meet the triangle it crosses. So the midpoint term
     /// costs the contact region and not the whole surface, and the maximum is
     /// unchanged.
+    #[inline(never)]
     fn overlap_bands(
         &self,
         mine: &Island,

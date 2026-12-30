@@ -84,19 +84,9 @@ fn add_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
 
 /// `a - b`, where `a >= b`.
 fn sub_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
-    let mut out = Vec::with_capacity(a.len());
-    let mut borrow = 0i64;
-    for i in 0..a.len() {
-        let mut d = a[i] as i64 - *b.get(i).unwrap_or(&0) as i64 - borrow;
-        if d < 0 {
-            d += 1i64 << 32;
-            borrow = 1;
-        } else {
-            borrow = 0;
-        }
-        out.push(d as u32);
-    }
-    trim(out)
+    let mut out = a.to_vec();
+    sub_in_place(&mut out, b);
+    out
 }
 
 fn mul_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
@@ -146,21 +136,12 @@ fn shl_mag(a: &[u32], bits: usize) -> Vec<u32> {
 }
 
 fn shr_mag(a: &[u32], bits: usize) -> Vec<u32> {
-    let limbs = bits / 32;
-    if limbs >= a.len() {
+    if bits / 32 >= a.len() {
         return Vec::new();
     }
-    let off = bits % 32;
-    let src = &a[limbs..];
-    let mut out = Vec::with_capacity(src.len());
-    for i in 0..src.len() {
-        let mut w = src[i] >> off;
-        if off != 0 && i + 1 < src.len() {
-            w |= src[i + 1] << (32 - off);
-        }
-        out.push(w);
-    }
-    trim(out)
+    let mut out = a.to_vec();
+    shr_in_place(&mut out, bits);
+    out
 }
 
 fn bit_len_mag(a: &[u32]) -> usize {
@@ -293,7 +274,8 @@ fn trailing_zeros_mag(v: &[u32]) -> usize {
     }
 }
 
-/// `v >>= bits`, for a `v` with more bits than that.
+/// `v >>= bits`, for a `v` with more limbs than `bits / 32`.
+#[inline(never)]
 fn shr_in_place(v: &mut Vec<u32>, bits: usize) {
     v.drain(..bits / 32);
     let off = bits % 32;
@@ -308,7 +290,8 @@ fn shr_in_place(v: &mut Vec<u32>, bits: usize) {
     }
 }
 
-/// `a -= b`, where `a > b`.
+/// `a -= b`, where `a >= b`.
+#[inline(never)]
 fn sub_in_place(a: &mut Vec<u32>, b: &[u32]) {
     let mut borrow = false;
     for i in 0..a.len() {

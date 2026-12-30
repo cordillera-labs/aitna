@@ -5,7 +5,6 @@
 //! an equal part one time, on as many threads as the machine has. The mesh of a part is a
 //! function of its geo, so the rows of a review and their order do not depend on it.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::Value;
@@ -59,21 +58,26 @@ type Key = (Vec<u8>, bool);
 /// See the module docs.
 #[derive(Default)]
 pub struct Shapes {
-    known: Mutex<HashMap<Key, Arc<OnceLock<Made>>>>,
+    /// Sorted by the key: a map is 2 kB more in the browser build.
+    known: Mutex<Vec<(Key, Arc<OnceLock<Made>>)>>,
     bytes: Mutex<usize>,
 }
 
 impl Shapes {
     /// The shape of `geo`. With `measure` it has the crossing, which takes longer to find.
     pub(super) fn get(&self, geo: &Value, measure: bool) -> Arc<OnceLock<Made>> {
-        let key = (crate::realize::shape_key(1.0, geo, &[]), measure);
+        let mut key = (crate::realize::shape_key(1.0, geo, &[]), true);
         let cell = {
             let mut known = self.known.lock().unwrap();
-            let measured = known.get(&(key.0.clone(), true)).filter(|c| c.get().is_some());
-            match measured {
-                Some(cell) => cell.clone(),
-                None => known.entry(key.clone()).or_default().clone(),
+            let find = |known: &[(Key, Arc<OnceLock<Made>>)], key: &Key| known.binary_search_by(|e| e.0.cmp(key));
+            if !measure && !find(&known, &key).is_ok_and(|at| known[at].1.get().is_some()) {
+                key.1 = false;
             }
+            let at = find(&known, &key).unwrap_or_else(|at| {
+                known.insert(at, (key.clone(), Arc::default()));
+                at
+            });
+            known[at].1.clone()
         };
         let mut mine = 0;
         // a second thread that wants the shape waits here for the first one
@@ -85,7 +89,7 @@ impl Shapes {
         if mine > 0 {
             let mut bytes = self.bytes.lock().unwrap();
             if *bytes + mine > CAP {
-                self.known.lock().unwrap().remove(&key);
+                self.known.lock().unwrap().retain(|e| e.0 != key);
             } else {
                 *bytes += mine;
             }
@@ -124,6 +128,9 @@ fn realize(geo: &Value, measure: bool) -> Made {
 
 /// `items.map(job)`, on all cores.
 pub(super) fn map_on_all_cores<T: Sync, R: Send>(items: &[T], job: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    if cfg!(target_arch = "wasm32") {
+        return items.iter().map(job).collect();
+    }
     let slots: Vec<Mutex<Option<R>>> = items.iter().map(|_| Mutex::new(None)).collect();
     on_all_cores(items.len(), |i| {
         let made = job(&items[i]);
