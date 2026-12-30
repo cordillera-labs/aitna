@@ -6,6 +6,9 @@ repeat after `k`. A list says that with no index: `of [a, b]`.
 `W-PHASE-SEAM`: copies on a closed ring, or the two sides of a `mirror`, take a phase that does
 not come back to where it began. The motion then has a jump between the last copy and the first.
 
+`W-ALTERNATE`: a list goes round a closed layout and does not come out even, so the pattern
+breaks where the last copy meets the first.
+
 `rust/aitna-core/src/symmetry.rs` is the twin. The two agree step for step: a change here is a
 change there.
 """
@@ -168,6 +171,62 @@ def ring_count(call):
     if call.head in ("ring", "radial"):
         return call.named.get("count") or (call.pos[0] if call.pos else None)
     return None
+
+
+def same(a, b):
+    """True when two expressions have one text, apart from spaces."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, A.Num):
+        return a.val == b.val
+    if isinstance(a, A.Name):
+        return a.id == b.id
+    if isinstance(a, (A.Unary, A.Bin)) and a.op != b.op:
+        return False
+    if not isinstance(a, (A.Unary, A.Bin, A.VecLit)):
+        return False
+    x, y = list(refgraph.child_nodes(a)), list(refgraph.child_nodes(b))
+    return len(x) == len(y) and all(same(p, q) for p, q in zip(x, y))
+
+
+def closed_path(node, lookup, depth=0):
+    """True when the text shows that a path closes: a `circle` or a `rect`, or a `catmull` or
+    a `polyline` whose list ends at its first point."""
+    while isinstance(node, A.Pipe):
+        node = node.left
+    if depth > DEPTH:
+        return False
+    if isinstance(node, A.Name):
+        e = lookup(node.id)
+        return e is not None and closed_path(e, lookup, depth + 1)
+    if not isinstance(node, A.Call):
+        return False
+    if node.head in ("circle", "rect"):
+        return True
+    pts = node.pos[0] if node.head in ("catmull", "polyline") and node.pos else None
+    return isinstance(pts, A.ListLit) and len(pts.items) > 2 and same(pts.items[0], pts.items[-1])
+
+
+def list_break(call, values):
+    """`(copies, entries)` when a list goes round a closed layout and does not come out even."""
+    items = call.clause_expr.get("of")
+    if not isinstance(items, A.ListLit) or len(items.items) < 2 or call.head == "mirror":
+        return None
+    n = ring_count(call)
+    if call.head == "linear" and "offset" not in call.named and len(call.pos) < 2 \
+            and closed_path(call.clause_expr.get("along"), values.lookup):
+        n = call.named.get("count") or (call.pos[0] if call.pos else None)
+    count = None if n is None else values.ev(n, {})
+    k = len(items.items)
+    if count is None or count != math.floor(count) or count <= k or count % k == 0:
+        return None
+    return int(count), k
+
+
+def break_message(head, count, k):
+    return (f"{count} copies go round this `{head}`, and the list has {k} entries, so the pattern "
+            f"breaks where the last copy meets the first. Use a count that is a multiple of {k}, "
+            f"such as {count // k * k} or {(count // k + 1) * k}")
 
 
 def seam_turns(call, drivers, values):

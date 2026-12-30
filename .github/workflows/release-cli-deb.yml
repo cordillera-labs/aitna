@@ -96,14 +96,21 @@ jobs:
           # a different host UID. Trust only this checked-out repository, not
           # every checkout on the runner.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+          # A pull request is checked out as a merge commit, and its first parent is the
+          # main that it was merged with. The newest main can hold programs that this
+          # checkout does not have: another pull request landed while this job waited.
+          base_sha="$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -1)"
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            base_sha="$(git ls-remote origin refs/heads/main | cut -f1)"
+          fi
+          git fetch --no-tags --depth=1 origin "$base_sha"
           # Self-hosted runner temp directories can survive failed or cancelled
           # jobs. Use a unique checkout for this run and retire its worktree
           # metadata even if a later parity gate fails.
           base_tmp="$(mktemp -d "$RUNNER_TEMP/aitna-ir-base.XXXXXXXX")"
           base="$base_tmp/source"
           trap 'git worktree remove --force "$base" >/dev/null 2>&1 || true; rm -rf "$base_tmp"' EXIT
-          git worktree add --detach "$base" refs/remotes/origin/main
+          git worktree add --detach "$base" "$base_sha"
           cargo build --locked --manifest-path "$base/rust/Cargo.toml" -p aitna-cli
           (cd "$base"; PYTHONPATH="$base" AITNA_RUST_BIN="$base/rust/target/debug/aitna" \
              python3 -m grammar_freeze.ir_equiv --gate > "$GITHUB_WORKSPACE/evidence/ir-base.txt" 2>&1) || true

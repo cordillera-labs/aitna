@@ -153,6 +153,7 @@ eval__programs__festival_banner.aitna ACCEPT
 eval__programs__filleted_drum.aitna ACCEPT
 eval__programs__finish_probe.aitna ACCEPT
 eval__programs__fn_probe.aitna ACCEPT
+eval__programs__footprint_trail.aitna ACCEPT
 eval__programs__foundry_flagstones.aitna ACCEPT
 eval__programs__fracture_probe.aitna ACCEPT
 eval__programs__frame_handrail.aitna ACCEPT
