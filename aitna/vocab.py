@@ -170,7 +170,7 @@ _LAY = "at facing by"
 # the first operand.
 SIGNATURES = {
     # solids
-    "cube": _sig("size", form="`cube(1)`", d="size"),
+    "cube": _sig("size", form="`cube(1)` or `cube((1, 2, 3))`", d="size"),
     "box": _sig("min max", form="`box((0, 0, 0), (1, 1, 1))`", d="min max"),
     "cyl": _sig("radius height", form="`cyl(0.5, 1)`", d="radius height"),
     "cone": _sig("radius_base height radius_top?", form="`cone(0.5, 1)`",

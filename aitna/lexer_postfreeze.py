@@ -154,7 +154,7 @@ def lex_raw(src: str) -> List[Tok]:
             # but not the .. range operator
             j = i
             seen_dot = False
-            while j < n and (src[j].isdigit() or (src[j] == "." and not (j + 1 < n and src[j + 1] == "."))):
+            while j < n and (src[j].isdigit() or src[j:j + 1] == "." and src[j + 1:j + 2].isdigit()):  # no trailing dot (GRAMMAR_SPEC §1.4)
                 if src[j] == ".":
                     if seen_dot:
                         break

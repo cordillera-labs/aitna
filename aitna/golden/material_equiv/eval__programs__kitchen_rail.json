@@ -26,9 +26,29 @@
           }
         },
         {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.560000002,
+              0.569999993,
+              0.579999983,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        },
+        {
           "area": 0.0145079277,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -82,9 +102,29 @@
           }
         },
         {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.560000002,
+              0.569999993,
+              0.579999983,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        },
+        {
           "area": 0.00700084506,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -138,9 +178,29 @@
           }
         },
         {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.560000002,
+              0.569999993,
+              0.579999983,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        },
+        {
           "area": 0.0310183546,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -176,7 +236,7 @@
         {
           "area": 0.096351645,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "aitna_finish.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

@@ -2199,6 +2199,8 @@ fn hidden_advisories(
                 .pos
                 .iter()
                 .all(|&v| classify(sy, v) == Side::In)
+                // vertices in two arms of one part leave the middle in the air (AF-429)
+                && !matches!((&solids[x].bvh, &sy.bvh), (Some(a), Some(b)) if a.overlaps(&solids[x], b, sy))
                 // a ray that clips a thin wall reads a part in the air as inside
                 && parts[x].1.pos.first().is_none_or(|&v| clash::winds(sy, v))
             {
@@ -3035,10 +3037,20 @@ pub fn review(
     motion: Option<&Motion<'_>>,
     opts: Options,
 ) -> Review {
-    review_with(ir, body, tier, declines, motion, opts, &Shapes::default())
+    review_with(ir, body, tier, declines, motion, opts, &Shapes::default(), None)
 }
 
+/// A caller that shows rows before the review is complete ([`review_with`]).
+pub type Early<'a> = Option<&'a dyn Fn(Review)>;
+
 /// [`review`], with the shapes that another review of the same program realized.
+///
+/// Above the `standard` tier, `early` gets the rows of the review that are there: one time
+/// before the rules that `animation` adds for the model at rest, and one time before the
+/// rules about motion, which take the longest. Its `not_run` has a row for each rule that the
+/// review did not get to, with [`Reason::Unfinished`], so it is a true answer if no other one
+/// comes. The complete review holds each of its rows and does nothing two times for it.
+#[allow(clippy::too_many_arguments)]
 pub fn review_with(
     ir: &AssetIR,
     body: &[Stmt],
@@ -3047,6 +3059,7 @@ pub fn review_with(
     motion: Option<&Motion<'_>>,
     opts: Options,
     shapes: &Shapes,
+    early: Early<'_>,
 ) -> Review {
     let _t = crate::timings::span(crate::timings::Stage::Review);
     let mut out = Review::default();
@@ -3120,7 +3133,24 @@ pub fn review_with(
     advisories.extend(seat_approx_advisories(declines));
     advisories.extend(loft_cross_advisories(ir, shapes));
     advisories.extend(wide_cuts);
+    let sup = motion.map(|m| crate::suppress::Suppressions::scan(m.src)).unwrap_or_default();
+    let settle = |mut out: Review, mut advisories: Vec<Advisory>| {
+        advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
+        (out.silenced, out.advisories) =
+            advisories.into_iter().partition(|a| sup.silences_parts(&a.code, &a.parts));
+        out
+    };
+    let channels = motion
+        .filter(|_| tier >= Tier::Animation)
+        .map(|m| m.channels(ir));
+    let tell = |out: &Review, advisories: &[Advisory], at_rest: &[&str]| {
+        let not_run = coverage::unfinished(ir, tier, channels.as_deref(), at_rest);
+        if let (Some(early), false) = (early, not_run.is_empty()) {
+            early(settle(Review { not_run, ..out.clone() }, advisories.to_vec()));
+        }
+    };
     if tier >= Tier::Animation {
+        tell(&out, &advisories, &["I-HIDDEN", "I-LOOSE", "I-SEAM", "W-OVERLAP"]);
         // TECH_DEBT, "The contact tolerance grows with the scene": the limit goes away
         // together with that tolerance.
         if !capped {
@@ -3146,10 +3176,8 @@ pub fn review_with(
         pairs.sort_by(|a, b| b.2.total_cmp(&a.2));
         advisories.extend(overlap_advisory(&pairs));
         out.overlap_pairs = pairs;
+        tell(&out, &advisories, &[]);
     }
-    let channels = motion
-        .filter(|_| tier >= Tier::Animation)
-        .map(|m| m.channels(ir));
     if let (Some(m), Some(ch)) = (motion, &channels) {
         let _t = crate::timings::span_labelled(crate::timings::Stage::Review, || "W-CLASH".into());
         if tier >= Tier::Mechanism {
@@ -3182,15 +3210,14 @@ pub fn review_with(
     } else {
         out.not_run = coverage::no_source(ir, tier);
     }
+    if tier < Tier::Mechanism && (channels.is_some() || tier == Tier::Standard) {
+        out.not_run.extend(clash::unasked(ir, channels.as_deref().unwrap_or_default()));
+    }
     if tier == Tier::Standard {
         out.not_run.extend(unasked_overlap(&parts, &solids, &diags, &artic, &comp));
     }
 
-    advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
-    let sup = motion.map(|m| crate::suppress::Suppressions::scan(m.src)).unwrap_or_default();
-    (out.silenced, out.advisories) =
-        advisories.into_iter().partition(|a| sup.silences_parts(&a.code, &a.parts));
-    out
+    settle(out, advisories)
 }
 
 // ------------------------------------------------------------- primitives --
@@ -4913,6 +4940,24 @@ mod tests {
             ([0.5, 0.5, 1.0], [1.5, 1.5, 3.0]),
         ];
         assert!(hidden_advisories(&parts, &solids(&parts), &boxes).is_empty());
+    }
+
+    /// Each vertex of the rod is in one of the two beams, and the middle of it is in the air.
+    #[test]
+    fn a_rod_between_two_beams_of_one_part_is_not_hidden() {
+        let mut beams = bm_box([-0.07, 0.0, 0.0], [-0.05, 0.1, 1.0]);
+        let right = bm_box([0.05, 0.0, 0.0], [0.07, 0.1, 1.0]);
+        let n = beams.pos.len() as u32;
+        beams.pos.extend(right.pos);
+        beams.tris.extend(right.tris.iter().map(|t| t.map(|i| i + n)));
+        let hidden = |x0: f64, x1: f64| {
+            let (lo, hi) = ([x0, 0.04, 0.4], [x1, 0.06, 0.42]);
+            let parts = vec![("beams".to_string(), beams.clone()), ("rod".to_string(), bm_box(lo, hi))];
+            let boxes = vec![([-0.07, 0.0, 0.0], [0.07, 0.1, 1.0]), (lo, hi)];
+            hidden_advisories(&parts, &solids(&parts), &boxes).len()
+        };
+        assert_eq!(hidden(-0.06, 0.06), 0);
+        assert_eq!(hidden(0.055, 0.065), 1, "a rod in one beam");
     }
 
     // ------------------------------------------- the attach-component map --
