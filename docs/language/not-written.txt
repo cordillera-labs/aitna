@@ -2,43 +2,19 @@
 # shorter: write the page, then run `python3 tools/docs/check.py --update`.
 
 # heads
-abs
-acos
-asin
-atan
-atan2
-bezier
 bounds
 bridge
-ceil
 chain
-cos
-deg
 double_sided
-floor
 fuse
-hash
 inset
-max
-min
-mod
 panel
-rand
-reverse
-sin
-sqrt
-steps
-stops
-tan
-then
 turns
 
 # codes
 E-BIND
 E-CALL
-E-CONSTR
 E-DECODE
-E-DOF-DRIVER
 E-DROP
 E-FINISH-NOWITH
 E-IMPORT
@@ -53,13 +29,11 @@ E-REL-CSG
 E-REL-CYCLE
 E-REL-OVERRIDE
 E-REL-SUBJECT
-E-RESEAT
 E-SHADOW-HEAD
 E-TEX-METRIC
 E-UNBUILT
 E-UNIT-DIV
 I-ANIM-LCM
-I-ANIM-ONCE
 I-ANIM-OVER
 I-ARRAY
 I-CARRY
@@ -100,15 +74,11 @@ W-ANIM-DEAD
 W-ANIM-GEOM
 W-ANIM-KEYS
 W-ANIM-MULTI
-W-ANIM-PERIOD
-W-CLASH
 W-CONST
 W-CUT-MISS
 W-CUT-WIDE
 W-DECAL-DIST-CYL
 W-DETACH
-W-DOF-UNITS
-W-EASE
 W-EASE-WORD
 W-EMPTY
 W-FINISH-AMBIGUOUS
@@ -119,10 +89,8 @@ W-LOFT-CROSS
 W-NAME-CONST
 W-OVERLAP
 W-REL-OPAQUE
-W-REL-OVERRIDE
 W-REL-STAMP
 W-RESULT-NAME
-W-SEAT
 W-SEAT-DROPPED
 W-SEAT-TURN
 W-SELF-CROSS
@@ -132,5 +100,4 @@ W-TEX-IMAGE
 W-TEX-SPACE
 W-TEX-TREE
 W-TEX-UNITS
-W-WHERE-REST
 W-ZFIGHT

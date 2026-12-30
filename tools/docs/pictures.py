@@ -47,8 +47,20 @@ SHOTS = {
     "materials/projection.md": look(0.0, -8.0, 3.6, size=[1120, 560]),
     "together/border-round-an-edge.md": look(-1.6, -5.6, 6.0, size=[1120, 760], samples=64),
     "together/inlay-that-breaks.md": look(-2.4, -6.0, 5.6, samples=64),
+    "together/dovetail-in-one-wood.md": look(-6.5, -5.0, 4.5, front=False),
     "together/legs-that-walk.md": look(-5.2, -7.2, 4.2, size=[640, 420], samples=16, frames=40, seconds=1.6),
 }
+
+# The seconds of one round of the page, which its picture plays as a loop.
+LOOPS = {
+    "motion/animate.md": 2, "motion/blink-and-pulse.md": 1.6, "motion/check-the-motion.md": 2, "motion/crank.md": 2.4,
+    "motion/easing.md": 3, "motion/gears.md": 6, "motion/hinge.md": 3, "motion/joint-on-a-joint.md": 6,
+    "motion/machine-with-ports.md": 3, "motion/one-param-many-joints.md": 3, "motion/slide.md": 3, "motion/spin.md": 1.2,
+    "motion/travel.md": 6, "together/flower-that-opens.md": 5, "together/line-that-never-ends.md": 0.8,
+    "together/turrets-on-one-port.md": 4,
+}
+SHOTS |= {page: {"size": [640, 400], "samples": 12, "frames": min(48, round(12 * seconds)), "seconds": seconds}
+          for page, seconds in LOOPS.items()}
 
 
 def shot(page):

@@ -7016,3 +7016,37 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 
 **Proposed fix.** The Rust checker takes the rule of the Python one for the first two rows. `E-NAME` for a part that a unit does not have, with the
 names that it has. The sort after `:` of a `fn` is checked at the `fn`. `E-CONSTR` for a constant outside the domain of `sqrt`, `asin` or `acos`.
+
+## AF-416 — the animation of a unit is lost when the unit is two levels down (Rust)
+
+**Kind:** a clip that is empty, with no message · Rust only · found by the picture of `together/turrets-on-one-port` (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The cheatsheet says that a sub-shape's own `animate` rides its instances.
+
+```
+u = shape {
+  part b = cube(0.1)
+  part a = cube(0.1) |> move((0, 0, 0.11))
+  joint j = spin a to: (axis((0, 0, 1))) -> t: angle in 0..tau rest: 0
+  animate j loop period: 2
+}
+m = shape {
+  part p = u()
+}
+s = shape {
+  part q = m()
+}
+```
+
+| the file ends with | the GLB of the Rust CLI |
+|---|---|
+| `m`, one level above `u` | 48 keys in 2 s |
+| `s`, two levels above `u` | **no animation** |
+
+An `attach`, a `linear` or a param that picks a shape makes no difference: each one works at one level. The Blender reference finds the
+channel at both levels (`evaluator.assembly_animations`).
+
+**Cause.** `anim.rs`, the function whose comment says "A sub-shape's own `animate` rides its instance", reads the `animate` lines of the direct
+sub-shapes only.
+
+**Proposed fix.** Go down through all levels, as the reference does.

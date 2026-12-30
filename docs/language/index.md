@@ -24,7 +24,7 @@ file holds `name = shape { … }`, and in it `let` names a value, `part` makes a
 [Solids](shapes/solids.md). `a ∪ b`, `a ∖ b` and `a ∩ b` join, cut and keep the common part. A pipe `|>` acts on all that is before
 it, so put `(…)` round one piece. `|> move((x, y, z))` moves, and `|> rotz(90°)` turns about Z.
 
-Only `shapes/`, `combine/`, `place/`, `materials/` and `together/` have pages now. For all other subjects, read the
+The sections `start/`, `export/` and `errors/` have no pages yet. For these, read the
 [cheatsheet](../../spec/aitna_cheatsheet.md). The [specification](../../spec/aitna_operational_semantics.md)
 is normative.
 
@@ -91,6 +91,35 @@ is normative.
 - [Scatter](place/scatter.md): Spread parts over a face at random, the same way each time.
   *Also: scatter, random, greeble, particles, instances on faces, distribute points, foliage, grass, rocks, debris, noise placement.*
 
+### motion/
+
+- [Start and time a motion](motion/animate.md): Play a joint or a `param` again and again, there and back, or once.
+  *Also: timeline, keyframes, loop, ping-pong, yoyo, duration, fps, speed, playback, clip, action.*
+- [Light that blinks](motion/blink-and-pulse.md): An animated `param` in a material changes a colour or a glow, in a render and in the editor, but not in a GLB.
+  *Also: emission animation, blinking, warning light, siren, pulse, fade, material keyframes, status led, shader animation.*
+- [Do the parts hit each other?](motion/check-the-motion.md): `aitna review` plays each joint and names two parts that pass through each other, a part that floats, and a pivot in the wrong place.
+  *Also: collision, clash, interference, clearance, penetration, range of motion, limits, validate rig, debug animation, wrong pivot.*
+- [A crank and a piston](motion/crank.md): A linkage that closes: the angles come from the triangle of the crank, the rod and the slide.
+  *Also: slider crank, engine, piston, connecting rod, linkage, inverse kinematics, constraint, four bar, steam engine.*
+- [Soft, snappy, bouncy](motion/easing.md): The curve of a motion: how it starts, stops, waits or overshoots.
+  *Also: bezier, reverse, stops, steps, then, ease in, ease out, interpolation, f-curve, graph editor, bounce, spring, elastic, dwell, step, cubic-bezier, overshoot.*
+- [Gears that mesh](motion/gears.md): Two wheels turn at the ratio of their teeth, from one `param`.
+  *Also: cog, gear ratio, transmission, pinion, clockwork, sprocket, planetary, mesh teeth.*
+- [A lid or a door](motion/hinge.md): One part turns about a line on another part, between two angles.
+  *Also: rotate, pivot, revolute joint, armature, flap, lever, swing, hatch.*
+- [An arm: a joint on a joint](motion/joint-on-a-joint.md): A joint `on` another one rides it, so a chain of parts moves as one arm.
+  *Also: chain, robot arm, parent, bone, forward kinematics, pan and tilt, gimbal, shoulder, elbow, crane, rig.*
+- [A machine that you use again](motion/machine-with-ports.md): A `shape` with a joint, a foot to stand on and a pad that carries the next thing.
+  *Also: module, component, assembly, attach, mount, socket, sub-assembly, prefab, reuse, import, mate, parent to.*
+- [One knob, many joints](motion/one-param-many-joints.md): Joints that follow one `param` move together and stay in step.
+  *Also: driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints.*
+- [A drawer or a piston](motion/slide.md): A part moves along a straight line, between two ends.
+  *Also: translate, prismatic joint, linear actuator, stroke, rail, sliding door, lift.*
+- [A wheel or a fan](motion/spin.md): A part that turns without an end.
+  *Also: rotor, propeller, turntable, continuous rotation, motor, revolve about axis.*
+- [Along a curve](motion/travel.md): A part follows a path and turns with it: a train, a chain, a belt.
+  *Also: follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path.*
+
 ### materials/
 
 - [Bumps](materials/bumps.md): Small relief on a surface (cast, hammered, knurled, leather) that changes the light and not the geometry.
@@ -124,13 +153,42 @@ is normative.
 - [Wood](materials/wood.md): A recipe for walnut, oak or maple: growth rings and fibres round one trunk, correct on each side and each cut.
   *Also: wood grain, grain direction, table leg, walnut, oak, maple, pine, timber, plank, board, end grain, growth rings, veneer, furniture, table, knots.*
 
+### controls/
+
+- [A part that is there or not](controls/a-part-that-can-go.md): A `param` of 0 or 1 turns a part on and off.
+  *Also: optional, toggle, visibility, if, condition, boolean, variant, enable, hide, switch.*
+- [A choice with a name](controls/choose-by-name.md): A `param` can pick a material, a colour, a solid or a whole component by its name.
+  *Also: variant, option, configuration, enum, dropdown, switch, style, select, preset, product configurator, material variants.*
+- [Sizes that follow each other](controls/derived-sizes.md): A `let` gives a name to a value, so that one knob moves all that depends on it.
+  *Also: formula, expression, dependent dimension, relation, constant, variable, proportion, parametric design.*
+- [A function](controls/functions.md): A `fn` makes a shape, a number or a material from its arguments, so that you write a form once.
+  *Also: module, macro, reuse, template, procedure, helper, custom node, node group, subroutine.*
+- [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
+  *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
+- [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.
+  *Also: abs, acos, asin, atan, atan2, ceil, cos, deg, floor, max, min, mod, sin, sqrt, tan, math, trigonometry, sine, square root, modulo, remainder, clamp, absolute, degrees, radians, pi, power, expression.*
+- [A knob](controls/param.md): A `param` is a number that the user of a design can change, with its limits.
+  *Also: parameter, slider, property, customizer, variable, exposed value, driver, configuration, default.*
+- [Random, but always the same](controls/random.md): A different value for each copy, the same at each build.
+  *Also: hash, rand, noise, seed, variation, jitter, scatter, randomize, stochastic, procedural, organic.*
+- [A component with its own knobs](controls/shapes-in-shapes.md): Use one `shape` inside another, and give each copy its own values and materials.
+  *Also: component, instance, sub-assembly, prefab, class, nested, block, collection instance, module.*
+
 ### together/
 
 - [A border round an edge](together/border-round-an-edge.md): Draw one half of a motif; a mirror makes it whole, and `linear … along` repeats it round any outline and closes.
   *Also: follow path, array along curve, curve modifier, pattern on path, distribute along path, frieze, trim, inlay, marquetry, ornament, repeat, rosette, rivets, fence, chain, footprints, symmetry.*
+- [A joint that shows the end grain](together/dovetail-in-one-wood.md): Two boards cut from two trunks meet in a dovetail, and each face shows the wood that the cut finds there.
+  *Also: dovetail, joinery, end grain, carpentry, box corner, finger joint, tenon, mortise, solid wood, woodworking.*
+- [A flower that opens](together/flower-that-opens.md): One petal with a joint, copied in rings, where each ring starts a little later, from one `param`.
+  *Also: bloom, petals, stagger, delay, offset animation, sequence, radial array, iris, umbrella, solar panel, deploy, unfold.*
 - [An inlay that breaks](together/inlay-that-breaks.md): Two woods in one board, broken by one set of cracks, with the grain and the layers correct on each broken face.
   *Also: fracture, inlay, groove, inset line, flush, channel, stringing, shatter, shattered, cell fracture, voronoi, broken, cracked, destruction, debris, marquetry, intarsia, inlaid wood, pieces, shards, dice.*
 - [Legs that walk](together/legs-that-walk.md): One leg, copied and mirrored, with a phase for each copy, so that one clock makes the whole gait.
   *Also: walk cycle, gait, hexapod, spider, insect, robot, crawler, rig, armature, driver, instance, symmetry, offset animation, phase, wave, array modifier.*
+- [A line that never ends](together/line-that-never-ends.md): Copies at equal distances on a closed path, so that a short clip looks like a machine that never stops.
+  *Also: conveyor, belt, carousel, bottling line, sushi train, tank track, seamless loop, loop trick, chain, assembly line.*
+- [A choice that brings its joints](together/turrets-on-one-port.md): One deck takes a gun or a dish in each slot, and each one keeps its own parts, joints and motion.
+  *Also: weapon slot, hardpoint, attachment, loadout, socket, modular, swap, variant with rig, interchangeable, module, turret.*
 
 <!-- end -->
