@@ -978,7 +978,7 @@ def test_shading_normals():
 
 def test_smooth_normals_do_not_move_a_box_texture():
     """`_project_by_face` renders a smooth-shaded part with the picture that the flat-shaded
-    part has. The material is an emission, so no shading reaches the pixels. The third
+    part has. The material is an emission, so no shading reaches the pixels. The first
     render omits the repair and must differ, or the test proves nothing."""
     import bpy
     import numpy as np
@@ -1029,9 +1029,9 @@ def test_smooth_normals_do_not_move_a_box_texture():
         twin.attributes.remove(twin.attributes[SH.NORMAL_ATTR])
         twin.polygons.foreach_set("use_smooth", [False] * len(twin.polygons))
         o.data = twin
-        flat = shot()                                    # BOX by the flat normal
-        o.data = sm
         Rnd._project_by_face([o])
+        flat = shot()                                    # by the flat normal
+        o.data = sm
         fixed = shot()
         moved = lambda a: int((np.abs(a - flat).max(axis=1) > 0.02).sum())
         ok = SH.NORMAL_ATTR in o.data.attributes and moved(fixed) == 0 and moved(smooth) > 20
@@ -1103,7 +1103,7 @@ def test_weld_operand_unions():
     # A `weld` that is the operand of a boolean folds its items with `∪`. The
     # concatenation `_join` builds overlaps itself at every seam of a stack, and the
     # EXACT solver collapsed it: the stack below came back as two slabs with a doubled
-    # -Z face in z = 0.28 (RESEARCH, "weld-operand"). Plain `weld` stays a join.
+    # -Z face in z = 0.28 (RESEARCH, "weld-operand"). A `weld` alone is the same union.
     from aitna.parser_postfreeze import parse as _parse
     STACK = ("t = shape {\n  let slab: Solid = box((-1.5, -1.5, 0), (1.5, 1.5, 0.22))\n"
              "  let stack: Solid = weld(linear(count: 4, offset: (0, 0, 0.22)) of { slab })"
@@ -1123,18 +1123,38 @@ def test_weld_operand_unions():
         seams = [p for p in u.data.polygons
                  if abs(p.normal.z) > 0.99 and 0.07 < p.center.z < 0.93
                  and abs(p.center.y) < 1.0]
-        # a plain weld is a concatenation: the three seams keep their doubled faces
+        # a weld alone is a union too: the three seams have no faces
         j_seams = [p for p in j.data.polygons
                    if abs(p.normal.z) > 0.99 and 0.07 < p.center.z < 0.93
                    and abs(p.center.y) < 1.0]
-        if abs(top - 0.94) < 1e-4 and not seams and len(j_seams) == 6:
-            PASS.append("weld operand: a union folds the stack (no seam faces); "
-                        "a bare weld stays a join")
+        if abs(top - 0.94) < 1e-4 and not seams and not j_seams:
+            PASS.append("weld: the stack has no seam faces, as an operand and alone")
         else:
             FAIL.append(f"weld operand: top={top} union_seam_faces={len(seams)} "
-                        f"join_seam_faces={len(j_seams)} (want 0.94, 0, 6)")
+                        f"alone_seam_faces={len(j_seams)} (want 0.94, 0, 0)")
     except Exception as exc:
         FAIL.append(f"weld operand: raised {type(exc).__name__}: {exc}")
+
+
+def test_a_turned_weld_has_no_triangle_outside_its_faces():
+    # The flat tops of the blades of `desk_fan` are in one plane. In a turned frame the EXACT
+    # solver cut them into pieces, and one triangle folded over the edge of its face (RESEARCH,
+    # "Blender can put a triangle outside its face").
+    from aitna.parser_postfreeze import parse as _parse
+    src = open(os.path.join(SKILL, "aitna/eval/programs/desk_fan.aitna")).read()
+    try:
+        Rnd.clear_scene()
+        obj = next(o for o in Rnd.build(_parse(src), {})[0] if o.name.endswith("blades"))
+        me = obj.data
+        me.calc_loop_triangles()
+        area = sum(t.area for t in me.loop_triangles)
+        want = sum(p.area for p in me.polygons)
+        if abs(area - want) < 1e-6 * want:
+            PASS.append("weld: the triangles of a turned weld cover its faces")
+        else:
+            FAIL.append(f"turned weld: triangles {area:.6g} m², faces {want:.6g} m²")
+    except Exception as exc:
+        FAIL.append(f"turned weld: raised {type(exc).__name__}: {exc}")
 
 
 # --- sweep: a non-angle animated channel must honour its declared domain
@@ -1370,7 +1390,7 @@ unit = shape {
 }
 top = shape {
   part u = unit()
-  part rams = linear(count: 2, gap: 0.5) of { unit() |> move((0, 3, 0)) }
+  part rams = linear(count: 2, offset: (0.5, 0, 0)) of { unit() |> move((0, 3, 0)) }
   finish u.body with: brass
   finish rams.body with: brass
 }
@@ -1803,6 +1823,28 @@ def test_mechanism_tier():
           CLASH_LADDER, "mechanism", present=("W-CLASH",))
 
 
+# --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
+NAME_MIX = """t = shape {{
+  param {param}: angle in 0..tau = 0
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  part tip = cube(0.02) |> rotz({param}) |> move((0, 0, 0.9))
+  joint sweep = hinge arm to:(axis(segment(({x}, 0, 0.3), ({x}, 0, 1)))) -> b: angle in 0..pi rest: 0
+  animate b loop period: 2
+}}"""
+
+
+def test_param_with_the_name_of_a_dof():
+    check("a param with the name of a DOF does not move the joint",
+          NAME_MIX.format(param="b", x=0), "animation", absent=("W-CLASH",))
+    check("with no such param, the line moves the joint",
+          NAME_MIX.format(param="c", x=0), "animation", present=("W-CLASH",))
+    check("a still hinge is no subject of the standard tier",
+          NAME_MIX.format(param="b", x=3), "standard", absent=("W-SEAT",))
+    check("a hinge that its DOF name animates is one",
+          NAME_MIX.format(param="c", x=3), "standard", present=("W-SEAT",))
+
+
 # --- W-SEAT reads the part and its pivot in ONE frame. The forearm turns about a
 # pivot it touches, and the upper arm it hangs on rests far from 0. The posed bounds
 # of the forearm are a long way from the unposed pivot, and that is no defect.
@@ -2042,7 +2084,7 @@ def test_travel_follows_curve():
 # `phase` (each link cyclic, offset i/n around the loop).
 PULLEY = """
 link = shape {
-  param u: ratio in 0..1 = 0
+  param u: ratio = 0
   let loop: Path = polyline([(0, 0, 0.6), (0.5, 0, 0.6), (0.5, 0, -0.6), (0, 0, -0.6), (0, 0, 0.6)])
   part body = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))
   joint ride = travel body to:loop -> t = u
@@ -2863,6 +2905,110 @@ uvpart = shape {
         FAIL.append(f"uv:chart: raised {type(exc).__name__}: {exc}")
 
 
+def test_finish_lists_and_whole_charts():
+    # AF-384: a list on a FACE of an array gives each copy its entry, on a plain array (one
+    # mesh, stacked along the normal) and on a rigged one. AF-383: `uv:chart` on a whole box
+    # takes the 2-D reading. AF-382: a face of a mirrored copy knows its outward side. The
+    # Rust twin is `finish.rs::a_list_on_a_face_of_an_array_paints_each_copy`.
+    from aitna.parser_postfreeze import parse as _parse
+    from aitna.bpy import bake as BK
+    src = """
+unit = shape {
+  part body = cube(1)
+  part cap = cube(0.5) |> move((0, 0, 2))
+}
+lists = shape {
+  let r = material(base_colour: (1, 0, 0))
+  let g = material(base_colour: (0, 1, 0))
+  let tiles: Texture = texture(pattern: checker, pitch: 0.1)
+  part plain = linear(count: 5, offset: (0, 0, 2)) of { cube(1) }
+  part bank = linear(count: 3, offset: (4, 0, 0)) of { unit() }
+  part whole = cube(1) |> move((0, 4, 0))
+  part twins = mirror(axis: x) of { cube(1) |> move((2, 8, 0)) }
+  finish (planar(normal: (0, 0, 1)) on plain) with:[r, g]
+  finish (planar(normal: (0, 0, 1)) on bank) with:[r, g]
+  finish (planar(normal: (1, 0, 0)) on bank.body) with:[g, r]
+  finish whole with:tiles uv:chart
+}
+"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "lists"
+        by = {o.name: o for o in Rnd.build(_parse(src), {})[0]}
+
+        def areas(name):
+            ob, out = by[name], {}
+            for p in ob.data.polygons:
+                m = ob.data.materials[p.material_index].name
+                out[m] = out.get(m, 0.0) + p.area
+            return {k: round(v, 5) for k, v in out.items()}
+        # `whole` takes the first two names: a part paints before a region
+        clay, r, g = "aitna_clay", "aitna_finish.002", "aitna_finish.003"
+        want = {"plain": {clay: 25.0, r: 3.0, g: 2.0},
+                "bank__0__body": {clay: 4.0, r: 1.0, g: 1.0},
+                "bank__1__body": {clay: 4.0, g: 1.0, r: 1.0},
+                "bank__1__cap": {clay: 1.25, g: 0.25},
+                "bank__2__cap": {clay: 1.25, r: 0.25}}
+        bad = {k: areas(k) for k, v in want.items() if areas(k) != v}
+        nodes = by["whole"].data.materials[0].node_tree.nodes
+        tiled = [n for n in nodes if n.type == "TEX_IMAGE" and n.extension == "REPEAT"]
+        me = by["twins"].data
+        co, tex = BK._positions(me)
+        near = {}
+        for e in me.edges:
+            a, b = e.vertices
+            near.setdefault(a, []).append(b)
+            near.setdefault(b, []).append(a)
+        part, inward = {"co": co, "tex": tex, "near": near, "framed": False}, 0
+        for p in me.polygons:
+            vs = list(p.vertices)
+            n = BK._face_normal(tex[vs[:3]], part, vs)
+            # each copy is a cube, so the outward normal points away from its own centre
+            own = [v for v in range(len(co)) if (co[v][0] > 0) == (co[vs[0]][0] > 0)]
+            inward += float(n @ (tex[vs].mean(axis=0) - tex[own].mean(axis=0))) <= 0.0
+        if not bad and tiled and not inward:
+            PASS.append("a list on a face cycles per copy, and uv:chart reaches a whole box")
+        else:
+            FAIL.append(f"finish lists: {bad}, tiled {len(tiled)}, inward normals {inward}")
+    except Exception as exc:
+        FAIL.append(f"finish lists: raised {type(exc).__name__}: {exc}")
+
+
+def test_finish_lists():
+    # AF-396: `finish [a, b, …] with:` finishes each entry, and a list of materials cycles over
+    # the entries. The program and the colours are those of the GLB test,
+    # `realize_glb.rs::a_finish_list_paints_each_entry`.
+    from aitna.parser_postfreeze import parse as _parse
+    rust = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "rust",
+                        "aitna-wasm", "tests", "realize_glb.rs")
+    src = open(rust, encoding="utf-8").read().split('const FINISH_LISTS: &str = r#"')[1].split('"#')[0]
+    want = {**dict(zip(("p0", "p1", "p2", "p3", "p4", "p5"), "abcabc")), "bank": "b", "one": "a",
+            "solo": "b", "f0": "ac", "f1": "bc", "ka__cap": "a", "ka__body": "c", "kb__cap": "a",
+            "kb__body": "c", "keys__0__cap": "a", "keys__1__cap": "a", "keys__2__cap": "a"}
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "m"
+        by = {o.name: o for o in Rnd.build(_parse(src), {})[0]}
+
+        def letters(ob):
+            out = set()
+            for i in {p.material_index for p in ob.data.polygons}:
+                nodes = ob.data.materials[i].node_tree.nodes
+                c = next(n for n in nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"]
+                c = list(c.default_value)[:3]
+                out.add("-" if c[0] == c[1] else "abc"[c.index(max(c))])
+            return "".join(sorted(out))
+        bad = {k: letters(by[k]) for k, v in want.items() if letters(by[k]) != v}
+        if bad:
+            FAIL.append(f"a finish list paints each entry: {bad}")
+        else:
+            PASS.append("a finish list paints each entry, and materials cycle over the entries")
+    except Exception as exc:
+        FAIL.append(f"a finish list paints each entry: raised {type(exc).__name__}: {exc}")
+
+
 def test_channel_texture():
     # Channel-valued textures (plan step 4a): a grayscale Texture drives roughness /
     # metallic over the chart, an optional range:(lo,hi) remaps its [0,1] output, and a
@@ -3261,7 +3407,8 @@ ringpart = shape {
 
 def test_uv_projection_modes():
     # `uv:generated` and `uv:triplanar` on an IMAGE material: generated samples the
-    # image FLAT, triplanar samples BOX with a blend, box samples BOX with none. A
+    # image FLAT, triplanar samples BOX with a blend, box samples FLAT through the
+    # coordinate of the side that the face is on (`_project_by_face`). A
     # procedural material keeps one `box` material in every mode (it samples one 3-D
     # field), which `_projection_mode` encodes and `finish.rs::projection_mode` mirrors.
     from aitna.parser_postfreeze import parse as _parse
@@ -3286,11 +3433,12 @@ def test_uv_projection_modes():
             for m in o.data.materials:
                 for n in (m.node_tree.nodes if m else []):
                     if n.type == "TEX_IMAGE":
-                        got[o.name] = (n.projection, round(n.projection_blend, 3))
-        want = {"a": ("BOX", 0.0), "b": ("FLAT", 0.0),
-                "c": ("BOX", round(Rnd.TRIPLANAR_BLEND, 3))}
+                        by_face = n.inputs["Vector"].links[0].from_node.type == "COMBXYZ"
+                        got[o.name] = (n.projection, round(n.projection_blend, 3), by_face)
+        want = {"a": ("FLAT", 0.0, True), "b": ("FLAT", 0.0, False),
+                "c": ("BOX", round(Rnd.TRIPLANAR_BLEND, 3), False)}
         if all(got.get(k) == v for k, v in want.items()):
-            PASS.append("uv projection modes: box BOX, generated FLAT, triplanar blended BOX")
+            PASS.append("uv projection modes: box by face, generated FLAT, triplanar blended BOX")
         else:
             FAIL.append(f"uv projection modes: got {got}, want {want}")
     except Exception as exc:
@@ -6800,6 +6948,12 @@ def test_edge_selectors():
              (f"holed |> bevel({rim('holed')}, radius: 0.057)", 0.057 ** 2 / 2 * 0.68),
              ("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: 0.05)",
               4 * 0.05 ** 2 / 2 * 0.4 - 4 * 0.05 ** 3 / 3)]
+    # AF-393: the round rim of the bore is one edge, so no filter of a direction takes a piece
+    # of it. It takes the four edges of the block, and the cut has the width of the text.
+    rows += [(f"holed |> bevel(edges(holed, direction: {d}), radius: 0.02)", 4 * 0.0002 * size)
+             for d, size in (("(1, 0, 0)", 0.68), ("(0, 1, 0)", 0.4), ("(0, 0, 1)", 0.7))]
+    rows += [("holed |> bevel(edges(holed, normal: (1, 0, 0)), radius: 0.02)",
+              2 * 0.0002 * (0.4 + 0.7) - 4 * 0.02 ** 3 / 3)]
     for part, removed in rows:
         got = volume(part.split(" |> bevel")[0]) - volume(part)
         (PASS if abs(got - removed) < 2e-6 else FAIL).append(
@@ -6821,6 +6975,33 @@ def test_edge_selectors():
                        cut)
         (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
             f"{cut}: the review says that {fits} fits: {got}")
+    # W-CUT-WIDE on a face with one outline (AF-312): the corner of a low bar is 0.0009 from the
+    # end of a facet of the hub. The two repairs of the message are silent.
+    each = ("(cyl(0.1, 0.2) |> round(0.01)) ∪ "
+            "(cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))")
+    for h, cut, fold in ((0.12, "round(0.01)", True), (0.12, "round(0.00091)", True),
+                         (0.12, "round(0.00089)", False), (0.2, "round(0.01)", False),
+                         (None, "move((0, 0, 0))", False)):
+        got = advisory("W-CUT-WIDE", each if h is None else
+                       f"cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))", cut)
+        (PASS if len(got) == fold and all(
+            "corner at (0.0968, " in m and "room for 0.000899" in m for m in got) else FAIL).append(
+            f"a bar {h} high, {cut}: the review says {got}")
+    # W-CUT-NARROW: the width that is built, and where the limit is (AF-393)
+    slab, kernel = "cube((1, 1, 0.06))", "The kernel causes"
+    edge = "the edge at (-0.5, -0.5, 0) is only 0.06000 long"
+    handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))"
+    notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))"
+    for s, cut, built, facet in ((slab, "bevel(0.05)", "0.03000", False),
+                                 (slab, "bevel(0.0305)", None, False),
+                                 ("cyl(0.1, 1)", "round(0.15)", "0.09978", False),
+                                 (handle, "bevel(0.01)", "0.000899", True),
+                                 (notch, "bevel(0.01)", "0.003082", True)):
+        got = advisory("W-CUT-NARROW", s, cut)
+        (PASS if len(got) == (built is not None)
+         and all(built in m and facet == (kernel in m) and (s == slab) == (edge in m)
+                 for m in got) else FAIL).append(
+            f"{s} {cut}: the review says that it is built {built}: {got}")
     # W-CUT-MISS: two cuts in a chain whose edges meet, and two whose edges do not (AF-219)
     for b, c, want in (("(1, 0, 0)", "(0, -1, 0)", True), ("(0, 0, -1)", "(0, 1, 0)", False)):
         got = advisory("W-CUT-MISS", "cube(1)",
@@ -6993,6 +7174,8 @@ def main():
     test_bridge()
     test_surface_offset()
     test_uv_chart()
+    test_finish_lists_and_whole_charts()
+    test_finish_lists()
     test_channel_texture()
     test_pattern_nodes()
     test_flush_decal()
@@ -7048,6 +7231,7 @@ def main():
     test_detach()
     test_mechanism_tier()
     test_seat_zero_dof()
+    test_param_with_the_name_of_a_dof()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()
@@ -7057,6 +7241,7 @@ def main():
     test_smoothmin_bulges()
     test_weld_coplanarity()
     test_weld_operand_unions()
+    test_a_turned_weld_has_no_triangle_outside_its_faces()
     test_sweep_respects_distance_domain()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["W-ZFIGHT"])

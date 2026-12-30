@@ -17,7 +17,7 @@ signal_light = shape {
   part case = cube((0.1, 0.05, 0.26)) |> bevel(0.008)
   surface front = planar(normal: (0, 1, 0)) on case
   part lamps = grid(rows: 3, cols: 1, gap: (0, 0.076)) on front of { disc(0.027) |> extrude(0.01) |> round(0.004) }
-  part ring = sweep(disc(0.002)) along (rect(0.1, 0.26) |> rotx(0.25◌) |> move((0, 0.026, 0)))
+  part ring = sweep(disc(0.002)) along (rect(0.1, 0.26) |> rotx(90°) |> move((0, 0.026, 0)))
   finish case with: case_black
   finish lamps with: [neon((1, 0.03, 0.01)), neon((1, 0.35, 0.01)), neon((0.02, 1, 0.15))]
   finish ring with: neon((0.05, 0.4, 1))

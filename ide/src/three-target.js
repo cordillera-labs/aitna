@@ -18,7 +18,7 @@ const VERSION = 3;
 const GL_ATTRIBUTES = { 2: 2, 3: 3, 4: 4 };
 // The distance from the centre of a pixel to each height sample, in pixels: its edge.
 const STEP = "0.5";
-const INPUT = { P: "aitnaP", G: "aitnaG", U0: "uv", U1: "uv1", U2: "uv2", U3: "uv3" };
+const INPUT = { P: "aitnaP", G: "aitnaG", N: "aitnaN", U0: "uv", U1: "uv1", U2: "uv2", U3: "uv3" };
 
 function fail(why) {
   throw new Error(`three: ${why}`);
@@ -39,7 +39,7 @@ function patternShader(material, { glsl, constants, inputs, channels }, kernels)
   const has = new Set(channels);
   const type = (i) => (i.startsWith("U") ? "vec2" : "vec3");
   // the arguments of `aitnaSurface` and `aitnaHeight`, each with an offset
-  const args = (offset, sign) => ["P", "G", "U0", "U1", "U2", "U3"].map((i) => (
+  const args = (offset, sign) => ["P", "G", "N", "U0", "U1", "U2", "U3"].map((i) => (
     inputs.includes(i) ? `vAitna${i}${offset ? ` ${sign} ${offset}(vAitna${i}) * reach` : ""}`
       : `${type(i)}(0.0)`)).join(", ");
   const surface = ["base_colour", "emission", "roughness", "metallic"].some((c) => has.has(c));
@@ -64,7 +64,7 @@ function patternShader(material, { glsl, constants, inputs, channels }, kernels)
       shader.fragmentShader = shader.fragmentShader.replace(at, `${at}\n${text}`);
     };
     after("common", `${varyings}
-vec3 aitnaWP, aitnaWG; vec2 aitnaWU0, aitnaWU1, aitnaWU2, aitnaWU3;
+vec3 aitnaWP, aitnaWG, aitnaWN; vec2 aitnaWU0, aitnaWU1, aitnaWU2, aitnaWU3;
 ${kernels}
 ${glsl}`);
     // the size of one pixel in each coordinate
@@ -198,6 +198,7 @@ function readGeometry(rec, data, id) {
   return geometry;
 }
 
+const MAPS = ["map", "metalnessMap", "roughnessMap", "normalMap", "emissiveMap"];
 const DISPOSE = {
   geometries: (g) => g.dispose(),
   materials: (m) => m.dispose(),
@@ -224,9 +225,13 @@ export class DirectScene {
    * Build the scene of a snapshot. The model on screen does not change: call
    * `commit` to take the new one, or `abandon` to drop it.
    *
+   * With `keepRasters`, a slot whose snapshot has no raster keeps the material on screen,
+   * if that one has a raster and each part has the UV that it reads. So a snapshot with no
+   * textures does not take them off the model.
+   *
    * @param {{manifest: object, data: Uint8Array}} snapshot
    */
-  async build({ manifest, data } = {}) {
+  async build({ manifest, data } = {}, { keepRasters = false } = {}) {
     if (manifest?.aitna_three !== VERSION || !Array.isArray(manifest.parts)
         || !(data instanceof Uint8Array)) fail("unsupported scene manifest");
     const live = this.#live;
@@ -263,7 +268,10 @@ export class DirectScene {
           tex.colorSpace = colorSpace;
           // the four samplers of the GLB writer (`build_glb`)
           tex.wrapS = tex.wrapT = rec.sampler % 2 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-          tex.magFilter = rec.sampler >= 2 ? THREE.NearestFilter : THREE.LinearFilter;
+          const nearest = rec.sampler >= 2;
+          tex.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+          tex.minFilter = nearest ? THREE.NearestMipmapLinearFilter
+            : THREE.LinearMipmapLinearFilter;
           tex.needsUpdate = true;
           return tex;
         });
@@ -279,9 +287,26 @@ export class DirectScene {
         const mat = take("materials", text,
           () => standardMaterial(name ?? "aitna_default", rec, texture, manifest.kernels));
         // a material from the last scene brings its textures
-        for (const slot of ["map", "metalnessMap", "roughnessMap", "normalMap", "emissiveMap"]) {
-          for (const [k, t] of live.textures) if (mat[slot] === t) next.textures.set(k, t);
+        bring(mat);
+        return mat;
+      };
+      const bring = (mat) => {
+        for (const [k, t] of live.textures) {
+          if (!MAPS.some((slot) => mat[slot] === t)) continue;
+          next.textures.set(k, t);
+          const image = k.slice(0, k.indexOf("/"));
+          if (live.images.has(image)) next.images.set(image, live.images.get(image));
         }
+      };
+      // The material on screen with a raster that this snapshot leaves out, or nothing.
+      const kept = (name, geometry) => {
+        const rec = manifest.materials[name];
+        if (!keepRasters || !rec || rec.shader || JSON.stringify(rec).includes('"index"')) return null;
+        const reads = (m) => MAPS.map((slot) => m[slot]).filter(Boolean);
+        const [key, mat] = [...live.materials].find(([, m]) => m.name === name && reads(m).length) ?? [];
+        if (!mat || reads(mat).some((t) => !geometry.hasAttribute(t.channel ? `uv${t.channel}` : "uv"))) return null;
+        next.materials.set(key, mat);
+        bring(mat);
         return mat;
       };
       const seen = new Set();
@@ -291,7 +316,8 @@ export class DirectScene {
         const geometry = take("geometries", part.geometry.key, () => (part.geometry.attributes
           ? readGeometry(part.geometry, data, part.id) : fail(`missing geometry of ${part.id}`)));
         const materials = part.materials.map((name, i) => (
-          geometry.groups.some((g) => g.materialIndex === i) ? material(name) : null));
+          geometry.groups.some((g) => g.materialIndex === i)
+            ? kept(name, geometry) ?? material(name) : null));
         if (geometry.groups.some((g) => !materials[g.materialIndex])) {
           fail(`invalid material group on ${part.id}`);
         }
@@ -302,7 +328,7 @@ export class DirectScene {
           materials.length === 1 ? any : materials.map((m) => m ?? any));
         mesh.name = part.name;
         // the material that fills the part, for the x-ray view
-        mesh.userData.inside = part.inside ? material(part.inside) : null;
+        mesh.userData.inside = part.inside ? kept(part.inside, geometry) ?? material(part.inside) : null;
         mesh.matrixAutoUpdate = false;     // the pose engine owns the matrices
         // the rest pose, for a view with no pose engine (the variation sheet)
         if (part.rest) mesh.matrix.fromArray(part.rest);

@@ -1,0 +1,4 @@
+d = shape {
+  let w = polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0,0,0.09)])
+  part p = revolve(w, tau)
+}

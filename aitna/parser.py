@@ -161,8 +161,8 @@ class Parser:
 
     def _desugar_spins(self, body):
         """`spin` joints → `hinge` (downstream sees only hinge/slide).  A spin that
-        nothing animates gets a default `animate <dof> loop` — a bare spin spins on
-        its own; declare your own `animate`/coupled driver to control it.  Coupled
+        nothing animates gets a default `animate <dof> loop` (`ast.own_loop_name`) — a
+        bare spin spins on its own; declare your own `animate`/coupled driver to control it.  Coupled
         spins (`-> name = driver`) are NOT auto-looped (the driver controls them)."""
         animated = {s.name for s in body if isinstance(s, A.AnimateStmt)}
         extra = []
@@ -172,7 +172,8 @@ class Parser:
                 if (st.dof_expr is None and st.dof_name
                         and st.dof_name not in animated and st.name not in animated):
                     extra.append(A.AnimateStmt(st.line, st.col,
-                                               name=st.dof_name, mode="loop"))
+                                               name=A.own_loop_name(body, st),
+                                               mode="loop"))
         return body + extra
 
     # ===================== shape statements =====================

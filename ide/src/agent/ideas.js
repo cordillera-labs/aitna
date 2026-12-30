@@ -56,7 +56,7 @@ export function briefOf(group, place) {
 const CHECKS = new Set(["check", "realize", "screenshot", "set_pose", "set_params", "sample_sheet"]);
 const DOES = {
   get_source: "reads the program", outline: "reads the program", probe: "reads the program", pose_state: "reads the pose",
-  list_rewrites: "reads the program", set_source: "writes the program", edit_source: "changes the program",
+  search_docs: "reads the language pages", read_doc: "reads the language pages", list_rewrites: "reads the program", set_source: "writes the program", edit_source: "changes the program",
   apply_rewrite: "moves a part", check: "reads the diagnostics", realize: "measures the parts", screenshot: "looks at the model",
   set_params: "tries other values", set_pose: "moves a joint", sample_sheet: "looks at many variants",
 };

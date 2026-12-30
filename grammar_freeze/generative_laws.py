@@ -92,7 +92,9 @@ def motion(r: random.Random) -> tuple[str, list]:
         axes = {"rotx": (1, 0, 0), "roty": (0, 1, 0), "rotz": (0, 0, 1)}
         kind = r.choice(["move", "move", *axes, "rotate", "about"])
         if kind == "move":
-            step, m = f"move({d})", _shift(d)
+            # `-v` is `v * -1`: some motions write the vector with a prefix minus
+            minus = f"-{tuple(-c for c in d)}" if d[0] < 0 else d
+            step, m = f"move({minus})", _shift(d)
         elif kind == "rotate":
             v = r.choice([(1, 1, 0), (0, 1, 2), (1, -1, 1)])
             step, m = f"rotate({a}, {v})", _turn(v, a)

@@ -1,0 +1,21 @@
+# Glazed pottery mug. Sizes in metres. Z is up. The handle sits on the +X side.
+# The lower third (z 0 to 0.033) is bare clay. The upper part is blue glaze with dark speckles.
+# The mug is hollow: each lathed profile carries its own inner wall and floor.
+
+let clay: Material = material(base_colour:(0.33,0.17,0.09), roughness:0.95)
+let blue_glaze: Material = material(base_colour:texture(pattern:dots, pitch:0.012, colours:[(0.08,0.25,0.62),(0.02,0.03,0.06)]), roughness:0.05)
+
+glazed_mug = shape {
+  # Bare clay: outer wall, the cut at z 0.033, inner wall and floor. Open at both ends on the axis.
+  part clay_base = polyline([(0,0,0),(0.04,0,0),(0.04066,0,0.033),(0.0376,0,0.033),(0.037,0,0.004),(0,0,0.004)]) |> revolve(tau)
+
+  # Glaze band: a closed ring-shaped loop from z 0.033 up to the rim, outer and inner walls both.
+  part glaze_band = polyline([(0.04066,0,0.033),(0.042,0,0.1),(0.039,0,0.1),(0.0376,0,0.033),(0.04066,0,0.033)]) |> revolve(tau)
+
+  # Handle: a smooth C-curve in the XZ plane, swept by a small disc, ends buried in the wall.
+  part handle = sweep(disc(0.006)) along (catmull([(0.040,0,0.086),(0.066,0,0.088),(0.080,0,0.072),(0.078,0,0.040),(0.062,0,0.022),(0.040,0,0.022)]))
+
+  finish clay_base with:clay
+  finish glaze_band with:blue_glaze
+  finish handle with:blue_glaze
+}

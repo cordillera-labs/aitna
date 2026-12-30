@@ -2934,27 +2934,22 @@ as topology (both directions, with and without the fix). The golden's
 `closed` value for `tank_left`/`tank_right` can flap on any rebake —
 `REFERENCE_UNSTABLE` already excuses the topology metrics there.
 
-## `weld` is a `_join` CONCATENATION, not a union — the goldens pin the double-count
+## A `weld` under a boolean needs `use_self` in Blender, and a `weld` alone is a fold of unions
 
-The docstring on the reference weld arm says "∪-fold", but `_join` is
-`bpy.ops.object.join`: it concatenates meshes. Overlapping operands keep
-both shells, and the volume metric counts the overlap twice. Measured to
-the fourth decimal: `weld_probe::loose`'s golden is exactly the kernel
-union PLUS the cube∩cylinder overlap (π·0.15²·0.4). The `fillet: r > 0`
-path then voxel-remeshes, and the flood-fill sign reads the shells as
-their union — so a FILLETED weld is the union plus fillet material, while
-an r = 0 weld stays the raw concatenation.
+A plain `weld` was a concatenation of meshes in both kernels until 2026-12-30. Overlapped items kept both
+shells, the volume counted the overlap twice, and two faces in one place rendered black (the handle of
+`woodland_camo_jerrycan`). Now it is the union (DECISIONS, "`weld` makes one solid").
 
-The port matches this denotation (ruling, 2026-08-05): r = 0 concatenates
-with no kernel call; r > 0 feeds the concatenation to `sdf::close`, whose
-winding-number sign reads the same union. One consequence needs care: a
-manifold kernel REFUSES a self-overlapping concatenation as a boolean
-operand. When a weld value flows into a boolean, the port substitutes the
-kernel fold-union of the weld's LEAVES (`realize_boolean_operand`). The
-reference instead pushes the raw concatenation through Blender's solver,
-which sometimes preserves the doubled interior (`weld_probe::cut`) and
-sometimes kills the part outright (`conveyor_curved` cleats, TODO). Those
-residues are pinned per part in `mesh_equiv.py`'s `_SDF_S2`/`_SDF_S5`.
+- **Rust:** `realize_in` sends a `weld` to `realize_boolean_operand`, the route that a boolean already used.
+  It folds a nested `weld` first, and extrusions over one slab in 2-D.
+- **Blender:** a `weld` alone folds its items with `_union`. A `weld` that is the operand of a boolean still
+  goes to the EXACT solver as ONE joined mesh with `use_self`, which resolves the overlap in that one call.
+- **A `Group` is no `weld`.** It keeps its items apart, and its mesh is still the concatenation.
+- **Blender can put a triangle outside its face.** The three blades of `desk_fan` have their flat tops in one
+  plane. In the turned frame of the asset the tops leave that plane in the last bit, the EXACT solver cuts them
+  into pieces, and `calc_loop_triangles` folded one triangle of a face with 73 corners over its edge: the face
+  has 7,344 mm², its triangles 7,681 mm². The volume does not show it, because the fold cancels; a probe distance
+  does. So the reference builds a plain `weld` in its own frame and then places it, as the Rust kernel does.
 
 ## `GeometryNodeSDFGridBoolean` UNION ignores `inputs[0]` — a silent one-operand union
 
@@ -3115,11 +3110,22 @@ gate can pass while the output has silently moved.
 The rule that makes the field safe: **the id must be constant across each of the
 KERNEL's coplanar faces.** Two triangles of one face then agree on `face_id`, and
 two triangles of different faces already differ in `coplanar_id`, so `same_face`
-returns exactly what it returned with no ids at all. `csg::per_face_ids` obeys it
-by importing the operand ONCE untagged, reading each triangle's `coplanar_id`
-back through `get_mesh_gl`, and importing a second time with one id per face. The
-whole corpus is then bit-identical to the untagged realize, which is the test
-that matters — the ε metric gate is too coarse to see this class of change.
+returns exactly what it returned with no ids at all. The whole corpus is then
+bit-identical to the untagged realize, which is the test that matters — the ε metric
+gate is too coarse to see this class of change.
+
+**Since 2026-12-30 the port gives no id at all in the usual case.** `csg::kernel_faces`
+imports the operand once and reads each triangle's `coplanar_id` back through
+`get_mesh_gl`. A triangle of a result keeps the `coplanar_id` of the operand triangle that
+it was cut from, so that number leads back to the face, and the face to a triangle of the
+mesh. Two cases still need an id for each face, and a second import (`csg::Side::new`):
+
+* **A union of two solids whose boxes are apart.** The kernel joins them
+  (`boolean3.rs::compose_meshes`) and calls `set_normals_and_coplanar` on the result, which
+  numbers the faces again. The numbers look valid, and they name other faces. The export of
+  12 files had paint on the wrong triangles before the port knew this, and the geometry was
+  equal to the bit. Compare the layers too, and not the mesh alone.
+* **An operand with a dropped sliver** and more than one id. The sliver keeps its own id.
 
 Two more traps in the same field, both avoided rather than survived:
 
@@ -3133,8 +3139,30 @@ Two more traps in the same field, both avoided rather than survived:
   A port that ever adds vertex properties (UVs, normals) must revisit this.
 
 `run_original_id` is the other native provenance field, at OPERAND granularity.
-Do not write it: the kernel SORTS the output triangles by it
-(`manifold_meshgl.rs:268-273`), so writing it reorders the output mesh.
+The kernel SORTS the output triangles by it (`manifold_meshgl.rs:268-273`), and without
+one it takes the number of the import. So the order of two IMPORTS decides the order of the
+triangles. `csg::import` writes the number, and `csg::from_kernel` puts the triangles of
+operand `a` first: a kept operand can be older than the other one.
+
+## The preparation of a boolean can cost four times the cut (2026-12-30)
+
+One step of the `bulge` slider of `bombe_chest` took 4.3 s: 222 booleans, and most cut a small
+piece with one curved body of 12,296 triangles. The cuts took 0.5 s. The gates and the imports
+of the operands took 2.7 s, and 1.9 s of it prepared a mesh that was prepared before. Now the
+step takes 1.3 s (5.1 s and 1.4 s in Chromium), with the same bytes.
+
+- **Look for equal SHAPES and not equal nodes.** The provenance ids of two equal bodies
+  differ, so a key with them finds nothing. `csg_store` keys on positions and triangles alone,
+  and `csg::boolean` puts the layers on after the cut.
+- **A `HashMap` with the standard hasher is the slow part of a mesh gate.** Buckets by vertex
+  (`csg::Sides`) made the test for a closed surface 12 times cheaper in instructions. For the
+  crossing test a sorted grid needed MORE instructions than the hash grid, and a walk of the box tree
+  against itself (`shade::Tree::touching_pairs`) needs the fewest of the four that were tried.
+- **A cut copied the shading patches of its whole operand,** and a chain of cuts had 60,000 of
+  them for 4,300 triangles. `csg::both_fields` keeps those near the result.
+- **A store that is a little too small is as slow as none.** The chest needs 55 MB for a step.
+  At 48 MB with the results of cuts kept as operands too, each drawer pushed out the bodies
+  that the next drawer needs, and the step took 1.9 s and not 1.3 s.
 
 ## Surface AREA is a much sharper kernel differential than volume — 45 of the material gate's 113 FAILs are single-slot parts
 
@@ -4338,8 +4366,8 @@ folded fill by name (`csg::fill_contours`). The tests are
 `a_drilled_plate_has_no_folded_face` and `a_perforated_region_has_no_folded_fill`.
 
 **A second trap of the same import.** The kernel drops degenerate slivers when it
-imports an operand. `csg::per_face_ids` paired the triangles of the two sides and
-gave up when the counts differed, so ONE dropped sliver discarded the provenance
+imports an operand. `csg::per_face_ids` (now `kernel_faces`) paired the triangles of the
+two sides and gave up when the counts differed, so ONE dropped sliver discarded the provenance
 of the whole operand. Each `finish (faces from …)` on it then painted nothing,
 with a `W-FINISH-EMPTY`. Now only a triangle without a partner falls back.
 
@@ -5589,22 +5617,20 @@ work it reproduces.
 Found 2026-10-19, carrying the texture-space layer (R18) through the kernel
 boolean. `manifold-rust` gives the port ONE per-triangle channel, `face_id`,
 and the provenance id already rides it. The texture-space map rides it too, as
-a PAIR: `csg::pair_ids` gives each distinct `(provenance id, texture map)`
-pair one id, and maps the output ids back to both layers.
+a PAIR: each distinct `(provenance id, texture map)` pair has one id, and the output
+ids lead back to both layers. (Since 2026-12-30 only `csg::Side::new` gives ids, in the two
+cases of "`MeshGL.face_id` is not an inert tag". Else the faces lead back to both layers.)
 
 Why the geometry cannot change: the kernel reads `face_id` only in
 `TriRef::same_face`, which also requires equal `mesh_id` and `coplanar_id`.
-`per_face_ids` makes the id constant across each kernel coplanar face (the
-first triangle decides), so a pair id refines nothing that `coplanar_id` does
-not already separate. To keep even the ids the same, a pair takes the
-provenance id itself when that id occurs with one map only; a boolean with no
-placement below it sends the kernel exactly the ids it sent before. The unit
+The id is constant across each kernel coplanar face (the first triangle decides), so
+a pair id refines nothing that `coplanar_id` does not already separate. The unit
 test `a_kernel_union_carries_each_operands_texture_map` checks that the
 positions, triangles and provenance of a union are bit-identical with and
 without the placement mark.
 
 The landmine: a per-TRIANGLE id that is NOT constant across a face does change
-the geometry (`per_face_ids` documents the 1680-vs-1656 vertex measurement).
+the geometry (`kernel_faces` documents the 1680-vs-1656 vertex measurement).
 Any future layer that rides `face_id` must go through the same per-face rule.
 
 ## After the R10 rename, `base_color` and `colors` still occur in two records — and they are correct there
@@ -6622,6 +6648,48 @@ mistakes gave a value from another scope (AF-320), and only one of them can pani
   not hide the `let` of the file (AF-321). `find_let` returns the value AND its scopes. In
   Python, a closure records no end span: `bound_inside` asks the nodes in it.
 
+## Where the time of a review goes (2026-12-30)
+
+One `standard` review of `strike_craft` took 21 s: 6 s of realize and 15 s of rules, and 12 s of
+the rules was one of them, `W-ZFIGHT`. It works on exact fractions, and each operation reduces
+its result.
+
+- **A coordinate is a float, so most denominators are a power of two.** Then the reduction is a
+  shift. The formula decides how many odd denominators appear: `(p − x) / (p − q)` with the
+  corners `p`, `q` has one, and `d / (d − e)` with `d = p − x`, `e = q − x` has three.
+- **A triangle of one part outside the box of the other part cannot touch the shared region.**
+  The box test came before, and it dropped the pair or nothing. `W-ZFIGHT` groups by the plane,
+  and a hull has many plates in one plane.
+- **`Mesh` cannot go to another thread,** because its texture maps hold `Rc`. The rules of the
+  review read positions, triangles and provenance only, so `review::shapes` shares those.
+- **A recorder of the stage times sees one thread.** So a review with `--timings` runs on one
+  core, and its times are not the time that a user waits.
+- **An option of a pick changes a few parts, and most of its review was the review of the
+  others.** The depth of each pair took 31 % of it, and the search trees most of the rest.
+  `review::solids` gives an equal mesh one tree, and keeps the depth of two of them. The key is
+  the bits of the meshes and the tolerance, and not the names. In Chromium one option of
+  `strike_craft` takes 6.5 s after a base review of 20 s.
+- **A worker call has a time limit.** The editor asked for all options in one call, and that call
+  took longer than the limit of 30 s, so a large design never got a row. Now one call reviews one
+  option, and the worker keeps the shapes between two calls.
+
+## The derived reading of a tagged tree costs its depth times its size (2026-12-30)
+
+`Geo` has an internal tag (`"$"`), so the derived `Deserialize` copies the whole subtree into a
+buffer at EACH node before it knows the kind of the node. A part under ten poses is copied ten
+times. The compiler keeps the geo of a part as JSON and reads it back at each seat, and the
+finish loop read each part for each finish. On `octopod_strider` this was most of the finish.
+
+- `geo::decode` reads `Xf`, `Op`, `Group`, `Weld`, `Hull`, `Offset` and `Shell` one node at a
+  time, with the value and the error of the derive. Use it, and not `from_value::<Geo>`.
+- `json!({"child": child})` COPIES `child`, because the macro serializes a reference. Insert a
+  large value into the object after the macro.
+- `select::Nodes` hashes a part one time. The hash of a node holds the hashes below it, and a
+  hash for each node on its own repeats the subtree at each level.
+
+One step of `stature` takes 0.35 s and not 0.63 s (native, one core): finish 0.06 s and not
+0.28 s.
+
 ## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
 
 Each `sort_by` with its own closure is a full copy of the standard sort. The module holds 554
@@ -7610,6 +7678,24 @@ also compared the old rig with the new one by text, and a rest from a program di
 bits. The table was then dropped after each drag, and the motion started again: a visible jump. `sameRig` in
 `main.js` compares the rests with a tolerance.
 
+## A table of a motion is exact at its samples only (2026-12-30)
+
+24 samples with straight lines between them looked right in each test, because each test compared the samples.
+The crane was 6 cm away between two of them. A test of a motion must look at a phase that no table
+holds, and compare it with a new build at that value of the clock (`aitna-wasm/tests/exact_motion.rs`).
+
+`link::trace` drops a param as soon as some code reads it as a plain number, so ONE clock that also shaped a solid
+lost the functions of all its joints. `link::trace_all` keeps the param. Its programs can be wrong, so the caller must
+compare them with compiles that have no trace.
+
+## A clock that stands still asked for a build eight times in a second (2026-12-30)
+
+`queueGeometryChannel` runs in each frame for each channel that needs a build, and it did not look at the value.
+A paused channel thus built the same model again without end, and each of these builds took a new
+generation: it stopped the search for the instant sliders and every other idle step. The function now compares the
+value with `paramVals`, which holds the value of the last request. A mark on the state of the channel does not
+work, because `buildControls` makes new states in each foreground build.
+
 ## A `blur` listener on `window` in the capture phase also hears each element (2026-12-30)
 
 `window.addEventListener("blur", fn, true)` runs when ANY element of the page loses the focus, not only
@@ -7625,6 +7711,16 @@ navigation makes the browser connect to the host before the stand-in gets the re
 of the three sign-in tests of `page-policy.test.mjs`. The browser also calls services of its maker. MEASURED with
 a proxy that writes each `CONNECT` in a log. The harness therefore starts the browser with
 `--no-proxy-server` and `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1`, so no name has an address.
+
+## The coincident region depends on the middle of a strip when a part crosses itself (2026-12-30)
+
+`exact2d::region` cuts at each corner and at each crossing of an edge of A with an edge of B. It takes no
+crossing of A with A. Two faces of ONE part in one plane can cross, and then their union has a corner
+that is no candidate. The section of that strip is not linear, so its answer depends on the place of the cut.
+
+A first version of the float filter took a float near the middle in place of the exact middle. It gave
+other probes for 2 of 2,963 random pairs, by some 1e-16. Both kernels must cut at the exact middle:
+`Abscissa::middle`, and `near_129` and `near_605` of `coplanar_cases.json`.
 
 ## A `fracture` lost its part for 1 seed in 11, because a cut point was calculated two times (2026-12-30)
 

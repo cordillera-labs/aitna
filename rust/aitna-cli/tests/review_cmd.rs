@@ -170,7 +170,8 @@ fn a_part_under_a_thin_roof_is_not_inside_it() {
     let (env, _) = review("roof", &src("0.2"), "animation");
     assert!(codes(&env).contains(&"W-OVERLAP".to_string()), "through the wall");
     let depth = env["overlap_pairs"][0][2].as_f64().unwrap();
-    assert!((depth - 0.05).abs() < 1e-9, "{depth}");
+    // the union rounds each vertex to a float32
+    assert!((depth - 0.05).abs() < 1e-8, "{depth}");
 }
 
 /// `finish (… on bank.body)` is one region for each copy on the wire. "It painted nothing" is a
@@ -233,6 +234,21 @@ fn the_review_weighs_each_part() {
     ] {
         near(&mass(name, &format!("{feet}{line}")).unwrap()["parts"]["feet"], want);
     }
+    // a list of parts: each entry takes its own filling, and a list of fillings starts again
+    let parts = "  part a = cube(0.1)\n  part b = cube(0.1) |> move((1, 0, 0))\n  part c = cube(0.1) |> move((2, 0, 0))\n  \
+                 let skin = material(metallic: 1, inside: pine)\n";
+    for (name, line, want) in [
+        ("parts_one", "  finish [a, b, c] with: paint inside: steel\n", [7.85, 7.85, 7.85]),
+        ("parts_list", "  finish [a, b, c] with: paint inside: [steel, pine]\n", [7.85, 0.51, 7.85]),
+        ("parts_looks", "  finish [a, b, c] with: [paint, steel] inside: pine\n", [0.51, 0.51, 0.51]),
+        ("parts_key", "  finish [a, b, c] with: [skin, steel]\n", [0.51, 7.85, 0.51]),
+    ] {
+        let m = mass(name, &format!("{parts}{line}")).unwrap();
+        ["a", "b", "c"].iter().zip(want).for_each(|(p, want)| near(&m["parts"][p], want));
+    }
+    // an array is ONE entry of a list
+    let m = mass("array_in_a_list", &format!("{parts}{feet}  finish [a, feet, b, c] with: paint inside: [steel, pine]\n")).unwrap();
+    near(&m["parts"]["feet"], 3.0 * 0.51);
     let m = mass("list", "  part feet = linear(count: 3, offset: (1, 0, 0)) of { cube(0.1) }\n  finish feet with: [steel, pine]\n").unwrap();
     near(&m["parts"]["feet"], 7.85 + 0.51 + 7.85);
     let m = mass("missing", &format!("{plank}  part peg = cube(0.1) |> move((0, 0, 0.075))\n")).unwrap();

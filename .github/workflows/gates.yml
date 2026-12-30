@@ -58,6 +58,7 @@ jobs:
         with:
           workspaces: rust
           shared-key: gates-release
+          save-if: false        # `build-cache.yml` writes it on `main`
       - name: Build the CLI
         working-directory: rust
         run: cargo build --locked --release -p aitna-cli
@@ -111,9 +112,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+          shared-key: core-tests
+          save-if: false        # `build-cache.yml` writes it on `main`
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest@0.9
       - name: Tests
         working-directory: rust
-        run: cargo test --locked --no-fail-fast -p aitna-core
+        # The profile `ci` is optimized and keeps the assertions of a debug build. nextest
+        # runs the test files together: `cargo test` runs one after the other, and a few
+        # of them are one long test. It has no doc tests.
+        run: |
+          cargo nextest run --cargo-profile ci --locked --no-fail-fast -p aitna-core
+          cargo test --profile ci --locked --doc -p aitna-core
       - name: Clippy
         if: always()
         working-directory: rust

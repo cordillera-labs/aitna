@@ -1,16 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-CLASH",
-      "depth": 0.018713763295913094,
-      "parts": [
-        "keypad_panel",
-        "keys__2__pad"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 5,
   "ok": true,

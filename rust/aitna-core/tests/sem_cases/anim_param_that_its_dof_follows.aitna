@@ -1,0 +1,6 @@
+s = shape {
+  param q: angle in 0..1 = 0
+  part hub = cyl(1, 2)
+  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q = q
+  animate q loop period: 1
+}

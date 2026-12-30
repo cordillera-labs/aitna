@@ -1,0 +1,173 @@
+{
+  "advisories": [
+    {
+      "code": "I-CARRY",
+      "joint": "sway",
+      "parts": [
+        "staple"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-CARRY",
+      "joint": "swing",
+      "parts": [
+        "staple"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body",
+        "collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body",
+        "lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body",
+        "shoulder_band"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body",
+        "staple"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body",
+        "waist_band"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "collar",
+        "ferrule"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "collar",
+        "staple"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "ferrule",
+        "handle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "finial",
+        "handle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "staple",
+          0.004
+        ],
+        [
+          "handle",
+          "finial",
+          0.0035
+        ],
+        [
+          "body",
+          "lip",
+          0.00259552
+        ],
+        [
+          "body",
+          "collar",
+          0.00243956
+        ],
+        [
+          "collar",
+          "staple",
+          0.002
+        ],
+        [
+          "body",
+          "waist_band",
+          0.00198329
+        ],
+        [
+          "ferrule",
+          "handle",
+          0.0015
+        ],
+        [
+          "body",
+          "shoulder_band",
+          0.00115042
+        ],
+        [
+          "collar",
+          "ferrule",
+          0.000499994
+        ]
+      ],
+      "parts": [
+        "body",
+        "collar",
+        "ferrule",
+        "finial",
+        "handle",
+        "lip",
+        "shoulder_band",
+        "staple",
+        "waist_band"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "body",
+    "clapper",
+    "collar",
+    "ferrule",
+    "finial",
+    "handle",
+    "lip",
+    "shoulder_band",
+    "staple",
+    "waist_band"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/brass_hand_bell.aitna",
+  "shape": "brass_hand_bell",
+  "tier": "animation"
+}

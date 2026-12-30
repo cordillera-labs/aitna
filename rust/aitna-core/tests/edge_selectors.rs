@@ -39,6 +39,12 @@ fn a_selector_names_an_edge_of_the_solid() {
     check(&format!("tilted |> bevel({}, radius: 0.06)", rim("tilted")), 0.0018 * 0.9);
     // the wall of a bore has facets that face the front too
     check(&format!("holed |> bevel({}, radius: 0.057)", rim("holed")), 0.057 * 0.057 / 2.0 * 0.68);
+    // AF-393: the round rim of the bore is one edge, so no filter of a direction takes a piece
+    // of it. It takes the four edges of the block, and the cut has the width of the text.
+    for (d, l) in [("(1, 0, 0)", 0.68), ("(0, 1, 0)", 0.4), ("(0, 0, 1)", 0.7)] {
+        check(&format!("holed |> bevel(edges(holed, direction: {d}), radius: 0.02)"), 4.0 * 0.0002 * l);
+    }
+    check("holed |> bevel(edges(holed, normal: (1, 0, 0)), radius: 0.02)", 2.0 * 0.0002 * (0.4 + 0.7) - 4.0 * 0.02f64.powi(3) / 3.0);
     // `planar` names the outermost face: the top of the step, and not the shoulder
     let (w, l) = (0.05, 0.4);
     check(&format!("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: {w})"), 4.0 * w * w / 2.0 * l - 4.0 * w * w * w / 3.0);
@@ -66,6 +72,49 @@ fn a_cut_of_an_edge_that_is_gone_speaks() {
     };
     assert!(said(&edge("(1, 0, 0)", "(0, -1, 0)")).is_some_and(|m| m.contains("1 of the 1")));
     assert_eq!(said(&edge("(0, 0, -1)", "(0, 1, 0)")), None);
+}
+
+/// `W-CUT-NARROW`: the width that is built, and where the limit is. The slab is too thin for the
+/// cut, and that is the shape. The slot has room, and the cut stops at a facet of its end.
+#[test]
+fn a_cut_that_is_built_narrower_speaks() {
+    let slot = "hull(disc(0.1) ∪ (disc(0.1) |> move((0.4, 0, 0)))) |> extrude(0.2)";
+    let handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))";
+    let notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))";
+    for (solid, cut, built, kernel) in [
+        ("cube((1, 1, 0.06))", "bevel(0.05)", Some("0.03000"), false),
+        ("cube((1, 1, 0.06))", "bevel(0.0305)", None, false), // 1.6 %
+        ("cube((1, 1, 0.06))", "bevel(0.03)", None, false),
+        ("cyl(0.1, 1)", "round(0.15)", Some("0.09978"), false), // the whole cap vanishes
+        (slot, "bevel(0.05)", None, false),
+        (handle, "bevel(0.01)", Some("0.000899"), true),
+        (notch, "bevel(0.01)", Some("0.003082"), true),
+    ] {
+        let msg = advisory("W-CUT-NARROW", &format!("let s = {solid}"), &format!("s |> {cut}"));
+        assert_eq!(msg.is_some(), built.is_some(), "{solid} {cut}: {msg:?}");
+        let Some(msg) = msg else { continue };
+        assert!(built.is_none_or(|b| msg.contains(b)), "{solid} {cut}: {msg}");
+        assert_eq!(msg.contains("The kernel causes"), kernel, "{solid} {cut}: {msg}");
+        let edge = "the edge at (-0.5, -0.5, 0) is only 0.06000 long";
+        assert_eq!(msg.contains(edge), solid.contains("0.06"), "{solid} {cut}: {msg}");
+    }
+}
+
+/// `W-CUT-WIDE` on a face with one outline (AF-312). The corner of the bar is 0.0009 from the
+/// end of a facet of the hub, and that facet goes on above and below the bar.
+#[test]
+fn a_cut_that_folds_a_face_speaks() {
+    let bar = |h: &str, cut: &str| {
+        advisory("W-CUT-WIDE", &format!("let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))"), cut)
+    };
+    let msg = bar("0.12", "s |> round(0.01)").expect("the cut folds the hub");
+    assert!(msg.contains("corner at (0.0968, ") && msg.contains("room for 0.000899"), "{msg}");
+    assert!(bar("0.12", "s |> round(0.00091)").is_some());
+    // the two repairs of the message, and a bar that is as high as its hub
+    assert_eq!(bar("0.12", "s |> round(0.00089)"), None);
+    assert_eq!(bar("0.2", "s |> round(0.01)"), None);
+    let each = "(cyl(0.1, 0.2) |> round(0.01)) ∪ (cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))";
+    assert_eq!(bar("0.12", each), None);
 }
 
 /// `W-CUT-WIDE` and the width that it names (AF-216).

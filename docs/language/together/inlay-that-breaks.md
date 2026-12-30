@@ -23,7 +23,7 @@ broken_inlay = shape {
   param pattern_no: index in 0..50 = 7
 
   let blank: Solid = cube((0.42, 0.27, 0.04))
-  let star: Solid = (quad(0.14) ∪ (quad(0.14) |> rotz(0.125◌))) |> extrude(0.1) |> move((0, 0, 0.004))
+  let star: Solid = (quad(0.14) ∪ (quad(0.14) |> rotz(45°))) |> extrude(0.1) |> move((0, 0, 0.004))
 
   # Break the blank first. Then cut the two woods from the same pieces.
   let shards: Solid = weld(blank |> fracture(dist: voronoi, count: pieces, gap: crack, seed: pattern_no))
@@ -76,5 +76,6 @@ finish border with: wood((0.6, 0.36, 0.17), (0.35, 0.17, 0.07))
 ```aitna wrong
 part bad = (blank |> fracture(count: 8, gap: 0.004)) ∖ star            # E-SORT: put `weld(…)` round the fracture
 part bad = blank |> fracture(8)                                        # E-ARG: each setting has a name, `count: 8`
+part bad = blank |> fracture(count: 8, nx: 3)                         # E-ARG: `nx:` belongs to `dist: grid`, which has no `count:`
 part bad = blank |> fracture(dist: cracks, count: 8)                   # E-ARG: the words are `grid`, `voronoi`, `poisson`
 ```

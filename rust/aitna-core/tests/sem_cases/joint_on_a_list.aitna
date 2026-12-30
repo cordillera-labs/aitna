@@ -1,0 +1,5 @@
+d = shape {
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((0.5, 0, 0))
+  joint j = hinge [a, b] to: axis(segment((0, 0, 0), (0, 1, 0))) -> t: angle in 0..1
+}

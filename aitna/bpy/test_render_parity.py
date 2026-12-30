@@ -23,7 +23,8 @@ scene check, `tread_plate` (a plate with five cuts: the texture-space map throug
 the EXACT boolean), `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall),
 `rp_bump_large` (the strength of `normal:` on a 1.2 m part), `rp_framed` (`frame:`),
 `rp_sheet_tiles` (a `pitch:` pattern under `uv:chart` on a loft, a sweep, a revolve and a
-flat face) and `rp_decal_on_pattern` (a decal on a face with a pattern).
+flat face), `rp_decal_on_pattern` (a decal on a face with a pattern) and `rp_picture_sides`
+(a letter on each side of a box).
 """
 import os
 import sys
@@ -53,6 +54,7 @@ SLICE = [
     os.path.join(TOOLS, "rp_framed.aitna"),
     os.path.join(TOOLS, "rp_sheet_tiles.aitna"),
     os.path.join(TOOLS, "rp_decal_on_pattern.aitna"),
+    os.path.join(TOOLS, "rp_picture_sides.aitna"),
 ] + [os.path.join(PROGRAMS, f"{n}.aitna") for n in (
     "tex_patterns_probe", "tex_ring_probe", "brushed_steel_panel", "camo_supply_crate",
     "checker_tile_floor", "chipped_fire_extinguisher", "grimy_workbench",

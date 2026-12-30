@@ -172,6 +172,42 @@ test("a click takes what the cut shows, and keeps a part whole", async (t) => {
   }
 });
 
+test("the cut stays on the model while a slider builds it live", async (t) => {
+  const page = await harness.newPage(t);
+  await open(page, `${LOOKS}grow = shape {
+  param size: ratio in 0..1 = 0.5
+  part box = cube((0.5 + size, 1, 0.4))
+  finish box with: paint inside: wood
+}
+`);
+  await page.evaluate(() => window.__ideTest.setPaneView("variants", true));
+  await cut(page, { shape: "plane", direction: "y", at: 0.5 });
+  // after each picture: does the cut hold the mesh on screen, and how wide is that one
+  await page.evaluate(() => {
+    const { cut } = window.cutTool, { scene } = cut.view;
+    window.pictures = [];
+    scene.onAfterRender = () => {
+      const mesh = window.__ide.partMeshes.get("box")[0];
+      const [draw] = cut.units[0]?.draws ?? [];
+      const { min, max } = mesh.geometry.boundingBox ?? (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox);
+      window.pictures.push({ width: max.x - min.x, held: draw?.mesh === mesh && mesh.material === draw.cut,
+        cap: draw?.cap?.geometry.index === mesh.geometry.index });
+    };
+  });
+  const box = await page.locator('.variant-slider[data-param="size"]').boundingBox();
+  const to = (u) => page.mouse.move(box.x + 8 + (box.width - 16) * u, box.y + box.height / 2);
+  await to(0.5);
+  await page.mouse.down();
+  for (let i = 0; i < 20; i++) { await to(0.5 + 0.4 * i / 20); await page.waitForTimeout(40); }
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  await page.waitForFunction(() => !window.__ideTest.isBuilding() && window.__ideTest.renderState().renderedFinal, null, TIMEOUT);
+  await frames(page);
+  const pictures = await page.evaluate(() => window.pictures);
+  assert.ok(new Set(pictures.map((p) => p.width)).size >= 3, "the drag built the model again and again");
+  assert.deepEqual(pictures.filter((p) => !p.held || !p.cap), [], "a picture with no cut");
+});
+
 // ---- the picture and the films of the export menu ------------------------------
 
 test("a picture with no background has the model alone, and a ghost lets the ground through", async (t) => {

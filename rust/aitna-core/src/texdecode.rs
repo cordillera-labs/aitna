@@ -324,8 +324,9 @@ impl<'a, 'm> Walk<'a, 'm> {
             StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => self.expr(value, scopes),
             StmtKind::Named { value, .. } => self.expr(value, scopes),
             StmtKind::Where(e) | StmtKind::Emit(e) => self.expr(e, scopes),
-            StmtKind::Fn { params, body, .. } => {
+            StmtKind::Fn { params, body, defaults, .. } => {
                 scopes.push(params_scope(params));
+                defaults.iter().for_each(|(_, e)| self.expr(e, scopes));
                 self.expr(body, scopes);
                 scopes.pop();
             }
