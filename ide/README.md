@@ -510,6 +510,30 @@ slider of a param shows the pieces of some of its values on the way, and then th
 The pieces ride on the first part of the break, so a joint and the clock move them. A click on a piece selects the
 part that it comes from.
 
+## The x-ray view
+
+The button with the hand opens a cut through the model. The bar has the shape (a plane or a corner), the direction, the
+position, the ghost of the removed side, and `whole`: with it on, a click on a part keeps that part whole. The cut face
+shows the material that fills the part. The cut belongs to the view: it changes no program and no export.
+
+`src/xray.js` holds all of it, and it loads when the tool opens for the first time. The kernel says which parts are
+closed. An open part shows no cut face. The method and its limits are in
+[the plan](../agent-plans/2026-12-30-xray-view.md).
+
+## Pictures and films
+
+The export menu saves what the viewport shows, with the cut of the x-ray if it is on.
+
+| Button | File |
+|---|---|
+| `screenshot .png` | one picture. `no background` gives the model alone, and glass and a ghost stay translucent |
+| `capture .gif` | one cycle of the animation, 24 frames, at most 480 px |
+| `motion .webm` | one cycle of the animation, 30 frames for each second, at most 30 s |
+| `x-ray .webm` | the cut moves from the outside to its place and back, in 4 s; a channel that plays goes on |
+
+`src/film.js` encodes a film frame by frame, so a slow machine gives the same film as a fast one. It needs
+WebCodecs, and a browser without it says so.
+
 ## Share by URL
 
 `share` computes a link that carries the whole design: source, camera pose,
