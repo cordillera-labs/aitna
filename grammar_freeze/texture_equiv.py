@@ -1123,7 +1123,7 @@ def run_trees(binary: str) -> list[tuple[str, str, str]]:
         py_node = py_err = None
         notes: list[str] = []
         try:
-            py_node = build_tree(c["tree"], FIXTURE_DIR, notes)
+            py_node = TF.folded(build_tree(c["tree"], FIXTURE_DIR, notes))
             if c.get("chart"):
                 py_node = TF.chart_tree(py_node)
             if "notes" in c and len(notes) != c["notes"]:

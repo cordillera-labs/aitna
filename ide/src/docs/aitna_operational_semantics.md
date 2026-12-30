@@ -1464,6 +1464,11 @@ five kinds take `base` and `accent` from `colours:`, and with fewer than two the
 the leaf output, `lo + (hi − lo)·c` per component; with no `colours:` on the five two-tone
 kinds the range REPLACES the grey ends and is not applied again (R14).
 
+**A constant factor.** A realizer folds a tree first: `0 · t` is 0, `1 · t` and `t ± 0` are `t`,
+`mix(a, b, mask: 0)` is `a`, and an operation on constants is a constant. No sample changes. So an option
+that is off (`aged * wear` with `aged = 0`) costs no raster, and a channel with no pattern left is a
+factor of the material (`texbake::TexNode::folded`, `texfield.folded`).
+
 **Realization.** A realizer evaluates the tree of a channel at each texel's OWN surface
 sample (plan §10.1). The GLB writer and the Blender reference unwrap each material on its
 parts with one method (`atlas::Atlas`, `aitna/bpy/bake.py`), bake the same field into
