@@ -6974,6 +6974,8 @@ needs a message that says why. Each asset whose mesh moves is a golden to review
 **STATUS — REPAIRED for a straight corner beside a curve; OPEN where two curves meet.** The end of a short facet goes to the corner before
 the cut, when the whole width fits then (`bevel.rs::join_facets`, `realize.py::_pass_facets`). Else the cut is as narrow as before, and the
 review says so (`W-CUT-NARROW`).
+The repair holds for a bar as high as its hub. For a lower bar, 15 of 240 random parts get the whole width; the others still speak. The
+plan for the rest is `agent-plans/2026-12-30-exact-offset-of-a-cut.md`.
 
 **What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
 edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the

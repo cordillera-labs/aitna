@@ -59,6 +59,9 @@ With this rule AF-310 and AF-312 are one case, and `join_facets` / `_pass_facets
 
 A sphere, a torus and a bent tube do not unroll. The first version keeps the rule of today and its two messages for them.
 
+AF-440, the inside corner of a `round`, is no part of this plan and is repaired by itself. The offset gives the corner points and the arcs
+of a corner. The surface between the arcs (`bevel.rs::Patch`) stays, and the new cut uses it.
+
 ## 5. Questions that need a ruling
 
 - **Q1. The Blender kernel.** It uses the bevel of Blender, which works on facets and cannot do steps 2 to 5. (a) Write the same cut on a
