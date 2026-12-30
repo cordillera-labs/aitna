@@ -646,6 +646,9 @@ LEG = """leg = shape {
 RINGS = ("  let hi = ring(count: 3, radius: 0.3) |> move((0, 0, 1))\n"
          "  let lo = ring(count: 3, radius: 0.4)\n")
 D = "  param d: angle in 0..1 = 0\n"
+ROW = "linear(count: 2, offset: (0, 0.3, 0)) of { i: index -> leg(t: i * 0.1) }"
+TONES = ("  finish p with:(material(base_colour: texture(pattern: checker, scale: 4, "
+         "colours: %s)))")
 PIN = ("pin = shape {\n  let r0 = 0.2\n  param r: distance in 0.1..0.5 = %s\n"
        "  part p = cyl(r, 1)\n}\n")
 
@@ -742,6 +745,48 @@ HOLDS = {
         shape(TWO % "leg(t: i * 0.1) |> move((0, 0, i * 0.2))", LEG),
         shape("  part p = map(count: 2) of { i: index ->\n    let z = i * 0.2\n"
               "    let u = leg(t: i * 0.1)\n    let v = u |> move((0, 0, z))\n    result v }", LEG)),
+    # A pipe on a layout reads the scope of the pipe, and the layout reads its own.
+    "AF-320, mirror": pair(
+        "  let d = 0.3\n", ROW, "  part p = mirror(axis: x) of { %s |> move((d, 0, 0)) }", LEG),
+    "AF-320, radial": pair(
+        "", ROW, "  part p = radial(count: 3, radius: 1) of { i: index -> %s |> rotx(i * 0.1) }", LEG),
+    "AF-320, two levels": pair(
+        "", ROW, "  part p = mirror(axis: x) of { linear(count: 2, offset: (0, 0, 1)) of "
+        "{ j: index -> %s |> move((0.3 + j, 0, 0)) } |> rotz(0.2) }", LEG),
+    "AF-320, chain": pair(
+        "  let d = 0.3\n", ROW, "  part p = chain(count: 2, gap: 0.1) of { %s |> move((d, 0, 0)) }", LEG),
+    "AF-320, a measured turn": pair(
+        "  let d = 0.3\n", ROW,
+        "  part p = mirror(axis: x) of { %s |> rotz(d, about: center) |> move((d, 0, 0)) }", LEG),
+    "AF-320, a `let` in the block": pair(
+        "  let d = 5\n", ROW, "  part p = mirror(axis: x) of {\n    let d = 0.3\n"
+        "    result %s |> move((d, 0, 0)) }", LEG),
+    "AF-320, two hops": (
+        shape("  let d = 0.3\n  part p = mirror(axis: x) of { (" + ROW
+              + " |> move((0, d, 0))) |> move((d, 0, 0)) }", LEG),
+        shape("  let d = 0.3\n  let u = " + ROW + "\n  let v = u |> move((0, d, 0))\n"
+              "  part p = mirror(axis: x) of { v |> move((d, 0, 0)) }", LEG)),
+    # A file-level `let` reads the file, whatever the shape binds.
+    "AF-320, a layout of the file": (
+        shape("  let d = 0.3\n  part p = " + ROW + " |> move((d, 0, 0))", LEG + "let d = 5\n"),
+        shape("  let d = 0.3\n  part p = v |> move((d, 0, 0))",
+              LEG + "let d = 5\nlet v = " + ROW + "\n")),
+    "AF-320, a value of the file": (
+        shape("  let d = 0.3\n  part p = cube(d) |> move((0, 0, 5))"),
+        shape("  let d = 0.3\n  part p = cube(d) |> move(v)", "let d = 5\nlet v = (0, 0, d)\n")),
+    "AF-320, a value of the file and a param": (
+        shape("  param d: distance in 0..1 = 0.3\n  part p = cube(d) |> move((0, 0, 5))"),
+        shape("  param d: distance in 0..1 = 0.3\n  part p = cube(d) |> move(v)",
+              "let d = 5\nlet v = (0, 0, d)\n")),
+    "AF-320, frames of the file": (
+        shape("  let d = 0.3\n  part p = place(ring(count: 3, radius: d) |> move((0, 0, 5))) "
+              "of { leg() }", LEG),
+        shape("  let d = 0.3\n  let r = d\n  part p = place(v) of { leg() }",
+              LEG + "let d = 5\nlet r = 9\nlet v = ring(count: 3, radius: 0.3) |> move((0, 0, d))\n")),
+    "AF-320, a list of colours of the file": (
+        shape("  let c: Colour = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "[(1, 0, 0), (0, 0, 1)]"),
+        shape("  let c: Colour = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "v",
+              "let c: Colour = (1, 0, 0)\nlet v = [c, (0, 0, 1)]\n")),
     "AF-41, nested layouts": (
         shape("  part p = ring(count: 2, radius: 1) of { i: index -> linear(count: 2, "
               "offset: (0, 0, 1)) of { j: index -> leg(t: i * 0.1 + j * 0.2) } }", LEG),
