@@ -273,6 +273,8 @@ class AitnaView extends HTMLElement {
           this.#breakUp();
         },
       });
+      // A model with nothing to choose takes the whole width.
+      if (!this.#panel.count) { box.hidden = true; this.$(".layout").classList.add("alone"); }
     };
     const file = this.getAttribute("source").split(/[?#]/)[0].split("/").pop();
     this.#live = new LiveModel({

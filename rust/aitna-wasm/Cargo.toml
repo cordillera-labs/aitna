@@ -23,3 +23,7 @@ default = ["editor"]
 # The entry points that only the editor calls: the checker, the review, the outline, the
 # edits, and the click on a face. The bundle of `<aitna-view>` is built without it.
 editor = []
+
+[[test]]
+name = "check"
+required-features = ["editor"]

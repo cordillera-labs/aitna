@@ -54,6 +54,7 @@ slot[name="code"] { grid-area: code; }
 @container (min-width: 760px) {
   .sliders { grid-template: "frame panel" minmax(0, 1fr) "code code" auto / minmax(0, 1fr) 300px; height: 100%; }
   .sliders .frame { height: 100%; aspect-ratio: auto; }
+  .sliders.alone { grid-template-columns: minmax(0, 1fr) 0; }
   .panel { min-height: 0; padding: 24px 28px 20px 4px; }
   .params { overflow-y: auto; min-height: 0; margin: 0 -14px 0 -6px; padding: 4px 14px 4px 6px; scrollbar-width: thin; }
   .params.on { mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }

@@ -390,6 +390,15 @@ The branching history of a design ("the edit tree") is part of the open editor.
 WHY: one editor that finds out at run time what its host gives needs no second code base, and each
 host can develop at its own speed.
 
+## The viewer has a compiler bundle of its own, and shares its code with the editor (RULED 2026-12-30)
+
+`<aitna-view>` stands in the pages of other people, so each byte that a visitor cannot use costs them time. The cargo
+feature `editor` of `aitna-wasm` holds the entry points that only the editor calls: the live checker, the review, the
+outline, the edits of the source, and the search for a clicked face. `build-wasm.sh --viewer` builds without it. The
+viewer keeps all that a slider needs, so it has the same instant sliders and live builds as the editor.
+
+`ide/shared/` holds the JavaScript that both use, and it imports nothing of either. A unit test holds that rule.
+
 ## Naming & vocabulary
 
 ### Joint kinds are hardware-mechanism NOUNS: `hinge` / `slide` / `travel`

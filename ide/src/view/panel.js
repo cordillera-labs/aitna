@@ -151,7 +151,7 @@ function rangeRow({ name, title, kind, type, min, max }, id, change) {
 }
 
 function choiceRow({ name, title, kind, options }, id, change) {
-  const text = (o) => (o.label === String(o.value) ? valueText(kind, o.value) : o.label);
+  const text = (o) => (typeof o.value === "number" && o.label === String(o.value) ? valueText(kind, o.value) : o.label.replaceAll("_", " "));
   if (options.length > SEGMENTS) {
     const select = element("select", { id }, ...options.map((o, i) => element("option", { value: i, textContent: text(o) })));
     select.onchange = () => change(name, options[select.value].value);

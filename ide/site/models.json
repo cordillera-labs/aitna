@@ -22,6 +22,16 @@
       "labels": { "tails": "Dovetails at each corner", "flare": "Slant of the dovetails" }
     },
     {
+      "name": "inlaid_table",
+      "source": "aitna/gallery/inlaid_table.aitna",
+      "title": "Inlaid walnut table",
+      "text": "The border is no picture. Each vine, leaf and petal is a solid piece of purple wood with its own grain, in its own pocket. Lift the inlay out to see the pockets, or pick another wood.",
+      "alt": "A round walnut table on curved legs, with a gilt rim and a border of purple vines and flowers in its top.",
+      "view": [2.2, -3.0, 2.6],
+      "labels": { "inlay": "Wood of the inlay", "band": "Width of the border", "pairs": "Pairs of wedges", "slant": "Slant of the grain",
+        "size_r": "Radius", "tall": "Height", "curve": "Curve of the legs", "lift": "Lift the inlay" }
+    },
+    {
       "name": "breakable_crate",
       "source": "aitna/gallery/breakable_crate.aitna",
       "title": "Breakable crate",

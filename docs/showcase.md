@@ -4,7 +4,7 @@ Each model on this page is one Aitna program with typed parameters. Click a file
 its source. The compiler wrote each GLB, and [one command](../tools/readme/build.py) makes
 the pictures again, except those of the racetrack, which have a scene of their own.
 
-Eleven of the models have a [live page](https://cordillera-labs.github.io/aitna/): turn the model and move its sliders in your
+Twelve of the models have a [live page](https://cordillera-labs.github.io/aitna/): turn the model and move its sliders in your
 browser. Click a picture to open its page.
 
 ## Hypercar
@@ -81,6 +81,7 @@ marble. The dovetails follow the curve, and two parameters set their number and 
 and petal is a solid piece of purpleheart with its own grain, in its own pocket, with a maple line of 0.7 mm round it.
 The file draws half of one cell, mirrors it, and repeats the pair round the circle. A slider sets the width of
 the border: the flowers keep their shape, and the number of cells follows. The inlay can be one of five woods.
+[Try it live](https://cordillera-labs.github.io/aitna/inlaid_table/).
 
 ## Racetrack
 
