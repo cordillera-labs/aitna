@@ -254,7 +254,7 @@ SIGNATURES = {
     "fracture": _sig("_", "dist count nx ny nz gap seed", form="`s |> fracture(count: 8)`"),
     # appearance
     "material": _sig("", "name base_colour metallic roughness emission emission_strength "
-                     "transmission ior alpha normal flow flow_width",
+                     "transmission ior alpha normal flow flow_width density inside",
                      form="`material(base_colour: (1, 0, 0))`"),
     "texture": _sig("", "image pattern colours scale pitch range frame stretch phase decode filter",
                     form="`texture(pattern: checker)`", either="image|pattern scale|pitch"),
@@ -302,6 +302,8 @@ def builds_mesh(head, arg):
     the mesh? The subject of a pipe is operand 0 (Rust twin: `signatures.rs::builds_mesh`). An
     operand with no name is a shape; `offset(s |> move(d), r)` moves `s`, and `r` is the size."""
     if isinstance(arg, str):
+        if (head, arg) == ("material", "density"):    # a weight; `scatter(density:)` makes copies
+            return False
         return arg in TOPOLOGY_ARGS or head in SIGNATURES and head not in KEEPS_THE_MESH
     if arg < COUNT_OPERANDS.get(head, 0):
         return True
@@ -332,6 +334,7 @@ ARG_HINTS = {
     **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
        for k in ("segments", "cuts")},
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
+    ("material", "breakable"): "a part breaks, and not its material: write `break a with: fracture(count: 8)`",
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
     **{(h, "along"): _NO_RAIL for h in ("grid", "map", "place", "ring", "radial",
@@ -487,7 +490,36 @@ def word_error(head, named):
         if legal and word not in legal:
             got = f"`{word}`" if word else "a value"
             return f"`{k}:` of `{head}` takes {' or '.join(f'`{w}`' for w in legal)}, not {got}"
-    return None
+    return _unread_cells(head, dict(named))
+
+
+# The settings of each kind of cell. `dist: grid` counts its cells by axis, and the organic words
+# take a number of cells and a seed. `gap:` and `depth:` belong to both.
+GRID_CELLS = {"panel": ("rows", "cols"), "fracture": ("nx", "ny", "nz")}
+ORGANIC_CELLS = ("count", "seed")
+
+
+def cell_dist(named):
+    """The `dist:` of a `fracture` or a `panel` that does not write it. Only organic cells have a
+    count and a seed, so either word asks for them (Rust twin: `vocab.rs::cell_dist`)."""
+    return "voronoi" if any(k in named for k in ORGANIC_CELLS) else "grid"
+
+
+def _unread_cells(head, words):
+    """The E-ARG text for a setting that the cells of `dist:` do not read, or None (Rust twin:
+    `signatures.rs::unread_cells`)."""
+    grid = GRID_CELLS.get(head)
+    if grid is None:
+        return None
+    dist = words.get("dist") or cell_dist(words)
+    reads, other = (grid, ORGANIC_CELLS) if dist == "grid" else (ORGANIC_CELLS, grid)
+    k = next((k for k in other if k in words), None)
+    if k is None:
+        return None
+    of = "`dist: voronoi` and `dist: poisson`" if dist == "grid" else "`dist: grid`"
+    made = "" if "dist" in words else f", because `{next(k for k in ORGANIC_CELLS if k in words)}:` asks for it"
+    return (f"`{head}` does not read `{k}:` with `dist: {dist}`{made}. `{k}:` is a setting of {of}; "
+            f"`dist: {dist}` reads {', '.join(f'`{r}:`' for r in reads[:-1])} and `{reads[-1]}:`")
 
 
 def _lev(a, b):
@@ -523,6 +555,7 @@ NAME_ALIASES = {
     "torus": "`sweep(disc(r)) along (circle(R))`",
     "subtract": _MINUS, "minus": _MINUS, "sub": _MINUS,
     "add": _PLUS, "combine": _PLUS, "intersection": _BOTH,
+    "breakable": "`break a with: fracture(count: 8)`", "shatter": "`fracture`",
 }
 
 
@@ -788,6 +821,57 @@ def arg_sort_error(kind, name, param, ann, sort):
     if said is None or sort in ("Any", "Empty") or sort in legal:
         return None
     return f"{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
+
+
+BREAK_SYNTAX = "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`"
+BREAK_FORM = ("a `break` takes parts of this shape and its cracks: `break crate with: fracture(count: 20)`, "
+              "`break [board, inlay] with: fracture(…)` or `break all with: fracture(…)`")
+BREAK_TWICE = "part `{}` breaks two times. Its pieces come from one set of cracks: name it once"
+BREAK_JOINT = ("a `break` holds parts that move against each other ({}), and one piece cannot do that. "
+               "Write a `break` for each of them")
+MAP_OF_PIECES = ("the pieces of a `fracture` exist only in the mesh, so `map` cannot give you each one. "
+                 "For pieces that a game can move, write `break <part> with: fracture(…)`")
+
+
+def cracks_of_a_break(e):
+    """The settings of the `fracture(…)` of a `break`, which has no solid in it, or None."""
+    from . import ast as A
+    if isinstance(e, A.Name) and e.id == "fracture":        # `fracture()` with no argument
+        return {}
+    ok = isinstance(e, A.Call) and e.head == "fracture" and not (e.pos or e.blocks or e.clause_expr)
+    return e.named if ok else None
+
+
+def break_names(target, parts):
+    """The parts that the target of a `break` names, or None when it names something else."""
+    from . import ast as A
+    if isinstance(target, A.Name) and target.id == "all" and "all" not in parts:
+        return list(parts) or None
+    each = target.items if isinstance(target, A.ListLit) else [target]
+    names = [n.id for n in each if isinstance(n, A.Name) and n.id in parts]
+    return names if names and len(names) == len(each) else None
+
+
+# the texts of the errors of `inside:` (Rust twins: `signatures.rs`)
+INSIDE_TWICE = ("the material of an `inside:` has an `inside:` of its own. A part has one body: "
+                "write the material that fills it, one with no `inside:`")
+INSIDE_OF_A_FACE = ("`inside:` fills a part, and this target is a face, which has no inside. "
+                    "Leave it out here, and write it on the part: `finish crate with: paint inside: pine`")
+INSIDE_AND_DENSITY = ("a material with an `inside:` covers a part, and a cover has no weight. "
+                      "Write the weight in the material under it: `inside: material(density: 510)`")
+
+
+def density_fault(v):
+    """(code, text) for a `density:` of a material that cannot be right, or None. The unit is
+    kg/m³ (Rust twin: `signatures.rs::density_fault`)."""
+    if not v > 0 or v == float("inf"):
+        return "E-ARG", f"`density:` is a weight in kg/m³, and it must be more than 0; got {v:g}"
+    if v < 25:
+        return "W-RANGE", (f"`density: {v:g}` is in kg/m³, so this material is lighter than most foams. "
+                           f"If the number is in g/cm³, write `density: {v * 1000:g}`")
+    if v > 23000:
+        return "W-RANGE", f"`density: {v:g}` is in kg/m³, and no material on Earth is so heavy (osmium has 22600)"
+    return None
 
 
 # parameter names of the primitives, in order; a trailing `?` marks an optional one

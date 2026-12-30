@@ -8,7 +8,7 @@ import { StreamLanguage } from "@codemirror/language";
 
 const KEYWORDS = new Set([
   "shape", "part", "param", "let", "anchor", "joint", "animate", "cinematic",
-  "finish", "import", "as", "map", "with", "index", "fn", "clip",
+  "finish", "break", "import", "as", "map", "with", "index", "fn", "clip",
 ]);
 const JOINTS = new Set(["hinge", "slide", "travel", "spin"]);
 const CONNECT = new Set([

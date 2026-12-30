@@ -1,0 +1,18 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 29,
+  "ok": true,
+  "parts": [
+    "bands",
+    "cleats",
+    "handles",
+    "lids",
+    "nail_heads",
+    "walls"
+  ],
+  "pieces": 1,
+  "rel": "aitna/gallery/breakable_crate.aitna",
+  "shape": "breakable_crate",
+  "tier": "mechanism"
+}

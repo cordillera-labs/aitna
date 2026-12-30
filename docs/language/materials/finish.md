@@ -2,7 +2,7 @@
 title: Finish
 summary: The statement that puts a material on a part, a face, one copy of an array, or the whole shape.
 heads:
-also: color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence
+also: inside, core, coating, plating, painted wood, color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence
 ---
 # Finish
 
@@ -52,6 +52,16 @@ radio = shape {
   part, and a part wins over `all`.
 - A `finish` on a solid fills the solid. A cut through it shows the same material: see
   [a pattern goes through the part](solid-patterns.md).
+- **`inside:` says what is under the look.** `with:` then covers the part like paint, and the material of `inside:`
+  fills it and gives its weight (see `density:` on [Material](material.md)). A material can hold its own `inside:`:
+
+```aitna
+let pine: Material = material(base_colour: (0.6, 0.4, 0.2), density: 510)
+let enamel: Material = material(base_colour: (0.5, 0.02, 0.02), roughness: 0.2, inside: steel)
+finish body with: cream inside: pine                   # it looks cream, and it weighs what pine weighs
+finish knobs with: enamel                              # red enamel on steel
+```
+
 - **On the front face, the first copy is at the right side of a viewer**, because `+X` is to the left there. For red,
   amber, green from left to right, write the list from right to left.
 - **A list also works on a face of an array.** `finish (planar(…) on knobs) with: [a, b]` paints that face
@@ -59,6 +69,8 @@ radio = shape {
 - For lists of parts, see [One finish for many parts](finish-a-list.md).
 - **In a list of parts, an array is one entry**: all its copies take one material. `finish knobs with: [a, b]`
   gives each copy its own, and `finish [knobs, lid] with: [a, b]` gives `a` to all the knobs.
+- **A list of fillings repeats in the same way**: `finish [p0, p1, p2] with: cream inside: [pine, steel]` fills them
+  with pine, steel, pine.
 - A `shape` keeps its own finishes when you use it as an instance. The shape that uses it can
   replace them, and wins.
 - `with:` also takes a texture. It becomes the `base_colour:` of a plain material.
@@ -71,6 +83,7 @@ finish body with: 0.5                                         # E-SORT: give a m
 finish body with: chrome                                      # E-NAME: no such name; write the `let` first
 finish (faces(body, made: bevel)) with: steel                 # W-FINISH-EMPTY: this body has a `round` and no `bevel`, so nothing is painted
 finish knobs with: [brass, steel, brass, steel, cream]        # N-MATERIAL-COUNT: five materials for four copies
+finish front with: cream inside: brass                         # E-ARG: a face has no inside; write it on `body`
 finish (planar(normal: (0, 0, 1)) on [body, knobs]) with: steel   # E-SORT: write `finish [(… on body), (… on knobs)] with: steel`
 finish body with: steel                                       # N-FINISH-OVERRIDE: `body` has two finishes, and the last one wins
 ```

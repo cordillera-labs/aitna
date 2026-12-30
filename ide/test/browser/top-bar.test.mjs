@@ -100,8 +100,11 @@ const covered = (page, loud) => page.evaluate((fill) => {
       $("ideas-float").append(b);
     }
   }
+  // the slider of a `break`, also for a model that does not break
+  const bar = $("explosion-bar"), note = bar.querySelector(".explosion-note"), was = [bar.hidden, note.textContent];
+  if (fill) { bar.hidden = false; note.textContent = "part `a_part_with_a_long_name` does not break: it is an open surface"; }
   const pane = $("view-pane").getBoundingClientRect();
-  const seen = [...document.querySelectorAll("#view-says > *, #controls, #vtoolbar, #viewport-feedback, #view-states > *, #ideas-float button")]
+  const seen = [...document.querySelectorAll("#view-says > *, #controls, #vtoolbar, #viewport-feedback, #view-states > *, #explosion-bar, #ideas-float button")]
     .filter((el) => el.checkVisibility() && getComputedStyle(el).opacity !== "0" && el.getBoundingClientRect().width)
     .map((el) => ({ name: el.id || el.textContent, box: el.getBoundingClientRect() }));
   const out = [];
@@ -110,9 +113,10 @@ const covered = (page, loud) => page.evaluate((fill) => {
     for (const b of seen.slice(i + 1))
       if (a.box.left < b.box.right && b.box.left < a.box.right && a.box.top < b.box.bottom && b.box.top < a.box.bottom) out.push(`${a.name} is on ${b.name}`);
   }
-  if (fill && seen.length < 8) out.push(`only ${seen.length} are shown`);
+  if (fill && seen.length < 9) out.push(`only ${seen.length} are shown`);
   for (const [el, text, className] of put) Object.assign(el, { textContent: text, className });
   for (const b of extra) b.remove();
+  [bar.hidden, note.textContent] = was;
   return out;
 }, loud);
 

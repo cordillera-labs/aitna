@@ -199,8 +199,15 @@ impl Checker {
                 self.walk_stmts(body, "shape");
             }
             StmtKind::Where(e) | StmtKind::Emit(e) => self.walk_expr(e),
-            StmtKind::Finish { subject, material, .. } => {
+            StmtKind::Break { subject, fracture } => {
                 self.walk_expr(subject);
+                self.walk_expr(fracture);
+            }
+            StmtKind::Finish { subject, material, inside, .. } => {
+                self.walk_expr(subject);
+                if let Some(m) = inside {
+                    self.walk_expr(m);
+                }
                 if let Some(m) = material {
                     self.walk_expr(m);
                 } else {

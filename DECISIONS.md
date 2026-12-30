@@ -6460,6 +6460,19 @@ cracks in one pattern in the board and in another in the inlay, and no cross sec
 joint between them are an error in one break, because a piece cannot hold two parts that move.
 Plan: §8 of [agent-plans/2026-12-29-inside-material-density-breakable.md](agent-plans/2026-12-29-inside-material-density-breakable.md).
 
+## A model that breaks exports as two files (RATIFIED by Alex 2026-12-30)
+
+Alex, by dictation: "Breakable models exporting as 2 files is improved" (approved), in answer to that question.
+
+`aitna export glb crate.aitna` writes `crate.glb`, the whole model as before, and `crate.pieces.glb`, the pieces at their
+places. Each piece is a node at its centre of mass, with the dynamic body of `OMI_physics_body`, a convex shape, and
+`extras.mass`. The whole model has only its look: a body on it would make each model fall.
+
+**Why.** Measured with Godot 4.5 and Blender 5.2: Godot drops a second scene with no message, and both show the pieces of
+`KHR_node_visibility` on top of the whole model. A second file is correct in both, and Godot reads each piece as a
+`RigidBody3D`. The cost is that each file has its own textures. Unity and Unreal are not tested.
+The measurement is in [agent-plans/2026-12-29-inside-material-density-breakable.md](agent-plans/2026-12-29-inside-material-density-breakable.md).
+
 ## A param can pick a named thing: `param x: Shape in <a, b> = a` (RATIFIED 2026-12-30)
 
 The kind of a param can be a sort: `Material`, `Vec3` (a colour), `Solid` or `Shape` (any geometry, also an
@@ -6509,6 +6522,9 @@ seam had no edge to bevel.
 One material paints each entry of the list. With a list of materials, entry `i` gets material `i mod n`: six parts
 and three materials give A B C A B C. This is the cycling law that `finish` has over the copies of an array. An
 entry that is an array counts as one entry.
+
+A list in `inside:` follows the same law, on its own count: `finish [a, b, c] with: m inside: [p, q]` fills
+`a` with `p`, `b` with `q` and `c` with `p`. This reads the ruling above for `inside:`; it is not a second ruling.
 
 **Why.** Before, only the first entry got the material, with no message (AF-396).
 

@@ -88,6 +88,8 @@ pub mod lexer;
 /// From a param to the numbers that it reaches, as a program (instant sliders).
 pub mod link;
 pub mod loft;
+pub mod mass;
+pub mod pieces;
 pub mod mat4;
 pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and

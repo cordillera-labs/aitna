@@ -1,0 +1,7 @@
+s = shape {
+  let c = cube(1)
+  part a = cube(1)
+  part b = c |> move((2, 0, 0))
+  part d = disc(1) |> move((0, 0, 3))
+  break a with: fracture()
+}

@@ -3008,6 +3008,72 @@ lowering and the chains in both kernels (`aitna/test_exactnum.py`,
 
 ---
 
+### 7.2 The weight of a part
+
+A finish fills a solid and covers a face. For a part `P`, let `m` be the material of the last
+finish, in the order of specificity, whose target is a solid that holds `P` whole: `all`, the part,
+or a part of an instance. A finish of a side or of a region covers faces and adds no weight.
+
+- `finish P with: a inside: b` is two finishes with the target `P`: `b` fills `P`, then `a` covers its
+  faces. The second gives the look and adds no weight. `P` is a part, all parts, or a part of an
+  instance; on a face, the clause is `E-ARG`.
+  The cover has the specificity of `P`, so a more specific finish wins on its faces, in each order of the
+  lines. With `finish (faces from door) with: red` before `finish chest with: paint inside: oak`, the door
+  is red, the other faces are painted, and the chest weighs what oak weighs.
+- A material can name what is under it: `material(…, inside: b)`. On a part, `finish P with: a` is then
+  `finish P with: a inside: b`. On a face, `a` gives its look. A clause `inside:` replaces the key.
+- `uv:` belongs to the look. A `with: […]` or an `inside: […]` on an array gives entry `i % len` to copy `i`.
+- On a list of parts, `with:` and `inside:` each count the entries of the list of parts:
+  `finish [t₀ … tₙ₋₁] with: a inside: [b₀ … bₖ₋₁]` ≡ `finish tᵢ with: a inside: b_(i mod k)`.
+- An `inside:` under an `inside:` is `E-ARG`, because a part has one body. So is a material with both
+  `inside:` and `density:`, because a cover has no weight.
+- The mass of `P` is `ρ · V`. `ρ` is the `density:` of `m`, in kg/m³, and `V` is the volume that the
+  realized mesh of `P` encloses. A round part has the volume of its mesh, a little less than that of
+  the curve. The centre of mass and the inertia are the integrals over the same mesh.
+- A `with: […]` list on an array gives each copy the density of its own entry.
+- `density:` must be more than 0 (`E-ARG`). There is no default. A part whose material has no density
+  has no mass, and neither has a sum that contains it: a producer says which part, and does not guess.
+- An open mesh encloses nothing, so a `Surface` part has no mass.
+- Two copies in one part can overlap. The mesh has both, so `V` counts the overlap twice. A producer
+  says how much, or that it did not check. The mass of that part is then not known.
+
+`aitna review --json` writes this as `mass`: `parts` by name, and `total`. The unit is kg, m, m³ and
+kg·m². `inertia` is about the centre of mass, in the axes of the asset at the rest pose:
+`[xx, yy, zz, xy, yz, zx]`, the entries of the tensor.
+
+### 7.3 The pieces of a break
+
+`break T with: fracture(…)`: `T` is a part of the shape, a list of parts, or `all`. The statement
+changes no part. It says how the parts break, for a consumer that can use the pieces.
+
+- Let `B` be the box of all parts of `T` together, in the frame of the shape before a joint moves
+  them. `fracture(…)` gives its cells `C₁ … Cₙ` over `B`, as for one solid with the box `B`.
+- Piece `i` is `{ P ∩ Cᵢ : P in T }` without the empty ones: one rigid body. A cell with no solid in
+  it gives no piece. At `gap: 0` the pieces of `P` fill `P`, so their masses add up to the mass of `P`.
+- A face of a piece that lies on `P` keeps the finish that it has on `P`. A face that the cut makes
+  shows the material that fills `P` (§7.2). A face that the author cuts belongs to `P`.
+- The mass, the centre and the inertia of a piece are those of its solids together. A solid whose
+  material has no density gives the piece no mass.
+- All parts of one `break` have the same owner in the rig. Else it is `E-ARG`: one body cannot hold
+  two parts that move against each other. A part breaks one time (`E-ARG`).
+- A name of an instance stands for all its parts. A `break` in a sub-shape goes with each instance.
+  If the outer shape breaks the same part, the outer one replaces it.
+- A `fracture` or a `panel` with no `dist:` is `voronoi` if it has `count:` or `seed:`, else `grid`. A setting
+  that the `dist:` does not read is `E-ARG`. `grid` reads `nx:`, `ny:`, `nz:` (for a `panel` `rows:`, `cols:`),
+  and `voronoi` and `poisson` read `count:` and `seed:`.
+- `map` over the pieces of a `fracture` is `E-ARG`: they exist only in the mesh. A boolean `∖` or `∩`
+  of a `fracture` is the boolean of each piece, so pieces that touch can be cut.
+
+`aitna review --json` writes `breaks`: for each `break` its `parts` and its `pieces`, each with
+`parts`, `volume`, `mass`, `centre` and `inertia`, or `why` there is no mass.
+
+`aitna export glb` writes the pieces to a second file, `NAME.pieces.glb` beside `NAME.glb`. The scene has
+one node for each piece, with its origin at the centre of mass (of the volume, with no density) and at
+its place at rest. The node has the dynamic body of `OMI_physics_body`: the mass, the principal moments and
+their turn, and as the shape the convex hull of the piece (`OMI_physics_shape`). `extras.mass` has the mass
+too, for a reader that does not know the extension. The whole model has no body. If one file cannot be
+made, no file is written.
+
 ## 8. Diagnostics contract
 
 Every rejection is one of a closed set of **codes**, each localized (line, col)

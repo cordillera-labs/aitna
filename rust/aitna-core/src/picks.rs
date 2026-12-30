@@ -346,9 +346,10 @@ pub(crate) fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
                 go(w, e, bound);
             }
         }
-        StmtKind::Finish { subject, material, .. } => {
-            each(vec![Some(subject), material.as_mut()]);
+        StmtKind::Finish { subject, material, inside, .. } => {
+            each(vec![Some(subject), material.as_mut(), inside.as_mut()]);
         }
+        StmtKind::Break { subject, fracture } => each(vec![Some(subject), Some(fracture)]),
         StmtKind::Relief { subject, depth, material, .. } => {
             each(vec![Some(subject), depth.as_mut(), material.as_mut()]);
         }

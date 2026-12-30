@@ -163,8 +163,8 @@ HEADS = {
               "part body = connect(a, b) with {e}", {"thickness": ("0.1", "0.2")}),
     "panel": (_S, "s", "rows: 2, cols: 3", "on (" + _UP + ")", _PART,
               {"rows": ("2", "3"), "cols": ("2", "3"), "gap": ("0.02", "0.05"),
-               "depth": ("0.02", "0.05"), "dist": ("voronoi", "poisson"), "count": None,
-               "seed": None}),
+               "depth": ("0.02", "0.05"), "dist": ("voronoi", "poisson"), "count": ("8", "9"),
+               "seed": ("1", "2")}),
     "inset": (_S, "s", "size: (0.5, 0.5)", "on (" + _UP + ")", _PART,
               {"size": ("(0.5, 0.5)", "(0.6, 0.5)"), "border": ("0.02", "0.05"),
                "depth": ("0.02", "0.05")}),
@@ -174,7 +174,8 @@ HEADS = {
     "material": ("", "", "base_colour: (1, 0, 0)", "", _MAT,
                  {"name": ('"a"', '"b"'), "base_colour": ("(1, 0, 0)", "(0, 1, 0)"),
                   "emission": ("(1, 0, 0)", "(0, 1, 0)"), "ior": ("1.4", "1.5"),
-                  "normal": ('texture(image: "a.png")', 'texture(image: "b.png")')}),
+                  "normal": ('texture(image: "a.png")', 'texture(image: "b.png")'),
+                  "inside": ("material(density: 510)", "material(density: 7850)")}),
     "texture": ("", "", "pattern: checker", "", _TEX,
                 {"image": None, "pattern": ("checker", "noise"),
                  "colours": ("[(1, 0, 0), (0, 0, 1)]", "[(1, 0, 0), (0, 1, 0)]"),
@@ -394,6 +395,8 @@ def cases():
             if pair is None:
                 continue
             rivals = {name} | {n for g in sig.either if name in g for n in g}
+            if head in vocab.GRID_CELLS and name not in ("gap", "depth"):      # the cells of one `dist:`
+                rivals |= {*vocab.GRID_CELLS[head], *vocab.ORGANIC_CELLS}
             keep = [n for n in named if n.split(":")[0] not in rivals]
             at = names.index(name) if name in names else None
             srcs = []

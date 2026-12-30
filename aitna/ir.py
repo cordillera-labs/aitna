@@ -98,7 +98,8 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 # surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
 IR_MAJOR = 8
-IR_MINOR = 0   # 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
+IR_MINOR = 1   # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
+               # 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 #              7.0: BREAKING — the node `LoftN` above.
 #              6.0: BREAKING — the exact value layer above.
 #              5.0: BREAKING — the six `TexOp` operations above.
@@ -401,6 +402,8 @@ class AssetIR:
     instances: List[InstanceNode] = field(default_factory=list)
     edges: List[EdgeRec] = field(default_factory=list)
     finishes: List[G.Finish] = field(default_factory=list)
+    # one entry for each `break`: {"parts": [part id], "with": the Fracture, with no child}
+    breaks: List[dict] = field(default_factory=list)
     skips: List[str] = field(default_factory=list)     # diagnostics: parts skipped non-strict
     # OPT-IN authoring overlay: empty unless the caller asked for it with
     # `compile_ir(..., instance_records=True)`. It never reaches the default
@@ -1558,10 +1561,30 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         edges=[EdgeRec(kind=e.kind, child=e.child, parent=e.parent,
                        part=e.part, host_part=e.host_part)
                for e in graph.assembly_edges],
-        finishes=canonical_material_ids(graph.assembly_finishes),
+        finishes=canonical_material_ids([f for f in graph.assembly_finishes
+                                         if not isinstance(f, G.Break)]),
+        breaks=_breaks([f for f in graph.assembly_finishes if isinstance(f, G.Break)],
+                       [p.id for p in parts], owner),
         skips=skips,
         instance_records=[_instance_record(r, _src_path) for r in raw_records],
     )
+
+
+def _breaks(found: List["G.Break"], ids: List[str], owner: Dict[str, str]) -> List[dict]:
+    """The `breaks` of the wire. A name stands for the part, or for each part of an instance. A
+    part is in one entry only: the shape that places an instance has the last word."""
+    flat = {p: p.replace("::", "__") for p in ids}
+    out: List[dict] = []
+    for b in found:
+        names = [n.replace("::", "__") for n in b.target[1]]
+        mine = [p for p in ids if any(flat[p] == n or flat[p].startswith(n + "__") for n in names)]
+        if len({owner.get(p) for p in mine}) > 1:
+            from .bpy.evaluator import EvalError
+            raise EvalError("E-ARG: " + vocab.BREAK_JOINT.format(", ".join(f"`{p}`" for p in mine)))
+        for e in out:
+            e["parts"] = [p for p in e["parts"] if p not in mine]
+        out.append({"parts": mine, "with": b.fracture})
+    return [e for e in out if e["parts"]]
 
 
 def _instance_record(raw: dict, src_path) -> InstanceRecord:
@@ -1663,7 +1686,7 @@ _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
 
 
 def migrate_wire(data: dict) -> dict:
-    """A 3.x to 7.x wire `data`, upgraded to the current wire (8.0). A new
+    """A 3.x to 7.x wire `data`, upgraded to the current wire (8.1). A new
     dict; `data` is not changed. A 4.x to 7.x wire gets the new header and
     nothing else: 5.0 only added `TexOp` operations, a 5.x wire is valid
     6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only
@@ -1762,6 +1785,8 @@ def asset_to_json(ir: AssetIR) -> dict:
     # records, so the default wire is byte-identical to one written before the
     # overlay existed — that identity is what `test_ir_wire` and `ir_equiv`
     # grade, and it is why the overlay does NOT take a wire minor.
+    if ir.breaks:
+        out["breaks"] = [geo_to_json(b) for b in ir.breaks]
     if ir.instance_records:
         out["instance_records"] = [_instance_record_json(r) for r in ir.instance_records]
     return out
@@ -1933,6 +1958,7 @@ def asset_from_json(data: dict) -> AssetIR:
         instances=[_rec_from(InstanceNode, i) for i in data.get("instances", [])],
         edges=[_rec_from(EdgeRec, e) for e in data.get("edges", [])],
         finishes=[geo_from_json(f) for f in data.get("finishes", [])],
+        breaks=[geo_from_json(b) for b in data.get("breaks", [])],
         skips=list(data.get("skips", [])),
         instance_records=[_instance_record_from_json(r)
                           for r in data.get("instance_records", [])],
