@@ -9071,10 +9071,6 @@ impl Sem {
                         }
                     }
                 }
-                if h == "elbow" {
-                    // `k:` is the deprecated alias of `fillet:` (I-FILLET)
-                    self.suggest_fillet("elbow", named);
-                }
                 for p in pos {
                     self.infer(p);
                 }
@@ -9697,11 +9693,7 @@ impl Sem {
             }
             "weld" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
-                // I-FILLET (`_suggest_fillet`, checker.py 5646, call site 5267): `k:`
-                // is a deprecated alias for the rounded-seam radius; the canonical
-                // name is `fillet:`. Fires at the same site the reference does.
-                self.suggest_fillet(h, named);
-                let rounded = named.iter().any(|(k, _)| k == "fillet" || k == "k");
+                let rounded = named.iter().any(|(k, _)| k == "fillet");
                 let ops = self.weld_operand_types(pos);
                 let sorts: BTreeSet<String> = ops
                     .iter()
@@ -9727,9 +9719,7 @@ impl Sem {
                         self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
                         t(SOLID, &[FIELD, FACES, EDGES])
                     } else if rounded {
-                        if ops.iter().any(|o| o.sort == SOLID && !o.has(FIELD)) {
-                            self.err("E-CAP", "a rounded weld (`fillet:`) needs Field elements".into());
-                        }
+                        // each solid has a distance
                         t(SOLID, &[FIELD])
                     } else {
                         let field = ops.iter().all(|o| o.has(FIELD));
@@ -10243,25 +10233,6 @@ impl Sem {
         let by_name = named.iter().any(|(k, _)| k == "radius" || k == "fillet");
         if by_name && second.is_some_and(|t| is_numeric(&t.sort)) {
             self.err("E-ARG", two_sizes(h));
-        }
-    }
-
-    /// `_suggest_fillet` (checker.py 5646) — **I-FILLET** (INFO). `k:` is a
-    /// deprecated alias for the rounded-seam radius; the canonical name is
-    /// `fillet:` (the name `weld`/`elbow` use). Carries the exact rewrite.
-    fn suggest_fillet(&mut self, head: &str, named: &[(String, Expr)]) {
-        if let Some(k) = named_get(named, "k") {
-            if named_get(named, "fillet").is_none() {
-                let v = render_expr(k);
-                self.err(
-                    "I-FILLET",
-                    format!(
-                        "`{head}(… k:{v})` — `k` is the rounded-seam radius; prefer the \
-                         canonical `fillet:{v}` (the name `weld`/`elbow` use). \
-                         Rewrite `k:{v}` → `fillet:{v}`."
-                    ),
-                );
-            }
         }
     }
 

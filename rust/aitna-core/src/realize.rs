@@ -3078,23 +3078,7 @@ fn holds_length(g: &Geo) -> bool {
 /// node, so a placement moves the mesh and does not make a new one.
 fn soft_mesh(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     let Some(f) = soft_of(g, &Mat4::IDENT)? else { return Ok(None) };
-    let mut m = match f {
-        // `smoothmin(…, k: 0)`: the pieces, with no blend to sample
-        crate::sdf::Soft::Union(_) => match g {
-            Geo::Smin { a, b, .. } => {
-                let mut m = Mesh::new();
-                for x in [a, b].into_iter().flatten() {
-                    if let Some(x) = realize_in(x, &Mat4::IDENT)? {
-                        m.extend(&x);
-                    }
-                }
-                m.transform(mat);
-                return Ok((!m.tris.is_empty()).then_some(m));
-            }
-            _ => crate::sdf::surface(&f),
-        },
-        f => crate::sdf::surface(&f),
-    };
+    let mut m = crate::sdf::surface(&f);
     shade::crease(&mut m, 0);
     m.transform(mat);
     Ok((!m.tris.is_empty()).then_some(m))
@@ -3598,6 +3582,11 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
 
         Geo::Hull { items } => hull(items, mat),
 
+        // `k: 0` is the plain union, and a union needs no lattice: `a ∪ b`
+        Geo::Smin { a, b, k } if *k <= 0.0 => {
+            let (op, a, b) = ("union".into(), a.clone(), b.clone());
+            realize_dispatch(&Geo::Op { op, a, b }, mat)
+        }
         Geo::Smin { .. } => soft_mesh(g, mat),
 
         Geo::Fracture { child, .. } => {
