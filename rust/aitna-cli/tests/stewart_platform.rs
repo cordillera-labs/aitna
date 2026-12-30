@@ -71,7 +71,8 @@ fn each_corner_pose_has_no_contact() {
                     .filter(|a| !a["code"].as_str().unwrap_or("").starts_with("I-"))
                     .collect();
                 assert!(contact.is_empty(), "{pose:?}: {contact:?}");
-                assert!(of("not_run").is_empty(), "{pose:?}: {:?}", review["not_run"]);
+                // this tier names the joints that it does not sweep
+                assert!(of("not_run").iter().all(|n| n["reason"] == "tier"), "{pose:?}: {:?}", review["not_run"]);
                 assert_eq!(review["part_errors"], serde_json::json!({}), "{pose:?}");
             });
         }

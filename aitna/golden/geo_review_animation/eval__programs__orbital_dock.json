@@ -1,20 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "spoke_x"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-HIDDEN",
-      "parts": [
-        "spoke_y"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "I-LOOSE",
       "parts": [
         "band_a",
@@ -112,7 +98,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.08590073435745339,
+      "depth": 0.0859007,
       "parts": [
         "dock_pylon__boom",
         "tram"
@@ -126,57 +112,57 @@
         [
           "spine",
           "spoke_x",
-          0.48775013839665005
+          0.48775
         ],
         [
           "spine",
           "spoke_y",
-          0.48775013839665005
+          0.48775
         ],
         [
           "spine",
           "band_a",
-          0.24697010996605134
+          0.24697
         ],
         [
           "spine",
           "band_b",
-          0.24697010943575542
+          0.24697
         ],
         [
           "spine",
           "collars",
-          0.18959321758781444
+          0.189593
         ],
         [
           "habitat",
           "dock_pylon_2__boom",
-          0.15729579424937387
+          0.157296
         ],
         [
           "habitat",
           "spoke_x",
-          0.15605383830680922
+          0.156054
         ],
         [
           "habitat",
           "spoke_y",
-          0.15605383781725027
+          0.156054
         ],
         [
           "habitat",
           "dock_pylon_2__tip_plate",
-          0.10173393035142098
+          0.101734
         ],
         [
           "spoke_x",
           "spoke_y",
-          0.049892944517302924
+          0.0498929
         ],
         [
           "band_a",
           "mast_pylon__boom",
-          0.004989338712299413
+          0.00498934
         ]
       ],
       "parts": [

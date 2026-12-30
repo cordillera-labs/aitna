@@ -4767,6 +4767,12 @@ def _all_inside(x, y, cache=None):
             return False
     if len(x.data.vertices) == 0:
         return True
+    # Vertices in two arms of one part leave the middle in the air, and then the two
+    # surfaces cross (AF-429).
+    mine = [ywi @ (x.matrix_world @ Vector(v)) for v in tri_soup(x, world=False)[0]]
+    tree = type(entry[1][2]).FromPolygons(mine, tri_soup(x, world=False)[1])
+    if tree.overlap(entry[1][2]):
+        return False
     # A ray that clips a thin wall reads a part in the air as inside, so the winding
     # number confirms one vertex.
     return winds(entry[1], ywi @ (x.matrix_world @ x.data.vertices[0].co))

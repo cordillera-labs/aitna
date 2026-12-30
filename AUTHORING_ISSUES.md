@@ -7402,3 +7402,84 @@ At rest the arm goes through the stop. The table says what `aitna review --tier=
 The same two solids in the same relation with no joint give `W-OVERLAP`. In r61 the lid of a music box turned down through the box at rest, and the
 review was silent. (The review also does not measure the two parts of one joint: AF-34.) **Proposed fix.** Measure the overlap at the pose at rest for a
 part with a joint too, and report `W-OVERLAP` with the name of the joint.
+
+## AF-429 — `I-HIDDEN` calls a visible rod enclosed when it stands between two arms of one part
+
+**Kind:** a false report · both kernels · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+```
+frame_with_rod = shape {
+  part beams = weld(box((0.05, 0, 0), (0.07, 0.1, 1)), box((-0.07, 0, 0), (-0.05, 0.1, 1)))
+  part rod = box((-0.06, 0.04, 0.4), (0.06, 0.06, 0.42))
+}
+```
+
+The rule asked where the VERTICES of the part are, and the eight of the rod are in the two beams. Now the surfaces of the
+two parts must not cross either. 14 rows leave the `animation` review of the corpus, in 8 files, and no row is new.
+
+## AF-430 — `compile` and `realize` build a program that `check` refuses
+
+**Kind:** a wrong success · `aitna compile`, `aitna realize` · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`param s: Scalar = 1` is an `E-SORT`, and `realize --json` gave a mesh and exit code 0. `export glb` refused it. A FILE
+argument now gives `error` and the rows of `check` in `errors`, and exit code 1. Each other error of the whole file gives
+exit code 1 too. A DIRECTORY argument is the batch of the differentials: the corpus holds four programs that `check`
+refuses, and the goldens hold their meshes. So a directory does not ask the checker, and its exit code is 0.
+`review` still measures a refused program. It prints the errors of `check` first, holds them in `errors`, and gives exit code 1.
+
+## AF-431 — one part has two spellings in one IR
+
+**Kind:** two names for one thing · the wire, both kernels · found by a user of the command line (2026-12-30)
+
+**STATUS — OPEN.** A repair changes the wire and a golden. It is planned for IR 9.0, which AF-39 opens, and waits for a ruling.
+
+```
+lid = shape {
+  part b = cube(0.1)
+  finish b with: material(base_colour: (1, 0, 0))
+}
+unit = shape { part l = lid() }
+bank_test = shape { part bank = map(count: 2) of { i: index -> unit() |> move((0.3 * i, 0, 0)) } }
+```
+
+`parts` has `bank::0__l__b`, and the target of the finish is `bank::0__l::b`. The two meet only after `::` becomes `__`, which
+the realizer and the review do, and a reader of the wire does not know. The golden of `nested_finish_probe` holds both spellings.
+`spec/aitna_asset_ir.md` says that a part segment ends in `::` and that an ordinal joins with `__`: the finish follows that
+line, and the part does not. **Plan.** `finishes` takes the id of `parts`: the fewest goldens change.
+
+## AF-432 — a review does not say that it did not sweep a joint
+
+**Kind:** a silent skip · both kernels · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+An arm folded 40 mm into itself. The `animation` review had no finding and an empty `not_run`, because no `animate` line moved
+the joint. Only `--tier=mechanism` found it. Below `mechanism`, the review now has a `not_run` row for `W-CLASH` with the reason
+`tier`. It names each joint and param with a range that the tier does not sweep: all of them at `standard`, and at
+`animation` those that no channel moves. The editor shows a row with that reason in a neutral colour, and not as a fault.
+
+## AF-433 — a joint whose DOF is a formula has no `domain` on the wire
+
+**Kind:** missing information · the wire, both kernels · found by a user of the command line (2026-12-30)
+
+**STATUS — OPEN.** A repair changes the wire and goldens. It is planned for IR 9.0, which AF-39 opens, and waits for a ruling.
+
+With `param open: angle in 0..1.2`, the joint of `… -> a = open` has `domain: [0, 1.2]`, and the joint of `… -> a = open * 1` has
+`null`. The evaluators copy the domain of a param when the expression is its bare name, and nothing else. The joints
+of `fn_probe`, `hinge_walker` and `maintenance_gantry` with a formula hold `null` in their goldens. `W-CLASH` does not need the field: it sweeps
+the param. **Plan.** `domain` holds the exact range when the formula is monotone in each param that it reads: the ends of the domains
+then give it. In each other case it stays `null`, and the spec says what `null` means: "coupled, or no exact range". The field never
+holds a bound that is wider than the true range, which interval arithmetic gives for `a - a`.
+
+## AF-434 — `compile` and `realize` do not take `--params`
+
+**Kind:** a missing option · `aitna compile`, `aitna realize` · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`export glb` and `review` take it. `compile` and `realize` now do too, for the entry-point shape, with the same refusals: an unknown
+name, a value outside the domain, and a text that is no JSON.

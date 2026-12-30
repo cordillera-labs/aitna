@@ -37,7 +37,8 @@ fn the_joints_fit_at_every_setting() {
                         .clone()
                 };
                 assert!(of("clashes").is_empty(), "{params}: {:?}", of("clashes"));
-                assert!(of("not_run").is_empty(), "{params}: {:?}", of("not_run"));
+                // this tier names the joints that it does not sweep
+                assert!(of("not_run").iter().all(|n| n["reason"] == "tier"), "{params}: {:?}", of("not_run"));
                 assert_eq!(review["part_errors"], serde_json::json!({}), "{params}");
                 for a in of("advisories") {
                     let code = a["code"].as_str().unwrap();

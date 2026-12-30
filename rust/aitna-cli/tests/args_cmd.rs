@@ -98,3 +98,46 @@ fn params_hold_the_domain_that_the_shape_declares() {
     assert!(said.starts_with("E-CONSTR: param 'n': default 5 not in choice set") && said.ends_with("(line 2)"), "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `compile` and `realize` refuse what `check` refuses (AF-430), and take `--params` (AF-434).
+#[test]
+fn compile_and_realize_ask_the_checker_and_take_params() {
+    let dir = std::env::temp_dir().join(format!("aitna_refused_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, text: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, text).unwrap();
+        file.to_str().unwrap().to_string()
+    };
+    let bad = write("bad.aitna", "bad = shape {\n  param s: Scalar = 1\n  part a = cube(s)\n}\n");
+    let good = write("good.aitna", "good = shape {\n  param s: distance in 0.5..4 = 1\n  part a = cube(s)\n}\n");
+    let json = |out: &Output| -> serde_json::Value { serde_json::from_slice(&out.stdout).unwrap() };
+    for command in ["compile --json", "realize --json"] {
+        let out = aitna(command, &[&bad]);
+        assert_eq!(out.status.code(), Some(1), "{command}");
+        let env = json(&out);
+        assert_eq!((&env["errors"][0]["code"], &env["errors"][0]["line"]), (&"E-SORT".into(), &2.into()), "{command}");
+        assert!(env.get("wire").is_none() && env.get("parts").is_none(), "{command}");
+        assert_eq!(aitna(command, &[&good]).status.code(), Some(0), "{command}");
+        for (params, code) in [("{\"s\": 9}", 1), ("{\"t\": 1}", 1), ("{oops", 2)] {
+            assert_eq!(aitna(command, &["--params", params, &good]).status.code(), Some(code), "{command} {params}");
+        }
+        // the batch of the differentials
+        assert_eq!(aitna(command, &[dir.to_str().unwrap()]).status.code(), Some(0), "{command}");
+    }
+    // `review` measures what it can, and says that the program is refused
+    let out = aitna("review --json", &[&bad]);
+    assert_eq!(out.status.code(), Some(1));
+    let env = json(&out);
+    assert_eq!((&env["errors"][0]["code"], &env["parts"]), (&"E-SORT".into(), &serde_json::json!(["a"])));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("E-SORT"));
+    let out = aitna("review --json", &[&good]);
+    assert!(out.status.code() == Some(0) && json(&out).get("errors").is_none());
+    let params = ["--params", "{\"s\": 3}", &good];
+    let mesh = json(&aitna("realize --json", &params));
+    assert_eq!(mesh["parts"][0]["positions"][0], -1.5);
+    let wire: serde_json::Value =
+        serde_json::from_str(json(&aitna("compile --json", &params))["wire"].as_str().unwrap()).unwrap();
+    assert_eq!(wire["param_values"]["s"].as_f64(), Some(3.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

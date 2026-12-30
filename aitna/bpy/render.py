@@ -3201,6 +3201,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
     if tier == 1:
+        _unasked_clash(sd, all_joints, objs, swept=False)
         _unasked_overlap(sd, objs)
     if tier >= 2:
         keep(R.hidden_advisories(objs))
@@ -3239,6 +3240,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         except Exception:
             pass
         keep(R.seam_advisories(static_objs, related))
+        if tier == 2:
+            _unasked_clash(sd, all_joints, objs, swept=True)
         keep(clash_advisories(sd, objs,               # motion-swept pass-through:
                               reachable=(tier >= 3)))  # mech = the whole DOF box
     return out
@@ -3672,6 +3675,45 @@ def overlap_pairs(objs, artic=(), comp=None):
             if depth > eps:
                 out.append((a.name, b.name, depth))
     return out
+
+
+def _unasked_clash(sd, joints, objs, swept):
+    """The `NOT_RUN` row of `W-CLASH` below the `mechanism` tier: the DOFs with a range
+    that this review does not sweep. With `swept` the review poses the declared
+    animation, so a DOF that a channel moves is no subject. The Rust port is
+    `review/clash.rs::unasked`."""
+    doms, _open = _dof_box(sd, joints, E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR))
+    for nm, _meta in _declared_channels(sd) if swept else ():
+        doms.pop(_direct_joint(sd, joints, nm) or nm, None)
+    if doms and len(objs) > 1:
+        n = len(doms)
+        what = "1 joint or param" if n == 1 else f"{n} joints or params"
+        NOT_RUN.append({
+            "code": "W-CLASH", "reason": "tier", "pairs": [],
+            "msg": f"{what} can move ({', '.join(sorted(doms)[:4])}{', …' if n > 4 else ''}), "
+                   f"and this tier does not sweep the range. The `mechanism` tier does"})
+
+
+def _dof_box(sd, joints, drivers):
+    """`({channel: (lo, hi, joint or None)}, [a DOF with no domain, …])`: the domained
+    driver params and the domained undriven joints."""
+    doms, open_ = {}, []
+    params = E.shape_params(sd, PROGRAM, BASE_DIR)
+    for pname in drivers:
+        d = (params.get(pname) or {}).get("domain")
+        if isinstance(d, tuple):
+            doms[pname] = (float(d[0]), float(d[1]), None)
+        elif not isinstance(d, list):   # a choice set is a list of designs
+            open_.append(pname)
+    for j in joints:
+        if j.get("drivers"):
+            continue
+        if j.get("domain") is not None:
+            doms[j["name"]] = (float(j["domain"][0]), float(j["domain"][1]),
+                               j["name"])
+        else:
+            open_.append(j["name"])
+    return doms, open_
 
 
 def _unasked_overlap(sd, objs):
@@ -4180,22 +4222,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
     # 2. the DOF domain box: domained driver params + domained undriven joint
     #    DOFs (couplings map the param box through their exprs, so the reachable
     #    set is exactly what a user can dial in)
-    doms, open_ = {}, []                # channel → (lo, hi, joint or None)
-    params = E.shape_params(sd, PROGRAM, BASE_DIR)
-    for pname in drivers:
-        d = (params.get(pname) or {}).get("domain")
-        if isinstance(d, tuple):
-            doms[pname] = (float(d[0]), float(d[1]), None)
-        elif not isinstance(d, list):   # a choice set is a list of designs
-            open_.append(pname)
-    for j in joints:
-        if j.get("drivers"):
-            continue
-        if j.get("domain") is not None:
-            doms[j["name"]] = (float(j["domain"][0]), float(j["domain"][1]),
-                               j["name"])
-        else:
-            open_.append(j["name"])
+    doms, open_ = _dof_box(sd, joints, drivers)
     if open_:
         NOT_RUN.append({
             "code": "W-CLASH", "reason": "no-domain", "pairs": [],

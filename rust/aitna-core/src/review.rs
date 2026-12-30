@@ -2080,6 +2080,8 @@ fn hidden_advisories(
                 .pos
                 .iter()
                 .all(|&v| classify(sy, v) == Side::In)
+                // vertices in two arms of one part leave the middle in the air (AF-429)
+                && !matches!((&solids[x].bvh, &sy.bvh), (Some(a), Some(b)) if a.overlaps(&solids[x], b, sy))
                 // a ray that clips a thin wall reads a part in the air as inside
                 && parts[x].1.pos.first().is_none_or(|&v| clash::winds(sy, v))
             {
@@ -3060,6 +3062,9 @@ pub fn review_with(
         out.not_run.extend(not_run);
     } else {
         out.not_run = coverage::no_source(ir, tier);
+    }
+    if tier < Tier::Mechanism && (channels.is_some() || tier == Tier::Standard) {
+        out.not_run.extend(clash::unasked(ir, channels.as_deref().unwrap_or_default()));
     }
     if tier == Tier::Standard {
         out.not_run.extend(unasked_overlap(&parts, &solids, &diags, &artic, &comp));
@@ -4130,7 +4135,7 @@ mod tests {
             m.vert(p);
         }
         m.tris.push([0, 1, 2]);
-        let got = islands_of(&m, 0);
+        let got = islands_of(&solid_of(&m));
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].verts.len(), 3);
     }
@@ -4758,6 +4763,24 @@ mod tests {
             ([0.5, 0.5, 1.0], [1.5, 1.5, 3.0]),
         ];
         assert!(hidden_advisories(&parts, &solids(&parts), &boxes).is_empty());
+    }
+
+    /// Each vertex of the rod is in one of the two beams, and the middle of it is in the air.
+    #[test]
+    fn a_rod_between_two_beams_of_one_part_is_not_hidden() {
+        let mut beams = bm_box([-0.07, 0.0, 0.0], [-0.05, 0.1, 1.0]);
+        let right = bm_box([0.05, 0.0, 0.0], [0.07, 0.1, 1.0]);
+        let n = beams.pos.len() as u32;
+        beams.pos.extend(right.pos);
+        beams.tris.extend(right.tris.iter().map(|t| t.map(|i| i + n)));
+        let hidden = |x0: f64, x1: f64| {
+            let (lo, hi) = ([x0, 0.04, 0.4], [x1, 0.06, 0.42]);
+            let parts = vec![("beams".to_string(), beams.clone()), ("rod".to_string(), bm_box(lo, hi))];
+            let boxes = vec![([-0.07, 0.0, 0.0], [0.07, 0.1, 1.0]), (lo, hi)];
+            hidden_advisories(&parts, &solids(&parts), &boxes).len()
+        };
+        assert_eq!(hidden(-0.06, 0.06), 0);
+        assert_eq!(hidden(0.055, 0.065), 1, "a rod in one beam");
     }
 
     // ------------------------------------------- the attach-component map --

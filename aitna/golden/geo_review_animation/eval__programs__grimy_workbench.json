@@ -1,13 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "shelf"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "I-LOOSE",
       "parts": [
         "legs",
@@ -29,7 +22,7 @@
         [
           "legs",
           "shelf",
-          0.04499998764946227
+          0.045
         ]
       ],
       "parts": [

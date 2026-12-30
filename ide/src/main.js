@@ -49,6 +49,7 @@ import { buildSheet, coreClient, partWarning, poolSize } from "./sheet/engine.js
 import { refuseHeld, refuseValues, splitSavedValues, variantAccepts } from "./sheet/sampler.js";
 import { paintPicks } from "./picks/control.js";
 import { createPickNotice } from "./picks/notice.js";
+import { missedPill } from "./review-pill.js";
 import { hasPicks, optionAdvisories, paramLine, splitValues } from "./picks/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
@@ -3960,9 +3961,8 @@ function showReview() {
     el.textContent = "⚠ review not run";
     el.title = `the geometry review gave no answer, so nothing was measured: ${st.reason}`;
   } else {
-    el.className = "pill warn";
-    el.textContent = `⚠ ${missed.length} check${missed.length > 1 ? "s" : ""} incomplete`;
-    el.title = missed.map((n) => `${n.code} (${n.reason}): ${n.msg}`).join("\n\n");
+    const { className, text, title } = missedPill(missed);
+    Object.assign(el, { className, textContent: text, title });
   }
 }
 

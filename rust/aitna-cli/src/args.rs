@@ -21,7 +21,8 @@ use Takes::{MaybeValue, Nothing, Value};
 pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
     const JSON: (&str, Takes) = ("--json", Nothing);
     match command {
-        "parse" | "module-info" | "compile" | "realize" | "materials" | "anim" | "dump" => &[JSON],
+        "parse" | "module-info" | "materials" | "anim" | "dump" => &[JSON],
+        "compile" | "realize" => &[JSON, ("--params", Value)],
         "check" => &[JSON, ("--styles", MaybeValue)],
         "ir" => &[("--check", Nothing)],
         "textures" => &[JSON, ("--tree", Value)],
@@ -154,7 +155,7 @@ mod tests {
             ("review", "--parms {} m.aitna", "unknown option --parms; did you mean --params?"),
             ("review", "--teir=animation m.aitna", "unknown option --teir; did you mean --tier?"),
             ("ir", "--json w.json", "unknown option --json; the options are --check"),
-            ("compile", "-j m.aitna", "unknown option -j; the options are --json"),
+            ("compile", "-j m.aitna", "unknown option -j; the options are --json, --params"),
             ("check", "--json=1 m.aitna", "--json takes no value"),
             ("review", "m.aitna --tier", "missing value for --tier"),
             ("review", "--params --json m.aitna", "missing value for --params"),

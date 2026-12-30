@@ -8,12 +8,16 @@
 //! for an automation (DECISIONS, "Zero errors and warnings is an achievable
 //! state": a budget skip is not a pass).
 //!
-//! One rule gives a row at a tier that does NOT ask for it: `W-OVERLAP` at `standard`,
+//! Two rules give a row at a tier that does NOT ask for them. The first is `W-OVERLAP` at `standard`,
 //! with [`Reason::Tier`], when two unrelated parts meet. Without the row a report with
 //! no finding reads as "no part goes through another part" (AF-240). "Meet" counts a
 //! contact, and a contact is a matter of rounding: on two files of the corpus
 //! (`archive_drawers`, `stewart_platform`) one kernel names a flush pair that the other
 //! does not. No golden grades the row.
+//!
+//! `W-CLASH` gives such a row too, below `mechanism`: it names each DOF with a range that the
+//! tier does not sweep (AF-432). At `standard` that is each one, and at `animation` each one that no
+//! channel moves. No golden grades this row either.
 //!
 //! A rule with no subject gives NO row. An asset without a joint cannot clash,
 //! so its silence is an answer. This keeps the field empty on a complete

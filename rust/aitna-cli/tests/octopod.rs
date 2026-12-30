@@ -220,7 +220,8 @@ fn nothing_collides_from_the_spider_to_the_stilt_walker() {
         let text = walker(&[("stature", *stature), ("step_height", *step), ("look", 0.0)]);
         let out = run(&["review", "--json", "--tier=animation"], &text);
         assert_eq!(out["part_errors"], serde_json::json!({}));
-        assert_eq!(out["not_run"], serde_json::json!([]));
+        // this tier names the joints that it does not sweep, and the test below sweeps them
+        assert!(out["not_run"].as_array().unwrap().iter().all(|n| n["reason"] == "tier"), "{}", out["not_run"]);
         let loud = |a: &&serde_json::Value| !a["code"].as_str().unwrap().starts_with("I-");
         let all = out["advisories"].as_array().unwrap().iter().filter(loud);
         all.map(|a| a["msg"].to_string()).collect::<Vec<_>>()

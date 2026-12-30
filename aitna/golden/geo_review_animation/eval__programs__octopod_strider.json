@@ -1,13 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "room__valve_glow"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "I-SEAM",
       "parts": [
         "beams",
