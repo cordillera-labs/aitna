@@ -3105,6 +3105,12 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
 
+### The labels of the history read the program line by line (2026-12-29)
+
+`ide/src/history/changes.js` finds the statements with a regular expression, so a label can be
+vague ("changed body") or name a helper shape without its shape. The label is only text, and
+the comparison shows the exact lines. Exit: the core answers a list of changed statements.
+
 ## About 80 goldens hold more digits than a bake writes now (2026-12-29)
 
 The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
@@ -3132,7 +3138,9 @@ after `ease:`, of the file and of a module.
 **Read, and not tested so:** the other callers of `Env::follow` in `eval.rs` and `compile.rs`.
 Each one evaluates in the scope that it got, or reads the KIND of the expression alone.
 
-**Not checked:** the static walks, which hold no `Env`: `letmap` and `defmap` in
-`relations.rs`, the names of a finish in `compile.rs`, `texdecode.rs`, `dof_reach.rs`,
-`level.rs`, `fn_memo.rs`, and the checker (`sem.rs`). A fault there gives a wrong message, or
-a clip or an edge that is absent.
+**Checked after it (2026-12-30),** with 37 programs that give one name to the file and to the
+shape, against the same programs with two names: `check`, `module-info`, `compile` (its
+parameters and drivers are in it), `anim`, `materials`, and `review` in its three tiers. All are
+equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `level.rs`,
+`fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
+AF-321.

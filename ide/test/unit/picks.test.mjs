@@ -183,8 +183,8 @@ function store({ source = "v1", hold = false } = {}) {
         ? { ok: true, value: { asset: { finishes: [{ material: { base_colour: { $: "Texture" } } }] } } }
         : { ok: true, value: { asset: { finishes: [{ material: { base_colour: [0, 0, 0] } }] } } };
     },
-    build({ cells, onCell, solo, workers }) {
-      assert.ok(solo && workers === 1);
+    build({ cells, onCell, each, workers }) {
+      assert.ok(each && workers === 1);
       log.built.push(cells.map((cell) => cell.source.split("|")[2]));
       if (hold) return { done: new Promise(() => {}), cancel: () => { log.cancelled++; } };
       for (const { index, source: text } of cells)
