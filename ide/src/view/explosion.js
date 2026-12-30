@@ -60,6 +60,9 @@ export class Explosion {
 
   get value() { return Number(this.#input.value); }
 
+  /** The groups of the pieces in the scene, for the x-ray view. */
+  get groups() { return this.#pieces.map((b) => b.group); }
+
   /** What the viewport shows now, for a test. */
   state() {
     return { shown: !this.#bar.hidden, value: this.value, note: this.#note.textContent,
