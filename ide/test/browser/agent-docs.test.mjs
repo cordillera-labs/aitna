@@ -52,9 +52,13 @@ test("the agent of an idea reads a page, and its card says so", { timeout: 240_0
     "ONE of them: “Lid”": [call("read_doc", { name: "motion/hinge" }), async () => { await hold.wait; return call("set_source", { source: LID }); }, DONE],
     "ONE of them: “Handle”": [call("set_source", { source: HANDLE }), DONE],
   });
+  // The card shows this step only while the pages load, so the test holds their file until it saw the words.
+  const pages = gate();
+  await page.route("**/language-pages-*.js", async (route) => { await pages.wait; await route.continue(); });
   await ask(page, "show me two cups");
   await page.waitForFunction(() => [...document.querySelectorAll(".ideas-state")].some((n) => n.textContent === "working: reads the language pages"),
     null, { timeout: 60_000 });
+  pages.open();
   hold.open();
   await page.waitForFunction(() => [...document.querySelectorAll(".ideas-count")].at(-1)?.textContent === "2 ideas · 2 ready", null, { timeout: 90_000 });
   const lid = seen.filter((one) => one.user.includes("“Lid”. add a lid")).at(-1);
