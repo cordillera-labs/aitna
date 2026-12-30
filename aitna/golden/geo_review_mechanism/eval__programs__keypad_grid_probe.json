@@ -1,46 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-CLASH",
-      "depth": 0.01,
-      "parts": [
-        "keypad_panel",
-        "keys__0__pad"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.01,
-      "parts": [
-        "keypad_panel",
-        "keys__1__pad"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.01,
-      "parts": [
-        "keypad_panel",
-        "keys__2__pad"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.01,
-      "parts": [
-        "keypad_panel",
-        "keys__3__pad"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 5,
   "ok": true,

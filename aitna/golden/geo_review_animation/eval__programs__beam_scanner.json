@@ -27,22 +27,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "post_right",
-        "scanner__carriage"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "post_right",
-        "scanner__sensor_head"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "scanner__carriage",
         "scanner__neck"
       ],
@@ -61,29 +45,6 @@
       "parts": [
         "scanner__neck",
         "scanner__sensor_head"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-OVERLAP",
-      "pairs": [
-        [
-          "post_right",
-          "scanner__carriage",
-          0.04
-        ]
-      ],
-      "parts": [
-        "post_right",
-        "scanner__carriage"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-ZFIGHT",
-      "parts": [
-        "post_right",
-        "scanner__carriage"
       ],
       "suppressed": false
     }
