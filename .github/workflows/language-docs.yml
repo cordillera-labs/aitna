@@ -9,6 +9,9 @@ on:
     paths:
       - 'docs/language/**'
       - 'tools/docs/**'
+      - 'spec/**'
+      - 'ide/src/docs/**'
+      - 'ide/tools/sync-docs.mjs'
       - 'aitna/*.py'
       - 'rust/**'
       - '.github/workflows/language-docs.yml'
@@ -22,6 +25,16 @@ permissions:
   contents: read
 
 jobs:
+  # The editor bundles copies of the documents in `spec/` and `docs/language/`. No build step refreshes them.
+  copies:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: the documents of the editor are current
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node ide/tools/sync-docs.mjs --check
+
   pages:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04

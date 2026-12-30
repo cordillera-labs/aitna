@@ -11,11 +11,16 @@ anchor_port_closed_shell.aitna E-CAP
 angle_unit_solid.aitna E-SORT
 anim_dead_param_unref.aitna W-ANIM-DEAD
 anim_detach_move_replicated.aitna W-DETACH
+anim_dof_name.aitna CLEAN
+anim_dof_name_coupled.aitna E-NAME
+anim_dof_name_of_two_joints.aitna E-NAME
 anim_feeds_geometry.aitna E-ANIM
 anim_lcm_incommensurate_periods.aitna I-ANIM-LCM
 anim_multi_two_transforms.aitna W-ANIM-MULTI
 anim_name_undeclared.aitna E-NAME
 anim_over_nonrange_vec.aitna E-SORT
+anim_param_that_its_dof_follows.aitna CLEAN
+anim_param_with_the_name_of_a_dof.aitna I-ANIM-NAME
 anim_period_and_rate.aitna E-ANIM
 anim_period_negative.aitna E-CONSTR
 anim_rig_rot_replicated.aitna I-RIG
