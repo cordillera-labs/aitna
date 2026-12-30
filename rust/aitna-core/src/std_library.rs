@@ -2,4 +2,5 @@
 
 #[rustfmt::skip]
 pub(crate) static MODULES: &[(&str, &str)] = &[
+    ("metals", include_str!("std/metals.aitna")),
 ];
