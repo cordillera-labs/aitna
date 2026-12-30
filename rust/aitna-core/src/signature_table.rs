@@ -438,6 +438,7 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("W-OVERLAP", &["animation"]),
     ("W-PATH-PART", &["check"]),
     ("W-PHASE-SEAM", &["check"]),
+    ("W-RAIL-SCALE", &["standard"]),
     ("W-RANGE", &["check"]),
     ("W-REL-OPAQUE", &["check"]),
     ("W-REL-OVERRIDE", &["check"]),

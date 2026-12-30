@@ -398,6 +398,16 @@ fn a_coupled_travel_is_no_loss() {
 
 /// A phase of a sequence: the lid moves for 0.4 of the way only, and it is still at both
 /// ends and at the middle of the search.
+/// A copy that rolls about its own straight rail keeps the curve of the rail and changes its
+/// turn (`rail_turn`), so the joint is not the same.
+#[test]
+fn a_copy_that_rolls_about_its_rail_is_reported() {
+    let wagon = "wagon = shape {\n  param t: ratio in 0..1 = 0\n  part car = box((-0.05, -0.03, 0), (0.05, 0.03, 0.06))\n  joint ride = travel car to:(polyline([(0, 0, 0), (0, 0, 1)])) -> s = t\n}\n";
+    let src = format!("{wagon}{}", shape("  part w = wagon(t: q) |> rotz(q * tau)\n"));
+    let notes = export(&src, "", None).notes("W-ANIM-GEOM");
+    assert!(notes.iter().any(|n| n.contains("the rail of a joint changes")), "{notes:?}");
+}
+
 #[test]
 fn a_short_motion_is_found() {
     let lid = "part lid = cube(0.1) |> move((0, 0, max(0, 1 - abs(q - 0.7) / 0.2)))";
