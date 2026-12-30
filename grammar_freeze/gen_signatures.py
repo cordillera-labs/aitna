@@ -223,6 +223,15 @@ def render():
                  f"pub(crate) static {name}: &[(&str, &str, &str)] = &["]
         rows += [f"    ({_s(h)}, {_s(k)}, {_s(v)})," for (h, k), v in sorted(table.items())]
         rows += ["];", ""]
+    rows += ["/// `vocab.NEEDS`: (head, a given word, the words of which one must be there, what is missing).",
+             "#[rustfmt::skip]", "pub(crate) static NEEDS: &[(&str, &str, &[&str], &str)] = &["]
+    rows += [f"    ({_s(h)}, {_s(when)}, {_list(any_)}, {_s(text)}),"
+             for h, table in sorted(vocab.NEEDS.items()) for when, any_, text in table]
+    rows += ["];", "", "/// `vocab.ANGLE_ARGS`: (head, the index of an operand that is an angle, its name).",
+             "#[rustfmt::skip]", "pub(crate) static ANGLE_ARGS: &[(&str, usize, &str)] = &["]
+    rows += [f"    ({_s(h)}, {i}, {_s(name)})," for h, table in sorted(vocab.ANGLE_ARGS.items())
+             for i, name in table]
+    rows += ["];", ""]
     rows += ["/// `vocab.WORD_ARGS`: (head, argument, the words that it takes).", "#[rustfmt::skip]",
              "pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &["]
     rows += [f"    ({_s(h)}, {_s(k)}, {_list(v)})," for (h, k), v in sorted(vocab.WORD_ARGS.items())]
@@ -346,6 +355,16 @@ def cases():
             if not clause:
                 word = next(w for w in ("along", "from") if w not in sig.clauses)
                 add("clause", piped, pos, named, f"{word} segment((0, 0, 0), (0, 0, 1))")
+        for when, one_of, _text in vocab.NEEDS.get(head, ()):      # the call without that thing
+            cut = [int(w[1:]) for w in one_of if w[0] == "#"]
+            kept = clause
+            for word in one_of:
+                kept = re.sub(rf"\b{word} (\{{.*\}}|\(.*?\)\) on s\)|\(.*?\) on s\)|\S+)\s*", "", kept).strip()
+            out.append({"head": head, "kind": "needs", "name": when or one_of[0], "src": prog(_call(
+                head, pos[:min(cut)] if cut else pos,
+                [n for n in named if n.split(":")[0] not in one_of] + ([f"{when}: 0.5"] if when else []),
+                kept))})
+
         # an animated value in each place that takes a number: does it go into the mesh?
         def animated(name, builds, *call, piped=False):
             top, body = prog(_call(head, *call, piped=piped)).rsplit("d = shape {\n", 1)

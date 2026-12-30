@@ -275,11 +275,11 @@ def _test_image_leaf_wire():
 
 
 def _test_wire_major():
-    """The wire is 8.0 (patterns in a frame). An 8.0 reader refuses a 3.x to 7.x wire at
+    """The wire is 8.1. An 8.1 reader refuses a 3.x to 7.x wire at
     the header and names the migration."""
     fails = 0
-    if (ir.IR_MAJOR, ir.IR_MINOR) != (8, 0):
-        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 8.0"); return 1
+    if (ir.IR_MAJOR, ir.IR_MINOR) != (8, 1):
+        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 8.1"); return 1
     for d, label in ((MIGRATION, "3.x"), (MIGRATION_4, "4.x"), (MIGRATION_5, "5.x"),
                      (MIGRATION_6, "6.x"), (MIGRATION_7, "7.x")):
         old = json.load(open(os.path.join(d, "hinge_walker.ir.json")))

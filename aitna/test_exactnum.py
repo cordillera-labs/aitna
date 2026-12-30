@@ -137,8 +137,8 @@ def _switch():
         fails += 0 if ok else 1
 
     on_vals, on_asset, on_wire = _compile()
-    check(IR.IR_MAJOR == 8 and on_wire["aitna_ir"] == 8 and on_wire["aitna_ir_minor"] == 0,
-          "the producers emit 8.0")
+    check(IR.IR_MAJOR == 8 and on_wire["aitna_ir"] == 8 and on_wire["aitna_ir_minor"] == 1,
+          "the producers emit 8.1")
     check(type(on_vals["n"]) is N.Exact and on_vals["n"] == 3,
           "floor(0.3 / 0.1) is 3, the exact design value (the f64 quotient is 2.9999999999999996)")
     check(on_vals["same"] == 1,
