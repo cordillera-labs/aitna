@@ -386,7 +386,8 @@ line of the person there, and the agent goes on from its own version. A paramete
 Variants tab is locked here too.
 
 **Play** moves all the models with one clock, so two versions of one design are always at the same phase. A channel
-that changes a shape, a material or a light does not play here.
+that changes a shape, a material or a light does not play here. The ⚡ sliders of the Variants tab, which need no
+build, are not instant here: each change of a model side by side is a build.
 
 The pictures come from the engine of the variation sheet, with one build worker. The editor
 draws them only for cards near the screen, when no edit and no build runs, and it stops
