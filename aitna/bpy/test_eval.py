@@ -11,6 +11,7 @@ import io
 import json
 import math
 from .. import fmath
+from .. import picks
 from .. import test_order as _order
 from .. import vocab as _vocab
 import os
@@ -201,8 +202,9 @@ def test_corpus_smoke():
         name = os.path.basename(p)
         try:
             from ..parser_postfreeze import parse
-            nodes = parse(open(p).read())
-            sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+            nodes = picks.program(parse(open(p).read()), os.path.dirname(p))
+            sd = next(n for n in nodes if isinstance(n, A.ShapeDef)
+                      and not picks.is_variant(n.name))
             # STRICT: a part that fails to evaluate re-raises (not a silent skip),
             # so a drift bug (a corpus asset that drops a part) FAILS here instead
             # of rendering a partial model — the gap that hid the arc named-arg crash.
