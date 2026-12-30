@@ -1,0 +1,6 @@
+w = shape {
+  part b = cube(1)
+}
+s = shape {
+  part a = linear(count: 2, offset: (2,0,0)) of w
+}
