@@ -9,6 +9,9 @@
  * "All values" shows the rest. A change moves its own model only, and it becomes a small edit of the
  * person on the line of THAT version (`line-edit.js`). "Play" moves all the models with one clock.
  *
+ * WHEN NO VALUE DIFFERS the models have the whole height, and one line says so. A model that a slider makes larger than its
+ * cell gets a "Fit" button: the camera moves only when the person asks.
+ *
  *   host.versions()       -> [{ id, title, state, current, agent }] for the lists. `agent` is the id of the agent
  *                            that works at the end of this version, if there is one
  *   host.tipOf(agent)     -> the newest version of that agent, or null
@@ -51,8 +54,9 @@ export function createCompare(host) {
   const head = el("div", "compare-head");
   head.append(title, play, every, more, reset, shut);
   const models = el("div", "compare-models");
+  const line = el("p", "compare-line", "No value differs between these versions.");
   const text = el("div", "compare-facts");
-  box.append(head, models, text);
+  box.append(head, models, line, text);
   back.append(box);
   document.body.append(back);
   host.modal.install(back, close);
@@ -60,7 +64,7 @@ export function createCompare(host) {
   back.addEventListener("pointerdown", (e) => { if (e.target === back) close(); });
   const orbit = new Orbit(Math.atan2(DIRECTION[1], DIRECTION[0]), Math.acos(DIRECTION[2] / Math.hypot(...DIRECTION)));
   reset.title = "The first side again, with all the models in the frame";
-  reset.addEventListener("click", () => { orbit.reset(); views.fit(); });
+  reset.addEventListener("click", () => { orbit.reset(); views.fit(); paintFit(); });
   more.addEventListener("click", () => {
     const shown = new Set(sides.map((side) => side.id));
     const next = host.versions().find((v) => !shown.has(v.id));
@@ -69,6 +73,7 @@ export function createCompare(host) {
 
   let sides = [];                          // { key, id, agent, root, pick, stage, note, state, go, off, panel, work }
   let all = false;                         // show every value
+  let same = false;                        // there are values, and none of them differs
   let held = false, late = false;          // a pointer is down on a control, and the panels wait for its end
   // `work` is one version that a side shows: { stop, asset, edit, tracks, pictures }. A new version is a new work.
   let views = null;                        // the canvas lives while the dialog is open
@@ -93,14 +98,18 @@ export function createCompare(host) {
     const foot = el("figcaption", "compare-foot");
     const state = el("span", "compare-state");
     const go = el("button", "compare-go", "Continue from here");
-    foot.append(state, go);
+    const refit = el("button", "compare-fit", "Fit");
+    refit.title = "This model is larger than its cell. Move the camera back, so that it holds all the models";
+    refit.hidden = true;
+    refit.addEventListener("click", () => { orbit.zoom = 1; views.fit(); paintFit(); stage.focus(); });
+    foot.append(state, refit, go);
     const panel = el("div", "compare-values");
     panel.setAttribute("role", "group");
     const body = el("div", "compare-body");
     body.append(stage, panel);
     root.append(top, body, foot);
     models.append(root);
-    const side = { key: {}, id, agent, root, pick, stage, note, state, go, off, panel, work: null, ms: 0 };
+    const side = { key: {}, id, agent, root, pick, stage, note, state, refit, go, off, panel, work: null, ms: 0 };
     panel.addEventListener("pointerdown", () => { held = true; side.work?.edit?.hold(true); }, true);
     bindInput(stage, orbit, { always: true, press: () => leave(host.look, side) });
     pick.addEventListener("change", () => { side.id = pick.value; side.agent = null; load(side); arrange(); });
@@ -133,7 +142,11 @@ export function createCompare(host) {
     paint();
     text.hidden = sides.length !== 2 || sides.some((side) => !side.id);
     if (!text.hidden) facts();
+    paintLine();
   }
+  function paintFit() { for (const side of sides) side.refit.hidden = !views.outgrows(side.key); }
+  // The table for two versions says it too.
+  function paintLine() { line.hidden = !same || !text.hidden; }
   const put = (node, words) => { if (node.textContent !== words) node.textContent = words; };
   function paint() {
     // The newest version of an agent at work has the name of its idea, as in the chat.
@@ -193,6 +206,7 @@ export function createCompare(host) {
       }
       work.asset = model.opened.asset;
       if (work.tracks) mine.rig(side.key, rigOf(work.asset, work.tracks), { still: true });
+      paintFit();
       return model;
     }
   }
@@ -262,12 +276,14 @@ export function createCompare(host) {
     every.hidden = seen.size === differs.length && !all;
     every.setAttribute("aria-pressed", String(all));
     play.hidden = !shown.some(({ side }) => side.work.asset.channels.length);
-    models.classList.toggle("has-values", seen.size > 0);
+    same = seen.size > 0 && !differs.length && !all;
+    models.classList.toggle("has-values", seen.size > 0 && !same);
+    paintLine();
     for (const { side, params, now } of shown) {
       const names = [...differs, ...(all ? [...seen.keys()].filter((name) => !differs.includes(name)) : [])]
         .filter((name) => name in params);
       side.panel.replaceChildren(...names.map((name) => item(side, name, params[name], now)));
-      if (!names.length) side.panel.append(el("p", "compare-same", seen.size ? "No value differs." : "This version has no values."));
+      if (!names.length) side.panel.append(el("p", "compare-same", "This version has none of these values."));
       side.panel.setAttribute("aria-label", `the values of version ${sides.indexOf(side) + 1}`);
     }
   }
@@ -380,7 +396,7 @@ export function createCompare(host) {
     host.modal.hide(back);
     for (const side of sides) { retire(side.work); side.root.remove(); }
     sides = [];
-    held = late = all = false;
+    held = late = all = same = false;
     views?.dispose();
     views = null;
   }

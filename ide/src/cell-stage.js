@@ -102,12 +102,12 @@ export function outlineOf(root, { right, up }) {
 }
 
 /** The smallest distance that shows all `points`, and the point that the camera looks at. */
-export function fit(points, centre, radius, { right, up, direction }, aspect) {
+export function fit(points, centre, radius, { right, up, direction }, aspect, fov = FOV) {
   const seen = points.map((p) => {
     const q = p.clone().sub(centre);
     return { x: q.dot(right), y: q.dot(up), z: q.dot(direction) };
   });
-  const tanV = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) / MARGIN;
+  const tanV = Math.tan(THREE.MathUtils.degToRad(fov / 2)) / MARGIN;
   const tanH = tanV * aspect;
   let sx = 0, sy = 0, distance = radius;
   for (let pass = 0; pass < 4; pass++) {
