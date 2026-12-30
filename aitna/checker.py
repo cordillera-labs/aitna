@@ -5005,6 +5005,12 @@ class Checker:
     _BUILT_IN_PORTS = frozenset("""front back axis normal up right origin pos
         track rail left_rail right_rail start_cap end_cap seam edge spine rim""".split())
 
+    def _is_pick_unit(self, subject):
+        """Is `subject` a part that a pick makes? `picks.py` reports a missing port of it."""
+        f = self._pick_file
+        return f is not None and isinstance(subject, A.Name) \
+            and subject.id in f.units.get(self._in_shape, ())
+
     def _check_target_port(self, to_e, st):
         """E-PORT-MISSING for `to: part.name` when the part has no anchor of that name (AF-394).
         A part that the text does not resolve stays silent, and the build refuses it."""
@@ -5013,7 +5019,7 @@ class Checker:
                 or e.name in self._BUILT_IN_PORTS or e.name in SURFACE_EDGE_ROLES:
             return False
         ports, resolvable, _has_shape_body = self._subject_static_ports(e.base)
-        if not resolvable or e.name in (ports or []):
+        if not resolvable or e.name in (ports or []) or self._is_pick_unit(e.base):
             return False
         self.err("E-PORT-MISSING",
                  f"`to: {e.base.id}.{e.name}`: the part '{e.base.id}' has no anchor '{e.name}' — "
@@ -5087,10 +5093,7 @@ class Checker:
                              f"axis/point only aligns) — {listing}.", st)
                     return True
             ports, resolvable, has_shape_body = self._subject_static_ports(subject)
-            f = self._pick_file             # `picks.py` reports a port of a pick
-            told = f is not None and isinstance(subject, A.Name) \
-                and subject.id in f.units.get(self._in_shape, ())
-            if resolvable and by_e.id not in (ports or []) and not told:
+            if resolvable and by_e.id not in (ports or []) and not self._is_pick_unit(subject):
                 # a SHAPE-level `anchor foo = …` with the same name is a
                 # different binding entirely — not a port of the subject at
                 # all, however it reads the subject inside its own selector

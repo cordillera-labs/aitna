@@ -7298,11 +7298,13 @@ impl Sem {
             && matches!(self.lookup(h), None | Some(("shape", _)))
     }
 
-    /// `_check_port_spellings` (3733): the D9 law shared by `attach` and
-    /// joint-as-mount. Returns `true` if an error was emitted (the caller returns).
-    /// The internal ORDER is load-bearing: the dotted-port trap for BOTH slots
-    /// first, then bare-`by:` frame-placed → variant-missing → variant-kind →
-    /// plain-missing, then part-dotted-subject.
+    /// `_is_pick_unit`: is `subject` a part that a pick makes? `picks.rs` reports a missing
+    /// port of it.
+    fn is_pick_unit(&self, subject: &Expr) -> bool {
+        matches!(&subject.kind, ExprKind::Name(s) if self.pick_shapes.iter()
+            .any(|p| *p.shape == *self.in_shape && p.units.contains(s)))
+    }
+
     /// `_check_target_port`: E-PORT-MISSING for `to: part.name` when the part has no anchor of
     /// that name (AF-394). A part that the text does not resolve stays silent.
     fn check_target_port(&mut self, to: &Expr, sd: Option<&[Stmt]>) -> bool {
@@ -7313,7 +7315,7 @@ impl Sem {
             return false;
         }
         let (Some(ports), true, _) = self.subject_static_ports(base, sd) else { return false };
-        if ports.contains(port) {
+        if ports.contains(port) || self.is_pick_unit(base) {
             return false;
         }
         let list = if ports.is_empty() { "(none declared)".to_string() } else { ports.join(", ") };
@@ -7327,6 +7329,11 @@ impl Sem {
         true
     }
 
+    /// `_check_port_spellings` (3733): the D9 law shared by `attach` and
+    /// joint-as-mount. Returns `true` if an error was emitted (the caller returns).
+    /// The internal ORDER is load-bearing: the dotted-port trap for BOTH slots
+    /// first, then bare-`by:` frame-placed → variant-missing → variant-kind →
+    /// plain-missing, then part-dotted-subject.
     fn check_port_spellings(
         &mut self,
         subject: &Expr,
@@ -7433,8 +7440,7 @@ impl Sem {
             }
             let (ports, resolvable, has_shape_body) = self.subject_static_ports(subject, sd);
             // `picks.rs` reports a port of a pick
-            let told = matches!(&subject.kind, ExprKind::Name(s) if self.pick_shapes.iter()
-                .any(|p| *p.shape == *self.in_shape && p.units.contains(s)));
+            let told = self.is_pick_unit(subject);
             if resolvable && !told && !ports.as_ref().is_some_and(|p| p.contains(by_id)) {
                 // a SHAPE-level `anchor foo = …` with the same name is a
                 // different binding entirely — not a port of the subject at
