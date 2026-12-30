@@ -2556,8 +2556,6 @@ def sweep_values(meta, frames, cycles=1):
     ease = meta.get("ease")            # an Ease callable [0,1]→ℝ, or None (linear)
     if dom is None and kind == "angle":
         dom = (0.0, 2 * math.pi)
-    if isinstance(dom, tuple) and dom[1] - dom[0] < 1e-9:
-        dom = (0.0, 2 * math.pi)
     # explicit mode wins; else angle loops forward, a bounded param ping-pongs.
     if not mode:
         mode = "loop" if kind == "angle" else ("pingpong" if isinstance(dom, tuple) else "once")

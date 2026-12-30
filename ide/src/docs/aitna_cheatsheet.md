@@ -1437,6 +1437,10 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           units. Same law for `travel` along a path, and for a `hinge`: `angle` = absolute radians,
           `ratio` = a fraction of a FULL turn (0→1 = one revolution, ×τ) — a `distance`/`length` on a
           hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke).
+          `animate j over 0.25..0.75` is in the unit of the DOF too: here, the middle half of the rail.
+          DOF 0 IS THE PLACE OF THE PART, not the start of the rail. With `by:` a slide seats the part at the
+          MIDDLE of the rail, so `ratio in -0.5..0.5 rest: 0` covers the rail (`W-RANGE` notes the -0.5; keep it), and
+          `0..1` goes half a rail beyond the end. With no `by:` the part stays where you draw it: draw it at the start of the rail for `0..1`.
           Kind flows through arithmetic (`drive + 0.02` stays
           ratio; `extend * stroke_len` with a typed length is an absolute stroke). If neither can be read
           off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
@@ -1455,6 +1459,7 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
           circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
           → I-TRAVEL). Followers on one curve = `map(count:n) of { i -> cart(t: drive + i/n) }` (see instancing).
+          `drive + i/n` goes above 1, so the cart declares `param t: ratio = 0`, with no `in 0..1`: a closed path wraps it.
           A travel part is RIGID — it gets ONE frame (point + tangent), so keep it SHORT along the path: geometry
           that extends far along the travel direction cuts curves as a chord and visibly disconnects from the
           surface it rides (→ I-TRAVEL-SEG). For a long shape (a belt cleat, a chain of plates), split it into
