@@ -133,10 +133,14 @@ pub fn check_nested_copies(head: &str, total: usize) -> Result<(), String> {
     ))
 }
 
-/// The message for the retired head `skin` (`vocab.py::SKIN_RETIRED`).
-pub const SKIN_RETIRED: &str = "`skin` is retired: `loft([a, b, c])` makes one smooth surface \
-                                through its sections, and `ruled: true` joins them with \
-                                straight walls";
+/// The message for a retired head, `skin` or `field` (`vocab.py::RETIRED`).
+pub fn retired(head: &str) -> &'static str {
+    if head == "field" {
+        return "remove `field(…)`: every solid has a distance now";
+    }
+    "`skin` is retired: `loft([a, b, c])` makes one smooth surface through its sections, and \
+     `ruled: true` joins them with straight walls"
+}
 
 /// The E-SORT text for `of [link(), cube(0.1)]` (`vocab.py::MIXED_CYCLE`, AF-231).
 pub const MIXED_CYCLE: &str = "`of [ … ]` has a shape and plain geometry in one list, and a plain \

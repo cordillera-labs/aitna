@@ -123,8 +123,8 @@ pub fn dim(sort: &str) -> Option<u8> {
 
 // ===================== Capability facets =====================
 
-/// A field selector facet.
-pub const FIELD: &str = "Field";
+/// A `halfspace`, moved or not: it has no end, so a `hull` refuses it.
+pub const UNBOUNDED: &str = "Unbounded";
 /// A faces selector facet.
 pub const FACES: &str = "Faces";
 /// An edges selector facet.

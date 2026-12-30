@@ -1404,13 +1404,6 @@ class Env:
     def _xf_double_sided(self, subj, call):
         return subj
 
-    def _call_field(self, n: A.Call):
-        # the same solid: the kernels give each solid its distance (`soft.py`)
-        return self.eval(n.pos[0])
-
-    def _xf_field(self, subj, call):
-        return subj
-
     # =================== appearance (§ materials) ===================
     def _call_material(self, n: A.Call):
         # An omitted channel holds `None` (`∅`, plan §6): this evaluator fills no
@@ -3580,7 +3573,8 @@ class Env:
         return G.Fill(v)
 
     def _call_skin(self, n: A.Call):
-        raise EvalError(f"E-NAME: {_vocab.SKIN_RETIRED}")
+        raise EvalError(f"E-NAME: {_vocab.RETIRED[n.head]}")
+    _call_field = _xf_field = _call_skin
 
     def _lone_list(self, n: A.Call):
         """The values of a call that takes ONE list or its values one by one."""
