@@ -91,6 +91,12 @@ export const LANGUAGE_PAGES = [
   "also": "wood grain, grain direction, table leg, walnut, oak, maple, pine, timber, plank, board, end grain, growth rings, veneer, furniture, table, knots"
  },
  {
+  "name": "together/border-round-an-edge",
+  "title": "A border round an edge",
+  "summary": "Draw one half of a motif; a mirror makes it whole, and `linear … along` repeats it round any outline and closes.",
+  "also": "follow path, array along curve, curve modifier, pattern on path, distribute along path, frieze, trim, inlay, marquetry, ornament, repeat, rosette, rivets, fence, chain, footprints, symmetry"
+ },
+ {
   "name": "together/inlay-that-breaks",
   "title": "An inlay that breaks",
   "summary": "Two woods in one board, broken by one set of cracks, with the grain and the layers correct on each broken face.",
