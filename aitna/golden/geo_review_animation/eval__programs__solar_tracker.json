@@ -68,40 +68,65 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "front_frame",
-          "ridge",
-          0.019957153030142668
-        ],
-        [
-          "front_frame",
-          "stand",
-          0.019957153030142668
-        ],
+          "back_frame",
+          "feet",
+          0.00600000010618658
+        ]
+      ],
+      "parts": [
+        "back_frame",
+        "feet"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "back_frame",
           "ridge",
           0.019957153030142668
-        ],
+        ]
+      ],
+      "parts": [
+        "back_frame",
+        "ridge"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "back_frame",
           "stand",
           0.019957153030142668
-        ],
-        [
-          "ridge",
-          "stand",
-          0.015183121683110794
-        ],
+        ]
+      ],
+      "parts": [
+        "back_frame",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "front_frame",
           "feet",
           0.006000000106260595
-        ],
-        [
-          "back_frame",
-          "feet",
-          0.00600000010618658
-        ],
+        ]
+      ],
+      "parts": [
+        "feet",
+        "front_frame"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "feet",
           "stand",
@@ -109,9 +134,51 @@
         ]
       ],
       "parts": [
-        "back_frame",
         "feet",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "front_frame",
+          "ridge",
+          0.019957153030142668
+        ]
+      ],
+      "parts": [
         "front_frame",
+        "ridge"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "front_frame",
+          "stand",
+          0.019957153030142668
+        ]
+      ],
+      "parts": [
+        "front_frame",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "ridge",
+          "stand",
+          0.015183121683110794
+        ]
+      ],
+      "parts": [
         "ridge",
         "stand"
       ],

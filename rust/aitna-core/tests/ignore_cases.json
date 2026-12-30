@@ -1,29 +1,53 @@
 {
-  "note": "The `# aitna-ignore` directives. `aitna/bpy/test_eval.py` and `rust/aitna-core/tests/ignore.rs` read this table. A row is [code, line]; line 0 is a row with no line.",
+  "note": "The `# aitna-ignore` directives. `aitna/bpy/test_eval.py` and `rust/aitna-core/tests/ignore.rs` read this table. A row is [code, line]; line 0 is a row with no line. `text` is a part of the text of the last row, and `line` is its line.",
   "scan": [
     {"src": "x  # aitna-ignore: I-CARRY, S-MAGIC\ny", "covers": [["I-CARRY", 1], ["S-MAGIC", 1]], "not": [["I-LET", 1], ["I-CARRY", 2], ["I-CARRY", 0]]},
     {"src": "x  # aitna-ignore-next: I-MOUNT\ny", "covers": [["I-MOUNT", 2]], "not": [["I-MOUNT", 1], ["I-MOUNT", 3]]},
     {"src": "x\n# aitna-ignore-file: W-ZFIGHT\ny", "covers": [["W-ZFIGHT", 1], ["W-ZFIGHT", 3], ["W-ZFIGHT", 0]], "not": [["I-CARRY", 2]]},
-    {"src": "x  # aitna-ignore\ny", "covers": [["I-CARRY", 1], ["W-ZFIGHT", 1]], "not": [["I-CARRY", 2], ["I-CARRY", 0]]},
-    {"src": "# aitna-ignore-file", "covers": [["I-CARRY", 9], ["I-CARRY", 0]], "not": []},
+    {"src": "x  # aitna-ignore\ny", "covers": [], "not": [["I-CARRY", 2], ["I-CARRY", 0], ["I-CARRY", 1], ["W-ZFIGHT", 1]]},
+    {"src": "# aitna-ignore-file", "covers": [], "not": [["I-CARRY", 9], ["I-CARRY", 0]]},
     {"src": "x  # wheel web  # aitna-ignore: I-LET  # unlike W-ZFIGHT", "covers": [["I-LET", 1]], "not": [["W-ZFIGHT", 1]]},
     {"src": "x  # aitna-ignore I-LET: a reason", "covers": [["I-LET", 1]], "not": [["I-CARRY", 1]]},
     {"src": "x  # aitna-ignored: I-LET", "covers": [], "not": [["I-LET", 1]]},
     {"src": "x  # aitna-ignore-nextdoor: I-LET\ny", "covers": [["I-LET", 1]], "not": [["I-LET", 2]]},
-    {"src": "x  # aitna-ignore: i-let", "covers": [["I-LET", 1], ["W-ZFIGHT", 1]], "not": []},
+    {"src": "x  # aitna-ignore: i-let", "covers": [], "not": [["I-LET", 1], ["W-ZFIGHT", 1]]},
     {"src": "x  # aitna-ignore: I-CARY", "covers": [["I-CARY", 1]], "not": [["I-CARRY", 1]]},
     {"src": "x  # aitna-ignore: I-LET\n# aitna-ignore-next: W-A\ny  # aitna-ignore: W-B", "covers": [["W-A", 3], ["W-B", 3]], "not": [["W-A", 2]]},
-    {"src": "aitna-ignore: I-LET", "covers": [], "not": [["I-LET", 1]]}
+    {"src": "aitna-ignore: I-LET", "covers": [], "not": [["I-LET", 1]]},
+    {"src": "x  # the comment `# aitna-ignore: I-LET` hides a row", "covers": [], "not": [["I-LET", 1]]}
   ],
   "check": [
     {"src": "t = shape {\n  let rows = 2\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME"]},
     {"src": "t = shape {\n  let rows = 2  # aitna-ignore: I-LABEL-NAME\n  part p = cube(rows)\n}\n", "codes": []},
-    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: I-LET\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME"]},
-    {"src": "t = shape {\n  part p = cube(nothing)  # aitna-ignore: E-NAME\n}\n", "codes": ["E-NAME"]},
-    {"src": "# aitna-ignore-file\nt = shape {\n  let rows = 2\n  part p = cube(nothing)\n}\n", "codes": ["E-NAME"]}
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: I-LET\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME", "W-IGNORE"]},
+    {"src": "t = shape {\n  part p = cube(nothing)  # aitna-ignore: E-NAME\n}\n", "codes": ["E-NAME", "W-IGNORE"]},
+    {"src": "# aitna-ignore-file\nt = shape {\n  let rows = 2\n  part p = cube(nothing)\n}\n", "codes": ["I-LABEL-NAME", "E-NAME", "E-IGNORE"]},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME", "E-IGNORE"], "line": 2, "text": "`# aitna-ignore: I-LET`"},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: i-label-name\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME", "E-IGNORE"], "line": 2, "text": "names no code"},
+    {"src": "# aitna-ignore-file:\nt = shape {\n  let rows = 2\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME", "E-IGNORE"], "line": 1, "text": "`# aitna-ignore-file: I-LET`"},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: I-LABLE-NAME\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME", "W-IGNORE"], "line": 2, "text": "Did you mean `I-LABEL-NAME`?"},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: I-LABEL-NAME, I-LET\n  part p = cube(rows)\n}\n", "codes": ["W-IGNORE"], "line": 2, "text": "no `I-LET` on line 2"},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore-next: I-LABEL-NAME\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME", "W-IGNORE"], "line": 2, "text": "on line 3"},
+    {"src": "# aitna-ignore-file: I-ARRAY\nt = shape {\n  let rows = 2\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME", "W-IGNORE"], "line": 1, "text": "in this file"},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: W-OVERLAP\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME"]},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: W-ZFIGHT\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME"]},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: W-TEX-IMAGE\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME"]},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: I-CARRY\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME"]},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: S-MAGIC\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME"]},
+    {"src": "t = shape {\n  let rows = 2  # why aitna-ignore is not here\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME"]},
+    {"src": "t = shape {\n  let rows = 2  # aitna-ignore: E-NAME\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME", "W-IGNORE"], "line": 2, "text": "no comment can hide an error"},
+    {"src": "# aitna-ignore-file: W-IGNORE\nt = shape {\n  let rows = 2  # aitna-ignore: I-LET\n  part p = cube(rows)\n}\n", "codes": ["I-LABEL-NAME"]},
+    {"src": "# aitna-ignore-file: I-ARRAY\nt = shape {\n  part p = cube(nothing)\n}\n", "codes": ["E-NAME"]}
   ],
   "review": [
     {"src": "part a = cube(1)  # aitna-ignore: W-OVERLAP\npart b = cube(1)", "rows": [["W-OVERLAP", ["a", "b"], true], ["W-OVERLAP", ["b"], false], ["W-CLASH", ["a"], false], ["W-OVERLAP", ["bank__a"], false]]},
     {"src": "# aitna-ignore-file: I-SEAM, W-EMPTY\npart a = cube(1)", "rows": [["I-SEAM", ["a"], true], ["I-SEAM", ["bank__a"], true], ["W-EMPTY", [], true], ["W-CLASH", ["a"], false]]}
+  ],
+  "unused": [
+    {"src": "part a = cube(1)  # aitna-ignore: W-OVERLAP, W-ZFIGHT, I-LET, I-CARY\npart b = cube(1)", "rows": [["W-OVERLAP", ["a", "b"]]], "ran": ["standard", "animation"], "not_run": [], "says": ["line 1: this ignore matches nothing: there is no `W-ZFIGHT` on line 1. Remove the code from the comment"]},
+    {"src": "part a = cube(1)  # aitna-ignore: W-OVERLAP, W-ZFIGHT, I-LET, I-CARY\npart b = cube(1)", "rows": [["W-ZFIGHT", ["a"]]], "ran": ["standard"], "not_run": [], "says": []},
+    {"src": "part a = cube(1)  # aitna-ignore: W-OVERLAP, W-ZFIGHT, I-LET, I-CARY\npart b = cube(1)", "rows": [], "ran": ["standard", "animation"], "not_run": ["W-OVERLAP"], "says": ["line 1: this ignore matches nothing: there is no `W-ZFIGHT` on line 1. Remove the code from the comment"]},
+    {"src": "# aitna-ignore-file: I-SEAM", "rows": [["I-SEAM", []]], "ran": ["standard", "animation"], "not_run": [], "says": []},
+    {"src": "# aitna-ignore-file: I-SEAM", "rows": [], "ran": ["standard", "animation"], "not_run": [], "says": ["line 1: this ignore matches nothing: there is no `I-SEAM` in this file. Remove the code from the comment"]}
   ]
 }

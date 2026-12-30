@@ -1694,6 +1694,13 @@ pub fn open(
     Ok(Build { program: p.program, resolver: p.resolver, params })
 }
 
+/// Does a shape of this source have a pick?
+pub fn has_picks(src: &str) -> bool {
+    crate::parser::parse(src).is_ok_and(|p| {
+        p.iter().any(|s| matches!(&s.kind, StmtKind::Shape { body, .. } if body.iter().any(|s| kind_of(s).is_some())))
+    })
+}
+
 /// `(pick, option)` for each option that a build of the entry shape with `values` does not
 /// have, one pick at a time and in the order of the source.
 pub fn other_options(
