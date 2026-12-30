@@ -418,6 +418,34 @@ fn a_part_that_moves_with_no_joint_keeps_its_motion() {
     assert_eq!(l.check(&values), Ok(true));
 }
 
+/// A param of an instance has a domain of its own, and a value outside it is an error. So
+/// the program stops at the edge of that domain, inside the domain of the slider.
+#[test]
+fn a_program_stops_at_the_domain_of_an_instance() {
+    let src = "block = shape {
+      param tone: ratio in 0.1..0.6 = 0.2
+      param size: length = 1
+      part base = cube((size, 1, 0.2))
+      finish base with: material(base_colour: (tone, 0.5, 0.5), metallic: 0, roughness: 0.4)
+    }
+    thing = shape {
+      param p: ratio in 0..1 = 0.4
+      part a = block(tone: p)
+    }";
+    let l = linked(src).unwrap();
+    assert_eq!(l.sliders(), ["p"], "{:?}", l.refused);
+    let at = |v: f64| BTreeMap::from([("p".to_string(), v)]);
+    for inside in [0.1, 0.35, 0.6] {
+        assert_eq!(l.check(&at(inside)), Ok(true), "{inside}");
+    }
+    for outside in [0.0, 0.099, 0.601, 1.0] {
+        assert_eq!(l.check(&at(outside)), Ok(false), "{outside}");
+        let params = json!({ "p": outside }).to_string();
+        let mut s = BuildSession::new(src, "a.aitna", &params, "{}");
+        assert!(built(&mut s).is_none(), "the build accepts {outside}");
+    }
+}
+
 /// `points` builds at random values for each example. The result is the number of the
 /// sliders with a program, and the number of the points where it held.
 fn examples(names: &[String], seed: u64, points: usize) -> (usize, usize) {

@@ -14,6 +14,7 @@ use aitna_core::finish::{mat_identity, Slot};
 use aitna_core::ir::AssetIR;
 use aitna_core::link::{self, near, Input, Program, Tape, Traced};
 use aitna_core::profile;
+use aitna_core::texbake::TexRes;
 use serde_json::{json, Value};
 
 use super::three::{boxes_of, shaders_of, shown_slots, ShaderSlot};
@@ -80,7 +81,7 @@ impl Scene<'_> {
                     &mut views,
                     self.base_dir,
                     &profile::GENERIC,
-                    None,
+                    TexRes::Auto,
                     &mut sets,
                     None,
                     1.0,

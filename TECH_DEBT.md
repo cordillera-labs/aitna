@@ -2997,8 +2997,10 @@ does not hold a contract.
 ## `--texel-size` is in the Rust exporter only (2026-12-29)
 
 `aitna export glb --texel-size LENGTH` lays out the raster by a texel length
-(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has that layout and
-the automatic size (`auto_layout`), and no option for a texel length.
+(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
+same layouts and no option for a texel length. It does not measure the loss of
+`rust/aitna-core/src/raster_budget.rs`: a caller gives it the sizes of the exporter (`bake.SIZES`), and without
+them a raster has at most 1024 px.
 Blender renders the pattern itself and needs no raster, so its picture does not change.
 
 **Exit:** port `density_texel` to `bake.py`, and give `texture_equiv.py` a
@@ -3111,3 +3113,10 @@ instant slider, and it waits for its build.
 different places. The mean is then a property of the kernels alone. This was built and measured on 2026-12-29, and
 `livery_scale` became instant. It changes the constants of the shaders, and with them the fixture
 `ide/test/shader/kernels.json`, so it needs a ruling. It waits for one.
+
+## About 80 goldens hold more digits than a bake writes now (2026-12-29)
+
+The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
+bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
+tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
+diff. Commit them alone, after a check that each number is equal within 1e-6.

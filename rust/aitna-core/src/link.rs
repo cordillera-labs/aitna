@@ -395,6 +395,14 @@ impl Tape {
         out
     }
 
+    /// The program holds while `node > at` answers `holds`.
+    fn guard(&mut self, node: u32, at: f64, holds: bool) {
+        let g = Guard { node, at, holds };
+        if node != 0 && at.is_finite() && !self.guards.contains(&g) {
+            self.guards.push(g);
+        }
+    }
+
     fn found(&self, v: f64) -> u32 {
         self.bits.get(&v.to_bits()).copied().unwrap_or(0)
     }
@@ -750,17 +758,20 @@ pub fn clamp(a: f64, lo: f64, hi: f64) -> f64 {
 /// `a > at`, which decides the FORM of what the lowering writes. The program then holds
 /// only where the answer is the same.
 pub fn above(a: f64, at: f64) -> bool {
-    let holds = a > at;
     if active() {
-        with(|t| {
-            let node = t.found(a);
-            let g = Guard { node, at, holds };
-            if node != 0 && !t.guards.contains(&g) {
-                t.guards.push(g);
-            }
-        });
+        with(|t| t.guard(t.found(a), at, a > at));
     }
-    holds
+    a > at
+}
+
+/// The f64 of a number for a test of `lo <= n <= hi`. The program then holds only where the
+/// two answers are the same.
+pub(crate) fn within(n: &Num, lo: f64, hi: f64) -> f64 {
+    let v = n.peek();
+    if n.mark() != 0 {
+        with(|t| [lo, hi].map(|at| t.guard(n.mark(), at, v > at)));
+    }
+    v
 }
 
 /// The mean of `smoothstep(lo, hi, ·)` over `table`, or of `clamp(·, lo, hi)`: `None` when

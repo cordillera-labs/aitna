@@ -1,0 +1,96 @@
+{
+ "about": "AF-31. `[arguments of leg(…), the E-CONSTR of the checker, the E-CONSTR of the build]`. The checker reads constants only. Read by rust/aitna-core/tests/param_domain.rs and aitna/bpy/test_eval.py.",
+ "leg": "let most = 0.3\nleg = shape {\n  param tall: length in 0.1..most = 0.2\n  param n: count in <3, 4, 6> = 4\n  param turn: angle in 0..tau = 0\n  param any: angle = 0\n  param lit: bool = true\n  param wide: distance in 0.1..tall * 4 = 0.2\n  where wide < tall * 3\n  part post = cyl(0.02, tall)\n}\n",
+ "cases": [
+  [
+   "n: 5",
+   "param `n` of shape `leg` is 5, but its choices are 3, 4, 6",
+   "param `n` of shape `leg` is 5, but its choices are 3, 4, 6"
+  ],
+  [
+   "n: 6",
+   null,
+   null
+  ],
+  [
+   "n: 2.5",
+   "param `n` of shape `leg` is 2.5, but a count must be a whole number of 0 or more",
+   "param `n` of shape `leg` is 2.5, but a count must be a whole number of 0 or more"
+  ],
+  [
+   "tall: 0.9",
+   null,
+   "param `tall` of shape `leg` is 0.9, but its domain is 0.1..0.3. If the param takes any value, declare it with no `in`"
+  ],
+  [
+   "tall: 0.3",
+   null,
+   null
+  ],
+  [
+   "tall: -1",
+   "param `tall` of shape `leg` is -1, but a length must be 0 or more",
+   "param `tall` of shape `leg` is -1, but a length must be 0 or more"
+  ],
+  [
+   "turn: 7",
+   "param `turn` of shape `leg` is 7, but its domain is 0..6.28319. If the param takes any value, declare it with no `in`",
+   "param `turn` of shape `leg` is 7, but its domain is 0..6.28319. If the param takes any value, declare it with no `in`"
+  ],
+  [
+   "turn: tau",
+   null,
+   null
+  ],
+  [
+   "any: 70",
+   null,
+   null
+  ],
+  [
+   "lit: false",
+   null,
+   null
+  ],
+  [
+   "lit: 0.5",
+   "param `lit` of shape `leg` is 0.5, but a bool must be true or false",
+   "param `lit` of shape `leg` is 0.5, but a bool must be true or false"
+  ],
+  [
+   "wide: 0.65",
+   "a `where` of shape `leg` is false at tall = 0.2, wide = 0.65",
+   "a `where` of shape `leg` is false at tall = 0.2, wide = 0.65"
+  ],
+  [
+   "wide: 0.9, tall: 0.29",
+   "a `where` of shape `leg` is false at tall = 0.29, wide = 0.9",
+   "a `where` of shape `leg` is false at tall = 0.29, wide = 0.9"
+  ],
+  [
+   "tall: five",
+   null,
+   "param `tall` of shape `leg` is 5, but its domain is 0.1..0.3. If the param takes any value, declare it with no `in`"
+  ],
+  [
+   "n: most * 10 + 3",
+   null,
+   null
+  ],
+  [
+   "n: most * 10 + 2",
+   null,
+   "param `n` of shape `leg` is 5, but its choices are 3, 4, 6"
+  ],
+  [
+   "0.05",
+   "a `where` of shape `leg` is false at tall = 0.05, wide = 0.2",
+   "param `tall` of shape `leg` is 0.05, but its domain is 0.1..0.3. If the param takes any value, declare it with no `in`"
+  ],
+  [
+   "",
+   null,
+   null
+  ]
+ ]
+}

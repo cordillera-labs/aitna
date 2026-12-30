@@ -148,6 +148,9 @@ that the language can build first to the piece that needs organic form.
 2. **A round table with veneer.** The top is wedges of thin wood around a centre, and each
    wedge turns the grain with it. The legs are curved lofts, a brass band follows the edge,
    and the top is glass. It needs a frame of the grain for each piece of veneer.
+   **Direction from the user (2026-12-29):** black walnut is the main wood, and purpleheart is
+   the accent: inlaid floral spirals as a border of the top, and a few places on the legs. The
+   inlays are real solid wood in pockets, and the border uses the composable symmetry work.
 3. **A carved and gilded leg.** Scrolls, leaves and flutes flow into one another. The gold is
    worn on the high places and dark in the hollows. It needs the organic form steps below, and
    wear and grime that read the shape (composed-surface plan).
@@ -355,7 +358,8 @@ it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruli
 - **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
 - **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
   instance, in both kernels.
-- **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
+- **AF-32**, a slider does not follow a domain that reads a size. (AF-31 is fixed: a caller must hold a
+  domain and a `where`.)
 - **AF-34**, the mechanism tier misses a jointed pair that overlaps at rest. Read it
   before you trust `W-CLASH` (Rust has it since #61).
 

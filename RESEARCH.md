@@ -7394,6 +7394,20 @@ camera of an imported design was still far away, and the panels of the IDE lay o
 the model filled a few pixels. The tool now fits the camera, hides the panels and counts the pixels that the
 model covers. The browser test asks for a minimum of those pixels, and for a large difference with an empty view.
 
+Three more faults of that tool gave numbers that proved nothing, and it now holds each of them:
+
+- The near camera moved towards the centre of the model. It ended INSIDE `hazard_bollard` and beside
+  `maintenance_gantry`: both pictures were the background, so their difference was 0. It now stands before
+  the point of the surface that is nearest to the centre of the far picture.
+- A picture came 600 ms after the camera moved. A slow frame, or a pose that a frame had not applied, gave
+  another view. The pose, the camera, the render and the reading of the pixels are now one task, and the second viewport takes
+  the camera of the first.
+- The pixels of the model were those that differ from an empty view, so a light or a dark material
+  changed them. They now come from a flat white render of the model alone.
+
+A view with fewer than 1000 pixels of the model is an error, and `silhouette` counts the pixels that only one
+viewport covers.
+
 ## A point inside a straight edge has a corner of rounding noise, and a mitre divides by it (2026-12-29)
 
 A plane that cuts a curved solid crosses facets, and it leaves a point in the middle of a straight edge of a
@@ -7459,6 +7473,26 @@ GLB and 8 in the mesh. `ide/test/wasm-smoke.mjs` compared vertex `i` with vertex
 shorter list, and reported `worst NaN` on each asset. The GLB was correct. Nobody saw it, because no CI job ran
 the script. It now compares each TRIANGLE, corner by corner, and `ide-ci.yml` runs it.
 
+## A domain refused by the build finds wrong programs, and a full turn is not a free pass (2026-12-29)
+
+AF-31 makes a value outside a param's domain `E-CONSTR` at an instance call. The strict rule refused 11 of
+440 programs. In most of them a clip drives a `phase` past the one turn or the one lap that its domain gives.
+
+The tempting rule is "a domain of a full turn admits any angle". It is false. I built each of 74 such params at
+`a` and at `a + tau`: 67 give the same form and 7 do not (gear ratios, a distance on a track, a path that is
+open). A number of turns is what a clip wants, and the language can say it: a param with no `in` takes any value.
+
+- **`mod(…, tau)` at the call is wrong for a clip.** The joint value goes from `tau` to 0 between two keys, and
+  the interpolation turns the part back.
+- **The refusal found `block_and_tackle`.** Its chain path was open: a `catmull` is closed only if it repeats
+  its first point. All 28 links stood on the end of the path at the last key. The closed chain then ran through
+  the shank of the hook, and the review said so.
+- **It found a corner of `cleat_belt`** where the smallest rail gives a bore below the domain of the cleat.
+- **A range test needs a slack.** A JSON number is an f64, so `0.3` is below the exact `3/10`. The last key of a
+  clip is computed. The slack is 1e-9 (`param_domain.rs::SLACK`).
+- **The reference drops a refused instance, and a dropped instance has no joint.** `dof_values` read each missing
+  joint as 0, so a clip would hold a pose in silence. It now raises the error.
+
 ## A mesh node holds one rest frame, so all clips must share it (2026-12-29)
 
 A scale track needs a mesh node whose axes are the axes of the scale and whose origin is the point that does
@@ -7492,7 +7526,8 @@ each clip with full builds.
 2.05 and 2.27, with a limit of 2.0. The GLB was the better picture. `test_render_parity` needs Blender, and
 no CI job ran it then, so #122 was green. `blender.yml` runs it now.
 
-`atlas::Atlas::auto_layout` and `bake.auto_layout` are now the one rule in two languages, and the gate fails when
+The exporter chooses the size (`raster_budget.rs`), and the gate gives it to the bake (`bake.SIZES`).
+`atlas::Atlas::grown` and `bake.auto_layout` are the one layout in two languages, and the gate fails when
 the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
 `blender -b -P aitna/bpy/test_render_parity.py`.
 

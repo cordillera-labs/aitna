@@ -63,6 +63,7 @@ use aitna_core::compile::Params;
 use aitna_core::finish::PartMaterials;
 use aitna_core::ir::AssetIR;
 use aitna_core::profile::Profile;
+use aitna_core::texbake::TexRes;
 use wasm_bindgen::prelude::*;
 
 use super::link;
@@ -441,7 +442,7 @@ impl BuildSession {
             mat_clips,
             Some(base_dir.as_path()),
             prof,
-            texture_size.into(),
+            texture_size.map_or(TexRes::Auto, TexRes::Px),
             false,
             warm,
         )
@@ -600,7 +601,7 @@ impl BuildSession {
             return 0;
         };
         let units = raster_units(&real.parts);
-        let warm = BakeWarm::new(&real.parts, Some(base_dir.as_path()));
+        let warm = BakeWarm::new(&real.parts, Some(base_dir.as_path()), prof);
         let n = units.len() as u32;
         self.staged = Some(Staged {
             warm,
