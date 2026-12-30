@@ -812,35 +812,19 @@ account. The protection against that is `script-src`.
   and the seating-depth page are the launch demo pages; the agent loop
   is what makes their claim self-evident.
 
-## Part E — the desktop app (Tauri packaging)
+## Part E — the desktop application (outside this repository)
 
-Ship the same IDE as an installable desktop application via Tauri (in
-the public tree, alongside `ide/`). The fit is structural: the app
-payload is the static browser bundle unchanged, and Tauri's shell is
-Rust — the toolchain the repo already carries. One codebase, two
-distributions; the web IDE stays the canonical build and the desktop
-app wraps it.
+**Ruled 2026-12-29:** the installed desktop application is a separate project. Its shell and its
+packaging are not in this repository, and no work on them starts here.
 
-What the desktop shell ADDS (each behind capability detection, so the
-web build keeps working identically):
+What this repository owes to it, and to any other host of the editor:
 
-- **Real files.** Native open/save of `.aitna` on disk replaces
-  browser-storage-only persistence; a designs folder becomes a real
-  directory the CLI and the IDE share.
-- **A cleaner connector story.** No CORS constraints (native HTTP from
-  the shell), and the Codex device-auth flow completes the way it was
-  designed to — as a local app. The connector spike's browser-origin
-  question does not exist here.
-- **Native core, optional.** The webview can keep calling `aitna-wasm`,
-  or Tauri commands can route to `aitna-core` natively for large
-  assets. Start with wasm-only (zero divergence); measure before
-  adding the native path.
-
-Constraints: no desktop-only FEATURES — anything the shell enables
-must degrade gracefully on the web, or it splits the product. Releases
-ride the repo's CI (Tauri builds Linux/macOS/Windows from one config).
-Sequenced with launch, not gating it: the web IDE is the launch
-artifact; the installer is the follow-on.
+- **The editor is one static bundle** that builds and runs with no server and no shell.
+- **A host can replace a service through an interface:** the storage of designs
+  (`ide/src/workspace.js`), and the history of a design. The browser implementation is the default.
+- **The editor detects a capability at run time.** It has no build flag for a host, and it works in
+  full when the host gives nothing.
+- **The formats are documented:** the source, the history file and the asset IR.
 
 ## Part F — the staged preview (preview-export / high-quality mode)
 

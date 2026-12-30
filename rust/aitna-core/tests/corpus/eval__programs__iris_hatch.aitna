@@ -227,7 +227,7 @@ service_shaft = shape {
 # points away from the ring. A tooth space faces the ring when `turn` is 0.
 motor_drive = shape {
   param present: index in <0, 1> = 1  # 0 leaves the motor out
-  param turn: angle in 0..tau = 0
+  param turn: angle = 0
   param pitch_radius: distance in 0.05..0.08 = 0.065
   param teeth: count in 12..20 = 14
   param tooth: distance in 0.02..0.04 = 0.028  # from one tooth to the next, on the pitch circle
@@ -273,7 +273,7 @@ power_pack = shape {
 # A lamp head with two lenses, under a guard. The head turns only while the hatch
 # moves.
 beacon = shape {
-  param sweep: angle in 0..tau = 0
+  param sweep: angle = 0
   part foot_ring = group([
     rod(0.064, 0, 0, 0, 0.003), tube(0.046, 0.064, 0.002, 0.012),
     # the guard: four hoops on the foot, and a cap that they carry
