@@ -191,6 +191,21 @@ pub fn bevel(
     ends: &[(Vec3, Vec3)],
     owners: Option<&crate::select::Owners>,
 ) -> Result<Mesh, String> {
+    Ok(cut(m, width, segments, flat, sel, ends, owners, false)?.unwrap_or_else(|| m.clone()))
+}
+
+/// [`bevel`]. With `whole_width`, `None` when the solid has no room for the width.
+#[allow(clippy::too_many_arguments)]
+fn cut(
+    m: &Mesh,
+    width: f64,
+    segments: i64,
+    flat: bool,
+    sel: Option<&[(Vec3, Vec3)]>,
+    ends: &[(Vec3, Vec3)],
+    owners: Option<&crate::select::Owners>,
+    whole_width: bool,
+) -> Result<Option<Mesh>, String> {
     let whole = m;
     let segs = segments.max(1) as usize;
     let w = if sel.is_some() {
@@ -199,7 +214,7 @@ pub fn bevel(
         width.max(WIDTH_FLOOR)
     };
     if w <= 0.0 {
-        return Ok(m.clone());
+        return Ok(Some(m.clone()));
     }
     let welded = drop_noise_edges(m);
     let m = welded.as_ref().unwrap_or(m);
@@ -231,7 +246,7 @@ pub fn bevel(
     let m = split.as_ref().unwrap_or(m);
     let r = region::merge(m);
     if r.tris.is_empty() {
-        return Ok(m.clone());
+        return Ok(Some(m.clone()));
     }
 
     // ---------------------------------------------------------------- pick
@@ -280,7 +295,7 @@ pub fn bevel(
         }
     }
     if beveled.is_empty() {
-        return Ok(m.clone());
+        return Ok(Some(m.clone()));
     }
     let ekey = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
     let is_bev = |a: u32, b: u32| beveled.contains_key(&ekey(a, b));
@@ -351,8 +366,19 @@ pub fn bevel(
                 }
             }
         }
-        if let Some((m, sel)) = ends.is_empty().then(|| join_facets(m, &joins, sel)).flatten() {
-            return bevel(&m, width, segments, flat, sel.as_deref(), ends, owners);
+        if ends.is_empty() {
+            if let Some((m, sel)) = join_facets(m, &joins, sel, 2.0 * w) {
+                let (wide, missed) = (WIDE_CUT.with(|c| c.get()), MISSED.with(|c| c.get()));
+                let past = cut(&m, width, segments, flat, sel.as_deref(), ends, owners, true)?;
+                if past.is_some() {
+                    return Ok(past);
+                }
+                WIDE_CUT.with(|c| c.set(wide));
+                MISSED.with(|c| c.set(missed));
+            }
+        }
+        if whole_width && lim < w * (1.0 - 1e-9) {
+            return Ok(None);
         }
         let mut least = limits.iter().filter(|(at, _)| *at <= lim * (1.0 + 1e-6)).peekable();
         if least.peek().is_some() {
@@ -360,7 +386,7 @@ pub fn bevel(
         }
         if !inner.is_empty() && lim < w * (1.0 - 1e-9) {
             // a stop is as long as the cut is wide, so its tip moves too
-            return bevel(whole, lim, segments, flat, sel, ends, owners);
+            return cut(whole, lim, segments, flat, sel, ends, owners, false);
         }
         if lim < w {
             w = lim;
@@ -889,7 +915,7 @@ pub fn bevel(
         }
         out.set_prov(prov);
     }
-    Ok(out)
+    Ok((!whole_width || !is_closed(whole) || is_closed(&out)).then_some(out))
 }
 
 /// The inner point `p` of an edge of `m`, moved onto that edge exactly, and the end of the
@@ -1053,13 +1079,14 @@ fn stops_at_a_facet(at: &[(Vec3, Vec3)], k: usize, n: Vec3) -> [bool; 2] {
 
 /// `m` and `sel` with the first point of each of `joins` put on the second, or `None` when no
 /// point can move. The cut takes the surface between the two points away, so the facet beside
-/// it can start at the corner. A point stays when a triangle beside it would turn by more than
+/// it can start at the corner. A point stays when it is farther than `far` away, when a triangle beside it would turn by more than
 /// a facet of a curve does, or when the solid would lose its form there.
 #[allow(clippy::type_complexity)]
 fn join_facets(
     m: &Mesh,
     joins: &[(Vec3, Vec3)],
     sel: Option<&[(Vec3, Vec3)]>,
+    far: f64,
 ) -> Option<(Mesh, Option<Vec<(Vec3, Vec3)>>)> {
     if joins.is_empty() {
         return None;
@@ -1083,7 +1110,7 @@ fn join_facets(
     let mut busy: HashMap<u32, ()> = HashMap::new();
     for (from, onto) in joins {
         let (Some(&v), Some(&c)) = (first.get(&bits(*from)), first.get(&bits(*onto))) else { continue };
-        if v == c || busy.contains_key(&v) || busy.contains_key(&c) {
+        if v == c || norm(sub(*from, *onto)) > far || busy.contains_key(&v) || busy.contains_key(&c) {
             continue;
         }
         let around = |x: u32| -> std::collections::BTreeSet<u32> {
@@ -1124,6 +1151,19 @@ fn join_facets(
     let on = |p: Vec3| near.get(&key5(p)).copied().unwrap_or(p);
     let sel = sel.map(|s| s.iter().map(|(p, q)| (on(*p), on(*q))).filter(|(p, q)| p != q).collect());
     Some((out, sel))
+}
+
+/// True when each edge of `m` has one triangle on each side.
+fn is_closed(m: &Mesh) -> bool {
+    let mut open: HashMap<([u64; 3], [u64; 3]), i32> = HashMap::new();
+    for t in &m.tris {
+        let p = t.map(|v| bits(m.pos[v as usize]));
+        for (a, b) in [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])] {
+            *open.entry((a, b)).or_default() += 1;
+            *open.entry((b, a)).or_default() -= 1;
+        }
+    }
+    open.values().all(|n| *n == 0)
 }
 
 /// The largest turn of a triangle that [`join_facets`] allows: about two facets of a cylinder.
