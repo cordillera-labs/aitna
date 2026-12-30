@@ -1957,7 +1957,8 @@ the review. An instance with a scale stretches all three with the rail.
 
 `spin` is PARSE-TIME SUGAR for a `hinge` whose DOF defaults to a full-turn cyclic
 angle (`0..tau`) and which auto-adds `animate <dof> loop` when nothing else
-animates it (a bare spin spins); downstream only ever sees `hinge`/`slide`.
+animates it (a bare spin spins; the loop names the joint where `<dof>` also names
+another thing, §9.3); downstream only ever sees `hinge`/`slide`.
 
 `travel` is a fourth joint kind: a part moves **along a curve**. Its `to:` anchor
 is a **Path** (`polyline`/`catmull`/`arc`/`elbow`, a `.rail`/`.spine`, any Framed
@@ -3191,6 +3192,11 @@ animate spin  loop          period: 2.8  ease: sine.inOut
 animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 ```
 
+- **The name.** `animate NAME` drives the joint NAME; else the param NAME; else the
+  one joint whose DOF has the name NAME (`anim.rs::animated_joint`). A DOF name that
+  two or more joints have is `E-NAME`, and so is the name of a coupled DOF: animate the
+  param that it follows. Where NAME is a joint or a param and also the DOF of another
+  joint, `I-ANIM-NAME` names the joint that does not move.
 - `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
 - An easing-family word at an **Ease position** names its curve, whatever binding
   has its name (RATIFIED by Alex 2026-10-21; GRAMMAR_SPEC §1.4). The Ease
@@ -3270,6 +3276,9 @@ E-TEX-METRIC  a `pitch:` texture (it repeats per metre) is under a `uv:chart`
 I-ANIM-OVER  `over A..B` repeats the channel's declared domain — drop it (use
              `over` only for a SUB-range). Applies to param AND joint channels,
              since a joint's DOF domain backfills when `over` is omitted.
+I-ANIM-NAME  `animate NAME` drives a joint or a param, and NAME is also the DOF
+             of another joint (or, for a joint, the name of a param). The row
+             names what does not move, and the line that moves it (§9.3).
 W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
              with no `period:`/`rate:` gets `rigmath.DEFAULT_PERIOD` seconds
              per cycle at export — a duration the program never states.

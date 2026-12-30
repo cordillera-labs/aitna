@@ -6658,7 +6658,15 @@ legs of `millipede` change their shape, and a turning part under a moving scale 
 
 **Kind:** a documented spelling that does not work · both kernels · found with AF-303 (2026-12-29)
 
-**STATUS — OPEN, untriaged.** The cheatsheet says: "`animate <joint>` references the JOINT name (or its DOF
+**STATUS — FIXED (2026-12-29).** A joint comes first, then a param, then the DOF of one free joint
+(`anim.rs::animated_joint` and its twin in `evaluator.py`; semantics §9.3). Two joints with the DOF name, and a
+coupled DOF, are `E-NAME` with the line to write. `I-ANIM-NAME` names the joint that does not move when a joint or a
+param has the name first. The own loop of a `spin` keeps the name of the DOF, and it has the name of the joint where
+another thing has that name too. `--clip` finds a joint by its own name or by that of its DOF. Three clips of the corpus changed: `pipe_gate_valve`, `hull_probe` and `valve_stand` had none before, and each
+now turns its joint. **Left:** two `animate` lines for one joint (`animate turn` and `animate q`) are not refused, as
+two lines with one name are not; the last one wins.
+
+The cheatsheet says: "`animate <joint>` references the JOINT name (or its DOF
 name) — both resolve". With `joint turn = hinge hub to:… -> q: angle in 0..2 rest: 0`, `animate turn` moves the
 hub in the export, and `animate q` does not. The checker accepts both. The exporter says `W-ANIM-GEOM`: "`q`
 moves no part of the file". The same holds for a `spin` with an explicit clause (`-> turn: angle in …`), because
