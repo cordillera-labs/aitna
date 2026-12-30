@@ -1629,7 +1629,9 @@ keep other axes:
 - When `|n̂_z| > max(|n̂_x|, |n̂_y|)`, the face is nearly level and the projection of `ẑ` is short. The
   mark then keeps the axes `(t̂_u, t̂_v)` of the chart: on a flat top `y` is `+Y`, and on a flat bottom
   `−Y`. The box projection of a picture has the same limit (`texbake::box_project`).
-- A layout that turns its copies (`ring`, `radial`) gives the turn from the axes of the chart.
+- A layout that turns its copies (`ring`, `radial`) gives the turn from the axes of the chart. There the
+  direction of a copy says where it is on the ring: an arrow on a `ring` points outward, and an upright
+  arrow would point outward at one copy only.
 
 The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark_turn`,
 `relief::MarkGeom::turn`). The consumers of a mark are:
