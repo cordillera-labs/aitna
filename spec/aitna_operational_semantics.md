@@ -1733,6 +1733,7 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
 | `fn f(a:T,…): R = e` | — | no | `fn` | every param annotated; body : `R`. `e` is an expr OR a block `{ (let\|fn)* result e' }` — locals then `result <expr>`; shape-level stmts (`part`/`emit`/`anchor`/`surface`/`joint`/`attach`) are rejected inside (a fn denotes a value, not a node — emit stays shape-scoped). `result` is reserved only inside a block body. Closures share the same block grammar. |
 | `part x = e` | any geometry sort or `Group` | **yes** | `part` | identity node |
 | `param x: K in D = v` | — | no | `param` | `K` a param kind; `D` a domain; `v ∈ D` |
+| `param x: S in <o₁, …> = oₖ` | — | no | `param` | a pick: `S ∈ {Material, Vec3, Solid, Shape}`, each `oᵢ : S` (§4.2) |
 | `where pred` | `Bool` | no | — | pred over params/lets only |
 | `anchor x = e` | `Frame`/`Path`/`Surface` | no | `anchor` | value sort ∈ {Frame,Path,Surface} |
 | `surface x = e` | `Surface` | no | `surface` | RHS is `planar on S …`/`X.front`/`group […]` |
@@ -1786,6 +1787,38 @@ import std "M" as a        -- the same, for the module `M` of the standard libra
 shared by the checker and the evaluator so both agree on resolution and cycles.
 It makes ZERO semantic decisions about geometry — it only binds names — so it is
 a candidate for the trusted-but-tested layer, not the proof core.
+
+### 4.2 A param that picks a named thing
+
+    param handle: Solid in <knob, lever> = knob
+
+**Meaning.** Let `P[x := o]` be the program `P` in which each read of the pick `x` in its shape is
+the option `o`. A build of `P` with the option `o` is a build of `P[x := o]`. There is no value of a
+new sort, so each rule of this document applies to `P[x := o]` as it is written. The implementation is
+one pass on the AST before the checker and the evaluator (`aitna/picks.py`, `picks.rs`).
+
+- **Options.** An option is a name, a member of an import, or a call. It reads the names of the shape
+  that declares the pick, its other params included. It must not read the pick itself, also not through a
+  `let` (`E-CONSTR`). The name of an option is its text (grammar §3.1), and two options have two names.
+- **Every option is checked.** The checker checks `P[x := o]` for each pick `x` and each option `o`, with
+  the default of each other pick. An error that only some options have begins with ``with `x` = `o`: ``.
+  The pairs of two picks are not checked, except for a pair that an instance in the program names.
+- **Ports.** If the shape reads the port `q` of a part that is the pick, each option has the port `q`.
+  Else the rule is `E-PORT-MISSING`, and its text names the option and the port.
+- **Instances.** In `s(x: e)`, `e` is the NAME of an option of the pick `x` of `s`. An importer writes the
+  member, `m.lever` for the option `lever` of a shape in `m`. The bare name `lever` is legal too, if it has no
+  value at the call. If it has one, and it is not the value of the option, the call is `E-CONSTR`: the name
+  would stand for two things. An outer pick can go on (`s(x: y)`), because the substitution of `y` comes
+  first; each option of `y` must then name an option of `x`. A value that the program computes (a closure
+  binder, a `fn` parameter) is not a name: `E-CONSTR`.
+- **Operators.** There is no rule of its own for an operator on a pick: `x + e` is legal when `o + e` is.
+  Only `animate x` is refused (`E-ANIM`), because a pick has no value between two options.
+- **Local names.** An option keeps the meaning that it has in the scope of its shape. A closure binder, a
+  block `let` or a `fn` parameter with the name of the option does not capture it.
+- **A value from outside** (`--params`, `params_json`) is the name of an option, as a string. A number or an
+  unknown name stops the build, and the message lists the names.
+- **Interface.** The IR lists the names (asset IR, `params`). An instance in the IR has the name of its
+  shape, and not of the chosen option.
 
 ---
 

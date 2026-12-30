@@ -1402,6 +1402,24 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         A param that picks a DESIGN (a tooth count, a number of planets) takes a choice set:
         `param teeth: count in <13, 17, 21> = 17`. A range `lo..hi` is a value that a hand can sweep, so the
         `mechanism` review moves it through the range as if it were a motion. It does not move a choice.
+pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param that picks a NAMED THING
+        param tint: Vec3 in <navy, sand> = navy                         (a colour)
+        param handle: Solid in <knob, lever> = knob
+        param dorsal: Shape in <twin_cannon, radar.dish(), radar.pole(height: 2)> = twin_cannon
+        The kind is `Material`, `Vec3`, `Solid` or `Shape`. `Shape` is any geometry, also an assembly with
+        ports and joints; `Solid` refuses an assembly. Use the param as the thing itself:
+          finish body with: inlay  ·  part gun = dorsal  ·  attach gun to: … by: foot  ·  map(count: 3) of { i -> handle |> … }
+        A build with the option `v` IS the program with `v` in the place of the param. So do NOT number the
+        styles and test the number (`when_is(style, 1)`): write one shape, `let` or `fn` call for each style.
+        An option is a name, a member of an import or a call. It can read the other params
+        (`<spokes(n: spoke_count), turbine>`). A literal has no name: bind it with `let` first.
+        EACH option must be legal, not only the default: its sort, and each port that the shape reads
+        (`gun.tip` needs `anchor tip = …` in every option, else E-PORT-MISSING names the option and the port).
+        An operator works on a pick as on the option: `tint * 0.5` for a `Vec3`, `handle ∪ plate` for a `Solid`.
+        `animate` of a pick is E-ANIM: it has no value between two options.
+        Pass one on by name: `cab.drawer(handle: cab.lever)`, or `drawer(handle: lever)` in the same file.
+        A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
+        From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
