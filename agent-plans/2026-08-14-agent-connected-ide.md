@@ -605,7 +605,8 @@ call.
 | file | holds |
 |---|---|
 | `tools.js` | the 12-tool schema, the OpenAI conversion, the result compaction, the dispatch table |
-| `providers.js` | the two wire adapters — Anthropic Messages, OpenAI chat-completions |
+| `providers.js` | the wire adapters — Anthropic Messages, OpenAI chat-completions, and OpenRouter on the second |
+| `openrouter.js` | the OpenRouter sign-in: PKCE, the addresses, the key exchange (Part C) |
 | `loop.js` | the agentic loop, the guardrails, the spend estimate |
 | `prompt.js` | the system prompt, in readable prose (Part D) |
 | `settings.js` | the credential record, and the opt-in that gates writing a key |
@@ -631,7 +632,8 @@ the B-* advisories — never a triangle. Diagnostics cap at 40 rows, parts
 at 60, with a row that states the remainder.
 
 **Guardrail defaults:** 25 tool calls per turn, 30 model round trips per
-turn, 8192 `max_tokens` per response, a $1.00 cumulative hard stop. The
+turn, a $1.00 cumulative hard stop. `max_tokens` per response is 16000
+for Anthropic and OpenRouter, and 8192 for an OpenAI-compatible server. The
 first and last are visitor-settable in the panel. The running spend
 estimate reads the provider's own `usage` fields against the model's
 list price. The interrupt button aborts the `fetch` through an
@@ -648,12 +650,21 @@ rest of the IDE is unaffected.
 
 **Connector 1, Anthropic direct.** `POST api.anthropic.com/v1/messages`
 with the `anthropic-dangerous-direct-browser-access: true` opt-in the
-browser origin requires. Models: `claude-sonnet-5` (default),
-`claude-opus-5`, `claude-haiku-4-5-20251001`. The assistant turn is
-echoed back VERBATIM, which is what keeps a thinking block legal on the
-continuation.
+browser origin requires. Models: `claude-sonnet-5-6` (default),
+`claude-opus-5-6`, `claude-haiku-5-5`. A settings record with an older
+id gets the listed model of the same family. The assistant turn goes
+back VERBATIM, and one conversation keeps ONE system prompt: the current
+models refuse a history that changed before a thinking block. A later
+change of the open design goes into the next user message. A change of
+the connector starts a new conversation.
 
-**Connector 2, OpenAI-compatible.** Base URL plus an OPTIONAL key, so a
+**Stop reasons.** A refusal runs no tool call, and the refused answer
+does not enter the history. A response that `max_tokens` cut off runs no
+tool call, and each call gets an error result. The panel names each stop
+reason to the visitor.
+
+**Connector 2, OpenAI-compatible.** (The hosted editor reaches only the
+hosts of Part D.) Base URL plus an OPTIONAL key, so a
 localhost Ollama or LM Studio drives the IDE with no credential at all.
 Model name is free text. One wire difference is load-bearing: a
 chat-completions `tool` message carries text only, so the screenshot
@@ -696,10 +707,31 @@ anywhere except the provider:
 1. **Anthropic direct.** The API permits browser-origin calls behind an
    explicit opt-in header (`anthropic-dangerous-direct-browser-access`).
    The user pastes an API key.
-2. **OpenAI-compatible base URL + key.** One connector covers OpenAI,
-   OpenRouter, and LOCAL models — Ollama and LM Studio expose
+2. **OpenAI-compatible base URL + key.** One connector covers OpenAI
+   and LOCAL models — Ollama and LM Studio expose
    OpenAI-compatible endpoints on localhost, so a local model drives the
    IDE with no credential at all.
+
+2b. **OpenRouter with a sign-in — BUILT 2026-12-29.** A **Connect
+   OpenRouter** button runs OAuth with PKCE (S256), with no server of
+   ours. The page keeps a new verifier and a new state for each attempt
+   in `sessionStorage`. It deletes them on return. It removes the code
+   from the address bar before other code runs. The callback address
+   holds the state and no fragment, so a shared design does not go to
+   OpenRouter. A record in `sessionStorage` opens the same design after
+   the return. The form asks for a spending limit on the key (`limit`).
+   The key follows the storage rule of Part D. A visitor can also paste a
+   key. The model field is free text with suggestions. The spend estimate
+   reads `usage.cost`, which OpenRouter states for each request.
+
+   Not tested against the real service. The build environment could not
+   reach `openrouter.ai`. Search results of its documentation give the
+   `/auth` parameters, `state`, `limit`, `key_label`, the exchange body
+   and the `https`-or-`localhost` callback rule. No source states that the
+   exchange endpoint answers a browser origin. The documentation shows a
+   browser `fetch` to it. If it refuses, the page says so, and the visitor
+   pastes a key. The OpenRouter documentation advises against a key in
+   browser storage. The opt-in of Part D is off by default.
 
 3. **ChatGPT subscription (Codex OAuth) — VIABLE, spike required.**
    OpenAI's position since 2026-04 is explicit: "We want people to be
@@ -756,6 +788,21 @@ subscription has no sanctioned path — Anthropic access is API key only
 
 ## Part D — launch hygiene
 
+**The page policy — BUILT 2026-12-29.** `ide/public/_headers` sends a
+`Content-Security-Policy`, `Referrer-Policy: no-referrer` and
+`X-Content-Type-Options: nosniff`. That file is the one source:
+`vite preview` reads it, and a browser test runs the editor under it.
+`script-src` is `'self' 'wasm-unsafe-eval'`. `style-src` also has
+`'unsafe-inline'`, because CodeMirror adds a `<style>` element and a
+static host cannot give it a nonce. `connect-src` names the three
+providers and `localhost` and `127.0.0.1` on any port. The chat panel
+reads the policy of its own page, and names a base URL that the policy
+refuses. The policy limits where a script can send a key. It does not
+close every path: an allowed provider accepts a request from any
+account. The protection against that is `script-src`.
+
+- A key stays with the provider that it came with. A change of the
+  provider or of the base URL in the form empties the key field.
 - Keys live in browser storage behind an explicit opt-in; the page
   works fully without one (the IDE stays useful credential-free).
 - The agent loop's system prompt and tool schema are part of the open

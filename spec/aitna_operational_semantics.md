@@ -299,6 +299,7 @@ option that stays correct under `mirror` and non-uniform `scale`.
 Γ ⊢ a : Solid{…}   Γ ⊢ b : Solid{…}
 ────────────────────────────────────────────────  smoothmin(a,b,k:_)  (any solid has a distance)
 Γ ⊢ smoothmin(a,b) : Solid{Field}                  (DROP Faces, Edges; k = smoothness)
+    a call with no `k:` has 0.05, and `smoothmin(a, b, k: 0)` = `a ∪ b`, exactly
 
   Let d_i be the signed distance to piece i, negative inside. The solid is { x : B(x) ≤ 0 }:
     B = min over w of  Σ w_i·d_i − (k/2)·(1 − Σ w_i²),   w_i ≥ 0, Σ w_i = 1
@@ -784,9 +785,9 @@ Group aggregators (reduce a Group to one value — the fold side of §3.5):
 weld g            : Group(Solid)          → Solid{Faces,Edges, Field iff elem Field}   (∪-fold)
                   | Group(Surface{Planar}) → Surface{Planar,OneSided,Edges}            (planar ∪-fold)
 weld g            : Group(Solid)          → Solid          (∪-fold; exact union of the group)
-weld g fillet:r   : Group(Solid{Field})   → Solid{Field}    (fillet:r rounds seams via a
-                    rolling-ball morphological closing — a true radius; needs Field ⇒ else E-CAP.
-                    k: is a kept alias for fillet: on weld. DISTINCT from smoothmin's k smoothness.)
+weld g fillet:r   : Group(Solid)          → Solid{Field}    (fillet:r rounds seams via a
+                    rolling-ball morphological closing — a true radius; each solid has a distance, so none is refused.
+                    `k:` is E-ARG here. It is the smoothness of `smoothmin`, which is not a radius.)
 bounds g          : Group | shape         → Solid{Field,Faces,Edges}   (AABB box; fit/extent handle)
 g @ center        : Group → Frame         (centroid pose — an animation pivot / anchor; also Solid @ center/axis)
 ```
@@ -1813,6 +1814,10 @@ param slew: angle in 0..tau = 0                     -- the one driver
 joint turn   = hinge mast to:ax          -> mast_angle = slew
 joint follow = hinge jib  on turn to:ax  -> jib_angle  = slew
 ```
+
+The rule holds for each expression of the shape, not only for a driver. A part that
+reads a DOF name (`part post = cyl(1, 2 + q)`) is **E-DOF-DRIVER** too, and the repair is
+the same param. An argument of a `fn` that has the same name hides the DOF name.
 
 The refusal is a CHECK-time rule. The evaluator keeps its own guard: a DOF
 expression it cannot evaluate freezes the joint at rest and records an
@@ -2860,8 +2865,8 @@ E-CAP        capability missing (surface on a smoothed solid; loft on open profi
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)
 E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
-E-DOF-DRIVER a joint's coupled driver reads another joint's DOF NAME — not a value
-             binding, so nothing binds it at build time (bind it under a `param`)
+E-DOF-DRIVER a joint's coupled driver, or any other expression, reads a joint's DOF
+             NAME — not a value binding, so nothing binds it at build time (bind it under a `param`)
 E-REL-OVERRIDE relation replacement would strand a live articulated chain
 E-REL-CYCLE  surviving attach ancestry forms a cycle
 E-REL-AMBIG  rebuilt attach target is derived from multiple host parts
@@ -3155,6 +3160,14 @@ W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
              Declare `period:` (or `rate:`) to state the real speed and
              silence this. A `once` channel plays its domain exactly once
              regardless of period, so it never fires this.
+W-PHASE-SEAM  a layout adds a step per copy to an `angle` param that `animate … loop`
+             drives (`gait + i * step`), and the steps over the closed layout do not
+             add to a whole number of turns at the defaults of the params. A `ring`
+             and a `radial` close after `count` copies, also as the frames of a
+             `place`; a `mirror` closes after 2, so its step is 0 or a half turn. A
+             step that is not a number at check time is not judged. I-CYCLE is its
+             companion: a body that reads the index of the copy only as `mod(i, k)`,
+             with one literal `k` from 2 to 6, is the list `of [a, b, …]`.
 W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
              leaf, a `pattern(...)`, a `mix(...)`, a `smoothstep`, `clamp` or
              `remap`, or an operand of a texture `*`, `+`, `-` (a side holds a

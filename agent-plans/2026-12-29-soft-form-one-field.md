@@ -1,7 +1,7 @@
 # Soft form: one field, one extraction
 
 **Status: RATIFIED 2026-12-29 (DECISIONS) AND BUILT IN BOTH KERNELS.** Alex approved the pictures
-and chose rule C for a nested blend. Open: §4.4 (`weld(…, fillet:)` of each solid) and §4.5 (the ring).
+and chose rule C for a nested blend. Open: §4.5 (the ring).
 It is step 1 of "organic form, in four steps" (TODO).
 
 ## 1. What the kernels do now
@@ -123,7 +123,7 @@ part of the "before" error is the gate, which the new definition does not have (
 4. **`smoothmin` takes each solid: RATIFIED with the pictures.** The checker refused a stretched sphere and a bevelled
    box as `E-CAP`, because `scale` and `bevel` drop `Field`. The way out, `field(…)`, was in the
    spec, but no kernel built it (both build it now, as the same solid). Each solid has a distance now, so the gate is gone.
-   `weld(…, fillet:)` still has the same gate. OPEN: Alex judges it from pictures.
+   `weld(…, fillet:)` had the same gate. RATIFIED from pictures 2026-12-29: it takes each solid too.
 
 5. **A soft join swells a straight limb: OPEN, parked.** Where two pieces have the same surface, each blend
    lifts it by `k/4`: 20 mm for `k` = 80 mm. The experiment on posed forms measured 23.5 mm with

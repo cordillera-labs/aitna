@@ -26,6 +26,14 @@ inlined = shape {
 }
 """
 
+POS["rounded_weld_takes_each_solid"] = """
+thing = shape {
+  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
+  part p = weld(plates, fillet: 0.1)
+  part q = weld(cube((2, 2, 0.1)), sphere(0.5) |> scale((1, 2, 1)), fillet: 0.1)
+}
+"""
+
 POS["smoothmin_takes_each_solid"] = """
 thing = shape {
   let limb = sphere(0.5) |> scale((1, 2, 1))
@@ -848,7 +856,7 @@ machining = shape {
   let holes = radial(count: 4, radius: 1) of { cyl(0.1, 1) }
   part plate = cube((3, 3, 0.2)) ∖ weld(holes)
   part merged = weld(bolts)  # plain ∪-fold → one solid
-  # rounded weld (smooth union) via fillet:, needs Field elements
+  # rounded weld (a rolling-ball fillet) via fillet:
   let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
   part organic = weld(blobs, fillet: 0.2)
   # bounds + group centroid as animation anchors
@@ -1063,6 +1071,19 @@ asset = shape {
 NEG["E-ARG elbow rejects an unknown named arg"] = ("E-ARG", """
 asset = shape {
   let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), wibble: 0.2)
+  let prof: Surface = disc(0.05)
+  part p = sweep(prof) along r
+}
+""")
+NEG["weld k: is E-ARG, which names fillet:"] = ("E-ARG", """
+thing = shape {
+  let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
+  part b = weld(blobs, k: 0.2)
+}
+""")
+NEG["elbow k: is E-ARG, which names fillet:"] = ("E-ARG", """
+thing = shape {
+  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
   let prof: Surface = disc(0.05)
   part p = sweep(prof) along r
 }
@@ -2445,13 +2466,6 @@ g = shape {
   part e = polygon([(0, 0), (1, 0), (0, 1)]) |> round(0.1) |> extrude(0.1)
 }
 """
-NEG["E-CAP rounded weld needs Field elements"] = ("E-CAP", """
-thing = shape {
-  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
-  part p = weld(plates, fillet: 0.1)
-}
-""")
-
 NEG["E-SORT shape op over a heterogeneous group"] = ("E-SORT", """
 thing = shape {
   let mixed = group([cube(1), sphere(1)])
@@ -3640,19 +3654,6 @@ thing = shape {
   part p = knuckle(0.2)
 }
 """)
-IMPROVE["weld k: suggests canonical fillet:"] = ("I-FILLET", """
-thing = shape {
-  let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
-  part b = weld(blobs, k: 0.2)
-}
-""")
-IMPROVE["elbow k: suggests canonical fillet:"] = ("I-FILLET", """
-thing = shape {
-  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
-  let prof: Surface = disc(0.05)
-  part p = sweep(prof) along r
-}
-""")
 IMPROVE["redundant animate over repeats the domain (I-ANIM-OVER)"] = ("I-ANIM-OVER", """
 thing = shape {
   param lift: distance in 0..0.2 = 0
@@ -4633,6 +4634,168 @@ cup = shape {
 }
 """)
 
+# ---- symmetry written by hand (the symmetry plan, slice 0; `symmetry_lints.py`) ----
+IMPROVE["I-CYCLE a list in place of mod(i, 2)"] = ("I-CYCLE", """
+t = shape {
+  part a = linear(count: 6, offset: (0, 0.3, 0)) of { i: index -> cube(0.1) |> rotz(mod(i, 2) * 45°) }
+}
+""")
+IMPROVE["I-CYCLE of three, in a ring"] = ("I-CYCLE", """
+t = shape {
+  part a = ring(count: 6, radius: 1) of { k: index -> cube((0.1, 0.1, 0.1 + 0.05 * mod(k, 3))) }
+}
+""")
+IMPROVE["I-INERT through a mirror of a row"] = ("I-INERT", """
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = mirror(axis: x) of { linear(count: 3, offset: (0, 0.4, 0)) of { flap(lift: gait) } |> move((1, 0, 0)) }
+}
+""")
+IMPROVE["I-INERT an entry of a list"] = ("I-INERT", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = ring(count: 4, radius: 1) of [leg(phase: gait), flap(lift: gait)]
+}
+""")
+IMPROVE["I-INERT a chain of a segment with a free joint"] = ("I-INERT", """
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  part a = chain(count: 4) of { flap() }
+}
+""")
+LINT["W-PHASE-SEAM a wave that does not close on a ring"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = ring(count: 6, radius: 1) of { i: index -> leg(phase: gait + i * 1.6 * tau / 6) }
+}
+""")
+LINT["W-PHASE-SEAM through a let, on a ring of five"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = radial(count: 5, radius: 1) of { i: index ->
+    let p: angle = gait + mod(i, 2) * pi
+    result leg(phase: p) }
+}
+""")
+LINT["W-PHASE-SEAM a quarter turn between two sides"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = mirror(axis: x) of { i: index -> leg(phase: gait + i * 0.25◌) |> move((1, 0, 0)) }
+}
+""")
+LINT["W-PHASE-SEAM the frames of a place"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = place(ring(count: 4, radius: 1) |> rotz(tau / 8)) of { i: index -> leg(phase: i * 1 + gait) }
+}
+""")
+NO_LINT["I-CYCLE a body that reads the index elsewhere has no list"] = ("I-CYCLE", """
+t = shape {
+  part a = linear(count: 6, offset: (0, 0.3, 0)) of { i: index -> cube(0.1 + 0.001 * i) |> rotz(mod(i, 2) * 45°) }
+}
+""")
+NO_LINT["I-CYCLE `map` takes no list"] = ("I-CYCLE", """
+t = shape {
+  part a = map(count: 6) of { i: index -> cube(0.1) |> move((mod(i, 2), 0, 0)) }
+}
+""")
+NO_LINT["I-CYCLE two periods in one body"] = ("I-CYCLE", """
+t = shape {
+  part a = linear(count: 6, offset: (0, 0.3, 0)) of { i: index -> cube(0.1 + 0.01 * mod(i, 3)) |> rotz(mod(i, 2) * 45°) }
+}
+""")
+NO_LINT["I-INERT a row of free joints waits for the engine"] = ("I-INERT", """
+flap = shape {
+  param lift: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a: angle in -0.3..0.3
+}
+t = shape {
+  part a = linear(count: 4, offset: (0, 0.4, 0)) of { flap() }
+}
+""")
+NO_LINT["W-PHASE-SEAM two whole waves close"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = ring(count: 6, radius: 1) of { i: index -> leg(phase: gait - i * 2 * tau / 6) }
+}
+""")
+NO_LINT["W-PHASE-SEAM a half turn between two sides"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = mirror(axis: x) of { i: index -> leg(phase: gait + i * 180°) |> move((1, 0, 0)) }
+}
+""")
+NO_LINT["W-PHASE-SEAM a row has no seam"] = ("W-PHASE-SEAM", """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = cube((0.02, 0.02, 0.2))
+  joint hip = hinge limb to:(axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))) -> a = 0.3 * sin(phase)
+}
+t = shape {
+  param gait: angle in 0..tau = 0
+  animate gait loop period: 2
+  part a = linear(count: 4, offset: (0, 1, 0)) of { i: index -> leg(phase: gait + i * 0.7) }
+}
+""")
+
 NEG["E-REL-OVERRIDE replacing a live joint with dependents is invalid"] = ("E-REL-OVERRIDE", """
 mount = shape {
   part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.4))
@@ -5244,6 +5407,34 @@ t = shape {
   joint follow = hinge vane on turn to:ax -> follow_angle = drive
 }
 """)
+
+NEG["E-DOF-DRIVER the size of a part reads a joint's DOF name (AF-302)"] = ("E-DOF-DRIVER", """
+t = shape {
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q: angle in 0..2 rest: 0
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))
+}
+""")
+
+POS["one param drives the joint and the size, the repair for AF-302"] = """
+t = shape {
+  param bend: angle in 0..2 = 0
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q = bend
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + bend), 0.1))
+}
+"""
+
+POS["a function argument that has the name of a DOF is a value"] = """
+t = shape {
+  part hub = cyl(0.2, 0.1)
+  joint turn = spin hub to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> q: angle in 0..tau rest: 0
+  fn wide(q: Ratio) = cyl(0.1, 0.2 * (1 + q))
+  part post = wide(0.5)
+}
+"""
 
 POS["a follower coupled to a real param is the repair E-DOF-DRIVER steers to"] = """
 t = shape {

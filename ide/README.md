@@ -286,6 +286,60 @@ The agent has the same sheet: `sample_sheet` builds it in the tab and answers on
 image and one text row for each cell. `set_params` sets preview values. Neither
 tool edits the source or moves a parameter that the user locked.
 
+## The chat agent
+
+The chat tab drives the editor with a model that the visitor connects. The loop
+runs in the page, and no server of ours takes part. `src/agent/` holds it. The
+editor works without a model.
+
+| connector | what the visitor gives | where the requests go |
+|---|---|---|
+| Anthropic | an API key | `api.anthropic.com` |
+| OpenRouter | a sign-in (**Connect OpenRouter**), or a pasted key | `openrouter.ai` |
+| OpenAI-compatible | a base URL, and a key if the server needs one | the base URL; blank is `api.openai.com` |
+
+The key is in memory only. The browser stores it only when the visitor selects
+"remember this key". A key goes only to the provider that it came with. No share
+link and no export holds it.
+
+**The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
+goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
+the address bar, and exchanges the code for a key. It saves the designs before it
+leaves, and opens the same design again. The chat starts again. The form asks for a
+spending limit on the key, and OpenRouter shows it to the visitor, who can change
+it. **disconnect** erases the key from the browser. The key stays valid at
+OpenRouter until the visitor deletes it there. The sign-in needs an `https` page or
+`localhost`.
+
+**Spend.** The tool shows an estimate, and stops at the limit that the visitor
+sets. For OpenRouter the estimate is the cost that OpenRouter states. For an
+OpenAI-compatible server there is no estimate, so the limit does not stop it.
+
+**Hosts that the page can call.** The page policy (below) lets the hosted editor
+call `api.anthropic.com`, `api.openai.com`, `openrouter.ai`, and a server on
+`localhost` or `127.0.0.1` at any port. For another base URL the chat panel says so
+and sends nothing. A model server on your computer must also accept requests from
+the address of the editor (for Ollama, set `OLLAMA_ORIGINS`), and some browsers
+ask for your permission first. A browser does not let the policy name an IPv6
+address such as `[::1]`: use `localhost`.
+
+## The page policy
+
+`public/_headers` sends a `Content-Security-Policy`, `Referrer-Policy: no-referrer`
+and `X-Content-Type-Options: nosniff`. Only the scripts of the bundle run, and the
+page calls only the hosts in `connect-src`. The comments in that file give the
+reason for each directive. `vite preview` serves the same headers
+(`tools/headers.mjs` reads the file), and `test/browser/page-policy.test.mjs` runs
+the editor under them. The dev server and the Python service do not send them.
+
+**To add a host** to a copy that you run, add its origin to `connect-src` in
+`public/_headers`, for example `https://llm.example.org`, and build again. A host
+that does not read `_headers` must send the three headers itself.
+
+The policy does not stop an injected script from all uses of a key: the script
+policy is what stops the injection. Text from a design, a diagnostic or a model
+reaches the page as text nodes, not as HTML.
+
 ## Export
 
 `export glb` builds the current design through the SAME browser realizer the
@@ -458,7 +512,7 @@ whole run. A newer build stops a review that still runs.
 
 ## Not yet
 
-Outstanding IDE work (chat agent backend, imported sub-shapes in the tree,
+Outstanding IDE work (imported sub-shapes in the tree,
 motion-path ghosts, param-hover values, the rotate-commit pivot caveat) is
 tracked privately, not in this repo. Deliberate v0 cuts still standing:
 

@@ -88,3 +88,52 @@ fn a_click_on_one_boss_names_that_boss() {
         assert!(!texts.iter().any(|t| t.contains(twin)), "{texts:?}");
     }
 }
+
+/// Two equal items of an array share one realize, and each keeps its own face ids.
+#[test]
+fn a_finish_on_one_item_of_an_array_leaves_its_twin() {
+    let red_of = |one: &str, sel: &str| {
+        painted(&format!(
+            "t = shape {{\n  let one: Solid = {one}\n  \
+             let a: Solid = one |> move((-1, 0, 0))\n  \
+             let b: Solid = one |> rotz(0.4) |> move((1, 0, 0.3))\n  part p = group([a, b])\n  \
+             finish ({sel}) with: material(base_colour: (1, 0, 0))\n}}\n"
+        ))
+    };
+    let red = |sel: &str| red_of("cube(0.2) ∖ cyl(0.05, 1)", sel);
+    // six sides less two discs, and the wall of the bore
+    let want = 0.24 - 0.005 * std::f64::consts::PI + 0.02 * std::f64::consts::PI;
+    for sel in ["faces from a", "faces from b"] {
+        assert!((red(sel) - want).abs() < 1e-3, "{sel}: {}, want {want}", red(sel));
+    }
+    assert!((red("faces from one") - 2.0 * want).abs() < 2e-3, "each copy answers");
+
+    // the faces that a bevel or a round made
+    for made in ["bevel", "round"] {
+        let one = format!("(cube(0.2) ∖ cyl(0.05, 1)) |> {made}(0.01)");
+        let area = |sel: &str| red_of(&one, &format!("faces from {sel}(made: {made})"));
+        let (a, b, both) = (area("a"), area("b"), area("one"));
+        assert!(a > 0.02 && (a - b).abs() < 1e-6, "{made}: {a} {b}");
+        assert!((both - a - b).abs() < 1e-6, "{made}: {both}, not {a} + {b}");
+    }
+}
+
+/// A click on one item of an array offers the name of that item, though both share a mesh.
+#[test]
+fn a_click_on_one_item_of_an_array_names_that_item() {
+    let src = "t = shape {\n  let one: Solid = cube(0.2) ∖ cyl(0.05, 1)\n  \
+               let a: Solid = one |> move((-1, 0, 0))\n  \
+               let b: Solid = one |> rotz(0.4) |> move((1, 0, 0.3))\n  part p = group([a, b])\n}\n";
+    for (at, own, twin) in [
+        ([-0.93, 0.0, 0.1], "faces from a", "faces from b"),
+        ([1.07, 0.0, 0.4], "faces from b", "faces from a"),
+    ] {
+        let (got, _) = aitna_core::synthesize::synthesize_source(
+            src, "t.aitna", "p", at, None, None, &BTreeMap::new(), None, &Default::default(),
+        )
+        .expect("it answers");
+        let texts: Vec<&str> = got.iter().filter_map(|c| c.text.as_deref()).collect();
+        assert!(texts.iter().any(|t| t.contains(own)), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.contains(twin)), "{texts:?}");
+    }
+}
