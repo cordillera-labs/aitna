@@ -6756,7 +6756,8 @@ builds its cells with bmesh and does not have the fault.
 
 **Kind:** a silent wrong picture · both kernels · found with the page "Decals" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — DONE 2026-12-30.** Each mark has its own centre on the developed wall. Held by
+`two_decals_on_a_wall_keep_their_places_and_a_wide_one_is_whole` (`decal.rs`).
 
 ```aitna
 m = shape {
@@ -6781,7 +6782,8 @@ on a cylinder wall and for a decal that is wider than half of the way round.
 
 **Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found by the eval r59: 3 of 6 rusted barrels (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — DONE 2026-12-30.** A face with a texture and a decal bakes to an atlas. Held by
+`a_decal_keeps_the_pattern_of_its_face` and `rp_decal_on_pattern` (render parity).
 
 ```aitna
 m = shape {

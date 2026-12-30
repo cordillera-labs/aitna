@@ -914,11 +914,15 @@ fn a_decal_has_its_own_metal_light_and_bump() {
         let file = file.unwrap();
         let (doc, bin) = glb_json(&file);
         let mats = doc["materials"].as_array().unwrap();
-        let m = mats.iter().find(|m| m["pbrMetallicRoughness"]["baseColorTexture"].is_object());
+        let m = mats
+            .iter()
+            .find(|m| m["pbrMetallicRoughness"]["baseColorTexture"].is_object());
         let m = m.expect("the decal slot").clone();
         let middle = |t: &serde_json::Value| {
             let img = doc["textures"][t["index"].as_u64().unwrap() as usize]["source"].as_u64();
-            let view = doc["images"][img.unwrap() as usize]["bufferView"].as_u64().unwrap() as usize;
+            let view = doc["images"][img.unwrap() as usize]["bufferView"]
+                .as_u64()
+                .unwrap() as usize;
             let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
             let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
             let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
@@ -930,7 +934,12 @@ fn a_decal_has_its_own_metal_light_and_bump() {
         };
         let pbr = &m["pbrMetallicRoughness"]["metallicRoughnessTexture"];
         let read = |t: &serde_json::Value| t.is_object().then(|| middle(t));
-        (read(pbr), read(&m["emissiveTexture"]), read(&m["normalTexture"]), m)
+        (
+            read(pbr),
+            read(&m["emissiveTexture"]),
+            read(&m["normalTexture"]),
+            m,
+        )
     };
     let host = "finish a with: material(metallic: 1, roughness: 0.2)\n  finish tag with: material";
     let (mr, light, bump, m) = material(&format!(
@@ -945,6 +954,51 @@ fn a_decal_has_its_own_metal_light_and_bump() {
     assert_eq!(bump.expect("a bump").0, [128, 128, 255]);
     let (mr, light, bump, _) = material(&format!("{host}(metallic: 1, roughness: 0.2)"));
     assert_eq!((mr, light, bump), (None, None, None));
+}
+
+/// A face whose colour is a texture keeps it round a decal (AF-391). The raster of the footprint
+/// alone made the rest of the face white.
+#[test]
+fn a_decal_keeps_the_pattern_of_its_face() {
+    let tones = "colours: [(0.02, 0.1, 0.4), (0.24, 0.07, 0.02)]";
+    for (name, host) in [
+        (
+            "solid",
+            format!("texture(pattern: noise, pitch: 0.05, {tones})"),
+        ),
+        (
+            "chart",
+            format!("texture(pattern: checker, scale: 9, {tones}) uv: chart"),
+        ),
+        (
+            "mixed",
+            "material(base_colour: mix((0.02, 0.1, 0.4), (0.24, 0.07, 0.02), \
+             mask: texture(pattern: noise, pitch: 0.05, range: (0, 1))))"
+                .into(),
+        ),
+    ] {
+        let src = format!(
+            "im = shape {{\n  part drum = cyl(0.1, 0.26)\n  surface wall = cylindrical on drum\n  \
+             surface label = quad(0.08, 0.08) on wall @ (75%, 50%)\n  finish wall with: {host}\n  \
+             finish label with: material(base_colour: (0.8, 0.5, 0.01))\n}}\n"
+        );
+        let (r, file) = export_with(&format!("decal_on_{name}"), &[], &src, &[], None);
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let file = file.unwrap();
+        let (doc, bin) = glb_json(&file);
+        let mut label = 0;
+        for img in doc["images"].as_array().unwrap() {
+            let view = &doc["bufferViews"][img["bufferView"].as_u64().unwrap() as usize];
+            let at = bin + view["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let len = view["byteLength"].as_u64().unwrap() as usize;
+            let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+            for p in img.rgb.chunks(3) {
+                assert!(p[2] < 200, "{name}: a texel of no tone, {p:?}");
+                label += usize::from(p[0] > 220 && p[1] > 170 && p[2] < 40);
+            }
+        }
+        assert!(label > 1000, "{name}: {label} texels of the decal");
+    }
 }
 
 /// The default raster grows for a fine pattern, up to a limit, and a raster that is too

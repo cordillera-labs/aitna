@@ -1446,7 +1446,13 @@ impl TexBank {
         bin: &mut Vec<u8>,
         views: &mut Vec<serde_json::Value>,
     ) -> usize {
-        self.add_sampled(png, mime, usize::from(clamp) + 2 * usize::from(nearest), bin, views)
+        self.add_sampled(
+            png,
+            mime,
+            usize::from(clamp) + 2 * usize::from(nearest),
+            bin,
+            views,
+        )
     }
 
     fn add_sampled(
@@ -1478,7 +1484,8 @@ impl TexBank {
         }));
         let tex = self.textures.len();
         self.top_sampler = self.top_sampler.max(sampler);
-        self.textures.push(serde_json::json!({ "sampler": sampler, "source": img }));
+        self.textures
+            .push(serde_json::json!({ "sampler": sampler, "source": img }));
         self.by_png.insert(key, tex);
         tex
     }
@@ -2051,9 +2058,10 @@ fn max_tex_coord(mat: &serde_json::Value) -> usize {
 
 /// One SOLID material's per-texel bake (composed-surface-appearance plan
 /// §10.1, ruling S10). A slot is SOLID when it reads `box`, `generated` or
-/// `triplanar`, carries no decal and no `flow:`, and one of its channels holds
+/// `triplanar`, carries no `flow:`, and one of its channels holds
 /// a procedural leaf: such a leaf reads the texture-space POSITION (ruling S1),
-/// which a tile cannot hold. Every part that carries the slot shares one atlas
+/// which a tile cannot hold. A decal on a textured host takes the same bake, in each mode:
+/// one raster of the footprint cannot also hold the texture of the face. Every part that carries the slot shares one atlas
 /// ([`aitna_core::atlas::Atlas`]), so the glTF material stays one material.
 struct SolidBake {
     /// The bake. Slots whose inputs are identical share ONE core (see
@@ -2084,6 +2092,9 @@ struct SolidCore {
     /// The channel groups a 1-D STRIP holds in place of the atlas, keyed
     /// `base_colour`, `mr`, `normal` and `emission` (`strip_groups`).
     strips: HashMap<&'static str, Strip>,
+    /// The strength of the light, when the rasters hold decals. They then hold the value of each
+    /// channel, and the factors are 1.
+    decal: Option<f64>,
 }
 
 /// A 1-D strip raster and the repeat count `1 / pitch` of its `wave`
@@ -2152,6 +2163,9 @@ fn strip_groups(
     out
 }
 
+/// The fewest texels across the smallest decal of an atlas.
+const DECAL_TEXELS: f64 = 64.0;
+
 /// The channel keys a slot can texture, in the order the bake reads them.
 const SOLID_CHANNELS: [&str; 5] = ["base_colour", "roughness", "metallic", "normal", "emission"];
 
@@ -2160,12 +2174,16 @@ const SOLID_CHANNELS: [&str; 5] = ["base_colour", "roughness", "metallic", "norm
 /// that does not load, is left out: the channel then takes the tile path, which
 /// reports it (`W-TEX-TREE`, `W-TEX-IMAGE`). The marker of a broken image is a
 /// pattern, so it must not make the slot SOLID (AF-222).
+///
+/// A slot with a decal and a texture always takes the atlas, which paints the decals over the
+/// face (AF-391). [`DecalSheets::fill`] adds the channels that have no texture.
 fn solid_trees(
     slot: &aitna_core::finish::Slot,
     base_dir: Option<&Path>,
 ) -> Option<Vec<(&'static str, aitna_core::texbake::TexNode)>> {
     use aitna_core::texbake;
-    if matches!(slot.uv_mode, "chart" | "tile") || !slot.decal.is_empty() || slot.flow.is_some() {
+    let decal = !slot.decal.is_empty();
+    if (matches!(slot.uv_mode, "chart" | "tile") && !decal) || slot.flow.is_some() {
         return None;
     }
     let mut out = Vec::new();
@@ -2178,8 +2196,206 @@ fn solid_trees(
             _ => {}
         }
     }
+    if decal && !out.is_empty() {
+        for (_, n) in out.iter_mut().filter(|_| slot.uv_mode == "chart") {
+            *n = n.for_chart();
+        }
+        return Some(out);
+    }
     let solid = out.iter().any(|(_, n)| n.reads(true).space);
     solid.then_some(out)
+}
+
+/// The base colour of a slot that has no base-colour texture.
+fn plain_colour(slot: &aitna_core::finish::Slot) -> [f64; 3] {
+    let rgb = slot.pbr.get("base_color").and_then(|v| v.as_array());
+    let at = |k: usize| rgb.and_then(|a| a.get(k)?.as_f64()).unwrap_or(0.8);
+    [at(0), at(1), at(2)]
+}
+
+/// The decals of a slot, ready to paint: their channels, their pictures, and the raster that
+/// holds them.
+struct DecalPaints {
+    layers: Vec<DecalLayer>,
+    pictures: Vec<Option<aitna_core::decal::Picture>>,
+    stack: aitna_core::decal::Stack,
+    size: (u32, u32),
+}
+
+impl DecalPaints {
+    fn new(
+        slot: &aitna_core::finish::Slot,
+        base_dir: Option<&Path>,
+        texture_size: aitna_core::texbake::TexRes,
+        sets: &mut MetricSets,
+    ) -> DecalPaints {
+        use aitna_core::texbake;
+        let layers = decal_layers(slot, base_dir, sets);
+        let pictures: Vec<Option<aitna_core::decal::Picture>> = slot
+            .decal
+            .iter()
+            .map(|d| decal_image(d, base_dir))
+            .collect();
+        let stack = aitna_core::decal::Stack::new(&slot.decal);
+        let size = match texture_size {
+            texbake::TexRes::Px(px) => (px, px),
+            _ => {
+                let nodes = layers.iter().flat_map(DecalLayer::nodes);
+                let detail = nodes
+                    .filter_map(|n| tree_px(n, texbake::TexRes::Auto))
+                    .chain(pictures.iter().flatten().map(|p| {
+                        let side = p.w.max(p.h).min(texbake::AUTO_MAX_PX);
+                        side.next_power_of_two().max(texbake::PX)
+                    }))
+                    .max()
+                    .unwrap_or(texbake::PX);
+                let (w, h) = stack.size(detail);
+                (texture_size.limit(w), texture_size.limit(h))
+            }
+        };
+        DecalPaints {
+            layers,
+            pictures,
+            stack,
+            size,
+        }
+    }
+
+    /// How much the layer `k` covers: the alpha of a picture cuts the whole decal, not its
+    /// colour alone.
+    fn alpha(&self, k: usize, part: (f64, f64)) -> f64 {
+        let p = self.pictures[k].as_ref();
+        p.map_or(1.0, |p| p.at(part.0, part.1).1)
+    }
+
+    /// The composite of the base colours over `host`.
+    fn colour(&self, host: [f64; 3]) -> Vec<[f64; 3]> {
+        self.stack
+            .bake(self.size, host, |k, at, part| match &self.pictures[k] {
+                Some(p) => p.at(part.0, part.1),
+                None => (self.layers[k].color.at(at, part), 1.0),
+            })
+    }
+
+    /// The layers of one channel without their host.
+    fn sheet(
+        &self,
+        f: impl Fn(&DecalLayer, (f64, f64), (f64, f64)) -> [f64; 3],
+    ) -> aitna_core::decal::Sheet {
+        self.stack.sheet(self.size, |k, at, part| {
+            (f(&self.layers[k], at, part), self.alpha(k, part))
+        })
+    }
+}
+
+/// The decals of a slot whose host is a field, channel by channel.
+struct DecalSheets {
+    colour: aitna_core::decal::Sheet,
+    /// `[0, roughness, metallic]`.
+    mr: aitna_core::decal::Sheet,
+    /// The height of each `normal:` texture of a decal.
+    height: Option<aitna_core::decal::Sheet>,
+    /// The light, when the host or a decal gives light, and the strength that multiplies it.
+    emission: Option<(aitna_core::decal::Sheet, f64)>,
+    /// The texels per metre that show the smallest decal.
+    mark: f64,
+    /// Two slots of one key have the same sheets.
+    key: Vec<u8>,
+}
+
+impl DecalSheets {
+    fn new(slot: &aitna_core::finish::Slot, base_dir: Option<&Path>) -> DecalSheets {
+        use aitna_core::texbake;
+        // the writer reports the textures of the layers
+        let mut quiet = MetricSets::default();
+        let p = DecalPaints::new(slot, base_dir, texbake::TexRes::Auto, &mut quiet);
+        let colour = p.stack.sheet(p.size, |k, at, part| match &p.pictures[k] {
+            Some(i) => i.at(part.0, part.1),
+            None => (p.layers[k].color.at(at, part), 1.0),
+        });
+        let mr = p.sheet(|l, at, part| {
+            [
+                0.0,
+                l.roughness.scalar(at, part),
+                l.metallic.scalar(at, part),
+            ]
+        });
+        let bumps = p.layers.iter().any(|l| l.normal.is_some());
+        let height = bumps.then(|| {
+            p.sheet(|l, at, part| [l.normal.as_ref().map_or(0.0, |n| n.scalar(at, part)); 3])
+        });
+        let peak = |c: [f64; 3]| c[0].max(c[1]).max(c[2]);
+        let lit = |l: &DecalLayer| match &l.emission {
+            DecalPaint::Flat(c) => peak(*c),
+            DecalPaint::Tex(_) => 1.0,
+        };
+        let host = peak(glow(&slot.pbr));
+        let bright = p.layers.iter().map(lit).fold(host, f64::max);
+        let textured = slot.tex.iter().any(|(k, _)| k == "emission");
+        let emission = (textured || bright > 0.0).then(|| {
+            let strength = bright.max(1.0);
+            let light = p.sheet(|l, at, part| l.emission.at(at, part).map(|c| c / strength));
+            (light, strength)
+        });
+        let mut key = Vec::new();
+        let all = [Some(&colour), Some(&mr), height.as_ref()];
+        for s in all.into_iter().chain([emission.as_ref().map(|e| &e.0)]) {
+            let bytes: Vec<u8> = s
+                .into_iter()
+                .flat_map(aitna_core::decal::Sheet::values)
+                .flat_map(key_bits)
+                .collect();
+            key.extend_from_slice(&aitna_core::hash::sha256(&bytes));
+        }
+        key.extend_from_slice(&key_bits(emission.as_ref().map_or(0.0, |e| e.1)));
+        DecalSheets {
+            colour,
+            mr,
+            height,
+            emission,
+            mark: p.stack.density(DECAL_TEXELS),
+            key,
+        }
+    }
+
+    /// Add the channels that the slot has no texture for, so that the atlas holds each channel
+    /// that a decal covers.
+    fn fill(
+        &self,
+        slot: &aitna_core::finish::Slot,
+        trees: &mut Vec<(&'static str, aitna_core::texbake::TexNode)>,
+    ) {
+        let num = |k: &str, none: f64| {
+            let v = slot.pbr.get(k).and_then(serde_json::Value::as_f64);
+            [v.unwrap_or(none); 3]
+        };
+        let mut plain = vec![
+            ("base_colour", plain_colour(slot)),
+            ("roughness", num("roughness", 0.5)),
+            ("metallic", num("metallic", 0.0)),
+        ];
+        plain.extend(self.height.as_ref().map(|_| ("normal", [0.0; 3])));
+        plain.extend(
+            self.emission
+                .as_ref()
+                .map(|_| ("emission", glow(&slot.pbr))),
+        );
+        for (key, c) in plain {
+            if !trees.iter().any(|(k, _)| *k == key) {
+                trees.push((key, aitna_core::texbake::TexNode::Const(c)));
+            }
+        }
+    }
+
+    /// The value `c` of the host at a point, below the decals.
+    fn over(&self, key: &str, uv: [f64; 2], c: [f64; 3]) -> [f64; 3] {
+        match (key, &self.emission) {
+            ("base_colour", _) => self.colour.over(uv, c),
+            ("mr", _) => self.mr.over(uv, c),
+            ("emission", Some((s, strength))) => s.over(uv, c.map(|c| c / strength)),
+            _ => c,
+        }
+    }
 }
 
 /// The length in metres of one UV unit on each slot with a `normal:` texture
@@ -2292,6 +2508,32 @@ struct SolidAcc {
     area: (f64, f64),
     /// The roughness and the metallic value, where the slot has no texture for them.
     gloss: [f64; 2],
+    /// The decals of the slot, which the atlas paints over the host.
+    sheet: Option<DecalSheets>,
+    /// Does a leaf read the position? On a chart it reads the chart coordinate.
+    space: bool,
+}
+
+impl SolidAcc {
+    /// Must the atlas hold the channel with the tree `n`? A constant is a factor, but not below
+    /// a decal.
+    fn holds(&self, n: &aitna_core::texbake::TexNode) -> bool {
+        n.constant().is_none() || self.sheet.is_some()
+    }
+
+    /// The decals of the slot over the value `c` of the host at a point. `mr` is
+    /// `[0, roughness, metallic]`.
+    fn over(&self, key: &str, t: &aitna_core::atlas::Tri, p: [f64; 3], c: [f64; 3]) -> [f64; 3] {
+        match &self.sheet {
+            Some(s) => s.over(key, t.decal_at(p), c),
+            None => c,
+        }
+    }
+
+    /// The texels per metre that show the smallest decal, or 0.
+    fn mark(&self) -> f64 {
+        self.sheet.as_ref().map_or(0.0, |s| s.mark)
+    }
 }
 
 /// The SOLID bakes of an asset, in two steps (the staged full bake).
@@ -2358,7 +2600,11 @@ impl SolidAsk {
         };
         // The groups a 1-D strip holds leave the atlas: they ask it for no
         // texels, and the atlas holds the rest.
-        let stripped = strip_groups(&acc.trees, &plan.spans, &parts, cap);
+        // A strip cannot hold a decal.
+        let stripped = match acc.sheet {
+            Some(_) => Vec::new(),
+            None => strip_groups(&acc.trees, &plan.spans, &parts, cap),
+        };
         let in_strip = |key: &str| {
             STRIP_GROUPS
                 .iter()
@@ -2367,14 +2613,14 @@ impl SolidAsk {
         let rest: Vec<&(&'static str, texbake::TexNode)> = acc
             .trees
             .iter()
-            .filter(|(k, n)| !in_strip(k) && n.constant().is_none())
+            .filter(|(k, n)| !in_strip(k) && acc.holds(n))
             .collect();
         let mut density = vec![0.0f64; plan.n_parts];
         for &p in &parts {
             density[p] = rest
                 .iter()
                 .map(|(_, n)| atlas::density(n, plan.spans[p]))
-                .fold(0.0, f64::max);
+                .fold(acc.mark(), f64::max);
         }
         SolidAsk {
             keys: rest.iter().map(|(k, _)| *k).collect(),
@@ -2398,7 +2644,12 @@ impl SolidAsk {
         f: impl Fn(&aitna_core::texbake::TexNode, [f64; 3]) -> [f64; 3],
     ) -> Vec<[f64; 3]> {
         let mut axes = vec![[0.0f64; 3]; plan.n_parts];
+        let mark = match plan.texture_size {
+            aitna_core::texbake::TexRes::Texel(d) if acc.sheet.is_some() => 1.0 / d,
+            _ => acc.mark(),
+        };
         for &p in &self.parts {
+            axes[p] = [mark; 3];
             for key in &self.keys {
                 let n = self.tree(acc, key).expect("a key of the atlas has a tree");
                 let k = f(n, plan.spans[p]);
@@ -2416,13 +2667,15 @@ impl SolidAsk {
     }
 }
 
-/// The value of the tree `n` at a point of a SOLID slot.
+/// The value of the tree `n` at a point of a SOLID slot. A leaf reads the position when `space`,
+/// else the coordinate `uv` of the chart, as the texel of a tile does.
 fn solid_at(
     boxes: &[([f64; 3], [f64; 3])],
     n: &aitna_core::texbake::TexNode,
     t: &aitna_core::atlas::Tri,
     p: [f64; 3],
     uv: [f64; 2],
+    space: bool,
 ) -> [f64; 3] {
     use aitna_core::texbake;
     let (lo, span) = boxes[t.part];
@@ -2430,8 +2683,8 @@ fn solid_at(
         n,
         &texbake::Sample {
             uv,
-            puv: uv,
-            solid: Some(texbake::SolidAt { p, lo, span }),
+            puv: if space { uv } else { [uv[0], 1.0 - uv[1]] },
+            solid: space.then_some(texbake::SolidAt { p, lo, span }),
         },
     )
 }
@@ -2490,6 +2743,7 @@ fn solid_plan(
         boxes[pi] = (lo, [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]);
         let mut boxuv: Option<Vec<[f64; 2]>> = None;
         let mut genuv: Option<Vec<[f64; 2]>> = None;
+        let mut metres: Option<Vec<[f64; 2]>> = None;
         for (i, &t) in mesh.tris.iter().enumerate() {
             let si = pm.tri_slot.get(i).copied().unwrap_or(0) as usize;
             let Some(slot) = pm.slots.get(si) else {
@@ -2500,7 +2754,7 @@ fn solid_plan(
             }
             if !accs.contains_key(&slot.name) {
                 match solid_trees(slot, base_dir) {
-                    Some(trees) => {
+                    Some(mut trees) => {
                         let word = |k: &str, none: f64| {
                             slot.pbr
                                 .get(k)
@@ -2508,6 +2762,21 @@ fn solid_plan(
                                 .unwrap_or(none)
                         };
                         let gloss = [word("roughness", 0.5), word("metallic", 0.0)];
+                        let mut key = format!(
+                            "{:?}|{}|{texture_size:?}|{gloss:?}|",
+                            slot.tex, slot.uv_mode
+                        )
+                        .into_bytes();
+                        let sheet = (!slot.decal.is_empty()).then(|| {
+                            let sheets = DecalSheets::new(slot, base_dir);
+                            sheets.fill(slot, &mut trees);
+                            key.extend_from_slice(&sheets.key);
+                            sheets
+                        });
+                        // on a chart, only a leaf with a length reads the position
+                        let metric = |(_, v): &(String, serde_json::Value)| {
+                            !texbake::is_tree(v) && texbake::image_tile_m(v).is_some()
+                        };
                         accs.insert(
                             slot.name.clone(),
                             SolidAcc {
@@ -2515,12 +2784,10 @@ fn solid_plan(
                                 tris: Vec::new(),
                                 index: HashMap::new(),
                                 // the gloss decides the automatic size
-                                key: format!(
-                                    "{:?}|{}|{texture_size:?}|{gloss:?}|",
-                                    slot.tex, slot.uv_mode
-                                )
-                                .into_bytes(),
+                                key,
                                 gloss,
+                                sheet,
+                                space: slot.uv_mode != "chart" || slot.tex.iter().any(metric),
                                 last_part: usize::MAX,
                                 ord: 0,
                                 area: (0.0, 0.0),
@@ -2542,15 +2809,34 @@ fn solid_plan(
             };
             let tt = tex_tris[i];
             let acc = accs.get_mut(&slot.name).expect("inserted above");
+            let down = |c: [f64; 2]| [c[0], 1.0 - c[1]];
+            let decal = match (&acc.sheet, pm.slot_uv.get(&si)) {
+                (Some(_), Some(raw)) => [0, 1, 2].map(|k| down(raw[3 * i + k])),
+                _ => [[0.0; 2]; 3],
+            };
+            // A decal has a host in each mode. Its tile reads the chart, or metres.
+            let pitch = slot
+                .tex
+                .iter()
+                .find(|(k, v)| {
+                    acc.sheet.is_some() && k == "base_colour" && v.get("image").is_some()
+                })
+                .and_then(|(_, v)| texbake::image_tile_m(v));
+            let uv = if let Some(p) = pitch {
+                let m = metres.get_or_insert_with(|| texbake::metric_box_uv(tex_pos, tex_tris));
+                [0, 1, 2].map(|k| m[3 * i + k].map(|c| c / p))
+            } else if acc.sheet.is_some() && slot.uv_mode == "chart" && !pm.uv.is_empty() {
+                [0, 1, 2].map(|k| pm.uv[3 * i + k])
+            } else {
+                [0, 1, 2].map(|k| uvs[3 * i + k])
+            };
             acc.index.insert((pi, i), acc.tris.len());
             let tri = atlas::Tri {
                 part: pi,
                 pos: t.map(|v| mesh.pos[v as usize]),
                 tex: tt.map(|v| tex_pos[v as usize]),
-                uv: [0, 1, 2].map(|k| {
-                    let c = uvs[3 * i + k];
-                    [c[0], 1.0 - c[1]]
-                }),
+                uv: uv.map(down),
+                decal,
             };
             if acc.last_part != pi {
                 acc.last_part = pi;
@@ -2562,6 +2848,11 @@ fn solid_plan(
             }
             for v in tri.tex.iter().flatten().chain(tri.uv.iter().flatten()) {
                 acc.key.extend_from_slice(&key_bits(*v));
+            }
+            if acc.sheet.is_some() {
+                for v in tri.decal.iter().flatten() {
+                    acc.key.extend_from_slice(&key_bits(*v));
+                }
             }
             acc.area.0 += tri_area(&tri.pos);
             acc.area.1 += tri_area(&tri.tex);
@@ -2639,28 +2930,32 @@ impl SolidPlan {
         let fields = |acc: &SolidAcc, ask: &SolidAsk, g: &mut dyn FnMut(rb::Field)| {
             for key in ["base_colour", "emission"] {
                 if let Some(n) = ask.tree(acc, key) {
-                    g(rb::Field::Colour(&|t, p, uv| solid_at(boxes, n, t, p, uv)));
+                    g(rb::Field::Colour(&|t, p, uv| {
+                        acc.over(key, t, p, solid_at(boxes, n, t, p, uv, acc.space))
+                    }));
                 }
             }
             let mr = ["roughness", "metallic"].map(|k| ask.tree(acc, k));
             if mr.iter().any(Option::is_some) {
                 g(rb::Field::Data(&|t, p, uv| {
                     let [r, m] = mr.map(|n| {
-                        n.map_or(1.0, |n| texbake::luminance(solid_at(boxes, n, t, p, uv)))
+                        n.map_or(1.0, |n| {
+                            texbake::luminance(solid_at(boxes, n, t, p, uv, acc.space))
+                        })
                     });
-                    [0.0, r, m]
+                    acc.over("mr", t, p, [0.0, r, m])
                 }));
             }
             if let Some(n) = ask.tree(acc, "normal") {
                 let height = |t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
-                    texbake::luminance(solid_at(boxes, n, t, p, uv))
+                    texbake::luminance(solid_at(boxes, n, t, p, uv, acc.space))
                 };
                 let gloss = |t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
                     [0, 1].map(|i| {
                         let mut it = acc.trees.iter();
                         let tree = it.find(|(k, _)| *k == ["roughness", "metallic"][i]);
                         tree.map_or(acc.gloss[i], |(_, n)| {
-                            texbake::luminance(solid_at(boxes, n, t, p, uv))
+                            texbake::luminance(solid_at(boxes, n, t, p, uv, acc.space))
                         })
                     })
                 };
@@ -2874,12 +3169,13 @@ impl SolidPlan {
             };
             let boxes = &self.boxes;
             let at = |n: &texbake::TexNode, t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
-                solid_at(boxes, n, t, p, uv)
+                solid_at(boxes, n, t, p, uv, acc.space)
             };
             let colour = |key: &str| {
                 ask.tree(&acc, key).map(|n| {
                     let n = &fold(n);
-                    let lin = layout.bake_linear(&acc.tris, |t, p, uv| at(n, t, p, uv));
+                    let lin = layout
+                        .bake_linear(&acc.tris, |t, p, uv| acc.over(key, t, p, at(n, t, p, uv)));
                     atlas::encode(&lin, layout.size, true)
                 })
             };
@@ -2893,13 +3189,25 @@ impl SolidPlan {
                     let l = |n: Option<&texbake::TexNode>| {
                         n.map_or(1.0, |n| texbake::luminance(at(n, t, p, uv)))
                     };
-                    [0.0, l(rn), l(mn)]
+                    acc.over("mr", t, p, [0.0, l(rn), l(mn)])
                 });
                 atlas::encode(&lin, layout.size, false)
             });
             normal = ask.tree(&acc, "normal").map(|n| {
                 let n = &fold(n);
-                layout.bake_normal(&acc.tris, |t, p, uv| texbake::luminance(at(n, t, p, uv)))
+                let host =
+                    layout.bake_normal(&acc.tris, |t, p, uv| texbake::luminance(at(n, t, p, uv)));
+                let Some(d) = &acc.sheet else {
+                    return host;
+                };
+                // a decal has its own bumps, and it is flat when it has none
+                let keep =
+                    layout.bake_linear(&acc.tris, |t, p, _| [d.colour.keep(t.decal_at(p)); 3]);
+                let own = d
+                    .height
+                    .as_ref()
+                    .map(|h| layout.bake_normal(&acc.tris, |t, p, _| h.paint(t.decal_at(p))));
+                aitna_core::decal::mix_normals(&host, own.as_ref(), &keep)
             });
             lay = Some(layout);
         }
@@ -2910,6 +3218,10 @@ impl SolidPlan {
             normal,
             emission,
             strips,
+            decal: acc
+                .sheet
+                .as_ref()
+                .map(|s| s.emission.as_ref().map_or(1.0, |e| e.1)),
         });
         let index = if ask.keys.is_empty() {
             HashMap::new()
@@ -2987,7 +3299,14 @@ impl DecalPaint {
             DecalPaint::Flat(c) => *c,
             DecalPaint::Tex(n) => {
                 let uv = [along(part.0), along(-part.1)];
-                sample_node_at(n, &Sample { uv, puv: [at.0, at.1], solid: None })
+                sample_node_at(
+                    n,
+                    &Sample {
+                        uv,
+                        puv: [at.0, at.1],
+                        solid: None,
+                    },
+                )
             }
         }
     }
@@ -3031,18 +3350,33 @@ fn decal_layers(
     for d in &slot.decal {
         let pbr = aitna_core::finish::material_pbr(&d.mat, base_dir);
         let mut tex = |key: &str| {
-            let v = d.mat.get(key).filter(|v| aitna_core::finish::is_texture(v))?;
+            let v = d
+                .mat
+                .get(key)
+                .filter(|v| aitna_core::finish::is_texture(v))?;
             let label = format!("{}.decal.{key}", slot.name);
             // `true`: the footprint coordinate is in metres, so a `pitch:` is a true length
-            Some(DecalPaint::Tex(tree_channel(v, &label, base_dir, sets, true, false).node))
+            Some(DecalPaint::Tex(
+                tree_channel(v, &label, base_dir, sets, true, false).node,
+            ))
         };
         let num = |key: &str, dflt: f64| {
-            DecalPaint::Flat([pbr.get(key).and_then(serde_json::Value::as_f64).unwrap_or(dflt); 3])
+            DecalPaint::Flat(
+                [pbr.get(key)
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(dflt); 3],
+            )
         };
         // a picture has its own path ([`decal_image`]), and it reports its own file
-        let picture = d.tex.as_ref().is_some_and(|t| t.get("image").is_some_and(|i| !i.is_null()));
+        let picture = d
+            .tex
+            .as_ref()
+            .is_some_and(|t| t.get("image").is_some_and(|i| !i.is_null()));
         layers.push(DecalLayer {
-            color: (!picture).then(|| tex("base_colour")).flatten().unwrap_or(DecalPaint::Flat(d.color)),
+            color: (!picture)
+                .then(|| tex("base_colour"))
+                .flatten()
+                .unwrap_or(DecalPaint::Flat(d.color)),
             metallic: tex("metallic").unwrap_or_else(|| num("metallic", 0.0)),
             roughness: tex("roughness").unwrap_or_else(|| num("roughness", 0.5)),
             emission: tex("emission").unwrap_or_else(|| DecalPaint::Flat(glow(&pbr))),
@@ -3054,8 +3388,13 @@ fn decal_layers(
 
 /// The light that a material gives, as colour times strength. A trace (`flow:`) gives none.
 fn glow(pbr: &serde_json::Value) -> [f64; 3] {
-    let s = pbr.get("emission_strength").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-    let c = pbr.get("emission_color").and_then(serde_json::Value::as_array);
+    let s = pbr
+        .get("emission_strength")
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(0.0);
+    let c = pbr
+        .get("emission_color")
+        .and_then(serde_json::Value::as_array);
     let at = |k: usize| c.and_then(|c| c.get(k)?.as_f64()).unwrap_or(0.0) * s;
     [at(0), at(1), at(2)]
 }
@@ -3070,22 +3409,23 @@ struct DecalMaps {
 }
 
 /// Composite the channels of the decals over those of the host. A channel that is one value
-/// on the host and on each decal needs no raster. The host gives one value for each channel:
-/// a host with a texture on `metallic:` or `roughness:` keeps it, and the decal then shows
-/// that texture too (TECH_DEBT).
+/// on the host and on each decal needs no raster. The host gives one value for each channel; a
+/// host with a texture takes the atlas ([`DecalSheets`]).
 fn decal_maps(
     slot: &aitna_core::finish::Slot,
-    layers: &[DecalLayer],
-    stack: &aitna_core::decal::Stack,
-    size: (u32, u32),
-    alpha: impl Fn(usize, (f64, f64)) -> f64,
+    paints: &DecalPaints,
     add: &mut dyn FnMut(Vec<u8>) -> usize,
 ) -> DecalMaps {
     use aitna_core::decal::{color_image, data_image};
+    let (layers, stack, size) = (&paints.layers, &paints.stack, paints.size);
+    let alpha = |k: usize, part: (f64, f64)| paints.alpha(k, part);
     let same = |p: &DecalPaint, c: [f64; 3]| matches!(p, DecalPaint::Flat(v) if *v == c);
     let host_tex = |key: &str| slot.tex.iter().any(|(k, _)| k == key);
     let num = |key: &str, dflt: f64| {
-        slot.pbr.get(key).and_then(serde_json::Value::as_f64).unwrap_or(dflt)
+        slot.pbr
+            .get(key)
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(dflt)
     };
     let (metal, rough) = (num("metallic", 0.0), num("roughness", 0.5));
     let mut maps = DecalMaps::default();
@@ -3093,27 +3433,47 @@ fn decal_maps(
     if !host_tex("metallic") && !host_tex("roughness") && layers.iter().any(differ) {
         let px = stack.bake(size, [0.0, rough, metal], |k, at, part| {
             let l = &layers[k];
-            ([0.0, l.roughness.scalar(at, part), l.metallic.scalar(at, part)], alpha(k, part))
+            (
+                [
+                    0.0,
+                    l.roughness.scalar(at, part),
+                    l.metallic.scalar(at, part),
+                ],
+                alpha(k, part),
+            )
         });
         maps.mr = Some(add(data_image(size, &px).png()));
     }
     if !host_tex("normal") && layers.iter().any(|l| l.normal.is_some()) {
         let img = stack.bake_normal(
             size,
-            |k, at, part| layers[k].normal.as_ref().map_or(0.0, |n| n.scalar(at, part)),
+            |k, at, part| {
+                layers[k]
+                    .normal
+                    .as_ref()
+                    .map_or(0.0, |n| n.scalar(at, part))
+            },
             &alpha,
         );
         maps.normal = Some(add(img.png()));
     }
     let host = glow(&slot.pbr);
-    if slot.flow.is_none() && !host_tex("emission") && layers.iter().any(|l| !same(&l.emission, host)) {
+    if slot.flow.is_none()
+        && !host_tex("emission")
+        && layers.iter().any(|l| !same(&l.emission, host))
+    {
         let peak = |c: [f64; 3]| c[0].max(c[1]).max(c[2]);
-        let strength = layers.iter().fold(peak(host).max(1.0), |m, l| match &l.emission {
-            DecalPaint::Flat(c) => m.max(peak(*c)),
-            DecalPaint::Tex(_) => m,
-        });
+        let strength = layers
+            .iter()
+            .fold(peak(host).max(1.0), |m, l| match &l.emission {
+                DecalPaint::Flat(c) => m.max(peak(*c)),
+                DecalPaint::Tex(_) => m,
+            });
         let px = stack.bake(size, host.map(|c| c / strength), |k, at, part| {
-            (layers[k].emission.at(at, part).map(|c| c / strength), alpha(k, part))
+            (
+                layers[k].emission.at(at, part).map(|c| c / strength),
+                alpha(k, part),
+            )
         });
         maps.emission = Some((add(color_image(size, &px).png()), strength));
     }
@@ -3235,6 +3595,19 @@ fn gltf_material(
     }
     let mut tree_records: Vec<(&str, serde_json::Value)> = Vec::new();
     let mut cover = DecalMaps::default();
+    if let Some((b, strength)) = solid.and_then(|b| b.decal.map(|s| (b, s))) {
+        // the atlas holds each channel; the layers report their textures here
+        decal_layers(slot, base_dir, sets);
+        let mut add = |tag: &str, img: &Option<texbake::Image>| {
+            let png = bank.solid_png(b, tag, img.as_ref()?);
+            Some(bank.add(png, "image/png", true, bin, views))
+        };
+        cover = DecalMaps {
+            mr: add("mr", &b.mr),
+            normal: add("normal", &b.normal),
+            emission: add("emission", &b.emission).map(|i| (i, strength)),
+        };
+    }
     let base_tree = tree_of("base_colour").map(|v| {
         tree_channel(
             v,
@@ -3274,48 +3647,9 @@ fn gltf_material(
     } else if slot.decal.is_empty() {
         raster("base_colour", true, bank, bin, views)
     } else {
-        let host = pbr
-            .get("base_color")
-            .and_then(serde_json::Value::as_array)
-            .map(|a| {
-                let f = |k: usize| a.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.8);
-                [f(0), f(1), f(2)]
-            })
-            .unwrap_or([0.8, 0.8, 0.8]);
-        let layers = decal_layers(slot, base_dir, sets);
-        let pictures: Vec<Option<aitna_core::decal::Picture>> = slot
-            .decal
-            .iter()
-            .map(|d| decal_image(d, base_dir))
-            .collect();
-        let stack = aitna_core::decal::Stack::new(&slot.decal);
-        let detail = || {
-            layers
-                .iter()
-                .flat_map(DecalLayer::nodes)
-                .filter_map(|n| tree_px(n, texbake::TexRes::Auto))
-                .chain(pictures.iter().flatten().map(|p| {
-                    let side = p.w.max(p.h).min(texbake::AUTO_MAX_PX);
-                    side.next_power_of_two().max(texbake::PX)
-                }))
-                .max()
-                .unwrap_or(texbake::PX)
-        };
-        let size = match texture_size {
-            texbake::TexRes::Px(px) => (px, px),
-            _ => {
-                let (w, h) = stack.size(detail());
-                (texture_size.limit(w), texture_size.limit(h))
-            }
-        };
-        // The alpha of a picture cuts the whole decal, not its colour alone.
-        let alpha = |k: usize, part: (f64, f64)| pictures[k].as_ref().map_or(1.0, |p| p.at(part.0, part.1).1);
-        let paint = |k: usize, at: (f64, f64), part: (f64, f64)| match &pictures[k] {
-            Some(p) => p.at(part.0, part.1),
-            None => (layers[k].color.at(at, part), 1.0),
-        };
-        let img = aitna_core::decal::color_image(size, &stack.bake(size, host, paint));
-        cover = decal_maps(slot, &layers, &stack, size, alpha, &mut |png| bank.add_decal(png, bin, views));
+        let p = DecalPaints::new(slot, base_dir, texture_size, sets);
+        let img = aitna_core::decal::color_image(p.size, &p.colour(plain_colour(slot)));
+        cover = decal_maps(slot, &p, &mut |png| bank.add_decal(png, bin, views));
         // A decal must NOT tile: the footprint is one place on the host.
         Some((bank.add_decal(img.png(), bin, views), None))
     };
@@ -4378,9 +4712,7 @@ fn build_glb(
         //
         // Sampler 4 is for a decal. It reads no mip level, because the last levels mix the
         // marks into the border, and the border is the colour of the whole face around them.
-        let sampler = |wrap: u32, mag: u32, min: u32| {
-            serde_json::json!({ "wrapS": wrap, "wrapT": wrap, "magFilter": mag, "minFilter": min })
-        };
+        let sampler = |wrap: u32, mag: u32, min: u32| serde_json::json!({ "wrapS": wrap, "wrapT": wrap, "magFilter": mag, "minFilter": min });
         let all = [
             sampler(WRAP_REPEAT, MAG_LINEAR, 9987),
             sampler(WRAP_CLAMP, MAG_LINEAR, 9987),
@@ -4437,6 +4769,9 @@ fn build_glb(
             });
             if lay.rows != lay.size {
                 row["rows"] = lay.rows.into();
+            }
+            if b.decal.is_some() {
+                row["decal"] = true.into();
             }
             // the detail that a viewer loses, in steps of 8 bits (`raster_budget`)
             if let Some(loss) = chosen.as_ref().and_then(|c| c.loss.get(name)) {

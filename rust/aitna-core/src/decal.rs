@@ -427,6 +427,22 @@ impl Stack {
         self.composite((w, h), host, |k, _, at, part| paint(k, at, part))
     }
 
+    /// The layers without their host, for a host that is a field. `paint` is that of
+    /// [`Stack::bake`].
+    pub fn sheet(&self, (w, h): (u32, u32), paint: impl Fn(usize, P2, P2) -> ([f64; 3], f64)) -> Sheet {
+        let black = self.bake((w, h), [0.0; 3], &paint);
+        let white = self.bake((w, h), [1.0; 3], &paint);
+        let texels = black.into_iter().zip(white).map(|(p, q)| (p, q[0] - p[0])).collect();
+        Sheet { w: w as usize, h: h as usize, texels }
+    }
+
+    /// The texels for each metre that give the smallest mark `across` texels.
+    pub fn density(&self, across: f64) -> f64 {
+        let spots = self.layers.iter().flatten();
+        let least = spots.map(|s| 2.0 * s.ex.min(s.ey)).fold(f64::MAX, f64::min);
+        across / least.max(1e-6)
+    }
+
     /// The normal texture of the layers, in the tangent frame of the raster. The host is flat,
     /// and `height(layer, at, part)` is the height of a layer at a footprint coordinate, in units
     /// of [`BUMP_RELIEF_M`](crate::texbake::BUMP_RELIEF_M). `alpha` is how much it covers.
@@ -511,6 +527,84 @@ impl Stack {
         }
         out
     }
+}
+
+/// The layers of a [`Stack`] without their host.
+///
+/// The composite is affine in the value of the host: `c = paint + keep · host`. So the bake over
+/// black gives `paint`, and the bake over white gives `keep`.
+pub struct Sheet {
+    w: usize,
+    h: usize,
+    texels: Vec<([f64; 3], f64)>,
+}
+
+impl Sheet {
+    /// `paint` and `keep` at the raster coordinate `uv`, `v` down. Outside the raster there is
+    /// only the host.
+    fn at(&self, uv: [f64; 2]) -> ([f64; 3], f64) {
+        if !uv.iter().all(|c| (0.0..=1.0).contains(c)) {
+            return ([0.0; 3], 1.0);
+        }
+        let near = |c: f64, n: usize| {
+            let c = (c * n as f64 - 0.5).clamp(0.0, (n - 1) as f64);
+            (c as usize, (c as usize + 1).min(n - 1), c.fract())
+        };
+        let ((i0, i1, x), (j0, j1, y)) = (near(uv[0], self.w), near(uv[1], self.h));
+        let mut out = ([0.0; 3], 0.0);
+        for (i, j, w) in [
+            (i0, j0, (1.0 - x) * (1.0 - y)),
+            (i1, j0, x * (1.0 - y)),
+            (i0, j1, (1.0 - x) * y),
+            (i1, j1, x * y),
+        ] {
+            let (paint, keep) = self.texels[j * self.w + i];
+            (0..3).for_each(|k| out.0[k] += w * paint[k]);
+            out.1 += w * keep;
+        }
+        out
+    }
+
+    /// The value of the layers over a host of the value `host`.
+    pub fn over(&self, uv: [f64; 2], host: [f64; 3]) -> [f64; 3] {
+        let (paint, keep) = self.at(uv);
+        [0, 1, 2].map(|k| paint[k] + keep * host[k])
+    }
+
+    /// The part of the host that shows.
+    pub fn keep(&self, uv: [f64; 2]) -> f64 {
+        self.at(uv).1
+    }
+
+    /// The value of the layers alone, the first of the three. It is 0 where the host shows.
+    pub fn paint(&self, uv: [f64; 2]) -> f64 {
+        let (paint, keep) = self.at(uv);
+        if keep < 1.0 - 1e-6 { paint[0] / (1.0 - keep) } else { 0.0 }
+    }
+
+    /// All numbers of the sheet.
+    pub fn values(&self) -> impl Iterator<Item = f64> + '_ {
+        self.texels.iter().flat_map(|(p, k)| [p[0], p[1], p[2], *k])
+    }
+}
+
+/// The normal texture of a host with decals: at each texel `keep` of the slope of `host`, and the
+/// rest of the slope of `own`. A decal with no bumps is flat.
+pub fn mix_normals(host: &Image, own: Option<&Image>, keep: &[[f64; 3]]) -> Image {
+    let slope = |img: &Image, i: usize| {
+        let c = [0, 1, 2].map(|k| f64::from(img.rgb[3 * i + k]) / 255.0 * 2.0 - 1.0);
+        [-c[0] / c[2].max(1e-3), -c[1] / c[2].max(1e-3)]
+    };
+    let mut rgb = Vec::with_capacity(host.rgb.len());
+    for (i, [k, ..]) in keep.iter().enumerate() {
+        if *k >= 1.0 {
+            rgb.extend_from_slice(&host.rgb[3 * i..3 * i + 3]);
+            continue;
+        }
+        let (a, b) = (slope(host, i), own.map_or([0.0; 2], |o| slope(o, i)));
+        rgb.extend(normal_rgb(k * a[0] + (1.0 - k) * b[0], k * a[1] + (1.0 - k) * b[1]));
+    }
+    Image { w: host.w, h: host.h, rgb }
 }
 
 /// The smallest range of the plane that holds the intervals `wide`, in the order of their
@@ -732,6 +826,30 @@ mod tests {
                 let want = if far < 0.1 { RED } else { HOST };
                 assert_eq!(colour(&d, n.map(|k| k * 0.5), n), want.map(srgb), "at {a} of {marks:?}");
             }
+        }
+    }
+
+    /// AF-390: two decals on one wall drew both at the place of the last one, and a decal wider
+    /// than half of the wall stopped at half.
+    #[test]
+    fn two_decals_on_a_wall_keep_their_places_and_a_wide_one_is_whole() {
+        let look = |d: &[Decal], a: f64| {
+            let n = [a.cos(), a.sin(), 0.0];
+            colour(d, n.map(|k| k * 0.1), n)
+        };
+        let (label, dot) = (0.75 * TAU, 0.3 * TAU);
+        let green = [0.0, 0.3, 0.0];
+        let two = [
+            decal(RED, 0.1, Value::Null, &[("quad", [label, 0.0, 0.0, 0.06, 0.045])]),
+            decal(green, 0.1, Value::Null, &[("disc", [dot, 0.0, 0.0, 0.03, 0.03])]),
+        ];
+        assert_eq!(look(&two, label + 0.5), RED.map(srgb));
+        assert_eq!(look(&two, dot + 0.2), green.map(srgb));
+        assert_eq!(look(&two, dot + 0.5), HOST.map(srgb));
+        assert_eq!(look(&two, label + PI), HOST.map(srgb));
+        let wide = [decal(RED, 0.1, Value::Null, &[("quad", [label, 0.0, 0.0, 0.31, 0.015])])];
+        for i in 0..60 {
+            assert_eq!(look(&wide, label - 3.0 + 0.1 * f64::from(i)), RED.map(srgb), "{i}");
         }
     }
 
