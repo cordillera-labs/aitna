@@ -6921,3 +6921,80 @@ older than 0.2.0. The Python kernel was correct.
 3. **The items of a file-level list of colours** read the shape in the same way.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
+## AF-394 — four faults of a mechanism that `check` accepts, and two of them have no message at all
+
+**Kind:** checks that are not made · found with the lists of mistakes of `motion/` (2026-12-30) · the Python checker and the Rust CLI; the
+Python review was not run
+
+**STATUS — OPEN, untriaged.** `check` says OK for each one. The review ran at `--tier=animation`.
+
+| the program | `check` | the review of the Rust CLI |
+|---|---|---|
+| `joint open = hinge lid -> a: angle in 0..1`, with no `to:` | OK | nothing |
+| a hinged part that stands inside another part at rest | OK | nothing |
+| `-> c = open`, where `open` is the name of a JOINT | OK | `E-DROP`: "dof frozen: unbound name 'open'" |
+| `attach sphere(0.01) to: body.nothing` | OK | the build stops: the instance has no name |
+
+**The second row.** A post, an arm and a stop; the stop has no relation to the arm:
+
+```
+t = shape {
+  part post = box((-0.02, -0.02, 0), (0.02, 0.02, 0.12))
+  part arm = box((-0.03, 0.021, 0.09), (0.24, 0.035, 0.11))
+  part stop = box((0.06, 0.015, 0), (0.09, 0.045, 0.16))
+  joint tilt = hinge arm to: (axis(segment((0, 0.04, 0.1), (0, 0, 0.1)))) -> a: angle in 0..1.3 rest: 0
+}
+```
+
+The stop goes through the arm by 14.6 mm. With no joint, the review gives `W-OVERLAP` for the pair. With the joint, it gives nothing, and
+`animate tilt pingpong` does not change that. This is the first half of AF-34, but `arm` and `stop` are not a jointed pair: the joint names only a line.
+
+**Proposed fix.** `E-DOF` for a joint with no `to:`. `E-DOF-DRIVER` for the name of a joint too, not only for the name of its value. The name of
+an anchor that a shape does not have is `E-NAME`, whatever the subject is. `W-OVERLAP` for a jointed part against each part that its joint does not name.
+
+## AF-395 — the clip of a freed `ratio` joint ignores the rail: a drawer of 0.3 m moves 1 m
+
+**Kind:** wrong motion with no message · both kernels, measured (2026-12-30) · found by a look at the drafts of `motion/`
+
+**STATUS — OPEN, untriaged.** The spec (operational semantics, "DOF units by sort") says that a `ratio` is a fraction of the rail, and that the
+keyframes inherit the scale. They do not.
+
+```
+s = shape {
+  param coupled: ratio in 0..1 = 0
+  part a = cube(0.02)
+  part b = cube(0.02) |> move((0, 0.1, 0))
+  joint free = slide a to: (segment((0, 0, 0), (0.27, 0, 0))) -> s: ratio in 0..1 rest: 0
+  joint bound = slide b to: (segment((0, 0, 0), (0.27, 0, 0))) -> t = coupled
+  animate free pingpong period: 2
+  animate coupled pingpong period: 2
+}
+```
+
+| the joint | its clip | correct |
+|---|---|---|
+| `-> s: ratio in 0..1`, then `animate free` | **1 m** | 0.27 m |
+| `-> t = coupled`, then `animate coupled` | 0.27 m | 0.27 m |
+| `-> s: distance in 0..0.27`, then `animate free` | 0.27 m | 0.27 m |
+| a hinge, `-> s: ratio in 0..0.5` | **0.5 radian** | half a turn |
+
+The Blender reference sends the same values to its keys for the first two rows: 0 to 1, and 0 to 0.27. The corpus has it too: the clip of
+`desk_drawer_front` moves the drawer 1 m on a rail of 0.3 m, and those of `stamp_press` and `hydraulic_ram` move 1 m also.
+
+**Cause.** `evaluator.py` (`dof_value *= alen`) and `compile.rs` (`law.on_segment`) scale the rest value of the row. The `domain` of the row stays
+in ratio units, and `animate` reads the domain (or its `over` range) as metres or radians.
+
+**Proposed fix.** Scale the domain and an `over` range where the rest value is scaled. The review must see it too: `W-CLASH` sweeps the same
+domain. An asset whose rail is 1 m long hides the fault, so test a rail of another length.
+
+**Way round it.** `-> s: distance in 0..0.27`, or a coupled `param`.
+
+## AF-396 — `finish [a, b, c] with: m` paints only `a`
+
+**Kind:** a silent wrong result · both kernels, measured (2026-12-30) · found by a look at the drafts of `motion/`
+
+**STATUS — OPEN, untriaged.** `finish [b, c] with: red` checks with no message in both checkers. The GLB has `b` in red and `c` in clay, and the
+Blender reference does the same for two parts. The checkers read all the names of the list: an unknown one is `E-NAME`. So an author has every
+reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has `finish [cap, strip, screws] with: black`.
+
+**Proposed fix.** Paint each part of the list, as `finish all` does for the shape. If that is not wanted, `E-SORT` with "write one `finish` for each part".
