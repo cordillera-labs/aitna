@@ -421,7 +421,7 @@ def _quadbez_partial(pc, t):
         s0, s1 = ra * abs(0.0 - ts), ra * abs(t - ts)
         if 0.0 < ts < t:
             return (s0 * s0 + s1 * s1) / ra
-        return s0 + s1
+        return (s0 + s1) * t              # |s0² − s1²| / √a, and |s0 − s1| = √a·t
     d = _norm3(x_v)                       # √Δ = |A × B|
     ra = math.sqrt(a)
 
@@ -577,39 +577,60 @@ def path_length(got):
     return sum(piece_lengths(pieces, mat, s))
 
 
+class PathRead:
+    """One path that a caller reads at many arc-length fractions: the exact curve, and
+    the lengths that each read needs. `PathRead.of(got)` is None when the read is refused."""
+
+    def __init__(self, pieces, mat, s):
+        self.pieces, self.mat, self.s = pieces, mat, s
+        self.lens = piece_lengths(pieces, mat, s)
+        self.total = sum(self.lens)
+        # the closed test is on the READ-frame (transformed) endpoints, exactly where
+        # `sample_polyline` takes it: `CLOSED_EPS` is an ABSOLUTE distance, so a
+        # scaled-down path would read as closed in its own frame and not in the
+        # world, and the two front ends must pick the same branch.
+        self.closed = math.dist(mat.xform_point(piece_start(pieces[0])),
+                                mat.xform_point(piece_end(pieces[-1]))) < CLOSED_EPS
+
+    @classmethod
+    def of(cls, got):
+        rd = exact_read(got)
+        return None if rd is None else cls(*rd)
+
+    @classmethod
+    def rail(cls, pieces):
+        """The rail of a `travel` joint, whose pieces are in the frame of the joint."""
+        return cls.of((pieces, G.Mat4())) if pieces else None
+
+    def at(self, t):
+        """(point, unit tangent) at arc-length fraction `t`."""
+        s = self.s
+        t = (t % 1.0) if self.closed else max(0.0, min(1.0, t))
+        target = t * self.total
+        acc = 0.0
+        for pc, li in zip(self.pieces, self.lens):
+            if acc + li >= target:
+                # invert in the piece's OWN frame: a similarity leaves every
+                # arc-length fraction unchanged, so only the target scales back.
+                if s is None or s == 0.0:
+                    u = piece_invert(pc, target - acc, li)
+                else:
+                    u = piece_invert(pc, (target - acc) / s, li / s)
+                return _posed(pc, u, self.mat)
+            acc += li
+        return _posed(self.pieces[-1], 1.0, self.mat)
+
+
 def path_sample_at(got, t):
-    """(point, unit tangent) at arc-length fraction `t` — the exact `@ t`.
+    """(point, unit tangent) at arc-length fraction `t` — the exact `@ t`, and the pose
+    of a `travel` joint (opsem §5).
 
     Structurally the same walk as `pathmath.sample_polyline`, with pieces where
     it had segments: a CLOSED path wraps `t`, an open one clamps; the walk takes
     the FIRST piece whose accumulated length reaches the target. Returns None
     when the read is refused (the caller falls back to the polyline)."""
-    rd = exact_read(got)
-    if rd is None:
-        return None
-    pieces, mat, s = rd
-    lens = piece_lengths(pieces, mat, s)
-    total = sum(lens)
-    # the closed test is on the READ-frame (transformed) endpoints, exactly where
-    # `sample_polyline` takes it: `CLOSED_EPS` is an ABSOLUTE distance, so a
-    # scaled-down path would read as closed in its own frame and not in the
-    # world, and the two front ends must pick the same branch.
-    closed = math.dist(mat.xform_point(piece_start(pieces[0])),
-                       mat.xform_point(piece_end(pieces[-1]))) < CLOSED_EPS
-    t = (t % 1.0) if closed else max(0.0, min(1.0, t))
-    target = t * total
-    acc = 0.0
-    for pc, li in zip(pieces, lens):
-        if acc + li >= target:
-            # invert in the piece's OWN frame: a similarity leaves every
-            # arc-length fraction unchanged, so only the target scales back.
-            if s is None or s == 0.0:
-                u = piece_invert(pc, target - acc, li)
-            else:
-                u = piece_invert(pc, (target - acc) / s, li / s)
-            return _posed(pc, u, mat)
-        acc += li
-    return _posed(pieces[-1], 1.0, mat)
+    rd = PathRead.of(got)
+    return None if rd is None else rd.at(t)
 
 
 def _posed(pc, u, mat):

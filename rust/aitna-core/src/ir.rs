@@ -244,7 +244,8 @@ pub struct JointNode {
     pub drivers: Vec<String>,
     /// travel: the rail's EXACT curve in WORLD space — an ordered list of geo
     /// pieces, never a sampled polyline and never a declared sample count
-    /// (wire 3.0). A reader that needs one agreed polyline takes the CANONICAL
+    /// (wire 3.0). A pose reads this curve exactly (`curve::PathRead`). A reader
+    /// that needs one agreed polyline takes the CANONICAL
     /// sampling of spec §3.7.1 (`curve::sample_pieces`).
     #[serde(default)]
     pub path_pieces: Option<Vec<crate::geo::Piece>>,

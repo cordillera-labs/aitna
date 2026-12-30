@@ -507,7 +507,7 @@ fn quadbez_partial(pc: &Piece, t: f64) -> f64 {
         if 0.0 < ts && ts < t {
             return (s0 * s0 + s1 * s1) / ra;
         }
-        return s0 + s1;
+        return (s0 + s1) * t; // |s0² − s1²| / √a, and |s0 − s1| = √a·t
     }
     let d = norm3(x_v); // √Δ = |A × B|
     let ra = a.sqrt();
@@ -680,7 +680,63 @@ pub fn path_length(got: Option<(Vec<Piece>, Mat4)>) -> Option<f64> {
     Some(neumaier_sum(piece_lengths(&pieces, &mat, s).into_iter()))
 }
 
-/// `(point, unit tangent)` at arc-length fraction `t` — the exact `@ t`.
+/// One path that a caller reads at many arc-length fractions: the exact curve, and the
+/// lengths that each read needs.
+pub struct PathRead {
+    pieces: Vec<Piece>,
+    mat: Mat4,
+    s: Option<f64>,
+    lens: Vec<f64>,
+    total: f64,
+    closed: bool,
+}
+
+impl PathRead {
+    /// `None` when the read is refused ([`exact_read`]).
+    pub fn of(got: Option<(Vec<Piece>, Mat4)>) -> Option<PathRead> {
+        let (pieces, mat, s) = exact_read(got)?;
+        let lens = piece_lengths(&pieces, &mat, s);
+        let total: f64 = neumaier_sum(lens.iter().copied());
+        // The closed test runs on the READ-FRAME (transformed) endpoints, not the
+        // local ones: `CLOSED_EPS` is an ABSOLUTE distance and
+        // `pathmath::sample_polyline` takes the same test on world points.
+        // Reading it in the local frame would make a scaled-down path pick a
+        // different branch (wrap vs clamp) than the sampled path it replaces.
+        let closed = dist3(
+            mat.xform_point(piece_start(&pieces[0])),
+            mat.xform_point(piece_end(&pieces[pieces.len() - 1])),
+        ) < CLOSED_EPS;
+        Some(PathRead { pieces, mat, s, lens, total, closed })
+    }
+
+    /// The rail of a `travel` joint, whose pieces are in the frame of the joint.
+    pub fn rail(pieces: Option<&[Piece]>) -> Option<PathRead> {
+        PathRead::of(Some((pieces?.to_vec(), Mat4::IDENT)))
+    }
+
+    /// `(point, unit tangent)` at arc-length fraction `t`.
+    pub fn at(&self, t: f64) -> (Vec3, Vec3) {
+        let t = if self.closed { t.rem_euclid(1.0) } else { t.clamp(0.0, 1.0) };
+        let target = t * self.total;
+        let mut acc = 0.0;
+        for (pc, &li) in self.pieces.iter().zip(&self.lens) {
+            if acc + li >= target {
+                // invert in the piece's OWN frame: a similarity leaves every
+                // arc-length fraction unchanged, so only the target scales back.
+                let u = match self.s {
+                    None | Some(0.0) => piece_invert(pc, target - acc, li),
+                    Some(sv) => piece_invert(pc, (target - acc) / sv, li / sv),
+                };
+                return posed(pc, u, &self.mat);
+            }
+            acc += li;
+        }
+        posed(&self.pieces[self.pieces.len() - 1], 1.0, &self.mat)
+    }
+}
+
+/// `(point, unit tangent)` at arc-length fraction `t` — the exact `@ t`, and the pose of
+/// a `travel` joint (opsem §5).
 ///
 /// Structurally the same walk as `pathmath::sample_polyline`, with pieces
 /// where it had segments: a CLOSED path wraps `t`, an open one clamps; the
@@ -688,34 +744,7 @@ pub fn path_length(got: Option<(Vec<Piece>, Mat4)>) -> Option<f64> {
 /// Returns `None` when the read is refused (the caller falls back to the
 /// polyline).
 pub fn path_sample_at(got: Option<(Vec<Piece>, Mat4)>, t: f64) -> Option<(Vec3, Vec3)> {
-    let (pieces, mat, s) = exact_read(got)?;
-    let lens = piece_lengths(&pieces, &mat, s);
-    let total: f64 = neumaier_sum(lens.iter().copied());
-    // The closed test runs on the READ-FRAME (transformed) endpoints, not the
-    // local ones: `CLOSED_EPS` is an ABSOLUTE distance and
-    // `pathmath::sample_polyline` takes the same test on world points.
-    // Reading it in the local frame would make a scaled-down path pick a
-    // different branch (wrap vs clamp) than the sampled path it replaces.
-    let closed = dist3(
-        mat.xform_point(piece_start(&pieces[0])),
-        mat.xform_point(piece_end(&pieces[pieces.len() - 1])),
-    ) < CLOSED_EPS;
-    let t = if closed { t.rem_euclid(1.0) } else { t.clamp(0.0, 1.0) };
-    let target = t * total;
-    let mut acc = 0.0;
-    for (pc, &li) in pieces.iter().zip(lens.iter()) {
-        if acc + li >= target {
-            // invert in the piece's OWN frame: a similarity leaves every
-            // arc-length fraction unchanged, so only the target scales back.
-            let u = match s {
-                None | Some(0.0) => piece_invert(pc, target - acc, li),
-                Some(sv) => piece_invert(pc, (target - acc) / sv, li / sv),
-            };
-            return Some(posed(pc, u, &mat));
-        }
-        acc += li;
-    }
-    Some(posed(&pieces[pieces.len() - 1], 1.0, &mat))
+    PathRead::of(got).map(|r| r.at(t))
 }
 
 fn posed(pc: &Piece, u: f64, mat: &Mat4) -> (Vec3, Vec3) {

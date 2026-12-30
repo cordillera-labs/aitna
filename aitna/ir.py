@@ -237,8 +237,8 @@ class JointNode:
     drivers: Tuple[str, ...] = ()        # params that actuate this joint
     # travel: the rail's EXACT curve in WORLD space — an ordered list of geo
     # pieces (`Line` / `Arc` / `QuadBez` / `Cubic`), never a sampled polyline
-    # and never a declared sample count (wire 3.0). A reader that needs one
-    # agreed polyline takes the CANONICAL sampling of spec §3.7.1
+    # and never a declared sample count (wire 3.0). A pose reads this curve
+    # exactly (`curve.PathRead`). A reader that needs one agreed polyline takes the CANONICAL sampling of spec §3.7.1
     # (`curve.sample_pieces`).
     path_pieces: Optional[List[Any]] = None
     # travel: the rotation that the pose of an instance gave to the rail, nine numbers

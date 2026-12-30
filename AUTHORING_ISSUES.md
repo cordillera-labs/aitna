@@ -6527,7 +6527,11 @@ in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the
 **Kind:** wrong motion, silent · both kernels and the IDE (one shared pose law) · found while a clip was
 compared with still exports (2026-12-29)
 
-**STATUS — OPEN.** The repair changes the pose law of opsem §5 and its golden vectors, so it needs a ruling.
+**STATUS — FIXED 2026-12-30** (DECISIONS, "Motion follows the exact curve, and only an export setting
+approximates"). The pose law, the Blender keys and the browser read the exact curve (`PathRead`, `railAt`). In
+the example the largest error BETWEEN two keys is now 0.013 rad and 1.3 mm at the default of 24 keys for each
+second, 0.0015 rad and 0.15 mm at 60, and 0.0005 rad and 0.04 mm at 120. At a key there is no error. The text
+below is the report.
 
 ```aitna
 s = shape {
@@ -6552,7 +6556,59 @@ with 120.
 reads `sample_polyline(sample_pieces(path_pieces), dof)` (`rigmath.py`, `rigmath.rs`, `ide/src/pose.mjs`), and
 the tangent of a polyline is constant along each segment. The wire already holds the exact pieces.
 
-**Proposed fix.** Let the pose law read the exact point and tangent from `path_pieces`, with the function that
-`@ t` uses. Then the still export, the clip and the live view agree at each key, in the two kernels and in the IDE. The
-`travel` vectors of `rigmath_golden.json` move, and each must move towards the exact curve. After that, the error
-between two keys falls with the number of keys, and a clip needs a message only when that error is large.
+**The fix.** The pose law reads the exact point and tangent from `path_pieces`, with the function that
+`@ t` uses. The still export, the clip and the live view agree at each key, in the two kernels and in the IDE. The
+`travel` vectors of `rigmath_golden.json` moved by at most 0.053, and new `rail` vectors pin each kind of piece.
+
+**Found on the way.** The length of a PART of a straight `QuadBez` with a changing speed was `s₀ + s₁`, in the spec
+and in both kernels. It is `(s₀ + s₁)·t`. The whole length was right, so `@ t` inside such a piece was wrong. No
+corpus file has one.
+
+## AF-306 — a curve under an uneven scale becomes straight pieces, and nothing says so
+
+**Kind:** wrong direction, silent · both kernels · found with AF-305 (2026-12-30)
+
+**STATUS — OPEN.**
+
+```aitna
+s = shape {
+  param q: ratio in 0..1 = 0
+  part car = cube(0.1)
+  joint ride = travel car to:(circle(1) |> scale((1, 2, 1))) -> s = q
+}
+```
+
+`circle(r) |> scale((1, k, 1))` is the ellipse rail that the cheatsheet teaches. No piece holds an ellipse, so
+`baked_pieces` writes 48 `Line`s, and `@ t` reads the same polyline. The car is up to 0.12 rad (6.8°) from the direction
+of the ellipse, and its origin is up to 4.3 mm away on a rail of 2 m by 4 m. More keys do not help, and no message says so.
+`W-RAIL-SCALE` covers only a scale of the whole instance.
+
+**Proposed fix.** `QuadBez` and `Cubic` are closed under every affine map, so bake them exactly: their control
+points take the matrix. Only the `Arc` needs a new form. Let an `Arc` hold a `u` and a `v` that are not
+orthonormal. That is an ellipse, `piece_point` already evaluates it, and only its length needs the quadrature of `Cubic`.
+The wire keeps its shape and gets a wider meaning, so it needs a ruling.
+
+## AF-307 — the end face of a swept tube leans by half of one segment
+
+**Kind:** wrong geometry, small, silent · both kernels · found with AF-305 (2026-12-30)
+
+**STATUS — OPEN.** `sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, tau / 4)` must end on faces that are normal to the
+arc. In the GLB their normals are `(-0.9995, 0, -0.0327)` and `(0.0327, 0, 0.9995)` in glTF axes, so each face leans by
+0.033 rad (1.9°). `_section_frames` takes the direction of the first and the last straight segment, not the
+tangent of the curve. A guest on the `cap` reads the exact tangent (`chart.py`), so it does not lie flat on the face.
+
+**Proposed fix.** `_rail_tangents` reads the exact tangent at each sample from the pieces. This moves the mesh of
+each sweep along a curve, so its goldens move. It belongs with the interior samplers (TECH_DEBT, "A chart's
+EXTENT is exact; its interior sampler still walks the polyline").
+
+## AF-308 — the live view joins 24 samples of a coupled joint with straight lines
+
+**Kind:** approximate motion, silent · IDE · found with AF-305 (2026-12-30)
+
+**STATUS — OPEN.** A joint whose DOF is an expression (`-> a = 0.8 * sin(q * tau)`) needs a compile for each
+value, so the live view gets a table of 24 samples (`session_tracks`) and draws straight lines between them. For a sine that is
+an error of up to 0.86 % of the amplitude (computed from the step of 15°, not measured). The ruling of AF-305 permits an
+approximation only as a setting of the export.
+
+**Proposed fix.** Evaluate the expression of the DOF alone, without a compile. Where that is not possible, add
+samples until the middle of each interval is within a stated error.

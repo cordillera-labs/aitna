@@ -4183,10 +4183,7 @@ def keyframe_joint(info, vals):
     axis = info["axis"].normalized() if info["axis"].length > 1e-9 else Vector((0, 0, 1))
     pivot = info["pivot"]
     empty.rotation_mode = "QUATERNION"
-    # the joint carries its EXACT curve; the realizer samples it by the canonical
-    # law (spec §3.7.1) ONCE per joint, then rides that polyline per frame.
-    _pcs = info.get("path_pieces")
-    pts = _curve.sample_pieces(_pcs) if _pcs else None
+    rail = _curve.PathRead.rail(info.get("path_pieces"))
     # Seed compatibility from the realized rest rotation as well as chaining
     # the animated keys. Named clips then choose the same sign at their first
     # key, so a cross-fade cannot meet equivalent rest/clip quaternions in
@@ -4201,9 +4198,8 @@ def keyframe_joint(info, vals):
             # there with +Z along the tangent — the same curve `@ t` samples.  The
             # frame law is OWNED by rigmath (pure, shared with every backend);
             # Blender only records the keyframes.
-            s = E.sample_polyline(pts or [], val)
-            if s is not None:
-                pt, tang = s
+            if rail is not None:
+                pt, tang = rail.at(val)
                 empty.location = Vector(pt)
                 q = Quaternion(_rigmath.travel_turn(info.get("rail_turn"), tang))
                 if previous_quaternion is not None:

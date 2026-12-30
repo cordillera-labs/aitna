@@ -40,6 +40,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::compile::Params;
+use crate::curve::PathRead;
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
 use crate::dof_reach::{part_reach, PartReach};
 use crate::easing::{self, Ease};
@@ -2843,9 +2844,9 @@ fn channel_at(c: &Channel, cycles: f64, m: Moment) -> (f64, u64) {
 /// The node pose of the joint of each DOF that `c` drives, at one value of `c`.
 struct Poses<'a> {
     by: HashMap<&'a str, &'a Joint>,
-    /// The sampled rail of each `travel` joint. [`rigmath::joint_local_trs`] samples it
-    /// at each call, and the search for the jumps makes thousands of calls.
-    rails: HashMap<&'a str, Vec<[f64; 3]>>,
+    /// The rail of each `travel` joint. [`rigmath::joint_local_trs`] measures it at each
+    /// call, and the search for the jumps makes thousands of calls.
+    rails: HashMap<&'a str, PathRead>,
 }
 
 impl<'a> Poses<'a> {
@@ -2853,7 +2854,7 @@ impl<'a> Poses<'a> {
         let rails = joints
             .iter()
             .filter(|j| j.kind == JointKind::Travel)
-            .filter_map(|j| Some((j.id.as_str(), crate::curve::sample_pieces(j.path_pieces.as_deref()?))))
+            .filter_map(|j| Some((j.id.as_str(), PathRead::rail(j.path_pieces.as_deref())?)))
             .collect();
         Poses { by: joints.iter().map(|j| (j.id.as_str(), j)).collect(), rails }
     }
@@ -2862,9 +2863,7 @@ impl<'a> Poses<'a> {
     fn trs(&self, joint: &str, dof: f64) -> Option<([f64; 3], rigmath::Quat)> {
         let j = self.by.get(joint).copied()?;
         let parent = j.parent.as_deref().and_then(|p| self.by.get(p).copied());
-        let Some((at, tangent)) =
-            self.rails.get(joint).and_then(|r| crate::pathmath::sample_polyline(r, dof))
-        else {
+        let Some((at, tangent)) = self.rails.get(joint).map(|r| r.at(dof)) else {
             return Some(node_local_trs(j, dof, parent));
         };
         // the parent moves every point of the rail by one amount, so no comparison of

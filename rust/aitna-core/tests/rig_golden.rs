@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use aitna_core::curve::PathRead;
+use aitna_core::geo::Piece;
 use aitna_core::mat4::{Mat4, Vec3};
 use aitna_core::rigmath::{
     joint_worlds, part_worlds, quat_to_mat4, track_z_y, Joint, JointKind, Quat,
@@ -148,6 +150,23 @@ fn sample_polyline_matches_golden() {
         }
     }
     assert!(worst < TOL, "sample_polyline worst error {worst:e} >= {TOL:e}");
+}
+
+/// AF-305: a point of a rail is on the exact curve.
+#[test]
+fn rail_matches_golden() {
+    let g = golden();
+    let entries = g["rail"].as_array().unwrap();
+    assert!(!entries.is_empty());
+    for e in entries {
+        let pieces: Vec<Piece> = serde_json::from_value(e["pieces"].clone()).expect("pieces");
+        let (point, tangent) = PathRead::rail(Some(&pieces)).expect("a rail").at(f(&e["t"]));
+        let (gp, gt) = (vec3(&e["point"]), vec3(&e["tangent"]));
+        for k in 0..3 {
+            let err = (point[k] - gp[k]).abs().max((tangent[k] - gt[k]).abs());
+            assert!(err < TOL, "{e}: {point:?} {tangent:?}");
+        }
+    }
 }
 
 #[test]

@@ -5292,9 +5292,8 @@ def _file_scope(program, base_dir):
 
 def sample_polyline(pts, t):
     """(point, unit tangent) at arc-length fraction t along a polyline — delegates
-    to the pure shared module (pathmath.sample_polyline), the ONE parameterization
-    shared by `@ t` spine sampling, the realizer's travel keyframes, and rigmath's
-    pure pose core."""
+    to the pure shared module (pathmath.sample_polyline), the fallback of
+    `@ t` for a value with no exact curve (`_path_at`)."""
     return _pathmath.sample_polyline(pts, t)
 
 

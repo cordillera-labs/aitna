@@ -856,7 +856,7 @@ the upper end.
     ON a line, and `S(τ) = √a·|τ − τ*|` with `τ* = −b/a`. Writing
     `s₀ = √a·|0 − τ*|` and `s₁ = √a·|T − τ*|`: `F(T) = (s₀² + s₁²)/√a` when
     `0 < τ* < T` (a cusp inside the interval, where the two halves add), and
-    `F(T) = s₀ + s₁` otherwise.
+    `F(T) = (s₀ + s₁)·T` otherwise, which is `|s₁² − s₀²|/√a`.
 
 - `Cubic`: no closed form. COMPOSITE GAUSS-LEGENDRE, 5 nodes per panel over
   `K = 24` equal panels of `[0, T]`, no early exit and no adaptive refinement.
@@ -954,13 +954,17 @@ remaining local length inside it, and returns
 a path tangent is a displacement direction. A zero tangent reports `(0, 0, 1)`,
 matching `sample_polyline`.
 
+A wire reader that poses a `travel` joint takes this read too, on `path_pieces` with the
+identity for `mat` (§5). Implementations: `curve.PathRead`, `curve::PathRead`, and
+`pose.mjs::railAt`.
+
 **Canonical sampling.** A piece list denotes a curve, not a polyline. A backend
-that needs ONE agreed polyline — a wire reader posing a `travel` joint, a runtime
-port, a diff tool — takes the CANONICAL sampling defined here. It is a published
+that needs ONE agreed polyline — a diff tool, a mesh, a manifest for a reader with no
+curves — takes the CANONICAL sampling defined here. It is a published
 consistency target, not a resolution: a realizer tessellates at whatever
 resolution it chooses, and the canonical polyline stays what every reader agrees
-the curve reduces to. Implementations: `curve.sample_pieces` /
-`curve::sample_pieces`, ported to JS as `pose.mjs::samplePieces`.
+the curve reduces to. It is never the source of a pose (DECISIONS, "Motion follows the
+exact curve"). Implementations: `curve.sample_pieces` / `curve::sample_pieces`.
 
 The count is a pure function of the piece, so a reader with no source reproduces
 it:
@@ -1859,8 +1863,7 @@ Path) — NOT a Frame/axis (E-DOF; for a straight axis use `slide`). Its DOF is 
 [0,1] kind reused (no new vocabulary). Reparameterization-robust: resize the path
 and the domain stays `0..1` (the path-DOF analogue of the derived `@`-anchors —
 this is why it's a fraction, not a distance). At fraction t the part is posed onto
-`sample_polyline(path, t)` → point + tangent (the SAME parameterization `@ t`
-samples — one module-level function), local **+Z aligned to the tangent**
+the point and the tangent of the EXACT curve, `path @ t` (§3.7.1), local **+Z aligned to the tangent**
 (cyl/spine forward convention). An **open** path clamps t at the ends; a **closed**
 path (first ≈ last point) **wraps** (t mod 1) and is reported `cyclic` — the travel
 analogue of `spin`, so an instanced chain on a closed loop circulates off one

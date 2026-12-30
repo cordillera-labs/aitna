@@ -106,111 +106,142 @@ function mat3ToQuat([a, b, c, d, e, f, g, h, i]) {
 }
 
 // ------------------------------------------------------------ path ---------
-/** (point, unit tangent) at arc-length fraction t — pathmath.sample_polyline. */
-export function samplePolyline(pts, t) {
-  if (!pts || pts.length === 0) return null;
-  if (pts.length === 1) return { point: [...pts[0]], tangent: [0, 0, 1] };
-  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  const unit = (v) => {
-    const n = Math.hypot(v[0], v[1], v[2]) || 1;
-    return [v[0] / n, v[1] / n, v[2] / n];
-  };
-  const closed = dist(pts[0], pts[pts.length - 1]) < 1e-9;
-  t = closed ? ((t % 1) + 1) % 1 : Math.max(0, Math.min(1, t));
-  const seglen = [];
-  let total = 0;
-  for (let i = 0; i + 1 < pts.length; i++) {
-    seglen.push(dist(pts[i], pts[i + 1]));
-    total += seglen[i];
-  }
-  const target = t * total;
-  let acc = 0;
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const d = seglen[i];
-    if (acc + d >= target) {
-      const f = d > 1e-12 ? (target - acc) / d : 0;
-      const a = pts[i], b = pts[i + 1];
-      const p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f,
-                 a[2] + (b[2] - a[2]) * f];
-      const tang = d > 1e-12
-        ? unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]) : [0, 0, 1];
-      return { point: p, tangent: tang };
-    }
-    acc += d;
-  }
-  const a = pts[pts.length - 2], b = pts[pts.length - 1];
-  return { point: [...b], tangent: unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]) };
-}
+// The wire carries a travel rail as its EXACT pieces, and a pose is a point ON that curve
+// (AF-305). This block is the JS port of `curve.PathRead` (spec
+// `aitna_operational_semantics.md` §3.7.1, "`@ t` over a whole piece list").
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = (v) => Math.hypot(v[0], v[1], v[2]);
 
-// ------------------------------------------------ canonical sampling -------
-// The wire carries a travel rail as its EXACT pieces, never a polyline
-// (DECISIONS.md, "The wire carries pieces only; the canonical sampler is spec
-// text"). This block is the JS port of `curve.sample_pieces` — the CANONICAL
-// sampling law of spec `aitna_operational_semantics.md` §3.7.1. It is normative
-// down to the arithmetic order, so the browser walks the same points the Python
-// and Rust front ends do.
-const TAU = 2 * Math.PI;
-const FULL_TURN_SEG = 48;   // `circle`, `disc` rim
-const ARC_SEG = 24;         // `arc`, `sector` rim
-const QUADBEZ_SEG = 8;      // `elbow`'s fillet
-const CUBIC_SEG = 10;       // one `catmull` span
+const CUBIC_PANELS = 24;
+const NEWTON_STEPS = 8;
+/** The 5-node Gauss-Legendre rule on [-1, 1], as [node, weight]. */
+const GL5 = (() => {
+  const root = 2 * Math.sqrt(10 / 7);
+  const inner = Math.sqrt(5 - root) / 3, outer = Math.sqrt(5 + root) / 3;
+  const wIn = (322 + 13 * Math.sqrt(70)) / 900, wOut = (322 - 13 * Math.sqrt(70)) / 900;
+  return [[-outer, wOut], [-inner, wIn], [0, 128 / 225], [inner, wIn], [outer, wOut]];
+})();
 
-/** The canonical sample count of ONE piece — a pure function of the piece. */
-export function canonicalSteps(pc) {
+/** p(t) on one piece, t in [0, 1]. A piece ends ON its stored end point. */
+export function piecePoint(pc, t) {
   switch (pc.$) {
-    case "Line": return 1;
-    case "Arc": return Math.abs(pc.a1 - pc.a0) === TAU ? FULL_TURN_SEG : ARC_SEG;
-    case "QuadBez": return QUADBEZ_SEG;
-    case "Cubic": return CUBIC_SEG;
+    case "Line":
+      return t === 1 ? [...pc.b] : add(pc.a, mul(sub(pc.b, pc.a), t));
+    case "Arc": {
+      const th = pc.a0 + (pc.a1 - pc.a0) * t;
+      return add(pc.center, add(mul(pc.u, pc.radius * Math.cos(th)), mul(pc.v, pc.radius * Math.sin(th))));
+    }
+    case "QuadBez":
+      return add(add(mul(pc.p0, (1 - t) * (1 - t)), mul(pc.p1, 2 * (1 - t) * t)), mul(pc.p2, t * t));
+    case "Cubic":
+      return t === 1 ? [...pc.end]
+        : add(add(pc.c0, mul(pc.c1, t)), add(mul(pc.c2, t * t), mul(pc.c3, t * t * t)));
     default: throw new Error(`unknown piece kind ${pc.$}`);
   }
 }
 
-/** The n+1 samples of ONE piece, at t = i/n for i in 0..n. `Arc` forms its angle
- *  as `a0 + (a1 - a0) * i / n` — the multiply BEFORE the divide. Line, QuadBez
- *  and Cubic PIN their endpoints. */
-function samplePiece(pc, n) {
-  const out = [];
-  for (let i = 0; i <= n; i++) {
-    if (pc.$ === "Line") {
-      if (i === 0) { out.push([...pc.a]); continue; }
-      if (i === n) { out.push([...pc.b]); continue; }
-      const t = i / n;
-      out.push([0, 1, 2].map((k) => pc.a[k] + (pc.b[k] - pc.a[k]) * t));
-    } else if (pc.$ === "Arc") {
-      const th = pc.a0 + ((pc.a1 - pc.a0) * i) / n;
-      const co = Math.cos(th), si = Math.sin(th);
-      out.push([0, 1, 2].map(
-        (k) => pc.center[k] + pc.radius * co * pc.u[k] + pc.radius * si * pc.v[k]));
-    } else if (pc.$ === "QuadBez") {
-      if (i === 0) { out.push([...pc.p0]); continue; }
-      if (i === n) { out.push([...pc.p2]); continue; }
-      const t = i / n;
-      out.push([0, 1, 2].map(
-        (k) => (1 - t) * (1 - t) * pc.p0[k] + 2 * (1 - t) * t * pc.p1[k]
-               + t * t * pc.p2[k]));
-    } else if (pc.$ === "Cubic") {
-      if (i === 0) { out.push([...pc.c0]); continue; }
-      if (i === n) { out.push([...pc.end]); continue; }
-      const t = i / n, t2 = t * t, t3 = t * t * t;
-      out.push([0, 1, 2].map(
-        (k) => pc.c0[k] + pc.c1[k] * t + pc.c2[k] * t2 + pc.c3[k] * t3));
-    } else {
-      throw new Error(`unknown piece kind ${pc.$}`);
+/** dp/dt on one piece. */
+function pieceDeriv(pc, t) {
+  switch (pc.$) {
+    case "Line": return sub(pc.b, pc.a);
+    case "Arc": {
+      const dth = pc.a1 - pc.a0, th = pc.a0 + dth * t, k = pc.radius * dth;
+      return add(mul(pc.u, -k * Math.sin(th)), mul(pc.v, k * Math.cos(th)));
     }
+    case "QuadBez": {
+      const b = add(sub(pc.p2, mul(pc.p1, 2)), pc.p0);
+      return mul(add(sub(pc.p1, pc.p0), mul(b, t)), 2);
+    }
+    case "Cubic":
+      return add(add(pc.c1, mul(pc.c2, 2 * t)), mul(pc.c3, 3 * t * t));
+    default: throw new Error(`unknown piece kind ${pc.$}`);
   }
-  return out;
 }
 
-/** The polyline a piece list denotes at the CANONICAL counts. Each piece samples
- *  inclusively at t = i/n; every piece after the first drops its first sample. */
-export function samplePieces(pieces) {
-  const out = [];
-  (pieces || []).forEach((pc, j) => {
-    const s = samplePiece(pc, canonicalSteps(pc));
-    out.push(...(j === 0 ? s : s.slice(1)));
-  });
-  return out;
+/** The arc length of a piece from its start to the parameter `t`. */
+function partialLength(pc, t) {
+  switch (pc.$) {
+    case "Line": return norm(sub(pc.b, pc.a)) * t;
+    case "Arc": return pc.radius * Math.abs(pc.a1 - pc.a0) * t;
+    case "QuadBez": return quadLength(pc, t);
+    case "Cubic": {
+      const half = t / (2 * CUBIC_PANELS);
+      let sum = 0;
+      for (let j = 0; j < CUBIC_PANELS; j++) {
+        const mid = t * (2 * j + 1) / (2 * CUBIC_PANELS);
+        for (const [x, w] of GL5) sum += half * w * norm(pieceDeriv(pc, mid + half * x));
+      }
+      return sum;
+    }
+    default: throw new Error(`unknown piece kind ${pc.$}`);
+  }
+}
+
+/** The closed form of `curve._quadbez_partial`, with its two exact degenerate cases. */
+function quadLength(pc, t) {
+  const A = sub(pc.p1, pc.p0), B = add(sub(pc.p2, mul(pc.p1, 2)), pc.p0);
+  if (B.every((x) => x === 0)) return 2 * norm(A) * t;
+  const a = dot(B, B), b = dot(A, B), X = cross(A, B), ra = Math.sqrt(a);
+  if (X.every((x) => x === 0)) {
+    const ts = -b / a, s0 = ra * Math.abs(ts), s1 = ra * Math.abs(t - ts);
+    return ts > 0 && ts < t ? (s0 * s0 + s1 * s1) / ra : (s0 + s1) * t;
+  }
+  const d = norm(X), k = (d * d) / (a * ra);
+  const F = (x) => (a * x + b) * norm(add(A, mul(B, x))) / a + k * Math.asinh((a * x + b) / d);
+  return F(t) - F(0);
+}
+
+/** The parameter of a piece at arc length `s` of `length` (`curve.piece_invert`). */
+function invert(pc, s, length) {
+  if (length <= 0) return 0;
+  let t = s / length;
+  if (pc.$ === "Line" || pc.$ === "Arc") return t;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < NEWTON_STEPS; i++) {
+    const f = partialLength(pc, t) - s;
+    if (f > 0) hi = t; else lo = t;
+    const next = t - f / norm(pieceDeriv(pc, t));
+    t = next >= lo && next <= hi ? next : (lo + hi) / 2;
+  }
+  return t;
+}
+
+const reads = new WeakMap();
+/** The lengths of one rail, measured once. */
+function rail(pieces) {
+  let r = reads.get(pieces);
+  if (!r) {
+    const lens = pieces.map((pc) => partialLength(pc, 1));
+    r = {
+      lens, total: lens.reduce((a, b) => a + b, 0),
+      closed: norm(sub(piecePoint(pieces[0], 0), piecePoint(pieces.at(-1), 1))) < 1e-9,
+    };
+    reads.set(pieces, r);
+  }
+  return r;
+}
+
+/** The point and the unit tangent of a rail at the arc-length fraction `t`. A closed rail
+ *  wraps `t`, and an open one clamps it. */
+export function railAt(pieces, t) {
+  if (!pieces || pieces.length === 0) return null;
+  const { lens, total, closed } = rail(pieces);
+  t = closed ? ((t % 1) + 1) % 1 : Math.max(0, Math.min(1, t));
+  const target = t * total;
+  let acc = 0, at = [pieces.at(-1), 1];
+  for (let i = 0; i < pieces.length; i++) {
+    if (acc + lens[i] >= target) {
+      at = [pieces[i], invert(pieces[i], target - acc, lens[i])];
+      break;
+    }
+    acc += lens[i];
+  }
+  const d = pieceDeriv(...at), n = norm(d);
+  return { point: piecePoint(...at), tangent: n > 0 ? mul(d, 1 / n) : [0, 0, 1] };
 }
 
 // ------------------------------------------------- joint locals + worlds ----
@@ -221,8 +252,7 @@ function normAxis(axis) {
 
 /** Joint node LOCAL matrix at DOF value (rigmath.joint_local). Joint records
  *  are canonical-IR JointNodes ({id, kind, pivot, axis, rest, parent,
- *  path_pieces}). A `travel` joint carries its EXACT curve; this samples it by
- *  the canonical law first.
+ *  path_pieces}). A `travel` joint carries its EXACT curve, and its pose is a point on it.
  *
  *  An IR 6.0 joint can also carry `x`, the EXACT pivot / axis / rest (ruling
  *  Q16, `W-ZFIGHT` Part 2). Its `pivot` / `axis` / `rest` are then the
@@ -237,7 +267,7 @@ export function jointLocal(j, dof) {
                       pivot[2] + axis[2] * dof]);
   }
   if (j.kind === "travel") {
-    const s = samplePolyline(samplePieces(j.path_pieces), dof);
+    const s = railAt(j.path_pieces, dof);
     if (!s) return [...IDENT];
     return matmul(translate(s.point), quatToMat4(travelTurn(j.rail_turn, s.tangent)));
   }

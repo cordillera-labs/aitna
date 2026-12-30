@@ -8,7 +8,8 @@
 //! Frame laws:
 //! - hinge  — local = T(pivot) · R(axis, dof)
 //! - slide  — local = T(pivot + axis·dof)
-//! - travel — local = T(P(t)) · R(track_z_y(T'(t))), (P, T') = sample_polyline
+//! - travel — local = T(P(t)) · R(track_z_y(T'(t))), (P, T') = the exact
+//!   point and tangent of the rail (`curve::PathRead`), as `@ t` reads them
 //!
 //! Composition (Blender parenting parity):
 //! - world(j) = world(parent) · T(-pivot_parent) · local(j); a TRAVEL parent
@@ -22,8 +23,8 @@
 
 use std::collections::HashMap;
 
+use crate::curve::PathRead;
 use crate::mat4::{Mat4, Vec3};
-use crate::pathmath::sample_polyline;
 
 /// A quaternion `(w, x, y, z)`.
 pub type Quat = [f64; 4];
@@ -68,8 +69,7 @@ pub struct Joint {
     pub pivot: Vec3,
     pub axis: Vec3,
     /// The travel rail's EXACT curve in world space (wire 3.0); None for
-    /// hinge/slide/spin. The pose samples it by the CANONICAL law of spec
-    /// §3.7.1 (`curve::sample_pieces`), so every port walks the same points.
+    /// hinge/slide/spin. The pose is a point ON it (`curve::PathRead`, opsem §5).
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
     /// The rotation that the pose of an instance gave to the rail
     /// ([`crate::ir::JointNode::rail_turn`]).
@@ -329,12 +329,7 @@ pub fn joint_local(j: &Joint, dof: f64) -> Mat4 {
             pivot[2] + axis[2] * dof,
         ]),
         JointKind::Travel => {
-            let path = j
-                .path_pieces
-                .as_deref()
-                .map(crate::curve::sample_pieces)
-                .unwrap_or_default();
-            match sample_polyline(&path, dof) {
+            match PathRead::rail(j.path_pieces.as_deref()).map(|r| r.at(dof)) {
                 None => Mat4::IDENT,
                 Some((pt, tang)) => Mat4::translate(pt).matmul(&travel_frame(j.rail_turn, tang)),
             }
@@ -368,12 +363,7 @@ pub fn joint_local_trs(j: &Joint, dof: f64) -> (Vec3, Quat) {
             [1.0, 0.0, 0.0, 0.0],
         ),
         JointKind::Travel => {
-            let path = j
-                .path_pieces
-                .as_deref()
-                .map(crate::curve::sample_pieces)
-                .unwrap_or_default();
-            match sample_polyline(&path, dof) {
+            match PathRead::rail(j.path_pieces.as_deref()).map(|r| r.at(dof)) {
                 None => ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]),
                 Some((pt, tang)) => (pt, travel_turn(j.rail_turn, tang)),
             }

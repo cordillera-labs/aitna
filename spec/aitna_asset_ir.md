@@ -273,8 +273,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   The key `rail_uneven: true` says that a pose scaled a rail that bends by different
   factors. The carriage is then right at the rest pose only. The key is absent otherwise.
 
-  A reader that needs ONE agreed polyline — to pose the joint, to draw the rail,
-  to diff two assets — takes the CANONICAL SAMPLING of
+  A reader that POSES the joint reads the exact point and tangent of these pieces
+  (opsem §5), never a polyline. A reader that needs ONE agreed polyline — to draw
+  the rail, to diff two assets — takes the CANONICAL SAMPLING of
   `aitna_operational_semantics.md` §3.7.1. That law is normative and lives in the
   spec, not on the wire: a count beside the pieces would be a resolution number
   in the format's most permanent layer, and a realizer style change would move
