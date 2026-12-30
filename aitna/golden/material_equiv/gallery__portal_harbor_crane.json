@@ -834,7 +834,7 @@
     "boom_head": {
       "slots": [
         {
-          "area": 0.061231479,
+          "area": 0.0612315148,
           "area_fraction": 1.0,
           "name": "aitna_finish.047",
           "pbr": {
@@ -854,7 +854,7 @@
           }
         }
       ],
-      "total_area": 0.061231479
+      "total_area": 0.0612315148
     },
     "cab__lamp_pad": {
       "slots": [
@@ -934,7 +934,7 @@
     "cab__trim": {
       "slots": [
         {
-          "area": 0.0301971386,
+          "area": 0.0301971336,
           "area_fraction": 1.0,
           "name": "aitna_finish.007",
           "pbr": {
@@ -954,7 +954,7 @@
           }
         }
       ],
-      "total_area": 0.0301971386
+      "total_area": 0.0301971336
     },
     "cab_arms": {
       "slots": [
@@ -1262,7 +1262,7 @@
     "dock__hopper_frame": {
       "slots": [
         {
-          "area": 0.26233588,
+          "area": 0.262335917,
           "area_fraction": 1.0,
           "name": "aitna_finish.039",
           "pbr": {
@@ -1282,7 +1282,7 @@
           }
         }
       ],
-      "total_area": 0.26233588
+      "total_area": 0.262335917
     },
     "dock__hull": {
       "slots": [
@@ -1312,7 +1312,7 @@
     "dock__hull_trim": {
       "slots": [
         {
-          "area": 0.318089423,
+          "area": 0.318089672,
           "area_fraction": 1.0,
           "name": "aitna_finish.044",
           "pbr": {
@@ -1332,7 +1332,7 @@
           }
         }
       ],
-      "total_area": 0.318089423
+      "total_area": 0.318089672
     },
     "dock__markings": {
       "slots": [
@@ -1616,7 +1616,7 @@
     "house__roof_kit": {
       "slots": [
         {
-          "area": 0.0331983089,
+          "area": 0.033198282,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -1636,7 +1636,7 @@
           }
         }
       ],
-      "total_area": 0.0331983089
+      "total_area": 0.033198282
     },
     "house__roof_units": {
       "slots": [
@@ -1870,7 +1870,7 @@
     "lattice": {
       "slots": [
         {
-          "area": 0.495414969,
+          "area": 0.495415157,
           "area_fraction": 1.0,
           "name": "aitna_finish.049",
           "pbr": {
@@ -1890,7 +1890,7 @@
           }
         }
       ],
-      "total_area": 0.495414969
+      "total_area": 0.495415157
     },
     "leg_trim": {
       "slots": [
@@ -2081,7 +2081,7 @@
     "mast_kit": {
       "slots": [
         {
-          "area": 0.038213401,
+          "area": 0.0382133982,
           "area_fraction": 1.0,
           "name": "aitna_finish.047",
           "pbr": {
@@ -2101,12 +2101,12 @@
           }
         }
       ],
-      "total_area": 0.038213401
+      "total_area": 0.0382133982
     },
     "nose_red": {
       "slots": [
         {
-          "area": 0.0465802673,
+          "area": 0.046580211,
           "area_fraction": 1.0,
           "name": "aitna_finish.051",
           "pbr": {
@@ -2126,12 +2126,12 @@
           }
         }
       ],
-      "total_area": 0.0465802673
+      "total_area": 0.046580211
     },
     "nose_white": {
       "slots": [
         {
-          "area": 0.0478584889,
+          "area": 0.0478585278,
           "area_fraction": 1.0,
           "name": "aitna_finish.052",
           "pbr": {
@@ -2151,7 +2151,7 @@
           }
         }
       ],
-      "total_area": 0.0478584889
+      "total_area": 0.0478585278
     },
     "platform": {
       "slots": [
@@ -2217,7 +2217,7 @@
     "portal_kit": {
       "slots": [
         {
-          "area": 0.0786935577,
+          "area": 0.0786935931,
           "area_fraction": 1.0,
           "name": "aitna_finish.055",
           "pbr": {
@@ -2237,7 +2237,7 @@
           }
         }
       ],
-      "total_area": 0.0786935577
+      "total_area": 0.0786935931
     },
     "ram_foot_a__bracket": {
       "slots": [
@@ -2496,7 +2496,7 @@
     "reel_frame": {
       "slots": [
         {
-          "area": 0.101469367,
+          "area": 0.10146937,
           "area_fraction": 1.0,
           "name": "aitna_finish.050",
           "pbr": {
@@ -2516,7 +2516,7 @@
           }
         }
       ],
-      "total_area": 0.101469367
+      "total_area": 0.10146937
     },
     "ring_gear": {
       "slots": [
@@ -2596,7 +2596,7 @@
     "sill_steps": {
       "slots": [
         {
-          "area": 0.00407981621,
+          "area": 0.00407981671,
           "area_fraction": 1.0,
           "name": "aitna_finish.055",
           "pbr": {
@@ -2616,7 +2616,7 @@
           }
         }
       ],
-      "total_area": 0.00407981621
+      "total_area": 0.00407981671
     },
     "stays_inner": {
       "slots": [
@@ -2732,7 +2732,7 @@
     "tower_kit": {
       "slots": [
         {
-          "area": 0.146353675,
+          "area": 0.146353658,
           "area_fraction": 1.0,
           "name": "aitna_finish.055",
           "pbr": {
@@ -2752,12 +2752,12 @@
           }
         }
       ],
-      "total_area": 0.146353675
+      "total_area": 0.146353658
     },
     "tower_trim": {
       "slots": [
         {
-          "area": 0.2656471,
+          "area": 0.265647101,
           "area_fraction": 1.0,
           "name": "aitna_finish.047",
           "pbr": {
@@ -2777,7 +2777,7 @@
           }
         }
       ],
-      "total_area": 0.2656471
+      "total_area": 0.265647101
     },
     "winch_drum": {
       "slots": [

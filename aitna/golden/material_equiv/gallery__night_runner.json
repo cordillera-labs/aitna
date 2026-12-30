@@ -367,7 +367,7 @@
     "neon": {
       "slots": [
         {
-          "area": 0.537793778,
+          "area": 0.537793767,
           "area_fraction": 1.0,
           "name": "aitna_finish.036",
           "pbr": {
@@ -391,7 +391,7 @@
           }
         }
       ],
-      "total_area": 0.537793778
+      "total_area": 0.537793767
     },
     "pods": {
       "slots": [
@@ -525,7 +525,7 @@
     "seams": {
       "slots": [
         {
-          "area": 0.724068448,
+          "area": 0.724068711,
           "area_fraction": 1.0,
           "name": "aitna_finish.030",
           "pbr": {
@@ -545,7 +545,7 @@
           }
         }
       ],
-      "total_area": 0.724068448
+      "total_area": 0.724068711
     },
     "skirts": {
       "slots": [

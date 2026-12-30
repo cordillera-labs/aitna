@@ -1042,7 +1042,7 @@
         [
           "body_sides",
           "seams",
-          0.00756302
+          0.00755049
         ],
         [
           "body_sides",
@@ -1157,7 +1157,7 @@
         [
           "body_shell",
           "seams",
-          0.00545998
+          0.00543627
         ],
         [
           "wheel_front_left__rim_barrel",
@@ -1175,6 +1175,11 @@
           0.00540985
         ],
         [
+          "seams",
+          "neon",
+          0.00531169
+        ],
+        [
           "carbon_trim",
           "exhausts",
           0.00519615
@@ -1190,6 +1195,11 @@
           0.0051085
         ],
         [
+          "wells",
+          "seams",
+          0.0050404
+        ],
+        [
           "rear_wing__foils",
           "rear_wing__endplates",
           0.005
@@ -1200,29 +1210,19 @@
           0.005
         ],
         [
-          "wells",
-          "seams",
-          0.00493666
-        ],
-        [
           "skirts",
           "seams",
-          0.00492131
-        ],
-        [
-          "seams",
-          "neon",
-          0.00471551
-        ],
-        [
-          "body_sides",
-          "neon",
-          0.00426968
+          0.00493383
         ],
         [
           "gloss_band",
           "tail_lamps",
           0.0041913
+        ],
+        [
+          "body_sides",
+          "neon",
+          0.00416287
         ],
         [
           "body_sides",
@@ -1232,7 +1232,7 @@
         [
           "gloss_band",
           "seams",
-          0.00406003
+          0.00400608
         ],
         [
           "glazing",
