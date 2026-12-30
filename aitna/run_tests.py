@@ -4530,9 +4530,9 @@ drawer = shape {
   animate open once
 }
 """)
-# An animated param that reaches a `texture(...)` leaf: no realizer animates a
-# texture, so before this lint the channel checked clean and every export froze
-# the leaf at the param's default (the texture-sort plan, step 0 and §7).
+# An animated param that reaches a `texture(...)` leaf: a GLB material cannot change
+# a texture, so before this lint the channel checked clean and every export kept
+# the leaf at one value of the param (the texture-sort plan, step 0 and §7).
 LINT["animated param inside a texture leaf (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
 plate = shape {
   param grain: scale in 2..12 = 4
@@ -7402,6 +7402,11 @@ h = shape {
         ("old key colors names colours",
          "h = shape {\n  part p = cube(1)\n  finish p with: texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)])\n}\n",
          "`colors` is spelled `colours`"),
+        # The ruling "what a field reads shows only in a message" (DECISIONS, 2026-12-29).
+        ("a texture that reads the time says so in plain words",
+         "h = shape {\n  param g: scale in 2..12 = 4\n  animate g period: 2\n  part p = cube(1)\n"
+         "  finish p with: material(roughness: texture(pattern: noise, scale: g))\n}\n",
+         "this texture changes with the time, and a GLB material cannot"),
     ]
     for label, src, needle in _hint_cases:
         r = check_text(src, label)

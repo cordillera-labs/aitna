@@ -1621,8 +1621,8 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # call's args live inside its own parens, so an arithmetic channel expression is unambiguous
 # there — `emission_strength:k * 2` and `emission_strength:(k * 2)` both name the same
 # value; parenthesize when it helps a human reader, not because the parser needs it.
-# A TEXTURE leaf does not animate: an `animate`d param inside `texture(...)` freezes at
-# its default in every export, and the checker says so (W-ANIM-MATERIAL).
+# A TEXTURE leaf does not animate: a texture that changes with the time is not possible in a GLB
+# material. An export keeps the value that the param has at the build (W-ANIM-MATERIAL).
 # Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
 # Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
 # gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded) ·

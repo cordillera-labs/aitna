@@ -25,7 +25,7 @@ from .parser_postfreeze import ParseError
 from .parser_postfreeze import parse
 from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY,
-                    RANGE, SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
+                    RANGE, SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, FIELD, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FACES, EDGES, UNBOUNDED, PLANAR, CLOSED, ONESIDED, TWOSIDED,
                     FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, is_shape)
@@ -263,7 +263,7 @@ ANN_SORT = {
     "Frame": FRAME, "FrameSet": FRAMESET, "Group": GROUP, "Shape": "Shape",
     "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Float": SCALAR, "Int": SCALAR,
     "Bool": BOOL, "Anchor": "Anchor", "Ease": EASE,
-    "Material": MATERIAL, "Texture": TEXTURE, "String": STRING,
+    "Material": MATERIAL, "Texture": FIELD, "String": STRING,
     "Distance": DISTANCE, "Angle": ANGLE, "Scale": SCALE, "Ratio": RATIO,
     "Length": LENGTH, "Count": COUNT, "Index": INDEX,
 }
@@ -868,8 +868,8 @@ class Checker:
             return T(SURFACE, PLANAR, ONESIDED, EDGES, CLOSED)
         if srt == PATH:
             return T(PATH, CLOSED, PLANAR, FRAMED)
-        if srt == TEXTURE:
-            return T(TEXTURE, TEX_OPEN)
+        if srt == FIELD:
+            return T(FIELD, TEX_OPEN)
         if srt in (POINT, FRAME, FRAMESET, GROUP):
             return T(srt)
         if srt in (SCALAR, VEC, BOOL) or srt in NUMERIC:
@@ -919,7 +919,7 @@ class Checker:
         elif want in NUMERIC and ty.sort not in NUMERIC and ty.sort not in ("Any", EMPTY):
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
-        elif want in (TEXTURE, MATERIAL) and not self._appearance_ann_ok(want, ty):
+        elif want in (FIELD, MATERIAL) and not self._appearance_ann_ok(want, ty):
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} but RHS is {ty.sort}", st)
 
@@ -933,7 +933,7 @@ class Checker:
         only a Material."""
         if ty.sort in ("Any", EMPTY, want):
             return True
-        return want == TEXTURE and (ty.sort in NUMERIC or ty.sort == VEC)
+        return want == FIELD and (ty.sort in NUMERIC or ty.sort == VEC)
 
     def _mint_let_sort(self, st: A.LetStmt, ty: Type) -> Type:
         """A `let x: <numeric-kind> = …` annotation MINTS the declared numeric sort
@@ -3528,12 +3528,11 @@ class Checker:
 
         def fire(what):
             self.err("W-ANIM-MATERIAL",
-                     f"animate '{st.name}' reaches {what} — "
-                     f"no realizer animates a texture, so every export "
-                     f"freezes it at the param's default. Drive an "
-                     f"animatable channel (emission, emission_strength, "
-                     f"flow) or a transform instead, or leave the texture "
-                     f"static.", st)
+                     f"animate '{st.name}' reaches {what}: this texture changes with "
+                     f"the time, and a GLB material cannot. An export keeps it at the "
+                     f"value that '{st.name}' has at the build. Animate a channel that can change "
+                     f"(emission, emission_strength, flow) or a transform, or leave "
+                     f"the texture static.", st)
 
         for root in roots:
             for call in self._walk_calls(root):
@@ -5346,7 +5345,7 @@ class Checker:
         if e.id == "texture":
             self.err("E-ARG", "texture needs a source, e.g. "
                      "`texture image:\"path.png\"` or `texture pattern:checker`", e)
-            return T(TEXTURE)
+            return T(FIELD)
         self.err("E-NAME", f"unresolved name '{e.id}'{self._name_hint(e.id, False)}", e)
         return ANY
 
@@ -5848,7 +5847,7 @@ class Checker:
         Texture gives its payload facet (None = unresolved); a number lifts to a
         constant Scalar; a tuple lifts to an unresolved constant (plan §2.5).
         `Any` is permissive and unresolved. Any other sort is not ok."""
-        if t.sort == TEXTURE:
+        if t.sort == FIELD:
             return True, (TEX_SCALAR if TEX_SCALAR in t.facets
                           else TEX_COLOUR if TEX_COLOUR in t.facets else None)
         if t.sort in NUMERIC:
@@ -5882,7 +5881,7 @@ class Checker:
         agree. `/` and unary `-` are not texture operations. Material: no
         operator is defined. A refusal returns the appearance operand's own
         sort, so a channel that reads the result does not cascade."""
-        lx, rx = lt.sort in (TEXTURE, MATERIAL), rt.sort in (TEXTURE, MATERIAL)
+        lx, rx = lt.sort in (FIELD, MATERIAL), rt.sort in (FIELD, MATERIAL)
         if not (lx or rx):
             return None
         sort = lt.sort if lx else rt.sort
@@ -5896,17 +5895,17 @@ class Checker:
             self.err("E-SORT", "unary `-` isn't defined on a Texture — write "
                      "`-1 * t` for the negated field, or `remap(t, 1, 0)` to "
                      "invert a [0,1] mask", node)
-            return T(TEXTURE)
+            return T(FIELD)
         if op == "/":
             self.err("E-SORT", "'/' isn't defined on a Texture — multiply by the "
                      "reciprocal instead: `0.5 * t`", node)
-            return T(TEXTURE)
+            return T(FIELD)
         (lok, lp), (rok, rp) = self._tex_payload_of(lt), self._tex_payload_of(rt)
         if not (lok and rok):
             other = rt.sort if not rok else lt.sort
             self.err("E-SORT", f"'{op}' combines a Texture with {other} — a texture "
                      f"operand is a Texture, a number or a colour (r,g,b)", node)
-            return T(TEXTURE)
+            return T(FIELD)
         opened = [TEX_OPEN] if any(t.sort == "Any" or TEX_OPEN in t.facets
                                    for t in (lt, rt)) else []
         if op == "*":
@@ -5924,16 +5923,16 @@ class Checker:
                          "image or a colour tuple has no scalar reading here: to "
                          "scale a colour by an image, write "
                          "`mix((0, 0, 0), colour, mask: image)`", node)
-                return T(TEXTURE, TEX_TREE)
+                return T(FIELD, TEX_TREE)
         else:
             if lp and rp and lp != rp:
                 self.err("E-SORT",
                          f"'{op}' on textures needs two operands of one payload: one "
                          f"is a colour and one a scalar; write the scalar as a grey "
                          f"colour (g, g, g)", node)
-                return T(TEXTURE, TEX_TREE)
+                return T(FIELD, TEX_TREE)
             res = self._tex_sum_payload(lp, rp)
-        return T(TEXTURE, TEX_TREE, *([res] if res else opened))
+        return T(FIELD, TEX_TREE, *([res] if res else opened))
 
     def _inf_range_arith(self, e: A.Bin, lt: Type, rt: Type, lr: bool, rr: bool) -> Type:
         """`+ - * /` where at least one operand is a Range (§3.6). Endpoint-wise:
@@ -6101,14 +6100,14 @@ class Checker:
                          f"a composed texture on `{k}:` is not realized yet; "
                          f"base_colour, roughness, metallic and normal take one", v)
             if k in MATERIAL_COLOR_CHANS:
-                if vt.sort not in (VEC, TEXTURE, "Any"):
+                if vt.sort not in (VEC, FIELD, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a colour (r,g,b) or a "
                              f"Texture, got {vt.sort}", v)
                 self._warn_color_range(v, k)
             elif k in MATERIAL_TEX_CHANS:
-                if vt.sort not in (TEXTURE, "Any"):
+                if vt.sort not in (FIELD, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a Texture, got {vt.sort}", v)
-            elif k in MATERIAL_SCALAR_TEX_CHANS and vt.sort == TEXTURE:
+            elif k in MATERIAL_SCALAR_TEX_CHANS and vt.sort == FIELD:
                 pass    # roughness/metallic driven by a grayscale Texture over the chart
             else:   # numeric channels
                 if vt.sort != "Any" and vt.sort not in NUMERIC:
@@ -6187,8 +6186,8 @@ class Checker:
                          "pattern's [0,1] output — e.g. `roughness:(texture pattern:noise "
                          "range:(0.35,0.6))`", rv)
         if img is not None:
-            return T(TEXTURE)
-        return T(TEXTURE, TEX_COLOUR if "colours" in e.named else TEX_SCALAR)
+            return T(FIELD)
+        return T(FIELD, TEX_COLOUR if "colours" in e.named else TEX_SCALAR)
 
     def _check_tex_image_keys(self, e: A.Call, image_leaf: bool) -> None:
         """`decode:` and `filter:` of `texture(image: …)`: enum words read
@@ -6263,7 +6262,7 @@ class Checker:
             self.err("E-SORT", "pattern kind must be a bare name "
                      f"({', '.join(sorted(TEXTURE_PATTERNS))})", e.pos[0])
         self._check_tex_scale_pitch(e, "pattern")
-        return T(TEXTURE, TEX_SCALAR)
+        return T(FIELD, TEX_SCALAR)
 
     def _tex_arg_payload(self, v: A.Node):
         """(ok, payload) of one `mix` argument. A Texture gives its payload facet
@@ -6306,7 +6305,7 @@ class Checker:
                 res = a
             else:
                 res = self._tex_sum_payload(a, b)
-        return T(TEXTURE, TEX_TREE, *([res] if res else []))
+        return T(FIELD, TEX_TREE, *([res] if res else []))
 
     def _inf_tex_fn(self, e: A.Call, t0: Type | None = None) -> Type:
         """`smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` and `remap(t, lo, hi)` —
@@ -6333,7 +6332,7 @@ class Checker:
         order = False
         for v in e.pos[1:3]:
             vt = self.infer(v)
-            if vt.sort == TEXTURE:
+            if vt.sort == FIELD:
                 order = True
                 self.err("E-SORT", f"{h} takes the field FIRST and then two numbers — "
                          f"`{h}(t, lo, hi)`; `lo` and `hi` are numbers, not textures", v)
@@ -6356,8 +6355,8 @@ class Checker:
             self.err("E-ARG", "smoothstep needs lo ≠ hi — an edge of zero width "
                      "has no ramp", e)
         if h == "remap":
-            return T(TEXTURE, TEX_TREE, *([pay] if pay else []))
-        return T(TEXTURE, TEX_TREE, TEX_SCALAR)
+            return T(FIELD, TEX_TREE, *([pay] if pay else []))
+        return T(FIELD, TEX_TREE, TEX_SCALAR)
 
     def _inf_ease_map(self, e: A.Call) -> T:
         """`remap | clamp | smoothstep (e, lo, hi)` with an Ease first: the
@@ -6408,13 +6407,13 @@ class Checker:
         if isinstance(st.material, A.ListLit):
             for m in st.material.items:
                 mt = self.infer(m)
-                if mt.sort not in (MATERIAL, TEXTURE, "Any"):
+                if mt.sort not in (MATERIAL, FIELD, "Any"):
                     self.err("E-SORT", f"each entry of a `finish with:[…]` list must be a "
                              f"Material or Texture, got {mt.sort}", m)
             self._finish_count_notice(st)
         else:
             mt = self.infer(st.material)
-            if mt.sort not in (MATERIAL, TEXTURE, "Any"):
+            if mt.sort not in (MATERIAL, FIELD, "Any"):
                 self.err("E-SORT", f"finish `with:` must be a Material or Texture (from "
                          f"`material …` / `texture …` or an imported preset), got {mt.sort}",
                          st.material)
@@ -6585,7 +6584,7 @@ class Checker:
                      f"animate; drive a joint or a material channel instead", st)
         if st.material is not None:
             mt = self.infer(st.material)
-            if mt.sort not in (MATERIAL, TEXTURE, "Any"):
+            if mt.sort not in (MATERIAL, FIELD, "Any"):
                 self.err("E-SORT", f"{v} `with:` must be a Material or Texture, "
                          f"got {mt.sort}", st.material)
 

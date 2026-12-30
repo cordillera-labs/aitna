@@ -50,10 +50,18 @@ Keywords are the union of the §17 keyword table. A keyword is never an identifi
 
 ```
 Sort   S  ::= Point | Path | Surface | Solid | Frame | FrameSet | Group(τ) | Empty(S)
+            | Field(V)                               V ::= Scalar | Colour
 Facet  φ  ::= Faces | Edges | Unbounded | Planar | Closed | OneSided | TwoSided
             | Framed | Uniform
 Type   τ  ::= S{φ…}                                  (a sort + a capability set)
 ```
+
+**`Field(V)`** is the sort of a value that can be different at each point: a function from a surface
+sample to a value of `V` (§3.8). The program and each message write it `Texture`, because a material
+reads the only field that an author holds today. `V` stays unresolved until the use decides it, for an
+image and for a tuple `(r, g, b)`. What a field READS, a position or a surface coordinate, is
+`TexNode::reads` in the kernel. An author never writes it: a message says it in plain words
+(`W-ANIM-MATERIAL`). DECISIONS has the ruling (2026-12-29).
 
 `dim(Point)=0, dim(Path)=1, dim(Surface)=2, dim(Solid)=3`. `Frame` is an oriented
 `Point` (dim 0); `FrameSet` is a set of `Frame`s; `Group(τ)` is a collection.
@@ -3174,9 +3182,9 @@ W-PHASE-SEAM  a layout adds a step per copy to an `angle` param that `animate �
 W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
              leaf, a `pattern(...)`, a `mix(...)`, a `smoothstep`, `clamp` or
              `remap`, or an operand of a texture `*`, `+`, `-` (a side holds a
-             texture head, or names a `let` of the body that does). No realizer
-             animates a texture leaf, so every export
-             freezes it at the param's default. The realize review uses the
+             texture head, or names a `let` of the body that does). The texture
+             changes with the time, and a GLB material cannot, so an export
+             keeps it at the value that the param has at the build. The realize review uses the
              same code for a material channel that an export does not carry.
 ```
 A param that is an `animate` target is a displacement CHANNEL, so the

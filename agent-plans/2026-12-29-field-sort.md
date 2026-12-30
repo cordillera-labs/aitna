@@ -214,6 +214,8 @@ one mapping at the finish, the decode of an image, and `*` that lifts.
    `grammar_freeze/generative_field_laws.py`.
 3. **One evaluator** for the present `Texture`, with no change of output (goldens hold). DONE:
    `texbake::sample_node_at`, with `TexNode::reads`.
+   The compiler and the spec name the sort `Field` (`types.FIELD`, op-sem §2), and its word in a
+   program stays `Texture`. `W-ANIM-MATERIAL` says what the texture reads, in plain words. DONE.
 4. **The solid side:** `distance`, `inside` and the symmetric blend, for the experiment of
    the posed-form plan.
 5. **Heights**, then paths and poses. A blind eval decides each spelling.
