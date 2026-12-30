@@ -388,3 +388,40 @@ Open:
 
 - `livery_scale`: TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch".
 - A param that sets a size needs vertices as functions of the params. 19 sliders have only that. UNRATIFIED.
+
+## 11. The live build: a drag of any other slider (BUILT 2026-12-30)
+
+A slider that is not instant (§10) moves a solid, so its new value needs a build. During a drag the IDE
+builds again and again, and each picture is an exact build of one value. `ide/src/live-build.js` holds the order:
+
+- One build runs at a time, and there is no queue. A build in flight goes on to its picture, and the next one
+  takes the NEWEST value. If each new value stopped the build before it, a quick drag would show nothing.
+- The old picture stays until the new one is complete. The model, its joints and its pose change between the same
+  two frames, and the camera does not move.
+- The checker, the review, the outline, the textures and the controls wait for the release. A slot that needs a
+  raster keeps the raster on screen where the part still has the UV that it reads.
+- The last value gets its live picture, and then ONE full build follows. The history holds one version for a drag.
+- An edit, an undo or a pick stops the live builds until the next press.
+
+**The clocks.** The tables of a motion can cost more than the model: 19 compiles for `iris_hatch`. So a live build
+takes the present value of each clock as a param, and it needs no table. The pose is exact, and the
+motion goes in steps of one build. After the release the clocks stand at the last picture until the full build has
+its tables, and the motion then goes on from there.
+
+From the input event with a value to the frame that shows it, headless Chromium with a software GPU, wasm, a
+shared machine with 4 cores and a load of 4 to 5 from other jobs (the median of one drag of 8 s, and the largest):
+
+| | input to picture | largest | one build | pictures each second |
+| --- | --- | --- | --- | --- |
+| `body_h` of `hazard_bollard` | 40 ms | 73 ms | 39 ms | 15.4 |
+| `shaft_depth` of `iris_hatch` | 446 ms | 601 ms | 385 ms | 2.5 |
+| `boom_length` of `portal_harbor_crane` | 500 ms | 814 ms | 417 ms | 2.3 |
+| `outreach` of `portal_harbor_crane` | 642 ms | 901 ms | 531 ms | 1.9 |
+| `stature` of `octopod_strider` | 1011 ms | 1130 ms | 923 ms | 1.1 |
+| `edge` of `bombe_chest` | 1465 ms | 1511 ms | 931 ms | 1.1 |
+| `bulge` of `bombe_chest` | 2390 ms | 2455 ms | 2260 ms | 0.45 |
+
+At a load of 7 to 8 the same drags gave 0.3 to 1.5 pictures each second.
+
+Open: the two large parts of a build are the compile (`ir`) and the solids that change. The software GPU and
+the build worker share the four cores, so a machine with a graphics card is quicker. That is not measured.
