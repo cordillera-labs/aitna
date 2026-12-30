@@ -6658,7 +6658,15 @@ legs of `millipede` change their shape, and a turning part under a moving scale 
 
 **Kind:** a documented spelling that does not work · both kernels · found with AF-303 (2026-12-29)
 
-**STATUS — OPEN, untriaged.** The cheatsheet says: "`animate <joint>` references the JOINT name (or its DOF
+**STATUS — FIXED (2026-12-29).** A joint comes first, then a param, then the DOF of one free joint
+(`anim.rs::animated_joint` and its twin in `evaluator.py`; semantics §9.3). Two joints with the DOF name, and a
+coupled DOF, are `E-NAME` with the line to write. `I-ANIM-NAME` names the joint that does not move when a joint or a
+param has the name first. The own loop of a `spin` keeps the name of the DOF, and it has the name of the joint where
+another thing has that name too. `--clip` finds a joint by its own name or by that of its DOF. Three clips of the corpus changed: `pipe_gate_valve`, `hull_probe` and `valve_stand` had none before, and each
+now turns its joint. **Left:** two `animate` lines for one joint (`animate turn` and `animate q`) are not refused, as
+two lines with one name are not; the last one wins.
+
+The cheatsheet says: "`animate <joint>` references the JOINT name (or its DOF
 name) — both resolve". With `joint turn = hinge hub to:… -> q: angle in 0..2 rest: 0`, `animate turn` moves the
 hub in the export, and `animate q` does not. The checker accepts both. The exporter says `W-ANIM-GEOM`: "`q`
 moves no part of the file". The same holds for a `spin` with an explicit clause (`-> turn: angle in …`), because
@@ -6945,6 +6953,38 @@ older than 0.2.0. The Python kernel was correct.
 3. **The items of a file-level list of colours** read the shape in the same way.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
+
+## AF-393 — `edges(s, direction:)` takes the rim of a hole, and the cut of every edge becomes almost nothing
+
+**Kind:** a silent wrong result · Rust measured, the reference read and not run · found by an author of round r60 (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+probe = shape {
+  let raw: Solid = box((-0.03, -0.02, -0.015), (0.03, 0.02, 0.015)) ∖ cyl(radius: 0.004, height: 0.04)
+  part block = raw |> bevel(edges(raw, direction: (1, 0, 0)), radius: 0.0008)
+}
+```
+
+The author asks for a chamfer of 0.8 mm on the four long edges. The GLB has 0.069 mm. A radius of 2 mm gives 0.069 mm too. `check` says
+OK, and `export` says nothing.
+
+| the cut in the block | chamfer |
+|---|---|
+| no hole | 0.8 mm |
+| a round hole, radius 4 mm | 0.069 mm |
+| a hole with a rectangular section | 0.8 mm |
+
+**Cause.** `edge_passes` in `rust/aitna-core/src/edges.rs` accepts an edge within 15° of the direction (`> 0.966`). The rim of a round hole is a
+polygon, so some of its short sides pass. The clamp of `bevel.rs` is global: the shortest chosen edge sets the width for all of them.
+`realize.py:2499` has the same limit of 15°.
+
+**Way round it.** Make the chamfer first and the hole second: `(blank |> bevel(edges(blank, direction: …), radius: r)) ∖ bore`.
+
+**Proposed fix.** The selector must not take a facet of a curved rim: a rim is one curve, and its direction is not constant. A review
+warning is also necessary when the clamp makes a cut much smaller than the number that the author wrote.
+
 ## AF-394 — four faults of a mechanism that `check` accepts, and two of them have no message at all
 
 **Kind:** checks that are not made · found with the lists of mistakes of `motion/` (2026-12-30) · the Python checker and the Rust CLI; the

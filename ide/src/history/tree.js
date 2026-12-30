@@ -37,10 +37,33 @@ export function childrenOf(versions) {
   return { roots, kids };
 }
 
+/**
+ * The versions, and one more item for each agent in `agents` that has a card of its own: an agent at work, or one that
+ * ended with no version. `agents` are `{ id, base, tip, turn, state, at }`. The item stands below the last version of the
+ * agent, and its id is `agent:` and the id of the agent. A branch has the time of the start of its agent, so
+ * the branches do not change places when a first version arrives.
+ */
+export function withAgents(versions, agents = []) {
+  const started = new Map(agents.map((a) => [a.turn, a.at]));
+  const placed = [...versions].map((v) => (started.has(v.turn) ? { ...v, at: started.get(v.turn) } : v));
+  return [...placed, ...agents.filter((a) => a.state === "working" || !a.tip).map((a) => (
+    { id: `agent:${a.id}`, parents: [a.tip || a.base], at: a.at, by: "agent", turn: a.turn, checkpoint: true }))];
+}
+
 /** The versions with no child: the ends of the branches. */
 export function tipsOf(versions) {
   const { kids } = childrenOf(versions);
   return [...kids].filter(([, list]) => !list.length).map(([id]) => id);
+}
+
+/**
+ * The versions to see side by side: the ends of the branches that are not archived, the newest `most` of them,
+ * from the oldest to the newest.
+ */
+export function ideasOf(versions, most = 4) {
+  const live = [...versions].filter((v) => !v.archived);
+  const tips = new Set(tipsOf(live));
+  return live.filter((v) => tips.has(v.id)).sort(byAge).slice(-most).map((v) => v.id);
 }
 
 /** The versions from the first one to `id`, which is the last item. */

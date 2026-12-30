@@ -1,0 +1,51 @@
+# A spiral stair: sixteen steps in one full turn round a central post.
+let oak: Material = material(base_colour: (0.36, 0.2, 0.09), roughness: 0.55)
+let dark_steel: Material = material(base_colour: (0.08, 0.085, 0.09), metallic: 1, roughness: 0.4)
+let brass: Material = material(base_colour: (0.7, 0.45, 0.14), metallic: 1, roughness: 0.25)
+
+spiral_stair = shape {
+  let rise: distance = 0.18
+  let step_angle: angle = tau / 16
+  let step_radius: distance = 1.1
+  let step_thickness: distance = 0.05
+  let column_radius: distance = 0.09
+  let baluster_radius: distance = 0.015
+  let baluster_circle: distance = 1.04
+  let baluster_height: distance = 0.9
+  let rail_radius: distance = 0.03
+  let column_height: distance = 16 * rise + baluster_height + 0.1
+
+  # The inner edge of each step goes a little into the central post.
+  let tread: Solid = (sector(step_radius, 0, step_angle) ∖ disc(column_radius - 0.01))
+    |> extrude(step_thickness)
+
+  # The point of the handrail above step k. It is the top of that baluster.
+  fn rail_point(k: index): Vec3 = (
+    baluster_circle * cos((k + 0.5) * step_angle),
+    baluster_circle * sin((k + 0.5) * step_angle),
+    (k + 1) * rise + baluster_height)
+
+  part column = cyl(column_radius, column_height) |> move((0, 0, column_height / 2))
+
+  part steps = map(count: 16) of { i: index ->
+    tread |> rotz(i * step_angle) |> move((0, 0, (i + 1) * rise - step_thickness))
+  }
+
+  part balusters = map(count: 16) of { i: index ->
+    cyl(baluster_radius, baluster_height)
+      |> move((baluster_circle * cos((i + 0.5) * step_angle),
+               baluster_circle * sin((i + 0.5) * step_angle),
+               (i + 1) * rise + baluster_height / 2))
+  }
+
+  part handrail = sweep(disc(rail_radius)) along (catmull([
+    rail_point(0), rail_point(1), rail_point(2), rail_point(3),
+    rail_point(4), rail_point(5), rail_point(6), rail_point(7),
+    rail_point(8), rail_point(9), rail_point(10), rail_point(11),
+    rail_point(12), rail_point(13), rail_point(14), rail_point(15)]))
+
+  finish column with: dark_steel
+  finish steps with: oak
+  finish balusters with: dark_steel
+  finish handrail with: brass
+}
