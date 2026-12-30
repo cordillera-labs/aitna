@@ -36,6 +36,15 @@
           <option value="godot">Godot</option>
           <option value="blender">Blender</option>
         </select>
+        <label for="texture-size-select">Texture size</label>
+        <!-- The CLI's `--texture-size`. Automatic follows the detail, up to a limit of the target. -->
+        <select id="texture-size-select" title="size of the baked pattern textures in the exported GLB; automatic has a lower limit for a game engine">
+          <option value="" selected>automatic, by target</option>
+          <option value="256">at most 256 px</option>
+          <option value="512">at most 512 px</option>
+          <option value="1024">at most 1024 px</option>
+          <option value="2048">at most 2048 px</option>
+        </select>
         <label for="keys-value">Animation keys</label>
         <span class="keys-control">
           <input id="keys-value" type="number" min="1" max="2400" step="any" inputmode="decimal"
@@ -110,6 +119,15 @@
     <button id="mobile-export-source-btn" type="button">export .aitna</button>
     <label class="mobile-target-label">GLB target
       <select id="mobile-target-select" title="target consumer profile"></select>
+    </label>
+    <label class="mobile-target-label">Texture size
+      <select id="mobile-texture-size-select" title="size of the baked pattern textures in the exported GLB">
+        <option value="" selected>automatic, by target</option>
+        <option value="256">at most 256 px</option>
+        <option value="512">at most 512 px</option>
+        <option value="1024">at most 1024 px</option>
+        <option value="2048">at most 2048 px</option>
+      </select>
     </label>
     <label class="mobile-target-label">Animation keys
       <span class="keys-control">

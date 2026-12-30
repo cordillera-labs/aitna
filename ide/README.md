@@ -344,6 +344,8 @@ reaches the page as text nodes, not as HTML.
 
 `export glb` builds the current design through the SAME browser realizer the
 viewport uses, at the profile `#target-select` holds, and downloads the bytes.
+`#texture-size-select` is the `--texture-size` of the command: the largest size. "automatic" has a lower limit
+for a game-engine target. The choice reaches the exported file and not the live view.
 It refuses — never a stale or partial file — while a build is running, while
 the checker has an error, or before the first compile finishes; the refusal
 states which. The file name always comes from the design's own name, for both
@@ -416,7 +418,7 @@ file. Use the staged preview to see the file. The notes on an exported clip (`W-
 with a GLB, so the direct viewport does not give them.
 
 `node ide/tools/viewport-compare.mjs OUT FILE.aitna` takes the pictures of both viewports and
-their times. `test/browser/direct-viewport.test.mjs` holds the picture and the reuse, and
+their times. It fails when the model covers fewer than 1000 pixels of a view. `test/browser/direct-viewport.test.mjs` holds the picture and the reuse, and
 `test/browser/shader-kernels.test.mjs` holds the shader kernels to those of the bake.
 
 ## How the loop works
