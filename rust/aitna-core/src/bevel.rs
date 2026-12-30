@@ -500,10 +500,11 @@ pub fn bevel(
     // A cut that stops inside an edge breaks it too: the outline goes in at the stop, across
     // the triangles that met on the edge.
     //
-    // Else only a region with a HOLE is checked. The failure needs two boundaries
-    // that move TOWARDS each other, which one loop does not have, and the check
-    // is quadratic in the region's size — running it over every flat face in
-    // the corpus would cost the whole realize sweep for no known case.
+    // So does an inner corner of ONE outline, as on the side of an L-bracket: it moves
+    // into the face, across the triangles that met there (AF-424). A union can also leave a
+    // point INSIDE a face. That point stays, and the outline can go past it. Any other
+    // outline stays convex, so each of its triangles stays inside, and it needs no check.
+    // The check is quadratic in the size of the region.
     for (rid, reg) in r.regions.iter().enumerate() {
         let dom = r.dominant_prov(m, rid);
         // the source triangle a rebuilt face copies its id and its texture map
@@ -520,7 +521,16 @@ pub fn bevel(
             None => r.pos[v as usize],
         };
         let mut crossed = false;
-        if reg.loops.len() > 1 || !inner.is_empty() {
+        let rim: std::collections::HashSet<u32> = reg.loops.iter().flatten().copied().collect();
+        let point_inside = reg.tris.iter().flat_map(|&t| r.tris[t as usize]).any(|v| !rim.contains(&v));
+        let inner_corner = |lp: &Vec<u32>| {
+            let at = |k: usize| r.pos[lp[k % lp.len()] as usize];
+            (0..lp.len()).any(|k| {
+                let (a, b) = (sub(at(k + 1), at(k)), sub(at(k + 2), at(k + 1)));
+                dot(n, cross(a, b)) < -STRAIGHT * norm(a) * norm(b)
+            })
+        };
+        if reg.loops.len() > 1 || !inner.is_empty() || point_inside || reg.loops.iter().any(inner_corner) {
             let mut faces: Vec<[Vec3; 3]> = Vec::with_capacity(reg.tris.len());
             for &ti in &reg.tris {
                 let t = r.tris[ti as usize];
@@ -1285,7 +1295,32 @@ fn bridge_ok(
 }
 
 /// Ear-clip a simple polygon, wound counter-clockwise in the 2D basis.
+///
+/// A union leaves points inside the straight edges of a face. An ear whose new side goes
+/// through such a point leaves a rest that folds. So a result that does not tile the polygon
+/// is made again, and each ear then stays off all other points (AF-424).
 fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>> {
+    let twice = |t: &[u32; 3]| seg2(to2(t[0]), to2(t[1]), to2(t[2]));
+    let o = to2(poly[0]);
+    let whole: f64 = (1..poly.len()).map(|k| seg2(o, to2(poly[k]), to2(poly[(k + 1) % poly.len()]))).sum();
+    let tiles = |ts: &Vec<[u32; 3]>| ts.iter().map(|t| twice(t).abs()).sum::<f64>() <= whole * (1.0 + 1e-6);
+    let first = clip_ears(poly, to2, false);
+    if first.as_ref().is_some_and(&tiles) {
+        return first;
+    }
+    clip_ears(poly, to2, true).filter(tiles).or(first)
+}
+
+/// Is `p` on the segment from `a` to `b`, up to a rounding?
+fn on_side(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> bool {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let long2 = d[0] * d[0] + d[1] * d[1];
+    let at = d[0] * (p[0] - a[0]) + d[1] * (p[1] - a[1]);
+    at > 0.0 && at < long2 && seg2(a, b, p).abs() <= 1e-6 * long2
+}
+
+/// The ears of `poly`. With `off`, no ear has another point on its new side.
+fn clip_ears(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2], off: bool) -> Option<Vec<[u32; 3]>> {
     let mut idx: Vec<usize> = (0..poly.len()).collect();
     let pts: Vec<[f64; 2]> = poly.iter().map(|&v| to2(v)).collect();
     let mut out: Vec<[u32; 3]> = Vec::new();
@@ -1307,6 +1342,7 @@ fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>
                     return true;
                 }
                 !(seg2(a, b, p) > 0.0 && seg2(b, c, p) > 0.0 && seg2(c, a, p) > 0.0)
+                    && !(off && on_side(c, a, p))
             });
             if clear {
                 cut = Some(k);

@@ -34,6 +34,7 @@ use crate::mat4::{Mat4, Vec3};
 use crate::realize::Mesh;
 use manifold_rust::manifold::Manifold;
 use manifold_rust::types::{Error, MeshGL, OpType};
+use num_rational::BigRational;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -391,7 +392,7 @@ fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> Option<f64> {
         let inside = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
             .iter()
             .all(|&(u, v)| dot3(n, cross3(sub3(v, u), sub3(x, u))) > 0.0);
-        if inside {
+        if inside && goes_through(a, b, t) {
             // The least move that undoes the crossing: pull the nearer end back to
             // the plane, or move the edge across the nearest side of the triangle.
             let to_side = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
@@ -407,6 +408,36 @@ fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> Option<f64> {
         }
     }
     deepest
+}
+
+/// Does the edge from `a` to `b` go through the inside of the triangle `t`, in exact arithmetic?
+///
+/// A bevel puts corners on the line of an edge of another face. The two only touch, and the
+/// rounding of [`edge_through`] can make a touch a crossing, so a hit needs this proof (AF-424).
+fn goes_through(a: Vec3, b: Vec3, t: [Vec3; 3]) -> bool {
+    let [a, b, u, v, w] = [a, b, t[0], t[1], t[2]].map(|p| p.map(BigRational::from_float));
+    let exact = |p: [Option<BigRational>; 3]| -> Option<[BigRational; 3]> {
+        let [x, y, z] = p;
+        Some([x?, y?, z?])
+    };
+    let (Some(a), Some(b), Some(u), Some(v), Some(w)) = (exact(a), exact(b), exact(u), exact(v), exact(w)) else {
+        return true; // a coordinate that is not finite: the float answer stays
+    };
+    // the sign of the volume of the tetrahedron `o p q r`
+    let side = |o: &[BigRational; 3], p: &[BigRational; 3], q: &[BigRational; 3], r: &[BigRational; 3]| {
+        let d = |m: &[BigRational; 3]| -> [BigRational; 3] { std::array::from_fn(|k| &m[k] - &o[k]) };
+        let (p, q, r) = (d(p), d(q), d(r));
+        let minor = |i: usize, j: usize| &q[i] * &r[j] - &q[j] * &r[i];
+        let det = &p[0] * minor(1, 2) - &p[1] * minor(0, 2) + &p[2] * minor(0, 1);
+        det.cmp(&BigRational::from_integer(0.into()))
+    };
+    let (from, to) = (side(&u, &v, &w, &a), side(&u, &v, &w, &b));
+    let turn = side(&a, &b, &u, &v);
+    from.is_ne()
+        && to == from.reverse()
+        && turn.is_ne()
+        && side(&a, &b, &v, &w) == turn
+        && side(&a, &b, &w, &u) == turn
 }
 
 fn sub3(a: Vec3, b: Vec3) -> Vec3 {
