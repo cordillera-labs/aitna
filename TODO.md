@@ -71,6 +71,10 @@ on a real graphics card is not measured.
 
 **Instant sliders** (branch `feat/instant-sliders`, §10 of the same plan) are BUILT: a slider of a material or
 of a joint shows its value in the next frame, with no compile. 28 of the 98 sliders of the corpus are instant.
+**The live build** (branch `feat/live-exact`, §11) is BUILT: a drag of any other slider builds again and
+again, one build at a time, and each picture is an exact build of the newest value.
+**The exact clock** (same branch, §12) is BUILT: each joint is a function of the time of the frame, and no line
+between samples. A part that moves with no joint has denser poses.
 Waiting for a ruling: the vertices of a part as functions of the params, and the mean of a pattern
 (TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch").
 

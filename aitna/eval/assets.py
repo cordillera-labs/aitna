@@ -1420,4 +1420,25 @@ ASSETS = [
      "and at the tip. Its thickness goes steadily from 5 cm at the hub to 1 cm at "
      "the tip. The blade stands steep at the hub, about 50 degrees, and flattens "
      "to about 15 degrees at the tip."),
+    # ---- r60: the prompt of the editor's agent, with the cheat sheet or with the pages
+    # (constructs unnamed; the last two need no page) ----
+    ("marble_chess_board", "static",
+     "A chess board, 40 cm wide, with eight by eight squares of pale and dark polished "
+     "marble with veins in it, and a dark wooden frame round it with visible grain."),
+    ("glazed_mug", "static",
+     "A pottery mug with a handle. The lower third is bare rough brown clay. Above it is "
+     "a glossy blue glaze with small darker speckles. The mug is hollow."),
+    ("golden_repair_plaque", "static",
+     "A flat plaque of white porcelain, 30 cm wide, that broke into about eight pieces and "
+     "was put together again. The cracks are filled with gold, flush with the surface."),
+    ("machinist_block", "static",
+     "A small steel block with ground faces that show fine marks in one direction. A round "
+     "brass pin goes through it, and its ends are flush. All long edges of the block have "
+     "a narrow polished chamfer."),
+    ("desk_lamp_two_joints", "animated",
+     "A desk lamp with a round base, a lower arm, an upper arm and a cone-shaped shade. The "
+     "lower arm tilts at the base and the upper arm tilts at the elbow, and the shade rides along."),
+    ("spiral_stair", "static",
+     "A spiral staircase with sixteen steps round a central post, with a thin post on the "
+     "outer end of each step and one handrail that follows the spiral above them."),
 ]

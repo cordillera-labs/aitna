@@ -52,7 +52,6 @@ use crate::mat4::{Mat4, Vec3};
 use crate::frame_law;
 use crate::sweep_law;
 use crate::shade::{self, smooth_face, NormalField};
-use serde::Deserialize;
 use serde_json::Value;
 
 /// A triangle mesh in one space: flat positions plus triangle index triples,
@@ -3833,7 +3832,7 @@ pub fn realize_part_in(
     if v.is_null() {
         return Ok(None);
     }
-    let mut g: Geo = Geo::deserialize(v).map_err(|e| format!("geo decode: {e}"))?;
+    let mut g: Geo = crate::geo::decode(v).map_err(|e| format!("geo decode: {e}"))?;
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
@@ -3939,6 +3938,7 @@ fn is_costly(g: &Geo) -> bool {
 /// and `Debug` writes the shortest decimal that reads back as the same `f64`, so two keys are
 /// equal only for equal inputs. `Value` has an `Eq` of its own, which calls 0.0 and -0.0
 /// equal and so cannot serve.
+#[inline(never)]
 pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
     let mut key = Vec::new();
     value_key(wire, &mut key);
