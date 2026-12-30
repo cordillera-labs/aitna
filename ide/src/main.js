@@ -4552,7 +4552,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.2.0", realizeArity: 8 };
+const WASM_EXPECT = { version: "0.3.0", realizeArity: 8 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -5651,6 +5651,7 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
 // pipeline. Small padlocks freeze the GUI value during exploration; the
 // prominent LOCK IN operation separately writes preview values into source.
 let variantCompileTimer = null;
+let variantBuildHeld = false;                // only the browser tests set it
 let variantCommitting = false;
 const variantLocksByDesign = new Map();
 function variantLockSet() {
@@ -5684,7 +5685,7 @@ function startVariantCompile(wait = 300) {
     // of an instant slider is up to date and a live build follows the hand, so the full
     // build waits until the pointer lets go.
     if (liveBuild.running) startVariantCompile(50);
-    else if (sliding && (instant.shown || liveBuild.on)) startVariantCompile();
+    else if (variantBuildHeld || (sliding && (instant.shown || liveBuild.on))) startVariantCompile();
     else recompile();
   }, wait);
 }
@@ -8000,6 +8001,9 @@ window.__ideTest = {
   // The instant sliders (`instant.js`), and whether the screen is ahead of the build.
   instantTest: () => ({ sliders: [...instant.sliders], shown: instant.shown,
     searching: !!instant.searching }),
+  // While it is held, a slider starts no build, so a test can read the picture before the
+  // build on a machine of any speed.
+  holdVariantBuildTest(on) { variantBuildHeld = on; },
   // Does a drag build live (`live-build.js`), and does one of its builds run?
   liveTest: () => ({ on: liveBuild.on, running: !!liveBuild.running, posed: !!tracks?.live,
     builds: liveHistory, camera: camera.matrixWorld.toArray() }),

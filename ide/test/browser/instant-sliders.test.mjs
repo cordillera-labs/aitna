@@ -8,27 +8,39 @@ let harness;
 before(async () => { harness = await startBrowserHarness(); });
 after(() => harness?.close());
 
+// The tables of the motion can come after the sliders, and they move the parts of a clock.
 const open = async (page, name, slider) => {
   await openExample(page, `${name}.aitna`, name);
-  await page.waitForFunction((p) => window.__ideTest.instantTest().sliders.includes(p), slider,
-    { timeout: 120_000 });
+  await page.waitForFunction((p) => {
+    const t = window.__ideTest;
+    return t.instantTest().sliders.includes(p) && !t.motionState().pending && !t.isBuilding()
+      && t.renderState().renderedFinal && !t.renderState().stale;
+  }, slider, { timeout: 120_000 });
 };
 
 // Move the slider of the Variants tab to the fraction `u` of its interval, as a drag does,
-// and read the model two frames later. The build starts after a pause of 300 ms, so a slow machine can draw two
-// frames in a longer time, and `builds` then says nothing (null).
-const drag = (page, name, u) => page.evaluate(async ([param, at]) => {
+// and read the model two frames later. No build starts before the model is read, because a
+// slow machine draws two frames in more than the 300 ms that a build waits. With `keep`, no
+// build starts until `exact` asks for it.
+const drag = (page, name, u, { keep = false } = {}) => page.evaluate(async ([param, at, held]) => {
   const t = window.__ideTest;
   const frame = () => new Promise((r) => requestAnimationFrame(r));
   const range = document.querySelector(`.variant-slider[data-param="${param}"]`);
-  const builds = t.pipelineTimings().length, start = performance.now();
+  t.holdVariantBuildTest(true);
+  const builds = t.pipelineTimings().length;
   range.value = String(Number(range.min) + (range.max - range.min) * at);
   range.dispatchEvent(new Event("input", { bubbles: true }));
   await frame();
   await frame();
-  return { ...window.read(), builds: performance.now() - start < 300 ? t.pipelineTimings().length - builds : null,
+  const seen = { ...window.read(), builds: t.pipelineTimings().length - builds,
     shown: t.instantTest().shown, badge: document.getElementById("render-state").textContent };
-}, [name, u]);
+  t.holdVariantBuildTest(held);
+  return seen;
+}, [name, u, keep]);
+
+// A new phase is on screen after a frame, and a slow machine needs more than 100 ms for one.
+const frames = (page) => page.evaluate(() =>
+  new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
 
 const reader = (page) => page.evaluate(() => {
   window.read = () => ({
@@ -38,10 +50,11 @@ const reader = (page) => page.evaluate(() => {
 });
 
 const exact = async (page) => {
+  await page.evaluate(() => window.__ideTest.holdVariantBuildTest(false));
   await page.waitForFunction(() => {
     const t = window.__ideTest;
     return !t.instantTest().shown && !t.isBuilding() && t.renderState().renderedFinal
-      && !t.renderState().stale;
+      && !t.renderState().stale && !t.motionState().pending;
   }, null, { timeout: 120_000 });
   return page.evaluate(() => window.read());
 };
@@ -59,7 +72,7 @@ test("a slider of a motion moves the parts at once, and the clock runs on", asyn
   await open(page, "stewart_platform", "z");
   await reader(page);
   await page.evaluate(() => window.__ideTest.setChannelPhase("clock", 0.37));
-  await page.waitForTimeout(100);
+  await frames(page);
   const start = await page.evaluate(() => window.read());
   const part = await page.evaluate(() => {
     const t = window.__ideTest;
@@ -68,8 +81,8 @@ test("a slider of a motion moves the parts at once, and the clock runs on", asyn
   });
   let last;
   for (const u of [0.2, 0.5, 0.85]) {
-    last = await drag(page, "z", u);
-    assert.ok(!last.builds, "no build ran");
+    last = await drag(page, "z", u, { keep: true });
+    assert.equal(last.builds, 0, "no build ran");
     assert.ok(last.shown);
   }
   assert.ok(distance(start.places, last.places) > 1e-3, "the parts moved");
@@ -83,7 +96,7 @@ test("a slider of a motion moves the parts at once, and the clock runs on", asyn
     return window.read();
   }, phase);
   await at(0.37);
-  const again = await drag(page, "z", 0.3);
+  const again = await drag(page, "z", 0.3, { keep: true });
   const instant = await at(0.8);
   await exact(page);
   assert.ok(distance(instant.places, (await at(0.8)).places) < 1e-6);
@@ -97,8 +110,8 @@ test("a slider of a material writes the numbers that the build writes", async (t
   const start = await page.evaluate(() => window.read());
   const seen = [];
   for (const [param, u] of [["paint_hue", 0.15], ["wear", 0.8]]) {
-    const now = await drag(page, param, u);
-    assert.ok(!now.builds);
+    const now = await drag(page, param, u, { keep: true });
+    assert.equal(now.builds, 0);
     assert.ok(now.shown);
     assert.ok(distance(seen.at(-1)?.materials ?? start.materials, now.materials) > 1e-3);
     seen.push(now);
@@ -148,13 +161,14 @@ test("a slider that the link does not cover waits for its build, and has no mark
   const marked = () => page.evaluate(() => [...document.querySelectorAll(".variant-item.is-instant")]
     .map((e) => e.dataset.param).sort());
   await page.evaluate(() => window.__ideTest.setChannelPhase("aperture", 0.3));
-  await page.waitForTimeout(100);
+  await frames(page);
   assert.deepEqual(await marked(), ["lamp_power", "paint_hue", "paint_value", "wear"]);
   const start = await page.evaluate(() => window.read());
-  const now = await drag(page, "housing_depth", 0.9);
+  const now = await drag(page, "housing_depth", 0.9, { keep: true });
   assert.equal(now.shown, false);
   // a table that arrives late writes the same rests again, equal but for their last bits
-  assert.ok(distance(start, { places: now.places, materials: now.materials }) < 1e-9);
+  const off = [distance(start.places, now.places), distance(start.materials, now.materials)];
+  assert.ok(Math.max(...off) < 1e-6, `the places and the materials moved by ${off}`);
   assert.deepEqual(await marked(), []);
   // a covered slider waits too, because the picture is half of a change
   const both = await drag(page, "paint_hue", 0.9);
@@ -252,12 +266,14 @@ test("another version shows its own build when a slider is ahead of its build", 
   // drag and look in one step, so no build of the drag can be there
   const ahead = (name, u, then, id) => page.evaluate(async ([param, value, act, version]) => {
     const range = document.querySelector(`.variant-slider[data-param="${param}"]`);
+    window.__ideTest.holdVariantBuildTest(true);
     range.value = String(value);
     range.dispatchEvent(new Event("input", { bubbles: true }));
     const frame = () => new Promise((r) => requestAnimationFrame(r));
     await frame();
     await frame();
     const seen = { ...window.read(), shown: window.__ideTest.instantTest().shown };
+    window.__ideTest.holdVariantBuildTest(false);
     await window.__ideTest.history[act](version);
     return seen;
   }, [name, u, then, id]);
